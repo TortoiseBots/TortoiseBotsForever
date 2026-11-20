@@ -72,6 +72,8 @@ public:
     // The core's chat link extractors are protected; a helper outside the class reaches them as a friend, on either core.
     template <class Handler>
     friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);
+    template <class Handler>
+    friend std::uint32_t ExtractQuestIdCompat(Handler*, std::string);
 };
 
 class ChannelAcces
