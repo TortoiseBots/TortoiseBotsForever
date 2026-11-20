@@ -106,6 +106,9 @@ Gates of the fix round:
 | Behaviour check | `pool_registry_check: RESULT: PASS (86 checks)`; pre-fix probe on the round's own sources: `FAIL probe.cpp:43 pool::Accounts().empty()`, `FAIL probe.cpp:60 !start.started`, `FAIL probe.cpp:70 fakeAccounts.size() == CharacterDatabase.accounts.size()` |
 | Migration | applied twice on a scratch MySQL 8 database: first run converts the old rows (names filled, old rows `stale`, a character row without its game character removed), second run changes nothing (idempotent) |
 | Wiring | `python3 -m unittest forever/tools/test_wl0_wiring.py`: 21 tests OK, 2 skipped; `python3 tools/test_forever_no_direct_queries.py`: 5 OK |
+| Module ON (`TORTOISEBOTS_SLICE1=ON`, `worldserver` link) | `CMAKE_RC=0 MAKE_RC=0`, 0 `error:`, binary 72,059,064 B, `strings` has `TortoiseBots.Pool.MaxCharacters`, the reconciliation and the cap lines (slot 4, core `31fbd97af8e9`) |
+| Module OFF (`TORTOISEBOTS_SLICE1=OFF`, `tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0`, 0 `error:` (slot 4) |
+| `tools/verify_all.sh` | steps 1-6 pass (OKF, surface, wiring, 2673 engine tests, 482 policy tests, decision trail); step 7 (host contract) fails on the same missing `src/game/SessionTransport.h` as any branch in this checkout, no host seam touched |
 
 Schema: `forever/sql/characters/2026_11_20_02_tb_pool_rows.sql` converts the first round's tables idempotently: `tb_pool_account`
 keyed by `username` with `stamp` and `state` (old rows: `stale`, since they carry no stamp), `tb_pool_character` keyed by `name`
