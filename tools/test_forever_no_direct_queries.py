@@ -33,6 +33,10 @@ LEGACY_EXCEPTION = {"forever/src/compat/TbCompat_Unported.h": 2}
 # synchronous statement. The store itself makes none, and forever/tools/test_cmd_p2_wiring.py pins where every one of them stands.
 CHAR_GUARD_FILE = "forever/src/compat/TbCompat_CharStore.h"
 CHAR_GUARD_CALLS = 3
+# W0-A: the core's own prepared statement for the realm's character count (LOGIN_REP_REALM_CHARACTERS, a core table the server cannot run
+# without), appended to the login transaction of a created character exactly as CharacterHandler.cpp does. One call, in BotMgr::CreateCharacter.
+REALM_COUNT_FILE = "forever/src/TbBotMgr.cpp"
+REALM_COUNT_CALLS = 1
 
 
 def strip_comments(text: str) -> str:
@@ -68,6 +72,7 @@ class NoDirectQueries(unittest.TestCase):
         allowed = dict(LEGACY_EXCEPTION)
         allowed[GUARD_FILE] = GUARD_CALLS
         allowed[CHAR_GUARD_FILE] = CHAR_GUARD_CALLS
+        allowed[REALM_COUNT_FILE] = REALM_COUNT_CALLS
         for name, lines in sorted(found.items()):
             self.assertIn(name, allowed, f"{name}:{lines}: a direct database query: route it through WorldQueryCompat (the schema guard)")
             self.assertEqual(len(lines), allowed[name], f"{name}: {len(lines)} direct calls at lines {lines}, expected {allowed[name]}")
