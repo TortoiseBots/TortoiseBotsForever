@@ -102,6 +102,11 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
   into it; another job of that key replaced the module under this build (the tree held that branch's `WL4` files and lacked this tree's
   `TbCompat_I13.h` when the log was read; a dry-run sync then showed 455 differences). The re-run below uses a private key.
 
+* ForeverCore ON build: `FOREVER_SLOT=1 FOREVER_CMAKE_EXTRA="-DTORTOISEBOTS_SLICE1=ON -DTORTOISEBOTS_S1R1_OWN=1" build.sh 12
+  worldserver` -> `CMAKE_RC=0 MAKE_RC=0` (key `core-af0b412975f7-opt-74f93307`, 296 targets after the friend fix; binary
+  `~/forever-build/worldserver-s1r1-on`, sha256 `8954f27...`). The private marker option keeps this round off the shared ON key,
+  where two slots' modules overwrite each other (see the first attempt above).
+
 * Turtle: `vm-test tb ~/wt-s1r1` (log `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261120-205221-1480833-75cc.log`) -> `Ran 2673 tests`,
   `FAILED (failures=1, skipped=61)`, the one failure `test_guild_order_relist_wiring.test_mail_take_settles_the_ledger_at_any_order_state`
   (`HandleMailTakeMoney(` absent from `MailAction.cpp`): it fails identically on tbf/main's own files (checked by running that test against
