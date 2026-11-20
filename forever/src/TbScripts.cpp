@@ -368,7 +368,8 @@ public:
         std::string const error = BotMgr::Instance().CreateCharacter(AccountMgr::GetId(account), name, race, playerClass, gender.value_or(0));
         if (!error.empty())
             return Fail(handler, name + " not created: " + error + ".");
-        handler->PSendSysMessage("TortoiseBots: %s created.", name.c_str());
+        // The saves are queued; the character cache learns of the character once the characters database has it.
+        handler->PSendSysMessage("TortoiseBots: %s created (its saves are queued; it is listed once the database has it).", name.c_str());
         return true;
     }
 
