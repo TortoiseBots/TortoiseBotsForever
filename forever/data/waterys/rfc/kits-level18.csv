@@ -1,51 +1,51 @@
 role,slot,item_id,name,source,reason
-protection warrior,head,7130,Brutal Helm,quest (1845 Brutal Helm),"quest/vendor preferred, console-handable"
-protection warrior,neck,281265,Roadwatcher's Confidence,quest (95981 Watching the Roads),"quest/vendor preferred, console-handable"
-protection warrior,shoulder,17695,Chestnut Mantle,quest (6565 Allegiance to the Old Gods),"quest/vendor preferred, console-handable"
-protection warrior,back,7004,Prelacy Cape,quest (1275 Researching the Corruption),"quest/vendor preferred, console-handable"
-protection warrior,chest,2041,Tunic of Westfall,quest (166 The Defias Brotherhood),"quest/vendor preferred, console-handable"
-protection warrior,wrist,280095,Cryptwalker Bracers,quest (96394 The Restless Dead),"quest/vendor preferred, console-handable"
-protection warrior,hands,7606,Polar Gauntlets,quest (2040 Underground Assault),"quest/vendor preferred, console-handable"
-protection warrior,waist,279897,Dusty Belt,quest (96394 The Restless Dead),"quest/vendor preferred, console-handable"
-protection warrior,legs,15451,Gargoyle Leggings,quest (5725 The Power to Destroy...),"quest/vendor preferred, console-handable"
-protection warrior,feet,10658,Quagmire Galoshes,quest (3369 In Nightmares),"quest/vendor preferred, console-handable"
-protection warrior,finger,6749,Tiger Band,quest (1144 Willix the Importer),"quest/vendor preferred, console-handable"
-protection warrior,finger,6748,Monkey Ring,quest (1144 Willix the Importer),"second ring, distinct item"
+protection warrior,head,281701,Restored Mail Coif,"armory (req 1, ilvl 1)",STRICT replacement; was 7130
+protection warrior,neck,281719,Restored Necklace,"armory (req 1, ilvl 1)",STRICT replacement; was 281265
+protection warrior,shoulder,3480,Rough Bronze Shoulders,"armory (req 17, ilvl 22)",STRICT replacement; was 17695
+protection warrior,back,15519,Spiked Chain Cloak,"armory (req 18, ilvl 23)",STRICT replacement; was 7004
+protection warrior,chest,14730,War Paint Chestpiece,"armory (req 18, ilvl 23)",STRICT replacement; was 2041
+protection warrior,wrist,2867,Rough Bronze Bracers,"armory (req 18, ilvl 23)",STRICT replacement; was 280095
+protection warrior,hands,14747,Hulking Gauntlets,"armory (req 18, ilvl 23)",STRICT replacement; was 7606
+protection warrior,waist,14746,Hulking Belt,"armory (req 17, ilvl 22)",STRICT replacement; was 279897
+protection warrior,legs,6578,Defender Leggings,"armory (req 18, ilvl 23)",STRICT replacement; was 15451
+protection warrior,feet,6573,Defender Boots,"armory (req 18, ilvl 23)",STRICT replacement; was 10658
+protection warrior,finger,11982,Viridian Band,"armory (req 18, ilvl 23)",STRICT replacement; was 6749
+protection warrior,finger,11967,Zircon Band,"armory (req 18, ilvl 23)",STRICT replacement; was 6748
 protection warrior,trinket,,,none,EMPTY: no wearable trinket for protection warrior at <=18 in gear-level18.csv
 protection warrior,trinket2,,,none,EMPTY: no wearable trinket2 for protection warrior at <=18 in gear-level18.csv
-protection warrior,main_hand,279874,The Stitcher,quest (92421 Light's Justice),"quest/vendor preferred, console-handable"
-protection warrior,off_hand,6746,Basalt Buckler,quest (1488 The Corrupter),"quest/vendor preferred, console-handable"
-arms warrior,head,7130,Brutal Helm,quest (1845 Brutal Helm),"quest/vendor preferred, console-handable"
-arms warrior,neck,281265,Roadwatcher's Confidence,quest (95981 Watching the Roads),"quest/vendor preferred, console-handable"
-arms warrior,shoulder,17695,Chestnut Mantle,quest (6565 Allegiance to the Old Gods),"quest/vendor preferred, console-handable"
-arms warrior,back,7004,Prelacy Cape,quest (1275 Researching the Corruption),"quest/vendor preferred, console-handable"
-arms warrior,chest,2041,Tunic of Westfall,quest (166 The Defias Brotherhood),"quest/vendor preferred, console-handable"
-arms warrior,wrist,280095,Cryptwalker Bracers,quest (96394 The Restless Dead),"quest/vendor preferred, console-handable"
-arms warrior,hands,7606,Polar Gauntlets,quest (2040 Underground Assault),"quest/vendor preferred, console-handable"
-arms warrior,waist,279897,Dusty Belt,quest (96394 The Restless Dead),"quest/vendor preferred, console-handable"
-arms warrior,legs,15451,Gargoyle Leggings,quest (5725 The Power to Destroy...),"quest/vendor preferred, console-handable"
-arms warrior,feet,10658,Quagmire Galoshes,quest (3369 In Nightmares),"quest/vendor preferred, console-handable"
-arms warrior,finger,6749,Tiger Band,quest (1144 Willix the Importer),"quest/vendor preferred, console-handable"
-arms warrior,finger,6748,Monkey Ring,quest (1144 Willix the Importer),"second ring, distinct item"
+protection warrior,main_hand,276888,Quilboar Toothpick,"armory (req 1, ilvl 24)",STRICT replacement; was 279874
+protection warrior,off_hand,276887,Big Bad Basher,"armory (req 1, ilvl 24)",STRICT replacement; was 6746
+arms warrior,head,281701,Restored Mail Coif,"armory (req 1, ilvl 1)",STRICT replacement; was 7130
+arms warrior,neck,281719,Restored Necklace,"armory (req 1, ilvl 1)",STRICT replacement; was 281265
+arms warrior,shoulder,3480,Rough Bronze Shoulders,"armory (req 17, ilvl 22)",STRICT replacement; was 17695
+arms warrior,back,15519,Spiked Chain Cloak,"armory (req 18, ilvl 23)",STRICT replacement; was 7004
+arms warrior,chest,14730,War Paint Chestpiece,"armory (req 18, ilvl 23)",STRICT replacement; was 2041
+arms warrior,wrist,2867,Rough Bronze Bracers,"armory (req 18, ilvl 23)",STRICT replacement; was 280095
+arms warrior,hands,14747,Hulking Gauntlets,"armory (req 18, ilvl 23)",STRICT replacement; was 7606
+arms warrior,waist,14746,Hulking Belt,"armory (req 17, ilvl 22)",STRICT replacement; was 279897
+arms warrior,legs,6578,Defender Leggings,"armory (req 18, ilvl 23)",STRICT replacement; was 15451
+arms warrior,feet,6573,Defender Boots,"armory (req 18, ilvl 23)",STRICT replacement; was 10658
+arms warrior,finger,11982,Viridian Band,"armory (req 18, ilvl 23)",STRICT replacement; was 6749
+arms warrior,finger,11967,Zircon Band,"armory (req 18, ilvl 23)",STRICT replacement; was 6748
 arms warrior,trinket,,,none,EMPTY: no wearable trinket for arms warrior at <=18 in gear-level18.csv
 arms warrior,trinket2,,,none,EMPTY: no wearable trinket2 for arms warrior at <=18 in gear-level18.csv
 arms warrior,off_hand,,,none,EMPTY: no wearable off_hand for arms warrior at <=18 in gear-level18.csv
 arms warrior,two_hand,279864,Monstrous Cleaver,quest (97290 Unending Torment),"quest/vendor preferred, console-handable"
-priest,head,23323,Crown of the Fire Festival,quest (9339 A Thief's Reward),"quest/vendor preferred, console-handable"
-priest,neck,281265,Roadwatcher's Confidence,quest (95981 Watching the Roads),"quest/vendor preferred, console-handable"
-priest,shoulder,3324,Ghostly Mantle,quest (1098 Deathstalkers in Shadowfang),"quest/vendor preferred, console-handable"
-priest,back,7004,Prelacy Cape,quest (1275 Researching the Corruption),"quest/vendor preferred, console-handable"
-priest,chest,17043,Zealot's Robe,quest (6521 An Unholy Alliance),"quest/vendor preferred, console-handable"
-priest,wrist,15452,Featherbead Bracers,quest (5724 Returning the Lost Satchel),"quest/vendor preferred, console-handable"
-priest,hands,279877,Blight Gloves,quest (95216 The New Plague),"quest/vendor preferred, console-handable"
-priest,waist,16975,Warsong Sash,quest (6571 Warsong Supplies),"quest/vendor preferred, console-handable"
-priest,legs,15449,Ghastly Trousers,quest (5725 The Power to Destroy...),"quest/vendor preferred, console-handable"
-priest,feet,6998,Nimbus Boots,quest (1199 Twilight Falls),"quest/vendor preferred, console-handable"
-priest,finger,6749,Tiger Band,quest (1144 Willix the Importer),"quest/vendor preferred, console-handable"
-priest,finger,6748,Monkey Ring,quest (1144 Willix the Importer),"second ring, distinct item"
+priest,head,4373,Shadow Goggles,"armory (req 0, ilvl 24)",STRICT replacement; was 23323
+priest,neck,281719,Restored Necklace,"armory (req 1, ilvl 1)",STRICT replacement; was 281265
+priest,shoulder,4314,Double-Stitched Woolen Shoulders,"armory (req 17, ilvl 22)",STRICT replacement; was 3324
+priest,back,6381,Bright Cloak,"armory (req 18, ilvl 23)",STRICT replacement; was 7004
+priest,chest,5812,Robes of Antiquity,"armory (req 0, ilvl 25)",STRICT replacement; was 17043
+priest,wrist,281926,Bound Bracers,"armory (req 18, ilvl 23)",STRICT replacement; was 15452
+priest,hands,14162,Pagan Mitts,"armory (req 18, ilvl 23)",STRICT replacement; was 279877
+priest,waist,4436,Jewel-encrusted Sash,"armory (req 18, ilvl 23)",STRICT replacement; was 16975
+priest,legs,4434,Scarecrow Trousers,"armory (req 17, ilvl 22)",STRICT replacement; was 15449
+priest,feet,15461,Lightheel Boots,"armory (req 0, ilvl 25)",STRICT replacement; was 6998
+priest,finger,11982,Viridian Band,"armory (req 18, ilvl 23)",STRICT replacement; was 6749
+priest,finger,11967,Zircon Band,"armory (req 18, ilvl 23)",STRICT replacement; was 6748
 priest,trinket,,,none,EMPTY: no wearable trinket for priest at <=18 in gear-level18.csv
 priest,trinket2,,,none,EMPTY: no wearable trinket2 for priest at <=18 in gear-level18.csv
-priest,main_hand,279874,The Stitcher,quest (92421 Light's Justice),"quest/vendor preferred, console-handable"
+priest,main_hand,276888,Quilboar Toothpick,"armory (req 1, ilvl 24)",STRICT replacement; was 279874
 priest,off_hand,,,none,EMPTY: no wearable off_hand for priest at <=18 in gear-level18.csv
 priest,ranged,279896,Deepblaze,quest (96393 Old Ironforge Incursion),"quest/vendor preferred, console-handable"
 protection warrior,food,4540,Tough Hunk of Bread,vendor (5 alliance vendors),widely stocked alliance vendor food/water
