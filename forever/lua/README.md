@@ -21,3 +21,5 @@ rights (the Eluna call that unbound every group member is not in the module).
 
 Install on a test server: copy `tt/*.lua` and (for the live self-test) `forever-lua/scripts/selftest/selftest.lua` into the
 `ForeverLua.ScriptPath` folder, then `.lua reload`. `.tt selftest #id` and `.tt selftest-loop` are the live checks.
+
+Live check (2026-11-20, `forever-test2`, core c0341987 with the ForeverLua module ON): `.tt q floor/units/group`, `quiet`, `clearto`, `place` and the module selftest passed; every reply carried ObjectGuid strings.
