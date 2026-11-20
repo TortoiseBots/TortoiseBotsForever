@@ -1,8 +1,8 @@
 // ForeverCore side of the both-core chat link helpers of round S1-R1. Turtle side: ai/cmangos-compat-cl.h (the bodies the bot always had).
 // Found through ai/playerbot/TbCompatCL.h. Notes: forever/docs/S1-R1-NOTES.md.
 //
-// Both helpers answer the question the 1.12 ChatHandler answered, from one core-free parser (compat/TbChatLinkPure.h). On this core the
-// bulletproof side is smaller, never larger: talents and trade links answer 0, and an item carries no random property.
+// Both helpers answer the question the 1.12 ChatHandler answered, from one core-free parser (compat/TbChatLinkPure.h). What this core
+// cannot read answers nothing, never a guess: talents and trade links answer 0, and an item carries no random property.
 #pragma once
 
 #include "TbChatLinkPure.h"
