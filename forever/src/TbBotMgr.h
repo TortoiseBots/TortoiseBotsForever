@@ -35,9 +35,10 @@ public:
     // loots and corpse-runs on its own (W1); without `free` it stands where it is.
     std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false);
 
-    // Makes a new level 1 character on the account and saves it. Empty string = the saves were QUEUED; the row reaches the
-    // characters database asynchronously, and only then is the character cache told (ConfirmCreations in Update). A caller
-    // that needs a confirmed character reads the database (the pool's registry does; see host/pool/TbPoolCreate.cpp).
+    // Makes a new level 1 character on the account the way the core's own creation does (realm character count, creation hooks).
+    // Empty string = the saves were QUEUED; the character commit is asynchronous, and only when it succeeds are the login side
+    // committed, OnPlayerCreate fired and the character cache told (ConfirmCreations in Update). A caller that needs a confirmed
+    // character reads the database (the pool's registry does; see host/pool/TbPoolCreate.cpp).
     std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender);
 
     // Console test helpers for a bot without a master.
@@ -251,21 +252,13 @@ private:
     void DetachFromMaster(Bot& bot);
     // R10 (S2): one update of a bot whose master is away. True when the master is back in the world and the bot has been re-bound.
     bool UpdateMasterAway(Bot& bot, uint32 diff);
-    // A creation whose character and login saves are queued. The characters database confirms it on a later tick, and only
-    // then does the character cache learn of it (a queued creation is not a creation, and the cache is not the authority).
-    struct PendingCreation
-    {
-        uint32 accountId = 0;
-        uint32 guidCounter = 0;
-        std::string name;
-        uint8 race = 0;
-        uint8 playerClass = 0;
-        uint8 gender = 0;
-        uint32 checkMs = 0;
-        uint32 elapsedMs = 0;
-    };
-    void ConfirmCreations(uint32 diff);
-    std::vector<PendingCreation> _creating;
+    // A creation whose character commit is in flight (the core's own order, CharacterHandler.cpp): the login side (the realm's
+    // character count, the account data) is committed only after the character commit answered true, the creation hooks
+    // (OnPlayerCreate) and the character cache follow, and a failed character commit leaves nothing behind. The record and
+    // everything it holds is in TbBotMgr.cpp.
+    struct PendingCreation;
+    void ConfirmCreations();
+    std::vector<std::shared_ptr<PendingCreation>> _creating;
 
     std::unordered_map<ObjectGuid, Bot> _bots;
     bool _enabled = false;

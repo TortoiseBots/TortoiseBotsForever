@@ -137,12 +137,25 @@ public:
                 return nullptr;                       // "the characters database did not answer"
             std::string const where = sql.substr(std::string("SELECT COUNT(*) FROM `characters` WHERE ").size());
             uint64 count = 0;
-            if (where.rfind("`name` = '", 0) == 0)
+            if (where.rfind("`name` = ", 0) == 0)
             {
-                std::size_t const start = std::string("`name` = '").size();
-                std::string const name = where.substr(start, where.rfind('\'') - start);
+                std::string name, rest;
+                if (!ParseLiteral(where.substr(std::string("`name` = ").size()), name, rest) || !rest.empty())
+                    return nullptr;                   // a malformed literal is a SQL error: no answer
                 for (CoreCharacterRow const& row : coreCharacters)
                     if (row.name == name)
+                        ++count;
+            }
+            else if (where.rfind("`account` IN (", 0) == 0)
+            {
+                std::size_t const close = where.find(')');
+                if (close == std::string::npos)
+                    return nullptr;
+                std::set<uint32> ids;
+                for (std::string const& part : Split(where.substr(std::string("`account` IN (").size(), close - std::string("`account` IN (").size())))
+                    ids.insert(uint32(std::strtoul(part.c_str(), nullptr, 10)));
+                for (CoreCharacterRow const& row : coreCharacters)
+                    if (ids.count(row.accountId))
                         ++count;
             }
             else if (where.rfind("`account` = ", 0) == 0)
@@ -161,8 +174,11 @@ public:
             if (failCoreReads)
                 return nullptr;
             std::string const where = sql.substr(std::string("SELECT `guid`, `account` FROM `characters` WHERE ").size());
-            std::size_t const start = std::string("`name` = '").size();
-            std::string const name = where.substr(start, where.rfind('\'') - start);
+            std::string name, rest;
+            if (where.rfind("`name` = ", 0) != 0 || !ParseLiteral(where.substr(std::string("`name` = ").size()), name, rest))
+                return nullptr;
+            if (rest != " LIMIT 1")
+                return nullptr;
             for (CoreCharacterRow const& row : coreCharacters)
                 if (row.name == name)
                     return MakeResult({ { Num(row.guid), Num(row.accountId) } });
@@ -215,9 +231,28 @@ public:
         return nullptr;
     }
 
-    // ForeverCore's DatabaseWorkerPool::EscapeString (the first round's registry escaped its own names with it); the pool's
-    // names, stamps and states hold neither a quote nor a backslash, so it has nothing to do.
-    void EscapeString(std::string& /*text*/) {}
+    // ForeverCore's DatabaseWorkerPool::EscapeString (mysql_real_escape_string): a quote, a double quote, a backslash, a newline,
+    // a carriage return, a NUL and ^Z each get a backslash, so a value is a literal and never SQL. The reads and writes below parse
+    // a literal strictly (ParseLiteral), so a caller that does not escape its text gets no answer, like a syntax error.
+    void EscapeString(std::string& text)
+    {
+        std::string out;
+        for (char const c : text)
+        {
+            switch (c)
+            {
+                case '\'': out += "\\'"; break;
+                case '"': out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\0': out += "\\0"; break;
+                case '\x1a': out += "\\Z"; break;
+                default: out += c;
+            }
+        }
+        text = out;
+    }
 
     bool DirectExecute(char const* text)
     {
@@ -340,6 +375,32 @@ private:
             }
         }
         return parts;
+    }
+
+    // One SQL string literal at the start of `text` ('...' with backslash escapes): its value, and what follows the closing quote.
+    // False when it is not a literal or never closes.
+    static bool ParseLiteral(std::string const& text, std::string& value, std::string& rest)
+    {
+        value.clear();
+        if (text.empty() || text[0] != '\'')
+            return false;
+        for (std::size_t at = 1; at < text.size(); ++at)
+        {
+            char const c = text[at];
+            if (c == '\\' && at + 1 < text.size())
+            {
+                char const next = text[++at];
+                value += next == 'n' ? '\n' : next == 'r' ? '\r' : next == '0' ? '\0' : next == 'Z' ? '\x1a' : next;
+                continue;
+            }
+            if (c == '\'')
+            {
+                rest = text.substr(at + 1);
+                return true;
+            }
+            value += c;
+        }
+        return false;
     }
 
     // The first quoted value of an INSERT: the registry's own row key is its first column.

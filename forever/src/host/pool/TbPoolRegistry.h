@@ -51,6 +51,9 @@ struct Character
     std::int64_t lastLogout = 0;
 };
 
+// The spec's cap: at most 10 characters per pool account.
+constexpr std::uint32_t kCharactersPerAccount = 10;
+
 // All account and character rows as the database holds them, with no trust filter: the reconciliation's read.
 struct Rows
 {
@@ -72,21 +75,46 @@ std::uint32_t CreatePerMinute();
 std::uint32_t MaxCharacters();
 
 // The rows that are usable: ready rows whose account still is the pool's (the stamp, name and id agree), and the ready
-// characters of those accounts. Read on first use.
+// characters of those accounts. Read on first use, and again while a row's account could not be checked (the auth database gave
+// no answer: such a row is neither used nor marked stale). A creation never trusts this list for an account: VerifyAccount.
 std::vector<Account> const& Accounts();
 std::vector<Character> const& Characters();
 
 bool AccountRegistered(std::uint32_t accountId);
 std::uint32_t CharactersOnAccount(std::uint32_t accountId);
-// The first account with room for another character (< 10 of the spec's cap), or 0.
+// The first account with room for another character (< 10 of the spec's cap, by the database's own count), or 0.
 std::uint32_t AccountWithRoom();
 
 // `TBPOOL<nnnn>`: one past the highest number any row holds (0001 when there is none), so a stale or half-made name is
 // never reused.
 std::string NextAccountName();
 
-// How many characters the pool holds: ready characters plus rows whose character is still being created. The cap counts both.
+// The number the cap counts, from the database (see the definition): the characters present on the pool's accounts, plus every
+// non-ready character row whose character is not there. kPoolCountUnknown = the characters database did not answer; a caller
+// refuses on it and never treats it as zero.
+constexpr std::uint32_t kPoolCountUnknown = 0xffffffffu;
 std::uint32_t PoolCharacters();
+
+// How many account rows the registry holds, in any state (the cap bounds the number of pool accounts too).
+std::uint32_t PoolAccountRows();
+
+// The characters the database holds on one account, now. False = no answer.
+bool CharactersOnAccountNow(std::uint32_t accountId, std::uint32_t& count);
+
+// A failed pool account that is proven the pool's and has nothing on it (no ready or claimed row, none in the database): a
+// creation uses it before it makes another account. False when there is none.
+bool FindReusableAccount(Account& out);
+
+// The account a character is about to go on, re-read from the database (the registry row and the account manager), never from
+// the cached list: Trusted only when the row names this id, is not stale, the id still answers the row's pool username, that
+// name still resolves to the id, and the account carries the row's stamp. `why` says what failed.
+world::PoolAccountCheck VerifyAccount(std::uint32_t accountId, std::string const& username, std::string& why);
+
+// Drops an account (and its characters) from the cached usable lists, after a verification that failed.
+void ForgetAccount(std::uint32_t accountId);
+
+// TortoiseBots.Pool.Enable as last read, without the schema check (a running job asks it every tick).
+bool KeyOn();
 
 // The database's rows, no trust filter; and the next Accounts()/Characters()/ReadRows() re-reads everything.
 Rows ReadRows();

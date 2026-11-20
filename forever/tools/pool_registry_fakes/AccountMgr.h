@@ -33,6 +33,9 @@ struct FakeAccount
 
 inline std::vector<FakeAccount> fakeAccounts;
 inline uint32 fakeNextAccountId = 1;
+// The auth database does not answer: every read below answers "nothing there", exactly what the core's AccountMgr says for an
+// account that does not exist (its readers return false for both).
+inline bool fakeAuthDown = false;
 
 inline std::string FakeUpper(std::string text)
 {
@@ -80,6 +83,8 @@ public:
 
     static uint32 GetId(std::string_view username)
     {
+        if (fakeAuthDown)
+            return 0;
         std::string const upper = FakeUpper(std::string(username));
         for (FakeAccount const& account : fakeAccounts)
             if (account.name == upper)
@@ -89,6 +94,8 @@ public:
 
     static bool GetName(uint32 accountId, std::string& name)
     {
+        if (fakeAuthDown)
+            return false;
         for (FakeAccount const& account : fakeAccounts)
             if (account.id == accountId)
             {
@@ -100,6 +107,8 @@ public:
 
     static bool GetEmail(uint32 accountId, std::string& email)
     {
+        if (fakeAuthDown)
+            return false;
         for (FakeAccount const& account : fakeAccounts)
             if (account.id == accountId)
             {

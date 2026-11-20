@@ -175,6 +175,27 @@ inline bool PoolAccountCharactersCompat(std::uint32_t accountId, std::vector<Poo
     return out.size() == count;
 }
 
+// How many characters the database holds on any of these accounts (the pool's cap counts what is there, not what a row says).
+// false = the database did not answer.
+inline bool PoolCharactersOnAccountsCompat(std::set<std::uint32_t> const& accountIds, std::uint64_t& count)
+{
+    count = 0;
+    if (accountIds.empty())
+        return true;
+    std::string list;
+    for (std::uint32_t const id : accountIds)
+        list += (list.empty() ? "" : ",") + std::to_string(id);
+    return PoolCharacterCountCompat("`account` IN (" + list + ")", count);
+}
+
+// The core's own per-account count of a new character (CHAR_SEL_SUM_CHARS: not deleted), for the realm's character count.
+// false = the database did not answer.
+inline bool PoolRealmCharacterCountCompat(std::uint32_t accountId, std::uint64_t& count)
+{
+    count = 0;
+    return PoolCharacterCountCompat("`account` = " + std::to_string(accountId) + " AND `deleteDate` IS NULL", count);
+}
+
 // One synchronous write: the caller has checked the table's columns just before it (TbPoolRegistry's Writable), and only a
 // statement that names a pool table is let through. Anything else is refused and logged, never sent.
 inline void PoolCharacterExecuteCompat(std::string const& sql)

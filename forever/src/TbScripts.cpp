@@ -283,6 +283,13 @@ public:
 
     std::span<ChatCommandBuilder const> GetCommands() const override
     {
+        // `create` makes accounts and `prune confirm` deletes them (and their characters): the permissions the core asks for
+        // `.account create` and `.account delete`, not the lowest GM one. The dry run of `prune` stays at the GM level.
+        static ChatCommandTable poolTable =
+        {
+            { "create", HandlePoolCreate, rbac::RBAC_PERM_COMMAND_ACCOUNT_CREATE, Console::Yes },
+            { "prune",  HandlePoolPrune,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+        };
         static ChatCommandTable tbTable =
         {
             { "create", HandleCreate, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -339,7 +346,7 @@ public:
             { "pet",      TortoiseBots::p11::HandlePet,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P11: `.tb pet <bot> give|call|dismiss|show|order ...` (host/TbPet.cpp)
             { "commander", TortoiseBots::cmd::HandleCommander, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P1: `.tb commander status [<commander>]`
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // W1: `.tb free <bot> on|off`
-            { "pool",   HandlePool,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // W0: `.tb pool create <n>`, `.tb pool prune [confirm]`
+            { "pool",   poolTable },   // W0: `.tb pool create <n>`, `.tb pool prune [confirm]`
         };
         static ChatCommandTable commandTable =
         {
@@ -415,43 +422,44 @@ public:
         return true;
     }
 
-    // `.tb pool create <n>` (W0): n level-1 pool characters, one at a time at TortoiseBots.Pool.CreatePerMinute per
-    // minute. `.tb pool prune [confirm]`: the failed rows of stopped creations, listed (a dry run) unless `confirm`
-    // re-verifies and removes them. The scheduler's words (start, stop, status) are round W0-B's.
-    static bool HandlePool(ChatHandler* handler, std::string action, Optional<std::string> argument)
+    // `.tb pool prune [confirm]` (W0): the failed rows of stopped creations, listed (a dry run) unless `confirm` re-verifies and
+    // removes them. A dry run needs the GM permission of the table; `confirm` deletes accounts and their characters, so it needs
+    // the permission of `.account delete` (the console has every permission). The scheduler's words (start, stop, status) are
+    // round W0-B's.
+    static bool HandlePoolPrune(ChatHandler* handler, Optional<std::string> argument)
     {
-        std::string const what = Lower(action);
-        if (what == "prune")
+        bool confirm = false;
+        if (argument)
         {
-            bool confirm = false;
-            if (argument)
-            {
-                if (Lower(*argument) != "confirm")
-                    return Fail(handler, "usage: `.tb pool prune` (a dry run) or `.tb pool prune confirm`.");
-                confirm = true;
-            }
-            TortoiseBots::pool::PruneReport const report = TortoiseBots::pool::Prune(confirm);
-            std::size_t const shown = report.lines.size() < 20 ? report.lines.size() : std::size_t(20);
-            for (std::size_t i = 0; i < shown; ++i)
-                handler->PSendSysMessage("TortoiseBots: %s", report.lines[i].c_str());
-            if (report.lines.size() > shown)
-                handler->PSendSysMessage("TortoiseBots: ... and %u more line(s).", uint32(report.lines.size() - shown));
-            if (!report.enabled)
-            {
-                handler->SetSentErrorMessage(true);
-                return false;
-            }
-            if (!report.applied)
-                handler->PSendSysMessage("TortoiseBots: prune dry run: %u account(s), %u character(s) and %u row(s) would be removed; run `.tb pool prune confirm` to remove them.",
-                    report.accounts, report.characters, report.rows);
-            return true;
+            if (Lower(*argument) != "confirm")
+                return Fail(handler, "usage: `.tb pool prune` (a dry run) or `.tb pool prune confirm`.");
+            if (!handler->HasPermission(rbac::RBAC_PERM_COMMAND_ACCOUNT_DELETE))
+                return Fail(handler, "`.tb pool prune confirm` deletes accounts: it needs the permission of `.account delete`. `.tb pool prune` alone is the dry run.");
+            confirm = true;
         }
-        if (what != "create")
-            return Fail(handler, "usage: `.tb pool create <n>` or `.tb pool prune [confirm]`.");
-        if (!argument)
-            return Fail(handler, "usage: `.tb pool create <n>`.");
+        TortoiseBots::pool::PruneReport const report = TortoiseBots::pool::Prune(confirm);
+        std::size_t const shown = report.lines.size() < 20 ? report.lines.size() : std::size_t(20);
+        for (std::size_t i = 0; i < shown; ++i)
+            handler->PSendSysMessage("TortoiseBots: %s", report.lines[i].c_str());
+        if (report.lines.size() > shown)
+            handler->PSendSysMessage("TortoiseBots: ... and %u more line(s).", uint32(report.lines.size() - shown));
+        if (!report.enabled)
+        {
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+        if (!report.applied)
+            handler->PSendSysMessage("TortoiseBots: prune dry run: %u account(s), %u character(s) and %u row(s) would be removed; run `.tb pool prune confirm` to remove them.",
+                report.accounts, report.characters, report.rows);
+        return true;
+    }
+
+    // `.tb pool create <n>` (W0): n level-1 pool characters, one at a time at TortoiseBots.Pool.CreatePerMinute per minute. It makes
+    // accounts, so the table row asks the permission of `.account create`.
+    static bool HandlePoolCreate(ChatHandler* handler, std::string argument)
+    {
         std::uint32_t count = 0;
-        for (char const c : *argument)
+        for (char const c : argument)
         {
             if (c < '0' || c > '9' || count > 99999)
                 return Fail(handler, "usage: `.tb pool create <n>`.");

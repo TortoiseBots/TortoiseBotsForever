@@ -87,7 +87,9 @@ struct State
     std::uint32_t serial = 0;                  // the composition sequence: the pool's character count, continued across restarts
     std::uint32_t nextAccount = 0;             // 0 = one past the highest registered number
     std::uint32_t nameTries = 0;
-    std::uint32_t poolCharacters = 0;          // ready + claimed characters when the job started, then +1 per character it makes
+    std::uint32_t cap = 0;                     // TortoiseBots.Pool.MaxCharacters as it was when the job started: a reload never changes a running job
+    std::uint32_t jobAccountId = 0;            // the account this job is filling (a reload of the registry's cache must not make it open another)
+    std::string jobAccountName;
     Pending pending;
     std::string stop;
 };
@@ -159,15 +161,48 @@ bool AccountCarriesStamp(std::uint32_t accountId, std::string const& username, s
     return AccountMgr::GetEmail(accountId, email) && world::NormalizePoolAccountName(email) == world::NormalizePoolAccountName(stamp);
 }
 
-// The account this character goes on: one of the registry's with room, else a claim and `AccountMgr::CreateAccount`. Empty `id`
-// means Step::Retry or Step::Failed, which `why` then explains.
+// The account this character goes on, in this order: the account this job is already filling while the database says it has room;
+// a registry account with room; a failed pool account with nothing on it (proven the pool's); and only then a new one, never
+// beyond what the cap's characters need. Empty `id` means Step::Retry or Step::Failed, which `s.stop` then explains. The caller
+// verifies the answer against the database before any character goes on it (VerifyAccount): nothing here is trusted by itself.
 ChosenAccount AccountFor(State& s, Step& step)
 {
+    auto const chosen = [&s](std::uint32_t id, std::string const& username)
+    {
+        s.jobAccountId = id;
+        s.jobAccountName = username;
+        return ChosenAccount{ id, username };
+    };
+
+    if (s.jobAccountId)
+    {
+        std::uint32_t present = 0;
+        if (CharactersOnAccountNow(s.jobAccountId, present) && world::PoolHasRoomForCharacter(present, kCharactersPerAccount))
+            return ChosenAccount{ s.jobAccountId, s.jobAccountName };
+        s.jobAccountId = 0;
+        s.jobAccountName.clear();
+    }
     if (std::uint32_t const room = AccountWithRoom())
     {
-        for (Account const& account : Accounts())
+        std::vector<Account> const accounts = Accounts();
+        for (Account const& account : accounts)
             if (account.id == room)
-                return ChosenAccount{ account.id, account.username };
+                return chosen(account.id, account.username);
+    }
+    Account reusable;
+    if (FindReusableAccount(reusable))
+    {
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool account {} (#{}) is empty and proven the pool's: it is used again", reusable.username, reusable.id);
+        return chosen(reusable.id, reusable.username);
+    }
+    std::uint32_t const accountLimit = world::MaxPoolAccounts(s.cap, kCharactersPerAccount);
+    std::uint32_t const accountRows = PoolAccountRows();
+    if (accountRows >= accountLimit)
+    {
+        step = Step::Failed;
+        s.stop = Trinity::StringFormat("the pool already has {} account row(s), the most its cap of {} character(s) needs ({}): no account is added (`.tb pool prune` removes failed ones)",
+            accountRows, s.cap, accountLimit);
+        return {};
     }
     for (std::uint32_t attempt = 0; attempt < kAccountNameTries; ++attempt)
     {
@@ -216,7 +251,7 @@ ChosenAccount AccountFor(State& s, Step& step)
                 return {};
             }
             TC_LOG_INFO("tortoisebots", "TortoiseBots: pool account {} (#{}) created", username, accountId);
-            return ChosenAccount{ accountId, username };
+            return chosen(accountId, username);
         }
 
         // Not OK. The account may still be ours (a write that landed but answered an error, or a retry after a crash): the
@@ -234,7 +269,7 @@ ChosenAccount AccountFor(State& s, Step& step)
                     return {};
                 }
                 TC_LOG_INFO("tortoisebots", "TortoiseBots: pool account {} (#{}) adopted (its creation had already landed)", username, accountId);
-                return ChosenAccount{ accountId, username };
+                return chosen(accountId, username);
             }
         }
 
@@ -296,17 +331,23 @@ bool MarkCharacter(Character claim, world::PoolRowState state)
 
 Step MakeOne(State& s)
 {
-    std::uint32_t const cap = MaxCharacters();
-    if (s.poolCharacters >= cap)
+    std::uint32_t const present = PoolCharacters();       // a database count, every tick: never a list's size
+    if (present == kPoolCountUnknown)
     {
-        s.stop = Trinity::StringFormat("the pool's cap of {} character(s) is reached (TortoiseBots.Pool.MaxCharacters)", cap);
+        s.stop = "the characters database did not answer how many characters the pool holds";
+        return Step::Failed;
+    }
+    if (present >= s.cap)
+    {
+        s.stop = Trinity::StringFormat("the pool's cap of {} character(s) is reached (TortoiseBots.Pool.MaxCharacters)", s.cap);
         return Step::Failed;
     }
 
     world::PoolComposition const composition = world::CompositionAt(s.serial, urand(0, 0xffff));
     std::uint8_t const gender = world::GenderAt(urand(0, 1));
     std::string const name = PickBotCharacterName(composition.race, composition.klass, gender);
-    if (name.empty())
+    // The name is settled before any account is made: the core's own name rules, then the characters table.
+    if (name.empty() || !CheckPlayerNameCompat(name))
     {
         // The name service already tried its pools and the fallback: one more tick, then the job stops rather than spin.
         if (++s.nameTries >= 5)
@@ -334,15 +375,39 @@ Step MakeOne(State& s)
     }
     s.nameTries = 0;
 
-    Step step = Step::Made;
-    ChosenAccount const chosen = AccountFor(s, step);
-    if (!chosen.id)
-        return step;
-
-    if (exists && knownAccount != chosen.id)
+    ChosenAccount chosen;
+    if (exists)
     {
-        // Somebody else has the name: never touched, and the job stops rather than rename in a loop.
-        s.stop = name + " already exists on another account";
+        // The name is a character of the database. It can only be the claim a crash left on one of the pool's own registered
+        // accounts; on any other account it is somebody else's, and the job stops before it makes an account for it.
+        std::vector<Account> const accounts = Accounts();
+        for (Account const& account : accounts)
+            if (account.id == knownAccount)
+                chosen = ChosenAccount{ account.id, account.username };
+        if (!chosen.id)
+        {
+            s.stop = name + " already exists on another account";
+            return Step::Failed;
+        }
+    }
+    else
+    {
+        Step step = Step::Made;
+        chosen = AccountFor(s, step);
+        if (!chosen.id)
+            return step;
+    }
+
+    // Before EVERY character: the account is re-verified by database reads (the registry row and the account manager), never
+    // by the cached list. An account that was renamed, deleted or reused since it was listed gets no character.
+    std::string why;
+    if (VerifyAccount(chosen.id, chosen.username, why) != world::PoolAccountCheck::Trusted)
+    {
+        ForgetAccount(chosen.id);
+        s.jobAccountId = 0;
+        s.jobAccountName.clear();
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account {} (#{}) is no longer the pool's ({}): no character is made on it", chosen.username, chosen.id, why);
+        s.stop = Trinity::StringFormat("pool account {} (#{}) is no longer the pool's ({}): no character was made on it", chosen.username, chosen.id, why);
         return Step::Failed;
     }
 
@@ -584,6 +649,11 @@ CreateStart StartCreate(std::uint32_t count)
 
     std::uint32_t const cap = MaxCharacters();
     std::uint32_t const present = PoolCharacters();
+    if (present == kPoolCountUnknown)
+    {
+        start.message = "the characters database did not answer how many characters the pool holds: nothing was created";
+        return start;
+    }
     std::uint32_t const allowed = world::AllowedPoolCharacters(count, present, cap);
     if (!allowed)
     {
@@ -602,7 +672,9 @@ CreateStart StartCreate(std::uint32_t count)
     s.nextMs = 0;
     s.serial = std::uint32_t(Characters().size());
     s.nextAccount = 0;
-    s.poolCharacters = present;
+    s.cap = cap;                      // the job keeps the cap (and the rate above) it started with
+    s.jobAccountId = 0;
+    s.jobAccountName.clear();
     start.started = true;
     if (count != asked)
         start.message = Trinity::StringFormat("the pool holds {} of its cap of {} character(s): creating the {} that fit (of {} asked), at {} per minute", present, cap, count, asked, rate);
@@ -615,6 +687,11 @@ CreateStart StartCreate(std::uint32_t count)
 bool Creating()
 {
     return Get().remaining != 0;
+}
+
+std::string StopReason()
+{
+    return Get().stop;
 }
 
 namespace
@@ -871,8 +948,6 @@ bool ConfirmPending(State& s, std::uint32_t diff)
         if (FindCharacterRow(p.name, claim))
             MarkCharacter(claim, world::PoolRowState::Stale);
         p.active = false;
-        if (s.poolCharacters)
-            --s.poolCharacters;                  // the claim stops counting: it is not a character of the pool
         Finish(s, p.name + " was created on another account (#" + std::to_string(owner) + ")");
         return true;
     }
@@ -885,8 +960,6 @@ bool ConfirmPending(State& s, std::uint32_t diff)
         if (FindCharacterRow(p.name, claim))
             MarkCharacter(claim, world::PoolRowState::Failed);
         p.active = false;
-        if (s.poolCharacters)
-            --s.poolCharacters;                  // a failed claim is not a character of the pool
         Finish(s, Trinity::StringFormat("{} did not reach the characters database within {} s; its row is failed and kept for `.tb pool prune`",
             p.name, kConfirmTimeoutMs / 1000));
         return true;
@@ -901,6 +974,14 @@ void CreateUpdate(std::uint32_t diff)
     State& s = Get();
     if (!s.remaining)
         return;
+    if (!KeyOn())
+    {
+        // `.reload config` turned the pool off while the job ran: it stops here. A queued character's row stays `creating`; the
+        // reconciliation finishes or marks it at the next start with the pool on.
+        s.pending.active = false;
+        Finish(s, "the pool was turned off (TortoiseBots.Pool.Enable = 0) while the job ran");
+        return;
+    }
     if (ConfirmPending(s, diff))
         return;
     if (s.nextMs > diff)
@@ -913,13 +994,11 @@ void CreateUpdate(std::uint32_t diff)
     {
         case Step::Made:
             ++s.created;
-            ++s.poolCharacters;
             if (--s.remaining == 0)
                 Finish(s, "the request is complete");
             break;
         case Step::Queued:
-            ++s.poolCharacters;      // the claim counts toward the cap while the database is read back
-            break;
+            break;       // the claim row counts toward the cap while the database is read back
         case Step::Retry:
             break;
         case Step::Failed:
@@ -959,6 +1038,11 @@ void CreateUpdate(std::uint32_t /*diff*/) {}
 bool Creating()
 {
     return false;
+}
+
+std::string StopReason()
+{
+    return std::string();
 }
 
 } // namespace pool

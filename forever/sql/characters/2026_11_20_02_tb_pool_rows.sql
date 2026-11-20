@@ -14,83 +14,103 @@
 -- touched again (their accounts and characters stay exactly as they are). A row whose character no longer exists is removed from
 -- the character table (a registry row, never a game character).
 --
--- Idempotent: every step asks information_schema first; a second run changes nothing. Apply on the characters database:
+-- Idempotent: every step asks information_schema first, with the PREPARE pattern of the repository's other migrations (no stored
+-- procedure and no DELIMITER: the updater has no support for either); a second run changes nothing. What a step does only
+-- because a column was missing (the `stale` marks, the name back-fill) is decided once, into a variable, before the ALTER that
+-- adds the column. Apply on the characters database:
 --   docker exec -i forever-db mysql -utrinity -p"$(cat ~/forever-run/.db_pass)" characters < forever/sql/characters/2026_11_20_02_tb_pool_rows.sql
 
-DROP PROCEDURE IF EXISTS `tb_pool_upgrade_rows`;
+-- The current shape of both tables on a database that has neither (the same text as the module's own statements).
+CREATE TABLE IF NOT EXISTS `tb_pool_account` (
+  `username` varchar(16) NOT NULL,
+  `account_id` int unsigned DEFAULT NULL,
+  `stamp` char(16) NOT NULL DEFAULT '',
+  `state` varchar(8) NOT NULL DEFAULT 'creating',
+  `created` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`username`),
+  UNIQUE KEY `account_id` (`account_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-DELIMITER //
+CREATE TABLE IF NOT EXISTS `tb_pool_character` (
+  `name` varchar(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `guid` bigint unsigned DEFAULT NULL,
+  `account_id` int unsigned NOT NULL,
+  `race` tinyint unsigned NOT NULL,
+  `class` tinyint unsigned NOT NULL,
+  `gender` tinyint unsigned NOT NULL,
+  `state` varchar(8) NOT NULL DEFAULT 'creating',
+  `created` bigint NOT NULL DEFAULT '0',
+  `last_login` bigint NOT NULL DEFAULT '0',
+  `last_logout` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`name`),
+  UNIQUE KEY `guid` (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE PROCEDURE `tb_pool_upgrade_rows`()
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_account') THEN
-        CREATE TABLE `tb_pool_account` (
-          `username` varchar(16) NOT NULL,
-          `account_id` int unsigned DEFAULT NULL,
-          `stamp` char(16) NOT NULL DEFAULT '',
-          `state` varchar(8) NOT NULL DEFAULT 'creating',
-          `created` bigint NOT NULL DEFAULT '0',
-          PRIMARY KEY (`username`),
-          UNIQUE KEY `account_id` (`account_id`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-    ELSE
-        IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
-                       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_account' AND COLUMN_NAME = 'stamp') THEN
-            ALTER TABLE `tb_pool_account`
-                ADD COLUMN `stamp` char(16) NOT NULL DEFAULT '' AFTER `account_id`,
-                ADD COLUMN `state` varchar(8) NOT NULL DEFAULT 'creating' AFTER `stamp`;
-            UPDATE `tb_pool_account` SET `state` = 'stale' WHERE `stamp` = '';
-        END IF;
-        IF EXISTS (SELECT 1 FROM information_schema.STATISTICS
-                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_account'
-                     AND INDEX_NAME = 'PRIMARY' AND COLUMN_NAME = 'account_id') THEN
-            ALTER TABLE `tb_pool_account`
-                DROP PRIMARY KEY,
-                MODIFY `account_id` int unsigned DEFAULT NULL,
-                ADD PRIMARY KEY (`username`),
-                ADD UNIQUE KEY `account_id` (`account_id`);
-        END IF;
-    END IF;
+-- What the first round's tables lack, asked once, before anything changes (a later step must not re-ask a question an
+-- earlier step of this file has already changed the answer to).
+SET @tb_acct_old := (SELECT COUNT(*) = 0 FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_account' AND COLUMN_NAME = 'stamp');
+SET @tb_acct_pk := (SELECT COUNT(*) > 0 FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_account' AND INDEX_NAME = 'PRIMARY' AND COLUMN_NAME = 'account_id');
+SET @tb_char_old := (SELECT COUNT(*) = 0 FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_character' AND COLUMN_NAME = 'name');
+SET @tb_char_pk := (SELECT COUNT(*) > 0 FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_character' AND INDEX_NAME = 'PRIMARY' AND COLUMN_NAME = 'guid');
 
-    IF NOT EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_character') THEN
-        CREATE TABLE `tb_pool_character` (
-          `name` varchar(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
-          `guid` bigint unsigned DEFAULT NULL,
-          `account_id` int unsigned NOT NULL,
-          `race` tinyint unsigned NOT NULL,
-          `class` tinyint unsigned NOT NULL,
-          `gender` tinyint unsigned NOT NULL,
-          `state` varchar(8) NOT NULL DEFAULT 'creating',
-          `created` bigint NOT NULL DEFAULT '0',
-          `last_login` bigint NOT NULL DEFAULT '0',
-          `last_logout` bigint NOT NULL DEFAULT '0',
-          PRIMARY KEY (`name`),
-          UNIQUE KEY `guid` (`guid`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-    ELSE
-        IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
-                       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_character' AND COLUMN_NAME = 'name') THEN
-            ALTER TABLE `tb_pool_character`
-                ADD COLUMN `name` varchar(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '' AFTER `guid`,
-                ADD COLUMN `state` varchar(8) NOT NULL DEFAULT 'creating' AFTER `gender`;
-            UPDATE `tb_pool_character` c JOIN `characters` ch ON ch.`guid` = c.`guid` SET c.`name` = ch.`name`;
-            DELETE c FROM `tb_pool_character` c LEFT JOIN `characters` ch ON ch.`guid` = c.`guid` WHERE ch.`guid` IS NULL;
-            UPDATE `tb_pool_character` SET `state` = 'stale';
-        END IF;
-        IF EXISTS (SELECT 1 FROM information_schema.STATISTICS
-                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tb_pool_character'
-                     AND INDEX_NAME = 'PRIMARY' AND COLUMN_NAME = 'guid') THEN
-            ALTER TABLE `tb_pool_character`
-                DROP PRIMARY KEY,
-                MODIFY `guid` bigint unsigned DEFAULT NULL,
-                ADD PRIMARY KEY (`name`),
-                ADD UNIQUE KEY `guid` (`guid`);
-        END IF;
-    END IF;
-END //
+-- tb_pool_account: the stamp and the state.
+SET @s := IF(@tb_acct_old,
+  'ALTER TABLE `tb_pool_account` ADD COLUMN `stamp` char(16) NOT NULL DEFAULT '''' AFTER `account_id`, ADD COLUMN `state` varchar(8) NOT NULL DEFAULT ''creating'' AFTER `stamp`',
+  'DO 0');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-DELIMITER ;
+-- Rows of the old shape carry no stamp: they are stale.
+SET @s := IF(@tb_acct_old, 'UPDATE `tb_pool_account` SET `state` = ''stale'' WHERE `stamp` = ''''', 'DO 0');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-CALL `tb_pool_upgrade_rows`();
+-- tb_pool_account: keyed by the username, the id nullable and unique.
+SET @s := IF(@tb_acct_pk,
+  'ALTER TABLE `tb_pool_account` DROP PRIMARY KEY, MODIFY `account_id` int unsigned DEFAULT NULL, ADD PRIMARY KEY (`username`), ADD UNIQUE KEY `account_id` (`account_id`)',
+  'DO 0');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-DROP PROCEDURE `tb_pool_upgrade_rows`;
+-- tb_pool_character: the name (the pool's reservation) and the state.
+SET @s := IF(@tb_char_old,
+  'ALTER TABLE `tb_pool_character` ADD COLUMN `name` varchar(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '''' AFTER `guid`, ADD COLUMN `state` varchar(8) NOT NULL DEFAULT ''creating'' AFTER `gender`',
+  'DO 0');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Names come from the game characters; a row whose character no longer exists is a registry row and is removed; the rest are stale.
+SET @s := IF(@tb_char_old,
+  'UPDATE `tb_pool_character` c JOIN `characters` ch ON ch.`guid` = c.`guid` SET c.`name` = ch.`name`',
+  'DO 0');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @s := IF(@tb_char_old,
+  'DELETE c FROM `tb_pool_character` c LEFT JOIN `characters` ch ON ch.`guid` = c.`guid` WHERE ch.`guid` IS NULL',
+  'DO 0');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @s := IF(@tb_char_old, 'UPDATE `tb_pool_character` SET `state` = ''stale''', 'DO 0');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- tb_pool_character: keyed by the name, the guid nullable and unique.
+SET @s := IF(@tb_char_pk,
+  'ALTER TABLE `tb_pool_character` DROP PRIMARY KEY, MODIFY `guid` bigint unsigned DEFAULT NULL, ADD PRIMARY KEY (`name`), ADD UNIQUE KEY `guid` (`guid`)',
+  'DO 0');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
