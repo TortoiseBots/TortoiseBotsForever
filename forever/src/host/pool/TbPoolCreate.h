@@ -5,9 +5,11 @@
 //
 // A creation is a two-row claim written before each irreversible step (TbPoolRegistry): the account row `creating` before
 // `AccountMgr::CreateAccount`, the character row `creating` before `BotMgr::CreateCharacter`, and each row becomes `ready`
-// only when the thing it names exists. A failure or a crash between two steps therefore leaves a row the reconciliation
-// (Reconcile, run at module start and before every create) can finish, or remove - and it removes only an account with the
-// pool's name prefix whose creation stamp is the row's, never anything else.
+// only when the thing it names is confirmed. A character is confirmed by reading the core's own characters table back on a
+// later tick, never when the saves are queued and never from the character cache. A stopped creation therefore either
+// finishes (a database read shows what was made) or is marked `failed` with a log line: the reconciliation deletes nothing,
+// ever. Removing a failed row or its account is `.tb pool prune`, an explicit GM command that is a dry run unless it is
+// given `confirm` and that re-verifies every account against the database first.
 //
 // Each character: the composition policy's race and class, a name from runtime/BotNameService.cpp, an account from the registry
 // with room (`TBPOOL0001` ...: created through `AccountMgr::CreateAccount` with a random password and the row's stamp as its
@@ -18,6 +20,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -30,13 +33,32 @@ struct CreateStart
     std::string message;     // the refusal (started = false) or what is now running
 };
 
-// Finishes or removes the creations that stopped halfway: rows in state `creating`. Idempotent, and a no-op without them.
-// Called at module start (TbScripts.cpp, OnWorldInitialized) and by StartCreate before a job.
+// Finishes or marks the creations that stopped halfway: rows in state `creating`. A row whose account or character the
+// characters database proves to exist becomes ready; one it proves was never made becomes `failed` with a log line; one the
+// database does not answer for stays as it is. Nothing is deleted. Idempotent, and a no-op without such rows. Called at
+// module start (TbScripts.cpp, OnWorldInitialized) and by StartCreate before a job.
 void Reconcile();
 
 // Starts a job of `count` characters, bounded by TortoiseBots.Pool.MaxCharacters. A second request while one runs is refused
 // (the message says how many are left). The pool at or over its cap refuses with the size and the key.
 CreateStart StartCreate(std::uint32_t count);
+
+struct PruneReport
+{
+    bool enabled = false;                 // false: the pool is off, and `lines` says why
+    bool applied = false;                 // true only for `confirm`
+    std::uint32_t accounts = 0;           // failed pool accounts that would go (or went)
+    std::uint32_t characters = 0;         // characters of those accounts in the characters database
+    std::uint32_t rows = 0;               // failed rows that would go (or went) on their own
+    std::vector<std::string> lines;       // one per failed row: what would happen, or the fact that kept it
+};
+
+// `.tb pool prune` (a dry run: only lists) and `.tb pool prune confirm`: re-reads every failed row from the database and
+// removes only what it proves - an account whose username carries the pool prefix, whose row still carries the pool's
+// creation stamp, with nothing ready and with every character on it named by a pool character row of that account (and
+// none online), or a failed character row whose account is live and whose name the database says does not exist. Anything
+// else is listed with the reason and kept.
+PruneReport Prune(bool confirm);
 
 // One world tick (TbScripts.cpp, right after BotMgr::Update): makes at most one character, when the rate's interval has passed.
 void CreateUpdate(std::uint32_t diff);

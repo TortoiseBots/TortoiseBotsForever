@@ -49,11 +49,32 @@ constexpr std::uint32_t kHighestAccount = 9999;
 // How many names one tick may skip when the auth database already has an account of them (somebody else's, never touched).
 constexpr std::uint32_t kAccountNameTries = 64;
 
+// A queued creation is confirmed by reading the core's characters table back: every kConfirmCheckMs, and no longer than
+// kConfirmTimeoutMs before the row is marked failed (a commit that never lands is not a creation).
+constexpr std::uint32_t kConfirmCheckMs = 500;
+constexpr std::uint32_t kConfirmTimeoutMs = 30000;
+
 enum class Step
 {
     Made,
+    Queued,     // the core's saves are queued: the row becomes ready when the characters database has it, on a later tick
     Retry,      // this tick's candidate was not usable; the request is not consumed
     Failed,     // the job stops, the reason is in State::stop
+};
+
+// A creation whose cross-database saves were queued and whose characters row has not been read back yet.
+struct Pending
+{
+    bool active = false;
+    std::string name;
+    std::string username;           // the account row's username, for its `ready` write
+    std::uint32_t accountId = 0;
+    std::uint8_t race = 0;
+    std::uint8_t klass = 0;
+    std::uint8_t gender = 0;
+    std::int64_t created = 0;
+    std::uint32_t checkMs = 0;
+    std::uint32_t elapsedMs = 0;
 };
 
 struct State
@@ -67,6 +88,7 @@ struct State
     std::uint32_t nextAccount = 0;             // 0 = one past the highest registered number
     std::uint32_t nameTries = 0;
     std::uint32_t poolCharacters = 0;          // ready + claimed characters when the job started, then +1 per character it makes
+    Pending pending;
     std::string stop;
 };
 
@@ -236,6 +258,42 @@ ChosenAccount AccountFor(State& s, Step& step)
     return {};
 }
 
+// The character cache follows the database, never the other way round: an entry is added only after the characters table
+// answered with the row, so a cache lookup may miss (and in this file a miss never means "absent").
+void PublishCharacter(Character const& character)
+{
+    sCharacterCache->AddCharacterCacheEntry(ObjectGuid(character.guid), character.accountId, character.name, character.gender, character.race,
+        character.klass, 1, false);
+}
+
+// A character the database has on the chosen account: the row becomes ready, the account row follows, and the cache learns
+// of it now.
+bool FinishCharacter(Character claim, std::uint64_t guid, std::string const& username, std::string& why)
+{
+    claim.guid = guid;
+    claim.state = world::PoolRowState::Ready;
+    if (!UpdateCharacter(claim))
+    {
+        why = claim.name + " exists but could not be registered in the pool (see the error line)";
+        return false;
+    }
+    PublishCharacter(claim);
+    Account account;
+    if (FindAccountRow(username, account) && account.state != world::PoolRowState::Ready)
+    {
+        account.state = world::PoolRowState::Ready;
+        UpdateAccount(account);
+    }
+    return true;
+}
+
+// Marks a claim the database proved dead (or that stopped being usable): never deleted, only marked, with one log line.
+bool MarkCharacter(Character claim, world::PoolRowState state)
+{
+    claim.state = state;
+    return UpdateCharacter(claim);
+}
+
 Step MakeOne(State& s)
 {
     std::uint32_t const cap = MaxCharacters();
@@ -260,10 +318,33 @@ Step MakeOne(State& s)
     }
     s.nameTries = 0;
 
+    // The characters database, never the cache: whether the name exists is a fact only the table knows, and a table that
+    // does not answer is not a free name either (a few ticks, then the job stops rather than spin).
+    bool exists = false;
+    std::uint64_t knownGuid = 0;
+    std::uint32_t knownAccount = 0;
+    if (!CharacterOwner(name, exists, knownGuid, knownAccount))
+    {
+        if (++s.nameTries >= 5)
+        {
+            s.stop = "the characters database did not answer whether " + name + " exists";
+            return Step::Failed;
+        }
+        return Step::Retry;
+    }
+    s.nameTries = 0;
+
     Step step = Step::Made;
     ChosenAccount const chosen = AccountFor(s, step);
     if (!chosen.id)
         return step;
+
+    if (exists && knownAccount != chosen.id)
+    {
+        // Somebody else has the name: never touched, and the job stops rather than rename in a loop.
+        s.stop = name + " already exists on another account";
+        return Step::Failed;
+    }
 
     // The character's claim, before the core's creation: a crash after the character exists leaves this row to adopt.
     Character pending;
@@ -280,53 +361,35 @@ Step MakeOne(State& s)
         return Step::Failed;
     }
 
-    ObjectGuid guid = sCharacterCache->GetCharacterGuidByName(name);
-    if (guid.IsEmpty())
+    if (exists)
     {
-        std::string const error = BotMgr::Instance().CreateCharacter(chosen.id, name, composition.race, composition.klass, gender);
-        if (!error.empty())
+        // The database has it on the claim's account (a crash between its saves and its `ready` write): finish the row,
+        // never make the character twice.
+        std::string why;
+        if (!FinishCharacter(pending, knownGuid, chosen.username, why))
         {
-            // The core made no character: drop the pool's row only, and stop (the spec: never retry into a loop).
-            DeleteCharacterRow(name);
-            s.stop = "the core refused to create " + name + ": " + error;
+            s.stop = why;
             return Step::Failed;
         }
-        guid = sCharacterCache->GetCharacterGuidByName(name);
+        ++s.serial;
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} (#{}) adopted: the characters database already held it on account #{}",
+            name, knownGuid, chosen.id);
+        return Step::Made;
     }
-    else if (sCharacterCache->GetCharacterAccountIdByName(name) != chosen.id)
+
+    std::string const error = BotMgr::Instance().CreateCharacter(chosen.id, name, composition.race, composition.klass, gender);
+    if (!error.empty())
     {
+        // The core made no character: drop the pool's row only, and stop (the spec: never retry into a loop).
         DeleteCharacterRow(name);
-        s.stop = name + " already exists on another account";
+        s.stop = "the core refused to create " + name + ": " + error;
         return Step::Failed;
     }
 
-    if (guid.IsEmpty())
-    {
-        // The row stays creating; the reconciliation adopts the character (by name, in the cache) at the next start.
-        s.stop = name + " was created but is not in the character cache";
-        return Step::Failed;
-    }
-
-    Character done = pending;
-    done.guid = guid.GetCounter();
-    done.state = world::PoolRowState::Ready;
-    if (!UpdateCharacter(done))
-    {
-        s.stop = name + " was created but not registered in the pool (see the error line)";
-        return Step::Failed;
-    }
-
-    Account account;
-    if (FindAccountRow(chosen.username, account) && account.state != world::PoolRowState::Ready)
-    {
-        account.state = world::PoolRowState::Ready;
-        UpdateAccount(account);
-    }
-
-    ++s.serial;
-    TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} (#{}) created: race {} class {} gender {} on account #{}",
-        name, done.guid, uint32(composition.race), uint32(composition.klass), uint32(gender), chosen.id);
-    return Step::Made;
+    // Queued, not created: the saves go asynchronously to the character and login databases. The row stays `creating` and
+    // the character cache learns nothing until the characters table answers with the row (ConfirmPending).
+    s.pending = Pending{ true, name, chosen.username, chosen.id, composition.race, composition.klass, gender, pending.created, 0, 0 };
+    return Step::Queued;
 }
 
 } // namespace
@@ -346,8 +409,9 @@ void Reconcile()
         return;
     }
 
-    std::size_t finished = 0, removed = 0, dropped = 0, stale = 0;
-    // 1. The character claims: finish the one that exists on its account, drop the one never made, mark the name somebody else's.
+    std::size_t finished = 0, failed = 0, stale = 0, retained = 0;
+    // 1. The character claims. The characters database decides, and a row is only finished or marked: no account and no
+    //    character is ever deleted here, and a cache miss is not an absence (a creation can only be undone by `.tb pool prune`).
     for (Character const& claim : rows.characters)
     {
         if (claim.state != world::PoolRowState::Creating)
@@ -357,32 +421,50 @@ void Reconcile()
             if (row.id && row.id == claim.accountId)
                 account = &row;
         world::PoolAccountCheck const check = account ? CheckAccount(*account) : world::PoolAccountCheck::NoAccount;
-        ObjectGuid const guid = sCharacterCache->GetCharacterGuidByName(claim.name);
-        bool const found = !guid.IsEmpty();
-        bool const onAccount = found && sCharacterCache->GetCharacterAccountIdByName(claim.name) == claim.accountId;
-        switch (world::DecidePoolCharacter(check, found, onAccount))
+
+        bool found = false;
+        std::uint64_t guid = 0;
+        std::uint32_t owner = 0;
+        world::PoolCharacterPresence presence = world::PoolCharacterPresence::Unanswered;
+        if (CharacterOwner(claim.name, found, guid, owner))
+        {
+            if (!found)
+                presence = world::PoolCharacterPresence::Absent;
+            else
+                presence = owner == claim.accountId ? world::PoolCharacterPresence::OnAccount : world::PoolCharacterPresence::Elsewhere;
+        }
+
+        switch (world::DecidePoolCharacter(check, presence))
         {
             case world::PoolCharacterAction::Finish:
             {
-                Character done = claim;
-                done.guid = guid.GetCounter();
-                done.state = world::PoolRowState::Ready;
-                if (UpdateCharacter(done))
+                std::string why;
+                if (FinishCharacter(claim, guid, account->username, why))
+                {
                     ++finished;
+                    TC_LOG_INFO("tortoisebots", "TortoiseBots: pool reconciliation finished {} (#{}): the characters database holds it on account #{}",
+                        claim.name, guid, claim.accountId);
+                }
+                else
+                    TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: {}", why);
                 break;
             }
-            case world::PoolCharacterAction::DropRow:
-                if (DeleteCharacterRow(claim.name))
-                    ++dropped;
+            case world::PoolCharacterAction::MarkFailed:
+                if (MarkCharacter(claim, world::PoolRowState::Failed))
+                    ++failed;
+                TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: {} was never created (the characters database has no such character); its row is failed and waits for `.tb pool prune`",
+                    claim.name);
                 break;
             case world::PoolCharacterAction::MarkStale:
-            {
-                Character row = claim;
-                row.state = world::PoolRowState::Stale;
-                if (UpdateCharacter(row))
+                if (MarkCharacter(claim, world::PoolRowState::Stale))
                     ++stale;
+                TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: {} is not the pool's ({}); its row is marked stale and nothing is touched",
+                    claim.name, world::PoolAccountCheckText(check));
                 break;
-            }
+            case world::PoolCharacterAction::Retain:
+                ++retained;
+                TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: the characters database did not answer for {}; the claim stays for the next start", claim.name);
+                break;
         }
     }
 
@@ -392,34 +474,54 @@ void Reconcile()
     {
         if (claim.state != world::PoolRowState::Creating)
             continue;
-        world::PoolAccountCheck check = CheckAccount(claim);
-        if (check == world::PoolAccountCheck::NoAccount)
+        if (!claim.id)
         {
-            if (!claim.id)
+            // A crash between CreateAccount and the id write: resolve the name; the stamp says whether it is ours.
+            std::uint32_t const accountId = AccountMgr::GetId(claim.username);
+            if (!accountId)
             {
-                // A crash between CreateAccount and the id write: resolve the name; the stamp says whether it is ours.
-                std::uint32_t const accountId = AccountMgr::GetId(claim.username);
-                if (!accountId)
-                {
-                    // Nothing was created under the claim: drop the row only.
-                    if (DeleteAccountRow(claim.username))
-                        ++dropped;
-                    continue;
-                }
-                claim.id = accountId;
-                check = CheckAccount(claim);
+                // Nothing was created under the claim. The row is marked, never deleted: `.tb pool prune` removes it.
+                claim.state = world::PoolRowState::Failed;
+                if (UpdateAccount(claim))
+                    ++failed;
+                TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: no account was created for {}; its row is failed and waits for `.tb pool prune`",
+                    claim.username);
+                continue;
             }
-            if (check == world::PoolAccountCheck::NoAccount)
+            claim.id = accountId;
+            if (!UpdateAccount(claim))
             {
-                // The account manager did not answer for the id: leave the claim to the next start, never guess.
-                TC_LOG_ERROR("tortoisebots", "TortoiseBots: the pool claim {} (#{}) cannot be checked now; it stays for the next start", claim.username, claim.id);
+                TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: the claim {} could not take its account id; it stays for the next start", claim.username);
                 continue;
             }
         }
+        world::PoolAccountCheck const check = CheckAccount(claim);
+        if (check == world::PoolAccountCheck::NoAccount)
+        {
+            // The account manager did not answer for the id: leave the claim to the next start, never guess.
+            ++retained;
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: the pool claim {} (#{}) cannot be checked now; it stays for the next start", claim.username, claim.id);
+            continue;
+        }
         bool hasReadyCharacter = false;
+        bool hasClaimedCharacter = false;
         for (Character const& row : rows.characters)
-            if (row.accountId == claim.id && row.state == world::PoolRowState::Ready)
+        {
+            if (row.accountId != claim.id)
+                continue;
+            if (row.state == world::PoolRowState::Ready)
                 hasReadyCharacter = true;
+            if (row.state == world::PoolRowState::Creating)
+                hasClaimedCharacter = true;
+        }
+        if (hasClaimedCharacter)
+        {
+            // The character half was not decided (no answer from the characters database): the account waits with it.
+            ++retained;
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: pool account {} (#{}) still has an unresolved character claim; it stays for the next start",
+                claim.username, claim.id);
+            continue;
+        }
 
         switch (world::DecidePoolAccount(check, hasReadyCharacter))
         {
@@ -428,36 +530,27 @@ void Reconcile()
                 if (UpdateAccount(claim))
                     ++finished;
                 break;
-            case world::PoolAccountAction::RemoveAccount:
-                if (AccountMgr::DeleteAccount(claim.id) != AccountOpResult::AOR_OK)
-                {
-                    // Not removed now: the claim stays and the next start tries again (nothing of it is used meanwhile).
-                    TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account {} (#{}) has no character and could not be deleted; the claim stays for the next start",
-                        claim.username, claim.id);
-                    continue;
-                }
-                for (Character const& row : rows.characters)
-                    if (row.accountId == claim.id)
-                        DeleteCharacterRow(row.name);
-                if (DeleteAccountRow(claim.username))
-                    ++removed;
-                break;
-            case world::PoolAccountAction::DropRow:
-                if (DeleteAccountRow(claim.username))
-                    ++dropped;
+            case world::PoolAccountAction::MarkFailed:
+                claim.state = world::PoolRowState::Failed;
+                if (UpdateAccount(claim))
+                    ++failed;
+                TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: pool account {} (#{}) has no ready character; its row is failed and waits for `.tb pool prune`",
+                    claim.username, claim.id);
                 break;
             case world::PoolAccountAction::MarkStale:
                 claim.state = world::PoolRowState::Stale;
                 if (UpdateAccount(claim))
                     ++stale;
+                TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: pool account {} (#{}) is not the pool's ({}); its row is marked stale and the account is never touched",
+                    claim.username, claim.id, world::PoolAccountCheckText(check));
                 break;
         }
     }
 
     Invalidate();
-    if (finished || removed || dropped || stale)
-        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool reconciliation: finished {}, deleted {} pool account(s) with no character, dropped {} claim row(s), marked {} stale",
-            finished, removed, dropped, stale);
+    if (finished || failed || stale || retained)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool reconciliation: {} finished, {} failed (kept for `.tb pool prune`), {} stale, {} left for the next start",
+            finished, failed, stale, retained);
 }
 
 CreateStart StartCreate(std::uint32_t count)
@@ -524,10 +617,291 @@ bool Creating()
     return Get().remaining != 0;
 }
 
+namespace
+{
+// A short listing of character names for the prune's line: the first eight, then the count of the rest.
+std::string ListedNames(std::vector<std::string> const& names)
+{
+    std::size_t const shown = std::min<std::size_t>(names.size(), 8);
+    std::string text;
+    for (std::size_t i = 0; i < shown; ++i)
+    {
+        if (i)
+            text += ", ";
+        text += names[i];
+    }
+    if (names.size() > shown)
+        text += Trinity::StringFormat(" and {} more", names.size() - shown);
+    return text;
+}
+} // namespace
+
+PruneReport Prune(bool confirm)
+{
+    PruneReport report;
+    if (!Enabled())
+    {
+        report.lines.push_back("the pool is off: TortoiseBots.Pool.Enable = 0, or its tables are missing (see the error line)");
+        return report;
+    }
+    report.enabled = true;
+    if (Creating())
+    {
+        // A running job's claim is in flux: prune waits rather than race it.
+        report.lines.push_back("a creation is running: wait for it to finish before pruning");
+        return report;
+    }
+
+    Rows rows = ReadRows();
+    bool const anyFailed = std::any_of(rows.accounts.begin(), rows.accounts.end(), [](Account const& row) { return row.state == world::PoolRowState::Failed; })
+        || std::any_of(rows.characters.begin(), rows.characters.end(), [](Character const& row) { return row.state == world::PoolRowState::Failed; });
+    if (!anyFailed)
+    {
+        report.lines.push_back("no failed pool row: nothing to prune");
+        return report;
+    }
+    report.applied = confirm;
+
+    // 1. The failed account rows: re-verify the account (name, id, stamp), the absence of any ready row, and every
+    //    character the database lists for it. Anything unproven is listed with its reason and kept.
+    for (Account const& row : rows.accounts)
+    {
+        if (row.state != world::PoolRowState::Failed)
+            continue;
+        Account claim = row;
+        std::uint32_t const accountId = claim.id ? claim.id : AccountMgr::GetId(claim.username);
+        std::string const head = claim.username + (accountId ? Trinity::StringFormat(" (#{})", accountId) : std::string());
+        if (!accountId)
+        {
+            // No account answers that name: the row is the only thing left (a character cannot belong to a missing account).
+            report.lines.push_back(head + ": no account exists under that name; " + (confirm ? "the row was removed" : "would remove the row"));
+            ++report.rows;
+            if (confirm)
+            {
+                if (row.id)
+                    for (Character const& character : rows.characters)
+                        if (character.accountId == row.id)
+                            DeleteCharacterRow(character.name);
+                DeleteAccountRow(claim.username);
+            }
+            continue;
+        }
+        claim.id = accountId;
+        world::PoolAccountCheck const check = CheckAccount(claim);
+        if (check != world::PoolAccountCheck::Trusted)
+        {
+            report.lines.push_back(head + ": kept, " + world::PoolAccountCheckText(check));
+            continue;
+        }
+
+        bool inUse = false;
+        for (Account const& other : rows.accounts)
+            if (other.id == accountId && other.state == world::PoolRowState::Ready)
+                inUse = true;
+        for (Character const& character : rows.characters)
+            if (character.accountId == accountId && character.state == world::PoolRowState::Ready)
+                inUse = true;
+        if (inUse)
+        {
+            report.lines.push_back(head + ": kept, the account is in use (a ready row)");
+            continue;
+        }
+
+        std::vector<OwnedCharacter> characters;
+        if (!AccountCharacters(accountId, characters))
+        {
+            report.lines.push_back(head + ": kept, the characters database did not answer (try again later)");
+            continue;
+        }
+        world::PoolAccountPruneFacts facts;
+        facts.poolAccount = true;
+        facts.answered = true;
+        facts.characters = std::uint32_t(characters.size());
+        std::vector<std::string> names;
+        std::string stranger;
+        for (OwnedCharacter const& character : characters)
+        {
+            names.push_back(character.name);
+            Character registryRow;
+            if (FindCharacterRow(character.name, registryRow) && registryRow.accountId == accountId)
+                ++facts.poolCharacters;
+            else if (stranger.empty())
+                stranger = character.name;
+            if (character.online)
+                facts.anyOnline = true;
+        }
+        if (world::DecideAccountPrune(facts) == world::PoolPruneAction::KeepAccount)
+        {
+            std::string why;
+            if (facts.anyOnline)
+                why = "a character of it is online";
+            else if (!stranger.empty())
+                why = "`" + stranger + "` on it is not a pool character";
+            else
+                why = "it does not match what prune may remove";
+            report.lines.push_back(head + ": kept, " + why);
+            continue;
+        }
+
+        std::string const what = confirm ? "removed" : "would remove";
+        std::string const line = head + ": " + what + " the account and " + std::to_string(characters.size()) + " character(s)" +
+            (names.empty() ? std::string() : " (" + ListedNames(names) + ")");
+        if (confirm)
+        {
+            AccountOpResult const result = AccountMgr::DeleteAccount(accountId);
+            if (result != AccountOpResult::AOR_OK)
+            {
+                report.lines.push_back(line + Trinity::StringFormat(": AccountMgr::DeleteAccount answered {}", std::uint32_t(result)));
+                continue;
+            }
+            for (Character const& character : rows.characters)
+                if (character.accountId == accountId)
+                    DeleteCharacterRow(character.name);
+            DeleteAccountRow(claim.username);
+        }
+        report.lines.push_back(line);
+        ++report.accounts;
+        report.characters += std::uint32_t(characters.size());
+    }
+
+    // 2. Failed character rows of an account that stays (a live pool account): only the row goes, and only when the
+    //    database has no character of that name. A failed account's rows went with its own line above.
+    for (Character const& row : rows.characters)
+    {
+        if (row.state != world::PoolRowState::Failed)
+            continue;
+        Account const* account = nullptr;
+        for (Account const& other : rows.accounts)
+            if (other.id == row.accountId)
+                account = &other;
+        if (!account)
+        {
+            report.lines.push_back(row.name + ": kept, no pool account row names its account");
+            continue;
+        }
+        if (account->state == world::PoolRowState::Failed)
+            continue;
+        if (account->state != world::PoolRowState::Ready)
+        {
+            report.lines.push_back(row.name + ": kept, its account row is " + world::PoolRowStateText(account->state) + " (the reconciliation's)");
+            continue;
+        }
+        bool found = false;
+        std::uint64_t guid = 0;
+        std::uint32_t owner = 0;
+        bool const answered = CharacterOwner(row.name, found, guid, owner);
+        bool const trusted = CheckAccount(*account) == world::PoolAccountCheck::Trusted;
+        if (!world::CanDropFailedCharacterRow(trusted, answered, answered && !found))
+        {
+            std::string why;
+            if (!trusted)
+                why = "its account is not the pool's";
+            else if (!answered)
+                why = "the characters database did not answer";
+            else
+                why = "the characters database holds the name";
+            report.lines.push_back(row.name + ": kept, " + why);
+            continue;
+        }
+        report.lines.push_back(row.name + ": " + (confirm ? "removed" : "would remove") + " the row (no such character exists)");
+        ++report.rows;
+        if (confirm)
+            DeleteCharacterRow(row.name);
+    }
+
+    if (confirm)
+        Invalidate();
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: pool prune ({}): {} account(s) and {} character(s) {}, {} row(s) {}",
+        confirm ? "confirm" : "dry run", report.accounts, report.characters, confirm ? "removed" : "listed", report.rows, confirm ? "removed" : "listed");
+    return report;
+}
+
+namespace
+{
+// Finishes the creation whose saves were queued, from the characters database: the row (and the account's, and the
+// character cache) becomes ready only when the table has it on that account. A commit that does not land within
+// kConfirmTimeoutMs leaves a row that is marked failed, never ready. True = this tick made nothing else.
+bool ConfirmPending(State& s, std::uint32_t diff)
+{
+    Pending& p = s.pending;
+    if (!p.active)
+        return false;
+    p.elapsedMs += diff;
+    p.checkMs += diff;
+    if (p.checkMs < kConfirmCheckMs)
+        return true;
+    p.checkMs = 0;
+
+    bool found = false;
+    std::uint64_t guid = 0;
+    std::uint32_t owner = 0;
+    bool const answered = CharacterOwner(p.name, found, guid, owner);
+
+    if (answered && found && owner == p.accountId)
+    {
+        Character claim;
+        if (!FindCharacterRow(p.name, claim))
+        {
+            s.stop = p.name + " was created but its pool row is gone (see the error line)";
+            p.active = false;
+            Finish(s, s.stop);
+            return true;
+        }
+        std::string why;
+        if (!FinishCharacter(claim, guid, p.username, why))
+        {
+            p.active = false;
+            Finish(s, why);
+            return true;
+        }
+        ++s.serial;
+        ++s.created;
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} (#{}) created: race {} class {} gender {} on account #{}",
+            p.name, guid, uint32(p.race), uint32(p.klass), uint32(p.gender), p.accountId);
+        p.active = false;
+        if (--s.remaining == 0)
+            Finish(s, "the request is complete");
+        return true;
+    }
+
+    if (answered && found)
+    {
+        // The name landed on another account (somebody made it meanwhile): never ours, and the job stops.
+        Character claim;
+        if (FindCharacterRow(p.name, claim))
+            MarkCharacter(claim, world::PoolRowState::Stale);
+        p.active = false;
+        if (s.poolCharacters)
+            --s.poolCharacters;                  // the claim stops counting: it is not a character of the pool
+        Finish(s, p.name + " was created on another account (#" + std::to_string(owner) + ")");
+        return true;
+    }
+
+    if (answered && !found && p.elapsedMs >= kConfirmTimeoutMs)
+    {
+        // The saves were queued and the characters database never got the row: it is not a creation. The row is marked,
+        // never deleted: `.tb pool prune` removes it once (and only if) the database still has no such character.
+        Character claim;
+        if (FindCharacterRow(p.name, claim))
+            MarkCharacter(claim, world::PoolRowState::Failed);
+        p.active = false;
+        if (s.poolCharacters)
+            --s.poolCharacters;                  // a failed claim is not a character of the pool
+        Finish(s, Trinity::StringFormat("{} did not reach the characters database within {} s; its row is failed and kept for `.tb pool prune`",
+            p.name, kConfirmTimeoutMs / 1000));
+        return true;
+    }
+
+    return true;
+}
+} // namespace
+
 void CreateUpdate(std::uint32_t diff)
 {
     State& s = Get();
     if (!s.remaining)
+        return;
+    if (ConfirmPending(s, diff))
         return;
     if (s.nextMs > diff)
     {
@@ -542,6 +916,9 @@ void CreateUpdate(std::uint32_t diff)
             ++s.poolCharacters;
             if (--s.remaining == 0)
                 Finish(s, "the request is complete");
+            break;
+        case Step::Queued:
+            ++s.poolCharacters;      // the claim counts toward the cap while the database is read back
             break;
         case Step::Retry:
             break;
@@ -562,6 +939,13 @@ namespace pool
 {
 
 void Reconcile() {}
+
+PruneReport Prune(bool /*confirm*/)
+{
+    PruneReport report;
+    report.lines.push_back("the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): there is nothing to prune");
+    return report;
+}
 
 CreateStart StartCreate(std::uint32_t /*count*/)
 {

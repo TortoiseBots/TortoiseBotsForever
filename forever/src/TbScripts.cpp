@@ -339,7 +339,7 @@ public:
             { "pet",      TortoiseBots::p11::HandlePet,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P11: `.tb pet <bot> give|call|dismiss|show|order ...` (host/TbPet.cpp)
             { "commander", TortoiseBots::cmd::HandleCommander, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P1: `.tb commander status [<commander>]`
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // W1: `.tb free <bot> on|off`
-            { "pool",   HandlePool,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // W0: `.tb pool create <n>`
+            { "pool",   HandlePool,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // W0: `.tb pool create <n>`, `.tb pool prune [confirm]`
         };
         static ChatCommandTable commandTable =
         {
@@ -414,15 +414,51 @@ public:
         return true;
     }
 
-    // .tb pool create <n> (W0): n level-1 pool characters, one at a time at TortoiseBots.Pool.CreatePerMinute per minute. The
-    // scheduler's words (start, stop, status) are round W0-B's.
-    static bool HandlePool(ChatHandler* handler, std::string action, Optional<uint32> count)
+    // `.tb pool create <n>` (W0): n level-1 pool characters, one at a time at TortoiseBots.Pool.CreatePerMinute per
+    // minute. `.tb pool prune [confirm]`: the failed rows of stopped creations, listed (a dry run) unless `confirm`
+    // re-verifies and removes them. The scheduler's words (start, stop, status) are round W0-B's.
+    static bool HandlePool(ChatHandler* handler, std::string action, Optional<std::string> argument)
     {
-        if (Lower(action) != "create")
+        std::string const what = Lower(action);
+        if (what == "prune")
+        {
+            bool confirm = false;
+            if (argument)
+            {
+                if (Lower(*argument) != "confirm")
+                    return Fail(handler, "usage: `.tb pool prune` (a dry run) or `.tb pool prune confirm`.");
+                confirm = true;
+            }
+            TortoiseBots::pool::PruneReport const report = TortoiseBots::pool::Prune(confirm);
+            std::size_t const shown = report.lines.size() < 20 ? report.lines.size() : std::size_t(20);
+            for (std::size_t i = 0; i < shown; ++i)
+                handler->PSendSysMessage("TortoiseBots: %s", report.lines[i].c_str());
+            if (report.lines.size() > shown)
+                handler->PSendSysMessage("TortoiseBots: ... and %u more line(s).", uint32(report.lines.size() - shown));
+            if (!report.enabled)
+            {
+                handler->SetSentErrorMessage(true);
+                return false;
+            }
+            if (!report.applied)
+                handler->PSendSysMessage("TortoiseBots: prune dry run: %u account(s), %u character(s) and %u row(s) would be removed; run `.tb pool prune confirm` to remove them.",
+                    report.accounts, report.characters, report.rows);
+            return true;
+        }
+        if (what != "create")
+            return Fail(handler, "usage: `.tb pool create <n>` or `.tb pool prune [confirm]`.");
+        if (!argument)
             return Fail(handler, "usage: `.tb pool create <n>`.");
+        std::uint32_t count = 0;
+        for (char const c : *argument)
+        {
+            if (c < '0' || c > '9' || count > 99999)
+                return Fail(handler, "usage: `.tb pool create <n>`.");
+            count = count * 10 + std::uint32_t(c - '0');
+        }
         if (!count)
             return Fail(handler, "usage: `.tb pool create <n>`.");
-        TortoiseBots::pool::CreateStart const start = TortoiseBots::pool::StartCreate(*count);
+        TortoiseBots::pool::CreateStart const start = TortoiseBots::pool::StartCreate(count);
         if (!start.started)
             return Fail(handler, start.message);
         handler->PSendSysMessage("TortoiseBots: %s.", start.message.c_str());
