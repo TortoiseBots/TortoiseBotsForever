@@ -12,12 +12,13 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
 | Piece | Where |
 |---|---|
 | The composition: faction alternating, race in turn, class from the race's vanilla list | `ai/playerbot/policy/world/PoolCompositionPolicy.h` (pure), test `forever/tools/test_pool_composition_policy.cpp` |
-| The two characters-database tables, their load and their writes | `forever/src/host/pool/TbPoolRegistry.{h,cpp}`, `forever/sql/characters/2026_11_20_01_tb_pool.sql` |
+| The two characters-database tables, their load and their writes | `forever/src/host/pool/TbPoolRegistry.{h,cpp}`, `forever/sql/characters/2026_11_20_02_tb_pool_rows.sql` (upgrades `2026_11_20_01_tb_pool.sql`) |
+| The row's trust (name, id, creation stamp) and the unfinished-creation decisions | `ai/playerbot/policy/world/PoolRegistryPolicy.h` (pure), test `forever/tools/test_pool_registry_policy.cpp` |
 | Creation: account, name, the core's own `CreateCharacter`, one per tick at the configured rate | `forever/src/host/pool/TbPoolCreate.{h,cpp}` |
 | The name service of a created bot, now in the slice build | `runtime/BotNameService.cpp` (added to `forever/SLICE-W0.txt`) |
 | `.tb pool create <n>` | `forever/src/TbScripts.cpp` (row appended at the table end; the handler sits next to `.tb free`) |
 | The world tick | `TortoiseBots::pool::CreateUpdate(diff)` right after `BotMgr::Update(diff)` in `OnBeforeMapsUpdate` |
-| Config | `TortoiseBots.Pool.Enable = 0`, `.CreatePerMinute = 30` at the end of `forever/conf/tortoisebots.conf.dist` |
+| Config | `TortoiseBots.Pool.Enable = 0`, `.CreatePerMinute = 30`, `.MaxCharacters = 50` at the end of `forever/conf/tortoisebots.conf.dist` |
 | The both-core pair (name check; the characters-database guard of the two pool tables) | `forever/src/compat/TbCompat_WL0.h` + `ai/cmangos-compat-wl0.h`, wrapper `ai/playerbot/TbCompatWL0.h` |
 
 ## 2. The decisions the code makes
@@ -30,17 +31,23 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
 - **`info.UseNPE = false;` is now written out** in `BotMgr::CreateCharacter` before `Player::Create` (the core's default is already
   false, `CharacterPackets.h:67`; the line is the gate the spec asks for and it is above the create call).
 - **Accounts.** Only accounts the module created are ever touched: a name `TBPOOL<nnnn>`, `AccountMgr::CreateAccount` with a random
-  16-character password that is zeroed after the call and never logged or stored. On `AOR_NAME_ALREADY_EXIST` the name is skipped and
-  the next number tried (an account outside the registry is never reused); any other result stops the job with the result code (the
-  spec's U4). At most 10 characters per account; one online character per account is the scheduler's rule (W0-B).
+  16-character password that is zeroed after the call and never logged or stored, and a random creation stamp written as the account's
+  e-mail (the one account field `AccountMgr::GetEmail` reads back). A row is trusted only when its id still answers the row's
+  username, that name still resolves to the id, the name is a pool name and the e-mail is the row's stamp; anything else is marked
+  `stale` and never used (fix round, section 7). On `AOR_NAME_ALREADY_EXIST` the name is skipped and the next number tried (an
+  account outside the registry is never reused); any other result stops the job with the result code (the spec's U4). At most 10
+  characters per account; one online character per account is the scheduler's rule (W0-B).
 - **Registry guard.** Every statement goes through `PoolCharacterQueryCompat` / `PoolCharacterExecuteCompat` (compat WL0), built on
   the commander store's characters guard: a single-table form, a whitelist of the two pool tables, an `information_schema` check of
   the columns before every write, a null result for "no rows". The module runs its own `CREATE TABLE IF NOT EXISTS` once when the key
   is on; a missing table is one error line naming the SQL file and the pool is off, never the core's abort.
 - **Load.** `LoadConfig` at boot and on `.reload config`; the rows are read on first use. An account is validated with
-  `AccountMgr::GetName` (no auth SQL); an account that is gone and its characters are ignored with one error line (never deleted).
-- **Creation pacing.** One character per world tick at most, `60000 / CreatePerMinute` ms apart (30/min: 2 s), so
+  `AccountMgr::GetName`, `GetId` and `GetEmail` (no auth SQL of the module's own); a row that is not the pool's any more is marked
+  `stale` with one error line and never used (its account and characters are not touched).
+- **Creation pacing and the cap.** One character per world tick at most, `60000 / CreatePerMinute` ms apart (30/min: 2 s), so
   `.tb pool create 200` is a job of about seven minutes. A second `.tb pool create` while one runs is refused with the number left.
+  `MaxCharacters` (default 50) bounds the pool's total: a create at the cap is refused with the size and the key, a larger request
+  creates only what fits, and the running job stops at the cap.
   Every failure (no name after five ticks, a refused account, the core's refusal, a GUID not in the character cache, a write that
   does not read back) stops the job and is one log line: no retry loop.
 - **A created character is the core's**: `Player::Create` + `SaveToDB` through `BotMgr::CreateCharacter`, in its race's start
@@ -76,6 +83,35 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
 `UnportedFeatures.h` and `forever/docs/UNPORTED.md` still say `pool and hire services` are not ported. That text belongs to the
 W0 wave's shared-seam owner (FOREVER-W0-W4-SPEC, "Shared seams"), not to round A: the new pool replaces the legacy facade and the
 line must say so once the scheduler and the live pool are in.
+
+## 4c. Fix round (review findings)
+
+The adversarial review of W0-A (`codex-w0a.txt`) found three defects; this round fixes them. The decisions are the lead's
+(registry trust by name/id/stamp; a write-ahead creation row with a reconciliation; a total cap).
+
+| Finding | Fix | Test that failed before |
+|---|---|---|
+| An account id reused by a real account was taken for the pool's | `PoolRegistryPolicy.h`: `CheckPoolAccount` (account still answers the row's username, the name still resolves to the id, the name carries `TBPOOL`, the e-mail carries the row's stamp) and a row that fails it is marked `stale`, once, and never used | `pool_registry_check` `TestIdReuseIsStale` / `TestRenamedRealAccountIsStale` / `TestReusedNameIsStale`; pre-fix probe: `FAIL probe.cpp:43: pool::Accounts().empty()` |
+| A failure between the auth and character databases left an account or character outside the registry forever | Claims first: `tb_pool_account` is written `creating` (id NULL) before `CreateAccount`, `tb_pool_character` `creating` (guid NULL) before `CreateCharacter`; each step adopts what already exists by name + stamp (account) or by name on the claim's account (character); `Reconcile` at module start and before a create finishes a claim whose character exists and removes a verified pool account whose character was never made (never anything else) | `pool_registry_check` `TestCreationWritesTheClaimFirst` / `TestCrashAfterAccountCreationIsRemoved` / `TestCrashAfterCharacterCreationIsFinished` / `TestAForeignAccountUnderAClaimIsNeverDeleted` / `TestAClaimWithNoIdIsResolvedByItsStamp`; pre-fix probe: `FAIL probe.cpp:70: fakeAccounts.size() == CharacterDatabase.accounts.size()` |
+| The per-command count did not bound the pool | `TortoiseBots.Pool.MaxCharacters` (default 50): `AllowedPoolCharacters` at the start, the running job stops at the cap | `pool_registry_check` `TestTheTotalCapRefuses` / `TestTheTotalCapClamps`; pre-fix probe: `FAIL probe.cpp:60: !start.started` |
+| The source-text pins were no behavioural test | `forever/tools/pool_registry_check.cpp` compiles the two pool translation units against a fake core (`forever/tools/pool_registry_fakes/`: characters DB with the core's row contract and failure injection, auth DB, character cache, `BotMgr::CreateCharacter`) and drives real scenarios; `test_wl0_wiring.py` runs it and (with `POOL_REGISTRY_MUTATE=1`) proves each fix's mutation is caught | `python3 -m unittest forever/tools/test_wl0_wiring.py` (21 tests, 2 skipped; `Behaviour.test_the_pool_check_passes`; `POOL_REGISTRY_MUTATE=1 ...Mutations` 5 mutations caught) |
+
+Gates of the fix round:
+
+| Gate | Result |
+|---|---|
+| Census, `forever/SLICE-W0.txt` (271 files) | `files 271  compile clean 271  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`, run folder `wt-w0a-s4-SLICE-W0-20261120T174051Z-560394` |
+| Generator / registry | `SliceAiObjectContext.cpp is up to date`; `summary: (a)=0  (b)=218` |
+| Policy | `test_pool_registry_policy`: `RESULT: PASS (57 checks)`; `test_pool_composition_policy`: `RESULT: PASS (2079 checks)` |
+| Behaviour check | `pool_registry_check: RESULT: PASS (86 checks)`; pre-fix probe on the round's own sources: `FAIL probe.cpp:43 pool::Accounts().empty()`, `FAIL probe.cpp:60 !start.started`, `FAIL probe.cpp:70 fakeAccounts.size() == CharacterDatabase.accounts.size()` |
+| Migration | applied twice on a scratch MySQL 8 database: first run converts the old rows (names filled, old rows `stale`, a character row without its game character removed), second run changes nothing (idempotent) |
+| Wiring | `python3 -m unittest forever/tools/test_wl0_wiring.py`: 21 tests OK, 2 skipped; `python3 tools/test_forever_no_direct_queries.py`: 5 OK |
+
+Schema: `forever/sql/characters/2026_11_20_02_tb_pool_rows.sql` converts the first round's tables idempotently: `tb_pool_account`
+keyed by `username` with `stamp` and `state` (old rows: `stale`, since they carry no stamp), `tb_pool_character` keyed by `name`
+with a nullable `guid` and `state` (old rows: names filled from `characters`, then `stale`). A server with the old tables and the
+migration not applied logs one line and the pool is off; the module's own CREATE statements write the current shape for a fresh
+database. The 8 bots and the `TBPOOL0001` account of the W0-A live run stay in the database, unused (no stamp to prove them).
 
 ## 5. Unknowns of the spec
 
