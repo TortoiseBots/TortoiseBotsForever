@@ -56,6 +56,7 @@
 #include "SpellPackets.h"
 #include "TbBotSession.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbSpellDelayPure.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/TbCc.h"
@@ -93,6 +94,18 @@ ObjectGuid GuidByName(std::string name)
     if (!normalizePlayerName(name))
         return ObjectGuid::Empty;
     return sCharacterCache->GetCharacterGuidByName(name);
+}
+
+// The word `.tb castlog` prints for a queued cast result.
+char const* CastResultKindName(TortoiseBots::CastResult::Kind kind)
+{
+    switch (kind)
+    {
+        case TortoiseBots::CastResult::Kind::SpellFailure: return "SpellFailure";
+        case TortoiseBots::CastResult::Kind::CastFailed: return "CastFailed";
+        case TortoiseBots::CastResult::Kind::SpellDelayed: return "SpellDelayed";
+    }
+    return "Unknown";
 }
 
 // Tick cost window (`.tb perf`): the world's own update time (the previous update's duration, as `server info` prints it, sampled once per tick)
@@ -340,6 +353,7 @@ public:
             { "quest",     TortoiseBots::h3::HandleQuest,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ignore", TortoiseBots::i13::HandleIgnore, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "pushback", HandlePushback, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable commandTable =
         {
@@ -638,6 +652,23 @@ public:
         return true;
     }
 
+    // .tb pushback <character> <ms>: sends the bot a real SMSG_SPELL_DELAYED of its own cast (the packet Spell::Delayed sends to the set when
+    // a hit pushes the bar back), so the reader, the queue and the engine's wait can be tested without a mob: the engine adds the delay to its
+    // own wait on the next tick and writes SPELL_DELAYED (SLICE-SD notes). 0 and values above 1000 add nothing, as the legacy handler had it.
+    static bool HandlePushback(ChatHandler* handler, std::string name, uint32 delayMs)
+    {
+        Player* bot = RequireBot(handler, name);
+        if (!bot)
+            return false;
+        std::string const error = TortoiseBots::engine::InjectSpellDelay(bot, delayMs);
+        if (!error.empty())
+            return Fail(handler, name + ": no pushback sent: " + error + ".");
+        uint32 const extra = TortoiseBots::sd::PushbackExtraMs(int64(delayMs));
+        handler->PSendSysMessage("TortoiseBots: %s: sent SMSG_SPELL_DELAYED %u ms; the engine adds %u ms to its wait (`.tb state` shows delayed=<n>).",
+            name.c_str(), delayMs, extra);
+        return true;
+    }
+
 
     // ---- Slice 2 test commands (FOREVER-SLICE2-SPEC section 7, R3). They exist for the live test of the engine's priest, so each refuses
     // in a build without the engine (the option TORTOISEBOTS_SLICE1 is off). `<name>` is a character that is logged in through `.tb login`.
@@ -882,8 +913,13 @@ public:
         std::vector<TortoiseBots::CastResult> results;
         session->PeekCastResults(results);
         for (TortoiseBots::CastResult const& r : results)
-            handler->PSendSysMessage("TortoiseBots: kind=%s spell=%u reason=%u cast=%s%s", r.kind == TortoiseBots::CastResult::Kind::SpellFailure ? "SpellFailure" : "CastFailed",
-                r.spellId, r.reason, r.castId.ToString().c_str(), r.injected ? " injected" : "");
+        {
+            if (r.kind == TortoiseBots::CastResult::Kind::SpellDelayed)
+                handler->PSendSysMessage("TortoiseBots: kind=%s delay=%u%s", CastResultKindName(r.kind), r.delayMs, r.injected ? " injected" : "");
+            else
+                handler->PSendSysMessage("TortoiseBots: kind=%s spell=%u reason=%u cast=%s%s", CastResultKindName(r.kind),
+                    r.spellId, r.reason, r.castId.ToString().c_str(), r.injected ? " injected" : "");
+        }
         handler->PSendSysMessage("TortoiseBots: %s: %u queued result(s) (a copy, the queue keeps them); sink %s; moving now %s; casting now %s.", name.c_str(), uint32(results.size()),
             session->CastResultSink() ? "on" : "off", bot->isMoving() ? "yes" : "no",
             bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? "yes" : "no");

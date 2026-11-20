@@ -262,6 +262,9 @@ Rec StateRec(Player* bot, Readiness& ready)
         CastResultCounts const counts = session->GetCastResultCounts();
         rec.N("cast_queued", counts.queued).N("cast_delivered", counts.delivered).N("cast_dropped", counts.dropped).N("cast_pending", counts.pending);
     }
+    // S2 (appended after the cast-result counters): pushbacks the core reported (SMSG_SPELL_DELAYED) and the session accepted into its queue.
+    if (auto* session = dynamic_cast<BotSession*>(bot->GetSession()))
+        rec.N("delayed", session->GetCastResultCounts().delayed);
     rec.B("eating", eating).B("drinking", drinking);
     rec.B("resting", ready.rest).L("rest_why", restWhy);
 

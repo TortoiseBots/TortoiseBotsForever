@@ -11,6 +11,7 @@
 #include "TbBotSession.h"
 #include "host/TbH3.h"
 #include "host/TbCc.h"
+#include "host/TbSpellDelayPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -70,10 +71,19 @@ BotSession* BotSessionOf(Player* bot)
     return session && session->IsBot() ? dynamic_cast<BotSession*>(session) : nullptr;
 }
 
-// One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199 and :554-591).
+// One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199, :202-217 and :554-591).
 void DeliverCastResult(Brain* brain, CastResult const& result)
 {
     PlayerbotAI* pai = brain->ai;
+    if (result.kind == CastResult::Kind::SpellDelayed)
+    {
+        // SMSG_SPELL_DELAYED of the bot's own cast -> the engine's wait grows by the pushback (PlayerbotAIPackets.cpp:202-217): the cast bar
+        // keeps the length the core reports, so the next action cannot start before it ends. The legacy case ignored a delay above 1000 ms.
+        uint32 const extra = TortoiseBots::sd::PushbackExtraMs(int64(result.delayMs));
+        ai::botdiag::BotActionLog::Write(pai, "SPELL_DELAYED", "delay=%u extra=%u%s", result.delayMs, extra, result.injected ? " injected=1" : "");
+        pai->NoteSpellDelayed(extra);
+        return;
+    }
     if (result.kind == CastResult::Kind::SpellFailure)
     {
         // SMSG_SPELL_FAILURE of the bot's own cast -> PlayerbotAI::SpellInterrupted (PlayerbotAIPackets.cpp:187-199): the engine
@@ -100,6 +110,10 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
                 ccTarget ? pai->GetBot()->GetDistance(ccTarget) : -1.0f, pai->GetBot()->isMoving() ? 1u : 0u);
         }
     }
+    // D4: the bar ended without the cast, so the engine must not keep waiting for it. SpellInterrupted only acts when this spell is the
+    // "last spell cast" (PlayerbotAI.cpp:3172-3194), which is exactly this case: the wait is cut to the rest of the global cooldown (or the
+    // react delay) and the next tick may plan at once. No "cast failed" trigger is fed and nothing is whispered, as on Turtle's own handler.
+    pai->SpellInterrupted(result.spellId);
 }
 
 // World thread, before UpdateAI: the results the core queued since the last tick (any thread put them there).
@@ -382,6 +396,14 @@ std::string InjectCastResult(Player* bot, uint32 spellId, uint32 reason, bool in
     return session->InjectCastResult(spellId, reason, interrupted);
 }
 
+std::string InjectSpellDelay(Player* bot, uint32 delayMs)
+{
+    BotSession* session = BotSessionOf(bot);
+    if (!session)
+        return "not a bot session";
+    return session->InjectSpellDelay(delayMs);
+}
+
 std::vector<std::string> Describe(Brain const* brain)
 {
     std::vector<std::string> lines;
@@ -467,7 +489,8 @@ std::vector<std::string> Describe(Brain const* brain)
         CastResultCounts const counts = brain->session->GetCastResultCounts();
         lines.push_back("cast results: queued " + std::to_string(counts.queued) + ", delivered " + std::to_string(counts.delivered) +
             ", dropped " + std::to_string(counts.dropped) + " (queue holds " + std::to_string(BotSession::CastResultCapacity) + "), pending " +
-            std::to_string(counts.pending) + "; refused during the engine's own tick (not queued) " + std::to_string(counts.refusedInTick) +
+            std::to_string(counts.pending) + ", delayed " + std::to_string(counts.delayed) +
+            "; refused during the engine's own tick (not queued) " + std::to_string(counts.refusedInTick) +
             ", unreadable " + std::to_string(counts.malformed));
     }
     return lines;
@@ -494,6 +517,7 @@ void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
 std::string InjectCastResult(Player*, uint32, uint32, bool) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
+std::string InjectSpellDelay(Player*, uint32) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
 std::vector<std::string> Describe(Brain const*) { return { "engine: not built with the slice" }; }
 }
 }
