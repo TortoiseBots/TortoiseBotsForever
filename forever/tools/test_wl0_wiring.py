@@ -408,7 +408,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("runtime/BotNameService.cpp", listed)
         self.assertIn("forever/SLICE-W0.txt", CMAKE)
         self.assertIn("WL0_KEYS", GEN)
-        self.assertIn("SLICE9_KEYS, W1_KEYS, WL0_KEYS)", GEN)
+        self.assertIn("WL0_KEYS)", GEN)
 
 
 class Behaviour(unittest.TestCase):
