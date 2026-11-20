@@ -594,6 +594,9 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     info.Class = playerClass;
     info.Sex = gender;
     info.Name = name;
+    // W0: a pool character is made in its race's own start position. The core's default is already false (CharacterPackets.h:67);
+    // written out because the pool's gate depends on the normal (not the NPE) create position.
+    info.UseNPE = false;
 
     // Made and destroyed the way the core's own character creation does it.
     std::unique_ptr<Player, void (*)(Player*)> player(new Player(&session), [](Player* p)

@@ -3,6 +3,7 @@
 #include "TbDashboard.h"
 #include "dash/TbDashRuns.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/pool/TbPoolCreate.h"
 #include "host/run/TbPlanCommands.h"
 #include "host/run/TbRunCommands.h"
 #include "host/TbPet.h"
@@ -132,6 +133,7 @@ public:
         BotMgr::Instance().LoadConfig();
         TortoiseBots::Dashboard::LoadConfig();
         TortoiseBots::DashRuns::LoadConfig();
+        TortoiseBots::pool::LoadConfig();      // W0: the pool key, its rate and the registry rows (re-read on a reload)
         // A reload gives a failed engine config load (a missing aiplayerbot.conf, now present) another try at once; the first load is
         // made by OnWorldInitialized, when the stores the engine reads are there.
         if (reload && BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
@@ -145,6 +147,7 @@ public:
         BotMgr::Instance().LoadConfig();
         TortoiseBots::Dashboard::LoadConfig();
         TortoiseBots::DashRuns::LoadConfig();
+        TortoiseBots::pool::LoadConfig();      // W0
         // The item store is loaded by now (World.cpp:1608, and item_classic_block at :1631); fill every mirror once so the
         // bot brain looks items up without a lock (TbItemPrototype.cpp).
         tbcompat::FillAll();
@@ -176,6 +179,7 @@ public:
     {
         auto const started = std::chrono::steady_clock::now();
         BotMgr::Instance().Update(diff);
+        TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, never a burst
         TortoiseBots::Dashboard::Update(diff);
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
         uint32 const worldMs = sWorldUpdateTime.GetLastUpdateTime();
@@ -333,6 +337,7 @@ public:
             { "pet",      TortoiseBots::p11::HandlePet,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P11: `.tb pet <bot> give|call|dismiss|show|order ...` (host/TbPet.cpp)
             { "commander", TortoiseBots::cmd::HandleCommander, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P1: `.tb commander status [<commander>]`
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // W1: `.tb free <bot> on|off`
+            { "pool",   HandlePool,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // W0: `.tb pool create <n>`
         };
         static ChatCommandTable commandTable =
         {
@@ -404,6 +409,21 @@ public:
         if (!error.empty())
             return Fail(handler, name + " not logged in: " + error + ".");
         handler->PSendSysMessage("TortoiseBots: %s is logging in%s.", name.c_str(), free ? " as a free bot" : "");
+        return true;
+    }
+
+    // .tb pool create <n> (W0): n level-1 pool characters, one at a time at TortoiseBots.Pool.CreatePerMinute per minute. The
+    // scheduler's words (start, stop, status) are round W0-B's.
+    static bool HandlePool(ChatHandler* handler, std::string action, Optional<uint32> count)
+    {
+        if (Lower(action) != "create")
+            return Fail(handler, "usage: `.tb pool create <n>`.");
+        if (!count)
+            return Fail(handler, "usage: `.tb pool create <n>`.");
+        TortoiseBots::pool::CreateStart const start = TortoiseBots::pool::StartCreate(*count);
+        if (!start.started)
+            return Fail(handler, start.message);
+        handler->PSendSysMessage("TortoiseBots: %s.", start.message.c_str());
         return true;
     }
 
