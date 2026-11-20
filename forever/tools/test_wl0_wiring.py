@@ -146,7 +146,7 @@ class Creation(unittest.TestCase):
         self.assertIn("world::DecidePoolCharacter(", body)
         self.assertIn("world::DecidePoolAccount(", body)
         self.assertIn("AccountMgr::DeleteAccount(claim.id)", body)
-        self.assertIn("world::PoolAccountCheck::NoAccount && !claim.id", body)
+        self.assertIn("check == world::PoolAccountCheck::NoAccount", body)
         self.assertIn("AccountMgr::GetId(claim.username)", body)
         # Only a verified pool account is deleted, and only one with no ready character.
         self.assertIn("case world::PoolAccountAction::RemoveAccount:", body)
