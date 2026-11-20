@@ -11,9 +11,12 @@
 // ever. Removing a failed row or its account is `.tb pool prune`, an explicit GM command that is a dry run unless it is
 // given `confirm` and that re-verifies every account against the database first.
 //
-// Each character: the composition policy's race and class, a name from runtime/BotNameService.cpp, an account from the registry
-// with room (`TBPOOL0001` ...: created through `AccountMgr::CreateAccount` with a random password and the row's stamp as its
-// e-mail, neither logged nor stored), then the core's own creation sequence through `BotMgr::CreateCharacter`. A failure stops
+// Each character: the composition policy's race and class, a name from runtime/BotNameService.cpp (checked against the core's
+// name rules and the characters table before any account is made), an account (the job's own while it has room, a registry
+// account with room, an empty failed pool account, else a new `TBPOOL0001` ...: created through `AccountMgr::CreateAccount`
+// with a random password and the row's stamp as its e-mail, neither logged nor stored; never beyond what the cap needs), that
+// account re-verified by database reads (`VerifyAccount`), then the core's own creation sequence through `BotMgr::CreateCharacter`.
+// A job keeps the cap and rate it started with and stops when TortoiseBots.Pool.Enable is turned off. A failure stops
 // the job and the report names the reason: the spec's U4 (no Battle.net account on this core) is exactly this, and it must
 // never retry into a loop.
 #pragma once
@@ -64,6 +67,9 @@ PruneReport Prune(bool confirm);
 void CreateUpdate(std::uint32_t diff);
 
 bool Creating();
+
+// Why the last job stopped (or its completion line); empty before any job and while one runs.
+std::string StopReason();
 
 } // namespace pool
 } // namespace TortoiseBots

@@ -154,6 +154,12 @@ int main()
     CHECK(AllowedPoolCharacters(1, 51, 50) == 0);
     CHECK(AllowedPoolCharacters(10, 0, 0) == 0);
     CHECK(AllowedPoolCharacters(0, 10, 50) == 0);
+    // The cap bounds the pool's accounts too: a cap of 50 characters at 10 per account is five accounts, 51 is six, 0 is none.
+    CHECK(w::MaxPoolAccounts(50, 10) == 5);
+    CHECK(w::MaxPoolAccounts(51, 10) == 6);
+    CHECK(w::MaxPoolAccounts(1, 10) == 1);
+    CHECK(w::MaxPoolAccounts(0, 10) == 0);
+    CHECK(w::MaxPoolAccounts(10, 0) == 0);
     // Ten characters per account is the registry's own cap.
     CHECK(w::PoolHasRoomForCharacter(9, 10));
     CHECK(!w::PoolHasRoomForCharacter(10, 10));

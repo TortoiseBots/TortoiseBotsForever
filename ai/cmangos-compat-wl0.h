@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -49,5 +50,17 @@ inline bool PoolCharacterOwnerCompat(std::string const& /*name*/, bool& found, s
 inline bool PoolAccountCharactersCompat(std::uint32_t /*accountId*/, std::vector<PoolCoreCharacter>& out)
 {
     out.clear();
+    return false;
+}
+
+inline bool PoolCharactersOnAccountsCompat(std::set<std::uint32_t> const& /*accountIds*/, std::uint64_t& count)
+{
+    count = 0;
+    return false;
+}
+
+inline bool PoolRealmCharacterCountCompat(std::uint32_t /*accountId*/, std::uint64_t& count)
+{
+    count = 0;
     return false;
 }

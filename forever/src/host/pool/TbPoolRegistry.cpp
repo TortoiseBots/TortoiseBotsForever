@@ -37,8 +37,6 @@ namespace pool
 {
 namespace
 {
-// The spec's cap: at most 10 characters per pool account.
-constexpr std::uint32_t kCharactersPerAccount = 10;
 char const* const kAccountTable = "tb_pool_account";
 char const* const kCharacterTable = "tb_pool_character";
 char const* const kAccountColumns = "`username`, `account_id`, `stamp`, `state`, `created`";
@@ -79,6 +77,7 @@ struct State
     bool tableWarned = false;
     bool tableTried = false;    // the module's own two CREATEs ran once for this config
     bool loadTried = false;
+    bool unknownRows = false;       // a ready row the auth database gave no answer for: not stale, not usable, asked again on the next read
     std::uint32_t createPerMinute = 30;
     std::uint32_t maxCharacters = world::DefaultMaxPoolCharacters;
     std::vector<Account> accounts;
@@ -313,8 +312,10 @@ void LoadRows(State& s)
     s.accounts.clear();
     s.characters.clear();
     s.pendingCharacters = 0;
+    s.unknownRows = false;
     std::vector<Account> accounts = ReadAccounts();
     std::size_t staleAccounts = 0;
+    std::size_t unknownAccounts = 0;
     std::size_t claims = 0;
     for (Account& account : accounts)
     {
@@ -326,7 +327,22 @@ void LoadRows(State& s)
             ++claims;
             continue;
         }
-        world::PoolAccountCheck const check = Check(account);
+        world::PoolAccountCheck check = Check(account);
+        if (check == world::PoolAccountCheck::NoAccount)
+        {
+            // The account manager gave no answer for the id. That is "not there" for a deleted account and "unknown" for a lookup
+            // that failed, and it cannot tell them apart, so it never marks a row stale. Only a positive fact does: the row's
+            // username resolving to a different id (a re-created account) is a reuse.
+            world::PoolAccountFacts const facts = FactsOf(account.id, account.username);
+            if (facts.idOfName && facts.idOfName != account.id)
+                check = world::PoolAccountCheck::NameReused;
+            else
+            {
+                ++unknownAccounts;
+                s.unknownRows = true;
+                continue;
+            }
+        }
         if (check != world::PoolAccountCheck::Trusted)
         {
             TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account row {} (id #{}) is stale: {}. It is marked and its account and characters are never touched.",
@@ -356,9 +372,9 @@ void LoadRows(State& s)
         }
         s.characters.push_back(std::move(character));
     }
-    if (claims || staleAccounts || droppedCharacters)
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the pool registry holds {} unfinished creation row(s) (finished or removed at start and before a create), marked {} stale row(s) and ignored {} character(s) of an untrusted account",
-            claims, staleAccounts, droppedCharacters);
+    if (claims || staleAccounts || droppedCharacters || unknownAccounts)
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the pool registry holds {} unfinished creation row(s) (finished or removed at start and before a create), marked {} stale row(s), could not check {} account(s) (asked again at the next read) and ignored {} character(s) of an untrusted account",
+            claims, staleAccounts, unknownAccounts, droppedCharacters);
 }
 } // namespace
 
@@ -378,9 +394,18 @@ void LoadConfig()
     s.tableWarned = false;
     s.tableTried = false;
     s.loadTried = false;
+    s.unknownRows = false;
     s.accounts.clear();
     s.characters.clear();
     s.pendingCharacters = 0;
+}
+
+bool KeyOn()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    return s.enabled;
 }
 
 bool Enabled()
@@ -419,7 +444,7 @@ std::vector<Account> const& Accounts()
         static std::vector<Account> const empty;
         return empty;
     }
-    if (!s.loadTried)
+    if (!s.loadTried || s.unknownRows)
     {
         s.loadTried = true;
         LoadRows(s);
@@ -437,7 +462,7 @@ std::vector<Character> const& Characters()
         static std::vector<Character> const empty;
         return empty;
     }
-    if (!s.loadTried)
+    if (!s.loadTried || s.unknownRows)
     {
         s.loadTried = true;
         LoadRows(s);
@@ -462,13 +487,94 @@ std::uint32_t CharactersOnAccount(std::uint32_t accountId)
     return count;
 }
 
+bool CharactersOnAccountNow(std::uint32_t accountId, std::uint32_t& count)
+{
+    std::uint64_t n = 0;
+    count = 0;
+    if (!accountId || !PoolCharactersOnAccountsCompat(std::set<std::uint32_t>{ accountId }, n))
+        return false;
+    count = std::uint32_t(std::min<std::uint64_t>(n, 0xffffffffull));
+    return true;
+}
+
 std::uint32_t AccountWithRoom()
 {
-    // The first account with room is the one creation fills.
-    for (Account const& account : Accounts())
-        if (world::PoolHasRoomForCharacter(CharactersOnAccount(account.id), kCharactersPerAccount))
+    // The first account with room is the one creation fills. A copy: the reads below can re-read the registry.
+    std::vector<Account> const accounts = Accounts();
+    for (Account const& account : accounts)
+    {
+        std::uint32_t present = 0;
+        if (!CharactersOnAccountNow(account.id, present))
+            continue;                                     // no answer is no room
+        if (world::PoolHasRoomForCharacter(std::max(CharactersOnAccount(account.id), present), kCharactersPerAccount))
             return account.id;
+    }
     return 0;
+}
+
+bool FindReusableAccount(Account& out)
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+        return false;
+    std::vector<Character> const characters = ReadCharacters();
+    for (Account const& row : ReadAccounts())
+    {
+        if (row.state != world::PoolRowState::Failed || !row.id || Check(row) != world::PoolAccountCheck::Trusted)
+            continue;
+        bool used = false;
+        for (Character const& character : characters)
+            if (character.accountId == row.id && (character.state == world::PoolRowState::Ready || character.state == world::PoolRowState::Creating))
+                used = true;
+        std::uint32_t present = 0;
+        if (used || !CharactersOnAccountNow(row.id, present) || present)
+            continue;
+        out = row;
+        return true;
+    }
+    return false;
+}
+
+std::uint32_t PoolAccountRows()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+        return 0;
+    return std::uint32_t(ReadAccounts().size());
+}
+
+world::PoolAccountCheck VerifyAccount(std::uint32_t accountId, std::string const& username, std::string& why)
+{
+    Account row;
+    if (!accountId || !FindAccountRow(username, row))
+    {
+        why = "it has no registry row";
+        return world::PoolAccountCheck::NoAccount;
+    }
+    if (row.id != accountId)
+    {
+        why = "its registry row names another account id";
+        return world::PoolAccountCheck::NoAccount;
+    }
+    if (row.state == world::PoolRowState::Stale)
+    {
+        why = "its registry row is stale";
+        return world::PoolAccountCheck::NoAccount;
+    }
+    world::PoolAccountCheck const check = Check(row);
+    why = world::PoolAccountCheckText(check);
+    return check;
+}
+
+void ForgetAccount(std::uint32_t accountId)
+{
+    State& s = Get();
+    s.accounts.erase(std::remove_if(s.accounts.begin(), s.accounts.end(), [&](Account const& row) { return row.id == accountId; }), s.accounts.end());
+    s.characters.erase(std::remove_if(s.characters.begin(), s.characters.end(), [&](Character const& row) { return row.accountId == accountId; }), s.characters.end());
 }
 
 std::string NextAccountName()
@@ -499,12 +605,41 @@ std::uint32_t PoolCharacters()
         LoadConfig();
     if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
         return 0;
-    if (!s.loadTried)
+    // What the cap counts is what the database holds, not what a list remembers: every character the database has on an
+    // account the registry names (any state of its row), plus every character row that is not ready and whose character the
+    // database does not show (a claim, or a failed or stale row: counted until `.tb pool prune` removes it). An account
+    // that the auth database says is not a pool account is somebody else's and is not counted; one it gave no answer for is
+    // unknown and is counted. No answer from the characters database is "unknown", never "empty".
+    std::vector<Account> const accounts = ReadAccounts();
+    std::vector<Character> const characters = ReadCharacters();
+    std::set<std::uint32_t> ids;
+    auto const consider = [&ids](std::uint32_t id)
     {
-        s.loadTried = true;
-        LoadRows(s);
+        if (!id)
+            return;
+        std::string name;
+        if (AccountMgr::GetName(id, name) && !name.empty() && !world::IsPoolAccountName(name))
+            return;
+        ids.insert(id);
+    };
+    for (Account const& account : accounts)
+        consider(account.id);
+    for (Character const& character : characters)
+        consider(character.accountId);
+    std::uint64_t total = 0;
+    if (!PoolCharactersOnAccountsCompat(ids, total))
+        return kPoolCountUnknown;
+    for (Character const& character : characters)
+    {
+        if (character.state == world::PoolRowState::Ready)
+            continue;
+        bool found = false;
+        std::uint64_t guid = 0;
+        std::uint32_t owner = 0;
+        if (!PoolCharacterOwnerCompat(character.name, found, guid, owner) || !found)
+            ++total;
     }
-    return std::uint32_t(s.characters.size()) + s.pendingCharacters;
+    return std::uint32_t(std::min<std::uint64_t>(total, kPoolCountUnknown - 1));
 }
 
 Rows ReadRows()

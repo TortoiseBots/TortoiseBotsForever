@@ -267,6 +267,15 @@ inline std::uint32_t AllowedPoolCharacters(std::uint32_t requested, std::uint32_
     return std::min(requested, cap - present);
 }
 
+// How many pool accounts the cap allows: the accounts the cap's characters fill at `perAccount` each (a cap of 50 at 10 is five
+// accounts). An account holding no character still counts, so a creation that keeps failing cannot keep making them.
+inline std::uint32_t MaxPoolAccounts(std::uint32_t capCharacters, std::uint32_t perAccount)
+{
+    if (!capCharacters || !perAccount)
+        return 0;
+    return (capCharacters + perAccount - 1) / perAccount;
+}
+
 inline bool PoolHasRoomForCharacter(std::uint32_t charactersOnAccount, std::uint32_t perAccount)
 {
     return charactersOnAccount < perAccount;
