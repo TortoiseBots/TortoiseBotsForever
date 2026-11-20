@@ -116,6 +116,28 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
   `git show tbf/main:...` copies), a W2/guilds leftover, not this round. The live action oracle flagged `Mage stay FAILED x9+ at 4.0s` in 2 of
   3 runs (1 PASS); the same line is in logs from 2026-11-04 (e.g. `wt-zg-batch9-20261104-130857.log`), so it is a pre-existing flake.
 
-## 8. Live
+## 8. Live (forever-run2, 2026-11-21)
 
-(filled after the run)
+Server lock held for the whole test; databases dumped first (`backups/pre-s1r1-20261120T224245Z.sql.zst`, auth/characters/world/hotfixes),
+`bin/worldserver.pre-s1r1` backed up, this round's binary installed (`sha256 8954f27...`, the same file as `~/forever-build/worldserver-s1r1-on`),
+booted to `worldserver-daemon) ready`, then the binary and the databases restored and the restored server boot-checked (`ready`, `tb status` ->
+`TortoiseBots: enabled, 0 bot session(s)`).
+
+`.tb link` on the four spec samples, a real client link and the edge cases (console output, verbatim):
+```
+link-begin
+link quest=0 spell=0 items=19019 quals=19019:0:0          |cnIQ4:|Hitem:19019::3::::::60:::::::::|h[Thunderfury]|h|r
+link quest=783 spell=0 items= quals=                       |cffffff00|Hquest:783:1:1:60|h[A Threat Within]|h|r
+link quest=0 spell=585 items=                              |cff71d5ff|Hspell:585:0|h[Smite]|h|r
+link quest=0 spell=0 items=2512 quals=2512:0:0:0           |cffffffff|Hitem:2512:0:0:0|h[Rough Arrow]|h|r
+link quest=0 spell=0 items=10090 quals=10090:0:960:0       |cff1eff00|Hitem:10090:0:960:0|h[Gothic Plate Helmet of the Gorilla]|h|r (a real 1.60 client link: field 3 = 960, the Gorilla random property, kept)
+link quest=783 spell=783 items=                            783
+link quest=0 spell=3919 items=                             |Henchant:3919|h[Engineering: Rough Dynamite]|h
+link quest=0 spell=0 items=                                |Htalent:2232:-1|h[Taste for Blood]|h (talents unported: 0)
+error code=missing-argument cmd=link msg=.tb%20link%20%3Ctext%3E
+error code=bad-token cmd=link msg=a%20token%20is%20%23%20and%201%20to%2032%20of%20A-Za-z0-9_.%3A-%3B%20nothing%20was%20done
+link-begin #l9
+link quest=0 spell=0 items=19019 quals=19019:0:0 #l9
+link-end count=1 records=1 #l9
+```
+Every reply carried the `link-end count=1 records=1` marker (elided above); the last case is the same link with a token.
