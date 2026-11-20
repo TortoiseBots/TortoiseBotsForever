@@ -4,12 +4,17 @@
 //       -o /tmp/pool_registry_check && /tmp/pool_registry_check
 //
 // The two translation units are the module's own, compiled against a fake core: a fake characters database with ForeverCore's
-// result-set contract and the registry's SQL shapes, a fake auth database behind AccountMgr, a fake character cache and a fake
-// BotMgr::CreateCharacter. What is exercised is the behaviour the round fixes:
+// result-set contract and the registry's SQL shapes, the core's own `characters` table, a fake auth database behind AccountMgr,
+// a fake character cache and a fake BotMgr::CreateCharacter whose saves are queued like the core's. What is exercised is the
+// behaviour the rounds fix:
 //  - a registry row whose account id now belongs to a real account is marked stale and never used (name, id back-lookup and
 //    creation stamp each catch a case);
-//  - a creation writes its claim row before the irreversible step and a crash after either step is finished or removed by
-//    Reconcile - never left as an unmanaged account or character;
+//  - a creation writes its claim row before the irreversible step, and a crash after either step is finished by Reconcile only
+//    from the characters database - a cache miss deletes nothing, and an unanswered database decides nothing;
+//  - a creation whose saves are queued is not ready: the row stays `creating` until the characters database has it (and then
+//    the cache learns of it); a commit that never lands is marked failed;
+//  - Reconcile never deletes; `.tb pool prune` is a dry run unless `confirm`, and removes only a proven pool account whose
+//    every character is a pool character;
 //  - the total cap refuses a create when the pool is full, and clamps a request that asks for more than fits.
 #include "DatabaseEnv.h"
 #include "AccountMgr.h"

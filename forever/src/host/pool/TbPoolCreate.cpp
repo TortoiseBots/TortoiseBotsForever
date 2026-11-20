@@ -262,7 +262,7 @@ ChosenAccount AccountFor(State& s, Step& step)
 // answered with the row, so a cache lookup may miss (and in this file a miss never means "absent").
 void PublishCharacter(Character const& character)
 {
-    sCharacterCache->AddCharacterCacheEntry(ObjectGuid(character.guid), character.accountId, character.name, character.gender, character.race,
+    sCharacterCache->AddCharacterCacheEntry(ObjectGuid::Create<HighGuid::Player>(character.guid), character.accountId, character.name, character.gender, character.race,
         character.klass, 1, false);
 }
 
