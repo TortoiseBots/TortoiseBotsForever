@@ -12,6 +12,10 @@
 //     other field the module may read), so an id reused by a real account - even one renamed to a pool name - does not match.
 // Anything else is stale: the module marks the row and never acts on that account or its characters.
 //
+// A creation that stopped halfway is decided from the core's own `characters` table (never the character cache): finished when
+// the character is there on the claim's account, `failed` when the database says it was never made, untouched when the database
+// does not answer. The reconciliation deletes nothing; the clean-up is `.tb pool prune` (an explicit, re-verified GM command).
+//
 // Pure (std only): ai/playerbot/policy/world/PoolRegistryPolicy.h is the module's own decision code, tested by
 // forever/tools/test_pool_registry_policy.cpp and used by the registry and the creation below.
 #pragma once
