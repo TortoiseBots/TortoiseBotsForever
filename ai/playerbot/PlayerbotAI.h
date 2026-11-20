@@ -67,6 +67,12 @@ public:
     explicit PlayerbotChatHandler(Player* pMasterPlayer) : ChatHandler(pMasterPlayer->GetSession()) {}
     void sysmessage(std::string str) { SendSysMessage(str.c_str()); }
     uint32 extractQuestId(std::string str);
+    // Public wrapper: ChatHandler's link parsers are protected and this class derives from it protected, so a free function cannot call them.
+    char* extractKeyFromLink(char** source, const char* kind)
+    {
+        return UnportedBlockResultCompat(tbcompat::Feature::ChatLinks, static_cast<char*>(nullptr),
+            [&](auto* self) -> char* { return self->ExtractKeyFromLink(source, kind); }, this);
+    }
     uint32 extractSpellId(std::string str)
     {
         char* source = (char*)str.c_str();
