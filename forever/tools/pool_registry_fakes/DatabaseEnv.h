@@ -4,8 +4,12 @@
 // UPDATE ... SET ... WHERE, DELETE FROM ... WHERE, the single-table SELECTs) so the tables' real code runs unchanged: a write the
 // fake refuses is a write that did not land, and the read-back of the registry sees exactly that.
 //
-// Failure injection: failAccountInserts / failCharacterInserts / failUpdateNumber / failDeletes. The statement and core-event log
-// (`fakePoolEvents`) records every write and every account/character creation in order: the write-ahead protocol is what it shows.
+// The fake also holds the core's own `characters` table (`coreCharacters`), which the pool reads to confirm a creation and to
+// prune an account; `failCoreReads` makes it answer nothing, which must never be read as "no character".
+//
+// Failure injection: failAccountInserts / failCharacterInserts / failUpdateNumber / failDeletes / failCoreReads. The statement and
+// core-event log (`fakePoolEvents`) records every write and every account/character creation in order: the write-ahead protocol
+// is what it shows.
 #pragma once
 
 #include "Define.h"
