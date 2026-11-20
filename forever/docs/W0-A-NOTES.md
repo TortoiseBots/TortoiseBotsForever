@@ -74,7 +74,9 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
 
 - `BotMgr::Login(guid, master, free)` already takes the free flag; the pool tag and `IsPoolBot` are the round's.
 - The registry exposes `Accounts()`, `Characters()`, `AccountRegistered`, `CharactersOnAccount`, and reads `last_login` /
-  `last_logout`; the write of those two columns is not added yet (it belongs with the scheduler).
+  `last_logout`; the write of those two columns is not added yet (it belongs with the scheduler). A `failed` row is not in
+  `Accounts()` or `Characters()`: the scheduler sees only what the database confirmed. `.tb pool prune` is the only way a
+  failed row or its account goes away.
 - The world tick line to extend is `TortoiseBots::pool::CreateUpdate(diff);` in `OnBeforeMapsUpdate`. The `.tb pool` handler is
   `HandlePool` in `TbScripts.cpp` (`create`, and `prune [confirm]` since the third fix round).
 - Budget note of the spec (1.4): "never in the same tick as a login" is not enforced yet; it needs the scheduler's login step.
@@ -126,6 +128,7 @@ Gates of fix round 3:
 | Module ON (`TORTOISEBOTS_SLICE1=ON`, `worldserver` link) | `CMAKE_RC=0 MAKE_RC=0`, 0 `error:`, binary 72,097,856 B, `strings` has the reconciliation's failed lines, `did not reach the characters database` and `prune dry run` (slot 4, core `31fbd97af8e9`) |
 | Module OFF (`TORTOISEBOTS_SLICE1=OFF`, `tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0`, 0 `error:` (slot 4) |
 | Turtle build (`vm-build`) | `CMAKE_RC=0 MAKE_RC=0` on `bf881aca8`, `module files changed/added/removed: 70`, `module-tree-hash=3ff7669c5847437a` |
+| Turtle unit tests (`vm-test tb`) | `RESULT: PASS  kind=tb wt=wt-w0a sha=bf881aca8 dirty=0 files=4038`, `vm_duration=1765s` (the commits after that sha are the notes only; nothing compiled changed) |
 | `tools/verify_all.sh` | steps 1-6 pass (OKF, surface, wiring, engine unit tests, 482 policy tests, decision trail); step 7 (host contract) fails on the same missing `src/game/SessionTransport.h` as any branch in this checkout, no host seam touched |
 
 No schema change is needed for the round: `state` is `varchar(8)`, which holds `creating`, `ready`, `stale` and `failed`, so the
