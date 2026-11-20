@@ -91,6 +91,13 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
 * Tests: `RESULT: PASS (test_chat_link)`; `python3 -m unittest forever/tools/test_cl_wiring.py` -> OK; `--mutate` -> exit 1.
 * Registry/generator: `slice_gen_context.py --check` -> `SliceAiObjectContext.cpp is up to date`; `slice_registry_check.py --quiet` ->
   `(a)=0 (b)=228 keys to register or stub later` (unchanged from tbf/main: the round registers no key).
+* ForeverCore ON build, first attempt: `FOREVER_SLOT=1 FOREVER_CMAKE_EXTRA=-DTORTOISEBOTS_SLICE1=ON build.sh 12 worldserver` ->
+  `MAKE_RC=1`, and the errors are not this round's files: `TbCompat_I13.h` not found and `CcGuard::IgnoredMobNear` missing while
+  `RemoveAuraAction.cpp`/`GenericSpellActions.cpp` compile. Cause: `build.sh`'s shared tree is keyed on the CORE fingerprint and the CMake
+  options, not on the module, so two slots building the same core with the same options share one tree and each job re-syncs its own module
+  into it; another job of that key replaced the module under this build (the tree held that branch's `WL4` files and lacked this tree's
+  `TbCompat_I13.h` when the log was read; a dry-run sync then showed 455 differences). The re-run below uses a private key.
+
 * Turtle: `vm-test tb ~/wt-s1r1` (log `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261120-205221-1480833-75cc.log`) -> `Ran 2673 tests`,
   `FAILED (failures=1, skipped=61)`, the one failure `test_guild_order_relist_wiring.test_mail_take_settles_the_ledger_at_any_order_state`
   (`HandleMailTakeMoney(` absent from `MailAction.cpp`): it fails identically on tbf/main's own files (checked by running that test against
