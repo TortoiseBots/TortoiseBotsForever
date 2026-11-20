@@ -69,6 +69,9 @@ public:
     void sysmessage(std::string str) { SendSysMessage(str.c_str()); }
     uint32 extractQuestId(std::string str);
     uint32 extractSpellId(std::string str) { return ExtractSpellIdCompat(this, str); }
+    // The core's chat link extractors are protected; a helper outside the class reaches them as a friend, on either core.
+    template <class Handler>
+    friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);
 };
 
 class ChannelAcces
