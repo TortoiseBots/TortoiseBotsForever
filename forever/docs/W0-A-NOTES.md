@@ -114,6 +114,23 @@ character on it is named by a `tb_pool_character` row of that account. A failed 
 the row, and only when the database has no character of that name. Everything else is printed with the reason and kept; nothing
 is removed without `confirm`.
 
+Gates of fix round 3:
+
+| Gate | Result |
+|---|---|
+| Census, `forever/SLICE-W0.txt` (271 files) | `files 271  compile clean 271  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`, run folder `wt-w0a-s4-SLICE-W0-20261120T185854Z-1081118` (slot 4) |
+| Generator / registry | `SliceAiObjectContext.cpp is up to date`; `summary: (a)=0  (b)=218` |
+| Policy | `test_pool_registry_policy`: `RESULT: PASS (73 checks)`; `test_pool_composition_policy`: `RESULT: PASS (2079 checks)` |
+| Behaviour check | `pool_registry_check: RESULT: PASS (174 checks)`; the mutation run catches all 10 restored defects (`reconciliation-decides-from-the-cache`, `creation-ready-when-queued`, `reconciliation-deletes-again`, `prune-does-not-verify-the-account`, `prune-ignores-foreign-characters`, and the five of the earlier rounds), `POOL_REGISTRY_MUTATE=1 python3 -m unittest forever.tools.test_wl0_wiring.Mutations`: 2 tests OK |
+| Wiring | `python3 -m unittest forever/tools/test_wl0_wiring.py`: 23 tests OK, 2 skipped; the whole `forever/tools` discovery: 192 tests OK, 8 skipped; `python3 tools/test_forever_no_direct_queries.py`: 5 OK |
+| Module ON (`TORTOISEBOTS_SLICE1=ON`, `worldserver` link) | `CMAKE_RC=0 MAKE_RC=0`, 0 `error:`, binary 72,097,856 B, `strings` has the reconciliation's failed lines, `did not reach the characters database` and `prune dry run` (slot 4, core `31fbd97af8e9`) |
+| Module OFF (`TORTOISEBOTS_SLICE1=OFF`, `tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0`, 0 `error:` (slot 4) |
+| Turtle build (`vm-build`) | `CMAKE_RC=0 MAKE_RC=0` on `bf881aca8`, `module files changed/added/removed: 70`, `module-tree-hash=3ff7669c5847437a` |
+| `tools/verify_all.sh` | steps 1-6 pass (OKF, surface, wiring, engine unit tests, 482 policy tests, decision trail); step 7 (host contract) fails on the same missing `src/game/SessionTransport.h` as any branch in this checkout, no host seam touched |
+
+No schema change is needed for the round: `state` is `varchar(8)`, which holds `creating`, `ready`, `stale` and `failed`, so the
+applied migration is untouched and the registry's own `CREATE TABLE IF NOT EXISTS` already writes the same shape.
+
 Gates of the fix round:
 
 | Gate | Result |
