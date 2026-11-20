@@ -1,0 +1,92 @@
+# S1-R1 (chat links): one core-free parser, a compat pair, `.tb link`
+
+Round S1-R1 of `~/TortoiseBots-audit/FOREVER-SMALL-SLICES-SPEC.md` (section 3), the five Lead decisions accepted (D3 here is
+prepared, not made: the quest branch's `ExtractQuestIdCompat` is untouched). Worktree `~/wt-s1r1`, branch `slice/s1r1` off
+`tbf/main` 495ffd943 (core pin 25fc7ca), build slot 1. Zero core changes.
+
+## 1. The parser (`forever/src/compat/TbChatLinkPure.h`, namespace `TortoiseBots::chatlink`)
+
+Core-free: `<cstdint>`, `<string_view>` and the standard containers only, so `forever/tools/test_chat_link.cpp` compiles it with a bare
+`g++ -std=c++17 -I.`. Six functions:
+
+| Function | Answer |
+|---|---|
+| `LinkId(text, tag)` | the id of the FIRST `\|H<tag>:<digits>`; the tag must end at the `:` (so `item` does not match `\|Hitemset:`); a digit run over 9 digits is not an id and the scan goes on |
+| `QuestId(text)` | the `quest` link, else the trimmed text of 1-9 digits (the quest branch's bare-number rule), else 0 |
+| `SpellId(text)` | the `spell` link, then the `enchant` recipe link, else a bare number, else 0. `talent` (its RankID lookup is not ported) and `trade` (another layout) answer 0: LESS, never more |
+| `AllIds(text, tag)` | every id of every such link, once each, in a `std::set` |
+| `ItemQualifiers(text)` | every `\|Hitem:` link's qualifier (between `Hitem:` and the next `\|`), in written order; one scan, same rule as `ChatHelper::parseItemQualifiers` |
+| `LegacyItemQualifier(q)` | the 1.12 qualifier layout `id:enchant:randomProperty[:suffix]`: 3 or 4 fields pass unchanged; a longer (modern) one becomes `id:enchant:0`, with an empty enchant written `0` |
+
+Why the last rule: ForeverCore's item link has 13 fields and its field 3 is a **gem** (`HyperlinkTags.cpp:283`, `LinkTags::item::StoreTo`, at
+the pin: `itemId, EnchantId, GemItemId[0..2], ...`), while 1.12 writes the random property there
+(`ItemQualifier::ItemQualifier`, `ai/playerbot/strategy/values/ItemUsageValue.cpp:71`, reads field 3 as `randomPropertyId`). The port has no
+random property (`item random properties` row, `UNPORTED.md`), so keeping the modern field would name items with a random property of 1-5
+that does not exist. The real client proves the split: a Turtle client writes `|cff1eff00|Hitem:10090:0:960:0|h[Gothic Plate Helmet of the
+Gorilla]|h|r` (960 = the Gorilla random property, from `~/TortoiseBots-audit/donated/exports-20261103/data/upload_11021/WoWCombatLog.txt`).
+
+## 2. The compat pair and the two call sites
+
+`forever/src/compat/TbCompat_CL.h` + `ai/cmangos-compat-cl.h` + the dispatch `ai/playerbot/TbCompatCL.h` (`__has_include`, the P11 pattern).
+The Turtle side is the original expression, moved not changed: `handler->ExtractSpellIdFromLink(&source)` and the qualifier identity. The
+ForeverCore side answers `chatlink::SpellId` / `chatlink::LegacyItemQualifier`.
+
+* `ai/playerbot/PlayerbotAI.h:71`: `uint32 extractSpellId(std::string str) { return ExtractSpellIdCompat(this, str); }` (was the
+  `UnportedBlockResultCompat(Feature::ChatLinks, ...)` block at :70-75) and the header includes `playerbot/TbCompatCL.h`.
+* `ai/playerbot/ChatHelper.cpp:420`: `qualifiers.insert(ItemLinkQualifierCompat(qualifierString));` and the file includes
+  `playerbot/TbCompatCL.h`. The scan itself is unchanged.
+
+Both cores keep their own semantics: on Turtle the helper is the same call the member made before (so no Turtle behaviour change), on
+ForeverCore it is the 1.12 layout read out of the modern text.
+
+## 3. `.tb link <text> [#token]` (`forever/src/host/TbChatLinkCmd.{h,cpp}`, row appended at the end of `tbTable`)
+
+Works in BOTH builds (no engine, no bot): it answers with the same parser through the pair, so the console shows what the brain would get.
+Reply, grammar version 2 (TB-STATE-GRAMMAR-V2): `link-begin`, one `link quest= spell= items= quals=` record, `link-end count=1 records=1`;
+`error code=missing-argument` for no text and `error code=bad-token` for a malformed `#` word, refused before the text is read. Every value
+is digits, `;` or `:`, whose encoding is the identity, so the command needs no encoder from the engine build (it cannot use `Reply`: TbH3.cpp
+is filtered out of the default build); the two fixed refusal texts are written pre-encoded.
+
+## 4. Tests
+
+* `forever/tools/test_chat_link.cpp`: first case `modern_item_gem_not_random_property`
+  (`|cnIQ4:|Hitem:19019::3::::::60:::::::::|h[Thunderfury]|h|r` -> `19019:0:0`), plus the quest, spell, enchant, talent, trade, bare-number,
+  two-item, dedup and `|Hitemset:` cases and the 1.12 sample `|cffffffff|Hitem:2512:0:0:0|h` unchanged. Failing first: with the old behaviour
+  (the qualifier returned as written) the run printed `FAIL line 22: LegacyItemQualifier("19019::3::::::60:::::::::") == "19019:0:0"` and
+  exited 1.
+* `forever/tools/test_cl_wiring.py`: `PlayerbotAI.h` calls the helper and holds no `Feature::ChatLinks`/`UnportedBlockResultCompat` in that
+  member; `ChatHelper` inserts through the helper; both sides of the pair define both helpers and the Turtle side is the original call;
+  `.tb link` is registered, names no engine type and writes the markers/keys; `ExtractQuestIdCompat` untouched; TB-COMMANDS documents the
+  command; `SLICE-CH.txt` is `SLICE-W1.txt` plus this round's files. Six mutations (old unported block back, raw qualifier back, row removed,
+  an engine reply type in the command, Turtle body replaced, the round's file out of the list) each raise; `--mutate` exits 1.
+
+## 5. Lists, rows, docs
+
+* `forever/SLICE-CH.txt` = `forever/SLICE-W1.txt` verbatim + the round's six paths (the census reads the `.cpp`; headers listed for the
+  record).
+* `forever/docs/UNPORTED.md` and `ai/playerbot/UnportedFeatures.h`: the row and enum text reworded to `quest link: waits for D3` (call sites
+  2 -> 1: only `PlayerbotAI.cpp`'s `extractQuestId` is left). The enum key `ChatLinks` and the row stay until the quest branch calls
+  `chatlink::QuestId` (D3, whoever merges second), then both go.
+* `forever/docs/TB-COMMANDS.md`: section 17 for `.tb link`, and the "build without the engine" bullet names it as the one exception.
+
+## 6. Shared lines touched (other rounds own the files; only these lines)
+
+| File | Lines |
+|---|---|
+| `ai/playerbot/PlayerbotAI.h` | `+1 #include "playerbot/TbCompatCL.h"`; the four lines of `extractSpellId` become one |
+| `ai/playerbot/ChatHelper.cpp` | `+1 #include "playerbot/TbCompatCL.h"`; the one `insert(...)` line |
+| `ai/playerbot/UnportedFeatures.h` | the `X(ChatLinks, ...)` text only |
+| `forever/src/TbScripts.cpp` | `+1 #include "host/TbChatLinkCmd.h"`; `+1` row at the end of `tbTable` |
+| `forever/docs/UNPORTED.md` | the one row |
+| `forever/docs/TB-COMMANDS.md` | the engine-less bullet, the new section 17 |
+| `forever/SLICE-W1.txt` | not edited |
+
+New files only elsewhere: the parser, the pair, the wrapper, the command, both tests, `SLICE-CH.txt`.
+
+## 7. Gates
+
+(filled after the runs)
+
+## 8. Live
+
+(filled after the run)
