@@ -141,6 +141,12 @@ class Registry(unittest.TestCase):
         self.assertIn("CharacterSchemaHasCompat(table, columns)", COMPAT_F)
         self.assertIn("return QueryResult();", COMPAT_F)
 
+    def test_nothing_under_host_pool_reads_a_database_directly(self):
+        for path in (ROOT / "forever/src/host/pool").glob("*"):
+            text = path.read_text()
+            for forbidden in ("CharacterDatabase.Query(", "CharacterDatabase.PQuery(", "CharacterDatabase.Execute(", "LoginDatabase"):
+                self.assertNotIn(forbidden, text, str(path))
+
     def test_the_accounts_are_validated_without_auth_sql(self):
         self.assertIn("bool AccountExists(Account const& account)", REG)
         self.assertIn("AccountMgr::GetName(account.id, name)", REG)
