@@ -20,6 +20,12 @@
 #include <set>
 #include <string>
 
+// The guard's one log line: global, as the header declares it (the shim's `sLog` is not the core's logger; this TU sees TC_LOG_ERROR).
+void PoolGuardLogCompat(std::string const& message)
+{
+    TC_LOG_ERROR("tortoisebots", "{}", message);
+}
+
 namespace TortoiseBots
 {
 namespace pool
@@ -202,11 +208,6 @@ bool SameCharacter(Character const& a, Character const& b)
     return a.guid == b.guid && a.accountId == b.accountId && a.race == b.race && a.klass == b.klass && a.gender == b.gender && a.created == b.created;
 }
 } // namespace
-
-void PoolGuardLogCompat(std::string const& message)
-{
-    TC_LOG_ERROR("tortoisebots", "{}", message);
-}
 
 void LoadConfig()
 {

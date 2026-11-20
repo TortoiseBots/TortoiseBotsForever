@@ -1,0 +1,84 @@
+# W0-A: pool registry and creation (world slice W0, round A)
+
+Engine side of the bot pool on ForeverCore, core pin `25fc7ca` (decision D1/D2 of `FOREVER-W0-W4-SPEC.md` part 1): the
+characters-database registry, the balanced composition and the paced creation of level-1 characters. No scheduler, no tiers, no
+live pool yet (rounds W0-B, W0-C, W0-L). Everything is off by default. Zero core changes.
+
+Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config in 1.3, U2/U4 in 1.6. Rules:
+`SLICE-WORKER-RULES.md`, `SLICE4-COMMON.md`. Worktree `~/wt-w0a`, branch `tbf/world/w0a` from `tbf/main` (W1 merged).
+
+## 1. What runs
+
+| Piece | Where |
+|---|---|
+| The composition: faction alternating, race in turn, class from the race's vanilla list | `ai/playerbot/policy/world/PoolCompositionPolicy.h` (pure), test `forever/tools/test_pool_composition_policy.cpp` |
+| The two characters-database tables, their load and their writes | `forever/src/host/pool/TbPoolRegistry.{h,cpp}`, `forever/sql/characters/2026_11_20_01_tb_pool.sql` |
+| Creation: account, name, the core's own `CreateCharacter`, one per tick at the configured rate | `forever/src/host/pool/TbPoolCreate.{h,cpp}` |
+| The name service of a created bot, now in the slice build | `runtime/BotNameService.cpp` (added to `forever/SLICE-W0.txt`) |
+| `.tb pool create <n>` | `forever/src/TbScripts.cpp` (row appended at the table end; the handler sits next to `.tb free`) |
+| The world tick | `TortoiseBots::pool::CreateUpdate(diff)` right after `BotMgr::Update(diff)` in `OnBeforeMapsUpdate` |
+| Config | `TortoiseBots.Pool.Enable = 0`, `.CreatePerMinute = 30` at the end of `forever/conf/tortoisebots.conf.dist` |
+| The both-core pair (name check; the characters-database guard of the two pool tables) | `forever/src/compat/TbCompat_WL0.h` + `ai/cmangos-compat-wl0.h`, wrapper `ai/playerbot/TbCompatWL0.h` |
+
+## 2. The decisions the code makes
+
+- **Composition is a balanced sequence, not a random pick.** `CompositionAt(serial, classRoll)`: the serial (the pool's character
+  count, so a restart continues it) alternates the faction and walks the four races of that faction; the class roll only chooses
+  within that race's vanilla list. 100 picks are 50/50 factions and every race 12 or 13 times (the spec's test), and a pair the
+  client cannot make cannot come out. `BotMgr::CreateCharacter` still checks `sObjectMgr->GetPlayerInfo`, so a database whose
+  `playercreateinfo` disagrees with the policy refuses that one and creation stops (does less, never a character that cannot exist).
+- **`info.UseNPE = false;` is now written out** in `BotMgr::CreateCharacter` before `Player::Create` (the core's default is already
+  false, `CharacterPackets.h:67`; the line is the gate the spec asks for and it is above the create call).
+- **Accounts.** Only accounts the module created are ever touched: a name `TBPOOL<nnnn>`, `AccountMgr::CreateAccount` with a random
+  16-character password that is zeroed after the call and never logged or stored. On `AOR_NAME_ALREADY_EXIST` the name is skipped and
+  the next number tried (an account outside the registry is never reused); any other result stops the job with the result code (the
+  spec's U4). At most 10 characters per account; one online character per account is the scheduler's rule (W0-B).
+- **Registry guard.** Every statement goes through `PoolCharacterQueryCompat` / `PoolCharacterExecuteCompat` (compat WL0), built on
+  the commander store's characters guard: a single-table form, a whitelist of the two pool tables, an `information_schema` check of
+  the columns before every write, a null result for "no rows". The module runs its own `CREATE TABLE IF NOT EXISTS` once when the key
+  is on; a missing table is one error line naming the SQL file and the pool is off, never the core's abort.
+- **Load.** `LoadConfig` at boot and on `.reload config`; the rows are read on first use. An account is validated with
+  `AccountMgr::GetName` (no auth SQL); an account that is gone and its characters are ignored with one error line (never deleted).
+- **Creation pacing.** One character per world tick at most, `60000 / CreatePerMinute` ms apart (30/min: 2 s), so
+  `.tb pool create 200` is a job of about seven minutes. A second `.tb pool create` while one runs is refused with the number left.
+  Every failure (no name after five ticks, a refused account, the core's refusal, a GUID not in the character cache, a write that
+  does not read back) stops the job and is one log line: no retry loop.
+- **A created character is the core's**: `Player::Create` + `SaveToDB` through `BotMgr::CreateCharacter`, in its race's start
+  position (map 0/1, never the NPE position), with the core's creation gear from `playercreateinfo_item` and `CharacterLoadout` (U2,
+  measured live below).
+
+## 3. Shared lines touched (the W2/W3/W6a and Commander P3/P6 developer)
+
+| File | Lines |
+|---|---|
+| `CMakeLists.txt` | `TB_SLICE_LIST` now `forever/SLICE-W0.txt` (+ the three comment lines around it and the FATAL_ERROR text) |
+| `forever/src/TbScripts.cpp` | one include (`host/pool/TbPoolCreate.h`), `pool::LoadConfig()` in `OnConfigLoad` and `OnWorldInitialized`, `pool::CreateUpdate(diff)` after `BotMgr::Update`, the `{ "pool", HandlePool, ... }` row appended at the table end, and `HandlePool` before `HandleFree` |
+| `forever/src/TbBotMgr.cpp` | the `// W0` line `info.UseNPE = false;` in `CreateCharacter` (one line) |
+| `forever/conf/tortoisebots.conf.dist` | new `# W0 pool` block at the end (Enable, CreatePerMinute); W0-B appends its keys there |
+| `forever/tools/slice_gen_context.py` | `WL0_KEYS` (empty) and one name in the `_join(...)` call |
+| `forever/tools/test_w1_wiring.py` | two assertions point at `SLICE-W0.txt`/the new `_join` list (the W1 files and keys are unchanged) |
+| `forever/tools/test_slice9_l9_wiring.py` | two lines: the list it reads and the CMake pointer |
+| `forever/SLICE-W0.txt` | new: `SLICE-W1.txt`'s 270 paths + `runtime/BotNameService.cpp` |
+
+`FreeKitPolicy.h`, `SliceLinkStubs.cpp`, `UnportedFeatures.h`, `TbH3.cpp` and `RpgSubActions.cpp` are untouched: W4's.
+
+## 4. For W0-B (scheduler)
+
+- `BotMgr::Login(guid, master, free)` already takes the free flag; the pool tag and `IsPoolBot` are the round's.
+- The registry exposes `Accounts()`, `Characters()`, `AccountRegistered`, `CharactersOnAccount`, and reads `last_login` /
+  `last_logout`; the write of those two columns is not added yet (it belongs with the scheduler).
+- The world tick line to extend is `TortoiseBots::pool::CreateUpdate(diff);` in `OnBeforeMapsUpdate`. The `.tb pool` handler is
+  `HandlePool` in `TbScripts.cpp` (only `create` today).
+- Budget note of the spec (1.4): "never in the same tick as a login" is not enforced yet; it needs the scheduler's login step.
+
+## 5. Unknowns of the spec
+
+| # | Result |
+|---|---|
+| U2 | see section 6 (bags per race, live) |
+| U3 | not needed for A: a created bot is only logged in by the scheduler; W0-B can use the spec's 60 s rule |
+| U4 | `AccountMgr::CreateAccount` with no Battle.net account: first call is the live run (section 6) |
+
+## 6. Gates and live
+
+(to be filled by the run)
