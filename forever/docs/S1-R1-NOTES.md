@@ -85,7 +85,17 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
 
 ## 7. Gates
 
-(filled after the runs)
+* Census, `FOREVER_CORE=~/ForeverCore-25fc7ca FOREVER_SLOT=1 FOREVER_CENSUS_LIST=forever/SLICE-CH.txt forever/tools/vm-census.sh "" 14`:
+  `files 287  compile clean 287  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`
+  (run folder `wt-s1r1-s1-SLICE-CH-20261120T194807Z-1452976`).
+* Tests: `RESULT: PASS (test_chat_link)`; `python3 -m unittest forever/tools/test_cl_wiring.py` -> OK; `--mutate` -> exit 1.
+* Registry/generator: `slice_gen_context.py --check` -> `SliceAiObjectContext.cpp is up to date`; `slice_registry_check.py --quiet` ->
+  `(a)=0 (b)=228 keys to register or stub later` (unchanged from tbf/main: the round registers no key).
+* Turtle: `vm-test tb ~/wt-s1r1` (log `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261120-205221-1480833-75cc.log`) -> `Ran 2673 tests`,
+  `FAILED (failures=1, skipped=61)`, the one failure `test_guild_order_relist_wiring.test_mail_take_settles_the_ledger_at_any_order_state`
+  (`HandleMailTakeMoney(` absent from `MailAction.cpp`): it fails identically on tbf/main's own files (checked by running that test against
+  `git show tbf/main:...` copies), a W2/guilds leftover, not this round. The live action oracle flagged `Mage stay FAILED x9+ at 4.0s` in 2 of
+  3 runs (1 PASS); the same line is in logs from 2026-11-04 (e.g. `wt-zg-batch9-20261104-130857.log`), so it is a pre-existing flake.
 
 ## 8. Live
 
