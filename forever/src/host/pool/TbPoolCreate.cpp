@@ -67,11 +67,12 @@ State& Get()
     return state;
 }
 
-void Finish(State& s, char const* why)
+void Finish(State& s, std::string const& why)
 {
     TC_LOG_INFO("tortoisebots", "TortoiseBots: pool create stopped after {} character(s) ({} already-existing name(s) skipped): {}", s.created, s.skipped, why);
     s.remaining = 0;
-    s.stop = why;
+    if (s.stop.empty())
+        s.stop = why;
 }
 
 std::string RandomPassword()
@@ -270,7 +271,7 @@ void CreateUpdate(std::uint32_t diff)
         case Step::Retry:
             break;
         case Step::Failed:
-            Finish(s, s.stop.c_str());
+            Finish(s, s.stop);
             break;
     }
 }
