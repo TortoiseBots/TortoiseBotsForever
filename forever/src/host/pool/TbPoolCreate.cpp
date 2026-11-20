@@ -36,8 +36,6 @@ namespace
 constexpr std::size_t kPasswordLength = 16;
 char const* const kPasswordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
 
-// The spec's creation budget: at most 10 characters per pool account.
-constexpr std::uint32_t kCharactersPerAccount = 10;
 // 9999 accounts is far beyond any pool the spec asks for, and keeps `TBPOOL<nnnn>` inside the core's 16-character account name.
 constexpr std::uint32_t kHighestAccount = 9999;
 

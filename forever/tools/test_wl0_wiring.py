@@ -99,8 +99,9 @@ class Creation(unittest.TestCase):
         self.assertNotIn("password", func(REG, "bool StoreAccount("))
 
     def test_the_pool_caps_characters_per_account_and_paces_creation(self):
-        self.assertIn("kCharactersPerAccount = 10", CREATE)
-        self.assertIn("< 10", func(REG, "std::uint32_t AccountWithRoom("))
+        self.assertIn("kCharactersPerAccount = 10", REG)
+        self.assertIn("< kCharactersPerAccount", func(REG, "std::uint32_t AccountWithRoom("))
+        self.assertNotIn("< 10", func(REG, "std::uint32_t AccountWithRoom("))
         self.assertIn("60000 / rate", func(CREATE, "CreateStart StartCreate("))
         self.assertIn("s.nextMs = s.intervalMs;", func(CREATE, "void CreateUpdate("))
         # One character per tick at most: MakeOne is called once, from the update, and the job never loops inside it.
