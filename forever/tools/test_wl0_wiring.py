@@ -181,6 +181,9 @@ class Creation(unittest.TestCase):
         self.assertLess(confirm.index("PoolCharacterOwnerCompat(creation.name"), confirm.index("AddCharacterCacheEntry"))
         update = func(MGR_CPP, "void BotMgr::Update(")
         self.assertIn("ConfirmCreations(diff);", update)
+        # `.tb create` says the same thing: the saves are queued, not done.
+        create = func(SCRIPTS, "static bool HandleCreate(")
+        self.assertIn("its saves are queued", create)
 
     def test_prune_is_an_explicit_confirmed_clean_up(self):
         body = func(CREATE, "PruneReport Prune(")
