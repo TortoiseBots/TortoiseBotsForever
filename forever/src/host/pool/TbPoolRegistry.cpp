@@ -1,10 +1,14 @@
-// W0 (FOREVER-W0-W4-SPEC.md, round W0-A): the pool registry of host/pool/TbPoolRegistry.h.
+// W0 (FOREVER-W0-W4-SPEC.md, round W0-A, fix round): the pool registry of host/pool/TbPoolRegistry.h.
 //
-// The DDL is forever/sql/characters/2026_11_20_01_tb_pool.sql, kept here as text and run once when the key is on, so an enabled
-// server works without the migration. ForeverCore aborts the world on a statement naming a missing table or column
+// The DDL is forever/sql/characters/2026_11_20_02_tb_pool_rows.sql, kept here as text and run once when the key is on, so an
+// enabled server works without the migration. ForeverCore aborts the world on a statement naming a missing table or column
 // (MySQLConnection.cpp), so every statement the registry makes goes through the guard of compat/TbCompat_WL0.h, which asks
-// information_schema first. The column check is repeated before every write: a table dropped or altered after the first check must
-// switch the pool off, not reach the core.
+// information_schema first. The column check is repeated before every write: a table dropped or altered after the first check
+// must switch the pool off, not reach the core.
+//
+// A row is trusted only when its account still answers the row's username, that username is a pool name, the username still
+// resolves to that id, and the account carries the row's creation stamp (the account's e-mail; see
+// ai/playerbot/policy/world/PoolRegistryPolicy.h). Every other row is marked `stale` once and never acted on.
 #include "host/pool/TbPoolRegistry.h"
 
 #include "compat/TbCompat_WL0.h"
@@ -16,6 +20,7 @@
 #include "StringFormat.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <ctime>
 #include <set>
 #include <string>
@@ -36,28 +41,34 @@ namespace
 constexpr std::uint32_t kCharactersPerAccount = 10;
 char const* const kAccountTable = "tb_pool_account";
 char const* const kCharacterTable = "tb_pool_character";
-char const* const kAccountColumns = "`account_id`, `username`, `created`";
-char const* const kCharacterColumns = "`guid`, `account_id`, `race`, `class`, `gender`, `created`, `last_login`, `last_logout`";
-char const* const kSelectAccounts = "SELECT `account_id`, `username`, `created` FROM `tb_pool_account`";
-char const* const kSelectCharacters = "SELECT `guid`, `account_id`, `race`, `class`, `gender`, `created`, `last_login`, `last_logout` FROM `tb_pool_character`";
+char const* const kAccountColumns = "`username`, `account_id`, `stamp`, `state`, `created`";
+char const* const kCharacterColumns = "`name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`";
+char const* const kSelectAccounts = "SELECT `username`, `account_id`, `stamp`, `state`, `created` FROM `tb_pool_account`";
+char const* const kSelectCharacters = "SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout` FROM `tb_pool_character`";
 char const* const kCreateAccountTable =
     "CREATE TABLE IF NOT EXISTS `tb_pool_account` ("
-    "`account_id` int unsigned NOT NULL,"
     "`username` varchar(16) NOT NULL,"
+    "`account_id` int unsigned DEFAULT NULL,"
+    "`stamp` char(16) NOT NULL DEFAULT '',"
+    "`state` varchar(8) NOT NULL DEFAULT 'creating',"
     "`created` bigint NOT NULL DEFAULT '0',"
-    "PRIMARY KEY (`account_id`)"
+    "PRIMARY KEY (`username`),"
+    "UNIQUE KEY `account_id` (`account_id`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 char const* const kCreateCharacterTable =
     "CREATE TABLE IF NOT EXISTS `tb_pool_character` ("
-    "`guid` bigint unsigned NOT NULL,"
+    "`name` varchar(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,"
+    "`guid` bigint unsigned DEFAULT NULL,"
     "`account_id` int unsigned NOT NULL,"
     "`race` tinyint unsigned NOT NULL,"
     "`class` tinyint unsigned NOT NULL,"
     "`gender` tinyint unsigned NOT NULL,"
+    "`state` varchar(8) NOT NULL DEFAULT 'creating',"
     "`created` bigint NOT NULL DEFAULT '0',"
     "`last_login` bigint NOT NULL DEFAULT '0',"
     "`last_logout` bigint NOT NULL DEFAULT '0',"
-    "PRIMARY KEY (`guid`)"
+    "PRIMARY KEY (`name`),"
+    "UNIQUE KEY `guid` (`guid`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
 struct State
@@ -69,14 +80,31 @@ struct State
     bool tableTried = false;    // the module's own two CREATEs ran once for this config
     bool loadTried = false;
     std::uint32_t createPerMinute = 30;
+    std::uint32_t maxCharacters = world::DefaultMaxPoolCharacters;
     std::vector<Account> accounts;
     std::vector<Character> characters;
+    std::uint32_t pendingCharacters = 0;    // rows whose character is not made (or not registered) yet: they count toward the cap
 };
 
 State& Get()
 {
     static State state;
     return state;
+}
+
+// SQL text for one of the pool's own values: every value here is a pool name, a stamp or a number, so the two escapes are
+// the whole of it, and no caller ever passes user text.
+std::string SqlText(std::string const& value)
+{
+    std::string out = "'";
+    for (char const c : value)
+    {
+        if (c == '\'' || c == '\\')
+            out += '\\';
+        out += c;
+    }
+    out += '\'';
+    return out;
 }
 
 // The information_schema check of both tables' columns. Runs on a synchronous connection: a queued statement could race it. Called
@@ -91,13 +119,13 @@ bool CheckSchema(State& s)
         PoolCharacterExecuteCompat(kCreateAccountTable);      // on a database whose user may not create tables the rows are simply not stored
         PoolCharacterExecuteCompat(kCreateCharacterTable);
     }
-    std::set<std::string> const accountColumns = { "account_id", "username", "created" };
-    std::set<std::string> const characterColumns = { "guid", "account_id", "race", "class", "gender", "created", "last_login", "last_logout" };
+    std::set<std::string> const accountColumns = { "username", "account_id", "stamp", "state", "created" };
+    std::set<std::string> const characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout" };
     s.tableReady = CharacterSchemaHasCompat(kAccountTable, accountColumns) && CharacterSchemaHasCompat(kCharacterTable, characterColumns);
     if (!s.tableReady && !s.tableWarned)
     {
         s.tableWarned = true;
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: TortoiseBots.Pool.Enable is on but `{}` or `{}` is missing or lacks a column: the bot pool is off. Apply forever/sql/characters/2026_11_20_01_tb_pool.sql.",
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: TortoiseBots.Pool.Enable is on but `{}` or `{}` is missing or lacks a column: the bot pool is off. Apply forever/sql/characters/2026_11_20_01_tb_pool.sql and 2026_11_20_02_tb_pool_rows.sql.",
             kAccountTable, kCharacterTable);
     }
     return s.tableReady;
@@ -115,10 +143,12 @@ std::vector<Account> ReadAccounts()
     {
         Field* fields = result->Fetch();
         Account row;
-        row.id = fields[0].GetUInt32();
-        row.username = fields[1].GetString();
-        row.created = std::int64_t(fields[2].GetUInt64());
-        if (row.id && !row.username.empty())
+        row.username = fields[0].GetString();
+        row.id = fields[1].GetUInt32();          // NULL (a claim) reads as 0
+        row.stamp = fields[2].GetString();
+        row.state = world::PoolRowStateFromText(fields[3].GetString());
+        row.created = std::int64_t(fields[4].GetUInt64());
+        if (!row.username.empty())
             rows.push_back(std::move(row));
     } while (result->NextRow());
     return rows;
@@ -134,59 +164,57 @@ std::vector<Character> ReadCharacters()
     {
         Field* fields = result->Fetch();
         Character row;
-        row.guid = fields[0].GetUInt64();
-        row.accountId = fields[1].GetUInt32();
-        row.race = fields[2].GetUInt8();
-        row.klass = fields[3].GetUInt8();
-        row.gender = fields[4].GetUInt8();
-        row.created = std::int64_t(fields[5].GetUInt64());
-        row.lastLogin = std::int64_t(fields[6].GetUInt64());
-        row.lastLogout = std::int64_t(fields[7].GetUInt64());
-        if (row.guid && row.accountId)
-            rows.push_back(row);
+        row.name = fields[0].GetString();
+        row.guid = fields[1].GetUInt64();        // NULL (a claim) reads as 0
+        row.accountId = fields[2].GetUInt32();
+        row.race = fields[3].GetUInt8();
+        row.klass = fields[4].GetUInt8();
+        row.gender = fields[5].GetUInt8();
+        row.state = world::PoolRowStateFromText(fields[6].GetString());
+        row.created = std::int64_t(fields[7].GetUInt64());
+        row.lastLogin = std::int64_t(fields[8].GetUInt64());
+        row.lastLogout = std::int64_t(fields[9].GetUInt64());
+        if (!row.name.empty() && row.accountId)
+            rows.push_back(std::move(row));
     } while (result->NextRow());
     return rows;
 }
 
-// The account is still there in the auth database: `AccountMgr::GetName` is the only check (no auth SQL, and a pool row whose
-// account was deleted is ignored, never touched).
-bool AccountExists(Account const& account)
+// The account side of a row, from the core's account manager: no auth SQL of the module's own.
+world::PoolAccountFacts FactsOf(std::uint32_t accountId, std::string const& username)
 {
+    world::PoolAccountFacts facts;
     std::string name;
-    return AccountMgr::GetName(account.id, name) && !name.empty();
+    if (accountId && AccountMgr::GetName(accountId, name) && !name.empty())
+    {
+        facts.found = true;
+        facts.name = name;
+    }
+    facts.idOfName = AccountMgr::GetId(username);
+    std::string email;
+    if (accountId && AccountMgr::GetEmail(accountId, email))
+        facts.email = email;
+    return facts;
 }
 
-// One read of both tables: an account that is gone takes its characters with it (they are unusable, do less).
-void LoadRows(State& s)
+world::PoolAccountCheck Check(Account const& account)
 {
-    s.accounts.clear();
-    s.characters.clear();
-    std::vector<Account> accounts = ReadAccounts();
-    std::size_t droppedAccounts = 0;
-    for (Account& account : accounts)
-    {
-        if (!AccountExists(account))
-        {
-            ++droppedAccounts;
-            continue;
-        }
-        s.accounts.push_back(std::move(account));
-    }
-    std::vector<Character> characters = ReadCharacters();
-    std::size_t droppedCharacters = 0;
-    for (Character& character : characters)
-    {
-        auto const found = std::find_if(s.accounts.begin(), s.accounts.end(), [&](Account const& account) { return account.id == character.accountId; });
-        if (found == s.accounts.end())
-        {
-            ++droppedCharacters;
-            continue;
-        }
-        s.characters.push_back(character);
-    }
-    if (droppedAccounts || droppedCharacters)
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the pool registry names {} account(s) that are not in the auth database and {} character(s) of such accounts: ignored",
-            droppedAccounts, droppedCharacters);
+    world::PoolAccountClaim claim;
+    claim.accountId = account.id;
+    claim.username = account.username;
+    claim.stamp = account.stamp;
+    return world::CheckPoolAccount(claim, FactsOf(account.id, account.username));
+}
+
+bool SameAccount(Account const& a, Account const& b)
+{
+    return a.id == b.id && a.username == b.username && a.stamp == b.stamp && a.state == b.state && a.created == b.created;
+}
+
+bool SameCharacter(Character const& a, Character const& b)
+{
+    return a.guid == b.guid && a.name == b.name && a.accountId == b.accountId && a.race == b.race && a.klass == b.klass &&
+        a.gender == b.gender && a.state == b.state && a.created == b.created;
 }
 
 bool Writable(State& s)
@@ -196,18 +224,140 @@ bool Writable(State& s)
     return CheckSchema(s);
 }
 
-// The row a write must find again, or the write did not land.
-Account const* FindAccountRow(std::vector<Account> const& rows, std::uint32_t id)
+// The memory the ready lists are built from: a trusted ready account, and the ready characters of trusted accounts.
+bool KnownAccount(State const& s, std::uint32_t accountId)
 {
-    for (Account const& row : rows)
-        if (row.id == id)
-            return &row;
-    return nullptr;
+    return std::any_of(s.accounts.begin(), s.accounts.end(), [&](Account const& row) { return row.id == accountId; });
 }
 
-bool SameCharacter(Character const& a, Character const& b)
+void RememberAccount(State& s, Account const& account)
 {
-    return a.guid == b.guid && a.accountId == b.accountId && a.race == b.race && a.klass == b.klass && a.gender == b.gender && a.created == b.created;
+    auto const found = std::find_if(s.accounts.begin(), s.accounts.end(), [&](Account const& row) { return row.username == account.username; });
+    if (account.state == world::PoolRowState::Ready && Check(account) == world::PoolAccountCheck::Trusted)
+    {
+        if (found == s.accounts.end())
+            s.accounts.push_back(account);
+        else
+            *found = account;
+    }
+    else if (found != s.accounts.end())
+        s.accounts.erase(found);
+}
+
+void RememberCharacter(State& s, Character const& character, bool beforeWasCreating)
+{
+    if (beforeWasCreating && s.pendingCharacters)
+        --s.pendingCharacters;
+    if (character.state == world::PoolRowState::Creating)
+    {
+        ++s.pendingCharacters;
+        return;
+    }
+    auto const found = std::find_if(s.characters.begin(), s.characters.end(), [&](Character const& row) { return row.name == character.name; });
+    // Only a row a caller wrote after trusting its account reaches here (creation's own account, or the reconciliation's
+    // finished claim); the read path filters the database's rows by account trust in LoadRows.
+    if (character.state == world::PoolRowState::Ready && character.guid)
+    {
+        if (found == s.characters.end())
+            s.characters.push_back(character);
+        else
+            *found = character;
+    }
+    else if (found != s.characters.end())
+        s.characters.erase(found);
+}
+
+// One UPDATE of an account row, no memory change: the read-back of a write. False = the database does not hold the update.
+bool WriteAccount(Account const& account)
+{
+    State& s = Get();
+    if (account.username.empty() || !Writable(s))
+        return false;
+    PoolCharacterExecuteCompat(Trinity::StringFormat(
+        "UPDATE `tb_pool_account` SET `account_id` = {}, `stamp` = {}, `state` = {} WHERE `username` = {}",
+        account.id ? std::to_string(account.id) : std::string("NULL"), SqlText(account.stamp), SqlText(world::PoolRowStateText(account.state)),
+        SqlText(account.username)));
+    std::vector<Account> const rows = ReadAccounts();
+    auto const now = std::find_if(rows.begin(), rows.end(), [&](Account const& row) { return row.username == account.username; });
+    if (now == rows.end() || !SameAccount(*now, account))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account row {} was not updated (the row is not there as written after the write)", account.username);
+        return false;
+    }
+    return true;
+}
+
+bool WriteCharacter(Character const& character)
+{
+    State& s = Get();
+    if (character.name.empty() || !Writable(s))
+        return false;
+    PoolCharacterExecuteCompat(Trinity::StringFormat(
+        "UPDATE `tb_pool_character` SET `guid` = {}, `state` = {} WHERE `name` = {}",
+        character.guid ? std::to_string(character.guid) : std::string("NULL"), SqlText(world::PoolRowStateText(character.state)), SqlText(character.name)));
+    std::vector<Character> const rows = ReadCharacters();
+    auto const now = std::find_if(rows.begin(), rows.end(), [&](Character const& row) { return row.name == character.name; });
+    if (now == rows.end() || !SameCharacter(*now, character))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} was not updated (the row is not there as written after the write)", character.name);
+        return false;
+    }
+    return true;
+}
+
+// One read of both tables: every ready row is checked against the account manager; a row that is not the pool's any more is
+// marked stale (once) and dropped from use, and so are the characters of such accounts. A claim (`creating`) is left to the
+// reconciliation (TbPoolCreate's Reconcile) and never used.
+void LoadRows(State& s)
+{
+    s.accounts.clear();
+    s.characters.clear();
+    s.pendingCharacters = 0;
+    std::vector<Account> accounts = ReadAccounts();
+    std::size_t staleAccounts = 0;
+    std::size_t claims = 0;
+    for (Account& account : accounts)
+    {
+        if (account.state == world::PoolRowState::Stale)
+            continue;
+        if (account.state == world::PoolRowState::Creating)
+        {
+            ++claims;
+            continue;
+        }
+        world::PoolAccountCheck const check = Check(account);
+        if (check != world::PoolAccountCheck::Trusted)
+        {
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account row {} (id #{}) is stale: {}. It is marked and its account and characters are never touched.",
+                account.username, account.id, world::PoolAccountCheckText(check));
+            account.state = world::PoolRowState::Stale;
+            WriteAccount(account);
+            ++staleAccounts;
+            continue;
+        }
+        s.accounts.push_back(std::move(account));
+    }
+    std::vector<Character> characters = ReadCharacters();
+    std::size_t droppedCharacters = 0;
+    for (Character& character : characters)
+    {
+        if (character.state == world::PoolRowState::Creating)
+        {
+            ++s.pendingCharacters;
+            continue;
+        }
+        if (character.state == world::PoolRowState::Stale || !character.guid)
+            continue;
+        if (!KnownAccount(s, character.accountId))
+        {
+            ++droppedCharacters;
+            continue;
+        }
+        s.characters.push_back(std::move(character));
+    }
+    if (claims || staleAccounts || droppedCharacters)
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the pool registry holds {} unfinished creation row(s) (finished or removed at start and before a create), marked {} stale row(s) and ignored {} character(s) of an untrusted account",
+            claims, staleAccounts, droppedCharacters);
 }
 } // namespace
 
@@ -218,9 +368,10 @@ void LoadConfig()
     s.configured = true;
     s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.Enable", false);
     s.createPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.CreatePerMinute", 30), 0, 600));
+    s.maxCharacters = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.MaxCharacters", int32(world::DefaultMaxPoolCharacters)), 0, 100000));
     if (!reload)
         return;
-    // A config reload re-reads everything: the key, the two tables and the rows. A server started with the key off and turned on
+    // A config reload re-reads everything: the keys, the two tables and the rows. A server started with the key off and turned on
     // with `.reload config` must create and read the rows then.
     s.tableReady = false;
     s.tableWarned = false;
@@ -228,6 +379,7 @@ void LoadConfig()
     s.loadTried = false;
     s.accounts.clear();
     s.characters.clear();
+    s.pendingCharacters = 0;
 }
 
 bool Enabled()
@@ -248,33 +400,47 @@ std::uint32_t CreatePerMinute()
     return s.enabled ? s.createPerMinute : 0;
 }
 
+std::uint32_t MaxCharacters()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    return s.enabled ? s.maxCharacters : 0;
+}
+
 std::vector<Account> const& Accounts()
 {
     State& s = Get();
-    static std::vector<Account> const empty;
     if (!s.configured)
         LoadConfig();
     if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+    {
+        static std::vector<Account> const empty;
         return empty;
-    if (s.loadTried)
-        return s.accounts;
-    s.loadTried = true;
-    LoadRows(s);
+    }
+    if (!s.loadTried)
+    {
+        s.loadTried = true;
+        LoadRows(s);
+    }
     return s.accounts;
 }
 
 std::vector<Character> const& Characters()
 {
     State& s = Get();
-    static std::vector<Character> const empty;
     if (!s.configured)
         LoadConfig();
     if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+    {
+        static std::vector<Character> const empty;
         return empty;
-    if (s.loadTried)
-        return s.characters;
-    s.loadTried = true;
-    LoadRows(s);
+    }
+    if (!s.loadTried)
+    {
+        s.loadTried = true;
+        LoadRows(s);
+    }
     return s.characters;
 }
 
@@ -299,99 +465,205 @@ std::uint32_t AccountWithRoom()
 {
     // The first account with room is the one creation fills.
     for (Account const& account : Accounts())
-        if (CharactersOnAccount(account.id) < kCharactersPerAccount)
+        if (world::PoolHasRoomForCharacter(CharactersOnAccount(account.id), kCharactersPerAccount))
             return account.id;
     return 0;
 }
 
 std::string NextAccountName()
 {
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
     std::uint32_t highest = 0;
-    for (Account const& account : Accounts())
+    if (s.enabled && (!s.tableReady || CheckSchema(s)))
     {
-        if (account.username.compare(0, 6, "TBPOOL") != 0 || account.username.size() <= 6)
-            continue;
-        std::string const digits = account.username.substr(6);
-        std::uint32_t number = 0;
-        bool valid = digits.size() <= 4;
-        for (char const c : digits)
+        // Every row counts, stale and half-made ones too: a name the registry ever wrote is never handed out again.
+        for (Account const& account : ReadAccounts())
         {
-            if (c < '0' || c > '9')
-                valid = false;
-            else
-                number = number * 10 + std::uint32_t(c - '0');
-        }
-        if (valid)
+            if (!world::IsPoolAccountName(account.username))
+                continue;
+            std::string const upper = world::NormalizePoolAccountName(account.username);
+            std::uint32_t const number = std::uint32_t(std::strtoul(upper.c_str() + 6, nullptr, 10));
             highest = std::max(highest, number);
+        }
     }
-    return Trinity::StringFormat("TBPOOL{:04}", highest + 1);
+    return world::PoolAccountName(highest + 1);
 }
 
-bool StoreAccount(Account const& account)
+std::uint32_t PoolCharacters()
 {
     State& s = Get();
-    if (!account.id || account.username.empty() || !Writable(s))
-        return false;
-    std::string username = account.username;
-    CharacterDatabase.EscapeString(username);
-    PoolCharacterExecuteCompat(Trinity::StringFormat(
-        "INSERT INTO `tb_pool_account` ({}) VALUES ({}, '{}', {})", kAccountColumns, account.id, username, account.created));
-    // A one-way statement cannot answer, so the row is read back: memory changes only after the database really holds it.
-    std::vector<Account> const rows = ReadAccounts();
-    Account const* now = FindAccountRow(rows, account.id);
-    if (!now || now->username != account.username)
+    if (!s.configured)
+        LoadConfig();
+    if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+        return 0;
+    if (!s.loadTried)
     {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account #{} ({}) was not stored (the row is not there after the write)",
-            account.id, account.username);
-        return false;
+        s.loadTried = true;
+        LoadRows(s);
     }
-    auto const found = std::find_if(s.accounts.begin(), s.accounts.end(), [&](Account const& row) { return row.id == account.id; });
-    if (found == s.accounts.end())
-        s.accounts.push_back(*now);
-    else
-        *found = *now;
-    return true;
+    return std::uint32_t(s.characters.size()) + s.pendingCharacters;
 }
 
-bool StoreCharacter(Character const& character)
+Rows ReadRows()
 {
     State& s = Get();
-    if (!character.guid || !character.accountId || !Writable(s))
-        return false;
-    PoolCharacterExecuteCompat(Trinity::StringFormat(
-        "INSERT INTO `tb_pool_character` ({}) VALUES ({}, {}, {}, {}, {}, {}, {}, {})", kCharacterColumns, character.guid,
-        character.accountId, uint32(character.race), uint32(character.klass), uint32(character.gender), character.created,
-        character.lastLogin, character.lastLogout));
-    Character now;
-    if (!FindCharacter(character.guid, now) || !SameCharacter(now, character))
-    {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character #{} ({}) was not stored (the row is not there after the write)",
-            character.guid, character.accountId);
-        return false;
-    }
-    auto const found = std::find_if(s.characters.begin(), s.characters.end(), [&](Character const& row) { return row.guid == character.guid; });
-    if (found == s.characters.end())
-        s.characters.push_back(now);
-    else
-        *found = now;
-    return true;
+    Rows rows;
+    if (!s.configured)
+        LoadConfig();
+    if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+        return rows;
+    rows.accounts = ReadAccounts();
+    rows.characters = ReadCharacters();
+    return rows;
 }
 
-bool FindCharacter(std::uint64_t guid, Character& out)
+world::PoolAccountCheck CheckAccount(Account const& account)
+{
+    return Check(account);
+}
+
+void Invalidate()
+{
+    State& s = Get();
+    s.loadTried = false;
+    s.accounts.clear();
+    s.characters.clear();
+    s.pendingCharacters = 0;
+}
+
+bool FindAccountRow(std::string const& username, Account& out)
 {
     State& s = Get();
     if (!Writable(s))
         return false;
-    std::vector<Character> const rows = ReadCharacters();
-    for (Character const& row : rows)
+    for (Account const& row : ReadAccounts())
     {
-        if (row.guid == guid)
+        if (row.username == username)
         {
             out = row;
             return true;
         }
     }
     return false;
+}
+
+bool StoreAccount(Account const& account)
+{
+    State& s = Get();
+    if (account.username.empty() || !Writable(s))
+        return false;
+    PoolCharacterExecuteCompat(Trinity::StringFormat(
+        "INSERT INTO `tb_pool_account` ({}) VALUES ({}, {}, {}, {}, {})", kAccountColumns, SqlText(account.username),
+        account.id ? std::to_string(account.id) : std::string("NULL"), SqlText(account.stamp), SqlText(world::PoolRowStateText(account.state)),
+        account.created));
+    // A one-way statement cannot answer, so the row is read back: memory changes only after the database really holds it.
+    std::vector<Account> const rows = ReadAccounts();
+    auto const now = std::find_if(rows.begin(), rows.end(), [&](Account const& row) { return row.username == account.username; });
+    if (now == rows.end() || !SameAccount(*now, account))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account row {} was not stored (the row is not there after the write)", account.username);
+        return false;
+    }
+    RememberAccount(s, *now);
+    return true;
+}
+
+bool UpdateAccount(Account const& account)
+{
+    State& s = Get();
+    if (!WriteAccount(account))
+        return false;
+    RememberAccount(s, account);
+    return true;
+}
+
+bool DeleteAccountRow(std::string const& username)
+{
+    State& s = Get();
+    if (username.empty() || !Writable(s))
+        return false;
+    PoolCharacterExecuteCompat(Trinity::StringFormat("DELETE FROM `tb_pool_account` WHERE `username` = {}", SqlText(username)));
+    Account left;
+    if (FindAccountRow(username, left))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool account row {} was not deleted (the row is still there after the write)", username);
+        return false;
+    }
+    auto const found = std::find_if(s.accounts.begin(), s.accounts.end(), [&](Account const& row) { return row.username == username; });
+    if (found != s.accounts.end())
+        s.accounts.erase(found);
+    return true;
+}
+
+bool FindCharacterRow(std::string const& name, Character& out)
+{
+    State& s = Get();
+    if (!Writable(s))
+        return false;
+    for (Character const& row : ReadCharacters())
+    {
+        if (row.name == name)
+        {
+            out = row;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool StoreCharacter(Character const& character)
+{
+    State& s = Get();
+    if (character.name.empty() || !character.accountId || !Writable(s))
+        return false;
+    PoolCharacterExecuteCompat(Trinity::StringFormat(
+        "INSERT INTO `tb_pool_character` ({}) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {})", kCharacterColumns, SqlText(character.name),
+        character.guid ? std::to_string(character.guid) : std::string("NULL"), character.accountId, uint32(character.race), uint32(character.klass),
+        uint32(character.gender), SqlText(world::PoolRowStateText(character.state)), character.created, character.lastLogin, character.lastLogout));
+    std::vector<Character> const rows = ReadCharacters();
+    auto const now = std::find_if(rows.begin(), rows.end(), [&](Character const& row) { return row.name == character.name; });
+    if (now == rows.end() || !SameCharacter(*now, character))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} was not stored (the row is not there after the write)", character.name);
+        return false;
+    }
+    RememberCharacter(s, *now, false);
+    return true;
+}
+
+bool UpdateCharacter(Character const& character)
+{
+    State& s = Get();
+    Character before;
+    bool const had = FindCharacterRow(character.name, before);
+    if (!WriteCharacter(character))
+        return false;
+    RememberCharacter(s, character, had && before.state == world::PoolRowState::Creating);
+    return true;
+}
+
+bool DeleteCharacterRow(std::string const& name)
+{
+    State& s = Get();
+    if (name.empty() || !Writable(s))
+        return false;
+    Character before;
+    bool const had = FindCharacterRow(name, before);
+    PoolCharacterExecuteCompat(Trinity::StringFormat("DELETE FROM `tb_pool_character` WHERE `name` = {}", SqlText(name)));
+    Character left;
+    if (FindCharacterRow(name, left))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} was not deleted (the row is still there after the write)", name);
+        return false;
+    }
+    if (had && before.state == world::PoolRowState::Creating && s.pendingCharacters)
+        --s.pendingCharacters;
+    auto const found = std::find_if(s.characters.begin(), s.characters.end(), [&](Character const& row) { return row.name == name; });
+    if (found != s.characters.end())
+        s.characters.erase(found);
+    return true;
 }
 
 } // namespace pool
