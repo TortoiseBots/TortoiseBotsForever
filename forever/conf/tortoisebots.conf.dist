@@ -178,3 +178,13 @@ TortoiseBots.Pool.Enable = 0
 #
 
 TortoiseBots.Pool.CreatePerMinute = 30
+
+#
+#    TortoiseBots.Pool.MaxCharacters
+#        Description: The ceiling on the pool's total size: characters already made plus the ones being created. `.tb pool create`
+#                     refuses when the pool is at the cap and creates only what still fits when it asks for more. The per-command
+#                     count alone does not bound the table: the pool cannot grow past this number. 0 = nothing may be created.
+#        Default:     50
+#
+
+TortoiseBots.Pool.MaxCharacters = 50
