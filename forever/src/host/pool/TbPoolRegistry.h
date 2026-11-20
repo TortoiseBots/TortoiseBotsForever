@@ -1,8 +1,8 @@
 // W0 (FOREVER-W0-W4-SPEC.md, round W0-A, fix round): the pool's registry in the characters database. `tb_pool_account` lists
 // the accounts the module itself created (`TBPOOL0001` ...), `tb_pool_character` the characters on them; only a registered
-// account or character is ever touched (decision D2). The tables are forever/sql/characters/2026_11_20_02_tb_pool_rows.sql
-// (fresh installs: 2026_11_20_01 + 02), and the module runs the current CREATE TABLE IF NOT EXISTS statements itself, once,
-// when TortoiseBots.Pool.Enable = 1.
+// account or character is ever touched (decision D2). The migration is forever/sql/characters/2026_11_20_02_tb_pool_rows.sql
+// (it upgrades the first round's tables and creates the current shape on a database without them), and the module runs the
+// current CREATE TABLE IF NOT EXISTS statements itself, once, when TortoiseBots.Pool.Enable = 1.
 //
 // A row carries what proves it is still about the module's account: the username, the random creation stamp (written as the
 // account's e-mail, the one field `AccountMgr` reads back) and a state. `creating` is written before the account or character
