@@ -601,10 +601,14 @@ puts a GEM in field 3, where 1.12 has the random property, so a modern link's qu
 properties) and a 1.12 qualifier of 3 or 4 fields passes as it came. Talent and trade links answer 0 spell (the talent RankID lookup and
 the trade layout are not ported).
 A missing text is `error code=missing-argument`; a malformed `#` word `error code=bad-token`.
+Real output (console, the first boot of the round):
 ```
 link-begin #l1
-link quest=783 spell=585 items=19019;2512 quals=19019:0:0;2512:0:0:0 #l1
+link quest=0 spell=0 items=19019 quals=19019:0:0 #l1
 link-end count=1 records=1 #l1
-error code=missing-argument cmd=link msg=.tb%20link%20%3Ctext%3E #l2
+link-begin
+link quest=783 spell=0 items= quals=
+link-end count=1 records=1
+error code=missing-argument cmd=link msg=.tb%20link%20%3Ctext%3E
+error code=bad-token cmd=link msg=a%20token%20is%20%23%20and%201%20to%2032%20of%20A-Za-z0-9_.%3A-%3B%20nothing%20was%20done
 ```
-(The samples are specified, not yet live output: the first boot replaces them.)
