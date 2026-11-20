@@ -41,6 +41,15 @@ int main()
 {
     char const* const stamp = "0123456789ABCDEF";
 
+    // `.tb create` goes only on a pool account or a test account the config names.
+    CHECK(w::CreateAccountAllowed("TBPOOL0001", ""));
+    CHECK(w::CreateAccountAllowed("tbtest1", "TBTEST1, TBTEST2"));
+    CHECK(w::CreateAccountAllowed("TBTEST2", "tbtest1,tbtest2"));
+    CHECK(!w::CreateAccountAllowed("SOMEPLAYER", ""));
+    CHECK(!w::CreateAccountAllowed("SOMEPLAYER", "TBTEST1,TBTEST2"));
+    CHECK(!w::CreateAccountAllowed("TBTEST", "TBTEST1"));
+    CHECK(!w::CreateAccountAllowed("", ""));
+
     // The naming prefix is the pool's, and only it.
     CHECK(w::IsPoolAccountName("TBPOOL0001"));
     CHECK(w::IsPoolAccountName("tbpool9999"));

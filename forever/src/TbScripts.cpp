@@ -20,6 +20,7 @@
 #endif
 #include "compat/TbSpellEntry.h"
 #include "AccountMgr.h"
+#include "Config.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Unit.h"
@@ -335,7 +336,7 @@ public:
         };
         static ChatCommandTable tbTable =
         {
-            { "create", HandleCreate, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "create", HandleCreate, rbac::RBAC_PERM_COMMAND_ACCOUNT_CREATE, Console::Yes },   // W0: makes characters, so it asks what `.tb pool create` asks
             { "login",  HandleLogin,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "group",  HandleGroup,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ungroup", HandleUngroup, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -420,6 +421,10 @@ public:
     {
         if (!normalizePlayerName(name))
             return Fail(handler, "that name is not allowed.");
+        // Only a pool account or a test account the config names (TortoiseBots.Create.TestAccounts) takes a character from here;
+        // a real player's account never does.
+        if (!TortoiseBots::world::CreateAccountAllowed(account, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "")))
+            return Fail(handler, account + " is not a pool account (TBPOOL<nnnn>) or a test account named in TortoiseBots.Create.TestAccounts: no character is made on it.");
         std::string const error = BotMgr::Instance().CreateCharacter(AccountMgr::GetId(account), name, race, playerClass, gender.value_or(0));
         if (!error.empty())
             return Fail(handler, name + " not created: " + error + ".");

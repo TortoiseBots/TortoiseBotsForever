@@ -65,8 +65,9 @@ PREPARE stmt FROM @s;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Rows of the old shape carry no stamp: they are stale.
-SET @s := IF(@tb_acct_old, 'UPDATE `tb_pool_account` SET `state` = ''stale'' WHERE `stamp` = ''''', 'DO 0');
+-- Rows of the old shape carry no stamp: they are stale. Keyed on the table still being old-keyed (@tb_acct_pk) as well as on the
+-- column having just been added, so a run that stopped after the ALTER is repaired by a rerun.
+SET @s := IF(@tb_acct_old OR @tb_acct_pk, 'UPDATE `tb_pool_account` SET `state` = ''stale'' WHERE `stamp` = ''''', 'DO 0');
 PREPARE stmt FROM @s;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
@@ -87,22 +88,26 @@ PREPARE stmt FROM @s;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Names come from the game characters; a row whose character no longer exists is a registry row and is removed; the rest are stale.
-SET @s := IF(@tb_char_old,
-  'UPDATE `tb_pool_character` c JOIN `characters` ch ON ch.`guid` = c.`guid` SET c.`name` = ch.`name`',
+-- The steps below are keyed on the table still being keyed by `guid` (@tb_char_pk), not on the column having just been added: a
+-- run that stopped after the ALTER above (columns there, rows still name '' / state creating) is repaired by a rerun, and a
+-- table that is already the current shape is never touched.
+-- Names come from the game characters.
+SET @s := IF(@tb_char_pk,
+  'UPDATE `tb_pool_character` c JOIN `characters` ch ON ch.`guid` = c.`guid` SET c.`name` = ch.`name` WHERE c.`name` = ''''',
   'DO 0');
 PREPARE stmt FROM @s;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
-SET @s := IF(@tb_char_old,
-  'DELETE c FROM `tb_pool_character` c LEFT JOIN `characters` ch ON ch.`guid` = c.`guid` WHERE ch.`guid` IS NULL',
-  'DO 0');
+-- A row with no name (its character no longer exists, or the core soft-deleted it and blanked the name) is a registry row, never
+-- a game character: it is removed, so the primary key on `name` never meets a duplicate empty name.
+SET @s := IF(@tb_char_pk, 'DELETE FROM `tb_pool_character` WHERE `name` = ''''', 'DO 0');
 PREPARE stmt FROM @s;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
-SET @s := IF(@tb_char_old, 'UPDATE `tb_pool_character` SET `state` = ''stale''', 'DO 0');
+-- The rest of the old rows carry no proof: stale.
+SET @s := IF(@tb_char_pk, 'UPDATE `tb_pool_character` SET `state` = ''stale''', 'DO 0');
 PREPARE stmt FROM @s;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

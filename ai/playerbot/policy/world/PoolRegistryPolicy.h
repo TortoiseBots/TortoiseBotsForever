@@ -101,6 +101,31 @@ inline bool IsPoolAccountName(std::string const& name)
     return true;
 }
 
+// `.tb create <account> ...` makes a character on a named account: only a pool account, or a test account that
+// `TortoiseBots.Create.TestAccounts` (a comma or space separated list) names, may take one. Any other account is somebody's.
+inline bool CreateAccountAllowed(std::string const& account, std::string const& testAccounts)
+{
+    if (IsPoolAccountName(account))
+        return true;
+    std::string const wanted = NormalizePoolAccountName(account);
+    if (wanted.empty())
+        return false;
+    std::string word;
+    for (std::size_t i = 0; i <= testAccounts.size(); ++i)
+    {
+        char const c = i < testAccounts.size() ? testAccounts[i] : ',';
+        if (c == ',' || c == ' ' || c == ';' || c == '\t')
+        {
+            if (!word.empty() && NormalizePoolAccountName(word) == wanted)
+                return true;
+            word.clear();
+        }
+        else
+            word += c;
+    }
+    return false;
+}
+
 // The creation stamp as the module writes it: sixteen uppercase hex digits.
 inline bool IsPoolStamp(std::string const& stamp)
 {

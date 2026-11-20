@@ -411,6 +411,25 @@ class Wiring(unittest.TestCase):
         self.assertIn("WL0_KEYS)", GEN)
 
 
+    def test_the_last_round_pins(self):
+        # `.tb create` asks what `.tb pool create` asks and refuses an account that is not the pool's or a named test account.
+        table = SCRIPTS[SCRIPTS.index('{ "create", HandleCreate'):][:200]
+        self.assertIn("RBAC_PERM_COMMAND_ACCOUNT_CREATE", table)
+        body = func(SCRIPTS, "static bool HandleCreate(")
+        self.assertIn('CreateAccountAllowed(account, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts"', body)
+        self.assertLess(body.index("CreateAccountAllowed"), body.index("CreateCharacter("))
+        self.assertIn("TortoiseBots.Create.TestAccounts", (ROOT / "forever/conf/tortoisebots.conf.dist").read_text())
+        self.assertIn("TortoiseBots.Create.TestAccounts", (ROOT / "forever/docs/TB-COMMANDS.md").read_text())
+        # The migration: the character half is keyed on the old key (a rerun repairs an interrupted run), and a row with no name
+        # is removed before the primary key on `name`.
+        self.assertIn("IF(@tb_char_pk, 'DELETE FROM `tb_pool_character` WHERE `name` = ''''', 'DO 0')", SQL_ROWS)
+        self.assertIn("SET c.`name` = ch.`name` WHERE c.`name` = '''''", SQL_ROWS)
+        self.assertIn("IF(@tb_acct_old OR @tb_acct_pk, 'UPDATE `tb_pool_account` SET `state` = ''stale''", SQL_ROWS)
+        self.assertLess(SQL_ROWS.index("WHERE `name` = ''''"), SQL_ROWS.index("ADD PRIMARY KEY (`name`)"))
+        # The login commit: a row is ready only after BotMgr says the creation is complete.
+        self.assertIn("bool CreationInFlight(std::string const& name) const;", (ROOT / "forever/src/TbBotMgr.h").read_text())
+
+
 class Behaviour(unittest.TestCase):
     """The registry and creation's own translation units against a fake core: g++ and a run, no build tree."""
 
@@ -553,8 +572,8 @@ MUTATIONS = {
     # (r3-3) an account is made before the name is settled, the core's name rules are skipped, empty accounts are not reused,
     # and the number of pool accounts is not bounded.
     "account-made-before-the-name-is-settled": ((
-        "    ChosenAccount chosen;\n    if (exists)\n    {",
-        "    ChosenAccount chosen;\n    if (false)\n    {",
+        "    ChosenAccount chosen;\n    Character claimed;                                  // the pool's own claim of an existing name (adoption only)\n    if (exists)\n    {",
+        "    ChosenAccount chosen;\n    Character claimed;                                  // the pool's own claim of an existing name (adoption only)\n    if (false)\n    {",
     ), "create"),
     "core-name-rules-skipped": ((
         "    if (name.empty() || !CheckPlayerNameCompat(name))",
@@ -582,6 +601,31 @@ MUTATIONS = {
         "    CharacterDatabase.EscapeString(value);",
         "    (void)value;",
     ), "compat"),
+    # Last fix round (codex-w0a-r4, claude-w0a-r2).
+    "adopts-an-existing-character-without-its-claim": ((
+        "        if (!FindCharacterRow(name, claimed) || claimed.state != world::PoolRowState::Creating || claimed.accountId != knownAccount)",
+        "        if (false)",
+    ), "create"),
+    "prune-ignores-creating-claims": ((
+        "(character.state == world::PoolRowState::Ready || character.state == world::PoolRowState::Creating))\n                inUse = true;",
+        "(character.state == world::PoolRowState::Ready))\n                inUse = true;",
+    ), "create"),
+    "stale-rows-count-toward-the-account-cap": ((
+        "[](Account const& row) { return row.state != world::PoolRowState::Stale; }));",
+        "[](Account const& row) { return true; }));",
+    ), "registry"),
+    "a-failed-row-read-is-an-empty-table": ((
+        "    if (!accountsAnswered || !charactersAnswered)",
+        "    if (false)",
+    ), "registry"),
+    "a-half-failed-lookup-marks-the-row-stale": ((
+        "    if (unanswered)\n        return world::PoolAccountCheck::NoAccount;",
+        "    if (false)\n        return world::PoolAccountCheck::NoAccount;",
+    ), "registry"),
+    "ready-before-the-login-commit": ((
+        "        if (BotMgr::Instance().CreationInFlight(p.name))",
+        "        if (false)",
+    ), "create"),
     "registry-sql-text-not-escaped": ((
         "        if (c == '\\'' || c == '\\\\')\n            out += '\\\\';",
         "        if (false)\n            out += '\\\\';",

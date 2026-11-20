@@ -17,6 +17,7 @@ struct FakeBotMgrState
     int createCalls = 0;
     bool failCreate = false;
     std::string failReason = "the core refused to create it";
+    bool loginCommitHeld = false; // the character row landed, but the login commit and OnPlayerCreate have not run yet
     bool commitLands = true;     // the queued saves reach the characters database; false = the commit is still in flight
 };
 
@@ -32,6 +33,8 @@ struct FakePendingCharacter
 
 // Creations whose saves are queued: a later tick's commit moves them into the characters database.
 inline std::vector<FakePendingCharacter> fakePendingCreations;
+// Names whose character row is in the database but whose creation is not complete (BotMgr::CreationInFlight).
+inline std::vector<std::string> fakeLoginHeld;
 
 inline void fakeCommitPendingCharacters()
 {
@@ -49,6 +52,14 @@ public:
         return manager;
     }
 
+    bool CreationInFlight(std::string const& name) const
+    {
+        for (std::string const& held : fakeLoginHeld)
+            if (held == name)
+                return true;
+        return false;
+    }
+
     std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 /*race*/, uint8 /*playerClass*/, uint8 /*gender*/)
     {
         ++fakeBotMgrState.createCalls;
@@ -62,6 +73,8 @@ public:
             if (row.name == name)
                 return "that name is taken";
         uint64 const guid = fakeNextCharacterGuid++;
+        if (fakeBotMgrState.loginCommitHeld)
+            fakeLoginHeld.push_back(name);
         if (fakeBotMgrState.commitLands)
             CharacterDatabase.coreCharacters.push_back(FakePoolDatabase::CoreCharacterRow{ name, guid, accountId, false });
         else

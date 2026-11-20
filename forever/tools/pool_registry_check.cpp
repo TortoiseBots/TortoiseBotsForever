@@ -21,6 +21,9 @@
 //    re-verified by database reads before every character;
 //  - the name is settled before an account is made, an empty pool account is reused, the pool's accounts are bounded;
 //  - a job keeps the config it started with and stops when the key is turned off;
+//  - last round: an existing character is adopted only under the pool's own prior claim; prune reconciles first and keeps an
+//    account with a `creating` claim; stale rows leave the account cap and a failed row read is unknown; a half-failed account
+//    lookup is never a stale mark; a row is ready only after the login commit;
 //  - SQL text reaches the fake database escaped (its EscapeString really escapes, its reads parse a literal strictly).
 #include "DatabaseEnv.h"
 #include "AccountMgr.h"
@@ -60,9 +63,12 @@ void Reset()
     fakeBotMgrState = FakeBotMgrState();
     fakeNextCharacterGuid = 1;
     fakePendingCreations.clear();
+    fakeLoginHeld.clear();
+    fakePoolEvents.clear();
     TortoiseBots::fakeBotNames.clear();
     TortoiseBots::fakeBotNameIndex = 0;
     fakeAuthDown = false;
+    fakeEmailDown = false;
     fakeRefusedNames.clear();
     fakeConfig.bools.clear();
     fakeConfig.ints.clear();
@@ -771,14 +777,15 @@ void TestTheNameIsCheckedBeforeAnAccountIsMade()
     // (a) a real character already has the name.
     Reset();
     SeedDatabaseCharacter("Taken", 900, 77);
-    Name("Taken");
+    TortoiseBots::fakeBotNames = { "Taken", "Taken", "Taken", "Taken", "Taken", "Taken" };
+    TortoiseBots::fakeBotNameIndex = 0;
     CHECK(pool::StartCreate(1).started);
     RunJob();
     CHECK(fakeAccounts.empty());
     CHECK(CharacterDatabase.accounts.empty());
     CHECK(CharacterDatabase.characters.empty());
     CHECK(fakeBotMgrState.createCalls == 0);
-    CHECK(pool::StopReason().find("another account") != std::string::npos);
+    CHECK(pool::StopReason().find("already exists") != std::string::npos);
 
     // (b) the core's own name rules refuse it.
     Reset();
@@ -810,9 +817,9 @@ void TestThePoolAccountCountIsBounded()
     Reset();
     fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 10;    // one account's worth
     pool::LoadConfig();
-    // The only account row is not the pool's (its id was reused): never used, never touched, and it still counts as an account.
-    fakeAccounts.push_back(FakeAccount{ 3, "TBPOOL0001", "REAL@EXAMPLE" });
-    CharacterDatabase.accounts.push_back(AccountRow("TBPOOL0001", true, 3, kStamp, "stale"));
+    // The only account row is a failed pool account that holds a character (never reused): it counts as the one account.
+    SeedAccount("TBPOOL0001", 3, kStamp, "failed");
+    SeedDatabaseCharacter("Someone", 800, 3);
     Name("Alarick");
     CHECK(pool::StartCreate(1).started);
     RunJob();
@@ -904,6 +911,138 @@ void TestSqlTextIsEscaped()
     CHECK(pool::DeleteCharacterRow("D'Arc"));
     CHECK(CharacterDatabase.characters.empty());
 }
+
+// ===== Last fix round (codex-w0a-r4, claude-w0a-r2) =====
+
+// Codex high: an existing character on a trusted pool account is adopted only when this pool's own `creating` row for that exact
+// name and account claimed it first. Anything else is logged, skipped, and never gets a row of its own.
+void TestAnExistingCharacterIsNeverAdoptedWithoutItsOwnClaim()
+{
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "ready");
+    SeedDatabaseCharacter("Stranger", 700, 3);               // an administrator's character on a pool account: no claim row
+    TortoiseBots::fakeBotNames = { "Stranger", "Stranger", "Stranger", "Stranger", "Stranger", "Stranger" };
+    TortoiseBots::fakeBotNameIndex = 0;
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(CharacterDatabase.characters.empty());              // no claim was manufactured for it, no row was made ready
+    CHECK(fakeBotMgrState.createCalls == 0);
+    CHECK(fakeCharacterCache.empty());
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);      // the character itself is untouched
+    CHECK(pool::Characters().empty());
+    CHECK(pool::StopReason().find("already exists") != std::string::npos);
+
+    // A claim of the same name on ANOTHER account does not license it either.
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "ready");
+    SeedAccount("TBPOOL0002", 4, kStamp, "ready");
+    SeedRow("Stranger", 4, "creating");
+    SeedDatabaseCharacter("Stranger", 701, 3);
+    TortoiseBots::fakeBotNames = { "Stranger", "Stranger", "Stranger", "Stranger", "Stranger", "Stranger" };
+    TortoiseBots::fakeBotNameIndex = 0;
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    for (FakePoolDatabase::CharacterRow const& row : CharacterDatabase.characters)
+        CHECK(row.state != "ready" && !row.hasGuid);
+    CHECK(pool::Characters().empty());
+}
+
+// Review finding 3: prune finishes unfinished creations first and never touches an account that still has a `creating` claim.
+void TestPruneReconcilesFirstAndKeepsAnAccountWithAClaim()
+{
+    // (a) the claim's character has landed: Reconcile makes it a ready row before prune looks, so the account stays.
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "failed");
+    SeedRow("Late", 3, "creating");
+    SeedDatabaseCharacter("Late", 800, 3);
+    pool::PruneReport const first = pool::Prune(true);
+    (void)first;
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(fakePoolEvents.end() == std::find(fakePoolEvents.begin(), fakePoolEvents.end(), "DeleteAccount 3"));
+
+    // (b) the claim cannot be finished (its `ready` write does not land): the row stays `creating` and its account is kept.
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "failed");
+    SeedRow("Later", 3, "creating");
+    SeedDatabaseCharacter("Later", 801, 3);
+    CharacterDatabase.failCharacterUpdate = true;
+    pool::PruneReport const second = pool::Prune(true);
+    (void)second;
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+}
+
+// Review finding 4: stale rows do not count toward the account cap; a failed row read is unknown, never an empty table.
+void TestStaleAccountRowsDoNotBlockANewAccountAndAFailedReadIsUnknown()
+{
+    Reset();
+    fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 10;
+    pool::LoadConfig();
+    fakeAccounts.push_back(FakeAccount{ 3, "TBPOOL0001", "REAL@EXAMPLE" });
+    CharacterDatabase.accounts.push_back(AccountRow("TBPOOL0001", true, 3, kStamp, "stale"));
+    CHECK(pool::PoolAccountRows() == 0);                       // a stale row cannot hold a character
+    Name("Alarick");
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(fakeBotMgrState.createCalls == 1);                   // a new account was made after the migration
+    CHECK(fakeAccounts.size() == 2);
+
+    // A read of the registry tables that does not answer is unknown, never an empty table (a full pool, and an empty one).
+    Reset();
+    SeedPool(50);
+    CharacterDatabase.failPoolReads = true;
+    CHECK(pool::PoolCharacters() == pool::kPoolCountUnknown);
+    CHECK(!pool::StartCreate(1).started);
+    CHECK(fakeBotMgrState.createCalls == 0);
+    CharacterDatabase.failPoolReads = false;
+    CHECK(pool::PoolCharacters() == 50);
+    Reset();
+    CHECK(pool::PoolCharacters() == 0);                        // an answered empty table is zero
+    CharacterDatabase.failPoolReads = true;
+    CHECK(pool::PoolCharacters() == pool::kPoolCountUnknown);
+}
+
+// Review finding 5: a lookup that fails halfway (the e-mail read) is unknown and retried, never a permanent stale mark.
+void TestAHalfFailedAccountLookupIsNeverAStaleMark()
+{
+    Reset();
+    SeedPool(50);
+    fakeEmailDown = true;
+    CHECK(pool::Accounts().empty());
+    for (FakePoolDatabase::AccountRow const& row : CharacterDatabase.accounts)
+        CHECK(row.state == "ready");
+    std::string why;
+    CHECK(pool::VerifyAccount(At(fakeAccounts, 0).id, At(fakeAccounts, 0).name, why) != TortoiseBots::world::PoolAccountCheck::Trusted);
+    for (FakePoolDatabase::AccountRow const& row : CharacterDatabase.accounts)
+        CHECK(row.state == "ready");
+    fakeEmailDown = false;
+    CHECK(pool::Accounts().size() == 5);                       // the next read trusts them again
+    CHECK(pool::VerifyAccount(At(fakeAccounts, 0).id, At(fakeAccounts, 0).name, why) == TortoiseBots::world::PoolAccountCheck::Trusted);
+}
+
+// Review finding 7: a row becomes ready only after the login commit too.
+void TestARowIsNotReadyUntilTheLoginCommitRan()
+{
+    Reset();
+    Name("Alarick");
+    fakeBotMgrState.loginCommitHeld = true;                    // the character row landed; the login side has not run
+    CHECK(pool::StartCreate(1).started);
+    for (int i = 0; i < 20; ++i)
+        pool::CreateUpdate(1000000);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(fakeCharacterCache.empty());
+    CHECK(pool::Creating());
+
+    fakeLoginHeld.clear();                                     // the login commit and OnPlayerCreate ran
+    RunJob();
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    CHECK(fakeCharacterCache.size() == 1);
+    CHECK(!pool::Creating());
+}
 } // namespace
 
 int main()
@@ -939,6 +1078,11 @@ int main()
     TestAJobSnapshotsItsConfigAndStopsWhenTheKeyIsTurnedOff();
     TestACacheReloadDuringAJobDoesNotOpenASecondAccount();
     TestSqlTextIsEscaped();
+    TestAnExistingCharacterIsNeverAdoptedWithoutItsOwnClaim();
+    TestPruneReconcilesFirstAndKeepsAnAccountWithAClaim();
+    TestStaleAccountRowsDoNotBlockANewAccountAndAFailedReadIsUnknown();
+    TestAHalfFailedAccountLookupIsNeverAStaleMark();
+    TestARowIsNotReadyUntilTheLoginCommitRan();
 
     if (g_fail)
         std::printf("pool_registry_check: %d checks, %d FAILED\n", g_checks, g_fail);
