@@ -61,6 +61,9 @@ def check_wiring(playerbot_ai_h, chathelper_cpp, pure_h, compat_f, compat_t, wra
             raise AssertionError("PlayerbotAI.h extractSpellId still holds " + gone)
     if '#include "playerbot/TbCompatCL.h"' not in playerbot_ai_h:
         raise AssertionError("PlayerbotAI.h must include playerbot/TbCompatCL.h (the helper is inline in the class)")
+    # The core's ExtractSpellIdFromLink is protected: the helper reaches it only as a friend of PlayerbotChatHandler (Turtle build).
+    if not re.search(r"template\s*<class Handler>\s*\n\s*friend std::uint32_t ExtractSpellIdCompat\(Handler\*, std::string\);", playerbot_ai_h):
+        raise AssertionError("PlayerbotAI.h must declare ExtractSpellIdCompat a friend of PlayerbotChatHandler")
 
     chat = code_only(chathelper_cpp)
     if '#include "playerbot/TbCompatCL.h"' not in chathelper_cpp:
@@ -155,6 +158,8 @@ class ChatLinkWiring(unittest.TestCase):
             PLAYERBOT_AI_H.replace("return ExtractSpellIdCompat(this, str);",
                                    "char* source = (char*)str.c_str();\n        return UnportedBlockResultCompat(tbcompat::Feature::ChatLinks, uint32(0),\n"
                                    "            [&](auto* self) -> uint32 { return self->ExtractSpellIdFromLink(&source); }, this);"),
+            # the friend declaration gone (the Turtle build then cannot reach the protected extractor)
+            PLAYERBOT_AI_H.replace("template <class Handler>\n    friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);", ""),
             # the raw qualifier back in ChatHelper
             CHATHELPER_CPP.replace("qualifiers.insert(ItemLinkQualifierCompat(qualifierString));", "qualifiers.insert(qualifierString);"),
             # the command unregistered
@@ -168,7 +173,7 @@ class ChatLinkWiring(unittest.TestCase):
         ]
         for i, mutation in enumerate(mutations):
             args = list(base)
-            slot = (0, 1, 6, 7, 4, 12)[i]
+            slot = (0, 0, 1, 6, 7, 4, 12)[i]
             self.assertNotEqual(mutation, args[slot], "mutation %d changed nothing" % i)
             args[slot] = mutation
             with self.assertRaises(AssertionError):

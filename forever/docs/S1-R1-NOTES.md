@@ -32,7 +32,11 @@ The Turtle side is the original expression, moved not changed: `handler->Extract
 ForeverCore side answers `chatlink::SpellId` / `chatlink::LegacyItemQualifier`.
 
 * `ai/playerbot/PlayerbotAI.h:71`: `uint32 extractSpellId(std::string str) { return ExtractSpellIdCompat(this, str); }` (was the
-  `UnportedBlockResultCompat(Feature::ChatLinks, ...)` block at :70-75) and the header includes `playerbot/TbCompatCL.h`.
+  `UnportedBlockResultCompat(Feature::ChatLinks, ...)` block at :70-75) and the header includes `playerbot/TbCompatCL.h`. The class also
+  declares the helper a friend (`template <class Handler> friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);`): the core's
+  `ExtractSpellIdFromLink` is protected and `PlayerbotChatHandler` inherits `ChatHandler` protected, so a helper outside the class can only
+  reach it as a friend (the first Turtle build failed on exactly this: `error: 'uint32 ChatHandler::ExtractSpellIdFromLink(char**)' is
+  protected within this context`).
 * `ai/playerbot/ChatHelper.cpp:420`: `qualifiers.insert(ItemLinkQualifierCompat(qualifierString));` and the file includes
   `playerbot/TbCompatCL.h`. The scan itself is unchanged.
 
@@ -73,7 +77,7 @@ is filtered out of the default build); the two fixed refusal texts are written p
 
 | File | Lines |
 |---|---|
-| `ai/playerbot/PlayerbotAI.h` | `+1 #include "playerbot/TbCompatCL.h"`; the four lines of `extractSpellId` become one |
+| `ai/playerbot/PlayerbotAI.h` | `+1 #include "playerbot/TbCompatCL.h"`; the four lines of `extractSpellId` become one, `+2` lines of the friend declaration it needs |
 | `ai/playerbot/ChatHelper.cpp` | `+1 #include "playerbot/TbCompatCL.h"`; the one `insert(...)` line |
 | `ai/playerbot/UnportedFeatures.h` | the `X(ChatLinks, ...)` text only |
 | `forever/src/TbScripts.cpp` | `+1 #include "host/TbChatLinkCmd.h"`; `+1` row at the end of `tbTable` |
