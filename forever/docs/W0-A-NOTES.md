@@ -178,6 +178,22 @@ Unknown by design: `AccountMgr::GetName` returns false for both a deleted accoun
 deleted pool account stays `ready` and unusable (not stale, not counted as characters: its characters went with the account). It is
 re-read at each use and costs nothing; `.tb pool prune` does not touch it (not `failed`).
 
+Gates of fix round 4 (slot 4, core pin `25fc7ca`; commits `7faadf39a` .. `875788814`):
+
+| Gate | Result |
+|---|---|
+| Census, `forever/SLICE-W0.txt` (271 files) | `files 271  compile clean 271  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`, run folder `wt-w0a-s4-SLICE-W0-20261120T195801Z-1520047` (taken before the last small commit, which touches one `.cpp` the ON link below compiles) |
+| Generator / registry | `SliceAiObjectContext.cpp is up to date`; `summary: (a)=0  (b)=218` |
+| Policy | `test_pool_registry_policy`: `RESULT: PASS (78 checks)`; `test_pool_composition_policy`: `RESULT: PASS (2079 checks)` |
+| Behaviour check | `pool_registry_check: RESULT: PASS (279 checks)`; on the previous round's sources the same check (275 checks then) printed `63 FAILED` (`StopReason()` stubbed so it compiles), and the reconciliation check added last fails 3 checks without its fix |
+| Mutations | `POOL_REGISTRY_MUTATE=1 python3 -m unittest forever.tools.test_wl0_wiring.Mutations`: 2 tests OK, all 23 restored defects caught (10 of the earlier rounds, 13 of this one) |
+| Wiring | `python3 -m unittest forever/tools/test_wl0_wiring.py`: 28 tests OK, 2 skipped; the whole `forever/tools` discovery OK (8 skipped); `python3 tools/test_forever_no_direct_queries.py`: 5 OK (the one allowed direct call is the core's realm-count statement in `BotMgr::CreateCharacter`) |
+| Migration | `2026_11_20_02_tb_pool_rows.sql` applied on a scratch MySQL 8 database: from empty (current shape), from the first round's tables with rows (rows `stale`, name filled), and a second run changes nothing |
+| Module ON (`TORTOISEBOTS_SLICE1=ON`, `worldserver` link) | `CMAKE_RC=0 MAKE_RC=0`, 0 `error:`, binary 72,262,592 B, `strings` has the new "no longer the pool's", "is empty and proven the pool's", "the character commit of" and "cannot be checked now; the claim stays" lines (this includes `TbBotMgr.cpp`: the core's `AsyncCommitTransaction`, `OnPlayerCreate`, `sRealmList`) |
+| Module OFF (`TORTOISEBOTS_SLICE1=OFF`, `tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0`, 0 `error:` (slot 4, final tree) |
+| Turtle build (`vm-build`) | `CMAKE_RC=0 MAKE_RC=0` on `7faadf39a`, `dirty-entries=0`, `files=4038`, `module-tree-hash=83ce819f12b29eaf` (the two commits after it touch no file the Turtle build compiles: a test script and a `forever/` source) |
+| Turtle unit tests (`vm-test tb`) | `RESULT: PASS  kind=tb wt=wt-w0a sha=63d2070b4 dirty=0 files=4038`, `vm_duration=1331s` |
+
 ## 5. Unknowns of the spec
 
 | # | Result |
