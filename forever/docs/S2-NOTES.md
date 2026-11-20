@@ -60,11 +60,87 @@ No `slice_gen_context.py` key block: S2 registers no strategy, action, trigger o
   `NoteSpellDelayed`, `SpellInterrupted` on the async failure), the command row and the state key, and the doc. `--mutate` resumes one
   mutation that must fail (the caster test).
 
-Gate lines (build VM, slot 8):
-(to be filled)
+Gate lines (build VM, slot 8; `FOREVER_CORE=~/ForeverCore-25fc7ca`):
 
-## 4. Live acceptance (forever-run2)
-(to be filled)
+* ON module (`FOREVER_CMAKE_EXTRA=-DTORTOISEBOTS_SLICE1=ON ~/forever-build/build.sh 12 tortoisebots`): `CMAKE_RC=0` / `MAKE_RC=0` (2231 s, a new shared tree: the full module)
+* census, `FOREVER_CENSUS_LIST=forever/SLICE-SD.txt`: `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`
+* registry: `(a) slice keys that are not in the full build, or map elsewhere: 0`
+* generator: `SliceAiObjectContext.cpp is up to date` (`--check` rc 0)
+* `vm-test tb` on this worktree (`d2b2ed1d9`, then `6a35fa2b7`'s code): `RESULT: FAIL`, one unit test only:
+  `test_mail_take_settles_the_ledger_at_any_order_state` (`'HandleMailTakeMoney(' not found in ... MailTakeMoneyCompat(bot, mailbox, mail);`,
+  the guild-order relist pin in `ai/playerbot/strategy/actions/MailAction.cpp` — the guilds developer's area, not S2). The same run on `tbf/main`
+  9753dcf9e (`vm-test tb` on a detached `tbf/main` tree) fails with exactly the same test and the same trace-score lines, so S2 adds no failure.
+* Turtle compile gate (`vm-build ~/wt-s2 --wait`, job `1-1795204329035278556-1772830`): **RED — a pre-existing break, not this round's code.**
+  `MAKE_RC=2` in `ai/cmangos-compat-unported.h:126`:
+  `error: 'char* ChatHandler::ExtractKeyFromLink(char**, const char*, char**)' is protected within this context` /
+  `error: 'ChatHandler' is not an accessible base of 'PlayerbotChatHandler'`, compiling `ai/playerbot/PlayerbotAI.cpp`. That file is
+  byte-identical to `tbf/main` (`git diff tbf/main -- ai/cmangos-compat-unported.h` is empty); W3 made `ExtractQuestIdCompat` a free template,
+  and the Turtle core names both link parsers `protected` in `ChatHandler` **and** `PlayerbotChatHandler` derives from it `protected`, so a free
+  function can never call them. S2 does not change that code; it only forces the TU to be recompiled (the new public `NoteSpellDelayed` in
+  `PlayerbotAI.h`). Any full Turtle build hits it: the S1-R1 chat-links round's build (job `1-1795204280920652060-1762147`, 20:51) failed the
+  same way at their new `ai/cmangos-compat-cl.h:14` (`'ExtractSpellIdFromLink' is protected`). The one-line fix belongs to W3/S1-R1 (make the
+  two parsers public in `PlayerbotChatHandler`, as `extractSpellId`'s lambda-in-member pattern already does, or route Turtle through D3's
+  parser); S2 does not touch that seam. What S2's own header change costs on Turtle is nothing: `NoteSpellDelayed` is an unused public inline
+  that calls `IncreaseAIInternalUpdateDelay` on the base class.
+
+## 4. Live acceptance (forever-run2, 25fc7ca, slot-8 ON build of this branch, server lock held, DB dumped to
+`/mnt/forever/s2-run2-pre.sql.gz` before and restored after; binary `bin/worldserver.pre-s2` put back and the server boot-checked)
+
+Bots: `Mtank` (warrior 18, master) and `Mpriest` (priest 18), `.tb login ... Mtank`, both engines on, in Ragefire Chasm (map 389, the two
+Earthborers 11320 / Molten Elemental nearby instead of the spec's young wolves: an instance was where saved characters stood; the mechanism
+`Spell::Delayed` is the same).
+
+**(a) injected pushback mid-bar** (Greater-heal family: `Heal(2054)`, 3,000 ms). Action log of Mpriest:
+
+```
+[20:57:23.947] [CAST_START] spell=Heal(2054) castTime=3000ms
+[20:57:25.100] [SPELL_DELAYED] delay=500 extra=500 injected=1
+[20:57:27.461] [TICK] --- AI Tick --- ...
+```
+
+The bar ends 26.947; with the pushback the first tick after it is 27.461 (bar + 500 + one engine step), not ~26.95: the engine did not act
+early. `.tb pushback Mpriest 500` answered `TortoiseBots: Mpriest: sent SMSG_SPELL_DELAYED 500 ms; the engine adds 500 ms to its wait
+(\`.tb state\` shows delayed=<n>).`
+
+**(b) real pushbacks, two mobs on the casting priest.** Two Earthborers hit Mpriest during `Smite(598)`/`Heal(2054)`:
+
+```
+[20:59:09.661] [CAST_START] spell=Smite(598) castTime=2500ms
+[20:59:11.112] [SPELL_DELAYED] delay=500 extra=500
+[20:59:11.512] [SPELL_DELAYED] delay=500 extra=500
+[20:59:13.166] [CAST_START] spell=Heal(2054) castTime=3000ms
+```
+
+The next cast starts after the Smite bar (12.161) plus both pushbacks (13.161), not before it. No second `CAST_START` while the bar ran.
+`delayed` grew as they arrived: `.tb state Mpriest` -> `cast_queued=6 cast_delivered=6 cast_dropped=0 cast_pending=0 delayed=4`. The priest
+died to the two mobs afterwards (it pulled them alone); no crash, no queue overflow.
+
+**(c) a failed cast at the end of the bar** (D4). Injected: `.tb castfail Mpriest 2054 71` -> `[20:59:47.336] [CAST_FAILED_ASYNC]
+spell=2054 reason=71 injected=1`, next `[TICK]` 100 ms later (react delay). Real line-of-sight failure: the tank was hopped out of sight
+during a `Lesser Heal(2053)` bar:
+
+```
+[21:01:07.331] [CAST_START] spell=Lesser Heal(2053) castTime=2500ms
+[21:01:09.833] [CAST_FAILED_ASYNC] spell=2053 reason=71
+[21:01:09.833] [ACTION] A:reach party member to heal - OK src=party member to heal out of spell range
+```
+
+The engine re-planned in the very tick the failure was drained and the "reach spell" move to the out-of-sight patient started at once.
+
+**Counters after all of it:** `.tb where Mpriest` -> `cast results: queued 8, delivered 8, dropped 0 (queue holds 32), pending 0, delayed 6;
+refused during the engine's own tick (not queued) 0, unreadable 0`. `.tb state` -> `delayed=6`. Boot line: `slice: 72 features not ported`
+(no row added or removed; only the two rows' text changed).
 
 ## 5. Uncertainties
-(to be filled)
+
+* `ai/playerbot/PlayerbotAI.h` gains the public `NoteSpellDelayed`: `IncreaseAIInternalUpdateDelay` is protected in `PlayerbotAIBase`, and the
+  host may not be a friend. The method is unused on Turtle (same behaviour there); it is the only file outside `forever/`, so the Turtle
+  build and unit-test gates were run.
+* `delayed` counts entries ACCEPTED into the cast-result queue (like `cast_queued`), not delivered ones; delivery is `cast_delivered`, and
+  an entry dropped by a full queue is not counted as delayed. That matches the spec's "same queue and counters, delayed counter".
+* The live fight used two Earthborers in Ragefire Chasm instead of two young wolves in the open world: the saved characters stood inside the
+  instance and the core's `Spell::Delayed` path is mob-agnostic. Both real pushbacks and the injected one are quoted above.
+* The spec's "no recast while the bar runs" is shown from the action log (no `CAST_START` between a bar's start and its pushed-back end); the
+  engine's own tick cadence (50 ms) is visible in the same log and is what makes the check meaningful.
+* `.tb pushback` is a test helper; it does not make the core delay the bar, only tells the engine (as the real packet does). The real path is
+  the (b) case.
