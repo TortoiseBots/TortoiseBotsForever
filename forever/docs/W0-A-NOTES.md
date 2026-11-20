@@ -194,6 +194,46 @@ Gates of fix round 4 (slot 4, core pin `25fc7ca`; commits `7faadf39a` .. `875788
 | Turtle build (`vm-build`) | `CMAKE_RC=0 MAKE_RC=0` on `7faadf39a`, `dirty-entries=0`, `files=4038`, `module-tree-hash=83ce819f12b29eaf` (the two commits after it touch no file the Turtle build compiles: a test script and a `forever/` source) |
 | Turtle unit tests (`vm-test tb`) | `RESULT: PASS  kind=tb wt=wt-w0a sha=63d2070b4 dirty=0 files=4038`, `vm_duration=1331s` |
 
+### 4f. Last fix round (Codex round 4 `codex-w0a-r4.txt`, cold review `claude-w0a-r2.md`)
+
+Merged `tbf/main` (core pin `d02645dd21`) first. Conflicts, all mechanical, both sides kept: `TbScripts.cpp` (the pool includes beside the
+orders include; the pool's boot lines plus main's corrected `World.cpp:1622` comment; the `pool` command row beside main's
+`gear`/`cmd`/`quest`/`ignore`/`free` rows), `slice_gen_context.py` (main's W6/W2/W3 key tables, `WL0_KEYS` last in the `_join`),
+`test_w1_wiring.py` (main's looser `SLICE9_KEYS, W1_KEYS` pin; the exact `WL0_KEYS)` pin in `test_wl0_wiring.py` is now `WL0_KEYS)`).
+Not a text conflict but a consequence: main's `SLICE-W1.txt` grew 16 files (W6a/W2/W3), so `SLICE-W0.txt` (W1 plus the name service)
+got the same 16 lines, as `test_w1_wiring` requires.
+
+| Finding | Fix | Test that failed before | Mutation |
+|---|---|---|---|
+| [Codex high] an existing character was adopted without a prior claim | `MakeOne` adopts a name the database already holds only when this pool's own `creating` row for that exact name AND account exists; otherwise it logs, skips the name (five skips stop the job) and writes no claim | `TestAnExistingCharacterIsNeverAdoptedWithoutItsOwnClaim` | `adopts-an-existing-character-without-its-claim` |
+| [medium] `.tb create` on any account | row needs `RBAC_PERM_COMMAND_ACCOUNT_CREATE`; `CreateAccountAllowed` (policy) accepts only `TBPOOL<nnnn>` or an account in `TortoiseBots.Create.TestAccounts` (conf.dist, TB-COMMANDS.md) | `test_pool_registry_policy` (7 checks), `test_the_last_round_pins` | policy test |
+| [low] prune vs claims | `Prune` runs `Reconcile` first; an account with a ready or `creating` character row is kept | `TestPruneReconcilesFirstAndKeepsAnAccountWithAClaim` (a, b) | `prune-ignores-creating-claims` |
+| [low] account cap and unknown reads | `PoolAccountRows` counts non-stale rows; a null row read is confirmed by `COUNT(*)` of the table (`PoolRowCountCompat`), `PoolCharacters` answers unknown when either table did not answer | `TestStaleAccountRowsDoNotBlockANewAccountAndAFailedReadIsUnknown` | `stale-rows-count-toward-the-account-cap`, `a-failed-row-read-is-an-empty-table` |
+| [low] `FactsOf` half failure | an unanswered e-mail, or an id of the row's own name that is missing for a found same-named account, makes `Check` answer `NoAccount` (unknown, never stale) | `TestAHalfFailedAccountLookupIsNeverAStaleMark` | `a-half-failed-lookup-marks-the-row-stale` |
+| [low] migration | character half keyed on the table still being `guid`-keyed (`@tb_char_pk`), so a rerun repairs a run that stopped after the ALTER; rows whose name is still empty (gone or soft-deleted characters) are deleted before the `name` key; account stale mark keyed on `@tb_acct_old OR @tb_acct_pk` | scratch MySQL 8.0 run (below), `test_the_last_round_pins` | n/a |
+| [low] commit window | `BotMgr::CreationInFlight(name)`; `ConfirmPending` waits while the login commit and `OnPlayerCreate` have not run, so the row turns ready only after them | `TestARowIsNotReadyUntilTheLoginCommitRan` | `ready-before-the-login-commit` |
+
+Scratch MySQL 8.0 (`mysql:8.0` container, removed after): from empty the current shape is created (`PRIMARY KEY (name)`); from the old
+shape with two soft-deleted empty names and one orphan row the result is `Alpha`/`Delta` stale and no duplicate-key error, the account
+stale; a second run leaves identical `CHECKSUM TABLE` values; a state interrupted after both ALTERs (names empty) is repaired by one run.
+
+Not changed (stated limits): `Reconcile` first in prune cannot be caught by a mutation on its own, because an account with a
+`creating` row is kept either way (both halves of the review's "or" are in); the pending `Player` of a creation in flight at shutdown
+is still destroyed in `BotMgr`'s static destructor (the row then stays `creating` and is finished by the next start's `Reconcile`).
+
+Gates of the last fix round (slot 4, core `d02645dd21` from `~/ForeverCore-d02645dd`, module at `b184516c6`):
+
+| Gate | Result |
+|---|---|
+| Census, `forever/SLICE-W0.txt` (287 files) | `files 287  compile clean 287  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` |
+| Module ON (`TORTOISEBOTS_SLICE1=ON`, `build.sh 12 tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0 TOTAL_SECONDS=1271`, 0 `error:`, 0 `warning:` |
+| Module OFF (`build.sh 12 tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0 TOTAL_SECONDS=41`, 0 `error:` |
+| Generator / registry | `SliceAiObjectContext.cpp is up to date`; `summary: (a)=0  (b)=228` |
+| Policy | `test_pool_registry_policy`: `RESULT: PASS (85 checks)`; `test_pool_composition_policy`: `RESULT: PASS (2079 checks)` |
+| Behaviour check | `pool_registry_check: RESULT: PASS (328 checks)`; the new tests fail on the previous sources (31 FAILs, all five groups); `POOL_REGISTRY_MUTATE=1 python3 -m unittest forever.tools.test_wl0_wiring.Mutations`: 29 mutations, all caught |
+| Wiring | `python3 -m unittest discover -s forever/tools -p "test_*.py"`: OK (8 skipped); `tools/test_forever_no_direct_queries.py`: OK |
+| Turtle build (`vm-build ~/wt-w0a --wait`) | FAILS in `ai/cmangos-compat-unported.h:126` (`ChatHandler::ExtractKeyFromLink` is protected), W3's `ExtractQuestIdCompat` from `tbf/main`; the file is identical to `tbf/main` (`git diff tbf/main -- ai/cmangos-compat-unported.h` is empty) and none of this round's files is in the error list |
+
 ## 5. Unknowns of the spec
 
 | # | Result |
