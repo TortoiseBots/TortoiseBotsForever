@@ -8,6 +8,8 @@
 // account's e-mail, the one field `AccountMgr` reads back) and a state. `creating` is written before the account or character
 // exists; only `ready` rows are used. A row whose account id/name/stamp no longer agree (auth restore, deleted and reused id,
 // a manual repair) is marked `stale` and never acted on: ai/playerbot/policy/world/PoolRegistryPolicy.h holds that decision.
+// A creation row the reconciliation cannot finish becomes `failed`: it is never used, and only `.tb pool prune` (an explicit
+// GM command that re-verifies against the database) removes it or the account it names.
 //
 // Every statement goes through the characters-database guard of compat/TbCompat_WL0.h: a missing table or column is one error
 // line and the pool is off (it does less), never the core's abort (MySQLConnection.cpp).
@@ -93,6 +95,22 @@ void Invalidate();
 // The trust decision of one row (ai/playerbot/policy/world/PoolRegistryPolicy.h), from the account manager's answers: the
 // reconciliation of unfinished creations uses it before it adopts or removes anything.
 world::PoolAccountCheck CheckAccount(Account const& account);
+
+// The core's own `characters` table, through compat/TbCompat_WL0.h: never the character cache, which can miss a row a
+// queued commit has not written. `false` = the characters database did not answer, which a caller must never read as "no
+// character": it keeps its claim and retries.
+bool CharacterOwner(std::string const& name, bool& found, std::uint64_t& guid, std::uint32_t& accountId);
+
+struct OwnedCharacter
+{
+    std::uint64_t guid = 0;
+    std::uint32_t accountId = 0;
+    std::string name;
+    bool online = false;
+};
+
+// Every character the database lists for the account. False = it did not answer (or answered short).
+bool AccountCharacters(std::uint32_t accountId, std::vector<OwnedCharacter>& out);
 
 // Account rows. A write reads its own row back: true only when the database really holds it, and the logged row list is
 // changed only then.

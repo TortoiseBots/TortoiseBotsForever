@@ -22,6 +22,7 @@
 #include "MotionMaster.h"
 #include "Corpse.h"
 #include "compat/TbCompat_W1.h"
+#include "compat/TbCompat_WL0.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -40,6 +41,10 @@ constexpr uint32 ThinkIntervalMs = 500;
 // The core waits 30 s for a bot to leave when its owner logs in to the same character. A normal character load is
 // well under this, so a real session that is still loading after this long is waiting for us.
 constexpr uint32 OwnerLoadingLimitMs = 2000;
+// A created character's saves are queued to the character and login databases; the characters row is read back this often,
+// and a creation the database never gets within the limit is dropped with one error line (never reported as created).
+constexpr uint32 CreationConfirmCheckMs = 500;
+constexpr uint32 CreationConfirmTimeoutMs = 30000;
 // R11: how long a bot whose master is on a map it could not enter waits before it asks the core again (it also asks at once when the master changes map).
 constexpr uint32 FollowRetryMs = 30000;
 // N2: the catch-up teleport of one bot happens at most once per this long.
@@ -581,6 +586,9 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
         return "that name is not allowed";
     if (!sCharacterCache->GetCharacterGuidByName(name).IsEmpty())
         return "that name is taken";
+    for (PendingCreation const& pending : _creating)
+        if (pending.name == name)
+            return "that name is taken";
 
     std::string accountName;
     if (!AccountMgr::GetName(accountId, accountName))
@@ -618,9 +626,12 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     CharacterDatabase.CommitTransaction(characterTransaction);
     LoginDatabase.CommitTransaction(loginTransaction);
 
-    sCharacterCache->AddCharacterCacheEntry(player->GetGUID(), accountId, player->GetName(), player->GetNativeGender(), player->GetRace(),
-        player->GetClass(), player->GetLevel(), false);
-    TC_LOG_INFO("tortoisebots", "BotMgr: created {} ({}) on account {}", player->GetName(), player->GetGUID().ToString(), accountId);
+    // The character and login transactions are committed asynchronously, so neither answer is known here. The cache entry is
+    // therefore NOT added: it appears when ConfirmCreations reads the characters database back, which is the only proof that
+    // the character exists (a cache entry added here would say "created" with no row behind it).
+    uint32 const guidCounter = player->GetGUID().GetCounter();
+    _creating.push_back(PendingCreation{ accountId, guidCounter, name, race, playerClass, gender, 0, 0 });
+    TC_LOG_INFO("tortoisebots", "BotMgr: creating {} ({}) on account {}: its saves are queued", name, player->GetGUID().ToString(), accountId);
     return {};
 }
 
@@ -1226,8 +1237,57 @@ void BotMgr::GhostRescue(Bot& bot, Player* me)
         TortoiseBots::GHOST_RESCUE_STALL_MS / 1000, corpseYd);
 }
 
+void BotMgr::ConfirmCreations(uint32 diff)
+{
+    for (auto itr = _creating.begin(); itr != _creating.end();)
+    {
+        PendingCreation& creation = *itr;
+        creation.elapsedMs += diff;
+        creation.checkMs += diff;
+        bool const due = creation.checkMs >= CreationConfirmCheckMs;
+        bool const timedOut = creation.elapsedMs >= CreationConfirmTimeoutMs;
+        if (!due && !timedOut)
+        {
+            ++itr;
+            continue;
+        }
+        creation.checkMs = 0;
+
+        bool found = false;
+        std::uint64_t guid = 0;
+        std::uint32_t accountId = 0;
+        bool const answered = PoolCharacterOwnerCompat(creation.name, found, guid, accountId);
+        if (answered && found && accountId == creation.accountId)
+        {
+            // The database has it: now the cache may say so, and only now.
+            sCharacterCache->AddCharacterCacheEntry(ObjectGuid::Create<HighGuid::Player>(guid), accountId, creation.name, creation.gender, creation.race,
+                creation.playerClass, 1, false);
+            TC_LOG_INFO("tortoisebots", "BotMgr: {} ({}) is in the characters database on account {}: its creation is complete",
+                creation.name, guid, accountId);
+            itr = _creating.erase(itr);
+            continue;
+        }
+        if (answered && found)
+        {
+            TC_LOG_ERROR("tortoisebots", "BotMgr: the queued creation {} landed on account #{} instead of #{}; it is not taken as the pool's",
+                creation.name, accountId, creation.accountId);
+            itr = _creating.erase(itr);
+            continue;
+        }
+        if (answered && timedOut)
+        {
+            TC_LOG_ERROR("tortoisebots", "BotMgr: {} did not reach the characters database within {} s of its queued creation; nothing was created (no row of it is taken as ready)",
+                creation.name, CreationConfirmTimeoutMs / 1000);
+            itr = _creating.erase(itr);
+            continue;
+        }
+        ++itr;
+    }
+}
+
 void BotMgr::Update(uint32 diff)
 {
+    ConfirmCreations(diff);
     std::vector<ObjectGuid> finished;
 
     for (auto& [guid, bot] : _bots)

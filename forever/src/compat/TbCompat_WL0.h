@@ -16,8 +16,11 @@
 #include "compat/TbCompat_CharStore.h"
 #include "compat/TbSqlNames.h"
 
+#include <cstdint>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 // Defined in forever/src/host/pool/TbPoolRegistry.cpp, a TU that sees the core's logger (the guard cannot use the core's log
 // macros: under the shim `sLog` is the legacy printf proxy).
@@ -83,6 +86,93 @@ inline bool PoolWriteTableCompat(std::string const& text, std::string& table)
         return !table.empty();
     }
     return false;
+}
+
+// ===============================================================================================================
+// THE CORE'S OWN characters TABLE
+// ===============================================================================================================
+//
+// The character cache is not an authority: it is filled from this table at start and can miss a row that a queued
+// commit has not written yet, or that anything else removed from it. A creation is confirmed, a claim is finished and
+// an account is pruned only from the table itself. Every read is a COUNT first: a COUNT over an indexed column answers
+// exactly one row, so a null result is "the characters database did not answer", never "no character"; the detail read
+// must then return every row the count promised.
+//
+// These are reads of the core's mandatory schema (the server does not run without `characters`), so they go through the
+// characters-database guard's statement helper rather than the pool tables' information_schema check.
+
+struct PoolCoreCharacter
+{
+    std::uint64_t guid = 0;
+    std::uint32_t accountId = 0;
+    std::string name;
+    bool online = false;
+};
+
+inline std::string PoolCharacterSqlTextCompat(std::string value)
+{
+    CharacterDatabase.EscapeString(value);     // names are letters, but a read is never built from unchecked text
+    return "'" + value + "'";
+}
+
+inline bool PoolCharacterCountCompat(std::string const& where, std::uint64_t& count)
+{
+    std::string const sql = "SELECT COUNT(*) FROM `characters` WHERE " + where;
+    QueryResult result = CharacterQueryGuardedCompat(sql);
+    if (!result)
+        return false;
+    count = result->Fetch()[0].GetUInt64();
+    return true;
+}
+
+// The account that owns `name` now. false = the characters database did not answer; the caller keeps its claim and retries.
+inline bool PoolCharacterOwnerCompat(std::string const& name, bool& found, std::uint64_t& guid, std::uint32_t& accountId)
+{
+    found = false;
+    guid = 0;
+    accountId = 0;
+    std::string const where = "`name` = " + PoolCharacterSqlTextCompat(name);
+    std::uint64_t count = 0;
+    if (!PoolCharacterCountCompat(where, count))
+        return false;
+    if (!count)
+        return true;
+    std::string const sql = "SELECT `guid`, `account` FROM `characters` WHERE " + where + " LIMIT 1";
+    QueryResult result = CharacterQueryGuardedCompat(sql);
+    if (!result)                   // the count promised a row: a null answer is a failed read, never an absence
+        return false;
+    Field* fields = result->Fetch();
+    guid = fields[0].GetUInt64();
+    accountId = fields[1].GetUInt32();
+    found = true;
+    return true;
+}
+
+// Every character of the account. false = the database did not answer, or answered fewer rows than it counted.
+inline bool PoolAccountCharactersCompat(std::uint32_t accountId, std::vector<PoolCoreCharacter>& out)
+{
+    out.clear();
+    std::string const where = "`account` = " + std::to_string(accountId);
+    std::uint64_t count = 0;
+    if (!PoolCharacterCountCompat(where, count))
+        return false;
+    if (!count)
+        return true;
+    std::string const sql = "SELECT `guid`, `account`, `name`, `online` FROM `characters` WHERE " + where;
+    QueryResult result = CharacterQueryGuardedCompat(sql);
+    if (!result)
+        return false;
+    do
+    {
+        Field* fields = result->Fetch();
+        PoolCoreCharacter row;
+        row.guid = fields[0].GetUInt64();
+        row.accountId = fields[1].GetUInt32();
+        row.name = fields[2].GetString();
+        row.online = fields[3].GetUInt8() != 0;
+        out.push_back(std::move(row));
+    } while (result->NextRow());
+    return out.size() == count;
 }
 
 // One synchronous write: the caller has checked the table's columns just before it (TbPoolRegistry's Writable), and only a

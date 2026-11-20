@@ -30,12 +30,15 @@ namespace world
 // is refused; the per-command count only bounds one job, not the table.
 inline constexpr std::uint32_t DefaultMaxPoolCharacters = 50;
 
-// A registry row's state. `creating` is written before the irreversible step; only `ready` rows are used.
+// A registry row's state. `creating` is written before the irreversible step; only `ready` rows are used. `failed` is the
+// reconciliation's verdict on a creation the database says never happened: never acted on again, and the only state
+// `.tb pool prune` cleans (nothing else removes a row).
 enum class PoolRowState : std::uint8_t
 {
     Creating,
     Ready,
     Stale,
+    Failed,
 };
 
 inline char const* PoolRowStateText(PoolRowState state)
@@ -44,6 +47,7 @@ inline char const* PoolRowStateText(PoolRowState state)
     {
         case PoolRowState::Ready: return "ready";
         case PoolRowState::Stale: return "stale";
+        case PoolRowState::Failed: return "failed";
         case PoolRowState::Creating: break;
     }
     return "creating";
@@ -56,6 +60,8 @@ inline PoolRowState PoolRowStateFromText(std::string const& text)
         return PoolRowState::Ready;
     if (text == "stale")
         return PoolRowState::Stale;
+    if (text == "failed")
+        return PoolRowState::Failed;
     return PoolRowState::Creating;
 }
 
@@ -160,39 +166,92 @@ inline char const* PoolAccountCheckText(PoolAccountCheck check)
     return "it is not the pool's";
 }
 
-// A creation row that stopped halfway (state `creating`). These are the facts the reconciliation has: the account's
-// identity, and whether the character the row names is in the character cache, on that account.
-enum class PoolCharacterAction : std::uint8_t
+// What the core's own `characters` table says about the character a claim names. This is a database read, never the
+// character cache: a cache miss is not an absence, and nothing is removed or finished on one.
+enum class PoolCharacterPresence : std::uint8_t
 {
-    Finish,     // the core has the character on the account: stamp the row ready
-    DropRow,    // the character was never made: drop the pool's row only
-    MarkStale,  // the name belongs to somebody else, or the account is not the pool's: never touch it
+    Unanswered,   // the characters database did not answer: the claim stays `creating` and is tried again
+    Absent,       // it answered: no character of that name
+    OnAccount,    // it answered: the character exists on the claim's account
+    Elsewhere,    // it exists on another account (or the claim's account is not the pool's): never touch it
 };
 
-inline PoolCharacterAction DecidePoolCharacter(PoolAccountCheck account, bool characterFound, bool characterOnAccount)
+enum class PoolCharacterAction : std::uint8_t
 {
-    if (account != PoolAccountCheck::Trusted)
-        return characterFound ? PoolCharacterAction::MarkStale : PoolCharacterAction::DropRow;
-    if (!characterFound)
-        return PoolCharacterAction::DropRow;
-    return characterOnAccount ? PoolCharacterAction::Finish : PoolCharacterAction::MarkStale;
+    Finish,      // the database has the character on the account: the row becomes ready
+    MarkFailed,  // the database answered: the character was never made; the row waits for `.tb pool prune`
+    MarkStale,   // the name belongs to somebody else, or the account is not the pool's: never touch it
+    Retain,      // no answer: the row stays `creating`, nothing is guessed
+};
+
+// Reconciliation of a character claim. It only ever finishes a row or marks it: deleting an account or a character on a
+// claim's word is what let a transient cache miss take an account and every character on it, so nothing here deletes.
+inline PoolCharacterAction DecidePoolCharacter(PoolAccountCheck account, PoolCharacterPresence presence)
+{
+    if (presence == PoolCharacterPresence::Unanswered)
+        return PoolCharacterAction::Retain;
+    if (account == PoolAccountCheck::Trusted)
+    {
+        if (presence == PoolCharacterPresence::OnAccount)
+            return PoolCharacterAction::Finish;
+        if (presence == PoolCharacterPresence::Absent)
+            return PoolCharacterAction::MarkFailed;
+        return PoolCharacterAction::MarkStale;
+    }
+    // Not the pool's account: nothing is adopted. A name that exists is somebody else's; one that does not is dead.
+    return presence == PoolCharacterPresence::Absent ? PoolCharacterAction::MarkFailed : PoolCharacterAction::MarkStale;
 }
 
 enum class PoolAccountAction : std::uint8_t
 {
-    Finish,          // a character of it is ready: the account row becomes ready
-    RemoveAccount,   // a verified pool account whose character was never made: delete it and its rows
-    DropRow,         // nothing was created: drop the pool's row only
-    MarkStale,       // not the pool's account: mark the row and never touch the account
+    Finish,      // a character of it is ready: the account row becomes ready
+    MarkFailed,  // the pool's account and no ready character: failed, kept for `.tb pool prune`
+    MarkStale,   // not the pool's account: mark the row and never touch the account
 };
 
+// Reconciliation of an account claim: finish it or mark it, never delete (the account and its characters stay; only an
+// explicit `.tb pool prune confirm`, which re-verifies against the database, removes one).
 inline PoolAccountAction DecidePoolAccount(PoolAccountCheck account, bool hasReadyCharacter)
 {
-    if (account == PoolAccountCheck::NoAccount)
-        return PoolAccountAction::DropRow;
     if (account != PoolAccountCheck::Trusted)
         return PoolAccountAction::MarkStale;
-    return hasReadyCharacter ? PoolAccountAction::Finish : PoolAccountAction::RemoveAccount;
+    return hasReadyCharacter ? PoolAccountAction::Finish : PoolAccountAction::MarkFailed;
+}
+
+// What `.tb pool prune` may remove, from facts it re-reads every run: the account row is the pool's (username prefix and
+// creation stamp checked against the account), nothing of it is ready, the characters database answered its character
+// list, no character is online, and every character the database lists is named by a pool character row of that account.
+// Anything unknown or unexplained is kept.
+struct PoolAccountPruneFacts
+{
+    bool poolAccount = false;          // CheckPoolAccount(row) == Trusted
+    bool inUse = false;                // a ready row of the account (its own or a character's)
+    bool answered = false;             // the characters database answered the account's character list
+    std::uint32_t characters = 0;      // characters the database lists for the account
+    std::uint32_t poolCharacters = 0;  // of those, the ones a pool character row of that account names
+    bool anyOnline = false;
+};
+
+enum class PoolPruneAction : std::uint8_t
+{
+    RemoveAccount,  // `.tb pool prune confirm`: the account and its characters are the pool's, and nothing else
+    KeepAccount,    // one fact is missing or unexplained: nothing is removed
+};
+
+inline PoolPruneAction DecideAccountPrune(PoolAccountPruneFacts const& facts)
+{
+    if (!facts.poolAccount || !facts.answered || facts.inUse || facts.anyOnline)
+        return PoolPruneAction::KeepAccount;
+    if (facts.poolCharacters != facts.characters)
+        return PoolPruneAction::KeepAccount;
+    return PoolPruneAction::RemoveAccount;
+}
+
+// A failed character row whose account is in use (a live pool account) may lose the row itself, and only when the pool's
+// account is proven, the database answered, and it has no character of that name.
+inline bool CanDropFailedCharacterRow(bool accountTrusted, bool answered, bool absent)
+{
+    return accountTrusted && answered && absent;
 }
 
 // One creation request against the total ceiling: what may be made, not what was asked. 0 means refuse (the request would

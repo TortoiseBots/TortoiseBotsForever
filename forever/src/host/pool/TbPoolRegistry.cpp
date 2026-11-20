@@ -318,7 +318,8 @@ void LoadRows(State& s)
     std::size_t claims = 0;
     for (Account& account : accounts)
     {
-        if (account.state == world::PoolRowState::Stale)
+        // `failed` and `stale` rows are never used: the reconciliation's verdicts wait for `.tb pool prune`.
+        if (account.state == world::PoolRowState::Stale || account.state == world::PoolRowState::Failed)
             continue;
         if (account.state == world::PoolRowState::Creating)
         {
@@ -346,7 +347,7 @@ void LoadRows(State& s)
             ++s.pendingCharacters;
             continue;
         }
-        if (character.state == world::PoolRowState::Stale || !character.guid)
+        if (character.state == world::PoolRowState::Stale || character.state == world::PoolRowState::Failed || !character.guid)
             continue;
         if (!KnownAccount(s, character.accountId))
         {
@@ -522,6 +523,29 @@ Rows ReadRows()
 world::PoolAccountCheck CheckAccount(Account const& account)
 {
     return Check(account);
+}
+
+bool CharacterOwner(std::string const& name, bool& found, std::uint64_t& guid, std::uint32_t& accountId)
+{
+    return PoolCharacterOwnerCompat(name, found, guid, accountId);
+}
+
+bool AccountCharacters(std::uint32_t accountId, std::vector<OwnedCharacter>& out)
+{
+    std::vector<PoolCoreCharacter> rows;
+    out.clear();
+    if (!PoolAccountCharactersCompat(accountId, rows))
+        return false;
+    for (PoolCoreCharacter& row : rows)
+    {
+        OwnedCharacter character;
+        character.guid = row.guid;
+        character.accountId = row.accountId;
+        character.name = std::move(row.name);
+        character.online = row.online;
+        out.push_back(std::move(character));
+    }
+    return true;
 }
 
 void Invalidate()

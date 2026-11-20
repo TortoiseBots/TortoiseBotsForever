@@ -7,8 +7,10 @@
 // "no rows" a missing table gives, in case one is ever reached from this build.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 // The original expression of runtime/BotNameService.cpp: `ObjectMgr::CheckPlayerName(name, true) == CHAR_NAME_SUCCESS`
 // (T ObjectMgr.h:1306; ForeverCore adds the locale).
@@ -25,3 +27,27 @@ inline std::unique_ptr<QueryResult> PoolCharacterQueryCompat(char const* /*sql*/
 }
 
 inline void PoolCharacterExecuteCompat(std::string const& /*sql*/) {}
+
+// The authoritative character reads have no Turtle caller either (the pool is ForeverCore's, decision D1): false = "the
+// database did not answer", which keeps the caller from acting on a guess.
+struct PoolCoreCharacter
+{
+    std::uint64_t guid = 0;
+    std::uint32_t accountId = 0;
+    std::string name;
+    bool online = false;
+};
+
+inline bool PoolCharacterOwnerCompat(std::string const& /*name*/, bool& found, std::uint64_t& guid, std::uint32_t& accountId)
+{
+    found = false;
+    guid = 0;
+    accountId = 0;
+    return false;
+}
+
+inline bool PoolAccountCharactersCompat(std::uint32_t /*accountId*/, std::vector<PoolCoreCharacter>& out)
+{
+    out.clear();
+    return false;
+}
