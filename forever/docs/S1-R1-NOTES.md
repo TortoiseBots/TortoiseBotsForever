@@ -105,10 +105,16 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
   into it; another job of that key replaced the module under this build (the tree held that branch's `WL4` files and lacked this tree's
   `TbCompat_I13.h` when the log was read; a dry-run sync then showed 455 differences). The re-run below uses a private key.
 
-* ForeverCore ON build: `FOREVER_SLOT=1 FOREVER_CMAKE_EXTRA="-DTORTOISEBOTS_SLICE1=ON -DTORTOISEBOTS_S1R1_OWN=1" build.sh 12
-  worldserver` -> `CMAKE_RC=0 MAKE_RC=0` (key `core-af0b412975f7-opt-74f93307`, 296 targets after the friend fix; binary
-  `~/forever-build/worldserver-s1r1-on`, sha256 `8954f27...`). The private marker option keeps this round off the shared ON key,
+* ForeverCore ON build: `FOREVER_SLOT=91 FOREVER_CMAKE_EXTRA="-DTORTOISEBOTS_SLICE1=ON -DTORTOISEBOTS_S1R1_OWN=1" build.sh 12
+  worldserver` -> `CMAKE_RC=0 MAKE_RC=0` (key `core-af0b412975f7-opt-74f93307`, 296 targets; binary
+  `~/forever-build/worldserver-s1r1-final`, sha256 `8954f27968e97a8d65267fefb22722058314d2c7aaac304c4e738b2391d80830`).
+* ForeverCore OFF build: `FOREVER_SLOT=91 build.sh 12 tortoisebots` -> `CMAKE_RC=0 MAKE_RC=0` (key
+  `core-af0b412975f7-opt-78bf025f`, `TbChatLinkCmd.cpp.o` built). The private marker option keeps this round off the shared ON key,
   where two slots' modules overwrite each other (see the first attempt above).
+* Slot 1 was replaced twice under this round (its core and module became another branch's; the first OFF attempt then measured that
+  tree, including a stale PCH seeded from a 6517af05 build). The stable uploads and builds therefore use a private slot 91
+  (`src-91`/`build-91`), which no other worker uses; the 25fc7ca pin was re-uploaded there and checked
+  (`WorldSession.cpp` sha256 `c80cc70...`).
 
 * Turtle: `vm-test tb ~/wt-s1r1` (log `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261120-205221-1480833-75cc.log`) -> `Ran 2673 tests`,
   `FAILED (failures=1, skipped=61)`, the one failure `test_guild_order_relist_wiring.test_mail_take_settles_the_ledger_at_any_order_state`
