@@ -69,6 +69,20 @@ inline QueryResult PoolCharacterQueryCompat(char const* sql, bool* schemaMissing
     return CharacterQueryGuardedCompat(text);
 }
 
+// The rows a pool table holds, by a COUNT (one row always, so a null result is "no answer"). false = the database did not answer.
+inline bool PoolRowCountCompat(char const* table, std::uint64_t& count)
+{
+    count = 0;
+    std::string const name(table ? table : "");
+    if (!PoolTableCompat(name))
+        return false;
+    QueryResult result = CharacterQueryGuardedCompat("SELECT COUNT(*) FROM `" + name + "`");
+    if (!result)
+        return false;
+    count = result->Fetch()[0].GetUInt64();
+    return true;
+}
+
 // The table a write names: `INSERT INTO `table``, `UPDATE `table``, `DELETE FROM `table`` or `CREATE TABLE IF NOT EXISTS
 // `table``, nothing else. False for any other form (do less).
 inline bool PoolWriteTableCompat(std::string const& text, std::string& table)

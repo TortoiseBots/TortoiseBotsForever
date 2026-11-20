@@ -122,6 +122,7 @@ public:
     int failUpdateNumber = 0;        // 1-based: this UPDATE and every one after it do not land (0 = none)
     bool failDeletes = false;
     bool failCharacterUpdate = false;
+    bool failPoolReads = false;      // the pool tables' reads (rows and counts) do not answer
     bool failCoreReads = false;      // the characters database does not answer the pool's authoritative reads
     int updates = 0;
     int creates = 0;
@@ -131,6 +132,14 @@ public:
         std::string const sql(text ? text : "");
         if (sql.find("information_schema.COLUMNS") != std::string::npos)
             return SchemaAnswer(sql);
+        if (failPoolReads && sql.find("`tb_pool_") != std::string::npos)
+            return nullptr;
+        if (sql == "SELECT COUNT(*) FROM `tb_pool_account`" || sql == "SELECT COUNT(*) FROM `tb_pool_character`")
+        {
+            std::vector<std::vector<Field>> out;
+            out.push_back({ Num(sql.find("account") != std::string::npos ? accounts.size() : characters.size()) });
+            return MakeResult(std::move(out));
+        }
         if (sql.rfind("SELECT COUNT(*) FROM `characters` WHERE ", 0) == 0)
         {
             if (failCoreReads)

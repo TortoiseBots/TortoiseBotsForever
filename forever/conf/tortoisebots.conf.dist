@@ -188,3 +188,12 @@ TortoiseBots.Pool.CreatePerMinute = 30
 #
 
 TortoiseBots.Pool.MaxCharacters = 50
+
+#
+#    TortoiseBots.Create.TestAccounts
+#        Description: Accounts besides the pool's own (TBPOOL<nnnn>) that `.tb create <account> <name> <race> <class>` may put a
+#                     character on, comma separated. Any other account is refused. `.tb create` needs the account-create right.
+#        Default:     "" (pool accounts only)
+#
+
+TortoiseBots.Create.TestAccounts = ""

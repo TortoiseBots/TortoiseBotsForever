@@ -130,10 +130,20 @@ bool CheckSchema(State& s)
     return s.tableReady;
 }
 
-std::vector<Account> ReadAccounts()
+// The guard answers a null result for an empty table and for a read that failed alike. A caller that must tell them apart passes
+// `answered`: a null result is then confirmed by a COUNT of the table, and only a count of 0 is an empty table.
+bool PoolTableEmpty(char const* table)
+{
+    std::uint64_t count = 1;
+    return PoolRowCountCompat(table, count) && count == 0;
+}
+
+std::vector<Account> ReadAccounts(bool* answered = nullptr)
 {
     std::vector<Account> rows;
     QueryResult result = PoolCharacterQueryCompat(kSelectAccounts);
+    if (answered)
+        *answered = bool(result) || PoolTableEmpty(kAccountTable);
     if (!result)
         return rows;
     // The core's Query hands the result over standing on its first row (an empty answer is a null result), so that row is read
@@ -153,10 +163,12 @@ std::vector<Account> ReadAccounts()
     return rows;
 }
 
-std::vector<Character> ReadCharacters()
+std::vector<Character> ReadCharacters(bool* answered = nullptr)
 {
     std::vector<Character> rows;
     QueryResult result = PoolCharacterQueryCompat(kSelectCharacters);
+    if (answered)
+        *answered = bool(result) || PoolTableEmpty(kCharacterTable);
     if (!result)
         return rows;
     do
@@ -180,7 +192,9 @@ std::vector<Character> ReadCharacters()
 }
 
 // The account side of a row, from the core's account manager: no auth SQL of the module's own.
-world::PoolAccountFacts FactsOf(std::uint32_t accountId, std::string const& username)
+// `unanswered` is set when a read that has to answer for a found account did not: the e-mail, or the id of the row's own username
+// (a name the account manager just gave for this very id). That is never a fact about the row, so it never marks one stale.
+world::PoolAccountFacts FactsOf(std::uint32_t accountId, std::string const& username, bool* unanswered = nullptr)
 {
     world::PoolAccountFacts facts;
     std::string name;
@@ -191,8 +205,15 @@ world::PoolAccountFacts FactsOf(std::uint32_t accountId, std::string const& user
     }
     facts.idOfName = AccountMgr::GetId(username);
     std::string email;
-    if (accountId && AccountMgr::GetEmail(accountId, email))
+    bool const haveEmail = accountId && AccountMgr::GetEmail(accountId, email);
+    if (haveEmail)
         facts.email = email;
+    if (unanswered && facts.found)
+    {
+        bool const sameName = world::NormalizePoolAccountName(facts.name) == world::NormalizePoolAccountName(username);
+        if (!haveEmail || (sameName && !facts.idOfName))
+            *unanswered = true;
+    }
     return facts;
 }
 
@@ -202,7 +223,11 @@ world::PoolAccountCheck Check(Account const& account)
     claim.accountId = account.id;
     claim.username = account.username;
     claim.stamp = account.stamp;
-    return world::CheckPoolAccount(claim, FactsOf(account.id, account.username));
+    bool unanswered = false;
+    world::PoolAccountFacts const facts = FactsOf(account.id, account.username, &unanswered);
+    if (unanswered)
+        return world::PoolAccountCheck::NoAccount;       // unknown, handled like an account the lookup did not find: never stale
+    return world::CheckPoolAccount(claim, facts);
 }
 
 bool SameAccount(Account const& a, Account const& b)
@@ -544,7 +569,10 @@ std::uint32_t PoolAccountRows()
         LoadConfig();
     if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
         return 0;
-    return std::uint32_t(ReadAccounts().size());
+    // A stale row can never hold a character (it is never used), so it does not count toward the account cap: a migration that
+    // turned the first rounds' accounts stale must not leave the pool unable to make a new one.
+    std::vector<Account> const accounts = ReadAccounts();
+    return std::uint32_t(std::count_if(accounts.begin(), accounts.end(), [](Account const& row) { return row.state != world::PoolRowState::Stale; }));
 }
 
 world::PoolAccountCheck VerifyAccount(std::uint32_t accountId, std::string const& username, std::string& why)
@@ -610,8 +638,11 @@ std::uint32_t PoolCharacters()
     // database does not show (a claim, or a failed or stale row: counted until `.tb pool prune` removes it). An account
     // that the auth database says is not a pool account is somebody else's and is not counted; one it gave no answer for is
     // unknown and is counted. No answer from the characters database is "unknown", never "empty".
-    std::vector<Account> const accounts = ReadAccounts();
-    std::vector<Character> const characters = ReadCharacters();
+    bool accountsAnswered = false, charactersAnswered = false;
+    std::vector<Account> const accounts = ReadAccounts(&accountsAnswered);
+    std::vector<Character> const characters = ReadCharacters(&charactersAnswered);
+    if (!accountsAnswered || !charactersAnswered)
+        return kPoolCountUnknown;                          // a failed row read is unknown, never an empty table
     std::set<std::uint32_t> ids;
     auto const consider = [&ids](std::uint32_t id)
     {

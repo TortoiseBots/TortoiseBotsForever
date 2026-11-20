@@ -672,6 +672,14 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     return {};
 }
 
+bool BotMgr::CreationInFlight(std::string const& name) const
+{
+    for (std::shared_ptr<PendingCreation> const& pending : _creating)
+        if (pending->name == name)
+            return true;
+    return false;
+}
+
 bool BotMgr::WalkBy(ObjectGuid characterGuid, float dx, float dy)
 {
     Player* me = FindBot(characterGuid);

@@ -40,6 +40,10 @@ public:
     // committed, OnPlayerCreate fired and the character cache told (ConfirmCreations in Update). A caller that needs a confirmed
     // character reads the database (the pool's registry does; see host/pool/TbPoolCreate.cpp).
     std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender);
+    // True from CreateCharacter until its creation is complete (the character commit answered, the login side committed and
+    // OnPlayerCreate fired). The pool marks a row ready only after that, so a crash in the window never leaves a ready pool
+    // character with no `realmcharacters` row.
+    bool CreationInFlight(std::string const& name) const;
 
     // Console test helpers for a bot without a master.
     bool WalkBy(ObjectGuid characterGuid, float dx, float dy);

@@ -376,10 +376,23 @@ Step MakeOne(State& s)
     s.nameTries = 0;
 
     ChosenAccount chosen;
+    Character claimed;                                  // the pool's own claim of an existing name (adoption only)
     if (exists)
     {
-        // The name is a character of the database. It can only be the claim a crash left on one of the pool's own registered
-        // accounts; on any other account it is somebody else's, and the job stops before it makes an account for it.
+        // The name is a character of the database. It is adopted only when THIS pool's own `creating` row for that exact name and
+        // account claimed it before the character existed (a crash left it); anything else, a character on a pool account that
+        // nobody claimed included, is never touched: it is logged and the name skipped, and no claim is ever written for it.
+        if (!FindCharacterRow(name, claimed) || claimed.state != world::PoolRowState::Creating || claimed.accountId != knownAccount)
+        {
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool name {} is already a character (#{} on account #{}) that no unfinished pool claim of that name and account holds: it is not adopted and not touched, the name is skipped",
+                name, knownGuid, knownAccount);
+            if (++s.skipped >= 5)
+            {
+                s.stop = name + " already exists and no pool claim holds it (not adopted)";
+                return Step::Failed;
+            }
+            return Step::Retry;
+        }
         std::vector<Account> const accounts = Accounts();
         for (Account const& account : accounts)
             if (account.id == knownAccount)
@@ -411,19 +424,25 @@ Step MakeOne(State& s)
         return Step::Failed;
     }
 
-    // The character's claim, before the core's creation: a crash after the character exists leaves this row to adopt.
+    // The character's claim, before the core's creation: a crash after the character exists leaves this row to adopt. An existing
+    // character already has its claim (checked above) and gets no new one.
     Character pending;
-    pending.name = name;
-    pending.accountId = chosen.id;
-    pending.race = composition.race;
-    pending.klass = composition.klass;
-    pending.gender = gender;
-    pending.state = world::PoolRowState::Creating;
-    pending.created = std::int64_t(std::time(nullptr));
-    if (!StoreCharacter(pending))
+    if (exists)
+        pending = claimed;
+    else
     {
-        s.stop = name + " could not be reserved in the pool registry";
-        return Step::Failed;
+        pending.name = name;
+        pending.accountId = chosen.id;
+        pending.race = composition.race;
+        pending.klass = composition.klass;
+        pending.gender = gender;
+        pending.state = world::PoolRowState::Creating;
+        pending.created = std::int64_t(std::time(nullptr));
+        if (!StoreCharacter(pending))
+        {
+            s.stop = name + " could not be reserved in the pool registry";
+            return Step::Failed;
+        }
     }
 
     if (exists)
@@ -739,6 +758,9 @@ PruneReport Prune(bool confirm)
         return report;
     }
 
+    // An unfinished creation is finished (or marked) first: a claim whose character has landed is a ready row by now, and what is
+    // still a `creating` row after it is kept below.
+    Reconcile();
     Rows rows = ReadRows();
     bool const anyFailed = std::any_of(rows.accounts.begin(), rows.accounts.end(), [](Account const& row) { return row.state == world::PoolRowState::Failed; })
         || std::any_of(rows.characters.begin(), rows.characters.end(), [](Character const& row) { return row.state == world::PoolRowState::Failed; });
@@ -786,11 +808,11 @@ PruneReport Prune(bool confirm)
             if (other.id == accountId && other.state == world::PoolRowState::Ready)
                 inUse = true;
         for (Character const& character : rows.characters)
-            if (character.accountId == accountId && character.state == world::PoolRowState::Ready)
+            if (character.accountId == accountId && (character.state == world::PoolRowState::Ready || character.state == world::PoolRowState::Creating))
                 inUse = true;
         if (inUse)
         {
-            report.lines.push_back(head + ": kept, the account is in use (a ready row)");
+            report.lines.push_back(head + ": kept, the account is in use (a ready or unfinished row)");
             continue;
         }
 
@@ -926,6 +948,10 @@ bool ConfirmPending(State& s, std::uint32_t diff)
 
     if (answered && found && owner == p.accountId)
     {
+        // The character row landed; the login side (the realm's character count) and the creation hooks follow it in BotMgr. The
+        // row becomes ready only after both, so a stop in between never leaves a ready pool character without them.
+        if (BotMgr::Instance().CreationInFlight(p.name))
+            return true;
         Character claim;
         if (!FindCharacterRow(p.name, claim))
         {

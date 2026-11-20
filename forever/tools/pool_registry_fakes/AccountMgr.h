@@ -36,6 +36,8 @@ inline uint32 fakeNextAccountId = 1;
 // The auth database does not answer: every read below answers "nothing there", exactly what the core's AccountMgr says for an
 // account that does not exist (its readers return false for both).
 inline bool fakeAuthDown = false;
+// Only the e-mail read fails (the auth connection drops between two reads of one lookup).
+inline bool fakeEmailDown = false;
 
 inline std::string FakeUpper(std::string text)
 {
@@ -107,7 +109,7 @@ public:
 
     static bool GetEmail(uint32 accountId, std::string& email)
     {
-        if (fakeAuthDown)
+        if (fakeAuthDown || fakeEmailDown)
             return false;
         for (FakeAccount const& account : fakeAccounts)
             if (account.id == accountId)
