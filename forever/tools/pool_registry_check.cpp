@@ -748,6 +748,21 @@ void TestAFailedAuthLookupMarksNothingStale()
     CHECK(pool::Accounts().size() == 5);                       // the next read trusts them again
     for (FakePoolDatabase::AccountRow const& row : CharacterDatabase.accounts)
         CHECK(row.state == "ready");
+
+    // The reconciliation's claims: an unanswered account lookup leaves a claim whose character exists as it is (never stale), and
+    // the next start finishes it.
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "creating");
+    SeedRow("Poolbot", 3, "creating");
+    SeedDatabaseCharacter("Poolbot", 500, 3);
+    fakeAuthDown = true;
+    pool::Reconcile();
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
+    fakeAuthDown = false;
+    pool::Reconcile();
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
 }
 
 // Finding 3: the name is checked before an account is made.

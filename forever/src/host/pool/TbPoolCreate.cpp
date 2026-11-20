@@ -499,6 +499,16 @@ void Reconcile()
                 presence = owner == claim.accountId ? world::PoolCharacterPresence::OnAccount : world::PoolCharacterPresence::Elsewhere;
         }
 
+        // The account manager gave no answer for the claim's account row: that may be a failed lookup, and a failed lookup never
+        // marks a row stale. A character that exists is left for the next start; one the database says does not exist is
+        // still marked failed (never stale), which `.tb pool prune` re-verifies.
+        if (account && check == world::PoolAccountCheck::NoAccount && (presence == world::PoolCharacterPresence::OnAccount || presence == world::PoolCharacterPresence::Elsewhere))
+        {
+            ++retained;
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool reconciliation: the account of {} cannot be checked now; the claim stays for the next start", claim.name);
+            continue;
+        }
+
         switch (world::DecidePoolCharacter(check, presence))
         {
             case world::PoolCharacterAction::Finish:

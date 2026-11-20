@@ -319,6 +319,12 @@ class Registry(unittest.TestCase):
         self.assertIn("s.unknownRows = true;", load)
         self.assertLess(load.index("if (check == world::PoolAccountCheck::NoAccount)"), load.index("account.state = world::PoolRowState::Stale;"))
 
+    def test_the_reconciliation_does_not_stale_a_claim_on_an_unanswered_lookup(self):
+        body = func(CREATE, "void Reconcile(")
+        guard = body.index("account && check == world::PoolAccountCheck::NoAccount")
+        self.assertLess(guard, body.index("world::DecidePoolCharacter(check, presence)"))
+        self.assertIn("++retained;", body[guard:body.index("world::DecidePoolCharacter(check, presence)")])
+
     def test_the_migration_has_no_delimiter_and_no_procedure(self):
         code = "\n".join(line for line in SQL_ROWS.splitlines() if not line.lstrip().startswith("--"))
         self.assertNotIn("DELIMITER", code)
@@ -540,6 +546,10 @@ MUTATIONS = {
         "        if (check == world::PoolAccountCheck::NoAccount)\n        {\n            // The account manager gave no answer",
         "        if (false)\n        {\n            // The account manager gave no answer",
     ), "registry"),
+    "reconciliation-stales-a-claim-on-an-unanswered-lookup": ((
+        "        if (account && check == world::PoolAccountCheck::NoAccount && (",
+        "        if (false && account && check == world::PoolAccountCheck::NoAccount && (",
+    ), "create"),
     # (r3-3) an account is made before the name is settled, the core's name rules are skipped, empty accounts are not reused,
     # and the number of pool accounts is not bounded.
     "account-made-before-the-name-is-settled": ((
