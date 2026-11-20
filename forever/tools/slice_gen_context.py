@@ -146,6 +146,16 @@ W1_KEYS = {
     "trigger": "no target, dangerous elite near, dead, corpse near, val",
     "value": "grind target, can fight elite, dangerous elite, graveyard, best graveyard, should spirit healer, can move around",
 }
+# World slice W0-A (FOREVER-W0-W4-SPEC.md, round W0-A): the pool composes and creates characters host-side (host/pool), so it registers
+# no context key. The block stands so the later W0 rounds and W4 add theirs next to it instead of starting a second list.
+WL0_KEYS = {
+    "strategy": "",
+    "action": "",
+    "trigger": "",
+    "value": "",
+}
+
+
 def _join(*ds):
     # One entry per key and kind: a key two slice lists both name (slice 8's and slice 10's `low mana`, `enemy is close`) is
     # registered once, in the order of the first list that names it.
@@ -171,7 +181,7 @@ SLICE9_KEYS = {
     "trigger": "loot start roll, loot vote, loot roll",
     "value": "active rolls, seen need rolls, item usage, skip go loot list",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, WL0_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")

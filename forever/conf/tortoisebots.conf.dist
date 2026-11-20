@@ -157,3 +157,24 @@ TortoiseBots.Dashboard.RunSummaryDir = ""
 #
 
 TortoiseBots.Dashboard.TraceDir = ""
+
+#
+#    --- W0 pool (FOREVER-W0-W4-SPEC.md, round W0-A) ---
+#
+#    TortoiseBots.Pool.Enable
+#        Description: The bot pool: a set of level-1 characters the module creates itself and logs in as free bots on a schedule.
+#                     Off by default. With the key on but its tables missing, the pool is off and one error line names
+#                     forever/sql/characters/2026_11_20_01_tb_pool.sql. The scheduler's own keys arrive with round W0-B.
+#        Default:     0
+#
+
+TortoiseBots.Pool.Enable = 0
+
+#
+#    TortoiseBots.Pool.CreatePerMinute
+#        Description: How many pool characters `.tb pool create <n>` may make per minute (one per world tick at most, never a burst).
+#                     0 = nothing may be created. 1 to 600.
+#        Default:     30
+#
+
+TortoiseBots.Pool.CreatePerMinute = 30
