@@ -91,10 +91,11 @@ line must say so once the scheduler and the live pool are in.
 |---|---|
 | Census, `forever/SLICE-W0.txt` (271 files) | `files 271  compile clean 271  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`, run folder `wt-w0a-s4-SLICE-W0-20261120T163116Z-3920867` (core 25fc7ca, slot 4) |
 | Generator / registry | `slice_gen_context.py --check` up to date; `slice_registry_check.py` (a) = 0 (218 keys are the later slices') |
-| Turtle build (`vm-build`) | `CMAKE_RC=0 MAKE_RC=0` on 73634d754 |
+| Turtle build (`vm-build`) | `CMAKE_RC=0 MAKE_RC=0` on 73634d754 (no file outside `forever/` changed after it) |
+| Turtle unit tests (`vm-test tb`) | `RESULT: PASS  kind=tb wt=wt-w0a sha=fbb544aec dirty=0 files=4022`, `vm_duration=1150s` |
 | Module ON (`TORTOISEBOTS_SLICE1=ON`, `worldserver` link) | `CMAKE_RC=0 MAKE_RC=0` (slot 4, core 25fc7ca), binary 72,149,416 B, `strings` has `TortoiseBots.Pool.Enable` and the create line |
 | Module OFF (`TORTOISEBOTS_SLICE1=OFF`, `tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0` |
-| Wiring | `python3 -m unittest forever/tools/test_wl0_wiring.py` 14 tests OK; the whole `forever/tools` discovery 183 tests OK (6 skipped); `tools/test_forever_no_direct_queries.py` 5 OK |
+| Wiring | `python3 -m unittest forever/tools/test_wl0_wiring.py` 15 tests OK; the whole `forever/tools` discovery 183 tests OK (6 skipped); `tools/test_forever_no_direct_queries.py` 5 OK |
 | Policy | `test_pool_composition_policy`: `RESULT: PASS (2079 checks)` |
 | `tools/verify_all.sh` | OKF, command table, migrations, module surface, action wiring: pass; engine unit tests `Ran 2673 tests ... OK`; 482 standalone policy tests; decision trail: pass. **Step 7 (host contract, `../tortoise-wow`) fails in this checkout**: `required core file is missing: src/game/SessionTransport.h` — the local Tortoise core is at `5d79486` without that file, the same for any branch (no new failure from this round; no host seam touched) |
 
