@@ -32,6 +32,8 @@ namespace pool
 {
 namespace
 {
+// The spec's cap: at most 10 characters per pool account.
+constexpr std::uint32_t kCharactersPerAccount = 10;
 char const* const kAccountTable = "tb_pool_account";
 char const* const kCharacterTable = "tb_pool_character";
 char const* const kAccountColumns = "`account_id`, `username`, `created`";
@@ -295,9 +297,9 @@ std::uint32_t CharactersOnAccount(std::uint32_t accountId)
 
 std::uint32_t AccountWithRoom()
 {
-    // The spec's cap: at most 10 characters per pool account. The first account with room is the one creation fills.
+    // The first account with room is the one creation fills.
     for (Account const& account : Accounts())
-        if (CharactersOnAccount(account.id) < 10)
+        if (CharactersOnAccount(account.id) < kCharactersPerAccount)
             return account.id;
     return 0;
 }
