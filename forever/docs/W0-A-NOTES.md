@@ -71,6 +71,12 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
   `HandlePool` in `TbScripts.cpp` (only `create` today).
 - Budget note of the spec (1.4): "never in the same tick as a login" is not enforced yet; it needs the scheduler's login step.
 
+## 4b. Open point for W0-B / W0-L
+
+`UnportedFeatures.h` and `forever/docs/UNPORTED.md` still say `pool and hire services` are not ported. That text belongs to the
+W0 wave's shared-seam owner (FOREVER-W0-W4-SPEC, "Shared seams"), not to round A: the new pool replaces the legacy facade and the
+line must say so once the scheduler and the live pool are in.
+
 ## 5. Unknowns of the spec
 
 | # | Result |
@@ -90,6 +96,7 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
 | Module OFF (`TORTOISEBOTS_SLICE1=OFF`, `tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0` |
 | Wiring | `python3 -m unittest forever/tools/test_wl0_wiring.py` 14 tests OK; the whole `forever/tools` discovery 183 tests OK (6 skipped); `tools/test_forever_no_direct_queries.py` 5 OK |
 | Policy | `test_pool_composition_policy`: `RESULT: PASS (2079 checks)` |
+| `tools/verify_all.sh` | OKF, command table, migrations, module surface, action wiring: pass; engine unit tests `Ran 2673 tests ... OK`; 482 standalone policy tests; decision trail: pass. **Step 7 (host contract, `../tortoise-wow`) fails in this checkout**: `required core file is missing: src/game/SessionTransport.h` — the local Tortoise core is at `5d79486` without that file, the same for any branch (no new failure from this round; no host seam touched) |
 
 ### Live run (server `forever-run2`, console only, core 25fc7ca, binary from slot 4, module SQL none needed: the registry creates its tables)
 
