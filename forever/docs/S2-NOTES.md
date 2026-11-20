@@ -62,7 +62,8 @@ No `slice_gen_context.py` key block: S2 registers no strategy, action, trigger o
 
 Gate lines (build VM, slot 8; `FOREVER_CORE=~/ForeverCore-25fc7ca`):
 
-* ON module (`FOREVER_CMAKE_EXTRA=-DTORTOISEBOTS_SLICE1=ON ~/forever-build/build.sh 12 tortoisebots`): `CMAKE_RC=0` / `MAKE_RC=0` (2231 s, a new shared tree: the full module)
+* ON worldserver (`FOREVER_CMAKE_EXTRA=-DTORTOISEBOTS_SLICE1=ON ~/forever-build/build.sh 12 worldserver`): `CMAKE_RC=0` / `MAKE_RC=0` (994 s, the binary the live test ran)
+* OFF module (`~/forever-build/build.sh 12 tortoisebots`, no extra options): `CMAKE_RC=0` / `MAKE_RC=0` (1552 s, shared key `core-af0b412975f7-opt-78bf025f`)
 * census, `FOREVER_CENSUS_LIST=forever/SLICE-SD.txt`: `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`
 * registry: `(a) slice keys that are not in the full build, or map elsewhere: 0`
 * generator: `SliceAiObjectContext.cpp is up to date` (`--check` rc 0)
@@ -89,6 +90,10 @@ Gate lines (build VM, slot 8; `FOREVER_CORE=~/ForeverCore-25fc7ca`):
 Bots: `Mtank` (warrior 18, master) and `Mpriest` (priest 18), `.tb login ... Mtank`, both engines on, in Ragefire Chasm (map 389, the two
 Earthborers 11320 / Molten Elemental nearby instead of the spec's young wolves: an instance was where saved characters stood; the mechanism
 `Spell::Delayed` is the same).
+
+Before: `bin/worldserver` copied to `bin/worldserver.pre-s2` and the four databases dumped to `/mnt/forever/s2-run2-pre.sql.gz`
+(`gzip -t` OK, 261 MB). After: server stopped, the binary put back (`65678144` bytes, byte count of the pre-test file), the dump restored
+(`mysql` exit 0), and the restored server boot-checked: `worldserver-daemon) ready...`, `TortoiseBots: enabled, 0 bot session(s)`, stopped.
 
 **(a) injected pushback mid-bar** (Greater-heal family: `Heal(2054)`, 3,000 ms). Action log of Mpriest:
 
