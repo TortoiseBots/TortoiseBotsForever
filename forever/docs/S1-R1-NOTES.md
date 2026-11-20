@@ -36,7 +36,10 @@ ForeverCore side answers `chatlink::SpellId` / `chatlink::LegacyItemQualifier`.
   declares the helper a friend (`template <class Handler> friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);`): the core's
   `ExtractSpellIdFromLink` is protected and `PlayerbotChatHandler` inherits `ChatHandler` protected, so a helper outside the class can only
   reach it as a friend (the first Turtle build failed on exactly this: `error: 'uint32 ChatHandler::ExtractSpellIdFromLink(char**)' is
-  protected within this context`).
+  protected within this context`). The same friend is declared for `ExtractQuestIdCompat`: `tbf/main` (W3, 0d27298a9) calls it from
+  `PlayerbotAI.cpp:140` and its Turtle body (`ai/cmangos-compat-unported.h:126`) has the same protected call with no friend, so the Turtle
+  build of the unmodified main stops there (`error: 'char* ChatHandler::ExtractKeyFromLink(char**, const char*, char**)' is protected
+  within this context`) - a pre-existing break this round repairs, behaviour unchanged (friendship is compile-time only).
 * `ai/playerbot/ChatHelper.cpp:420`: `qualifiers.insert(ItemLinkQualifierCompat(qualifierString));` and the file includes
   `playerbot/TbCompatCL.h`. The scan itself is unchanged.
 
