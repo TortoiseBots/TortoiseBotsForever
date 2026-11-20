@@ -84,9 +84,9 @@ class Creation(unittest.TestCase):
 
     def test_accounts_come_from_the_core_and_the_password_is_never_logged_or_stored(self):
         body = func(CREATE, "std::uint32_t AccountFor(")
-        self.assertIn("AccountMgr::CreateAccount(username, password)", body)
+        self.assertIn("sAccountMgr->CreateAccount(username, password)", body)
         self.assertIn("AOR_NAME_ALREADY_EXIST", body)
-        self.assertLess(body.index("AccountMgr::CreateAccount(username, password)"), body.index("AccountMgr::GetId(username)"))
+        self.assertLess(body.index("sAccountMgr->CreateAccount(username, password)"), body.index("AccountMgr::GetId(username)"))
         self.assertIn("std::fill(password.begin(), password.end(), '\\0')", body)
         # A result other than OK or ALREADY_EXIST stops the job with the code (the spec's U4).
         self.assertIn("result != AccountOpResult::AOR_OK", body)

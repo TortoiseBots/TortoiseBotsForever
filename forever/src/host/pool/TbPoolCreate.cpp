@@ -110,7 +110,8 @@ std::uint32_t AccountFor(State& s, Step& step)
     std::string const username = AccountNameFor(number);
     s.nextAccount = number + 1;
     std::string password = RandomPassword();
-    AccountOpResult const result = AccountMgr::CreateAccount(username, password);
+    // ForeverCore's CreateAccount is a member of the account manager (`sAccountMgr`), not a static (AccountMgr.h:68,105).
+    AccountOpResult const result = sAccountMgr->CreateAccount(username, password);
     std::fill(password.begin(), password.end(), '\0');       // the random password is not kept, logged or stored
     if (result == AccountOpResult::AOR_NAME_ALREADY_EXIST)
     {
