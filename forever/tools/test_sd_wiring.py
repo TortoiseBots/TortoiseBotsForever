@@ -97,11 +97,11 @@ class SpellDelayWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_wiring(SESSION_H, SESSION_CPP.replace("SMSG_SPELL_DELAYED", "SMSG_SPELL_GO", 1), BRAIN_H, BRAIN_CPP, SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
-            check_wiring(SESSION_H, SESSION_CPP.replace("result.caster != _characterGuid", "false", 1), BRAIN_H, BRAIN_CPP, SCRIPTS, STATE, DOCS)
+            check_wiring(SESSION_H, SESSION_CPP.replace("result.caster != _characterGuid", "false", 2), BRAIN_H, BRAIN_CPP, SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
             check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("PushbackExtraMs(", "int64(", 1), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
-            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("pai->SpellInterrupted(result.spellId);", "", 1), SCRIPTS, STATE, DOCS)
+            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("    pai->SpellInterrupted(result.spellId);\n}", "}"), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
             check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP, SCRIPTS.replace('"pushback"', '"nope"'), STATE, DOCS)
         with self.assertRaises(AssertionError):
@@ -111,6 +111,6 @@ class SpellDelayWiring(unittest.TestCase):
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
         # One mutation the pins must catch: the caster test of the pushback reader.
-        check_wiring(SESSION_H, SESSION_CPP.replace("result.caster != _characterGuid", "false", 1), BRAIN_H, BRAIN_CPP, SCRIPTS, STATE, DOCS)
+        check_wiring(SESSION_H, SESSION_CPP.replace("result.caster != _characterGuid", "false", 2), BRAIN_H, BRAIN_CPP, SCRIPTS, STATE, DOCS)
         sys.exit(0)
     unittest.main()

@@ -44,6 +44,7 @@ Written for the agent's command-channel round (dungeon plan A6) and for anyone d
 | `.tb enter <character> <map id>` | what `Map::PlayerCannotEnter` says |
 | `.tb cast <bot> <spell id>` | the core's own cast on the sender's target |
 | `.tb castfail <bot> <spell> <reason> [interrupt]`, `.tb castlog <bot> [on\|off]` | inject / read cast results |
+| `.tb pushback <bot> <ms>` | inject a real `SMSG_SPELL_DELAYED` of the bot's own cast (a pushback): the engine's wait grows by the reported delay on its next tick and the action log writes `SPELL_DELAYED`; 0 or more than 1000 ms adds nothing, as the legacy handler had it |
 | `.tb level <bot> <1-60>`, `.tb train <bot>`, `.tb hurt [<character>] <pct>`, `.tb power [<character>] mana\|rage\|energy <pct>`, `.tb rage <bot> <points>` | test setup (`hurt`/`power` with the name left out act on the sender's own character) |
 | `.tb additem <bot> <item id> [count]`, `.tb use <bot> <item id> [self]` | items |
 | `.tb spells <bot>`, `.tb spell <id>`, `.tb spellscan`, `.tb item <id>` | what the spell and item mirrors hold |
@@ -176,6 +177,7 @@ party-end count=5 leader=Mtank bots=5 raid=no commander=Mcmd #p9
 | `ord` `lastorder` | `<seq>:<ok\|queued\|fail%3A<code>>` of the last order, and its verb; both empty when the bot has had no order |
 | `co` `nc` | combat and non-combat strategies, a `;` list |
 | `cast_queued` `cast_delivered` `cast_dropped` `cast_pending` | the cast-result queue counters (absent without a bot session) |
+| `delayed` | S2: pushbacks (`SMSG_SPELL_DELAYED` of the bot's own cast) the session accepted since the engine started (absent without a bot session) |
 | `eating` `drinking` | a seated food / drink aura is on the bot |
 | `resting` `rest_why` | the rest gate: `resting=no` means out of the old rest conditions; `rest_why` is a `;` list of `dead`, `combat`, `hp`, `mana`, `eating`, `drinking` |
 | `life` | slice 4: `alive`; `dead` (a body that will release); `awaiting-res` (a body held by the crew rule, or with a resurrection pending); `ghost`; `running-back` (alive again, more than 30 yd from its commander or leader, until it is within 20 yd) |
