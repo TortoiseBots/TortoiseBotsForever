@@ -34,7 +34,8 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
   16-character password that is zeroed after the call and never logged or stored, and a random creation stamp written as the account's
   e-mail (the one account field `AccountMgr::GetEmail` reads back). A row is trusted only when its id still answers the row's
   username, that name still resolves to the id, the name is a pool name and the e-mail is the row's stamp; anything else is marked
-  `stale` and never used (fix round, section 7). On `AOR_NAME_ALREADY_EXIST` the name is skipped and the next number tried (an
+  `stale` and never used (fix round, section 7). A creation the reconciliation cannot finish is marked `failed`: never used, and
+  removed only by `.tb pool prune` (section 4d). On `AOR_NAME_ALREADY_EXIST` the name is skipped and the next number tried (an
   account outside the registry is never reused); any other result stops the job with the result code (the spec's U4). At most 10
   characters per account; one online character per account is the scheduler's rule (W0-B).
 - **Registry guard.** Every statement goes through `PoolCharacterQueryCompat` / `PoolCharacterExecuteCompat` (compat WL0), built on
@@ -92,9 +93,26 @@ The adversarial review of W0-A (`codex-w0a.txt`) found three defects; this round
 | Finding | Fix | Test that failed before |
 |---|---|---|
 | An account id reused by a real account was taken for the pool's | `PoolRegistryPolicy.h`: `CheckPoolAccount` (account still answers the row's username, the name still resolves to the id, the name carries `TBPOOL`, the e-mail carries the row's stamp) and a row that fails it is marked `stale`, once, and never used | `pool_registry_check` `TestIdReuseIsStale` / `TestRenamedRealAccountIsStale` / `TestReusedNameIsStale`; pre-fix probe: `FAIL probe.cpp:43: pool::Accounts().empty()` |
-| A failure between the auth and character databases left an account or character outside the registry forever | Claims first: `tb_pool_account` is written `creating` (id NULL) before `CreateAccount`, `tb_pool_character` `creating` (guid NULL) before `CreateCharacter`; each step adopts what already exists by name + stamp (account) or by name on the claim's account (character); `Reconcile` at module start and before a create finishes a claim whose character exists and removes a verified pool account whose character was never made (never anything else) | `pool_registry_check` `TestCreationWritesTheClaimFirst` / `TestCrashAfterAccountCreationIsRemoved` / `TestCrashAfterCharacterCreationIsFinished` / `TestAForeignAccountUnderAClaimIsNeverDeleted` / `TestAClaimWithNoIdIsResolvedByItsStamp`; pre-fix probe: `FAIL probe.cpp:70: fakeAccounts.size() == CharacterDatabase.accounts.size()` |
+| A failure between the auth and character databases left an account or character outside the registry forever | Claims first: `tb_pool_account` is written `creating` (id NULL) before `CreateAccount`, `tb_pool_character` `creating` (guid NULL) before `CreateCharacter`; each step adopts what already exists by name + stamp (account) or by name on the claim's account (character); `Reconcile` at module start and before a create finishes a claim whose character the characters database has, and marks the rest `failed` (it deleted a verified pool account in this round; section 4d replaced that with `.tb pool prune`) | `pool_registry_check` `TestCreationWritesTheClaimFirst` / `TestCrashAfterAccountCreationIsRemoved` / `TestCrashAfterCharacterCreationIsFinished` / `TestAForeignAccountUnderAClaimIsNeverDeleted` / `TestAClaimWithNoIdIsResolvedByItsStamp`; pre-fix probe: `FAIL probe.cpp:70: fakeAccounts.size() == CharacterDatabase.accounts.size()` |
 | The per-command count did not bound the pool | `TortoiseBots.Pool.MaxCharacters` (default 50): `AllowedPoolCharacters` at the start, the running job stops at the cap | `pool_registry_check` `TestTheTotalCapRefuses` / `TestTheTotalCapClamps`; pre-fix probe: `FAIL probe.cpp:60: !start.started` |
 | The source-text pins were no behavioural test | `forever/tools/pool_registry_check.cpp` compiles the two pool translation units against a fake core (`forever/tools/pool_registry_fakes/`: characters DB with the core's row contract and failure injection, auth DB, character cache, `BotMgr::CreateCharacter`) and drives real scenarios; `test_wl0_wiring.py` runs it and (with `POOL_REGISTRY_MUTATE=1`) proves each fix's mutation is caught | `python3 -m unittest forever/tools/test_wl0_wiring.py` (21 tests, 2 skipped; `Behaviour.test_the_pool_check_passes`; `POOL_REGISTRY_MUTATE=1 ...Mutations` 5 mutations caught) |
+
+### 4d. Fix round 3 (the review's critical finding)
+
+The adversarial review of the fix round (`codex-w0a-r2.txt`) found two defects, both in the same place: a claim's word was
+worth more than a database read.
+
+| Finding | Fix | Test that failed before |
+|---|---|---|
+| [critical] a transient character-cache miss deleted an account and every character on it: reconciliation read a `creating` character row as "not in the cache, so never created", dropped the row, saw no ready character and called `AccountMgr::DeleteAccount` | Reconciliation deletes nothing, ever: a claim is either finished - proven by a read of the core's own `characters` table (`PoolCharacterOwnerCompat`), never the cache - or marked `failed` with a log line. A database that does not answer leaves the claim as it is (the next start tries again). Account cleanup is the explicit `.tb pool prune [confirm]` (below). | `pool_registry_check` `TestACacheMissDoesNotDeleteTheAccount` / `TestAnUnansweredDatabaseKeepsTheClaim`; mutation `reconciliation-decides-from-the-cache` |
+| [high] a queued cross-database commit counted as a successful creation: `BotMgr::CreateCharacter` queued the saves, added the cache entry and returned, and the pool marked both rows `ready` | A creation is queued, not created: `BotMgr::CreateCharacter` adds no cache entry and the pool's row stays `creating`; the pool reads the `characters` table back on later ticks (`ConfirmPending`, every 500 ms, 30 s at most) and only then writes `ready`, the account row and the cache entry (`PublishCharacter`). `BotMgr::ConfirmCreations` publishes the cache entry of a `.tb create` character the same way, from the database. A commit that never lands marks the row `failed`. | `pool_registry_check` `TestAQueuedCommitIsNotReady` / `TestACommitThatNeverLandsIsMarkedFailed`; mutation `creation-ready-when-queued` |
+
+`.tb pool prune` (dry run) and `.tb pool prune confirm`: only `failed` rows, re-read from the database every run. It removes an
+account only when its username carries `TBPOOL<nnnn>`, the account still answers that username, its id and the row's creation stamp
+(`CheckPoolAccount`), nothing of it is `ready`, the `characters` table answered its character list with no one online, and every
+character on it is named by a `tb_pool_character` row of that account. A failed character row of a live pool account loses only
+the row, and only when the database has no character of that name. Everything else is printed with the reason and kept; nothing
+is removed without `confirm`.
 
 Gates of the fix round:
 

@@ -1,11 +1,12 @@
 // Standalone test of the pool registry's decisions (ai/playerbot/policy/world/PoolRegistryPolicy.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_registry_policy.cpp -o /tmp/test_pool_registry_policy && /tmp/test_pool_registry_policy
 //
-// The three defects this round fixes, one group each:
+// The defects the rounds fix, one group each:
 //  - a row whose account id was deleted and reused by a real account (name, id back-lookup and the creation stamp each
 //    have to catch it): the row is stale, never used;
 //  - a creation that stopped halfway (account without its character, character without its row, a name that belongs to
-//    somebody else): finish it, drop the pool's rows, or mark it stale - never touch another account's;
+//    somebody else): finish it or mark it failed/stale - never delete, and never read an unanswered database as absent;
+//  - `.tb pool prune`: only a proven pool account with nothing ready and every character of it the pool's may go;
 //  - the total ceiling: a request is bounded by the pool's size, not only by its own count.
 #include "ai/playerbot/policy/world/PoolRegistryPolicy.h"
 
@@ -58,9 +59,11 @@ int main()
     CHECK(w::PoolRowStateFromText("ready") == w::PoolRowState::Ready);
     CHECK(w::PoolRowStateFromText("creating") == w::PoolRowState::Creating);
     CHECK(w::PoolRowStateFromText("stale") == w::PoolRowState::Stale);
+    CHECK(w::PoolRowStateFromText("failed") == w::PoolRowState::Failed);
     CHECK(w::PoolRowStateFromText("") == w::PoolRowState::Creating);
     CHECK(w::PoolRowStateFromText("READY") == w::PoolRowState::Creating);
     CHECK(std::string(w::PoolRowStateText(w::PoolRowState::Stale)) == "stale");
+    CHECK(std::string(w::PoolRowStateText(w::PoolRowState::Failed)) == "failed");
 
     // Finding 1: an id the pool created, still ours.
     CHECK(w::CheckPoolAccount(Claim(3, "TBPOOL0001", stamp), Facts("TBPOOL0001", 3, stamp)) == w::PoolAccountCheck::Trusted);
@@ -85,27 +88,62 @@ int main()
              w::PoolAccountCheck::NameChanged, w::PoolAccountCheck::NameReused, w::PoolAccountCheck::StampMissing, w::PoolAccountCheck::StampChanged })
         CHECK(std::string(w::PoolAccountCheckText(check)).size() > 10);
 
-    // Finding 2: reconciliation of a creation row that stopped halfway.
+    // Finding 2: reconciliation of a creation row that stopped halfway. It finishes or marks; it never deletes.
     using A = w::PoolAccountAction;
     using C = w::PoolCharacterAction;
-    // The account was made, its character was not: delete the (verified) pool account, never leave it unmanaged.
-    CHECK(w::DecidePoolAccount(w::PoolAccountCheck::Trusted, false) == A::RemoveAccount);
+    using P = w::PoolCharacterPresence;
+    // The account was made, its character was not: the row is failed and kept for prune, never deleted.
+    CHECK(w::DecidePoolAccount(w::PoolAccountCheck::Trusted, false) == A::MarkFailed);
     // The character is there: the row becomes ready.
     CHECK(w::DecidePoolAccount(w::PoolAccountCheck::Trusted, true) == A::Finish);
-    // The claim row was written and the account creation never ran: drop the row only.
-    CHECK(w::DecidePoolAccount(w::PoolAccountCheck::NoAccount, false) == A::DropRow);
-    // The account at that name/id/stamp is somebody else's: mark the row, never delete the account.
+    // No account, or somebody else's: a row only, and the account is never touched.
+    CHECK(w::DecidePoolAccount(w::PoolAccountCheck::NoAccount, false) == A::MarkStale);
     for (w::PoolAccountCheck check : { w::PoolAccountCheck::NameChanged, w::PoolAccountCheck::NameReused, w::PoolAccountCheck::StampChanged,
              w::PoolAccountCheck::NameOutsidePool, w::PoolAccountCheck::StampMissing })
         CHECK(w::DecidePoolAccount(check, false) == A::MarkStale);
 
-    // The character half: finish only a character that really is on our account.
-    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::Trusted, true, true) == C::Finish);
-    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::Trusted, true, false) == C::MarkStale);   // the name is somebody else's
-    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::Trusted, false, false) == C::DropRow);    // never made
-    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::NoAccount, false, false) == C::DropRow);
-    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::NoAccount, true, false) == C::MarkStale);
-    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::StampChanged, true, true) == C::MarkStale);
+    // The character half: finish only a character the database has on our account; a database that does not answer
+    // decides nothing; a character that was never made is failed, never dropped and never an account deletion.
+    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::Trusted, P::OnAccount) == C::Finish);
+    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::Trusted, P::Elsewhere) == C::MarkStale);
+    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::Trusted, P::Absent) == C::MarkFailed);
+    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::Trusted, P::Unanswered) == C::Retain);
+    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::NoAccount, P::Absent) == C::MarkFailed);
+    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::NoAccount, P::OnAccount) == C::MarkStale);
+    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::StampChanged, P::OnAccount) == C::MarkStale);
+    CHECK(w::DecidePoolCharacter(w::PoolAccountCheck::StampChanged, P::Unanswered) == C::Retain);
+
+    // `.tb pool prune`: every fact has to hold.
+    using w::DecideAccountPrune;
+    using Q = w::PoolPruneAction;
+    w::PoolAccountPruneFacts facts;
+    facts.poolAccount = true;
+    facts.answered = true;
+    facts.characters = 2;
+    facts.poolCharacters = 2;
+    CHECK(DecideAccountPrune(facts) == Q::RemoveAccount);
+    CHECK(DecideAccountPrune(w::PoolAccountPruneFacts{}) == Q::KeepAccount);
+    facts.poolAccount = false;
+    CHECK(DecideAccountPrune(facts) == Q::KeepAccount);
+    facts.poolAccount = true;
+    facts.answered = false;
+    CHECK(DecideAccountPrune(facts) == Q::KeepAccount);
+    facts.answered = true;
+    facts.inUse = true;
+    CHECK(DecideAccountPrune(facts) == Q::KeepAccount);
+    facts.inUse = false;
+    facts.anyOnline = true;
+    CHECK(DecideAccountPrune(facts) == Q::KeepAccount);
+    facts.anyOnline = false;
+    facts.poolCharacters = 1;                       // a character on it that no pool row names
+    CHECK(DecideAccountPrune(facts) == Q::KeepAccount);
+    facts.poolCharacters = 2;
+    CHECK(DecideAccountPrune(facts) == Q::RemoveAccount);
+    // A failed row of a live account loses only itself, and only from a trusted account the database answered for.
+    CHECK(w::CanDropFailedCharacterRow(true, true, true));
+    CHECK(!w::CanDropFailedCharacterRow(false, true, true));
+    CHECK(!w::CanDropFailedCharacterRow(true, false, true));
+    CHECK(!w::CanDropFailedCharacterRow(true, true, false));
 
     // Finding 3: the total ceiling.
     using w::AllowedPoolCharacters;

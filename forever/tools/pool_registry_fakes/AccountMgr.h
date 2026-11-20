@@ -72,6 +72,9 @@ public:
         fakeAccounts.erase(found);
         fakeCharacterCache.erase(std::remove_if(fakeCharacterCache.begin(), fakeCharacterCache.end(),
             [&](FakeCachedCharacter const& character) { return character.accountId == accountId; }), fakeCharacterCache.end());
+        // The core's DeleteAccount deletes every character of the account (CHAR_SEL_CHARS_BY_ACCOUNT_ID and Player::DeleteFromDB).
+        CharacterDatabase.coreCharacters.erase(std::remove_if(CharacterDatabase.coreCharacters.begin(), CharacterDatabase.coreCharacters.end(),
+            [&](FakePoolDatabase::CoreCharacterRow const& character) { return character.accountId == accountId; }), CharacterDatabase.coreCharacters.end());
         return AccountOpResult::AOR_OK;
     }
 

@@ -47,6 +47,7 @@ void Reset()
     fakeCharacterCache.clear();
     fakeBotMgrState = FakeBotMgrState();
     fakeNextCharacterGuid = 1;
+    fakePendingCreations.clear();
     TortoiseBots::fakeBotNames.clear();
     TortoiseBots::fakeBotNameIndex = 0;
     fakeConfig.bools.clear();
@@ -89,20 +90,32 @@ void SeedAccount(std::string username, uint32 id, std::string stamp, std::string
     CharacterDatabase.accounts.push_back(AccountRow(username, true, id, stamp, state));
 }
 
-void SeedCharacter(std::string name, uint64 guid, uint32 accountId, std::string state)
+// A pool registry row only (no cache entry): the rows the database holds, whether or not anything cached them.
+void SeedRow(std::string name, uint32 accountId, std::string state, bool hasGuid = false, uint64 guid = 0)
 {
-    fakeCharacterCache.push_back(FakeCachedCharacter{ guid, accountId, name, 0, 1, 1 });
     FakePoolDatabase::CharacterRow row;
     row.name = std::move(name);
-    row.hasGuid = true;
-    row.guid = guid;
     row.accountId = accountId;
     row.race = 1;
     row.klass = 1;
     row.gender = 0;
     row.state = std::move(state);
     row.created = 1;
+    row.hasGuid = hasGuid;
+    row.guid = guid;
     CharacterDatabase.characters.push_back(row);
+}
+
+// A character of the core's own `characters` table, which the character cache does not necessarily know.
+void SeedDatabaseCharacter(std::string name, uint64 guid, uint32 accountId, bool online = false)
+{
+    CharacterDatabase.coreCharacters.push_back(FakePoolDatabase::CoreCharacterRow{ std::move(name), guid, accountId, online });
+}
+
+void SeedCharacter(std::string name, uint64 guid, uint32 accountId, std::string state)
+{
+    fakeCharacterCache.push_back(FakeCachedCharacter{ guid, accountId, name, 0, 1, 1 });
+    SeedRow(std::move(name), accountId, std::move(state), true, guid);
 }
 
 // A pool of `characters` ready characters, ten per account, every row and account carrying its stamp (a valid identity).
@@ -132,6 +145,14 @@ int IndexOf(std::string const& event)
         if (fakePoolEvents[i] == event)
             return int(i);
     return -1;
+}
+
+bool found_line(std::vector<std::string> const& lines, std::string const& text)
+{
+    for (std::string const& line : lines)
+        if (line.find(text) != std::string::npos)
+            return true;
+    return false;
 }
 
 std::string const& OnlyAccountStamp()
@@ -223,7 +244,7 @@ void TestCreationWritesTheClaimFirst()
     CHECK(characterClaim >= 0 && characterMade >= 0 && characterClaim < characterMade);
 }
 
-void TestCrashAfterAccountCreationIsRemoved()
+void TestCrashAfterAccountCreationKeepsTheAccount()
 {
     Reset();
     Name("Alarick");
@@ -237,15 +258,18 @@ void TestCrashAfterAccountCreationIsRemoved()
     CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
     CHECK(CharacterDatabase.characters.empty());
 
-    // The next create reconciles first: the verified pool account with no character is deleted, then the new one is made.
+    // The next create reconciles first: the pool's account with no character is marked failed and kept - only
+    // `.tb pool prune confirm` may remove one - and the job makes its character on a new account.
     CharacterDatabase.failCharacterInserts = false;
     Name("Bromley");
     start = pool::StartCreate(1);
     CHECK(start.started);
     RunJob();
 
-    CHECK(fakeAccounts.size() == 1);                  // exactly one pool account: the orphaned one is gone
-    CHECK(pool::Accounts().size() == 1);
+    CHECK(fakeAccounts.size() == 2);                  // the orphaned account stays
+    CHECK(CharacterDatabase.accounts.size() == 2);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "failed");
+    CHECK(At(CharacterDatabase.accounts, 1).state == "ready");
     CHECK(CharacterDatabase.characters.size() == 1);
     CHECK(At(CharacterDatabase.characters, 0).name == "Bromley");
     CHECK(At(CharacterDatabase.characters, 0).state == "ready");
@@ -263,14 +287,16 @@ void TestCrashAfterCharacterCreationIsFinished()
     RunJob();
 
     CHECK(fakeBotMgrState.createCalls == 1);
-    CHECK(fakeCharacterCache.size() == 1);
+    // The cache entry follows the database row's `ready` write, which failed: the creation is not published.
+    CHECK(fakeCharacterCache.empty());
     CHECK(CharacterDatabase.characters.size() == 1);
     CHECK(At(CharacterDatabase.characters, 0).name == "Alarick");
     CHECK(At(CharacterDatabase.characters, 0).state == "creating");
     CHECK(!At(CharacterDatabase.characters, 0).hasGuid);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);   // the character itself is in the characters database
 
-    // The next start adopts the character (its name, in the cache, is on the claim's account), does not make it again, and
-    // the account row becomes ready; the new job makes one more.
+    // The next start adopts the character (the characters database has it on the claim's account), does not make it
+    // again, and the account row becomes ready; the new job makes one more.
     CharacterDatabase.failCharacterUpdate = false;
     Name("Bromley");
     start = pool::StartCreate(1);
@@ -343,22 +369,27 @@ void TestAClaimWithNoIdIsResolvedByItsStamp()
 
     pool::Reconcile();
 
-    // It is the pool's account and it has no character: it is removed, and no pool artifact stays behind.
-    CHECK(fakeAccounts.empty());
-    CHECK(CharacterDatabase.accounts.empty());
+    // The id is resolved; the account has no ready character, so the row is marked failed. The account itself is kept:
+    // only `.tb pool prune confirm` removes one.
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "failed");
+    CHECK(At(CharacterDatabase.accounts, 0).hasId);
+    CHECK(At(CharacterDatabase.accounts, 0).id == 9);
     CHECK(pool::Accounts().empty());
 }
 
-void TestAClaimWithNoAccountIsDropped()
+void TestAClaimWithNoAccountIsMarkedFailed()
 {
     Reset();
-    // The claim was written and the account creation never ran (or never landed): only the pool's row goes.
+    // The claim was written and the account creation never ran (or never landed): the row is marked, never deleted.
     CharacterDatabase.accounts.push_back(AccountRow("TBPOOL0008", false, 0, kStamp, "creating"));
 
     pool::Reconcile();
 
-    CHECK(CharacterDatabase.accounts.empty());
     CHECK(fakeAccounts.empty());
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "failed");
     CHECK(pool::Accounts().empty());
 }
 
@@ -383,6 +414,215 @@ void TestStaleRowsAreNotCounted()
     CHECK(pool::PoolCharacters() == 0);
     CHECK(pool::NextAccountName() == "TBPOOL0002");
 }
+
+// The critical finding of the round: a character the cache does not have is not a character that does not exist, and an
+// account is never deleted on a claim's word.
+void TestACacheMissDoesNotDeleteTheAccount()
+{
+    Reset();
+    // The account and its character are in the characters database; the character row is still `creating` (a crash before its
+    // `ready` write), and the cache has no entry for it (a transient miss, or a fresh start).
+    SeedAccount("TBPOOL0001", 3, kStamp, "creating");
+    SeedRow("Poolbot", 3, "creating");
+    SeedDatabaseCharacter("Poolbot", 500, 3);
+    CHECK(fakeCharacterCache.empty());
+
+    pool::Reconcile();
+
+    CHECK(fakeAccounts.size() == 1);                          // never deleted on a cache miss
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    CHECK(At(CharacterDatabase.characters, 0).hasGuid);
+    CHECK(At(CharacterDatabase.characters, 0).guid == 500);
+    CHECK(fakeCharacterCache.size() == 1);                    // the cache follows the database, not the other way round
+}
+
+void TestAnUnansweredDatabaseKeepsTheClaim()
+{
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "creating");
+    SeedRow("Poolbot", 3, "creating");
+    CharacterDatabase.failCoreReads = true;                   // the characters database does not answer
+
+    pool::Reconcile();
+
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");    // no guess, no verdict
+    CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
+    CHECK(fakeAccounts.size() == 1);
+}
+
+// A creation whose saves are queued is not a creation: the row stays `creating`, nothing is published, and only the
+// characters database's answer finishes it.
+void TestAQueuedCommitIsNotReady()
+{
+    Reset();
+    Name("Alarick");
+    fakeBotMgrState.commitLands = false;                      // the saves are still in flight
+
+    pool::CreateStart const start = pool::StartCreate(1);
+    CHECK(start.started);
+    pool::CreateUpdate(100);                                  // the tick that creates and queues
+    pool::CreateUpdate(100);                                  // the first read-back: too early, nothing has landed
+
+    CHECK(fakeBotMgrState.createCalls == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(!At(CharacterDatabase.characters, 0).hasGuid);
+    CHECK(fakeCharacterCache.empty());                        // the cache is not told before the database
+    CHECK(pool::PoolCharacters() == 1);                       // the claim counts toward the cap
+
+    // The commit lands: the read-back finds the row on the account and the creation becomes ready.
+    fakeCommitPendingCharacters();
+    pool::CreateUpdate(500);
+
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    CHECK(At(CharacterDatabase.characters, 0).hasGuid);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
+    CHECK(fakeCharacterCache.size() == 1);
+    CHECK(!pool::Creating());
+}
+
+void TestACommitThatNeverLandsIsMarkedFailed()
+{
+    Reset();
+    Name("Alarick");
+    fakeBotMgrState.commitLands = false;
+
+    pool::CreateStart const start = pool::StartCreate(1);
+    CHECK(start.started);
+    for (int i = 0; i < 100 && pool::Creating(); ++i)
+        pool::CreateUpdate(1000);                             // past kConfirmTimeoutMs: the job stops
+
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "failed");
+    CHECK(!At(CharacterDatabase.characters, 0).hasGuid);
+    CHECK(fakeCharacterCache.empty());
+    CHECK(fakeAccounts.size() == 1);                          // the account is kept, only its row is marked
+    CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
+
+    // And a reconciliation does not bring it back.
+    pool::Reconcile();
+    CHECK(At(CharacterDatabase.characters, 0).state == "failed");
+    CHECK(At(CharacterDatabase.accounts, 0).state == "failed");
+}
+
+// `.tb pool prune`: a failed row is not an invitation to delete an account somebody else owns.
+void TestPruneRefusesANonPoolAccount()
+{
+    Reset();
+    // The row names account #3, but #3 is somebody else's (a real e-mail, not the row's stamp).
+    fakeAccounts.push_back(FakeAccount{ 3, "TBPOOL0001", "REAL@EXAMPLE" });
+    CharacterDatabase.accounts.push_back(AccountRow("TBPOOL0001", true, 3, kStamp, "failed"));
+    SeedDatabaseCharacter("Realplayer", 700, 3);
+
+    pool::PruneReport const dry = pool::Prune(false);
+    CHECK(dry.enabled && !dry.applied);
+    CHECK(dry.accounts == 0);
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(found_line(dry.lines, "kept"));
+
+    pool::PruneReport const done = pool::Prune(true);
+    CHECK(done.applied);
+    CHECK(done.accounts == 0 && done.rows == 0);
+    CHECK(fakeAccounts.size() == 1);                          // an account that is not the pool's is never removed
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(At(fakeAccounts, 0).name == "TBPOOL0001");
+
+    // Even when every character on the account is named by pool rows, an account that does not carry the row's stamp is
+    // never removed.
+    Reset();
+    fakeAccounts.push_back(FakeAccount{ 4, "TBPOOL0002", "REAL@EXAMPLE" });
+    CharacterDatabase.accounts.push_back(AccountRow("TBPOOL0002", true, 4, kStamp, "failed"));
+    SeedRow("Poolbot", 4, "failed");
+    SeedDatabaseCharacter("Poolbot", 700, 4);
+
+    pool::PruneReport const stolen = pool::Prune(true);
+    CHECK(stolen.applied);
+    CHECK(stolen.accounts == 0);
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+}
+
+void TestPruneKeepsAnAccountWithAForeignCharacter()
+{
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "failed");
+    SeedDatabaseCharacter("Manual", 700, 3);                  // no pool character row names it
+
+    pool::PruneReport const done = pool::Prune(true);
+    CHECK(done.applied);
+    CHECK(done.accounts == 0);
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(found_line(done.lines, "not a pool character"));
+}
+
+void TestPruneRemovesOnlyAProvenPoolAccount()
+{
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "failed");
+    SeedRow("Alarick", 3, "failed");
+    SeedRow("Bromley", 3, "failed");
+    SeedDatabaseCharacter("Alarick", 500, 3);
+    SeedDatabaseCharacter("Bromley", 501, 3);
+
+    pool::PruneReport const dry = pool::Prune(false);
+    CHECK(dry.enabled && !dry.applied);
+    CHECK(dry.accounts == 1 && dry.characters == 2);
+    CHECK(found_line(dry.lines, "would remove"));
+    CHECK(fakeAccounts.size() == 1);                          // a dry run removes nothing
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(CharacterDatabase.characters.size() == 2);
+    CHECK(CharacterDatabase.coreCharacters.size() == 2);
+
+    pool::PruneReport const done = pool::Prune(true);
+    CHECK(done.applied);
+    CHECK(done.accounts == 1 && done.characters == 2);
+    CHECK(fakeAccounts.empty());
+    CHECK(CharacterDatabase.accounts.empty());
+    CHECK(CharacterDatabase.characters.empty());
+    CHECK(CharacterDatabase.coreCharacters.empty());          // the core's DeleteAccount removed its characters
+    CHECK(pool::Accounts().empty());
+}
+
+void TestPruneDropsAFailedRowOfALiveAccount()
+{
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "ready");
+    SeedCharacter("Poolbot", 500, 3, "ready");
+    SeedRow("Ghosty", 3, "failed");                           // a claim the database says never became a character
+
+    pool::PruneReport const done = pool::Prune(true);
+    CHECK(done.applied);
+    CHECK(done.rows == 1);
+    CHECK(fakeAccounts.size() == 1);                          // the live account stays
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).name == "Poolbot");
+}
+
+void TestPruneKeepsAFailedRowTheDatabaseDisagreesWith()
+{
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "ready");
+    SeedCharacter("Poolbot", 500, 3, "ready");
+    SeedRow("Ghosty", 3, "failed");
+    SeedDatabaseCharacter("Ghosty", 501, 3);                  // the character does exist
+
+    pool::PruneReport const done = pool::Prune(true);
+    CHECK(done.rows == 0);
+    CHECK(CharacterDatabase.characters.size() == 2);          // the row stays: the database holds the character
+    CHECK(found_line(done.lines, "holds the name"));
+}
 } // namespace
 
 int main()
@@ -392,15 +632,24 @@ int main()
     TestReusedNameIsStale();
     TestTrustedRowIsUsed();
     TestCreationWritesTheClaimFirst();
-    TestCrashAfterAccountCreationIsRemoved();
+    TestCrashAfterAccountCreationKeepsTheAccount();
     TestCrashAfterCharacterCreationIsFinished();
     TestTheTotalCapRefuses();
     TestTheTotalCapClamps();
     TestAForeignAccountUnderAClaimIsNeverDeleted();
     TestAClaimWithNoIdIsResolvedByItsStamp();
-    TestAClaimWithNoAccountIsDropped();
+    TestAClaimWithNoAccountIsMarkedFailed();
     TestAClaimWithAStrangersStampIsNotAdopted();
     TestStaleRowsAreNotCounted();
+    TestACacheMissDoesNotDeleteTheAccount();
+    TestAnUnansweredDatabaseKeepsTheClaim();
+    TestAQueuedCommitIsNotReady();
+    TestACommitThatNeverLandsIsMarkedFailed();
+    TestPruneRefusesANonPoolAccount();
+    TestPruneKeepsAnAccountWithAForeignCharacter();
+    TestPruneRemovesOnlyAProvenPoolAccount();
+    TestPruneDropsAFailedRowOfALiveAccount();
+    TestPruneKeepsAFailedRowTheDatabaseDisagreesWith();
 
     if (g_fail)
         std::printf("pool_registry_check: %d checks, %d FAILED\n", g_checks, g_fail);
