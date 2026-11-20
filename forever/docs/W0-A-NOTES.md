@@ -107,6 +107,7 @@ Setup: `TortoiseBots.Enable = 1` (already), `TortoiseBots.Pool.Enable = 1`, `.Cr
 |---|---|
 | U4, account | `TC> tb pool create 8` -> `pool create started: 8 character(s) at 30 per minute`, then `pool account TBPOOL0001 (#3) created` |
 | Composition | 8 rows, race 1..8 exactly once each, 4 Alliance / 4 Horde, all valid pairs: human rogue, orc shaman, dwarf hunter, undead rogue, night-elf druid, tauren hunter, gnome rogue, troll shaman; genders 0/1 mixed. `SELECT * FROM tb_pool_account` = 1 row; `tb_pool_character` = 8, `characters.level` = 1 |
+| Policy vs the server's table | all 40 policy pairs (6+5+5+5+5+4+4+6 for races 1-8) are rows of `world.playercreateinfo`; the server's table is broader (death knight and later classes), the pool stays on the spec's vanilla pairs |
 | Positions (gate a) | every saved `characters.position_x/y/z/map` equals the `world.playercreateinfo` row of its race and class (e.g. human `-8949.95 -132.49 83.53` map 0; orc `-618.52 -4251.67 38.72` map 1); only maps 0 and 1, never 2175 |
 | Creation gear (U2) | `character_inventory` per bot: human rogue 47,48,49,2092,2947; orc shaman 36,153,154; dwarf hunter 37,129,147,148,2508; undead rogue 120,121,2092,2105,2947; NE druid 3661,6123,6124; tauren hunter 37,127,2508,6126; gnome rogue 47,48,49,2092,2947; troll shaman 36,6134,6135 |
 | Pacing | the 8 log lines are 2 s apart (30/min), `pool create stopped after 8 character(s) (0 already-existing name(s) skipped): the request is complete` |
