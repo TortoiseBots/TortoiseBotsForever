@@ -135,22 +135,33 @@ class Creation(unittest.TestCase):
         self.assertLess(body.index("if (!StoreAccount(claim))"), body.index("sAccountMgr->CreateAccount(username, password, claim.stamp)"))
         make = func(CREATE, "Step MakeOne(")
         self.assertLess(make.index("if (!StoreCharacter(pending))"), make.index("BotMgr::Instance().CreateCharacter("))
-        # A row becomes ready only after the thing it names exists.
-        self.assertLess(make.index("BotMgr::Instance().CreateCharacter("), make.index("done.state = world::PoolRowState::Ready;"))
+        # A queued creation is not a creation: MakeOne never marks the row ready, it hands it to the confirmation, which
+        # asks the characters database first (never the cache).
+        self.assertNotIn("done.state = world::PoolRowState::Ready;", make)
+        self.assertIn("s.pending = Pending{", make)
+        confirm = func(CREATE, "bool ConfirmPending(")
+        self.assertIn("CharacterOwner(p.name", confirm)
+        self.assertLess(confirm.index("CharacterOwner(p.name"), confirm.index("FinishCharacter(claim"))
+        # The cache entry follows the row's `ready` write (PublishCharacter), so a queued creation is never published.
+        finish = func(CREATE, "bool FinishCharacter(")
+        self.assertLess(finish.index("UpdateCharacter(claim)"), finish.index("PublishCharacter(claim)"))
+        self.assertIn("sCharacterCache->AddCharacterCacheEntry", func(CREATE, "void PublishCharacter("))
         self.assertLess(body.index("sAccountMgr->CreateAccount("), body.index("TC_LOG_INFO(\"tortoisebots\", \"TortoiseBots: pool account"))
         # The account row is finished when the character row is.
-        self.assertIn("account.state = world::PoolRowState::Ready;", make)
+        finish = func(CREATE, "bool FinishCharacter(")
+        self.assertIn("account.state = world::PoolRowState::Ready;", finish)
+        self.assertLess(finish.index("UpdateCharacter(claim)"), finish.index("account.state = world::PoolRowState::Ready;"))
 
-    def test_reconciliation_finishes_or_removes_only_the_pools_own(self):
+    def test_reconciliation_finishes_or_marks_and_never_deletes(self):
         body = func(CREATE, "void Reconcile(")
         self.assertIn("world::DecidePoolCharacter(", body)
         self.assertIn("world::DecidePoolAccount(", body)
-        self.assertIn("AccountMgr::DeleteAccount(claim.id)", body)
-        self.assertIn("check == world::PoolAccountCheck::NoAccount", body)
-        self.assertIn("AccountMgr::GetId(claim.username)", body)
-        # Only a verified pool account is deleted, and only one with no ready character.
-        self.assertIn("case world::PoolAccountAction::RemoveAccount:", body)
-        self.assertIn("case world::PoolAccountAction::MarkStale:", body)
+        self.assertNotIn("world::PoolAccountAction::RemoveAccount", body)
+        # The reconciliation deletes nothing, and decides from the characters database, never the character cache.
+        for forbidden in ("AccountMgr::DeleteAccount", "DeleteAccountRow", "DeleteCharacterRow", "sCharacterCache", "GetCharacterGuidByName"):
+            self.assertNotIn(forbidden, body)
+        self.assertIn("CharacterOwner(claim.name", body)
+        self.assertIn("world::PoolRowState::Failed", body)
         # At module start and before every create.
         self.assertIn("TortoiseBots::pool::Reconcile();", SCRIPTS)
         self.assertIn("Reconcile();", func(CREATE, "CreateStart StartCreate("))
@@ -158,8 +169,37 @@ class Creation(unittest.TestCase):
         start = func(CREATE, "CreateStart StartCreate(")
         self.assertLess(start.index("if (s.remaining)"), start.index("Reconcile();"))
         self.assertLess(start.index("Reconcile();"), start.index("MaxCharacters()"))
-        # No claim is made while a job runs, so a start cannot remove a row its own job is using.
+        # No claim is made while a job runs, so a start cannot touch a row its own job is using.
         self.assertIn("if (s.remaining)", start)
+
+    def test_a_created_character_reaches_the_cache_only_after_the_database(self):
+        body = func(MGR_CPP, "std::string BotMgr::CreateCharacter(")
+        # The saves are queued and neither commit's answer is known: nothing is published here.
+        self.assertNotIn("AddCharacterCacheEntry", body)
+        self.assertIn("_creating.push_back(PendingCreation{", body)
+        confirm = func(MGR_CPP, "void BotMgr::ConfirmCreations(")
+        self.assertLess(confirm.index("PoolCharacterOwnerCompat(creation.name"), confirm.index("AddCharacterCacheEntry"))
+        update = func(MGR_CPP, "void BotMgr::Update(")
+        self.assertIn("ConfirmCreations(diff);", update)
+
+    def test_prune_is_an_explicit_confirmed_clean_up(self):
+        body = func(CREATE, "PruneReport Prune(")
+        # A dry run unless `confirm`: it lists and removes nothing else.
+        self.assertIn("report.applied = confirm;", body)
+        self.assertIn("if (confirm)", body)
+        self.assertIn("AccountMgr::DeleteAccount(accountId)", body)
+        self.assertIn("world::DecideAccountPrune(facts)", body)
+        self.assertIn("world::PoolAccountCheck::Trusted", body)
+        self.assertIn("AccountCharacters(accountId, characters)", body)
+        self.assertIn("FindCharacterRow(character.name, registryRow)", body)
+        # Only failed rows are ever touched, and a running job defers the command.
+        self.assertIn("world::PoolRowState::Failed", body)
+        self.assertIn("if (Creating())", body)
+        # The command: `.tb pool prune` alone is the dry run.
+        handler = func(SCRIPTS, "static bool HandlePool(")
+        self.assertIn('if (what == "prune")', handler)
+        self.assertIn('Lower(*argument) != "confirm"', handler)
+        self.assertIn("TortoiseBots::pool::Prune(", handler)
 
 
 class Registry(unittest.TestCase):
@@ -270,9 +310,13 @@ class Wiring(unittest.TestCase):
     def test_the_console_command_and_the_world_tick(self):
         self.assertIn('{ "pool",   HandlePool,', SCRIPTS)
         handler = func(SCRIPTS, "static bool HandlePool(")
-        self.assertIn('Lower(action) != "create"', handler)
-        self.assertIn("TortoiseBots::pool::StartCreate(*count)", handler)
+        self.assertIn('if (what != "create")', handler)
+        self.assertIn("TortoiseBots::pool::StartCreate(count)", handler)
         self.assertIn("if (!start.started)", handler)
+        # `.tb pool prune` is a word, not a number: the second argument is a string, and `confirm` is the only other one.
+        self.assertIn("Optional<std::string> argument", handler)
+        self.assertIn('Lower(*argument) != "confirm"', handler)
+        self.assertIn(".tb pool prune confirm", handler)
         # The tick is right after the bot update, before the dashboard's work.
         tick = func(SCRIPTS, "void OnBeforeMapsUpdate(")
         self.assertLess(tick.index("BotMgr::Instance().Update(diff);"), tick.index("TortoiseBots::pool::CreateUpdate(diff);"))
@@ -361,6 +405,56 @@ MUTATIONS = {
     "cap-not-enforced": ((
         "    std::uint32_t const allowed = world::AllowedPoolCharacters(count, present, cap);",
         "    std::uint32_t const allowed = count;",
+    ), "create"),
+    # (4) the critical finding: a transient character-cache miss is read as "the character does not exist".
+    "reconciliation-decides-from-the-cache": ((
+        "        bool found = false;\n"
+        "        std::uint64_t guid = 0;\n"
+        "        std::uint32_t owner = 0;\n"
+        "        world::PoolCharacterPresence presence = world::PoolCharacterPresence::Unanswered;\n"
+        "        if (CharacterOwner(claim.name, found, guid, owner))\n"
+        "        {\n"
+        "            if (!found)\n"
+        "                presence = world::PoolCharacterPresence::Absent;\n"
+        "            else\n"
+        "                presence = owner == claim.accountId ? world::PoolCharacterPresence::OnAccount : world::PoolCharacterPresence::Elsewhere;\n"
+        "        }\n",
+        "        bool found = !sCharacterCache->GetCharacterGuidByName(claim.name).IsEmpty();\n"
+        "        std::uint64_t guid = found ? sCharacterCache->GetCharacterGuidByName(claim.name).GetCounter() : 0;\n"
+        "        std::uint32_t owner = found ? sCharacterCache->GetCharacterAccountIdByName(claim.name) : 0;\n"
+        "        world::PoolCharacterPresence presence = found\n"
+        "            ? (owner == claim.accountId ? world::PoolCharacterPresence::OnAccount : world::PoolCharacterPresence::Elsewhere)\n"
+        "            : world::PoolCharacterPresence::Absent;\n",
+    ), "create"),
+    # (5) the other critical half: a creation is ready as soon as its saves are queued.
+    "creation-ready-when-queued": ((
+        "    s.pending = Pending{ true, name, chosen.username, chosen.id, composition.race, composition.klass, gender, pending.created, 0, 0 };\n"
+        "    return Step::Queued;",
+        "    pending.state = world::PoolRowState::Ready;\n"
+        "    UpdateCharacter(pending);\n"
+        "    return Step::Made;",
+    ), "create"),
+    # (6) the reconciliation deletes an account again.
+    "reconciliation-deletes-again": ((
+        "            case world::PoolAccountAction::MarkFailed:\n"
+        "                claim.state = world::PoolRowState::Failed;\n",
+        "            case world::PoolAccountAction::MarkFailed:\n"
+        "                AccountMgr::DeleteAccount(claim.id);\n"
+        "                claim.state = world::PoolRowState::Failed;\n",
+    ), "create"),
+    # (7) prune no longer proves the account is the pool's.
+    "prune-does-not-verify-the-account": ((
+        "        if (check != world::PoolAccountCheck::Trusted)\n"
+        "        {\n"
+        "            report.lines.push_back(head + \": kept, \" + world::PoolAccountCheckText(check));",
+        "        if (false)\n"
+        "        {\n"
+        "            report.lines.push_back(head + \": kept, \" + world::PoolAccountCheckText(check));",
+    ), "create"),
+    # (8) prune no longer proves that every character on the account is the pool's.
+    "prune-ignores-foreign-characters": ((
+        "        if (world::DecideAccountPrune(facts) == world::PoolPruneAction::KeepAccount)",
+        "        if (false)",
     ), "create"),
 }
 

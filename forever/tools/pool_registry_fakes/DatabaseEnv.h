@@ -97,8 +97,18 @@ public:
         int64 lastLogout = 0;
     };
 
+    // The core's own `characters` table: what the pool reads to confirm a creation, and never the character cache.
+    struct CoreCharacterRow
+    {
+        std::string name;
+        uint64 guid = 0;
+        uint32 accountId = 0;
+        bool online = false;
+    };
+
     std::vector<AccountRow> accounts;
     std::vector<CharacterRow> characters;
+    std::vector<CoreCharacterRow> coreCharacters;
     std::set<std::string> accountColumns = { "username", "account_id", "stamp", "state", "created" };
     std::set<std::string> characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout" };
     bool haveAccountTable = true;
@@ -108,6 +118,7 @@ public:
     int failUpdateNumber = 0;        // 1-based: this UPDATE and every one after it do not land (0 = none)
     bool failDeletes = false;
     bool failCharacterUpdate = false;
+    bool failCoreReads = false;      // the characters database does not answer the pool's authoritative reads
     int updates = 0;
     int creates = 0;
 
@@ -116,6 +127,55 @@ public:
         std::string const sql(text ? text : "");
         if (sql.find("information_schema.COLUMNS") != std::string::npos)
             return SchemaAnswer(sql);
+        if (sql.rfind("SELECT COUNT(*) FROM `characters` WHERE ", 0) == 0)
+        {
+            if (failCoreReads)
+                return nullptr;                       // "the characters database did not answer"
+            std::string const where = sql.substr(std::string("SELECT COUNT(*) FROM `characters` WHERE ").size());
+            uint64 count = 0;
+            if (where.rfind("`name` = '", 0) == 0)
+            {
+                std::size_t const start = std::string("`name` = '").size();
+                std::string const name = where.substr(start, where.rfind('\'') - start);
+                for (CoreCharacterRow const& row : coreCharacters)
+                    if (row.name == name)
+                        ++count;
+            }
+            else if (where.rfind("`account` = ", 0) == 0)
+            {
+                uint32 const accountId = uint32(std::strtoul(where.substr(std::string("`account` = ").size()).c_str(), nullptr, 10));
+                for (CoreCharacterRow const& row : coreCharacters)
+                    if (row.accountId == accountId)
+                        ++count;
+            }
+            else
+                return nullptr;
+            return MakeResult({ { Num(count) } });
+        }
+        if (sql.rfind("SELECT `guid`, `account` FROM `characters` WHERE ", 0) == 0)
+        {
+            if (failCoreReads)
+                return nullptr;
+            std::string const where = sql.substr(std::string("SELECT `guid`, `account` FROM `characters` WHERE ").size());
+            std::size_t const start = std::string("`name` = '").size();
+            std::string const name = where.substr(start, where.rfind('\'') - start);
+            for (CoreCharacterRow const& row : coreCharacters)
+                if (row.name == name)
+                    return MakeResult({ { Num(row.guid), Num(row.accountId) } });
+            return nullptr;
+        }
+        if (sql.rfind("SELECT `guid`, `account`, `name`, `online` FROM `characters` WHERE ", 0) == 0)
+        {
+            if (failCoreReads)
+                return nullptr;
+            std::string const where = sql.substr(std::string("SELECT `guid`, `account`, `name`, `online` FROM `characters` WHERE ").size());
+            uint32 const accountId = uint32(std::strtoul(where.substr(std::string("`account` = ").size()).c_str(), nullptr, 10));
+            std::vector<std::vector<Field>> out;
+            for (CoreCharacterRow const& row : coreCharacters)
+                if (row.accountId == accountId)
+                    out.push_back({ Num(row.guid), Num(row.accountId), Text(row.name), Num(row.online ? 1 : 0) });
+            return MakeResult(std::move(out));
+        }
         if (sql.rfind("SELECT `username`, `account_id`, `stamp`, `state`, `created` FROM `tb_pool_account`", 0) == 0 && haveAccountTable)
         {
             std::vector<std::vector<Field>> out;

@@ -1,6 +1,7 @@
-// The one BotMgr call the pool makes: `CreateCharacter`, which in the fake adds a guid and a cache entry (or fails, or leaves the
-// cache behind - the crash-after-creation cases) and records the call in `fakePoolEvents`, between the pool's claim write and its
-// `ready` write.
+// The one BotMgr call the pool makes: `CreateCharacter`, which in the fake prepares the core's character row and records the
+// call in `fakePoolEvents`, between the pool's claim write and its `ready` write. Like the core, it does NOT touch the
+// character cache: the saves are queued, and the row reaches the characters database only when the commit lands. The pool then
+// confirms it by reading that table back, and only then publishes the cache entry.
 #pragma once
 
 #include "CharacterCache.h"
@@ -9,17 +10,35 @@
 #include "ObjectGuid.h"
 
 #include <string>
+#include <vector>
 
 struct FakeBotMgrState
 {
     int createCalls = 0;
     bool failCreate = false;
     std::string failReason = "the core refused to create it";
-    bool addToCache = true;
+    bool commitLands = true;     // the queued saves reach the characters database; false = the commit is still in flight
 };
 
 inline FakeBotMgrState fakeBotMgrState;
 inline uint64 fakeNextCharacterGuid = 1;
+
+struct FakePendingCharacter
+{
+    std::string name;
+    uint32 accountId = 0;
+    uint64 guid = 0;
+};
+
+// Creations whose saves are queued: a later tick's commit moves them into the characters database.
+inline std::vector<FakePendingCharacter> fakePendingCreations;
+
+inline void fakeCommitPendingCharacters()
+{
+    for (FakePendingCharacter const& character : fakePendingCreations)
+        CharacterDatabase.coreCharacters.push_back(FakePoolDatabase::CoreCharacterRow{ character.name, character.guid, character.accountId, false });
+    fakePendingCreations.clear();
+}
 
 class BotMgr
 {
@@ -30,17 +49,23 @@ public:
         return manager;
     }
 
-    std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender)
+    std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 /*race*/, uint8 /*playerClass*/, uint8 /*gender*/)
     {
         ++fakeBotMgrState.createCalls;
         fakePoolEvents.push_back("CreateCharacter " + name);
         if (fakeBotMgrState.failCreate)
             return fakeBotMgrState.failReason;
-        if (!sCharacterCache->GetCharacterGuidByName(name).IsEmpty())
-            return "that name is taken";
+        for (FakePoolDatabase::CoreCharacterRow const& row : CharacterDatabase.coreCharacters)
+            if (row.name == name)
+                return "that name is taken";
+        for (FakePendingCharacter const& row : fakePendingCreations)
+            if (row.name == name)
+                return "that name is taken";
         uint64 const guid = fakeNextCharacterGuid++;
-        if (fakeBotMgrState.addToCache)
-            sCharacterCache->AddCharacterCacheEntry(ObjectGuid(guid), accountId, name, gender, race, playerClass, 1, false);
+        if (fakeBotMgrState.commitLands)
+            CharacterDatabase.coreCharacters.push_back(FakePoolDatabase::CoreCharacterRow{ name, guid, accountId, false });
+        else
+            fakePendingCreations.push_back(FakePendingCharacter{ name, accountId, guid });
         return {};
     }
 };
