@@ -1,0 +1,171 @@
+// S1-R1: the chat link parser both core sides read chat text with, core-free so a unit test can prove it (forever/tools/test_chat_link.cpp).
+//
+// ForeverCore's chat text carries the modern link layouts (|Hitem:19019::3::::::60:::::::::|h, |Hquest:783:1:1:60|h, |Hspell:585:0|h); the bot
+// code asks the questions the 1.12 ChatHandler helpers answered (ExtractKeyFromLink / ExtractSpellIdFromLink, ai/cmangos-compat-unported.h).
+// The modern item layout puts a GEM in field 3, where 1.12 has the random property (HyperlinkTags.cpp:283 at the core pin), so the qualifier
+// is normalized to `id:enchant:0`: the port's item-random-properties row is unported and an item carries no random property on this core.
+// A link or number that cannot be read answers 0 (or an empty list): the caller reads that as "no id", never as an invented one.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace chatlink
+{
+namespace detail
+{
+inline bool IsDigit(char c) { return c >= '0' && c <= '9'; }
+
+inline bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+// The value of the digit run starting at `begin` (the run's end goes into `end`), or -1 when there is no run or it is longer than a
+// 32-bit id (9 digits): a longer run is not an id and the caller keeps looking.
+inline std::int64_t DigitValue(std::string_view text, size_t begin, size_t& end)
+{
+    end = begin;
+    while (end < text.size() && IsDigit(text[end]))
+        ++end;
+    if (end == begin || end - begin > 9)
+        return -1;
+    std::int64_t value = 0;
+    for (size_t i = begin; i < end; ++i)
+        value = value * 10 + (text[i] - '0');
+    return value;
+}
+
+inline std::string_view Trim(std::string_view text)
+{
+    size_t first = 0;
+    size_t last = text.size();
+    while (first < last && IsSpace(text[first]))
+        ++first;
+    while (last > first && IsSpace(text[last - 1]))
+        --last;
+    return text.substr(first, last - first);
+}
+}
+
+// The id of the first `|H<tag>:<digits>` link in `text`, else 0. The tag must end at the ':' so `item` does not match `|Hitemset:`.
+inline std::uint32_t LinkId(std::string_view text, std::string_view tag)
+{
+    std::string needle("|H");
+    needle.append(tag);
+    needle += ':';
+    size_t pos = 0;
+    while ((pos = text.find(needle, pos)) != std::string_view::npos)
+    {
+        size_t end = 0;
+        std::int64_t const value = detail::DigitValue(text, pos + needle.size(), end);
+        if (value >= 0)
+            return static_cast<std::uint32_t>(value);
+        pos += needle.size();
+    }
+    return 0;
+}
+
+// Every id of every `|H<tag>:<digits>` link, once each; a link whose field is not a 1-9 digit id is not in the list.
+inline std::set<std::uint32_t> AllIds(std::string_view text, std::string_view tag)
+{
+    std::string needle("|H");
+    needle.append(tag);
+    needle += ':';
+    std::set<std::uint32_t> ids;
+    size_t pos = 0;
+    while ((pos = text.find(needle, pos)) != std::string_view::npos)
+    {
+        size_t end = 0;
+        std::int64_t const value = detail::DigitValue(text, pos + needle.size(), end);
+        if (value > 0)
+            ids.insert(static_cast<std::uint32_t>(value));
+        pos = (end > pos ? end : pos + needle.size());
+    }
+    return ids;
+}
+
+// A bare number: the trimmed text of 1-9 digits (the quest branch's rule), else 0.
+inline std::uint32_t BareNumber(std::string_view text)
+{
+    std::string_view const trimmed = detail::Trim(text);
+    if (trimmed.empty() || trimmed.size() > 9)
+        return 0;
+    std::uint32_t value = 0;
+    for (char c : trimmed)
+    {
+        if (!detail::IsDigit(c))
+            return 0;
+        value = value * 10 + (c - '0');
+    }
+    return value;
+}
+
+// A quest id: the `quest` link, else a bare number, else 0.
+inline std::uint32_t QuestId(std::string_view text)
+{
+    std::uint32_t const id = LinkId(text, "quest");
+    return id ? id : BareNumber(text);
+}
+
+// A spell id: the `spell` link, then the `enchant` recipe link, else a bare number, else 0. `talent` and `trade` answer 0: a talent's
+// RankID lookup is not ported, and the trade link's layout differs.
+inline std::uint32_t SpellId(std::string_view text)
+{
+    std::uint32_t const id = LinkId(text, "spell");
+    if (id)
+        return id;
+    std::uint32_t const enchant = LinkId(text, "enchant");
+    if (enchant)
+        return enchant;
+    return BareNumber(text);
+}
+
+// The qualifier text of every `|Hitem:` link - what stands between `Hitem:` and the next '|' - in the order it is written.
+inline std::vector<std::string> ItemQualifiers(std::string_view text)
+{
+    std::vector<std::string> qualifiers;
+    size_t pos = 0;
+    while ((pos = text.find("Hitem:", pos)) != std::string_view::npos)
+    {
+        size_t const begin = pos + 6;
+        size_t const end = text.find('|', begin);
+        if (end == std::string_view::npos)
+            break;
+        qualifiers.emplace_back(text.substr(begin, end - begin));
+        pos = end;
+    }
+    return qualifiers;
+}
+
+// An item qualifier in the 1.12 layout the bot's ItemQualifier reads (`id:enchant:randomProperty[:suffix]`). A qualifier of 3 or 4 fields
+// is the 1.12 one and passes unchanged (a short one too: short cannot be modern, the modern link has 13 fields). A longer one is the modern
+// layout and keeps the id and the enchant, with the random property 0 (field 3 is a gem there, not a random property).
+inline std::string LegacyItemQualifier(std::string_view qualifier)
+{
+    std::vector<std::string_view> fields;
+    size_t start = 0;
+    while (true)
+    {
+        size_t const colon = qualifier.find(':', start);
+        fields.push_back(qualifier.substr(start, colon == std::string_view::npos ? std::string_view::npos : colon - start));
+        if (colon == std::string_view::npos)
+            break;
+        start = colon + 1;
+    }
+    if (fields.size() <= 4)
+        return std::string(qualifier);
+    std::string out(fields[0]);
+    out += ':';
+    if (fields[1].empty())
+        out += '0';
+    else
+        out.append(fields[1]);
+    out += ":0";
+    return out;
+}
+}
+}

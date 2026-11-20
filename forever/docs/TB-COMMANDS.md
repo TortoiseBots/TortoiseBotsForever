@@ -76,7 +76,8 @@ Lead decision 2026-11-20; the one encoder is `Enc`/`Rec`/`Reply` in `forever/src
   `.tb role`, `.tb equip`, `.tb learn`, `.tb hurt` and `.tb power` also accept the character of the sender (the GM who typed the command), by name; another real player's
   character is refused (`not-a-bot`), and the console can only name host bots. With the name left out, the first word is already the command's own argument (a role, a power
   kind, an id or a percent) and the target is the sender's own character: `.tb role tank`, `.tb equip <item id>`, `.tb learn <spell id>`, `.tb hurt <pct>`, `.tb power mana <pct>`.
-* **In a build without the engine** every command below (and `grammar`) answers `error code=engine-not-built cmd=<command> msg=...`.
+* **In a build without the engine** every command below (and `grammar`) answers `error code=engine-not-built cmd=<command> msg=...`; the one exception is `.tb link` (section 17), which
+  parses text and needs no engine.
 * **GUID text.** `32 uppercase hex digits`: the two 64-bit words of the `ObjectGuid`, high word first, as `tgt=`, `victim=` and `mob=` print them and as `.tb order ... attack|pull` reads them (a leading `0x` is accepted); empty for none. Another way to name a creature: `spawn:<database spawn id>` (a creature of the bot's map).
 
 ### `.tb grammar selftest [#token]`
@@ -586,5 +587,24 @@ ignore-end count=1 records=1 verb=list target=Mtank commander=Mcmd ok=1 refused=
 ```
 ```
 error code=duplicate cmd=ignore msg=the%20list%20already%20names%20that%20mob #i3
+```
+(The samples are specified, not yet live output: the first boot replaces them.)
+
+## 17. S1-R1: chat links, `.tb link <text> [#token]`
+
+Reads chat text with the parser the bot brain itself reads it with on ForeverCore (`forever/src/compat/TbChatLinkPure.h`, through the
+compat pair `TbCompat_CL.h`), so the console answers exactly what a bot would get. It runs in BOTH builds: no bot, no engine.
+
+`quest=` and `spell=` are the ids the parser answers (0 when the text holds no such link and is no bare number); `items=` is every
+`|Hitem:` link's id, once each; `quals=` is every item qualifier in the 1.12 layout the bot's `ItemQualifier` reads. The modern item link
+puts a GEM in field 3, where 1.12 has the random property, so a modern link's qualifier is `id:enchant:0` (this port has no random
+properties) and a 1.12 qualifier of 3 or 4 fields passes as it came. Talent and trade links answer 0 spell (the talent RankID lookup and
+the trade layout are not ported).
+A missing text is `error code=missing-argument`; a malformed `#` word `error code=bad-token`.
+```
+link-begin #l1
+link quest=783 spell=585 items=19019;2512 quals=19019:0:0;2512:0:0:0 #l1
+link-end count=1 records=1 #l1
+error code=missing-argument cmd=link msg=.tb%20link%20%3Ctext%3E #l2
 ```
 (The samples are specified, not yet live output: the first boot replaces them.)

@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "ChatHelper.h"
 #include "playerbot/AiFactory.h"
+#include "playerbot/TbCompatCL.h"
 #include "strategy/values/ItemUsageValue.h"
 #include <numeric>
 #include <iomanip>
@@ -416,7 +417,7 @@ std::set<std::string> ChatHelper::parseItemQualifiers(const std::string& text)
 
         std::string qualifierString = text.substr(pos, endPos - pos);
 
-        qualifiers.insert(qualifierString);
+        qualifiers.insert(ItemLinkQualifierCompat(qualifierString));
     }
 
     return qualifiers;
