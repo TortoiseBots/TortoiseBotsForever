@@ -4,6 +4,7 @@
 #include "dash/TbDashRuns.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/pool/TbPoolCreate.h"
+#include "host/pool/TbPoolRegistry.h"
 #include "host/run/TbPlanCommands.h"
 #include "host/run/TbRunCommands.h"
 #include "host/TbPet.h"

@@ -81,4 +81,8 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
 
 ## 6. Gates and live
 
-(to be filled by the run)
+| Gate | Result |
+|---|---|
+| Census, `forever/SLICE-W0.txt` (271 files) | `files 271  compile clean 271  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`, run folder `wt-w0a-s4-SLICE-W0-20261120T163116Z-3920867` (core 25fc7ca, slot 4) |
+| Generator / registry | `slice_gen_context.py --check` up to date; `slice_registry_check.py` (a) = 0 (218 keys are the later slices') |
+| Turtle build (`vm-build`) | `CMAKE_RC=0 MAKE_RC=0` on 73634d754 |
