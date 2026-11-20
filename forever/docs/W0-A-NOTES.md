@@ -75,9 +75,9 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
 
 | # | Result |
 |---|---|
-| U2 | see section 6 (bags per race, live) |
+| U2 | Answered live: every race has creation gear in `character_inventory` right after creation (below), so the data sweep's "no starting gear" was indeed only the SQL table. |
 | U3 | not needed for A: a created bot is only logged in by the scheduler; W0-B can use the spec's 60 s rule |
-| U4 | `AccountMgr::CreateAccount` with no Battle.net account: first call is the live run (section 6) |
+| U4 | Answered live: `sAccountMgr->CreateAccount("TBPOOL0001", <random 16>, "", 0, 0)` returned `AOR_OK` on 25fc7ca (login row with NULL bnet columns), account id 3. The core's `AccountMgr::CreateAccount` is a member, not a static (`AccountMgr.h:68`, `sAccountMgr` at `:105`): the first compile caught it. |
 
 ## 6. Gates and live
 
@@ -86,3 +86,26 @@ Spec: `~/TortoiseBots-audit/FOREVER-W0-W4-SPEC.md` section 1.3 row W0-A, config 
 | Census, `forever/SLICE-W0.txt` (271 files) | `files 271  compile clean 271  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`, run folder `wt-w0a-s4-SLICE-W0-20261120T163116Z-3920867` (core 25fc7ca, slot 4) |
 | Generator / registry | `slice_gen_context.py --check` up to date; `slice_registry_check.py` (a) = 0 (218 keys are the later slices') |
 | Turtle build (`vm-build`) | `CMAKE_RC=0 MAKE_RC=0` on 73634d754 |
+| Module ON (`TORTOISEBOTS_SLICE1=ON`, `worldserver` link) | `CMAKE_RC=0 MAKE_RC=0` (slot 4, core 25fc7ca), binary 72,149,416 B, `strings` has `TortoiseBots.Pool.Enable` and the create line |
+| Module OFF (`TORTOISEBOTS_SLICE1=OFF`, `tortoisebots`) | `CMAKE_RC=0 MAKE_RC=0` |
+| Wiring | `python3 -m unittest forever/tools/test_wl0_wiring.py` 14 tests OK; the whole `forever/tools` discovery 183 tests OK (6 skipped); `tools/test_forever_no_direct_queries.py` 5 OK |
+| Policy | `test_pool_composition_policy`: `RESULT: PASS (2079 checks)` |
+
+### Live run (server `forever-run2`, console only, core 25fc7ca, binary from slot 4, module SQL none needed: the registry creates its tables)
+
+Setup: `TortoiseBots.Enable = 1` (already), `TortoiseBots.Pool.Enable = 1`, `.CreatePerMinute = 30` appended to
+`etc/worldserver.conf.d/tortoisebots.conf`; world2 started on the slot-4 ON binary (backup `bin/worldserver.pre-w0a`).
+
+| Observation | Result |
+|---|---|
+| U4, account | `TC> tb pool create 8` -> `pool create started: 8 character(s) at 30 per minute`, then `pool account TBPOOL0001 (#3) created` |
+| Composition | 8 rows, race 1..8 exactly once each, 4 Alliance / 4 Horde, all valid pairs: human rogue, orc shaman, dwarf hunter, undead rogue, night-elf druid, tauren hunter, gnome rogue, troll shaman; genders 0/1 mixed. `SELECT * FROM tb_pool_account` = 1 row; `tb_pool_character` = 8, `characters.level` = 1 |
+| Positions (gate a) | every saved `characters.position_x/y/z/map` equals the `world.playercreateinfo` row of its race and class (e.g. human `-8949.95 -132.49 83.53` map 0; orc `-618.52 -4251.67 38.72` map 1); only maps 0 and 1, never 2175 |
+| Creation gear (U2) | `character_inventory` per bot: human rogue 47,48,49,2092,2947; orc shaman 36,153,154; dwarf hunter 37,129,147,148,2508; undead rogue 120,121,2092,2105,2947; NE druid 3661,6123,6124; tauren hunter 37,127,2508,6126; gnome rogue 47,48,49,2092,2947; troll shaman 36,6134,6135 |
+| Pacing | the 8 log lines are 2 s apart (30/min), `pool create stopped after 8 character(s) (0 already-existing name(s) skipped): the request is complete` |
+| Free play | `.tb login Alarick free` and `.tb login Zugrukkar free`: both entered the world at the positions above (`map 0` / `map 1`), engines built in 1 ms, `free=yes`; Alarick was fighting a Young Wolf within 12 s (the W1 kit); `bagfree=18` / `17` |
+| Stability | `.tb logout` both: `left the world`; no `ASSERTION FAILED`, no segfault, no `terminate called` in the log; server stopped |
+
+The pool rows and the 8 characters stay in the run2 characters database for the later rounds (no rollback of the data was
+asked for); the binary and `tortoisebots.conf` were restored to their pre-run versions and the restored server was booted once
+(`worldserver-daemon) ready`) and stopped.
