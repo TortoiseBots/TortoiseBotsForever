@@ -182,15 +182,34 @@ void TestReleaseReasons()
         facts.memberCount = 41;
         CHECK(L::Decide(raid, facts) == L::End::GroupTooLarge);
     }
-    // A player-led binding ignores who the group leader is (the player may lead); a system binding ignores a real player joining.
+    // Leadership: the lead bot leading stands, and so does the binding's own commander leading his party (the live test's failing case: an in-party
+    // commander who binds his own party is its leader). Another character leading - a third real player, or a bot that is not this lead - ends it.
     {
-        L::Stored playerLed = party;
-        playerLed.flags = L::FlagsOf(false, false, true, false);
+        L::Stored inParty = party;
+        inParty.flags = L::FlagsOf(true, false, false, false);
         L::Facts facts = Healthy();
+        facts.commanderInGroup = true;
         facts.leadIsLeader = false;
+        facts.leaderGuid = Cmd;
+        CHECK(L::Decide(inParty, facts) == L::End::None);            // the commander leads: kept
+        facts.leadIsLeader = true;                                   // the lead bot itself leads
+        facts.leaderGuid = Tank;
+        CHECK(L::Decide(inParty, facts) == L::End::None);            // the lead bot leads: kept
+        facts.leadIsLeader = false;
+        facts.leaderGuid = LeadOther;
+        CHECK(L::Decide(inParty, facts) == L::End::LeaderChanged);   // a third character leads: released
+        // The stored player-led flag never excuses a foreign leader: only the commander's own lead counts.
+        L::Stored playerLed = inParty;
+        playerLed.flags = L::FlagsOf(true, false, true, false);
+        CHECK(L::Decide(playerLed, facts) == L::End::LeaderChanged);
+        facts.leaderGuid = Cmd;
         CHECK(L::Decide(playerLed, facts) == L::End::None);
-        facts.realPlayerInGroup = true;
-        CHECK(L::Decide(playerLed, facts) == L::End::PlayerJoined);   // player-led is not in-party: a stranger still ends it
+        // A commander outside the party: unchanged, any leader but the lead bot still ends a classic binding.
+        facts = Healthy();
+        facts.leadIsLeader = false;
+        facts.leaderGuid = LeadOther;
+        CHECK(L::Decide(party, facts) == L::End::LeaderChanged);
+        // A system binding ignores a real player joining.
         L::Stored system = party;
         system.flags = L::FlagsOf(false, false, false, true);
         facts = Healthy();

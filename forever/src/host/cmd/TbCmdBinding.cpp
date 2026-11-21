@@ -444,6 +444,17 @@ void RefreshGroupId(Meta& m, Player* lead)
         m.groupId = Ctr(group->GetGUID());
 }
 
+// FlagPlayerLed is a live fact like the group id: the binding's commander holds the party's lead. It is read again with the group (the bind, every
+// group-leader hook and the 1 Hz fact read), so the card and the release's party rule see the truth after a hand-over; the binding itself ends on a
+// leader change to anyone but the lead, not on this flag.
+bool RefreshPlayerLed(Meta& m, Group* group, ObjectGuid commander)
+{
+    uint32 const before = m.flags;
+    bool const playerLed = group && group->IsLeader(commander);
+    m.flags = (m.flags & ~uint32(L::FlagPlayerLed)) | (playerLed ? uint32(L::FlagPlayerLed) : 0u);
+    return m.flags != before;
+}
+
 L::Facts FactsFor(ObjectGuid commander, Meta& m, Player* commanderPlayer, Player* lead)
 {
     L::Facts facts;
@@ -466,6 +477,7 @@ L::Facts FactsFor(ObjectGuid commander, Meta& m, Player* commanderPlayer, Player
                     break;
                 }
             facts.leadIsLeader = group->IsLeader(lead->GetGUID());
+            facts.leaderGuid = group->GetLeaderGUID().GetCounter();
             facts.groupIsRaidOrBg = group->isRaidGroup() || group->isBGGroup();
             facts.groupIsBg = group->isBGGroup();
             facts.memberCount = group->GetMembersCount();
@@ -483,6 +495,7 @@ L::Facts FactsFor(ObjectGuid commander, Meta& m, Player* commanderPlayer, Player
                     }
                 }
         }
+        RefreshPlayerLed(m, group, commander);
     }
     facts.leadDeadGraceMs = store::LeadDeadGraceMs();
     facts.commanderOnline = commanderPlayer != nullptr;
@@ -672,13 +685,16 @@ void Maintain()
             m.commanderGoneSinceMs = 0;
         if (lead && lead->IsAlive())
             m.leadDeadSinceMs = 0;
-        L::Facts const facts = FactsFor(commander, m, commanderPlayer, lead);
+        uint32 const flagsBefore = m.flags;
+        L::Facts const facts = FactsFor(commander, m, commanderPlayer, lead);   // also refreshes the live player-led flag
         L::End const end = L::Decide(RowOf(commander, m), facts);
         if (end != L::End::None)
         {
             ReleaseCommander(commander, end);
             continue;
         }
+        if (m.flags != flagsBefore)
+            SaveRow(commander, m);
     }
 }
 
@@ -773,18 +789,29 @@ void NoteGroupLeader(Group* group, ObjectGuid newLeader)
     if (World::IsStopped() || s.releasing || !group)
         return;
     std::vector<ObjectGuid> releases;
-    for (auto const& [commander, m] : s.metas)
+    std::vector<ObjectGuid> changed;
+    for (auto& [commander, m] : s.metas)
     {
         if (!m.restored)
             continue;
         Player* lead = InWorld(m.lead);
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
-        if (!sameGroup || newLeader == m.lead || (m.flags & L::FlagPlayerLed))
+        if (!sameGroup)
             continue;
-        releases.push_back(commander);
+        // The lead bot leading stands, and so does the binding's own commander leading his party; anyone else leading ends it.
+        if (newLeader != m.lead && newLeader != commander)
+        {
+            releases.push_back(commander);
+            continue;
+        }
+        if (RefreshPlayerLed(m, group, commander))
+            changed.push_back(commander);
     }
     for (ObjectGuid commander : releases)
         ReleaseCommander(commander, L::End::LeaderChanged);
+    for (ObjectGuid commander : changed)
+        if (auto it = s.metas.find(commander); it != s.metas.end())
+            SaveRow(commander, it->second);
 }
 
 void NoteGroupDisband(Group* group)
@@ -1153,7 +1180,8 @@ void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* comman
     if (m.lead.IsEmpty())
         m.lead = bound.front();
     Group* group = InWorld(m.lead) ? InWorld(m.lead)->GetGroup() : nullptr;
-    m.flags = L::FlagsOf(group && group->IsMember(commander->GetGUID()), group && group->isRaidGroup(), false, false);
+    bool const inParty = group && group->IsMember(commander->GetGUID());
+    m.flags = L::FlagsOf(inParty, group && group->isRaidGroup(), inParty && group->IsLeader(commander->GetGUID()), false);
     m.groupId = GroupKey(group);
     m.restored = true;
     m.commanderGoneSinceMs = 0;

@@ -47,7 +47,7 @@ enum Flags : uint32_t
 {
     FlagInParty = 1,
     FlagRaid = 2,
-    FlagPlayerLed = 4,
+    FlagPlayerLed = 4,                  // the commander himself holds the party's lead (a live fact, refreshed with the group)
     FlagSystem = 8,
 };
 
@@ -158,6 +158,7 @@ struct Facts
     bool leadGroup = true;              // the lead is in a live group
     bool leadGroupHoldsFollower = true; // that group holds a bound follower (true when the binding has none besides the lead)
     bool leadIsLeader = true;
+    uint64_t leaderGuid = 0;            // the lead's live group leader (a character guid counter; 0 = no group)
     bool groupIsRaidOrBg = false;
     bool groupIsBg = false;
     size_t memberCount = 0;
@@ -183,7 +184,9 @@ inline End Decide(Stored const& stored, Facts const& facts)
         return End::GroupChanged;
     if (HasFlag(stored, FlagInParty) && !facts.commanderInGroup)
         return End::CommanderLeftParty;
-    if (!HasFlag(stored, FlagPlayerLed) && !facts.leadIsLeader)
+    // The lead bot leading stands; so does the binding's own commander holding the party's lead (an in-party bind of the commander's own
+    // party). Any other leader - another real player, or a bot that is not this lead - is a leader change.
+    if (!facts.leadIsLeader && facts.leaderGuid != stored.commander)
         return End::LeaderChanged;
     if (facts.groupIsRaidOrBg && (!HasFlag(stored, FlagRaid) || facts.groupIsBg))
         return End::GroupRaid;

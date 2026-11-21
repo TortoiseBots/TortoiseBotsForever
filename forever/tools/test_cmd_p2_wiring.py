@@ -258,6 +258,16 @@ class Wiring(unittest.TestCase):
         commanded = function_body(self.cpp, r"bool IsCommandedBy\(Player\* commander, Player\* bot\)\s*\{")
         self.assertIn("h3::CommanderGuid(bot->GetGUID()) != commander->GetGUID()", commanded)
 
+    def test_the_player_led_flag_is_read_from_the_group(self):
+        check_player_led(self.cpp)
+        # Neither constant flag nor a leader rule that ignores the commander: each mutation must FAIL the pin.
+        for mutation in (self.cpp.replace("inParty && group->IsLeader(commander->GetGUID())", "false"),
+                         self.cpp.replace("facts.leaderGuid = group->GetLeaderGUID().GetCounter();", ""),
+                         self.cpp.replace("if (newLeader != m.lead && newLeader != commander)", "if (newLeader != m.lead)")):
+            with self.subTest(mutation=mutation[:40]):
+                with self.assertRaises(AssertionError):
+                    check_player_led(mutation)
+
     def test_the_dashboard_feeds_every_binding(self):
         self.assertIn("cmd::AppendBindings(bindings, shownRunLeaders);", self.dash)
         self.assertIn("cmd::FillRunOrders(bindings);", self.dash)
@@ -287,6 +297,26 @@ class Wiring(unittest.TestCase):
             self.assertRegex(self.cpp.split("#else")[1], rf"(?:void|bool) {name}\(")
 
 
+def check_player_led(source):
+    """FlagPlayerLed is a live fact, never a constant: the bind and the 1 Hz fact read take it from the group's leader, the leader hook keeps the
+    binding when the commander takes the lead, and a hand-over to anybody else still releases it."""
+    bind = function_body(source, r"void NoteMaster\(std::vector<Player\*> const& bots, Player\* leader, Player\* commander\)\s*\{")
+    flags = re.search(r"L::FlagsOf\(([^;]*?)\);", bind)
+    assert flags, "the bind's flags are gone"
+    if "IsLeader(commander->GetGUID())" not in flags.group(1):
+        raise AssertionError("the bind writes a constant player-led flag, not the group's leader")
+    facts = function_body(source, r"L::Facts FactsFor\(ObjectGuid commander, Meta& m, Player\* commanderPlayer, Player\* lead\)\s*\{")
+    if "facts.leaderGuid = group->GetLeaderGUID().GetCounter()" not in facts:
+        raise AssertionError("the release facts do not name the lead's group leader")
+    if "RefreshPlayerLed(m, group, commander)" not in facts:
+        raise AssertionError("the periodic fact read does not refresh the player-led flag")
+    leader = function_body(source, r"void NoteGroupLeader\(Group\* group, ObjectGuid newLeader\)\s*\{")
+    if "newLeader != commander" not in leader:
+        raise AssertionError("a leader change to the binding's commander still releases it")
+    if "RefreshPlayerLed(m, group, commander)" not in leader:
+        raise AssertionError("the leader hook does not refresh the player-led flag")
+
+
 class RowColumns(unittest.TestCase):
     def test_a_group_column_is_refused(self):
         source = text(CMD / "TbCmdBindingStore.cpp")
@@ -301,6 +331,8 @@ class RowColumns(unittest.TestCase):
 
 MUTATIONS = {
     "lead-offline": ("!commanderInWorld || !isOnline(stored.lead)", "!commanderInWorld"),
+    # the pre-fix leader rule: only the lead bot's own lead counts, so a commander leading his own party is released at once
+    "leader-any": ("if (!facts.leadIsLeader && facts.leaderGuid != stored.commander)", "if (!facts.leadIsLeader)"),
     "dead-grace": ("if (!facts.leadAlive && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)",
                    "if (!facts.leadAlive)"),
     "away-grace": ("if (!facts.commanderOnline && facts.commanderGoneMs >= facts.commanderGraceMs && facts.commanderGraceMs >= 0)",

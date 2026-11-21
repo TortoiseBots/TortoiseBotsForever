@@ -53,9 +53,13 @@ Spec: `~/TortoiseBots-audit/FOREVER-COMMANDER-PORT-SPEC.md` (P2 row in section 5
   with `lead-dead`; a commander away for `MasterGraceSeconds` releases with `commander-away`.
 * **The release is T's.** Followers get their own follow target back unless something else changed it; h3's pairs are cleared; the row is deleted; an
   in-party binding uses `RemoteCommander::DecideReleaseParty` (the bots leave the party, or the lead goes back to the commander).
+* **Who leads the party.** The binding stands while the lead bot leads or the binding's own commander leads (an in-party commander binding his own
+  party: released within seconds per leader change before this, live run 2026-11-21); leadership going to anyone else - a third real player, or a bot
+  that is not this lead - releases it with `leader-changed`. A commander outside the party behaves as before. `FlagPlayerLed` records the commander's
+  own lead: read from the group at the bind, again on every leader hook and in the 1 Hz fact read, and saved with the row.
 * **What was not ported here:** the threat-backoff and autonomy ledgers are dead weight on this port (the slice factory gives a commanded non-tank the
   threat back-off in its kit and never gives a bot the open-world kit), so no ledger is kept. No `.tb master ... inparty` command exists on ForeverCore;
-  the flag is read from what the bind saw (the commander in the lead's party).
+  the in-party and player-led flags are read from the live group (the commander is a member; the commander himself holds the lead).
 
 ## U6: do `GroupScript` hooks fire for the module's bot groups?
 
