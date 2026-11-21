@@ -157,7 +157,7 @@ These are the exact lines of the runs that judged this round (slot 7, core d0264
 
 ### Module build, TORTOISEBOTS_SLICE1=ON
 
-`tar -C ~/wt-place-rally --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 7 tortoisebots -DTORTOISEBOTS_SLICE1=ON"`
+`tar -C <worktree> --exclude=.git -cf - . | ssh <build-host> "~/forever-build/slot-sync-build.sh <slot> tortoisebots -DTORTOISEBOTS_SLICE1=ON"`
 
 ```
 combined build: slot 7 key core-9b88bd2d6584-opt-85c8cb4e
@@ -202,17 +202,17 @@ $ git diff --check
 (no output)
 ```
 
-### Turtle build, `vm-build ~/wt-place-rally --wait`
+### Turtle build, `vm-build <worktree> --wait`
 
 ```
-worktree /home/perzi/wt-place-rally sha=7bdf6de7e-dirty dirty-entries=12 files=4076 (tracked as on disk + untracked-not-ignored)
+worktree <worktree> sha=<sha>-dirty dirty-entries=12 files=4076 (tracked as on disk + untracked-not-ignored)
 queued job 1-1795235285501126854-3959797 (priority 1)
 QUEUE_SLOT=0
 QUEUE_WAITED_SECONDS=0 (enqueue to runner pick-up)
-CORE_SELECT: default core CORE_BASE=/mnt/tb/tb-build/src/core-e836b85b8d5c CORE=/mnt/tb/tb-build/src/core-e836b85b8d5c-s0 BUILD=/mnt/tb/tb-build/build-s0
+CORE_SELECT: default core CORE_BASE=<core-root> CORE=<core-slot> BUILD=<build-slot>
 module files changed/added/removed: 63
 COMPILE_SECONDS=36 CMAKE_RC=0 MAKE_RC=2
-BUILD FAILED, first errors in /mnt/tb/tb-build/logs/20261121T042805Z-s0-errors.txt
+BUILD FAILED, first errors in <build-root>/logs/<stamp>-s0-errors.txt
 QUEUE_RC=1 QUEUE_RUN_SECONDS=41
 --- first 60 error lines
 logs/20261121T042805Z-s0-make.log:./../../src/modules/TortoiseBots/ai/cmangos-compat-unported.h:126:44: error: 'char* ChatHandler::ExtractKeyFromLink(char**, const char*, char**)' is protected within this context
@@ -226,7 +226,7 @@ The failure is in the Turtle half (`ai/cmangos-compat-unported.h`, a file this b
 worktree /tmp/tb-main sha=5f1ac1dae-dirty dirty-entries=0 files=4078
 module files changed/added/removed: 13
 COMPILE_SECONDS=45 CMAKE_RC=0 MAKE_RC=2
-BUILD FAILED, first errors in /mnt/tb/tb-build/logs/20261121T042932Z-s0-errors.txt
+BUILD FAILED, first errors in <build-root>/logs/<stamp>-s0-errors.txt
 QUEUE_RC=1 QUEUE_RUN_SECONDS=49
 --- first 60 error lines
 logs/20261121T042932Z-s0-make.log:./../../src/modules/TortoiseBots/ai/cmangos-compat-unported.h:126:44: error: 'char* ChatHandler::ExtractKeyFromLink(char**, const char*, char**)' is protected within this context
@@ -276,9 +276,9 @@ Round 2 extends the landed command (`COMMANDER-SHAPES-SPEC.md` section 2). Nothi
 
 ### Gate lines (slot 4, core d02645dd21, through the slot lock)
 
-Disk before the gates: `df -h /mnt/tb /mnt/forever` -> `/mnt/tb 59G 41G 16G 73%`, `/mnt/forever 79G 69G 5.6G 93%`.
+Disk before the gates: `df -h <tb-volume> <core-volume>` -> `<tb-volume> 59G 41G 16G 73%`, `<core-volume> 79G 69G 5.6G 93%`.
 
-`tar -C ~/wt-cmd-m2 --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 4 tortoisebots -DTORTOISEBOTS_SLICE1=ON"`
+`tar -C <worktree> --exclude=.git -cf - . | ssh <build-host> "~/forever-build/slot-sync-build.sh <slot> tortoisebots -DTORTOISEBOTS_SLICE1=ON"`
 
 ```
 combined build: slot 4 key core-9b88bd2d6584-opt-85c8cb4e
@@ -302,7 +302,7 @@ TOTAL_SECONDS=5
 
 The full worldserver link:
 
-`tar -C ~/wt-cmd-m2 --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 4 worldserver -DTORTOISEBOTS_SLICE1=ON"`
+`tar -C <worktree> --exclude=.git -cf - . | ssh <build-host> "~/forever-build/slot-sync-build.sh <slot> worldserver -DTORTOISEBOTS_SLICE1=ON"`
 
 ```
 combined build: slot 4 key core-9b88bd2d6584-opt-85c8cb4e
@@ -336,7 +336,7 @@ MUTATION CAUGHT: the card never reads the hold
 The premerge gate (Turtle build, then the module ON and OFF from a clean merge of the branch into `tbf/main`):
 
 ```
-$ tbf-premerge ~/wt-cmd-m2
+$ tbf-premerge <worktree>
 merge: clean (1 commits over tbf/main)
 COMPILE_SECONDS=17 CMAKE_RC=0 MAKE_RC=0 turtle: PASS
 slice1-ON: PASS
