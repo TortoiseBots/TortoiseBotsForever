@@ -87,6 +87,6 @@ bool MarkRtiAction::Execute(Event& event)
     // Auto mark always places Skull, never the bot's own focus mark: the
     // other marks are the player's to hand out.
     int index = RtiTargetValue::GetRtiIndex("skull");
-    SetTargetIconCompat(group, index, target->getObjectGuid(), bot->GetGUID());
+    SetTargetIconCompat(group, index, target->getObjectGuid(), bot->getObjectGuid());
     return true;
 }

@@ -3,8 +3,10 @@
 // `g++ -std=c++17 -I.` and proves exactly what the world thread runs.
 //
 // A chat line reaches the hook (host/chat/TbChatIn.cpp) as PlayerScript::OnChat: a whisper names its receiver, a party or party-leader
-// line names the group and every bot in it is a receiver. Judge answers one message for one bot; TbChatIn.cpp fills the facts from
-// the core (kind, language, whether the sender is a real player, who may command this bot, whether it has an engine brain).
+// line names the group. The hook only copies the guids and the text into an Arrival (it may run off the world thread, or in a
+// player's logout), and the world thread resolves the receiver and the sender and decides. Judge answers one message for one bot;
+// TbChatIn.cpp fills the facts from the core (kind, language, whether the sender is a real player, who may command this bot, whether
+// the bot is in the sender's own subgroup of the group, whether it has an engine brain).
 //
 // The kind numbers are the core's ChatMsg values (SharedDefines.h): CHAT_MSG_PARTY = 0x02, CHAT_MSG_PARTY_LEADER = 0x31, CHAT_MSG_WHISPER = 0x07;
 // the language numbers are LANG_ADDON = 183 and LANG_ADDON_LOGGED = 184. TbChatIn.cpp static_asserts them against the core's enum, so a core
@@ -46,10 +48,13 @@ enum class Code
     NotReal,         // the sender has no network session (a bot, a creature, a console character)
     Length,          // empty, or longer than MaxTextBytes
     NotAuthorized,   // not the bot's master, not its commander, not a member of its group
+    OtherSubGroup,   // a party line, and the bot is in another subgroup of the raid than the sender
     NoEngine,        // the receiver is not a bot with an engine brain
+    Dropped,         // accepted, then thrown away on the way to the engine (sender gone, authority lost, bot not acting)
 };
 
-// The refusal words the state block, `.tb hear` and the log use; `accepted` is the word for a line that was queued.
+// The refusal words the state block, `.tb hear` and the log use; `accepted` is the word for a line that was queued, `dropped`
+// for one that was queued and never ran.
 inline char const* CodeName(Code code)
 {
     switch (code)
@@ -61,7 +66,9 @@ inline char const* CodeName(Code code)
         case Code::NotReal: return "not-real";
         case Code::Length: return "length";
         case Code::NotAuthorized: return "not-authorized";
+        case Code::OtherSubGroup: return "other-subgroup";
         case Code::NoEngine: return "no-engine";
+        case Code::Dropped: return "dropped";
     }
     return "kind";
 }
@@ -82,12 +89,14 @@ struct ChatInFacts
     bool senderIsSelf = false;
     bool senderReal = false;
     bool authorized = false;
+    bool sameSubGroup = true;          // a whisper has no subgroup; a party line has the sender's
     bool engine = false;
     bool injected = false;
     std::string_view text;
 };
 
-// The decision, in the order the refusal codes are listed: kind, addon, self, not-real, length, not-authorized, no-engine.
+// The decision, in the order the refusal codes are listed: kind, addon, self, not-real, length, not-authorized, other-subgroup,
+// no-engine.
 inline Verdict Judge(ChatInFacts const& facts)
 {
     Verdict verdict;
@@ -119,6 +128,13 @@ inline Verdict Judge(ChatInFacts const& facts)
     if (!facts.authorized)
     {
         verdict.code = Code::NotAuthorized;
+        return verdict;
+    }
+    // The core sends a party line only to the sender's own subgroup (ChatHandler.cpp: `BroadcastPacket(..., GetMemberGroup(sender))`),
+    // so a raid member's `/p` is not a raid-wide order on the Turtle side either.
+    if (facts.kind != KindWhisper && !facts.sameSubGroup)
+    {
+        verdict.code = Code::OtherSubGroup;
         return verdict;
     }
     if (!facts.engine)
@@ -189,6 +205,15 @@ public:
         hasLast_ = true;
     }
 
+    // A queued line thrown away on the way to the engine: counted, and the last word says so, so `.tb state` never shows
+    // `accepted` for a command that never ran.
+    void Drop()
+    {
+        ++dropped_;
+        last_ = Code::Dropped;
+        hasLast_ = true;
+    }
+
     std::uint64_t Accepted() const { return accepted_; }
     std::uint64_t Refused() const { return refused_; }
     std::uint64_t Dropped() const { return dropped_; }
@@ -204,6 +229,64 @@ private:
     std::uint64_t dropped_ = 0;
     Code last_ = Code::Kind;
     bool hasLast_ = false;
+};
+
+// One line as the hook received it, before any world object is resolved: guids, the kind and language, and a copy of the text.
+// The hook may run off the world thread, so it copies only these immutable values; the receivers, the sender and the authorization
+// are read on the world thread from the guids.
+struct Arrival
+{
+    bool party = false;                // the group form (target is the group) or the whisper form (target is the receiver)
+    std::uint64_t senderHigh = 0;      // ObjectGuid::GetRawValue(1)
+    std::uint64_t senderLow = 0;       // ObjectGuid::GetRawValue(0)
+    std::uint64_t targetHigh = 0;
+    std::uint64_t targetLow = 0;
+    unsigned kind = 0;
+    unsigned lang = 0;
+    std::string text;
+};
+
+// How many lines may wait between the hook and the world thread's next drain: a flood (a script whispering in a loop) drops the
+// oldest line, and no line is counted as accepted before it is judged.
+constexpr std::size_t IngressCapacity = 64;
+
+class Ingress
+{
+public:
+    bool Push(Arrival const& line)
+    {
+        bool dropped = false;
+        if (size_ == IngressCapacity)
+        {
+            head_ = (head_ + 1) % IngressCapacity;
+            --size_;
+            ++dropped_;
+            dropped = true;
+        }
+        lines_[(head_ + size_) % IngressCapacity] = line;
+        ++size_;
+        return dropped;
+    }
+
+    bool Pop(Arrival& out)
+    {
+        if (size_ == 0)
+            return false;
+        out = lines_[head_];
+        lines_[head_] = Arrival();
+        head_ = (head_ + 1) % IngressCapacity;
+        --size_;
+        return true;
+    }
+
+    std::size_t Size() const { return size_; }
+    std::uint64_t Dropped() const { return dropped_; }
+
+private:
+    Arrival lines_[IngressCapacity];
+    std::size_t head_ = 0;
+    std::size_t size_ = 0;
+    std::uint64_t dropped_ = 0;
 };
 }
 }

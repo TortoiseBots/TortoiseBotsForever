@@ -12,6 +12,7 @@
 #endif
 
 #include "Group.h"
+#include "GroupMgr.h"
 #include "GroupReference.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -21,6 +22,8 @@
 
 #include <map>
 #include <mutex>
+#include <utility>
+#include <vector>
 
 // The core's numbers this decision compares against, so a core that renumbers them fails here instead of dropping chat lines silently.
 static_assert(unsigned(CHAT_MSG_PARTY) == TortoiseBots::chatin::KindParty, "CHAT_MSG_PARTY moved in the core");
@@ -46,8 +49,8 @@ struct Box
     Inbox inbox;
 };
 
-// One lock for every box: a line may be pushed by a script that calls Player::Whisper off the world thread while the world thread drains
-// another bot's box or prints `.tb state`.
+// One lock for every box and the ingress: a line is queued by the hook (which the core's chat handlers call on the world thread, but
+// Player::Whisper is a public script entry too) and taken by the world thread's drain.
 std::mutex& Lock()
 {
     static std::mutex mutex;
@@ -60,10 +63,17 @@ std::map<BotKey, Box>& Boxes()
     return boxes;
 }
 
+Ingress& Incoming()
+{
+    static Ingress ingress;
+    return ingress;
+}
+
 bool Authorized(Player* bot, Player* sender)
 {
-    // D2: the bot's master, the commander a binding names, or a member of the bot's own group (the legacy rule of
-    // PlayerbotAIPackets.cpp:376-384). Not a raid member who is not in the group, not a stranger: neither reaches the engine.
+    // D2: the bot's master, the commander a binding names, or a member of the bot's group (the legacy rule of
+    // PlayerbotAIPackets.cpp:376-384). A raid is one Group, so any real member of the bot's raid may whisper it; the narrower party
+    // case is the subgroup rule (Judge's `sameSubGroup`, filled by Resolve). A stranger reaches neither.
     if (!bot || !sender)
         return false;
     if (BotMgr::Instance().MasterOf(bot->GetGUID()) == sender->GetGUID())
@@ -92,7 +102,7 @@ bool HasBrain(ObjectGuid bot)
 }
 
 // Judge one line for one bot; an accepted line joins the bot's inbox. Returns the verdict (the hook ignores it, `.tb hear` prints it).
-Verdict Consider(Player* bot, Player* sender, unsigned kind, unsigned lang, std::string const& text, bool injected)
+Verdict Consider(Player* bot, Player* sender, unsigned kind, unsigned lang, std::string const& text, bool injected, bool sameSubGroup = true)
 {
     Verdict verdict;
     if (!bot || !sender)
@@ -104,6 +114,7 @@ Verdict Consider(Player* bot, Player* sender, unsigned kind, unsigned lang, std:
     facts.senderIsSelf = sender == bot;
     facts.senderReal = RealPlayer(sender);
     facts.authorized = Authorized(bot, sender);
+    facts.sameSubGroup = sameSubGroup;
     facts.engine = engine::Built() && HasBrain(bot->GetGUID());
     facts.injected = injected;
     facts.text = text;
@@ -126,7 +137,60 @@ Verdict Consider(Player* bot, Player* sender, unsigned kind, unsigned lang, std:
     return verdict;
 }
 
-// The PlayerScript the core's chat handlers call. Neither overload writes the text: the line is copied into the inbox only.
+// The hook's only work: copy the guids and the text into the ingress. No Player, Group, BotMgr or binding state is read here, so the
+// call is safe from any thread the core may call Player::Whisper on.
+void Queue(bool party, ObjectGuid sender, ObjectGuid target, unsigned kind, unsigned lang, std::string const& text)
+{
+    Arrival line;
+    line.party = party;
+    line.senderHigh = sender.GetRawValue(1);
+    line.senderLow = sender.GetRawValue(0);
+    line.targetHigh = target.GetRawValue(1);
+    line.targetLow = target.GetRawValue(0);
+    line.kind = kind;
+    line.lang = lang;
+    line.text = text;
+    std::lock_guard<std::mutex> guard(Lock());
+    Incoming().Push(line);
+}
+
+// World thread: one arrival, resolved and judged for every receiving bot.
+void Resolve(Arrival const& line)
+{
+    ObjectGuid senderGuid;
+    senderGuid.SetRawValue(line.senderHigh, line.senderLow);
+    ObjectGuid targetGuid;
+    targetGuid.SetRawValue(line.targetHigh, line.targetLow);
+
+    Player* sender = ObjectAccessor::FindConnectedPlayer(senderGuid);
+    if (!sender)
+        return;                              // gone before its line could mean anything: nothing was judged, nothing to count
+
+    if (!line.party)
+    {
+        Player* receiver = ObjectAccessor::FindConnectedPlayer(targetGuid);
+        if (!receiver || !BotMgr::Instance().IsBot(receiver->GetGUID()))
+            return;
+        Consider(receiver, sender, line.kind, line.lang, line.text, false);
+        return;
+    }
+
+    Group* group = sGroupMgr->GetGroupByGUID(targetGuid);
+    if (!group)
+        return;
+    for (GroupReference const& reference : group->GetMembers())
+    {
+        Player* member = reference.GetSource();
+        if (!member || !BotMgr::Instance().IsBot(member->GetGUID()))
+            continue;
+        // The core's party broadcast keys on the member slots (`GetMemberGroup(sender)`); the guid overload reads the same slots,
+        // including a battleground's original group, where the Player overload's current-group test would refuse every member.
+        bool const sameSubGroup = group->SameSubGroup(senderGuid, member->GetGUID());
+        Consider(member, sender, line.kind, line.lang, line.text, false, sameSubGroup);
+    }
+}
+
+// The PlayerScript the core's chat handlers call. Neither overload writes the text or reads a world object beyond its guid.
 class tortoisebots_chat : public PlayerScript
 {
 public:
@@ -135,24 +199,18 @@ public:
     // Player::Whisper (Player.cpp): a whisper to one player. The receiver is a bot only when BotMgr logged it in with a headless session.
     void OnChat(Player* player, uint32 type, uint32 lang, std::string& text, Player* receiver) override
     {
-        if (!engine::Built() || !player || !receiver || !BotMgr::Instance().IsBot(receiver->GetGUID()))
+        if (!engine::Built() || !player || !receiver)
             return;
-        Consider(receiver, player, type, lang, text, false);
+        Queue(false, player->GetGUID(), receiver->GetGUID(), type, lang, text);
     }
 
-    // Handlers/ChatHandler.cpp: a party line (a leader's line arrives as CHAT_MSG_PARTY_LEADER). Every bot in the group is a receiver: a
-    // bot party's own members talk through their headless sessions, and those senders are refused as not real.
+    // Handlers/ChatHandler.cpp: a party line (a leader's line arrives as CHAT_MSG_PARTY_LEADER). The bots of the group are found on
+    // the world thread; the core delivers the line to the sender's subgroup only, and Resolve applies the same rule.
     void OnChat(Player* player, uint32 type, uint32 lang, std::string& text, Group* group) override
     {
         if (!engine::Built() || !player || !group)
             return;
-        for (GroupReference const& reference : group->GetMembers())
-        {
-            Player* member = reference.GetSource();
-            if (!member || !BotMgr::Instance().IsBot(member->GetGUID()))
-                continue;
-            Consider(member, player, type, lang, text, false);
-        }
+        Queue(true, player->GetGUID(), group->GetGUID(), type, lang, text);
     }
 };
 }
@@ -162,11 +220,37 @@ void AddScripts()
     new tortoisebots_chat();
 }
 
+void DrainArrivals()
+{
+    std::vector<Arrival> batch;
+    {
+        std::lock_guard<std::mutex> guard(Lock());
+        Arrival line;
+        while (batch.size() < IngressCapacity && Incoming().Pop(line))
+            batch.push_back(std::move(line));
+    }
+    for (Arrival const& line : batch)
+        Resolve(line);
+}
+
 bool Pop(std::uint32_t botKey, Envelope& out)
 {
     std::lock_guard<std::mutex> guard(Lock());
     auto itr = Boxes().find(botKey);
     return itr != Boxes().end() && itr->second.inbox.Pop(out);
+}
+
+void Drop(std::uint32_t botKey)
+{
+    std::lock_guard<std::mutex> guard(Lock());
+    auto itr = Boxes().find(botKey);
+    if (itr != Boxes().end())
+        itr->second.inbox.Drop();
+}
+
+bool StillAuthorized(Player* bot, Player* sender)
+{
+    return Authorized(bot, sender);
 }
 
 void Forget(ObjectGuid bot)
