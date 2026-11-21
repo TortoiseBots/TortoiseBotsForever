@@ -7,6 +7,8 @@
 // A link or number that cannot be read answers 0 (or an empty list): the caller reads that as "no id", never as an invented one.
 #pragma once
 
+#include "ai/playerbot/ChatLinkScan.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <set>
@@ -124,28 +126,27 @@ inline std::uint32_t SpellId(std::string_view text)
     return BareNumber(text);
 }
 
-// The qualifier text of every `|Hitem:` link - what stands between `Hitem:` and the next '|' - in the order it is written.
+// The id and qualifier of every `Hitem:` link, once per link, in the order it is written. The scan is `ai::chatlink::ItemLinks`: the bot
+// brain's ChatHelper::parseItemQualifiers reads the same function, so the console and the brain cannot disagree about an item link.
+inline std::vector<ai::chatlink::ItemLink> ItemLinks(std::string_view text) { return ai::chatlink::ItemLinks(text); }
+
+// The qualifier text of every `Hitem:` link - what stands between `Hitem:` and the next '|' - in the order it is written.
 inline std::vector<std::string> ItemQualifiers(std::string_view text)
 {
     std::vector<std::string> qualifiers;
-    size_t pos = 0;
-    while ((pos = text.find("Hitem:", pos)) != std::string_view::npos)
-    {
-        size_t const begin = pos + 6;
-        size_t const end = text.find('|', begin);
-        if (end == std::string_view::npos)
-            break;
-        qualifiers.emplace_back(text.substr(begin, end - begin));
-        pos = end;
-    }
+    for (ai::chatlink::ItemLink const& link : ai::chatlink::ItemLinks(text))
+        qualifiers.push_back(link.qualifier);
     return qualifiers;
 }
 
 // An item qualifier in the 1.12 layout the bot's ItemQualifier reads (`id:enchant:randomProperty[:suffix]`). A qualifier of 3 or 4 fields
-// is the 1.12 one and passes unchanged (a short one too: short cannot be modern, the modern link has 13 fields). A longer one is the modern
-// layout and keeps the id and the enchant, with the random property 0 (field 3 is a gem there, not a random property).
+// is the 1.12 one (a short one too: short cannot be modern, the modern link has 13 fields) and keeps those fields, every one written as a
+// number (`ai::chatlink::FieldValue`: 1-9 digits, else 0). A longer one is the modern layout and keeps the id and the enchant, with the
+// random property 0 (field 3 is a gem there, not a random property). No field reaches the bot's ItemQualifier as chat text.
 inline std::string LegacyItemQualifier(std::string_view qualifier)
 {
+    if (qualifier.empty())
+        return std::string();
     std::vector<std::string_view> fields;
     size_t start = 0;
     while (true)
@@ -156,15 +157,38 @@ inline std::string LegacyItemQualifier(std::string_view qualifier)
             break;
         start = colon + 1;
     }
-    if (fields.size() <= 4)
-        return std::string(qualifier);
-    std::string out(fields[0]);
-    out += ':';
-    if (fields[1].empty())
-        out += '0';
-    else
-        out.append(fields[1]);
-    out += ":0";
+    std::string out;
+    size_t const kept = fields.size() <= 4 ? fields.size() : 2;
+    for (size_t i = 0; i < kept; ++i)
+    {
+        if (i)
+            out += ':';
+        out += std::to_string(ai::chatlink::FieldValue(fields[i]));
+    }
+    if (fields.size() > 4)
+        out += ":0";
+    return out;
+}
+
+// A reply value with the grammar-2 encoding applied (the command needs no encoder from the engine build): [A-Za-z0-9._-] and the
+// qualifier's ':' stand as they are, every other byte is %XX. A space, '=' or newline from the chat text can then neither add a key
+// nor split the record.
+inline std::string EncodedValue(std::string_view value)
+{
+    static char const hex[] = "0123456789ABCDEF";
+    std::string out;
+    for (unsigned char const c : value)
+    {
+        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            c == '.' || c == '_' || c == '-' || c == ':')
+            out += static_cast<char>(c);
+        else
+        {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 0x0F];
+        }
+    }
     return out;
 }
 }

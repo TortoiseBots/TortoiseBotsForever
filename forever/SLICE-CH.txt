@@ -302,3 +302,4 @@ forever/src/compat/TbChatLinkPure.h
 forever/src/compat/TbCompat_CL.h
 ai/cmangos-compat-cl.h
 ai/playerbot/TbCompatCL.h
+ai/playerbot/ChatLinkScan.h
