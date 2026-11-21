@@ -73,17 +73,27 @@ def check_wiring(session_h, session_cpp, brain_h, brain_cpp, scripts, state, doc
         raise AssertionError('DeliverCastResult must write the action-log line SPELL_DELAYED')
     if "NoteSpellDelayed(" not in delivered:
         raise AssertionError("DeliverCastResult must lengthen the engine's wait (PlayerbotAI::NoteSpellDelayed)")
-    # D4: the asynchronous cast failure that ends the bar also re-plans the engine once (SpellInterrupted, as the Turtle packet case does).
+    # A pushback returns before the failure paths: without the `return;` every pushback would also run the failure code and write a bogus CAST_FAILED_ASYNC.
+    if not re.search(r"NoteSpellDelayed\(extra\);\s*\n\s*return;", delivered):
+        raise AssertionError("the SpellDelayed branch of DeliverCastResult must return right after NoteSpellDelayed(extra)")
+    # D4: the asynchronous cast failure that ends the bar also re-plans the engine once, on a millisecond clock when the legacy second clock does not act.
     failed = delivered[delivered.index('"CAST_FAILED_ASYNC"'):]
-    if "SpellInterrupted(result.spellId)" not in failed:
-        raise AssertionError("the async CastFailed path must also call SpellInterrupted(spellId)")
+    if "RearmAfterCastFailure(brain, result.spellId)" not in failed:
+        raise AssertionError("the async CastFailed path must re-arm the engine (RearmAfterCastFailure)")
+    rearm = brain_cpp[brain_cpp.index("void RearmAfterCastFailure("):brain_cpp.index("// One cast result, handed to the engine")]
+    if "SpellInterrupted(spellId)" not in rearm:
+        raise AssertionError("RearmAfterCastFailure must still call the legacy SpellInterrupted first")
+    if "sd::FailureWaitMs(" not in rearm or "NoteCastFailureWait(" not in rearm:
+        raise AssertionError("RearmAfterCastFailure must cut the wait with sd::FailureWaitMs (millisecond clock) through NoteCastFailureWait")
+    if "NoteCastStart(brain);" not in brain_cpp[brain_cpp.index("brain->ai->UpdateAI(diff);"):][:80]:
+        raise AssertionError("Tick must stamp the cast start (NoteCastStart) right after UpdateAI")
 
     if not re.search(r'\{\s*"pushback"\s*,\s*HandlePushback\b', scripts):
         raise AssertionError('TbScripts.cpp missing the "pushback" row')
     if "TortoiseBots::engine::InjectSpellDelay(" not in scripts:
         raise AssertionError(".tb pushback must send through engine::InjectSpellDelay")
 
-    if 'rec.N("delayed", session->GetCastResultCounts().delayed);' not in state:
+    if 'rec.N("delayed", counts.delayed);' not in state:
         raise AssertionError('.tb state must print the delayed counter')
     if ".tb pushback " not in docs:
         raise AssertionError("TB-COMMANDS.md missing .tb pushback")
@@ -101,7 +111,13 @@ class SpellDelayWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("PushbackExtraMs(", "int64(", 1), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
-            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("    pai->SpellInterrupted(result.spellId);\n}", "}"), SCRIPTS, STATE, DOCS)
+            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("    RearmAfterCastFailure(brain, result.spellId);\n}", "}"), SCRIPTS, STATE, DOCS)
+        with self.assertRaises(AssertionError):
+            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("NoteSpellDelayed(extra);\n        return;", "NoteSpellDelayed(extra);", 1), SCRIPTS, STATE, DOCS)
+        with self.assertRaises(AssertionError):
+            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("sd::FailureWaitMs(", "int32(", 1), SCRIPTS, STATE, DOCS)
+        with self.assertRaises(AssertionError):
+            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("        NoteCastStart(brain);\n", "", 1), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
             check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP, SCRIPTS.replace('"pushback"', '"nope"'), STATE, DOCS)
         with self.assertRaises(AssertionError):
