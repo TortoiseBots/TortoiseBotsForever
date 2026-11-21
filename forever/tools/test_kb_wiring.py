@@ -103,8 +103,10 @@ def check_wiring(mgr, scripts, party_state, unported_compat):
 
 
 def check_rows(features, unported, commands, listing):
-    if "X(IncomingSpeedChange," in features or "| incoming: forced speed change |" in unported:
-        raise AssertionError("the forced-speed row is still listed")
+    if "X(IncomingSpeedChange," not in features or "| incoming: forced speed change |" not in unported:
+        raise AssertionError("the forced-speed row is gone although the legacy packet path names it")
+    if "nothing to ack: ForeverCore applies `SetSpeedRate` at once (the ack only clears the core's resend bookkeeping)" not in unported:
+        raise AssertionError("the forced-speed row is not reworded for S3")
     if "IncomingKnockBack" not in features or "incoming: knock back" not in unported:
         raise AssertionError("the knock-back row is still referenced by the legacy packet path")
     if "jump, fall and knockback" not in features or "jump, fall and knockback" not in unported:

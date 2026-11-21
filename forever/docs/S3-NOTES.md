@@ -8,7 +8,7 @@ Branch `slice/s3` from `tbf/main` 5f1ac1dae, worktree `~/wt-s3`. ZERO core chang
 |---|---|---|---|
 | a knockback | `SMSG_MOVE_KNOCK_BACK`, the bot answers with `CMSG_MOVE_KNOCK_BACK_ACK` and a jump (`PlayerbotAIPackets.cpp:459-540`) | the core sends a bot no packet (`Unit::KnockbackFrom`: `IsBot()` flies it like a creature, `MoveKnockbackFrom`); the engine's `StopMoving` (`PlayerbotAI.cpp:609`) could cut the flight | the host watcher sees the `EFFECT_MOTION` spline, sets the engine's jump time (no `StopMoving`; `InterruptSpell(false, "knockback")` once) |
 | fall damage after it | `SetFallInformation(maxHeight)` + the jump landing block, then the 1.12 land packets | `SetFallInformationCompat` was an unported no-op | `FallLandCompat`: the core's own `SetFallInformation` + `HandleFall` from the highest z seen |
-| forced speed | the six `SMSG_FORCE_*` packets; the headless ack row | `SetSpeedRate` applies at once; nothing to ack (D5) | `.tb speed` for the live check; the row is gone |
+| forced speed | the six `SMSG_FORCE_*` packets; the headless ack row | `SetSpeedRate` applies at once; nothing to ack (D5) | `.tb speed` for the live check; the row is reworded "core applies, nothing to ack" |
 
 ### Files
 
@@ -23,7 +23,7 @@ Branch `slice/s3` from `tbf/main` 5f1ac1dae, worktree `~/wt-s3`. ZERO core chang
 | `forever/src/TbBotMgr.cpp` | `kb::Update` for every bot in `Update`; `kb::Forget` in `OnPlayerLogout` |
 | `forever/src/TbScripts.cpp` | `.tb knock`, `.tb speed` rows at the end of `tbTable` |
 | `forever/src/host/TbPartyState.cpp` | `thrown=`, `falldmg=`, `runrate=` after the P11 keys |
-| `ai/playerbot/UnportedFeatures.h`, `forever/docs/UNPORTED.md` | forced-speed row and enum entry deleted; knock-back and jump/fall reworded |
+| `ai/playerbot/UnportedFeatures.h`, `forever/docs/UNPORTED.md` | the three rows reworded; no enum entry deleted (the legacy packet path still names all three) |
 | `forever/docs/TB-COMMANDS.md` | section 17 |
 | `forever/SLICE-KB.txt`, `forever/tools/test_thrown.cpp`, `test_kb_wiring.py` | census list and tests |
 
