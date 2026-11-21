@@ -123,6 +123,10 @@ client / agent                 core (world thread)                     module
 | `forever/slice/SLICE-W1.txt` | `+11` lines (header comment + the round's ten legacy files) |
 | `CMakeLists.txt` | the option-OFF filter names `chat/TbChatCmd` (comment says why) |
 | `ai/playerbot/strategy/actions/RtiAction.cpp` | `+1` include, `SetTargetIcon` through the new compat (ForeverCore takes the changer's guid) |
+| `ai/playerbot/strategy/actions/{StatsAction,ListSpellsAction}.cpp` | the 1.12 update fields, skill-line fields and the repair estimate through the same compat (section 6) |
+| `ai/playerbot/strategy/actions/HelpAction.{h,cpp}` | `ChatActionContext` (which does not compile here) out; the list comes from `ChatCommandKeys` |
+| `ai/playerbot/strategy/generic/ChatCommandHandlerStrategy.h` | `+1` `GetSupported()` accessor (the list `help` shows) |
+| `forever/src/slice/SliceLinkStubs.cpp` | `-9` lines: TellLosAction's three stand-ins go (the real file is compiled now), the help-text lookups join the text-manager block |
 | `ai/playerbot/UnportedFeatures.h` | the `X(IncomingChat, ...)` text only |
 
 New compat pair for the legacy file this round compiles: `forever/src/compat/TbCompat_CH.h` (ForeverCore) + `ai/cmangos-compat-ch.h`
@@ -130,9 +134,15 @@ New compat pair for the legacy file this round compiles: `forever/src/compat/TbC
 `Group::SetTargetIcon` on ForeverCore takes the guid of whoever changed the mark (Group.h:361) because the packet echoes it; a bot passes
 its own guid. Turtle behaviour is unchanged (the helper is the original call).
 
-## 6. Gates
+## 6. Gates (core d02645dd21, slot 8)
 
-(filled by the gate runs below)
+The ten legacy files and the two new `forever/src` files the spec lists do not compile as they stand on this core; the census of the ten
+said so first (64 error places in 7 files, 45 of them `no member named 'x'`). They were fixed with the both-core pair of section 5 rather
+than edited away: update fields (`PLAYER_XP`, `PLAYER_NEXT_LEVEL_XP`, `PLAYER_REST_STATE_EXPERIENCE`, `ITEM_FIELD_*`), the durability
+stores' fields, the skill-line fields, `FindEquipSlot` on a prototype, and `help`'s chat context. Nothing invents a value: the core's own
+`Item::CalculateDurabilityRepairCost` and `RestMgr::GetRestBonus` answer where this core has the number; the skill ranks are the core's
+`MinSkillLineRank`/`TrivialSkillLineRankHigh` (the fields its own skill-up math reads); the two questions the core cannot answer keep the
+existing LESS answers (`ItemProtoFitsSlotCompat` -> false, the help texts -> none).
 
 ## 7. Live checks (not run this round)
 
