@@ -461,3 +461,6 @@ PREMERGE: PASS
 ```
 
 `RESULT: PASS kind=tb sha=d387be9d dirty=0`
+
+Re-run on the final docs-only tip (`55507b4`, same module sources): module ON and OFF `CMAKE_RC=0 MAKE_RC=0 TOTAL_SECONDS=1` each,
+`slice1-ON: PASS`, `slice1-OFF: PASS`, `PREMERGE: PASS` (5 commits over tbf/main), `RESULT: PASS kind=tb sha=55507b4 dirty=0`.
