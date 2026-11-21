@@ -332,7 +332,18 @@ MUTATION CAUGHT: the liquid stand rule is never asked
 MUTATION CAUGHT: the card never reads the hold
 ```
 
-`tbf-premerge ~/wt-cmd-m2` follows in the final premerge run (see the pull request note); the Turtle gate's `ai/` failure above is unchanged and not caused by this round.
+The premerge gate (Turtle build, then the module ON and OFF from a clean merge of the branch into `tbf/main`):
+
+```
+$ tbf-premerge ~/wt-cmd-m2
+merge: clean (1 commits over tbf/main)
+COMPILE_SECONDS=17 CMAKE_RC=0 MAKE_RC=0 turtle: PASS
+slice1-ON: PASS
+slice1-OFF: PASS
+PREMERGE: PASS
+```
+
+(The older Turtle failure quoted above is from the round-1 branch; the clean merge of this branch builds the Turtle target.)
 
 ### Live checks for the lead's queue (not run: no live server in this round)
 
