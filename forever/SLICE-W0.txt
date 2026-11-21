@@ -289,5 +289,17 @@ ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp
 ai/playerbot/strategy/actions/DropQuestAction.cpp
 ai/playerbot/strategy/actions/ShareQuestAction.cpp
 ai/playerbot/strategy/actions/QuestRewardActions.cpp
-ai/playerbot/strategy/actions/AhAction.cpp
 runtime/BotNameService.cpp
+# S1-R2 (chat commands in): the chat strategy and the actions its registered commands fire; merged here with the W1 list.
+ai/playerbot/strategy/generic/ChatCommandHandlerStrategy.cpp
+ai/playerbot/strategy/actions/StatsAction.cpp
+ai/playerbot/strategy/actions/HelpAction.cpp
+ai/playerbot/strategy/actions/ListSpellsAction.cpp
+ai/playerbot/strategy/actions/TellCastFailedAction.cpp
+ai/playerbot/strategy/actions/TellTargetAction.cpp
+ai/playerbot/strategy/actions/RtiAction.cpp
+ai/playerbot/strategy/actions/RangeAction.cpp
+ai/playerbot/strategy/actions/SaveManaAction.cpp
+ai/playerbot/strategy/actions/TellLosAction.cpp
+# W8's auction-house action, added to SLICE-W1 by the world-life merge; the newest list carries every W1 path.
+ai/playerbot/strategy/actions/AhAction.cpp

@@ -32,7 +32,7 @@ NAMES = (ROOT / "runtime/BotNameService.cpp").read_text()
 SQL = (ROOT / "forever/sql/characters/2026_11_20_01_tb_pool.sql").read_text()
 SQL_ROWS = (ROOT / "forever/sql/characters/2026_11_20_02_tb_pool_rows.sql").read_text()
 CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
-LIST = (ROOT / "forever/SLICE-W0.txt").read_text()
+LIST = (ROOT / "forever/SLICE-W4.txt").read_text()
 CMAKE = (ROOT / "CMakeLists.txt").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 
@@ -411,7 +411,7 @@ class Wiring(unittest.TestCase):
     def test_the_slice_list_carries_the_name_service_and_the_build_reads_it(self):
         listed = [l.strip() for l in LIST.splitlines() if l.strip() and not l.startswith("#")]
         self.assertIn("runtime/BotNameService.cpp", listed)
-        self.assertIn("forever/SLICE-W0.txt", CMAKE)
+        self.assertIn("forever/SLICE-W4.txt", CMAKE)
         self.assertIn("WL0_KEYS", GEN)
         self.assertIn("WL0_KEYS)", GEN)
 

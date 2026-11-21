@@ -7,6 +7,9 @@
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolScheduler.h"
 #include "host/cmd/TbCmdOrders.h"
+#include "host/cmd/TbPlace.h"
+#include "host/cmd/TbCmdFeeds.h"
+#include "host/cmd/TbCmdCombat.h"
 #include "host/run/TbPlanCommands.h"
 #include "host/run/TbRunCommands.h"
 #include "host/TbPet.h"
@@ -65,11 +68,16 @@
 #include "SpellPackets.h"
 #include "TbBotSession.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbSpellDelayPure.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/TbCc.h"
+#include "host/TbThrown.h"
 #include "host/cmd/TbTestTargetPure.h"
 #include "host/TbIgnore.h"
+#include "host/TbChatLinkCmd.h"
+#include "host/chat/TbChatCmd.h"
+#include "host/chat/TbChatIn.h"
 
 using namespace Trinity::ChatCommands;
 using TortoiseBots::BotMgr;
@@ -102,6 +110,18 @@ ObjectGuid GuidByName(std::string name)
     if (!normalizePlayerName(name))
         return ObjectGuid::Empty;
     return sCharacterCache->GetCharacterGuidByName(name);
+}
+
+// The word `.tb castlog` prints for a queued cast result.
+char const* CastResultKindName(TortoiseBots::CastResult::Kind kind)
+{
+    switch (kind)
+    {
+        case TortoiseBots::CastResult::Kind::SpellFailure: return "SpellFailure";
+        case TortoiseBots::CastResult::Kind::CastFailed: return "CastFailed";
+        case TortoiseBots::CastResult::Kind::SpellDelayed: return "SpellDelayed";
+    }
+    return "Unknown";
 }
 
 // Tick cost window (`.tb perf`): the world's own update time (the previous update's duration, as `server info` prints it, sampled once per tick)
@@ -151,6 +171,7 @@ public:
             LoadEngineConfig();
         if (reload)
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
+        TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
     }
 
     // `reload all` is the operator's "read the database again". The plan tables are the module's own (ai_dungeon_plan and
@@ -223,6 +244,7 @@ public:
                 TortoiseBots::gear::InitGearIndex();
                 TortoiseBots::run::LoadPlans();     // S5 (H5): the dungeon plan tables and the step unit rows
                 TortoiseBots::cmd::LoadBindings();   // P2: TortoiseBots.Commander.KeepBindings and the stored rows
+                TortoiseBots::cmd::LoadFeeds();      // P4: the boss roster (the plans are sealed now) and the feeds' keys
                 tbhost::guild_orders::LoadOrders();  // W9: guarded characters-DB load of tortoise_bots_guild_order
             }
         }
@@ -249,6 +271,9 @@ public:
         TortoiseBots::run::Update(diff);      // S6 (C6): the dungeon runs, once a second each; its cost is its own (`.tb run status all`: tick_avg_us, tick_max_us), not in the share above
         TortoiseBots::DashRuns::Update(diff);  // dashboard round 1: COMMANDERS and the run summaries (forever/docs/DASH-RUNS-R1-NOTES.md)
         TortoiseBots::cmd::Maintain();         // P2: the binding timers (dead lead, absent commander) and the stored rows whose party is back
+        TortoiseBots::place::Update();          // #15: the minimap-ping timeouts and the walk back of a placed bot that lost its slot
+        TortoiseBots::cmd::UpdateFeeds(diff);   // P4: the live position report (TortoiseBots.Commander.PosMs, 100 ms)
+        TortoiseBots::cmd::combat::Update(diff);   // P5: the fight monitor's 1 Hz sample, 250 ms cast poll and COMBAT_FIGHT/EVENTS
 #endif
     }
 
@@ -308,6 +333,26 @@ public:
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override { TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr); }
 
+    // #15: a commander's whisper to one of its own bots is the same command `.tb cmd place|rally|fallback` takes.
+    void OnChatSent(Player* player, uint32 type, uint32 /*lang*/, std::string const& msg, Player* receiver) override
+    {
+        if (type != CHAT_MSG_WHISPER || !player || !receiver || BotMgr::Instance().IsBot(player->GetGUID()))
+            return;
+        if (!BotMgr::Instance().IsBot(receiver->GetGUID()) || !TortoiseBots::cmd::IsCommandedBy(player, receiver))
+            return;
+        TortoiseBots::place::HandleChat(player, msg);
+    }
+
+    // #15: the same words in the party or raid chat of a group the commander drives.
+    void OnChat(Player* player, uint32 type, uint32 /*lang*/, std::string& msg, Group* /*group*/) override
+    {
+        if (type != CHAT_MSG_PARTY && type != CHAT_MSG_PARTY_LEADER && type != CHAT_MSG_RAID && type != CHAT_MSG_RAID_LEADER)
+            return;
+        if (!player || BotMgr::Instance().IsBot(player->GetGUID()))
+            return;
+        TortoiseBots::place::HandleChat(player, msg);
+    }
+
     void OnLogin(Player* player, bool /*firstLogin*/) override
     {
         if (BotMgr::Instance().IsBot(player->GetGUID()))
@@ -328,9 +373,18 @@ public:
         if (BotMgr::Instance().IsBot(player->GetGUID()))
             TC_LOG_INFO("tortoisebots", "bot {} left the world", player->GetName());
         TortoiseBots::cmd::NoteLogout(player);    // P2: a lead's departure, or the commander's grace (a shutdown keeps the binding)
+        TortoiseBots::place::NoteLogout(player);  // #15: a commander's rallies, holds and pending cursor request go with it
         // Before the Player is deleted: the engine brain (PlayerbotAI) must be gone by then.
         BotMgr::Instance().OnPlayerLogout(player);
     }
+};
+
+// #15: the commander's minimap ping (CMSG_MINIMAP_PING) completes a pending `place ... cursor`. The packet is only read: its handler still runs.
+class tortoisebots_server : public ServerScript
+{
+public:
+    tortoisebots_server() : ServerScript("tortoisebots_server") { }
+    void OnPacketReceive(WorldSession* session, WorldPacket& packet) override { TortoiseBots::place::OnPacket(session, packet); }
 };
 
 class tortoisebots_commands : public CommandScript
@@ -381,6 +435,7 @@ public:
             { "hurt",   HandleHurt,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "power",  HandlePower,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "additem", HandleAddItem, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "removeitem", TortoiseBots::h3::HandleRemoveItem, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "use",    HandleUse,    rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "castlog", HandleCastLog, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "order",  TortoiseBots::h3::HandleOrder,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -412,6 +467,11 @@ public:
             { "quest",     TortoiseBots::h3::HandleQuest,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ignore", TortoiseBots::i13::HandleIgnore, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "link",   TortoiseBots::chatlink::HandleLink, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S1-R1: `.tb link <text> [#token]` (host/TbChatLinkCmd.cpp, both builds)
+            { "hear",   TortoiseBots::chatin::HandleHear, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },     // S1-R2: `.tb hear <bot> <sender> whisper|party <text> [#token]` (host/chat/TbChatCmd.cpp, engine build)
+            { "pushback", HandlePushback, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "knock",  TortoiseBots::kb::HandleKnock, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S3: `.tb knock <bot> <speedXY> <speedZ>`
+            { "speed",  TortoiseBots::kb::HandleSpeed, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S3: `.tb speed <bot> run|walk|swim <rate>`
             { "setskill", HandleSetSkill, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "guildorder", TortoiseBots::h3::HandleGuildOrder, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
@@ -829,6 +889,23 @@ public:
         return true;
     }
 
+    // .tb pushback <character> <ms>: sends the bot a real SMSG_SPELL_DELAYED of its own cast (the packet Spell::Delayed sends to the set when
+    // a hit pushes the bar back), so the reader, the queue and the engine's wait can be tested without a mob: the engine adds the delay to its
+    // own wait on the next tick and writes SPELL_DELAYED (SLICE-SD notes). 0 and values above 1000 add nothing, as the legacy handler had it.
+    static bool HandlePushback(ChatHandler* handler, std::string name, uint32 delayMs)
+    {
+        Player* bot = RequireBot(handler, name);
+        if (!bot)
+            return false;
+        std::string const error = TortoiseBots::engine::InjectSpellDelay(bot, delayMs);
+        if (!error.empty())
+            return Fail(handler, name + ": no pushback sent: " + error + ".");
+        uint32 const extra = TortoiseBots::sd::PushbackExtraMs(int64(delayMs));
+        handler->PSendSysMessage("TortoiseBots: %s: sent SMSG_SPELL_DELAYED %u ms; the engine adds %u ms to its wait (`.tb state` shows delayed=<n>).",
+            name.c_str(), delayMs, extra);
+        return true;
+    }
+
 
     // ---- Slice 2 test commands (FOREVER-SLICE2-SPEC section 7, R3). They exist for the live test of the engine's priest, so each refuses
     // in a build without the engine (the option TORTOISEBOTS_SLICE1 is off). `<name>` is a character that is logged in through `.tb login`.
@@ -1077,8 +1154,13 @@ public:
         std::vector<TortoiseBots::CastResult> results;
         session->PeekCastResults(results);
         for (TortoiseBots::CastResult const& r : results)
-            handler->PSendSysMessage("TortoiseBots: kind=%s spell=%u reason=%u cast=%s%s", r.kind == TortoiseBots::CastResult::Kind::SpellFailure ? "SpellFailure" : "CastFailed",
-                r.spellId, r.reason, r.castId.ToString().c_str(), r.injected ? " injected" : "");
+        {
+            if (r.kind == TortoiseBots::CastResult::Kind::SpellDelayed)
+                handler->PSendSysMessage("TortoiseBots: kind=%s delay=%u%s", CastResultKindName(r.kind), r.delayMs, r.injected ? " injected" : "");
+            else
+                handler->PSendSysMessage("TortoiseBots: kind=%s spell=%u reason=%u cast=%s%s", CastResultKindName(r.kind),
+                    r.spellId, r.reason, r.castId.ToString().c_str(), r.injected ? " injected" : "");
+        }
         handler->PSendSysMessage("TortoiseBots: %s: %u queued result(s) (a copy, the queue keeps them); sink %s; moving now %s; casting now %s.", name.c_str(), uint32(results.size()),
             session->CastResultSink() ? "on" : "off", bot->isMoving() ? "yes" : "no",
             bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? "yes" : "no");
@@ -1582,5 +1664,8 @@ void AddSC_tortoisebots()
     new tortoisebots_player();
     new tortoisebots_unit();
     new tortoisebots_group();
+    new tortoisebots_server();
     new tortoisebots_commands();
+    TortoiseBots::chatin::AddScripts();     // S1-R2: PlayerScript::OnChat -> the bots' chat inboxes (host/chat/TbChatIn.cpp)
+    TortoiseBots::cmd::combat::RegisterScripts();   // P5: the damage, heal, death and cast hooks of the fight monitor
 }
