@@ -141,7 +141,7 @@ inline std::vector<std::string> ItemQualifiers(std::string_view text)
 
 // An item qualifier in the 1.12 layout the bot's ItemQualifier reads (`id:enchant:randomProperty[:suffix]`). A qualifier of 3 or 4 fields
 // is the 1.12 one (a short one too: short cannot be modern, the modern link has 13 fields) and keeps those fields, every one written as a
-// number (`ai::chatlink::FieldValue`: 1-9 digits, else 0). A longer one is the modern layout and keeps the id and the enchant, with the
+// number (`ai::chatlink::FieldValue`: 1-9 digits, else 0; the random property is `SignedFieldValue`, a negative suffix id stays negative). A longer one is the modern layout and keeps the id and the enchant, with the
 // random property 0 (field 3 is a gem there, not a random property). No field reaches the bot's ItemQualifier as chat text.
 inline std::string LegacyItemQualifier(std::string_view qualifier)
 {
@@ -163,7 +163,11 @@ inline std::string LegacyItemQualifier(std::string_view qualifier)
     {
         if (i)
             out += ':';
-        out += std::to_string(ai::chatlink::FieldValue(fields[i]));
+        // Field 3 of the 1.12 layout is the random property, an int32 that is negative for suffix items: it keeps its sign.
+        if (i == 2 && fields.size() <= 4)
+            out += std::to_string(ai::chatlink::SignedFieldValue(fields[i]));
+        else
+            out += std::to_string(ai::chatlink::FieldValue(fields[i]));
     }
     if (fields.size() > 4)
         out += ":0";

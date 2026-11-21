@@ -135,7 +135,7 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         return postedItem;
     }
 
-    int pos = text.find(" ");
+    size_t pos = text.find(" ");
     if (pos == std::string::npos) return false;
 
     std::string priceStr = text.substr(0, pos);
@@ -374,7 +374,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         return bidItems;
     }
 
-    int pos = text.find(" ");
+    size_t pos = text.find(" ");
     if (pos == std::string::npos) return false;
 
     std::string priceStr = text.substr(0, pos);

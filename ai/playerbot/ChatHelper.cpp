@@ -243,37 +243,8 @@ std::string ChatHelper::formatMoney(uint32 copper)
 
 uint32 ChatHelper::parseMoney(const std::string& text)
 {
-    // if user specified money in ##g##s##c format
-    std::string acum = "";
-    uint32 copper = 0;
-    for (uint8 i = 0; i < text.length(); i++)
-    {
-        if (text[i] == 'g')
-        {
-            copper += (atol(acum.c_str()) * 100 * 100);
-            acum = "";
-        }
-        else if (text[i] == 'c')
-        {
-            copper += atol(acum.c_str());
-            acum = "";
-        }
-        else if (text[i] == 's')
-        {
-            copper += (atol(acum.c_str()) * 100);
-            acum = "";
-        }
-        else if (text[i] == ' ')
-            break;
-        else if (text[i] >= 48 && text[i] <= 57)
-            acum += text[i];
-        else
-        {
-            copper = 0;
-            break;
-        }
-    }
-    return copper;
+    // if user specified money in ##g##s##c format (size_t indexes and saturating sums: ai::chatlink::ParseMoney)
+    return ai::chatlink::ParseMoney(text);
 }
 
 std::set<uint32> ChatHelper::ExtractAllQuestIds(const std::string& text)
@@ -286,7 +257,9 @@ std::set<uint32> ChatHelper::ExtractAllQuestIds(const std::string& text)
     for (std::sregex_iterator i = begin; i != end; ++i)
     {
         std::smatch match = *i;
-        ids.insert(std::stoi(match.str().erase(0, 7)));
+        uint32 id = 0;
+        if (ai::chatlink::ParseUnsigned(std::string_view(match.str()).substr(7), id))
+            ids.insert(id);
     }
 
     return ids;
@@ -302,7 +275,9 @@ std::set<uint32> ChatHelper::ExtractAllItemIds(const std::string& text)
     for (std::sregex_iterator i = begin; i != end; ++i)
     {
         std::smatch match = *i;
-        ids.insert(std::stoi(match.str().erase(0, 6)));
+        uint32 id = 0;
+        if (ai::chatlink::ParseUnsigned(std::string_view(match.str()).substr(6), id))
+            ids.insert(id);
     }
 
     return ids;
@@ -318,7 +293,9 @@ std::set<uint32> ChatHelper::ExtractAllSkillIds(const std::string& text)
     for (std::sregex_iterator i = begin; i != end; ++i)
     {
         std::smatch match = *i;
-        ids.insert(std::stoi(match.str().erase(0, 7)));
+        uint32 id = 0;
+        if (ai::chatlink::ParseUnsigned(std::string_view(match.str()).substr(7), id))
+            ids.insert(id);
     }
 
     return ids;
@@ -334,7 +311,9 @@ std::set<uint32> ChatHelper::ExtractAllFactionIds(const std::string& text)
     for (std::sregex_iterator i = begin; i != end; ++i)
     {
         std::smatch match = *i;
-        ids.insert(std::stoi(match.str().erase(0, 9)));
+        uint32 id = 0;
+        if (ai::chatlink::ParseUnsigned(std::string_view(match.str()).substr(9), id))
+            ids.insert(id);
     }
 
     return ids;
@@ -390,10 +369,10 @@ std::vector<uint32> ChatHelper::parseItemsUnordered(const std::string& text, boo
 
         if (IsNumericCompat(itemStr))
         {
-            const uint32 itemID = std::stoi(itemStr);
-            if (!validate || GetItemProtoByIdCompat(itemID) != nullptr)
+            uint32 itemID = 0;
+            if (ai::chatlink::ParseUnsigned(itemStr, itemID) && (!validate || GetItemProtoByIdCompat(itemID) != nullptr))
             {
-                itemIds.push_back(std::stoi(itemStr));
+                itemIds.push_back(itemID);
             }
         }
     }
@@ -961,7 +940,10 @@ uint32 ChatHelper::parseGender(const std::string& text)
         return GENDER_FEMALE;
     else if (Qualified::isValidNumberString(text))
     {
-        uint8 gender = static_cast<uint32>(stoi(text));
+        int32 value = 0;
+        if (!ai::chatlink::ParseSigned(text, value))
+            return GENDER_NONE;
+        uint8 gender = static_cast<uint32>(value);
         if (gender == GENDER_MALE || gender == GENDER_FEMALE)
             return gender;
     }
@@ -987,7 +969,10 @@ Team ChatHelper::parseTeam(const std::string& text)
         return HORDE;
     else if (Qualified::isValidNumberString(text))
     {
-        uint8 team = static_cast<uint32>(stoi(text));
+        int32 value = 0;
+        if (!ai::chatlink::ParseSigned(text, value))
+            return TEAM_BOTH_ALLOWED;
+        uint8 team = static_cast<uint32>(value);
         if (team == ALLIANCE || team == HORDE)
             return (Team)team;
     }
@@ -1013,7 +998,10 @@ uint32 ChatHelper::parseClass(const std::string& text)
 
     if (Qualified::isValidNumberString(text))
     {
-        uint32 id = static_cast<uint32>(stoi(text));
+        int32 value = 0;
+        if (!ai::chatlink::ParseSigned(text, value))
+            return 0;
+        uint32 id = static_cast<uint32>(value);
         if (classes.count(id))
             return id;
     }
@@ -1034,7 +1022,10 @@ uint32 ChatHelper::parseRace(const std::string& text)
 
     if (Qualified::isValidNumberString(text))
     {
-        uint32 id = static_cast<uint32>(stoi(text));
+        int32 value = 0;
+        if (!ai::chatlink::ParseSigned(text, value))
+            return 0;
+        uint32 id = static_cast<uint32>(value);
         if (races.count(id))
             return id;
     }

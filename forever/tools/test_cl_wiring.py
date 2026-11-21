@@ -93,9 +93,12 @@ def check_wiring(playerbot_ai_h, chathelper_cpp, pure_h, compat_f, compat_t, wra
 
     # The bot's qualifier reader converts every field with the same non-throwing rule, never std::stoi on chat text.
     usage = code_only(itemusage_cpp)
-    for field in ("numbers[0]", "numbers[1]", "numbers[2]"):
+    for field in ("numbers[0]", "numbers[1]"):
         if "ai::chatlink::FieldValue(%s)" % field not in usage:
             raise AssertionError("ItemQualifier must read %s through ai::chatlink::FieldValue" % field)
+    # the random property is a signed int32 (negative for suffix items): the signed non-throwing rule
+    if "ai::chatlink::SignedFieldValue(numbers[2])" not in usage:
+        raise AssertionError("ItemQualifier must read numbers[2] through ai::chatlink::SignedFieldValue")
     if "stoi(" in usage:
         raise AssertionError("ItemQualifier still runs std::stoi on a qualifier field")
 
@@ -173,6 +176,75 @@ def check_wiring(playerbot_ai_h, chathelper_cpp, pure_h, compat_f, compat_t, wra
         raise AssertionError("SLICE-CH.txt lacks this round's new file")
     if "ai/playerbot/ChatLinkScan.h" not in ch:
         raise AssertionError("SLICE-CH.txt lacks the shared scan header")
+
+
+CHATFILTER_CPP = read("ai/playerbot/ChatFilter.cpp")
+CHAT_ACTIONS = {rel: read(rel) for rel in ("ai/playerbot/strategy/actions/SendMailAction.cpp", "ai/playerbot/strategy/actions/TradeAction.cpp",
+                                          "ai/playerbot/strategy/actions/AhAction.cpp")}
+
+
+NAMED_H = read("ai/playerbot/strategy/NamedObjectContext.h")
+
+
+def check_text_parsers(chathelper_cpp, chatfilter_cpp, itemusage_cpp, scan_h, pure_h, actions, named_h):
+    """Chat text is parsed with size_t positions and non-throwing numbers: no 8-bit index over a string, no std::sto* on chat text."""
+    for name, src in (("ChatHelper.cpp", chathelper_cpp), ("ChatFilter.cpp", chatfilter_cpp)):
+        code = code_only(src)
+        if re.search(r"\b(?:uint8|uint16|int8|int16|unsigned char|short)\s+\w+\s*=\s*0?\s*;[^\n]*\b\w+\s*<\s*[\w.]*(?:length|size)\(\)", code) or \
+                re.search(r"for\s*\(\s*(?:uint8|uint16|int8|int16|unsigned char|short)\s+\w+[^;]*;[^;]*(?:length|size)\(\)", code):
+            raise AssertionError(name + " counts a string with a type narrower than size_t")
+        if re.search(r"\b(?:std::)?(?:stoi|stol|stoll|stoul|stoull|stof|stod)\s*\(", code):
+            raise AssertionError(name + " runs a throwing std::sto* conversion on chat text")
+    if "ai::chatlink::ParseMoney(text)" not in code_only(chathelper_cpp):
+        raise AssertionError("ChatHelper::parseMoney must read ai::chatlink::ParseMoney(text)")
+    for rel, src in actions.items():
+        if re.search(r"\b(?:int|uint8|uint16|int8)\s+pos\s*=\s*\w+\.(?:r?find)\(", code_only(src)):
+            raise AssertionError(rel + " holds a string position in a type narrower than size_t")
+    named = code_only(named_h)
+    if re.search(r"\b(?:stoi|stol|stoul)\s*\(", named) or re.search(r"\bint8\s+level\b", named) or "|| level < 0" in named \
+            or re.search(r"for\s*\(\s*uint8\s+i\s*=\s*0[^;]*;[^;]*size\(\)", named):
+        raise AssertionError("NamedObjectContext.h parses qualifier text with a throwing, 8-bit or unbounded step")
+    scan = code_only(scan_h)
+    for name in ("ParseUnsigned", "ParseSigned", "SignedFieldValue", "ParseMoney"):
+        if not re.search(r"\b%s\s*\(" % name, scan):
+            raise AssertionError("ChatLinkScan.h lacks " + name)
+    if re.search(r"\b(?:uint8_t|uint16_t|int8_t|int16_t|unsigned char|int|short)\s+i\s*=\s*0", scan):
+        raise AssertionError("ChatLinkScan.h counts text with a narrow index")
+    if "std::size_t i = 0; i < text.size()" not in scan:
+        raise AssertionError("ChatLinkScan.h ParseMoney must loop with std::size_t")
+    # the item qualifier's random property keeps its sign on every core
+    if "ai::chatlink::SignedFieldValue(numbers[2])" not in code_only(itemusage_cpp):
+        raise AssertionError("ItemQualifier must read the random property through SignedFieldValue")
+    if "SignedFieldValue(fields[i])" not in code_only(pure_h):
+        raise AssertionError("LegacyItemQualifier must keep a negative random property")
+
+
+class ChatTextParsersWiring(unittest.TestCase):
+    def test_intact(self):
+        check_text_parsers(CHATHELPER_CPP, CHATFILTER_CPP, ITEMUSAGE, SCAN, PURE_H, CHAT_ACTIONS, NAMED_H)
+
+    def test_mutations_fail(self):
+        base = (CHATHELPER_CPP, CHATFILTER_CPP, ITEMUSAGE, SCAN, PURE_H, CHAT_ACTIONS, NAMED_H)
+        ah = "ai/playerbot/strategy/actions/AhAction.cpp"
+        mutations = [
+            (0, CHATHELPER_CPP.replace("return ai::chatlink::ParseMoney(text);",
+                                       "for (uint8 i = 0; i < text.length(); i++) {}\n    return 0;")),
+            (0, CHATHELPER_CPP.replace("ai::chatlink::ParseUnsigned(itemStr, itemID)", "std::stoi(itemStr)")),
+            (1, CHATFILTER_CPP.replace("ai::chatlink::ParseUnsigned(num, percent)", "stoul(num)")),
+            (2, ITEMUSAGE.replace("ai::chatlink::SignedFieldValue(numbers[2])", "ai::chatlink::FieldValue(numbers[2])")),
+            (3, SCAN.replace("std::size_t i = 0; i < text.size()", "std::uint8_t i = 0; i < text.size()")),
+            (4, PURE_H.replace("SignedFieldValue(fields[i])", "FieldValue(fields[i])")),
+            (5, dict(CHAT_ACTIONS, **{ah: CHAT_ACTIONS[ah].replace("size_t pos = text.find", "int pos = text.find")})),
+            (6, NAMED_H.replace("int level = 0;", "int8 level = 0;")),
+            (6, NAMED_H.replace("for (size_t i = 0; i < qualifiers.size()", "for (uint8 i = 0; i < qualifiers.size()")),
+            (6, NAMED_H.replace("if (ai::chatlink::ParseSigned(qualifiers[pos], value))", "value = stoi(qualifiers[pos]); if (true)")),
+        ]
+        for i, (slot, mutation) in enumerate(mutations):
+            args = list(base)
+            self.assertNotEqual(mutation, args[slot], "mutation %d changed nothing" % i)
+            args[slot] = mutation
+            with self.assertRaises(AssertionError, msg="mutation %d was not caught" % i):
+                check_text_parsers(*args)
 
 
 class ChatLinkWiring(unittest.TestCase):
