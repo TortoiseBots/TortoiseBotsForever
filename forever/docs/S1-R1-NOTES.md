@@ -2,7 +2,7 @@
 
 Round S1-R1 of `~/TortoiseBots-audit/FOREVER-SMALL-SLICES-SPEC.md` (section 3), the five Lead decisions accepted (D3 here is
 prepared, not made: the quest branch's `ExtractQuestIdCompat` is untouched). Worktree `~/wt-s1r1`, branch `slice/s1r1` off
-`tbf/main` 495ffd943; the fix round's gates use core d02645dd21 and slot 2. Zero core changes.
+`tbf/main` 495ffd943; the fix round's gates use core d02645dd21 and slot 6 (the lead moved the round off slot 2, whose core predates `IsKickRequested`). Zero core changes.
 
 ## 1. The parser (`forever/src/compat/TbChatLinkPure.h`, namespace `TortoiseBots::chatlink`)
 
@@ -179,7 +179,7 @@ link-end count=1 records=1 #l9
 ```
 Every reply carried the `link-end count=1 records=1` marker (elided above); the last case is the same link with a token.
 
-## 7b. Fix-round gates (core d02645dd21, slot 2)
+## 7b. Fix-round gates (core d02645dd21, slot 6)
 
 The failing-first evidence for the high finding: the old loop (`uint8 pos`, the same five modern links, 511 characters, fifth at index 416)
 run under `timeout 10 /tmp/old_loop` printed `len=511 last=416` and then `rc=124`: it never finished. The fixed test finishes:
@@ -189,11 +189,22 @@ run under `timeout 10 /tmp/old_loop` printed `len=511 last=416` and then `rc=124
 * `python3 -m unittest forever/tools/test_cl_wiring.py` -> `Ran 2 tests` ... `OK`; `python3 forever/tools/test_cl_wiring.py --mutate` -> rc 1.
 * `python3 forever/tools/slice_gen_context.py --check` -> `SliceAiObjectContext.cpp is up to date`; `python3 forever/tools/slice_registry_check.py --quiet` ->
   `summary: (a)=0  (b)=228 keys to register or stub later` (unchanged from `tbf/main`).
+* ForeverCore ON build, through the slot-6 lock (the lead's slot; slot 2's core predates `IsKickRequested`):
+  `tar -C ~/wt-s1r1 --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 6 tortoisebots -DTORTOISEBOTS_SLICE1=ON"`
+  -> `combined build: slot 6 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 6)`,
+  `module sync: 325 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=1694`.
+* ForeverCore OFF build, the same command with no extra -> `combined build: slot 6 key core-9b88bd2d6584-opt-78bf025f`,
+  `build token 2 of 3 (slot 6)`, `module sync: 325 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=39`.
+  (The wrapper shell printed `ON_DONE rc=1`/`OFF_DONE rc=1`: `build.sh`'s last command is `grep -n -E "error:|FAILED:" make.log`, whose
+  no-match status is 1; neither build printed an error line.)
 * `bash tools/verify_all.sh` -> `Ran 2673 tests in 173.704s`, `FAILED (failures=1, skipped=19)`, the one failure
   `test_guild_order_relist_wiring.GuildOrderRelistWiringTest.test_mail_take_settles_the_ledger_at_any_order_state`
   (`HandleMailTakeMoney(` absent): the same pre-existing W2/guilds failure recorded in §7, not this round.
 * Turtle module build: `vm-build ~/wt-s1r1 --wait` -> `QUEUE_RC=0`, `CMAKE_RC=0 MAKE_RC=0`, `COMPILE_SECONDS=73`, job
   `1-1795222932522782800-3105717`, tree `77781c95f`, `module-tree-hash=9e3a0c697bdd0e5b`.
+* Census, `FOREVER_CORE=~/ForeverCore-d02645dd FOREVER_SLOT=6 FOREVER_CENSUS_LIST=forever/SLICE-CH.txt forever/tools/vm-census.sh "" 14`:
+  `files 287  compile clean 287  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`
+  (run folder `wt-s1r1-s6-SLICE-CH-20261121T020912Z-2709193`).
 * Turtle unit tests: `vm-test tb ~/wt-s1r1` -> `Ran 2673 tests`, `FAILED (failures=1, skipped=61)`, the same
   `test_mail_take_settles_the_ledger_at_any_order_state` failure (`RESULT: FAIL kind=tb wt=wt-s1r1 sha=ff1747009`, log
   `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261121-021516-1959063-679a.log`); the live oracle's `Mage stay FAILED x9+ at 4.0s` in
