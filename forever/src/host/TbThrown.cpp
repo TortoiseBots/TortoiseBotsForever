@@ -8,6 +8,7 @@
 #include "CharacterCache.h"
 #include "Log.h"
 #include "Chat.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "Player.h"
@@ -39,6 +40,17 @@ std::map<ObjectGuid, Record>& Records()
     return records;
 }
 
+// The core's liquid read at the bot's feet. A landing in water is a swim start on a client, not CMSG_MOVE_FALL_LAND:
+// nothing is charged. Asked only when a flight ends, never per tick.
+bool InWaterAt(Player* bot)
+{
+    Map* map = bot->FindMap();
+    if (!map)
+        return false;
+    ZLiquidStatus const status = map->GetLiquidStatus(bot->GetPhaseShift(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    return (status & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)) != 0;
+}
+
 Player* BotByName(ChatHandler* handler, std::string const& name)
 {
     ObjectGuid const guid = sCharacterCache ? sCharacterCache->GetCharacterGuidByName(name) : ObjectGuid::Empty;
@@ -63,11 +75,18 @@ void Update(Player* bot, engine::Brain* brain)
 
     Record& record = Records()[bot->GetGUID()];
     MotionMaster* motion = bot->GetMotionMaster();
-    bool const effectMotion = motion && motion->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE;
-    bool const splineDone = !bot->movespline || bot->movespline->Finalized();
-    uint32 const remainingMs = splineDone ? 0 : uint32(std::max(0, bot->movespline->timeRemaining()));
+    Sample sample;
+    sample.effectMotion = motion && motion->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE;
+    sample.splineDone = !bot->movespline || bot->movespline->Finalized();
+    sample.remainingMs = sample.splineDone ? 0 : uint32(std::max(0, bot->movespline->timeRemaining()));
+    sample.mapId = bot->GetMapId();
+    sample.instanceId = bot->GetInstanceId();
+    sample.x = bot->GetPositionX();
+    sample.y = bot->GetPositionY();
+    sample.z = bot->GetPositionZ();
+    sample.nowMs = getMSTime();
 
-    Step const step = Observe(record.flight, effectMotion, splineDone, bot->GetPositionZ(), getMSTime(), remainingMs);
+    Step const step = Observe(record.flight, sample, [bot] { return InWaterAt(bot); });
     switch (step.kind)
     {
         case Kind::Start:
@@ -81,9 +100,11 @@ void Update(Player* bot, engine::Brain* brain)
                 engine::NoteThrown(brain, step.jumpUntilMs, false);
             break;
         case Kind::Land:
-            record.falldmg = tbcompat::FallLandCompat(bot, step.apexZ);
-            TC_LOG_INFO("tortoisebots", "thrown: {} landed at z {:.1f} from apex {:.1f} ({} fall damage)", bot->GetName(),
-                step.landZ, step.apexZ, record.falldmg);
+            // Not charged when the flight ended somewhere else (a teleport mid-flight) or in liquid: what the core would
+            // charge there is a fall the bot did not take.
+            record.falldmg = step.chargesFall ? tbcompat::FallLandCompat(bot, step.apexZ) : 0;
+            TC_LOG_INFO("tortoisebots", "thrown: {} landed at z {:.1f} from apex {:.1f} ({} fall damage{})", bot->GetName(),
+                step.landZ, step.apexZ, record.falldmg, step.chargesFall ? "" : ", not this flight's landing");
             break;
         case Kind::None:
             break;
