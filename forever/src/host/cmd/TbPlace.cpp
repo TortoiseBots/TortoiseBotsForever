@@ -422,6 +422,9 @@ void ReleaseRow(HoldRow const& row, Release how)
         return;      // nothing to release
     if (how == Release::Follow)
     {
+        // A newer order (a higher number than the row's `come`) owns the bot now: its order decides, so this release sends nothing.
+        if (NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))
+            return;
         uint32 seq = 0;
         std::string code, detail;
         QueueFollow(bot, seq, code, detail);
@@ -979,10 +982,7 @@ void Update()
                     uint32 seq = 0;
                     std::string code, detail;
                     if (QueueCome(bot, row.x, row.y, row.z, seq, code, detail))
-                    {
-                        row.walkMs = now;
-                        row.walkFails = 0;
-                    }
+                        AfterWalkBack(row, seq, now);
                 }
             }
         }

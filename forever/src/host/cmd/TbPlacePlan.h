@@ -440,6 +440,12 @@ inline bool TimeReached(uint32_t now, uint32_t target)
     return int32_t(now - target) >= 0;
 }
 
+// A dropped row releases its bot with `follow` only while no newer order owns it: a higher order number than the row's `come` is a newer order.
+inline bool NewerOrderOwns(uint32_t lastSeq, uint32_t rowSeq)
+{
+    return lastSeq > rowSeq;
+}
+
 struct GuidKey
 {
     uint64_t high = 0;
@@ -460,6 +466,15 @@ struct HoldRow
     uint32_t walkMs = 0;    // when the walk back was last asked for
     uint32_t walkFails = 0; // failed reachability checks since the last walk back
 };
+
+// The walk back queued a `come` with a new order number: the row names it, so the stay it leaves can be cleared later
+// (h3::ReleasePlaceStay matches the row's seq against the bot's last order).
+inline void AfterWalkBack(HoldRow& row, uint32_t seq, uint32_t now)
+{
+    row.walkMs = now;
+    row.walkFails = 0;
+    row.seq = seq;
+}
 
 struct Hold
 {

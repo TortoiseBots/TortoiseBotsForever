@@ -315,6 +315,28 @@ static void TestClock()
     CHECK(!P::TimeReached(999u, 1000u));
 }
 
+// A walk back queues a new `come`: the row must carry its number, or ReleasePlaceStay(bot, row.seq) later finds no match and keeps the stay.
+static void TestWalkBackKeepsTheRowsOrder()
+{
+    P::HoldRow row;
+    row.seq = 5u;
+    row.walkFails = 2u;
+    row.walkMs = 100u;
+    P::AfterWalkBack(row, 9u, 4000u);
+    CHECK(row.seq == 9u);
+    CHECK(row.walkMs == 4000u);
+    CHECK(row.walkFails == 0u);
+}
+
+// A dropped row releases its bot with `follow` only while the row's own `come` is still the bot's last order.
+static void TestDroppedFollowYieldsToNewerOrder()
+{
+    CHECK(!P::NewerOrderOwns(5u, 5u));
+    CHECK(P::NewerOrderOwns(6u, 5u));
+    CHECK(!P::NewerOrderOwns(4u, 5u));
+    CHECK(!P::NewerOrderOwns(0u, 0u));
+}
+
 int main()
 {
     TestCommandWords();
@@ -324,6 +346,8 @@ int main()
     TestFallbackFront();
     TestHoldBookkeeping();
     TestClock();
+    TestWalkBackKeepsTheRowsOrder();
+    TestDroppedFollowYieldsToNewerOrder();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);
