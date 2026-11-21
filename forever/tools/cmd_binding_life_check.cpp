@@ -255,9 +255,25 @@ void TestDeferredRelease()
     // ends with its recorded reason, but no group is reached into.
     facts.recordedGroupExists = false;
     CHECK(L::DeferredRelease(facts) == L::Deferred::WithoutParty);
-    // No recorded counter (the binding had no group when the hook fired): release, the party action looks the group up fresh.
+    // No counter recorded (the hook always has one; a zero means nothing to reach into): the release ends the binding without a
+    // party action - it must never fall back to the lead's or a member's current group, which can be another party by this tick.
     facts.recordedGroup = 0;
-    CHECK(L::DeferredRelease(facts) == L::Deferred::Release);
+    CHECK(L::DeferredRelease(facts) == L::Deferred::WithoutParty);
+}
+
+void TestMayCommand()
+{
+    // A standing binding, a bot still bound to it and still in the lead's party: orders may use it.
+    CHECK(L::MayCommand(true, false, true, true));
+    // THE STALE WINDOW: a group hook recorded the release (a player joined, the lead left, the leader changed) and the tick has not run
+    // it yet - the change it recorded is already true, so nothing may be ordered through the binding.
+    CHECK(!L::MayCommand(true, true, true, true));
+    // The binding is gone or was never restored.
+    CHECK(!L::MayCommand(false, false, true, true));
+    // h3 binds the bot to another commander.
+    CHECK(!L::MayCommand(true, false, false, true));
+    // The bot is no longer a member of the lead's live party (it left, and only its own slot was erased): refused at once, not next tick.
+    CHECK(!L::MayCommand(true, false, true, false));
 }
 
 void TestPickLead()
@@ -404,6 +420,7 @@ int main()
     TestRow();
     TestReleaseReasons();
     TestDeferredRelease();
+    TestMayCommand();
     TestPickLead();
     TestDepartedFollowers();
     TestRestore();

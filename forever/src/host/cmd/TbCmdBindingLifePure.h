@@ -59,6 +59,14 @@ inline uint32_t FlagsOf(bool inParty, bool raid, bool playerLed, bool system)
     return (inParty ? FlagInParty : 0u) | (raid ? FlagRaid : 0u) | (playerLed ? FlagPlayerLed : 0u) | (system ? FlagSystem : 0u);
 }
 
+// May a commander's order use this bot right now? Only while the binding stands, no group hook has recorded its release (the hook's
+// event is drained on the next tick, and the change it recorded - a player joined, the lead left - is already true), the bot is still
+// bound to this commander, and it is still a member of the lead's live party. A bot that left the party is refused before the tick.
+inline bool MayCommand(bool bindingStands, bool releasePending, bool boundToCommander, bool inLeadGroup)
+{
+    return bindingStands && !releasePending && boundToCommander && inLeadGroup;
+}
+
 // ---- the row text (one line per field group, no escaping: guids and numbers only) ----
 
 inline std::string EncodeMembers(std::vector<uint64_t> const& members)
@@ -267,7 +275,7 @@ inline RC::ReleaseReason PolicyReason(End end)
 struct DeferredFacts
 {
     bool bindingStands = false;         // the binding is still recorded when the tick comes
-    uint32_t recordedGroup = 0;         // the group counter the hook saw (GroupIdW2; 0 = the binding had none)
+    uint32_t recordedGroup = 0;         // the group counter the hook saw (a hook always has one; 0 = none recorded, no party action)
     bool recordedGroupExists = false;   // a group with the recorded counter is still in GroupMgr
 };
 
@@ -280,13 +288,13 @@ enum class Deferred : uint8_t
 
 // The release a pending event earns on its tick. The binding and the group are looked up by guid again: a binding that was
 // released meanwhile has nothing left to do, and a group that is gone still ends the binding with the recorded reason, but the
-// party action is skipped - there is nothing left to clean, and the counter names nothing at all. The group counter is
-// monotonic for the process (GroupMgr::GenerateGroupId), so an existing counter is the same group the hook saw.
+// party action is skipped - there is nothing left to clean, and the counter names nothing at all (a hook records the group it saw).
+// The group counter is monotonic for the process (GroupMgr::GenerateGroupId), so an existing counter is the same group the hook saw.
 inline Deferred DeferredRelease(DeferredFacts const& facts)
 {
     if (!facts.bindingStands)
         return Deferred::Drop;
-    if (facts.recordedGroup && !facts.recordedGroupExists)
+    if (!facts.recordedGroup || !facts.recordedGroupExists)
         return Deferred::WithoutParty;
     return Deferred::Release;
 }

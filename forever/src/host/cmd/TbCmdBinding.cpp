@@ -402,10 +402,14 @@ void ApplyPartyAction(ObjectGuid commander, Meta const& m, L::End end, Group* gr
 
 // The card keys that stand now (defined with the card read below): what a release must leave in the order log.
 std::unordered_set<uint64> StandingKeys();
+void DropPending(ObjectGuid commander);
 
 void ReleaseCommander(ObjectGuid commander, L::End end, Group* partyGroup = nullptr, bool partyKnown = false)
 {
     State& s = Get();
+    // Whatever a group hook recorded for this commander describes the binding this release ends: the event must not outlive it and
+    // release a later binding of the same commander on the next tick.
+    DropPending(commander);
     auto it = s.metas.find(commander);
     if (it == s.metas.end())
         return;
@@ -453,6 +457,16 @@ void DropPending(ObjectGuid commander)
     State& s = Get();
     s.pending.erase(std::remove_if(s.pending.begin(), s.pending.end(), [&](PendingRelease const& pending) { return pending.commander == commander; }),
         s.pending.end());
+}
+
+// A group hook recorded this binding's release and the tick has not run it yet: the change it saw is already true, so nothing may
+// be commanded through the binding until RunPendingReleases has ended it.
+bool HasPending(ObjectGuid commander)
+{
+    for (PendingRelease const& pending : Get().pending)
+        if (pending.commander == commander)
+            return true;
+    return false;
 }
 
 // ---- the live facts and the 1 Hz upkeep ----
@@ -706,8 +720,9 @@ void RunPendingReleases()
         auto const it = s.metas.find(p.commander);
         if (it == s.metas.end() || !it->second.restored)
             continue;
-        Meta const& m = it->second;
-        Group* group = p.groupId ? sGroupMgr->GetGroupByGUID(ObjectGuid::Create<HighGuid::Party>(p.groupId)) : ReleaseGroup(p.commander, m);
+        // The hook recorded the group it saw; a counter that names nothing now (or none at all) stays out of every party: the
+        // release still records the reason, but never reaches into whatever group the lead or a bound bot may hold by then.
+        Group* group = p.groupId ? sGroupMgr->GetGroupByGUID(ObjectGuid::Create<HighGuid::Party>(p.groupId)) : nullptr;
         L::DeferredFacts facts;
         facts.bindingStands = true;
         facts.recordedGroup = p.groupId;
@@ -818,7 +833,7 @@ void NoteGroupAdd(Group* group, ObjectGuid guid)
             continue;
         if (m.flags & L::FlagInParty)
             continue;
-        DeferRelease(commander, L::End::PlayerJoined, m.groupId);
+        DeferRelease(commander, L::End::PlayerJoined, Ctr(group->GetGUID()));
     }
 }
 
@@ -842,11 +857,11 @@ void NoteGroupRemove(Group* group, ObjectGuid guid)
         // Group::RemoveMember, which goes on using the group (and Disband deletes it).
         if ((m.flags & L::FlagInParty) && guid == commander)
         {
-            DeferRelease(commander, L::End::CommanderLeftParty, m.groupId);
+            DeferRelease(commander, L::End::CommanderLeftParty, Ctr(group->GetGUID()));
             continue;
         }
         if (guid == m.lead)
-            DeferRelease(commander, L::End::GroupChanged, m.groupId);
+            DeferRelease(commander, L::End::GroupChanged, Ctr(group->GetGUID()));
         else
             for (auto it = m.followers.begin(); it != m.followers.end(); ++it)
                 if (it->guid == guid)
@@ -883,7 +898,7 @@ void NoteGroupLeader(Group* group, ObjectGuid newLeader)
         if (newLeader != m.lead && !commanderLeads)
         {
             // Group::ChangeLeader fires this hook before it stores the new leader and then keeps using the group: the release waits for the tick.
-            DeferRelease(commander, L::End::LeaderChanged, m.groupId);
+            DeferRelease(commander, L::End::LeaderChanged, Ctr(group->GetGUID()));
             continue;
         }
         // The hook fires before Group stores the new leader, so the flag is taken from the hook's guid, never from group->IsLeader().
@@ -910,7 +925,7 @@ void NoteGroupDisband(Group* group)
         if (sameGroup)
         {
             // Group::Disband fires this hook and then deletes the group: nothing may be released (or even looked up) from inside.
-            DeferRelease(commander, L::End::GroupChanged, m.groupId);
+            DeferRelease(commander, L::End::GroupChanged, Ctr(group->GetGUID()));
         }
     }
 }
@@ -979,15 +994,14 @@ bool IsCommandedBy(Player* commander, Player* bot)
         return false;
     State const& s = Get();
     auto const it = s.metas.find(commander->GetGUID());
-    if (it == s.metas.end() || !it->second.restored)
-        return false;
+    bool const stands = it != s.metas.end() && it->second.restored;
     // The record is only half the answer: h3's table must bind this very bot to this very commander too (review fix: a party member commanded by
-    // someone else, or a real player in the lead's party, answered true).
-    if (h3::CommanderGuid(bot->GetGUID()) != commander->GetGUID())
-        return false;
-    Player* lead = InWorld(it->second.lead);
+    // someone else, or a real player in the lead's party, answered true). The bot must still be a member of the lead's live party, and the binding
+    // must not have a group hook's release waiting for its tick (review fix: an order in that one-tick window reached a bot that had already left).
+    Player* lead = stands ? InWorld(it->second.lead) : nullptr;
     Group* group = lead ? lead->GetGroup() : nullptr;
-    return group && group->IsMember(bot->GetGUID());
+    return L::MayCommand(stands, HasPending(commander->GetGUID()), h3::CommanderGuid(bot->GetGUID()) == commander->GetGUID(),
+        group && group->IsMember(bot->GetGUID()));
 }
 
 bool IsInOwnBindingGroup(Player* commander, Player* bot)
@@ -1330,16 +1344,28 @@ bool ResolveBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGu
     members.clear();
     if (commander.IsEmpty())
         return false;
-    members = BoundTo(commander);
-    if (members.empty())
+    // A group hook recorded this binding's release and the tick has not run it yet: the binding is on its way out, so no order may
+    // use it (a leader change, a player joining and the lead leaving are all already true when the hook fires).
+    if (HasPending(commander))
+        return false;
+    std::vector<ObjectGuid> const bound = BoundTo(commander);
+    if (bound.empty())
         return false;
     State const& s = Get();
     auto const it = s.metas.find(commander);
-    if (it != s.metas.end() && it->second.restored && !it->second.lead.IsEmpty() && h3::CommanderGuid(it->second.lead) == commander)
+    bool const stands = it != s.metas.end() && it->second.restored;
+    if (stands && !it->second.lead.IsEmpty() && h3::CommanderGuid(it->second.lead) == commander)
         lead = it->second.lead;
     else
-        lead = members.front();
-    return true;
+        lead = bound.front();
+    // Only the bots still in the lead's live party: a follower that left (its removal hook may not have been recorded for this commander)
+    // is not ordered at once, and neither is a member bound elsewhere.
+    Player* leadPlayer = InWorld(lead);
+    Group* group = leadPlayer ? leadPlayer->GetGroup() : nullptr;
+    for (ObjectGuid bot : bound)
+        if (L::MayCommand(stands, false, h3::CommanderGuid(bot) == commander, group && group->IsMember(bot)))
+            members.push_back(bot);
+    return !members.empty();
 }
 
 std::vector<P::CardView> StandingCards()
