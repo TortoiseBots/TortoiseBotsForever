@@ -464,3 +464,44 @@ PREMERGE: PASS
 
 Re-run on the final docs-only tip (`55507b4`, same module sources): module ON and OFF `CMAKE_RC=0 MAKE_RC=0 TOTAL_SECONDS=1` each,
 `slice1-ON: PASS`, `slice1-OFF: PASS`, `PREMERGE: PASS` (5 commits over tbf/main), `RESULT: PASS kind=tb sha=55507b4 dirty=0`.
+
+## Round 3 (fix round 2): the placement-only combat path and the passive's exits
+
+The cold reviews' final round (`claude-cmd-m2` "Final", `codex-cmd-m2-r2`) are the source. Codex r2's one finding is the absence of live runtime
+evidence, and this round has no live server (the documented live checks below stay open); everything else is fixed here.
+
+**The high: every non-fall-back `come` took the placement's combat path.** The round-2 fix keyed the new combat handling on `!o.disengage`, so a run's
+lead walk (`run/TbRunOrders.cpp`), a run's walk to a task stand (`run/TbRunTasks.cpp`) and a plain `.tb order come` no longer ran `ai->Reset()` in a
+fight and lost `stay` from the combat state: a fighting tank kept its target and had no "return to stay position" to answer the pull. Fixed with
+`OrderSpec::placed`, set only by `place`'s `QueueCome`: `PlanCome(placed, disengage, inCombat)` (pure, `TbPlacePlan.h`) decides the reset, the
+disengage stops and the combat-state `stay`, and `Run` reads it. Every other `come` is back to tbf/main: `ai->Reset()` always, no combat-state change,
+no passive. Fall-back rows keep their own `disengage` path.
+
+**The medium: the fall back's `+passive` could outlive its order.** It now ends on arrival, when the bot has stopped short in a fight (walk ended, after
+a 1.5 s grace: a blocked or crowded slot), or after a 10 s cap (`DisengageEnds`), and every exit path releases it: a dropped row (`ReleaseRow`, which
+covers death, a change of commander/unbind, another map, a run taking the bot, a newer order), `.tb cmd place follow`, `resume`, a replaced hold, a
+cancelled/substituted fall back, the ending orders (`attack`/`pull`/`pullback`/`resume`), `follow`, and the commander's logout (`NoteLogout`, new
+`ReleasePlacePassive`). Deeper low findings:
+
+| Finding | Fix | Test |
+|---|---|---|
+| Codex r2 M: no live runtime evidence | not run in this round (the brief forbids a live run); the checks stay listed and open | — |
+| Claude low: a foreign bound bot refused the whole command | `CheckAccess` refuses the whole command only on the binding's lead; `PickBots` asks `CheckBotAccess` per bot and refuses that bot's row (`status=refused`, the check's `code=`) | wiring `test_access_on_every_entry` |
+| Claude low: a placed `come` typed mid-fight moves only after the fight | documented in TB-COMMANDS section 20 (placement's own `come` only; ranged may leave the slot during the fight) | — |
+| Claude low: `at:` is stricter than the slot rules (the commander must walk there) | documented in TB-COMMANDS section 20 | — |
+| Claude low: a `no-slot` fall-back bot whose nudges all fail still lands on the commander's spot when no rally is stored | documented as the residual in TB-COMMANDS section 20; the emergency `come` still fires (round-1 spec) | — |
+| Claude low: `TbPlace.cpp` is covered by source pins only | accepted (Hydrogen M6 in round 2); the host half is proved by the wiring mutations and the build | — |
+
+### Tests (each fails without its change)
+
+* `TestComePolicy` (`test_place_plan.cpp`): a run's walk and a plain `come` reset in combat with no passive and no combat-state change; a placed
+  `come` in a fight does not reset and keeps `stay` out of the combat state; out of combat it resets; a fall back stops the fight and holds passive.
+* `TestDisengageEnds`: arrival ends the hold; a bot stopped short in a fight ends it after the grace but not while still walking; the 10 s cap ends it
+  even while walking and out of combat.
+* Wiring (`test_place_wiring.py`): `PlanCome(o.placed, ...)` and `come.reset`/`come.keepCombatStayOut`/`come.passive`; `ReleasePlacePassive` in
+  `ReleaseRow`; `DisengageEnds(...)` in `Update`; the lead-only access check and the per-bot one. Mutation mode adds "a run's come takes the
+  placement's combat path" and "a dropped fall-back row keeps its passive" (10 of 10 caught).
+
+Fail-before: with `PlanCome` reverted to the round-2 rule, "a run's come takes the placement's combat path" is caught by the mutation pin and
+`TestComePolicy`'s run-walk case fails; with `DisengageEnds` reduced to `distance <= tolerance`, `TestDisengageEnds` fails; with the `ReleaseRow`
+release removed, "a dropped fall-back row keeps its passive" is caught.

@@ -703,6 +703,40 @@ static void TestCardHoldKeys()
     CHECK(held.hasRally && std::fabs(held.rally.y - 20.0f) < 1e-4f && held.rmap == 1 && held.rinst == 2);
 }
 
+static void TestComePolicy()
+{
+    // A run's walk, a rally and a plain `come` are unchanged: the engine's per-fight state is reset, nothing holds the bot passive, and the
+    // combat state keeps its `stay`, so the stay strategy's "return to stay position" still answers a pull.
+    P::ComePlan const runWalk = P::PlanCome(false, false, true);
+    CHECK(runWalk.reset && !runWalk.stopFight && !runWalk.passive && !runWalk.keepCombatStayOut);
+    P::ComePlan const plain = P::PlanCome(false, false, false);
+    CHECK(plain.reset && !plain.keepCombatStayOut);
+
+    // A placement in a fight keeps its target (no reset) and keeps `stay` out of the combat state; out of combat it resets as usual.
+    P::ComePlan const placedFight = P::PlanCome(true, false, true);
+    CHECK(!placedFight.reset && placedFight.keepCombatStayOut && !placedFight.stopFight);
+    P::ComePlan const placedIdle = P::PlanCome(true, false, false);
+    CHECK(placedIdle.reset && placedIdle.keepCombatStayOut);
+
+    // A fall back stops the fight and holds the bot passive; it is not a placement.
+    P::ComePlan const fallback = P::PlanCome(false, true, true);
+    CHECK(fallback.reset && fallback.stopFight && fallback.passive && !fallback.keepCombatStayOut);
+}
+
+static void TestDisengageEnds()
+{
+    // Arrival always ends the hold.
+    CHECK(P::DisengageEnds(P::kSlotToleranceYd - 0.1f, false, false, 0));
+    // A bot that stops short in a fight ends it after the grace; one still walking does not.
+    CHECK(P::DisengageEnds(10.0f, true, true, P::kDisengageStoppedShortMs));
+    CHECK(!P::DisengageEnds(10.0f, true, false, P::kDisengageStoppedShortMs));
+    CHECK(!P::DisengageEnds(10.0f, true, true, P::kDisengageStoppedShortMs - 1));
+    // The cap ends it even for a bot that never stops walking, and out of combat too.
+    CHECK(P::DisengageEnds(10.0f, true, false, P::kDisengageMaxMs));
+    CHECK(P::DisengageEnds(10.0f, false, true, P::kDisengageMaxMs));
+    CHECK(!P::DisengageEnds(10.0f, true, false, P::kDisengageMaxMs - 1));
+}
+
 int main()
 {
     TestCommandWords();
@@ -710,6 +744,8 @@ int main()
     TestPlaceRefusalsArePerBot();
     TestCommanderSpot();
     TestFallbackFront();
+    TestComePolicy();
+    TestDisengageEnds();
     TestHoldBookkeeping();
     TestClock();
     TestWalkBackKeepsTheRowsOrder();

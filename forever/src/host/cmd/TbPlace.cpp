@@ -201,15 +201,11 @@ bool ReadBinding(ObjectGuid commander, Binding& binding)
 }
 
 // The same control check `.tb cmd` makes (foreign bot, another player's party): the chat form and the deferred
-// minimap-ping completion run it too, so a whispered `place` cannot do what `.tb cmd place` would refuse.
+// minimap-ping completion run it too, so a whispered `place` cannot do what `.tb cmd place` would refuse. Only the binding's lead refuses the
+// whole command; a member owned by another commander or led by another player is refused on its own row (PickBots), as round 1 specified.
 bool CheckAccess(ChatHandler* handler, Binding const& binding, std::string& code, std::string& detail)
 {
-    if (!h3::CheckBotAccess(handler, binding.lead, code, detail))
-        return false;
-    for (ObjectGuid const& member : binding.bots)
-        if (!h3::CheckBotAccess(handler, member, code, detail))
-            return false;
-    return true;
+    return h3::CheckBotAccess(handler, binding.lead, code, detail);
 }
 
 // A point snapped to the floor within the search under `baseZ` (false when there is none, or the point is off the map).
@@ -404,7 +400,7 @@ bool ResolveAnchor(Player* commander, Binding const& binding, Command const& com
     return false;
 }
 
-bool QueueCome(Player* bot, float x, float y, float z, bool disengage, uint32& seq, std::string& code, std::string& detail)
+bool QueueCome(Player* bot, float x, float y, float z, bool placed, bool disengage, uint32& seq, std::string& code, std::string& detail)
 {
     h3::OrderSpec spec;
     spec.verb = "come";
@@ -412,6 +408,7 @@ bool QueueCome(Player* bot, float x, float y, float z, bool disengage, uint32& s
     spec.y = y;
     spec.z = z;
     spec.map = bot->GetMapId();
+    spec.placed = placed;
     spec.disengage = disengage;
     return h3::QueueOrder(bot, spec, code, detail, seq);
 }
@@ -437,6 +434,7 @@ bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> c
     std::string& code, std::string& detail)
 {
     std::vector<std::pair<Player*, BotInfo>> candidates;
+    std::vector<std::string> refusedNames;      // a named bot that was refused for its own reason, not a typo
     for (ObjectGuid guid : binding.bots)
     {
         Player* bot = ObjectAccessor::FindPlayer(guid);
@@ -448,11 +446,22 @@ bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> c
             picked.refused.push_back(std::move(rec));
             continue;
         }
+        std::string accessCode, accessDetail;
+        if (!h3::CheckBotAccess(commander, bot->GetGUID(), accessCode, accessDetail))
+        {
+            Rec rec("cmd");
+            rec.S("bot", bot->GetName()).S("verb", verb).S("status", "refused")
+                .S("code", accessCode).T("msg", accessDetail);
+            refusedNames.push_back(Lower(bot->GetName()));
+            picked.refused.push_back(std::move(rec));
+            continue;
+        }
         if (!cmd::IsCommandedBy(commander, bot))
         {
             Rec rec("cmd");
             rec.S("bot", bot->GetName()).S("verb", verb).S("status", "refused")
                 .S("code", "not-in-group").T("msg", "the bot does not answer to this commander any more (.tb master)");
+            refusedNames.push_back(Lower(bot->GetName()));
             picked.refused.push_back(std::move(rec));
             continue;
         }
@@ -462,7 +471,7 @@ bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> c
     {
         if (token.kind != WhoKind::Name)
             continue;
-        bool found = false;
+        bool found = std::find(refusedNames.begin(), refusedNames.end(), Lower(token.word)) != refusedNames.end();
         for (auto const& [bot, info] : candidates)
             if (Lower(bot->GetName()) == Lower(token.word))
             {
@@ -522,9 +531,10 @@ Probe WorldProbe(Player* commander, std::vector<Player*> const& bots, float base
 constexpr uint32 kUpdateMs = 1000;
 
 // Queues one `come` per planned bot and fills the hold rows; returns how many were queued. A planned refusal is already in the plan's count.
-// `disengage` is a fall back: the order stops the bot's swing, its cast and its pet's attack, and holds it passive until it reaches the spot.
+// `placed` marks a placement's own order (only its `come` keeps the combat-time behaviour); `disengage` is a fall back: the order stops the bot's
+// swing, its cast and its pet's attack, and holds it passive until it reaches the spot.
 uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& plan, Picked const& picked,
-    AnchorFacts const& anchor, bool disengage, std::vector<HoldRow>& rows, std::vector<GuidKey>& addressed, uint32& failed)
+    AnchorFacts const& anchor, bool placed, bool disengage, std::vector<HoldRow>& rows, std::vector<GuidKey>& addressed, uint32& failed)
 {
     uint32 const now = NowMs();
     for (Step const& step : plan.steps)
@@ -541,7 +551,7 @@ uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& pl
         }
         uint32 seq = 0;
         std::string code, detail;
-        if (!QueueCome(bot, step.pos.x, step.pos.y, step.z, disengage, seq, code, detail))
+        if (!QueueCome(bot, step.pos.x, step.pos.y, step.z, placed, disengage, seq, code, detail))
         {
             rec.S("status", "refused").S("code", code.empty() ? std::string("failed") : code).T("msg", detail);
             reply.Line(rec);
@@ -566,6 +576,7 @@ uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& pl
         row.seq = seq;
         row.rank = picked.info[step.bot].rank;
         row.walkMs = now;
+        row.placed = placed;
         row.disengage = disengage;
         rows.push_back(row);
     }
@@ -588,15 +599,19 @@ void ReleaseRow(HoldRow const& row, Release how)
         return;      // nothing to release
     if (how == Release::Follow)
     {
-        // A newer order (a higher number than the row's `come`) owns the bot now: its order decides, so this release sends nothing.
-        if (NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))
-            return;
-        uint32 seq = 0;
-        std::string code, detail;
-        QueueFollow(bot, seq, code, detail);
+        // A newer order (a higher number than the row's `come`) owns the bot now: its order decides, so this release sends nothing
+        // (the emergency passive below is still dropped: it never outlives the row).
+        if (!NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))
+        {
+            uint32 seq = 0;
+            std::string code, detail;
+            QueueFollow(bot, seq, code, detail);
+        }
     }
     else
         h3::ReleasePlaceStay(bot, row.seq);
+    if (row.disengage)
+        h3::ReleasePlacePassive(bot);      // the emergency hold never outlives its row (cancel, death, logout, unbind)
 }
 
 // Every dropped row is released. `commander` may be null (the commander left): then only the placement's own stay is cleared.
@@ -674,7 +689,7 @@ bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Bi
         reply.Line(rec);
     std::vector<HoldRow> rows;
     std::vector<GuidKey> addressed;
-    uint32 const placed = ApplyPlan(reply, "place", plan, picked, anchor, false, rows, addressed, failed);
+    uint32 const placed = ApplyPlan(reply, "place", plan, picked, anchor, true, false, rows, addressed, failed);
     refused += failed;
     std::vector<HoldRow> const dropped = StorePlace(Memory(), commander->GetGUID().GetCounter(), rows, addressed, placed > 0);
     ReleaseDropped(commander->GetGUID(), dropped);
@@ -724,10 +739,13 @@ bool RunPlaceFollow(ChatHandler* handler, h3::Words const& args, Player* command
         freed.push_back(KeyOf(bot->GetGUID()));
         ++released;
     }
-    DropRows(Memory(), commander->GetGUID().GetCounter(), [&](HoldRow const& row)
+    for (HoldRow const& row : DropRows(Memory(), commander->GetGUID().GetCounter(), [&](HoldRow const& row)
     {
         return std::any_of(freed.begin(), freed.end(), [&](GuidKey const& key) { return key == row.bot; });
-    });
+    }))
+        if (row.disengage)
+            if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
+                h3::ReleasePlacePassive(bot);
     NoteOrder(binding, "place follow", "released " + std::to_string(released));
 
     Player* lead = ObjectAccessor::FindPlayer(binding.lead);
@@ -836,7 +854,7 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
         reply.Line(rec);
     std::vector<HoldRow> rows;
     std::vector<GuidKey> addressed;
-    uint32 const placed = ApplyPlan(reply, "fallback", plan, picked, facts, true, rows, addressed, failed);
+    uint32 const placed = ApplyPlan(reply, "fallback", plan, picked, facts, false, true, rows, addressed, failed);
     refused += failed;
     std::vector<HoldRow> const dropped = StoreFallback(Memory(), commander->GetGUID().GetCounter(), rows);
     ReleaseDropped(commander->GetGUID(), dropped);
@@ -965,10 +983,13 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
         ++released;
     }
     // A released row is done; a stale one is dropped and only its placement stay is cleared.
-    DropRows(Memory(), key, [&](HoldRow const& row)
+    for (HoldRow const& row : DropRows(Memory(), key, [&](HoldRow const& row)
     {
         return std::any_of(freed.begin(), freed.end(), [&](GuidKey const& guid) { return guid == row.bot; });
-    });
+    }))
+        if (row.disengage)
+            if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
+                h3::ReleasePlacePassive(bot);
     std::vector<HoldRow> const dropped = DropRows(Memory(), key, [&](HoldRow const& row)
     {
         return std::any_of(stale.begin(), stale.end(), [&](GuidKey const& guid) { return guid == row.bot; });
@@ -1087,7 +1108,14 @@ void NoteLogout(Player* player)
 {
     if (!player)
         return;
-    Forget(Memory(), player->GetGUID().GetCounter());
+    uint32 const key = player->GetGUID().GetCounter();
+    auto const hold = Memory().holds.find(key);
+    if (hold != Memory().holds.end())
+        for (HoldRow const& row : hold->second.rows)
+            if (row.disengage)
+                if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
+                    h3::ReleasePlacePassive(bot);
+    Forget(Memory(), key);
 }
 
 bool IsPlaceText(std::string const& text)
@@ -1147,16 +1175,26 @@ void NoteOrdered(ObjectGuid commander, std::string const& verb)
     auto it = Memory().holds.find(commander.GetCounter());
     if (it == Memory().holds.end())
         return;
-    // `follow` releases every hold (its own SetMovementStrategy("follow") already drops the stay and the passive hold); the orders
-    // that end a fall back must clear the emergency movement first, or the bots stay anchored on `stay`/`passive` while the new
-    // order expects them to move.
+    // `follow` releases every hold (its own SetMovementStrategy("follow") drops the stay; the emergency passive is released here, so a
+    // fall back cannot leave a bot passive behind the new order); the orders that end a fall back must clear the emergency movement
+    // first, or the bots stay anchored on `stay`/`passive` while the new order expects them to move.
     if (verb == "follow")
+    {
+        for (HoldRow const& row : it->second.rows)
+            if (row.disengage)
+                if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
+                    h3::ReleasePlacePassive(bot);
         Memory().holds.erase(it);
+    }
     else if (it->second.fallback && (verb == "attack" || verb == "pull" || verb == "pullback" || verb == "resume"))
     {
         for (HoldRow const& row : it->second.rows)
             if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
+            {
                 h3::ReleasePlaceHold(bot, row.x, row.y, row.z);
+                if (row.disengage)
+                    h3::ReleasePlacePassive(bot);
+            }
         Memory().holds.erase(it);
     }
 }
@@ -1230,11 +1268,13 @@ void Update()
             }
             float const dx = bot->GetPositionX() - row.x, dy = bot->GetPositionY() - row.y;
             float const distance = std::sqrt(dx * dx + dy * dy);
-            if (row.disengage && distance <= kSlotToleranceYd)
+            if (row.disengage && DisengageEnds(distance, bot->IsInCombat(), bot->movespline->Finalized(), now - row.walkMs))
             {
-                // The fall back has landed: the emergency passivity ends, the bot fights what follows it (and still returns to
-                // the spot after the fight through the non-combat stay).
-                if (h3::ReleasePlaceDisengage(bot, row.seq))
+                // The fall back has landed, or the bot stopped short in a fight (a blocked spot), or the walk outlived its cap: the
+                // emergency passivity ends, the bot fights what follows it (and still returns to the spot after the fight). A newer order
+                // may own the bot by now (its number no longer matches), so the passive is released either way; only the matching `come`
+                // still owns the combat-state stay.
+                if (h3::ReleasePlaceDisengage(bot, row.seq) || h3::ReleasePlacePassive(bot))
                     row.disengage = false;
             }
             bool const idle = !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(true, false, true) && bot->movespline->Finalized();
@@ -1259,7 +1299,7 @@ void Update()
                 {
                     uint32 seq = 0;
                     std::string code, detail;
-                    if (QueueCome(bot, row.x, row.y, row.z, row.disengage, seq, code, detail))
+                    if (QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, seq, code, detail))
                         AfterWalkBack(row, seq, now);
                 }
             }

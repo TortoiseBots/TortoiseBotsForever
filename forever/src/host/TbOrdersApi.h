@@ -32,6 +32,7 @@ struct OrderSpec
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (0 = not recorded); two copies of a dungeon share the map id
     bool fromRun = false;
     bool disengage = false;     // come: a fall back. Stops the swing, the cast and the pet's attack, and holds the bot passive on the way.
+    bool placed = false;        // come: a placement's own order (`.tb cmd place`). Only this one keeps the combat-time behaviour: no Reset mid-fight and no `stay` in the combat state.
 };
 
 // Everything the queue could refuse later, asked now and changing nothing: engine present, the legacy actions the verb needs registered, queue not full,
@@ -56,6 +57,10 @@ bool ReleasePlaceStay(Player* bot, uint32 seq);
 // Issue #15: a fall back's `come` holds the bot passive so it stops fighting on the way. Releases that passivity (and the combat-state stay) once
 // the bot reaches its fall-back spot, but only while the fall-back order (by `seq`) is still its last one. Safe with no engine.
 bool ReleasePlaceDisengage(Player* bot, uint32 seq);
+
+// Issue #15: drops the emergency `passive` in all three states, whatever order owns the bot now: a fall back must not leave a bot unable to attack, heal
+// or follow after its row is dropped (a cancelled fall back, death, logout, unbind). Clears no stay and queues nothing. Safe with no engine.
+bool ReleasePlacePassive(Player* bot);
 
 // Issue #15: an `attack`/`pull`/`pullback`/`resume` ended a fall back. Drops the emergency `passive` and `stay` ONLY while the stay position still
 // is the row's spot (the placement's own), so a movement order that wrote its own stay is never touched. Never queues an order. Safe with no engine.

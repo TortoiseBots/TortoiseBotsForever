@@ -77,6 +77,7 @@ class Wiring(unittest.TestCase):
                      "TestFallbackFront", "TestHoldBookkeeping", "TestClock", "TestLedgeSlotIsRefused",
                      "TestLiquidSlotIsNudged", "TestNudgeGoesInward", "TestPathVerdicts", "TestTankExcluded",
                      "TestFallbackRefusedStillDisengages", "TestFallbackCommanderValidated",
+                     "TestComePolicy", "TestDisengageEnds",
                      "TestRallyAndFallbackWords", "TestRallyDecision", "TestStoredRallyFilter",
                      "TestTargetNudgeGuard", "TestCardHoldKeys"):
             self.assertIn(f"static void {name}()", behaviour)
@@ -145,7 +146,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('ai->HasStrategy("stay"', host)
         # The walk back keeps its order number (ReleasePlaceStay matches it), and a dropped row's follow yields to a newer order.
         self.assertIn("AfterWalkBack(row, seq, now)", host)
-        self.assertRegex(host, r"if \(NewerOrderOwns\(h3::LastOrder\(bot->GetGUID\(\)\)\.seq, row\.seq\)\)\s*return;")
+        self.assertIn("if (!NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))", host)
         # A run owns its members: a hold never walks them (its `come` would read as an outside order).
         self.assertIn("bool InRun(Player* bot)", host)
         self.assertIn("if (InRun(bot))", host)
@@ -155,13 +156,24 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("Reachable(", host)
         self.assertIn("WalkGiveUp(row.walkFails)", host)
         self.assertIn("failed walk-backs (%s)", host)
-        # A fall back's passive hold ends when the bot reaches the spot; an attack/pull that ends the hold clears its stay/passive.
+        # A fall back's passive hold ends at its spot, when the bot stops short in a fight, or at its cap; an attack/pull that ends the
+        # hold clears its stay/passive, and a dropped row releases the passive on every exit path (cancel, death, logout, unbind).
         self.assertIn("ReleasePlaceDisengage(bot, row.seq)", host)
         self.assertIn("ReleasePlaceHold(bot, row.x, row.y, row.z)", host)
-        self.assertIn("if (o.disengage)", strip_comments(self.orders))
-        self.assertIn("bot->AttackStop();", strip_comments(self.orders))
-        self.assertIn("bot->InterruptNonMeleeSpells(false);", strip_comments(self.orders))
-        self.assertIn('ChangeStrategy("+passive"', strip_comments(self.orders))
+        self.assertIn("ReleasePlacePassive(bot)", host)
+        self.assertIn("DisengageEnds(distance, bot->IsInCombat(), bot->movespline->Finalized(), now - row.walkMs)", host)
+        self.assertIn("if (row.disengage)", host)
+        # Only a placement's own `come` takes the combat-time behaviour; a run's walk, a rally and a plain come reset as on tbf/main.
+        orders = strip_comments(self.orders)
+        self.assertIn("PlanCome(o.placed, o.disengage, bot->IsInCombat())", orders)
+        self.assertIn("if (come.reset)", orders)
+        self.assertIn("if (come.keepCombatStayOut)", orders)
+        self.assertIn("if (come.passive)", orders)
+        self.assertIn("bool placed = false;", strip_comments(self.orders_api))
+        self.assertNotIn("else if (!bot->IsInCombat())", orders)
+        self.assertIn("bot->AttackStop();", orders)
+        self.assertIn("bot->InterruptNonMeleeSpells(false);", orders)
+        self.assertIn('ChangeStrategy("+passive"', orders)
         # Every terminal row releases the bot (follow while ours; only the placement's stay once it changed commander).
         self.assertIn("ReleaseRow(row, ReleaseOn(end, ours))", host)
         self.assertIn("h3::ReleasePlaceStay(bot, row.seq)", host)
@@ -325,8 +337,10 @@ class Wiring(unittest.TestCase):
     def test_access_on_every_entry(self):
         host = strip_comments(self.place)
         self.assertIn("bool CheckAccess(ChatHandler* handler, Binding const& binding", host)
+        # Only the lead refuses the whole command; a foreign member is a refused row (PickBots asks the same check per bot).
         self.assertIn("h3::CheckBotAccess(handler, binding.lead", host)
-        self.assertIn("for (ObjectGuid const& member : binding.bots)", host)
+        self.assertNotIn("for (ObjectGuid const& member : binding.bots)", host)
+        self.assertIn("h3::CheckBotAccess(commander, bot->GetGUID()", host)
         # The chat form and the deferred ping run the same check; party chat must hold the bots it would order.
         self.assertIn("CheckAccess(handler, binding, code, detail)", host)
         self.assertIn("group->IsMember(lead)", host)
@@ -353,8 +367,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("if (!JudgeSlot(commander, commanderZ, step.bot, probe, commanderCode, commanderPointZ))", plan)
         self.assertIn("rules.guardHalf = anchor.targetHalf;", plan)
         self.assertIn("if (std::sqrt(gx * gx + gy * gy) < rules.guardHalf)", plan)
-        self.assertIn("ApplyPlan(reply, \"fallback\", plan, picked, facts, true,", host)
-        self.assertIn("ApplyPlan(reply, \"place\", plan, picked, anchor, false,", host)
+        self.assertIn("ApplyPlan(reply, \"fallback\", plan, picked, facts, false, true,", host)
+        self.assertIn("ApplyPlan(reply, \"place\", plan, picked, anchor, true, false,", host)
 
     def test_chat_form(self):
         host = strip_comments(self.place)
@@ -391,7 +405,7 @@ def walk_back_seq_pin(src):
 
 
 def follow_guard_pin(src):
-    return re.search(r"if \(NewerOrderOwns\(h3::LastOrder\(bot->GetGUID\(\)\)\.seq, row\.seq\)\)\s*return;", strip_comments(src)) is not None
+    return re.search(r"if \(!NewerOrderOwns\(h3::LastOrder\(bot->GetGUID\(\)\)\.seq, row\.seq\)\)", strip_comments(src)) is not None
 
 
 def liquid_pin(src):
@@ -415,6 +429,17 @@ def card_pin(src):
     return "place::ViewFor(" in c and "place::CardHoldKeys(" in c
 
 
+def placed_come_pin(src):
+    c = strip_comments(src)
+    return "PlanCome(o.placed," in c and "come.keepCombatStayOut" in c and "come.reset" in c
+
+
+def dropped_passive_pin(src):
+    c = strip_comments(src)
+    body = re.search(r"void ReleaseRow\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    return body is not None and "ReleasePlacePassive(bot);" in body.group(1)
+
+
 MUTANTS = [
     # (name, file, original text, mutant text, pin)
     ("place verbs fall through to the judge", CMD / "TbCmdOrders.cpp",
@@ -424,7 +449,7 @@ MUTANTS = [
     ("walk back leaves the row's order number stale", CMD / "TbPlacePlan.h",
      "    row.seq = seq;", "", walk_back_seq_pin),
     ("dropped row follows past a newer order", CMD / "TbPlace.cpp",
-     "if (NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))", "if (false)", follow_guard_pin),
+     "if (!NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))", "if (false)", follow_guard_pin),
     ("the liquid stand rule is never asked", CMD / "TbPlace.cpp",
      "probe.liquid = [map](Vec2 const& point, float z)\n    {\n        return !map || run::liquid::PointRefusedOnMap(map, point.x, point.y, z);\n    };",
      "probe.liquid = [](Vec2 const&, float) { return false; };", liquid_pin),
@@ -434,6 +459,11 @@ MUTANTS = [
      "facts.playerFront = FrontFromOrientation(ori);", "facts.playerFront = { std::sin(ori), std::cos(ori) };", facing_pin),
     ("a refused rally still creates the entry", CMD / "TbPlace.cpp",
      "Memory().rallies[key] = decision.value;", "RallyState& rally = Memory().rallies[key]; rally.set = true;", rally_pin),
+    ("a run's come takes the placement's combat path", SRC / "host" / "TbOrders.cpp",
+     "PlanCome(o.placed, o.disengage, bot->IsInCombat())", "PlanCome(true, o.disengage, bot->IsInCombat())", placed_come_pin),
+    ("a dropped fall-back row keeps its passive", CMD / "TbPlace.cpp",
+     "    if (row.disengage)\n        h3::ReleasePlacePassive(bot);      // the emergency hold never outlives its row (cancel, death, logout, unbind)",
+     "", dropped_passive_pin),
 ]
 
 

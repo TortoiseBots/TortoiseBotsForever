@@ -888,7 +888,45 @@ struct HoldRow
     uint32_t walkMs = 0;    // when the walk back was last asked for
     uint32_t walkFails = 0; // failed reachability checks since the last walk back
     bool disengage = false; // a fall back row: passive until the bot reaches the spot
+    bool placed = false;    // a placement row: its `come` keeps the combat-time behaviour (no Reset, no combat `stay`)
 };
+
+// A `come` order's effects, decided by its kind and the bot's combat state. Every order that is not a placement behaves as it always has: the engine's
+// per-fight state is reset before the walk. Only a placement (`.tb cmd place`) keeps its target in a fight and keeps `stay` out of the combat state, so
+// reach/LOS micro-movement still works; a fall back additionally stops the swing/cast/pet attack and holds the bot passive on the way.
+struct ComePlan
+{
+    bool stopFight = false;         // AttackStop + InterruptNonMeleeSpells + the pet's AttackStop, before the reset
+    bool reset = true;              // the engine rebuilds its per-fight state
+    bool passive = false;           // held out of the fight on the way (a fall back)
+    bool keepCombatStayOut = false; // `stay` is dropped from the combat state (a placement)
+};
+
+inline ComePlan PlanCome(bool placed, bool disengage, bool inCombat)
+{
+    ComePlan out;
+    out.stopFight = disengage;
+    out.passive = disengage;
+    // A run's walk, a rally and a plain `come` reset in combat exactly as before: the stay strategy's "return to stay position" must answer the pull.
+    out.reset = !placed || !inCombat;
+    out.keepCombatStayOut = placed && !disengage;
+    return out;
+}
+
+// The fall-back passivity's two ends besides the row being dropped: the bot is at its spot, or it has stopped short. A bot that is in a fight and no longer
+// walking has stopped short (a blocked or crowded spot): after a short grace it fights again. The cap is the backstop for a bot that never stops moving:
+// the emergency hold must never outlive the walk.
+constexpr uint32_t kDisengageStoppedShortMs = 1500;
+constexpr uint32_t kDisengageMaxMs = 10000;
+
+inline bool DisengageEnds(float distance, bool inCombat, bool walkEnded, uint32_t elapsedMs)
+{
+    if (distance <= kSlotToleranceYd)
+        return true;
+    if (inCombat && walkEnded && elapsedMs >= kDisengageStoppedShortMs)
+        return true;
+    return elapsedMs >= kDisengageMaxMs;
+}
 
 // The walk back queued a `come` with a new order number: the row names it, so the stay it leaves can be cleared later
 // (h3::ReleasePlaceStay matches the row's seq against the bot's last order).
