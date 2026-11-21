@@ -11,6 +11,7 @@
 #include "TbBotSession.h"
 #include "host/TbH3.h"
 #include "host/TbCc.h"
+#include "host/TbThrownPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -329,9 +330,15 @@ void NoteThrown(Brain* brain, uint32 jumpUntilMs, bool start)
         pai->InterruptSpell(false, "knockback");
         pai->ResetJumpDestination();
     }
-    // A re-timed flight may extend the wait; a later report never shortens it.
-    if (int32(jumpUntilMs - pai->GetJumpTime()) > 0)
+    // A re-timed flight may extend the wait; a later report never shortens it. Zero means no jump time is set, and a
+    // plain stamp compare would wrap (non-advancing for 24.8 days of uptime): kb::RaisesDeadline answers both.
+    if (kb::RaisesDeadline(pai->GetJumpTime(), jumpUntilMs))
         pai->SetJumpTime(jumpUntilMs);
+}
+
+bool InFlight(Brain* brain)
+{
+    return Usable(brain) && brain->ai->IsJumping();
 }
 
 void ReapplyStrategies(Brain* brain, bool free)
@@ -350,7 +357,8 @@ void BindMaster(Brain* brain, Player* master)
     // The engine's own adoption path ("remove bot masters not in our group", PlayerbotAI.cpp): a full reset purges the travel and grind
     // targets and stops the path the free kit had started, so the bot is the commanded one from this tick on, not the one it was.
     brain->ai->Reset(true);
-    brain->ai->StopMoving();
+    if (!brain->ai->IsJumping())     // a flight in the air is not cut by a rebind: it lands where it was thrown
+        brain->ai->StopMoving();
     ReapplyStrategies(brain, false);
 }
 
@@ -511,6 +519,7 @@ void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
 void NoteThrown(Brain*, uint32, bool) {}
+bool InFlight(Brain*) { return false; }
 std::string InjectCastResult(Player*, uint32, uint32, bool) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
 std::vector<std::string> Describe(Brain const*) { return { "engine: not built with the slice" }; }
 }
