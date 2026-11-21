@@ -176,6 +176,7 @@ int main()
         v = 7;
         CHECK(!ai::chatlink::ParseUnsigned("4294967296", v) && v == 7);
         CHECK(!ai::chatlink::ParseUnsigned("99999999999", v));
+        CHECK(!ai::chatlink::ParseUnsigned("1234567890123456789012345", v) && v == 7);   // 25 digits: the cancel-by-id chat case
         CHECK(!ai::chatlink::ParseUnsigned(std::string(600, '9'), v));
         CHECK(!ai::chatlink::ParseUnsigned("", v));
         CHECK(!ai::chatlink::ParseUnsigned("12a", v));
