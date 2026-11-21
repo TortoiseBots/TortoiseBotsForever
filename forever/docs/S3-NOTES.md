@@ -92,6 +92,9 @@ Fix round (this head):
 * wiring (`python3 -m unittest forever/tools/test_kb_wiring.py`): `Ran 7 tests in 0.008s` / `OK`; `python3 forever/tools/test_kb_wiring.py --mutate` -> `all 8 mutations caught` (rc 1)
 * Turtle build: NOT run. PR #99 is not on `tbf/main` (`5f1ac1dae` is the tip; the breaking `0d27298a9` is still the file's last change), so the build would still be red at the known main break. This round changes no Turtle code.
 * No live run (none was scheduled for this round).
+* Docs-side (`bash tools/verify_all.sh`, the repo rule for doc changes): OKF, command docs, migration guard, module surface, Eluna guards
+  and action/trigger wiring (`queued=1890 creators=2926 live-missing=0`) passed; the run was cut by the wrapper's 900 s timeout (rc 124)
+  inside the repo unit-test discovery, which does not read `forever/tools`.
 
 
 ## 5. Live checks (not run)
