@@ -52,4 +52,69 @@ Two kinds of cross-branch gaps only the merged tree shows; both are fixed on top
 
 ## Gates
 
-Filled below from the final tree (core d02645dd21, zero core changes).
+Filled below from the final tree (core d02645dd21, zero core changes). Builds are judged by `CMAKE_RC=0` / `MAKE_RC=0`; the module builds go through the slot lock of `~/forever-build/slot-sync-build.sh`.
+
+Census, as the slices' notes run it (`FOREVER_CORE=~/ForeverCore-d02645dd`, core d02645dd21):
+
+| List | Result |
+|---|---|
+| `forever/SLICE-CH.txt` (slot 8) | `files 299  compile clean 299  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s8-SLICE-CH-20261121T081639Z-2745512`) |
+| `forever/SLICE-SD.txt` (slot 5) | `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s5-SLICE-SD-20261121T082234Z-2796517`) |
+| `forever/SLICE-KB.txt` (slot 6) | pending |
+| `forever/SLICE-W0.txt` (slot 7) | pending |
+
+Local checks on the final tree:
+
+| Check | Result |
+|---|---|
+| `python3 forever/tools/slice_gen_context.py --check` | `SliceAiObjectContext.cpp is up to date` (rc 0) |
+| `python3 forever/tools/slice_registry_check.py --quiet` | `(a)=0`, `(b)=296 keys to register or stub later` (the S1-R2 count; rc 0) |
+| `python3 -m unittest discover -s forever/tools -p 'test_*.py'` | `Ran 276 tests in 65.246s`, `OK (skipped=9)` |
+| `python3 tools/test_forever_no_direct_queries.py` | `Ran 5 tests`, `OK` |
+| `python3 tools/verify_okf.py` | `OKF verification PASSED (60 nodes validated, graph edges consistent)` |
+| `git diff --check` | clean |
+
+Slice unit tests (pure C++, run on the merged tree):
+
+| Test | Result |
+|---|---|
+| `test_chat_link` (`g++ -std=c++17 -Wall -Wextra -I.`) | `RESULT: PASS (test_chat_link)` |
+| `test_chat_in` (same flags) | `RESULT: PASS (test_chat_in)` |
+| `test_spell_delay` (`g++ -std=c++20 -I forever/src`) | `RESULT: PASS: 16 checks, 0 failed` |
+| `test_thrown` (`g++ -std=c++17 -O1 -Wall -Wextra -I.`) | `57 checks, 0 failed` |
+| `test_place_pure` (`g++ -std=c++17 -O1 -Wall -Wextra -Werror -I.`) | `all 1508 checks passed` |
+| `test_place_plan` | `all 122 checks passed` |
+| `test_pool_composition_policy` | `RESULT: PASS (2079 checks)` |
+| `test_pool_registry_policy` | `RESULT: PASS (85 checks)` |
+| `test_pool_schedule_policy` | `RESULT: PASS (3834 checks)` |
+| `test_run_orders` | `RESULT: PASS (276 checks)` |
+| `test_run_liquid` | `RESULT: PASS (test_run_liquid)` |
+| `test_run_wc` | `test_run_wc: 727 checks, 0 failed (plan: 302 steps, 31 legs, 193 unit rows)` |
+| `test_run_facts` (Ragefire Chasm rows) | `RESULT: PASS` |
+| `test_tb_self_target` | `test_tb_self_target: 143 checks, 0 failed` |
+| `test_wc_plan_rows.py` | `test_wc_plan_rows: 3507 checks, 0 failed` |
+
+Slice wiring tests:
+
+| Test | Result |
+|---|---|
+| `test_cl_wiring` | `Ran 4 tests`, `OK` |
+| `test_chat_in_wiring` | `Ran 2 tests`, `OK` |
+| `test_sd_wiring` | `Ran 2 tests`, `OK` |
+| `test_kb_wiring` | `Ran 7 tests`, `OK` |
+| `test_place_wiring` | `Ran 11 tests`, `OK` |
+| `test_removeitem_wiring` | `Ran 2 tests`, `OK` |
+| `test_weightscales_sql` | `Ran 2 tests`, `OK` |
+| `test_wl0_wiring` (runs `pool_registry_check`) | `Ran 37 tests in 13.226s`, `OK (skipped=3)` |
+
+Builds:
+
+| Gate | Result |
+|---|---|
+| Module ON, `slot-sync-build.sh <slot> tortoisebots -DTORTOISEBOTS_SLICE1=ON` | pending |
+| Module OFF, `slot-sync-build.sh <slot> tortoisebots` | pending |
+| Full `worldserver` link, `slot-sync-build.sh <slot> worldserver -DTORTOISEBOTS_SLICE1=ON` | pending |
+| `bash tools/verify_all.sh` | pending |
+| Turtle `vm-build ~/wt-integ9 --wait` | pending |
+| Turtle `vm-test tb ~/wt-integ9` RESULT line | pending |
+
