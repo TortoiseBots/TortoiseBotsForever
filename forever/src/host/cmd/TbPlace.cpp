@@ -31,7 +31,6 @@
 #include "GameTime.h"
 #include "GridDefines.h"
 #include "Group.h"
-#include "Log.h"
 #include "Map.h"
 #include "MoveSpline.h"
 #include "ObjectAccessor.h"
@@ -994,7 +993,7 @@ void Update()
             h3::Fail(&handler, it->second.args, "cmd", "timeout",
                 "no minimap ping within " + std::to_string(kCursorWaitSeconds) + " s: nothing was moved");
         }
-        TC_LOG_INFO("tortoisebots", "TortoiseBots place: the cursor request timed out after %d s", kCursorWaitSeconds);
+        sLog.outString("TortoiseBots place: the cursor request timed out after %d s", kCursorWaitSeconds);
         it = Pendings().erase(it);
     }
 
