@@ -94,11 +94,15 @@ void Forget(ObjectGuid guid)
     Records().erase(guid);
 }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 void AppendThrownState(h3::Rec& rec, Player* bot)
 {
     Record const& record = Records()[bot->GetGUID()];
     rec.N("thrown", record.thrown).N("falldmg", record.falldmg).F("runrate", bot->GetSpeedRate(MOVE_RUN), 2);
 }
+#else   // TbH3.cpp (Rec's writers) is not built without the engine, and only the engine's `.tb state` calls this
+void AppendThrownState(h3::Rec&, Player*) {}
+#endif
 
 bool HandleKnock(ChatHandler* handler, std::string name, float speedXY, float speedZ)
 {

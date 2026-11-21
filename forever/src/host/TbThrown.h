@@ -9,6 +9,8 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 
+#include <string>
+
 class ChatHandler;
 class Player;
 
