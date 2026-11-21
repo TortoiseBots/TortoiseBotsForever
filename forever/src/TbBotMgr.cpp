@@ -202,7 +202,7 @@ void BotMgr::LoadConfig()
     }
 }
 
-std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free)
+std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free, bool pool)
 {
     if (!_enabled)
         return "TortoiseBots.Enable is 0";
@@ -212,6 +212,8 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
         return "that bot is already logged in or loading";
     if (free && !master.IsEmpty())
         return "a free bot has no master";
+    if (pool && !free)
+        return "a pool bot is a free bot";
     if (ObjectAccessor::FindConnectedPlayer(characterGuid))
         return "that character is already in the world";
 
@@ -233,6 +235,7 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     });
     bot.master = master;
     bot.free = free;
+    bot.pool = pool;
     bot.wantParty = !master.IsEmpty();
     // A free bot always runs the engine: there is no spike behaviour that grinds, rests and corpse-runs.
     bot.useEngine = _engineByDefault || free;
