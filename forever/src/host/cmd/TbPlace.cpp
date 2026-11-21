@@ -26,6 +26,7 @@
 #include "host/TbOrdersApi.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunLiquid.h"
 #include "host/cmd/TbPlacePlan.h"
 #include "host/cmd/TbPlacePure.h"
 
@@ -149,6 +150,42 @@ bool Reachable(Player* bot, float x, float y, float z)
     return std::sqrt(ex * ex + ey * ey + ez * ez) <= kPathReachYd;
 }
 
+// A placement's path verdict: the same PathGenerator, then the run's own move rule per leg (a bot that stands in water may walk out; a path that
+// enters it, or ends wet, is refused) and the detour rule. The length is the path's own sum, the straight line the bot's run to the slot.
+PathVerdict VerdictFor(Player* bot, Vec2 const& point, float z)
+{
+    float const dx = bot->GetPositionX() - point.x, dy = bot->GetPositionY() - point.y, dz = bot->GetPositionZ() - z;
+    if (dx * dx + dy * dy < 1.0f && std::fabs(dz) < 2.0f)
+        return PathVerdict::Ok;
+    PathFinder path(bot);
+    PathCalculateCompat(path, G3D::Vector3(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()), G3D::Vector3(point.x, point.y, z), false);
+    if (PathTypeCompat(path) & PATHFIND_NOPATH)
+        return PathVerdict::NoPath;
+    Movement::PointsArray const& points = PathPointsCompat(path);
+    if (points.size() < 2)
+        return PathVerdict::NoPath;
+    G3D::Vector3 const end = PathActualEndCompat(path);
+    float const ex = end.x - point.x, ey = end.y - point.y, ez = end.z - z;
+    if (std::sqrt(ex * ex + ey * ey + ez * ez) > kPathReachYd)
+        return PathVerdict::NoPath;
+    Map* map = bot->FindMap();
+    if (map)
+        for (size_t i = 1; i < points.size(); ++i)
+            if (run::liquid::SegmentPrefixRefusedOnMap(map, points[i - 1].x, points[i - 1].y, points[i - 1].z,
+                    points[i].x, points[i].y, points[i].z))
+                return PathVerdict::LiquidPath;
+    float length = 0.0f;
+    for (size_t i = 1; i < points.size(); ++i)
+    {
+        float const lx = points[i].x - points[i - 1].x, ly = points[i].y - points[i - 1].y, lz = points[i].z - points[i - 1].z;
+        length += std::sqrt(lx * lx + ly * ly + lz * lz);
+    }
+    float const sx = point.x - bot->GetPositionX(), sy = point.y - bot->GetPositionY();
+    if (IsDetour(length, std::sqrt(sx * sx + sy * sy)))
+        return PathVerdict::Detour;
+    return PathVerdict::Ok;
+}
+
 // A bot a dungeon run drives: the run's leader or one of the members it bound. `.tb run` owns their movement, so a place hold never walks them (its `come`
 // would read as an outside order and pause the run).
 bool InRun(Player* bot)
@@ -181,8 +218,40 @@ bool ReadBinding(ObjectGuid commander, Binding& binding)
     return true;
 }
 
-// Reads the anchor of a shape from the commander's world: the four points the pure FrameFor needs, plus the map, the instance and the floor to search from.
-bool ResolveAnchor(Player* commander, Anchor kind, bool haveCursor, Vec2 cursor, AnchorFacts& facts, std::string& code, std::string& detail)
+// A point snapped to the floor within the search under `baseZ` (false when there is none, or the point is off the map).
+bool SnapFloor(Player* commander, Vec2 const& point, float baseZ, float& z)
+{
+    if (!Trinity::IsValidMapCoord(point.x, point.y))
+        return false;
+    Map* map = commander->FindMap();
+    z = GetHeightCompat(map, point.x, point.y, baseZ, true, kGroundSearchYd);
+    return z > INVALID_HEIGHT;
+}
+
+// The anchor tank: the first tank in rank order among every bound bot that is alive, in the world, on the commander's map and instance and still
+// answers to it. Not only the selected bots: `place circle tank tanks` still rings the commander's tank.
+Player* FindAnchorTank(Player* commander, Binding const& binding, uint32 map, uint32 instance)
+{
+    Player* best = nullptr;
+    for (ObjectGuid guid : binding.bots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(guid);
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+            continue;
+        if (bot->GetMapId() != map || bot->GetInstanceId() != instance)
+            continue;
+        if (!cmd::IsCommandedBy(commander, bot) || RankOf(bot) != Rank::Tank)
+            continue;
+        if (!best || RankBefore(Rank::Tank, bot->GetName(), Rank::Tank, best->GetName()))
+            best = bot;
+    }
+    return best;
+}
+
+// Reads the anchor of a shape from the commander's world: the points the pure FrameFor needs, plus the map, the instance, the anchor z and (for
+// `tank`) the anchor bot. A cursor point and an `at:` point are floor-snapped here; the slots judge their own floors against `anchorZ`.
+bool ResolveAnchor(Player* commander, Binding const& binding, Command const& command, bool haveCursor, Vec2 cursor, AnchorFacts& facts,
+    ObjectGuid& anchorBot, std::string& code, std::string& detail)
 {
     if (!commander->IsInWorld() || commander->IsBeingTeleported() || !commander->FindMap())
     {
@@ -190,18 +259,25 @@ bool ResolveAnchor(Player* commander, Anchor kind, bool haveCursor, Vec2 cursor,
         detail = "the commander is between maps";
         return false;
     }
-    facts.kind = kind;
+    facts.kind = command.anchor;
     facts.map = commander->GetMapId();
     facts.instance = commander->GetInstanceId();
     facts.player = { commander->GetPositionX(), commander->GetPositionY() };
     facts.z = commander->GetPositionZ();
     float const ori = commander->GetOrientation();
     facts.playerFront = { std::sin(ori), std::cos(ori) };      // the core's own facing: 0 = north, forward = (sin, cos)
-    switch (kind)
+    if (command.hasFace)
+    {
+        facts.hasFace = true;
+        facts.faceFront = FaceFront(command.faceDeg);
+    }
+    switch (command.anchor)
     {
         case Anchor::Here:
+            facts.anchorZ = facts.z;
             return true;
         case Anchor::Cursor:
+        {
             if (!haveCursor)
             {
                 code = "bad-argument";
@@ -209,7 +285,11 @@ bool ResolveAnchor(Player* commander, Anchor kind, bool haveCursor, Vec2 cursor,
                 return false;
             }
             facts.cursor = cursor;
+            float snapped = 0.0f;
+            facts.z = SnapFloor(commander, cursor, facts.z, snapped) ? snapped : commander->GetPositionZ();
+            facts.anchorZ = facts.z;
             return true;
+        }
         case Anchor::Target:
         {
             ObjectGuid const guid = commander->GetTarget();
@@ -241,6 +321,48 @@ bool ResolveAnchor(Player* commander, Anchor kind, bool haveCursor, Vec2 cursor,
             facts.target = { unit->GetPositionX(), unit->GetPositionY() };
             facts.targetHalf = std::max(0.0f, unit->GetCombatReach());
             facts.z = unit->GetPositionZ();
+            facts.anchorZ = facts.z;
+            return true;
+        }
+        case Anchor::Tank:
+        {
+            Player* tank = FindAnchorTank(commander, binding, facts.map, facts.instance);
+            if (!tank)
+            {
+                code = "no-tank";
+                detail = "you command no living tank on this map";
+                return false;
+            }
+            anchorBot = tank->GetGUID();
+            facts.tankPos = { tank->GetPositionX(), tank->GetPositionY() };
+            float const tankOri = tank->GetOrientation();
+            facts.tankFacing = { std::sin(tankOri), std::cos(tankOri) };
+            facts.tankReach = std::max(0.0f, tank->GetCombatReach());
+            facts.z = tank->GetPositionZ();
+            facts.anchorZ = facts.z;
+            return true;
+        }
+        case Anchor::Point:
+        {
+            Vec2 const point = command.point;
+            float const base = command.pointHasZ ? command.pointZ : commander->GetPositionZ();
+            float z = 0.0f;
+            if (!Trinity::IsValidMapCoord(point.x, point.y) || !SnapFloor(commander, point, base, z))
+            {
+                code = "no-ground";
+                detail = "no floor under the point";
+                return false;
+            }
+            float const dx = point.x - facts.player.x, dy = point.y - facts.player.y;
+            if (std::sqrt(dx * dx + dy * dy) > kPointReachYd)
+            {
+                code = "too-far";
+                detail = "the point is more than 100 yd from you";
+                return false;
+            }
+            facts.point = point;
+            facts.z = z;
+            facts.anchorZ = z;
             return true;
         }
     }
@@ -353,9 +475,13 @@ Probe WorldProbe(Player* commander, std::vector<Player*> const& bots, float base
         z = GetHeightCompat(map, point.x, point.y, baseZ, true, kGroundSearchYd);
         return z > INVALID_HEIGHT;
     };
+    probe.liquid = [map](Vec2 const& point, float z)
+    {
+        return !map || run::liquid::PointRefusedOnMap(map, point.x, point.y, z);
+    };
     probe.reachable = [&bots](size_t bot, Vec2 const& point, float z)
     {
-        return bot < bots.size() && Reachable(bots[bot], point.x, point.y, z);
+        return bot < bots.size() ? VerdictFor(bots[bot], point, z) : PathVerdict::NoPath;
     };
     return probe;
 }
@@ -388,7 +514,12 @@ uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& pl
             ++failed;
             continue;
         }
-        rec.S("status", "queued").Coord("pos", step.pos.x, step.pos.y, step.z).N("seq", int64(seq));
+        rec.S("status", "queued");
+        if (!step.to.empty())
+            rec.S("to", step.to).S("code", step.code);
+        else if (step.nudged > 0.0f)
+            rec.F("nudged", double(step.nudged), 1);
+        rec.Coord("pos", step.pos.x, step.pos.y, step.z).N("seq", int64(seq));
         reply.Line(rec);
         HoldRow row;
         row.bot = KeyOf(bot->GetGUID());
@@ -463,17 +594,43 @@ std::vector<BotFacts> FactsOf(Picked const& picked, AnchorFacts const& anchor)
     return facts;
 }
 
-// The reply of one shape placement. `anchorName` is the word the caller typed (`here`, `target`, `cursor`).
+// The reply of one shape placement. `anchorName` is the word the caller typed (`here`, `target`, `cursor`, `tank`, `at`).
 bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command,
-    AnchorFacts const& anchor, std::string const& anchorName)
+    AnchorFacts const& anchor, std::string const& anchorName, ObjectGuid anchorBot = ObjectGuid())
 {
     Picked picked;
     std::string code, detail;
     if (!PickBots(commander, binding, command.who, "place", picked, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
+    // The anchor tank is never in the shape: it holds its own mob and its own hold row (if any) is untouched.
+    if (!anchorBot.IsEmpty())
+        for (size_t i = 0; i < picked.bots.size(); ++i)
+            if (picked.bots[i]->GetGUID() == anchorBot)
+            {
+                picked.bots.erase(picked.bots.begin() + i);
+                picked.info.erase(picked.info.begin() + i);
+                break;
+            }
+    if (picked.bots.empty())
+        return h3::Fail(handler, args, "cmd", "no-bots", "the selection matches nobody outside the anchor tank");
+    // A who word naming the anchor tank is satisfied by the tank itself, not a refusal; naming only the tank leaves no selection.
+    std::vector<WhoToken> who = command.who;
+    if (!anchorBot.IsEmpty())
+    {
+        Player* tank = ObjectAccessor::FindPlayer(anchorBot);
+        std::string const tankName = tank ? Lower(tank->GetName()) : std::string();
+        size_t const before = who.size();
+        who.erase(std::remove_if(who.begin(), who.end(), [&](WhoToken const& token)
+        {
+            return token.kind == WhoKind::Name && !tankName.empty() && Lower(token.word) == tankName;
+        }), who.end());
+        if (who.empty() && before > 0)
+            return h3::Fail(handler, args, "cmd", "no-bots", "the selection matches nobody outside the anchor tank");
+    }
 
     std::vector<BotFacts> const facts = FactsOf(picked, anchor);
-    PlanResult const plan = PlanPlace(command.shape, command.gap, anchor, facts, command.who, WorldProbe(commander, picked.bots, anchor.z));
+    PlanResult const plan = PlanPlace(command.shape, command.gapSpec, anchor, facts, who,
+        WorldProbe(commander, picked.bots, anchor.z));
     if (!plan.ok)
         return h3::Fail(handler, args, "cmd", plan.code, plan.detail);
 
@@ -481,7 +638,16 @@ bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Bi
     reply.Begin();
     Rec head("cmd");
     head.S("verb", "place").S("status", "accepted").N("bots", int64(picked.bots.size()))
-        .S("shape", ShapeWord(command.shape)).S("gap", GapWord(command.gap)).S("anchor", anchorName);
+        .S("shape", ShapeWord(command.shape)).S("gap", GapText(command.gapSpec)).S("anchor", anchorName);
+    if (command.hasFace)
+        head.N("face", command.faceDeg);
+    if (command.anchor == Anchor::Point)
+        head.Coord("at", anchor.point.x, anchor.point.y, anchor.anchorZ);
+    if (!anchorBot.IsEmpty())
+    {
+        Player* tank = ObjectAccessor::FindPlayer(anchorBot);
+        head.S("anchor_bot", tank ? tank->GetName() : h3::GuidText(anchorBot));
+    }
     if (IsRing(command.shape))
         head.F("radius", plan.layout.radius, 1);
     head.N("slots", int64(plan.layout.slots.size()));
@@ -496,7 +662,7 @@ bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Bi
     refused += failed;
     std::vector<HoldRow> const dropped = StorePlace(Memory(), commander->GetGUID().GetCounter(), rows, addressed, placed > 0);
     ReleaseDropped(commander->GetGUID(), dropped);
-    NoteOrder(binding, "place " + std::string(ShapeWord(command.shape)) + " " + GapWord(command.gap) + " " + anchorName,
+    NoteOrder(binding, "place " + std::string(ShapeWord(command.shape)) + " " + GapText(command.gapSpec) + " " + anchorName,
         "placed " + std::to_string(placed));
 
     Player* lead = ObjectAccessor::FindPlayer(binding.lead);
@@ -568,7 +734,9 @@ bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander,
         pending.commander = commander->GetGUID().GetCounter();
         pending.deadline = NowMs() + uint32(kCursorWaitSeconds) * 1000u;
         pending.shape = command.shape;
-        pending.gap = command.gap;
+        pending.gap = command.gapSpec;
+        pending.hasFace = command.hasFace;
+        pending.faceDeg = command.faceDeg;
         pending.who = command.who;
         pending.words = args.w;
         pending.token = args.token;
@@ -579,7 +747,10 @@ bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander,
         reply.Begin();
         Rec head("cmd");
         head.S("verb", "place").S("status", "waiting").S("anchor", "cursor")
-            .S("shape", ShapeWord(command.shape)).S("gap", GapWord(command.gap)).N("wait", int64(kCursorWaitSeconds));
+            .S("shape", ShapeWord(command.shape)).S("gap", GapText(command.gapSpec));
+        if (command.hasFace)
+            head.N("face", command.faceDeg);
+        head.N("wait", int64(kCursorWaitSeconds));
         reply.Line(head);
         Player* lead = ObjectAccessor::FindPlayer(binding.lead);
         Rec end("cmd");
@@ -589,43 +760,89 @@ bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander,
     }
 
     AnchorFacts facts;
+    ObjectGuid anchorBot;
     std::string code, detail;
-    if (!ResolveAnchor(commander, command.anchor, false, {}, facts, code, detail))
+    if (!ResolveAnchor(commander, binding, command, false, {}, facts, anchorBot, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
-    return RunPlace(handler, args, commander, binding, command, facts, AnchorWord(command.anchor));
+    return RunPlace(handler, args, commander, binding, command, facts, AnchorWord(command.anchor), anchorBot);
 }
 
-// `fallback` / `fall back` / `back`: every bot drops its target, runs to the rally point (or the commander) and forms up there.
-bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding)
+// `rally at:` and `fallback at:`: the typed point judged by the stand-point rules 2 and 4 and the 100 yd reach, floor-snapped.
+bool JudgeTypedPoint(Player* commander, Command const& command, Vec2& point, float& z, std::string& code, std::string& detail)
+{
+    point = command.point;
+    if (!Trinity::IsValidMapCoord(point.x, point.y))
+    {
+        code = "no-ground";
+        detail = "the point is off the map";
+        return false;
+    }
+    Map* map = commander->FindMap();
+    float const base = command.pointHasZ ? command.pointZ : commander->GetPositionZ();
+    z = GetHeightCompat(map, point.x, point.y, base, true, kGroundSearchYd);
+    if (z <= INVALID_HEIGHT)
+    {
+        code = "no-ground";
+        detail = "no floor under the point";
+        return false;
+    }
+    if (run::liquid::PointRefusedOnMap(map, point.x, point.y, z))
+    {
+        code = "liquid";
+        detail = "the point is in water or lava";
+        return false;
+    }
+    float const dx = point.x - commander->GetPositionX(), dy = point.y - commander->GetPositionY();
+    if (std::sqrt(dx * dx + dy * dy) > kPointReachYd)
+    {
+        code = "too-far";
+        detail = "the point is more than 100 yd from you";
+        return false;
+    }
+    return true;
+}
+
+// `fallback` / `fall back` / `back`: every bot drops its target, runs to the chosen point (stored rally, the commander, or a typed point) and forms
+// up there. A bot whose own slot fails still disengages (PlanFallback).
+bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command)
 {
     AnchorFacts facts;
+    ObjectGuid anchorBot;
     std::string code, detail;
-    if (!ResolveAnchor(commander, Anchor::Here, false, {}, facts, code, detail))
+    if (!ResolveAnchor(commander, binding, command, false, {}, facts, anchorBot, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
 
-    // The rally point the commander named, while it is on the same map and instance; else where the commander stands now.
-    Vec2 centre{ facts.player.x, facts.player.y };
-    float z = facts.z;
-    bool stored = false;
+    RallyState const* storedRally = nullptr;
     if (auto it = Memory().rallies.find(commander->GetGUID().GetCounter()); it != Memory().rallies.end())
-    {
-        RallyState const& rally = it->second;
-        if (rally.set && rally.map == facts.map && rally.instance == facts.instance)
-        {
-            centre = { rally.x, rally.y };
-            z = rally.z;
-            stored = true;
-        }
-    }
+        if (it->second.set && it->second.map == facts.map && it->second.instance == facts.instance)
+            storedRally = &it->second;
+
+    Vec2 point{ facts.player.x, facts.player.y };
+    float pointZ = facts.z;
+    if (command.fallbackTo == FallbackTo::At && !JudgeTypedPoint(commander, command, point, pointZ, code, detail))
+        return h3::Fail(handler, args, "cmd", code, detail);
+    Vec2 const storedPoint = storedRally ? Vec2{ storedRally->x, storedRally->y } : Vec2{ facts.player.x, facts.player.y };
+    float const storedZ = storedRally ? storedRally->z : facts.z;
+    FallbackChoice const choice = ChooseFallback(command.fallbackTo, storedRally != nullptr, storedPoint, storedZ,
+        facts.player, facts.z, point, pointZ);
+    if (!choice.ok)
+        return h3::Fail(handler, args, "cmd", choice.code, choice.detail);
+    Vec2 const centre = choice.centre;
+    float const z = choice.z;
+    bool const frontStored = choice.frontStored;
+    std::string const& from = choice.from;
     facts.z = z;
 
     Picked picked;
     if (!PickBots(commander, binding, {}, "fallback", picked, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
 
+    GapSpec gap;
+    gap.preset = kFallbackGap;
+    gap.yd = GapYd(kFallbackGap);
     std::vector<BotFacts> const factsOfBots = FactsOf(picked, facts);
-    PlanResult const plan = PlanFallback(kFallbackGap, centre, facts.player, facts.playerFront, stored, factsOfBots,
-        WorldProbe(commander, picked.bots, z));
+    PlanResult const plan = PlanFallback(gap, centre, facts.player, facts.playerFront, frontStored, z, commander->GetPositionZ(),
+        factsOfBots, WorldProbe(commander, picked.bots, z));
     if (!plan.ok)
         return h3::Fail(handler, args, "cmd", plan.code, plan.detail);
 
@@ -633,7 +850,7 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
     reply.Begin();
     Rec head("cmd");
     head.S("verb", "fallback").S("status", "accepted").N("bots", int64(picked.bots.size()))
-        .S("gap", GapWord(kFallbackGap)).S("from", stored ? "memory" : "commander")
+        .S("gap", GapText(gap)).S("from", from)
         .Coord("rally", centre.x, centre.y, z).N("slots", int64(plan.layout.slots.size()));
     reply.Line(head);
     uint32 failed = 0, refused = uint32(picked.refused.size() + plan.refused);
@@ -655,21 +872,71 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
     return true;
 }
 
-// `rally here`: the fall-back point is where the commander stands. Memory only; nothing moves.
-bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding)
+// `rally` (read-back), `rally here`, `rally clear` and `rally at:<x>,<y>[,<z>]`: the fall-back point is memory only; nothing moves.
+bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command)
 {
     AnchorFacts facts;
+    ObjectGuid anchorBot;
     std::string code, detail;
-    if (!ResolveAnchor(commander, Anchor::Here, false, {}, facts, code, detail))
+    if (!ResolveAnchor(commander, binding, command, false, {}, facts, anchorBot, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
-    RallyState& rally = Memory().rallies[commander->GetGUID().GetCounter()];
+    uint32 const key = commander->GetGUID().GetCounter();
+    auto it = Memory().rallies.find(key);
+    bool const stored = it != Memory().rallies.end() && it->second.set;
+
+    if (command.rallyWord == RallyWord::Show)
+    {
+        h3::Reply reply(handler, args, "cmd");
+        reply.Begin();
+        Rec rec("cmd");
+        rec.S("verb", "rally").S("status", "shown");
+        if (stored)
+            rec.B("set", true).Coord("pos", it->second.x, it->second.y, it->second.z)
+                .N("map", int64(it->second.map)).N("inst", int64(it->second.instance));
+        else
+            rec.B("set", false);
+        reply.Line(rec);
+        Rec end("cmd");
+        end.S("verb", "rally").N("set", int64(stored ? 1 : 0));
+        reply.End(end);
+        return true;
+    }
+    if (command.rallyWord == RallyWord::Clear)
+    {
+        if (it != Memory().rallies.end())
+            Memory().rallies.erase(it);
+        h3::Reply reply(handler, args, "cmd");
+        reply.Begin();
+        Rec rec("cmd");
+        rec.S("verb", "rally").S("status", "accepted").B("cleared", stored);
+        reply.Line(rec);
+        Rec end("cmd");
+        end.S("verb", "rally").B("cleared", stored);
+        reply.End(end);
+        return true;
+    }
+
+    RallyState& rally = Memory().rallies[key];
     rally.set = true;
-    rally.x = facts.player.x;
-    rally.y = facts.player.y;
-    rally.z = facts.z;
     rally.map = facts.map;
     rally.instance = facts.instance;
-    NoteOrder(binding, "rally here", "rally point set");
+    if (command.rallyWord == RallyWord::At)
+    {
+        Vec2 point;
+        float z = 0.0f;
+        if (!JudgeTypedPoint(commander, command, point, z, code, detail))
+            return h3::Fail(handler, args, "cmd", code, detail);
+        rally.x = point.x;
+        rally.y = point.y;
+        rally.z = z;
+    }
+    else
+    {
+        rally.x = facts.player.x;
+        rally.y = facts.player.y;
+        rally.z = facts.z;
+    }
+    NoteOrder(binding, command.rallyWord == RallyWord::At ? "rally at" : "rally here", "rally point set");
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
@@ -755,19 +1022,22 @@ void CompleteCursor(ChatHandler* handler, Player* commander, PendingRequest cons
         h3::Fail(handler, args, "cmd", "not-bound", "the binding ended while the command waited for the ping: no bot was moved");
         return;
     }
+    Command command;
+    command.kind = CommandKind::Place;
+    command.shape = pending.shape;
+    command.gapSpec = pending.gap;
+    command.anchor = Anchor::Cursor;
+    command.hasFace = pending.hasFace;
+    command.faceDeg = pending.faceDeg;
+    command.who = pending.who;
     AnchorFacts facts;
+    ObjectGuid anchorBot;
     std::string code, detail;
-    if (!ResolveAnchor(commander, Anchor::Cursor, true, cursor, facts, code, detail))
+    if (!ResolveAnchor(commander, binding, command, true, cursor, facts, anchorBot, code, detail))
     {
         h3::Fail(handler, args, "cmd", code, detail);
         return;
     }
-    Command command;
-    command.kind = CommandKind::Place;
-    command.shape = pending.shape;
-    command.gap = pending.gap;
-    command.anchor = Anchor::Cursor;
-    command.who = pending.who;
     RunPlace(handler, args, commander, binding, command, facts, "cursor");
 }
 
@@ -808,10 +1078,13 @@ bool Handle(ChatHandler* handler, h3::Words const& args)
         case CommandKind::Place:
         case CommandKind::PlaceFollow:
             return HandlePlace(handler, args, commander, binding, command);
+        case CommandKind::RallyShow:
         case CommandKind::RallyHere:
-            return HandleRally(handler, args, commander, binding);
+        case CommandKind::RallyClear:
+        case CommandKind::RallyAt:
+            return HandleRally(handler, args, commander, binding, command);
         case CommandKind::Fallback:
-            return HandleFallback(handler, args, commander, binding);
+            return HandleFallback(handler, args, commander, binding, command);
         case CommandKind::Resume:
             return HandleResume(handler, args, commander, binding);
         case CommandKind::None:
@@ -1011,6 +1284,31 @@ void Update()
         it = Memory().holds.upper_bound(key);   // the hold may be gone; continue with the next commander either way
     }
 }
+
+HoldView ViewFor(ObjectGuid commander)
+{
+    HoldView view;
+    uint32 const key = commander.GetCounter();
+    auto const hold = Memory().holds.find(key);
+    if (hold != Memory().holds.end() && !hold->second.rows.empty())
+    {
+        view.any = true;
+        view.fallback = hold->second.fallback;
+        for (HoldRow const& row : hold->second.rows)
+            view.slots.push_back({ row.bot, { row.x, row.y, row.z } });
+    }
+    auto const rally = Memory().rallies.find(key);
+    if (rally != Memory().rallies.end() && rally->second.set)
+    {
+        view.rallySet = true;
+        view.x = rally->second.x;
+        view.y = rally->second.y;
+        view.z = rally->second.z;
+        view.map = rally->second.map;
+        view.inst = rally->second.instance;
+    }
+    return view;
+}
 }
 }
 
@@ -1028,6 +1326,7 @@ void NoteLogout(Player*) {}
 void OnPacket(WorldSession*, WorldPacket&) {}
 void NoteOrdered(ObjectGuid, std::string const&) {}
 void Update() {}
+HoldView ViewFor(ObjectGuid) { return {}; }
 }
 }
 

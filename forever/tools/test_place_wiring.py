@@ -37,6 +37,7 @@ class Wiring(unittest.TestCase):
         self.test_plan = read(ROOT / "forever" / "tools" / "test_place_plan.cpp")
         self.orders = read(SRC / "host" / "TbOrders.cpp")
         self.orders_api = read(SRC / "host" / "TbOrdersApi.h")
+        self.binding = read(CMD / "TbCmdBinding.cpp")
 
     # ---- the geometry is pure and the host only reads the world ----
 
@@ -65,12 +66,15 @@ class Wiring(unittest.TestCase):
             self.assertIn(value, pure, f"pure constant {value} missing")
         # The unit test covers every shape, the gap rules, the ring floor, the 35 yd ceiling, the slot order and the ping layout.
         test = strip_comments(self.test_pure)
-        for name in ("TestWords", "TestLayouts", "TestFrames", "TestRanksAndWho", "TestFallback", "TestMinimapPing"):
+        for name in ("TestWords", "TestLayouts", "TestFrames", "TestRanksAndWho", "TestFallback", "TestMinimapPing",
+                     "TestGapYards", "TestFaceOverride", "TestPointAnchor", "TestTankAnchor", "TestClearSpots"):
             self.assertIn(f"static void {name}()", test)
         # The behaviour test drives the words `.tb cmd` hands over and checks who moved and to which slot.
         behaviour = strip_comments(self.test_plan)
         for name in ("TestCommandWords", "TestPlaceCircle", "TestPlaceRefusalsArePerBot", "TestCommanderSpot",
-                     "TestFallbackFront", "TestHoldBookkeeping", "TestClock"):
+                     "TestFallbackFront", "TestHoldBookkeeping", "TestClock", "TestLedgeSlotIsRefused",
+                     "TestLiquidSlotIsNudged", "TestNudgeGoesInward", "TestPathVerdicts", "TestTankExcluded",
+                     "TestFallbackRefusedStillDisengages", "TestRallyAndFallbackWords", "TestCardHoldKeys"):
             self.assertIn(f"static void {name}()", behaviour)
         for words in ('{ "fall", "back" }', '{ "place", "circle", "target" }', '{ "rally", "here" }', '{ "fallback" }'):
             self.assertIn(words, behaviour, f"the behaviour test must drive {words}")
@@ -189,7 +193,7 @@ class Wiring(unittest.TestCase):
         for word in ('"place"', '"rally"', '"fallback"', '"back"', '"resume"', '"fall"'):
             self.assertIn(word, plan, f"verb {word} not parsed")
         self.assertIn('Lower(words[1]) != "back"', plan)
-        self.assertIn('Lower(words[1]) != "here"', plan)
+        self.assertIn('word == "clear"', plan)
         host = strip_comments(self.place)
         self.assertIn("CommandKind::PlaceFollow", host)
         self.assertIn("no-fallback", host)
@@ -200,11 +204,11 @@ class Wiring(unittest.TestCase):
         self.assertIn('h3::Reply reply(handler, args, "cmd")', host)
         for key in ('"verb"', '"status"', '"bots"', '"shape"', '"gap"', '"anchor"', '"radius"', '"slots"',
                     '"slot"', '"seq"', '"placed"', '"refused"', '"released"', '"rally"', '"from"', '"wait"',
-                    '"pending"', '"lead"'):
+                    '"pending"', '"lead"', '"face"', '"at"', '"anchor_bot"', '"shown"', '"set"', '"cleared"'):
             self.assertIn(key, host, f"reply key {key} missing")
         self.assertIn('.Coord("pos"', host)
         for code in ("bad-target", "no-selection", "no-bots", "not-bound", "needs-player-sender", "timeout",
-                     "cancelled", "no-fallback", "bad-token"):
+                     "cancelled", "no-fallback", "bad-token", "no-tank"):
             self.assertIn(f'"{code}"', host, f"typed error {code} missing")
         # The word-level refusals are the pure parse's, shared with the chat form.
         plan = strip_comments(self.plan)
@@ -212,6 +216,58 @@ class Wiring(unittest.TestCase):
             self.assertIn(f'"{code}"', plan, f"typed error {code} missing from the parse")
         # Free text is never sent as a bare word: every message goes through T (cut and encoded).
         self.assertIn('T("msg"', host)
+
+    def test_terrain_rules_are_the_run_rules(self):
+        host = strip_comments(self.place)
+        # The stand rule and the move rule are the module's ONE liquid rules, not a second copy.
+        self.assertIn("run::liquid::PointRefusedOnMap(", host)
+        self.assertIn("run::liquid::SegmentPrefixRefusedOnMap(", host)
+        self.assertIn("IsDetour(", host)
+        self.assertIn("PathVerdict::LiquidPath", host)
+        self.assertIn("PathVerdict::Detour", host)
+        plan = strip_comments(self.plan)
+        for code in ("ledge", "liquid", "liquid-path", "detour"):
+            self.assertIn(f'"{code}"', plan, f"per-slot refusal {code} missing")
+        self.assertIn("inline bool JudgeSlot(", plan)
+        self.assertIn("JudgeSlot(candidate", plan)
+        self.assertIn("kNudgeStepsYd", strip_comments(self.pure))
+
+    def test_new_anchor_and_wire_words(self):
+        plan = strip_comments(self.plan)
+        pure = strip_comments(self.pure)
+        for word in ("Anchor::Tank", "Anchor::Point", "RallyShow", "RallyClear", "RallyAt",
+                     "FallbackTo::At", "CardHoldKeys("):
+            self.assertIn(word, plan, f"{word} missing from the pure plan")
+        for word in ("GapText(", "ParseFace(", "ParsePoint(", "ParseGapWord(", "ClearSpots(", "FrameInput"):
+            self.assertIn(word, pure, f"{word} missing from the pure header")
+        host = strip_comments(self.place)
+        for key in ('"anchor_bot"', '"nudged"', '"to"', '"shown"', '"cleared"', "GapText(command.gapSpec)"):
+            self.assertIn(key, host, f"reply/head key {key} missing")
+        self.assertIn("if (command.hasFace)", host)
+        self.assertIn('head.Coord("at"', host)
+        self.assertIn('"no-rally"', plan)                 # the target choice is pure
+        self.assertIn("JudgeTypedPoint(", host)
+
+    def test_anchor_tank_is_removed(self):
+        host = strip_comments(self.place)
+        self.assertIn("FindAnchorTank(", host)
+        self.assertRegex(host, r"picked\.bots\.erase\(picked\.bots\.begin\(\) \+ i\)")
+        self.assertRegex(host, r"picked\.info\.erase\(picked\.info\.begin\(\) \+ i\)")
+        self.assertIn('return h3::Fail(handler, args, "cmd", "no-bots", "the selection matches nobody outside the anchor tank")', host)
+
+    def test_card_keys_are_written_once(self):
+        b = strip_comments(self.binding)
+        self.assertIn("place::ViewFor(", b)
+        self.assertIn("place::CardHoldKeys(", b)
+        for key in ('"hold"', 'Coord("slot"', '"rmap"', '"rinst"'):
+            self.assertIn(key, b, f"card key {key} missing from TbCmdBinding.cpp")
+        # No other command source writes the card's hold/rally keys: the card reads place::ViewFor once.
+        for path in CMD.glob("*.cpp"):
+            if path.name == "TbCmdBinding.cpp":
+                continue
+            source = strip_comments(read(path))
+            self.assertNotIn('"rmap"', source, f"{path.name} writes the card's rally map key")
+            self.assertNotIn('"rinst"', source, f"{path.name} writes the card's rally instance key")
 
     def test_chat_form(self):
         host = strip_comments(self.place)
@@ -251,6 +307,17 @@ def follow_guard_pin(src):
     return re.search(r"if \(NewerOrderOwns\(h3::LastOrder\(bot->GetGUID\(\)\)\.seq, row\.seq\)\)\s*return;", strip_comments(src)) is not None
 
 
+def liquid_pin(src):
+    c = strip_comments(src)
+    return "probe.liquid = [map]" in c and "run::liquid::PointRefusedOnMap(" in c \
+        and "run::liquid::SegmentPrefixRefusedOnMap(" in c
+
+
+def card_pin(src):
+    c = strip_comments(src)
+    return "place::ViewFor(" in c and "place::CardHoldKeys(" in c
+
+
 MUTANTS = [
     # (name, file, original text, mutant text, pin)
     ("place verbs fall through to the judge", CMD / "TbCmdOrders.cpp",
@@ -261,6 +328,11 @@ MUTANTS = [
      "    row.seq = seq;", "", walk_back_seq_pin),
     ("dropped row follows past a newer order", CMD / "TbPlace.cpp",
      "if (NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))", "if (false)", follow_guard_pin),
+    ("the liquid stand rule is never asked", CMD / "TbPlace.cpp",
+     "probe.liquid = [map](Vec2 const& point, float z)\n    {\n        return !map || run::liquid::PointRefusedOnMap(map, point.x, point.y, z);\n    };",
+     "probe.liquid = [](Vec2 const&, float) { return false; };", liquid_pin),
+    ("the card never reads the hold", CMD / "TbCmdBinding.cpp",
+     "place::CardHoldKeys(place::ViewFor(PlayerGuid(v.commanderGuid)))", "place::CardHoldKeys(place::HoldView{})", card_pin),
 ]
 
 

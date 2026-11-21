@@ -31,7 +31,8 @@ P::Probe FlatWorld()
 {
     P::Probe probe;
     probe.ground = [](P::Vec2 const&, float& z) { z = 0.0f; return true; };
-    probe.reachable = [](size_t, P::Vec2 const&, float) { return true; };
+    probe.liquid = [](P::Vec2 const&, float) { return false; };
+    probe.reachable = [](size_t, P::Vec2 const&, float) { return P::PathVerdict::Ok; };
     return probe;
 }
 
@@ -84,7 +85,7 @@ static void TestCommandWords()
     c = P::ParseCommand({ "fall", "sideways" });
     CHECK(c.kind == P::CommandKind::Fallback && c.code == "bad-argument");
     c = P::ParseCommand({ "fall", "back", "now" });
-    CHECK(c.code == "unexpected-argument");
+    CHECK(c.code == "bad-argument");
     c = P::ParseCommand({ "fallback" });
     CHECK(c.kind == P::CommandKind::Fallback && c.code.empty());
     c = P::ParseCommand({ "back" });
@@ -97,7 +98,7 @@ static void TestCommandWords()
     c = P::ParseCommand({ "rally", "there" });
     CHECK(c.code == "bad-argument");
     c = P::ParseCommand({ "rally" });
-    CHECK(c.code == "missing-argument");
+    CHECK(c.kind == P::CommandKind::RallyShow && c.code.empty());
     c = P::ParseCommand({ "rally", "here", "now" });
     CHECK(c.code == "unexpected-argument");
     c = P::ParseCommand({ "resume" });
@@ -144,7 +145,7 @@ static void TestPlaceRefusalsArePerBot()
     bots[2].alive = false;                                               // Mmage dead
     bots[3].sameMap = false;                                             // Mpriest elsewhere
     P::Probe probe = FlatWorld();
-    probe.reachable = [](size_t bot, P::Vec2 const&, float) { return bot != 1; };   // Mrogue cannot walk anywhere
+    probe.reachable = [](size_t bot, P::Vec2 const&, float) { return bot != 1 ? P::PathVerdict::Ok : P::PathVerdict::NoPath; };   // Mrogue cannot walk anywhere
     P::PlanResult const plan = P::PlanPlace(P::Shape::Circle, P::Gap::Normal, TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f),
         bots, {}, probe);
     CHECK(plan.ok);
@@ -230,13 +231,14 @@ static void TestFallbackFront()
     P::PlanResult const onPoint = P::PlanFallback(P::Gap::Normal, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 1.0f }, true, Party(), FlatWorld());
     CHECK(onPoint.ok && onPoint.frame.front.y > 0.99f);
 
-    // A fall-back slot on the commander's spot is dropped, and nobody stands on it.
+    // A fall-back slot on the commander's spot is dropped, and nobody stands on it; the refused bot still disengages to the centre.
     P::PlanResult const underCommander = P::PlanFallback(P::Gap::Normal, { 0.0f, 0.0f }, { 0.0f, 2.0f }, { 0.0f, 1.0f }, true, Party(), FlatWorld());
-    CHECK(underCommander.ok && underCommander.placed == 3);
-    CHECK(!underCommander.steps[0].placed && underCommander.steps[0].code == "no-slot");   // the tank's front row is the commander's own spot
+    CHECK(underCommander.ok && underCommander.placed == 4 && underCommander.refused == 0);
+    CHECK(underCommander.steps[0].placed && underCommander.steps[0].slot == -1 && underCommander.steps[0].to == "centre");   // the tank's front row is the commander's own spot
+    CHECK(underCommander.steps[0].code == "no-slot");
     CHECK(underCommander.steps[1].placed && std::fabs(underCommander.steps[1].pos.y + 2.0f) < 1e-3f);
     for (P::Step const& step : underCommander.steps)
-        if (step.placed)
+        if (step.placed && step.to.empty())
             CHECK(Dist(step.pos, { 0.0f, 2.0f }) >= P::kCommanderClearYd - 1e-3f);
 }
 
@@ -337,6 +339,259 @@ static void TestDroppedFollowYieldsToNewerOrder()
     CHECK(!P::NewerOrderOwns(0u, 0u));
 }
 
+static void TestLedgeSlotIsRefused()
+{
+    P::PlanResult const base = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, FlatWorld());
+    CHECK(base.ok && base.placed == 4);
+    P::Vec2 const slot2 = base.steps[2].pos;
+    P::Probe probe = FlatWorld();
+    // A floor 20 yd down under slot 2 and every nudge towards the centre.
+    probe.ground = [slot2](P::Vec2 const& point, float& z)
+    {
+        z = Dist(point, slot2) <= 3.5f ? -20.0f : 0.0f;
+        return true;
+    };
+    P::PlanResult const plan = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, probe);
+    CHECK(plan.ok);
+    P::Step const* mage = StepOfBot(plan, 2);
+    CHECK(mage && !mage->placed && mage->code == "ledge");
+    CHECK(plan.placed == 3 && plan.refused == 1);
+    for (P::Step const& step : plan.steps)
+        if (step.bot != 2)
+            CHECK(step.placed);
+}
+
+static void TestLiquidSlotIsNudged()
+{
+    P::PlanResult const base = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, FlatWorld());
+    P::Vec2 const slot1 = base.steps[1].pos;
+    P::Probe probe = FlatWorld();
+    probe.liquid = [slot1](P::Vec2 const& point, float) { return Dist(point, slot1) <= 0.6f; };
+    P::PlanResult const plan = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, probe);
+    P::Step const* rogue = StepOfBot(plan, 1);
+    CHECK(rogue && rogue->placed && std::fabs(rogue->nudged - 1.0f) < 1e-3f);
+    CHECK(Dist(rogue->pos, slot1) > 0.5f);                    // moved off the wet point
+    CHECK(Dist(rogue->pos, base.frame.centre) < Dist(slot1, base.frame.centre));   // inward
+
+    P::Probe wet = FlatWorld();
+    wet.liquid = [](P::Vec2 const&, float) { return true; };
+    P::PlanResult const allWet = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, wet);
+    P::Step const* refused = StepOfBot(allWet, 1);
+    CHECK(refused && !refused->placed && refused->code == "liquid");
+}
+
+static void TestNudgeGoesInward()
+{
+    P::PlanResult const base = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, FlatWorld());
+    P::Vec2 const slot1 = base.steps[1].pos;
+    std::vector<P::Vec2> asked;
+    P::Probe probe = FlatWorld();
+    probe.liquid = [&asked, slot1](P::Vec2 const& point, float)
+    {
+        if (Dist(point, slot1) <= 4.0f)
+            asked.push_back(point);
+        return false;
+    };
+    probe.reachable = [slot1](size_t bot, P::Vec2 const& point, float)
+    {
+        // The bot cannot walk to the slot or its 1 yd nudge; the 2 yd nudge is reachable.
+        if (bot == 1 && Dist(point, slot1) <= 1.5f)
+            return P::PathVerdict::NoPath;
+        return P::PathVerdict::Ok;
+    };
+    P::PlanResult const plan = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, probe);
+    P::Step const* rogue = StepOfBot(plan, 1);
+    CHECK(rogue && rogue->placed && std::fabs(rogue->nudged - 2.0f) < 1e-3f);
+    // The candidates are asked in order, each one step nearer the frame centre.
+    CHECK(asked.size() >= 3);
+    if (asked.size() >= 3)
+    {
+        float const d0 = Dist(asked[0], base.frame.centre);
+        float const d1 = Dist(asked[1], base.frame.centre);
+        float const d2 = Dist(asked[2], base.frame.centre);
+        CHECK(d1 < d0 && d2 < d1);
+    }
+}
+
+static void TestPathVerdicts()
+{
+    CHECK(!P::IsDetour(34.9f, 10.0f));
+    CHECK(P::IsDetour(35.1f, 10.0f));
+    P::PlanResult const base = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, FlatWorld());
+    P::Vec2 const slot1 = base.steps[1].pos;
+    struct Case { P::PathVerdict verdict; char const* code; };
+    for (Case const& c : { Case{ P::PathVerdict::NoPath, "unreachable" },
+                           Case{ P::PathVerdict::LiquidPath, "liquid-path" },
+                           Case{ P::PathVerdict::Detour, "detour" } })
+    {
+        P::Probe probe = FlatWorld();
+        probe.reachable = [slot1, c](size_t bot, P::Vec2 const& point, float)
+        {
+            return bot == 1 && Dist(point, slot1) <= 4.0f ? c.verdict : P::PathVerdict::Ok;
+        };
+        P::PlanResult const plan = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+            TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), Party(), {}, probe);
+        P::Step const* rogue = StepOfBot(plan, 1);
+        CHECK(rogue && !rogue->placed && rogue->code == c.code);
+    }
+}
+
+static void TestTankExcluded()
+{
+    // The selection after the anchor tank is removed: tanks-only leaves nobody, so the command is no-bots.
+    std::vector<P::BotFacts> withoutTank = Party();
+    withoutTank.erase(withoutTank.begin());
+    P::WhoToken tanks;
+    P::ParseWho("tanks", tanks);
+    P::PlanResult const empty = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), withoutTank, { tanks }, FlatWorld());
+    CHECK(!empty.ok && empty.code == "no-bots");
+
+    // With the tank removed the plan never has a step for it; the remaining bot is the only slot.
+    P::WhoToken all;
+    P::ParseWho("all", all);
+    P::PlanResult const rest = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), withoutTank, { all }, FlatWorld());
+    CHECK(rest.ok && rest.selected == 3 && rest.steps.size() == 3 && rest.placed == 3);
+}
+
+static void TestFallbackRefusedStillDisengages()
+{
+    P::PlanResult const base = P::PlanFallback(P::Gap::Normal, { 0.0f, 0.0f }, { 0.0f, 20.0f }, { 0.0f, 1.0f }, true,
+        Party(), FlatWorld());
+    P::Vec2 const slot2 = StepOfBot(base, 2)->pos;   // a ranged slot on the arc: the centre is more than a nudge away
+    P::Probe blocked = FlatWorld();
+    blocked.reachable = [slot2](size_t bot, P::Vec2 const& point, float)
+    {
+        return bot == 2 && Dist(point, slot2) <= 3.5f ? P::PathVerdict::NoPath : P::PathVerdict::Ok;
+    };
+    P::PlanResult const plan = P::PlanFallback(P::Gap::Normal, { 0.0f, 0.0f }, { 0.0f, 20.0f }, { 0.0f, 1.0f }, true,
+        Party(), blocked);
+    CHECK(plan.ok && plan.placed == 4 && plan.refused == 0);
+    P::Step const* mage = StepOfBot(plan, 2);
+    CHECK(mage && mage->placed && mage->slot == -1 && mage->to == "centre" && mage->code == "unreachable");
+    CHECK(Dist(mage->pos, { 0.0f, 0.0f }) < 1e-3f);
+
+    // The centre itself is refused: the bot goes to the commander's own position.
+    P::Probe wetCentre = blocked;
+    wetCentre.liquid = [](P::Vec2 const& point, float) { return Dist(point, { 0.0f, 0.0f }) < 1.0f; };
+    P::PlanResult const toCommander = P::PlanFallback(P::Gap::Normal, { 0.0f, 0.0f }, { 0.0f, 20.0f }, { 0.0f, 1.0f }, true,
+        Party(), wetCentre);
+    P::Step const* hero = StepOfBot(toCommander, 2);
+    CHECK(hero && hero->placed && hero->to == "commander" && hero->slot == -1);
+    CHECK(std::fabs(hero->pos.y - 20.0f) < 1e-3f);
+
+    // A dead bot is not queued at all.
+    std::vector<P::BotFacts> bots = Party();
+    bots[1].alive = false;
+    P::PlanResult const withDead = P::PlanFallback(P::Gap::Normal, { 0.0f, 0.0f }, { 0.0f, 20.0f }, { 0.0f, 1.0f }, true,
+        bots, FlatWorld());
+    P::Step const* dead = StepOfBot(withDead, 1);
+    CHECK(dead && !dead->placed && dead->code == "dead");
+}
+
+static void TestRallyAndFallbackWords()
+{
+    P::Command c = P::ParseCommand({ "rally", "clear" });
+    CHECK(c.kind == P::CommandKind::RallyClear && c.rallyWord == P::RallyWord::Clear && c.code.empty());
+    c = P::ParseCommand({ "rally", "at:10,20" });
+    CHECK(c.kind == P::CommandKind::RallyAt && c.rallyWord == P::RallyWord::At && c.anchor == P::Anchor::Here);
+    CHECK(std::fabs(c.point.x - 10.0f) < 1e-4f && std::fabs(c.point.y - 20.0f) < 1e-4f && !c.pointHasZ);
+    c = P::ParseCommand({ "rally", "at:1,2,3" });
+    CHECK(c.kind == P::CommandKind::RallyAt && c.pointHasZ && std::fabs(c.pointZ - 3.0f) < 1e-4f);
+    c = P::ParseCommand({ "rally", "here", "there" });
+    CHECK(c.code == "unexpected-argument");
+    c = P::ParseCommand({ "rally", "nowhere" });
+    CHECK(c.code == "bad-argument");
+    CHECK(P::ParseCommand({ "rally", "at:10" }).code == "bad-argument");
+
+    c = P::ParseCommand({ "fallback", "last" });
+    CHECK(c.kind == P::CommandKind::Fallback && c.fallbackTo == P::FallbackTo::Rally);
+    c = P::ParseCommand({ "fallback", "rally" });
+    CHECK(c.fallbackTo == P::FallbackTo::Rally);
+    c = P::ParseCommand({ "fall", "back", "here" });
+    CHECK(c.fallbackTo == P::FallbackTo::Here);
+    c = P::ParseCommand({ "fallback", "at:5,6" });
+    CHECK(c.fallbackTo == P::FallbackTo::At && std::fabs(c.point.y - 6.0f) < 1e-4f);
+    c = P::ParseCommand({ "back", "here" });
+    CHECK(c.code == "unexpected-argument");                    // back takes no option
+    c = P::ParseCommand({ "fallback", "last", "now" });
+    CHECK(c.code == "unexpected-argument");
+
+    // Round-1 words still parse identically.
+    c = P::ParseCommand({ "place", "circle" });
+    CHECK(c.kind == P::CommandKind::Place && c.shape == P::Shape::Circle && c.anchor == P::Anchor::Here
+        && c.gap == P::Gap::Normal && c.code.empty());
+    c = P::ParseCommand({ "place", "follow", "Mtank" });
+    CHECK(c.kind == P::CommandKind::PlaceFollow && c.who.size() == 1);
+    c = P::ParseCommand({ "fall", "back" });
+    CHECK(c.kind == P::CommandKind::Fallback && c.code.empty());
+    c = P::ParseCommand({ "back" });
+    CHECK(c.kind == P::CommandKind::Fallback && c.code.empty());
+    c = P::ParseCommand({ "rally", "here" });
+    CHECK(c.kind == P::CommandKind::RallyHere);
+    c = P::ParseCommand({ "resume" });
+    CHECK(c.kind == P::CommandKind::Resume);
+
+    // Where the fall back forms: `last` never falls through to the commander's position.
+    P::Vec2 const storedPos{ 5.0f, 6.0f };
+    P::Vec2 const commander{ 0.0f, 20.0f };
+    P::FallbackChoice const none = P::ChooseFallback(P::FallbackTo::Rally, false, storedPos, 1.0f, commander, 2.0f, { 7.0f, 8.0f }, 3.0f);
+    CHECK(!none.ok && none.code == "no-rally");
+    P::FallbackChoice const memory = P::ChooseFallback(P::FallbackTo::Rally, true, storedPos, 1.0f, commander, 2.0f, { 7.0f, 8.0f }, 3.0f);
+    CHECK(memory.ok && memory.from == "memory" && Dist(memory.centre, storedPos) < 1e-4f && memory.frontStored);
+    P::FallbackChoice const fallback = P::ChooseFallback(P::FallbackTo::Default, false, storedPos, 1.0f, commander, 2.0f, {}, 0.0f);
+    CHECK(fallback.ok && fallback.from == "commander" && Dist(fallback.centre, commander) < 1e-4f);
+    P::FallbackChoice const here = P::ChooseFallback(P::FallbackTo::Here, true, storedPos, 1.0f, commander, 2.0f, {}, 0.0f);
+    CHECK(here.ok && here.from == "commander" && !here.frontStored);
+    P::FallbackChoice const at = P::ChooseFallback(P::FallbackTo::At, false, storedPos, 1.0f, commander, 2.0f, { 7.0f, 8.0f }, 3.0f);
+    CHECK(at.ok && at.from == "point" && std::fabs(at.z - 3.0f) < 1e-4f);
+
+    CHECK(P::ChatWordsAreCommand({ "rally" }));
+    CHECK(P::ChatWordsAreCommand({ "rally", "clear" }));
+    CHECK(!P::ChatWordsAreCommand({ "rally", "at:1,2" }));
+    CHECK(!P::ChatWordsAreCommand({ "fallback", "here" }));
+}
+
+static void TestCardHoldKeys()
+{
+    P::HoldView view;
+    view.any = true;
+    view.fallback = false;
+    view.slots.push_back({ { 0, 11 }, { 1.0f, 2.0f, 3.0f } });
+    view.slots.push_back({ { 0, 12 }, { 4.0f, 5.0f, 6.0f } });
+    P::CardKeys const keys = P::CardHoldKeys(view);
+    CHECK(keys.hold == "place");
+    CHECK(keys.slots.size() == 2);
+    P::Vec3f slot;
+    CHECK(keys.SlotOf({ 0, 12 }, slot) && std::fabs(slot.z - 6.0f) < 1e-4f);
+    CHECK(!keys.SlotOf({ 0, 13 }, slot));
+    CHECK(!keys.hasRally);
+
+    P::HoldView empty;
+    P::CardKeys const none = P::CardHoldKeys(empty);
+    CHECK(none.hold.empty() && none.slots.empty() && !none.hasRally);
+
+    P::HoldView fallback;
+    fallback.any = true;
+    fallback.fallback = true;
+    fallback.slots.push_back({ { 0, 11 }, { 0.0f, 0.0f, 0.0f } });
+    fallback.rallySet = true;
+    fallback.x = 10.0f; fallback.y = 20.0f; fallback.z = 30.0f;
+    fallback.map = 1; fallback.inst = 2;
+    P::CardKeys const held = P::CardHoldKeys(fallback);
+    CHECK(held.hold == "fallback");
+    CHECK(held.hasRally && std::fabs(held.rally.y - 20.0f) < 1e-4f && held.rmap == 1 && held.rinst == 2);
+}
+
 int main()
 {
     TestCommandWords();
@@ -348,6 +603,14 @@ int main()
     TestClock();
     TestWalkBackKeepsTheRowsOrder();
     TestDroppedFollowYieldsToNewerOrder();
+    TestLedgeSlotIsRefused();
+    TestLiquidSlotIsNudged();
+    TestNudgeGoesInward();
+    TestPathVerdicts();
+    TestTankExcluded();
+    TestFallbackRefusedStillDisengages();
+    TestRallyAndFallbackWords();
+    TestCardHoldKeys();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

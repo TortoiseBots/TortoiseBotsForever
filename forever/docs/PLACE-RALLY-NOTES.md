@@ -234,3 +234,112 @@ logs/20261121T042932Z-s0-make.log:make[3]: *** [modules/CMakeFiles/modules.dir/b
 ```
 
 So the Turtle gate is red on the branch itself, before this round's changes; it is not judged by this round's module work (ForeverCore ON and OFF are green), and nothing in `ai/` was touched here.
+
+## Round 2 (M2): terrain, anchors, rally points and the card
+
+Round 2 extends the landed command (`COMMANDER-SHAPES-SPEC.md` section 2). Nothing above is rewritten; every round-1 word parses and plans as before. No core change, no SQL, no config key.
+
+### What was added
+
+| Area | Rule |
+|---|---|
+| Gap | `tight`/`normal`/`wide` or a number 1.5..12.0 yd with at most one fraction digit (`5` = `5.0`); a bare number is never a who name. `GapSpec` carries the preset and the yards. |
+| Facing | `face:<deg>` 0..359, the game's own degrees (0 = +X, 90 = +Y). It replaces the front for `here`, `cursor`, `tank` and `at:`; with `target` it is refused. |
+| Anchors | `tank`: the first tank in rank order among every bound bot alive/in world/on the commander's map and instance/still commanded; slot 0 behind the tank, ring never narrower than its reach plus a gap; only `circle`, `arc`, `spread`; the tank is removed from the selection and its hold row is untouched (`anchor_bot=`). `at:<x>,<y>[,<z>]`: floor-snapped, facing away from the player (or `face:`), at most 100 yd. |
+| Terrain | Per slot, in order: `too-far`, `no-ground` (25 yd search from the anchor's z), `ledge` (more than 5 yd from the anchor z), `liquid` (`run::liquid::PointRefusedOnMap`), `unreachable`, `liquid-path` (`SegmentPrefixRefusedOnMap` per leg), `detour` (`IsDetour`: path > 2.5× straight + 10 yd). The nudge tries 1, 2, 3 yd towards the frame centre, skipping a cleared spot or a point within half a gap of an accepted slot; the row says `nudged=`. |
+| Fall back | A bot whose slot still fails after the nudge is queued anyway: `slot=-1 to=centre|commander` (centre when it passes `JudgeSlot`, else the commander's own position), its refusal in `code=`, a `to=` row counted as placed. Only `dead`, `other-map` and order-queue refusals leave a fall-back bot unqueued. |
+| Rally | Bare `rally` = read-back (`status=shown set=yes|no`); `rally clear` (`cleared=`); `rally at:` judged (`no-ground`, `liquid`, 100 yd). `fallback rally|last` insists on a stored point (`no-rally`); `here` ignores it; `at:` is a typed point; `from=` gains `point`. |
+| Card | `place::ViewFor(commander)` and the pure `CardHoldKeys`: `binding` gets `hold=place|fallback`, `rally=`, `rmap=`, `rinst=`; a `member` gets `hold=`/`slot=` only when it holds a row. |
+| Persistence | Still memory only (decision in the spec: the binding store is five fixed fields, and after a restart the bots are elsewhere). |
+
+### Tests (each fails without its change)
+
+`test_place_pure.cpp`: `TestGapYards` (5 -> 5.0; 4 lays out as normal; 1.4, 12.5, -3, 5e1, nan, 5.x refused), `TestFaceOverride` (0/90/180, 360/-1/empty, target+face refused), `TestPointAnchor` (`at:10,20`, facing away, within 1 yd, malformed points), `TestTankAnchor` (clear of the tank, ring floor, slot 0 behind, spread centre cell empty, `line tank` refused), `TestClearSpots` (the one-spot wrapper equals the round-1 output for every shape).
+
+`test_place_plan.cpp`: `TestLedgeSlotIsRefused`, `TestLiquidSlotIsNudged`, `TestNudgeGoesInward`, `TestPathVerdicts`, `TestTankExcluded`, `TestFallbackRefusedStillDisengages`, `TestRallyAndFallbackWords` (incl. `ChooseFallback`), `TestCardHoldKeys`.
+
+`test_place_wiring.py` adds `test_terrain_rules_are_the_run_rules`, `test_new_anchor_and_wire_words`, `test_anchor_tank_is_removed`, `test_card_keys_are_written_once`, and two mutation pairs (the liquid probe, the card's `ViewFor`).
+
+### Mutations (applied once in a scratch copy, each caught, then reverted)
+
+| Mutation | Test that went red |
+|---|---|
+| M-1 drop the ledge compare | `TestLedgeSlotIsRefused` (`code == "ledge"`, `placed == 3`) |
+| M-2 `probe.liquid` never called | `TestLiquidSlotIsNudged` (7 checks) |
+| M-3 nudge step sign flipped | `TestNudgeGoesInward` (2 checks) |
+| M-4 `face:` uses −sin | `TestFaceOverride` (2 checks) |
+| M-5 anchor tank left in the selection | `test_anchor_tank_is_removed` (+2 wiring pins) |
+| M-6 refused fall-back bots not queued | `TestFallbackRefusedStillDisengages` (3 checks) |
+| M-7 `fallback last` falls through to the commander | `TestRallyAndFallbackWords` (`no-rally`) |
+| M-8 `CardHoldKeys` slot on every member | `TestCardHoldKeys` (`SlotOf` an unheld bot) |
+
+### Gate lines (slot 4, core d02645dd21, through the slot lock)
+
+Disk before the gates: `df -h /mnt/tb /mnt/forever` -> `/mnt/tb 59G 41G 16G 73%`, `/mnt/forever 79G 69G 5.6G 93%`.
+
+`tar -C ~/wt-cmd-m2 --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 4 tortoisebots -DTORTOISEBOTS_SLICE1=ON"`
+
+```
+combined build: slot 4 key core-9b88bd2d6584-opt-85c8cb4e
+build token 1 of 3 (slot 4)
+module sync: 1 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=49
+```
+
+The option OFF (the same command without the extra option):
+
+```
+combined build: slot 4 key core-9b88bd2d6584-opt-78bf025f
+build token 1 of 3 (slot 4)
+module sync: 2 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=5
+```
+
+The full worldserver link:
+
+`tar -C ~/wt-cmd-m2 --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 4 worldserver -DTORTOISEBOTS_SLICE1=ON"`
+
+```
+combined build: slot 4 key core-9b88bd2d6584-opt-85c8cb4e
+build token 1 of 3 (slot 4)
+module sync: 0 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=8
+```
+
+Unit and wiring tests:
+
+```
+$ g++ -std=c++17 -O1 -Wall -Wextra -Werror -I. forever/tools/test_place_pure.cpp -o /tmp/test_place_pure && /tmp/test_place_pure
+all 2001 checks passed
+$ g++ -std=c++17 -O1 -Wall -Wextra -Werror -I. forever/tools/test_place_plan.cpp -o /tmp/test_place_plan && /tmp/test_place_plan
+all 186 checks passed
+$ python3 forever/tools/test_place_wiring.py
+Ran 15 tests in 0.008s
+
+OK
+$ PLACE_MUTATE=1 python3 forever/tools/test_place_wiring.py
+MUTATION CAUGHT: place verbs fall through to the judge
+MUTATION CAUGHT: ping packet written instead of read
+MUTATION CAUGHT: walk back leaves the row's order number stale
+MUTATION CAUGHT: dropped row follows past a newer order
+MUTATION CAUGHT: the liquid stand rule is never asked
+MUTATION CAUGHT: the card never reads the hold
+```
+
+`tbf-premerge ~/wt-cmd-m2` follows in the final premerge run (see the pull request note); the Turtle gate's `ai/` failure above is unchanged and not caused by this round.
+
+### Live checks for the lead's queue (not run: no live server in this round)
+
+1. **Water.** `place spread wide at:<a point by a lake shore>`: no `pos=` in the water; rows on the shore read `nudged=` or `code=liquid`; `.tb where` at each `pos=` shows no liquid.
+2. **Ledge.** `place line wide here` facing off a ledge (≥ 6 yd drop): the slots past the edge are `ledge` or nudged back onto the upper floor; nobody walks down.
+3. **Tank anchor.** `place circle tank` while the tank holds a mob: the tank keeps its target and spot, the others ring it, `anchor_bot=` is the tank.
+4. **Fall back, refused slot.** `rally at:` next to water, `fallback last` mid-fight: a bot whose slot was wet is `to=centre` and still drops its target.
+5. **Card.** After 1 and after a fall back, `.tb commander status` shows `hold=`, `slot=` on exactly the held bots and `rally=`; `rally clear` removes `rally=`.
+6. **Cursor + face.** A real minimap ping completing `place line wide cursor face:90`; the line faces the typed bearing.
+7. **Whisper.** Whisper `rally clear` and `back` to one bot after a fight.
