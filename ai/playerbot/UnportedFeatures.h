@@ -29,6 +29,7 @@
     X(IncomingObjectUse, "incoming: gossip, game object and area trigger", "gossip hello, game object use and area trigger packets") \
     X(IncomingDeath, "incoming: reclaim corpse", "the release-spirit, reclaim-corpse and resurrect-request rows of the packet tables (1.12 layouts) a MASTER sends; the bot's own release (`release`, `auto release`), its corpse run (`find corpse`, `revive from corpse` through the core's HandleReclaimCorpse) and its spirit-healer revive (through HandleSpiritHealerActivate) are real since W1, its acceptance of a resurrection (`accept resurrect`) since slice 4") \
     X(IncomingCastFailed, "incoming: cast failed trigger", "the 'cast failed' world-packet trigger is not fed (no strategy maps it); the result itself is heard through the host's cast-result queue (CAST_FAILED_ASYNC, SpellInterrupted)") \
+    X(IncomingSpeedChange, "incoming: forced speed change", "the six forced-speed packets and the client acks the bot answers them with; ForeverCore applies SetSpeedRate at once, so a bot has nothing to ack (S3)") \
     X(IncomingKnockBack, "incoming: knock back", "the 1.12 knock-back packet and the client jump a bot answered it with; ForeverCore flies a bot server-side and the host waits the flight out and lands it (S3)") \
     X(IncomingChat, "incoming: chat message", "chat messages (1.12 SMSG_MESSAGECHAT layout): party and whisper commands typed to a bot") \
     X(IncomingSpellState, "incoming: spell delay", "SMSG_SPELL_DELAYED (1.12 layout); the failure half is the host's cast-result queue") \
