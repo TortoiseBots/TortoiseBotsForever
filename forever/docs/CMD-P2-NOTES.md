@@ -45,18 +45,26 @@ Spec: `~/TortoiseBots-audit/FOREVER-COMMANDER-PORT-SPEC.md` (P2 row in section 5
 * **A restore only takes what the host says is this commander's.** Every stored member is checked against h3's table, the host's master table and the
   host-bot table (`life::Claim`): a bot bound or mastered elsewhere, or a character that is no host bot, is dropped from the row, never joined or bound.
   A lead that is no longer this commander's ends the row (and deletes it); the commander itself must be a real network player session or a host bot.
-  An in-party binding puts the commander back into the party during the restore, and a released bot loses its master (`ClearBotMaster`), not only its
-  h3 pair.
+  An in-party binding puts the commander back into the party during the restore and, when the row says he led it, puts him back at the party's head
+  (the recreated group would otherwise stay led by the bot); a released bot loses its master (`ClearBotMaster`), not only its h3 pair. The commander's
+  membership is read by guid from the group's own member list, so an offline or zoning commander still in the party is not "left" - his logout is the
+  grace timer's business. A leaving or kicked in-party commander ends his binding at once with `commander-left-party`, before the core's promoted
+  leader or disbanded party can report it as a leader/group change.
 * **Nothing is written on a shutdown.** `NoteLogout` returns while `World::IsStopped()`: a server restart keeps the row and the next start restores it.
   A real logout starts the commander's grace (`TortoiseBots.Slice.MasterGraceSeconds`: the same grace the bots themselves wait for their master).
 * **The two timers.** A lead dead for `TortoiseBots.Slice.DeadBackstopSeconds` (the module's existing "a commanded bot's body lies dead" grace) releases
   with `lead-dead`; a commander away for `MasterGraceSeconds` releases with `commander-away`.
 * **The release is T's.** Followers get their own follow target back unless something else changed it; h3's pairs are cleared; the row is deleted; an
   in-party binding uses `RemoteCommander::DecideReleaseParty` (the bots leave the party, or the lead goes back to the commander).
-* **Who leads the party.** The binding stands while the lead bot leads or the binding's own commander leads (an in-party commander binding his own
-  party: released within seconds per leader change before this, live run 2026-11-21); leadership going to anyone else - a third real player, or a bot
-  that is not this lead - releases it with `leader-changed`. A commander outside the party behaves as before. `FlagPlayerLed` records the commander's
-  own lead: read from the group at the bind, again on every leader hook and in the 1 Hz fact read, and saved with the row.
+* **Which bot is the lead.** `.tb master party <leader> <commander>` names a host bot this commander commands. When the addressed party's leader is
+  a player (a commander leading his own party names himself), there is no bot to name, so the lead is a bound bot of that party, a tank first and
+  otherwise in the party's order; a previous lead still bound is kept across a rebind. The arbitrary first bot h3 holds is the last resort only.
+* **Who leads the party.** The binding stands while the lead bot leads or, for a binding made IN the party, while its own commander leads (an
+  in-party commander binding his own party: released within seconds per leader change before this, live run 2026-11-21); leadership going to anyone
+  else - a third real player, or a bot that is not this lead - releases it with `leader-changed`. A binding made from outside the party keeps its old
+  rule in full: its commander joining the lead's party and taking the lead is a leader change. `FlagPlayerLed` records the in-party commander's own
+  lead: read from the group at the bind and in the 1 Hz fact read, and in the leader hook from the guid the hook is about to store (the core fires
+  `OnGroupChangeLeader` before it records the new leader, so `group->IsLeader` inside the hook answers the previous one).
 * **What was not ported here:** the threat-backoff and autonomy ledgers are dead weight on this port (the slice factory gives a commanded non-tank the
   threat back-off in its kit and never gives a bot the open-world kit), so no ledger is kept. No `.tb master ... inparty` command exists on ForeverCore;
   the in-party and player-led flags are read from the live group (the commander is a member; the commander himself holds the lead).

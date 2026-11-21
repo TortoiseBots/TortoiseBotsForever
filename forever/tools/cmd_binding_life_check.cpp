@@ -204,10 +204,15 @@ void TestReleaseReasons()
         CHECK(L::Decide(playerLed, facts) == L::End::LeaderChanged);
         facts.leaderGuid = Cmd;
         CHECK(L::Decide(playerLed, facts) == L::End::None);
-        // A commander outside the party: unchanged, any leader but the lead bot still ends a classic binding.
+        // A commander outside the party: unchanged, any leader but the lead bot still ends a classic binding - and that includes the commander
+        // himself joining the party and taking the lead (the name was no permission to lead a binding he made from outside).
         facts = Healthy();
         facts.leadIsLeader = false;
         facts.leaderGuid = LeadOther;
+        CHECK(L::Decide(party, facts) == L::End::LeaderChanged);
+        facts = Healthy();
+        facts.leadIsLeader = false;
+        facts.leaderGuid = Cmd;
         CHECK(L::Decide(party, facts) == L::End::LeaderChanged);
         // A system binding ignores a real player joining.
         L::Stored system = party;
@@ -232,6 +237,50 @@ void TestReleaseReasons()
     CHECK(L::PolicyReason(L::End::GroupChanged) == TortoiseBots::RemoteCommander::ReleaseReason::Unbound);
     CHECK(std::string(L::EndText(L::End::LeadDead)).find("dead") != std::string::npos);
     CHECK(std::string(L::EndCode(L::End::CommanderAway)) == "commander-away");
+}
+
+void TestPickLead()
+{
+    // A named host bot this commander commands is the lead the command asked for.
+    {
+        L::LeadFacts facts;
+        facts.namedLeader = Tank;
+        facts.namedLeaderIsBotOfCommander = true;
+        facts.bound = { Heal, Tank };
+        facts.partyBots = { Heal, Tank };
+        CHECK(L::PickLead(facts) == Tank);
+    }
+    // THE MUTATION (a player leading his own party): the commander names himself and h3 has no commander of his to compare, so the lead is a bot of
+    // his party - a tank first, then the party's order - never the arbitrary first bot h3 happens to hold.
+    {
+        L::LeadFacts facts;
+        facts.namedLeader = Cmd;
+        facts.bound = { Heal, Tank, Dps };
+        facts.partyBots = { Tank, Heal };
+        facts.partyTanks = { Tank };
+        CHECK(L::PickLead(facts) == Tank);
+        facts = L::LeadFacts();
+        facts.namedLeader = Cmd;
+        facts.bound = { Dps, Heal, Tank };
+        facts.partyBots = { Heal };
+        CHECK(L::PickLead(facts) == Heal);          // no tank in the party: its order, not the first bound bot
+    }
+    // A rebind keeps the previous lead while it is still bound.
+    {
+        L::LeadFacts facts;
+        facts.bound = { Heal, Dps };
+        facts.previousLead = Dps;
+        CHECK(L::PickLead(facts) == Dps);
+        facts.previousLead = Tank;                  // no longer bound: a stale lead is never resurrected
+        CHECK(L::PickLead(facts) == Heal);
+    }
+    // With no lead named or kept, the first bound bot; and nothing bound at all chooses nobody.
+    {
+        L::LeadFacts facts;
+        facts.bound = { Heal, Dps };
+        CHECK(L::PickLead(facts) == Heal);
+        CHECK(L::PickLead(L::LeadFacts()) == 0);
+    }
 }
 
 void TestDepartedFollowers()
@@ -333,6 +382,7 @@ int main()
 {
     TestRow();
     TestReleaseReasons();
+    TestPickLead();
     TestDepartedFollowers();
     TestRestore();
     TestClaim();

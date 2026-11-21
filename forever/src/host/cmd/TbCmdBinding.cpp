@@ -444,13 +444,13 @@ void RefreshGroupId(Meta& m, Player* lead)
         m.groupId = Ctr(group->GetGUID());
 }
 
-// FlagPlayerLed is a live fact like the group id: the binding's commander holds the party's lead. It is read again with the group (the bind, every
-// group-leader hook and the 1 Hz fact read), so the card and the release's party rule see the truth after a hand-over; the binding itself ends on a
-// leader change to anyone but the lead, not on this flag.
-bool RefreshPlayerLed(Meta& m, Group* group, ObjectGuid commander)
+// FlagPlayerLed is a live fact like the group id: the commander of an in-party binding holds the party's lead. The leader guid comes from whoever saw
+// the change: the group-leader hook passes the leader it is about to store, never the group, because Group::ChangeLeader fires the hook before it
+// records the new leader. Read again at the bind and in the 1 Hz fact read, so the card and the release's party rule see the truth after a hand-over.
+bool RefreshPlayerLed(Meta& m, uint64_t leaderGuid, ObjectGuid commander)
 {
     uint32 const before = m.flags;
-    bool const playerLed = group && group->IsLeader(commander);
+    bool const playerLed = (m.flags & L::FlagInParty) && leaderGuid == commander.GetCounter();
     m.flags = (m.flags & ~uint32(L::FlagPlayerLed)) | (playerLed ? uint32(L::FlagPlayerLed) : 0u);
     return m.flags != before;
 }
@@ -481,7 +481,9 @@ L::Facts FactsFor(ObjectGuid commander, Meta& m, Player* commanderPlayer, Player
             facts.groupIsRaidOrBg = group->isRaidGroup() || group->isBGGroup();
             facts.groupIsBg = group->isBGGroup();
             facts.memberCount = group->GetMembersCount();
-            facts.commanderInGroup = commanderPlayer && group->IsMember(commanderPlayer->GetGUID());
+            // By guid from the group's own member list: an offline or zoning commander who is still a member has not left the party (his logout is
+            // the grace timer's business), and no in-world Player pointer can answer for him.
+            facts.commanderInGroup = group->IsMember(commander);
             // A real player is a member IN THE WORLD who is no host bot: a saved group can hold a bot character that has not logged in yet
             // (BotMgr only knows the bots that are in), and that member cannot act in the party either.
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
@@ -495,7 +497,7 @@ L::Facts FactsFor(ObjectGuid commander, Meta& m, Player* commanderPlayer, Player
                     }
                 }
         }
-        RefreshPlayerLed(m, group, commander);
+        RefreshPlayerLed(m, group ? group->GetLeaderGUID().GetCounter() : 0, commander);
     }
     facts.leadDeadGraceMs = store::LeadDeadGraceMs();
     facts.commanderOnline = commanderPlayer != nullptr;
@@ -610,6 +612,13 @@ void RestoreOne(ObjectGuid commander)
         if (Group* group = InWorld(m.lead) ? InWorld(m.lead)->GetGroup() : nullptr)
             if (!group->IsMember(commanderPlayer->GetGUID()) && group->IsCreated())
                 group->AddMember(commanderPlayer);
+    // An in-party binding whose commander held the party's lead puts him back at its head: the restored party is formed around the lead bot, so
+    // without this he would lose the lead on every restart. ChangeLeader refuses a new leader who is not an online member; the next fact read
+    // corrects the flag from the group either way.
+    if (m.flags & L::FlagPlayerLed)
+        if (Group* group = InWorld(m.lead) ? InWorld(m.lead)->GetGroup() : nullptr)
+            if (group->IsMember(commander) && !group->IsLeader(commander))
+                group->ChangeLeader(commander);
     // The binding stands once the party it was made on exists again: with the lead alone in the world (no group yet) the restore waits for the next
     // stored member's login, which forms the group - a party cannot be made of one bot, and the release rule would end a groupless binding.
     Player* restoredLead = InWorld(m.lead);
@@ -753,6 +762,7 @@ void NoteGroupRemove(Group* group, ObjectGuid guid)
     if (World::IsStopped() || s.releasing || !group)
         return;
     std::vector<ObjectGuid> releases;
+    std::vector<ObjectGuid> commanderLeft;
     std::vector<ObjectGuid> changed;
     for (auto& [commander, m] : s.metas)
     {
@@ -762,6 +772,13 @@ void NoteGroupRemove(Group* group, ObjectGuid guid)
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
         if (!sameGroup)
             continue;
+        // The commander of an in-party binding leaving (or being kicked) ends it with his own reason, before the core can turn the removal into a
+        // leader promotion or a disbandment of the party.
+        if ((m.flags & L::FlagInParty) && guid == commander)
+        {
+            commanderLeft.push_back(commander);
+            continue;
+        }
         if (guid == m.lead)
             releases.push_back(commander);
         else
@@ -775,6 +792,8 @@ void NoteGroupRemove(Group* group, ObjectGuid guid)
                     break;
                 }
     }
+    for (ObjectGuid commander : commanderLeft)
+        ReleaseCommander(commander, L::End::CommanderLeftParty);
     for (ObjectGuid commander : releases)
         ReleaseCommander(commander, L::End::GroupChanged);
     for (ObjectGuid commander : changed)
@@ -798,13 +817,15 @@ void NoteGroupLeader(Group* group, ObjectGuid newLeader)
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
         if (!sameGroup)
             continue;
-        // The lead bot leading stands, and so does the binding's own commander leading his party; anyone else leading ends it.
-        if (newLeader != m.lead && newLeader != commander)
+        // The lead bot leading stands, and so does the commander of an IN-PARTY binding leading it; anyone else leading ends it.
+        bool const commanderLeads = (m.flags & L::FlagInParty) && newLeader == commander;
+        if (newLeader != m.lead && !commanderLeads)
         {
             releases.push_back(commander);
             continue;
         }
-        if (RefreshPlayerLed(m, group, commander))
+        // The hook fires before Group stores the new leader, so the flag is taken from the hook's guid, never from group->IsLeader().
+        if (RefreshPlayerLed(m, newLeader.GetCounter(), commander))
             changed.push_back(commander);
     }
     for (ObjectGuid commander : releases)
@@ -1175,10 +1196,26 @@ void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* comman
     ObjectGuid const previousLead = m.lead;
     if (!m.boundAt)
         m.boundAt = now;
-    if (leader && h3::CommanderGuid(leader->GetGUID()) == commander->GetGUID())
-        m.lead = leader->GetGUID();
-    if (m.lead.IsEmpty())
-        m.lead = bound.front();
+    // The lead the bind named: the host bot it addressed, when that bot is bound to this commander. A player addressed through `party <player>` (a
+    // commander leading his own party names himself) has no commander of his own for h3 to answer with, so the lead is a bot of the party instead -
+    // a tank first, then the party's order - never an arbitrary bot bound elsewhere.
+    L::LeadFacts leadFacts;
+    leadFacts.namedLeader = leader ? leader->GetGUID().GetCounter() : 0;
+    leadFacts.namedLeaderIsBotOfCommander = leader && h3::CommanderGuid(leader->GetGUID()) == commander->GetGUID();
+    leadFacts.previousLead = previousLead.GetCounter();
+    Group* leaderGroup = leader && !leadFacts.namedLeaderIsBotOfCommander ? leader->GetGroup() : nullptr;
+    uint32 const nowMs = uint32(NowMs());
+    for (ObjectGuid bot : bound)
+    {
+        leadFacts.bound.push_back(bot.GetCounter());
+        Player* player = InWorld(bot);
+        if (!leaderGroup || !player || player->GetGroup() != leaderGroup)
+            continue;
+        leadFacts.partyBots.push_back(bot.GetCounter());
+        if (RoleOf(player, nowMs) == "tank")
+            leadFacts.partyTanks.push_back(bot.GetCounter());
+    }
+    m.lead = PlayerGuid(L::PickLead(leadFacts));
     Group* group = InWorld(m.lead) ? InWorld(m.lead)->GetGroup() : nullptr;
     bool const inParty = group && group->IsMember(commander->GetGUID());
     m.flags = L::FlagsOf(inParty, group && group->isRaidGroup(), inParty && group->IsLeader(commander->GetGUID()), false);

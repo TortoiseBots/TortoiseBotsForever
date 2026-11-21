@@ -184,9 +184,10 @@ inline End Decide(Stored const& stored, Facts const& facts)
         return End::GroupChanged;
     if (HasFlag(stored, FlagInParty) && !facts.commanderInGroup)
         return End::CommanderLeftParty;
-    // The lead bot leading stands; so does the binding's own commander holding the party's lead (an in-party bind of the commander's own
-    // party). Any other leader - another real player, or a bot that is not this lead - is a leader change.
-    if (!facts.leadIsLeader && facts.leaderGuid != stored.commander)
+    // The lead bot leading stands; so does a binding made IN THE PARTY while its own commander holds the party's lead. A binding made from outside
+    // the party keeps its old rule: its commander joining the lead's party and taking the lead is a leader change, not a reason to stand.
+    bool const commanderLeads = HasFlag(stored, FlagInParty) && facts.leaderGuid == stored.commander;
+    if (!facts.leadIsLeader && !commanderLeads)
         return End::LeaderChanged;
     if (facts.groupIsRaidOrBg && (!HasFlag(stored, FlagRaid) || facts.groupIsBg))
         return End::GroupRaid;
@@ -332,6 +333,41 @@ inline RestorePlan PlanRestore(Stored const& stored, bool commanderInWorld, std:
             plan.bind.push_back(member);
         }
     return plan;
+}
+
+// ---- which bot leads the binding ----
+
+// What a bind knows when it picks the lead. `namedLeader` is the `who.leader` the command was addressed through. A host bot this commander commands is
+// the lead the command named. A player (the commander leading his own party, or another player's party the bots were joined to) names no bot at all,
+// and h3 cannot answer for a player, so the lead is a bot of the party the bind was addressed through: a tank first, then the party's order. The
+// previous lead is kept while it is still bound (a rebind must not shuffle the card), and the first bound bot is the last resort.
+struct LeadFacts
+{
+    uint64_t namedLeader = 0;
+    bool namedLeaderIsBotOfCommander = false;
+    std::vector<uint64_t> bound;            // every bot h3 binds to the commander now
+    std::vector<uint64_t> partyBots;        // the bound bots in the named leader's party
+    std::vector<uint64_t> partyTanks;       // ...and those of them whose role is tank
+    uint64_t previousLead = 0;
+};
+
+inline uint64_t PickLead(LeadFacts const& facts)
+{
+    auto const isBound = [&](uint64_t guid) { return std::find(facts.bound.begin(), facts.bound.end(), guid) != facts.bound.end(); };
+    if (facts.namedLeader && facts.namedLeaderIsBotOfCommander)
+        return facts.namedLeader;
+    if (facts.namedLeader)
+    {
+        for (uint64_t tank : facts.partyTanks)
+            if (isBound(tank))
+                return tank;
+        for (uint64_t bot : facts.partyBots)
+            if (isBound(bot))
+                return bot;
+    }
+    if (facts.previousLead && isBound(facts.previousLead))
+        return facts.previousLead;
+    return facts.bound.empty() ? 0 : facts.bound.front();
 }
 
 } // namespace life

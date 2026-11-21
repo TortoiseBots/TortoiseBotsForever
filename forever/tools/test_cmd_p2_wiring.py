@@ -106,8 +106,10 @@ class Wiring(unittest.TestCase):
     def test_the_release_reasons_come_from_the_live_group_and_the_shared_rule(self):
         facts = function_body(self.cpp, r"L::Facts FactsFor\(ObjectGuid commander, Meta& m, Player\* commanderPlayer, Player\* lead\)\s*\{")
         for call in ("lead->GetGroup()", "group->GetMembersCount()", "group->isRaidGroup()", "group->IsLeader(lead->GetGUID())",
-                     "group->IsMember(commanderPlayer->GetGUID())"):
+                     "group->IsMember(commander)"):
             self.assertIn(call, facts)                                     # the facts are read from the lead's live group, no stored number
+        # The commander's membership is read by guid from the group's own member list: an offline or zoning member has not left the party.
+        self.assertNotIn("IsMember(commanderPlayer->GetGUID())", code(facts))
         self.assertNotIn("GetDbStoreId", code(self.cpp + self.pure + self.store + self.store_hdr))
         maintain = function_body(self.cpp, r"void Maintain\(\)\s*\{")
         self.assertIn("L::Decide(RowOf(commander, m), facts)", maintain)
@@ -260,13 +262,51 @@ class Wiring(unittest.TestCase):
 
     def test_the_player_led_flag_is_read_from_the_group(self):
         check_player_led(self.cpp)
-        # Neither constant flag nor a leader rule that ignores the commander: each mutation must FAIL the pin.
+        # Neither a constant flag, nor a leader rule that ignores the commander, nor a gate that keeps an outside-party binding, nor a hook that
+        # reads the leader from the group (it would write the PREVIOUS leader): each mutation must FAIL the pin.
         for mutation in (self.cpp.replace("inParty && group->IsLeader(commander->GetGUID())", "false"),
                          self.cpp.replace("facts.leaderGuid = group->GetLeaderGUID().GetCounter();", ""),
-                         self.cpp.replace("if (newLeader != m.lead && newLeader != commander)", "if (newLeader != m.lead)")):
+                         self.cpp.replace("RefreshPlayerLed(m, newLeader.GetCounter(), commander)",
+                                          "RefreshPlayerLed(m, group->GetLeaderGUID().GetCounter(), commander)"),
+                         self.cpp.replace("bool const commanderLeads = (m.flags & L::FlagInParty) && newLeader == commander;",
+                                          "bool const commanderLeads = newLeader == commander;"),
+                         self.cpp.replace("bool const playerLed = (m.flags & L::FlagInParty) && leaderGuid == commander.GetCounter();",
+                                          "bool const playerLed = leaderGuid == commander.GetCounter();")):
             with self.subTest(mutation=mutation[:40]):
                 with self.assertRaises(AssertionError):
                     check_player_led(mutation)
+
+    def test_an_offline_or_zoning_commander_is_still_in_the_party(self):
+        check_commander_in_group(self.cpp)
+        # THE MUTATION: the in-world Player pointer the first round used reports an offline member as gone and releases before the grace.
+        with self.assertRaises(AssertionError):
+            check_commander_in_group(self.cpp.replace(
+                "facts.commanderInGroup = group->IsMember(commander);",
+                "facts.commanderInGroup = commanderPlayer && group->IsMember(commanderPlayer->GetGUID());"))
+
+    def test_an_in_party_commander_leaving_ends_his_binding(self):
+        check_commander_removal(self.cpp)
+        # THE MUTATION: without the branch the core's promoted leader (leader-changed) or a disbanded party (group-changed) reports the removal.
+        with self.assertRaises(AssertionError):
+            check_commander_removal(self.cpp.replace(
+                "        if ((m.flags & L::FlagInParty) && guid == commander)\n"
+                "        {\n"
+                "            commanderLeft.push_back(commander);\n"
+                "            continue;\n"
+                "        }\n", ""))
+
+    def test_a_restored_in_party_commander_keeps_the_lead(self):
+        check_restore_leadership(self.cpp)
+        # THE MUTATION: the recreated party keeps the bot in charge and the next fact read strips the commander's lead.
+        with self.assertRaises(AssertionError):
+            check_restore_leadership(self.cpp.replace(
+                "if (group->IsMember(commander) && !group->IsLeader(commander))\n                group->ChangeLeader(commander);", ""))
+
+    def test_a_player_leading_his_own_party_gets_a_lead_from_it(self):
+        check_lead_selection(self.cpp)
+        # THE MUTATION: the pre-fix fallback (the first bot h3 happens to hold) returns a bot of another party.
+        with self.assertRaises(AssertionError):
+            check_lead_selection(self.cpp.replace("m.lead = PlayerGuid(L::PickLead(leadFacts));", "m.lead = bound.front();"))
 
     def test_the_dashboard_feeds_every_binding(self):
         self.assertIn("cmd::AppendBindings(bindings, shownRunLeaders);", self.dash)
@@ -298,23 +338,79 @@ class Wiring(unittest.TestCase):
 
 
 def check_player_led(source):
-    """FlagPlayerLed is a live fact, never a constant: the bind and the 1 Hz fact read take it from the group's leader, the leader hook keeps the
-    binding when the commander takes the lead, and a hand-over to anybody else still releases it."""
+    """FlagPlayerLed is a live fact of an IN-PARTY binding, never a constant: the bind and the 1 Hz fact read take it from the group's leader, the
+    leader hook keeps the binding when its in-party commander takes the lead and refreshes the flag from the leader the hook is about to store (the
+    core fires it before it records the new leader), and a hand-over to anybody else still releases it. An outside-party binding is released as
+    before."""
     bind = function_body(source, r"void NoteMaster\(std::vector<Player\*> const& bots, Player\* leader, Player\* commander\)\s*\{")
     flags = re.search(r"L::FlagsOf\(([^;]*?)\);", bind)
     assert flags, "the bind's flags are gone"
-    if "IsLeader(commander->GetGUID())" not in flags.group(1):
+    if "inParty && group->IsLeader(commander->GetGUID())" not in flags.group(1):
         raise AssertionError("the bind writes a constant player-led flag, not the group's leader")
     facts = function_body(source, r"L::Facts FactsFor\(ObjectGuid commander, Meta& m, Player\* commanderPlayer, Player\* lead\)\s*\{")
     if "facts.leaderGuid = group->GetLeaderGUID().GetCounter()" not in facts:
         raise AssertionError("the release facts do not name the lead's group leader")
-    if "RefreshPlayerLed(m, group, commander)" not in facts:
-        raise AssertionError("the periodic fact read does not refresh the player-led flag")
+    if "RefreshPlayerLed(m, group ? group->GetLeaderGUID().GetCounter() : 0, commander)" not in facts:
+        raise AssertionError("the periodic fact read does not refresh the player-led flag from the group leader")
+    refresh = function_body(source, r"bool RefreshPlayerLed\(Meta& m, uint64_t leaderGuid, ObjectGuid commander\)\s*\{")
+    if "leaderGuid == commander.GetCounter()" not in refresh:
+        raise AssertionError("the player-led flag is not read from the leader guid it is given")
+    if "(m.flags & L::FlagInParty)" not in refresh:
+        raise AssertionError("the player-led flag is set for a binding made outside the party")
     leader = function_body(source, r"void NoteGroupLeader\(Group\* group, ObjectGuid newLeader\)\s*\{")
-    if "newLeader != commander" not in leader:
+    if "newLeader != m.lead && !commanderLeads" not in leader:
         raise AssertionError("a leader change to the binding's commander still releases it")
-    if "RefreshPlayerLed(m, group, commander)" not in leader:
-        raise AssertionError("the leader hook does not refresh the player-led flag")
+    if "(m.flags & L::FlagInParty) && newLeader == commander" not in leader:
+        raise AssertionError("the leader hook keeps a binding made outside the party")
+    if "RefreshPlayerLed(m, newLeader.GetCounter(), commander)" not in leader:
+        raise AssertionError("the leader hook does not refresh the player-led flag from the leader it is about to store")
+    # The hook fires BEFORE Group records the new leader (Group.cpp:690 vs :711): group->IsLeader() inside it answers the PREVIOUS leader, so
+    # the flag must never be read from the group here (a hand-over to the lead would leave it stale for up to a second, and the release rule with it).
+    if "group->IsLeader" in code(leader):
+        raise AssertionError("the leader hook reads the group's leader, which still holds the previous leader inside the hook")
+
+
+def check_commander_in_group(source):
+    """The commander's membership is a group fact by guid: an offline or zoning commander who is still a member has not left the party, and his
+    logout is the grace timer's business (an in-world Player pointer would release the binding on the next tick)."""
+    facts = function_body(source, r"L::Facts FactsFor\(ObjectGuid commander, Meta& m, Player\* commanderPlayer, Player\* lead\)\s*\{")
+    if "facts.commanderInGroup = group->IsMember(commander);" not in facts:
+        raise AssertionError("the commander's membership is not read by guid from the group")
+    membership = facts.split("facts.commanderInGroup = ", 1)[1].split(";", 1)[0]
+    if "commanderPlayer" in membership:
+        raise AssertionError("the commander's membership is read through an in-world player pointer")
+
+
+def check_commander_removal(source):
+    """The commander of an in-party binding leaving or being kicked ends that binding with commander-left-party, before the core's promoted leader
+    or disbanded party turns the same event into leader-changed/group-changed."""
+    remove = function_body(source, r"void NoteGroupRemove\(Group\* group, ObjectGuid guid\)\s*\{")
+    if "(m.flags & L::FlagInParty) && guid == commander" not in remove:
+        raise AssertionError("the commander of an in-party binding leaving the party is not noticed")
+    if "ReleaseCommander(commander, L::End::CommanderLeftParty)" not in remove:
+        raise AssertionError("the commander leaving an in-party binding does not release it with commander-left-party")
+
+
+def check_restore_leadership(source):
+    """An in-party binding whose commander led the party restores with him at its head: the recreated party is formed around the lead bot, and
+    leaving the bot in charge would strip the commander on every restart."""
+    restore = function_body(source, r"void RestoreOne\(ObjectGuid commander\)\s*\{")
+    if "if (m.flags & L::FlagPlayerLed)" not in restore:
+        raise AssertionError("a restored in-party binding does not put its commander back at the lead")
+    if "group->ChangeLeader(commander);" not in restore:
+        raise AssertionError("the restored party stays led by the lead bot")
+
+
+def check_lead_selection(source):
+    """The bind's lead is chosen from what the command named: a host bot of this commander, else (a player leading his own party names himself) a
+    bot of that party with a tank preferred - never the arbitrary first bot h3 holds."""
+    bind = function_body(source, r"void NoteMaster\(std::vector<Player\*> const& bots, Player\* leader, Player\* commander\)\s*\{")
+    if "leadFacts.namedLeaderIsBotOfCommander = leader && h3::CommanderGuid(leader->GetGUID()) == commander->GetGUID();" not in bind:
+        raise AssertionError("the bind no longer tells a commander's own bot from a player it addressed")
+    if "player->GetGroup() != leaderGroup" not in bind:
+        raise AssertionError("the bind does not read the addressed player's party")
+    if "m.lead = PlayerGuid(L::PickLead(leadFacts));" not in bind:
+        raise AssertionError("the bind does not choose its lead (a player leading his own party would keep an arbitrary bot)")
 
 
 class RowColumns(unittest.TestCase):
@@ -332,7 +428,13 @@ class RowColumns(unittest.TestCase):
 MUTATIONS = {
     "lead-offline": ("!commanderInWorld || !isOnline(stored.lead)", "!commanderInWorld"),
     # the pre-fix leader rule: only the lead bot's own lead counts, so a commander leading his own party is released at once
-    "leader-any": ("if (!facts.leadIsLeader && facts.leaderGuid != stored.commander)", "if (!facts.leadIsLeader)"),
+    "leader-any": ("if (!facts.leadIsLeader && !commanderLeads)", "if (!facts.leadIsLeader)"),
+    # ...the same rule without the party gate: an outside-party binding survives its commander being made leader
+    "leader-outside": ("bool const commanderLeads = HasFlag(stored, FlagInParty) && facts.leaderGuid == stored.commander;",
+                       "bool const commanderLeads = facts.leaderGuid == stored.commander;"),
+    # a named player's guid taken as the lead itself (the lead is never the commander)
+    "lead-any-named": ("    if (facts.namedLeader && facts.namedLeaderIsBotOfCommander)\n        return facts.namedLeader;",
+                       "    if (facts.namedLeader)\n        return facts.namedLeader;"),
     "dead-grace": ("if (!facts.leadAlive && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)",
                    "if (!facts.leadAlive)"),
     "away-grace": ("if (!facts.commanderOnline && facts.commanderGoneMs >= facts.commanderGraceMs && facts.commanderGraceMs >= 0)",
