@@ -101,6 +101,9 @@ class Wiring(unittest.TestCase):
     def test_walk_back_and_fall_back_ends(self):
         host = strip_comments(self.place)
         self.assertIn("kWalkBackEveryMs", host)
+        # Engine-facing file: after compat/botpch_forever.h the core's TC_LOG_* cannot compile (its sLog is the legacy proxy; see TbEngineBrain.cpp).
+        self.assertNotIn("TC_LOG_", host)
+        self.assertIn("sLog.outString(", host)
         self.assertIn("kSlotToleranceYd", host)
         self.assertIn("void NoteOrdered(", host)
         self.assertRegex(host, r'verb == "attack" \|\| verb == "pull" \|\| verb == "pullback" \|\| verb == "resume"')
