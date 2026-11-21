@@ -384,3 +384,80 @@ Deviations from `COMMANDER-SHAPES-SPEC.md`: section 2.4's "commander's position,
 judged commander point (an unstandable destination stays unqueued); section 2.3's `at:` rule gains the player's path
 verdict; section 1's combat stay is now non-combat only for a place (the engine's reach/LOS actions are otherwise
 blocked), while a fall back keeps it with `passive`.
+
+
+### Gate lines (review fix round, commit d387be9d)
+
+Run through the slot lock on a clean committed tree (`d387be9dd153933cfe7a2e2b03737333a24af701`, `git status --short` empty).
+
+Module, `TORTOISEBOTS_SLICE1=ON` (`git archive HEAD | ... slot-sync-build.sh <slot> tortoisebots -DTORTOISEBOTS_SLICE1=ON`):
+
+```
+combined build: slot 5 key core-9b88bd2d6584-opt-85c8cb4e
+module sync: 258 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=3
+```
+
+The same tree's first build (the compile that caught and then passed the `PositionEntry::isSet()` const fix) reported `TOTAL_SECONDS=35`; the committed content is byte-identical, so the rebuild only re-synced.
+
+Module, `TORTOISEBOTS_SLICE1=OFF`:
+
+```
+combined build: slot 5 key core-9b88bd2d6584-opt-21be6ecd
+module sync: 258 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=2
+```
+
+Full worldserver link, `TORTOISEBOTS_SLICE1=ON`:
+
+```
+combined build: slot 5 key core-9b88bd2d6584-opt-85c8cb4e
+module sync: 0 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=8
+```
+
+`build-5/make.log`: `[2/2] Linking CXX executable bin/Release/bin/worldserver`.
+
+Policy and wiring:
+
+```
+$ g++ -std=c++17 -O1 -Wall -Wextra -Werror -I. forever/tools/test_place_pure.cpp -o /tmp/test_place_pure && /tmp/test_place_pure
+all 2016 checks passed
+$ g++ -std=c++17 -O1 -Wall -Wextra -Werror -I. forever/tools/test_place_plan.cpp -o /tmp/test_place_plan && /tmp/test_place_plan
+all 215 checks passed
+$ g++ -std=c++17 -O1 -Wall -Wextra -Werror -I. forever/tools/test_thrown.cpp -o /tmp/test_thrown && /tmp/test_thrown
+57 checks, 0 failed
+$ python3 forever/tools/test_place_wiring.py
+Ran 20 tests in 0.028s
+OK
+$ PLACE_MUTATE=1 python3 forever/tools/test_place_wiring.py
+MUTATION CAUGHT: ... (8 of 8)
+$ python3 tools/verify_okf.py
+OKF verification PASSED (60 nodes validated, graph edges consistent).
+$ git diff --check
+(no output)
+```
+
+Fail-before proof: each pure/plan fix was reverted in a scratch copy and the named test turned red (per-leg liquid -> `TestWalkVerdict`; rally written
+before the judge -> `TestRallyDecision`; `nudgeCleared=false` -> the under-commander fall-back case; `guardHalf=0` -> `TestTargetNudgeGuard`; an
+unchecked commander destination -> `TestFallbackCommanderValidated`; the anchor exclusion removed -> `TestTankExcluded`; the map/instance filter
+removed -> `TestStoredRallyFilter`; `nan`/`inf` back in `LooksNumeric` -> `TestGapYards`; the fraction-digit rule removed -> `TestGapYards`). The
+host-only pins were proven by the mutation mode (facing swap, rally entry created before the decision).
+
+`tbf-premerge <worktree> 6`:
+
+```
+merge: clean (4 commits over tbf/main)
+COMPILE_SECONDS=7 CMAKE_RC=0 MAKE_RC=0 turtle: PASS
+slice1-ON: PASS
+slice1-OFF: PASS
+PREMERGE: PASS
+```
+
+`RESULT: PASS kind=tb sha=d387be9d dirty=0`
