@@ -116,7 +116,8 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
   (`src-91`/`build-91`), which no other worker uses; the 25fc7ca pin was re-uploaded there and checked
   (`WorldSession.cpp` sha256 `c80cc70...`).
 
-* Turtle: `vm-test tb ~/wt-s1r1` (log `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261120-205221-1480833-75cc.log`) -> `Ran 2673 tests`,
+* Turtle unit tests on the final tree: `vm-test tb ~/wt-s1r1` (log
+  `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261121-004900-690549-091f.log`) -> `Ran 2673 tests`,
   `FAILED (failures=1, skipped=61)`, the one failure `test_guild_order_relist_wiring.test_mail_take_settles_the_ledger_at_any_order_state`
   (`HandleMailTakeMoney(` absent from `MailAction.cpp`): it fails identically on tbf/main's own files (checked by running that test against
   `git show tbf/main:...` copies), a W2/guilds leftover, not this round. The live action oracle flagged `Mage stay FAILED x9+ at 4.0s` in 2 of
