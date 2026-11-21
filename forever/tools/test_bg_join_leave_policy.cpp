@@ -49,29 +49,21 @@ int main()
     CHECK(bg::BgInviteAnswer(true) == bg::BgPortAction::Accept);
     CHECK(bg::BgInviteAnswer(false) == bg::BgPortAction::Decline);
 
-    // A bound bot accepts only after its human has ENTERED the instance: an invitation (or a human still porting) is not enough,
-    // and the invitation is declined at the end of the core's window if the human never gets in.
-    CHECK(bg::BgBoundInviteAnswer(true, false, true, false) == bg::BgInviteReply::Wait);
-    CHECK(bg::BgBoundInviteAnswer(true, false, false, false) == bg::BgInviteReply::Wait);
-    CHECK(bg::BgBoundInviteAnswer(true, true, false, false) == bg::BgInviteReply::Wait);
-    CHECK(bg::BgBoundInviteAnswer(true, true, true, false) == bg::BgInviteReply::Accept);
-    CHECK(bg::BgBoundInviteAnswer(true, false, true, true) == bg::BgInviteReply::Decline);
-    CHECK(bg::BgBoundInviteAnswer(false, false, true, false) == bg::BgInviteReply::Decline);
-    CHECK(bg::BgBoundInviteAnswer(false, true, false, false) == bg::BgInviteReply::Wait);
-
-    // A free bot does not decline in the second before its human appears (N2): with no human inside or invited it waits out a
-    // short bound, then gives the slot back rather than take a place in a match whose only players would be bots.
-    CHECK(bg::BgFreeInviteAnswer(true, true, true, 0) == bg::BgInviteReply::Accept);
-    CHECK(bg::BgFreeInviteAnswer(true, true, false, 0) == bg::BgInviteReply::Wait);
-    CHECK(bg::BgFreeInviteAnswer(true, false, true, 0) == bg::BgInviteReply::Wait);
-    CHECK(bg::BgFreeInviteAnswer(true, false, true, bg::kHumanEntryGraceMs - 1) == bg::BgInviteReply::Wait);
-    CHECK(bg::BgFreeInviteAnswer(true, false, true, bg::kHumanEntryGraceMs) == bg::BgInviteReply::Decline);
-    CHECK(bg::BgFreeInviteAnswer(true, false, false, bg::kHumanEntryGraceMs) == bg::BgInviteReply::Wait);
-    CHECK(bg::BgFreeInviteAnswer(false, true, true, 0) == bg::BgInviteReply::Decline);
+    // An invitation is answered on human presence, the same rule for a free bot (any human inside its instance) and a bound bot
+    // (its own human): an invited human is not inside, so the bot waits for the entry and declines at the core's window
+    // (Claude M1: an AFK human's lapsed invite used to leave the bots alone in the instance).
+    CHECK(bg::BgHumanEntryInviteAnswer(true, true, true, false) == bg::BgInviteReply::Accept);
+    CHECK(bg::BgHumanEntryInviteAnswer(true, true, false, false) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgHumanEntryInviteAnswer(true, false, false, false) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgHumanEntryInviteAnswer(true, false, true, false) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgHumanEntryInviteAnswer(true, false, true, true) == bg::BgInviteReply::Decline);
+    CHECK(bg::BgHumanEntryInviteAnswer(true, false, false, true) == bg::BgInviteReply::Decline);
+    CHECK(bg::BgHumanEntryInviteAnswer(false, false, true, false) == bg::BgInviteReply::Decline);
+    CHECK(bg::BgHumanEntryInviteAnswer(false, true, false, false) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgHumanEntryInviteAnswer(false, true, true, false) == bg::BgInviteReply::Decline);
 
     // The core's invite window is 90 s (INVITE_ACCEPT_WAIT_TIME), and the module answers one margin before the core's own removal.
     CHECK(bg::kInviteWindowMs == 90000);
-    CHECK(bg::kHumanEntryGraceMs < bg::kInviteWindowMs);
     CHECK(!bg::BgInviteDeadlinePassed(0, 0));                       // no deadline: never
     CHECK(!bg::BgInviteDeadlinePassed(88999, 90000));
     CHECK(bg::BgInviteDeadlinePassed(89000, 90000));

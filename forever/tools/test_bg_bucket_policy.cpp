@@ -170,21 +170,36 @@ int main()
     candidate.caps = third;
     CHECK(bg::BgQueueRefusalOf(candidate) == bg::BgRefusal::MaxInstances);   // a new bucket is refused
 
-    // One match counts once while its bots straddle invited and inside, and the bucket it fills is not a second match (Codex).
-    std::vector<bg::BgTrackFact> match;
-    match.push_back(track(2, 1, 77, bg::BgTrackState::Inside));
-    match.push_back(track(2, 1, 77, bg::BgTrackState::Invited));
-    match.push_back(track(2, 1, 0, bg::BgTrackState::Queued));
-    match.push_back(track(2, 1, 0, bg::BgTrackState::Queued));
-    bg::BgQueueCaps one = bg::BgCapsOfTracks(match, 1, 50, 2, 1);
-    CHECK(one.instancesWithBots == 1);
-    CHECK(one.botsInBattlegrounds == 4);
-    CHECK(one.ownBucketCounted);
+    // A running match is identified by its instance, never by its bracket (Codex): a human queuing in the same bracket after the
+    // cap is taken needs a slot for the match his queue will create, so its first bot is refused, not waved through as "his own".
+    std::vector<bg::BgTrackFact> running;
+    running.push_back(track(2, 1, 77, bg::BgTrackState::Inside));
+    running.push_back(track(2, 1, 77, bg::BgTrackState::Invited));
+    bg::BgQueueCaps full = bg::BgCapsOfTracks(running, 1, 50, 2, 1);
+    CHECK(full.instancesWithBots == 1);                             // invited and inside of one instance are one match
+    CHECK(!full.ownBucketCounted);                                  // the bracket is not the queue
+    candidate.caps = full;
+    CHECK(bg::BgQueueRefusalOf(candidate) == bg::BgRefusal::MaxInstances);
+    // Its queued reservation is a count of its own next to the running match, and the fill's own bucket is exempt.
+    running.push_back(track(2, 1, 0, bg::BgTrackState::Queued));
+    full = bg::BgCapsOfTracks(running, 2, 50, 2, 1);
+    CHECK(full.instancesWithBots == 2);                             // instance 77 + the reservation for the next match
+    CHECK(full.ownBucketCounted);
+    candidate.caps = full;
+    CHECK(bg::BgQueueEligible(candidate));
     // Bg.MaxBots still applies inside the own bucket.
-    one = bg::BgCapsOfTracks(match, 1, 4, 2, 1);
+    full = bg::BgCapsOfTracks(running, 2, 3, 2, 1);
     bg::BgQueueFacts over = Eligible();
-    over.caps = one;
+    over.caps = full;
     CHECK(bg::BgQueueRefusalOf(over) == bg::BgRefusal::MaxBots);
+
+    // A human's own battleground holds a bound bot's queue only for the match the bot queued for (Codex): another map, or
+    // another instance once the bot has one, is a queue the human already left.
+    CHECK(bg::BgHumanInTrackMatch(2, 77, 2, 77));
+    CHECK(bg::BgHumanInTrackMatch(2, 77, 2, 0));                    // no invitation yet: the same map is enough
+    CHECK(!bg::BgHumanInTrackMatch(3, 77, 2, 0));                   // AV while the bot waits for WSG
+    CHECK(!bg::BgHumanInTrackMatch(2, 78, 2, 77));                  // another instance than the bot's invitation
+    CHECK(!bg::BgHumanInTrackMatch(0, 0, 2, 0));                    // not in a battleground at all
 
     // The deficit window is the spec's 180 s.
     CHECK(bg::kBgDeficitMs == 180000);

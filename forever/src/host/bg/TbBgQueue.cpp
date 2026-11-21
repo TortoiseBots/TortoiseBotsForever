@@ -101,7 +101,6 @@ struct Track
     std::uint32_t inviteDueMs = 0;
     std::uint32_t inviteDeadlineMs = 0; // the core's RemoveInviteTime for this invitation
     std::uint32_t invitedAtMs = 0;
-    std::uint32_t noHumanSinceMs = 0;   // a free bot's invitation: first look with no human in its instance
     std::uint32_t queuedAtMs = 0;
     bool inside = false;
     std::uint32_t instance = 0;
@@ -426,8 +425,19 @@ bool MasterEnteredInstance(ObjectGuid botGuid, Track const& track)
     return battleground && battleground->GetPlayers().count(human) != 0;
 }
 
-// D5: a bound bot's queue entry stays only while its human is connected and still holds the same queue, or has entered a match.
-// A human who leaves the queue, cancels, logs out or ungroups leaves nothing for the core to take the bot out with.
+// A human's own battleground as (list, instance): what BgHumanInTrackMatch compares with the bot's track. (0, 0) when he is in
+// none, so an arena or a missing battleground holds no queue.
+std::pair<std::uint32_t, std::uint32_t> HumanBattleground(Player* human)
+{
+    Battleground* battleground = human ? human->GetBattleground() : nullptr;
+    if (!battleground || !battleground->isBattleground())
+        return { 0, 0 };
+    return { std::uint32_t(battleground->GetTypeID()), battleground->GetInstanceID() };
+}
+
+// D5: a bound bot's queue entry stays only while its human is connected and still holds the same queue, or has entered THE match
+// the bot queued for. A human who leaves the queue, cancels, logs out or ungroups leaves nothing for the core to take the bot
+// out with; a human who went into another battleground left this queue too.
 bool FollowerHoldsQueue(ObjectGuid botGuid, Track const& track)
 {
     ObjectGuid const human = HumanToFollow(botGuid, track);
@@ -444,7 +454,9 @@ bool FollowerHoldsQueue(ObjectGuid botGuid, Track const& track)
             inQueue = own && std::uint32_t(own->GetBracketId()) == track.bracket;
         }
     }
-    return BgBoundQueueHeld(!human.IsEmpty(), master != nullptr, inQueue, master && master->InBattleground());
+    auto const [humanList, humanInstance] = HumanBattleground(master);
+    bool const inTrackMatch = BgHumanInTrackMatch(humanList, humanInstance, track.listId, track.instance);
+    return BgBoundQueueHeld(!human.IsEmpty(), master != nullptr, inQueue, inTrackMatch);
 }
 
 // Does the instance already hold a human, inside it or already porting into it? A free bot declines an invite into an instance
@@ -468,26 +480,9 @@ bool HumanInInstance(std::uint32_t listId, std::uint32_t instance)
     return false;
 }
 
-// A human still invited to the instance is expected there: a free bot's invitation waits for him instead of giving the slot back
-// before he has had his chance to accept.
-bool HumanInvitedToInstance(std::uint32_t listId, std::uint32_t instance)
-{
-    if (!instance)
-        return false;
-    BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(QueueIdOf(listId));
-    for (auto const& [guid, info] : queue.m_QueuedPlayers)
-    {
-        if (!info.GroupInfo || info.GroupInfo->IsInvitedToBGInstanceGUID != instance)
-            continue;
-        Player* player = ObjectAccessor::FindConnectedPlayer(guid);
-        if (player && player->GetSession() && !player->GetSession()->IsBot())
-            return true;
-    }
-    return false;
-}
-
 // The refusals that still matter at the moment an invitation comes due, and the caps (which already count this bot). A bound
-// bot's human is the answer's own rule (BgBoundInviteAnswer); a run or a match it is already in declines either way.
+// bot's human is the invitation rule's own business (BgHumanEntryInviteAnswer); a run or a match it is already in declines
+// either way.
 bool AcceptUsable(Player* player, Track& track)
 {
     BgMapInfo const* map = BgMapByList(track.listId);
@@ -521,7 +516,6 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
         track.inviteDueMs = 0;
         track.inviteDeadlineMs = 0;
         track.invitedAtMs = 0;
-        track.noHumanSinceMs = 0;
         track.leaveDueMs = 0;
         track.leaving = false;
         track.released = false;
@@ -648,24 +642,10 @@ void TickQueued(Player* player, Track& track, std::uint32_t now, bool humanWaiti
             return;                                  // the core removed the entry: the next pass erases the track
         bool const usable = AcceptUsable(player, track);
         bool const acceptDue = now >= track.inviteDueMs;
-        BgInviteReply answer = BgInviteReply::Wait;
-        if (free)
-        {
-            bool const humanExpected = HumanInInstance(track.listId, track.instance) ||
-                HumanInvitedToInstance(track.listId, track.instance);
-            if (humanExpected)
-                track.noHumanSinceMs = 0;
-            else if (!track.noHumanSinceMs)
-                track.noHumanSinceMs = now ? now : 1;
-            std::uint32_t const noHumanMs = track.noHumanSinceMs ? now - track.noHumanSinceMs : 0;
-            answer = BgFreeInviteAnswer(usable, humanExpected, acceptDue, noHumanMs);
-        }
-        else
-        {
-            bool const masterInside = MasterEnteredInstance(botGuid, track);
-            bool const deadlinePassed = BgInviteDeadlinePassed(now, track.inviteDeadlineMs);
-            answer = BgBoundInviteAnswer(usable, masterInside, acceptDue, deadlinePassed);
-        }
+        bool const deadlinePassed = BgInviteDeadlinePassed(now, track.inviteDeadlineMs);
+        bool const humanInside = free ? HumanInInstance(track.listId, track.instance)
+                                      : MasterEnteredInstance(botGuid, track);
+        BgInviteReply const answer = BgHumanEntryInviteAnswer(usable, humanInside, acceptDue, deadlinePassed);
         if (answer == BgInviteReply::Wait)
             return;
         bool const accept = answer == BgInviteReply::Accept;
@@ -673,7 +653,6 @@ void TickQueued(Player* player, Track& track, std::uint32_t now, bool humanWaiti
         track.inviteDueMs = 0;
         track.inviteDeadlineMs = 0;
         track.invitedAtMs = 0;
-        track.noHumanSinceMs = 0;
         if (!SendPort(player, track.listId, accept))
         {
             track.leaving = true;                    // the queue slot is gone: nothing to answer
@@ -805,7 +784,6 @@ void TrackQueuedBots()
             track.invited = false;
             track.inviteDeadlineMs = 0;
             track.invitedAtMs = 0;
-            track.noHumanSinceMs = 0;
             track.inside = false;
             track.leaving = false;
             track.orphanSinceMs = 0;
@@ -1057,8 +1035,9 @@ void FillHumanQueues(std::uint32_t now)
     {
         return a.GetCounter() < b.GetCounter();
     });
-    // D9: one view of the bots the module holds, each match once, and a bot queued below joins it at once: its own bucket then
-    // reads as counted (ownBucketCounted), so the instance cap never stops a human's own queue half-filled.
+    // D9: one view of the bots the module holds, each match once, and a bot queued below joins it at once: its bucket then holds
+    // a reservation of its own (ownBucketCounted), so the instance cap never stops a human's own queue half-filled. A match
+    // already running in the same bracket is a different count: the queue this fill serves may create the next one.
     std::vector<BgTrackFact> tracks = TrackFacts();
     auto capsFor = [&](std::uint32_t listId, std::uint32_t bracket)
     {
@@ -1134,7 +1113,6 @@ void FillHumanQueues(std::uint32_t now)
                     track.invited = false;
                     track.inviteDeadlineMs = 0;
                     track.invitedAtMs = 0;
-                    track.noHumanSinceMs = 0;
                     track.instance = 0;
                     track.inside = false;
                     track.leaving = false;
@@ -1284,6 +1262,11 @@ public:
         // group leader) is not a human demand.
         if (BotMgr::Instance().IsBot(player->GetGUID()))
             return;
+        // Bg.Enable stays inert for a map the round does not manage (AV, random): the fill has nothing to queue there, and the
+        // tracking below would only take the bots out of a queue whose invitations are never answered.
+        BgMapInfo const* map = BgMapByList(bgTypeId);
+        if (!map || !map->enabled)
+            return;
         State& s = S();
         s.fillAccMs = kHumanBgDemandIntervalMs;
         // The core's group join queues every member of the human's party, bots included, with no hook per member: track them here
@@ -1312,7 +1295,6 @@ public:
             track.invited = false;
             track.inviteDeadlineMs = 0;
             track.invitedAtMs = 0;
-            track.noHumanSinceMs = 0;
             track.leaving = false;
             track.orphanSinceMs = 0;
         }
@@ -1342,7 +1324,6 @@ public:
         GroupQueueInfo info{};
         if (sBattlegroundMgr->GetBattlegroundQueue(QueueIdOf(bgTypeId)).GetPlayerGroupInfoData(guid, &info) && info.RemoveInviteTime)
             track.inviteDeadlineMs = info.RemoveInviteTime;
-        track.noHumanSinceMs = 0;
         track.inside = false;
         track.leaving = false;
         track.instance = instanceId;
@@ -1367,7 +1348,6 @@ public:
         itr->second.invited = false;
         itr->second.inviteDeadlineMs = 0;
         itr->second.invitedAtMs = 0;
-        itr->second.noHumanSinceMs = 0;
         LogEvent("leave", itr->second, Trinity::StringFormat("port-failed:{}", uint32(reason)).c_str());
     }
 };
