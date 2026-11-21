@@ -130,6 +130,9 @@ class Wiring(unittest.TestCase):
         # A newer order that left the bot off its stay releases the row too, so `.tb order ... follow` cannot leave a stale slot behind.
         self.assertIn("last.seq > row.seq", host)
         self.assertIn('ai->HasStrategy("stay"', host)
+        # The walk back keeps its order number (ReleasePlaceStay matches it), and a dropped row's follow yields to a newer order.
+        self.assertIn("AfterWalkBack(row, seq, now)", host)
+        self.assertRegex(host, r"if \(NewerOrderOwns\(h3::LastOrder\(bot->GetGUID\(\)\)\.seq, row\.seq\)\)\s*return;")
         # A run owns its members: a hold never walks them (its `come` would read as an outside order).
         self.assertIn("bool InRun(Player* bot)", host)
         self.assertIn("if (InRun(bot))", host)
@@ -226,26 +229,58 @@ class Wiring(unittest.TestCase):
         self.assertIn("new tortoisebots_server()", scripts)
 
 
+# Each pin is the check the wiring test makes on one file. The mutation self-test runs the pin on the real source (it must hold) and on the
+# mutant (it must fail): a pin that holds on both is vacuous and fails the self-test.
+def route_pin(src):
+    c = strip_comments(src)
+    route = c.find("if (place::Handle(handler, args))")
+    judge = c.find("run::Issue(party, order")
+    return route >= 0 and judge >= 0 and route < judge and "args.w.begin() + 1" not in c
+
+
+def ping_pin(src):
+    return "packet.Clear" not in strip_comments(src)
+
+
+def walk_back_seq_pin(src):
+    return re.search(r"AfterWalkBack\(HoldRow& row, uint32_t seq, uint32_t now\)\s*\{\s*row\.walkMs = now;\s*row\.walkFails = 0;\s*row\.seq = seq;",
+                     strip_comments(src)) is not None
+
+
+def follow_guard_pin(src):
+    return re.search(r"if \(NewerOrderOwns\(h3::LastOrder\(bot->GetGUID\(\)\)\.seq, row\.seq\)\)\s*return;", strip_comments(src)) is not None
+
+
+MUTANTS = [
+    # (name, file, original text, mutant text, pin)
+    ("place verbs fall through to the judge", CMD / "TbCmdOrders.cpp",
+     "if (place::Handle(handler, args))", "if (false)", route_pin),
+    ("ping packet written instead of read", CMD / "TbPlace.cpp",
+     "ParseMinimapPing(packet.data(), packet.size()", "packet.Clear(), ParseMinimapPing(packet.data(), packet.size()", ping_pin),
+    ("walk back leaves the row's order number stale", CMD / "TbPlacePlan.h",
+     "    row.seq = seq;", "", walk_back_seq_pin),
+    ("dropped row follows past a newer order", CMD / "TbPlace.cpp",
+     "if (NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))", "if (false)", follow_guard_pin),
+]
+
+
 if __name__ == "__main__":
     if os.environ.get("PLACE_MUTATE") == "1":
-        failed = False
-        # Mutation A: the place verbs fall through to the lifted judge (no routing).
-        c = strip_comments(read(CMD / "TbCmdOrders.cpp")).replace("if (place::Handle(handler, args))", "if (false)")
-        try:
-            assert "place::Handle(handler, words)" in c
-        except AssertionError as exc:
-            print(f"MUTATION FAILED AS EXPECTED: {exc}")
-            failed = True
-        # Mutation B: the ping packet is handled by writing to it instead of reading it.
-        mutated = strip_comments(read(CMD / "TbPlace.cpp")).replace("ParseMinimapPing(packet.data(), packet.size()",
-                                                                   "packet.Clear(), ParseMinimapPing(packet.data(), packet.size()")
-        try:
-            assert "packet.Clear" not in mutated
-        except AssertionError as exc:
-            print(f"MUTATION FAILED AS EXPECTED: {exc}")
-            failed = True
-        if not failed:
-            print("ERROR: mutations were not caught!", file=sys.stderr)
+        survivors = []
+        for name, path, original, mutant, pin in MUTANTS:
+            src = read(path)
+            if src.count(original) != 1:
+                print(f"ERROR: {name}: anchor text found {src.count(original)} times, expected 1", file=sys.stderr)
+                sys.exit(1)
+            if not pin(src):
+                print(f"ERROR: {name}: the pin fails on the real source", file=sys.stderr)
+                sys.exit(1)
+            if pin(src.replace(original, mutant, 1)):
+                survivors.append(name)
+            else:
+                print(f"MUTATION CAUGHT: {name}")
+        if survivors:
+            print(f"ERROR: mutations survived: {survivors}", file=sys.stderr)
             sys.exit(1)
         sys.exit(0)
     unittest.main()
