@@ -48,6 +48,13 @@ void OnPacket(WorldSession* session, WorldPacket& packet);
 // nothing is queued here (the caller's order is what the bots do).
 void NoteOrdered(ObjectGuid commander, std::string const& verb);
 
+// A later command from the commander: a pending `place ... cursor` is answered with `error code=cancelled` and forgotten. Called by the `.tb cmd` and
+// `.tb order` entries for every command, and by Handle for the chat form, so a ping can never complete a command the commander replaced.
+void CancelPending(ObjectGuid commander, ChatHandler* handler);
+
+// PlayerScript::OnLogout: the commander's rallies, holds and pending cursor request are dropped.
+void NoteLogout(Player* player);
+
 // Once a second (the same tick as cmd::Maintain): the cursor timeouts and the walk back of a placed bot that lost its slot.
 void Update();
 }

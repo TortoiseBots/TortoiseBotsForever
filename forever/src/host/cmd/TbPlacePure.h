@@ -43,6 +43,8 @@ constexpr float kHereClearYd = 2.0f;
 constexpr float kSlotToleranceYd = 3.0f;
 // `cursor`: how long the command waits for the player's minimap ping.
 constexpr int kCursorWaitSeconds = 30;
+// No slot ever stands this close to the commander, whatever the anchor: the commander's own spot is never a bot's.
+constexpr float kCommanderClearYd = 1.5f;
 
 enum class Shape { Close, Circle, Arc, Spread, Line, Column, Spear, Arrow };
 enum class Gap { Tight, Normal, Wide };
@@ -370,6 +372,44 @@ inline Vec2 Place(Frame const& frame, Slot const& slot)
 {
     return { frame.centre.x + slot.x * frame.front.y + slot.y * frame.front.x,
              frame.centre.y - slot.x * frame.front.x + slot.y * frame.front.y };
+}
+
+// The commander's own spot is never a slot's: a circle turns by half a slot once (so it keeps every bot), every other shape leaves the slots that stand
+// on the commander empty. Geometry only: the slots stay in the local frame; the result says which slots a bot may still take.
+inline std::vector<bool> ClearCommanderSpot(std::vector<Slot>& slots, Shape shape, Frame const& frame, Vec2 commander, int count)
+{
+    std::vector<bool> usable(slots.size(), true);
+    if (slots.empty())
+        return usable;
+    float const dx = commander.x - frame.centre.x, dy = commander.y - frame.centre.y;
+    Vec2 const local{ dx * frame.front.y - dy * frame.front.x, dx * frame.front.x + dy * frame.front.y };
+    auto const collides = [&](Slot const& slot)
+    {
+        float const ex = slot.x - local.x, ey = slot.y - local.y;
+        return ex * ex + ey * ey < kCommanderClearYd * kCommanderClearYd;
+    };
+    if (shape == Shape::Circle && count > 1)
+    {
+        bool hit = false;
+        for (Slot const& slot : slots)
+            hit = hit || collides(slot);
+        if (hit)
+        {
+            float const angle = 3.14159265358979f / float(count);
+            float const c = std::cos(angle), s = std::sin(angle);
+            for (Slot& slot : slots)
+                slot = { slot.x * c - slot.y * s, slot.x * s + slot.y * c };
+            std::stable_sort(slots.begin(), slots.end(), [](Slot const& a, Slot const& b)
+            {
+                float const aa = std::atan2(a.x, a.y);
+                float const ab = std::atan2(b.x, b.y);
+                return (aa < 0.0f ? aa + 2.0f * 3.14159265358979f : aa) < (ab < 0.0f ? ab + 2.0f * 3.14159265358979f : ab);
+            });
+        }
+    }
+    for (size_t i = 0; i < slots.size(); ++i)
+        usable[i] = !collides(slots[i]);
+    return usable;
 }
 
 struct BotRank
