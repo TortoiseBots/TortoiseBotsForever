@@ -121,7 +121,7 @@ group they touch is not in an outer `Group` call.
 | `forever/src/host/run/TbRunOrders.cpp`, `TbRun.cpp` | the order-log hook moved into `Issue` |
 | `forever/sql/characters/2026_11_20_00_tb_commander_binding.sql`, `forever/sql/README.md` | the row's DDL and its delivery |
 | `forever/conf/tortoisebots.conf.dist` | `TortoiseBots.Commander.KeepBindings = 0` with its documentation |
-| `forever/tools/cmd_binding_life_check.cpp`, `test_cmd_p2_wiring.py` | the P2 check (73 checks) and the wiring pins/mutations |
+| `forever/tools/cmd_binding_life_check.cpp`, `test_cmd_p2_wiring.py` | the P2 check (89 checks) and the wiring pins/mutations |
 | `forever/tools/cmd_binding_store_check.cpp`, `forever/tools/cmd_binding_store_fakes/*` | the store's own TU compiled against fake `Config.h`/`DatabaseEnv.h`/`Log.h`/`StringFormat.h`, whose result set has the core's contract (`Query` answers a set already standing on its first row, and null for no rows): one and many rows, Save's read-back, a write/DELETE that did not land, a refused DELETE kept pending (out of `Rows()`, across a reload, retried, replaced by a newer save), refused rows, the key off, a missing column |
 
 ## Gates (slot 7, core pin 6517af05; counts are after the final fix round of 2026-11-20)
@@ -223,3 +223,28 @@ cmd_binding_life_check.cpp` / `cmd_binding_store_check.cpp` and their mutations 
 | Gemini | [medium] Tests leave invariants untested | fix | `cmd_binding_life_check.cpp`: the restore round-trips the stored text instead of comparing a copy; every release reason with `FlagRaid`/`FlagPlayerLed`/`FlagSystem`/`groupIsBg`; `Claim`; commander-in-members; a >64-bit member word. `test_cmd_p2_wiring.py`: the persistence, throttle, restore and steal pins above, three new mutations (`commander-member`, `members-overflow`, `claimed-steal`), each must FAIL the check. Limit at the time: the core-facing C++ had no unit test (it needs a live core); the store's own fake-core check was added in the re-check round below. |
 | Gemini | [low] `IsCommandedBy` ignores h3 ownership; `Valid`/`DecodeMembers` edges; guard escaping | fix | `IsCommandedBy` requires `h3::CommanderGuid(bot) == commander`; `Valid` refuses the commander inside its own members; `DecodeMembers` drops a word past 64 bits instead of wrapping; `CharacterQueryCompat` refuses any table but this store's own literal, so no name can ever be escaped in. |
 | Codex (final round) | [high] Release completes despite persistence deletion failure | fix | `store::Erase` marks a commander whose row survived the DELETE (`pendingErase`); `Rows()` never offers it, `Maintain` retries it once a second (`RetryErases`), a config reload keeps the mark, and `ReleaseCommander` logs `the release is not complete` instead of `released` while still clearing the live binding. `RestoreOne`/`TryRestore`/`LoadBindings` refuse a pending commander; a later `Save` of the same commander clears the mark. `RefuseRow`/`PruneToStanding` get the same store behaviour. Check: `cmd_binding_store_check` `TestAFailedEraseIsPendingNotGone` (the old code fails it at `Rows().empty()`); mutations `erase-forgotten`, `pending-restored`, `retry-deletes-a-rebind`; wiring pin `test_a_failed_delete_is_pending_and_never_restored`. Limit: the mark is in memory (see Limits). |
+
+## Fix round 3 (review of 2026-11-21)
+
+* **[high] the release ran inside `GroupScript::OnRemoveMember`.** `Group::RemoveMember` fires the hook as its first statement (Group.cpp:565), then
+  promotes a leader, erases the slot and may `Disband()` (which deletes the group at Group.cpp:786). The release's `BotsLeave` removes every bound
+  bot; a commander + lead + bots party drops below two and the outer `RemoveMember` goes on using the freed group. The hook now records the event
+  (binding guid, reason, live group counter) and `Maintain` releases it on the next tick (`RunPendingReleases`), re-finding binding and group by guid
+  (`life::DeferredRelease`); a group that is gone still ends the binding with its reason but skips the party action, and a binding released or rebound
+  meanwhile drops the event (`DropPending` on `.tb master`). Every other group hook was audited and defers for the same reason (see "Which group hooks
+  may not release"); `NoteLogin`/`NoteLogout`/`Maintain` run outside a group operation and release directly.
+* **The wiring pin is behavioural now.** The string pin that accepted an immediate `ReleaseCommander` inside `NoteGroupRemove` is replaced by: the
+  recorded `DeferRelease` (binding + reason + group counter), no release call in any of the four hooks, the drain before the 1 Hz gate, and the pure
+  `DeferredRelease` cases. Mutations prove each pin fails on the old shape: an immediate release in the removal or another hook, a missing drain, a
+  drain behind the gate, a stale event kept across a rebind. The round-1 crash shape (release in the removal hook) no longer passes.
+
+Gates (module builds slot 4, premerge slot 5; `df` before: `/mnt/tb` 8.7 G, `/mnt/forever` 6.6 G free):
+
+| Gate | Result |
+|---|---|
+| module ON, `tortoisebots` (`-DTORTOISEBOTS_SLICE1=ON`) | `CMAKE_RC=0` `MAKE_RC=0` (`TOTAL_SECONDS=55`) |
+| module OFF, `tortoisebots` (`-DTORTOISEBOTS_SLICE1=OFF`) | `CMAKE_RC=0` `MAKE_RC=0` (`TOTAL_SECONDS=10`) |
+| full `worldserver` link, ON | `CMAKE_RC=0` `MAKE_RC=0`; `[2/2] Linking CXX executable bin/Release/bin/worldserver` (74,912,856 bytes, carries `cmd::(anonymous namespace)::DeferRelease` and `store::RetryErases`) |
+| `cmd_binding_check.cpp` / `cmd_binding_life_check.cpp` / `cmd_binding_store_check.cpp` | `57 checks, 0 failed` / `89 checks, 0 failed` / `66 checks, 0 failed` |
+| `test_cmd_p1_wiring.py` / `test_cmd_p2_wiring.py` (`CMD_P2_MUTATE=1`) | 12 tests OK / 23 tests OK |
+| `tbf-premerge ~/wt-bindfix` | `merge: clean (5 commits over tbf/main)`; `turtle: PASS`; `slice1-ON: PASS`; `slice1-OFF: PASS`; `PREMERGE: PASS` |
