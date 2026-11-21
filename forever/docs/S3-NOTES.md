@@ -47,13 +47,17 @@ The spec's "called from `BotMgr::UpdateEntry`" does not fit this tree: `UpdateEn
 * `forever/tools/test_kb_wiring.py`: watcher, engine, wiring, rows and docs pins; `--mutate` exits 1. Mutation proof (reverted):
   removing `kb::Update` from `BotMgr::Update` -> `AssertionError: BotMgr::Update does not run the watcher for every bot` (rc 1).
 
-Gate lines (build VM, slot 6, core d02645dd21):
+Gate lines (build VM, slots 6 and 7, core d02645dd21):
 
-* ON ...
-* OFF ...
+* ON module (slot 6, `-DTORTOISEBOTS_SLICE1=ON`): first attempt `MAKE_RC=1` at `TbThrown.cpp:66:64: error: member access into incomplete type 'Movement::MoveSpline'` (MotionMaster.h forward-declares it); adding `#include "MoveSpline.h"` and rebuilding: `CMAKE_RC=0` / `MAKE_RC=0` (`TOTAL_SECONDS=1366`)
+* OFF module (slot 7, no extra options): `combined build: slot 7 key core-9b88bd2d6584-opt-78bf025f` / `CMAKE_RC=0` / `MAKE_RC=0` (`TOTAL_SECONDS=66`)
 * census (`FOREVER_SLOT=91 FOREVER_CENSUS_LIST=forever/SLICE-KB.txt forever/tools/vm-census.sh "" 14`, run folder `wt-s3-s91-SLICE-KB-20261121T031337Z-3679851`): `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`
 * generator: `python3 forever/tools/slice_gen_context.py --check` -> `SliceAiObjectContext.cpp is up to date` (rc 0); registry `(a)=0` (unchanged)
-* Turtle build ...
+* Turtle build (`vm-build ~/wt-s3 --wait`, job `1-1795228916214341159-3492533`, tree `051a8cafc-dirty`): **RED, a pre-existing break**:
+  `COMPILE_SECONDS=4010 CMAKE_RC=0 MAKE_RC=2`, first error `ai/cmangos-compat-unported.h:126:44: error: 'char* ChatHandler::ExtractKeyFromLink(char**, const char*, char**)' is protected within this context`
+  (`'ChatHandler' is not an accessible base of 'PlayerbotChatHandler'`, compiling `ai/playerbot/PlayerbotAI.cpp`). That file is byte-identical to `tbf/main`
+  (`0d27298a9`); the separately committed `fix/turtle-build` (20068fc43) repairs it, not this round. S3 changes no Turtle code: the new
+  `GetJumpTime`/`UnportedFeatures.h` text only forces `PlayerbotAI.cpp` to recompile, which is what meets the existing break (S2 met the same line).
 * `vm-test tb ~/wt-s3`: `RESULT: PASS  kind=tb wt=wt-s3 sha=051a8cafc dirty=1 files=4076` / `rc=0  vm_duration=2147s` (log `wt-s3-20261121-033911-3061550-82d7.log`)
 * pure unit (`test_thrown.cpp` in `forever-builder`, VM): `23 checks, 0 failed`
 * wiring: `Ran 7 tests ... OK`; `--mutate` rc 1.
