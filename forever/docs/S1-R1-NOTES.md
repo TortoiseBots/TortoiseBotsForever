@@ -7,7 +7,8 @@ prepared, not made: the quest branch's `ExtractQuestIdCompat` is untouched). Wor
 ## 1. The parser (`forever/src/compat/TbChatLinkPure.h`, namespace `TortoiseBots::chatlink`)
 
 Core-free: `<cstdint>`, `<string_view>` and the standard containers only, so `forever/tools/test_chat_link.cpp` compiles it with a bare
-`g++ -std=c++17 -I.`. Six functions:
+`g++ -std=c++17 -I.`. The item scan and numeric field rule are shared with the bot brain through `ai/playerbot/ChatLinkScan.h`. Eight
+functions:
 
 | Function | Answer |
 |---|---|
@@ -15,8 +16,10 @@ Core-free: `<cstdint>`, `<string_view>` and the standard containers only, so `fo
 | `QuestId(text)` | the `quest` link, else the trimmed text of 1-9 digits (the quest branch's bare-number rule), else 0 |
 | `SpellId(text)` | the `spell` link, then the `enchant` recipe link, else a bare number, else 0. `talent` (its RankID lookup is not ported) and `trade` (another layout) answer 0: LESS, never more |
 | `AllIds(text, tag)` | every id of every such link, once each, in a `std::set` |
-| `ItemQualifiers(text)` | every `\|Hitem:` link's qualifier (between `Hitem:` and the next `\|`), in written order; one scan, same rule as `ChatHelper::parseItemQualifiers` |
-| `LegacyItemQualifier(q)` | the 1.12 qualifier layout `id:enchant:randomProperty[:suffix]`: 3 or 4 fields pass unchanged; a longer (modern) one becomes `id:enchant:0`, with an empty enchant written `0` |
+| `ItemLinks(text)` | the id and qualifier of every `Hitem:` link, in written order, from the one scan in `ai/playerbot/ChatLinkScan.h` that `ChatHelper::parseItemQualifiers` also reads; an unterminated link ends the scan, and a link without a 1-9 digit id is not an item |
+| `ItemQualifiers(text)` | the qualifier of every link `ItemLinks` answers (between `Hitem:` and the next `\|`), in the same order |
+| `LegacyItemQualifier(q)` | the 1.12 qualifier layout `id:enchant:randomProperty[:suffix]`: 3 or 4 fields keep their fields, each written as a number (`ai::chatlink::FieldValue`: 1-9 digits, else 0); a longer (modern) one becomes `id:enchant:0` |
+| `EncodedValue(text)` | grammar-2 encoding of a reply value: `[A-Za-z0-9._-]` and the qualifier's `:` stand, every other byte is `%XX` |
 
 Why the last rule: ForeverCore's item link has 13 fields and its field 3 is a **gem** (`HyperlinkTags.cpp:283`, `LinkTags::item::StoreTo`, at
 the pin: `itemId, EnchantId, GemItemId[0..2], ...`), while 1.12 writes the random property there
@@ -40,8 +43,10 @@ ForeverCore side answers `chatlink::SpellId` / `chatlink::LegacyItemQualifier`.
   `PlayerbotAI.cpp:140` and its Turtle body (`ai/cmangos-compat-unported.h:126`) has the same protected call with no friend, so the Turtle
   build of the unmodified main stops there (`error: 'char* ChatHandler::ExtractKeyFromLink(char**, const char*, char**)' is protected
   within this context`) - a pre-existing break this round repairs, behaviour unchanged (friendship is compile-time only).
-* `ai/playerbot/ChatHelper.cpp:420`: `qualifiers.insert(ItemLinkQualifierCompat(qualifierString));` and the file includes
-  `playerbot/TbCompatCL.h`. The scan itself is unchanged.
+* `ai/playerbot/ChatHelper.cpp:408`: `for (ai::chatlink::ItemLink const& link : ai::chatlink::ItemLinks(text))` then
+  `qualifiers.insert(ItemLinkQualifierCompat(link.qualifier));`, and the file includes `playerbot/TbCompatCL.h` and
+  `playerbot/ChatLinkScan.h`. The scan moved into the shared header; `parseGameobjects`, `parseWorldEntries`, `parseValue` and the two
+  `find(...) != -1` tests keep their behaviour with `std::size_t`/`std::string::npos` positions.
 
 Both cores keep their own semantics: on Turtle the helper is the same call the member made before (so no Turtle behaviour change), on
 ForeverCore it is the 1.12 layout read out of the modern text.
@@ -50,9 +55,11 @@ ForeverCore it is the 1.12 layout read out of the modern text.
 
 Works in BOTH builds (no engine, no bot): it answers with the same parser through the pair, so the console shows what the brain would get.
 Reply, grammar version 2 (TB-STATE-GRAMMAR-V2): `link-begin`, one `link quest= spell= items= quals=` record, `link-end count=1 records=1`;
-`error code=missing-argument` for no text and `error code=bad-token` for a malformed `#` word, refused before the text is read. Every value
-is digits, `;` or `:`, whose encoding is the identity, so the command needs no encoder from the engine build (it cannot use `Reply`: TbH3.cpp
-is filtered out of the default build); the two fixed refusal texts are written pre-encoded.
+`error code=missing-argument` for no text and `error code=bad-token` for a malformed `#` word, refused before the text is read. `items=` and
+`quals=` come from one `ItemLinks(text)` scan, so a link is never in one list and not the other. Every value passes `EncodedValue`, whose
+safe set is `[A-Za-z0-9._-]` plus the qualifier's `:` (the command needs no encoder from the engine build: it cannot use `Reply`, TbH3.cpp is
+filtered out of the default build); a space, `=` or newline from the text therefore cannot add a key or split the record. The two fixed
+refusal texts are written pre-encoded.
 
 ## 4. Tests
 
@@ -60,16 +67,22 @@ is filtered out of the default build); the two fixed refusal texts are written p
   (`|cnIQ4:|Hitem:19019::3::::::60:::::::::|h[Thunderfury]|h|r` -> `19019:0:0`), plus the quest, spell, enchant, talent, trade, bare-number,
   two-item, dedup and `|Hitemset:` cases and the 1.12 sample `|cffffffff|Hitem:2512:0:0:0|h` unchanged. Failing first: with the old behaviour
   (the qualifier returned as written) the run printed `FAIL line 22: LegacyItemQualifier("19019::3::::::60:::::::::") == "19019:0:0"` and
-  exited 1.
+  exited 1. Review fixes: a 511-character message of five modern links whose fifth starts at index 417 must finish and read all five
+  (the old `uint8 pos` loop was run against the same text under `timeout 10` and killed at rc 124, see §7); an enchant above 2^31
+  (`3000000000`) and above 2^32 (`5000000000`) -> `19019:0:0`; a non-numeric or space/`=`/newline field -> 0; the real unterminated
+  `|Hitem:19019` -> empty; `items=`/`quals=` from one scan (a `Hitem:` with no digit id is in neither, every qualifier starts with its id);
+  `EncodedValue` for space, `=`, newline and `%`.
 * `forever/tools/test_cl_wiring.py`: `PlayerbotAI.h` calls the helper and holds no `Feature::ChatLinks`/`UnportedBlockResultCompat` in that
-  member; `ChatHelper` inserts through the helper; both sides of the pair define both helpers and the Turtle side is the original call;
-  `.tb link` is registered, names no engine type and writes the markers/keys; `ExtractQuestIdCompat` untouched; TB-COMMANDS documents the
-  command; `SLICE-CH.txt` is `SLICE-W1.txt` plus this round's files. Six mutations (old unported block back, raw qualifier back, row removed,
-  an engine reply type in the command, Turtle body replaced, the round's file out of the list) each raise; `--mutate` exits 1.
+  member; `ChatHelper` reads `ai::chatlink::ItemLinks` and holds no 8-bit chat position; `ItemQualifier` reads all three fields through
+  `ai::chatlink::FieldValue` and holds no `stoi`; both sides of the pair define both helpers and the Turtle side is the original call;
+  `.tb link` is registered, names no engine type, uses one `ItemLinks` scan and encodes its qualifier; `ExtractQuestIdCompat` untouched;
+  TB-COMMANDS documents the command; `SLICE-CH.txt` is `SLICE-W1.txt` plus this round's files. Ten mutations (old unported block back,
+  friend gone, raw qualifier back, 8-bit scan back, row removed, an engine reply type, two scans, no encoder, `stoi` back, the round's file
+  out of the list) each raise, plus `--mutate` exits 1.
 
 ## 5. Lists, rows, docs
 
-* `forever/SLICE-CH.txt` = `forever/SLICE-W1.txt` verbatim + the round's six paths (the census reads the `.cpp`; headers listed for the
+* `forever/SLICE-CH.txt` = `forever/SLICE-W1.txt` verbatim + the round's seven paths (the census reads the `.cpp`; headers listed for the
   record).
 * `forever/docs/UNPORTED.md` and `ai/playerbot/UnportedFeatures.h`: the row and enum text reworded to `quest link: waits for D3` (call sites
   2 -> 1: only `PlayerbotAI.cpp`'s `extractQuestId` is left). The enum key `ChatLinks` and the row stay until the quest branch calls
@@ -82,13 +95,15 @@ is filtered out of the default build); the two fixed refusal texts are written p
 |---|---|
 | `ai/playerbot/PlayerbotAI.h` | `+1 #include "playerbot/TbCompatCL.h"`; the four lines of `extractSpellId` become one, `+2` lines of the friend declaration it needs |
 | `ai/playerbot/ChatHelper.cpp` | `+1 #include "playerbot/TbCompatCL.h"`; the one `insert(...)` line |
+| `ai/playerbot/strategy/values/ItemUsageValue.cpp` | `+1` include; the three field conversions in the `ItemQualifier(std::string)` body |
 | `ai/playerbot/UnportedFeatures.h` | the `X(ChatLinks, ...)` text only |
 | `forever/src/TbScripts.cpp` | `+1 #include "host/TbChatLinkCmd.h"`; `+1` row at the end of `tbTable` |
 | `forever/docs/UNPORTED.md` | the one row |
 | `forever/docs/TB-COMMANDS.md` | the engine-less bullet, the new section 17 |
 | `forever/SLICE-W1.txt` | not edited |
 
-New files only elsewhere: the parser, the pair, the wrapper, the command, both tests, `SLICE-CH.txt`.
+New files only elsewhere: the parser, the pair, the wrapper, the shared scan (`ai/playerbot/ChatLinkScan.h`), the command, both tests,
+`SLICE-CH.txt`.
 
 ## 7. Gates
 
@@ -126,7 +141,19 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
 * Turtle module build: `vm-build ~/wt-s1r1 --wait` -> `QUEUE_RC=0`, `CMAKE_RC=0 MAKE_RC=0`, `COMPILE_SECONDS=5040` (job
   `1-1795215754827675480-2659800`, tree sha f0dbf0771 - every later commit on the branch is docs/notes only, the `ai/` code is the same).
 
-## 8. Live (forever-run2, 2026-11-21)
+## 8. Review fixes (S1-R1 fix round)
+
+| Finding | Fix |
+|---|---|
+| [claude HIGH] `parseItemQualifiers` kept its position in a `uint8`; a `Hitem:` at 250 or later wrapped and the loop never ended ([codex high, same path]) | the scan lives in the shared `ai/playerbot/ChatLinkScan.h` with `std::size_t` positions and `std::string_view::npos`; `ChatHelper::parseItemQualifiers`, `parseGameobjects`, `parseWorldEntries`, `parseValue` and the two `find(...) != -1` tests are `std::size_t`/`npos`; the 511-character five-link test hangs on the old loop (rc 124 under `timeout 10`) and passes now |
+| [claude MEDIUM, codex HIGH] `LegacyItemQualifier` copied the enchant raw; a core-valid `EnchantId` over 2^31 reached `std::stoi` and threw | every numeric field goes through `ai::chatlink::FieldValue` (1-9 digits, else 0; no throw), for the modern and the 3/4-field layouts; `ItemQualifier(std::string)` reads all three fields the same way and holds no `stoi`; tests over 2^31 and 2^32 |
+| [claude LOW] `quals=` carried raw qualifier text, so a space, `=` or newline could add a key or a line | the command writes `EncodedValue(legacy)`; on top of that, every qualifier field is numeric, so a hostile field is 0 before it is encoded; `EncodedValue` is tested for space, `=`, newline and `%` |
+| [claude LOW] the "unterminated qualifier" test was a terminated link, and nothing pinned the real one | `ItemQualifiers("\|Hitem:19019").empty()` and `ItemQualifiers("\|Hitem:19019:0:0:0").empty()` pin the real case; the `\|h` case is relabelled terminated |
+| [claude LOW] `items=` and `quals=` came from two rules and could disagree | both are built from one `ItemLinks(text)` scan in `.tb link`, and `ItemQualifiers` is that same list; the test pins a bare `Hitem:5:0:0\|` and a `Hitem:abc` in both or neither |
+| [codex HIGH] bots still do not read modern quest or talent links | not this round by decision: the spec's seam table reserves `ExtractQuestIdCompat` for the quest branch (D3, whoever merges second) and the talent RankID lookup is unported; `.tb link` reports the parser's answer (783 for a quest link, 0 for a talent), which is the same answer the bot gets |
+| [codex HIGH] end-to-end tests through ChatHelper and ItemQualifier | neither compiles without the core, so the test compiles the code they now share (`ChatLinkScan.h`: the scan and `FieldValue`) and the wiring test pins both call sites (`ChatHelper` -> `ItemLinks`, `ItemQualifier` -> `FieldValue`, no `stoi`) |
+
+## 9. Live (forever-run2, 2026-11-21)
 
 Server lock held for the whole test; databases dumped first (`backups/pre-s1r1-20261120T224245Z.sql.zst`, auth/characters/world/hotfixes),
 `bin/worldserver.pre-s1r1` backed up, this round's binary installed (`sha256 8954f27...`, the same file as `~/forever-build/worldserver-s1r1-on`),
