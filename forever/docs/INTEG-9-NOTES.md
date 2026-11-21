@@ -50,6 +50,29 @@ Two kinds of cross-branch gaps only the merged tree shows; both are fixed on top
 - `forever/SLICE-W0.txt`: S1-R2 added ten chat files to `forever/SLICE-W1.txt`, but the build now reads `SLICE-W0.txt` (W0-A moved the pointer), so the ten paths are added to `SLICE-W0.txt` (the ring of W1's list therefore holds, as `test_w1_wiring` requires).
 - `forever/tools/test_run_revfix1_wiring.py`, `forever/tools/test_run_review_wiring.py`: WC gave `CheckLeadMove` a fifth argument (`bool wade`); the two older pins matched the old signature and now match the new one. Both failures also exist on `tbf/run/wc` itself; no behaviour pin was weakened.
 
+## `tbf/main` moved during the round (41d22cba9)
+
+The lead fetched `tbf/main` at `41d22cba9` (PR #99, #97 world life W5-W9, #100, #101 now in main) and asked for it to be merged into `integ/batch-9`. It is merged as commit `012cdaa86`; `pr-99`'s tip `a9c05c124` is an ancestor of the new main, so the first merge of the round is content-redundant. The history was not rewritten (that would discard the reviewed merge order and every conflict resolution below); the tree carries main's copies of those changes, and the gate lines below are from the tree after this merge.
+
+Conflicts (both intents kept):
+
+- `ai/playerbot/strategy/actions/AhAction.cpp`: main's W8 implementation (`#include "playerbot/TbCompatWL8.h"` and the `__has_include` block) kept, with S1's `#include "playerbot/ChatLinkScan.h"` above it; the legacy branch below (which S1 fixed) stays behind `#else`.
+- `forever/SLICE-W1.txt`: the ten S1-R2 chat files kept, main's `AhAction.cpp` added.
+- `forever/src/TbBotMgr.cpp`: S1-R2's `chatin::Forget(leaving)` kept next to main's `prof::ClearBotErrands(leaving)` (in the engine-only block).
+- `forever/src/TbScripts.cpp`: `.tb link`, `.tb hear`, `.tb pushback`, `.tb knock`, `.tb speed` kept next to main's `.tb setskill` and `.tb guildorder`.
+- `forever/src/host/TbEngineBrain.cpp`: all five includes kept (`TbChatIn.h`, `TbSpellDelayPure.h`, `TbThrownPure.h`, `TbHostTaxi.h`, `TbHostTransport.h`).
+- `forever/src/host/TbPartyState.cpp`: `chatin::AppendState` kept before W5-W9's `prof`, `taxi`, `transport`, `ah` and `order` keys.
+- `forever/src/host/cmd/TbCmdOrders.cpp`: main's `CheckBotAccess` block runs first, then issue #15's `place::CancelPending` / `place::Handle`.
+- `forever/src/slice/SliceAiObjectContext.cpp`: S1-R2's sixteen chat creators kept next to W8's three AH creators; the merged counts are `25/108/133/201`, and the ChatActionContext comment says 38 keys.
+- `forever/tools/slice_gen_context.py`: `CH_KEYS` and `W8_KEYS` both kept; the join is `…, W3_KEYS, W8_KEYS, CH_KEYS, WL0_KEYS`.
+- `CMakeLists.txt` auto-merged to the W0 list (the newest), which is the list this branch builds.
+
+Two cross-branch gaps the merge exposed (commit `efe7fe12b`):
+
+- `AhAction.cpp` entered `SLICE-W1.txt` with main; `SLICE-W0.txt` (the build list) and `SLICE-CH.txt` (the S1 census list and the list `test_cl_wiring`/`test_chat_in_wiring` check against W1) now carry it too. With that, every W1 path is in the list the worldserver build reads — the 96-undefined-reference failure the other developer warned about cannot come from a missing path.
+- `test_w1_wiring` pinned the old `BotMgr::Instance().SetFree(GuidByName(name), …)` call, but main's #100/#101 made `SetFree` return the error string (the test fails the same way on a clean `tbf/main` worktree); the pin now names the guarded call.
+- `runtime/DungeonRunPolicy.h`, `tools/test_dungeon_run_policy.cpp`: WC makes a units hold ignore corpses that were in its radius at the first look (`eventDownBase`), which also made the r15 "Bly's crew dead before the hold" replay wait out its 300 s. Both intents are kept: the baseline still ignores an old corpse, but when this hold's starting gossip row counted its dead NPC as done (`startNpcDeadStep == EventStartStep`, so the script can no longer run), its baseline corpses are the event's own dead and the 10 s rule fires. The generic no-gossip case in `test_dungeon_run_policy.cpp` now pins the baseline contract (`TestUnitsHoldBaselineCorpsesDoNotEnd`); the dead-gossip replay (`TestBlyCrewDeadBeforeTheLegRunsUnattended`) keeps its old assertion. WC's own `test_run_wc` old-corpse case stays as it is.
+
 ## Gates
 
 Filled below from the final tree (core d02645dd21, zero core changes). Builds are judged by `CMAKE_RC=0` / `MAKE_RC=0`; the module builds go through the slot lock of `~/forever-build/slot-sync-build.sh`.
@@ -112,9 +135,9 @@ Builds:
 | Gate | Result |
 |---|---|
 | Module ON, `slot-sync-build.sh <slot> tortoisebots -DTORTOISEBOTS_SLICE1=ON` | slot 8: `combined build: slot 8 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 8)`, `module sync: 260 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=674` (slot 4 on the same tree: `TOTAL_SECONDS=1530`, `CMAKE_RC=0`, `MAKE_RC=0`); the final-tree rerun is the row below |
-| Module ON, final tree | slot 4: `combined build: slot 4 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 4)`, `module sync: 1 changed/new/deleted files` (the regenerated decision-capture header, which no module source includes), `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=1`; slot 7 on the same tar: `module sync: 0`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=2` |
-| Module OFF, `slot-sync-build.sh <slot> tortoisebots` | slot 6: `combined build: slot 6 key core-9b88bd2d6584-opt-78bf025f`, `build token 2 of 3 (slot 6)`, `module sync: 438 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=63` (the wrapper's exit code is 1 because `build.sh` ends on a no-match grep; no `error:`/`FAILED:` line) |
-| Full `worldserver` link, `slot-sync-build.sh <slot> worldserver -DTORTOISEBOTS_SLICE1=ON` | slot 5: `combined build: slot 5 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 5)`, `module sync: 6 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=449` (wrapper exit 1 is the same no-match grep) |
+| Module ON, final tree | slot 4: `combined build: slot 4 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 4)`, `module sync: 486 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=2034` (the earlier tree: slot 8 `TOTAL_SECONDS=674` / slot 4 `1530`, both `CMAKE_RC=0 MAKE_RC=0`) |
+| Module OFF, `slot-sync-build.sh <slot> tortoisebots` | slot 6: `combined build: slot 6 key core-9b88bd2d6584-opt-78bf025f`, `build token 2 of 3 (slot 6)`, `module sync: 130 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=46` (the wrapper's exit code is 1 because `build.sh` ends on a no-match grep; no `error:`/`FAILED:` line) |
+| Full `worldserver` link, `slot-sync-build.sh <slot> worldserver -DTORTOISEBOTS_SLICE1=ON` | slot 5, final tree: `combined build: slot 5 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 5)`, `module sync: 0 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=1251` (the previous tree: `TOTAL_SECONDS=449`); the link has no undefined reference |
 | `bash tools/verify_all.sh` | pending |
 | Turtle `vm-build ~/wt-integ9 --wait` | `QUEUE_RC=0`, `COMPILE_SECONDS=2829`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=2834`, `module-tree-hash=9f5f2d56b92c5ab2`, job `1-1795249522308162133-902176`, tree `a3549c905` (the later commits are the regenerated decision-capture header and tests/docs, no module source) |
 | Turtle `vm-test tb ~/wt-integ9` RESULT line | pending |

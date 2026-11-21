@@ -17820,8 +17820,12 @@ inline void HoldStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
         // event can never start. Only kHoldAllDeadMs after the FIRST look at the spot (eventMs runs from that look and keeps running
         // while the spot is out of sight; this code runs only on a tick with the spot in sight), with corpses in sight (eventDown),
         // no unit ever alive in the radius this hold (holdUnitSeen) and none awake (eventStarted); units that are merely not spawned
-        // or not visible yet show no corpses and keep the 300 s ceiling.
-        if (!r.eventStarted && !r.holdUnitSeen && f.units.empty() && f.eventDown > r.eventDownBase && r.eventMs >= kHoldAllDeadMs)
+        // or not visible yet show no corpses and keep the 300 s ceiling. A corpse from before the hold is a baseline and does not
+        // count, except after a gossip row that counted its dead starting NPC as done: the event's script can never run, so its
+        // baseline corpses are the event's own dead.
+        bool const deadStartNpc = r.startNpcDeadStep != static_cast<std::size_t>(-1) && r.startNpcDeadStep == EventStartStep(r);
+        if (!r.eventStarted && !r.holdUnitSeen && f.units.empty() && f.eventDown > 0 &&
+            (f.eventDown > r.eventDownBase || deadStartNpc) && r.eventMs >= kHoldAllDeadMs)
         {
             NextStep(r, "event done: none of its units is alive (they died before the hold)" + tail);
             return;
