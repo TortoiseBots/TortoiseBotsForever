@@ -50,3 +50,11 @@ plus Audrey's in-game check on Nov 21 (repack 0.1.37.4, client 71037).
 - **Warlock Voidwalker: works.** Level-10 quest 1471 via `.quest add`/`.quest complete` + turn-in taught
   Summon Voidwalker; it was summoned with a Soul Shard (`.additem 6265`).
 - So the only first-pet blocker is the missing Imp 688; hunter and Voidwalker are verified.
+
+
+## Correction from Karrz (Nov 21): Summon Imp is not missing
+
+Summon Imp is not learned at level 1, same as vanilla. Warlocks get it from the first warlock quest in each start zone:
+The Stolen Tome (Northshire), Beginnings (Coldridge), Piercing the Veil (Deathknell), Vile Familiars (Valley of Trials, trolls included).
+The quest reward spell is 7763, which teaches 688 (Summon Imp). Our level-1 check skipped that quest, so "missing" above was wrong.
+For bots that skip quests: teach 688 (or cast 7763) on creation.
