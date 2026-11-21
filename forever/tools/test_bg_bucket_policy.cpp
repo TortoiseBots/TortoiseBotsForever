@@ -4,7 +4,8 @@
 // The spec's cases (BATTLEGROUNDS-SPEC.md D4/D5/D9, section 4): the fill counts invited bots, the core's creation veto holds a
 // match until both sides reach the target (and not a second longer once the deficit window passed), a bot-only creation is
 // refused unless Bg.Autonomous, a module-queued bot leaves an orphaned bucket after the grace or on the hard timeout, a dead or
-// fighting invitee still accepts, and the caps refuse only once a limit dropped below the bots already held.
+// fighting invitee still accepts, the caps refuse only once a limit dropped below the bots already held, and a leftover queue
+// entry of a running match is not a second instance.
 #include "ai/playerbot/policy/bg/BgQueuePolicy.h"
 
 #include <cstdio>
@@ -131,16 +132,16 @@ int main()
     caps.maxBots = 50;
     caps.instancesWithBots = 2;
     caps.botsInBattlegrounds = 50;
-    CHECK(!bg::BgCapsOver(caps));
+    CHECK(!bg::BgAcceptCapsOver(caps));
     caps.botsInBattlegrounds = 51;
-    CHECK(bg::BgCapsOver(caps));                     // a lowered target after queuing
+    CHECK(bg::BgAcceptCapsOver(caps));               // a lowered target after queuing
     caps.botsInBattlegrounds = 50;
+    // An invitation enters an instance that already exists, so the instance cap is not asked again: the leftover queue entries
+    // of a running match would otherwise outnumber it and decline every accept.
     caps.instancesWithBots = 3;
-    CHECK(bg::BgCapsOver(caps));
-    caps.instancesWithBots = 1;
-    CHECK(!bg::BgCapsOver(caps));
+    CHECK(!bg::BgAcceptCapsOver(caps));
 
-    // D9's instance cap, counted from the tracks ("queued + invited + inside, each match once", Claude N1): a candidate in the
+    // D9's instance cap, counted from the tracks (queued + invited + inside, each match once): a candidate in the
     // bucket the module already counts is not stopped by the instance cap, so a second human's queue fills to its target.
     auto track = [](std::uint32_t list, std::uint32_t bracket, std::uint32_t instance, bg::BgTrackState state)
     {
@@ -170,7 +171,7 @@ int main()
     candidate.caps = third;
     CHECK(bg::BgQueueRefusalOf(candidate) == bg::BgRefusal::MaxInstances);   // a new bucket is refused
 
-    // A running match is identified by its instance, never by its bracket (Codex): a human queuing in the same bracket after the
+    // A running match is identified by its instance, never by its bracket: a human queuing in the same bracket after the
     // cap is taken needs a slot for the match his queue will create, so its first bot is refused, not waved through as "his own".
     std::vector<bg::BgTrackFact> running;
     running.push_back(track(2, 1, 77, bg::BgTrackState::Inside));
@@ -193,7 +194,44 @@ int main()
     over.caps = full;
     CHECK(bg::BgQueueRefusalOf(over) == bg::BgRefusal::MaxBots);
 
-    // A human's own battleground holds a bound bot's queue only for the match the bot queued for (Codex): another map, or
+    // The standard flow starts the match from the head groups and leaves the other bots queued until the core's next update. A queue entry whose humans are all inside (or invited to) an instance is a leftover of that match, not a second
+    // instance, so a running match with its leftovers is one instance and its invitations stand at any cap.
+    auto leftover = [&](std::uint32_t list, std::uint32_t bracket)
+    {
+        bg::BgTrackFact fact = track(list, bracket, 0, bg::BgTrackState::Queued);
+        fact.demandPlaced = true;
+        return fact;
+    };
+    std::vector<bg::BgTrackFact> ownMatch;
+    ownMatch.push_back(track(2, 1, 77, bg::BgTrackState::Inside));
+    ownMatch.push_back(track(2, 1, 77, bg::BgTrackState::Invited));
+    ownMatch.push_back(leftover(2, 1));
+    ownMatch.push_back(leftover(2, 1));
+    bg::BgQueueCaps oneMatch = bg::BgCapsOfTracks(ownMatch, 1, 50, 2, 1);
+    CHECK(oneMatch.instancesWithBots == 1);                         // the leftovers reserve nothing
+    CHECK(oneMatch.botsInBattlegrounds == 4);                       // they are still held bots
+    CHECK(!oneMatch.ownBucketCounted);
+    CHECK(!bg::BgAcceptCapsOver(oneMatch));                         // cap 1: every invitation still stands
+    // Two concurrent humans, each with his own match and leftovers, under the default cap of 2.
+    ownMatch.push_back(track(3, 1, 88, bg::BgTrackState::Inside));
+    ownMatch.push_back(leftover(3, 1));
+    bg::BgQueueCaps twoMatches = bg::BgCapsOfTracks(ownMatch, 2, 50, 3, 1);
+    CHECK(twoMatches.instancesWithBots == 2);
+    CHECK(!bg::BgAcceptCapsOver(twoMatches));
+    // A third human beyond the cap is still refused when his queue would create a third match.
+    bg::BgQueueFacts thirdHuman = Eligible();
+    thirdHuman.caps = bg::BgCapsOfTracks(ownMatch, 2, 50, 1, 2);
+    CHECK(bg::BgQueueRefusalOf(thirdHuman) == bg::BgRefusal::MaxInstances);
+    // A queue entry whose humans are still only queued is a reservation and counts: it may create the next match.
+    bg::BgTrackFact waiting = track(2, 1, 0, bg::BgTrackState::Queued);
+    ownMatch.push_back(waiting);
+    bg::BgQueueCaps reserved = bg::BgCapsOfTracks(ownMatch, 2, 50, 2, 1);
+    CHECK(reserved.instancesWithBots == 3);                         // 77 + 88 + the reservation
+    CHECK(reserved.ownBucketCounted);
+    candidate.caps = reserved;
+    CHECK(bg::BgQueueEligible(candidate));                          // the fill's own bucket is never held against it
+
+    // A human's own battleground holds a bound bot's queue only for the match the bot queued for: another map, or
     // another instance once the bot has one, is a queue the human already left.
     CHECK(bg::BgHumanInTrackMatch(2, 77, 2, 77));
     CHECK(bg::BgHumanInTrackMatch(2, 77, 2, 0));                    // no invitation yet: the same map is enough
