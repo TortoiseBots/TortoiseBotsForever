@@ -4,13 +4,18 @@
 // What it does, all through the core's own paths (the module never touches a queue structure):
 //  - fills a human's queue: every 5 s while a non-bot session waits in a WSG/AB queue, free pool bots of that bracket and faction
 //    are queued with WorldSession::JoinBattlegroundQueue up to the module's minimum per team plus one (HumanBgDemandPolicy.h);
-//  - accepts a bot's invitation after 2-8 s through HandleBattleFieldPortOpcode (declines it when the bot became ineligible);
-//  - takes a queued bot out of the queue when it got a master or a run took it (RemovePlayer + RemoveBattlegroundQueueId, as the
-//    core does);
+//  - accepts a free bot's invitation after 2-8 s through HandleBattleFieldPortOpcode (declines it when the bot became ineligible),
+//    once a human is inside or still invited to the instance (a short bound covers the accept-to-world-port-ack second);
+//  - a bound bot accepts only after its human has entered the instance, and follows its human out of the queue when the human
+//    cancels, logs out or unbinds it (the core leaves bound bots only on the human's leave inside a match);
+//  - takes a module-queued bot out of the queue when it got a master or a run took it (RemovePlayer + RemoveBattlegroundQueueId,
+//    as the core does);
 //  - the core's own creation hook (WorldScript::CanCreateBattleground) holds a new instance back until both sides reach the fill
 //    target, and refuses a bot-only one unless Bg.Autonomous; every pass re-schedules the core's queue update, because an accept
 //    does not;
 //  - a module-queued bot whose bucket lost its human leaves after a short grace, and no queue entry waits forever (BgQueuedDrop);
+//  - D9's caps count every bot the module holds (queued, invited, inside), each match once, and never hold a human's own bucket
+//    against him;
 //  - a free bot leaves a finished match (STATUS_WAIT_LEAVE) after 10-30 s, and an unfinished one only at Bg.MaxMinutes, without the
 //    Deserter debuff; a bound bot leaves with its human (the core), or after kBoundMasterGraceMs when that human never entered;
 //  - a dead bot in a battleground releases at once, queues at the nearest area spirit healer and waits for the wave.

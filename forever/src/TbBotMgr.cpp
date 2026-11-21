@@ -518,11 +518,13 @@ void BotMgr::DetachFromMaster(Bot& bot)
 {
     DropBrain(bot);
     // A battleground holds the bot until the match is over or the battleground module takes it out: logging out here would pull a
-    // participant out of a running match. The grace path below keeps it and UpdateMasterAway retries once it is out.
+    // participant out of a running match. A queue entry does not hold it: the battleground module takes a bot out of a queue whose
+    // human is gone, and a bot left waiting in a queue forever is a worse leak than a re-queue. UpdateMasterAway retries once it is
+    // out.
     bool const held = [&]
     {
         Player* me = bot.session->GetPlayer();
-        return me && me->IsInWorld() && (me->InBattleground() || me->InBattlegroundQueue());
+        return me && me->IsInWorld() && me->InBattleground();
     }();
     if (_masterGraceMs == 0 && !held)
     {
@@ -581,9 +583,10 @@ bool BotMgr::UpdateMasterAway(Bot& bot, uint32 diff)
         bot.graceLeftMs -= diff;
         return false;
     }
-    // A battleground or a queue holds the bot: the module leaves the match (master-gone) and this pass logs it out afterwards.
+    // A running match holds the bot: the battleground module leaves it (master-gone) and this pass logs it out afterwards. A queue
+    // entry does not: the module took the bot out of the queue already, and waiting for it here would keep the bot forever.
     if (Player* me = bot.session->GetPlayer())
-        if (me->IsInWorld() && (me->InBattleground() || me->InBattlegroundQueue()))
+        if (me->IsInWorld() && me->InBattleground())
         {
             bot.graceLeftMs = 0;
             return false;

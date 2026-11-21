@@ -19,11 +19,16 @@ The core calls cannot run without a server, so these pin them in the source; eac
  14 a queue bucket is re-evaluated every fill, so bots still waiting follow the human into his instance
  15 a module-queued bot leaves a bucket with no human and times out (BgQueuedDrop)
  16 a candidate is checked against the demand bracket, never its own level bracket
- 17 the caps count queued and invited bots, and are re-checked at accept (BgCapsOver)
- 18 a bound bot enters only with its human and leaves after the master grace (BgMasterLeave)
+ 17 the caps count every bot the module holds (queued, invited, inside), each match once, never hold a human's own bucket
+    against him (BgCapsOfTracks, ownBucketCounted), and are re-checked at accept (BgCapsOver)
+ 18 a bound bot enters only after its human has entered the instance, leaves after the master grace (BgMasterLeave), and follows
+    the human out of the queue when the human cancels, logs out or unbinds it (BgBoundQueueHeld)
  19 a map turns off when a spawn is missing (offWhy is a std::string, checked with empty())
  20 release and spirit-healer waits read the core's own state, not a cached flag
  21 a bot mid-teleport keeps its track (only a real logout erases it)
+ 22 a free bot's invitation waits a short bound for the human's world-port ack, then declines (BgFreeInviteAnswer)
+ 23 a queue entry never keeps a bound bot online after its master's grace (TbBotMgr holds only a running match)
+ 24 a bound bot queued before the module looked is picked up and follows its human (TrackQueuedBots)
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -276,9 +281,9 @@ def check_schedule_updates(src):
     schedule = text[text.index("void ScheduleQueues("):]
     schedule = schedule[:schedule.index("\n}")]
     assert "for (auto const& [guid, track] : S().bots)" in schedule, \
-        "a bucket with a module bot still waiting is scheduled too"
-    assert "if (track.weQueued && !track.inside && !track.invited)" in schedule, \
-        "a module bot still waiting is scheduled even after its human entered"
+        "a bucket with a bot still waiting is scheduled too"
+    assert "if (!track.inside && !track.invited)" in schedule, \
+        "a bot still waiting is scheduled even after its human entered, and a bound bot's too"
     assert "ScheduleQueueUpdate(" in schedule
     remove = text[text.index("void RemoveFromQueue("):]
     remove = remove[:remove.index("\n}")]
@@ -310,33 +315,85 @@ def check_demand_bracket(src):
 
 def check_caps_hold_queued(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
-    caps = text[text.index("BgQueueCaps CapsOfCurrentWorld()"):]
-    caps = caps[:caps.index("\n}")]
-    assert "for (auto const& [guid, track] : S().bots)" in caps, "every tracked bot counts"
-    tracked = caps.split("for (auto const& [guid, track] : S().bots)")[1]
-    tracked = tracked.split("for (ObjectGuid const guid")[0]
-    assert "++caps.botsInBattlegrounds;" in tracked, "a queued bot is a bot held for a battleground"
+    facts = text[text.index("std::vector<BgTrackFact> TrackFacts()"):]
+    facts = facts[:facts.index("\n}")]
+    assert "for (auto const& [guid, track] : S().bots)" in facts, "every tracked bot is a candidate for the count"
+    assert "if (!track.ours)" in facts, "a bound bot's group entry is its human's, not the module's to cap"
+    assert "BgTrackState::Queued" in facts and "BgTrackState::Invited" in facts and "BgTrackState::Inside" in facts
+    assert "BgQueueCaps CapsOfCurrentWorld(" in text and "BgCapsOfTracks(TrackFacts()" in text
     fill = text[text.index("void FillHumanQueues("):]
     fill = fill[:fill.index("\n// `.tb bg status`")]
-    assert "++caps.botsInBattlegrounds;" in fill, "the pass must reserve each bot it queues"
-    assert "++caps.instancesWithBots;" in fill, "the pass must reserve a new bucket's instance"
+    assert "std::vector<BgTrackFact> tracks = TrackFacts();" in fill, "the pass counts from one track view"
+    assert "BgCapsOfTracks(tracks, s.maxInstances, s.maxBots, listId, bracket)" in fill, \
+        "a candidate's caps say whether its own bucket is already counted"
+    assert "tracks.push_back(fact);" in fill, "the pass must count each bot it queues"
+    policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
+    assert "bool ownBucketCounted = false;" in policy and \
+        "!facts.caps.ownBucketCounted && facts.caps.instancesWithBots >= facts.caps.maxInstances" in policy, \
+        "the instance cap must not hold a human's own bucket against him"
+    assert "if (!instanceBuckets.count(bucket))" in policy, \
+        "a queued bucket an existing match already covers is not a second match"
+
+
+def check_bound_follows_human(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    queued = text[text.index("void TickQueued("):text.index("struct BucketKey")]
+    assert "FollowerHoldsQueue(botGuid, track)" in queued, "a bound bot's queue entry follows its human"
+    assert "track.masterAtQueue" in queued, "an unbound bot (its master changed) leaves the queue"
+    assert 'LogEvent("leave", track, "master-gone"' in queued, "the leave says why"
+    policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
+    assert "inline bool BgBoundQueueHeld(" in policy, "the follow rule is pure"
+    join = text[text.index("void OnBattlegroundQueueJoin("):text.index("void OnBattlegroundInvite(")]
+    assert "group->GetMembers()" in join and "track.follower = player->GetGUID();" in join, \
+        "the group join tracks every bot member under its human"
+    assert "track.masterAtQueue = BotMgr::Instance().MasterOf(" in join
+    tick = text[text.index("void TickBots("):text.index("\nstruct Demand")]
+    assert "TrackQueuedBots();" in tick, "a bound bot queued before the module looked is picked up too"
+    pickup = text[text.index("void TrackQueuedBots()"):]
+    pickup = pickup[:pickup.index("\n}")]
+    assert "BotMgr::Instance().MasterOf(guid)" in pickup and "track.follower = master;" in pickup
+
+
+def check_master_hold(mgr):
+    for name in ("void BotMgr::DetachFromMaster", "bool BotMgr::UpdateMasterAway"):
+        body = mgr[mgr.index(name):]
+        body = body[:body.index("\n}")]
+        assert "InBattleground()" in body, f"{name} must hold a bot inside a running match"
+        assert "InBattlegroundQueue()" not in body, \
+            f"{name} must not keep a bound bot online for a queue entry the module cleans up"
 
 
 def check_accept_recheck(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
-    accept = text[text.index("bool AcceptEligible("):]
+    accept = text[text.index("bool AcceptUsable("):]
     accept = accept[:accept.index("\n}")]
     assert "BgCapsOver(caps)" in accept, "the caps are enforced again at accept"
     assert "BgAcceptEligible(facts)" in accept, "only the refusals that still matter decline the invite"
-    assert "MasterInInstance(" in accept, "a bound bot enters only with its human"
-    assert "HumanInInstance(track.listId, track.instance)" in accept, \
+    assert "CapsOfCurrentWorld(track.listId, track.bracket)" in accept, \
+        "the bot's own bucket is already counted when its caps are read"
+    queued = text[text.index("void TickQueued("):text.index("struct BucketKey")]
+    assert "AcceptUsable(player, track)" in queued
+    assert "MasterEnteredInstance(botGuid, track)" in queued, \
+        "a bound bot enters only after its human has entered, not merely been invited"
+    assert "BgBoundInviteAnswer(usable, masterInside, acceptDue, deadlinePassed)" in queued
+    assert "BgInviteDeadlinePassed(now, track.inviteDeadlineMs)" in queued, \
+        "a human who never enters gets the invitation declined at the core's window"
+    assert "HumanInInstance(track.listId, track.instance)" in queued, \
         "a free bot declines an invite to an instance with no human left"
+    assert "HumanInvitedToInstance(track.listId, track.instance)" in queued, \
+        "a human still invited to the instance is expected, so the free bot keeps waiting"
+    assert "BgFreeInviteAnswer(usable, humanExpected, acceptDue, noHumanMs)" in queued, \
+        "a free bot waits out a short bound for the human's port, then declines"
+    human = text[text.index("bool HumanInInstance("):]
+    human = human[:human.index("\n}")]
+    assert "player->InBattleground()" in human and "GetInstanceID() == instance" in human, \
+        "a human is present as soon as his accepted instance id names the instance (the port ack race)"
 
 
 def check_bound_master(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
     inside = text[text.index("void TickInside("):text.index("void TickQueued(")]
-    assert "MasterInInstance(" in inside, "a bound bot tracks its human"
+    assert "MasterEnteredInstance(player->GetGUID(), track)" in inside, "a bound bot tracks its human"
     assert "if (!track.leaving && BgMasterLeave(false, masterHere, away))" in inside, \
         "the bound bot leaves once the master grace ran out"
     assert 'LogEvent("leave", track, "master-gone"' in inside, "the leave says why"
@@ -422,6 +479,12 @@ class Bg1Wiring(unittest.TestCase):
 
     def test_a_bound_bot_follows_its_human(self):
         check_bound_master(sources())
+
+    def test_a_bound_bot_leaves_the_queue_with_its_human(self):
+        check_bound_follows_human(sources())
+
+    def test_a_queue_entry_does_not_hold_a_bound_bot(self):
+        check_master_hold(MGR.read_text())
 
     def test_a_map_without_its_spawns_is_off(self):
         check_map_data_ready(sources())
@@ -522,7 +585,7 @@ class Bg1Mutations(unittest.TestCase):
     def test_schedule_mutation(self):
         self.assertFails(check_schedule_updates, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
             """    for (auto const& [guid, track] : S().bots)
-        if (track.weQueued && !track.inside && !track.invited)
+        if (!track.inside && !track.invited)
             buckets.insert(BucketKey{ track.listId, track.bracket });
 """, ""))
 
@@ -538,12 +601,19 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_caps_mutation(self):
         self.assertFails(check_caps_hold_queued, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            """    for (auto const& [guid, track] : S().bots)
-    {
-        ++caps.botsInBattlegrounds;""",
-            """    for (auto const& [guid, track] : S().bots)
-    {
-        (void)track;"""))
+            "        if (!track.ours)\n            continue;", "        if (false)\n            continue;"))
+
+    def test_caps_double_count_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgQueuePolicy.h"
+        mutated[rel] = mutated[rel].replace("if (!instanceBuckets.count(bucket))", "if (true)")
+        self.assertFails(check_caps_hold_queued, mutated)
+
+    def test_own_bucket_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgQueuePolicy.h"
+        mutated[rel] = mutated[rel].replace("!facts.caps.ownBucketCounted && ", "")
+        self.assertFails(check_caps_hold_queued, mutated)
 
     def test_accept_caps_mutation(self):
         self.assertFails(check_accept_recheck, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
@@ -551,8 +621,27 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_botonly_accept_mutation(self):
         self.assertFails(check_accept_recheck, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            "return BgAcceptEligible(facts) && HumanInInstance(track.listId, track.instance);",
-            "return BgAcceptEligible(facts);"))
+            """            bool const humanExpected = HumanInInstance(track.listId, track.instance) ||
+                HumanInvitedToInstance(track.listId, track.instance);""",
+            "            bool const humanExpected = true;"))
+
+    def test_master_entered_mutation(self):
+        self.assertFails(check_accept_recheck, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "bool const masterInside = MasterEnteredInstance(botGuid, track);",
+            "bool const masterInside = true;"))
+
+    def test_bound_follow_mutation(self):
+        self.assertFails(check_bound_follows_human, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "if ((unbound || (followsHuman && !FollowerHoldsQueue(botGuid, track))))", "if (false)"))
+
+    def test_bound_pickup_mutation(self):
+        self.assertFails(check_bound_follows_human, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "    TrackQueuedBots();\n", ""))
+
+    def test_master_hold_mutation(self):
+        mgr = MGR.read_text().replace("return me && me->IsInWorld() && me->InBattleground();",
+                                      "return me && me->IsInWorld() && (me->InBattleground() || me->InBattlegroundQueue());")
+        self.assertFails(check_master_hold, mgr)
 
     def test_master_leave_mutation(self):
         self.assertFails(check_bound_master, self.mutate("forever/src/host/bg/TbBgQueue.cpp",

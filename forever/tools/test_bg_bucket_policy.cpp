@@ -140,6 +140,52 @@ int main()
     caps.instancesWithBots = 1;
     CHECK(!bg::BgCapsOver(caps));
 
+    // D9's instance cap, counted from the tracks ("queued + invited + inside, each match once", Claude N1): a candidate in the
+    // bucket the module already counts is not stopped by the instance cap, so a second human's queue fills to its target.
+    auto track = [](std::uint32_t list, std::uint32_t bracket, std::uint32_t instance, bg::BgTrackState state)
+    {
+        bg::BgTrackFact fact;
+        fact.listId = list;
+        fact.bracket = bracket;
+        fact.instance = instance;
+        fact.state = state;
+        return fact;
+    };
+    std::vector<bg::BgTrackFact> tracks;
+    tracks.push_back(track(2, 1, 0, bg::BgTrackState::Queued));     // human A's bucket, one bot queued
+    bg::BgQueueCaps second = bg::BgCapsOfTracks(tracks, 2, 50, 2, 2);
+    CHECK(second.instancesWithBots == 1);
+    CHECK(second.botsInBattlegrounds == 1);
+    CHECK(!second.ownBucketCounted);
+    bg::BgQueueFacts candidate = Eligible();
+    candidate.caps = second;
+    CHECK(bg::BgQueueEligible(candidate));                          // 1 < 2: human B's first bot is allowed
+    tracks.push_back(track(2, 2, 0, bg::BgTrackState::Queued));     // now human B's own bucket is counted
+    second = bg::BgCapsOfTracks(tracks, 2, 50, 2, 2);
+    CHECK(second.instancesWithBots == 2);
+    CHECK(second.ownBucketCounted);
+    candidate.caps = second;
+    CHECK(bg::BgQueueEligible(candidate));                          // its own bucket: the cap does not stop the fill
+    bg::BgQueueCaps third = bg::BgCapsOfTracks(tracks, 2, 50, 2, 3);
+    candidate.caps = third;
+    CHECK(bg::BgQueueRefusalOf(candidate) == bg::BgRefusal::MaxInstances);   // a new bucket is refused
+
+    // One match counts once while its bots straddle invited and inside, and the bucket it fills is not a second match (Codex).
+    std::vector<bg::BgTrackFact> match;
+    match.push_back(track(2, 1, 77, bg::BgTrackState::Inside));
+    match.push_back(track(2, 1, 77, bg::BgTrackState::Invited));
+    match.push_back(track(2, 1, 0, bg::BgTrackState::Queued));
+    match.push_back(track(2, 1, 0, bg::BgTrackState::Queued));
+    bg::BgQueueCaps one = bg::BgCapsOfTracks(match, 1, 50, 2, 1);
+    CHECK(one.instancesWithBots == 1);
+    CHECK(one.botsInBattlegrounds == 4);
+    CHECK(one.ownBucketCounted);
+    // Bg.MaxBots still applies inside the own bucket.
+    one = bg::BgCapsOfTracks(match, 1, 4, 2, 1);
+    bg::BgQueueFacts over = Eligible();
+    over.caps = one;
+    CHECK(bg::BgQueueRefusalOf(over) == bg::BgRefusal::MaxBots);
+
     // The deficit window is the spec's 180 s.
     CHECK(bg::kBgDeficitMs == 180000);
 

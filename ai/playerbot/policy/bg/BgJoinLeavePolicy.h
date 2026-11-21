@@ -4,8 +4,12 @@
 // (forever/src/host/bg/TbBgQueue.cpp) owns the clock, the core status and the calls; this header owns when.
 //
 // The rules:
-//  - an invited bot accepts after a random 2-8 s (never at once: the core's own invitations have a 60 s window), after the host
+//  - an invited bot accepts after a random 2-8 s (never at once: the core's own invitations have a 90 s window), after the host
 //    re-checked its eligibility; a bot that became ineligible declines;
+//  - a free bot enters only an instance a human is in or is still invited to: with no human at all it waits a short bound for the
+//    human's world-port ack, then declines (BgFreeInviteAnswer);
+//  - a bound bot accepts only after its human has ENTERED the instance (not merely been invited) and declines at the end of the
+//    core's invite window if the human never gets in (BgBoundInviteAnswer);
 //  - a free bot NEVER leaves a match that is running (WAIT_JOIN or IN_PROGRESS) by itself: the pool scheduler holds its session
 //    instead. The one exception is Bg.MaxMinutes (45): a bot still inside after it leaves without the Deserter debuff, so a pool
 //    stop can finish;
@@ -21,9 +25,17 @@ namespace TortoiseBots
 namespace bg
 {
 
-// The core's invite-accept window is 60 s (INVITE_ACCEPT_WAIT_TIME); 2-8 s is the spec's roll.
+// The core's invite-accept window is 90 s on the pinned core (Battleground.h: INVITE_ACCEPT_WAIT_TIME = 90000); the host reads
+// the queue's own RemoveInviteTime when it has it, this is the fallback. 2-8 s is the spec's roll.
 inline constexpr std::uint32_t kAcceptMinMs = 2000;
 inline constexpr std::uint32_t kAcceptMaxMs = 8000;
+inline constexpr std::uint32_t kInviteWindowMs = 90000;
+// The core removes a lapsed invitation itself at the end of the window; this margin answers first, so the bot declines on its own
+// terms instead of losing the queue slot to the core's timeout.
+inline constexpr std::uint32_t kInviteDeclineMarginMs = 1000;
+// A free bot waiting for the human who created its instance: the second between the human's accept and his world-port ack must
+// not read as "no human, decline". It waits this long for the human to appear before giving the slot back.
+inline constexpr std::uint32_t kHumanEntryGraceMs = 5000;
 // STATUS_WAIT_LEAVE: the match is decided, nothing waits on the bots.
 inline constexpr std::uint32_t kMatchOverLeaveMinMs = 10000;
 inline constexpr std::uint32_t kMatchOverLeaveMaxMs = 30000;
@@ -66,6 +78,44 @@ enum class BgPortAction : std::uint8_t
 inline BgPortAction BgInviteAnswer(bool stillEligible)
 {
     return stillEligible ? BgPortAction::Accept : BgPortAction::Decline;
+}
+
+enum class BgInviteReply : std::uint8_t
+{
+    Wait = 0,   // keep the invitation pending
+    Accept,
+    Decline,
+};
+
+// A free bot enters only a match a human is in or is still invited to (D4.3: no bot-only matches). When the instance holds no
+// human at all, the human who created it may still be a second from his world-port ack, so the bot waits up to
+// kHumanEntryGraceMs for him to appear, then gives the slot back. `usable` is the eligibility (and the caps) at this moment.
+inline BgInviteReply BgFreeInviteAnswer(bool usable, bool humanExpected, bool acceptDue, std::uint32_t noHumanMs)
+{
+    if (!usable)
+        return acceptDue ? BgInviteReply::Decline : BgInviteReply::Wait;
+    if (!acceptDue)
+        return BgInviteReply::Wait;
+    if (humanExpected)
+        return BgInviteReply::Accept;
+    return noHumanMs >= kHumanEntryGraceMs ? BgInviteReply::Decline : BgInviteReply::Wait;
+}
+
+// A bound bot enters only the match its human has ENTERED (not merely been invited to), so its accept waits for that; if the
+// human has not entered by the end of the core's invite window the invitation is declined instead of taking a place alone.
+inline BgInviteReply BgBoundInviteAnswer(bool usable, bool masterInside, bool acceptDue, bool deadlinePassed)
+{
+    if (!usable)
+        return acceptDue ? BgInviteReply::Decline : BgInviteReply::Wait;
+    if (masterInside)
+        return acceptDue ? BgInviteReply::Accept : BgInviteReply::Wait;
+    return deadlinePassed ? BgInviteReply::Decline : BgInviteReply::Wait;
+}
+
+// The core's RemoveInviteTime is a game-time stamp; answer one margin before it so the core's own removal never wins the race.
+inline bool BgInviteDeadlinePassed(std::uint32_t nowMs, std::uint32_t deadlineMs)
+{
+    return deadlineMs && nowMs + kInviteDeclineMarginMs >= deadlineMs;
 }
 
 enum class BgLeaveAction : std::uint8_t
