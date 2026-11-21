@@ -51,6 +51,8 @@ cleared. The configured tree has `BUILD_PLAYERBOT_V2:BOOL=OFF` (checked in `shar
 | `test_playerbot_v2_guard.py` | 3 tests OK; with `PV2_GUARD_MUTATE=1` (guard removed) the same run FAILS (1 failure: the both-modules configure no longer stops) |
 | module `tortoisebots` target, `SLICE1=OFF` | `CMAKE_RC=0 MAKE_RC=0 TOTAL_SECONDS=68`, 0 `warning:` lines |
 | module `tortoisebots` target, `SLICE1=ON` | `CMAKE_RC=0 MAKE_RC=0 TOTAL_SECONDS=892` |
+| `worldserver`, `SLICE1=ON` (full core build, shared tree `core-df783309b99e-opt-85c8cb4e`) | `CMAKE_RC=0 MAKE_RC=0 TOTAL_SECONDS=827`, 0 `error:`/`FAILED:` lines, `bin/Release/bin/worldserver` 75,460,744 bytes; `CMakeCache`: `BUILD_PLAYERBOT_V2:BOOL=OFF` |
+| `tbf-premerge ~/wt-tbf-pin0139 8` (merge clean, 2 commits over `tbf/main`) | `slice1-ON: PASS`, `slice1-OFF: PASS`; **`turtle: FAIL rc=3`**, so `PREMERGE: FAIL turtle`: not this branch. The Turtle build queue was gone: `~/tb-build` on the build VM is a symlink to `/mnt/tb/tb-build`, which no longer existed (`/mnt/tb` changed 2026-11-21 23:21); after an empty `mkdir /mnt/tb/tb-build`, `vm-build` stops at `/home/pk/tb-build/queue/qctl: No such file or directory`. The branch changes nothing outside `forever/` except the guard in the root `CMakeLists.txt`, which the Turtle build does not read. Re-run `tbf-premerge` once the Turtle build tree is restored |
 | zero core change | `git -C ~/ForeverCore-b441 status --short` empty |
 | `slice_gen_context.py --check` | `SliceAiObjectContext.cpp is up to date` |
 | `slice_registry_check.py` | `(a)=0  (b)=300` |
