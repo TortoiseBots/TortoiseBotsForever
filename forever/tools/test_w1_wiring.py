@@ -28,7 +28,8 @@ COMPAT_T = (ROOT / "ai/cmangos-compat-w1.h").read_text()
 HOSTBOTS = (ROOT / "forever/src/host/TbHostBotManager.cpp").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 CTX = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
-LIST = (ROOT / "forever/SLICE-W1.txt").read_text()
+LIST = (ROOT / "forever/SLICE-W0.txt").read_text()      # W0-A: the newest list (the build reads it; it holds every W1 path)
+W1_LIST = (ROOT / "forever/SLICE-W1.txt").read_text()
 CMAKE = (ROOT / "CMakeLists.txt").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/death/GhostRescuePolicy.h").read_text()
 
@@ -179,8 +180,13 @@ class Registry(unittest.TestCase):
                      "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp", "ai/playerbot/strategy/values/DeadValues.cpp",
                      "ai/playerbot/FleeManager.cpp"):
             self.assertIn(path, listed)
-        self.assertIn("forever/SLICE-W1.txt", CMAKE)
+        self.assertIn("forever/SLICE-W0.txt", CMAKE)
         self.assertNotIn("forever/SLICE9.txt", CMAKE)
+        # The W1 list stays the record of the W1 slice, and the list the build reads holds every one of its paths.
+        for line in W1_LIST.splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                self.assertIn(line, listed)
 
 
 class FreeAndCommanded(unittest.TestCase):

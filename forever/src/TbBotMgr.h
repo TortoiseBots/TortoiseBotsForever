@@ -35,8 +35,15 @@ public:
     // loots and corpse-runs on its own (W1); without `free` it stands where it is.
     std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false);
 
-    // Makes a new level 1 character on the account and saves it. Empty string = done.
+    // Makes a new level 1 character on the account the way the core's own creation does (realm character count, creation hooks).
+    // Empty string = the saves were QUEUED; the character commit is asynchronous, and only when it succeeds are the login side
+    // committed, OnPlayerCreate fired and the character cache told (ConfirmCreations in Update). A caller that needs a confirmed
+    // character reads the database (the pool's registry does; see host/pool/TbPoolCreate.cpp).
     std::string CreateCharacter(uint32 accountId, std::string const& name, uint8 race, uint8 playerClass, uint8 gender);
+    // True from CreateCharacter until its creation is complete (the character commit answered, the login side committed and
+    // OnPlayerCreate fired). The pool marks a row ready only after that, so a crash in the window never leaves a ready pool
+    // character with no `realmcharacters` row.
+    bool CreationInFlight(std::string const& name) const;
 
     // Console test helpers for a bot without a master.
     bool WalkBy(ObjectGuid characterGuid, float dx, float dy);
@@ -249,6 +256,13 @@ private:
     void DetachFromMaster(Bot& bot);
     // R10 (S2): one update of a bot whose master is away. True when the master is back in the world and the bot has been re-bound.
     bool UpdateMasterAway(Bot& bot, uint32 diff);
+    // A creation whose character commit is in flight (the core's own order, CharacterHandler.cpp): the login side (the realm's
+    // character count, the account data) is committed only after the character commit answered true, the creation hooks
+    // (OnPlayerCreate) and the character cache follow, and a failed character commit leaves nothing behind. The record and
+    // everything it holds is in TbBotMgr.cpp.
+    struct PendingCreation;
+    void ConfirmCreations();
+    std::vector<std::shared_ptr<PendingCreation>> _creating;
 
     std::unordered_map<ObjectGuid, Bot> _bots;
     bool _enabled = false;

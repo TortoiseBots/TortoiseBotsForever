@@ -24,12 +24,17 @@
 #include "MotionMaster.h"
 #include "Corpse.h"
 #include "compat/TbCompat_W1.h"
+#include "compat/TbCompat_WL0.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "RealmList.h"
+#include "ScriptMgr.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -160,6 +165,20 @@ std::string BotMgr::CanEnterMap(Player* who, uint32 mapId)
 {
     return CheckEntry(who, mapId).text;
 }
+
+// The record of a creation in flight. The session is declared before the player so the player goes first (it holds the session).
+struct BotMgr::PendingCreation
+{
+    uint32 accountId = 0;
+    std::string name;
+    uint8 race = 0;
+    uint8 playerClass = 0;
+    uint8 gender = 0;
+    std::shared_ptr<BotSession> session;
+    std::shared_ptr<Player> player;
+    LoginDatabaseTransaction loginTransaction;
+    std::future<bool> commit;
+};
 
 BotMgr& BotMgr::Instance()
 {
@@ -585,26 +604,46 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
         return "that name is not allowed";
     if (!sCharacterCache->GetCharacterGuidByName(name).IsEmpty())
         return "that name is taken";
+    for (std::shared_ptr<PendingCreation> const& pending : _creating)
+        if (pending->name == name)
+            return "that name is taken";
 
     std::string accountName;
     if (!AccountMgr::GetName(accountId, accountName))
         return "no such account";
 
-    // A Player needs a session. This one lives only for the creation; nothing is logged in through it.
-    BotSession session(accountId, std::move(accountName));
+    // The realm's character count of the account after this one, as the core's own creation counts it (characters not deleted,
+    // plus this one, plus any creation of the account still in flight). A database that does not answer stops the creation:
+    // a count that is guessed is a wrong `realmcharacters` row.
+    std::uint64_t existing = 0;
+    if (!PoolRealmCharacterCountCompat(accountId, existing))
+        return "the characters database did not answer how many characters the account has";
+    for (std::shared_ptr<PendingCreation> const& pending : _creating)
+        if (pending->accountId == accountId)
+            ++existing;
+    uint32 const realmCharacters = uint32(existing + 1);
+
+    // A Player needs a session. This one lives as long as the creation does (the creation hooks may read it); nothing is
+    // logged in through it.
+    auto pending = std::make_shared<PendingCreation>();
+    pending->session = std::make_shared<BotSession>(accountId, std::move(accountName));
 
     WorldPackets::Character::CharacterCreateInfo info;
     info.Race = race;
     info.Class = playerClass;
     info.Sex = gender;
     info.Name = name;
+    // W0: a pool character is made in its race's own start position. The core's default is already false (CharacterPackets.h:67);
+    // written out because the pool's gate depends on the normal (not the NPE) create position.
+    info.UseNPE = false;
 
     // Made and destroyed the way the core's own character creation does it.
-    std::unique_ptr<Player, void (*)(Player*)> player(new Player(&session), [](Player* p)
+    pending->player = std::shared_ptr<Player>(new Player(pending->session.get()), [](Player* p)
     {
         p->CleanupsBeforeDelete();
         delete p;
     });
+    Player* const player = pending->player.get();
     player->GetMotionMaster()->Initialize();
     if (!player->Create(sObjectMgr->GetGenerator<HighGuid::Player>().Generate(), &info))
         return "the core refused to create it";
@@ -615,14 +654,34 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     LoginDatabaseTransaction loginTransaction = LoginDatabase.BeginTransaction();
     CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
     player->SaveToDB(loginTransaction, characterTransaction, true);
-    // The character statements are prepared for the asynchronous connections only, so the commit is queued, as in the core.
-    CharacterDatabase.CommitTransaction(characterTransaction);
-    LoginDatabase.CommitTransaction(loginTransaction);
+    LoginDatabasePreparedStatement* realmStmt = LoginDatabase.GetPreparedStatement(LOGIN_REP_REALM_CHARACTERS);
+    realmStmt->setUInt32(0, realmCharacters);
+    realmStmt->setUInt32(1, accountId);
+    realmStmt->setUInt32(2, sRealmList->GetCurrentRealmId().Realm);
+    loginTransaction->Append(realmStmt);
 
-    sCharacterCache->AddCharacterCacheEntry(player->GetGUID(), accountId, player->GetName(), player->GetNativeGender(), player->GetRace(),
-        player->GetClass(), player->GetLevel(), false);
-    TC_LOG_INFO("tortoisebots", "BotMgr: created {} ({}) on account {}", player->GetName(), player->GetGUID().ToString(), accountId);
+    // The character commit goes first and alone: the login side is committed only when it answers true (ConfirmCreations), so a
+    // failed character commit leaves no `realmcharacters` row and no account data behind. The character statements are prepared
+    // for the asynchronous connections only, so the commit is queued, as in the core.
+    pending->name = name;
+    pending->accountId = accountId;
+    pending->race = race;
+    pending->playerClass = playerClass;
+    pending->gender = gender;
+    pending->loginTransaction = loginTransaction;
+    TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(characterTransaction);
+    pending->commit = std::move(commit.m_future);
+    TC_LOG_INFO("tortoisebots", "BotMgr: creating {} ({}) on account {}: its saves are queued", name, player->GetGUID().ToString(), accountId);
+    _creating.push_back(std::move(pending));
     return {};
+}
+
+bool BotMgr::CreationInFlight(std::string const& name) const
+{
+    for (std::shared_ptr<PendingCreation> const& pending : _creating)
+        if (pending->name == name)
+            return true;
+    return false;
 }
 
 bool BotMgr::WalkBy(ObjectGuid characterGuid, float dx, float dy)
@@ -1233,12 +1292,50 @@ void BotMgr::GhostRescue(Bot& bot, Player* me)
         TortoiseBots::GHOST_RESCUE_STALL_MS / 1000, corpseYd);
 }
 
+void BotMgr::ConfirmCreations()
+{
+    for (auto itr = _creating.begin(); itr != _creating.end();)
+    {
+        PendingCreation& creation = **itr;
+        if (!creation.commit.valid())
+        {
+            itr = _creating.erase(itr);
+            continue;
+        }
+        if (creation.commit.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        {
+            ++itr;
+            continue;
+        }
+
+        Player* const player = creation.player.get();
+        if (!creation.commit.get())
+        {
+            // The character side did not commit: the login side is never committed, the creation hooks never fire and the cache
+            // never hears of it. Nothing of it is left behind.
+            TC_LOG_ERROR("tortoisebots", "BotMgr: the character commit of {} on account {} failed; nothing was created and its login side was not committed",
+                creation.name, creation.accountId);
+            itr = _creating.erase(itr);
+            continue;
+        }
+
+        LoginDatabase.CommitTransaction(creation.loginTransaction);
+        TC_LOG_INFO("tortoisebots", "BotMgr: {} ({}) is in the characters database on account {}: its creation is complete",
+            creation.name, player->GetGUID().ToString(), creation.accountId);
+        sScriptMgr->OnPlayerCreate(player);
+        sCharacterCache->AddCharacterCacheEntry(player->GetGUID(), creation.accountId, player->GetName(), player->GetNativeGender(), player->GetRace(),
+            player->GetClass(), player->GetLevel(), false);
+        itr = _creating.erase(itr);
+    }
+}
+
 void BotMgr::Update(uint32 diff)
 {
     // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's
     // engine step reads its inbox.
     TortoiseBots::chatin::DrainArrivals();
 
+    ConfirmCreations();
     std::vector<ObjectGuid> finished;
 
     for (auto& [guid, bot] : _bots)

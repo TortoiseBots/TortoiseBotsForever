@@ -3,6 +3,8 @@
 #include "TbDashboard.h"
 #include "dash/TbDashRuns.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/pool/TbPoolCreate.h"
+#include "host/pool/TbPoolRegistry.h"
 #include "host/cmd/TbCmdOrders.h"
 #include "host/cmd/TbPlace.h"
 #include "host/run/TbPlanCommands.h"
@@ -19,6 +21,7 @@
 #endif
 #include "compat/TbSpellEntry.h"
 #include "AccountMgr.h"
+#include "Config.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Unit.h"
@@ -154,6 +157,7 @@ public:
         BotMgr::Instance().LoadConfig();
         TortoiseBots::Dashboard::LoadConfig();
         TortoiseBots::DashRuns::LoadConfig();
+        TortoiseBots::pool::LoadConfig();      // W0: the pool key, its rate and the registry rows (re-read on a reload)
         // A reload gives a failed engine config load (a missing aiplayerbot.conf, now present) another try at once; the first load is
         // made by OnWorldInitialized, when the stores the engine reads are there.
         if (reload && BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
@@ -206,6 +210,8 @@ public:
         BotMgr::Instance().LoadConfig();
         TortoiseBots::Dashboard::LoadConfig();
         TortoiseBots::DashRuns::LoadConfig();
+        TortoiseBots::pool::LoadConfig();      // W0
+        TortoiseBots::pool::Reconcile();       // W0: the creations that stopped halfway (a claim row, no account or character yet)
         // The item store is loaded by now (World.cpp:1622, and item_classic_block at :1631); fill every mirror once so the
         // bot brain looks items up without a lock (TbItemPrototype.cpp).
         tbcompat::FillAll();
@@ -237,6 +243,7 @@ public:
     {
         auto const started = std::chrono::steady_clock::now();
         BotMgr::Instance().Update(diff);
+        TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, never a burst
         TortoiseBots::Dashboard::Update(diff);
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
         uint32 const worldMs = sWorldUpdateTime.GetLastUpdateTime();
@@ -368,9 +375,16 @@ public:
 
     std::span<ChatCommandBuilder const> GetCommands() const override
     {
+        // `create` makes accounts and `prune confirm` deletes them (and their characters): the permissions the core asks for
+        // `.account create` and `.account delete`, not the lowest GM one. The dry run of `prune` stays at the GM level.
+        static ChatCommandTable poolTable =
+        {
+            { "create", HandlePoolCreate, rbac::RBAC_PERM_COMMAND_ACCOUNT_CREATE, Console::Yes },
+            { "prune",  HandlePoolPrune,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+        };
         static ChatCommandTable tbTable =
         {
-            { "create", HandleCreate, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "create", HandleCreate, rbac::RBAC_PERM_COMMAND_ACCOUNT_CREATE, Console::Yes },   // W0: makes characters, so it asks what `.tb pool create` asks
             { "login",  HandleLogin,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "group",  HandleGroup,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ungroup", HandleUngroup, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -425,6 +439,7 @@ public:
             { "strategy", TortoiseBots::h8::HandleStrategy, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // H8: `.tb strategy <bot> co|nc +name,-name` (SETUP)
             { "pet",      TortoiseBots::p11::HandlePet,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P11: `.tb pet <bot> give|call|dismiss|show|order ...` (host/TbPet.cpp)
             { "commander", TortoiseBots::cmd::HandleCommander, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P1: `.tb commander status [<commander>]`
+            { "pool",   poolTable },   // W0: `.tb pool create <n>`, `.tb pool prune [confirm]`
             { "gear",   TortoiseBots::h3::HandleGear,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "cmd",      TortoiseBots::cmd::HandleCmd,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "quest",     TortoiseBots::h3::HandleQuest,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -460,10 +475,15 @@ public:
     {
         if (!normalizePlayerName(name))
             return Fail(handler, "that name is not allowed.");
+        // Only a pool account or a test account the config names (TortoiseBots.Create.TestAccounts) takes a character from here;
+        // a real player's account never does.
+        if (!TortoiseBots::world::CreateAccountAllowed(account, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "")))
+            return Fail(handler, account + " is not a pool account (TBPOOL<nnnn>) or a test account named in TortoiseBots.Create.TestAccounts: no character is made on it.");
         std::string const error = BotMgr::Instance().CreateCharacter(AccountMgr::GetId(account), name, race, playerClass, gender.value_or(0));
         if (!error.empty())
             return Fail(handler, name + " not created: " + error + ".");
-        handler->PSendSysMessage("TortoiseBots: %s created.", name.c_str());
+        // The saves are queued; the character cache learns of the character once the characters database has it.
+        handler->PSendSysMessage("TortoiseBots: %s created (its saves are queued; it is listed once the database has it).", name.c_str());
         return true;
     }
 
@@ -506,6 +526,58 @@ public:
         if (!error.empty())
             return Fail(handler, name + " not logged in: " + error + ".");
         handler->PSendSysMessage("TortoiseBots: %s is logging in%s.", name.c_str(), free ? " as a free bot" : "");
+        return true;
+    }
+
+    // `.tb pool prune [confirm]` (W0): the failed rows of stopped creations, listed (a dry run) unless `confirm` re-verifies and
+    // removes them. A dry run needs the GM permission of the table; `confirm` deletes accounts and their characters, so it needs
+    // the permission of `.account delete` (the console has every permission). The scheduler's words (start, stop, status) are
+    // round W0-B's.
+    static bool HandlePoolPrune(ChatHandler* handler, Optional<std::string> argument)
+    {
+        bool confirm = false;
+        if (argument)
+        {
+            if (Lower(*argument) != "confirm")
+                return Fail(handler, "usage: `.tb pool prune` (a dry run) or `.tb pool prune confirm`.");
+            if (!handler->HasPermission(rbac::RBAC_PERM_COMMAND_ACCOUNT_DELETE))
+                return Fail(handler, "`.tb pool prune confirm` deletes accounts: it needs the permission of `.account delete`. `.tb pool prune` alone is the dry run.");
+            confirm = true;
+        }
+        TortoiseBots::pool::PruneReport const report = TortoiseBots::pool::Prune(confirm);
+        std::size_t const shown = report.lines.size() < 20 ? report.lines.size() : std::size_t(20);
+        for (std::size_t i = 0; i < shown; ++i)
+            handler->PSendSysMessage("TortoiseBots: %s", report.lines[i].c_str());
+        if (report.lines.size() > shown)
+            handler->PSendSysMessage("TortoiseBots: ... and %u more line(s).", uint32(report.lines.size() - shown));
+        if (!report.enabled)
+        {
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+        if (!report.applied)
+            handler->PSendSysMessage("TortoiseBots: prune dry run: %u account(s), %u character(s) and %u row(s) would be removed; run `.tb pool prune confirm` to remove them.",
+                report.accounts, report.characters, report.rows);
+        return true;
+    }
+
+    // `.tb pool create <n>` (W0): n level-1 pool characters, one at a time at TortoiseBots.Pool.CreatePerMinute per minute. It makes
+    // accounts, so the table row asks the permission of `.account create`.
+    static bool HandlePoolCreate(ChatHandler* handler, std::string argument)
+    {
+        std::uint32_t count = 0;
+        for (char const c : argument)
+        {
+            if (c < '0' || c > '9' || count > 99999)
+                return Fail(handler, "usage: `.tb pool create <n>`.");
+            count = count * 10 + std::uint32_t(c - '0');
+        }
+        if (!count)
+            return Fail(handler, "usage: `.tb pool create <n>`.");
+        TortoiseBots::pool::CreateStart const start = TortoiseBots::pool::StartCreate(count);
+        if (!start.started)
+            return Fail(handler, start.message);
+        handler->PSendSysMessage("TortoiseBots: %s.", start.message.c_str());
         return true;
     }
 
