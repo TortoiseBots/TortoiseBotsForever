@@ -111,10 +111,10 @@ group they touch is not in an outer `Group` call.
 
 | File | What |
 |---|---|
-| `forever/src/host/cmd/TbCmdBindingLifePure.h` | pure: the stored row's five fields and `Valid`, the release verdict `Decide` (the shared `CheckBinding`'s reasons plus the two graces), the party reason mapping, `DeferredRelease` (what a group hook's recorded event earns on its tick), `Departed`, and the restore gate `PlanRestore` (commander AND lead in the world). Tested standalone |
+| `forever/src/host/cmd/TbCmdBindingLifePure.h` | pure: the stored row's five fields and `Valid`, the release verdict `Decide` (the shared `CheckBinding`'s reasons plus the two graces), the party reason mapping, `DeferredRelease` (what a group hook's recorded event earns on its tick), the command gate `MayCommand`, `Departed`, and the restore gate `PlanRestore` (commander AND lead in the world). Tested standalone |
 | `forever/src/host/cmd/TbCmdBindingStore.{h,cpp}` | the characters-database row: config (re-read on every reload), the guard `CharacterQueryCompat` (query form, its own table, the five-column check before every write; the raw statements are `forever/src/compat/TbCompat_CharStore.h`'s), the CREATE TABLE IF NOT EXISTS once per config, one atomic upsert / one DELETE with a read-back, a failed DELETE kept pending (never offered to a restore, retried every second, replaced by a newer save), load once per load |
 | `forever/src/compat/TbCompat_CharStore.h` | the characters-database side of the schema guard: the information_schema probe, the guarded SELECT and the guarded synchronous statement (`forever/src/compat/TbCompat_S5.h` is the world twin) |
-| `forever/src/host/cmd/TbCmdBinding.{h,cpp}` | the record beside h3's table (flags, members, followers and their saved follow targets, the in-memory group counter, the two timers), the release, the party action, the restore, the P1 card and the P2 hooks |
+| `forever/src/host/cmd/TbCmdBinding.{h,cpp}` | the record beside h3's table (flags, members, followers and their saved follow targets, the in-memory group counter, the two timers), the release, the party action, the restore, the command gate (`HasPending`/`ResolveBinding`/`IsCommandedBy`), the P1 card and the P2 hooks |
 | `forever/src/TbScripts.cpp` | the `GroupScript` row (`OnAddMember`/`OnRemoveMember`/`OnChangeLeader`/`OnDisband`), `PlayerScript` OnLogin/OnLogout, `UnitScript::OnUnitDeath`, `Maintain` in the tick, `LoadBindings` at world start and on a config reload |
 | `forever/src/host/TbHostOwnership.cpp` | `IsCommandedBy` / `IsInOwnBindingGroup` answer from the record |
 | `forever/src/dash/TbDashRuns.cpp` | `cmd::AppendBindings` + `cmd::FillRunOrders` (every binding on the Commander tab, run cards keep their orders) |
@@ -248,3 +248,22 @@ Gates (module builds slot 4, premerge slot 5; `df` before: `/mnt/tb` 8.7 G, `/mn
 | `cmd_binding_check.cpp` / `cmd_binding_life_check.cpp` / `cmd_binding_store_check.cpp` | `57 checks, 0 failed` / `89 checks, 0 failed` / `66 checks, 0 failed` |
 | `test_cmd_p1_wiring.py` / `test_cmd_p2_wiring.py` (`CMD_P2_MUTATE=1`) | 12 tests OK / 23 tests OK |
 | `tbf-premerge ~/wt-bindfix` | `merge: clean (5 commits over tbf/main)`; `turtle: PASS`; `slice1-ON: PASS`; `slice1-OFF: PASS`; `PREMERGE: PASS` |
+
+## Fix round 4 (reviews of 2026-11-21, part 2)
+
+* **[medium] an order still used a binding whose release a group hook had recorded.** The four group hooks record the event and `Maintain` drains it
+  on the next tick; until then `s.metas` and h3's table still bound the bots. `IsCommandedBy` and `ResolveBinding` now ask the pure gate
+  `life::MayCommand(stands, pending, bound, inParty)`: a binding with an event in `s.pending` (`HasPending`) commands nothing, and the bot must still
+  be a member of the lead's live group. `ResolveBinding` returns only those bots (a follower whose slot was erased, whose removal hook recorded
+  nothing for this commander, is refused at once) and refuses a meta that is not restored. `ReleaseCommander` drops the commander's event
+  (`DropPending`), so a hook's event can never end a later binding of the same commander. Core check: `Group::RemoveMember` fires the hook as its
+  first statement and `Group::ChangeLeader` before it stores the new leader (ForeverCore `Group.cpp`), so at hook time the change is already true.
+* **[medium] the hooks recorded the binding's remembered group counter.** All four `NoteGroup*` hooks now pass `Ctr(group->GetGUID())`, the group the
+  core handed them, never `m.groupId` (0 before the 1 Hz refresh, stale after the lead switched groups). `RunPendingReleases` only looks the
+  recorded counter up (`GetGroupByGUID`) and never falls back to `ReleaseGroup`, and `life::DeferredRelease` treats a zero counter as
+  `WithoutParty`: a recorded event can no longer run `BotsLeave`/`LeadToCommander` on another party.
+* **[low] the group-script overrides were outside the pin.** `check_group_hooks_defer` now also inspects `TbScripts.cpp`'s `tortoisebots_group`
+  (no `ReleaseCommander`/`ApplyPartyAction`, no `Group` mutator, the events still forwarded), forbids any `Release*` helper in the four hook bodies,
+  and pins every `DeferRelease` to the hook's own group counter; the drain fallback and the remembered counter are mutations that fail the pin.
+  The pure check covers the gate (`TestMayCommand`) and the zero counter (`TestDeferredRelease`), with the matching mutations
+  (`pending-commands`, `left-commands`, `zero-group-releases`).
