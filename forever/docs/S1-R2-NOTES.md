@@ -64,19 +64,23 @@ client / agent                 core (world thread)                     module
 
 * The strategy's **other 118 trigger names stay unregistered** (it names 138 in `supported` + `InitReactionTriggers`; 19 are registered
   here, `pet` was since slice 11). Each gets one `slice: missing trigger <name>` line at the first reaction pass (the slice's
-  `MissingKeyLog`, once per name per process), and the command does nothing (LESS). The registry check sees 43 more trigger names than
-  before (63 -> 106 referenced and unregistered). List, grouped by what owns them later:
-  * **seam (quest/item/trade/guild)**: `accept`, `q`, `quests`, `quest reward`, `r`, `drop`, `share`, `e`, `equip`, `ue`, `u`, `c`, `items`,
-    `inv`, `ll`, `ss`, `t`, `nt`, `s`, `b`, `bb`, `loot`, `add all loot`, `repair`, `trainer`, `bank`, `gb`, `mail`, `sendmail`, `ah`,
-    `ah bid`, `ah cancel`, `craft`, `guild invite|join|promote|demote|remove|leave|leader`, `talents`, `skill`, `faction`, `unlock traded item`.
+  `MissingKeyLog`, once per name per process, looked up because every trigger node of the strategy is visited), and the command does
+  nothing (LESS). The registry check sees 43 more trigger names than before (63 -> 106 referenced and unregistered). The full list, and
+  who owns each name later:
+  * **seam (quest/item/trade/guild, or a package already specced)**: `accept`, `q`, `quests`, `quest reward`, `r`, `drop`, `share`, `e`,
+    `equip`, `ue`, `u`, `c`, `items`, `inv`, `ll`, `ss`, `t`, `nt`, `s`, `b`, `bb`, `loot`, `add all loot`, `repair`, `trainer`, `bank`,
+    `gb`, `mail`, `sendmail`, `ah`, `ah bid`, `ah cancel`, `craft`, `keep`, `guild invite`, `guild join`, `guild promote`, `guild demote`,
+    `guild remove`, `guild leave`, `guild leader`, `talents`, `skill`, `faction`, `unlock traded item`.
   * **a kit this slice does not have**: `pet`, `focus heal`, `buff`, `buff target`, `boost target`, `revive target`, `self res`,
     `corpse run`, `revive`, `release`, `talk`, `grind`, `guard`, `free`, `wander`, `runaway`, `warning`, `ready`, `rebuff`,
     `wait for attack time`, `pull`, `pull back`, `pull rti`, `pullback`, `end pull`, `attack rti`, `portal`, `summon`, `go`, `where`,
-    `who`, `leave`, `invite`, `join`, `lfg`, `home`, `position`, `stance`, `move style`, `outfit`, `keep`, `dismiss`-less `destroy`,
-    `emote`, `rep`, `reputation`, `log`, `debug`, `cdebug`, `cs`, `cheat`, `flag`, `ra`, `bg free`, `doquest`, `speak`, `set value`,
-    `reset ai`, `reset strats`, `reset values`, `save ai`, `load ai`, `list ai`, `hire`, `give leader`, `react`, `all`, `de`, `wts`, `taxi`,
-    `teleport`, `jump`, `cast`, `chat`.
-  * Both lists are what the strategy *asks for*; each absent one also logs `slice: missing action <name>` once when its node fires.
+    `who`, `leave`, `invite`, `join`, `lfg`, `home`, `position`, `stance`, `move style`, `outfit`, `destroy`, `emote`, `rep`,
+    `reputation`, `log`, `debug`, `cdebug`, `cs`, `chat`, `cheat`, `flag`, `ra`, `bg free`, `doquest`, `speak`, `set value`, `reset ai`,
+    `reset strats`, `reset values`, `save ai`, `load ai`, `list ai`, `hire`, `give leader`, `react`, `all`, `de`, `wts`, `taxi`,
+    `teleport`, `jump`, `cast`.
+  * Both groups are what the strategy *asks for*. A trigger that stays unregistered never fires, so its (also unregistered) action is
+  never looked up either: the one line per name above is the whole log. A registered trigger whose action were missing would log
+  `slice: missing action <name>` when it fires; every trigger registered here names an action registered here.
 
 ## 3. Host
 
