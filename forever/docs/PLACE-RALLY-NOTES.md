@@ -1,7 +1,7 @@
 # Place, rally and fall back (issue #15)
 
 The commander verbs that put the player's bots in a shape at a chosen spot (`place`), remember a fall-back point (`rally here`) and re-form the whole
-group on it (`fallback` / `fall back` / `back`). The player-facing surface is [`TB-COMMANDS.md`](TB-COMMANDS.md) section 17; this file is the build record:
+group on it (`fallback` / `fall back` / `back`). The player-facing surface is [`TB-COMMANDS.md`](TB-COMMANDS.md) section 20; this file is the build record:
 what decides what, why, and what has to be checked live.
 
 * Corpus: TortoiseBots on ForeverCore d02645dd21, module only — **no core change** (the ping is read through `ServerScript::OnPacketReceive`, the chat
@@ -23,7 +23,7 @@ what decides what, why, and what has to be checked live.
 | `forever/tools/test_place_pure.cpp` | the pure geometry test (all shapes, gaps, rings, slot order, frames, who words, fall-back layout, ping layout) |
 | `forever/tools/test_place_plan.cpp` | the behaviour test: the words `.tb cmd` hands over, the plan (who moved, which slot), the commander-spot rule, the fall-back front both ways, the hold's merge/cancel/logout rules and the wrap-safe clock |
 | `forever/tools/test_place_wiring.py` | the wiring pins for each verb, the routing, the reply format, the read-only ping and the chat hooks (+ a mutation mode) |
-| `forever/docs/TB-COMMANDS.md` | section 17: the verbs, the reply shapes, the refusals |
+| `forever/docs/TB-COMMANDS.md` | section 20: the verbs, the reply shapes, the refusals |
 
 ## Decisions worth knowing
 

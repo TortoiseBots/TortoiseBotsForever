@@ -25,7 +25,7 @@ Branch `slice/s3` from `tbf/main` 5f1ac1dae, worktree `~/wt-s3`. ZERO core chang
 | `forever/src/TbScripts.cpp` | `.tb knock`, `.tb speed` rows at the end of `tbTable` |
 | `forever/src/host/TbPartyState.cpp` | `thrown=`, `falldmg=`, `runrate=` after the P11 keys |
 | `ai/playerbot/UnportedFeatures.h`, `forever/docs/UNPORTED.md` | the three rows reworded; no enum entry deleted (the legacy packet path still names all three) |
-| `forever/docs/TB-COMMANDS.md` | section 17 |
+| `forever/docs/TB-COMMANDS.md` | section 19 |
 | `forever/SLICE-KB.txt`, `forever/tools/test_thrown.cpp`, `test_kb_wiring.py` | census list and tests |
 
 The spec's "called from `BotMgr::UpdateEntry`" does not fit this tree: `UpdateEntry` runs only while a dungeon entry is active
