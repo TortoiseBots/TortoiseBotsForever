@@ -160,6 +160,14 @@ stores' fields, the skill-line fields, `FindEquipSlot` on a prototype, and `help
 `MinSkillLineRank`/`TrivialSkillLineRankHigh` (the fields its own skill-up math reads); the two questions the core cannot answer keep the
 existing LESS answers (`ItemProtoFitsSlotCompat` -> false, the help texts -> none).
 
+### Census
+
+`FOREVER_CORE=~/ForeverCore-d02645dd FOREVER_SLOT=8 FOREVER_CENSUS_LIST=forever/SLICE-CH.txt forever/tools/vm-census.sh "" 14`, on the finished
+tree -> `files 299  compile clean 299  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`
+(run folder `wt-s1r2-s8-SLICE-CH-20261121T052937Z-1205350`). The first run of the round measured 287 files (the list as it stood before the
+ten legacy files were added) and was clean; the second, with the complete list, reported the 64 error places section 6 fixes; the third and
+this one are the same 299 files clean.
+
 ### Builds (through the slot-8 lock, core d02645dd21)
 
 * ON, full link:
