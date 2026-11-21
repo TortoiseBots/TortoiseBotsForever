@@ -4,6 +4,11 @@
 // facts from the core and owns the world's inboxes.
 #include "host/chat/TbChatIn.h"
 
+// The ForeverCore counterpart of ai/botpch.h, first, as for every file that reads the compat helpers: TbCompat_Unit.h's
+// isRealPlayer_Helper is written against the whole core prelude (it is included from the legacy prelude there). Core headers only: this
+// file needs no engine header, so it is the same in both builds.
+#include "compat/botpch_forever.h"
+
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/cmd/TbCmdBinding.h"
