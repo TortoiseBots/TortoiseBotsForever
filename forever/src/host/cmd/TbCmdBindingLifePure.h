@@ -257,6 +257,40 @@ inline RC::ReleaseReason PolicyReason(End end)
     }
 }
 
+// ---- a group hook's deferred release ----
+
+// A GroupScript hook (OnAddMember, OnRemoveMember, OnChangeLeader, OnDisband) runs while the core is still walking the group:
+// Group::RemoveMember fires it before it changes anything, Group::ChangeLeader before it stores the leader, and Group::Disband
+// fires it at the start and then deletes the group. A release there removes members (BotsLeave), which can re-enter the group
+// and free it under the core. The hooks only record the event; the next upkeep tick releases it. Nothing but character guids and
+// the group's session counter may cross the tick - never a Group*, which the core can free.
+struct DeferredFacts
+{
+    bool bindingStands = false;         // the binding is still recorded when the tick comes
+    uint32_t recordedGroup = 0;         // the group counter the hook saw (GroupIdW2; 0 = the binding had none)
+    bool recordedGroupExists = false;   // a group with the recorded counter is still in GroupMgr
+};
+
+enum class Deferred : uint8_t
+{
+    Release,        // release with the recorded reason, party action included
+    WithoutParty,   // the recorded group is gone: release with its reason, but never reach into a group
+    Drop,           // the binding is gone: another verdict (or a release) already dealt with it
+};
+
+// The release a pending event earns on its tick. The binding and the group are looked up by guid again: a binding that was
+// released meanwhile has nothing left to do, and a group that is gone still ends the binding with the recorded reason, but the
+// party action is skipped - there is nothing left to clean, and the counter names nothing at all. The group counter is
+// monotonic for the process (GroupMgr::GenerateGroupId), so an existing counter is the same group the hook saw.
+inline Deferred DeferredRelease(DeferredFacts const& facts)
+{
+    if (!facts.bindingStands)
+        return Deferred::Drop;
+    if (facts.recordedGroup && !facts.recordedGroupExists)
+        return Deferred::WithoutParty;
+    return Deferred::Release;
+}
+
 // Followers a binding put on the lead that its group no longer holds (kicked, invited elsewhere, left): their follow target goes back now, the rest
 // of the binding stands (the shared rule, applied with the guid list the host reads from the live group).
 inline std::vector<uint64_t> Departed(std::vector<uint64_t> const& members, uint64_t lead, std::vector<uint64_t> const& groupMembers)

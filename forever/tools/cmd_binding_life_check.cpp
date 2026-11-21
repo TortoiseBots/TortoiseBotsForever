@@ -239,6 +239,27 @@ void TestReleaseReasons()
     CHECK(std::string(L::EndCode(L::End::CommanderAway)) == "commander-away");
 }
 
+void TestDeferredRelease()
+{
+    // A group hook records its event; the tick releases only while the binding and the very group the hook saw still stand.
+    L::DeferredFacts facts;
+    facts.bindingStands = true;
+    facts.recordedGroup = 7;
+    facts.recordedGroupExists = true;
+    CHECK(L::DeferredRelease(facts) == L::Deferred::Release);
+    // The binding was released meanwhile (another verdict, a logout): the event has nothing to release.
+    facts.bindingStands = false;
+    CHECK(L::DeferredRelease(facts) == L::Deferred::Drop);
+    facts.bindingStands = true;
+    // THE CRASH'S FOLLOW-UP: the group the hook saw was disbanded and freed before the tick (Disband deletes it). The binding still
+    // ends with its recorded reason, but no group is reached into.
+    facts.recordedGroupExists = false;
+    CHECK(L::DeferredRelease(facts) == L::Deferred::WithoutParty);
+    // No recorded counter (the binding had no group when the hook fired): release, the party action looks the group up fresh.
+    facts.recordedGroup = 0;
+    CHECK(L::DeferredRelease(facts) == L::Deferred::Release);
+}
+
 void TestPickLead()
 {
     // A named host bot this commander commands is the lead the command asked for.
@@ -382,6 +403,7 @@ int main()
 {
     TestRow();
     TestReleaseReasons();
+    TestDeferredRelease();
     TestPickLead();
     TestDepartedFollowers();
     TestRestore();

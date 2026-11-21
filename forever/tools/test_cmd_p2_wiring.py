@@ -122,7 +122,7 @@ class Wiring(unittest.TestCase):
         # A stored row whose DELETE did not land is owed, not forgotten: the upkeep retries it even with nothing standing.
         self.assertIn("store::RetryErases()", maintain)
         self.assertLess(maintain.index("store::RetryErases()"), maintain.index("if (s.metas.empty())"))
-        release = function_body(self.cpp, r"void ReleaseCommander\(ObjectGuid commander, L::End end\)\s*\{")
+        release = function_body(self.cpp, r"void ReleaseCommander\(ObjectGuid commander, L::End end(?:, Group\* partyGroup = nullptr, bool partyKnown = false)?\)\s*\{")
         self.assertIn("h3::SetCommander(bot, ObjectGuid::Empty)", release)  # h3's table is the owner: a release clears its pairs
         self.assertIn("bool const erased = store::Erase(commander.GetCounter())", release)  # and the stored row, read for its verdict
         self.assertIn("store::PendingErase(commander.GetCounter())", release)
@@ -130,7 +130,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("RestoreFollower(follower, m.lead)", release)         # the followers' own follow targets come back
         self.assertIn("ClearBotMaster(bot)", release)                       # a released bot keeps its former commander as neither master nor...
         self.assertIn("s.log.Retain(", release)                             # ...and the released card's order log goes with it at once
-        self.assertIn("RC::DecideReleaseParty", function_body(self.cpp, r"void ApplyPartyAction\(ObjectGuid commander, Meta const& m, L::End end\)\s*\{"))
+        self.assertIn("RC::DecideReleaseParty", function_body(self.cpp, r"void ApplyPartyAction\(ObjectGuid commander, Meta const& m, L::End end, Group\* group\)\s*\{"))
         # A shutdown keeps everything (that is what the next start restores); the two timers are the only delayed releases.
         logout = function_body(self.cpp, r"void NoteLogout\(Player\* player\)\s*\{")
         self.assertIn("World::IsStopped()", logout)
@@ -291,9 +291,38 @@ class Wiring(unittest.TestCase):
             check_commander_removal(self.cpp.replace(
                 "        if ((m.flags & L::FlagInParty) && guid == commander)\n"
                 "        {\n"
-                "            commanderLeft.push_back(commander);\n"
+                "            DeferRelease(commander, L::End::CommanderLeftParty, m.groupId);\n"
                 "            continue;\n"
                 "        }\n", ""))
+        # ... and releasing on the spot (the round's crash) no longer passes the pin either.
+        with self.assertRaises(AssertionError):
+            check_commander_removal(self.cpp.replace(
+                "DeferRelease(commander, L::End::CommanderLeftParty, m.groupId)",
+                "ReleaseCommander(commander, L::End::CommanderLeftParty)"))
+
+    def test_a_group_hook_never_releases_inside_the_core(self):
+        # The group hooks run while the core is still walking the group (Group::Disband deletes it): the release's BotsLeave
+        # removes members, the group can disband and free itself, and the outer Group method keeps using it. Every hook only
+        # records its event; the next tick releases it.
+        check_group_hooks_defer(self.cpp)
+        for old, new in (
+            ("DeferRelease(commander, L::End::PlayerJoined, m.groupId)", "ReleaseCommander(commander, L::End::PlayerJoined)"),
+            ("DeferRelease(commander, L::End::LeaderChanged, m.groupId)", "ReleaseCommander(commander, L::End::LeaderChanged)"),
+            ("DeferRelease(commander, L::End::GroupChanged, m.groupId)", "ReleaseCommander(commander, L::End::GroupChanged)"),
+        ):
+            with self.subTest(old=old):
+                with self.assertRaises(AssertionError):
+                    check_group_hooks_defer(self.cpp.replace(old, new))
+        # No drain: the recorded events would never run.
+        with self.assertRaises(AssertionError):
+            check_group_hooks_defer(self.cpp.replace("    RunPendingReleases();\n", ""))
+        # A stale event surviving an explicit rebind would release the binding the command just made.
+        with self.assertRaises(AssertionError):
+            check_group_hooks_defer(self.cpp.replace("    DropPending(commander->GetGUID());\n", ""))
+        # A drain behind the 1 Hz gate delays every recorded release by up to a second and can lose one across a tick.
+        with self.assertRaises(AssertionError):
+            check_group_hooks_defer(self.cpp.replace("    RunPendingReleases();\n", "").replace(
+                "    s.maintainAtMs = nowMs;\n", "    s.maintainAtMs = nowMs;\n    RunPendingReleases();\n"))
 
     def test_a_restored_in_party_commander_keeps_the_lead(self):
         check_restore_leadership(self.cpp)
@@ -382,13 +411,54 @@ def check_commander_in_group(source):
 
 
 def check_commander_removal(source):
-    """The commander of an in-party binding leaving or being kicked ends that binding with commander-left-party, before the core's promoted leader
-    or disbanded party turns the same event into leader-changed/group-changed."""
+    """The commander of an in-party binding leaving or being kicked ends that binding with commander-left-party, recorded from the removal hook
+    and released on the next tick (never inside Group::RemoveMember, which goes on using - and can free - the group)."""
     remove = function_body(source, r"void NoteGroupRemove\(Group\* group, ObjectGuid guid\)\s*\{")
     if "(m.flags & L::FlagInParty) && guid == commander" not in remove:
         raise AssertionError("the commander of an in-party binding leaving the party is not noticed")
-    if "ReleaseCommander(commander, L::End::CommanderLeftParty)" not in remove:
-        raise AssertionError("the commander leaving an in-party binding does not release it with commander-left-party")
+    if "DeferRelease(commander, L::End::CommanderLeftParty, m.groupId)" not in remove:
+        raise AssertionError("the commander leaving an in-party binding is not recorded for a deferred release")
+    if "ReleaseCommander(" in code(remove):
+        raise AssertionError("the removal hook releases inside Group::RemoveMember (the group can be freed under the core)")
+
+
+def check_group_hooks_defer(source):
+    """No GroupScript hook may remove members or disband: the core is still walking the group (Group::Disband deletes it). Every hook records its
+    event with DeferRelease, and the tick's RunPendingReleases does the release from fresh guids."""
+    hooks = {
+        "NoteGroupAdd": r"void NoteGroupAdd\(Group\* group, ObjectGuid guid\)\s*\{",
+        "NoteGroupRemove": r"void NoteGroupRemove\(Group\* group, ObjectGuid guid\)\s*\{",
+        "NoteGroupLeader": r"void NoteGroupLeader\(Group\* group, ObjectGuid newLeader\)\s*\{",
+        "NoteGroupDisband": r"void NoteGroupDisband\(Group\* group\)\s*\{",
+    }
+    for name, signature in hooks.items():
+        body = code(function_body(source, signature))
+        for call in ("ReleaseCommander(", "ApplyPartyAction(", "RemoveMember(", "ChangeLeader(", "Disband("):
+            if call in body:
+                raise AssertionError(f"{name} runs {call} inside a GroupScript hook")
+        if "DeferRelease(" not in body:
+            raise AssertionError(f"{name} neither releases nor records its event")
+    pending = code(re.search(r"struct PendingRelease\s*\{.*?\};", source, re.S).group(0))
+    for field in ("ObjectGuid commander", "L::End end", "uint32 groupId"):
+        if field not in pending:
+            raise AssertionError("a pending release does not keep the binding's guid, reason and group counter")
+    if re.search(r"Group\s*\*", pending):
+        raise AssertionError("a pending release holds a Group* across ticks (the core can free it)")
+    drain = function_body(source, r"void RunPendingReleases\(\)\s*\{")
+    if "s.metas.find(p.commander)" not in drain:
+        raise AssertionError("a deferred release does not re-check that the binding still stands")
+    if "sGroupMgr->GetGroupByGUID(ObjectGuid::Create<HighGuid::Party>(p.groupId))" not in drain:
+        raise AssertionError("a deferred release does not re-find its group by counter")
+    if "L::DeferredRelease(facts)" not in drain:
+        raise AssertionError("a deferred release does not apply the pure deferral rule")
+    maintain = function_body(source, r"void Maintain\(\)\s*\{")
+    if "RunPendingReleases();" not in maintain:
+        raise AssertionError("the tick never runs the releases its group hooks recorded")
+    if maintain.index("RunPendingReleases();") > maintain.index("if (s.maintainAtMs"):
+        raise AssertionError("the deferred releases wait for the 1 Hz gate instead of the next tick")
+    bind = function_body(source, r"void NoteMaster\(std::vector<Player\*> const& bots, Player\* leader, Player\* commander\)\s*\{")
+    if "DropPending(commander->GetGUID());" not in bind:
+        raise AssertionError("a rebind keeps a group event recorded for the binding it replaced")
 
 
 def check_restore_leadership(source):

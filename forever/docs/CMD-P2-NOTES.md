@@ -8,9 +8,12 @@ Spec: `~/TortoiseBots-audit/FOREVER-COMMANDER-PORT-SPEC.md` (P2 row in section 5
 * **The record beside h3's table** now carries what a restart and a release need: the binding's flags (in-party, raid, player-led, system), the stored
   member list, the followers whose `manual follow target` the bind pointed at the lead (with their own value), the lead's live group counter (in memory
   only) and the two timers (a dead lead, an absent commander).
-* **Release from hooks, not a poll.** `GroupScript` (add/remove/leader/disband) ends a binding whose lead, group or leadership changed or whose party
-  gained a real player; `PlayerScript` OnLogin/OnLogout handles the commander's grace and the lead's departure; `UnitScript::OnUnitDeath` marks a dead
-  lead. A 1 Hz `Maintain` only enforces the two timers, the raid/size reasons and a pending restore.
+* **Release from hooks, then the next tick.** `GroupScript` (add/remove/leader/disband) notices a binding whose lead, group or leadership changed or
+  whose party gained a real player, and records the reason (character guid + live group counter) instead of releasing: the hook runs while the core is
+  still walking the group, and a release there removes members (the group can disband and delete itself under the core). `PlayerScript` OnLogin/OnLogout
+  handles the commander's grace and the lead's departure directly; `UnitScript::OnUnitDeath` marks a dead lead. `Maintain` (every world tick) runs the
+  recorded releases outside the core's group walk, re-finding the binding and its group by guid; the same pass enforces the two timers, the raid/size
+  reasons and a pending restore.
 * **Persistence (D3), off by default.** `TortoiseBots.Commander.KeepBindings = 1` writes one row per commander to `tb_commander_binding` in the
   characters database; the module creates the table itself (and `forever/sql/characters/2026_11_20_00_tb_commander_binding.sql` ships the same DDL).
   When the commander and the lead are back in the world the party is formed again through the lead and every member is bound to the commander.
@@ -48,8 +51,9 @@ Spec: `~/TortoiseBots-audit/FOREVER-COMMANDER-PORT-SPEC.md` (P2 row in section 5
   An in-party binding puts the commander back into the party during the restore and, when the row says he led it, puts him back at the party's head
   (the recreated group would otherwise stay led by the bot); a released bot loses its master (`ClearBotMaster`), not only its h3 pair. The commander's
   membership is read by guid from the group's own member list, so an offline or zoning commander still in the party is not "left" - his logout is the
-  grace timer's business. A leaving or kicked in-party commander ends his binding at once with `commander-left-party`, before the core's promoted
-  leader or disbanded party can report it as a leader/group change.
+  grace timer's business. A leaving or kicked in-party commander is noticed in the removal hook and ends his binding with `commander-left-party` on the
+  next tick, before the core's promoted leader or disbanded party can report it as a leader/group change (and outside the removal, which goes on using
+  the group).
 * **Nothing is written on a shutdown.** `NoteLogout` returns while `World::IsStopped()`: a server restart keeps the row and the next start restores it.
   A real logout starts the commander's grace (`TortoiseBots.Slice.MasterGraceSeconds`: the same grace the bots themselves wait for their master).
 * **The two timers.** A lead dead for `TortoiseBots.Slice.DeadBackstopSeconds` (the module's existing "a commanded bot's body lies dead" grace) releases
@@ -86,11 +90,28 @@ Two things the live run taught, both fixed here:
   member that is in the world and no host bot, and a real player logging into an already saved bound party is caught in `NoteLogin` (the core attaches
   saved members at login without an AddMember event).
 
+## Which group hooks may not release (audit)
+
+Every hook below is called by the core while it is still using the group, and the binding's release is not read-only: an in-party release removes
+every bound bot (`Group::RemoveMember`), which can take the group below two members, call `Disband()` and `delete this` (Group.cpp:786), after which
+the core keeps using the freed group. All four therefore record the event (`DeferRelease`) and never touch a group; `Maintain`'s `RunPendingReleases`
+does the work on the next tick, re-finding binding and group by guid (no `Group*` crosses a tick).
+
+| Hook | Core call site | Why a release there is unsafe |
+|---|---|---|
+| `OnRemoveMember` | `Group::RemoveMember`, the first statement (Group.cpp:565) | its own removal continues: leader promotion (`ChangeLeader`), member erase, `SendUpdate`, and `Disband()` when the group drops below two |
+| `OnAddMember` | `Group::AddMember`, mid-way (Group.cpp:506) | the core goes on with packets, pet updates and the member list of the group a release could have freed |
+| `OnChangeLeader` | `Group::ChangeLeader`, before the new leader is stored (Group.cpp:690) | the core then writes the leader, the DB row and broadcasts on the group a release could have freed; a nested `ChangeLeader` from `BotsLeave` also re-enters |
+| `OnDisband` | `Group::Disband`, its first statement (Group.cpp:724) | `Disband` ends with `RemoveGroup(this); delete this;` - any release (even a lookup of its members) runs on a group being deleted |
+
+The player hooks (`NoteLogin`, `NoteLogout`) and `Maintain` release directly: they run outside a group operation (login/logout/player removal), so the
+group they touch is not in an outer `Group` call.
+
 ## Files
 
 | File | What |
 |---|---|
-| `forever/src/host/cmd/TbCmdBindingLifePure.h` | pure: the stored row's five fields and `Valid`, the release verdict `Decide` (the shared `CheckBinding`'s reasons plus the two graces), the party reason mapping, `Departed`, and the restore gate `PlanRestore` (commander AND lead in the world). Tested standalone |
+| `forever/src/host/cmd/TbCmdBindingLifePure.h` | pure: the stored row's five fields and `Valid`, the release verdict `Decide` (the shared `CheckBinding`'s reasons plus the two graces), the party reason mapping, `DeferredRelease` (what a group hook's recorded event earns on its tick), `Departed`, and the restore gate `PlanRestore` (commander AND lead in the world). Tested standalone |
 | `forever/src/host/cmd/TbCmdBindingStore.{h,cpp}` | the characters-database row: config (re-read on every reload), the guard `CharacterQueryCompat` (query form, its own table, the five-column check before every write; the raw statements are `forever/src/compat/TbCompat_CharStore.h`'s), the CREATE TABLE IF NOT EXISTS once per config, one atomic upsert / one DELETE with a read-back, a failed DELETE kept pending (never offered to a restore, retried every second, replaced by a newer save), load once per load |
 | `forever/src/compat/TbCompat_CharStore.h` | the characters-database side of the schema guard: the information_schema probe, the guarded SELECT and the guarded synchronous statement (`forever/src/compat/TbCompat_S5.h` is the world twin) |
 | `forever/src/host/cmd/TbCmdBinding.{h,cpp}` | the record beside h3's table (flags, members, followers and their saved follow targets, the in-memory group counter, the two timers), the release, the party action, the restore, the P1 card and the P2 hooks |

@@ -79,9 +79,20 @@ struct Meta
     bool restored = true;                   // false: a stored row whose party is not back yet
 };
 
+// A release a GroupScript hook asked for. The hook runs while the core is walking the group (and Group::Disband deletes it), so
+// nothing is released there: the event is recorded by character guid, plus the live group counter the hook saw - never a Group*,
+// which the core can free before the next tick.
+struct PendingRelease
+{
+    ObjectGuid commander;
+    L::End end = L::End::None;
+    uint32 groupId = 0;
+};
+
 struct State
 {
     std::map<ObjectGuid, Meta> metas;               // by commander
+    std::vector<PendingRelease> pending;            // releases a group hook recorded: run by the next Maintain tick
     P::OrderStore log;                              // the cards' last orders, by card key; no whole-store commander cap
     struct Role { std::string role; uint32 atMs = 0; };
     std::map<ObjectGuid, Role> roles;
@@ -339,10 +350,10 @@ Group* ReleaseGroup(ObjectGuid commander, Meta const& m)
 }
 
 // An in-party binding's end: with the commander gone the bots leave the party (so no other player becomes their master) and the lead goes to a living
-// player of it; with him there the lead goes back to him. A classic binding has nothing to do.
-void ApplyPartyAction(ObjectGuid commander, Meta const& m, L::End end)
+// player of it; with him there the lead goes back to him. A classic binding has nothing to do. `group` is the group the release may touch now (looked
+// up by counter for a deferred hook event, never held across a tick); null means the party is already gone.
+void ApplyPartyAction(ObjectGuid commander, Meta const& m, L::End end, Group* group)
 {
-    Group* group = ReleaseGroup(commander, m);
     if (!group)
         return;
     Player* commanderPlayer = InWorld(commander);
@@ -392,7 +403,7 @@ void ApplyPartyAction(ObjectGuid commander, Meta const& m, L::End end)
 // The card keys that stand now (defined with the card read below): what a release must leave in the order log.
 std::unordered_set<uint64> StandingKeys();
 
-void ReleaseCommander(ObjectGuid commander, L::End end)
+void ReleaseCommander(ObjectGuid commander, L::End end, Group* partyGroup = nullptr, bool partyKnown = false)
 {
     State& s = Get();
     auto it = s.metas.find(commander);
@@ -403,7 +414,7 @@ void ReleaseCommander(ObjectGuid commander, L::End end)
     bool const wasReleasing = s.releasing;
     s.releasing = true;
     if (m.flags & L::FlagInParty)
-        ApplyPartyAction(commander, m, end);
+        ApplyPartyAction(commander, m, end, partyKnown ? partyGroup : ReleaseGroup(commander, m));
     for (Follower const& follower : m.followers)
         RestoreFollower(follower, m.lead);
     for (ObjectGuid bot : BoundTo(commander))
@@ -422,6 +433,26 @@ void ReleaseCommander(ObjectGuid commander, L::End end)
         sLog.outError("TortoiseBots: the commander binding of %s ended (%s) but its stored row was not deleted: the release is not complete, the row is retried and is not restored", NameOf(commander).c_str(), L::EndCode(end));
     else
         sLog.outString("TortoiseBots: the commander binding of %s was released: %s (%s)", NameOf(commander).c_str(), L::EndText(end), L::EndCode(end));
+}
+
+// The GroupScript hooks never release inside the hook: the core is still using the group (Group::Disband even deletes it), so a
+// release's BotsLeave would remove members and free the group under it. Record why, and let the next Maintain tick release it.
+void DeferRelease(ObjectGuid commander, L::End end, uint32 groupId)
+{
+    State& s = Get();
+    for (PendingRelease const& pending : s.pending)
+        if (pending.commander == commander)
+            return;     // the first reason of the tick stands (the most specific one a hook saw)
+    s.pending.push_back({ commander, end, groupId });
+}
+
+// An explicit bind supersedes a group event recorded for the same commander: the command is the newer intent, and the event's
+// reason (and group) describes the binding it replaced.
+void DropPending(ObjectGuid commander)
+{
+    State& s = Get();
+    s.pending.erase(std::remove_if(s.pending.begin(), s.pending.end(), [&](PendingRelease const& pending) { return pending.commander == commander; }),
+        s.pending.end());
 }
 
 // ---- the live facts and the 1 Hz upkeep ----
@@ -657,6 +688,43 @@ void TryRestore()
     for (ObjectGuid commander : commanders)
         RestoreOne(commander);
 }
+
+// The deferred group-hook releases, on the tick after the hook: the core has finished walking the group, so the party action may
+// remove members. The binding and its group are re-found by guid (a group the hook saw can be freed before this tick); a binding
+// that is gone, was not restored, or whose group moved on is left to the ordinary rule.
+void RunPendingReleases()
+{
+    State& s = Get();
+    if (s.pending.empty())
+        return;
+    std::vector<PendingRelease> pending;
+    pending.swap(s.pending);
+    if (World::IsStopped())
+        return;     // the shutdown keeps every binding and its row; the hooks record nothing then either
+    for (PendingRelease const& p : pending)
+    {
+        auto const it = s.metas.find(p.commander);
+        if (it == s.metas.end() || !it->second.restored)
+            continue;
+        Meta const& m = it->second;
+        Group* group = p.groupId ? sGroupMgr->GetGroupByGUID(ObjectGuid::Create<HighGuid::Party>(p.groupId)) : ReleaseGroup(p.commander, m);
+        L::DeferredFacts facts;
+        facts.bindingStands = true;
+        facts.recordedGroup = p.groupId;
+        facts.recordedGroupExists = group != nullptr;
+        switch (L::DeferredRelease(facts))
+        {
+            case L::Deferred::Release:
+                ReleaseCommander(p.commander, p.end, group, true);
+                break;
+            case L::Deferred::WithoutParty:
+                ReleaseCommander(p.commander, p.end, nullptr, true);
+                break;
+            case L::Deferred::Drop:
+                break;
+        }
+    }
+}
 }
 
 // ---- P2 hooks ----
@@ -664,6 +732,8 @@ void TryRestore()
 void Maintain()
 {
     State& s = Get();
+    // A group hook only recorded its event; the next tick (20 a second) releases it, outside the core's group walk.
+    RunPendingReleases();
     // The world tick calls this 20 times a second; a fourth of the releases it decides and every restore step only need one tick a second (review
     // fix: an unrestored party re-ran GroupWith and its log line on every world tick).
     static constexpr int64 kMaintainMs = 1000;
@@ -738,7 +808,6 @@ void NoteGroupAdd(Group* group, ObjectGuid guid)
     // The world's own shutdown takes the bots out of their groups: that is not a release, the row is what the next start restores.
     if (World::IsStopped() || s.releasing || !group)
         return;
-    std::vector<ObjectGuid> releases;
     for (auto const& [commander, m] : s.metas)
     {
         if (!m.restored)
@@ -749,10 +818,8 @@ void NoteGroupAdd(Group* group, ObjectGuid guid)
             continue;
         if (m.flags & L::FlagInParty)
             continue;
-        releases.push_back(commander);
+        DeferRelease(commander, L::End::PlayerJoined, m.groupId);
     }
-    for (ObjectGuid commander : releases)
-        ReleaseCommander(commander, L::End::PlayerJoined);
 }
 
 void NoteGroupRemove(Group* group, ObjectGuid guid)
@@ -761,8 +828,6 @@ void NoteGroupRemove(Group* group, ObjectGuid guid)
     // The world's own shutdown takes the bots out of their groups: that is not a release, the row is what the next start restores.
     if (World::IsStopped() || s.releasing || !group)
         return;
-    std::vector<ObjectGuid> releases;
-    std::vector<ObjectGuid> commanderLeft;
     std::vector<ObjectGuid> changed;
     for (auto& [commander, m] : s.metas)
     {
@@ -773,14 +838,15 @@ void NoteGroupRemove(Group* group, ObjectGuid guid)
         if (!sameGroup)
             continue;
         // The commander of an in-party binding leaving (or being kicked) ends it with his own reason, before the core can turn the removal into a
-        // leader promotion or a disbandment of the party.
+        // leader promotion or a disbandment of the party. The release itself waits for the next tick: this hook runs at the top of
+        // Group::RemoveMember, which goes on using the group (and Disband deletes it).
         if ((m.flags & L::FlagInParty) && guid == commander)
         {
-            commanderLeft.push_back(commander);
+            DeferRelease(commander, L::End::CommanderLeftParty, m.groupId);
             continue;
         }
         if (guid == m.lead)
-            releases.push_back(commander);
+            DeferRelease(commander, L::End::GroupChanged, m.groupId);
         else
             for (auto it = m.followers.begin(); it != m.followers.end(); ++it)
                 if (it->guid == guid)
@@ -792,10 +858,6 @@ void NoteGroupRemove(Group* group, ObjectGuid guid)
                     break;
                 }
     }
-    for (ObjectGuid commander : commanderLeft)
-        ReleaseCommander(commander, L::End::CommanderLeftParty);
-    for (ObjectGuid commander : releases)
-        ReleaseCommander(commander, L::End::GroupChanged);
     for (ObjectGuid commander : changed)
         if (auto it = s.metas.find(commander); it != s.metas.end())
             SaveRow(commander, it->second);
@@ -807,7 +869,6 @@ void NoteGroupLeader(Group* group, ObjectGuid newLeader)
     // The world's own shutdown takes the bots out of their groups: that is not a release, the row is what the next start restores.
     if (World::IsStopped() || s.releasing || !group)
         return;
-    std::vector<ObjectGuid> releases;
     std::vector<ObjectGuid> changed;
     for (auto& [commander, m] : s.metas)
     {
@@ -821,15 +882,14 @@ void NoteGroupLeader(Group* group, ObjectGuid newLeader)
         bool const commanderLeads = (m.flags & L::FlagInParty) && newLeader == commander;
         if (newLeader != m.lead && !commanderLeads)
         {
-            releases.push_back(commander);
+            // Group::ChangeLeader fires this hook before it stores the new leader and then keeps using the group: the release waits for the tick.
+            DeferRelease(commander, L::End::LeaderChanged, m.groupId);
             continue;
         }
         // The hook fires before Group stores the new leader, so the flag is taken from the hook's guid, never from group->IsLeader().
         if (RefreshPlayerLed(m, newLeader.GetCounter(), commander))
             changed.push_back(commander);
     }
-    for (ObjectGuid commander : releases)
-        ReleaseCommander(commander, L::End::LeaderChanged);
     for (ObjectGuid commander : changed)
         if (auto it = s.metas.find(commander); it != s.metas.end())
             SaveRow(commander, it->second);
@@ -841,7 +901,6 @@ void NoteGroupDisband(Group* group)
     // The world's own shutdown takes the bots out of their groups: that is not a release, the row is what the next start restores.
     if (World::IsStopped() || s.releasing || !group)
         return;
-    std::vector<ObjectGuid> releases;
     for (auto const& [commander, m] : s.metas)
     {
         if (!m.restored)
@@ -849,10 +908,11 @@ void NoteGroupDisband(Group* group)
         Player* lead = InWorld(m.lead);
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
         if (sameGroup)
-            releases.push_back(commander);
+        {
+            // Group::Disband fires this hook and then deletes the group: nothing may be released (or even looked up) from inside.
+            DeferRelease(commander, L::End::GroupChanged, m.groupId);
+        }
     }
-    for (ObjectGuid commander : releases)
-        ReleaseCommander(commander, L::End::GroupChanged);
 }
 
 void NoteDeath(Player* player)
@@ -1221,6 +1281,7 @@ void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* comman
     m.flags = L::FlagsOf(inParty, group && group->isRaidGroup(), inParty && group->IsLeader(commander->GetGUID()), false);
     m.groupId = GroupKey(group);
     m.restored = true;
+    DropPending(commander->GetGUID());
     m.commanderGoneSinceMs = 0;
     m.members = bound;
     // A lead change first puts the followers' own targets back (they were pointed at the old lead), then the new lead is pointed at.
