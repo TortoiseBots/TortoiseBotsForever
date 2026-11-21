@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "Chat.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "Player.h"
 #include "Timer.h"
 #include "Unit.h"
