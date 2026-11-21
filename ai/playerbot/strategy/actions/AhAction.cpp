@@ -9,6 +9,7 @@
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/TbCompatW3.h"
+#include "playerbot/ChatLinkScan.h"
 
 using namespace ai;
 
@@ -496,7 +497,12 @@ bool AhCancelAction::ExecuteCommand(Player* requester, std::string text, Unit* a
     uint32 targetAuctionId = 0;
     if (!cancelAll && std::all_of(text.begin(), text.end(), ::isdigit))
     {
-        targetAuctionId = std::stoul(text);
+        // Non-throwing: a digit run that is not a 32-bit id (overflow) is no such auction, so it gets the not-found reply.
+        if (!ai::chatlink::ParseUnsigned(text, targetAuctionId))
+        {
+            ai->TellPlayerNoFacing(requester, "No matching auctions found to cancel.");
+            return false;
+        }
     }
 
     std::vector<AuctionEntry*> toCancel;
