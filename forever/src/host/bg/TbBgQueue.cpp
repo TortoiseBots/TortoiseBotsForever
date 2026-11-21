@@ -782,7 +782,8 @@ bool CanCreate(std::uint32_t listId, std::uint8_t bracketId)
     State& s = S();
     if (!s.configured)
         LoadConfig();
-    if (!s.enabled || !s.fillHumanQueues)
+    // A cap of 0 turns the fill off on purpose: holding humans for bots that may never be queued is not this hook's business.
+    if (!s.enabled || !s.fillHumanQueues || !s.maxBots || !s.maxInstances)
         return true;
     BgMapInfo const* map = BgMapByList(listId);
     // A map this round does not manage (config Bg.Maps, arena, random) is never held back: the module has no bots for it.

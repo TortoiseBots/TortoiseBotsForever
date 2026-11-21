@@ -261,8 +261,8 @@ def check_create_veto(src):
     assert "BgVetoCreate(" in text, "the decision is the pure BgVetoCreate"
     body = text[text.index("bool CanCreate("):]
     body = body[:body.index("\n}")]
-    assert "if (!s.enabled || !s.fillHumanQueues)" in body and "return true;" in body, \
-        "a disabled module (or fill) must never veto"
+    assert "if (!s.enabled || !s.fillHumanQueues || !s.maxBots || !s.maxInstances)" in body and "return true;" in body, \
+        "a disabled module (or fill, or a zero cap) must never veto"
     assert "bool const veto = BgVetoCreate(BucketFacts(" in body, "the veto reads the same bucket view as the fill"
     assert "!s.mapOn[int(map->kind) - 1]" in body, "a map this round does not manage is never held back"
 
@@ -509,6 +509,11 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_create_veto_mutation(self):
         self.assertFails(check_create_veto, self.mutate("forever/src/host/bg/TbBgQueue.cpp", "new BgWorldScript();", ""))
+
+    def test_veto_zero_cap_mutation(self):
+        self.assertFails(check_create_veto, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "if (!s.enabled || !s.fillHumanQueues || !s.maxBots || !s.maxInstances)",
+            "if (!s.enabled || !s.fillHumanQueues)"))
 
     def test_veto_body_mutation(self):
         self.assertFails(check_create_veto, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
