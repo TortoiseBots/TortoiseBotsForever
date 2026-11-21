@@ -62,16 +62,16 @@ bool HandleLink(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (detail::Trim(text).empty())
         return Fail(handler, "error code=missing-argument cmd=link msg=.tb%20link%20%3Ctext%3E", token);
 
+    // One scan feeds both lists, so an item can never be in one and not the other. Every value is encoded before it reaches the
+    // record: the fields are digits, but the encoder is what keeps a malformed qualifier from adding a key or a line.
     std::string items;
-    for (std::uint32_t const id : AllIds(text, "item"))
-        items += (items.empty() ? "" : ";") + std::to_string(id);
     std::string qualifiers;
-    for (std::string const& qualifier : ItemQualifiers(text))
+    for (ai::chatlink::ItemLink const& link : ItemLinks(text))
     {
-        std::string const legacy = LegacyItemQualifier(qualifier);
-        if (legacy.empty())
-            continue;
-        qualifiers += (qualifiers.empty() ? "" : ";") + legacy;
+        items += (items.empty() ? "" : ";") + std::to_string(link.id);
+        std::string const legacy = LegacyItemQualifier(link.qualifier);
+        if (!legacy.empty())
+            qualifiers += (qualifiers.empty() ? "" : ";") + EncodedValue(legacy);
     }
 
     std::string const line = "link quest=" + std::to_string(QuestId(text)) + " spell=" + std::to_string(SpellId(text)) +

@@ -7,7 +7,8 @@ Run:
 
 What it proves (each is a bug a green build does not catch):
   * PlayerbotAI.h reads a spell id through the compat helper, and nothing of the unported block is left in that member.
-  * ChatHelper::parseItemQualifiers inserts the qualifier through the compat helper, not the raw text.
+  * ChatHelper::parseItemQualifiers reads ai/playerbot/ChatLinkScan.h (size_t, never an 8-bit position) and inserts the qualifier
+    through the compat helper, not the raw text; the bot's ItemQualifier converts fields with the same non-throwing rule.
   * Both sides of the pair define the two helpers; the Turtle side is still the original call, so Turtle behaviour is unchanged.
   * The `.tb link` command is registered, works in the build without the engine (no h3/Reply/RequireBuilt), and writes the grammar-2 markers.
   * The quest branch's ExtractQuestIdCompat is untouched (decision D3 is made by whoever merges second).
@@ -41,6 +42,8 @@ CMD_CPP = read("forever/src/host/TbChatLinkCmd.cpp")
 CMD_H = read("forever/src/host/TbChatLinkCmd.h")
 UNPORTED_F = read("forever/src/compat/TbCompat_Unported.h")
 UNPORTED_T = read("ai/cmangos-compat-unported.h")
+ITEMUSAGE = read("ai/playerbot/strategy/values/ItemUsageValue.cpp")
+SCAN = read("ai/playerbot/ChatLinkScan.h")
 DOCS = read("forever/docs/TB-COMMANDS.md")
 
 
@@ -51,7 +54,7 @@ def extract_spell_body(playerbot_ai_h):
 
 
 def check_wiring(playerbot_ai_h, chathelper_cpp, pure_h, compat_f, compat_t, wrapper, scripts, cmd_cpp, cmd_h,
-                 unported_f, unported_t, docs, slice_ch, slice_w1, root):
+                 unported_f, unported_t, itemusage_cpp, scan_h, docs, slice_ch, slice_w1, root):
     # ---- the two call sites ----
     if "ExtractSpellIdCompat(this, str)" not in playerbot_ai_h:
         raise AssertionError("PlayerbotAI.h extractSpellId must call ExtractSpellIdCompat(this, str)")
@@ -68,14 +71,37 @@ def check_wiring(playerbot_ai_h, chathelper_cpp, pure_h, compat_f, compat_t, wra
     chat = code_only(chathelper_cpp)
     if '#include "playerbot/TbCompatCL.h"' not in chathelper_cpp:
         raise AssertionError("ChatHelper.cpp must include playerbot/TbCompatCL.h")
-    if "qualifiers.insert(ItemLinkQualifierCompat(qualifierString));" not in chat:
-        raise AssertionError("ChatHelper::parseItemQualifiers must insert ItemLinkQualifierCompat(qualifierString)")
-    if re.search(r"qualifiers\.insert\(\s*qualifierString\s*\)", chat):
+    if "ai::chatlink::ItemLinks(text)" not in chat:
+        raise AssertionError("ChatHelper::parseItemQualifiers must read ai::chatlink::ItemLinks(text)")
+    if "qualifiers.insert(ItemLinkQualifierCompat(link.qualifier));" not in chat:
+        raise AssertionError("ChatHelper::parseItemQualifiers must insert ItemLinkQualifierCompat(link.qualifier)")
+    if re.search(r"qualifiers\.insert\(\s*link\.qualifier\s*\)", chat):
         raise AssertionError("ChatHelper::parseItemQualifiers still inserts the raw qualifier")
+    # A position over chat text is size_t: an 8-bit one wraps at 255 and the loop never ends (511-character messages exist).
+    if re.search(r"\buint8\s+pos\b", chat) or re.search(r"\bint\s+(?:i|pos|endPos)\s*=\s*text\.find", chat):
+        raise AssertionError("a chat-string position in ChatHelper.cpp is not size_t")
+    if "std::string::npos" not in chat:
+        raise AssertionError("ChatHelper.cpp must stop a scan on std::string::npos")
+    scan = code_only(scan_h)
+    for name in ("FieldValue", "ItemLinks"):
+        if not re.search(r"\b%s\s*\(" % name, scan):
+            raise AssertionError("ChatLinkScan.h lacks " + name)
+    if "std::string_view::npos" not in scan or "std::size_t pos" not in scan:
+        raise AssertionError("ChatLinkScan.h scans with std::size_t and std::string_view::npos")
+    if re.search(r"\b(?:uint8|unsigned char|int)\s+pos\b", scan):
+        raise AssertionError("ChatLinkScan.h holds a chat position in a type that can wrap")
+
+    # The bot's qualifier reader converts every field with the same non-throwing rule, never std::stoi on chat text.
+    usage = code_only(itemusage_cpp)
+    for field in ("numbers[0]", "numbers[1]", "numbers[2]"):
+        if "ai::chatlink::FieldValue(%s)" % field not in usage:
+            raise AssertionError("ItemQualifier must read %s through ai::chatlink::FieldValue" % field)
+    if "stoi(" in usage:
+        raise AssertionError("ItemQualifier still runs std::stoi on a qualifier field")
 
     # ---- the parser and the pair ----
     pure = code_only(pure_h)
-    for name in ("LinkId", "QuestId", "SpellId", "AllIds", "ItemQualifiers", "LegacyItemQualifier"):
+    for name in ("LinkId", "QuestId", "SpellId", "AllIds", "ItemLinks", "ItemQualifiers", "LegacyItemQualifier", "EncodedValue"):
         if not re.search(r"\b%s\s*\(" % name, pure):
             raise AssertionError("TbChatLinkPure.h lacks " + name)
     if "namespace chatlink" not in pure or "namespace TortoiseBots" not in pure:
@@ -112,9 +138,11 @@ def check_wiring(playerbot_ai_h, chathelper_cpp, pure_h, compat_f, compat_t, wra
     cmd = code_only(cmd_cpp)
     if "bool HandleLink(ChatHandler* handler" not in cmd:
         raise AssertionError("TbChatLinkCmd.cpp lacks the handler")
-    for call in (r"\bQuestId\(text\)", r"\bSpellId\(text\)", r"\bAllIds\(text, \"item\"\)", r"\bItemQualifiers\(text\)", r"\bLegacyItemQualifier\(qualifier\)"):
+    for call in (r"\bQuestId\(text\)", r"\bSpellId\(text\)", r"\bItemLinks\(text\)", r"\bLegacyItemQualifier\(link\.qualifier\)", r"\bEncodedValue\(legacy\)"):
         if not re.search(call, cmd):
             raise AssertionError("TbChatLinkCmd.cpp must answer with " + call)
+    if cmd.count("ItemLinks(text)") != 1:
+        raise AssertionError("TbChatLinkCmd.cpp must build items= and quals= from one ItemLinks scan")
     for forbidden in ("h3::", "Reply(", "RequireBuilt", "engine::"):
         if forbidden in cmd:
             raise AssertionError("TbChatLinkCmd.cpp names %s: .tb link must work in the build without the engine" % forbidden)
@@ -143,37 +171,52 @@ def check_wiring(playerbot_ai_h, chathelper_cpp, pure_h, compat_f, compat_t, wra
             raise AssertionError("SLICE-CH.txt names a missing file: " + p)
     if "forever/src/host/TbChatLinkCmd.cpp" not in ch:
         raise AssertionError("SLICE-CH.txt lacks this round's new file")
+    if "ai/playerbot/ChatLinkScan.h" not in ch:
+        raise AssertionError("SLICE-CH.txt lacks the shared scan header")
 
 
 class ChatLinkWiring(unittest.TestCase):
     def test_wiring_intact(self):
         check_wiring(PLAYERBOT_AI_H, CHATHELPER_CPP, PURE_H, COMPAT_F, COMPAT_T, WRAPPER, SCRIPTS, CMD_CPP, CMD_H,
-                     UNPORTED_F, UNPORTED_T, DOCS, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT)
+                     UNPORTED_F, UNPORTED_T, ITEMUSAGE, SCAN, DOCS, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT)
 
     def test_mutations_fail(self):
         base = (PLAYERBOT_AI_H, CHATHELPER_CPP, PURE_H, COMPAT_F, COMPAT_T, WRAPPER, SCRIPTS, CMD_CPP, CMD_H,
-                UNPORTED_F, UNPORTED_T, DOCS, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT)
+                UNPORTED_F, UNPORTED_T, ITEMUSAGE, SCAN, DOCS, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT)
         mutations = [
             # the old unported call back in PlayerbotAI.h
-            PLAYERBOT_AI_H.replace("return ExtractSpellIdCompat(this, str);",
+            (0, PLAYERBOT_AI_H.replace("return ExtractSpellIdCompat(this, str);",
                                    "char* source = (char*)str.c_str();\n        return UnportedBlockResultCompat(tbcompat::Feature::ChatLinks, uint32(0),\n"
-                                   "            [&](auto* self) -> uint32 { return self->ExtractSpellIdFromLink(&source); }, this);"),
+                                   "            [&](auto* self) -> uint32 { return self->ExtractSpellIdFromLink(&source); }, this);")),
             # the friend declaration gone (the Turtle build then cannot reach the protected extractor)
-            PLAYERBOT_AI_H.replace("template <class Handler>\n    friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);", ""),
+            (0, PLAYERBOT_AI_H.replace("template <class Handler>\n    friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);", "")),
             # the raw qualifier back in ChatHelper
-            CHATHELPER_CPP.replace("qualifiers.insert(ItemLinkQualifierCompat(qualifierString));", "qualifiers.insert(qualifierString);"),
+            (1, CHATHELPER_CPP.replace("qualifiers.insert(ItemLinkQualifierCompat(link.qualifier));", "qualifiers.insert(link.qualifier);")),
+            # the 8-bit scan position back in ChatHelper
+            (1, CHATHELPER_CPP.replace("    for (ai::chatlink::ItemLink const& link : ai::chatlink::ItemLinks(text))\n"
+                                       "        qualifiers.insert(ItemLinkQualifierCompat(link.qualifier));",
+                                       "    uint8 pos = 0;\n    while (true) { int i = text.find(\"Hitem:\", pos); if (i == -1) break; pos = i + 6;"
+                                       " int endPos = text.find('|', pos); if (endPos == -1) break;"
+                                       " qualifiers.insert(ItemLinkQualifierCompat(text.substr(pos, endPos - pos))); }")),
             # the command unregistered
-            SCRIPTS.replace("TortoiseBots::chatlink::HandleLink", "TortoiseBots::chatlink::HandleNothing"),
+            (6, SCRIPTS.replace("TortoiseBots::chatlink::HandleLink", "TortoiseBots::chatlink::HandleNothing")),
             # a parser that reaches into the engine build's reply type (would not build OFF)
-            CMD_CPP.replace("handler->SendSysMessage(line);", "h3::Reply(handler).Line(line);"),
+            (7, CMD_CPP.replace("handler->SendSysMessage(line);", "h3::Reply(handler).Line(line);")),
+            # the command's two lists from different scans
+            (7, CMD_CPP.replace("ItemLinks(text)", "ItemQualifiers(text)")),
+            # the command stops encoding the qualifier it writes
+            (7, CMD_CPP.replace("EncodedValue(legacy)", "legacy")),
+            # the shared scan back to a wrapping position
+            (12, SCAN.replace("std::size_t pos = 0;", "unsigned char pos = 0;")),
             # the Turtle side no longer the original call
-            COMPAT_T.replace("handler->ExtractSpellIdFromLink(&source)", "00"),
+            (4, COMPAT_T.replace("handler->ExtractSpellIdFromLink(&source)", "00")),
+            # a throwing conversion back in the bot's qualifier reader
+            (11, ITEMUSAGE.replace("itemId = ai::chatlink::FieldValue(numbers[0]);", "itemId = stoi(numbers[0]);")),
             # the round's file out of the census list
-            read("forever/SLICE-CH.txt").replace("forever/src/host/TbChatLinkCmd.cpp\n", ""),
+            (14, read("forever/SLICE-CH.txt").replace("forever/src/host/TbChatLinkCmd.cpp\n", "")),
         ]
-        for i, mutation in enumerate(mutations):
+        for i, (slot, mutation) in enumerate(mutations):
             args = list(base)
-            slot = (0, 0, 1, 6, 7, 4, 12)[i]
             self.assertNotEqual(mutation, args[slot], "mutation %d changed nothing" % i)
             args[slot] = mutation
             with self.assertRaises(AssertionError):
@@ -184,6 +227,6 @@ if __name__ == "__main__":
     if "--mutate" in sys.argv:
         check_wiring(PLAYERBOT_AI_H, CHATHELPER_CPP, PURE_H, COMPAT_F, COMPAT_T, WRAPPER, SCRIPTS,
                      CMD_CPP.replace("std::to_string(QuestId(text))", "std::string()"), CMD_H,
-                     UNPORTED_F, UNPORTED_T, DOCS, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT)
+                     UNPORTED_F, UNPORTED_T, ITEMUSAGE, SCAN, DOCS, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT)
         sys.exit(0)
     unittest.main()

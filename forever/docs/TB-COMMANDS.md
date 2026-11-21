@@ -596,10 +596,12 @@ Reads chat text with the parser the bot brain itself reads it with on ForeverCor
 compat pair `TbCompat_CL.h`), so the console answers exactly what a bot would get. It runs in BOTH builds: no bot, no engine.
 
 `quest=` and `spell=` are the ids the parser answers (0 when the text holds no such link and is no bare number); `items=` is every
-`|Hitem:` link's id, once each; `quals=` is every item qualifier in the 1.12 layout the bot's `ItemQualifier` reads. The modern item link
-puts a GEM in field 3, where 1.12 has the random property, so a modern link's qualifier is `id:enchant:0` (this port has no random
-properties) and a 1.12 qualifier of 3 or 4 fields passes as it came. Talent and trade links answer 0 spell (the talent RankID lookup and
-the trade layout are not ported).
+`|Hitem:` link's id and `quals=` every item qualifier in the 1.12 layout the bot's `ItemQualifier` reads, both from the same single scan,
+so a link is never in one list and not the other. The modern item link puts a GEM in field 3, where 1.12 has the random property, so a
+modern link's qualifier is `id:enchant:0` (this port has no random properties); a 1.12 qualifier of 3 or 4 fields keeps its fields, each
+written as a number (1-9 digits, else 0), the same non-throwing rule the bot's `ItemQualifier` reads fields with. Every reply value is
+grammar-encoded, so a space, `=` or newline in the text cannot add a key or split the record. Talent and trade links answer 0 spell (the
+talent RankID lookup and the trade layout are not ported).
 A missing text is `error code=missing-argument`; a malformed `#` word `error code=bad-token`.
 Real output (console, the first boot of the round):
 ```
