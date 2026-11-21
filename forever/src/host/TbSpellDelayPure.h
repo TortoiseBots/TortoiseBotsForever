@@ -15,5 +15,16 @@ inline uint32_t PushbackExtraMs(int64_t delayMs)
 {
     return delayMs >= 1 && delayMs <= 1000 ? uint32_t(delayMs) : 0U;
 }
+
+// What the engine waits after a cast of its own ended badly (the async SMSG_CAST_FAILED / SMSG_SPELL_FAILURE): the rest of the global
+// cooldown, or the react delay when the cooldown is spent. The same rule as PlayerbotAI::SpellInterrupted (PlayerbotAI.cpp:3172-3194), but
+// on a millisecond clock: the legacy one counts whole wall seconds (time(0)) and does nothing when the failure lands in the second the
+// cast started, which leaves the engine waiting out the whole bar. Wrap-safe (getMSTime wraps at 2^32 ms).
+inline uint32_t FailureWaitMs(uint32_t startMs, uint32_t nowMs, int32_t globalCooldownMs, uint32_t reactDelayMs)
+{
+    uint32_t const spentMs = nowMs - startMs;
+    uint32_t const gcd = globalCooldownMs > 0 ? uint32_t(globalCooldownMs) : 0U;
+    return spentMs < gcd ? gcd - spentMs : reactDelayMs;
+}
 }
 }

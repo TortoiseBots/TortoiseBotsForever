@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <limits>
 
+using TortoiseBots::sd::FailureWaitMs;
 using TortoiseBots::sd::PushbackExtraMs;
 
 namespace
@@ -38,6 +39,19 @@ int main()
     Check(PushbackExtraMs(-1) == 0, "pushback_negative_adds_nothing");
     Check(PushbackExtraMs(std::numeric_limits<int64_t>::min()) == 0, "pushback_int64_min_adds_nothing");
     Check(PushbackExtraMs(std::numeric_limits<int64_t>::max()) == 0, "pushback_int64_max_adds_nothing");
+
+    // The failure re-arm on a millisecond clock. A 3000 ms bar (engine wait 3000 + react delay) started at t = 10000 ms; the target dies 400 ms
+    // in, so the failure lands in the same wall second as the cast start. The legacy whole-second rule does nothing there (the wait would stay
+    // ~3 s); the host's rule cuts it to the rest of the 1500 ms global cooldown.
+    uint32_t const barWaitMs = 3000 + 100;
+    Check(FailureWaitMs(10000, 10400, 1500, 100) == 1100, "failure_same_second_cuts_wait_to_gcd_rest");
+    Check(FailureWaitMs(10000, 10400, 1500, 100) < barWaitMs, "failure_same_second_wait_is_cut_below_the_bar");
+    Check(FailureWaitMs(10000, 10000, 1500, 100) == 1500, "failure_at_cast_start_waits_the_whole_gcd");
+    Check(FailureWaitMs(10000, 11500, 1500, 100) == 100, "failure_at_gcd_end_waits_react_delay");
+    Check(FailureWaitMs(10000, 13000, 1500, 100) == 100, "failure_after_gcd_waits_react_delay");
+    Check(FailureWaitMs(10000, 10400, 0, 100) == 100, "failure_without_gcd_waits_react_delay");
+    Check(FailureWaitMs(10000, 10400, -5, 100) == 100, "failure_negative_gcd_waits_react_delay");
+    Check(FailureWaitMs(0xFFFFFF00u, 0x100u, 1500, 100) == 1500 - 0x200u, "failure_across_ms_clock_wrap");
 
     std::printf("%s: %d checks, %d failed\n", failures ? "FAIL" : "RESULT: PASS", checks, failures);
     return failures ? 1 : 0;

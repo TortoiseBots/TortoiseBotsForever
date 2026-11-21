@@ -49,15 +49,25 @@ No `slice_gen_context.py` key block: S2 registers no strategy, action, trigger o
   never touches the core's `Spell`. A stale or injected delay costs at most 1 s of engine wait, exactly the legacy rule.
 * `SpellInterrupted` acts only when the failed spell is the engine's "last spell cast" and clears it; a second failure of the same cast is a
   no-op. No "cast failed" trigger is fed and nothing is whispered (D4).
+* Fix round (Codex [high]): the legacy `SpellInterrupted` counts whole wall seconds (`time(0)`, `PlayerbotAI.cpp:3184`) and does nothing when the
+  failure lands in the second the cast started, so a sub-second failure (target died 0.4 s into the bar) left the engine waiting out the whole
+  bar. **Turtle-side known limit, left unchanged:** Turtle keeps the whole-second rule. In the ForeverCore host, `RearmAfterCastFailure`
+  (`TbEngineBrain.cpp`) calls the legacy `SpellInterrupted` first and, when that left the cast in place, clears it and cuts the wait on a
+  millisecond clock (`sd::FailureWaitMs`: the rest of the global cooldown, else the react delay; wrap-safe) through the new public
+  `PlayerbotAI::NoteCastFailureWait`. The cast start is stamped in `getMSTime` after each engine step that changed the engine's "last spell
+  cast" (`NoteCastStart`), at most one 50 ms step late. It applies to both `SMSG_SPELL_FAILURE` and the async `SMSG_CAST_FAILED`; the action log
+  writes `CAST_FAILURE_REARM spell= wait=` when it acts. Live check c) should now show the cut wait for sub-second failures too.
 * The fallback (no integer the engine trusts) does LESS: no delay is added.
 
 ## 3. Tests
 
 * `forever/tools/test_spell_delay.cpp` (standalone): `pushback_500_extends_wait_500` first; 1 and 1000 kept; 0, 1001, -1 and both int64 ends
   add nothing.
+  `failure_same_second_cuts_wait_to_gcd_rest` (a failure 400 ms into the bar, same wall second: the wait is the rest of the GCD, below the bar),
+  plus GCD end, no GCD and ms-clock wrap cases.
 * `forever/tools/test_sd_wiring.py`: reads the session reader (opcode in `SendPacket`, caster compare, read order, queue kind, `delayed`
   counter), the injector (typed packet through `SendDirectMessage`), the engine delivery (`PushbackExtraMs`, `SPELL_DELAYED`,
-  `NoteSpellDelayed`, `SpellInterrupted` on the async failure), the command row and the state key, and the doc. `--mutate` resumes one
+  `NoteSpellDelayed` with its `return;`, `RearmAfterCastFailure` on both failure paths, `NoteCastStart` after the engine step), the command row and the state key, and the doc. `--mutate` resumes one
   mutation that must fail (the caster test).
 
 Gate lines (build VM, slot 8; `FOREVER_CORE=~/ForeverCore-25fc7ca`):

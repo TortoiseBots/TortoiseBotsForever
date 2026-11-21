@@ -52,6 +52,10 @@ struct Brain
     PlayerbotAI* ai = nullptr;
     BotSession* session = nullptr;   // the bot's session (owned by BotMgr, which drops the brain before the session); its cast-result queue is on while the brain lives
     uint32 teleportAcks = 0;     // R10 (S3): how many teleports the host handed to PlayerbotAI::HandleTeleportAck (`.tb where`)
+    uint32 castStartMs = 0;      // S2: world time (getMSTime) the engine's current "last spell cast" was first seen, stamped after each engine step
+    uint32 castSeenId = 0;       // the "last spell cast" as of the last step (id, target, whole-second time): a change means a new cast started
+    ObjectGuid castSeenTarget;
+    time_t castSeenTime = 0;
     uint32 pendingMs = 0;        // R4: world time the engine has not been given yet (Tick hands it over in steps of kMinEngineStepMs)
 };
 
@@ -69,6 +73,36 @@ BotSession* BotSessionOf(Player* bot)
 {
     WorldSession* session = bot ? bot->GetSession() : nullptr;
     return session && session->IsBot() ? dynamic_cast<BotSession*>(session) : nullptr;
+}
+
+// S2: the engine's "last spell cast" carries a whole-second clock (time(0)), so it cannot say how long ago a cast started. After each engine step the
+// host looks at it: a new (id, target, time) means a cast began during this step, and the world time (milliseconds) is kept beside it.
+void NoteCastStart(Brain* brain)
+{
+    ai::LastSpellCast const& last = brain->ai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
+    if (last.id == brain->castSeenId && last.target == brain->castSeenTarget && last.time == brain->castSeenTime)
+        return;
+    brain->castSeenId = last.id;
+    brain->castSeenTarget = last.target;
+    brain->castSeenTime = last.time;
+    brain->castStartMs = WorldTimer::getMSTime();
+}
+
+// S2: a cast of the bot's own ended without the spell (SMSG_SPELL_FAILURE or the async SMSG_CAST_FAILED). The legacy SpellInterrupted does the
+// work when the failure comes in a later wall second than the cast start; when it left the cast in place (the same second: its clock is time(0),
+// PlayerbotAI.cpp:3184, left unchanged for Turtle) the host clears it and cuts the engine's wait on a millisecond clock, so a failed heal does not
+// keep the bot waiting out the whole bar.
+void RearmAfterCastFailure(Brain* brain, uint32 spellId)
+{
+    PlayerbotAI* pai = brain->ai;
+    pai->SpellInterrupted(spellId);
+    ai::LastSpellCast& last = pai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
+    if (!spellId || last.id != spellId)
+        return;
+    uint32 const wait = TortoiseBots::sd::FailureWaitMs(brain->castStartMs, WorldTimer::getMSTime(), pai->CalculateGlobalCooldown(spellId), sPlayerbotAIConfig.reactDelay);
+    pai->NoteCastFailureWait(wait);
+    last.id = 0;
+    ai::botdiag::BotActionLog::Write(pai, "CAST_FAILURE_REARM", "spell=%u wait=%u", spellId, wait);
 }
 
 // One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199, :202-217 and :554-591).
@@ -89,7 +123,7 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
         // SMSG_SPELL_FAILURE of the bot's own cast -> PlayerbotAI::SpellInterrupted (PlayerbotAIPackets.cpp:187-199): the engine
         // clears "last spell cast" and shortens its wait to the remaining global cooldown (PlayerbotAI.cpp:3172-3194).
         ai::botdiag::BotActionLog::Write(pai, "SPELL_FAILURE", "spell=%u reason=%u%s", result.spellId, result.reason, result.injected ? " injected=1" : "");
-        pai->SpellInterrupted(result.spellId);
+        RearmAfterCastFailure(brain, result.spellId);
         return;
     }
 
@@ -113,7 +147,7 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
     // D4: the bar ended without the cast, so the engine must not keep waiting for it. SpellInterrupted only acts when this spell is the
     // "last spell cast" (PlayerbotAI.cpp:3172-3194), which is exactly this case: the wait is cut to the rest of the global cooldown (or the
     // react delay) and the next tick may plan at once. No "cast failed" trigger is fed and nothing is whispered, as on Turtle's own handler.
-    pai->SpellInterrupted(result.spellId);
+    RearmAfterCastFailure(brain, result.spellId);
 }
 
 // World thread, before UpdateAI: the results the core queued since the last tick (any thread put them there).
@@ -322,6 +356,7 @@ void Tick(Brain* brain, uint32 diff)
         DeliverCastResults(brain);
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
         brain->ai->UpdateAI(diff);
+        NoteCastStart(brain);
     }
     catch (ByteBufferException const&)
     {
