@@ -60,7 +60,7 @@ Census, as the slices' notes run it (`FOREVER_CORE=~/ForeverCore-d02645dd`, core
 |---|---|
 | `forever/SLICE-CH.txt` (slot 8) | `files 299  compile clean 299  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s8-SLICE-CH-20261121T081639Z-2745512`) |
 | `forever/SLICE-SD.txt` (slot 5) | `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s5-SLICE-SD-20261121T082234Z-2796517`) |
-| `forever/SLICE-KB.txt` (slot 6) | pending |
+| `forever/SLICE-KB.txt` (slot 6) | `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s6-SLICE-KB-20261121T082642Z-2846671`) |
 | `forever/SLICE-W0.txt` (slot 7) | pending |
 
 Local checks on the final tree:
