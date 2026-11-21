@@ -1,19 +1,19 @@
-// Issue #15: `place`, `rally here` and `fall back` (see host/cmd/TbPlace.h for the surface and TbPlacePure.h for the geometry). Built with
-// TORTOISEBOTS_SLICE1 only: without the engine nothing can be placed, and `.tb cmd` already answers `engine-not-built` (TbH3Off.cpp answers for the whole
-// command, shift-click included).
+// Issue #15: `place`, `rally here` and `fall back` (see host/cmd/TbPlace.h for the surface, TbPlacePure.h for the geometry and TbPlacePlan.h for the
+// command words, the plan and the hold rules). Built with TORTOISEBOTS_SLICE1 only: without the engine nothing can be placed, and `.tb cmd` already
+// answers `engine-not-built` (TbH3Off.cpp answers for the whole command, shift-click included).
 //
-// One command = one judgement: the binding is read with the commander's own check (`cmd::ResolveBinding` + `cmd::IsCommandedBy`), every slot is snapped to
-// the floor with GetHeightCompat and checked with the same PathGenerator the move judge reads, and nothing is queued unless that bot's slot survived.
-// The bots then run the module's own `come` order (TbOrders.cpp): stay position written at the slot, stay movement, a fresh ordered walk and the AI reset,
-// so the order also drops the bot's target. The hold is kept here so a bot that lost its slot (combat dragged it past the engine's stay reach, a knockback)
-// is walked back without being told again.
+// One command = one judgement: the binding is read with the commander's own check (`cmd::ResolveBinding` + `cmd::IsCommandedBy`), the plan decides each
+// slot (alive, same map, floor from GetHeightCompat, path from the same PathGenerator the move judge reads), and nothing is queued unless that bot's
+// slot survived. The bots then run the module's own `come` order (TbOrders.cpp): stay position written at the slot, stay movement, a fresh ordered walk
+// and the AI reset, so the order also drops the bot's target. The hold is kept here so a bot that lost its slot (combat dragged it past the engine's stay
+// reach, a knockback) is walked back without being told again; every row that ends releases the bot (`follow` while it is still this commander's,
+// the placement's own stay cleared when it changed commander).
 #include "host/cmd/TbPlace.h"
 
 #include "Chat.h"
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -26,6 +26,7 @@
 #include "host/TbOrdersApi.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/cmd/TbPlacePlan.h"
 #include "host/cmd/TbPlacePure.h"
 
 #include "GameTime.h"
@@ -53,74 +54,33 @@ using h3::Rec;      // the reply record builder (TbH3.h): every line here is a `
 
 // How often a bot that lost its slot outside combat is walked back, at the most. The engine's own stay walk handles the small drift; this is the net
 // under the cases it gives up in (`return to stay position` drops a stay point past reactDistance; a knockback lands a bot on another ledge).
-constexpr uint32 kWalkBackEveryMs = 5000;
+constexpr uint32 kWalkBackEveryMs = 5000u;
 // The floor search under a slot: wide enough for a ledge or a stair, narrow enough never to find another floor of the map.
 constexpr float kGroundSearchYd = 25.0f;
 // A path that ends farther than this from the slot did not reach it.
 constexpr float kPathReachYd = 3.0f;
 // `fall back` forms in the normal gap.
 constexpr Gap kFallbackGap = Gap::Normal;
-// A commander farther than this from a stored rally point forms the group towards the point instead of by its own facing.
-constexpr float kRallyNearYd = 5.0f;
 
-struct Row
+// The commander's memory: holds, rally points and pending cursor requests (TbPlacePlan.h decides their rules).
+State& Memory()
 {
-    ObjectGuid bot;
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-    uint32 map = 0;
-    uint32 instance = 0;
-    int slot = 0;
-    uint32 seq = 0;         // the `come` order that put the bot on the slot (a newer order that left it off stay releases the row)
-    Rank rank = Rank::Melee;
-    uint32 walkMs = 0;      // when the walk back was last queued for this row
-};
-
-struct Hold
-{
-    ObjectGuid commander;
-    bool fallback = false;
-    std::vector<Row> rows;
-};
-
-struct RallyPoint
-{
-    bool set = false;
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-    uint32 map = 0;
-    uint32 instance = 0;
-};
-
-struct Pending
-{
-    ObjectGuid commander;
-    uint32 deadline = 0;
-    Shape shape = Shape::Close;
-    Gap gap = Gap::Normal;
-    std::vector<WhoToken> who;
-    h3::Words args;         // the command's words and token: the completion and the timeout answer with the same `#token`
-};
-
-std::map<uint32, Hold>& Holds()
-{
-    static std::map<uint32, Hold> holds;
-    return holds;
-}
-
-std::map<uint32, RallyPoint>& Rallies()
-{
-    static std::map<uint32, RallyPoint> rallies;
-    return rallies;
-}
-
-std::map<uint32, Pending>& Pendings()
-{
-    static std::map<uint32, Pending> pendings;
-    return pendings;
+    static State memory;
+    return memory;
 }
 
 uint32 NowMs() { return GameTime::GetGameTimeMS(); }
 
-bool Due(uint32 now, uint32 deadline) { return int32(now - deadline) >= 0; }
+// Wrap-safe: the game clock is 32 bits and wraps every 49.7 days.
+bool Due(uint32 now, uint32 deadline) { return TimeReached(now, deadline); }
+
+GuidKey KeyOf(ObjectGuid guid) { return { guid.GetRawValue(1), guid.GetRawValue(0) }; }
+ObjectGuid BotOf(GuidKey const& key)
+{
+    ObjectGuid guid;
+    guid.SetRawValue(key.high, key.low);
+    return guid;
+}
 
 char const* ClassWord(uint8 cls)
 {
@@ -221,20 +181,7 @@ bool ReadBinding(ObjectGuid commander, Binding& binding)
     return true;
 }
 
-// The anchor of a shape: the four points the pure FrameFor needs, plus the map and the floor to search from.
-struct AnchorFacts
-{
-    Anchor kind = Anchor::Here;
-    Vec2 player;
-    Vec2 playerFront{ 0.0f, 1.0f };
-    Vec2 target;
-    float targetHalf = 0.0f;
-    Vec2 cursor;
-    float z = 0.0f;
-    uint32 map = 0;
-    uint32 instance = 0;
-};
-
+// Reads the anchor of a shape from the commander's world: the four points the pure FrameFor needs, plus the map, the instance and the floor to search from.
 bool ResolveAnchor(Player* commander, Anchor kind, bool haveCursor, Vec2 cursor, AnchorFacts& facts, std::string& code, std::string& detail)
 {
     if (!commander->IsInWorld() || commander->IsBeingTeleported() || !commander->FindMap())
@@ -318,7 +265,7 @@ bool QueueFollow(Player* bot, uint32& seq, std::string& code, std::string& detai
     return h3::QueueOrder(bot, spec, code, detail, seq);
 }
 
-// The bots a command moves, in the slot order, and the rows that cannot take a slot at all.
+// The bots a command moves and the rows that cannot take a slot at all.
 struct Picked
 {
     std::vector<Player*> bots;
@@ -394,103 +341,69 @@ bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> c
     return true;
 }
 
-void StoreHold(ObjectGuid commander, bool fallback, std::vector<Row> rows)
+// The two world questions the pure plan asks: the floor under a slot and whether this bot can walk there.
+Probe WorldProbe(Player* commander, std::vector<Player*> const& bots, float baseZ)
 {
-    Hold& hold = Holds()[commander.GetCounter()];
-    hold.commander = commander;
-    hold.fallback = fallback;
-    hold.rows = std::move(rows);
-    if (hold.rows.empty())
-        Holds().erase(commander.GetCounter());
-}
-
-void DropRows(uint32 commander, std::vector<ObjectGuid> const& bots)
-{
-    auto it = Holds().find(commander);
-    if (it == Holds().end())
-        return;
-    for (ObjectGuid guid : bots)
-        it->second.rows.erase(std::remove_if(it->second.rows.begin(), it->second.rows.end(),
-            [guid](Row const& row) { return row.bot == guid; }), it->second.rows.end());
-    if (it->second.rows.empty())
-        Holds().erase(it);
-}
-
-// Queues one `come` per bot and fills the per-bot records. Returns how many were queued.
-uint32 PlaceRows(h3::Reply& reply, Player* commander, std::string const& verb, Picked& picked, std::vector<Slot> const& slots,
-    Frame const& frame, AnchorFacts const& anchor, std::vector<Row>& rows, uint32& refused)
-{
+    Probe probe;
     Map* map = commander->FindMap();
-    uint32 const now = NowMs();
-    uint32 placed = 0;
-    for (size_t i = 0; i < picked.bots.size() && i < slots.size(); ++i)
+    probe.ground = [map, baseZ](Vec2 const& point, float& z)
     {
-        Player* bot = picked.bots[i];
-        Rec rec("cmd");
-        rec.S("bot", bot->GetName()).S("verb", verb).S("role", RankWord(picked.info[i].rank)).N("slot", int64(i));
-        auto const refuse = [&](std::string const& code, std::string const& message)
-        {
-            rec.S("status", "refused").S("code", code).T("msg", message);
-            reply.Line(rec);
-            ++refused;
-        };
-        if (!bot->IsAlive())
-        {
-            refuse("dead", "a dead bot cannot walk to its slot");
-            continue;
-        }
-        if (bot->GetMapId() != anchor.map || bot->GetInstanceId() != anchor.instance)
-        {
-            refuse("other-map", "the bot is not on the commander's map and instance");
-            continue;
-        }
-        Vec2 const point = Place(frame, slots[i]);
         if (!Trinity::IsValidMapCoord(point.x, point.y))
+            return false;
+        z = GetHeightCompat(map, point.x, point.y, baseZ, true, kGroundSearchYd);
+        return z > INVALID_HEIGHT;
+    };
+    probe.reachable = [&bots](size_t bot, Vec2 const& point, float z)
+    {
+        return bot < bots.size() && Reachable(bots[bot], point.x, point.y, z);
+    };
+    return probe;
+}
+
+constexpr uint32 kUpdateMs = 1000;
+
+// Queues one `come` per planned bot and fills the hold rows; returns how many were queued. A planned refusal is already in the plan's count.
+uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& plan, Picked const& picked,
+    AnchorFacts const& anchor, std::vector<HoldRow>& rows, std::vector<GuidKey>& addressed, uint32& failed)
+{
+    uint32 const now = NowMs();
+    for (Step const& step : plan.steps)
+    {
+        Player* bot = picked.bots[step.bot];
+        Rec rec("cmd");
+        rec.S("bot", bot->GetName()).S("verb", verb).S("role", RankWord(picked.info[step.bot].rank)).N("slot", int64(step.slot));
+        addressed.push_back(KeyOf(bot->GetGUID()));
+        if (!step.placed)
         {
-            refuse("no-ground", "the slot falls outside the map");
-            continue;
-        }
-        float const dx = point.x - frame.centre.x, dy = point.y - frame.centre.y;
-        if (std::sqrt(dx * dx + dy * dy) > kMaxRadiusYd)
-        {
-            refuse("too-far", "the slot is past the 35 yd ceiling");
-            continue;
-        }
-        float const z = GetHeightCompat(map, point.x, point.y, anchor.z, true, kGroundSearchYd);
-        if (!(z > INVALID_HEIGHT))
-        {
-            refuse("no-ground", "no floor under the slot");
-            continue;
-        }
-        if (!Reachable(bot, point.x, point.y, z))
-        {
-            refuse("unreachable", "no walkable path to the slot");
+            rec.S("status", "refused").S("code", step.code).T("msg", step.detail);
+            reply.Line(rec);
             continue;
         }
         uint32 seq = 0;
-        std::string code, message;
-        if (!QueueCome(bot, point.x, point.y, z, seq, code, message))
+        std::string code, detail;
+        if (!QueueCome(bot, step.pos.x, step.pos.y, step.z, seq, code, detail))
         {
-            refuse(code.empty() ? std::string("failed") : code, message);
+            rec.S("status", "refused").S("code", code.empty() ? std::string("failed") : code).T("msg", detail);
+            reply.Line(rec);
+            ++failed;
             continue;
         }
-        rec.S("status", "queued").Coord("pos", point.x, point.y, z).N("seq", int64(seq));
+        rec.S("status", "queued").Coord("pos", step.pos.x, step.pos.y, step.z).N("seq", int64(seq));
         reply.Line(rec);
-        Row row;
-        row.bot = bot->GetGUID();
-        row.x = point.x;
-        row.y = point.y;
-        row.z = z;
+        HoldRow row;
+        row.bot = KeyOf(bot->GetGUID());
+        row.x = step.pos.x;
+        row.y = step.pos.y;
+        row.z = step.z;
         row.map = anchor.map;
         row.instance = anchor.instance;
-        row.slot = int(i);
+        row.slot = step.slot;
         row.seq = seq;
-        row.rank = picked.info[i].rank;
+        row.rank = picked.info[step.bot].rank;
         row.walkMs = now;
         rows.push_back(row);
-        ++placed;
     }
-    return placed;
+    return uint32(rows.size());
 }
 
 void NoteOrder(Binding const& binding, std::string const& order, std::string const& result)
@@ -498,39 +411,90 @@ void NoteOrder(Binding const& binding, std::string const& order, std::string con
     cmd::NoteRunOrder(binding.lead, order, true, "", result);
 }
 
+// Releases a bot whose hold row ended: `follow` while this commander still commands it; a bot that changed commander only has the stay this
+// placement wrote cleared (and only while that `come` is still its last order).
+void ReleaseRow(HoldRow const& row, Release how)
+{
+    if (how == Release::None)
+        return;
+    Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot));
+    if (!bot || !bot->IsInWorld())
+        return;      // nothing to release
+    if (how == Release::Follow)
+    {
+        uint32 seq = 0;
+        std::string code, detail;
+        QueueFollow(bot, seq, code, detail);
+    }
+    else
+        h3::ReleasePlaceStay(bot, row.seq);
+}
+
+// Every dropped row is released. `commander` may be null (the commander left): then only the placement's own stay is cleared.
+void ReleaseDropped(ObjectGuid commander, std::vector<HoldRow> const& rows)
+{
+    Player* cmdPlayer = ObjectAccessor::FindPlayer(commander);
+    for (HoldRow const& row : rows)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot));
+        bool const ours = cmdPlayer && bot && bot->IsInWorld() && cmd::IsCommandedBy(cmdPlayer, bot);
+        ReleaseRow(row, ours ? Release::Follow : Release::ClearStay);
+    }
+}
+
+std::vector<BotFacts> FactsOf(Picked const& picked, AnchorFacts const& anchor)
+{
+    std::vector<BotFacts> facts;
+    for (size_t i = 0; i < picked.bots.size(); ++i)
+    {
+        Player* bot = picked.bots[i];
+        BotFacts fact;
+        fact.name = picked.info[i].name;
+        fact.className = picked.info[i].className;
+        fact.group = picked.info[i].group;
+        fact.rank = picked.info[i].rank;
+        fact.alive = bot->IsAlive();
+        fact.sameMap = bot->GetMapId() == anchor.map && bot->GetInstanceId() == anchor.instance;
+        facts.push_back(std::move(fact));
+    }
+    return facts;
+}
+
 // The reply of one shape placement. `anchorName` is the word the caller typed (`here`, `target`, `cursor`).
-bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Shape shape, Gap gap,
-    AnchorFacts const& anchor, std::string const& anchorName, std::vector<WhoToken> const& who)
+bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command,
+    AnchorFacts const& anchor, std::string const& anchorName)
 {
     Picked picked;
     std::string code, detail;
-    if (!PickBots(commander, binding, who, "place", picked, code, detail))
+    if (!PickBots(commander, binding, command.who, "place", picked, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
 
-    Layout const layout = LayoutShape(shape, gap, int(picked.bots.size()), anchor.targetHalf);
-    if (layout.tooFar)
-        return h3::Fail(handler, args, "cmd", "too-far",
-            "the ring for " + std::to_string(picked.bots.size()) + " bots (or round a target that size) would be wider than 35 yd: use a smaller gap or a row shape");
-
-    Frame const frame = FrameFor(anchor.kind, layout, GapYd(gap), anchor.player, anchor.playerFront, anchor.target, anchor.targetHalf, anchor.cursor);
+    std::vector<BotFacts> const facts = FactsOf(picked, anchor);
+    PlanResult const plan = PlanPlace(command.shape, command.gap, anchor, facts, command.who, WorldProbe(commander, picked.bots, anchor.z));
+    if (!plan.ok)
+        return h3::Fail(handler, args, "cmd", plan.code, plan.detail);
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
     Rec head("cmd");
     head.S("verb", "place").S("status", "accepted").N("bots", int64(picked.bots.size()))
-        .S("shape", ShapeWord(shape)).S("gap", GapWord(gap)).S("anchor", anchorName);
-    if (IsRing(shape))
-        head.F("radius", layout.radius, 1);
-    head.N("slots", int64(layout.slots.size()));
+        .S("shape", ShapeWord(command.shape)).S("gap", GapWord(command.gap)).S("anchor", anchorName);
+    if (IsRing(command.shape))
+        head.F("radius", plan.layout.radius, 1);
+    head.N("slots", int64(plan.layout.slots.size()));
     reply.Line(head);
 
-    uint32 refused = uint32(picked.refused.size());
+    uint32 failed = 0, refused = uint32(picked.refused.size() + plan.refused);
     for (Rec const& rec : picked.refused)
         reply.Line(rec);
-    std::vector<Row> rows;
-    uint32 const placed = PlaceRows(reply, commander, "place", picked, layout.slots, frame, anchor, rows, refused);
-    StoreHold(commander->GetGUID(), false, std::move(rows));
-    NoteOrder(binding, "place " + std::string(ShapeWord(shape)) + " " + GapWord(gap) + " " + anchorName, "placed " + std::to_string(placed));
+    std::vector<HoldRow> rows;
+    std::vector<GuidKey> addressed;
+    uint32 const placed = ApplyPlan(reply, "place", plan, picked, anchor, rows, addressed, failed);
+    refused += failed;
+    std::vector<HoldRow> const dropped = StorePlace(Memory(), commander->GetGUID().GetCounter(), rows, addressed, placed > 0);
+    ReleaseDropped(commander->GetGUID(), dropped);
+    NoteOrder(binding, "place " + std::string(ShapeWord(command.shape)) + " " + GapWord(command.gap) + " " + anchorName,
+        "placed " + std::to_string(placed));
 
     Player* lead = ObjectAccessor::FindPlayer(binding.lead);
     Rec end("cmd");
@@ -554,7 +518,7 @@ bool RunPlaceFollow(ChatHandler* handler, h3::Words const& args, Player* command
     head.S("verb", "place").S("status", "accepted").B("follow", true).N("bots", int64(picked.bots.size()));
     reply.Line(head);
     uint32 released = 0, refused = uint32(picked.refused.size());
-    std::vector<ObjectGuid> freed;
+    std::vector<GuidKey> freed;
     for (Rec const& rec : picked.refused)
         reply.Line(rec);
     for (Player* bot : picked.bots)
@@ -572,10 +536,13 @@ bool RunPlaceFollow(ChatHandler* handler, h3::Words const& args, Player* command
         }
         rec.S("status", "queued").N("seq", int64(seq));
         reply.Line(rec);
-        freed.push_back(bot->GetGUID());
+        freed.push_back(KeyOf(bot->GetGUID()));
         ++released;
     }
-    DropRows(commander->GetGUID().GetCounter(), freed);
+    DropRows(Memory(), commander->GetGUID().GetCounter(), [&](HoldRow const& row)
+    {
+        return std::any_of(freed.begin(), freed.end(), [&](GuidKey const& key) { return key == row.bot; });
+    });
     NoteOrder(binding, "place follow", "released " + std::to_string(released));
 
     Player* lead = ObjectAccessor::FindPlayer(binding.lead);
@@ -586,81 +553,30 @@ bool RunPlaceFollow(ChatHandler* handler, h3::Words const& args, Player* command
     return true;
 }
 
-// `place <shape> ...`: parse the words, resolve the anchor, and (cursor) park the request for the player's ping.
-bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding)
+// `place <shape> ...`: resolve the anchor and (cursor) park the request for the player's ping.
+bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command)
 {
-    static char const* const usage =
-        "place <close|circle|arc|spread|line|column|spear|arrow> [tight|normal|wide] [here|target|cursor] [who...] | place follow [who...]";
-    if (args.w.size() <= 1)
-        return h3::Fail(handler, args, "cmd", "missing-argument", usage);
-
-    Shape shape = Shape::Close;
-    Gap gap = Gap::Normal;
-    Anchor anchor = Anchor::Here;
-    std::vector<WhoToken> who;
-    size_t pos = 1;
-    if (Lower(args.w[pos]) == "follow")
-    {
-        ++pos;
-        for (; pos < args.w.size(); ++pos)
-        {
-            WhoToken token;
-            ParseWho(args.w[pos], token);
-            who.push_back(token);
-        }
-        return RunPlaceFollow(handler, args, commander, binding, who);
-    }
-    if (!ParseShape(args.w[pos], shape))
-        return h3::Fail(handler, args, "cmd", "bad-argument",
-            args.w[pos] + " is not a shape: " + std::string("close, circle, arc, spread, line, column, spear, arrow, or follow"));
-    ++pos;
-    bool haveGap = false, haveAnchor = false;
-    for (; pos < args.w.size(); ++pos)
-    {
-        Gap parsedGap;
-        Anchor parsedAnchor;
-        if (ParseGap(args.w[pos], parsedGap))
-        {
-            if (haveGap)
-                return h3::Fail(handler, args, "cmd", "duplicate", "the gap is given twice");
-            gap = parsedGap;
-            haveGap = true;
-            continue;
-        }
-        if (ParseAnchor(args.w[pos], parsedAnchor))
-        {
-            if (haveAnchor)
-                return h3::Fail(handler, args, "cmd", "duplicate", "the anchor is given twice");
-            anchor = parsedAnchor;
-            haveAnchor = true;
-            continue;
-        }
-        break;      // the who list starts here
-    }
-    for (; pos < args.w.size(); ++pos)
-    {
-        WhoToken token;
-        ParseWho(args.w[pos], token);
-        who.push_back(token);
-    }
-
-    if (anchor == Anchor::Cursor)
+    if (command.kind == CommandKind::PlaceFollow)
+        return RunPlaceFollow(handler, args, commander, binding, command.who);
+    if (command.anchor == Anchor::Cursor)
     {
         // The slots cannot be known before the ping: park the request and answer `pending=yes`; the packet hook (or the timeout) answers again.
-        Pending pending;
-        pending.commander = commander->GetGUID();
+        PendingRequest pending;
+        pending.commander = commander->GetGUID().GetCounter();
         pending.deadline = NowMs() + uint32(kCursorWaitSeconds) * 1000u;
-        pending.shape = shape;
-        pending.gap = gap;
-        pending.who = who;
-        pending.args = args;
-        Pendings()[commander->GetGUID().GetCounter()] = pending;
+        pending.shape = command.shape;
+        pending.gap = command.gap;
+        pending.who = command.who;
+        pending.words = args.w;
+        pending.token = args.token;
+        pending.badToken = args.badToken;
+        Memory().pendings[commander->GetGUID().GetCounter()] = std::move(pending);
 
         h3::Reply reply(handler, args, "cmd");
         reply.Begin();
         Rec head("cmd");
         head.S("verb", "place").S("status", "waiting").S("anchor", "cursor")
-            .S("shape", ShapeWord(shape)).S("gap", GapWord(gap)).N("wait", int64(kCursorWaitSeconds));
+            .S("shape", ShapeWord(command.shape)).S("gap", GapWord(command.gap)).N("wait", int64(kCursorWaitSeconds));
         reply.Line(head);
         Player* lead = ObjectAccessor::FindPlayer(binding.lead);
         Rec end("cmd");
@@ -671,16 +587,14 @@ bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander,
 
     AnchorFacts facts;
     std::string code, detail;
-    if (!ResolveAnchor(commander, anchor, false, {}, facts, code, detail))
+    if (!ResolveAnchor(commander, command.anchor, false, {}, facts, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
-    return RunPlace(handler, args, commander, binding, shape, gap, facts, AnchorWord(anchor), who);
+    return RunPlace(handler, args, commander, binding, command, facts, AnchorWord(command.anchor));
 }
 
 // `fallback` / `fall back` / `back`: every bot drops its target, runs to the rally point (or the commander) and forms up there.
 bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding)
 {
-    if (args.w.size() > 1)
-        return h3::Fail(handler, args, "cmd", "unexpected-argument", args.w[1]);
     AnchorFacts facts;
     std::string code, detail;
     if (!ResolveAnchor(commander, Anchor::Here, false, {}, facts, code, detail))
@@ -690,9 +604,9 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
     Vec2 centre{ facts.player.x, facts.player.y };
     float z = facts.z;
     bool stored = false;
-    if (auto it = Rallies().find(commander->GetGUID().GetCounter()); it != Rallies().end())
+    if (auto it = Memory().rallies.find(commander->GetGUID().GetCounter()); it != Memory().rallies.end())
     {
-        RallyPoint const& rally = it->second;
+        RallyState const& rally = it->second;
         if (rally.set && rally.map == facts.map && rally.instance == facts.instance)
         {
             centre = { rally.x, rally.y };
@@ -706,38 +620,28 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
     if (!PickBots(commander, binding, {}, "fallback", picked, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
 
-    FallbackCounts counts;
-    for (BotInfo const& info : picked.info)
-    {
-        switch (info.rank)
-        {
-            case Rank::Tank: ++counts.tanks; break;
-            case Rank::Melee: ++counts.melee; break;
-            case Rank::Ranged: ++counts.ranged; break;
-            case Rank::Healer: ++counts.healers; break;
-        }
-    }
-    std::vector<Slot> const slots = FallbackSlots(counts, kFallbackGap);
-
-    // Tanks face the threat: the commander's facing when it stands on the point, else the way it is looking from behind (towards the point).
-    float const dx = centre.x - facts.player.x, dy = centre.y - facts.player.y;
-    Frame frame;
-    frame.centre = centre;
-    frame.front = std::sqrt(dx * dx + dy * dy) > kRallyNearYd ? Normalized({ dx, dy }, facts.playerFront) : Normalized(facts.playerFront, { 0.0f, 1.0f });
+    std::vector<BotFacts> const factsOfBots = FactsOf(picked, facts);
+    PlanResult const plan = PlanFallback(kFallbackGap, centre, facts.player, facts.playerFront, stored, factsOfBots,
+        WorldProbe(commander, picked.bots, z));
+    if (!plan.ok)
+        return h3::Fail(handler, args, "cmd", plan.code, plan.detail);
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
     Rec head("cmd");
     head.S("verb", "fallback").S("status", "accepted").N("bots", int64(picked.bots.size()))
         .S("gap", GapWord(kFallbackGap)).S("from", stored ? "memory" : "commander")
-        .Coord("rally", centre.x, centre.y, z).N("slots", int64(slots.size()));
+        .Coord("rally", centre.x, centre.y, z).N("slots", int64(plan.layout.slots.size()));
     reply.Line(head);
-    uint32 refused = uint32(picked.refused.size());
+    uint32 failed = 0, refused = uint32(picked.refused.size() + plan.refused);
     for (Rec const& rec : picked.refused)
         reply.Line(rec);
-    std::vector<Row> rows;
-    uint32 const placed = PlaceRows(reply, commander, "fallback", picked, slots, frame, facts, rows, refused);
-    StoreHold(commander->GetGUID(), true, std::move(rows));
+    std::vector<HoldRow> rows;
+    std::vector<GuidKey> addressed;
+    uint32 const placed = ApplyPlan(reply, "fallback", plan, picked, facts, rows, addressed, failed);
+    refused += failed;
+    std::vector<HoldRow> const dropped = StoreFallback(Memory(), commander->GetGUID().GetCounter(), rows);
+    ReleaseDropped(commander->GetGUID(), dropped);
     NoteOrder(binding, "fallback", "formed " + std::to_string(placed) + " of " + std::to_string(picked.bots.size()));
 
     Player* lead = ObjectAccessor::FindPlayer(binding.lead);
@@ -751,17 +655,11 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
 // `rally here`: the fall-back point is where the commander stands. Memory only; nothing moves.
 bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding)
 {
-    if (args.w.size() <= 1)
-        return h3::Fail(handler, args, "cmd", "missing-argument", "rally here");
-    if (Lower(args.w[1]) != "here")
-        return h3::Fail(handler, args, "cmd", "bad-argument", "the only rally point is `here` (where you stand)");
-    if (args.w.size() > 2)
-        return h3::Fail(handler, args, "cmd", "unexpected-argument", args.w[2]);
     AnchorFacts facts;
     std::string code, detail;
     if (!ResolveAnchor(commander, Anchor::Here, false, {}, facts, code, detail))
         return h3::Fail(handler, args, "cmd", code, detail);
-    RallyPoint& rally = Rallies()[commander->GetGUID().GetCounter()];
+    RallyState& rally = Memory().rallies[commander->GetGUID().GetCounter()];
     rally.set = true;
     rally.x = facts.player.x;
     rally.y = facts.player.y;
@@ -785,11 +683,9 @@ bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander,
 // `resume`: end a fall back and put the bots that formed up back on follow. A place hold is not touched (that is `place follow` / `follow`).
 bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding)
 {
-    if (args.w.size() > 1)
-        return h3::Fail(handler, args, "cmd", "unexpected-argument", args.w[1]);
     uint32 const key = commander->GetGUID().GetCounter();
-    auto it = Holds().find(key);
-    if (it == Holds().end() || !it->second.fallback || it->second.rows.empty())
+    auto it = Memory().holds.find(key);
+    if (it == Memory().holds.end() || !it->second.fallback || it->second.rows.empty())
         return h3::Fail(handler, args, "cmd", "no-fallback", "the bots are not holding a fall back (the command never formed one, or an order already ended it)");
 
     h3::Reply reply(handler, args, "cmd");
@@ -798,18 +694,23 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
     head.S("verb", "resume").S("status", "accepted").N("bots", int64(it->second.rows.size()));
     reply.Line(head);
     uint32 released = 0, refused = 0;
-    std::vector<ObjectGuid> freed;
-    std::vector<Row> const rows = it->second.rows;
-    for (Row const& row : rows)
+    std::vector<GuidKey> freed, stale;
+    std::vector<HoldRow> const rows = it->second.rows;
+    for (HoldRow const& row : rows)
     {
-        Player* bot = ObjectAccessor::FindPlayer(row.bot);
-        if (!bot || !bot->IsInWorld())
+        Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot));
+        Rec rec("cmd");
+        rec.S("bot", bot && bot->IsInWorld() ? bot->GetName() : h3::GuidText(BotOf(row.bot))).S("verb", "resume")
+            .S("role", RankWord(row.rank)).N("slot", int64(row.slot));
+        // The row is historical: before it turns into an order, the bot must still answer to this commander.
+        if (!bot || !bot->IsInWorld() || h3::CommanderGuid(bot->GetGUID()) != commander->GetGUID() || !cmd::IsCommandedBy(commander, bot))
         {
-            freed.push_back(row.bot);
+            rec.S("status", "refused").S("code", "not-in-group").T("msg", "the bot does not answer to this commander any more (.tb master)");
+            reply.Line(rec);
+            ++refused;
+            stale.push_back(row.bot);
             continue;
         }
-        Rec rec("cmd");
-        rec.S("bot", bot->GetName()).S("verb", "resume").S("role", RankWord(row.rank)).N("slot", int64(row.slot));
         uint32 seq = 0;
         std::string code, detail;
         if (!QueueFollow(bot, seq, code, detail))
@@ -824,7 +725,16 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
         freed.push_back(row.bot);
         ++released;
     }
-    DropRows(key, freed);
+    // A released row is done; a stale one is dropped and only its placement stay is cleared.
+    DropRows(Memory(), key, [&](HoldRow const& row)
+    {
+        return std::any_of(freed.begin(), freed.end(), [&](GuidKey const& guid) { return guid == row.bot; });
+    });
+    std::vector<HoldRow> const dropped = DropRows(Memory(), key, [&](HoldRow const& row)
+    {
+        return std::any_of(stale.begin(), stale.end(), [&](GuidKey const& guid) { return guid == row.bot; });
+    });
+    ReleaseDropped(commander->GetGUID(), dropped);
     NoteOrder(binding, "resume", "released " + std::to_string(released));
 
     Rec end("cmd");
@@ -833,50 +743,44 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
     return true;
 }
 
-bool IsPlaceVerb(std::string const& word)
-{
-    return word == "place" || word == "rally" || word == "fallback" || word == "back" || word == "resume" || word == "fall";
-}
-
-// The chat form only takes the bare aliases when the whole message is the command: a commander saying "back" or "rally" in party chat means the word,
-// and an ordinary sentence must never become an order. `place ...` is unambiguous, so a malformed one answers with a typed error.
-bool ChatWordsAreCommand(h3::Words const& args)
-{
-    if (args.w.empty())
-        return false;
-    std::string const verb = Lower(args.w[0]);
-    if (verb == "place")
-        return true;
-    if (verb == "fall")
-        return args.w.size() == 2 && Lower(args.w[1]) == "back";
-    if (verb == "rally")
-        return args.w.size() == 2 && Lower(args.w[1]) == "here";
-    return (verb == "fallback" || verb == "back" || verb == "resume") && args.w.size() == 1;
-}
-
 // The pending cursor request completes: the point is known now, the command runs with it and answers with the same `#token`.
-void CompleteCursor(ChatHandler* handler, Player* commander, Pending const& pending, Vec2 cursor)
+void CompleteCursor(ChatHandler* handler, Player* commander, PendingRequest const& pending, h3::Words const& args, Vec2 cursor)
 {
     Binding binding;
     if (!ReadBinding(commander->GetGUID(), binding))
     {
-        h3::Fail(handler, pending.args, "cmd", "not-bound", "the binding ended while the command waited for the ping: no bot was moved");
+        h3::Fail(handler, args, "cmd", "not-bound", "the binding ended while the command waited for the ping: no bot was moved");
         return;
     }
     AnchorFacts facts;
     std::string code, detail;
     if (!ResolveAnchor(commander, Anchor::Cursor, true, cursor, facts, code, detail))
     {
-        h3::Fail(handler, pending.args, "cmd", code, detail);
+        h3::Fail(handler, args, "cmd", code, detail);
         return;
     }
-    RunPlace(handler, pending.args, commander, binding, pending.shape, pending.gap, facts, "cursor", pending.who);
+    Command command;
+    command.kind = CommandKind::Place;
+    command.shape = pending.shape;
+    command.gap = pending.gap;
+    command.anchor = Anchor::Cursor;
+    command.who = pending.who;
+    RunPlace(handler, args, commander, binding, command, facts, "cursor");
+}
+
+h3::Words WordsOf(PendingRequest const& pending)
+{
+    h3::Words args;
+    args.w = pending.words;
+    args.token = pending.token;
+    args.badToken = pending.badToken;
+    return args;
 }
 }
 
 bool Handle(ChatHandler* handler, h3::Words const& args)
 {
-    if (args.w.empty() || !IsPlaceVerb(Lower(args.w[0])))
+    if (args.w.empty() || !IsPlaceVerbWord(args.w[0]))
         return false;
     if (args.badToken)
         return h3::Fail(handler, args, "cmd", "bad-token", "a token starts with # and holds 1-32 characters of [A-Za-z0-9_.:-]");
@@ -885,37 +789,56 @@ bool Handle(ChatHandler* handler, h3::Words const& args)
     if (!commander)
         return h3::Fail(handler, args, "cmd", "needs-player-sender",
             "place, rally and fall back address the caller's own bots; run them from a player character");
+    // Any later command from this commander ends a pending cursor request: its token gets `cancelled`, and nothing else may place on the old ping.
+    CancelPending(commander->GetGUID(), handler);
+
+    Command const command = ParseCommand(args.w);
+    if (!command.code.empty())
+        return h3::Fail(handler, args, "cmd", command.code, command.detail);
+
     Binding binding;
     if (!ReadBinding(commander->GetGUID(), binding))
         return h3::Fail(handler, args, "cmd", "not-bound", "you have no bound bots (`.tb master <bot|party> <commander>`)");
 
-    std::string const verb = Lower(args.w[0]);
-    if (verb == "place")
-        return HandlePlace(handler, args, commander, binding);
-    if (verb == "fall" || verb == "fallback" || verb == "back")
+    switch (command.kind)
     {
-        // `fall back`: drop the second word and run the one verb.
-        h3::Words rest = args;
-        if (verb == "fall")
-        {
-            if (rest.w.size() < 2)
-                return h3::Fail(handler, args, "cmd", "missing-argument", "fall back");
-            rest.w.erase(rest.w.begin() + 1);
-        }
-        rest.w[0] = "fallback";
-        return HandleFallback(handler, rest, commander, binding);
+        case CommandKind::Place:
+        case CommandKind::PlaceFollow:
+            return HandlePlace(handler, args, commander, binding, command);
+        case CommandKind::RallyHere:
+            return HandleRally(handler, args, commander, binding);
+        case CommandKind::Fallback:
+            return HandleFallback(handler, args, commander, binding);
+        case CommandKind::Resume:
+            return HandleResume(handler, args, commander, binding);
+        case CommandKind::None:
+            break;
     }
-    if (verb == "rally")
-        return HandleRally(handler, args, commander, binding);
-    return HandleResume(handler, args, commander, binding);
+    return false;
+}
+
+void CancelPending(ObjectGuid commander, ChatHandler* handler)
+{
+    PendingRequest pending;
+    if (!TakePending(Memory(), commander.GetCounter(), pending))
+        return;
+    if (!handler)
+        return;
+    h3::Words const args = WordsOf(pending);
+    h3::Fail(handler, args, "cmd", "cancelled", "a later command from the commander replaced this cursor request");
+}
+
+void NoteLogout(Player* player)
+{
+    if (!player)
+        return;
+    Forget(Memory(), player->GetGUID().GetCounter());
 }
 
 bool IsPlaceText(std::string const& text)
 {
     h3::Words const args = h3::Split(text);
-    if (args.w.empty() || !IsPlaceVerb(Lower(args.w[0])))
-        return false;
-    return ChatWordsAreCommand(args);
+    return ChatWordsAreCommand(args.w);
 }
 
 bool HandleChat(Player* sender, std::string const& text)
@@ -939,109 +862,153 @@ void OnPacket(WorldSession* session, WorldPacket& packet)
     Player* commander = session->GetPlayer();
     if (!commander)
         return;
-    auto it = Pendings().find(commander->GetGUID().GetCounter());
-    if (it == Pendings().end())
+    auto it = Memory().pendings.find(commander->GetGUID().GetCounter());
+    if (it == Memory().pendings.end())
         return;
     CursorPoint point;
     if (!ParseMinimapPing(packet.data(), packet.size(), point))
         return;
     if (!Trinity::IsValidMapCoord(point.x, point.y))
         return;
-    Pending const pending = it->second;
-    Pendings().erase(it);
+    PendingRequest const pending = it->second;
+    Memory().pendings.erase(it);
     ChatHandler handler(session);
-    CompleteCursor(&handler, commander, pending, { point.x, point.y });
+    h3::Words const args = WordsOf(pending);
+    CompleteCursor(&handler, commander, pending, args, { point.x, point.y });
 }
 
 void NoteOrdered(ObjectGuid commander, std::string const& verb)
 {
-    uint32 const key = commander.GetCounter();
-    auto it = Holds().find(key);
-    if (it == Holds().end())
+    auto it = Memory().holds.find(commander.GetCounter());
+    if (it == Memory().holds.end())
         return;
     // `follow` releases every hold; the orders that end a fall back end only that one (a place hold survives an attack).
     if (verb == "follow")
-        Holds().erase(it);
+        Memory().holds.erase(it);
     else if (it->second.fallback && (verb == "attack" || verb == "pull" || verb == "pullback" || verb == "resume"))
-        Holds().erase(it);
+        Memory().holds.erase(it);
 }
 
 void Update()
 {
     // The world tick (OnBeforeMapsUpdate) runs many times a second; the ping deadline and the walk back only need one pass a second, and a hold on
-    // five bots would otherwise mean five player lookups every world update.
-    static constexpr int64 kUpdateMs = 1000;
-    static int64 nextMs = 0;
-    int64 const wallMs = int64(NowMs());
-    if (nextMs != 0 && wallMs < nextMs)
-        return;
-    nextMs = wallMs + kUpdateMs;
-
+    // five bots would otherwise mean five player lookups every world update. The clock is uint32 and wraps (TimeReached), not int64.
+    static uint32 nextMs = 0;
     uint32 const now = NowMs();
+    if (nextMs != 0 && !TimeReached(now, nextMs))
+        return;
+    nextMs = now + kUpdateMs;
+
     // The cursor waits: a ping never came.
-    for (auto it = Pendings().begin(); it != Pendings().end();)
+    for (auto it = Memory().pendings.begin(); it != Memory().pendings.end();)
     {
         if (!Due(now, it->second.deadline))
         {
             ++it;
             continue;
         }
-        Player* commander = ObjectAccessor::FindPlayerByLowGUID(it->first);
+        PendingRequest const pending = it->second;
+        Player* commander = ObjectAccessor::FindPlayerByLowGUID(pending.commander);
         if (commander && commander->GetSession())
         {
+            h3::Words const args = WordsOf(pending);
             ChatHandler handler(commander->GetSession());
-            h3::Fail(&handler, it->second.args, "cmd", "timeout",
+            h3::Fail(&handler, args, "cmd", "timeout",
                 "no minimap ping within " + std::to_string(kCursorWaitSeconds) + " s: nothing was moved");
         }
         sLog.outString("TortoiseBots place: the cursor request timed out after %d s", kCursorWaitSeconds);
-        it = Pendings().erase(it);
+        it = Memory().pendings.erase(it);
     }
 
-    // The hold: walk a placed bot that lost its slot back, and forget the rows that can no longer be served.
-    for (auto it = Holds().begin(); it != Holds().end();)
+    // The hold: walk a placed bot that lost its slot back, and forget the rows that can no longer be served (releasing each bot).
+    for (auto it = Memory().holds.begin(); it != Memory().holds.end();)
     {
-        std::vector<Row>& rows = it->second.rows;
-        for (auto row = rows.begin(); row != rows.end();)
+        uint32 const key = it->first;
+        Player* commander = ObjectAccessor::FindPlayerByLowGUID(key);
+        std::vector<std::pair<HoldRow, RowEnd>> ended;
+        for (HoldRow& row : it->second.rows)
         {
-            Player* bot = ObjectAccessor::FindPlayer(row->bot);
-            bool const keep = bot && bot->IsInWorld() && bot->IsAlive() && !bot->IsBeingTeleported() &&
-                h3::CommanderGuid(bot->GetGUID()) == it->second.commander &&
-                bot->GetMapId() == row->map && bot->GetInstanceId() == row->instance;
-            if (!keep)
+            Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot));
+            RowEnd end = RowEnd::None;
+            if (!bot || !bot->IsInWorld())
+                end = RowEnd::Dead;      // gone: the row can never be served again
+            else if (!bot->IsAlive())
+                end = RowEnd::Dead;
+            else if (bot->IsBeingTeleported())
+                end = RowEnd::Teleport;
+            else if (h3::CommanderGuid(bot->GetGUID()) != (commander ? commander->GetGUID() : ObjectGuid()))
+                end = RowEnd::Commander;
+            else if (bot->GetMapId() != row.map || bot->GetInstanceId() != row.instance)
+                end = RowEnd::OtherMap;
+            else if (InRun(bot))
+                end = RowEnd::Run;       // a run drives this bot: its hold is over
+            else
             {
-                row = rows.erase(row);
+                // A newer order that left the bot off its stay (`.tb order ... follow`, a chat shortcut, `.tb action free`) releases the slot: the bot
+                // answers to something else now, and walking it back would fight that order.
+                h3::OrderStatus const last = h3::LastOrder(bot->GetGUID());
+                PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+                if (last.seq > row.seq && ai && !ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+                    end = RowEnd::NewerOrder;
+            }
+            if (end != RowEnd::None)
+            {
+                ended.emplace_back(row, end);
                 continue;
             }
-            if (InRun(bot))
-            {
-                row = rows.erase(row);      // a run drives this bot: its hold is over
-                continue;
-            }
-            // A newer order that left the bot off its stay (`.tb order ... follow`, a chat shortcut, `.tb action free`) releases the slot: the bot answers
-            // to something else now, and walking it back would fight that order.
-            h3::OrderStatus const last = h3::LastOrder(bot->GetGUID());
-            PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
-            if (last.seq > row->seq && ai && !ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
-            {
-                row = rows.erase(row);
-                continue;
-            }
-            float const dx = bot->GetPositionX() - row->x, dy = bot->GetPositionY() - row->y;
+            float const dx = bot->GetPositionX() - row.x, dy = bot->GetPositionY() - row.y;
             float const distance = std::sqrt(dx * dx + dy * dy);
             bool const idle = !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(true, false, true) && bot->movespline->Finalized();
-            if (distance > kSlotToleranceYd && idle && now - row->walkMs >= kWalkBackEveryMs)
+            if (distance > kSlotToleranceYd && idle && Due(now, row.walkMs + kWalkBackEveryMs))
             {
-                uint32 seq = 0;
-                std::string code, detail;
-                if (QueueCome(bot, row->x, row->y, row->z, seq, code, detail))
-                    row->walkMs = now;
+                // The slot may have become unreachable (a knock to another floor): re-check before ordering a walk, and give up after a few.
+                if (!Reachable(bot, row.x, row.y, row.z))
+                {
+                    ++row.walkFails;
+                    if (WalkGiveUp(row.walkFails))
+                    {
+                        sLog.outString("TortoiseBots place: giving up %s's slot after %u failed walk-backs (the slot cannot be reached)",
+                            bot->GetName(), row.walkFails);
+                        ended.emplace_back(row, RowEnd::Unreachable);
+                        continue;
+                    }
+                    row.walkMs = now;
+                }
+                else
+                {
+                    uint32 seq = 0;
+                    std::string code, detail;
+                    if (QueueCome(bot, row.x, row.y, row.z, seq, code, detail))
+                    {
+                        row.walkMs = now;
+                        row.walkFails = 0;
+                    }
+                }
             }
-            ++row;
         }
-        if (rows.empty())
-            it = Holds().erase(it);
-        else
+        if (ended.empty())
+        {
             ++it;
+            continue;
+        }
+        std::vector<GuidKey> const dropKeys = [&]
+        {
+            std::vector<GuidKey> keys;
+            for (auto const& [row, end] : ended)
+                keys.push_back(row.bot);
+            return keys;
+        }();
+        DropRows(Memory(), key, [&](HoldRow const& row)
+        {
+            return std::any_of(dropKeys.begin(), dropKeys.end(), [&](GuidKey const& guid) { return guid == row.bot; });
+        });
+        for (auto const& [row, end] : ended)
+        {
+            Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot));
+            bool const ours = commander && bot && bot->IsInWorld() && cmd::IsCommandedBy(commander, bot);
+            ReleaseRow(row, ReleaseOn(end, ours));
+        }
+        it = Memory().holds.upper_bound(key);   // the hold may be gone; continue with the next commander either way
     }
 }
 }
@@ -1056,6 +1023,8 @@ namespace place
 bool Handle(ChatHandler*, h3::Words const&) { return false; }
 bool HandleChat(Player*, std::string const&) { return false; }
 bool IsPlaceText(std::string const&) { return false; }
+void CancelPending(ObjectGuid, ChatHandler*) {}
+void NoteLogout(Player*) {}
 void OnPacket(WorldSession*, WorldPacket&) {}
 void NoteOrdered(ObjectGuid, std::string const&) {}
 void Update() {}

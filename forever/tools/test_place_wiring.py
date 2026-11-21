@@ -33,6 +33,10 @@ class Wiring(unittest.TestCase):
         self.cmd_orders = read(CMD / "TbCmdOrders.cpp")
         self.scripts = read(SRC / "TbScripts.cpp")
         self.test_pure = read(ROOT / "forever" / "tools" / "test_place_pure.cpp")
+        self.plan = read(CMD / "TbPlacePlan.h")
+        self.test_plan = read(ROOT / "forever" / "tools" / "test_place_plan.cpp")
+        self.orders = read(SRC / "host" / "TbOrders.cpp")
+        self.orders_api = read(SRC / "host" / "TbOrdersApi.h")
 
     # ---- the geometry is pure and the host only reads the world ----
 
@@ -45,8 +49,11 @@ class Wiring(unittest.TestCase):
             if line.strip().startswith("#include"):
                 self.assertNotIn('"', line, f"TbPlacePure.h includes a quoted header: {line.strip()}")
         host = strip_comments(self.place)
-        self.assertIn("LayoutShape(", host)
-        self.assertIn("FrameFor(", host)
+        plan = strip_comments(self.plan)
+        self.assertIn("LayoutShape(", plan)
+        self.assertIn("FrameFor(", plan)
+        self.assertIn("PlanPlace(", host)
+        self.assertIn("PlanFallback(", host)
         self.assertNotIn("std::sin(2.0f", host)
 
     def test_every_shape_and_gap_is_pinned(self):
@@ -54,12 +61,19 @@ class Wiring(unittest.TestCase):
         for word in ("close", "circle", "arc", "spread", "line", "column", "spear", "arrow"):
             self.assertIn(f'return "{word}"', pure, f"shape word {word} missing")
         for value in ("kTightYd = 2.5f", "kNormalYd = 4.0f", "kWideYd = 8.0f", "kMaxRadiusYd = 35.0f",
-                      "kSpreadGapFactor = 2.5f", "kHereClearYd", "kCursorWaitSeconds = 30"):
+                      "kSpreadGapFactor = 2.5f", "kHereClearYd", "kCursorWaitSeconds = 30", "kCommanderClearYd = 1.5f"):
             self.assertIn(value, pure, f"pure constant {value} missing")
         # The unit test covers every shape, the gap rules, the ring floor, the 35 yd ceiling, the slot order and the ping layout.
         test = strip_comments(self.test_pure)
         for name in ("TestWords", "TestLayouts", "TestFrames", "TestRanksAndWho", "TestFallback", "TestMinimapPing"):
             self.assertIn(f"static void {name}()", test)
+        # The behaviour test drives the words `.tb cmd` hands over and checks who moved and to which slot.
+        behaviour = strip_comments(self.test_plan)
+        for name in ("TestCommandWords", "TestPlaceCircle", "TestPlaceRefusalsArePerBot", "TestCommanderSpot",
+                     "TestFallbackFront", "TestHoldBookkeeping", "TestClock"):
+            self.assertIn(f"static void {name}()", behaviour)
+        for words in ('{ "fall", "back" }', '{ "place", "circle", "target" }', '{ "rally", "here" }', '{ "fallback" }'):
+            self.assertIn(words, behaviour, f"the behaviour test must drive {words}")
 
     # ---- the world half ----
 
@@ -75,11 +89,14 @@ class Wiring(unittest.TestCase):
         self.assertIn("PathCalculateCompat(", host)
         self.assertIn("PathActualEndCompat(", host)
         self.assertIn("PathPointsCompat(", host)
-        for code in ("no-ground", "unreachable", "too-far", "other-map", "dead"):
-            self.assertIn(f'"{code}"', host, f"per-slot refusal {code} missing")
-        # A slot with no floor or no path is skipped, never queued.
-        self.assertRegex(host, r'if \(!Reachable\(')
-        self.assertRegex(host, r'if \(!\(z > INVALID_HEIGHT\)\)')
+        plan = strip_comments(self.plan)
+        for code in ("no-ground", "unreachable", "too-far", "other-map", "dead", "no-slot"):
+            self.assertIn(f'"{code}"', plan, f"per-slot refusal {code} missing")
+        # A slot with no floor or no path is skipped, never queued: the plan decides it before any order is made.
+        self.assertIn("probe.ground(", plan)
+        self.assertIn("probe.reachable(", plan)
+        self.assertRegex(plan, r'if \(!probe\.ground')
+        self.assertIn("QueueCome(bot", host)
 
     def test_orders_are_the_modules_own_come_and_follow(self):
         host = strip_comments(self.place)
@@ -96,7 +113,9 @@ class Wiring(unittest.TestCase):
         for mutation in ("SetOpcode", "packet.put", "packet >>", "packet.Clear", "packet <<", "packet.append"):
             self.assertNotIn(mutation, host, f"the ping packet must never be changed ({mutation})")
         self.assertIn("kCursorWaitSeconds", host)
-        self.assertIn("Pendings()", host)
+        self.assertIn("Memory().pendings", host)
+        # A malformed ping never eats the waiting request: the pending is taken only after the packet is valid.
+        self.assertRegex(host, r'ParseMinimapPing\(packet\.data\(\), packet\.size\(\), point\)[\s\S]*?Memory\(\)\.pendings\.erase')
 
     def test_walk_back_and_fall_back_ends(self):
         host = strip_comments(self.place)
@@ -109,31 +128,67 @@ class Wiring(unittest.TestCase):
         self.assertRegex(host, r'verb == "attack" \|\| verb == "pull" \|\| verb == "pullback" \|\| verb == "resume"')
         self.assertRegex(host, r'if \(verb == "follow"\)')
         # A newer order that left the bot off its stay releases the row too, so `.tb order ... follow` cannot leave a stale slot behind.
-        self.assertIn("last.seq > row->seq", host)
+        self.assertIn("last.seq > row.seq", host)
         self.assertIn('ai->HasStrategy("stay"', host)
         # A run owns its members: a hold never walks them (its `come` would read as an outside order).
         self.assertIn("bool InRun(Player* bot)", host)
         self.assertIn("if (InRun(bot))", host)
+        # The walk back re-checks the path and gives up after three failures, saying so once.
+        self.assertIn("if (!Reachable(bot, row.x, row.y, row.z))", host)
+        self.assertIn("WalkGiveUp(row.walkFails)", host)
+        self.assertIn("TortoiseBots place: giving up %s's slot after %u failed walk-backs", host)
+        # Every terminal row releases the bot (follow while ours; only the placement's stay once it changed commander).
+        self.assertIn("ReleaseRow(row, ReleaseOn(end, ours))", host)
+        self.assertIn("h3::ReleasePlaceStay(bot, row.seq)", host)
+        self.assertIn("bool ReleasePlaceStay(Player* bot, uint32 seq);", strip_comments(self.orders_api))
+        self.assertIn("bool ReleasePlaceStay(Player* bot, uint32 seq)", strip_comments(self.orders))
+        # Resume re-checks the ownership of every historical row before it queues an order.
+        self.assertIn("h3::CommanderGuid(bot->GetGUID()) != commander->GetGUID()", host)
+        self.assertIn("!cmd::IsCommandedBy(commander, bot)", host)
+        # The 1 Hz tick uses the wrap-safe clock, not an int64 wall comparison.
+        self.assertIn("static uint32 nextMs", host)
+        self.assertIn("TimeReached(now, nextMs)", host)
+        self.assertNotIn("static int64 nextMs", host)
+        # A later command from the commander cancels a pending cursor request (`cancelled`, not silence).
+        self.assertIn("void CancelPending(ObjectGuid commander, ChatHandler* handler)", host)
+        self.assertIn('"cancelled"', host)
+        self.assertIn("place::CancelPending(sender->GetGUID(), handler)", strip_comments(self.orders))
+        self.assertIn("place::CancelPending(sender->GetGUID(), handler)", strip_comments(self.cmd_orders))
+        # Logout forgets the commander's place state.
+        self.assertIn("TortoiseBots::place::NoteLogout(player)", strip_comments(self.scripts))
+        self.assertIn("Forget(Memory()", host)
 
     # ---- the verbs and their replies ----
 
     def test_cmd_routes_the_place_verbs(self):
         c = strip_comments(self.cmd_orders)
-        route = c.find("place::Handle(handler, words)")
+        # The words go over as typed, verb included: slicing the verb here made `.tb cmd fall back` a `back` and `place circle` no place at all.
+        route = c.find("place::Handle(handler, args)")
         judge = c.find("run::Issue(party, order")
-        self.assertGreaterEqual(route, 0, "TbCmdOrders.cpp does not route to place::Handle")
+        self.assertGreaterEqual(route, 0, "TbCmdOrders.cpp does not route the whole command to place::Handle")
         self.assertGreaterEqual(judge, 0)
         self.assertLess(route, judge, "place must be answered before the lifted order judge")
+        self.assertNotIn("args.w.begin() + 1", c, "the verb must never be sliced off before place::Handle")
+        self.assertIn("place::CancelPending(sender->GetGUID(), handler)", c)
         self.assertIn("place::NoteOrdered(sender->GetGUID(), verb)", c)
         self.assertIn("place, rally, fallback", c)
+        # The one parse both surfaces use: the pure header, not a second dispatcher in the host.
+        host = strip_comments(self.place)
+        self.assertIn("ParseCommand(args.w)", host)
+        self.assertIn("ChatWordsAreCommand(args.w)", host)
+        self.assertIn("IsPlaceVerbWord(", host)
+        plan = strip_comments(self.plan)
+        self.assertIn("inline Command ParseCommand(", plan)
+        self.assertIn("inline bool ChatWordsAreCommand(", plan)
 
     def test_each_verb_is_dispatched(self):
-        host = strip_comments(self.place)
+        plan = strip_comments(self.plan)
         for word in ('"place"', '"rally"', '"fallback"', '"back"', '"resume"', '"fall"'):
-            self.assertIn(word, host, f"verb {word} not dispatched")
-        self.assertIn('Lower(args.w[1]) == "back"', host)
-        self.assertIn('Lower(args.w[1]) != "here"', host)
-        self.assertIn("place follow", host)
+            self.assertIn(word, plan, f"verb {word} not parsed")
+        self.assertIn('Lower(words[1]) != "back"', plan)
+        self.assertIn('Lower(words[1]) != "here"', plan)
+        host = strip_comments(self.place)
+        self.assertIn("CommandKind::PlaceFollow", host)
         self.assertIn("no-fallback", host)
 
     def test_reply_format(self):
@@ -145,9 +200,13 @@ class Wiring(unittest.TestCase):
                     '"pending"', '"lead"'):
             self.assertIn(key, host, f"reply key {key} missing")
         self.assertIn('.Coord("pos"', host)
-        for code in ("bad-argument", "duplicate", "missing-argument", "unexpected-argument", "bad-target",
-                     "no-selection", "no-bots", "not-bound", "needs-player-sender", "timeout"):
+        for code in ("bad-target", "no-selection", "no-bots", "not-bound", "needs-player-sender", "timeout",
+                     "cancelled", "no-fallback", "bad-token"):
             self.assertIn(f'"{code}"', host, f"typed error {code} missing")
+        # The word-level refusals are the pure parse's, shared with the chat form.
+        plan = strip_comments(self.plan)
+        for code in ("bad-argument", "duplicate", "missing-argument", "unexpected-argument"):
+            self.assertIn(f'"{code}"', plan, f"typed error {code} missing from the parse")
         # Free text is never sent as a bare word: every message goes through T (cut and encoded).
         self.assertIn('T("msg"', host)
 
@@ -171,7 +230,7 @@ if __name__ == "__main__":
     if os.environ.get("PLACE_MUTATE") == "1":
         failed = False
         # Mutation A: the place verbs fall through to the lifted judge (no routing).
-        c = strip_comments(read(CMD / "TbCmdOrders.cpp")).replace("if (place::Handle(handler, words))", "if (false)")
+        c = strip_comments(read(CMD / "TbCmdOrders.cpp")).replace("if (place::Handle(handler, args))", "if (false)")
         try:
             assert "place::Handle(handler, words)" in c
         except AssertionError as exc:

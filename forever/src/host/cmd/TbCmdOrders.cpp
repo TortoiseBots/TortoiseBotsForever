@@ -29,7 +29,7 @@ bool HandleCmd(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (args.badToken)
         return h3::Fail(handler, args, "cmd", "bad-token", "a token starts with # and holds 1-32 characters of [A-Za-z0-9_.:-]");
     if (args.w.empty())
-        return h3::Fail(handler, args, "cmd", "missing-verb", "move, walk, pull, pullback, attack, focus, rest, revive party, stay, follow, hold, loot, open, use, gossip, state, lootmethod, place, rally, fallback");
+        return h3::Fail(handler, args, "cmd", "missing-verb", "move, walk, pull, pullback, attack, focus, rest, revive party, stay, follow, hold, loot, open, use, gossip, state, lootmethod, place, rally, fallback, resume");
 
     Player* sender = h3::SenderPlayer(handler);
     if (!sender)
@@ -40,13 +40,12 @@ bool HandleCmd(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!ResolveBinding(sender->GetGUID(), lead, members) || lead.IsEmpty())
         return h3::Fail(handler, args, "cmd", "not-bound", "you have no bound bots (`.tb master <bot|party> <commander>`)");
 
+    // Any later command from the commander ends a pending cursor request, whichever verb it is.
+    place::CancelPending(sender->GetGUID(), handler);
+
     // Issue #15: place, rally and fall back are the module's own placements, not the lifted order judge's (one order per bot slot, no single order
-    // string); they run before the judge and answer with the same `cmd` reply.
-    h3::Words words;
-    words.w.assign(args.w.begin() + 1, args.w.end());
-    words.token = args.token;
-    words.badToken = args.badToken;
-    if (place::Handle(handler, words))
+    // string); they run before the judge and answer with the same `cmd` reply. The words go over as typed: the verb is part of the command.
+    if (place::Handle(handler, args))
         return true;
 
     std::string const verb = h3::Lower(args.w[0]);

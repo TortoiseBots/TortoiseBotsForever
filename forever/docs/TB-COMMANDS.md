@@ -604,7 +604,9 @@ Shapes: `close` (block two wide), `circle`, `arc` (half ring), `spread` (grid 2.
 
 Who: a bot's name, `all`, `tanks`, `healers`, `melee`, `ranged`, `dps`, a class (`warrior`, `paladin`, ...), `group1`..`group8`; none = every bot the player commands. The options may come in any order between the shape and the first who word. Slot order is always tanks, melee, ranged, healers (the name breaks a tie), and the front slot goes to the first tank. A ring more than 35 yd wide (a huge target, or more bots than the circumference holds) is refused `too-far`; a slot past 35 yd from the anchor centre is skipped (`too-far` on that bot's row).
 
-Placed bots keep their slot after every fight: the slot is the bot's stay position (movement `stay`, the engine's own `return to stay position` walk, and the module walks a bot back that lost the slot outside combat). `place follow` or `follow` releases it; `attack`, `pull` and `pullback` do not.
+Placed bots keep their slot after every fight: the slot is the bot's stay position (movement `stay`, the engine's own `return to stay position` walk, and the module walks a bot back that lost the slot outside combat; the walk-back re-checks the path and gives up after three failed checks, saying so once). `place follow` or `follow` releases it; `attack`, `pull` and `pullback` do not.
+
+A placement replaces only the rows of the bots it addressed: `place line tanks` then `place arc healers` keeps the tanks' rows, and a placement that put nobody leaves the old hold exactly as it was. A bot whose row is replaced or refused is released (`follow`, or only the placement's own stay when it changed commander). No slot ever stands on the commander's own spot: a circle turns by half a slot, the row shapes leave that slot empty (its bot answers `no-slot`).
 
 ```
 cmd-begin #t1
@@ -618,7 +620,7 @@ cmd-end count=6 records=6 verb=place lead=Mtank bots=5 placed=4 refused=1 #t1
 ```
 (The markers are the command's (`cmd`), as for every `.tb cmd` verb; the sample lines are specified, not yet live output.)
 
-A `cursor` placement answers in two replies with the same token: at once `cmd verb=place status=waiting anchor=cursor shape=.. gap=.. wait=30` and `cmd-end ... pending=yes`; then, on the ping, the normal `status=accepted` reply, or `error code=timeout cmd=cmd msg=no%20minimap%20ping%20within%2030%20s%3A%20nothing%20was%20moved #token`.
+A `cursor` placement answers in two replies with the same token: at once `cmd verb=place status=waiting anchor=cursor shape=.. gap=.. wait=30` and `cmd-end ... pending=yes`; then, on the ping, the normal `status=accepted` reply, or `error code=timeout cmd=cmd msg=no%20minimap%20ping%20within%2030%20s%3A%20nothing%20was%20moved #token`. A later command from the commander (any `.tb cmd`, `.tb order` or place/chat command) ends the waiting request first: its token gets `error code=cancelled cmd=cmd msg=a%20later%20command%20from%20the%20commander%20replaced%20this%20cursor%20request`, so a ping can never complete a command the commander replaced.
 
 Per-bot refusals (`status=refused code=`): `no-character` (a bound bot not in the world), `not-in-group` (it no longer answers to this commander), `dead`, `other-map`, `no-ground` (no floor, or outside the map), `unreachable` (no walkable path), `too-far`, and the order queue's own codes (`no-engine`, `queue-full`, ...). Typed errors (`error code= cmd=cmd msg=`): `needs-player-sender`, `not-bound`, `missing-argument`, `bad-argument` (an unknown shape/gap/anchor word, or a bad `rally` word), `duplicate` (a gap or anchor word twice), `unexpected-argument`, `bad-target` (a who name that is not one of your bots; a player/bot as the `target` anchor), `no-selection` (the `target` anchor with no target), `other-map` (the target is elsewhere), `teleporting`, `no-bots` (the selection matches nobody), `too-far`, `timeout`, `no-fallback`.
 
@@ -636,7 +638,7 @@ cmd-end count=1 records=1 verb=rally set=1 #r1
 
 ### `.tb cmd fallback` (`fall back`, `back`) [#token]
 
-Every bot the player commands drops its target (the `come` order resets the AI) and runs to the rally point — or to the player's position when no `rally here` was given or the stored point is on another map/instance — and forms up there in the normal gap: tanks in a front row facing the threat, melee just behind them, ranged and healers on an arc behind (the healers at its ends). The group moves away from the player's own spot: nobody stands on the rally point. The formation holds (the same stay slot and walk-back as `place`) until `attack`, `pull`, `pullback`, `resume` or `follow`. The reply says where it formed and whether the point came from memory or the player:
+Every bot the player commands drops its target (the `come` order resets the AI) and runs to the rally point — or to the player's position when no `rally here` was given or the stored point is on another map/instance — and forms up there in the normal gap: tanks in a front row facing the threat, melee just behind them, ranged and healers on an arc behind (the healers at its ends). With a stored rally point the front is the direction from the point towards the commander (the side the group came from, so the tanks are nearest the enemy); without one it is the commander's facing. Nobody stands on the rally point, and no slot is on the commander's own spot. The formation holds (the same stay slot and walk-back as `place`) until `attack`, `pull`, `pullback`, `resume` or `follow`; a replaced fall back releases every bot whose old row it dropped. The reply says where it formed and whether the point came from memory or the player:
 ```
 cmd verb=fallback status=accepted bots=5 gap=normal from=memory rally=-9098.20,-2001.10,132.90 slots=5 #f1
 cmd bot=Mtank verb=fallback role=tank slot=0 pos=-9098.20,-1993.10,132.90 seq=51 #f1
@@ -647,6 +649,6 @@ cmd-end count=7 records=7 verb=fallback lead=Mtank bots=5 placed=5 refused=0 #f1
 
 ### `.tb cmd resume [#token]`
 
-Ends a fall back and puts the bots that formed up back on follow (`cmd verb=resume`, one row per bot, `cmd-end ... released= refused=`). A `place` hold is not touched — that is `place follow` or `follow`. With no fall back standing: `error code=no-fallback cmd=cmd msg=the%20bots%20are%20not%20holding%20a%20fall%20back ...`.
+Ends a fall back and puts the bots that formed up back on follow (`cmd verb=resume`, one row per bot, `cmd-end ... released= refused=`). Before a historical row turns into an order the bot is re-checked: if it no longer answers to this commander it is `status=refused code=not-in-group` and its row is dropped (only the placement's stay is cleared, never an order to the old commander's bot). A `place` hold is not touched — that is `place follow` or `follow`. With no fall back standing: `error code=no-fallback cmd=cmd msg=the%20bots%20are%20not%20holding%20a%20fall%20back ...`.
 
 The add-on "Positions" tab (shape, gap, who, Here/Target/At cursor buttons) is **not** part of this round; it stays an add-on round of its own.
