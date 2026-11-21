@@ -18,6 +18,7 @@
 #include "DB2Stores.h"
 #include "host/TbEngineMapPure.h"
 #include "host/chat/TbChatIn.h"
+#include "host/TbThrown.h"
 #include "Map.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
@@ -540,6 +541,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     // which the engine can still be taken down in the order the legacy code requires. Covers the logouts the core
     // starts by itself as well as ours.
     ObjectGuid const leaving = player->GetGUID();
+    kb::Forget(leaving);
 
     // The bots whose MASTER is the player logging out (R9, findings R1'): their engines hold a pointer to it (the engine re-checks it by guid
     // every tick, so it is safe today; this is the defence). R10 (S2): the original keeps hired bots through the master's disconnect and reunites them
@@ -756,7 +758,7 @@ void BotMgr::FailEntry(Bot& bot, std::string code, std::string text)
 {
     TC_LOG_INFO("tortoisebots", "BotMgr: the entry of {} (trigger {}) ended: {} ({})", bot.session->GetCharacterGuid().ToString(), bot.entry.triggerId, code, text);
     // N6: every exit of an entry stops the walk (the MovePoint generator would otherwise keep going, as M4-1 showed after a landing).
-    if (Player* walker = bot.session->GetPlayer(); walker && walker->IsInWorld() && !walker->IsBeingTeleported())
+    if (Player* walker = bot.session->GetPlayer(); walker && walker->IsInWorld() && !walker->IsBeingTeleported() && !engine::InFlight(bot.brain.get()))
     {
         walker->GetMotionMaster()->Clear();
         walker->StopMoving();
@@ -822,8 +824,11 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     // Landed: the bot stands on the trigger's target map. (The caller made sure the bot is in the world and not being teleported.)
     if (me->GetMapId() == e.targetMap)
     {
-        me->GetMotionMaster()->Clear();   // nothing of the walk may carry over into the dungeon
-        me->StopMoving();
+        if (!engine::InFlight(bot.brain.get()))
+        {
+            me->GetMotionMaster()->Clear();   // nothing of the walk may carry over into the dungeon
+            me->StopMoving();
+        }
         // N6: only a landing the entry job itself started (its handler or direct teleport) is `entered=trigger|order`; any other way onto the map is `other`.
         bot.entered = e.teleporting ? (e.direct ? "order" : "trigger") : "other";
         bot.block.clear();
@@ -916,9 +921,12 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     }
 
     // M4 live finding: the walk's MovePoint generator survived the teleport and the bot kept walking toward the BOX'S map-1 coordinates inside the dungeon
-    // (a straight line, 200+ yd in 30 s). Stop it before the handler runs.
-    me->GetMotionMaster()->Clear();
-    me->StopMoving();
+    // (a straight line, 200+ yd in 30 s). Stop it before the handler runs. A flight in the air is not cut (S3).
+    if (!engine::InFlight(bot.brain.get()))
+    {
+        me->GetMotionMaster()->Clear();
+        me->StopMoving();
+    }
 
     // The entry check, behind the one guarded function (C1), then the core's own path.
     if (EntryCheck const check = CheckEntry(me, e.targetMap); !check.code.empty())
@@ -1257,11 +1265,16 @@ void BotMgr::Update(uint32 diff)
             continue;
         }
 
+        // S3: the flight watcher runs before the master-away gate: a bot knocked while its commander is away still flies and
+        // lands with the core's fall damage (without a brain it still lands; only the engine's hold is skipped).
+        Player* me = bot.session->GetPlayer();
+        if (me && me->IsInWorld() && !me->IsBeingTeleported())
+            kb::Update(me, bot.brain.get());
+
         // R10 (S2): a bot whose master is away does nothing (no Think, no engine) until it is back; the grace counts down meanwhile.
         if (bot.masterAway && !UpdateMasterAway(bot, diff))
             continue;
 
-        Player* me = bot.session->GetPlayer();
         if (!me || !me->IsInWorld() || me->IsBeingTeleported())
             continue;
 
@@ -1494,8 +1507,11 @@ void BotMgr::Think(Bot& bot, Player* me)
                     // kept the follow generator the engine had set and walked 60 yd through the first room: stop what the dropped engine started.
                     if (bot.brain && me->IsAlive())
                     {
-                        me->GetMotionMaster()->Clear();
-                        me->StopMoving();
+                        if (!engine::InFlight(bot.brain.get()))
+                        {
+                            me->GetMotionMaster()->Clear();
+                            me->StopMoving();
+                        }
                     }
                     DropBrain(bot);
                 }

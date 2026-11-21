@@ -57,6 +57,16 @@ void HandleTeleportAck(Brain* brain);
 // Unregisters and deletes the brain. Must run before the bot's Player is deleted (see the logout paths in BotMgr).
 void Destroy(Brain* brain);
 
+// S3: a core-started flight (a knockback or another EFFECT_MOTION) began (`start`) or is still going. On a start the engine drops
+// its cast and its old jump target; both calls raise (never lower) the bot's jump time to `jumpUntilMs` (WorldTimer ms), so
+// PlayerbotAI::IsJumping holds its own StopMoving and its casts off the flight. No-op without a brain.
+void NoteThrown(Brain* brain, uint32 jumpUntilMs, bool start);
+
+// S3: a core-started flight is still in the air, so the engine holds its own moves and casts off it. The host's stops
+// are held the same way (Unit::StopMoving and MotionMaster::Clear cut the spline and leave the bot hovering). False
+// without a brain.
+bool InFlight(Brain* brain);
+
 // `.tb castfail <bot> <spell> <reason> [interrupt]`: sends the bot's session a real SMSG_CAST_FAILED (or, with `interrupt`, an
 // SMSG_SPELL_FAILURE of its own cast) through Player::SendDirectMessage, so it travels the path of a core failure: the session's
 // packet reader, the bounded queue, and the drain at the start of the next engine tick. Empty string = sent, else why not.

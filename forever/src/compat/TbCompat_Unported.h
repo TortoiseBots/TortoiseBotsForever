@@ -245,9 +245,9 @@ inline void RegisterDirectPacketCasesCompat()
 // host provides one later, R4M request 5). Failure value: 0 (no allowance for server lag).
 inline uint32 WorldAverageDiffCompat() { tbcompat::Unported(tbcompat::Feature::WorldAverageDiff); return 0; }
 
-// Fall bookkeeping for fall damage: T `bot->SetFallInformation(z)` (time 0), F `SetFallInformation(time, z)` with a different
-// meaning of the pair. Failure value: nothing is recorded ("no fall damage is computed from this jump").
-inline void SetFallInformationCompat(Player* /*player*/, float /*z*/) { tbcompat::Unported(tbcompat::Feature::JumpFall); }
+// Fall bookkeeping for fall damage: T `bot->SetFallInformation(z)` (time 0), F `SetFallInformation(time, z)`: the same start
+// height the core's own CMSG_MOVE_FALL_LAND path writes, so HandleFall computes the damage (S3).
+inline void SetFallInformationCompat(Player* player, float z) { player->SetFallInformation(0, z); }
 
 
 // ===============================================================================================================
