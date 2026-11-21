@@ -97,6 +97,7 @@ struct Track
     bool ours = false;                  // a bot the module holds for a battleground (D9 caps): a free bot it queued or accepted
     ObjectGuid follower;                // a bound bot's human: its master, or the group leader that queued its group
     ObjectGuid masterAtQueue;           // the master when the group queued it: a later unbind ends the bot's queue entry
+    std::vector<ObjectGuid> serves;     // the humans whose queue the module queued this bot for (D9: its reservation)
     bool invited = false;
     std::uint32_t inviteDueMs = 0;
     std::uint32_t inviteDeadlineMs = 0; // the core's RemoveInviteTime for this invitation
@@ -235,6 +236,36 @@ std::uint32_t SideTeam(std::uint32_t side)
     return side == 0 ? TEAM_ALLIANCE : TEAM_HORDE;
 }
 
+BattlegroundQueueTypeId QueueIdOf(std::uint32_t listId)
+{
+    return BattlegroundMgr::BGQueueTypeId(uint16(listId), BattlegroundQueueIdType::Battleground, false, 0);
+}
+
+// The humans a module-queued bot waits for are all in a match of this list already: inside it, or invited to it in the core's
+// queue. The entry is then a leftover the core fills that match from, not a reservation for the next one.
+bool DemandInInstance(std::vector<ObjectGuid> const& humans, std::uint32_t listId)
+{
+    if (humans.empty())
+        return false;
+    BattlegroundQueueTypeId const queueId = QueueIdOf(listId);
+    for (ObjectGuid const human : humans)
+    {
+        Player* player = ObjectAccessor::FindConnectedPlayer(human);
+        if (!player)
+            return false;
+        Battleground* battleground = player->GetBattleground();
+        if (battleground && battleground->isBattleground() && std::uint32_t(battleground->GetTypeID()) == listId)
+            continue;
+        if (player->GetBattlegroundQueueIndex(queueId) >= PLAYER_MAX_BATTLEGROUND_QUEUES)
+            return false;
+        GroupQueueInfo info{};
+        if (!sBattlegroundMgr->GetBattlegroundQueue(queueId).GetPlayerGroupInfoData(human, &info) ||
+            !info.IsInvitedToBGInstanceGUID)
+            return false;
+    }
+    return true;
+}
+
 // D9: the caps count every bot the module holds (queued, invited, inside), each match once. Reading only `InBattleground()` let
 // one 5 s pass queue a match's worth of bots while both caps still read 0 used; counting an invited bot's bucket next to its
 // instance made one match two.
@@ -255,7 +286,10 @@ std::vector<BgTrackFact> TrackFacts()
         else if (track.invited)
             fact.state = BgTrackState::Invited;
         else
+        {
             fact.state = BgTrackState::Queued;
+            fact.demandPlaced = DemandInInstance(track.serves, track.listId);
+        }
         facts.push_back(fact);
     }
     // A bot inside a battleground the module never queued (normal play has none) still counts.
@@ -279,9 +313,9 @@ std::vector<BgTrackFact> TrackFacts()
     return facts;
 }
 
-BgQueueCaps CapsOfCurrentWorld(std::uint32_t candidateList = 0, std::uint32_t candidateBracket = 0)
+BgQueueCaps CapsOfCurrentWorld()
 {
-    return BgCapsOfTracks(TrackFacts(), S().maxInstances, S().maxBots, candidateList, candidateBracket);
+    return BgCapsOfTracks(TrackFacts(), S().maxInstances, S().maxBots);
 }
 
 void FillFacts(Player* player, BgMapInfo const* map, PVPDifficultyEntry const* bracket, BgQueueCaps const& caps,
@@ -406,11 +440,6 @@ ObjectGuid HumanToFollow(ObjectGuid botGuid, Track const& track)
     return master.IsEmpty() ? track.follower : master;
 }
 
-BattlegroundQueueTypeId QueueIdOf(std::uint32_t listId)
-{
-    return BattlegroundMgr::BGQueueTypeId(uint16(listId), BattlegroundQueueIdType::Battleground, false, 0);
-}
-
 // The human has ENTERED the instance: the core adds a player to Battleground::GetPlayers() at the world-port ack, after
 // SetBattlegroundId. An invitation (or a player still porting) is not enough (D4.1: the bot only enters with its human).
 bool MasterEnteredInstance(ObjectGuid botGuid, Track const& track)
@@ -480,18 +509,18 @@ bool HumanInInstance(std::uint32_t listId, std::uint32_t instance)
     return false;
 }
 
-// The refusals that still matter at the moment an invitation comes due, and the caps (which already count this bot). A bound
-// bot's human is the invitation rule's own business (BgHumanEntryInviteAnswer); a run or a match it is already in declines
-// either way.
+// The refusals that still matter at the moment an invitation comes due. The invitation only enters an instance that already
+// exists, so only Bg.MaxBots still applies here, never the instance cap. A bound bot's human is the invitation rule's own
+// business (BgHumanEntryInviteAnswer); a run or a match it is already in declines either way.
 bool AcceptUsable(Player* player, Track& track)
 {
     BgMapInfo const* map = BgMapByList(track.listId);
     PVPDifficultyEntry const* bracket = BracketOf(map, player);
-    BgQueueCaps const caps = CapsOfCurrentWorld(track.listId, track.bracket);
+    BgQueueCaps const caps = CapsOfCurrentWorld();
     BgQueueFacts facts;
     FillFacts(player, map, bracket, caps, facts);
     facts.inQueue = false;                       // it is queued: that is how the invitation found it
-    if (BgCapsOver(caps))
+    if (BgAcceptCapsOver(caps))
         return false;
     if (BotMgr::Instance().IsFreeBot(player->GetGUID()))
         return BgAcceptEligible(facts);
@@ -1037,7 +1066,8 @@ void FillHumanQueues(std::uint32_t now)
     });
     // D9: one view of the bots the module holds, each match once, and a bot queued below joins it at once: its bucket then holds
     // a reservation of its own (ownBucketCounted), so the instance cap never stops a human's own queue half-filled. A match
-    // already running in the same bracket is a different count: the queue this fill serves may create the next one.
+    // already running in the same bracket is a different count: the queue this fill serves may create the next one. A bucket whose
+    // humans already went into their instance keeps its leftover entries uncounted: they wait for that match, not a new one.
     std::vector<BgTrackFact> tracks = TrackFacts();
     auto capsFor = [&](std::uint32_t listId, std::uint32_t bracket)
     {
@@ -1109,6 +1139,7 @@ void FillHumanQueues(std::uint32_t now)
                     track.ours = true;
                     track.follower = ObjectGuid::Empty;
                     track.masterAtQueue = ObjectGuid::Empty;
+                    track.serves = demand.humans;
                     track.queuedAtMs = now;
                     track.invited = false;
                     track.inviteDeadlineMs = 0;

@@ -20,8 +20,9 @@ The core calls cannot run without a server, so these pin them in the source; eac
  15 a module-queued bot leaves a bucket with no human and times out (BgQueuedDrop)
  16 a candidate is checked against the demand bracket, never its own level bracket
  17 the caps count every bot the module holds (queued, invited, inside) once per match: a running match by its instance, a
-    queued reservation by its bucket, and only the fill's own bucket is exempt (BgCapsOfTracks, ownBucketCounted); the caps
-    are re-checked at accept (BgCapsOver)
+    queued reservation by its bucket, a leftover entry whose humans are already inside reserves nothing, and only the fill's own
+    bucket is exempt (BgCapsOfTracks, ownBucketCounted); an invitation re-checks Bg.MaxBots only, never the instance cap
+    (BgAcceptCapsOver)
  18 a bound bot enters only after its human has entered the instance, leaves after the master grace (BgMasterLeave), and follows
     the human out of the queue when the human cancels, logs out, unbinds it or went into another battleground (BgBoundQueueHeld,
     BgHumanInTrackMatch)
@@ -324,6 +325,8 @@ def check_caps_hold_queued(src):
     assert "for (auto const& [guid, track] : S().bots)" in facts, "every tracked bot is a candidate for the count"
     assert "if (!track.ours)" in facts, "a bound bot's group entry is its human's, not the module's to cap"
     assert "BgTrackState::Queued" in facts and "BgTrackState::Invited" in facts and "BgTrackState::Inside" in facts
+    assert "fact.demandPlaced = DemandInInstance(track.serves, track.listId);" in facts, \
+        "a queue entry whose humans went into their instance reserves nothing"
     assert "BgQueueCaps CapsOfCurrentWorld(" in text and "BgCapsOfTracks(TrackFacts()" in text
     fill = text[text.index("void FillHumanQueues("):]
     fill = fill[:fill.index("\n// `.tb bg status`")]
@@ -331,6 +334,7 @@ def check_caps_hold_queued(src):
     assert "BgCapsOfTracks(tracks, s.maxInstances, s.maxBots, listId, bracket)" in fill, \
         "a candidate's caps say whether its own bucket is already counted"
     assert "tracks.push_back(fact);" in fill, "the pass must count each bot it queues"
+    assert "track.serves = demand.humans;" in fill, "a queued bot names the humans whose queue it reserves"
     policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
     assert "bool ownBucketCounted = false;" in policy and \
         "!facts.caps.ownBucketCounted && facts.caps.instancesWithBots >= facts.caps.maxInstances" in policy, \
@@ -341,6 +345,8 @@ def check_caps_hold_queued(src):
         "a running match is identified by its instance, never by its bracket"
     assert "caps.ownBucketCounted = queued.count({ candidateList, candidateBracket }) != 0;" in policy, \
         "only the bucket this fill reserves is exempt, never a match running in the same bracket"
+    assert "bool demandPlaced = false;" in policy and "if (!track.demandPlaced)\n                queued.emplace" in policy, \
+        "the instance count skips a leftover entry, keeping the bot count"
 
 
 def check_bound_follows_human(src):
@@ -383,10 +389,16 @@ def check_accept_recheck(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
     accept = text[text.index("bool AcceptUsable("):]
     accept = accept[:accept.index("\n}")]
-    assert "BgCapsOver(caps)" in accept, "the caps are enforced again at accept"
+    assert "BgAcceptCapsOver(caps)" in accept, "Bg.MaxBots is enforced again at accept"
+    assert "instancesWithBots" not in accept, \
+        "an invitation enters an instance that already exists: the instance cap was paid when it was queued"
     assert "BgAcceptEligible(facts)" in accept, "only the refusals that still matter decline the invite"
-    assert "CapsOfCurrentWorld(track.listId, track.bracket)" in accept, \
-        "the bot's own bucket is already counted when its caps are read"
+    assert "BgQueueCaps const caps = CapsOfCurrentWorld();" in accept, "the caps are read from the whole world"
+    policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
+    accept_caps = policy[policy.index("inline bool BgAcceptCapsOver("):]
+    accept_caps = accept_caps[:accept_caps.index("\n}")]
+    assert "caps.botsInBattlegrounds > caps.maxBots" in accept_caps and "instancesWithBots" not in accept_caps, \
+        "only Bg.MaxBots refuses an accept, and only once it dropped below what is held"
     queued = text[text.index("void TickQueued("):text.index("struct BucketKey")]
     assert "AcceptUsable(player, track)" in queued
     assert "bool const humanInside = free ? HumanInInstance(track.listId, track.instance)" in queued and \
@@ -641,7 +653,28 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_accept_caps_mutation(self):
         self.assertFails(check_accept_recheck, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            "    if (BgCapsOver(caps))\n        return false;", ""))
+            "    if (BgAcceptCapsOver(caps))\n        return false;", ""))
+
+    def test_accept_instance_cap_mutation(self):
+        self.assertFails(check_accept_recheck, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "    if (BgAcceptCapsOver(caps))",
+            "    if (BgAcceptCapsOver(caps) || caps.instancesWithBots > caps.maxInstances)"))
+
+    def test_leftover_reservation_mutation(self):
+        mutated = sources()
+        rel = "ai/playerbot/policy/bg/BgQueuePolicy.h"
+        mutated[rel] = mutated[rel].replace(
+            "            if (!track.demandPlaced)\n                queued.emplace(track.listId, track.bracket);",
+            "            queued.emplace(track.listId, track.bracket);")
+        self.assertFails(check_caps_hold_queued, mutated)
+
+    def test_serves_mutation(self):
+        self.assertFails(check_caps_hold_queued, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "                    track.serves = demand.humans;\n", ""))
+
+    def test_demand_placed_mutation(self):
+        self.assertFails(check_caps_hold_queued, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "            fact.demandPlaced = DemandInInstance(track.serves, track.listId);\n", ""))
 
     def test_botonly_accept_mutation(self):
         self.assertFails(check_accept_recheck, self.mutate("forever/src/host/bg/TbBgQueue.cpp",

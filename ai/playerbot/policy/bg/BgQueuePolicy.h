@@ -88,10 +88,14 @@ struct BgTrackFact
     std::uint32_t bracket = 0;
     std::uint32_t instance = 0;
     BgTrackState state = BgTrackState::Queued;
+    // A queued bot whose humans are all inside (or invited to) an instance waits for the core's fill into that match; its queue
+    // entry reserves nothing.
+    bool demandPlaced = false;
 };
 
 // D9: every bot the module holds (queued, invited, inside) counts, and every match counts once. A running match is identified
-// by its instance; a bucket the module queues into but no match covers yet reserves one instance of its own. The two are kept
+// by its instance; a bucket the module queues into but no match covers yet reserves one instance of its own -- unless the humans
+// it serves are already inside one, where the queue entry is only a leftover the core fills that match from. The two are kept
 // apart: a match running in the same bracket does not pay for a queue that will create the next one, and a queued reservation
 // is not hidden inside a running match's count. `candidateList`/`candidateBracket` say which bucket the bot being judged would
 // join; only that bucket's own queued reservation is exempt from the instance cap.
@@ -108,7 +112,8 @@ inline BgQueueCaps BgCapsOfTracks(std::vector<BgTrackFact> const& tracks, std::u
     {
         if (track.state == BgTrackState::Queued || !track.instance)
         {
-            queued.emplace(track.listId, track.bracket);
+            if (!track.demandPlaced)
+                queued.emplace(track.listId, track.bracket);
             continue;
         }
         instances.emplace(track.listId, track.instance);
@@ -245,11 +250,12 @@ inline bool BgAcceptEligible(BgQueueFacts const& facts)
     return facts.pool && facts.free && !facts.inRun && !facts.inBattleground && !facts.deserter;
 }
 
-// The caps are inclusive and every bot the module holds (queued, invited, inside) is in the snapshot, so only a cap that dropped
-// below what is already held refuses an entry. Reading `>=` here would decline every invitation as soon as the last slot is taken.
-inline bool BgCapsOver(BgQueueCaps const& caps)
+// An invitation only ever enters an instance that already exists, so the instance cap is not asked again: it was paid when the
+// bots were queued, and the leftover entries of the same match would otherwise outnumber it and decline every accept. Only a
+// Bg.MaxBots that dropped below what is already held refuses, since the two caps are inclusive.
+inline bool BgAcceptCapsOver(BgQueueCaps const& caps)
 {
-    return caps.botsInBattlegrounds > caps.maxBots || caps.instancesWithBots > caps.maxInstances;
+    return caps.botsInBattlegrounds > caps.maxBots;
 }
 
 // A module-queued bot waits for a human: when the bucket lost its human it leaves after a short grace, and a queue entry that got
