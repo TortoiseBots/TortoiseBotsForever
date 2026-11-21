@@ -94,7 +94,8 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
 
 * Census, `FOREVER_CORE=~/ForeverCore-25fc7ca FOREVER_SLOT=1 FOREVER_CENSUS_LIST=forever/SLICE-CH.txt forever/tools/vm-census.sh "" 14`:
   `files 287  compile clean 287  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0`
-  (run folder `wt-s1r1-s1-SLICE-CH-20261120T194807Z-1452976`).
+  (run folder `wt-s1r1-s1-SLICE-CH-20261120T194807Z-1452976`); repeated on the finished tree in the private slot 91
+  (`wt-s1r1-s91-SLICE-CH-20261121T003322Z-1407229`) -> the same line, `files 287 compile clean 287 with errors 0`.
 * Tests: `RESULT: PASS (test_chat_link)`; `python3 -m unittest forever/tools/test_cl_wiring.py` -> OK; `--mutate` -> exit 1.
 * Registry/generator: `slice_gen_context.py --check` -> `SliceAiObjectContext.cpp is up to date`; `slice_registry_check.py --quiet` ->
   `(a)=0 (b)=228 keys to register or stub later` (unchanged from tbf/main: the round registers no key).
