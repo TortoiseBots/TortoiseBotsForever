@@ -6,10 +6,10 @@
 // The rules:
 //  - an invited bot accepts after a random 2-8 s (never at once: the core's own invitations have a 90 s window), after the host
 //    re-checked its eligibility; a bot that became ineligible declines;
-//  - a free bot enters only an instance a human is in or is still invited to: with no human at all it waits a short bound for the
-//    human's world-port ack, then declines (BgFreeInviteAnswer);
-//  - a bound bot accepts only after its human has ENTERED the instance (not merely been invited) and declines at the end of the
-//    core's invite window if the human never gets in (BgBoundInviteAnswer);
+//  - a free bot enters only an instance a human is INSIDE: while no human has entered it waits, and it declines at the end of
+//    the core's invite window (BgHumanEntryInviteAnswer). An invited human is not presence: his invite can lapse;
+//  - a bound bot follows the same rule for its own human: it accepts only after that human has ENTERED the instance (not merely
+//    been invited) and declines at the end of the core's invite window if the human never gets in;
 //  - a free bot NEVER leaves a match that is running (WAIT_JOIN or IN_PROGRESS) by itself: the pool scheduler holds its session
 //    instead. The one exception is Bg.MaxMinutes (45): a bot still inside after it leaves without the Deserter debuff, so a pool
 //    stop can finish;
@@ -33,9 +33,6 @@ inline constexpr std::uint32_t kInviteWindowMs = 90000;
 // The core removes a lapsed invitation itself at the end of the window; this margin answers first, so the bot declines on its own
 // terms instead of losing the queue slot to the core's timeout.
 inline constexpr std::uint32_t kInviteDeclineMarginMs = 1000;
-// A free bot waiting for the human who created its instance: the second between the human's accept and his world-port ack must
-// not read as "no human, decline". It waits this long for the human to appear before giving the slot back.
-inline constexpr std::uint32_t kHumanEntryGraceMs = 5000;
 // STATUS_WAIT_LEAVE: the match is decided, nothing waits on the bots.
 inline constexpr std::uint32_t kMatchOverLeaveMinMs = 10000;
 inline constexpr std::uint32_t kMatchOverLeaveMaxMs = 30000;
@@ -87,27 +84,21 @@ enum class BgInviteReply : std::uint8_t
     Decline,
 };
 
-// A free bot enters only a match a human is in or is still invited to (D4.3: no bot-only matches). When the instance holds no
-// human at all, the human who created it may still be a second from his world-port ack, so the bot waits up to
-// kHumanEntryGraceMs for him to appear, then gives the slot back. `usable` is the eligibility (and the caps) at this moment.
-inline BgInviteReply BgFreeInviteAnswer(bool usable, bool humanExpected, bool acceptDue, std::uint32_t noHumanMs)
-{
-    if (!usable)
-        return acceptDue ? BgInviteReply::Decline : BgInviteReply::Wait;
-    if (!acceptDue)
-        return BgInviteReply::Wait;
-    if (humanExpected)
-        return BgInviteReply::Accept;
-    return noHumanMs >= kHumanEntryGraceMs ? BgInviteReply::Decline : BgInviteReply::Wait;
-}
-
+// A free bot enters only a match a human is INSIDE (D4.3: no bot-only matches). When the instance holds no human, the human who
+// created it may be a second from his world-port ack; the bot waits for that entry instead of giving the slot back, and gives it
+// back at the end of the core's invite window if no human arrives. `usable` is the eligibility (and the caps) at this moment.
+//
 // A bound bot enters only the match its human has ENTERED (not merely been invited to), so its accept waits for that; if the
 // human has not entered by the end of the core's invite window the invitation is declined instead of taking a place alone.
-inline BgInviteReply BgBoundInviteAnswer(bool usable, bool masterInside, bool acceptDue, bool deadlinePassed)
+//
+// Both rules are one decision: an invitation is not presence. A human merely invited can let his invite lapse, leaving the bot
+// alone in an instance, so `humanInside` is the caller's answer to "has the human this bot needs entered the instance" (any
+// human for a free bot, its master for a bound one) and there is no "invited" input to accept on.
+inline BgInviteReply BgHumanEntryInviteAnswer(bool usable, bool humanInside, bool acceptDue, bool deadlinePassed)
 {
     if (!usable)
         return acceptDue ? BgInviteReply::Decline : BgInviteReply::Wait;
-    if (masterInside)
+    if (humanInside)
         return acceptDue ? BgInviteReply::Accept : BgInviteReply::Wait;
     return deadlinePassed ? BgInviteReply::Decline : BgInviteReply::Wait;
 }
