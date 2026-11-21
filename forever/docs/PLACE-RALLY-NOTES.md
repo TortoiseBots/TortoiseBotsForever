@@ -505,3 +505,65 @@ cancelled/substituted fall back, the ending orders (`attack`/`pull`/`pullback`/`
 Fail-before: with `PlanCome` reverted to the round-2 rule, "a run's come takes the placement's combat path" is caught by the mutation pin and
 `TestComePolicy`'s run-walk case fails; with `DisengageEnds` reduced to `distance <= tolerance`, `TestDisengageEnds` fails; with the `ReleaseRow`
 release removed, "a dropped fall-back row keeps its passive" is caught.
+
+### Gate lines (round 3, commit 27ba14b3d, through the slot lock, slot 5)
+
+Module, `TORTOISEBOTS_SLICE1=ON` (`git archive`-free tar of the committed tree into `slot-sync-build.sh 5 tortoisebots -DTORTOISEBOTS_SLICE1=ON`):
+
+```
+combined build: slot 5 key core-9b88bd2d6584-opt-85c8cb4e
+module sync: 2 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=48
+```
+
+Module, `TORTOISEBOTS_SLICE1=OFF`:
+
+```
+combined build: slot 5 key core-9b88bd2d6584-opt-21be6ecd
+module sync: 297 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=28
+```
+
+Full worldserver link, `TORTOISEBOTS_SLICE1=ON` (`slot-sync-build.sh 5 worldserver -DTORTOISEBOTS_SLICE1=ON`):
+
+```
+combined build: slot 5 key core-9b88bd2d6584-opt-85c8cb4e
+module sync: 0 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=8
+```
+`build-5/make.log`: `[2/2] Linking CXX executable bin/Release/bin/worldserver`.
+
+Run and policy tests (standalone, g++ -std=c++17 -O1 -Wall -Wextra -Werror -I.):
+
+```
+test_run_orders  RESULT: PASS (276 checks)
+test_run_wc      test_run_wc: 727 checks, 0 failed (plan: 302 steps, 31 legs, 193 unit rows)
+test_run_c6      RESULT: PASS: 28 checks, 0 failed
+test_run_cancel  RESULT: PASS
+test_place_pure  all 2016 checks passed
+test_place_plan  all 227 checks passed
+test_place_wiring.py            Ran 20 tests, OK
+PLACE_MUTATE=1 test_place_wiring.py  10 of 10 mutations caught
+python3 tools/verify_okf.py     PASSED (60 nodes)
+```
+
+`test_run_facts` (the RFC facts table) fails on this tree and on tbf/main alike: `FAIL: the table has 246 rows, Facts has 251 fields`.
+`forever/src/host/run/*`, `forever/tools/test_run_facts.cpp` and `forever/docs/RUN-S6-F-FIELDS.tsv` are identical to tbf/main, so the five
+new `Facts` fields predate this round and no run walk is affected. `tools/verify_all.sh` exceeded the 300 s command window in this
+environment and is not claimed as run.
+
+`tbf-premerge ~/wt-cmd-m2 5`:
+
+```
+merge: clean (8 commits over tbf/main)
+COMPILE_SECONDS=20 CMAKE_RC=0 MAKE_RC=0 turtle: PASS
+slice1-ON: PASS
+slice1-OFF: PASS
+PREMERGE: PASS
+```
