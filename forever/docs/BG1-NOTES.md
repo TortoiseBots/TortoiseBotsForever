@@ -64,8 +64,9 @@ python3 forever/tools/slice_gen_context.py --check                              
 ```
 
 The pure cases are the ones that can fail before their code exists; the host paths (demand bracket, caps snapshot, orphan drop, veto
-wiring, bound-master leave, map off reason) are pinned on the source text, and each pin has a mutation that breaks it. The
-`test_human_bg_demand_policy.cpp` case exercises the shared `HumanBgDemandPolicy.h` that BG1 reuses rather than new code.
+wiring, bound-master leave, map off reason) are pinned on the source text, and `BG_MUTATE=1` reverts each guarantee in turn and
+requires the suite to fail (23 checks, 23 mutations). The `test_human_bg_demand_policy.cpp` case exercises the shared
+`HumanBgDemandPolicy.h` that BG1 reuses rather than new code.
 
 Gates: module ON and OFF (`-DTORTOISEBOTS_SLICE1=ON|OFF`), the full `worldserver` link, and `tbf-premerge`. The audit note
 `~/TortoiseBots-audit/notes/bg1-2026-11-21.md` carries the R0 facts used and the live checks the lead's queue still owes (L-Q).
