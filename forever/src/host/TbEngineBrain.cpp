@@ -14,6 +14,8 @@
 #include "host/chat/TbChatIn.h"
 #include "host/TbSpellDelayPure.h"
 #include "host/TbThrownPure.h"
+#include "host/TbHostTaxi.h"
+#include "host/TbHostTransport.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -385,6 +387,8 @@ void Tick(Brain* brain, uint32 diff)
         DeliverCastResults(brain);
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
+        tbhost::taxi::TickLandingWatch(brain->bot);
+        tbhost::ride::TickRide(brain->bot, diff);
         brain->ai->UpdateAI(diff);
         NoteCastStart(brain);
     }

@@ -40,6 +40,15 @@ bool HandleCmd(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!ResolveBinding(sender->GetGUID(), lead, members) || lead.IsEmpty())
         return h3::Fail(handler, args, "cmd", "not-bound", "you have no bound bots (`.tb master <bot|party> <commander>`)");
 
+    {
+        std::string code, detail;
+        if (!h3::CheckBotAccess(handler, lead, code, detail))
+            return h3::Fail(handler, args, "cmd", code, detail);
+        for (ObjectGuid const& m : members)
+            if (!h3::CheckBotAccess(handler, m, code, detail))
+                return h3::Fail(handler, args, "cmd", code, detail);
+    }
+
     // Any later command from the commander ends a pending cursor request, whichever verb it is.
     place::CancelPending(sender->GetGUID(), handler);
 

@@ -301,3 +301,5 @@ ai/playerbot/strategy/actions/RtiAction.cpp
 ai/playerbot/strategy/actions/RangeAction.cpp
 ai/playerbot/strategy/actions/SaveManaAction.cpp
 ai/playerbot/strategy/actions/TellLosAction.cpp
+# W8's auction-house action, added to SLICE-W1 by the world-life merge; the newest list carries every W1 path.
+ai/playerbot/strategy/actions/AhAction.cpp

@@ -16,6 +16,7 @@
 #include "playerbot/strategy/actions/AcceptQuestAction.h"
 #include "playerbot/strategy/actions/AcceptResurrectAction.h"
 #include "playerbot/strategy/actions/AddLootAction.h"
+#include "playerbot/strategy/actions/AhAction.h"
 #include "playerbot/strategy/actions/AttackAction.h"
 #include "playerbot/strategy/actions/BotStateActions.h"
 #include "playerbot/strategy/actions/BuyAction.h"
@@ -302,7 +303,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatActionContext (35 of its keys)
+    // the registry of ChatActionContext (38 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -327,6 +328,9 @@ namespace slice
             creators["clean quest log"] = [](PlayerbotAI* ai) { return new CleanQuestLogAction(ai); };
             creators["share"] = [](PlayerbotAI* ai) { return new ShareQuestAction(ai); };
             creators["quest reward"] = [](PlayerbotAI* ai) { return new QuestRewardAction(ai); };
+            creators["ah"] = [](PlayerbotAI* ai) { return new AhAction(ai); };
+            creators["ah bid"] = [](PlayerbotAI* ai) { return new AhBidAction(ai); };
+            creators["ah cancel"] = [](PlayerbotAI* ai) { return new AhCancelAction(ai); };
             creators["tank attack chat shortcut"] = [](PlayerbotAI* ai) { return new TankAttackChatShortcutAction(ai); };
             creators["flee chat shortcut"] = [](PlayerbotAI* ai) { return new FleeChatShortcutAction(ai); };
             creators["max dps chat shortcut"] = [](PlayerbotAI* ai) { return new MaxDpsChatShortcutAction(ai); };
@@ -738,7 +742,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 25, kActions = 105, kTriggers = 133, kValues = 201;
+    constexpr unsigned kStrategies = 25, kActions = 108, kTriggers = 133, kValues = 201;
 }
 }
 

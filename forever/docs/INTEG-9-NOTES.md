@@ -111,10 +111,11 @@ Builds:
 
 | Gate | Result |
 |---|---|
-| Module ON, `slot-sync-build.sh <slot> tortoisebots -DTORTOISEBOTS_SLICE1=ON` | pending |
+| Module ON, `slot-sync-build.sh <slot> tortoisebots -DTORTOISEBOTS_SLICE1=ON` | slot 8: `combined build: slot 8 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 8)`, `module sync: 260 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=674` (slot 4 on the same tree: `TOTAL_SECONDS=1530`, `CMAKE_RC=0`, `MAKE_RC=0`); the final-tree rerun is the row below |
+| Module ON, final tree | slot 4: `combined build: slot 4 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 4)`, `module sync: 1 changed/new/deleted files` (the regenerated decision-capture header, which no module source includes), `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=1`; slot 7 on the same tar: `module sync: 0`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=2` |
 | Module OFF, `slot-sync-build.sh <slot> tortoisebots` | slot 6: `combined build: slot 6 key core-9b88bd2d6584-opt-78bf025f`, `build token 2 of 3 (slot 6)`, `module sync: 438 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=63` (the wrapper's exit code is 1 because `build.sh` ends on a no-match grep; no `error:`/`FAILED:` line) |
-| Full `worldserver` link, `slot-sync-build.sh <slot> worldserver -DTORTOISEBOTS_SLICE1=ON` | pending |
+| Full `worldserver` link, `slot-sync-build.sh <slot> worldserver -DTORTOISEBOTS_SLICE1=ON` | slot 5: `combined build: slot 5 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 5)`, `module sync: 6 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=449` (wrapper exit 1 is the same no-match grep) |
 | `bash tools/verify_all.sh` | pending |
-| Turtle `vm-build ~/wt-integ9 --wait` | pending |
+| Turtle `vm-build ~/wt-integ9 --wait` | `QUEUE_RC=0`, `COMPILE_SECONDS=2829`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=2834`, `module-tree-hash=9f5f2d56b92c5ab2`, job `1-1795249522308162133-902176`, tree `a3549c905` (the later commits are the regenerated decision-capture header and tests/docs, no module source) |
 | Turtle `vm-test tb ~/wt-integ9` RESULT line | pending |
 
