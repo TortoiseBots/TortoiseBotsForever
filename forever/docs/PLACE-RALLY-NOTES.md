@@ -141,7 +141,7 @@ MAKE_RC=0
 TOTAL_SECONDS=1264
 ```
 
-(The two runs before the last compile fixes ended `MAKE_RC=1`, on `no viable conversion from 'CmangosLogProxy' to 'Log *'`: `compat/botpch_forever.h` replaces `sLog`, so the core's `TC_LOG_*` macros do not compile in an engine-facing file. That line now logs with `sLog.outString`, the convention TbEngineBrain.cpp documents, and the wiring test pins it.)
+(The ON build ran on the commit whose source files are the ones pushed; the only later change is this notes file. The two runs before the last compile fixes ended `MAKE_RC=1`, on `no viable conversion from 'CmangosLogProxy' to 'Log *'`: `compat/botpch_forever.h` replaces `sLog`, so the core's `TC_LOG_*` macros do not compile in an engine-facing file. That line now logs with `sLog.outString`, the convention TbEngineBrain.cpp documents, and the wiring test pins it.)
 
 ### Module build, the option OFF (the same command without the extra option)
 
@@ -163,5 +163,5 @@ CORE_SELECT: default core CORE_BASE=/mnt/tb/tb-build/src/core-e836b85b8d5c CORE=
 only 7G free on /mnt/tb/tb-build, need >= 8G
 QUEUE_RC=3 QUEUE_RUN_SECONDS=0
 ```
-(`df -h /mnt/tb/tb-build`: 6.7G free of 59G, 88% used.) This is an infrastructure refusal, not a compile failure: no TortoiseBots source was compiled in that attempt. The round's ForeverCore build gate below is the one that judges this change; the Turtle build must be re-run when the volume is above the floor. Nothing in this round touches `src/`, `ai/`, `runtime/` or `behavior/` (the Turtle tree), so it cannot regress that build.
+(`df -h /mnt/tb/tb-build`: 6.7G free of 59G, 88% used.) This is an infrastructure refusal, not a compile failure: no TortoiseBots source was compiled in that attempt, and a second `--wait` a few minutes later repeated the same lines (`QUEUE_RC=3`). The two ForeverCore gates above are the ones that judge this change; the Turtle build must be re-run on the shared VM once its volume is above the floor. Nothing in this round touches `src/`, `ai/`, `runtime/` or `behavior/` (the Turtle tree), so it cannot regress that build.
 
