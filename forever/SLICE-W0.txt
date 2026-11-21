@@ -290,3 +290,14 @@ ai/playerbot/strategy/actions/DropQuestAction.cpp
 ai/playerbot/strategy/actions/ShareQuestAction.cpp
 ai/playerbot/strategy/actions/QuestRewardActions.cpp
 runtime/BotNameService.cpp
+# S1-R2 (chat commands in): the chat strategy and the actions its registered commands fire; merged here with the W1 list.
+ai/playerbot/strategy/generic/ChatCommandHandlerStrategy.cpp
+ai/playerbot/strategy/actions/StatsAction.cpp
+ai/playerbot/strategy/actions/HelpAction.cpp
+ai/playerbot/strategy/actions/ListSpellsAction.cpp
+ai/playerbot/strategy/actions/TellCastFailedAction.cpp
+ai/playerbot/strategy/actions/TellTargetAction.cpp
+ai/playerbot/strategy/actions/RtiAction.cpp
+ai/playerbot/strategy/actions/RangeAction.cpp
+ai/playerbot/strategy/actions/SaveManaAction.cpp
+ai/playerbot/strategy/actions/TellLosAction.cpp
