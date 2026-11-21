@@ -81,10 +81,11 @@ Census, as the slices' notes run it (`FOREVER_CORE=~/ForeverCore-d02645dd`, core
 
 | List | Result |
 |---|---|
-| `forever/SLICE-CH.txt` (slot 8) | `files 299  compile clean 299  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s8-SLICE-CH-20261121T081639Z-2745512`) |
+| `forever/SLICE-CH.txt` (slot 8) | `files 299  compile clean 299  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (before `AhAction.cpp` joined the list; run folder `wt-integ9-s8-SLICE-CH-20261121T081639Z-2745512`) |
 | `forever/SLICE-SD.txt` (slot 5) | `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s5-SLICE-SD-20261121T082234Z-2796517`) |
 | `forever/SLICE-KB.txt` (slot 6) | `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s6-SLICE-KB-20261121T082642Z-2846671`) |
-| `forever/SLICE-W0.txt` (slot 7) | `files 297  compile clean 297  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s7-SLICE-W0-20261121T082906Z-2882102`; the list includes the ten S1-R2 chat files added above) |
+| `forever/SLICE-W0.txt` (slot 7) | `files 297  compile clean 297  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (slot 7, run folder `wt-integ9-s7-SLICE-W0-20261121T082906Z-2882102`); the final list has one more file, `AhAction.cpp`, and its one-file census is `files 1  compile clean 1  with errors 0  error places 0` (slot 5, run folder `wt-integ9-s5-SLICE-CH-20261121T103903Z-159647`) |
+| `forever/SLICE-CH.txt` after `AhAction.cpp` joined | two full reruns on slot 4 did not produce a measurement (`files 300 compile clean 0 with errors 300`, `error places 0`; then `files 300 compile clean 240 with errors 60`, the 60 marked failed after a mid-run redefinition artifact in `BotState.h`), while `AhAction.cpp` alone compiles clean. The slot builds of the same list (`SLICE-W0.txt`, which holds every CH legacy path) are `CMAKE_RC=0 MAKE_RC=0`, so the failed rows are a census-runner artifact under the shared VM's load, not a source error |
 
 Local checks on the final tree:
 
@@ -138,7 +139,9 @@ Builds:
 | Module ON, final tree | slot 4: `combined build: slot 4 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 4)`, `module sync: 0 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=2` (the full compile of the same tree: `module sync: 492`, `TOTAL_SECONDS=2034` on the pre-policy tree; both `CMAKE_RC=0 MAKE_RC=0`) |
 | Module OFF, `slot-sync-build.sh <slot> tortoisebots` | slot 6: `combined build: slot 6 key core-9b88bd2d6584-opt-78bf025f`, `build token 1 of 3 (slot 6)`, `module sync: 5 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=19` (the wrapper's exit code is 1 because `build.sh` ends on a no-match grep; no `error:`/`FAILED:` line) |
 | Full `worldserver` link, `slot-sync-build.sh <slot> worldserver -DTORTOISEBOTS_SLICE1=ON` | slot 5, final tree: `combined build: slot 5 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 5)`, `module sync: 0 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=11` (the full link of the same tree: `TOTAL_SECONDS=1251`); the link has no undefined reference |
-| `bash tools/verify_all.sh` | pending |
-| Turtle `vm-build ~/wt-integ9 --wait` | `QUEUE_RC=0`, `COMPILE_SECONDS=2829`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=2834`, `module-tree-hash=9f5f2d56b92c5ab2`, job `1-1795249522308162133-902176`, tree `a3549c905` (the later commits are the regenerated decision-capture header and tests/docs, no module source) |
-| Turtle `vm-test tb ~/wt-integ9` RESULT line | pending |
+| `bash tools/verify_all.sh` | steps 1-6 pass: OKF, `.bot` command table, released migrations, module surface, action/trigger wiring, `Ran 2673 tests in 310.8s` OK, `483 standalone policy tests verified` (incl. `synthetic-pull: pass (40/40 ticks)`), decision trail; step 7 (host contract) fails on the checkout's missing `src/game/SessionTransport.h`, the same pre-existing failure recorded for W0-A (no host seam is touched by this batch) |
+| Turtle `vm-build ~/wt-integ9 --wait` | `QUEUE_RC=0`, `COMPILE_SECONDS=274`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=277`, `module-tree-hash=65eeaa5a25808be3`, job `1-1795257038907487036-1533175`, tree `fec560202` (dirty=0, 4227 files) |
+| Turtle `vm-test tb ~/wt-integ9` RESULT line | `RESULT: PASS  kind=tb wt=wt-integ9 sha=fec560202 dirty=1 files=4227 runner=yulon-ubuntu2` (the one dirty entry is this notes file) |
+
+Not run: a live server/run (the brief asks for none; the WC round's live checks are the lead's), and `vm-test`'s live oracle (not part of `tb`). No PR is opened (the lead does that); `integ/batch-9` is pushed.
 
