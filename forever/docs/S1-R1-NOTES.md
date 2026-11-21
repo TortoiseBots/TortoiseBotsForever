@@ -67,7 +67,7 @@ refusal texts are written pre-encoded.
   (`|cnIQ4:|Hitem:19019::3::::::60:::::::::|h[Thunderfury]|h|r` -> `19019:0:0`), plus the quest, spell, enchant, talent, trade, bare-number,
   two-item, dedup and `|Hitemset:` cases and the 1.12 sample `|cffffffff|Hitem:2512:0:0:0|h` unchanged. Failing first: with the old behaviour
   (the qualifier returned as written) the run printed `FAIL line 22: LegacyItemQualifier("19019::3::::::60:::::::::") == "19019:0:0"` and
-  exited 1. Review fixes: a 511-character message of five modern links whose fifth starts at index 417 must finish and read all five
+  exited 1. Review fixes: a 511-character message of five modern links whose fifth starts at index 416 must finish and read all five
   (the old `uint8 pos` loop was run against the same text under `timeout 10` and killed at rc 124, see §7); an enchant above 2^31
   (`3000000000`) and above 2^32 (`5000000000`) -> `19019:0:0`; a non-numeric or space/`=`/newline field -> 0; the real unterminated
   `|Hitem:19019` -> empty; `items=`/`quals=` from one scan (a `Hitem:` with no digit id is in neither, every qualifier starts with its id);
@@ -178,3 +178,23 @@ link quest=0 spell=0 items=19019 quals=19019:0:0 #l9
 link-end count=1 records=1 #l9
 ```
 Every reply carried the `link-end count=1 records=1` marker (elided above); the last case is the same link with a token.
+
+## 7b. Fix-round gates (core d02645dd21, slot 2)
+
+The failing-first evidence for the high finding: the old loop (`uint8 pos`, the same five modern links, 511 characters, fifth at index 416)
+run under `timeout 10 /tmp/old_loop` printed `len=511 last=416` and then `rc=124`: it never finished. The fixed test finishes:
+`g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_chat_link.cpp -o /tmp/t_chatlink && timeout 20 /tmp/t_chatlink` ->
+`RESULT: PASS (test_chat_link)` (rc 0).
+
+* `python3 -m unittest forever/tools/test_cl_wiring.py` -> `Ran 2 tests` ... `OK`; `python3 forever/tools/test_cl_wiring.py --mutate` -> rc 1.
+* `python3 forever/tools/slice_gen_context.py --check` -> `SliceAiObjectContext.cpp is up to date`; `python3 forever/tools/slice_registry_check.py --quiet` ->
+  `summary: (a)=0  (b)=228 keys to register or stub later` (unchanged from `tbf/main`).
+* `bash tools/verify_all.sh` -> `Ran 2673 tests in 173.704s`, `FAILED (failures=1, skipped=19)`, the one failure
+  `test_guild_order_relist_wiring.GuildOrderRelistWiringTest.test_mail_take_settles_the_ledger_at_any_order_state`
+  (`HandleMailTakeMoney(` absent): the same pre-existing W2/guilds failure recorded in §7, not this round.
+* Turtle module build: `vm-build ~/wt-s1r1 --wait` -> `QUEUE_RC=0`, `CMAKE_RC=0 MAKE_RC=0`, `COMPILE_SECONDS=73`, job
+  `1-1795222932522782800-3105717`, tree `77781c95f`, `module-tree-hash=9e3a0c697bdd0e5b`.
+* Turtle unit tests: `vm-test tb ~/wt-s1r1` -> `Ran 2673 tests`, `FAILED (failures=1, skipped=61)`, the same
+  `test_mail_take_settles_the_ledger_at_any_order_state` failure (`RESULT: FAIL kind=tb wt=wt-s1r1 sha=ff1747009`, log
+  `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261121-021516-1959063-679a.log`); the live oracle's `Mage stay FAILED x9+ at 4.0s` in
+  2 of 3 runs is the pre-existing flake recorded in §7. This round's two tests are in the 2673. The brief did not ask for a live run.
