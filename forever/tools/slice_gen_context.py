@@ -195,7 +195,20 @@ W3_KEYS = {
     "trigger": "quest share",
     "value": "quest reward",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS)
+# S1-R2 (chat commands in, FOREVER-SMALL-SLICES-SPEC section 3): the `chat` strategy and the keys of the commands the spec's
+# table registers. Every other trigger the strategy names stays unregistered on purpose (each one does less): the quest, item, trade
+# and guild commands belong to their own packages (`accept`, `q`, `e`, `t`, `s`, `b`, `u`, the guild orders), `cast`/`castnc` name the
+# 1,186-line CastCustomSpellAction.cpp, `jump` is out by D5, and the rest (`pet`, `talk`, `grind`, `wander`, `portal`, `summon`, `who`,
+# `where`, `stance`, ...) are the kits this slice does not have. Creator file:line of every key here: forever/docs/S1-R2-NOTES.md.
+CH_KEYS = {
+    "strategy": "chat",
+    "action": "tank attack chat shortcut, flee chat shortcut, max dps chat shortcut, "
+              "stats, help, spells, spell, los, rti, range, save mana, tell attackers, tell possible attack targets, co, nc, formation",
+    "trigger": "follow, stay, attack, tank attack, flee, max dps, "
+               "stats, help, spells, spell, los, rti, range, save mana, attackers, possible attack targets, co, nc, formation",
+    "value": "",
+}
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, CH_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")

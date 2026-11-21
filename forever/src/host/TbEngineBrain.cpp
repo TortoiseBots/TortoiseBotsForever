@@ -11,6 +11,7 @@
 #include "TbBotSession.h"
 #include "host/TbH3.h"
 #include "host/TbCc.h"
+#include "host/chat/TbChatIn.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -25,6 +26,7 @@
 #include <memory>
 #include "ByteBuffer.h"
 #include "MotionMaster.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "Unit.h"
 
@@ -99,6 +101,27 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
                 result.spellId, result.reason, ccTarget ? ccTarget->GetGUID().ToString().c_str() : "none",
                 ccTarget ? pai->GetBot()->GetDistance(ccTarget) : -1.0f, pai->GetBot()->isMoving() ? 1u : 0u);
         }
+    }
+}
+
+// S1-R2: the chat lines the hook (host/chat/TbChatIn.cpp) queued for this bot since its last step. Each one goes to the engine the way the
+// Turtle packet case hands a whisper to it (PlayerbotAIPackets.cpp:376-385): the sender is looked up again NOW (a pointer is never kept
+// across ticks), and a bot that may not act this tick drops the line rather than holding it.
+void DeliverChat(Brain* brain)
+{
+    if (!brain->bot || !brain->ai)
+        return;
+    chatin::Envelope line;
+    std::size_t taken = 0;
+    while (taken < chatin::InboxCapacity && chatin::Pop(brain->guidLow, line))
+    {
+        ++taken;
+        ObjectGuid senderGuid;
+        senderGuid.SetRawValue(line.senderHigh, line.senderLow);
+        Player* sender = ObjectAccessor::FindConnectedPlayer(senderGuid);
+        if (!sender || !brain->ai->AllowActivity())
+            continue;
+        brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang);
     }
 }
 
@@ -306,6 +329,7 @@ void Tick(Brain* brain, uint32 diff)
         // result): the session counts it and does not queue it (BotSession::EngineTickScope).
         BotSession::EngineTickScope tickScope(brain->session);
         DeliverCastResults(brain);
+        DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
         brain->ai->UpdateAI(diff);
     }
