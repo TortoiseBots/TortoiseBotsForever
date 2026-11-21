@@ -81,7 +81,7 @@ ItemQualifier::ItemQualifier(std::string qualifier) : itemId(0), enchantId(0), r
         enchantId = ai::chatlink::FieldValue(numbers[1]);
 
     if (numbers.size() > 2)
-        randomPropertyId = ai::chatlink::FieldValue(numbers[2]);
+        randomPropertyId = ai::chatlink::SignedFieldValue(numbers[2]);   // int32: negative for "of the X" suffix items, kept on every core
 
 }
 

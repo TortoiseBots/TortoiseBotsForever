@@ -209,3 +209,34 @@ run under `timeout 10 /tmp/old_loop` printed `len=511 last=416` and then `rc=124
   `test_mail_take_settles_the_ledger_at_any_order_state` failure (`RESULT: FAIL kind=tb wt=wt-s1r1 sha=ff1747009`, log
   `~/TortoiseBots-audit/vm-test-logs/wt-s1r1-20261121-021516-1959063-679a.log`); the live oracle's `Mage stay FAILED x9+ at 4.0s` in
   2 of 3 runs is the pre-existing flake recorded in §7. This round's two tests are in the 2673. The brief did not ask for a live run.
+
+## Round 2 fix round (the last one): narrow indexes, signed random property, throwing conversions
+
+Review `~/TortoiseBots-audit/reviews/claude-s1r1-final.md`. The parsers are in `ai/playerbot/ChatLinkScan.h` (core-free), so one test proves what the world thread runs.
+
+1. HIGH `ChatHelper.cpp` `parseMoney` (`for (uint8 i ...)` over `text.length()`, spun forever from 256 characters made of digits and g/s/c): now `ai::chatlink::ParseMoney`
+   (`size_t`, sums saturate at 2^32-1 instead of wrapping; same result for every ordinary amount). Reached from `ChatHelper::parseable` (the text filter, ChatHelper.cpp:~890),
+   `SendMailAction.cpp:45`, `TradeAction.cpp:58`, `AhAction.cpp:142` and `:381`. Sweep (git grep for `uint8/uint16/int8 i|pos`, `.size()`/`.length()`/`find(` loops) over ChatHelper.cpp,
+   ChatFilter.cpp, the four actions and `ai/playerbot`; sites changed:
+   * `ChatHelper.cpp` `parseMoney` (above), the only narrow counter in the file (every other loop there is `size_t`/iterator).
+   * `AhAction.cpp:138` and `:377` `int pos = text.find(" ")` -> `size_t pos`.
+   * `strategy/NamedObjectContext.h` (parses the qualifier text of `ItemQualifier(string)`): `MultiQualify` `uint8 i` -> `size_t i`; `getMultiQualifiers` `int8 level` -> `int level` and the loop
+     `while (next < view.size() || level < 0)` -> `while (next < view.size())` (a qualifier with one more `}` than `{` kept the loop running past the end of the string).
+   * `ChatFilter.cpp`: no narrow string index exists (the `int j < filters.size()` loop is over filter objects, not text); `TradeAction.cpp` `uint8 i` loops are over the 7 trade slots.
+   Not changed, by decision: `PlayerbotAIItems.cpp:960/976` (`uint8 i` over two fixed item-id lists, not chat text).
+2. MEDIUM regression: `ItemQualifier(std::string)` reads the random property with `ai::chatlink::SignedFieldValue` (optional sign, up to 10 digits, must fit int32; a valid negative
+   such as -1234 or -2147483648 is kept; an out-of-range or garbage field is refused as 0; never throws), on every core incl. Turtle. `LegacyItemQualifier` (ForeverCore `.tb link`)
+   keeps the sign of field 3 for the 1.12 layout (3 or 4 fields); the modern layout still has random property 0.
+3. MEDIUM throwing conversions on chat text, replaced by `ParseUnsigned` / `ParseSigned` (no throw, overflow and garbage refused, same result for valid input):
+   `ChatHelper.cpp` `ExtractAllQuestIds/ItemIds/SkillIds/FactionIds` (4 `std::stoi`), `parseItemsUnordered` (2), `parseGender`, `parseTeam`, `parseClass`, `parseRace`;
+   `ChatFilter.cpp` `@random=N`, `@fixedrandom=N` (`stoul`; a bad number now means "no match, message unchanged"), `@quest=N` (`stoi`);
+   `NamedObjectContext.h` `getMultiQualifierInt` (`stoi`). No `std::sto*` is left in ChatHelper.cpp or ChatFilter.cpp (`atoi`/`atol` do not throw).
+4. Codex's quest/talent item stays deferred by decision (quest seam belongs to the quest branch D3, talent lookup unported).
+
+Tests: `forever/tools/test_chat_link.cpp` now arms its own 20 s `alarm` (a hang fails the run with rc 124; checked by putting a `uint8` counter back in `ParseMoney`), a 600-character digit/g/s/c string and 600 digits + `g`,
+`ParseUnsigned`/`ParseSigned` overflow, garbage and sign cases, `SignedFieldValue` with -1234, -27, INT32_MIN, -2147483649, -5000000000, `-`, and `LegacyItemQualifier` with a negative random property.
+`forever/tools/test_cl_wiring.py` has `ChatTextParsersWiring` (no narrow string counter, no `std::sto*` in the two files, the sign kept, 7 mutations).
+
+Round 2 gate lines: `g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_chat_link.cpp` + `timeout 30` -> `RESULT: PASS (test_chat_link)` (rc 0);
+`python3 -m unittest forever/tools/test_cl_wiring.py` -> `Ran 4 tests` ... `OK`; slot 8 ON (`-DTORTOISEBOTS_SLICE1=ON`) `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=3014`
+(core-9b88bd2d6584-opt-85c8cb4e); slot 8 OFF `CMAKE_RC=0`, `MAKE_RC=0`; Turtle `vm-build ~/wt-s1r1 --wait` job `1-1795228247915661069-3462955` rc=0, `QUEUE_RC=0`, `module-tree-hash=285fb8d96cde15d1`.

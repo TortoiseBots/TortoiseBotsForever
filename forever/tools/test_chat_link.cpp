@@ -1,14 +1,19 @@
 // S1-R1: the chat link parser of the port, core-free (forever/src/compat/TbChatLinkPure.h and ai/playerbot/ChatLinkScan.h).
-//   g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_chat_link.cpp -o /tmp/t && timeout 20 /tmp/t
+//   g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_chat_link.cpp -o /tmp/t && timeout 30 /tmp/t   (the test also arms its own 20 s alarm)
 //
 // The first case is the bug: the port read the modern item link's field 3 (a gem) as 1.12's random property, so
 // `|cnIQ4:|Hitem:19019::3:...` named item 19019 with a random property of 3 instead of none.
 #include "forever/src/compat/TbChatLinkPure.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <set>
 #include <string>
 #include <vector>
+#if defined(__unix__) || defined(__APPLE__)
+#include <csignal>
+#include <unistd.h>
+#endif
 
 using namespace TortoiseBots::chatlink;
 
@@ -22,8 +27,20 @@ static std::string ModernLink(int id, size_t nameLength)
     return "|cnIQ4:|Hitem:" + std::to_string(id) + "::3::::::60:::::::::|h[" + std::string(nameLength, 'T') + "]|h|r";
 }
 
+// The run's own timer: a parser that never ends (an 8-bit counter over a 511-character message) fails here instead of hanging the runner.
+static void OnTimeout(int)
+{
+    static char const msg[] = "FAIL: timed out (a chat parser did not finish)\n";
+    if (write(2, msg, sizeof(msg) - 1) < 0) {}
+    _exit(124);
+}
+
 int main()
 {
+#if defined(__unix__) || defined(__APPLE__)
+    std::signal(SIGALRM, OnTimeout);
+    alarm(20);
+#endif
     // The modern item link: field 3 is a gem, and the port has no random property, so the qualifier is id:enchant:0.
     std::string const thunderfury = "|cnIQ4:|Hitem:19019::3::::::60:::::::::|h[Thunderfury]|h|r";
     CHECK(LegacyItemQualifier("19019::3::::::60:::::::::") == "19019:0:0");
@@ -124,6 +141,87 @@ int main()
     CHECK(EncodedValue("19019:0:0") == "19019:0:0");
     CHECK(EncodedValue("a b=c\nd") == "a%20b%3Dc%0Ad");
     CHECK(EncodedValue("100%") == "100%25");
+
+    // Money text: size_t indexes, so a 600-character digit/g/s/c string finishes (the old `uint8 i` loop wrapped at 255 and spun forever),
+    // and the sums saturate instead of wrapping.
+    CHECK(ai::chatlink::ParseMoney("5g10s3c") == 51003);
+    CHECK(ai::chatlink::ParseMoney("100g") == 1000000);
+    CHECK(ai::chatlink::ParseMoney("10s") == 1000);
+    CHECK(ai::chatlink::ParseMoney("7c") == 7);
+    CHECK(ai::chatlink::ParseMoney("5g 10s") == 50000);          // the first space ends it
+    CHECK(ai::chatlink::ParseMoney("100") == 0);                 // digits with no unit are dropped
+    CHECK(ai::chatlink::ParseMoney("5gx3c") == 0);               // a foreign character voids the amount
+    CHECK(ai::chatlink::ParseMoney("") == 0);
+    {
+        std::string digits600;
+        for (int k = 0; k < 600; ++k)
+            digits600 += "1234567890gsc"[k % 13];
+        CHECK(digits600.size() == 600);
+        std::uint32_t const unitsMix = ai::chatlink::ParseMoney(digits600);
+        (void)unitsMix;                                           // it must finish; the timer above fails the run otherwise
+        CHECK(ai::chatlink::ParseMoney(std::string(600, '9') + "g") == 0xFFFFFFFFu);   // saturates, no wrap
+        CHECK(ai::chatlink::ParseMoney(std::string(600, '9')) == 0);                   // no unit letter
+        CHECK(ai::chatlink::ParseMoney(std::string(300, '1') + std::string(300, 'g')) <= 0xFFFFFFFFu);
+        CHECK(ai::chatlink::ParseMoney(std::string(300, 'g') + std::string(300, 's')) == 0);
+        CHECK(ai::chatlink::ParseMoney("1g" + std::string(598, 'c')) == 10000);
+    }
+
+    // Unsigned chat numbers (the quest/item/skill/faction ids, @random=N): no throw on an overflow or garbage; valid input unchanged.
+    {
+        std::uint32_t v = 7;
+        CHECK(ai::chatlink::ParseUnsigned("19019", v) && v == 19019);
+        CHECK(ai::chatlink::ParseUnsigned("0", v) && v == 0);
+        CHECK(ai::chatlink::ParseUnsigned("2147483647", v) && v == 2147483647u);
+        CHECK(ai::chatlink::ParseUnsigned("4294967295", v) && v == 4294967295u);
+        v = 7;
+        CHECK(!ai::chatlink::ParseUnsigned("4294967296", v) && v == 7);
+        CHECK(!ai::chatlink::ParseUnsigned("99999999999", v));
+        CHECK(!ai::chatlink::ParseUnsigned(std::string(600, '9'), v));
+        CHECK(!ai::chatlink::ParseUnsigned("", v));
+        CHECK(!ai::chatlink::ParseUnsigned("12a", v));
+        CHECK(!ai::chatlink::ParseUnsigned("-5", v));
+        CHECK(!ai::chatlink::ParseUnsigned(" 5", v));
+        CHECK(v == 7);
+    }
+    {
+        std::int32_t v = 7;
+        CHECK(ai::chatlink::ParseSigned("1", v) && v == 1);
+        CHECK(ai::chatlink::ParseSigned("+5", v) && v == 5);
+        CHECK(ai::chatlink::ParseSigned("-5", v) && v == -5);
+        CHECK(ai::chatlink::ParseSigned("2147483647", v) && v == INT32_MAX);
+        CHECK(ai::chatlink::ParseSigned("-2147483648", v) && v == INT32_MIN);
+        v = 7;
+        CHECK(!ai::chatlink::ParseSigned("2147483648", v) && v == 7);
+        CHECK(!ai::chatlink::ParseSigned("-2147483649", v));
+        CHECK(!ai::chatlink::ParseSigned("99999999999", v));
+        CHECK(!ai::chatlink::ParseSigned("-" + std::string(600, '9'), v));
+        CHECK(!ai::chatlink::ParseSigned("-", v));
+        CHECK(!ai::chatlink::ParseSigned("+", v));
+        CHECK(!ai::chatlink::ParseSigned("", v));
+        CHECK(!ai::chatlink::ParseSigned("--5", v));
+        CHECK(!ai::chatlink::ParseSigned("5-", v));
+        CHECK(!ai::chatlink::ParseSigned("abc", v));
+        CHECK(v == 7);
+    }
+
+    // The random property of an item qualifier is a signed int32 (negative for "of the X" suffix items; ItemQualifier(string) reads
+    // it back from GetQualifier()): a valid negative survives, an out-of-range or garbage one is refused (0), never a throw.
+    CHECK(ai::chatlink::SignedFieldValue("-1234") == -1234);
+    CHECK(ai::chatlink::SignedFieldValue("-27") == -27);
+    CHECK(ai::chatlink::SignedFieldValue("960") == 960);
+    CHECK(ai::chatlink::SignedFieldValue("0") == 0);
+    CHECK(ai::chatlink::SignedFieldValue("-2147483648") == INT32_MIN);
+    CHECK(ai::chatlink::SignedFieldValue("-2147483649") == 0);
+    CHECK(ai::chatlink::SignedFieldValue("-5000000000") == 0);
+    CHECK(ai::chatlink::SignedFieldValue("5000000000") == 0);
+    CHECK(ai::chatlink::SignedFieldValue("-") == 0);
+    CHECK(ai::chatlink::SignedFieldValue("-abc") == 0);
+    CHECK(ai::chatlink::SignedFieldValue("") == 0);
+    CHECK(LegacyItemQualifier("10090:0:-1234:0") == "10090:0:-1234:0");
+    CHECK(LegacyItemQualifier("10090:0:-27") == "10090:0:-27");
+    CHECK(LegacyItemQualifier("10090:0:-5000000000:0") == "10090:0:0:0");
+    CHECK(LegacyItemQualifier("10090:0:-:0") == "10090:0:0:0");
+    CHECK(LegacyItemQualifier("19019:1234:-3:::::::60:::::::::") == "19019:1234:0");   // modern layout: field 3 is no random property
 
     if (failures)
         return 1;
