@@ -28,9 +28,10 @@ client / agent                 core (world thread)                     module
   d02645dd21), so a core that moves them fails the build. *The spec's failing case says "kind 51"; at this pin `CHAT_MSG_PARTY_LEADER`
   is 0x31 = 49 (SharedDefines.h:6532), so the test uses the core's constant and pins it with the static_assert.*
 * **Ownership (D2)**: the bot's master (`BotMgr::MasterOf`), the commander a binding names (`cmd::IsCommandedBy`, TbCmdBinding.h:60), or a
-  member of the bot's own group — the legacy rule of `PlayerbotAIPackets.cpp:376-384`. Sender must be a real player
-  (`isRealPlayer_Helper`, TbCompat_Unit.h): a bot's own whisper or party reply re-enters the hook and is refused as `not-real`, so two
-  bots cannot command each other. `PlayerbotAI::HandleCommand` keeps its own rules afterwards (security level, separator, prefix;
+  member of the bot's own group — the legacy rule of `PlayerbotAIPackets.cpp:376-384`. Sender must be a real player: the hook writes out
+  `isRealPlayer_Helper`'s body (TbCompat_Unit.h:79, "session with a network transport") because that header is written against the legacy
+  prelude and the hook is a core-headers-only file in both builds. A bot's own whisper or party reply re-enters the hook and is refused as
+  `not-real`, so two bots cannot command each other. `PlayerbotAI::HandleCommand` keeps its own rules afterwards (security level, separator, prefix;
   `.bot`/`.tb` lines never reach it: the core parses them first).
 * **Inbox**: per bot guid counter, 16 lines `{sender guid words, kind, lang, text, injected}`, arrival order, oldest dropped and counted;
   one mutex for every box (`Player::Whisper` may be called by a script off the world thread). Cleared when the bot logs out
