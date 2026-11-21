@@ -61,7 +61,7 @@ Census, as the slices' notes run it (`FOREVER_CORE=~/ForeverCore-d02645dd`, core
 | `forever/SLICE-CH.txt` (slot 8) | `files 299  compile clean 299  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s8-SLICE-CH-20261121T081639Z-2745512`) |
 | `forever/SLICE-SD.txt` (slot 5) | `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s5-SLICE-SD-20261121T082234Z-2796517`) |
 | `forever/SLICE-KB.txt` (slot 6) | `files 286  compile clean 286  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s6-SLICE-KB-20261121T082642Z-2846671`) |
-| `forever/SLICE-W0.txt` (slot 7) | pending |
+| `forever/SLICE-W0.txt` (slot 7) | `files 297  compile clean 297  with errors 0  error places 0 (in 0 files)  includes of a header ForeverCore does not have 0` (run folder `wt-integ9-s7-SLICE-W0-20261121T082906Z-2882102`; the list includes the ten S1-R2 chat files added above) |
 
 Local checks on the final tree:
 
@@ -112,7 +112,7 @@ Builds:
 | Gate | Result |
 |---|---|
 | Module ON, `slot-sync-build.sh <slot> tortoisebots -DTORTOISEBOTS_SLICE1=ON` | pending |
-| Module OFF, `slot-sync-build.sh <slot> tortoisebots` | pending |
+| Module OFF, `slot-sync-build.sh <slot> tortoisebots` | slot 6: `combined build: slot 6 key core-9b88bd2d6584-opt-78bf025f`, `build token 2 of 3 (slot 6)`, `module sync: 438 changed/new/deleted files`, `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=63` (the wrapper's exit code is 1 because `build.sh` ends on a no-match grep; no `error:`/`FAILED:` line) |
 | Full `worldserver` link, `slot-sync-build.sh <slot> worldserver -DTORTOISEBOTS_SLICE1=ON` | pending |
 | `bash tools/verify_all.sh` | pending |
 | Turtle `vm-build ~/wt-integ9 --wait` | pending |
