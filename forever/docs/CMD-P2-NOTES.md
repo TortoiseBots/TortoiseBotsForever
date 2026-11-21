@@ -247,7 +247,7 @@ Gates (module builds slot 4, premerge slot 5; `df` before: `/mnt/tb` 8.7 G, `/mn
 | full `worldserver` link, ON | `CMAKE_RC=0` `MAKE_RC=0`; `[2/2] Linking CXX executable bin/Release/bin/worldserver` (74,912,856 bytes, carries `cmd::(anonymous namespace)::DeferRelease` and `store::RetryErases`) |
 | `cmd_binding_check.cpp` / `cmd_binding_life_check.cpp` / `cmd_binding_store_check.cpp` | `57 checks, 0 failed` / `89 checks, 0 failed` / `66 checks, 0 failed` |
 | `test_cmd_p1_wiring.py` / `test_cmd_p2_wiring.py` (`CMD_P2_MUTATE=1`) | 12 tests OK / 23 tests OK |
-| `tbf-premerge ~/wt-bindfix` | `merge: clean (5 commits over tbf/main)`; `turtle: PASS`; `slice1-ON: PASS`; `slice1-OFF: PASS`; `PREMERGE: PASS` |
+| `tbf-premerge <worktree>` | `merge: clean (5 commits over tbf/main)`; `turtle: PASS`; `slice1-ON: PASS`; `slice1-OFF: PASS`; `PREMERGE: PASS` |
 
 ## Fix round 4 (reviews of 2026-11-21, part 2)
 
@@ -267,3 +267,14 @@ Gates (module builds slot 4, premerge slot 5; `df` before: `/mnt/tb` 8.7 G, `/mn
   and pins every `DeferRelease` to the hook's own group counter; the drain fallback and the remembered counter are mutations that fail the pin.
   The pure check covers the gate (`TestMayCommand`) and the zero counter (`TestDeferredRelease`), with the matching mutations
   (`pending-commands`, `left-commands`, `zero-group-releases`).
+
+Gates (module builds slot 6, premerge slot 5; `df` before: `/mnt/tb` 14 G, `/mnt/forever` 6.4 G free):
+
+| Gate | Result |
+|---|---|
+| module ON, `tortoisebots` (`-DTORTOISEBOTS_SLICE1=ON`) | `CMAKE_RC=0` `MAKE_RC=0` (`TOTAL_SECONDS=64`) |
+| module OFF, `tortoisebots` (`-DTORTOISEBOTS_SLICE1=OFF`) | `CMAKE_RC=0` `MAKE_RC=0` (`TOTAL_SECONDS=28`) |
+| full `worldserver` link, ON | `CMAKE_RC=0` `MAKE_RC=0`; `[2/2] Linking CXX executable bin/Release/bin/worldserver` (74,912,840 bytes, carries `cmd::IsCommandedBy`, `cmd::ResolveBinding`) |
+| `cmd_binding_check.cpp` / `cmd_binding_life_check.cpp` / `cmd_binding_store_check.cpp` | `57 checks, 0 failed` / `94 checks, 0 failed` / `66 checks, 0 failed` |
+| `test_cmd_p1_wiring.py` / `test_cmd_p2_wiring.py` (`CMD_P2_MUTATE=1`) | 12 tests OK / 24 tests OK; the cohort's `test_cmd_p3`..`p6` and `test_place_wiring.py` unchanged and OK |
+| `tbf-premerge <worktree>` | `merge: clean (7 commits over tbf/main)`; `turtle: PASS`; `slice1-ON: PASS`; `slice1-OFF: PASS`; `PREMERGE: PASS` |
