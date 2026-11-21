@@ -106,7 +106,9 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
 
 // S1-R2: the chat lines the hook (host/chat/TbChatIn.cpp) queued for this bot since its last step. Each one goes to the engine the way the
 // Turtle packet case hands a whisper to it (PlayerbotAIPackets.cpp:376-385): the sender is looked up again NOW (a pointer is never kept
-// across ticks), and a bot that may not act this tick drops the line rather than holding it.
+// across ticks), the sender must still be allowed to command this bot (a party removal or a lost binding since admission drops the
+// order), and a bot that may not act this tick drops the line rather than holding it. Every drop is counted (`dropped` in `.tb state`),
+// so a line that never ran is never left reading `accepted`.
 void DeliverChat(Brain* brain)
 {
     if (!brain->bot || !brain->ai)
@@ -119,8 +121,11 @@ void DeliverChat(Brain* brain)
         ObjectGuid senderGuid;
         senderGuid.SetRawValue(line.senderHigh, line.senderLow);
         Player* sender = ObjectAccessor::FindConnectedPlayer(senderGuid);
-        if (!sender || !brain->ai->AllowActivity())
+        if (!sender || !chatin::StillAuthorized(brain->bot, sender) || !brain->ai->AllowActivity())
+        {
+            chatin::Drop(brain->guidLow);
             continue;
+        }
         brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang);
     }
 }

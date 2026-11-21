@@ -1227,6 +1227,10 @@ void BotMgr::GhostRescue(Bot& bot, Player* me)
 
 void BotMgr::Update(uint32 diff)
 {
+    // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's
+    // engine step reads its inbox.
+    TortoiseBots::chatin::DrainArrivals();
+
     std::vector<ObjectGuid> finished;
 
     for (auto& [guid, bot] : _bots)

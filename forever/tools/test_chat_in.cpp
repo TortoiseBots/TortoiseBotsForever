@@ -223,6 +223,86 @@ int main()
         CHECK(box.Dropped() == 30000 - InboxCapacity);
     }
 
+    // 11. A party line in a raid reaches only the sender's own subgroup, exactly as the core broadcasts it; a whisper has no
+    //     subgroup, and a raid line is still refused by kind.
+    {
+        ChatInFacts otherSubGroup = FromMaster(KindPartyLeader, "stay");
+        otherSubGroup.sameSubGroup = false;
+        CHECK(Judge(otherSubGroup).code == Code::OtherSubGroup);
+        CHECK(std::string(CodeName(Judge(otherSubGroup).code)) == "other-subgroup");
+
+        ChatInFacts ownSubGroup = FromMaster(KindPartyLeader, "stay");
+        ownSubGroup.sameSubGroup = true;
+        CHECK(Judge(ownSubGroup).accepted());
+
+        ChatInFacts whisper = FromMaster(KindWhisper, "stay");
+        whisper.sameSubGroup = false;             // a whisper target has no subgroup: the field is not consulted
+        CHECK(Judge(whisper).accepted());
+
+        ChatInFacts raid = FromMaster(0x03, "stay");              // CHAT_MSG_RAID
+        raid.sameSubGroup = true;
+        CHECK(Judge(raid).code == Code::Kind);
+
+        // A stranger in another subgroup is refused for the stronger reason (not-authorized comes first).
+        ChatInFacts stranger = otherSubGroup;
+        stranger.authorized = false;
+        CHECK(Judge(stranger).code == Code::NotAuthorized);
+    }
+
+    // 12. A queued line thrown away on the way to the engine is counted, and the last word says `dropped`: `.tb state` never
+    //     reads `accepted` for a command that never ran.
+    {
+        Inbox box;
+        box.Note(Code::Accepted);
+        CHECK(box.Accepted() == 1);
+        CHECK(box.Dropped() == 0);
+        CHECK(box.Last() == Code::Accepted);
+        box.Drop();
+        CHECK(box.Accepted() == 1);
+        CHECK(box.Dropped() == 1);
+        CHECK(box.HasLast());
+        CHECK(box.Last() == Code::Dropped);
+        CHECK(std::string(CodeName(box.Last())) == "dropped");
+        CHECK(box.Size() == 0);
+    }
+
+    // 13. The ingress between the hook and the world thread: guids and text only, arrival order, at most 64, the 65th drops the
+    //     oldest and counts it, and nothing is judged before the drain.
+    {
+        Ingress ingress;
+        CHECK(ingress.Size() == 0);
+        Arrival out;
+        CHECK(!ingress.Pop(out));
+        for (unsigned i = 1; i <= 64; ++i)
+        {
+            Arrival line;
+            line.party = (i % 2) == 1;
+            line.senderLow = i;
+            line.targetLow = 1000 + i;
+            line.kind = KindWhisper;
+            line.text = "line " + std::to_string(i);
+            CHECK(!ingress.Push(line));
+        }
+        CHECK(ingress.Size() == IngressCapacity);
+        CHECK(ingress.Dropped() == 0);
+        Arrival sixtyFifth;
+        sixtyFifth.text = "line 65";
+        CHECK(ingress.Push(sixtyFifth));
+        CHECK(ingress.Dropped() == 1);
+        CHECK(ingress.Size() == IngressCapacity);
+        CHECK(ingress.Pop(out));
+        CHECK(out.text == "line 2");              // line 1 was the oldest, and it is gone
+        CHECK(out.senderLow == 2);
+        CHECK(out.party == false);
+        CHECK(out.targetLow == 1002);
+        CHECK(out.kind == KindWhisper);
+        std::size_t seen = 1;
+        while (ingress.Pop(out))
+            ++seen;
+        CHECK(seen == IngressCapacity);
+        CHECK(ingress.Size() == 0);
+    }
+
     if (failures)
         return 1;
     std::printf("RESULT: PASS (test_chat_in)\n");

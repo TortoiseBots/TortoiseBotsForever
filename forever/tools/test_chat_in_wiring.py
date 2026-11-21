@@ -8,8 +8,11 @@ Run:
 
 What it proves (each is a bug a green build does not catch):
   * the PlayerScript is registered, overrides BOTH OnChat forms (whisper receiver, party group) and never writes the message;
+  * the hook only copies guids and text into an Arrival: no Player, Group, BotMgr or binding state is read there, and the world
+    thread's DrainArrivals resolves, authorizes and routes (a party line by the sender's own subgroup, as the core broadcasts it);
   * the hook judges through the shared rule for every receiver, and `.tb hear` goes through the same rule (`not-real` the only skip);
-  * the drain sits in engine::Tick before UpdateAI, right after the cast results, and looks the sender up again;
+  * the drain sits in engine::Tick before UpdateAI, right after the cast results, looks the sender up again, revalidates the
+    sender's authority and counts a dropped line;
   * the `chat` strategy is in the reaction kit for every class, and the keys it needs are registered by the generator;
   * every registered action's .cpp is in the build list (SLICE-W1.txt) — a key without its file links nowhere;
   * chat text handling holds no narrow index and no throwing conversion (the S1-R1 rules);
@@ -56,7 +59,11 @@ HELP = read("ai/playerbot/strategy/actions/HelpAction.cpp")
 HELP_H = read("ai/playerbot/strategy/actions/HelpAction.h")
 COMPAT_F = read("forever/src/compat/TbCompat_CH.h")
 COMPAT_T = read("ai/cmangos-compat-ch.h")
+COMPAT_F_UNPORTED = read("forever/src/compat/TbCompat_Unported.h")
+COMPAT_T_UNPORTED = read("ai/cmangos-compat-unported.h")
 WRAPPER_CH = read("ai/playerbot/TbCompatCH.h")
+RTI = read("ai/playerbot/strategy/actions/RtiAction.cpp")
+ITEMVISITORS = read("ai/playerbot/strategy/ItemVisitors.h")
 
 # The trigger/action keys this round registers (the spec's table).
 CH_TRIGGERS = ["follow", "stay", "attack", "tank attack", "flee", "max dps", "stats", "help", "spells", "spell", "los", "rti",
@@ -82,7 +89,8 @@ def context_body(text, kind):
 
 def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, scripts, off, party_state, bot_mgr,
           unported_md, unported_t, docs, pure_h, cmake, slice_ch, slice_w1, root,
-          stats=STATS, listspells=LISTSPELLS, help=HELP, help_h=HELP_H, compat_f=COMPAT_F, compat_t=COMPAT_T, wrapper_ch=WRAPPER_CH):
+          stats=STATS, listspells=LISTSPELLS, help=HELP, help_h=HELP_H, compat_f=COMPAT_F, compat_t=COMPAT_T, wrapper_ch=WRAPPER_CH,
+          rti=RTI, itemvisitors=ITEMVISITORS, compat_f_unported=COMPAT_F_UNPORTED, compat_t_unported=COMPAT_T_UNPORTED):
     code = code_only(hook_cpp)
 
     # ---- the hook: registered, both forms, the message is never written ----
@@ -104,13 +112,57 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
                       "%s.append" % name, "%s.replace" % name):
             if write in m.group(2):
                 raise AssertionError("the hook writes the chat message (%s)" % write)
-    # every receiver of the group form is judged (a bot party line reaches each bot), and the whisper form refuses non-bots early.
-    if "group->GetMembers()" not in party.group(2) or "Consider(" not in party.group(2):
-        raise AssertionError("the party hook must judge every member of the group")
-    if "IsBot(receiver->GetGUID())" not in whisper.group(2) or "Consider(" not in whisper.group(2):
-        raise AssertionError("the whisper hook must judge the receiver when it is a host bot")
+    # the hook only queues guids and the text: resolving a receiver, reading the group or asking BotMgr/bindings would race the
+    # world thread (Player::Whisper is a public script entry) — that work belongs to DrainArrivals.
+    for m in (whisper, party):
+        for forbidden in ("Consider(", "BotMgr", "IsBot(", "RealPlayer", "HasBrain", "Authorized", "GetMembers()", "GetGroup("):
+            if forbidden in m.group(2):
+                raise AssertionError("the hook reads world state off-thread (%s)" % forbidden)
+    if "Queue(false, player->GetGUID(), receiver->GetGUID(), type, lang, text);" not in whisper.group(2):
+        raise AssertionError("the whisper hook must queue one arrival for the receiver's guid")
+    if "Queue(true, player->GetGUID(), group->GetGUID(), type, lang, text);" not in party.group(2):
+        raise AssertionError("the party hook must queue one arrival for the group's guid")
+
+    # ---- the world thread's drain: resolve, route by subgroup, authorize ----
+    if "void DrainArrivals()" not in code:
+        raise AssertionError("TbChatIn.cpp lacks DrainArrivals (the world-thread resolution)")
+    if "Resolve(line);" not in code:
+        raise AssertionError("DrainArrivals must resolve each arrival")
+    if "batch.size() < IngressCapacity" not in code:
+        raise AssertionError("DrainArrivals must be bounded by the ingress capacity")
+    if "ObjectAccessor::FindConnectedPlayer(senderGuid)" not in code:
+        raise AssertionError("Resolve must look the sender up by guid")
+    if "sGroupMgr->GetGroupByGUID(targetGuid)" not in code:
+        raise AssertionError("Resolve must find the party's group by guid")
+    if "group->GetMembers()" not in code or "Consider(member, sender, line.kind, line.lang, line.text, false, sameSubGroup);" not in code:
+        raise AssertionError("Resolve must judge every bot of the group, with its subgroup verdict")
+    if "group->SameSubGroup(senderGuid, member->GetGUID())" not in code:
+        raise AssertionError("the party line must be routed by the sender's own subgroup, as the core broadcasts it")
+    if "TortoiseBots::chatin::DrainArrivals();" not in bot_mgr:
+        raise AssertionError("BotMgr::Update must drain the arrivals on the world thread")
+    update = bot_mgr.split("void BotMgr::Update(uint32 diff)", 1)
+    if len(update) != 2:
+        raise AssertionError("TbBotMgr.cpp lost BotMgr::Update")
+    update_body = update[1].split("\nvoid ", 1)[0]
+    if "TortoiseBots::chatin::DrainArrivals();" not in update_body:
+        raise AssertionError("the arrival drain must be in BotMgr::Update")
+    if update_body.index("TortoiseBots::chatin::DrainArrivals();") > update_body.index("for (auto& [guid, bot] : _bots)"):
+        raise AssertionError("the arrival drain must run before the bots' engine steps")
+    # the subgroup rule itself, in the pure decision, after the ownership rule
+    if "if (facts.kind != KindWhisper && !facts.sameSubGroup)" not in pure_h:
+        raise AssertionError("Judge must refuse a party line from another subgroup")
+    if pure_h.index("if (!facts.authorized)") > pure_h.index("if (facts.kind != KindWhisper && !facts.sameSubGroup)"):
+        raise AssertionError("a stranger must be refused as not-authorized before the subgroup rule")
+    if 'case Code::OtherSubGroup: return "other-subgroup";' not in pure_h:
+        raise AssertionError("the subgroup refusal must be named other-subgroup")
 
     # ---- the one rule: the pure header, called from the hook and from `.tb hear` ----
+    if "void DrainArrivals();" not in hook_h:
+        raise AssertionError("TbChatIn.h lacks DrainArrivals")
+    if "void Drop(std::uint32_t botKey);" not in hook_h:
+        raise AssertionError("TbChatIn.h lacks Drop (the drain's drop counter)")
+    if "bool StillAuthorized(Player* bot, Player* sender);" not in hook_h:
+        raise AssertionError("TbChatIn.h lacks StillAuthorized (the delivery-time authority check)")
     if "verdict = Judge(facts);" not in code:
         raise AssertionError("TbChatIn.cpp must decide with Judge(facts)")
     if "Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text)" not in code:
@@ -145,6 +197,10 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
         raise AssertionError("the drain must look the sender up again by guid")
     if "AllowActivity()" not in brain:
         raise AssertionError("the drain must drop a line when the bot may not act")
+    if "chatin::Drop(brain->guidLow);" not in brain:
+        raise AssertionError("a line dropped at the drain must be counted")
+    if "chatin::StillAuthorized(brain->bot, sender)" not in brain:
+        raise AssertionError("the drain must revalidate the sender's authority before the command runs")
     if "brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang);" not in brain:
         raise AssertionError("the drain must hand the line to PlayerbotAI::HandleCommand")
     if "chatin::InboxCapacity" not in brain:
@@ -216,6 +272,29 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
         if helper + " (" not in wrapper_ch and helper + "(" not in code_only(compat_f):
             raise AssertionError("the wrapper loses " + helper)
 
+    # ---- the ownership comment: a raid is one group, so a real raid member may whisper any bot in it ----
+    if "Not a raid member who is not in the group" in hook_cpp:
+        raise AssertionError("the ownership comment still claims a raid stranger is refused")
+    if "any real member of the bot's raid" not in hook_cpp:
+        raise AssertionError("the ownership comment must say a real raid member may whisper any bot in the raid")
+
+    # ---- the mark: the legacy tree calls getObjectGuid() (the F shim maps it), not the ForeverCore spelling ----
+    if "SetTargetIconCompat(group, index, target->getObjectGuid(), bot->getObjectGuid());" not in code_only(rti):
+        raise AssertionError("RtiAction must pass both guids through getObjectGuid()")
+    if "bot->GetGUID()" in code_only(rti):
+        raise AssertionError("RtiAction still names the ForeverCore-only GetGUID()")
+
+    # ---- the slot filter: the hint is the caller's slot (ListSpells), and the first-slot form is the S9 helper (ItemVisitors) ----
+    for name, src in (("TbCompat_Unported.h", compat_f_unported), ("ai/cmangos-compat-unported.h", compat_t_unported)):
+        if "ItemProtoFitsSlotCompat(" not in code_only(src):
+            raise AssertionError(name + " lacks ItemProtoFitsSlotCompat")
+    if "bot->FindEquipSlot(proto, slot, true) == slot" not in code_only(compat_t_unported):
+        raise AssertionError("the Turtle slot helper must pass the caller's slot as the hint")
+    if "slot == EquipSlotOfProtoCompat(bot, proto)" not in code_only(itemvisitors):
+        raise AssertionError("ItemVisitors must compare its slot with the first eligible slot")
+    if "ItemProtoFitsSlotCompat(" in code_only(itemvisitors):
+        raise AssertionError("ItemVisitors must not use the slot-hint helper for its first-slot listing")
+
     # ---- chat text handling: the S1-R1 parser rules ----
     for name, src in (("TbChatIn.cpp", hook_cpp), ("TbChatCmd.cpp", cmd_cpp), ("TbChatInPure.h", pure_h), ("TbChatCmd.h", cmd_h)):
         body = code_only(src)
@@ -243,6 +322,16 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
     # the inbox drops the OLDEST and counts it
     if "head_ = (head_ + 1) % InboxCapacity;" not in pure_h or "++dropped_;" not in pure_h:
         raise AssertionError("the full inbox must drop and count the oldest line")
+    # a line thrown away at the drain is counted and said so: never `accepted` for a command that never ran
+    if "void Drop()" not in pure_h or "last_ = Code::Dropped;" not in pure_h:
+        raise AssertionError("Inbox::Drop must count the line and set the last word to dropped")
+    if 'case Code::Dropped: return "dropped";' not in pure_h:
+        raise AssertionError("the drain drop must be named dropped")
+    # the ingress holds only immutable values and its own bound
+    if "constexpr std::size_t IngressCapacity = 64;" not in pure_h:
+        raise AssertionError("the ingress bound must live in one place (IngressCapacity)")
+    if "struct Arrival" not in pure_h or "class Ingress" not in pure_h:
+        raise AssertionError("the pure header must hold the hook's Arrival and its Ingress ring")
 
     # ---- state, cleanup, rows, docs ----
     if "chatin::AppendState(rec, guid);" not in party_state:
@@ -284,7 +373,8 @@ class ChatInWiring(unittest.TestCase):
     def test_mutations_fail(self):
         base = (HOOK_CPP, HOOK_H, CMD_CPP, CMD_H, BRAIN, FACTORY, CONTEXT, GENERATOR, SCRIPTS, OFF, PARTYSTATE, BOTMGR,
                 UNPORTED_MD, UNPORTED_T, DOCS, PURE_H, CMAKE, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT,
-                STATS, LISTSPELLS, HELP, HELP_H, COMPAT_F, COMPAT_T, WRAPPER_CH)
+                STATS, LISTSPELLS, HELP, HELP_H, COMPAT_F, COMPAT_T, WRAPPER_CH, RTI, ITEMVISITORS, COMPAT_F_UNPORTED,
+                COMPAT_T_UNPORTED)
         mutations = [
             # the hook unregistered: nothing listens again
             (8, SCRIPTS.replace("TortoiseBots::chatin::AddScripts();", "")),
@@ -292,8 +382,26 @@ class ChatInWiring(unittest.TestCase):
             (0, HOOK_CPP.replace("void OnChat(Player* player, uint32 type, uint32 lang, std::string& text, Player* receiver) override",
                                  "void OnWhisper(Player* player, uint32 type, uint32 lang, std::string& text, Player* receiver)")),
             # the hook editing the message
-            (0, HOOK_CPP.replace("Consider(receiver, player, type, lang, text, false);",
-                                 "text.erase(0, 1);\n        Consider(receiver, player, type, lang, text, false);")),
+            (0, HOOK_CPP.replace("Queue(false, player->GetGUID(), receiver->GetGUID(), type, lang, text);",
+                                 "text.erase(0, 1);\n        Queue(false, player->GetGUID(), receiver->GetGUID(), type, lang, text);")),
+            # the hook resolving a receiver itself again (world state off-thread)
+            (0, HOOK_CPP.replace("Queue(false, player->GetGUID(), receiver->GetGUID(), type, lang, text);",
+                                 "Consider(receiver, player, type, lang, text, false);")),
+            # the subgroup rule gone: a raid member's /p commands the whole raid again
+            (0, HOOK_CPP.replace("group->SameSubGroup(senderGuid, member->GetGUID())", "true")),
+            # the ownership comment back to the false claim
+            (0, HOOK_CPP.replace("A raid is one Group, so any real member of the bot's raid may whisper it",
+                                 "Not a raid member who is not in the group")),
+            # the arrivals never drained (nothing is ever judged)
+            (11, BOTMGR.replace("    TortoiseBots::chatin::DrainArrivals();\n", "")),
+            # DrainArrivals undeclared
+            (1, HOOK_H.replace("void DrainArrivals();", "void DrainArrivalsX();")),
+            # the subgroup rule removed from the decision
+            (15, PURE_H.replace("if (facts.kind != KindWhisper && !facts.sameSubGroup)", "if (false)")),
+            # a drain drop back to an uncounted silent continue
+            (4, BRAIN.replace("            chatin::Drop(brain->guidLow);\n", "")),
+            # the sender's authority not revalidated at delivery
+            (4, BRAIN.replace("!chatin::StillAuthorized(brain->bot, sender) || ", "")),
             # the drain after UpdateAI
             (4, BRAIN.replace("        DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step\n", "")
                     .replace("        brain->ai->UpdateAI(diff);", "        brain->ai->UpdateAI(diff);\n        DeliverChat(brain);")),
@@ -322,15 +430,28 @@ class ChatInWiring(unittest.TestCase):
             # the census list trimmed
             (17, read("forever/SLICE-CH.txt").replace("forever/src/host/chat/TbChatIn.cpp\n", "")),
             # a 1.12 update field back in StatsAction
-            (19, STATS.replace("uint32 curXP = PlayerXPCompat(bot);", "uint32 curXP = bot->GetUInt32Value(PLAYER_XP);")),
+            (20, STATS.replace("uint32 curXP = PlayerXPCompat(bot);", "uint32 curXP = bot->GetUInt32Value(PLAYER_XP);")),
             # the repair estimate back inside StatsAction (the core's stores have other fields)
-            (19, STATS.replace("return ItemRepairCostCompat(item);", "return item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);")),
+            (20, STATS.replace("return ItemRepairCostCompat(item);", "return item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);")),
             # a 1.12 skill line field back
-            (20, LISTSPELLS.replace("SkillLineAbilitySkillCompat(skillLine) != skill", "skillLine->skillId != skill")),
+            (21, LISTSPELLS.replace("SkillLineAbilitySkillCompat(skillLine) != skill", "skillLine->skillId != skill")),
             # the full chat context back in HelpAction
-            (21, HELP.replace('#include "playerbot/TbCompatCH.h"', '#include "ChatActionContext.h"')),
+            (22, HELP.replace('#include "playerbot/TbCompatCH.h"', '#include "ChatActionContext.h"')),
             # the compat helper gone from the Turtle side
-            (24, COMPAT_T.replace("inline uint32 RestXPCompat(Player const* player)", "inline uint32 RestXPCompatX(Player const* player)")),
+            (25, COMPAT_T.replace("inline uint32 RestXPCompat(Player const* player)", "inline uint32 RestXPCompatX(Player const* player)")),
+            # the mark back to the ForeverCore spelling (the Turtle tree has no GetGUID())
+            (27, RTI.replace("bot->getObjectGuid());", "bot->GetGUID());")),
+            # the listing back to the slot-hint helper (a ring's first slot answers for its second one)
+            (28, ITEMVISITORS.replace("slot == EquipSlotOfProtoCompat(bot, proto)",
+                                      "ItemProtoFitsSlotCompat(bot, proto, slot)")),
+            # the slot hint dropped again: the first eligible slot answers for every slot
+            (30, COMPAT_T_UNPORTED.replace("return bot->FindEquipSlot(proto, slot, true) == slot;",
+                                           "return bot->FindEquipSlot(proto, NULL_SLOT, true) == slot;")),
+            # the first-slot helper gone from the Forever side (ItemVisitors would not compile there)
+            (29, COMPAT_F_UNPORTED.replace("ItemProtoFitsSlotCompat(Player* /*bot*/, ItemPrototype const* /*proto*/, uint32 /*slot*/)",
+                                           "ItemProtoFitsSlotCompatX(Player* /*bot*/, ItemPrototype const* /*proto*/, uint32 /*slot*/)")),
+            # the drain drop uncounted in the state block
+            (15, PURE_H.replace("last_ = Code::Dropped;", "last_ = Code::Accepted;")),
         ]
         for i, (slot, mutation) in enumerate(mutations):
             args = list(base)
