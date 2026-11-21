@@ -20,12 +20,18 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
   accept, which left the bots waiting after the human entered with nothing to move them.
 - **Accept** (`PlayerScript::OnBattlegroundInvite`): after a rolled 2-8 s, through the typed `CMSG_BATTLEFIELD_PORT` packet and
   `HandleBattleFieldPortOpcode`; the D4 refusals that still matter at that moment are re-checked, the caps too (they count every bot
-  the module holds). A dead or fighting bot still accepts (the core revives a dead accepter and combat does not block entry). Bound
-  bots accept only the invite of their human's group join, and only when that human is inside the instance or invited to it.
+  the module holds). A dead or fighting bot still accepts (the core revives a dead accepter and combat does not block entry). A bound
+  bot accepts only after its human has **entered** the instance (`Battleground::GetPlayers()`, not merely been invited); if the
+  human never gets in, the invitation is declined one margin before the core's 90 s invite window ends (`INVITE_ACCEPT_WAIT_TIME`). A free bot enters only an instance
+  a human is in or still invited to; with no human at all it waits a short 5 s bound (the accept-to-world-port-ack second), then
+  gives the slot back.
 - **Queue cleanup**: a bot *the module queued* that got a master or a run leaves with the core's own
   `BattlegroundQueue::RemovePlayer` + `RemoveBattlegroundQueueId` pair, which also schedules the bucket's update. A module bot whose
   bucket lost its human leaves after a 10 s grace (`why=no-human`), and any queue entry older than 9 min is dropped
-  (`why=queue-timeout`), so a pool session never waits in a queue forever.
+  (`why=queue-timeout`), so a pool session never waits in a queue forever. A bound bot a human's group queued follows that human:
+  when the human cancels his queue, logs out or unbinds it, the bot leaves the queue at once (`why=master-gone`); the core's own
+  leave of bound bots runs only on the human's `CMSG_BATTLEFIELD_LEAVE` inside a match, so without this the bot would stay queued
+  with no human and no end. Only a *running match* holds a bound bot's logout (`TbBotMgr`); a queue entry never does.
 - **Leave**: a free bot leaves `STATUS_WAIT_LEAVE` after a rolled 10-30 s (`LeaveBattleground()`) and an unfinished match only at
   `Bg.MaxMinutes` (`LeaveBattleground(true, true)`, no Deserter, D5). A bound bot leaves with its human (the core does that), or after
   60 s in an instance its human never reached (`why=master-gone`, no Deserter). The pool scheduler holds a bot's session only while it
@@ -44,28 +50,32 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
 `ai/playerbot/policy/bg/`:
 
 - `BgIds.h` — the maps (489/529), list ids (2/3), GO entries, world states; `forever/tools/test_bg1_wiring.py` greps the pinned core.
-- `BgQueuePolicy.h` — D4 eligibility in the spec's order, D5's queue cleanup, and the bucket rules the host reads every pass:
-  `BgSideNeed` (queued and invited count), `BgVetoCreate` (the creation veto), `BgAcceptEligible` (the refusals that still matter at
-  accept), `BgCapsOver`, `BgQueuedDrop` (orphan grace and hard timeout) and `kBgDeficitMs`.
-- `BgJoinLeavePolicy.h` — the accept and leave rolls, and `BgMasterLeave` with `kBoundMasterGraceMs`.
+- `BgQueuePolicy.h` — D4 eligibility in the spec's order, D5's queue cleanup and follow rule, and the bucket rules the host reads
+  every pass: `BgSideNeed` (queued and invited count), `BgVetoCreate` (the creation veto), `BgAcceptEligible` (the refusals that
+  still matter at accept), `BgCapsOver` (caps are inclusive), `BgCapsOfTracks` (D9: every held bot counts, each match once, and a
+  human's own bucket is not held against him), `BgBoundQueueHeld`, `BgQueuedDrop` (orphan grace and hard timeout) and
+  `kBgDeficitMs`.
+- `BgJoinLeavePolicy.h` — the accept and leave rolls, `BgFreeInviteAnswer` / `BgBoundInviteAnswer` (free bot: short bound for the
+  human's entry; bound bot: only after the human entered, declined at the core's deadline), `BgInviteDeadlinePassed` and
+  `BgMasterLeave` with `kBoundMasterGraceMs`.
 - `BgLimits.h` — the only float constants.
 
 ## Tests
 
 ```
-g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_queue_policy.cpp       # 48 checks
-g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 41 checks: need/veto/drop/accept/caps
-g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_join_leave_policy.cpp  # 8221 checks: rolls, MaxMinutes, master grace
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_queue_policy.cpp       # 53 checks
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 53 checks: need/veto/drop/accept/caps
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_join_leave_policy.cpp  # 8240 checks: rolls, invites, MaxMinutes, master grace
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_schedule_policy.cpp  # the BG hold and the stop skip
 g++ -std=c++17 -O1 -Wall -Wextra tools/test_human_bg_demand_policy.cpp              # the min-5 case (reuses the shared policy)
-python3 -m unittest forever.tools.test_bg1_wiring                                   # the wiring pins (23 checks)
-BG_MUTATE=1 python3 -m unittest forever.tools.test_bg1_wiring                       # each pin fails on its own mutation
+python3 -m unittest forever.tools.test_bg1_wiring                                   # the wiring pins (26 checks)
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg1_wiring                       # each pin fails on its own mutation (29)
 python3 forever/tools/slice_gen_context.py --check                                  # clean
 ```
 
-The pure cases are the ones that can fail before their code exists; the host paths (demand bracket, caps snapshot, orphan drop, veto
-wiring, bound-master leave, map off reason) are pinned on the source text, and `BG_MUTATE=1` reverts each guarantee in turn and
-requires the suite to fail (23 checks, 23 mutations). The `test_human_bg_demand_policy.cpp` case exercises the shared
+The pure cases are the ones that can fail before their code exists; the host paths (demand bracket, caps snapshot and own bucket,
+orphan drop and bound follow, veto wiring, bound-master enter and leave, free-bot port grace, map off reason) are pinned on the
+source text, and `BG_MUTATE=1` reverts each guarantee in turn and requires the suite to fail (26 checks, 29 mutations). The `test_human_bg_demand_policy.cpp` case exercises the shared
 `HumanBgDemandPolicy.h` that BG1 reuses rather than new code.
 
 Gates: module ON and OFF (`-DTORTOISEBOTS_SLICE1=ON|OFF`), the full `worldserver` link, and `tbf-premerge`. The audit note

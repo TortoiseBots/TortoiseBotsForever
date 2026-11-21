@@ -30,8 +30,8 @@ int main()
         std::uint32_t const ms = bg::BgAcceptDelayMs(i * 1048573u);
         CHECK(ms >= 2000 && ms <= 8000);
     }
-    // The spec's 2-8 s, not the core's 60 s invite window: no accepted invite can expire unused.
-    CHECK(bg::kAcceptMaxMs < 60000);
+    // The spec's 2-8 s, not the core's 90 s invite window: no accepted invite can expire unused.
+    CHECK(bg::kAcceptMaxMs < bg::kInviteWindowMs);
 
     // WAIT_LEAVE gives 10-30 s.
     CHECK(bg::BgMatchOverLeaveDelayMs(0) == bg::kMatchOverLeaveMinMs);
@@ -48,6 +48,33 @@ int main()
     // An invitation: accept when still eligible, decline when a run (or a master) took the bot meanwhile.
     CHECK(bg::BgInviteAnswer(true) == bg::BgPortAction::Accept);
     CHECK(bg::BgInviteAnswer(false) == bg::BgPortAction::Decline);
+
+    // A bound bot accepts only after its human has ENTERED the instance: an invitation (or a human still porting) is not enough,
+    // and the invitation is declined at the end of the core's window if the human never gets in.
+    CHECK(bg::BgBoundInviteAnswer(true, false, true, false) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgBoundInviteAnswer(true, false, false, false) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgBoundInviteAnswer(true, true, false, false) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgBoundInviteAnswer(true, true, true, false) == bg::BgInviteReply::Accept);
+    CHECK(bg::BgBoundInviteAnswer(true, false, true, true) == bg::BgInviteReply::Decline);
+    CHECK(bg::BgBoundInviteAnswer(false, false, true, false) == bg::BgInviteReply::Decline);
+    CHECK(bg::BgBoundInviteAnswer(false, true, false, false) == bg::BgInviteReply::Wait);
+
+    // A free bot does not decline in the second before its human appears (N2): with no human inside or invited it waits out a
+    // short bound, then gives the slot back rather than take a place in a match whose only players would be bots.
+    CHECK(bg::BgFreeInviteAnswer(true, true, true, 0) == bg::BgInviteReply::Accept);
+    CHECK(bg::BgFreeInviteAnswer(true, true, false, 0) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgFreeInviteAnswer(true, false, true, 0) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgFreeInviteAnswer(true, false, true, bg::kHumanEntryGraceMs - 1) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgFreeInviteAnswer(true, false, true, bg::kHumanEntryGraceMs) == bg::BgInviteReply::Decline);
+    CHECK(bg::BgFreeInviteAnswer(true, false, false, bg::kHumanEntryGraceMs) == bg::BgInviteReply::Wait);
+    CHECK(bg::BgFreeInviteAnswer(false, true, true, 0) == bg::BgInviteReply::Decline);
+
+    // The core's invite window is 90 s (INVITE_ACCEPT_WAIT_TIME), and the module answers one margin before the core's own removal.
+    CHECK(bg::kInviteWindowMs == 90000);
+    CHECK(bg::kHumanEntryGraceMs < bg::kInviteWindowMs);
+    CHECK(!bg::BgInviteDeadlinePassed(0, 0));                       // no deadline: never
+    CHECK(!bg::BgInviteDeadlinePassed(88999, 90000));
+    CHECK(bg::BgInviteDeadlinePassed(89000, 90000));
 
     // D5: a free bot is never told to leave a running match by itself, however long its lease ran or a stop has waited.
     std::uint32_t const maxStay = bg::kMaxStayDefaultMinutes * 60u * 1000u;

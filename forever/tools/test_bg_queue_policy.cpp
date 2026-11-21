@@ -96,6 +96,14 @@ int main()
     deadQueue.alive = false;
     CHECK(!bg::BgMustLeaveQueue(deadQueue));
 
+    // D5: a bound bot's queue entry follows its human: it stays only while that human is connected and still holds the same
+    // queue, or has entered a match. A cancel, a logout or an ungroup must take the bot out with him.
+    CHECK(bg::BgBoundQueueHeld(true, true, true, false));
+    CHECK(bg::BgBoundQueueHeld(true, true, false, true));
+    CHECK(!bg::BgBoundQueueHeld(true, false, true, false));   // the human logged out
+    CHECK(!bg::BgBoundQueueHeld(true, true, false, false));   // the human left or cancelled the queue
+    CHECK(!bg::BgBoundQueueHeld(false, true, true, true));    // no human to follow at all
+
     // Every name is a stable token (the event's `why=`), never empty.
     for (int i = 0; i <= int(bg::BgRefusal::MaxBots); ++i)
         CHECK(bg::BgRefusalName(bg::BgRefusal(i))[0] != '\0');

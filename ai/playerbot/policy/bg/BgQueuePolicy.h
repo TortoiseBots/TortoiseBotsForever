@@ -14,6 +14,9 @@
 // (BgAcceptEligible), and when a module-queued bot gives up its queue entry (BgQueuedDrop).
 
 #include <cstdint>
+#include <set>
+#include <utility>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -65,7 +68,62 @@ struct BgQueueCaps
     std::uint32_t maxInstances = 2;
     std::uint32_t botsInBattlegrounds = 0;
     std::uint32_t maxBots = 50;
+    // The candidate's own (list, bracket) is one of the counted matches or buckets. A human's own bucket is not held against
+    // that human: he must not be stopped half-filled by the instance cap his own queue already occupies.
+    bool ownBucketCounted = false;
 };
+
+// One bot the module holds in a queue or a match, as the caps see it. A queued bot has no instance yet (0): it reserves its
+// (list, bracket). An invited or inside bot names the instance it went to, so every state of one match counts once.
+enum class BgTrackState : std::uint8_t
+{
+    Queued = 0,
+    Invited = 1,
+    Inside = 2,
+};
+
+struct BgTrackFact
+{
+    std::uint32_t listId = 0;
+    std::uint32_t bracket = 0;
+    std::uint32_t instance = 0;
+    BgTrackState state = BgTrackState::Queued;
+};
+
+// D9: every bot the module holds (queued, invited, inside) counts, and every match counts once: the instances that hold bots,
+// plus the buckets still only queued that no instance of that bracket already covers. Reading `InBattleground()` alone let one
+// pass queue a match's worth of bots while both caps read 0 used; counting the invited bots' bucket as well as their instance
+// made one match two. `candidateList`/`candidateBracket` say which bucket the bot being judged would join.
+inline BgQueueCaps BgCapsOfTracks(std::vector<BgTrackFact> const& tracks, std::uint32_t maxInstances, std::uint32_t maxBots,
+                                  std::uint32_t candidateList = 0, std::uint32_t candidateBracket = 0)
+{
+    BgQueueCaps caps;
+    caps.maxInstances = maxInstances;
+    caps.maxBots = maxBots;
+    caps.botsInBattlegrounds = std::uint32_t(tracks.size());
+    std::set<std::pair<std::uint32_t, std::uint32_t>> instances;         // listId, instance id
+    std::set<std::pair<std::uint32_t, std::uint32_t>> instanceBuckets;   // the (listId, bracket) an instance belongs to
+    std::set<std::pair<std::uint32_t, std::uint32_t>> buckets;           // a (listId, bracket) only queued so far
+    for (BgTrackFact const& track : tracks)
+    {
+        std::pair<std::uint32_t, std::uint32_t> const bucket(track.listId, track.bracket);
+        if (track.state == BgTrackState::Queued || !track.instance)
+        {
+            buckets.insert(bucket);
+            continue;
+        }
+        instances.emplace(track.listId, track.instance);
+        instanceBuckets.insert(bucket);
+    }
+    std::uint32_t reserved = std::uint32_t(instances.size());
+    for (auto const& bucket : buckets)
+        if (!instanceBuckets.count(bucket))
+            ++reserved;
+    caps.instancesWithBots = reserved;
+    std::pair<std::uint32_t, std::uint32_t> const own(candidateList, candidateBracket);
+    caps.ownBucketCounted = instanceBuckets.count(own) != 0 || buckets.count(own) != 0;
+    return caps;
+}
 
 struct BgQueueFacts
 {
@@ -105,7 +163,8 @@ inline BgRefusal BgQueueRefusalOf(BgQueueFacts const& facts)
         return BgRefusal::OutOfBracket;
     if (facts.inCombat)
         return BgRefusal::InCombat;
-    if (facts.caps.instancesWithBots >= facts.caps.maxInstances)
+    // A candidate joining a bucket the module already counts (its human's own match) adds no instance: only Bg.MaxBots decides.
+    if (!facts.caps.ownBucketCounted && facts.caps.instancesWithBots >= facts.caps.maxInstances)
         return BgRefusal::MaxInstances;
     if (facts.caps.botsInBattlegrounds >= facts.caps.maxBots)
         return BgRefusal::MaxBots;
@@ -115,6 +174,14 @@ inline BgRefusal BgQueueRefusalOf(BgQueueFacts const& facts)
 inline bool BgQueueEligible(BgQueueFacts const& facts)
 {
     return BgQueueRefusalOf(facts) == BgRefusal::None;
+}
+
+// D5: a bound bot's queue entry follows its human. It stays only while that human is still connected and still holds the same
+// queue (or has entered a match); a human who leaves the queue, cancels, logs out or ungroups leaves nothing for the core to
+// take the bot out with, so the bot must leave by itself. `hasHuman` is false for a track with no human to follow.
+inline bool BgBoundQueueHeld(bool hasHuman, bool humanConnected, bool humanInQueue, bool humanInBattleground)
+{
+    return hasHuman && humanConnected && (humanInQueue || humanInBattleground);
 }
 
 // D5: a bot that became ineligible while it waited (it got a master, or a run took it) leaves the queue at the next check.
