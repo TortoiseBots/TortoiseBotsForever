@@ -290,19 +290,14 @@ ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp
 ai/playerbot/strategy/actions/DropQuestAction.cpp
 ai/playerbot/strategy/actions/ShareQuestAction.cpp
 ai/playerbot/strategy/actions/QuestRewardActions.cpp
-# S3 (throws, falls and forced speed): the host watcher, the fall compat, the engine hook, the command/state rows and the one legacy
-# header this round touches (headers are listed for the record; the census measures .cpp files, and none of the round's own files is
-# a legacy source).
-forever/src/host/TbThrown.cpp
+# S3 (throws, falls and forced speed): the list is W1's, because this round changes no legacy source: its only files
+# outside forever/ are headers (PlayerbotAI.h, UnportedFeatures.h) and headers are not census or build units. The round's own
+# files are listed below for the record.
 forever/src/host/TbThrown.h
 forever/src/host/TbThrownPure.h
 forever/src/compat/TbCompat_KB.h
 forever/src/compat/TbCompat_Unported.h
-forever/src/host/TbEngineBrain.cpp
 forever/src/host/TbEngineBrain.h
-forever/src/TbBotMgr.cpp
 forever/src/TbBotMgr.h
-forever/src/TbScripts.cpp
-forever/src/host/TbPartyState.cpp
 ai/playerbot/PlayerbotAI.h
 ai/playerbot/UnportedFeatures.h
