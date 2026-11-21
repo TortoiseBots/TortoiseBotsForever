@@ -25,6 +25,7 @@
 #include "host/TbH3.h"
 #include "host/TbOrdersApi.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/run/TbRun.h"
 #include "host/cmd/TbPlacePure.h"
 
 #include "GameTime.h"
@@ -32,6 +33,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "PathGenerator.h"
 #include "Player.h"
@@ -48,6 +50,8 @@ namespace place
 {
 namespace
 {
+using h3::Rec;      // the reply record builder (TbH3.h): every line here is a `cmd` record
+
 // How often a bot that lost its slot outside combat is walked back, at the most. The engine's own stay walk handles the small drift; this is the net
 // under the cases it gives up in (`return to stay position` drops a stay point past reactDistance; a knockback lands a bot on another ledge).
 constexpr uint32 kWalkBackEveryMs = 5000;
@@ -67,6 +71,7 @@ struct Row
     uint32 map = 0;
     uint32 instance = 0;
     int slot = 0;
+    uint32 seq = 0;         // the `come` order that put the bot on the slot (a newer order that left it off stay releases the row)
     Rank rank = Rank::Melee;
     uint32 walkMs = 0;      // when the walk back was last queued for this row
 };
@@ -185,12 +190,18 @@ bool Reachable(Player* bot, float x, float y, float z)
     return std::sqrt(ex * ex + ey * ey + ez * ez) <= kPathReachYd;
 }
 
-std::string JoinWords(h3::Words const& args, size_t from = 0)
+// A bot a dungeon run drives: the run's leader or one of the members it bound. `.tb run` owns their movement, so a place hold never walks them (its `come`
+// would read as an outside order and pause the run).
+bool InRun(Player* bot)
 {
-    std::string text;
-    for (size_t i = from; i < args.w.size(); ++i)
-        text += (text.empty() ? "" : " ") + args.w[i];
-    return text;
+    for (run::RunRec* rec : run::All())
+    {
+        if (!rec || rec->stopped || rec->run.state == DungeonRun::State::Done)
+            continue;
+        if (rec->leader == bot->GetGUID() || rec->bound.count(bot->GetGUID()) != 0)
+            return true;
+    }
+    return false;
 }
 
 // The commander's binding: every bot it commands, the binding's lead first.
@@ -474,6 +485,7 @@ uint32 PlaceRows(h3::Reply& reply, Player* commander, std::string const& verb, P
         row.map = anchor.map;
         row.instance = anchor.instance;
         row.slot = int(i);
+        row.seq = seq;
         row.rank = picked.info[i].rank;
         row.walkMs = now;
         rows.push_back(row);
@@ -957,6 +969,15 @@ void NoteOrdered(ObjectGuid commander, std::string const& verb)
 
 void Update()
 {
+    // The world tick (OnBeforeMapsUpdate) runs many times a second; the ping deadline and the walk back only need one pass a second, and a hold on
+    // five bots would otherwise mean five player lookups every world update.
+    static constexpr int64 kUpdateMs = 1000;
+    static int64 nextMs = 0;
+    int64 const wallMs = int64(NowMs());
+    if (nextMs != 0 && wallMs < nextMs)
+        return;
+    nextMs = wallMs + kUpdateMs;
+
     uint32 const now = NowMs();
     // The cursor waits: a ping never came.
     for (auto it = Pendings().begin(); it != Pendings().end();)
@@ -988,6 +1009,20 @@ void Update()
                 h3::CommanderGuid(bot->GetGUID()) == it->second.commander &&
                 bot->GetMapId() == row->map && bot->GetInstanceId() == row->instance;
             if (!keep)
+            {
+                row = rows.erase(row);
+                continue;
+            }
+            if (InRun(bot))
+            {
+                row = rows.erase(row);      // a run drives this bot: its hold is over
+                continue;
+            }
+            // A newer order that left the bot off its stay (`.tb order ... follow`, a chat shortcut, `.tb action free`) releases the slot: the bot answers
+            // to something else now, and walking it back would fight that order.
+            h3::OrderStatus const last = h3::LastOrder(bot->GetGUID());
+            PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+            if (last.seq > row->seq && ai && !ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
             {
                 row = rows.erase(row);
                 continue;

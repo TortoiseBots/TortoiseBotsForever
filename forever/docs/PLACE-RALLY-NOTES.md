@@ -32,9 +32,9 @@ what decides what, why, and what has to be checked live.
    ring therefore never crosses the target, and past 35 yd the shape is **refused** (`too-far`, `Layout::tooFar`) rather than shrunk onto the target. The
    ceiling is `kMaxRadiusYd = 35`, also applied per slot for the row shapes.
 3. **Anchors.** `here`: the whole shape stands along the player's facing, with its nearest slot `kHereClearYd = 2` yd out — so no bot is ever on the
-   player's own spot, and the offset uses the layout's own extent so every shape obeys it. `target`: rings are centred on the target; the row shapes start
-   `targetHalf + gap` clear of it on the player's side (never inside), and the formation faces back towards the player (tanks between the target and the
-   group). `cursor`: centred on the player's ping, facing away from the player; the ping is only read.
+   player's own spot, and the offset uses the layout's own extent so every shape obeys it. `target`: a ring is centred on the target with slot 0 on the
+   player's side (the tank between the player and the target, the group wrapping round it); the row shapes stand between the player and the target with the
+   tank row `targetHalf + gap` clear of it (nearest the target) and the rest behind it. No slot is ever inside the target. `cursor`: centred on the player's ping, facing away from the player; the ping is only read.
 4. **The cursor wait does not block the world thread.** The command answers `status=waiting` + `pending=yes` at once and parks the request; the server's
    packet hook completes it on the commander's `CMSG_MINIMAP_PING` (the same opcode, read with `MinimapPingClient::Read`'s layout: an optional flags
    byte with bit 7 = a party index after the floats, plus the vanilla 8-byte two-float body) and the 1 Hz tick expires it after `kCursorWaitSeconds = 30`
@@ -44,10 +44,12 @@ what decides what, why, and what has to be checked live.
    so the order also drops the bot's target). Every bot's slot is judged first: same map and instance as the commander, alive, valid coordinates, a floor
    from `GetHeightCompat` (25 yd search) and a real path from the same `PathGenerator` the move judge reads (`PathCalculateCompat`/`PathActualEndCompat`,
    at least two points, the end within 3 yd). A slot that fails any of them is skipped with its code and that bot is not queued at all.
-6. **Holding the slot.** The slot *is* the bot's stay position, so the engine's own `return to stay position` walk brings a bot back after a fight (it is
+6. **Holding the slot, and runs.** The slot *is* the bot's stay position, so the engine's own `return to stay position` walk brings a bot back after a fight (it is
    in the stay strategy's combat triggers too). `place::Update()` adds the net under the cases that walk gives up in: outside combat, more than 3 yd
    (`kSlotToleranceYd`) from the slot, not casting, not moving, at most a fresh `come` every 5 s. A bot that leaves the map/instance, dies, is unbound or
-   logs out drops out of the hold. `follow` and `place follow` release the hold; `attack`/`pull`/`pullback` do not (the placed bots must keep their slots
+   logs out drops out of the hold, and so does a bot a dungeon run drives (the run owns its movement; a walk-back `come` would read as an outside order and
+   pause the run) or one a newer order of someone else left off its stay. A place command typed while a run goes on still moves the bots — the run pauses
+   itself with `outside-order`, exactly as for a hand-typed `.tb cmd` order. `follow` and `place follow` release the hold; `attack`/`pull`/`pullback` do not (the placed bots must keep their slots
    through every fight).
 7. **Fall back.** The rally point is memory per commander (`rally here`: the player's position, map, instance). `fallback` uses it while the player is on the
    same map and instance, else the player's position; the reply says which (`from=memory|commander`). The formation is `FallbackSlots` (pure): a tank row
@@ -85,6 +87,14 @@ MUTATION FAILED AS EXPECTED:
 MUTATION FAILED AS EXPECTED:
 $ python3 forever/tools/slice_gen_context.py --check
 SliceAiObjectContext.cpp is up to date
+$ python3 tools/verify_okf.py
+OKF verification PASSED (60 nodes validated, graph edges consistent).
+$ python3 tools/verify_command_docs.py
+verify_command_docs: all 64 .bot commands documented.
+$ bash tools/verify_tortoise_surface.sh
+Tortoise 1.18.1 Core module surface: OK
+$ git diff --check
+(no output)
 ```
 
 Builds and the Turtle build: see the "Gate lines" section at the end (copied verbatim from the runs).

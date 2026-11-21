@@ -215,17 +215,24 @@ static void TestFrames()
         CHECK(nearestPlayer >= P::kHereClearYd - 1e-2f);
         CHECK(farthestPlayer <= P::kHereClearYd + 3.0f + 2.0f * l.extent + 1.0f);
 
-        // target: the ring centred on it (never inside), or the rows starting clear of it, all on the player's side.
+        // target: the ring centred on it (never inside), or the rows between the player and it (never on it).
         P::Frame const onTarget = P::FrameFor(P::Anchor::Target, l, gap, player, front, target, 3.0f, cursor);
         float nearestTarget = 1e9f;
-        for (P::Slot const& slot : l.slots)
+        float slotZero = 1e9f;
+        for (size_t s = 0; s < l.slots.size(); ++s)
         {
-            P::Vec2 const p = P::Place(onTarget, slot);
-            nearestTarget = std::min(nearestTarget, Dist(p, target));
+            P::Vec2 const p = P::Place(onTarget, l.slots[s]);
+            float const d = Dist(p, target);
+            nearestTarget = std::min(nearestTarget, d);
+            if (s == 0)
+                slotZero = d;
             if (!P::IsRing(shape))
                 CHECK(p.y <= target.y + 1e-2f);
         }
         CHECK(nearestTarget >= 3.0f + gap - 1e-2f);
+        // The tank's slot stands in the front row nearest the target (the tank row holds the mob, the group behind it): in a grid the front row
+        // is a row, so allow one spread spacing (2.5 gaps) of slack.
+        CHECK(slotZero <= nearestTarget + P::kSpreadGapFactor * gap + 1e-2f);
 
         // cursor: the shape is centred on the ping and faces away from the player.
         P::Frame const atCursor = P::FrameFor(P::Anchor::Cursor, l, gap, player, front, target, 3.0f, cursor);
