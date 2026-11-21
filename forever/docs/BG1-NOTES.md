@@ -69,7 +69,7 @@ requires the suite to fail (23 checks, 23 mutations). The `test_human_bg_demand_
 `HumanBgDemandPolicy.h` that BG1 reuses rather than new code.
 
 Gates: module ON and OFF (`-DTORTOISEBOTS_SLICE1=ON|OFF`), the full `worldserver` link, and `tbf-premerge`. The audit note
-`~/TortoiseBots-audit/notes/bg1-2026-11-21.md` carries the R0 facts used and the live checks the lead's queue still owes (L-Q).
+The round's audit note carries the R0 facts used and the live checks the lead's queue still owes (L-Q).
 There was no live run in this round.
 
 ## Open item: D4.2 short pool
