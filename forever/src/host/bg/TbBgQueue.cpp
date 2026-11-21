@@ -2,7 +2,8 @@
 //
 // The module never touches a queue structure: a bot is queued through WorldSession::JoinBattlegroundQueue, answers an invitation
 // through HandleBattleFieldPortOpcode, leaves through Player::LeaveBattleground and is taken out of a queue with the same
-// BattlegroundQueue::RemovePlayer + RemoveBattlegroundQueueId pair the core uses. The decisions are the pure headers under
+// BattlegroundQueue::RemovePlayer + RemoveBattlegroundQueueId pair the core uses. A new instance is only ever started by the core;
+// WorldScript::CanCreateBattleground merely answers whether it may start it yet. The decisions are the pure headers under
 // ai/playerbot/policy/bg/ (tested by forever/tools/test_bg*_policy.cpp).
 #include "host/bg/TbBgQueue.h"
 
