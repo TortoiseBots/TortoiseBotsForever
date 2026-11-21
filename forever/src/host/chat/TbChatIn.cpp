@@ -7,17 +7,25 @@
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/cmd/TbCmdBinding.h"
-#include "compat/TbCompat_Unit.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbH3.h"          // h3::Rec, for the `.tb state` block
 #endif
 
+#include "Creature.h"
 #include "Group.h"
 #include "GroupReference.h"
+#include "Map.h"
+#include "Object.h"
 #include "ObjectAccessor.h"
+#include "PhasingHandler.h"
 #include "Player.h"
+#include "Position.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#include "Unit.h"
+#include "WorldSession.h"
+
+#include "compat/TbCompat_Unit.h"   // isRealPlayer_Helper: needs the core types above
 
 #include <map>
 #include <mutex>

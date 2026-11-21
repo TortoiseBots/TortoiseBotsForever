@@ -63,6 +63,7 @@
 #include "host/TbIgnore.h"
 #include "host/TbChatLinkCmd.h"
 #include "host/chat/TbChatCmd.h"
+#include "host/chat/TbChatIn.h"
 
 using namespace Trinity::ChatCommands;
 using TortoiseBots::BotMgr;

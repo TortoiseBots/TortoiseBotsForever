@@ -4,6 +4,8 @@
 #include "host/chat/TbChatIn.h"
 #include "host/TbH3.h"
 
+#include "Player.h"
+
 #include <cctype>
 #include <string>
 #include <string_view>
