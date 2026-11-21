@@ -1239,8 +1239,17 @@ void BotMgr::TrackLife(Bot& bot, Player* me)
             bot.wasGhost = true;
             ++bot.teleports;
         }
-        if (bot.free)
+        // BG1 (D6): inside a battleground the W1 ghost rescue is off: the battleground module releases the ghost and queues it at
+        // the area spirit healer (host/bg/TbBgQueue.cpp), so the stall clock is reset rather than left to fire on the way out. (The
+        // slice's dead engine has no corpse-run action; a class slice that compiles ReviveFromCorpseAction is not touched here.)
+        bool const inBattleground = me->GetMap() && me->GetMap()->IsBattleground();
+        if (bot.free && !inBattleground)
             GhostRescue(bot, me);
+        else if (bot.free)
+        {
+            bot.ghostRescue.Reset();
+            bot.ghostYd = -1.0f;
+        }
         bot.runBack = false;
         return;
     }

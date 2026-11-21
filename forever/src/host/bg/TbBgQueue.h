@@ -1,0 +1,56 @@
+// BG1 (BATTLEGROUNDS-SPEC.md, rounds BG1 and decisions D4/D5/D6/D11): the queue, the join, the leave and the death of a bot in a
+// battleground. World thread only, right after the bot manager's and the pool scheduler's tick (TbScripts.cpp).
+//
+// What it does, all through the core's own paths (the module never touches a queue structure):
+//  - fills a human's queue: every 5 s while a non-bot session waits in a WSG/AB queue, free pool bots of that bracket and faction
+//    are queued with WorldSession::JoinBattlegroundQueue up to the module's minimum per team plus one (HumanBgDemandPolicy.h);
+//  - accepts a bot's invitation after 2-8 s through HandleBattleFieldPortOpcode (declines it when the bot became ineligible);
+//  - takes a queued bot out of the queue when it got a master or a run took it (RemovePlayer + RemoveBattlegroundQueueId, as the
+//    core does);
+//  - a free bot leaves a finished match (STATUS_WAIT_LEAVE) after 10-30 s, and an unfinished one only at Bg.MaxMinutes, without the
+//    Deserter debuff; a bound bot is never sent anywhere (its human's leave takes it out);
+//  - a dead bot in a battleground releases at once, queues at the nearest area spirit healer and waits for the wave.
+//
+// The decisions are pure: ai/playerbot/policy/bg/BgQueuePolicy.h, BgJoinLeavePolicy.h, BgIds.h. This package owns the clock, the
+// core calls, the events, the config and `.tb bg status|events`. The pool scheduler's side of D5 (it holds a bot's session while the
+// bot is queued or inside) reads the Player itself (TbPoolScheduler.cpp, marked `// BG`).
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace bg
+{
+
+// The `# BG` keys of forever/conf/tortoisebots.conf.dist. Called at boot and on `.reload config`.
+void LoadConfig();
+bool Enabled();
+
+// One world tick (TbScripts.cpp, after BotMgr::Update and PoolScheduler::Update): a 1 s pass over the tracked bots and a 5 s fill
+// pass while a human waits. True when the tick did anything (the tick cost goes into `.tb perf` with the rest).
+bool Update(std::uint32_t diff);
+
+// The PlayerScript hooks (TbScripts.cpp AddSC): OnBattlegroundQueueJoin / OnBattlegroundInvite / OnBattlegroundPortFailed, and
+// nothing when Bg.Enable is 0.
+void RegisterScripts();
+
+// `.tb bg status`: the config line, the loaded maps, one line per instance holding bots (list id, status, world-state score, per
+// side humans/bots), one per bot inside (team, alive, last move age) and one per bot waiting in a queue. `role` and `objective`
+// are '-' until the WSG/AB rounds compute them.
+std::vector<std::string> Status();
+
+// `.tb bg events [since=<seq>]` (D11): the ring of the last 1024 events above `since`, oldest first, and the ring's bounds so a
+// watchdog can ask for what is new and a reader can see that events were dropped.
+struct EventPage
+{
+    std::vector<std::string> lines;
+    std::uint32_t oldest = 0;   // the oldest seq still in the ring, 0 when empty
+    std::uint32_t last = 0;     // the newest seq, 0 when empty
+};
+EventPage Events(std::uint32_t since);
+
+} // namespace bg
+} // namespace TortoiseBots
