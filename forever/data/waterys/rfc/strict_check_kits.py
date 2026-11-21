@@ -1,10 +1,12 @@
 import csv, pickle, struct, re, sys
-W = "/home/waterys/tbots-dev/forever/TortoiseBotsForever/forever/data/waterys/rfc"
-arm = pickle.load(open("/tmp/r11_armory.pkl", "rb"))
-item_bin = open("/home/waterys/tbots-dev/forever/db2-70959/dbc/enUS/Item.db2", "rb").read()
+import os
+# Usage: ITEM_DB2=<70959 Item.db2> ARMORY_PKL=<armory item pickle> python3 strict_check_kits.py
+W = os.path.dirname(os.path.abspath(__file__))
+arm = pickle.load(open(os.environ.get("ARMORY_PKL", "r11_armory.pkl"), "rb"))
+item_bin = open(os.environ.get("ITEM_DB2", "Item.db2"), "rb").read()
 import csv as _csv
 GQ = {}
-for _r in _csv.DictReader(open("/home/waterys/tbots-dev/forever/TortoiseBotsForever/forever/data/waterys/rfc/gear-level18.csv")):
+for _r in _csv.DictReader(open(os.path.join(W, "gear-level18.csv"))):
     if _r["source_type"] == "quest":
         try: GQ[_r["item_id"]] = int(_r["source_level"])
         except ValueError: pass
