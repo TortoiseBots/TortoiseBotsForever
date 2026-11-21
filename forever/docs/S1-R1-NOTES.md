@@ -122,6 +122,8 @@ New files only elsewhere: the parser, the pair, the wrapper, the command, both t
   (`HandleMailTakeMoney(` absent from `MailAction.cpp`): it fails identically on tbf/main's own files (checked by running that test against
   `git show tbf/main:...` copies), a W2/guilds leftover, not this round. The live action oracle flagged `Mage stay FAILED x9+ at 4.0s` in 2 of
   3 runs (1 PASS); the same line is in logs from 2026-11-04 (e.g. `wt-zg-batch9-20261104-130857.log`), so it is a pre-existing flake.
+* Turtle module build: `vm-build ~/wt-s1r1 --wait` -> `QUEUE_RC=0`, `CMAKE_RC=0 MAKE_RC=0`, `COMPILE_SECONDS=5040` (job
+  `1-1795215754827675480-2659800`, tree sha f0dbf0771 - every later commit on the branch is docs/notes only, the `ai/` code is the same).
 
 ## 8. Live (forever-run2, 2026-11-21)
 
