@@ -7,7 +7,7 @@
 // A link or number that cannot be read answers 0 (or an empty list): the caller reads that as "no id", never as an invented one.
 #pragma once
 
-#include "ai/playerbot/ChatLinkScan.h"
+#include "../../../ai/playerbot/ChatLinkScan.h"
 
 #include <cstddef>
 #include <cstdint>
