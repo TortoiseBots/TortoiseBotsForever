@@ -5,6 +5,7 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/pool/TbPoolCreate.h"
 #include "host/pool/TbPoolRegistry.h"
+#include "host/pool/TbPoolScheduler.h"
 #include "host/cmd/TbCmdOrders.h"
 #include "host/cmd/TbPlace.h"
 #include "host/run/TbPlanCommands.h"
@@ -158,6 +159,7 @@ public:
         TortoiseBots::Dashboard::LoadConfig();
         TortoiseBots::DashRuns::LoadConfig();
         TortoiseBots::pool::LoadConfig();      // W0: the pool key, its rate and the registry rows (re-read on a reload)
+        TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B: the scheduler's target, window, session and offline times
         // A reload gives a failed engine config load (a missing aiplayerbot.conf, now present) another try at once; the first load is
         // made by OnWorldInitialized, when the stores the engine reads are there.
         if (reload && BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
@@ -211,6 +213,7 @@ public:
         TortoiseBots::Dashboard::LoadConfig();
         TortoiseBots::DashRuns::LoadConfig();
         TortoiseBots::pool::LoadConfig();      // W0
+        TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B
         TortoiseBots::pool::Reconcile();       // W0: the creations that stopped halfway (a claim row, no account or character yet)
         // The item store is loaded by now (World.cpp:1622, and item_classic_block at :1631); fill every mirror once so the
         // bot brain looks items up without a lock (TbItemPrototype.cpp).
@@ -243,7 +246,9 @@ public:
     {
         auto const started = std::chrono::steady_clock::now();
         BotMgr::Instance().Update(diff);
-        TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, never a burst
+        bool const poolLogin = TortoiseBots::pool::PoolScheduler::Update(diff);   // W0-B: the pool's logins and logouts, once a second
+        if (!poolLogin)
+            TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, and never in a tick with a login
         TortoiseBots::Dashboard::Update(diff);
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
         uint32 const worldMs = sWorldUpdateTime.GetLastUpdateTime();
@@ -381,6 +386,9 @@ public:
         {
             { "create", HandlePoolCreate, rbac::RBAC_PERM_COMMAND_ACCOUNT_CREATE, Console::Yes },
             { "prune",  HandlePoolPrune,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "start",  HandlePoolStart,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // W0-B: the scheduler
+            { "stop",   HandlePoolStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "status", HandlePoolStatus, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
         };
         static ChatCommandTable tbTable =
         {
@@ -578,6 +586,33 @@ public:
         if (!start.started)
             return Fail(handler, start.message);
         handler->PSendSysMessage("TortoiseBots: %s.", start.message.c_str());
+        return true;
+    }
+
+    // `.tb pool start|stop|status` (W0-B): the scheduler of host/pool/TbPoolScheduler.h. Start is explicit; stop drains every
+    // pool bot at 5 logouts per second; status is one line for the console and the live checks.
+    static bool HandlePoolStart(ChatHandler* handler)
+    {
+        TortoiseBots::pool::PoolScheduler::SwitchResult const result = TortoiseBots::pool::PoolScheduler::Start();
+        handler->PSendSysMessage("TortoiseBots: %s", result.message.c_str());
+        if (!result.ok)
+            handler->SetSentErrorMessage(true);
+        return result.ok;
+    }
+
+    static bool HandlePoolStop(ChatHandler* handler)
+    {
+        TortoiseBots::pool::PoolScheduler::SwitchResult const result = TortoiseBots::pool::PoolScheduler::Stop();
+        handler->PSendSysMessage("TortoiseBots: %s", result.message.c_str());
+        if (!result.ok)
+            handler->SetSentErrorMessage(true);
+        return result.ok;
+    }
+
+    static bool HandlePoolStatus(ChatHandler* handler)
+    {
+        for (std::string const& line : TortoiseBots::pool::PoolScheduler::Status())
+            handler->PSendSysMessage("TortoiseBots: %s", line.c_str());
         return true;
     }
 

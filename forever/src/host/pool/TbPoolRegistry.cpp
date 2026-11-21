@@ -834,6 +834,42 @@ bool UpdateCharacter(Character const& character)
     return true;
 }
 
+// W0-B: the scheduler's two stamps (`last_login`, `last_logout`), one column each and read back like every other write. The
+// scheduler owns them; nothing else writes them.
+bool WriteCharacterStamp(std::string const& name, char const* column, bool login, std::int64_t when)
+{
+    State& s = Get();
+    if (name.empty() || !Writable(s))
+        return false;
+    PoolCharacterExecuteCompat(Trinity::StringFormat("UPDATE `tb_pool_character` SET `{}` = {} WHERE `name` = {}", column, when, SqlText(name)));
+    Character row;
+    if (!FindCharacterRow(name, row))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} was not stamped (the row is not there after the write)", name);
+        return false;
+    }
+    std::int64_t const stored = login ? row.lastLogin : row.lastLogout;
+    if (stored != when)
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} did not keep `{}` = {} (it reads {})", name, column, when, stored);
+        return false;
+    }
+    auto const found = std::find_if(s.characters.begin(), s.characters.end(), [&](Character const& cached) { return cached.name == name; });
+    if (found != s.characters.end())
+        *found = row;
+    return true;
+}
+
+bool MarkLogin(std::string const& name, std::int64_t when)
+{
+    return WriteCharacterStamp(name, "last_login", true, when);
+}
+
+bool MarkLogout(std::string const& name, std::int64_t when)
+{
+    return WriteCharacterStamp(name, "last_logout", false, when);
+}
+
 bool DeleteCharacterRow(std::string const& name)
 {
     State& s = Get();

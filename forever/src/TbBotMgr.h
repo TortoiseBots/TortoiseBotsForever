@@ -32,8 +32,9 @@ public:
     uint32 MasterGraceSeconds() const { return _masterGraceMs / 1000; }
 
     // Empty string = started. Otherwise the reason it was refused. An empty master with `free` = a masterless bot that grinds,
-    // loots and corpse-runs on its own (W1); without `free` it stands where it is.
-    std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false);
+    // loots and corpse-runs on its own (W1); without `free` it stands where it is. `pool` marks a login the pool scheduler
+    // started (W0): a pool bot is always a free bot, and IsPoolBot answers for the scheduler.
+    std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false, bool pool = false);
 
     // Makes a new level 1 character on the account the way the core's own creation does (realm character count, creation hooks).
     // Empty string = the saves were QUEUED; the character commit is asynchronous, and only when it succeeds are the login side
@@ -71,6 +72,17 @@ public:
     // W1: a free bot has no master and plays the grind/live kit. `.tb free <bot> on|off`; empty string = done, else the reason.
     std::string SetFree(ObjectGuid characterGuid, bool on);
     bool IsFreeBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.free; }
+
+    // W0: a bot the pool scheduler logged in (Login(..., pool=true)), loading or in the world. The scheduler's own view of its
+    // online count and sessions is built from this; `IsFreeBot` tells a pool bot that is still playing free from one that got a
+    // master (BindMaster clears `free`, so it leaves the count and is never logged out by the pool).
+    bool IsPoolBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.pool; }
+
+    // W0 (D2): a bot of this manager (pool or not, loading or in the world) sits on that account. One session per account is
+    // the rule, so the scheduler counts the account as online and a second bot of it is refused.
+    bool AccountHasBot(uint32 accountId) const;
+    // W0: every account this manager holds a bot on, sorted and unique: the scheduler's once-a-pass account query.
+    std::vector<uint32> BotAccounts() const;
 
     // W1: what `.tb state` keeps of a bot's life: the free flag, kills and deaths since login, ghost rescues and teleports taken,
     // and whether the last revive was a reclaim (0), the spirit healer (1) or a rescue (2).
@@ -216,6 +228,9 @@ private:
         bool wasDead = false;
         // W1: a masterless bot that plays the world (free kit); its kills/deaths, the ghost rescue tracker and the counters of `.tb state`.
         bool free = false;
+        // W0: logged in by the pool scheduler (`.tb pool start`). A master binding clears `free`; a pool bot without it has left
+        // the pool's count and is never logged out by the pool.
+        bool pool = false;
         uint32 kills = 0;
         uint32 deaths = 0;
         uint32 rescues = 0;

@@ -18,6 +18,11 @@ CREATE_H = (ROOT / "forever/src/host/pool/TbPoolCreate.h").read_text()
 CREATE = (ROOT / "forever/src/host/pool/TbPoolCreate.cpp").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/world/PoolCompositionPolicy.h").read_text()
 POLICY_TEST = (ROOT / "forever/tools/test_pool_composition_policy.cpp").read_text()
+SCHED_H = (ROOT / "forever/src/host/pool/TbPoolScheduler.h").read_text()
+SCHED = (ROOT / "forever/src/host/pool/TbPoolScheduler.cpp").read_text()
+SCHED_POLICY = (ROOT / "ai/playerbot/policy/world/PoolSchedulePolicy.h").read_text()
+SCHED_TEST = (ROOT / "forever/tools/test_pool_schedule_policy.cpp").read_text()
+MGR_H = (ROOT / "forever/src/TbBotMgr.h").read_text()
 REGISTRY_POLICY = (ROOT / "ai/playerbot/policy/world/PoolRegistryPolicy.h").read_text()
 REGISTRY_POLICY_TEST = (ROOT / "forever/tools/test_pool_registry_policy.cpp").read_text()
 COMPAT_F = (ROOT / "forever/src/compat/TbCompat_WL0.h").read_text()
@@ -467,6 +472,145 @@ class Behaviour(unittest.TestCase):
 
 
 # Each mutation restores one of the defects this round fixes; the check has to catch it.
+class Scheduler(unittest.TestCase):
+    """Round W0-B: the scheduler, its policy and the three console words (pins; the behaviour is the policy test run below)."""
+
+    def test_the_world_tick_runs_the_scheduler_after_the_bots_and_never_with_a_creation(self):
+        tick = func(SCRIPTS, "void OnBeforeMapsUpdate(")
+        self.assertLess(tick.index("BotMgr::Instance().Update(diff);"), tick.index("TortoiseBots::pool::PoolScheduler::Update(diff);"))
+        self.assertLess(tick.index("TortoiseBots::pool::PoolScheduler::Update(diff);"), tick.index("TortoiseBots::pool::CreateUpdate(diff);"))
+        self.assertLess(tick.index("TortoiseBots::pool::CreateUpdate(diff);"), tick.index("TortoiseBots::Dashboard::Update(diff);"))
+        # The spec's budget: never a character creation in the same tick as a login.
+        self.assertIn("bool const poolLogin = TortoiseBots::pool::PoolScheduler::Update(diff);", tick)
+        self.assertIn("if (!poolLogin)", tick)
+        create = tick[tick.index("if (!poolLogin)"):]
+        self.assertLess(create.index("if (!poolLogin)"), create.index("CreateUpdate(diff);"))
+        # Once a second, on the world thread, with the config at boot and on a reload.
+        update = func(SCHED, "bool Update(")
+        self.assertIn("if (s.accMs < 1000)", update)
+        self.assertIn("return Pass(s);", update)
+        self.assertEqual(SCRIPTS.count("TortoiseBots::pool::PoolScheduler::LoadConfig();"), 2)
+        self.assertLess(func(SCRIPTS, "void OnWorldInitialized(").index("TortoiseBots::pool::PoolScheduler::LoadConfig();"),
+                        func(SCRIPTS, "void OnWorldInitialized(").index("TortoiseBots::pool::Reconcile();"))
+
+    def test_the_bot_manager_marks_the_pools_bots(self):
+        # `bool pool` on Bot, its one reader, and the login that sets it.
+        bot = MGR_H[MGR_H.index("    struct Bot\n    {"):]
+        bot = bot[:bot.index("\n    };")]
+        self.assertIn("bool pool = false;", bot)
+        self.assertIn("// W0:", bot)
+        self.assertIn("bool IsPoolBot(ObjectGuid characterGuid) const", MGR_H)
+        self.assertIn("bool AccountHasBot(uint32 accountId) const;", MGR_H)
+        self.assertIn("std::vector<uint32> BotAccounts() const;", MGR_H)
+        self.assertIn("itr->second.pool", MGR_H)
+        self.assertIn("std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false, bool pool = false);", MGR_H)
+        login = func(MGR_CPP, "std::string BotMgr::Login(")
+        self.assertIn("bot.pool = pool;", login)
+        self.assertIn("if (pool && !free)", login)
+        self.assertIn("a pool bot is a free bot", login)
+        # D2 in the one place the session is made: a second bot of the account is refused, and the scheduler reads the same rule.
+        self.assertIn('return "another bot of that account is already logged in or loading";', login)
+        account = func(MGR_CPP, "bool BotMgr::AccountHasBot(")
+        self.assertIn("entry.second.session->GetAccountId() == accountId", account)
+        accounts = func(MGR_CPP, "std::vector<uint32> BotMgr::BotAccounts(")
+        self.assertIn("std::unique(accounts.begin(), accounts.end())", accounts)
+        # The scheduler logs in through that call, and decides "bound" from pool + free (BindMaster clears free).
+        pass_body = func(SCHED, "bool Pass(")
+        self.assertIn("BotMgr::Instance().Login(PlayerGuidOf(guid), ObjectGuid::Empty, true, true)", pass_body)
+        self.assertIn("sWorld->IsShuttingDown()", pass_body)
+        states = func(SCHED, "std::vector<world::PoolBotState> StatesOf(")
+        self.assertIn("BotMgr::Instance().BotAccounts()", states)
+        self.assertIn("sWorld->FindSession(state.accountId)", states)
+        self.assertIn("std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId)", states)
+        sync = func(SCHED, "void Sync(")
+        self.assertIn("BotMgr::Instance().IsPoolBot(guid)", sync)
+        self.assertIn("BotMgr::Instance().IsFreeBot(guid)", sync)
+        self.assertIn("world::PoolSyncBot(bot, facts, s.settings, now", sync)
+        self.assertIn("BotMgr::Instance().MasterOf(guid)", sync)
+        self.assertIn("player->IsInCombat()", sync)
+        self.assertNotIn("IsBot(guid)", sync)
+
+    def test_start_stop_status_are_console_commands(self):
+        table = SCRIPTS[SCRIPTS.index("static ChatCommandTable poolTable"):]
+        table = table[:table.index("};")]
+        for word, handler in (("start", "HandlePoolStart"), ("stop", "HandlePoolStop"), ("status", "HandlePoolStatus")):
+            self.assertRegex(table, rf'\{{ +"{word}", +{handler}, +rbac::RBAC_PERM_COMMAND_GM, +Console::Yes +\}}')
+        self.assertIn("TortoiseBots::pool::PoolScheduler::Start()", func(SCRIPTS, "static bool HandlePoolStart("))
+        self.assertIn("TortoiseBots::pool::PoolScheduler::Stop()", func(SCRIPTS, "static bool HandlePoolStop("))
+        self.assertIn("TortoiseBots::pool::PoolScheduler::Status()", func(SCRIPTS, "static bool HandlePoolStatus("))
+        # Stop says the spec's rate; status carries the line the live checks read.
+        stop = func(SCHED, "SwitchResult Stop(")
+        self.assertIn("5 per second", stop)
+        self.assertIn("s.stopping = true;", stop)
+        status = func(SCHED, "std::vector<std::string> Status(")
+        for key in ("state={}", "target={}", "online={}", "alliance={}", "horde={}", "size={}", "due={}", "logins_60s={}", "drain={}", "last_pass_us={}"):
+            self.assertIn(key, status)
+        self.assertIn("capped by accounts: {}", status)
+        self.assertIn("world::PoolAccountCount(states)", status)
+        self.assertIn("s.settings.targetOnline > accounts", status)
+
+    def test_the_scheduler_is_the_policy_and_writes_the_two_registry_stamps(self):
+        # Every decision is the pure policy; the host translates and writes.
+        for text in ("world::PlanPoolPass(in)", "world::PoolSyncBot(bot, facts, s.settings, now",
+                     "world::PoolStartSession(bot, s.settings, now, rand32())", "world::PoolTrackKept(",
+                     "MarkLogin(track.name, UnixNow())", "MarkLogout(track.name, UnixNow())"):
+            self.assertIn(text, SCHED)
+        for name in ("MarkLogin", "MarkLogout"):
+            self.assertIn(f"bool {name}(std::string const& name, std::int64_t when);", REG_H)
+        self.assertIn('"UPDATE `tb_pool_character` SET `{}` = {} WHERE `name` = {}"', REG)
+        # The session-end logout line carries what the live check reads: reason=session and the session's length.
+        self.assertIn('reason={}, session {}', SCHED)
+        self.assertIn('"pool session"', SCHED)
+        self.assertIn('"pool stop"', SCHED)
+        self.assertIn('"pool target"', SCHED)
+        # The spec's constants and the fix round's rules live in the policy.
+        for text in ("kPoolLoginWindowMs = kPoolMinuteMs", "kPoolLogoutWindowMs = 1000", "kPoolLogoutsPerSecond = 5",
+                     "kPoolLoginsPerPass = 1", "kPoolDeadWaitMs = 10 * kPoolMinuteMs",
+                     "PoolOccupiedAccounts(", "bool inCombat", "bool shuttingDown", "PoolTrackKept("):
+            self.assertIn(text, SCHED_POLICY)
+
+    def test_the_config_keys_are_the_shipped_ones(self):
+        for key, value in (("TortoiseBots.Pool.TargetOnline", 0), ("TortoiseBots.Pool.LoginsPerMinute", 20),
+                           ("TortoiseBots.Pool.SessionMinutes.Min", 30), ("TortoiseBots.Pool.SessionMinutes.Max", 90),
+                           ("TortoiseBots.Pool.OfflineMinutes.Min", 5), ("TortoiseBots.Pool.OfflineMinutes.Max", 20)):
+            self.assertIn(f'GetIntDefault("{key}", {value})', SCHED)
+            self.assertIn(f"{key} = {value}", CONF)
+        self.assertIn("session per account", CONF)
+        self.assertIn("capped by the number of accounts", CONF)
+        load = func(SCHED, "void LoadConfig()")
+        self.assertIn("if (s.settings.sessionMaxMs < s.settings.sessionMinMs)", load)
+        self.assertIn("if (s.settings.offlineMaxMs < s.settings.offlineMinMs)", load)
+
+    def test_the_rounds_five_cases_are_in_the_policy_test(self):
+        # The spec's five sentences, the fix round's cases, and the count of the pass over 2000 bots (under 0.5 ms).
+        for text in ("200 due logins with LoginsPerMinute 20", "at most 20 in any 60 s",
+                     "a session past its end logs out once", "a bound bot never logs out",
+                     "offline less than OfflineMinutes.Min is not picked", "target lowered from 200 to 50",
+                     "one session per account", "never a second character of an account",
+                     "a living bot in combat is not logged out", "a pending shutdown plans no logins",
+                     "a row that went away keeps the track", "2000", "average < 500.0"):
+            self.assertIn(text, SCHED_TEST)
+        self.assertIn("PlanPoolPass", SCHED_TEST)
+
+
+class ScheduleBehaviour(unittest.TestCase):
+    """The policy test as the gate runs it: g++ on the round's own test, no build tree."""
+
+    def test_the_policy_test_passes(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="pool-schedule-") as tmp:
+            tmp_path = pathlib.Path(tmp)
+            exe = tmp_path / "test_pool_schedule_policy"
+            subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                            str(ROOT / "forever/tools/test_pool_schedule_policy.cpp"), "-o", str(exe)],
+                           check=True, capture_output=True, text=True)
+            out = subprocess.run([str(exe)], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("RESULT: PASS", out.stdout)
+
+
 MUTATIONS = {
     # (1) the identity: the row is used whenever the account resolves, as before the stamp/name/id check.
     "identity-not-checked": ((
@@ -654,6 +798,146 @@ class Mutations(Behaviour):
                     create = create.replace(old, new, 1)
                 with tempfile.TemporaryDirectory(prefix="pool-mutate-") as tmp:
                     out = self.build_and_run(pathlib.Path(tmp), registry, create, gxx, compat)
+                self.assertNotEqual(out.returncode, 0, f"mutation {name} was NOT caught:\n{out.stdout}")
+                self.assertIn("FAIL", out.stdout)
+
+
+# Each mutation restores a defect of the scheduler's policy; the policy test has to catch it. The header is copied alone into a
+# scratch tree and compiled with the round's own test, so a defect that only the host would notice is not in scope here.
+SCHEDULE_MUTATIONS = {
+    # (1) the 60 s login window: every pass may log in again.
+    "login-window-not-enforced": (
+        "std::uint32_t const inWindow = PoolRecentCount(recentLogins, in.nowMs, kPoolLoginWindowMs);",
+        "std::uint32_t const inWindow = 0u;",
+    ),
+    # (2) the difference between the two "once" rules: alternation, and no second logout.
+    "login-not-alternating": (
+        "out.nextFaction = OtherFaction(best->faction);",
+        "out.nextFaction = best->faction;",
+    ),
+    "oldest-offline-last": (
+        "return a.lastLogoutMs < b.lastLogoutMs;",
+        "return a.lastLogoutMs > b.lastLogoutMs;",
+    ),
+    "session-end-ignored": (
+        "if (bot.bound || bot.phase != PoolPhase::Online || !bot.sessionEndsMs || in.nowMs < bot.sessionEndsMs)",
+        "if (false)",
+    ),
+    "no-second-logout-guard": (
+        "if (bot.bound || bot.phase != PoolPhase::Online || !bot.sessionEndsMs || in.nowMs < bot.sessionEndsMs)",
+        "if (bot.bound || bot.phase == PoolPhase::Offline || !bot.sessionEndsMs || in.nowMs < bot.sessionEndsMs)",
+    ),
+    # (3) a bot that got a master.
+    "bound-bot-drained": (
+        "            if (!bot.bound && (bot.phase == PoolPhase::Online || bot.phase == PoolPhase::Loading))\n"
+        "                candidates.push_back(&bot);",
+        "            if (bot.phase == PoolPhase::Online || bot.phase == PoolPhase::Loading)\n"
+        "                candidates.push_back(&bot);",
+    ),
+    "bound-bot-counted": (
+        "if (bot.bound || bot.phase == PoolPhase::Offline)\n            continue;",
+        "if (bot.phase == PoolPhase::Offline)\n            continue;",
+    ),
+    # (4) the offline time and the account.
+    "offline-window-ignored": (
+        "return !bot.bound && bot.phase == PoolPhase::Offline && !PoolAccountBusy(bot, occupiedAccounts) && nowMs >= bot.offlineUntilMs;",
+        "return !bot.bound && bot.phase == PoolPhase::Offline && !PoolAccountBusy(bot, occupiedAccounts);",
+    ),
+    "account-online-ignored": (
+        "return !bot.bound && bot.phase == PoolPhase::Offline && !PoolAccountBusy(bot, occupiedAccounts) && nowMs >= bot.offlineUntilMs;",
+        "return !bot.bound && bot.phase == PoolPhase::Offline && nowMs >= bot.offlineUntilMs;",
+    ),
+    # The account's own occupation, not only the host's word.
+    "accounts-not-shared": (
+        "if (bot.accountId && (bot.accountOnline || bot.phase != PoolPhase::Offline))",
+        "if (bot.accountOnline)",
+    ),
+    # A fight and a pending shutdown.
+    "combat-ignored": (
+        "        else if (bot.inCombat)\n            continue;",
+        "        else if (false)\n            continue;",
+    ),
+    "target-drain-takes-fighters": (
+        "            if (!bot.alive || bot.inCombat)\n                continue;",
+        "            if (false)\n                continue;",
+    ),
+    "shutdown-logins": (
+        "    if (in.shuttingDown)\n        allowed = 0;",
+        "    if (false)\n        allowed = 0;",
+    ),
+    # The bound flag on the switch to Online, its clearing when the bot is free again, and its clearing when the bot leaves.
+    "bound-not-seen-when-online": (
+        "                PoolSyncMaster(bot, facts, settings, now, roll, out);\n            }\n            break;",
+        "            }\n            break;",
+    ),
+    "bound-not-cleared-on-free": (
+        "        bot.bound = false;\n        PoolStartSession(bot, settings, now, roll());",
+        "        PoolStartSession(bot, settings, now, roll());",
+    ),
+    "bound-not-cleared-when-binding-ends": (
+        "bool const shouldBind = !facts.free && facts.hasMaster;",
+        "bool const shouldBind = !facts.free;",
+    ),
+    "bound-kept-after-logout": (
+        "    bot.phase = PoolPhase::Offline;\n    bot.bound = false;",
+        "    bot.phase = PoolPhase::Offline;",
+    ),
+    # A row that went away must not drop an online bot's track.
+    "track-dropped-while-online": (
+        "return rowPresent || bot.phase != PoolPhase::Offline;",
+        "return rowPresent;",
+    ),
+    # (5) the order of a lowered target.
+    "target-lowering-oldest-first": (
+        "return a.sessionStartMs > b.sessionStartMs;",
+        "return a.sessionStartMs < b.sessionStartMs;",
+    ),
+    # The corpse's ten minutes, the rolled range, the stop's 5 per second.
+    "dead-logged-out-at-once": (
+        "            if (in.nowMs - bot.sessionEndsMs < kPoolDeadWaitMs)",
+        "            if (false)",
+    ),
+    "session-length-ignores-max": (
+        "std::uint64_t const offset = (std::uint64_t(roll) * span) >> 32;",
+        "std::uint64_t const offset = 0;",
+    ),
+    "stop-not-paced": (
+        "        for (PoolBotState const* bot : candidates)\n"
+        "        {\n"
+        "            if (out.logouts.size() >= allowancePerSecond)\n"
+        "                break;",
+        "        for (PoolBotState const* bot : candidates)\n"
+        "        {\n"
+        "            if (false)\n"
+        "                break;",
+    ),
+}
+
+
+@unittest.skipUnless(__import__("os").environ.get("POOL_SCHEDULE_MUTATE") == "1", "set POOL_SCHEDULE_MUTATE=1 to compile the mutations")
+class ScheduleMutations(unittest.TestCase):
+    def build_and_run(self, policy, gxx):
+        with tempfile.TemporaryDirectory(prefix="pool-schedule-mutate-") as tmp:
+            tmp_path = pathlib.Path(tmp)
+            (tmp_path / "ai/playerbot/policy/world").mkdir(parents=True)
+            (tmp_path / "ai/playerbot/policy/world/PoolSchedulePolicy.h").write_text(policy)
+            exe = tmp_path / "test_pool_schedule_policy"
+            subprocess.run([gxx, "-std=c++17", "-O1", "-I", str(tmp_path),
+                            str(ROOT / "forever/tools/test_pool_schedule_policy.cpp"), "-o", str(exe)],
+                           check=True, capture_output=True, text=True)
+            return subprocess.run([str(exe)], capture_output=True, text=True)
+
+    def test_each_mutation_fails_the_policy_test(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        baseline = self.build_and_run(SCHED_POLICY, gxx)
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+        self.assertIn("RESULT: PASS", baseline.stdout)
+        for name, (old, new) in SCHEDULE_MUTATIONS.items():
+            with self.subTest(mutation=name):
+                self.assertIn(old, SCHED_POLICY, f"mutation {name} no longer applies")
+                out = self.build_and_run(SCHED_POLICY.replace(old, new, 1), gxx)
                 self.assertNotEqual(out.returncode, 0, f"mutation {name} was NOT caught:\n{out.stdout}")
                 self.assertIn("FAIL", out.stdout)
 
