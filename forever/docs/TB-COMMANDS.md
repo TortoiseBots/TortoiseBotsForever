@@ -53,10 +53,10 @@ Written for the agent's command-channel round (dungeon plan A6) and for anyone d
 
 Lead decision 2026-11-20; the one encoder is `Enc`/`Rec`/`Reply` in `forever/src/host/TbH3.cpp`, and `.tb grammar selftest` prints fixed records so a client can test its parser against the module.
 
-* **Lines.** A reply line is words separated by ONE space. The first word is the record kind (`state`, `party`, `threat`, `order`, `role`, `master`, `learn`, `equip`, `itemscan`, `statcensus`, `error`). Every other word is `key=value`.
+* **Lines.** A reply line is words separated by ONE space. The first word is the record kind (`state`, `party`, `threat`, `order`, `role`, `master`, `learn`, `equip`, `itemscan`, `statcensus`, `ignore`, `link`, `error`). Every other word is `key=value`.
   The LAST word of every line of a tokened command is `#<token>` (the caller's last word of the command, `#` and 1 to 32 characters of `A-Za-z0-9_.:-`; a malformed one is refused with a note in the error's `msg=`).
 * **Markers.** ONLY `error` is a one-line reply. Every other tokened reply, an order's answer to one bot included, starts with `<command>-begin #token` and ends with `<command>-end count=<lines between> records=<records> ... #token`;
-  the markers are named after the COMMAND (`state`, `party`, `threat`, `order`, `role`, `master`, `learn`, `equip`, `itemscan`, `statcensus`, `grammar`), the data lines between them carry their own record kind as first word. `count=` counts every line between the markers, continuation lines included; `records=` counts the lines that are not continuations. Other totals on an end line (`bots=`, `resting=`) count records.
+  the markers are named after the COMMAND (`state`, `party`, `threat`, `order`, `role`, `master`, `learn`, `equip`, `itemscan`, `statcensus`, `grammar`, `ignore`, `link`), the data lines between them carry their own record kind as first word. `count=` counts every line between the markers, continuation lines included; `records=` counts the lines that are not continuations. Other totals on an end line (`bots=`, `resting=`) count records.
 * **Keys** are `[a-z][a-z0-9_]{0,23}`; a key appears at most once per line.
 * **Values are percent-encoded**: every byte outside `[A-Za-z0-9._-]` is written `%XX` (upper-case hex): space `%20`, `=` `%3D`, `:` `%3A`, `;` `%3B`, `,` `%2C`, `#` `%23`, `|` `%7C`, `%` `%25`, `+` `%2B`; `_` stays literal.
   **An empty value is the empty string** (`tgt=`); `none` has no special meaning anywhere and the module never writes `none`, `-1` or `0` for "no value" or "unknown". An unknown number is an omitted key (for example `manapct` is absent for a bot that has no mana). Hex is upper-case only.
@@ -76,7 +76,8 @@ Lead decision 2026-11-20; the one encoder is `Enc`/`Rec`/`Reply` in `forever/src
   `.tb role`, `.tb equip`, `.tb learn`, `.tb hurt` and `.tb power` also accept the character of the sender (the GM who typed the command), by name; another real player's
   character is refused (`not-a-bot`), and the console can only name host bots. With the name left out, the first word is already the command's own argument (a role, a power
   kind, an id or a percent) and the target is the sender's own character: `.tb role tank`, `.tb equip <item id>`, `.tb learn <spell id>`, `.tb hurt <pct>`, `.tb power mana <pct>`.
-* **In a build without the engine** every command below (and `grammar`) answers `error code=engine-not-built cmd=<command> msg=...`.
+* **In a build without the engine** every command below (and `grammar`) answers `error code=engine-not-built cmd=<command> msg=...`; the one exception is `.tb link` (section 17), which
+  parses text and needs no engine.
 * **GUID text.** `32 uppercase hex digits`: the two 64-bit words of the `ObjectGuid`, high word first, as `tgt=`, `victim=` and `mob=` print them and as `.tb order ... attack|pull` reads them (a leading `0x` is accepted); empty for none. Another way to name a creature: `spawn:<database spawn id>` (a creature of the bot's map).
 
 ### `.tb grammar selftest [#token]`
@@ -590,3 +591,28 @@ ignore-end count=1 records=1 verb=list target=Mtank commander=Mcmd ok=1 refused=
 error code=duplicate cmd=ignore msg=the%20list%20already%20names%20that%20mob #i3
 ```
 (The samples are specified, not yet live output: the first boot replaces them.)
+
+## 17. S1-R1: chat links, `.tb link <text> [#token]`
+
+Reads chat text with the parser the bot brain itself reads it with on ForeverCore (`forever/src/compat/TbChatLinkPure.h`, through the
+compat pair `TbCompat_CL.h`), so the console answers exactly what a bot would get. It runs in BOTH builds: no bot, no engine.
+
+`quest=` and `spell=` are the ids the parser answers (0 when the text holds no such link and is no bare number); `items=` is every
+`|Hitem:` link's id and `quals=` every item qualifier in the 1.12 layout the bot's `ItemQualifier` reads, both from the same single scan,
+so a link is never in one list and not the other. The modern item link puts a GEM in field 3, where 1.12 has the random property, so a
+modern link's qualifier is `id:enchant:0` (this port has no random properties); a 1.12 qualifier of 3 or 4 fields keeps its fields, each
+written as a number (1-9 digits, else 0), the same non-throwing rule the bot's `ItemQualifier` reads fields with. Every reply value is
+grammar-encoded, so a space, `=` or newline in the text cannot add a key or split the record. Talent and trade links answer 0 spell (the
+talent RankID lookup and the trade layout are not ported).
+A missing text is `error code=missing-argument`; a malformed `#` word `error code=bad-token`.
+Real output (console, the first boot of the round):
+```
+link-begin #l1
+link quest=0 spell=0 items=19019 quals=19019:0:0 #l1
+link-end count=1 records=1 #l1
+link-begin
+link quest=783 spell=0 items= quals=
+link-end count=1 records=1
+error code=missing-argument cmd=link msg=.tb%20link%20%3Ctext%3E
+error code=bad-token cmd=link msg=a%20token%20is%20%23%20and%201%20to%2032%20of%20A-Za-z0-9_.%3A-%3B%20nothing%20was%20done
+```
