@@ -302,4 +302,9 @@ ai/playerbot/strategy/actions/RtiAction.cpp
 ai/playerbot/strategy/actions/RangeAction.cpp
 ai/playerbot/strategy/actions/SaveManaAction.cpp
 ai/playerbot/strategy/actions/TellLosAction.cpp
+
+# World-life slice W4 (travel destinations, round A2): the destination manager and its values. They compile against the
+# core only through the WL4 pair (TbCompat_WL4.h + ai/cmangos-compat-wl4.h).
+ai/playerbot/TravelMgr.cpp
+ai/playerbot/strategy/values/TravelValues.cpp
 ai/playerbot/strategy/actions/AhAction.cpp

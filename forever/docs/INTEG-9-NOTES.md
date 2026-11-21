@@ -145,3 +145,17 @@ Builds:
 
 Not run: a live server/run (the brief asks for none; the WC round's live checks are the lead's), and `vm-test`'s live oracle (not part of `tb`). No PR is opened (the lead does that); `integ/batch-9` is pushed.
 
+
+## Merge of main (batches 7 and 8) into this branch: conflicts and resolutions
+
+Seven files conflicted; every piece of both sides was kept.
+
+* `CMakeLists.txt`: the exclusion filters take the union (main added `TbCompat_WL4` to the compat exclusion, this branch added `chat/TbChatCmd` to the host one). The slice list the build reads is main's `forever/SLICE-W4.txt` (this branch had `SLICE-W0.txt`); the fatal-error text names W4.
+* `forever/SLICE-W1.txt`: both blocks kept (the S1-R2 chat-command files and main's W4 `TravelMgr.cpp` / `TravelValues.cpp`).
+* `forever/SLICE-W4.txt` (no textual conflict, rebuilt by hand): it must hold every path of the merged W1 list first and unchanged (test_wl4_wiring pins that), then `TravelNode.cpp`, then `runtime/BotNameService.cpp` (the W0 name service that only `SLICE-W0.txt` listed before). `SLICE-W0.txt` stays as the record.
+* `forever/src/TbScripts.cpp`: the includes and both tick calls kept (`place::Update`, `UpdateFeeds`, `combat::Update`), and both script registrations (`chatin::AddScripts`, `combat::RegisterScripts`).
+* `forever/docs/TB-COMMANDS.md`: main's paragraph on destroyed start-outfit pieces under `.tb equip` kept, then this branch's `.tb removeitem` entry.
+* `forever/tools/test_slice9_l9_wiring.py`, `forever/tools/test_w1_wiring.py`: now name `SLICE-W4.txt`; `test_w1_wiring.py` and `test_wl0_wiring.py` read the list from `SLICE-W4.txt` and check the CMake pointer to it.
+* `tools/test_forever_no_direct_queries.py`: both allowances kept (`REALM_COUNT_*` and `TRAVEL_SAVE_*`).
+
+Pre-existing on main (not caused by this merge): `test_wl4_wiring.py` `test_reachability_and_map_transfers_ask_the_link_rule` fails on main too (the pinned text is no longer in `TravelGraphPolicy.h`); main's `test_the_slice_list_and_the_cmake_pointer` failed there as well and is fixed by the W4 list above.
