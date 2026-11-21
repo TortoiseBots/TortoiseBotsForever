@@ -104,12 +104,27 @@ client / agent                 core (world thread)                     module
   200-byte multi-byte text, 30,000 pushes into the ring — all under the test's own 20 s alarm.
   Failing-first evidence: with `CHAT_MSG_PARTY_LEADER` taken out of the accepted kinds (the state before this round, nothing listening)
   the same run printed `FAIL line 54: v.accepted()` (and lines 55, 56), rc 1.
-* `forever/tools/test_chat_in_wiring.py` + `--mutate` (15 mutations, each must raise): hook registered; both `OnChat` forms overridden and
+* `forever/tools/test_chat_in_wiring.py` + `--mutate` (20 mutations, each must raise): hook registered; both `OnChat` forms overridden and
   the text never written; `Judge` called in the hook and `Hear` from `.tb hear`; the drain in `Tick` before `UpdateAI`, after the cast
   results, bounded and re-finding the sender; `chat` in the reaction kit and every registered key in the generated context and in
   `CH_KEYS`; each action's `.cpp` in the build list; no throwing conversion and no narrow index in the new text handling; the core's
   numbers pinned; `InboxCapacity` 16 and `MaxTextBytes` 255 in one place; the state block, the logout cleanup, the rows and the docs;
   `SLICE-CH.txt` = `SLICE-W1.txt` + this round's files.
+* Gate lines, final tree:
+  `g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_chat_in.cpp -o /tmp/t_chatin && timeout 30 /tmp/t_chatin` ->
+  `RESULT: PASS (test_chat_in)` (rc 0);
+  `python3 -m unittest forever/tools/test_chat_in_wiring.py` -> `Ran 2 tests in 0.394s` ... `OK`;
+  `python3 forever/tools/test_chat_in_wiring.py --mutate` -> exit 1;
+  `python3 forever/tools/slice_gen_context.py --check` -> `SliceAiObjectContext.cpp is up to date`;
+  `python3 forever/tools/slice_registry_check.py --quiet` -> `summary: (a)=0  (b)=296 keys to register or stub later` (was 228 before the
+  round: +68 names, 43 of them triggers, the rest the actions' names);
+  `python3 tools/verify_okf.py` -> `OKF verification PASSED (60 nodes validated, graph edges consistent)`;
+  `git diff --check` -> clean.
+* `bash tools/verify_all.sh` (the module's own suite, not one of this round's gates) hung far past its own 900 s limit on this workstation
+  and was stopped; its OKF step passes on its own, and this round's own tests are the two above. Turtle gates (`vm-build`, `vm-test tb`) are
+  not run: the brief says they wait on PR #99, and they are not on `tbf/main` (the newest is #105). The one `ai/` file this round edits for
+  the Turtle build is text inside a string (`UnportedFeatures.h`); the rest of the `ai/` edits are the legacy actions' bodies, which the
+  Turtle build compiles as before (the pair's Turtle side is the original call).
 
 ## 5. Shared lines touched (other rounds own the files; only these lines)
 
@@ -144,6 +159,23 @@ stores' fields, the skill-line fields, `FindEquipSlot` on a prototype, and `help
 `Item::CalculateDurabilityRepairCost` and `RestMgr::GetRestBonus` answer where this core has the number; the skill ranks are the core's
 `MinSkillLineRank`/`TrivialSkillLineRankHigh` (the fields its own skill-up math reads); the two questions the core cannot answer keep the
 existing LESS answers (`ItemProtoFitsSlotCompat` -> false, the help texts -> none).
+
+### Builds (through the slot-8 lock, core d02645dd21)
+
+* ON, full link:
+  `tar -C ~/wt-s1r2 --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 8 worldserver -DTORTOISEBOTS_SLICE1=ON"`
+  -> `combined build: slot 8 key core-9b88bd2d6584-opt-85c8cb4e`, `build token 1 of 3 (slot 8)`, `module sync: 347 changed/new/deleted files`,
+  `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=56`. The first attempts failed and the errors were this round's: `TbChatCmd.cpp` read `Player`
+  without `Player.h`; `TbChatIn.cpp` pulled `TbCompat_Unit.h` without the prelude it is written against; `TbScripts.cpp` missed
+  `host/chat/TbChatIn.h`; then the link found `TellLosAction`'s three stand-ins in `SliceLinkStubs.cpp` (the real file is compiled now, the
+  stand-ins are gone).
+* OFF, full link:
+  `tar -C ~/wt-s1r2 --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 8 worldserver"` ->
+  `combined build: slot 8 key core-9b88bd2d6584-opt-78bf025f`, `build token 1 of 3 (slot 8)`, `module sync: 1 changed/new/deleted files`,
+  `CMAKE_RC=0`, `MAKE_RC=0`, `TOTAL_SECONDS=33`. (The module-target run before it, the brief's command, answered the same
+  `CMAKE_RC=0` / `MAKE_RC=0`, `TOTAL_SECONDS=11`.) The first OFF attempt failed in `TbChatIn.cpp`: including the prelude pulled
+  `TbCompat_Quest.h` -> `playerbot/policy/quest/QuestFilterPolicy.h`, which the OFF build has no include path for; the hook is core-headers
+  only now.
 
 ## 7. Live checks (not run this round)
 
