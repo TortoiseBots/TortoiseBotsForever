@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 
 namespace TortoiseBots
 {
@@ -36,7 +37,7 @@ struct BgMapInfo
     std::uint32_t listId = 0;
     char const* name = "";
     bool enabled = false;
-    char const* offWhy = "";                       // the one line Load logged, kept for `.tb bg status`
+    std::string offWhy;                            // the one line Load logged, kept for `.tb bg status`; empty = on
     BgPoint start[2] = {};                         // BattlegroundTemplate::StartLocation[ALLIANCE/HORDE]
     std::array<BgPoint, 2> flags = {};             // WSG: the spawns of 179830 (Silverwing) and 179831 (Warsong)
     std::array<BgPoint, 5> nodes = {};             // AB: the spawns of the five neutral node banners, in the core's NodeData order

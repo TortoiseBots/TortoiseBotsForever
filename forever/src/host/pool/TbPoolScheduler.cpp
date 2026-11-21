@@ -163,7 +163,7 @@ void Sync(State& s, Tracked& track, std::int64_t now)
     {
         facts.alive = player->IsAlive();
         facts.inCombat = player->IsInCombat();
-        facts.inBg = player->InBattleground() || player->InBattlegroundQueue();   // BG: hold the session through a match
+        facts.inBg = player->InBattleground();   // BG: hold the session through a match, not a queue entry
     }
     facts.free = facts.logged && BotMgr::Instance().IsFreeBot(guid);
     facts.hasMaster = facts.logged && !BotMgr::Instance().MasterOf(guid).IsEmpty();

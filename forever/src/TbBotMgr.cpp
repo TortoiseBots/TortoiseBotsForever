@@ -517,7 +517,14 @@ void BotMgr::DropBrain(Bot& bot)
 void BotMgr::DetachFromMaster(Bot& bot)
 {
     DropBrain(bot);
-    if (_masterGraceMs == 0)
+    // A battleground holds the bot until the match is over or the battleground module takes it out: logging out here would pull a
+    // participant out of a running match. The grace path below keeps it and UpdateMasterAway retries once it is out.
+    bool const held = [&]
+    {
+        Player* me = bot.session->GetPlayer();
+        return me && me->IsInWorld() && (me->InBattleground() || me->InBattlegroundQueue());
+    }();
+    if (_masterGraceMs == 0 && !held)
     {
         bot.master = ObjectGuid::Empty;
         bot.wantParty = false;
@@ -574,6 +581,13 @@ bool BotMgr::UpdateMasterAway(Bot& bot, uint32 diff)
         bot.graceLeftMs -= diff;
         return false;
     }
+    // A battleground or a queue holds the bot: the module leaves the match (master-gone) and this pass logs it out afterwards.
+    if (Player* me = bot.session->GetPlayer())
+        if (me->IsInWorld() && (me->InBattleground() || me->InBattlegroundQueue()))
+        {
+            bot.graceLeftMs = 0;
+            return false;
+        }
     bot.graceLeftMs = 0;
     bot.masterAway = false;
     bot.master = ObjectGuid::Empty;

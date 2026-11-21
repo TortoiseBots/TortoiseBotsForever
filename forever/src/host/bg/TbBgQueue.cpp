@@ -104,8 +104,9 @@ struct Track
     float x = 0, y = 0, z = 0;
     std::uint32_t lastMoveMs = 0;
     bool released = false;              // the release (CMSG_REPOP_REQUEST) was sent for this death
-    bool healerQueued = false;          // CMSG_AREA_SPIRIT_HEALER_QUEUE was sent for this death
     std::uint32_t healerRetryMs = 0;    // the next walk to a spirit healer out of queue range
+    std::uint32_t orphanSinceMs = 0;    // first look with no human in its bucket; 0 = a human is (or was just) waiting
+    std::uint32_t masterAbsentSinceMs = 0;  // a bound bot inside: first look with its master not in the instance
 };
 
 struct BgEvent
@@ -227,14 +228,28 @@ std::uint32_t SideTeam(std::uint32_t side)
     return side == 0 ? TEAM_ALLIANCE : TEAM_HORDE;
 }
 
+// D9: the caps count every bot the module holds, queued and invited included, and every bucket or instance it holds. Reading only
+// `InBattleground()` let one 5 s pass queue a match's worth of bots while both caps still read 0 used.
 BgQueueCaps CapsOfCurrentWorld()
 {
     BgQueueCaps caps;
     caps.maxInstances = S().maxInstances;
     caps.maxBots = S().maxBots;
-    std::set<std::pair<std::uint32_t, std::uint32_t>> instances;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> inside;   // mapId, instance id
+    std::set<std::pair<std::uint32_t, std::uint32_t>> buckets;  // listId, bracket: the instance it may become
+    for (auto const& [guid, track] : S().bots)
+    {
+        ++caps.botsInBattlegrounds;
+        if (track.inside)
+            inside.emplace(track.listId, track.instance);
+        else
+            buckets.emplace(track.listId, track.bracket);
+    }
+    // A bot inside a battleground the module never queued (normal play has none) still counts.
     for (ObjectGuid const guid : BotMgr::Instance().BotGuids())
     {
+        if (S().bots.count(guid.GetCounter()))
+            continue;
         Player* player = BotMgr::Instance().FindBot(guid);
         if (!player || !player->InBattleground())
             continue;
@@ -242,9 +257,9 @@ BgQueueCaps CapsOfCurrentWorld()
         if (!battleground || !battleground->isBattleground())
             continue;
         ++caps.botsInBattlegrounds;
-        instances.emplace(battleground->GetMapId(), battleground->GetInstanceID());
+        inside.emplace(battleground->GetMapId(), battleground->GetInstanceID());
     }
-    caps.instancesWithBots = std::uint32_t(instances.size());
+    caps.instancesWithBots = std::uint32_t(inside.size() + buckets.size());
     return caps;
 }
 
@@ -298,8 +313,9 @@ bool SendPort(Player* player, std::uint32_t listId, bool accept)
     return true;
 }
 
-// D5: the core's own pair, as BattleGroundHandler.cpp:575-582 does it.
-void RemoveFromQueue(Player* player, Track const& track)
+// D5: the core's own pair, as BattleGroundHandler.cpp:575-582 does it. The queue is re-evaluated at once: the removed group must
+// not stay matched into a selection pool.
+void RemoveFromQueue(Player* player, Track& track)
 {
     for (std::uint8_t i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
     {
@@ -309,6 +325,10 @@ void RemoveFromQueue(Player* player, Track const& track)
         sBattlegroundMgr->GetBattlegroundQueue(queueId).RemovePlayer(player->GetGUID(), true);
         player->RemoveBattlegroundQueueId(queueId);
     }
+    track.leaving = true;
+    sBattlegroundMgr->ScheduleQueueUpdate(0,
+        BattlegroundMgr::BGQueueTypeId(uint16(track.listId), BattlegroundQueueIdType::Battleground, false, 0),
+        BattlegroundBracketId(track.bracket));
 }
 
 // D6: release at once, then queue at the nearest area spirit healer (the core sets Waiting to Resurrect and revives in waves).
@@ -341,17 +361,68 @@ void SpiritHealer(Player* player, Track& track, std::uint32_t now)
         player->GetMotionMaster()->MovePoint(0, nearest->GetPosition(), true);
         return;
     }
-    if (track.healerQueued)
+    // The core owns "waiting at a healer": SetAreaSpiritHealer applies SPELL_WAITING_FOR_RESURRECT and ResurrectPlayer clears it,
+    // so the GUID says whether the request took. An out-of-range or despawned healer leaves it empty and is retried.
+    if (!player->GetSpiritHealerGUID().IsEmpty())
         return;
     if (WorldSession* session = player->GetSession())
     {
         WorldPackets::Battleground::AreaSpiritHealerQueue packet{ WorldPacket(CMSG_AREA_SPIRIT_HEALER_QUEUE) };
         packet.HealerGuid = nearest->GetGUID();
         session->HandleAreaSpiritHealerQueueOpcode(packet);
-        track.healerQueued = true;
-        TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} queues at the area spirit healer {:.0f} yd away", player->GetName(),
-            nearestYd);
+        if (!player->GetSpiritHealerGUID().IsEmpty())
+            TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} queues at the area spirit healer {:.0f} yd away", player->GetName(),
+                nearestYd);
+        else
+            track.healerRetryMs = now + kSpiritHealerWalkRetryMs;
     }
+}
+
+// The instance a bound bot's master is in, or the one it was invited to for this queue. A master that never got there leaves the
+// bot's invitation unusable (D4.1: the bot only enters with its human).
+bool MasterInInstance(ObjectGuid botGuid, std::uint32_t listId, std::uint32_t instance)
+{
+    ObjectGuid const masterGuid = BotMgr::Instance().MasterOf(botGuid);
+    if (masterGuid.IsEmpty())
+        return false;
+    Player* master = ObjectAccessor::FindConnectedPlayer(masterGuid);
+    if (!master)
+        return false;
+    if (master->InBattleground())
+        return master->GetBattleground() && master->GetBattleground()->GetInstanceID() == instance;
+    GroupQueueInfo info{};
+    BattlegroundQueueTypeId const queueId =
+        BattlegroundMgr::BGQueueTypeId(uint16(listId), BattlegroundQueueIdType::Battleground, false, 0);
+    if (!sBattlegroundMgr->GetBattlegroundQueue(queueId).GetPlayerGroupInfoData(masterGuid, &info))
+        return false;
+    return info.IsInvitedToBGInstanceGUID == instance;
+}
+
+// Does the invited instance still hold a human, inside it or invited to it? A free bot declines an invite into an instance whose
+// only players would be bots (the human who started it declined his own invite and the core removed his queue entry).
+bool HumanInInstance(std::uint32_t listId, std::uint32_t instance)
+{
+    if (!instance)
+        return false;
+    BattlegroundQueueTypeId const queueId =
+        BattlegroundMgr::BGQueueTypeId(uint16(listId), BattlegroundQueueIdType::Battleground, false, 0);
+    if (Battleground* battleground = sBattlegroundMgr->GetBattleground(instance, queueId))
+        for (auto const& [guid, data] : battleground->GetPlayers())
+        {
+            Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+            if (player && player->GetSession() && !player->GetSession()->IsBot())
+                return true;
+        }
+    BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(queueId);
+    for (auto const& [guid, info] : queue.m_QueuedPlayers)
+    {
+        if (!info.GroupInfo || info.GroupInfo->IsInvitedToBGInstanceGUID != instance)
+            continue;
+        Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+        if (player && player->GetSession() && !player->GetSession()->IsBot())
+            return true;
+    }
+    return false;
 }
 
 bool AcceptEligible(Player* player, Track& track)
@@ -360,19 +431,19 @@ bool AcceptEligible(Player* player, Track& track)
         return false;
     BgMapInfo const* map = BgMapByList(track.listId);
     PVPDifficultyEntry const* bracket = BracketOf(map, player);
-    BgQueueCaps unlimited;
-    unlimited.maxInstances = 0xffffffffu;
-    unlimited.maxBots = 0xffffffffu;
-    unlimited.instancesWithBots = 0;
-    unlimited.botsInBattlegrounds = 0;
+    BgQueueCaps const caps = CapsOfCurrentWorld();
     BgQueueFacts facts;
-    FillFacts(player, map, bracket, unlimited, facts);
+    FillFacts(player, map, bracket, caps, facts);
     facts.inQueue = false;                       // it is queued: that is how the invitation found it
+    if (BgCapsOver(caps))
+        return false;
     if (BotMgr::Instance().IsFreeBot(player->GetGUID()))
-        return BgQueueEligible(facts);
-    // A bound bot was queued by its human's group join; the core already put it in its group's bracket. A run that took it since
-    // is the one case D5 declines.
-    return !facts.inRun && !facts.inBattleground;
+        return BgAcceptEligible(facts) && HumanInInstance(track.listId, track.instance);
+    // A bound bot was queued by its human's group join. A run that took it, or a human that is not in (or invited to) the
+    // instance, declines: nothing else in the group check is a reason to leave the human's side.
+    if (facts.inRun || facts.inBattleground)
+        return false;
+    return MasterInInstance(player->GetGUID(), track.listId, track.instance);
 }
 
 void TickInside(Player* player, Track& track, std::uint32_t now)
@@ -393,7 +464,7 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
         track.leaveDueMs = 0;
         track.leaving = false;
         track.released = false;
-        track.healerQueued = false;
+        track.masterAbsentSinceMs = 0;
         track.havePos = false;
         track.name = name;
         LogEventImpl("join", track, "", TeamWord(player->GetBGTeam()), track.instance);
@@ -410,7 +481,9 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
                 {
                     WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };
                     session->HandleRepopRequest(packet);
-                    track.released = true;
+                    // The handler returns silently while the bot is being teleported or a prevent-resurrection aura is up; only
+                    // the ghost flag says the release took, and anything else is retried next second.
+                    track.released = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
                 }
             }
         }
@@ -418,10 +491,7 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
             SpiritHealer(player, track, now);
     }
     else
-    {
         track.released = false;
-        track.healerQueued = false;
-    }
 
     if (!track.havePos)
     {
@@ -448,8 +518,27 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     if (status == STATUS_WAIT_LEAVE && !track.leaveDueMs)
         track.leaveDueMs = now + BgMatchOverLeaveDelayMs(rand32());
     bool const matchOverDone = track.leaveDueMs && now >= track.leaveDueMs;
-    BgLeaveAction const action = BgLeaveDecision(BotMgr::Instance().IsFreeBot(player->GetGUID()),
-        status == STATUS_WAIT_LEAVE ? 4 : status, matchOverDone, now - track.insideSinceMs, S().maxMinutes * 60000u);
+    bool const free = BotMgr::Instance().IsFreeBot(player->GetGUID());
+    if (!free)
+    {
+        // A bound bot's own leave comes from the core when its human leaves; when the human never entered (a lapsed invite, a
+        // logout, a cancel after the bot accepted) nothing would ever take it out of a match it sits in alone.
+        bool const masterHere = MasterInInstance(player->GetGUID(), track.listId, track.instance);
+        if (masterHere)
+            track.masterAbsentSinceMs = 0;
+        else if (!track.masterAbsentSinceMs)
+            track.masterAbsentSinceMs = now ? now : 1;
+        std::uint32_t const away = track.masterAbsentSinceMs ? now - track.masterAbsentSinceMs : 0;
+        if (!track.leaving && BgMasterLeave(false, masterHere, away))
+        {
+            player->LeaveBattleground(true, /*withoutDeserterDebuff*/ true);
+            LogEvent("leave", track, "master-gone", TeamWord(player->GetBGTeam()));
+            track.leaving = true;
+        }
+        return;
+    }
+    BgLeaveAction const action = BgLeaveDecision(free, status, matchOverDone, now - track.insideSinceMs,
+        S().maxMinutes * 60000u);
     if (!track.leaving && action != BgLeaveAction::Stay)
     {
         if (action == BgLeaveAction::LeaveMatchOver)
@@ -466,7 +555,7 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     }
 }
 
-void TickQueued(Player* player, Track& track, std::uint32_t now)
+void TickQueued(Player* player, Track& track, std::uint32_t now, bool humanWaiting)
 {
     BgMapInfo const* map = BgMapByList(track.listId);
     PVPDifficultyEntry const* bracket = BracketOf(map, player);
@@ -512,12 +601,69 @@ void TickQueued(Player* player, Track& track, std::uint32_t now)
         LogEvent("leave", track, why, TeamWord(player->GetTeam()));
         TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} leaves the {} queue ({})", player->GetName(),
             BgMapName(track.listId), why);
+        return;
     }
+    // A module bot waits only while its bucket still has a human, and not forever either way: a queue entry with no human left
+    // could otherwise be matched into a bot-only instance, and a human's own cancel would leave the pool holding its session.
+    if (humanWaiting)
+        track.orphanSinceMs = 0;
+    else if (!track.orphanSinceMs)
+        track.orphanSinceMs = now ? now : 1;
+    std::uint32_t const orphanMs = track.orphanSinceMs ? now - track.orphanSinceMs : 0;
+    std::uint32_t const queuedMs = track.queuedAtMs ? now - track.queuedAtMs : 0;
+    BgQueueDrop const drop = BgQueuedDrop(humanWaiting, orphanMs, queuedMs);
+    if (drop == BgQueueDrop::None)
+        return;
+    RemoveFromQueue(player, track);
+    LogEvent("leave", track, BgQueueDropWhy(drop), TeamWord(player->GetTeam()));
+    TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} leaves the {} queue ({})", player->GetName(),
+        BgMapName(track.listId), BgQueueDropWhy(drop));
+}
+
+// Every (list, bracket) bucket a non-bot session is queued (or invited) in: one scan per second for the whole tracked queue.
+struct BucketKey
+{
+    std::uint32_t listId = 0;
+    std::uint32_t bracket = 0;
+
+    bool operator<(BucketKey const& other) const
+    {
+        return listId != other.listId ? listId < other.listId : bracket < other.bracket;
+    }
+};
+
+std::set<BucketKey> HumanBuckets()
+{
+    std::set<BucketKey> buckets;
+    for (auto const& [accountId, session] : sWorld->GetAllSessions())
+    {
+        if (!session || session->IsBot())
+            continue;
+        Player* player = session->GetPlayer();
+        if (!player || !player->IsInWorld() || player->InBattleground() || !player->InBattlegroundQueue())
+            continue;
+        for (std::uint8_t i = 0; i < PLAYER_MAX_BATTLEGROUND_QUEUES; ++i)
+        {
+            BattlegroundQueueTypeId const queueId = player->GetBattlegroundQueueTypeId(i);
+            if (queueId == BATTLEGROUND_QUEUE_NONE)
+                continue;
+            BgMapInfo const* map = BgMapByList(queueId.BattlemasterListId);
+            if (!map || !map->mapId)
+                continue;
+            PVPDifficultyEntry const* own = DB2Manager::GetBattlegroundBracketByLevel(map->mapId, player->GetLevel());
+            if (!own)
+                continue;
+            buckets.insert(BucketKey{ map->listId, std::uint32_t(own->GetBracketId()) });
+        }
+    }
+    return buckets;
 }
 
 void TickBots(std::uint32_t now)
 {
     State& s = S();
+    std::set<BucketKey> humanBuckets;            // computed once, only when a bot is actually waiting in a queue
+    bool haveBuckets = false;
     for (auto itr = s.bots.begin(); itr != s.bots.end();)
     {
         ObjectGuid const guid = PlayerGuidOf(itr->first);
@@ -525,6 +671,13 @@ void TickBots(std::uint32_t now)
         Player* player = BotMgr::Instance().FindBot(guid);
         if (!player)
         {
+            // A logged-in bot mid-teleport has no Player in the world for a tick; its track must survive it. Only a bot that is
+            // no longer a bot at all has logged out.
+            if (BotMgr::Instance().IsBot(guid))
+            {
+                ++itr;
+                continue;
+            }
             if (!track.leaving)
                 LogEvent("leave", track, "logout");
             itr = s.bots.erase(itr);
@@ -538,7 +691,12 @@ void TickBots(std::uint32_t now)
         }
         if (player->InBattlegroundQueue())
         {
-            TickQueued(player, track, now);
+            if (!haveBuckets)
+            {
+                humanBuckets = HumanBuckets();
+                haveBuckets = true;
+            }
+            TickQueued(player, track, now, humanBuckets.count(BucketKey{ track.listId, track.bracket }) != 0);
             ++itr;
             continue;
         }
@@ -554,6 +712,123 @@ struct Demand
     std::uint32_t bracket = 0;
     std::vector<ObjectGuid> humans;
 };
+
+// What one (list, bracket) bucket holds right now: the core's uninvited queue, the invitations still in flight (humans and the
+// module's bots), the target and the deficit window. The fill, the orphan rule and the creation veto all read this one view, so
+// "waiting" means the same thing in all three.
+BgBucketFacts BucketFacts(std::uint32_t listId, std::uint32_t bracket, std::uint32_t now)
+{
+    BgBucketFacts facts;
+    BgMapInfo const* map = BgMapByList(listId);
+    BattlegroundTemplate const* templ = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(listId));
+    if (!map || !map->mapId || !templ)
+        return facts;
+    std::uint32_t const maxPerTeam = templ->GetMaxPlayersPerTeam();
+    std::uint32_t const minPerTeam = std::min(S().minPerTeam, maxPerTeam);
+    facts.target = HumanBgSideTarget(minPerTeam, maxPerTeam);
+    facts.autonomous = S().autonomous;
+    BattlegroundQueueTypeId const queueId =
+        BattlegroundMgr::BGQueueTypeId(uint16(listId), BattlegroundQueueIdType::Battleground, false, 0);
+    BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(queueId);
+    for (std::uint32_t side = 0; side < 2; ++side)
+        facts.waiting[side] = queue.GetQueuedPlayersCount(TeamId(SideTeam(side)), BattlegroundBracketId(bracket));
+
+    // GetQueuedPlayersCount skips invited groups, so the invitations in flight are added by hand: a second batch queued while a
+    // human's invite is pending would push the sides past the target.
+    for (auto const& [accountId, session] : sWorld->GetAllSessions())
+    {
+        if (!session || session->IsBot())
+            continue;
+        Player* player = session->GetPlayer();
+        if (!player || !player->IsInWorld() || player->InBattleground())
+            continue;
+        if (player->GetBattlegroundQueueIndex(queueId) >= PLAYER_MAX_BATTLEGROUND_QUEUES)
+            continue;
+        PVPDifficultyEntry const* own = DB2Manager::GetBattlegroundBracketByLevel(map->mapId, player->GetLevel());
+        if (!own || std::uint32_t(own->GetBracketId()) != bracket)
+            continue;
+        facts.humanWaiting = true;
+        GroupQueueInfo info{};
+        if (queue.GetPlayerGroupInfoData(player->GetGUID(), &info) && info.IsInvitedToBGInstanceGUID)
+            ++facts.invited[TeamIndex(info.Team)];
+    }
+    for (auto const& [guid, track] : S().bots)
+    {
+        if (track.inside || track.listId != listId || track.bracket != bracket)
+            continue;
+        facts.moduleBots = true;
+        if (!track.invited)
+            continue;
+        Player* player = BotMgr::Instance().FindBot(PlayerGuidOf(guid));
+        if (!player)
+            continue;
+        ++facts.invited[TeamIndex(player->GetTeam())];
+    }
+
+    for (std::uint32_t side = 0; side < 2; ++side)
+    {
+        auto itr = S().deficits.find(DeficitKey(listId, bracket, side));
+        if (itr != S().deficits.end() && itr->second.sinceMs && now - itr->second.sinceMs >= kBgDeficitMs)
+            facts.deficitDone = true;
+    }
+    return facts;
+}
+
+// True when the core may not create an instance for this list and bracket yet (WorldScript::CanCreateBattleground). A 1v1 made
+// from a batch of bots is exactly what this stops: the queue starts once both sides reach the target, or once the pool has proven
+// it cannot fill them for the deficit window.
+bool CanCreate(std::uint32_t listId, std::uint8_t bracketId)
+{
+    State& s = S();
+    if (!s.configured)
+        LoadConfig();
+    if (!s.enabled || !s.fillHumanQueues)
+        return true;
+    BgMapInfo const* map = BgMapByList(listId);
+    // A map this round does not manage (config Bg.Maps, arena, random) is never held back: the module has no bots for it.
+    if (!map || !map->enabled || map->kind == BgMapKind::None || !s.mapOn[int(map->kind) - 1])
+        return true;
+    bool const veto = BgVetoCreate(BucketFacts(listId, bracketId, NowMs()));
+    if (veto)
+        TC_LOG_DEBUG("tortoisebots", "TortoiseBots bg: holding {} bracket {} back until the queue reaches its target", BgMapName(listId),
+            uint32(bracketId));
+    return !veto;
+}
+
+// The core re-evaluates a queue on a join, a decline, a leave and an invite timeout, never on an accept: without this the bots
+// still waiting after the human entered would never be pulled into his instance. Every bucket with a human demand or with a
+// module-queued, uninvited bot is re-evaluated each pass.
+void ScheduleQueues(std::vector<Demand> const& demands)
+{
+    std::set<BucketKey> buckets;
+    for (Demand const& demand : demands)
+        buckets.insert(BucketKey{ demand.listId, demand.bracket });
+    for (auto const& [guid, track] : S().bots)
+        if (track.weQueued && !track.inside && !track.invited)
+            buckets.insert(BucketKey{ track.listId, track.bracket });
+    for (BucketKey const& bucket : buckets)
+        sBattlegroundMgr->ScheduleQueueUpdate(0,
+            BattlegroundMgr::BGQueueTypeId(uint16(bucket.listId), BattlegroundQueueIdType::Battleground, false, 0),
+            BattlegroundBracketId(bucket.bracket));
+}
+
+// Bots a side can still be filled from in this bracket, under the pass's caps (a dry run of the candidate checks).
+std::uint32_t AvailableBots(std::vector<ObjectGuid> const& guids, BgMapInfo const* map, PVPDifficultyEntry const* demandBracket,
+                            BgQueueCaps const& caps, std::uint32_t side)
+{
+    std::uint32_t available = 0;
+    for (ObjectGuid const guid : guids)
+    {
+        Player* player = BotMgr::Instance().FindBot(guid);
+        if (!player || TeamIndex(player->GetTeam()) != side)
+            continue;
+        BgQueueFacts facts;
+        FillFacts(player, map, demandBracket, caps, facts);
+        if (BgQueueRefusalOf(facts) == BgRefusal::None)
+            ++available;
+    }
+    return available;
+}
 
 void FillHumanQueues(std::uint32_t now)
 {
@@ -599,78 +874,111 @@ void FillHumanQueues(std::uint32_t now)
                 found->humans.push_back(player->GetGUID());
         }
     }
+    // A bucket no human waits in any more keeps no deficit: the next human there starts the window again and gets his line.
+    for (auto itr = s.deficits.begin(); itr != s.deficits.end();)
+    {
+        std::uint32_t const listId = std::uint32_t(itr->first >> 40);
+        std::uint32_t const bracket = std::uint32_t((itr->first >> 8) & 0xffffffffu);
+        bool const demanded = std::any_of(demands.begin(), demands.end(), [&](Demand const& demand)
+        {
+            return demand.listId == listId && demand.bracket == bracket;
+        });
+        if (!demanded)
+            itr = s.deficits.erase(itr);
+        else
+            ++itr;
+    }
     if (demands.empty())
+    {
+        ScheduleQueues(demands);
         return;
+    }
 
     std::vector<ObjectGuid> guids = BotMgr::Instance().BotGuids();
     std::sort(guids.begin(), guids.end(), [](ObjectGuid const& a, ObjectGuid const& b)
     {
         return a.GetCounter() < b.GetCounter();
     });
-    BgQueueCaps const caps = CapsOfCurrentWorld();
+    BgQueueCaps caps = CapsOfCurrentWorld();
+    std::set<std::pair<std::uint32_t, std::uint32_t>> reserved;   // buckets CapsOfCurrentWorld already counted
+    for (auto const& [guid, track] : s.bots)
+        if (!track.inside)
+            reserved.insert(std::make_pair(track.listId, track.bracket));
 
     for (Demand const& demand : demands)
     {
         BgMapInfo const* map = BgMapByList(demand.listId);
-        BattlegroundTemplate const* templ =
-            sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(demand.listId));
-        if (!map || !templ)
+        // The candidate is checked against the bucket the human waits in, never its own level bracket: a bot of another level
+        // would otherwise be queued into its own bracket while the human's queue stayed empty.
+        PVPDifficultyEntry const* demandBracket =
+            map && map->mapId ? DB2Manager::GetBattlegroundBracketById(map->mapId, BattlegroundBracketId(demand.bracket)) : nullptr;
+        if (!map || !demandBracket)
             continue;
-        std::uint32_t const maxPerTeam = templ->GetMaxPlayersPerTeam();
-        std::uint32_t const minPerTeam = std::min(s.minPerTeam, maxPerTeam);
-        std::uint32_t const target = HumanBgSideTarget(minPerTeam, maxPerTeam);
-        BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(
-            BattlegroundMgr::BGQueueTypeId(uint16(demand.listId), BattlegroundQueueIdType::Battleground, false, 0));
+        BgBucketFacts const bucket = BucketFacts(demand.listId, demand.bracket, now);
+        std::uint32_t const target = bucket.target;
+        std::uint32_t need[2];
+        for (std::uint32_t side = 0; side < 2; ++side)
+            need[side] = BgSideNeed(bucket, side);
 
+        // Do not queue a half match: if a side that still needs bots has none of the opposite faction to meet, the queue cannot
+        // form at the target and only holds pool bots. The deficit line below still fires.
+        std::uint32_t available[2] = { 0, 0 };
+        bool pairMissing = false;
+        for (std::uint32_t side = 0; side < 2; ++side)
+            available[side] = AvailableBots(guids, map, demandBracket, caps, side);
+        for (std::uint32_t side = 0; side < 2; ++side)
+            if (need[side] && need[1 - side] && available[1 - side] == 0)
+                pairMissing = true;
+
+        BattlegroundQueueTypeId const queueId =
+            BattlegroundMgr::BGQueueTypeId(uint16(demand.listId), BattlegroundQueueIdType::Battleground, false, 0);
         for (std::uint32_t side = 0; side < 2; ++side)
         {
-            std::uint32_t const waiting = queue.GetQueuedPlayersCount(TeamId(SideTeam(side)), BattlegroundBracketId(demand.bracket));
-            std::uint32_t const need = HumanBgSideNeed(target, waiting);
             std::uint64_t const key = DeficitKey(demand.listId, demand.bracket, side);
-            if (!need)
-            {
-                s.deficits.erase(key);
-                continue;
-            }
             std::uint32_t queued = 0;
-            for (ObjectGuid const guid : guids)
+            if (need[side] && !pairMissing)
             {
-                if (!HumanBgSideWantsBot(need - queued, queued))
-                    break;
-                Player* player = BotMgr::Instance().FindBot(guid);
-                if (!player || TeamIndex(player->GetTeam()) != side)
-                    continue;
-                BgQueueFacts facts;
-                FillFacts(player, map, BracketOf(map, player), caps, facts);
-                if (BgQueueRefusalOf(facts) != BgRefusal::None)
-                    continue;
-                WorldSession* session = player->GetSession();
-                if (!session)
-                    continue;
-                std::string const name = player->GetName();
-                BattlegroundQueueTypeId const queueId =
-                    BattlegroundMgr::BGQueueTypeId(uint16(demand.listId), BattlegroundQueueIdType::Battleground, false, 0);
-                session->JoinBattlegroundQueue(queueId);
-                if (!player->InBattlegroundQueueForBattlegroundQueueType(queueId))
+                for (ObjectGuid const guid : guids)
                 {
-                    TC_LOG_INFO("tortoisebots", "TortoiseBots bg: pool bot {} was refused the {} queue: {}", name,
-                        BgMapName(demand.listId), BgRefusalName(BgQueueRefusalOf(facts)));
-                    continue;
+                    if (!HumanBgSideWantsBot(need[side] - queued, queued))
+                        break;
+                    Player* player = BotMgr::Instance().FindBot(guid);
+                    if (!player || TeamIndex(player->GetTeam()) != side)
+                        continue;
+                    BgQueueFacts facts;
+                    FillFacts(player, map, demandBracket, caps, facts);
+                    if (BgQueueRefusalOf(facts) != BgRefusal::None)
+                        continue;
+                    WorldSession* session = player->GetSession();
+                    if (!session)
+                        continue;
+                    std::string const name = player->GetName();
+                    session->JoinBattlegroundQueue(queueId);
+                    if (!player->InBattlegroundQueueForBattlegroundQueueType(queueId))
+                    {
+                        TC_LOG_INFO("tortoisebots", "TortoiseBots bg: pool bot {} was refused the {} queue: {}", name,
+                            BgMapName(demand.listId), BgRefusalName(BgQueueRefusalOf(facts)));
+                        continue;
+                    }
+                    Track& track = s.bots[guid.GetCounter()];
+                    track.name = name;
+                    track.listId = demand.listId;
+                    track.bracket = demand.bracket;
+                    track.weQueued = true;
+                    track.queuedAtMs = now;
+                    track.invited = false;
+                    track.inside = false;
+                    track.leaving = false;
+                    track.orphanSinceMs = 0;
+                    LogEventImpl("queue", track, "", TeamWord(player->GetTeam()));
+                    ++queued;
+                    ++caps.botsInBattlegrounds;
+                    if (reserved.insert(std::make_pair(demand.listId, demand.bracket)).second)
+                        ++caps.instancesWithBots;
                 }
-                Track& track = s.bots[guid.GetCounter()];
-                track.name = name;
-                track.listId = demand.listId;
-                track.bracket = demand.bracket;
-                track.weQueued = true;
-                track.queuedAtMs = now;
-                track.invited = false;
-                track.inside = false;
-                track.leaving = false;
-                LogEventImpl("queue", track, "", TeamWord(player->GetTeam()));
-                ++queued;
             }
 
-            std::uint32_t const remaining = need > queued ? need - queued : 0;
+            std::uint32_t const remaining = need[side] > queued ? need[side] - queued : 0;
             if (!remaining)
             {
                 s.deficits.erase(key);
@@ -679,11 +987,12 @@ void FillHumanQueues(std::uint32_t now)
             Deficit& deficit = s.deficits[key];
             if (!deficit.sinceMs)
                 deficit.sinceMs = now;
-            if (deficit.told || now - deficit.sinceMs < 180000u)
+            if (deficit.told || now - deficit.sinceMs < kBgDeficitMs)
                 continue;
             deficit.told = true;
             std::string const sideWord = side == 0 ? "Alliance" : "Horde";
-            // One line to every human waiting in this queue and bracket, naming the side that is short.
+            // One line to every human waiting in this queue and bracket, naming the side that is short and what it holds.
+            std::uint32_t const have = std::min(target, BgSideHeld(bucket, side) + queued);
             for (ObjectGuid const guid : demand.humans)
             {
                 Player* human = ObjectAccessor::FindConnectedPlayer(guid);
@@ -694,10 +1003,12 @@ void FillHumanQueues(std::uint32_t now)
                     continue;
                 ChatHandler(human->GetSession()).SendSysMessage(Trinity::StringFormat(
                     "TortoiseBots: not enough {} bots for levels {}-{}: {} of {}", sideWord, own->MinLevel, own->MaxLevel,
-                    queued, need));
+                    have, target));
             }
         }
     }
+
+    ScheduleQueues(demands);
 }
 
 // `.tb bg status` helpers.
@@ -838,11 +1149,25 @@ public:
     }
 };
 
+// The core's own creation hook (WorldScript::CanCreateBattleground, called from BattlegroundQueue.cpp after the free-slot fill):
+// the one place to hold a match back until the fill has queued the target and to refuse a bot-only instance.
+class BgWorldScript final : public WorldScript
+{
+public:
+    BgWorldScript() : WorldScript("tortoisebots_bg_veto") { }
+
+    bool CanCreateBattleground(uint32 battlemasterListId, uint8 bracketId) override
+    {
+        return CanCreate(battlemasterListId, bracketId);
+    }
+};
+
 } // namespace
 
 void RegisterScripts()
 {
     new BgPlayerScript();
+    new BgWorldScript();
 }
 
 std::vector<std::string> Status()

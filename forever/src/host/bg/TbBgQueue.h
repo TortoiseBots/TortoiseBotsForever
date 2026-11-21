@@ -7,13 +7,17 @@
 //  - accepts a bot's invitation after 2-8 s through HandleBattleFieldPortOpcode (declines it when the bot became ineligible);
 //  - takes a queued bot out of the queue when it got a master or a run took it (RemovePlayer + RemoveBattlegroundQueueId, as the
 //    core does);
+//  - the core's own creation hook (WorldScript::CanCreateBattleground) holds a new instance back until both sides reach the fill
+//    target, and refuses a bot-only one unless Bg.Autonomous; every pass re-schedules the core's queue update, because an accept
+//    does not;
+//  - a module-queued bot whose bucket lost its human leaves after a short grace, and no queue entry waits forever (BgQueuedDrop);
 //  - a free bot leaves a finished match (STATUS_WAIT_LEAVE) after 10-30 s, and an unfinished one only at Bg.MaxMinutes, without the
-//    Deserter debuff; a bound bot is never sent anywhere (its human's leave takes it out);
+//    Deserter debuff; a bound bot leaves with its human (the core), or after kBoundMasterGraceMs when that human never entered;
 //  - a dead bot in a battleground releases at once, queues at the nearest area spirit healer and waits for the wave.
 //
 // The decisions are pure: ai/playerbot/policy/bg/BgQueuePolicy.h, BgJoinLeavePolicy.h, BgIds.h. This package owns the clock, the
 // core calls, the events, the config and `.tb bg status|events`. The pool scheduler's side of D5 (it holds a bot's session while the
-// bot is queued or inside) reads the Player itself (TbPoolScheduler.cpp, marked `// BG`).
+// bot is inside a match) reads the Player itself (TbPoolScheduler.cpp, marked `// BG`).
 #pragma once
 
 #include <cstdint>

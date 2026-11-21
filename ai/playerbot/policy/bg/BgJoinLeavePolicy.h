@@ -11,7 +11,8 @@
 //    stop can finish;
 //  - once the match is over (STATUS_WAIT_LEAVE) a free bot leaves after a random 10-30 s (the core casts no Deserter in that
 //    state), so the instance can close;
-//  - a bound bot is never sent anywhere: its human's leave takes it out (the core does that itself).
+//  - a bound bot is not sent anywhere by the free-bot rule: its human's leave takes it out (the core does that itself). If the
+//    human never entered, BgMasterLeave takes the bot out after kBoundMasterGraceMs so it cannot idle in a match alone.
 
 #include <cstdint>
 
@@ -74,13 +75,13 @@ enum class BgLeaveAction : std::uint8_t
     LeaveMatchOver,    // STATUS_WAIT_LEAVE: LeaveBattleground(), the core casts no Deserter in that state
 };
 
-// `status` is the core's BattlegroundStatus as an integer (0 none ... 4 in progress, 5 wait leave). `insideMs` is how long the bot
-// has been in this instance; `maxStayMs` is Bg.MaxMinutes.
+// `status` is the core's BattlegroundStatus as an integer (0 none, 1 wait queue, 2 wait join, 3 in progress, 4 wait leave).
+// `insideMs` is how long the bot has been in this instance; `maxStayMs` is Bg.MaxMinutes.
 inline BgLeaveAction BgLeaveDecision(bool freeBot, std::int32_t status, bool matchOverDelayDone, std::uint32_t insideMs,
                                      std::uint32_t maxStayMs)
 {
     if (!freeBot)
-        return BgLeaveAction::Stay;              // a bound bot goes only when its human's leave takes it
+        return BgLeaveAction::Stay;              // a bound bot goes only when its human's leave takes it (or BgMasterLeave)
     // BattlegroundStatus, Battleground.h:167-171: NONE 0, WAIT_QUEUE 1, WAIT_JOIN 2, IN_PROGRESS 3, WAIT_LEAVE 4. The pure header
     // mirrors the numbers instead of including the core; the wiring test compares them with the core enum.
     constexpr std::int32_t statusWaitLeave = 4;
@@ -91,6 +92,16 @@ inline BgLeaveAction BgLeaveDecision(bool freeBot, std::int32_t status, bool mat
     if (status == statusInProgress || status == statusWaitJoin)
         return insideMs >= maxStayMs ? BgLeaveAction::LeaveNoDeserter : BgLeaveAction::Stay;
     return BgLeaveAction::Stay;
+}
+
+// A bound bot follows its human, and only the core's leave of the human takes it out. When the human never entered (an AFK accept
+// that lapsed, a logout, a cancel after the bot accepted) that leave never comes, so a bot whose master has not been in its
+// instance for this long leaves without the Deserter debuff.
+inline constexpr std::uint32_t kBoundMasterGraceMs = 60000;
+
+inline bool BgMasterLeave(bool freeBot, bool masterHere, std::uint32_t masterAwayMs)
+{
+    return !freeBot && !masterHere && masterAwayMs >= kBoundMasterGraceMs;
 }
 
 } // namespace bg

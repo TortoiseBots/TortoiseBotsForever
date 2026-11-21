@@ -109,17 +109,17 @@ void LoadBgMapData()
         else if (!StartFrom(templ, TEAM_ALLIANCE, map.start[0]) || !StartFrom(templ, TEAM_HORDE, map.start[1]))
             map.offWhy = "no start location in world_safe_locs";
 
-        if (!map.offWhy && map.kind == BgMapKind::Wsg)
+        if (map.offWhy.empty() && map.kind == BgMapKind::Wsg)
         {
             if (!flagSpawn[0] || !flagSpawn[1])
                 map.offWhy = "a flag stand spawn is missing on map 489";
         }
-        else if (!map.offWhy && map.kind == BgMapKind::Ab && map.nodesLoaded != kAbNodeBannerCount)
+        else if (map.offWhy.empty() && map.kind == BgMapKind::Ab && map.nodesLoaded != kAbNodeBannerCount)
         {
             map.offWhy = "a node banner spawn is missing on map 529";
         }
 
-        map.enabled = map.offWhy[0] == '\0';
+        map.enabled = map.offWhy.empty();
         if (map.enabled)
         {
             if (map.kind == BgMapKind::Wsg)

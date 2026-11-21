@@ -8,6 +8,10 @@
 // The eligibility list is D4's, in the spec's order: online, alive, not in a battleground or queue already, not in LFG or a
 // `.tb run`, no Deserter aura, in a bracket of that map, a free pool bot (a bound bot joins only through its human's group), not
 // in combat, and the D9 caps not reached.
+//
+// The second half answers the bucket questions the host asks every pass: how many bots a side still needs (queued and invited
+// both count), whether the core may create an instance yet (BgVetoCreate), which refusals still hold when an invitation comes due
+// (BgAcceptEligible), and when a module-queued bot gives up its queue entry (BgQueuedDrop).
 
 #include <cstdint>
 
@@ -119,6 +123,98 @@ inline bool BgMustLeaveQueue(BgQueueFacts const& facts)
 {
     return !facts.free || facts.inRun || facts.inBattleground || !facts.pool;
 }
+
+// ---- one (list, bracket) bucket: the fill, the orphan rule and the core's creation veto read the same view ----
+//
+// The core starts a battleground as soon as each side holds its own minimum (1 for WSG/AB on the pinned data), so a batch of bots
+// queued in one pass would start a 1v1 and leave the rest waiting. The fill therefore keeps a bucket's queue at the target, and
+// WorldScript::CanCreateBattleground vetoes a new instance until both sides are at the target (or the deficit window passed); the
+// core's free-slot fill then moves the queued bots into the instance the human is in.
+struct BgBucketFacts
+{
+    std::uint32_t target = 0;          // HumanBgSideTarget for the map
+    std::uint32_t waiting[2] = {};     // players in the core's queue, uninvited, per side (0 = alliance, 1 = horde)
+    std::uint32_t invited[2] = {};     // invited, not yet inside: the humans of the bucket and the module's bots
+    bool humanWaiting = false;         // a non-bot session is queued or invited in this bucket
+    bool moduleBots = false;           // the module queued at least one bot in this bucket
+    bool deficitDone = false;          // a side stayed short for the whole deficit window
+    bool autonomous = false;           // Bg.Autonomous: bot-only matches are allowed (D4.3)
+};
+
+// Everyone the bucket already holds on one side: the uninvited queue and the invitations in flight.
+inline std::uint32_t BgSideHeld(BgBucketFacts const& facts, std::uint32_t side)
+{
+    return facts.waiting[side] + facts.invited[side];
+}
+
+// More bots wanted on one side.
+inline std::uint32_t BgSideNeed(BgBucketFacts const& facts, std::uint32_t side)
+{
+    std::uint32_t const held = BgSideHeld(facts, side);
+    return held >= facts.target ? 0 : facts.target - held;
+}
+
+// True while the core must not create an instance for this bucket: a human waits and the fill can still reach the target, or
+// nobody but the module's bots is queued (D4.3 bot-only matches are off). A bucket whose pool cannot fill it is released after
+// the deficit window, so an empty pool never blocks a real queue forever.
+inline bool BgVetoCreate(BgBucketFacts const& facts)
+{
+    if (!facts.humanWaiting)
+        return facts.moduleBots && !facts.autonomous;
+    if (facts.deficitDone)
+        return false;
+    return BgSideNeed(facts, 0) != 0 || BgSideNeed(facts, 1) != 0;
+}
+
+// Refusals that still matter when an invitation comes due. A dead accepter is revived by the core and combat does not block
+// entry (BattleGroundHandler.cpp:506), so declining for either only costs the slot and another queue round.
+inline bool BgAcceptEligible(BgQueueFacts const& facts)
+{
+    return facts.pool && facts.free && !facts.inRun && !facts.inBattleground && !facts.deserter;
+}
+
+// The caps are inclusive and every bot the module holds (queued, invited, inside) is in the snapshot, so only a cap that dropped
+// below what is already held refuses an entry. Reading `>=` here would decline every invitation as soon as the last slot is taken.
+inline bool BgCapsOver(BgQueueCaps const& caps)
+{
+    return caps.botsInBattlegrounds > caps.maxBots || caps.instancesWithBots > caps.maxInstances;
+}
+
+// A module-queued bot waits for a human: when the bucket lost its human it leaves after a short grace, and a queue entry that got
+// no invitation either way is dropped so a pool session cannot sit in a queue forever.
+inline constexpr std::uint32_t kOrphanQueueGraceMs = 10000;
+inline constexpr std::uint32_t kQueuedTimeoutMs = 3 * 180000;
+
+enum class BgQueueDrop : std::uint8_t
+{
+    None = 0,
+    NoHuman,    // the bucket has no human session left
+    Timeout,    // queued too long to be waiting for anything
+};
+
+inline char const* BgQueueDropWhy(BgQueueDrop drop)
+{
+    switch (drop)
+    {
+        case BgQueueDrop::None: return "";
+        case BgQueueDrop::NoHuman: return "no-human";
+        case BgQueueDrop::Timeout: return "queue-timeout";
+    }
+    return "unknown";
+}
+
+// `orphanMs` is how long the bucket has had no human session, `queuedMs` how long the bot has waited.
+inline BgQueueDrop BgQueuedDrop(bool humanWaiting, std::uint32_t orphanMs, std::uint32_t queuedMs)
+{
+    if (queuedMs >= kQueuedTimeoutMs)
+        return BgQueueDrop::Timeout;
+    if (!humanWaiting && orphanMs >= kOrphanQueueGraceMs)
+        return BgQueueDrop::NoHuman;
+    return BgQueueDrop::None;
+}
+
+// The deficit window of D4.2: a side still short after it gets its one system line and stops holding the match back.
+inline constexpr std::uint32_t kBgDeficitMs = 180000;
 
 } // namespace bg
 } // namespace TortoiseBots

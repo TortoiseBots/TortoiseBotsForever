@@ -328,8 +328,9 @@ TortoiseBots.Bg.FillHumanQueues = 1
 
 #
 #    TortoiseBots.Bg.Autonomous
-#        Description: Bot-only battleground seeding (BG6): bots queue and play with no human in the match. READ BUT UNUSED in this
-#                     round; the key is here so a later round can turn it on without a config change. Keep it 0.
+#        Description: Bot-only battleground seeding (BG6): bots queue and play with no human in the match. In this round the
+#                     creation veto reads it: with 0 a bracket holding only the module's bots never starts an instance; the seeder
+#                     that keeps such a queue fed is BG6. Keep it 0.
 #        Default:     0
 #
 
@@ -346,7 +347,8 @@ TortoiseBots.Bg.MinPlayersPerTeam = 5
 
 #
 #    TortoiseBots.Bg.MaxInstancesWithBots
-#        Description: At most this many battleground instances hold bots at once; a bot is not queued while the cap is reached.
+#        Description: At most this many battleground instances hold bots at once, counting the buckets a queued bot waits in as the
+#                     instance it may become; a bot is not queued while the cap is reached.
 #        Default:     2
 #
 
@@ -354,7 +356,8 @@ TortoiseBots.Bg.MaxInstancesWithBots = 2
 
 #
 #    TortoiseBots.Bg.MaxBots
-#        Description: At most this many bots are inside battlegrounds server-wide; a bot is not queued while the cap is reached.
+#        Description: At most this many bots are held for battlegrounds server-wide (queued, invited and inside all count); a bot is
+#                     not queued while the cap is reached.
 #        Default:     50
 #
 
@@ -363,7 +366,8 @@ TortoiseBots.Bg.MaxBots = 50
 #
 #    TortoiseBots.Bg.MaxMinutes
 #        Description: The longest a free bot stays inside one instance. At it the bot leaves without the Deserter debuff, so a
-#                     `.tb pool stop` (which holds a bot in a battleground) can finish. A bound bot is never sent anywhere.
+#                     `.tb pool stop` (which holds a bot in a battleground) can finish. A bound bot leaves with its human, or after
+#                     60 s in an instance its human never reached.
 #        Default:     45
 #
 
