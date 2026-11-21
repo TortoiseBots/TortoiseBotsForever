@@ -7,8 +7,9 @@
 //   3. a bound bot never logs out;
 //   4. a bot offline less than OfflineMinutes.Min is not picked;
 //   5. target lowered from 200 to 50 logs out the newest first.
-// Plus the rules the cases rest on: alternation by faction, oldest last_logout first, an account with a session is skipped, the
-// dead wait of ten minutes, the rolled session and offline lengths, and the pass cost (under 0.5 ms over 2000 bots).
+// Plus the rules the cases rest on: alternation by faction, oldest last_logout first, one session per account (ten characters
+// on an account share it), the dead wait and a fight's wait, the shutdown's no-login, the rolled session and offline lengths,
+// the track a vanished row must not lose, and the pass cost (under 0.5 ms over 2000 bots).
 //
 // The simulator applies a pass the way the host scheduler does: a login becomes Loading (it holds a slot) and its session ends
 // after a rolled length; a logout becomes Leaving (no second logout). It is the smallest model in which "logs out once" has a
@@ -41,13 +42,14 @@ struct Sim
     std::int64_t now = 0;
     std::uint32_t roll = 1;
 
-    w::PoolPass Pass(bool stopping = false)
+    w::PoolPass Pass(bool stopping = false, bool shuttingDown = false)
     {
         w::PoolPassInput in;
         in.bots = &bots;
         in.settings = settings;
         in.nowMs = now;
         in.stopping = stopping;
+        in.shuttingDown = shuttingDown;
         in.nextFaction = next;
         in.recentLoginsMs = &logins;
         in.recentLogoutsMs = &logouts;
@@ -424,6 +426,162 @@ int main()
         zero.now = 0;
         zero.bots.push_back(OfflineBot(1, 1, 0));
         CHECK(zero.Pass().logins.empty());
+    }
+
+    // (8b) D2: one session per account. Twenty accounts hold ten characters each: the pass gives each account one session and
+    // the count stops at the accounts, never at the 200 characters.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 200;
+        sim.settings.loginsPerMinute = 60;
+        for (std::uint64_t i = 0; i < 200; ++i)
+        {
+            w::PoolBotState bot = OfflineBot(i + 1, std::uint8_t(1 + i % 8), 0);
+            bot.accountId = std::uint32_t(1 + i / 10);          // ten characters on each of twenty accounts
+            sim.bots.push_back(bot);
+        }
+        bool twoOnOne = false;
+        std::uint32_t started = 0;
+        for (int pass = 0; pass < 120; ++pass)
+        {
+            sim.now = std::int64_t(pass) * kSecond;
+            sim.Sync();
+            w::PoolPass const plan = sim.Pass();
+            for (std::uint64_t const guid : plan.logins)
+            {
+                w::PoolBotState* const bot = sim.Find(guid);
+                CHECK(bot != nullptr);
+                for (w::PoolBotState const& other : sim.bots)
+                    if (bot && other.guid != guid && other.accountId == bot->accountId && other.phase != w::PoolPhase::Offline)
+                        twoOnOne = true;
+            }
+            sim.Apply(plan);
+            started += std::uint32_t(plan.logins.size());
+            std::vector<std::uint32_t> running(21, 0);
+            for (w::PoolBotState const& bot : sim.bots)
+                if (bot.phase != w::PoolPhase::Offline)
+                    ++running[bot.accountId];
+            for (std::uint32_t const on : running)
+                CHECK(on <= 1);
+        }
+        CHECK(!twoOnOne);                                        // never a second character of an account while one runs
+        CHECK(started == 20);                                    // the target was 200: the accounts cap it at 20
+        CHECK(sim.Pass().counted == 20);
+        CHECK(w::PoolAccountCount(sim.bots) == 20);
+    }
+
+    // (8c) a living bot in combat is not logged out at its session's end; the pass after the fight is.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 10;
+        sim.now = 100 * kMinute;
+        w::PoolBotState bot = OnlineBot(1, 1, 0, sim.now - kMinute);
+        bot.inCombat = true;
+        sim.bots.push_back(bot);
+        CHECK(sim.Pass().logouts.empty());
+        sim.bots[0].inCombat = false;
+        w::PoolPass const after = sim.Pass();
+        CHECK(after.logouts.size() == 1 && after.logouts[0] == 1);
+    }
+
+    // (8d) a lowered target leaves a corpse and a fighting bot alone and takes the next newest; a stop takes them all.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 1;
+        sim.now = 100 * kMinute;
+        w::PoolBotState old = OnlineBot(1, 1, 0, sim.now + 10 * kMinute);
+        w::PoolBotState fight = OnlineBot(2, 3, kSecond, sim.now + 10 * kMinute);
+        fight.inCombat = true;
+        w::PoolBotState dead = OnlineBot(3, 4, 2 * kSecond, sim.now + 10 * kMinute);
+        dead.alive = false;
+        sim.bots = { old, fight, dead };
+        w::PoolPass const cut = sim.Pass();
+        CHECK(cut.logouts.size() == 1 && cut.logouts[0] == 1);
+        CHECK(std::find(cut.logouts.begin(), cut.logouts.end(), std::uint64_t(2)) == cut.logouts.end());
+        CHECK(std::find(cut.logouts.begin(), cut.logouts.end(), std::uint64_t(3)) == cut.logouts.end());
+        CHECK(sim.Pass(true).logouts.size() == 3);                // an explicit stop is unconditional
+    }
+
+    // (8e) a pending shutdown plans no logins; a session's end still logs out.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 10;
+        sim.settings.loginsPerMinute = 60;
+        sim.now = 5000;
+        sim.bots.push_back(OfflineBot(1, 1, 0));
+        sim.bots.push_back(OnlineBot(2, 2, 0, 1000));
+        w::PoolPass const pass = sim.Pass(false, true);
+        CHECK(pass.logins.empty());
+        CHECK(pass.eligible == 1);                               // due, but the shutdown holds it back
+        CHECK(pass.logouts.size() == 1 && pass.logouts[0] == 2);
+    }
+
+    // (8f) the phase transitions the host asks the policy for: a master seen on the switch to Online, a bot freed again with a
+    // fresh session, and a bound bot that left the world (the master's grace) back in the pool's count.
+    {
+        w::PoolScheduleSettings settings;
+        std::uint32_t roll = 0;
+        auto nextRoll = [&roll] { return roll++; };
+
+        w::PoolBotState bot = OnlineBot(1, 1, 0, 1000);
+        bot.phase = w::PoolPhase::Loading;                       // it just came into the world
+        bot.sessionStartMs = 0;
+        bot.sessionEndsMs = 0;
+        w::PoolBotFacts facts;
+        facts.logged = true;
+        facts.inWorld = true;
+        facts.free = false;                                      // and has a master
+        facts.hasMaster = true;
+        w::PoolSyncOutcome outcome = w::PoolSyncBot(bot, facts, settings, 5000, nextRoll);
+        CHECK(bot.phase == w::PoolPhase::Online);
+        CHECK(bot.bound);
+        CHECK(outcome.boundSet);
+        CHECK(bot.sessionEndsMs > 5000);
+
+        facts.logged = false;                                    // the master's grace logged it out
+        facts.inWorld = false;
+        facts.hasMaster = false;
+        outcome = w::PoolSyncBot(bot, facts, settings, 5500, nextRoll);
+        CHECK(outcome.wentOffline);
+        CHECK(bot.phase == w::PoolPhase::Offline);
+        CHECK(!bot.bound);                                       // eligible again for the pool
+        CHECK(bot.lastLogoutMs == 5500);
+        CHECK(bot.offlineUntilMs >= 5500 + settings.offlineMinMs);
+
+        w::PoolBotState freed = OnlineBot(2, 3, 1000, 20000);
+        w::PoolBotFacts online;
+        online.logged = true;
+        online.inWorld = true;
+        online.free = false;
+        online.hasMaster = true;
+        outcome = w::PoolSyncBot(freed, online, settings, 6000, nextRoll);
+        CHECK(freed.bound && outcome.boundSet);                  // a master takes it out of the count
+
+        online.hasMaster = false;                                // `.tb ungroup`: the binding ended
+        outcome = w::PoolSyncBot(freed, online, settings, 7000, nextRoll);
+        CHECK(!freed.bound);
+        CHECK(outcome.boundCleared);
+        CHECK(freed.sessionStartMs == 7000);                     // a fresh session, not the one that ran while bound
+        CHECK(freed.sessionEndsMs > 7000);
+
+        online.hasMaster = true;                                 // a master again, then `.tb free on`
+        outcome = w::PoolSyncBot(freed, online, settings, 7500, nextRoll);
+        CHECK(freed.bound && outcome.boundSet);
+        online.hasMaster = false;
+        online.free = true;
+        outcome = w::PoolSyncBot(freed, online, settings, 8000, nextRoll);
+        CHECK(!freed.bound);
+        CHECK(outcome.boundCleared);
+        CHECK(freed.sessionStartMs == 8000);
+    }
+
+    // (8g) a row that went away keeps the track of a bot that is still in the world.
+    {
+        w::PoolBotState online = OnlineBot(1, 1, 0, 1000);
+        CHECK(w::PoolTrackKept(online, false));
+        w::PoolBotState offline = OfflineBot(2, 2, 0);
+        CHECK(!w::PoolTrackKept(offline, false));
+        CHECK(w::PoolTrackKept(offline, true));
     }
 
     // (9) the pass over a 2000-bot pool stays under 0.5 ms (the spec's budget: one pass per second).

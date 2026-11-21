@@ -78,6 +78,12 @@ public:
     // master (BindMaster clears `free`, so it leaves the count and is never logged out by the pool).
     bool IsPoolBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.pool; }
 
+    // W0 (D2): a bot of this manager (pool or not, loading or in the world) sits on that account. One session per account is
+    // the rule, so the scheduler counts the account as online and a second bot of it is refused.
+    bool AccountHasBot(uint32 accountId) const;
+    // W0: every account this manager holds a bot on, sorted and unique: the scheduler's once-a-pass account query.
+    std::vector<uint32> BotAccounts() const;
+
     // W1: what `.tb state` keeps of a bot's life: the free flag, kills and deaths since login, ghost rescues and teleports taken,
     // and whether the last revive was a reclaim (0), the spirit healer (1) or a rescue (2).
     struct LifeInfo

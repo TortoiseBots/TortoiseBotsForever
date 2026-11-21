@@ -500,18 +500,34 @@ class Scheduler(unittest.TestCase):
         self.assertIn("bool pool = false;", bot)
         self.assertIn("// W0:", bot)
         self.assertIn("bool IsPoolBot(ObjectGuid characterGuid) const", MGR_H)
+        self.assertIn("bool AccountHasBot(uint32 accountId) const;", MGR_H)
+        self.assertIn("std::vector<uint32> BotAccounts() const;", MGR_H)
         self.assertIn("itr->second.pool", MGR_H)
         self.assertIn("std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false, bool pool = false);", MGR_H)
         login = func(MGR_CPP, "std::string BotMgr::Login(")
         self.assertIn("bot.pool = pool;", login)
         self.assertIn("if (pool && !free)", login)
         self.assertIn("a pool bot is a free bot", login)
+        # D2 in the one place the session is made: a second bot of the account is refused, and the scheduler reads the same rule.
+        self.assertIn('return "another bot of that account is already logged in or loading";', login)
+        account = func(MGR_CPP, "bool BotMgr::AccountHasBot(")
+        self.assertIn("entry.second.session->GetAccountId() == accountId", account)
+        accounts = func(MGR_CPP, "std::vector<uint32> BotMgr::BotAccounts(")
+        self.assertIn("std::unique(accounts.begin(), accounts.end())", accounts)
         # The scheduler logs in through that call, and decides "bound" from pool + free (BindMaster clears free).
         pass_body = func(SCHED, "bool Pass(")
         self.assertIn("BotMgr::Instance().Login(PlayerGuidOf(guid), ObjectGuid::Empty, true, true)", pass_body)
+        self.assertIn("sWorld->IsShuttingDown()", pass_body)
+        states = func(SCHED, "std::vector<world::PoolBotState> StatesOf(")
+        self.assertIn("BotMgr::Instance().BotAccounts()", states)
+        self.assertIn("sWorld->FindSession(state.accountId)", states)
+        self.assertIn("std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId)", states)
         sync = func(SCHED, "void Sync(")
         self.assertIn("BotMgr::Instance().IsPoolBot(guid)", sync)
         self.assertIn("BotMgr::Instance().IsFreeBot(guid)", sync)
+        self.assertIn("world::PoolSyncBot(bot, facts, s.settings, now", sync)
+        self.assertIn("BotMgr::Instance().MasterOf(guid)", sync)
+        self.assertIn("player->IsInCombat()", sync)
         self.assertNotIn("IsBot(guid)", sync)
 
     def test_start_stop_status_are_console_commands(self):
@@ -529,11 +545,15 @@ class Scheduler(unittest.TestCase):
         status = func(SCHED, "std::vector<std::string> Status(")
         for key in ("state={}", "target={}", "online={}", "alliance={}", "horde={}", "size={}", "due={}", "logins_60s={}", "drain={}", "last_pass_us={}"):
             self.assertIn(key, status)
+        self.assertIn("capped by accounts: {}", status)
+        self.assertIn("world::PoolAccountCount(states)", status)
+        self.assertIn("s.settings.targetOnline > accounts", status)
 
     def test_the_scheduler_is_the_policy_and_writes_the_two_registry_stamps(self):
         # Every decision is the pure policy; the host translates and writes.
-        for text in ("world::PlanPoolPass(in)", "world::PoolSessionLengthMs(s.settings, rand32())",
-                     "world::PoolOfflineLengthMs(s.settings, rand32())", "MarkLogin(bot.name, UnixNow())", "MarkLogout(bot.name, UnixNow())"):
+        for text in ("world::PlanPoolPass(in)", "world::PoolSyncBot(bot, facts, s.settings, now",
+                     "world::PoolStartSession(bot, s.settings, now, rand32())", "world::PoolTrackKept(",
+                     "MarkLogin(track.name, UnixNow())", "MarkLogout(track.name, UnixNow())"):
             self.assertIn(text, SCHED)
         for name in ("MarkLogin", "MarkLogout"):
             self.assertIn(f"bool {name}(std::string const& name, std::int64_t when);", REG_H)
@@ -543,9 +563,10 @@ class Scheduler(unittest.TestCase):
         self.assertIn('"pool session"', SCHED)
         self.assertIn('"pool stop"', SCHED)
         self.assertIn('"pool target"', SCHED)
-        # The spec's constants live in the policy.
+        # The spec's constants and the fix round's rules live in the policy.
         for text in ("kPoolLoginWindowMs = kPoolMinuteMs", "kPoolLogoutWindowMs = 1000", "kPoolLogoutsPerSecond = 5",
-                     "kPoolLoginsPerPass = 1", "kPoolDeadWaitMs = 10 * kPoolMinuteMs"):
+                     "kPoolLoginsPerPass = 1", "kPoolDeadWaitMs = 10 * kPoolMinuteMs",
+                     "PoolOccupiedAccounts(", "bool inCombat", "bool shuttingDown", "PoolTrackKept("):
             self.assertIn(text, SCHED_POLICY)
 
     def test_the_config_keys_are_the_shipped_ones(self):
@@ -554,16 +575,20 @@ class Scheduler(unittest.TestCase):
                            ("TortoiseBots.Pool.OfflineMinutes.Min", 5), ("TortoiseBots.Pool.OfflineMinutes.Max", 20)):
             self.assertIn(f'GetIntDefault("{key}", {value})', SCHED)
             self.assertIn(f"{key} = {value}", CONF)
+        self.assertIn("session per account", CONF)
+        self.assertIn("capped by the number of accounts", CONF)
         load = func(SCHED, "void LoadConfig()")
         self.assertIn("if (s.settings.sessionMaxMs < s.settings.sessionMinMs)", load)
         self.assertIn("if (s.settings.offlineMaxMs < s.settings.offlineMinMs)", load)
 
     def test_the_rounds_five_cases_are_in_the_policy_test(self):
-        # The spec's five sentences, and the count of the pass over 2000 bots (under 0.5 ms).
+        # The spec's five sentences, the fix round's cases, and the count of the pass over 2000 bots (under 0.5 ms).
         for text in ("200 due logins with LoginsPerMinute 20", "at most 20 in any 60 s",
                      "a session past its end logs out once", "a bound bot never logs out",
                      "offline less than OfflineMinutes.Min is not picked", "target lowered from 200 to 50",
-                     "2000", "average < 500.0"):
+                     "one session per account", "never a second character of an account",
+                     "a living bot in combat is not logged out", "a pending shutdown plans no logins",
+                     "a row that went away keeps the track", "2000", "average < 500.0"):
             self.assertIn(text, SCHED_TEST)
         self.assertIn("PlanPoolPass", SCHED_TEST)
 
@@ -815,12 +840,52 @@ SCHEDULE_MUTATIONS = {
     ),
     # (4) the offline time and the account.
     "offline-window-ignored": (
-        "return !bot.bound && bot.phase == PoolPhase::Offline && !bot.accountOnline && nowMs >= bot.offlineUntilMs;",
-        "return !bot.bound && bot.phase == PoolPhase::Offline && !bot.accountOnline;",
+        "return !bot.bound && bot.phase == PoolPhase::Offline && !PoolAccountBusy(bot, occupiedAccounts) && nowMs >= bot.offlineUntilMs;",
+        "return !bot.bound && bot.phase == PoolPhase::Offline && !PoolAccountBusy(bot, occupiedAccounts);",
     ),
     "account-online-ignored": (
-        "return !bot.bound && bot.phase == PoolPhase::Offline && !bot.accountOnline && nowMs >= bot.offlineUntilMs;",
+        "return !bot.bound && bot.phase == PoolPhase::Offline && !PoolAccountBusy(bot, occupiedAccounts) && nowMs >= bot.offlineUntilMs;",
         "return !bot.bound && bot.phase == PoolPhase::Offline && nowMs >= bot.offlineUntilMs;",
+    ),
+    # The account's own occupation, not only the host's word.
+    "accounts-not-shared": (
+        "if (bot.accountId && (bot.accountOnline || bot.phase != PoolPhase::Offline))",
+        "if (bot.accountOnline)",
+    ),
+    # A fight and a pending shutdown.
+    "combat-ignored": (
+        "        else if (bot.inCombat)\n            continue;",
+        "        else if (false)\n            continue;",
+    ),
+    "target-drain-takes-fighters": (
+        "            if (!bot.alive || bot.inCombat)\n                continue;",
+        "            if (false)\n                continue;",
+    ),
+    "shutdown-logins": (
+        "    if (in.shuttingDown)\n        allowed = 0;",
+        "    if (false)\n        allowed = 0;",
+    ),
+    # The bound flag on the switch to Online, its clearing when the bot is free again, and its clearing when the bot leaves.
+    "bound-not-seen-when-online": (
+        "                PoolSyncMaster(bot, facts, settings, now, roll, out);\n            }\n            break;",
+        "            }\n            break;",
+    ),
+    "bound-not-cleared-on-free": (
+        "        bot.bound = false;\n        PoolStartSession(bot, settings, now, roll());",
+        "        PoolStartSession(bot, settings, now, roll());",
+    ),
+    "bound-not-cleared-when-binding-ends": (
+        "bool const shouldBind = !facts.free && facts.hasMaster;",
+        "bool const shouldBind = !facts.free;",
+    ),
+    "bound-kept-after-logout": (
+        "    bot.phase = PoolPhase::Offline;\n    bot.bound = false;",
+        "    bot.phase = PoolPhase::Offline;",
+    ),
+    # A row that went away must not drop an online bot's track.
+    "track-dropped-while-online": (
+        "return rowPresent || bot.phase != PoolPhase::Offline;",
+        "return rowPresent;",
     ),
     # (5) the order of a lowered target.
     "target-lowering-oldest-first": (
@@ -829,8 +894,8 @@ SCHEDULE_MUTATIONS = {
     ),
     # The corpse's ten minutes, the rolled range, the stop's 5 per second.
     "dead-logged-out-at-once": (
-        "if (!bot.alive && in.nowMs - bot.sessionEndsMs < kPoolDeadWaitMs)",
-        "if (false)",
+        "            if (in.nowMs - bot.sessionEndsMs < kPoolDeadWaitMs)",
+        "            if (false)",
     ),
     "session-length-ignores-max": (
         "std::uint64_t const offset = (std::uint64_t(roll) * span) >> 32;",

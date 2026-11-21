@@ -202,6 +202,25 @@ void BotMgr::LoadConfig()
     }
 }
 
+bool BotMgr::AccountHasBot(uint32 accountId) const
+{
+    for (auto const& entry : _bots)
+        if (entry.second.session->GetAccountId() == accountId)
+            return true;
+    return false;
+}
+
+std::vector<uint32> BotMgr::BotAccounts() const
+{
+    std::vector<uint32> accounts;
+    accounts.reserve(_bots.size());
+    for (auto const& entry : _bots)
+        accounts.push_back(entry.second.session->GetAccountId());
+    std::sort(accounts.begin(), accounts.end());
+    accounts.erase(std::unique(accounts.begin(), accounts.end()), accounts.end());
+    return accounts;
+}
+
 std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free, bool pool)
 {
     if (!_enabled)
@@ -220,6 +239,10 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
     uint32 const accountId = sCharacterCache->GetCharacterAccountIdByGuid(characterGuid);
     if (!accountId)
         return "that character has no account";
+    // D2: one session per account. The check is here, where the session is made, so no caller can put two characters of an
+    // account in the world at once (the pool's scheduler sees the same rule through AccountHasBot).
+    if (AccountHasBot(accountId))
+        return "another bot of that account is already logged in or loading";
 
     std::string accountName;
     if (!AccountMgr::GetName(accountId, accountName))

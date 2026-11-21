@@ -192,9 +192,11 @@ TortoiseBots.Pool.MaxCharacters = 50
 #
 #    TortoiseBots.Pool.TargetOnline
 #        Description: The pool's online target: `.tb pool start` keeps this many pool bots of both factions in the world (0 = the
-#                     schedule runs but logs nobody in; sessions that end still log out). Logins alternate factions and take the
-#                     bot offline longest first; a bot that got a master leaves the count. A lowered target logs out the newest
-#                     sessions first. 0 to 5000.
+#                     schedule runs but logs nobody in; sessions that end still log out). One session per account is the rule
+#                     (the pool puts up to ten characters on an account), so the online count is capped by the number of accounts
+#                     the pool's characters sit on; `.tb pool status` adds `capped by accounts: N` when the target is above it.
+#                     Logins alternate factions and take the bot offline longest first; a bot that got a master leaves the
+#                     count. A lowered target logs out the newest sessions first, never a dead or fighting bot. 0 to 5000.
 #        Default:     0
 #
 
@@ -211,6 +213,7 @@ TortoiseBots.Pool.LoginsPerMinute = 20
 #
 #    TortoiseBots.Pool.SessionMinutes.Min / .Max
 #        Description: A pool bot's session lasts a length rolled uniformly between these, in minutes, decided when it logs in.
+#                     A living bot in combat keeps its session until the fight ends (`.tb pool stop` is the exception).
 #                     `.Max` below `.Min` reads as `.Min`. 0 to 1440.
 #        Default:     Min 30, Max 90
 #
@@ -221,7 +224,8 @@ TortoiseBots.Pool.SessionMinutes.Max = 90
 #
 #    TortoiseBots.Pool.OfflineMinutes.Min / .Max
 #        Description: After its session a pool bot stays away for a length rolled uniformly between these, in minutes (written
-#                     as `last_logout`; after a restart the minimum holds). `.Max` below `.Min` reads as `.Min`. 0 to 1440.
+#                     as `last_logout`). Only the login/logout stamps are stored: after a restart the minimum holds, so offline
+#                     periods are shortened and every bot falls due together. `.Max` below `.Min` reads as `.Min`. 0 to 1440.
 #                     A bot whose body is still there at its session's end (a corpse run) waits until it is alive again or 10 min.
 #        Default:     Min 5, Max 20
 #

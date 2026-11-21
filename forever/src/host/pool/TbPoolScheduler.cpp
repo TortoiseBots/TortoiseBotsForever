@@ -56,20 +56,11 @@ ObjectGuid PlayerGuidOf(std::uint64_t guid)
 }
 
 // What the scheduler knows of one pool character between passes. The registry is the source of truth for the pool's members and
-// their stamps; everything here is the pass's working state.
+// their stamps; `state` is the pass's working state (the policy's own type), `name` the registry key the stamps go by.
 struct Tracked
 {
-    std::uint64_t guid = 0;
+    world::PoolBotState state;
     std::string name;
-    std::uint32_t accountId = 0;
-    world::PoolFaction faction = world::PoolFaction::Alliance;
-    world::PoolPhase phase = world::PoolPhase::Offline;
-    bool bound = false;                 // got a master: out of the count, never logged out, never logged in again
-    bool alive = true;
-    std::int64_t sessionStartMs = 0;
-    std::int64_t sessionEndsMs = 0;
-    std::int64_t lastLogoutMs = 0;
-    std::int64_t offlineUntilMs = 0;
 };
 
 struct State
@@ -104,30 +95,8 @@ char const* FactionName(world::PoolFaction faction)
     return faction == world::PoolFaction::Alliance ? "alliance" : "horde";
 }
 
-void StartSession(State& s, Tracked& bot, std::int64_t now)
-{
-    bot.sessionStartMs = now;
-    bot.sessionEndsMs = now + world::PoolSessionLengthMs(s.settings, rand32());
-    bot.offlineUntilMs = 0;
-    bot.alive = true;
-}
-
-// The session is over (ours, the master's grace, the owner's login, a shutdown): the row's `last_logout` is written and the bot
-// comes back after its rolled offline time.
-void GoOffline(State& s, Tracked& bot, std::int64_t now)
-{
-    bot.phase = world::PoolPhase::Offline;
-    bot.lastLogoutMs = now;
-    bot.offlineUntilMs = now + world::PoolOfflineLengthMs(s.settings, rand32());
-    bot.sessionStartMs = 0;
-    bot.sessionEndsMs = 0;
-    bot.alive = true;
-    if (Enabled())
-        MarkLogout(bot.name, UnixNow());   // with the key or the tables gone the schedule still drains, without a stamp
-}
-
-// The registry's ready rows are the pool. A row without a character (guid 0) is not the scheduler's; a row that is gone takes its
-// track with it.
+// The registry's ready rows are the pool. A row without a character (guid 0) is not the scheduler's; a row that is gone keeps its
+// track while the bot is still in the world (the drain has to reach it) and drops it once the bot is offline.
 void Refresh(State& s, std::int64_t now)
 {
     std::map<std::uint64_t, Character const*> rows;
@@ -136,7 +105,7 @@ void Refresh(State& s, std::int64_t now)
             rows[row.guid] = &row;
     for (auto itr = s.bots.begin(); itr != s.bots.end();)
     {
-        if (rows.count(itr->first))
+        if (world::PoolTrackKept(itr->second.state, rows.count(itr->first) != 0))
             ++itr;
         else
             itr = s.bots.erase(itr);
@@ -147,77 +116,53 @@ void Refresh(State& s, std::int64_t now)
         if (found == s.bots.end())
         {
             Tracked bot;
-            bot.guid = guid;
             bot.name = row->name;
-            bot.accountId = row->accountId;
-            bot.faction = world::PoolFactionOfRace(row->race);
-            bot.lastLogoutMs = std::int64_t(row->lastLogout) * 1000;
+            world::PoolBotState& state = bot.state;
+            state.guid = guid;
+            state.accountId = row->accountId;
+            state.faction = world::PoolFactionOfRace(row->race);
+            state.lastLogoutMs = std::int64_t(row->lastLogout) * 1000;
             if (row->lastLogin > row->lastLogout)
-                bot.offlineUntilMs = now + s.settings.offlineMinMs;                // it logged in after its last logout: it came down with the server
+                state.offlineUntilMs = now + s.settings.offlineMinMs;                // it logged in after its last logout: it came down with the server
             else if (row->lastLogout > 0)
-                bot.offlineUntilMs = bot.lastLogoutMs + s.settings.offlineMinMs;   // the rolled length was not stored: at least the minimum
+                state.offlineUntilMs = state.lastLogoutMs + s.settings.offlineMinMs; // the rolled length was not stored: at least the minimum
             s.bots.emplace(guid, std::move(bot));
         }
         else
         {
             found->second.name = row->name;
-            found->second.accountId = row->accountId;
-            found->second.faction = world::PoolFactionOfRace(row->race);
+            found->second.state.accountId = row->accountId;
+            found->second.state.faction = world::PoolFactionOfRace(row->race);
         }
     }
 }
 
-// The bot manager's answer for one track: the phase the scheduler's own actions lead to, and a bot that got a master.
-void Sync(State& s, Tracked& bot, std::int64_t now)
+// The bot manager's answer for one track, turned into the pass's state by the policy (the phase, `bound`, the session clocks):
+// the host only gathers the facts and writes the stamp of a logout. A bound bot logged out by the master's grace comes back to
+// the pool's count (the policy clears `bound` when it leaves the world).
+void Sync(State& s, Tracked& track, std::int64_t now)
 {
+    world::PoolBotState& bot = track.state;
     ObjectGuid const guid = PlayerGuidOf(bot.guid);
-    bool const logged = BotMgr::Instance().IsPoolBot(guid);
-    Player* const player = BotMgr::Instance().FindBot(guid);
-    switch (bot.phase)
+    world::PoolBotFacts facts;
+    facts.logged = BotMgr::Instance().IsPoolBot(guid);
+    Player* const player = facts.logged ? BotMgr::Instance().FindBot(guid) : nullptr;
+    facts.inWorld = player != nullptr;
+    if (player)
     {
-        case world::PoolPhase::Offline:
-            if (!logged)
-                break;
-            if (player)
-            {
-                bot.phase = world::PoolPhase::Online;
-                StartSession(s, bot, now);        // a session found at start (a hand login): from now, never a guessed end
-            }
-            else
-                bot.phase = world::PoolPhase::Loading;
-            break;
-        case world::PoolPhase::Loading:
-            if (!logged)
-                GoOffline(s, bot, now);
-            else if (player)
-            {
-                bot.phase = world::PoolPhase::Online;
-                if (!bot.sessionEndsMs)
-                    StartSession(s, bot, now);
-            }
-            break;
-        case world::PoolPhase::Online:
-            if (!logged)
-            {
-                GoOffline(s, bot, now);
-                break;
-            }
-            if (!BotMgr::Instance().IsFreeBot(guid))
-            {
-                if (!bot.bound)
-                {
-                    bot.bound = true;
-                    TC_LOG_INFO("tortoisebots", "TortoiseBots: pool bot {} took a master: it leaves the pool's count and is never logged out by the pool", bot.name);
-                }
-            }
-            else
-                bot.alive = player ? player->IsAlive() : true;
-            break;
-        case world::PoolPhase::Leaving:
-            if (!logged)
-                GoOffline(s, bot, now);
-            break;
+        facts.alive = player->IsAlive();
+        facts.inCombat = player->IsInCombat();
     }
+    facts.free = facts.logged && BotMgr::Instance().IsFreeBot(guid);
+    facts.hasMaster = facts.logged && !BotMgr::Instance().MasterOf(guid).IsEmpty();
+
+    world::PoolSyncOutcome const outcome = world::PoolSyncBot(bot, facts, s.settings, now, [] { return rand32(); });
+    if (outcome.wentOffline && Enabled())
+        MarkLogout(track.name, UnixNow());   // with the key or the tables gone the schedule still drains, without a stamp
+    if (outcome.boundSet)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool bot {} took a master: it leaves the pool's count and is never logged out by the pool", track.name);
+    if (outcome.boundCleared)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool bot {} is free again: back in the pool's count with a fresh session", track.name);
 }
 
 void Trim(std::vector<std::int64_t>& times, std::int64_t now, std::int64_t windowMs)
@@ -234,21 +179,18 @@ std::string SessionWord(std::int64_t startedMs, std::int64_t nowMs)
 
 std::vector<world::PoolBotState> StatesOf(State const& s)
 {
+    // D2: the account is busy when the world's own session is on it or any bot of the module (pool or not, loading or in the
+    // world) sits on it; the pool's other characters are in `states` itself (the policy folds them in). The bot manager's
+    // accounts are asked for once, not once per track.
+    std::vector<std::uint32_t> const botAccounts = BotMgr::Instance().BotAccounts();
     std::vector<world::PoolBotState> states;
     states.reserve(s.bots.size());
     for (auto const& [guid, bot] : s.bots)
     {
-        world::PoolBotState state;
-        state.guid = bot.guid;
-        state.faction = bot.faction;
-        state.phase = bot.phase;
-        state.bound = bot.bound;
-        state.alive = bot.alive;
-        state.sessionStartMs = bot.sessionStartMs;
-        state.sessionEndsMs = bot.sessionEndsMs;
-        state.lastLogoutMs = bot.lastLogoutMs;
-        state.offlineUntilMs = bot.offlineUntilMs;
-        state.accountOnline = bot.phase == world::PoolPhase::Offline && sWorld->FindSession(bot.accountId) != nullptr;
+        world::PoolBotState state = bot.state;
+        state.accountOnline = state.accountId
+            && (sWorld->FindSession(state.accountId) != nullptr
+                || std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId));
         states.push_back(state);
     }
     return states;
@@ -259,10 +201,10 @@ std::uint32_t Counted(State const& s, std::uint32_t* alliance = nullptr, std::ui
     std::uint32_t counted = 0, a = 0, h = 0;
     for (auto const& [guid, bot] : s.bots)
     {
-        if (bot.bound || bot.phase == world::PoolPhase::Offline)
+        if (bot.state.bound || bot.state.phase == world::PoolPhase::Offline)
             continue;
         ++counted;
-        (bot.faction == world::PoolFaction::Alliance ? a : h) += 1;
+        (bot.state.faction == world::PoolFaction::Alliance ? a : h) += 1;
     }
     if (alliance)
         *alliance = a;
@@ -275,7 +217,7 @@ std::uint32_t Draining(State const& s)
 {
     std::uint32_t count = 0;
     for (auto const& [guid, bot] : s.bots)
-        if (!bot.bound && (bot.phase == world::PoolPhase::Online || bot.phase == world::PoolPhase::Loading || bot.phase == world::PoolPhase::Leaving))
+        if (!bot.state.bound && (bot.state.phase == world::PoolPhase::Online || bot.state.phase == world::PoolPhase::Loading || bot.state.phase == world::PoolPhase::Leaving))
             ++count;
     return count;
 }
@@ -296,6 +238,7 @@ bool Pass(State& s)
     in.settings = s.settings;
     in.nowMs = now;
     in.stopping = s.stopping;
+    in.shuttingDown = sWorld->IsShuttingDown();   // a pending shutdown plans no logins; the logouts still run
     in.nextFaction = s.nextFaction;
     in.recentLoginsMs = &s.logins;
     in.recentLogoutsMs = &s.logouts;
@@ -310,20 +253,21 @@ bool Pass(State& s)
         auto const itr = s.bots.find(guid);
         if (itr == s.bots.end())
             continue;
-        Tracked& bot = itr->second;
+        Tracked& track = itr->second;
+        world::PoolBotState& bot = track.state;
         std::string const error = BotMgr::Instance().Login(PlayerGuidOf(guid), ObjectGuid::Empty, true, true);
         if (!error.empty())
         {
             // The world says no (already in the world by hand, the account is loading, the session limit): one line a minute.
-            TC_LOG_WARN("tortoisebots", "TortoiseBots: pool login of {} refused: {}", bot.name, error);
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: pool login of {} refused: {}", track.name, error);
             bot.offlineUntilMs = now + world::kPoolMinuteMs;
             continue;
         }
         bot.phase = world::PoolPhase::Loading;
-        StartSession(s, bot, now);
+        world::PoolStartSession(bot, s.settings, now, rand32());
         s.logins.push_back(now);
-        MarkLogin(bot.name, UnixNow());
-        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool login {} ({})", bot.name, FactionName(bot.faction));
+        MarkLogin(track.name, UnixNow());
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool login {} ({})", track.name, FactionName(bot.faction));
         loggedIn = true;
     }
 
@@ -332,7 +276,8 @@ bool Pass(State& s)
         auto const itr = s.bots.find(guid);
         if (itr == s.bots.end())
             continue;
-        Tracked& bot = itr->second;
+        Tracked& track = itr->second;
+        world::PoolBotState& bot = track.state;
         bool const sessionEnded = bot.sessionEndsMs && now >= bot.sessionEndsMs;
         char const* const reason = s.stopping ? "pool stop" : (sessionEnded ? "pool session" : "pool target");
         char const* const word = s.stopping ? "stop" : (sessionEnded ? "session" : "target");
@@ -343,11 +288,11 @@ bool Pass(State& s)
         bot.phase = world::PoolPhase::Leaving;
         s.logouts.push_back(now);
         if (dead)
-            TC_LOG_INFO("tortoisebots", "TortoiseBots: pool logout {}: reason={}, session {}, dead (the corpse run had its 10 min)", bot.name, word, length);
+            TC_LOG_INFO("tortoisebots", "TortoiseBots: pool logout {}: reason={}, session {}, dead (the corpse run had its 10 min)", track.name, word, length);
         else if (!length.empty())
-            TC_LOG_INFO("tortoisebots", "TortoiseBots: pool logout {}: reason={}, session {}", bot.name, word, length);
+            TC_LOG_INFO("tortoisebots", "TortoiseBots: pool logout {}: reason={}, session {}", track.name, word, length);
         else
-            TC_LOG_INFO("tortoisebots", "TortoiseBots: pool logout {}: reason={}", bot.name, word);
+            TC_LOG_INFO("tortoisebots", "TortoiseBots: pool logout {}: reason={}", track.name, word);
     }
 
     Trim(s.logins, now, world::kPoolLoginWindowMs);
@@ -471,15 +416,25 @@ std::vector<std::string> Status()
     std::uint32_t alliance = 0, horde = 0;
     std::uint32_t const counted = Counted(s, &alliance, &horde);
     std::uint32_t due = 0;
+    char const* state = s.stopping ? "stopping" : (s.running ? "running" : "stopped");
+    std::vector<world::PoolBotState> states;
+    states.reserve(s.bots.size());
     std::int64_t const now = NowMs();
     for (auto const& [guid, bot] : s.bots)
-        if (!bot.bound && bot.phase == world::PoolPhase::Offline && now >= bot.offlineUntilMs)
+    {
+        states.push_back(bot.state);
+        if (!bot.state.bound && bot.state.phase == world::PoolPhase::Offline && now >= bot.state.offlineUntilMs)
             ++due;
-    char const* state = s.stopping ? "stopping" : (s.running ? "running" : "stopped");
-    lines.push_back(Trinity::StringFormat(
+    }
+    // D2: one session per account, so the pool cannot hold more online bots than the accounts its characters sit on.
+    std::uint32_t const accounts = world::PoolAccountCount(states);
+    std::string line = Trinity::StringFormat(
         "pool: state={} target={} online={} alliance={} horde={} size={} due={} logins_60s={} drain={} last_pass_us={}",
         state, s.settings.targetOnline, counted, alliance, horde, s.bots.size(), due,
-        world::PoolRecentCount(s.logins, now, world::kPoolLoginWindowMs), Draining(s), s.lastPassUs));
+        world::PoolRecentCount(s.logins, now, world::kPoolLoginWindowMs), Draining(s), s.lastPassUs);
+    if (s.settings.targetOnline > accounts)
+        line += Trinity::StringFormat(" capped by accounts: {}", accounts);
+    lines.push_back(std::move(line));
     return lines;
 }
 
