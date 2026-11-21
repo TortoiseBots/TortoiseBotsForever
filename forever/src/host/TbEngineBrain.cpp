@@ -12,6 +12,7 @@
 #include "host/TbH3.h"
 #include "host/TbCc.h"
 #include "host/chat/TbChatIn.h"
+#include "host/TbSpellDelayPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -53,6 +54,10 @@ struct Brain
     PlayerbotAI* ai = nullptr;
     BotSession* session = nullptr;   // the bot's session (owned by BotMgr, which drops the brain before the session); its cast-result queue is on while the brain lives
     uint32 teleportAcks = 0;     // R10 (S3): how many teleports the host handed to PlayerbotAI::HandleTeleportAck (`.tb where`)
+    uint32 castStartMs = 0;      // S2: world time (getMSTime) the engine's current "last spell cast" was first seen, stamped after each engine step
+    uint32 castSeenId = 0;       // the "last spell cast" as of the last step (id, target, whole-second time): a change means a new cast started
+    ObjectGuid castSeenTarget;
+    time_t castSeenTime = 0;
     uint32 pendingMs = 0;        // R4: world time the engine has not been given yet (Tick hands it over in steps of kMinEngineStepMs)
 };
 
@@ -72,16 +77,55 @@ BotSession* BotSessionOf(Player* bot)
     return session && session->IsBot() ? dynamic_cast<BotSession*>(session) : nullptr;
 }
 
-// One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199 and :554-591).
+// S2: the engine's "last spell cast" carries a whole-second clock (time(0)), so it cannot say how long ago a cast started. After each engine step the
+// host looks at it: a new (id, target, time) means a cast began during this step, and the world time (milliseconds) is kept beside it.
+void NoteCastStart(Brain* brain)
+{
+    ai::LastSpellCast const& last = brain->ai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
+    if (last.id == brain->castSeenId && last.target == brain->castSeenTarget && last.time == brain->castSeenTime)
+        return;
+    brain->castSeenId = last.id;
+    brain->castSeenTarget = last.target;
+    brain->castSeenTime = last.time;
+    brain->castStartMs = WorldTimer::getMSTime();
+}
+
+// S2: a cast of the bot's own ended without the spell (SMSG_SPELL_FAILURE or the async SMSG_CAST_FAILED). The legacy SpellInterrupted does the
+// work when the failure comes in a later wall second than the cast start; when it left the cast in place (the same second: its clock is time(0),
+// PlayerbotAI.cpp:3184, left unchanged for Turtle) the host clears it and cuts the engine's wait on a millisecond clock, so a failed heal does not
+// keep the bot waiting out the whole bar.
+void RearmAfterCastFailure(Brain* brain, uint32 spellId)
+{
+    PlayerbotAI* pai = brain->ai;
+    pai->SpellInterrupted(spellId);
+    ai::LastSpellCast& last = pai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
+    if (!spellId || last.id != spellId)
+        return;
+    uint32 const wait = TortoiseBots::sd::FailureWaitMs(brain->castStartMs, WorldTimer::getMSTime(), pai->CalculateGlobalCooldown(spellId), sPlayerbotAIConfig.reactDelay);
+    pai->NoteCastFailureWait(wait);
+    last.id = 0;
+    ai::botdiag::BotActionLog::Write(pai, "CAST_FAILURE_REARM", "spell=%u wait=%u", spellId, wait);
+}
+
+// One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199, :202-217 and :554-591).
 void DeliverCastResult(Brain* brain, CastResult const& result)
 {
     PlayerbotAI* pai = brain->ai;
+    if (result.kind == CastResult::Kind::SpellDelayed)
+    {
+        // SMSG_SPELL_DELAYED of the bot's own cast -> the engine's wait grows by the pushback (PlayerbotAIPackets.cpp:202-217): the cast bar
+        // keeps the length the core reports, so the next action cannot start before it ends. The legacy case ignored a delay above 1000 ms.
+        uint32 const extra = TortoiseBots::sd::PushbackExtraMs(int64(result.delayMs));
+        ai::botdiag::BotActionLog::Write(pai, "SPELL_DELAYED", "delay=%u extra=%u%s", result.delayMs, extra, result.injected ? " injected=1" : "");
+        pai->NoteSpellDelayed(extra);
+        return;
+    }
     if (result.kind == CastResult::Kind::SpellFailure)
     {
         // SMSG_SPELL_FAILURE of the bot's own cast -> PlayerbotAI::SpellInterrupted (PlayerbotAIPackets.cpp:187-199): the engine
         // clears "last spell cast" and shortens its wait to the remaining global cooldown (PlayerbotAI.cpp:3172-3194).
         ai::botdiag::BotActionLog::Write(pai, "SPELL_FAILURE", "spell=%u reason=%u%s", result.spellId, result.reason, result.injected ? " injected=1" : "");
-        pai->SpellInterrupted(result.spellId);
+        RearmAfterCastFailure(brain, result.spellId);
         return;
     }
 
@@ -102,6 +146,10 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
                 ccTarget ? pai->GetBot()->GetDistance(ccTarget) : -1.0f, pai->GetBot()->isMoving() ? 1u : 0u);
         }
     }
+    // D4: the bar ended without the cast, so the engine must not keep waiting for it. SpellInterrupted only acts when this spell is the
+    // "last spell cast" (PlayerbotAI.cpp:3172-3194), which is exactly this case: the wait is cut to the rest of the global cooldown (or the
+    // react delay) and the next tick may plan at once. No "cast failed" trigger is fed and nothing is whispered, as on Turtle's own handler.
+    RearmAfterCastFailure(brain, result.spellId);
 }
 
 // S1-R2: the chat lines the hook (host/chat/TbChatIn.cpp) queued for this bot since its last step. Each one goes to the engine the way the
@@ -337,6 +385,7 @@ void Tick(Brain* brain, uint32 diff)
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
         brain->ai->UpdateAI(diff);
+        NoteCastStart(brain);
     }
     catch (ByteBufferException const&)
     {
@@ -409,6 +458,14 @@ std::string InjectCastResult(Player* bot, uint32 spellId, uint32 reason, bool in
     if (!session)
         return "not a bot session";
     return session->InjectCastResult(spellId, reason, interrupted);
+}
+
+std::string InjectSpellDelay(Player* bot, uint32 delayMs)
+{
+    BotSession* session = BotSessionOf(bot);
+    if (!session)
+        return "not a bot session";
+    return session->InjectSpellDelay(delayMs);
 }
 
 std::vector<std::string> Describe(Brain const* brain)
@@ -496,7 +553,8 @@ std::vector<std::string> Describe(Brain const* brain)
         CastResultCounts const counts = brain->session->GetCastResultCounts();
         lines.push_back("cast results: queued " + std::to_string(counts.queued) + ", delivered " + std::to_string(counts.delivered) +
             ", dropped " + std::to_string(counts.dropped) + " (queue holds " + std::to_string(BotSession::CastResultCapacity) + "), pending " +
-            std::to_string(counts.pending) + "; refused during the engine's own tick (not queued) " + std::to_string(counts.refusedInTick) +
+            std::to_string(counts.pending) + ", delayed " + std::to_string(counts.delayed) +
+            "; refused during the engine's own tick (not queued) " + std::to_string(counts.refusedInTick) +
             ", unreadable " + std::to_string(counts.malformed));
     }
     return lines;
@@ -523,6 +581,7 @@ void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
 std::string InjectCastResult(Player*, uint32, uint32, bool) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
+std::string InjectSpellDelay(Player*, uint32) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
 std::vector<std::string> Describe(Brain const*) { return { "engine: not built with the slice" }; }
 }
 }

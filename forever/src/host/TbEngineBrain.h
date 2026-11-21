@@ -44,8 +44,9 @@ void ReapplyStrategies(Brain* brain, bool free);
 void BindMaster(Brain* brain, Player* master);
 
 // One tick of the engine. `diff` is the world tick's elapsed milliseconds. Before the engine's UpdateAI the bot's queued cast
-// results (BotSession, TbBotSession.h) are handed to the engine: SPELL_FAILURE -> PlayerbotAI::SpellInterrupted, CAST_FAILED ->
-// the action log's CAST_FAILED_ASYNC line. The queue is filled only while the bot has a brain (SLICE2-R0-NOTES.md).
+// results (BotSession, TbBotSession.h) are handed to the engine: SPELL_FAILURE and an asynchronous CAST_FAILED -> PlayerbotAI::SpellInterrupted
+// (the wait for the bar is cut), SPELL_DELAYED -> the wait grows by the pushback (PlayerbotAI::NoteSpellDelayed), CAST_FAILED -> the action
+// log's CAST_FAILED_ASYNC line. The queue is filled only while the bot has a brain (SLICE2-R0-NOTES.md, S2-NOTES.md).
 void Tick(Brain* brain, uint32 diff);
 
 // R10 (S3): the bot's teleport is being acknowledged by the host session: PlayerbotAI::HandleTeleportAck (transition generation, teleport grace, stale
@@ -60,6 +61,11 @@ void Destroy(Brain* brain);
 // SMSG_SPELL_FAILURE of its own cast) through Player::SendDirectMessage, so it travels the path of a core failure: the session's
 // packet reader, the bounded queue, and the drain at the start of the next engine tick. Empty string = sent, else why not.
 std::string InjectCastResult(Player* bot, uint32 spellId, uint32 reason, bool interrupted);
+
+// `.tb pushback <bot> <ms>`: sends the bot's session a real SMSG_SPELL_DELAYED of its own cast through Player::SendDirectMessage, the packet
+// Spell::Delayed sends to the set. The session reads it, the bounded queue holds it, and the next engine tick lengthens the wait. Empty
+// string = sent, else why not.
+std::string InjectSpellDelay(Player* bot, uint32 delayMs);
 
 // What `.tb where` prints for an engine bot: one line each for state, strategies and current target, and the cast-result counts.
 std::vector<std::string> Describe(Brain const* brain);
