@@ -321,3 +321,7 @@ ai/playerbot/strategy/actions/RtiAction.cpp
 ai/playerbot/strategy/actions/RangeAction.cpp
 ai/playerbot/strategy/actions/SaveManaAction.cpp
 ai/playerbot/strategy/actions/TellLosAction.cpp
+# The both-core helpers this round's legacy files need (headers, listed for the record).
+forever/src/compat/TbCompat_CH.h
+ai/cmangos-compat-ch.h
+ai/playerbot/TbCompatCH.h
