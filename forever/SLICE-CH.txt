@@ -325,3 +325,4 @@ ai/playerbot/strategy/actions/TellLosAction.cpp
 forever/src/compat/TbCompat_CH.h
 ai/cmangos-compat-ch.h
 ai/playerbot/TbCompatCH.h
+ai/playerbot/strategy/actions/AhAction.cpp

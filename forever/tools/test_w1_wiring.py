@@ -75,7 +75,7 @@ class FreeHost(unittest.TestCase):
 
     def test_the_console_commands_lead_to_the_host(self):
         self.assertIn('{ "free",   HandleFree,', SCRIPTS)
-        self.assertIn("BotMgr::Instance().SetFree(GuidByName(name), word == \"on\")", func(SCRIPTS, "static bool HandleFree("))
+        self.assertIn("std::string const error = BotMgr::Instance().SetFree(guid, word == \"on\");", func(SCRIPTS, "static bool HandleFree("))
         self.assertIn("BotMgr::Instance().Login(GuidByName(name), master, free)", func(SCRIPTS, "static bool HandleLogin("))
         self.assertIn("BotMgr::Instance().IsFreeBot(ObjectGuid::Create<HighGuid::Player>(guid))", HOSTBOTS)
 
