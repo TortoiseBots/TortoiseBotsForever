@@ -599,7 +599,7 @@ error code=duplicate cmd=ignore msg=the%20list%20already%20names%20that%20mob #i
 Shapes: `close` (block two wide), `circle`, `arc` (half ring), `spread` (grid 2.5 gaps apart, no shared splash), `line` (one row, tanks in the middle), `column` (single file), `spear` (wedge, tip first), `arrow` (V, tip first). Gaps: `tight` 2.5 yd, `normal` 4 yd (default), `wide` 8 yd. Anchors:
 
 * `here` (default): the whole shape along the player's facing, its nearest slot 2 yd from the player and never on the player's own spot.
-* `target`: a ring is centred on the player's creature target and is never smaller than the target's size (its combat reach) plus one gap; the row shapes start one gap clear of the target's size on the player's side and grow away from it, so no slot is inside the target. The formation faces back towards the player.
+* `target`: a ring is centred on the player's creature target, its first slot on the player's side (the tank between the player and the target, the group wrapping round it), and is never smaller than the target's size (its combat reach) plus one gap, so no slot is inside the target. The row shapes stand between the player and the target, the tank row one gap clear of the target's size (nearest the target) and the rest behind it on the player's side.
 * `cursor`: waits up to 30 s for the player's minimap ping (`CMSG_MINIMAP_PING`, read only), centres the shape there and faces it away from the player. A ping that never comes is `error code=timeout`, and no bot moves.
 
 Who: a bot's name, `all`, `tanks`, `healers`, `melee`, `ranged`, `dps`, a class (`warrior`, `paladin`, ...), `group1`..`group8`; none = every bot the player commands. The options may come in any order between the shape and the first who word. Slot order is always tanks, melee, ranged, healers (the name breaks a tie), and the front slot goes to the first tank. A ring more than 35 yd wide (a huge target, or more bots than the circumference holds) is refused `too-far`; a slot past 35 yd from the anchor centre is skipped (`too-far` on that bot's row).
@@ -607,7 +607,7 @@ Who: a bot's name, `all`, `tanks`, `healers`, `melee`, `ranged`, `dps`, a class 
 Placed bots keep their slot after every fight: the slot is the bot's stay position (movement `stay`, the engine's own `return to stay position` walk, and the module walks a bot back that lost the slot outside combat). `place follow` or `follow` releases it; `attack`, `pull` and `pullback` do not.
 
 ```
-place-begin #t1
+cmd-begin #t1
 cmd verb=place status=accepted bots=5 shape=circle gap=normal anchor=here radius=6.4 slots=5 #t1
 cmd bot=Mtank verb=place role=tank slot=0 pos=-18.24,-46.69,-21.85 seq=41 #t1
 cmd bot=Mrogue verb=place role=melee slot=1 pos=-16.10,-45.02,-21.85 seq=42 #t1

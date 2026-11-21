@@ -340,10 +340,20 @@ inline Frame FrameFor(Anchor anchor, Layout const& layout, float gapYd, Vec2 pla
         }
         case Anchor::Target:
         {
-            // The formation faces back towards the player; a ring is centred on the target, the rows start a gap clear of its size.
-            frame.front = Normalized({ player.x - target.x, player.y - target.y }, facing);
-            float const offset = layout.radius > 0.0f ? 0.0f : (targetHalfYd > 0.0f ? targetHalfYd : 0.0f) + gapYd + layout.extent;
-            frame.centre = { target.x + frame.front.x * offset, target.y + frame.front.y * offset };
+            // A ring is centred on the target and starts on the player's side (the tank is the bot nearest the player, the group wraps round the
+            // target). The row shapes stand between the player and the target with the tank row nearest the target, so the group never stands on the
+            // target and heals and ranged keep their distance from it.
+            if (layout.radius > 0.0f)
+            {
+                frame.front = Normalized({ player.x - target.x, player.y - target.y }, facing);
+                frame.centre = target;
+            }
+            else
+            {
+                frame.front = Normalized({ target.x - player.x, target.y - player.y }, facing);
+                float const offset = (targetHalfYd > 0.0f ? targetHalfYd : 0.0f) + gapYd + layout.extent;
+                frame.centre = { target.x - frame.front.x * offset, target.y - frame.front.y * offset };
+            }
             break;
         }
         case Anchor::Cursor:

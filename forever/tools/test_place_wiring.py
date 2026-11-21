@@ -105,6 +105,12 @@ class Wiring(unittest.TestCase):
         self.assertIn("void NoteOrdered(", host)
         self.assertRegex(host, r'verb == "attack" \|\| verb == "pull" \|\| verb == "pullback" \|\| verb == "resume"')
         self.assertRegex(host, r'if \(verb == "follow"\)')
+        # A newer order that left the bot off its stay releases the row too, so `.tb order ... follow` cannot leave a stale slot behind.
+        self.assertIn("last.seq > row->seq", host)
+        self.assertIn('ai->HasStrategy("stay"', host)
+        # A run owns its members: a hold never walks them (its `come` would read as an outside order).
+        self.assertIn("bool InRun(Player* bot)", host)
+        self.assertIn("if (InRun(bot))", host)
 
     # ---- the verbs and their replies ----
 
