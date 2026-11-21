@@ -6,6 +6,7 @@
 #include "host/TbHostTown.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "host/chat/TbChatIn.h"
 #include "host/TbCc.h"
 #include "host/TbHybrid.h"
 #include "host/run/TbRunHooks.h"
@@ -387,6 +388,7 @@ Rec StateRec(Player* bot, Readiness& ready)
     rec.S("corpserun", phase);
     if (ghostYd >= 0.0f)
         rec.N("ghostyd", static_cast<int32>(ghostYd + 0.5f));
+    chatin::AppendState(rec, guid);                           // S1-R2: chatin=, chatlast= (appended: the older keys are unchanged)
     return rec;
 }
 

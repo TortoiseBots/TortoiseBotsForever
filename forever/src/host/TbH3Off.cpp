@@ -95,4 +95,12 @@ bool HandleCmd(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     return h3::NotBuilt(handler, args, "cmd");
 }
 }
+namespace chatin
+{
+// S1-R2: `.tb hear` needs an engine brain to deliver to; the hook itself is inert in this build (TbChatIn.cpp).
+bool HandleHear(ChatHandler* handler, Trinity::ChatCommands::Tail args)
+{
+    return h3::NotBuilt(handler, args, "hear");
+}
+}
 }

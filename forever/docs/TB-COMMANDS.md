@@ -56,7 +56,7 @@ Lead decision 2026-11-20; the one encoder is `Enc`/`Rec`/`Reply` in `forever/src
 * **Lines.** A reply line is words separated by ONE space. The first word is the record kind (`state`, `party`, `threat`, `order`, `role`, `master`, `learn`, `equip`, `itemscan`, `statcensus`, `ignore`, `link`, `error`). Every other word is `key=value`.
   The LAST word of every line of a tokened command is `#<token>` (the caller's last word of the command, `#` and 1 to 32 characters of `A-Za-z0-9_.:-`; a malformed one is refused with a note in the error's `msg=`).
 * **Markers.** ONLY `error` is a one-line reply. Every other tokened reply, an order's answer to one bot included, starts with `<command>-begin #token` and ends with `<command>-end count=<lines between> records=<records> ... #token`;
-  the markers are named after the COMMAND (`state`, `party`, `threat`, `order`, `role`, `master`, `learn`, `equip`, `itemscan`, `statcensus`, `grammar`, `ignore`, `link`), the data lines between them carry their own record kind as first word. `count=` counts every line between the markers, continuation lines included; `records=` counts the lines that are not continuations. Other totals on an end line (`bots=`, `resting=`) count records.
+  the markers are named after the COMMAND (`state`, `party`, `threat`, `order`, `role`, `master`, `learn`, `equip`, `itemscan`, `statcensus`, `grammar`, `ignore`, `link`, `hear`), the data lines between them carry their own record kind as first word. `count=` counts every line between the markers, continuation lines included; `records=` counts the lines that are not continuations. Other totals on an end line (`bots=`, `resting=`) count records.
 * **Keys** are `[a-z][a-z0-9_]{0,23}`; a key appears at most once per line.
 * **Values are percent-encoded**: every byte outside `[A-Za-z0-9._-]` is written `%XX` (upper-case hex): space `%20`, `=` `%3D`, `:` `%3A`, `;` `%3B`, `,` `%2C`, `#` `%23`, `|` `%7C`, `%` `%25`, `+` `%2B`; `_` stays literal.
   **An empty value is the empty string** (`tgt=`); `none` has no special meaning anywhere and the module never writes `none`, `-1` or `0` for "no value" or "unknown". An unknown number is an omitted key (for example `manapct` is absent for a bot that has no mana). Hex is upper-case only.
@@ -193,6 +193,7 @@ party-end count=5 leader=Mtank bots=5 raid=no commander=Mcmd #p9
 | `sick` `dur` `bags` | W1: resurrection sickness is on the bot; the lowest equipped durability percent; free bag slots (`bags` is `bagfree` under the W1 name) |
 | `form` `totems` `imbue` `seal` `paura` | slice 10 (appended after `practice=`): `form` = the shapeshift form id the bot is in (bear 5, cat 1, ghost wolf 16) or `none`; `totems` = `<creature entry>:<seconds left>;...` for the bot's live totems (summon slots 1-4, read only), empty when none; `imbue` = `<enchant id>:<seconds left>` of the main-hand weapon's temporary enchantment, empty when none; `seal` = the aura id of a paladin's own active "Seal of ..." (empty for every other class), `paura` = the aura id of a paladin's own active "... Aura" (empty otherwise). The power type and amount stay in `power` `pw` `pwmax`; no second `power=` is added |
 | `spec` `gear` | W6a (appended after `money=`): `spec` = the bot's active weightscale spec name (empty when none); `gear` = `<slot>:<item>;...` for each occupied equipment slot (`0..18`), empty when none |
+| `chatin` `chatlast` | S1-R2 (appended after `ghostyd=`): `chatin` = `<accepted>:<refused>:<dropped>` of the bot's chat inbox (lines the filter accepted, lines it refused, lines dropped — a full inbox of 16 drops its oldest, and a line dropped on its way to the engine counts here too); `chatlast` = the word of the last decision: `accepted`, `kind`, `addon`, `self`, `not-real`, `length`, `not-authorized`, `other-subgroup`, `no-engine`, `dropped` (empty until a line was judged) |
 
 End line: `state-end count=<lines> records=<records> bots=<n> resting=<number of bots resting> ready=yes|no [why=<reason>:<bot>;...] marks=<set raid marks> target=<label> #token`.
 Slice 4 adds to the end line: `alive=<n> dead=<n> ghost=<n> wipe=yes|no whole=yes|no` (`dead` = bodies; `wipe` = nobody is alive; `whole` = every addressed bot is alive, on its leader's map and within 40 yd of it).
@@ -615,4 +616,39 @@ link quest=783 spell=0 items= quals=
 link-end count=1 records=1
 error code=missing-argument cmd=link msg=.tb%20link%20%3Ctext%3E
 error code=bad-token cmd=link msg=a%20token%20is%20%23%20and%201%20to%2032%20of%20A-Za-z0-9_.%3A-%3B%20nothing%20was%20done
+```
+
+## 18. S1-R2: chat commands in, `.tb hear <bot> <sender> whisper|party <text> [#token]`
+
+A real player's whisper or party line reaches a bot through the core's chat hooks (`PlayerScript::OnChat`), not through a packet: the hook
+copies the guids and the text into a queue, and the world thread (the top of `BotMgr::Update`) resolves them, judges the line once per
+receiving bot and queues it in that bot's inbox; the engine hands it to `PlayerbotAI::HandleCommand` at the start of its next tick
+(`forever/src/host/chat/TbChatIn.cpp`, `forever/docs/S1-R2-NOTES.md`). `.tb hear` makes the same line without a client: it
+runs the same rule with the `injected` marker (the sender has no session, so exactly the `not-real` test is skipped), queues it in the same
+inbox, and replies with the verdict — so a console can prove what a bot would do with a line, and the delivery path itself is the live one.
+
+The reply is `hear-begin`, one `hear` record, `hear-end count=1 records=1`:
+`hear bot=Mtank sender=Mcmd kind=whisper verdict=accepted queued=yes #h1`.
+
+The command is engine-only: without the engine there is no brain to deliver to, so `.tb hear` answers `error code=engine-not-built`. A
+target that is not a host bot is `error code=not-a-bot`; a missing text `error code=missing-argument`; a kind other than `whisper` or
+`party` `error code=bad-argument`; an unknown name `error code=no-such-player`.
+
+What a bot accepts (the rule of `host/chat/TbChatInPure.h`, refusal words in this order): a whisper, a party line or a party-leader line
+(delivered as a party line) — not say, yell, raid, guild or channel (`kind`); not addon traffic (`addon`); not its own line (`self`); only
+from a player with a network session, so a bot's own reply never commands another bot (`not-real`); 1 to 255 bytes (`length`); only from
+its master, the commander a binding names, or a member of its own group (`not-authorized`); a party line only to its own subgroup of
+that group, as the core broadcasts it (`other-subgroup`); and only when it has an engine brain (`no-engine`). A line that is accepted and
+never runs (its sender logged out, lost the right to command the bot, or the bot may not act this tick) is counted in `dropped` and
+`chatlast` reads `dropped`. `PlayerbotAI::HandleCommand` keeps its own rules on top (security level, command separator and prefix, `.tb`
+lines are the core's and never reach a bot).
+
+Real output:
+```
+hear-begin #h1
+hear bot=Mtank sender=Mcmd kind=whisper verdict=accepted queued=yes #h1
+hear-end count=1 records=1 #h1
+hear-begin
+hear bot=Mtank sender=Mstranger kind=whisper verdict=not-authorized queued=no
+hear-end count=1 records=1
 ```

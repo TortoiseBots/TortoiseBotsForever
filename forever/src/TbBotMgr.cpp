@@ -17,6 +17,7 @@
 #include "StringFormat.h"
 #include "DB2Stores.h"
 #include "host/TbEngineMapPure.h"
+#include "host/chat/TbChatIn.h"
 #include "Map.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
@@ -562,6 +563,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     auto itr = _bots.find(leaving);
     if (itr == _bots.end())
         return;
+    chatin::Forget(leaving);     // S1-R2: the bot's chat inbox and its counters go with it (a later bot reusing the guid starts clean)
     DropBrain(itr->second);
     // A bot that leaves the world leaves its party too (a dismissed hire): the core keeps a logged-out member in the saved group, which
     // would count against the party's five seats at the next login and re-form a party nobody asked for.
@@ -1225,6 +1227,10 @@ void BotMgr::GhostRescue(Bot& bot, Player* me)
 
 void BotMgr::Update(uint32 diff)
 {
+    // S1-R2: the chat lines the hook queued since the last update, resolved and judged here, on the world thread, before any bot's
+    // engine step reads its inbox.
+    TortoiseBots::chatin::DrainArrivals();
+
     std::vector<ObjectGuid> finished;
 
     for (auto& [guid, bot] : _bots)

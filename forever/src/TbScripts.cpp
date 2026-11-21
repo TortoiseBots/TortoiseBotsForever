@@ -64,6 +64,8 @@
 #include "host/cmd/TbTestTargetPure.h"
 #include "host/TbIgnore.h"
 #include "host/TbChatLinkCmd.h"
+#include "host/chat/TbChatCmd.h"
+#include "host/chat/TbChatIn.h"
 
 using namespace Trinity::ChatCommands;
 using TortoiseBots::BotMgr;
@@ -384,6 +386,7 @@ public:
             { "ignore", TortoiseBots::i13::HandleIgnore, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "link",   TortoiseBots::chatlink::HandleLink, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S1-R1: `.tb link <text> [#token]` (host/TbChatLinkCmd.cpp, both builds)
+            { "hear",   TortoiseBots::chatin::HandleHear, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },     // S1-R2: `.tb hear <bot> <sender> whisper|party <text> [#token]` (host/chat/TbChatCmd.cpp, engine build)
         };
         static ChatCommandTable commandTable =
         {
@@ -1407,4 +1410,5 @@ void AddSC_tortoisebots()
     new tortoisebots_unit();
     new tortoisebots_group();
     new tortoisebots_commands();
+    TortoiseBots::chatin::AddScripts();     // S1-R2: PlayerScript::OnChat -> the bots' chat inboxes (host/chat/TbChatIn.cpp)
 }
