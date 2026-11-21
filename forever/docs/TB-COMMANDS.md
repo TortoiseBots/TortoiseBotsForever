@@ -773,7 +773,8 @@ core's data; a disabled map gets no fill.
 
 The ring of the last 1024 events, oldest first. `since=` asks for the events above a seq (a watchdog keeps `last=` and sees that nothing
 new arrived); a `since` below `oldest=` means the ring dropped events instead of there being a gap. Kinds: `queue`, `join`, `leave` (with
-`why=`: `match-over`, `max-minutes`, `declined`, `ineligible` (`bound`/`run`/`left-pool`), `logout`, `out`, `queue-end`, `port-failed:N`),
+`why=`: `match-over`, `max-minutes`, `master-gone`, `declined`, `ineligible` (`bound`/`run`/`left-pool`), `no-human`, `queue-timeout`,
+`logout`, `out`, `queue-end`, `port-failed:N`),
 and the later rounds' `role`, `objective`, `flag-pick|drop|return|capture`, `node assault|defend|occupied`, `fallback`.
 ```
 bg event seq=15 t=214 kind=queue bot=Mwarrior map=wsg team=alliance instance=0 flag=- node=- why=
@@ -784,4 +785,6 @@ bg-end verb=events since=0 count=2 oldest=15 last=16 #e1
 
 Queue and acceptance never go through anything but the core: `WorldSession::JoinBattlegroundQueue`, the typed
 `CMSG_BATTLEFIELD_PORT` packet through `HandleBattleFieldPortOpcode`, `Player::LeaveBattleground`, and the core's own
-`RemovePlayer` + `RemoveBattlegroundQueueId` pair for a queued bot that became ineligible.
+`RemovePlayer` + `RemoveBattlegroundQueueId` pair for a queued bot that became ineligible. The match itself is only ever started by
+the core: the module holds it back through `WorldScript::CanCreateBattleground` until a human's queue reaches the fill target, and
+re-schedules the core's queue update each pass so bots still waiting follow the human into his instance.

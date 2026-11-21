@@ -4,7 +4,8 @@ The core calls cannot run without a server, so these pin them in the source; eac
 
   1 the module queues only through WorldSession::JoinBattlegroundQueue (never BattlegroundQueue::AddGroup or a queue structure)
   2 an invitation is answered only through HandleBattleFieldPortOpcode (no direct SetBattlegroundId / SendToBattleground)
-  3 the two LeaveBattleground calls carry D5's Deserter flag (match over: plain; Bg.MaxMinutes: true, true) and there are no others
+  3 the three LeaveBattleground calls carry D5's Deserter flag (match over: plain; Bg.MaxMinutes and a bound bot's absent
+    human: true, true) and there are no others
   4 no float literal in forever/src/host/bg/ or policy/bg/ except the named constants of BgLimits.h (positions come from the core)
   5 every id in BgIds.h is in the pinned core text it cites (skipped when no core checkout can be read)
   6 Bg.Enable = 0 does no hook work: every hook and the tick return first, and the code default is the template's 0
@@ -12,8 +13,17 @@ The core calls cannot run without a server, so these pin them in the source; eac
   8 slice_gen_context.py --check is clean (the BG actions are not registered by editing the generated file)
   9 no file under the core's src/ is in the diff (needs the base ref; skipped when git cannot answer)
  10 the BG2 PvP files are not in any slice list (the census for them stays 0 until BG2)
- 11 the pool holds a battleground session (TbPoolScheduler passes inBg; the policy defers the end and a stop skips it)
+ 11 the pool holds a session only for a bot inside a match, never for one waiting in a queue (TbPoolScheduler passes inBg)
  12 W1's ghost rescue is off inside a battleground (TbBotMgr)
+ 13 the core's creation hook is vetoed until the fill reaches the target, and a bot-only creation stays off (BgVetoCreate)
+ 14 a queue bucket is re-evaluated every fill, so bots still waiting follow the human into his instance
+ 15 a module-queued bot leaves a bucket with no human and times out (BgQueuedDrop)
+ 16 a candidate is checked against the demand bracket, never its own level bracket
+ 17 the caps count queued and invited bots, and are re-checked at accept (BgCapsOver)
+ 18 a bound bot enters only with its human and leaves after the master grace (BgMasterLeave)
+ 19 a map turns off when a spawn is missing (offWhy is a std::string, checked with empty())
+ 20 release and spirit-healer waits read the core's own state, not a cached flag
+ 21 a bot mid-teleport keeps its track (only a real logout erases it)
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -67,13 +77,13 @@ def check_leave_flags(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
     calls = re.findall(r"LeaveBattleground\(([^)]*)\)", text)
     assert calls, "BG1 leaves a match"
-    assert len(calls) == 2, f"only D5's two leaves: {calls}"
+    assert len(calls) == 3, f"only D5's leaves (match over, MaxMinutes, an absent master): {calls}"
     plain = [c for c in calls if c.strip() == ""]
     without = [c for c in calls if "withoutDeserterDebuff" in c and c.strip().startswith("true")]
     assert len(plain) == 1, f"the match-over leave is the plain LeaveBattleground(): {calls}"
-    assert len(without) == 1, f"Bg.MaxMinutes leaves with LeaveBattleground(true, true): {calls}"
-    # and the order in the source: the match-over branch first, the max-minutes one second
-    assert text.index("LeaveBattleground()") < text.index("withoutDeserterDebuff"), "match-over before max-minutes"
+    assert len(without) == 2, f"MaxMinutes and master-gone leave with LeaveBattleground(true, true): {calls}"
+    # the free bot's own branches in order: the match-over leave, then MaxMinutes
+    assert text.index('"match-over"') < text.index('"max-minutes"'), "match-over before max-minutes"
 
 
 FLOAT = re.compile(r"(?<![\w.])\d+\.\d+(?:[eE][+-]?\d+)?f?")
@@ -220,8 +230,10 @@ def check_bg2_census_zero():
 
 
 def check_pool_hold(sched, policy):
-    assert "facts.inBg = player->InBattleground() || player->InBattlegroundQueue();" in sched, \
-        "the scheduler must tell the policy a bot is queued or inside"
+    assert "facts.inBg = player->InBattleground();" in sched, \
+        "only a bot inside a match holds its session: a queue entry leaves with the logout"
+    assert "InBattlegroundQueue" not in sched.split("facts.inBg =")[1].split(";")[0], \
+        "a queued bot must never hold the pool lease"
     assert "kPoolBgHoldMs" in policy and "bot.sessionEndsMs = now + kPoolBgHoldMs;" in policy, \
         "a session that ended in a battleground is deferred, not spent"
     assert "bot.inBg" in policy.split("if (in.stopping)")[1].split("return out;")[0], \
@@ -238,6 +250,122 @@ def check_w1_off_in_bg(mgr):
     assert "if (bot.free && !inBattleground)" in life, "the battleground test must guard the rescue"
     assert life.index("IsBattleground()") < life.index("GhostRescue(bot, me);")
     assert "ghostRescue.Reset()" in life
+
+
+def check_create_veto(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    assert "class BgWorldScript final : public WorldScript" in text, "the creation veto needs a WorldScript"
+    assert "CanCreateBattleground(uint32 battlemasterListId, uint8 bracketId) override" in text, \
+        "the hook must be the core's own CanCreateBattleground"
+    assert "new BgWorldScript();" in text, "the world script must be registered"
+    assert "BgVetoCreate(" in text, "the decision is the pure BgVetoCreate"
+    body = text[text.index("bool CanCreate("):]
+    body = body[:body.index("\n}")]
+    assert "if (!s.enabled || !s.fillHumanQueues)" in body and "return true;" in body, \
+        "a disabled module (or fill) must never veto"
+    assert "bool const veto = BgVetoCreate(BucketFacts(" in body, "the veto reads the same bucket view as the fill"
+    assert "!s.mapOn[int(map->kind) - 1]" in body, "a map this round does not manage is never held back"
+
+
+def check_schedule_updates(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    assert "sBattlegroundMgr->ScheduleQueueUpdate(" in text, "the core only re-evaluates a queue on an event"
+    fill = text[text.index("void FillHumanQueues("):]
+    fill = fill[:fill.index("\n// `.tb bg status`")]
+    assert "ScheduleQueues(demands)" in fill, "every fill pass must schedule its buckets, also with no human demand"
+    schedule = text[text.index("void ScheduleQueues("):]
+    schedule = schedule[:schedule.index("\n}")]
+    assert "for (auto const& [guid, track] : S().bots)" in schedule, \
+        "a bucket with a module bot still waiting is scheduled too"
+    assert "if (track.weQueued && !track.inside && !track.invited)" in schedule, \
+        "a module bot still waiting is scheduled even after its human entered"
+    assert "ScheduleQueueUpdate(" in schedule
+    remove = text[text.index("void RemoveFromQueue("):]
+    remove = remove[:remove.index("\n}")]
+    assert "ScheduleQueueUpdate(" in remove, "a removed queue entry must be re-evaluated at once"
+
+
+def check_queue_drop(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    queued = text[text.index("void TickQueued("):text.index("struct BucketKey")]
+    assert "BgQueuedDrop(" in queued and "orphanSinceMs" in queued, "a humanless bucket must drop the bot"
+    assert "RemoveFromQueue(player, track);" in queued and "BgQueueDropWhy(drop)" in queued, \
+        "the drop uses the core's remove pair and says why"
+    policy = src["ai/playerbot/policy/bg/BgQueuePolicy.h"]
+    assert "kBgDeficitMs = 180000" in policy and "kOrphanQueueGraceMs = 10000" in policy
+    assert "kQueuedTimeoutMs = 3 * 180000" in policy
+
+
+def check_demand_bracket(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    fill = text[text.index("void FillHumanQueues("):]
+    fill = fill[:fill.index("\n// `.tb bg status`")]
+    assert "GetBattlegroundBracketById(map->mapId, BattlegroundBracketId(demand.bracket))" in fill, \
+        "the fill must resolve the demand's bracket entry"
+    assert "FillFacts(player, map, demandBracket, caps, facts);" in fill, \
+        "the candidate is checked against the demand's bracket"
+    assert "FillFacts(player, map, BracketOf(map, player), caps, facts);" not in fill, \
+        "the bot's own bracket made inBracket trivially true"
+
+
+def check_caps_hold_queued(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    caps = text[text.index("BgQueueCaps CapsOfCurrentWorld()"):]
+    caps = caps[:caps.index("\n}")]
+    assert "for (auto const& [guid, track] : S().bots)" in caps, "every tracked bot counts"
+    tracked = caps.split("for (auto const& [guid, track] : S().bots)")[1]
+    tracked = tracked.split("for (ObjectGuid const guid")[0]
+    assert "++caps.botsInBattlegrounds;" in tracked, "a queued bot is a bot held for a battleground"
+    fill = text[text.index("void FillHumanQueues("):]
+    fill = fill[:fill.index("\n// `.tb bg status`")]
+    assert "++caps.botsInBattlegrounds;" in fill, "the pass must reserve each bot it queues"
+    assert "++caps.instancesWithBots;" in fill, "the pass must reserve a new bucket's instance"
+
+
+def check_accept_recheck(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    accept = text[text.index("bool AcceptEligible("):]
+    accept = accept[:accept.index("\n}")]
+    assert "BgCapsOver(caps)" in accept, "the caps are enforced again at accept"
+    assert "BgAcceptEligible(facts)" in accept, "only the refusals that still matter decline the invite"
+    assert "MasterInInstance(" in accept, "a bound bot enters only with its human"
+    assert "HumanInInstance(track.listId, track.instance)" in accept, \
+        "a free bot declines an invite to an instance with no human left"
+
+
+def check_bound_master(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    inside = text[text.index("void TickInside("):text.index("void TickQueued(")]
+    assert "MasterInInstance(" in inside, "a bound bot tracks its human"
+    assert "if (!track.leaving && BgMasterLeave(false, masterHere, away))" in inside, \
+        "the bound bot leaves once the master grace ran out"
+    assert 'LogEvent("leave", track, "master-gone"' in inside, "the leave says why"
+    assert "masterAbsentSinceMs" in inside
+
+
+def check_map_data_ready(src):
+    data = src["forever/src/host/bg/TbBgMapData.cpp"]
+    assert "!map.offWhy" not in data, "a pointer test on offWhy was always false: the missing-spawn checks never ran"
+    assert "map.offWhy.empty()" in data, "the off reason must be read as a string"
+    header = src["forever/src/host/bg/TbBgMapData.h"]
+    assert "std::string offWhy;" in header, "a char const* offWhy made !offWhy compile as a null test"
+
+
+def check_spirit_state(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    assert "track.released = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);" in text, \
+        "a release is only done when the core set the ghost flag"
+    assert "player->GetSpiritHealerGUID().IsEmpty()" in text, "the healer queue state is the core's own"
+    assert "healerQueued" not in text, "a cached queue flag hid a refused healer request"
+
+
+def check_teleport_track(src):
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    bots = text[text.index("void TickBots("):]
+    bots = bots[:bots.index("\nstruct Demand")]
+    assert "if (BotMgr::Instance().IsBot(guid))" in bots, "a logged-in bot mid-teleport must keep its track"
+    assert bots.index("IsBot(guid)") < bots.index('LogEvent("leave", track, "logout");'), \
+        "only a real logout writes the leave event"
 
 
 class Bg1Wiring(unittest.TestCase):
@@ -273,6 +401,36 @@ class Bg1Wiring(unittest.TestCase):
 
     def test_pool_holds_a_battleground_session(self):
         check_pool_hold(SCHED.read_text(), SCHED_POLICY.read_text())
+
+    def test_the_core_cannot_start_a_premature_match(self):
+        check_create_veto(sources())
+
+    def test_every_fill_pass_schedules_the_bucket(self):
+        check_schedule_updates(sources())
+
+    def test_a_humanless_bucket_drops_its_bots(self):
+        check_queue_drop(sources())
+
+    def test_candidates_use_the_demand_bracket(self):
+        check_demand_bracket(sources())
+
+    def test_caps_count_queued_and_invited_bots(self):
+        check_caps_hold_queued(sources())
+
+    def test_an_invitation_is_rechecked_at_accept(self):
+        check_accept_recheck(sources())
+
+    def test_a_bound_bot_follows_its_human(self):
+        check_bound_master(sources())
+
+    def test_a_map_without_its_spawns_is_off(self):
+        check_map_data_ready(sources())
+
+    def test_death_state_comes_from_the_core(self):
+        check_spirit_state(sources())
+
+    def test_a_bot_mid_teleport_keeps_its_track(self):
+        check_teleport_track(sources())
 
     def test_w1_off_inside_a_battleground(self):
         check_w1_off_in_bg(MGR.read_text())
@@ -342,6 +500,82 @@ class Bg1Mutations(unittest.TestCase):
     def test_w1_mutation(self):
         mgr = MGR.read_text().replace("if (bot.free && !inBattleground)", "if (bot.free)")
         self.assertFails(check_w1_off_in_bg, mgr)
+
+    def mutate(self, rel, old, new):
+        mutated = sources()
+        assert old in mutated[rel], f"mutation target missing: {old}"
+        mutated[rel] = mutated[rel].replace(old, new)
+        return mutated
+
+    def test_create_veto_mutation(self):
+        self.assertFails(check_create_veto, self.mutate("forever/src/host/bg/TbBgQueue.cpp", "new BgWorldScript();", ""))
+
+    def test_veto_body_mutation(self):
+        self.assertFails(check_create_veto, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "bool const veto = BgVetoCreate(BucketFacts(", "bool const veto = false && BgVetoCreate(BucketFacts("))
+
+    def test_schedule_mutation(self):
+        self.assertFails(check_schedule_updates, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            """    for (auto const& [guid, track] : S().bots)
+        if (track.weQueued && !track.inside && !track.invited)
+            buckets.insert(BucketKey{ track.listId, track.bracket });
+""", ""))
+
+    def test_drop_mutation(self):
+        self.assertFails(check_queue_drop, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "BgQueueDrop const drop = BgQueuedDrop(humanWaiting, orphanMs, queuedMs);",
+            "BgQueueDrop const drop = BgQueueDrop::None;"))
+
+    def test_bracket_mutation(self):
+        self.assertFails(check_demand_bracket, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "FillFacts(player, map, demandBracket, caps, facts);",
+            "FillFacts(player, map, BracketOf(map, player), caps, facts);"))
+
+    def test_caps_mutation(self):
+        self.assertFails(check_caps_hold_queued, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            """    for (auto const& [guid, track] : S().bots)
+    {
+        ++caps.botsInBattlegrounds;""",
+            """    for (auto const& [guid, track] : S().bots)
+    {
+        (void)track;"""))
+
+    def test_accept_caps_mutation(self):
+        self.assertFails(check_accept_recheck, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "    if (BgCapsOver(caps))\n        return false;", ""))
+
+    def test_botonly_accept_mutation(self):
+        self.assertFails(check_accept_recheck, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "return BgAcceptEligible(facts) && HumanInInstance(track.listId, track.instance);",
+            "return BgAcceptEligible(facts);"))
+
+    def test_master_leave_mutation(self):
+        self.assertFails(check_bound_master, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "if (!track.leaving && BgMasterLeave(false, masterHere, away))",
+            "if (false && BgMasterLeave(false, masterHere, away))"))
+
+    def test_off_why_mutation(self):
+        self.assertFails(check_map_data_ready, self.mutate("forever/src/host/bg/TbBgMapData.cpp",
+            "if (map.offWhy.empty() && map.kind == BgMapKind::Wsg)", "if (!map.offWhy && map.kind == BgMapKind::Wsg)"))
+
+    def test_release_mutation(self):
+        self.assertFails(check_spirit_state, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            "track.released = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);", "track.released = true;"))
+
+    def test_teleport_mutation(self):
+        self.assertFails(check_teleport_track, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
+            """            if (BotMgr::Instance().IsBot(guid))
+            {
+                ++itr;
+                continue;
+            }
+""", ""))
+
+    def test_pool_queue_mutation(self):
+        sched = SCHED.read_text().replace(
+            "facts.inBg = player->InBattleground();",
+            "facts.inBg = player->InBattleground() || player->InBattlegroundQueue();")
+        self.assertFails(check_pool_hold, sched, SCHED_POLICY.read_text())
 
 
 if __name__ == "__main__":

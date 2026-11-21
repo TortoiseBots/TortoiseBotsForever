@@ -69,6 +69,16 @@ int main()
     CHECK(bg::BgLeaveDecision(false, kWaitLeave, true, maxStay + 1, maxStay) == bg::BgLeaveAction::Stay);
     CHECK(bg::BgLeaveDecision(false, kInProgress, false, maxStay + 1, maxStay) == bg::BgLeaveAction::Stay);
 
+    // A bound bot whose human never entered leaves without the Deserter debuff, after the grace and only then: the core's own
+    // leave of the human never comes for a lapsed invite, a logout or a cancel after the bot accepted.
+    CHECK(bg::kBoundMasterGraceMs == 60000);
+    CHECK(!bg::BgMasterLeave(false, true, 0));
+    CHECK(!bg::BgMasterLeave(false, true, bg::kBoundMasterGraceMs));
+    CHECK(!bg::BgMasterLeave(false, false, bg::kBoundMasterGraceMs - 1));
+    CHECK(bg::BgMasterLeave(false, false, bg::kBoundMasterGraceMs));
+    CHECK(bg::BgMasterLeave(false, false, bg::kBoundMasterGraceMs + 60000));
+    CHECK(!bg::BgMasterLeave(true, false, bg::kBoundMasterGraceMs * 10));   // a free bot is D5's, never this rule
+
     // The defaults are the spec's.
     CHECK(bg::kMaxStayDefaultMinutes == 45);
 
