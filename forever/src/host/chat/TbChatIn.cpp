@@ -4,11 +4,6 @@
 // facts from the core and owns the world's inboxes.
 #include "host/chat/TbChatIn.h"
 
-// The ForeverCore counterpart of ai/botpch.h, first, as for every file that reads the compat helpers: TbCompat_Unit.h's
-// isRealPlayer_Helper is written against the whole core prelude (it is included from the legacy prelude there). Core headers only: this
-// file needs no engine header, so it is the same in both builds.
-#include "compat/botpch_forever.h"
-
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/cmd/TbCmdBinding.h"
@@ -16,21 +11,13 @@
 #include "host/TbH3.h"          // h3::Rec, for the `.tb state` block
 #endif
 
-#include "Creature.h"
 #include "Group.h"
 #include "GroupReference.h"
-#include "Map.h"
-#include "Object.h"
 #include "ObjectAccessor.h"
-#include "PhasingHandler.h"
 #include "Player.h"
-#include "Position.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
-#include "Unit.h"
 #include "WorldSession.h"
-
-#include "compat/TbCompat_Unit.h"   // isRealPlayer_Helper: needs the core types above
 
 #include <map>
 #include <mutex>
@@ -87,6 +74,14 @@ bool Authorized(Player* bot, Player* sender)
     return group && group->IsMember(sender->GetGUID());
 }
 
+// isRealPlayer_Helper (compat/TbCompat_Unit.h:79): a player whose session has a network transport. Written out here because that header is
+// written against the legacy prelude, which this file — core headers only, in both builds — does not carry; the two calls are its body.
+bool RealPlayer(Player* player)
+{
+    WorldSession* session = player ? player->GetSession() : nullptr;
+    return session && !session->IsBot();
+}
+
 bool HasBrain(ObjectGuid bot)
 {
     bool away = false, blocked = false, hasBrain = false;
@@ -107,7 +102,7 @@ Verdict Consider(Player* bot, Player* sender, unsigned kind, unsigned lang, std:
     facts.kind = kind;
     facts.lang = lang;
     facts.senderIsSelf = sender == bot;
-    facts.senderReal = isRealPlayer_Helper(sender);
+    facts.senderReal = RealPlayer(sender);
     facts.authorized = Authorized(bot, sender);
     facts.engine = engine::Built() && HasBrain(bot->GetGUID());
     facts.injected = injected;
