@@ -112,7 +112,7 @@ def check_no_float_literal(src):
 
 
 def core_text(relative):
-    """The file at the pin, from any readable core checkout (FOREVER_CORE, ~/ForeverCore, ~/ForeverCore-<short>)."""
+    """The file at the pin, from any readable core checkout (the FOREVER_CORE environment variable, or a checkout next to the home directory named after the pin)."""
     candidates = []
     if os.environ.get("FOREVER_CORE"):
         candidates.append(pathlib.Path(os.environ["FOREVER_CORE"]))

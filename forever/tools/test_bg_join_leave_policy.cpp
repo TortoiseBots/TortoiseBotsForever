@@ -50,8 +50,8 @@ int main()
     CHECK(bg::BgInviteAnswer(false) == bg::BgPortAction::Decline);
 
     // An invitation is answered on human presence, the same rule for a free bot (any human inside its instance) and a bound bot
-    // (its own human): an invited human is not inside, so the bot waits for the entry and declines at the core's window
-    // (Claude M1: an AFK human's lapsed invite used to leave the bots alone in the instance).
+    // (its own human): an invited human is not inside, so the bot waits for the entry and declines at the core's window;
+    // an AFK human's lapsed invite must not leave the bots alone in the instance.
     CHECK(bg::BgHumanEntryInviteAnswer(true, true, true, false) == bg::BgInviteReply::Accept);
     CHECK(bg::BgHumanEntryInviteAnswer(true, true, false, false) == bg::BgInviteReply::Wait);
     CHECK(bg::BgHumanEntryInviteAnswer(true, false, false, false) == bg::BgInviteReply::Wait);
