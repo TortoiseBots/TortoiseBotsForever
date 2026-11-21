@@ -77,9 +77,9 @@ Unit tests:
 
 ```
 $ g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_place_pure.cpp -o /tmp/test_place_pure && /tmp/test_place_pure
-all 1500 checks passed
+all 1508 checks passed
 $ python3 forever/tools/test_place_wiring.py
-Ran 11 tests in 0.023s
+Ran 11 tests in 0.003s
 
 OK
 $ PLACE_MUTATE=1 python3 forever/tools/test_place_wiring.py
@@ -126,4 +126,42 @@ Builds and the Turtle build: see the "Gate lines" section at the end (copied ver
 * A `place` hold is memory only: a server restart forgets the slots (the bots keep their stay positions for the life of the engine session).
 
 ## Gate lines
+
+### Module build, TORTOISEBOTS_SLICE1=ON (slot 7, core d02645dd21)
+
+`tar -C ~/wt-place-rally --exclude=.git -cf - . | ssh yulon-ubuntu2 "~/forever-build/slot-sync-build.sh 7 tortoisebots -DTORTOISEBOTS_SLICE1=ON"`
+
+```
+combined build: slot 7 key core-9b88bd2d6584-opt-85c8cb4e
+waiting for the shared tree core-9b88bd2d6584-opt-85c8cb4e (another job of the same core and options is running)
+build token 1 of 3 (slot 7)
+module sync: 283 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=1264
+```
+
+(The two runs before the last compile fixes ended `MAKE_RC=1`, on `no viable conversion from 'CmangosLogProxy' to 'Log *'`: `compat/botpch_forever.h` replaces `sLog`, so the core's `TC_LOG_*` macros do not compile in an engine-facing file. That line now logs with `sLog.outString`, the convention TbEngineBrain.cpp documents, and the wiring test pins it.)
+
+### Module build, the option OFF (the same command without the extra option)
+
+```
+combined build: slot 7 key core-9b88bd2d6584-opt-78bf025f
+build token 1 of 3 (slot 7)
+module sync: 304 changed/new/deleted files
+CMAKE_RC=0
+MAKE_RC=0
+TOTAL_SECONDS=28
+```
+
+### Turtle build, `vm-build ~/wt-place-rally --wait`
+
+The shared build VM refuses every queued job: its volume is below the runner's free-space floor (three other sessions were building at the time). The exact result lines:
+
+```
+CORE_SELECT: default core CORE_BASE=/mnt/tb/tb-build/src/core-e836b85b8d5c CORE=/mnt/tb/tb-build/src/core-e836b85b8d5c-s0 BUILD=/mnt/tb/tb-build/build-s0
+only 7G free on /mnt/tb/tb-build, need >= 8G
+QUEUE_RC=3 QUEUE_RUN_SECONDS=0
+```
+(`df -h /mnt/tb/tb-build`: 6.7G free of 59G, 88% used.) This is an infrastructure refusal, not a compile failure: no TortoiseBots source was compiled in that attempt. The round's ForeverCore build gate below is the one that judges this change; the Turtle build must be re-run when the volume is above the floor. Nothing in this round touches `src/`, `ai/`, `runtime/` or `behavior/` (the Turtle tree), so it cannot regress that build.
 
