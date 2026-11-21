@@ -2,7 +2,7 @@
 
 Round S1-R1 of `~/TortoiseBots-audit/FOREVER-SMALL-SLICES-SPEC.md` (section 3), the five Lead decisions accepted (D3 here is
 prepared, not made: the quest branch's `ExtractQuestIdCompat` is untouched). Worktree `~/wt-s1r1`, branch `slice/s1r1` off
-`tbf/main` 495ffd943 (core pin 25fc7ca), build slot 1. Zero core changes.
+`tbf/main` 495ffd943; the fix round's gates use core d02645dd21 and slot 2. Zero core changes.
 
 ## 1. The parser (`forever/src/compat/TbChatLinkPure.h`, namespace `TortoiseBots::chatlink`)
 
@@ -94,7 +94,7 @@ refusal texts are written pre-encoded.
 | File | Lines |
 |---|---|
 | `ai/playerbot/PlayerbotAI.h` | `+1 #include "playerbot/TbCompatCL.h"`; the four lines of `extractSpellId` become one, `+2` lines of the friend declaration it needs |
-| `ai/playerbot/ChatHelper.cpp` | `+1 #include "playerbot/TbCompatCL.h"`; the one `insert(...)` line |
+| `ai/playerbot/ChatHelper.cpp` | `+1 #include "playerbot/TbCompatCL.h"`, `+1 #include "playerbot/ChatLinkScan.h"`; the `parseItemQualifiers` body (one `ItemLinks` loop + insert); `std::size_t`/`std::string::npos` positions in `parseGameobjects`, `parseWorldEntries`, `parseValue` and the two `find(...) != -1` tests |
 | `ai/playerbot/strategy/values/ItemUsageValue.cpp` | `+1` include; the three field conversions in the `ItemQualifier(std::string)` body |
 | `ai/playerbot/UnportedFeatures.h` | the `X(ChatLinks, ...)` text only |
 | `forever/src/TbScripts.cpp` | `+1 #include "host/TbChatLinkCmd.h"`; `+1` row at the end of `tbTable` |
