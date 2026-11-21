@@ -47,8 +47,9 @@ what decides what, why, and what has to be checked live.
    so the order also drops the bot's target). Every bot's slot is judged first: same map and instance as the commander, alive, valid coordinates, a floor
    from `GetHeightCompat` (25 yd search) and a real path from the same `PathGenerator` the move judge reads (`PathCalculateCompat`/`PathActualEndCompat`,
    at least two points, the end within 3 yd). A slot that fails any of them is skipped with its code and that bot is not queued at all.
-6. **Holding the slot, and runs.** The slot *is* the bot's stay position, so the engine's own `return to stay position` walk brings a bot back after a fight (it is
-   in the stay strategy's combat triggers too). `place::Update()` adds the net under the cases that walk gives up in: outside combat, more than 3 yd
+6. **Holding the slot, and runs.** The slot *is* the bot's stay position, so the engine's own `return to stay position` walk brings a bot back after a fight. In combat `stay` is
+   kept out of the combat state (a combat `stay` blocked `ReachTargetAction`, `MovementAction` and healer LOS movement), so melee still step in
+   and the bot returns to the slot when the fight ends; a fall back keeps `stay` and adds `passive` until the bot reaches its spot. `place::Update()` adds the net under the cases that walk gives up in: outside combat, more than 3 yd
    (`kSlotToleranceYd`) from the slot, not casting, not moving, at most a fresh `come` every 5 s. A bot that leaves the map/instance, dies, is unbound or
    logs out drops out of the hold, and so does a bot a dungeon run drives (the run owns its movement; a walk-back `come` would read as an outside order and
    pause the run) or one a newer order of someone else left off its stay. A place command typed while a run goes on still moves the bots — the run pauses
@@ -63,8 +64,8 @@ what decides what, why, and what has to be checked live.
    `follow` to every bot that formed up after re-checking that it still answers to this commander).
 8. **Only the commander's own bots.** `cmd::ResolveBinding` is the binding (the existing commander check `.tb cmd` uses) and every bot is re-checked with
    `cmd::IsCommandedBy` before it may take a slot; a bound bot that fails it (or is not in the world) is a refused row, never placed. The chat form only
-   counts for a commander's own chat: a whisper to one of its own bots, or party/raid chat, and a non-commander's text is left alone (`ResolveBinding`
-   decides). The bare aliases (`back`, `fallback`, `resume`, `rally`) only count when the whole message is the command, so ordinary conversation ("back
+   counts for a commander's own chat: a whisper to one of its own bots, or party/raid chat that holds at least one of the commander's bots; it runs
+   the same `h3::CheckBotAccess` as `.tb cmd`, and a non-commander's text is left alone (`ResolveBinding` decides). The bare aliases (`back`, `fallback`, `resume`, `rally`) only count when the whole message is the command, so ordinary conversation ("back
    off, pull!") is never an order.
 9. **The hold's rows are released, not just forgotten.** Dropping a row (a new placement, a fall back replacing a place hold, a death, a map change, a
    run taking the bot, a newer order off stay, an unreachable slot) releases the bot: `follow` while this commander still commands it (`h3::QueueOrder`),
@@ -72,7 +73,7 @@ what decides what, why, and what has to be checked live.
    order, so the old commander never orders a bot it no longer owns. A placement replaces only the rows of the bots it addressed; a placement that put
    nobody leaves the hold exactly as it was (a fall back always replaces the whole hold).
 10. **The clock and the walk-back.** `Update` gates on a `uint32` clock with a wrap-safe compare (`TimeReached`, `int32(now - target) >= 0`), never an
-   `int64` wall comparison. A walk-back re-runs `Reachable` first and gives up after three failed checks, logging once; the row is then released.
+   `int64` wall comparison. A walk-back re-runs the placement's own `VerdictFor` first (no-path, liquid path and detour included) and gives up after three failed checks, logging the rule that refused; the row is then released.
 11. **The cursor request is cancellable.** A pending `place ... cursor` is ended by any later command from the commander — every `.tb cmd` verb, every
    `.tb order`, and the place/chat forms — with `error code=cancelled` on its own token. A malformed ping leaves the request waiting. Logout forgets the
    commander's rallies, holds and pending request.
@@ -354,3 +355,32 @@ PREMERGE: PASS
 5. **Card.** After 1 and after a fall back, `.tb commander status` shows `hold=`, `slot=` on exactly the held bots and `rally=`; `rally clear` removes `rally=`.
 6. **Cursor + face.** A real minimap ping completing `place line wide cursor face:90`; the line faces the typed bearing.
 7. **Whisper.** Whisper `rally clear` and `back` to one bot after a fight.
+
+
+## Round 2 review fixes
+
+The three cold reviews (`claude-cmd-m2`, `codex-cmd-m2`, `hydrogen-cmd-m2`) are the source of this section. Every critical/high/medium
+finding has a fix and a test that fails without it; the low findings that were one-liners are fixed too. Where a review disagreed with
+the spec, the review won; the deviations are named in the rows.
+
+| Finding | Fix | Test |
+|---|---|---|
+| Claude 1 / Codex M / Hydrogen C: a refused `rally at:` wrote the rally first | `DecideRally` decides the point (judging `At` through the host rule) before the host commits `Memory().rallies[key] = decision.value` | `TestRallyDecision` (a refused point is not stored; an older point untouched), wiring `test_rally_state_is_committed_after_the_judge` |
+| Hydrogen C: `fall back`'s `come` never stopped the fight | `OrderSpec::disengage`: `AttackStop`, `InterruptNonMeleeSpells(false)`, the pet's `AttackStop`, `Reset`, `+passive` in all three states; `ReleasePlaceDisengage` clears it on arrival | `PlanFallback` rows carry `disengage`; wiring pins on the `come` branch |
+| Claude 2 / Hydrogen H / Codex H: two facing conventions (`playerFront`/`tankFacing` were `(sin, cos)`) | ONE helper, `FrontFromOrientation`, with the core's convention `x += cos(o)`, `y += sin(o)` (`Position::RelocateOffset`, `WorldObject::GetNearPoint2D`); `FaceFront` and TbThrown use it too | `TestFaceOverride`/`TestWalkVerdict` convention checks; wiring `test_facing_is_the_core_convention`; mutation "the player facing is 90 degrees off" |
+| Codex H: `fall back` to the commander was never judged | both emergency destinations run `JudgeSlot`; a failing commander point leaves the bot refused | `TestFallbackCommanderValidated` |
+| Codex H: hold walk-backs used the weaker `Reachable` | the walk back calls `VerdictFor` (no path, liquid path, detour); the verdict words the log | wiring `test_walk_back_and_fall_back_ends`; `TestWalkVerdict` |
+| Hydrogen C/H: `at:` only 2D-checked, unbounded floor search, no reachability | finite check, `IsValidMapCoord(x,y,z)`, 100 yd on every axis, `GroundUnder` (bounded vmap read from `anchor + 5 + 2`, never the 10,000 yd retry), dry, commander path `VerdictFor` | wiring `test_typed_point_bounds`; `TestWalkVerdict` |
+| Hydrogen H: per-leg liquid check refused a bot walking out of water | `WalkVerdict` asks `run::liquid::PathPrefixRefused` once over the whole path | `TestWalkVerdict` (wet prefix + dry end accepted; dry→wet refused) |
+| Hydrogen M: `place` set `+stay` in combat and reset mid-fight | a place `come` does not `Reset` while in combat and removes `stay` from the combat state; fall back keeps it with `passive` | wiring pins on the `come` branch |
+| Hydrogen M: `attack`/`pull` ended a fall back without clearing the hold | `ReleasePlaceHold` clears the placement's `stay`/`passive` when the stay position is still the row's spot | wiring `test_walk_back_and_fall_back_ends` |
+| Hydrogen M: a `Target` nudge could enter the boss | `StepRules::guardHalf`: a candidate nearer than the target's combat reach is skipped | `TestTargetNudgeGuard` |
+| Claude 3: a `no-slot` bot was sent to the centre (the commander's spot) | a fall back nudges such a slot off the commander/tank spot (`StepRules::nudgeCleared`); a place still leaves it empty | `TestFallbackFront` under-commander case, `test_fallback_emergency` |
+| Claude 4 / Hydrogen M: `TestTankExcluded` did its own erasing; no rally map test | the exclusion is `SelectBots(..., anchorName)` used by the host and driven in the plan test; `StoredRallyFor` is the map/instance filter | `TestTankExcluded`, `TestStoredRallyFilter` |
+| Claude 5: `Nan`/`Inf` names refused as a gap; `5.` accepted | `LooksNumeric` only treats a word that starts like a number; a gap needs one fraction digit after `.` | `TestGapYards` |
+| Hydrogen H: chat and the deferred ping skipped `CheckBotAccess` | `CheckAccess` (lead + bots) runs in `Handle` and in `CompleteCursor`; `HandleChat` takes the channel group and requires it to hold a bot | wiring `test_access_on_every_entry` |
+
+Deviations from `COMMANDER-SHAPES-SPEC.md`: section 2.4's "commander's position, no terrain judgement" is replaced by a
+judged commander point (an unstandable destination stays unqueued); section 2.3's `at:` rule gains the player's path
+verdict; section 1's combat stay is now non-combat only for a place (the engine's reach/LOS actions are otherwise
+blocked), while a fall back keeps it with `passive`.

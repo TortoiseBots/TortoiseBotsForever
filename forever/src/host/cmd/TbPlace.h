@@ -24,6 +24,7 @@
 #include <vector>
 
 class ChatHandler;
+class Group;
 class Player;
 class WorldPacket;
 class WorldSession;
@@ -37,8 +38,9 @@ namespace place
 bool Handle(ChatHandler* handler, h3::Words const& args);
 
 // The chat form of the same words (a whisper to one of the commander's bots, or party/raid chat of a group that holds them). `text` is the chat text as
-// typed; the reply lines go to the sender's session. False when the text is not a place command.
-bool HandleChat(Player* sender, std::string const& text);
+// typed; the reply lines go to the sender's session. `group` is the channel of a party/raid line (null for a whisper): the line is only an order when
+// that channel holds at least one of the commander's bots. False when the text is not a place command (or the channel does not hold the bots).
+bool HandleChat(Player* sender, std::string const& text, Group* group = nullptr);
 
 // True when `text` starts with one of the place words (the chat hooks ask this before touching anything). Cheap: no world access.
 bool IsPlaceText(std::string const& text);

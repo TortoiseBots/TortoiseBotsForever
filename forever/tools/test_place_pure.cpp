@@ -389,14 +389,41 @@ static void TestGapYards()
             && std::fabs(numeric.slots[i].y - normal.slots[i].y) < 1e-4f);
     CHECK(P::ParseGapWord("1.5", spec) && spec.custom);
     CHECK(P::ParseGapWord("12.0", spec) && spec.custom);
-    for (char const* bad : { "1.4", "12.5", "-3", "5e1", "nan", "5.x", "5.25", "", "inf" })
+    for (char const* bad : { "1.4", "12.5", "-3", "5e1", "nan", "5.", "5.x", "5.25", "", "inf" })
         CHECK(!P::ParseGapWord(bad, spec));
+    // `Nan` and `Inf` are legal character names: a bare word that does not start like a number is a who name, and the gap
+    // parser still refuses it as a gap.
+    P::Command const named = P::ParseCommand({ "place", "circle", "Nan" });
+    CHECK(named.code.empty() && named.who.size() == 1 && named.who[0].kind == P::WhoKind::Name && named.who[0].word == "Nan");
     // A number is always a gap attempt, never a who name.
     CHECK(P::ParseCommand({ "place", "circle", "5e1" }).code == "bad-argument");
     CHECK(P::ParseCommand({ "place", "circle", "-3" }).code == "bad-argument");
     P::Command const five = P::ParseCommand({ "place", "circle", "5", "Mtank" });
     CHECK(five.code.empty() && five.gapSpec.custom && std::fabs(five.gapSpec.yd - 5.0f) < 1e-4f);
     CHECK(five.who.size() == 1 && five.who[0].kind == P::WhoKind::Name);
+}
+
+// The path verdict asks the run's ONE liquid rule over the WHOLE path: a bot standing in water may walk out (a wet prefix and a
+// dry end is accepted). Asking per leg refused the wet start when its own leg still ended wet.
+static void TestWalkVerdict()
+{
+    P::PathWalk walk;
+    walk.points = { { 0.0f, 0.0f, 0.0f }, { 2.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f } };
+    walk.end = { 4.0f, 0.0f, 0.0f };
+    auto wetStart = [](float x, float, float) { return x < 3.0f; };
+    CHECK(P::WalkVerdict(walk, { 4.0f, 0.0f }, 0.0f, { 0.0f, 0.0f }, wetStart) == P::PathVerdict::Ok);
+    auto entersWater = [](float x, float, float) { return x > 1.0f; };
+    CHECK(P::WalkVerdict(walk, { 4.0f, 0.0f }, 0.0f, { 0.0f, 0.0f }, entersWater) == P::PathVerdict::LiquidPath);
+    // An end that does not reach the point is no path at all.
+    walk.end = { 20.0f, 0.0f, 0.0f };
+    CHECK(P::WalkVerdict(walk, { 4.0f, 0.0f }, 0.0f, { 0.0f, 0.0f }, wetStart) == P::PathVerdict::NoPath);
+    // A path far longer than the straight line is a detour.
+    P::PathWalk around;
+    around.points = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 20.0f, 0.0f }, { 10.0f, 20.0f, 0.0f }, { 10.0f, 0.0f, 0.0f } };
+    around.end = { 10.0f, 0.0f, 0.0f };
+    CHECK(P::WalkVerdict(around, { 10.0f, 0.0f }, 0.0f, { 0.0f, 0.0f }, [](float, float, float) { return false; })
+        == P::PathVerdict::Detour);
+    CHECK(std::string(P::PathVerdictWord(P::PathVerdict::LiquidPath)) == "liquid-path");
 }
 
 static void TestFaceOverride()
@@ -412,6 +439,14 @@ static void TestFaceOverride()
     CHECK(P::ParseCommand({ "place", "line", "face:360" }).code == "bad-argument");
     CHECK(P::ParseCommand({ "place", "line", "face:" }).code == "bad-argument");
     CHECK(P::ParseCommand({ "place", "line", "face:90", "target" }).code == "bad-argument");
+
+    // The ONE facing helper uses the core's convention (Position::RelocateOffset, GetNearPoint2D): x += cos(o), y += sin(o).
+    P::Vec2 const east = P::FrontFromOrientation(0.0f);
+    P::Vec2 const north = P::FrontFromOrientation(3.14159265358979f * 0.5f);
+    CHECK(std::fabs(east.x - 1.0f) < 1e-4f && std::fabs(east.y) < 1e-4f);
+    CHECK(std::fabs(north.x) < 1e-4f && std::fabs(north.y - 1.0f) < 1e-4f);
+    CHECK(std::fabs(P::FaceFront(0).x - 1.0f) < 1e-4f);
+    CHECK(std::fabs(P::FaceFront(90).y - 1.0f) < 1e-4f);
 
     P::Layout const line = P::LayoutShape(P::Shape::Line, P::Gap::Normal, 1, 0.0f);
     P::FrameInput in;
@@ -440,6 +475,14 @@ static void TestPointAnchor()
         CHECK(!P::ParsePoint(bad, point, z, hasZ));
     CHECK(P::ParseCommand({ "place", "line", "at:10,20" }).anchor == P::Anchor::Point);
     CHECK(P::ParseCommand({ "place", "line", "at:10" }).code == "bad-argument");
+
+    // The ONE facing helper uses the core's convention (Position::RelocateOffset, GetNearPoint2D): x += cos(o), y += sin(o).
+    P::Vec2 const east = P::FrontFromOrientation(0.0f);
+    P::Vec2 const north = P::FrontFromOrientation(3.14159265358979f * 0.5f);
+    CHECK(std::fabs(east.x - 1.0f) < 1e-4f && std::fabs(east.y) < 1e-4f);
+    CHECK(std::fabs(north.x) < 1e-4f && std::fabs(north.y - 1.0f) < 1e-4f);
+    CHECK(std::fabs(P::FaceFront(0).x - 1.0f) < 1e-4f);
+    CHECK(std::fabs(P::FaceFront(90).y - 1.0f) < 1e-4f);
 
     P::Layout const line = P::LayoutShape(P::Shape::Line, P::Gap::Normal, 1, 0.0f);
     P::FrameInput in;
@@ -543,6 +586,7 @@ int main()
     TestFallback();
     TestMinimapPing();
     TestGapYards();
+    TestWalkVerdict();
     TestFaceOverride();
     TestPointAnchor();
     TestTankAnchor();

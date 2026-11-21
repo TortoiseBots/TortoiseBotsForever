@@ -359,8 +359,7 @@ struct AnchorFacts
     Vec2 faceFront{ 0.0f, 1.0f };
 };
 
-// What a path check found: the move rule's own verdict, so the plan only names the refusal.
-enum class PathVerdict { Ok, NoPath, LiquidPath, Detour };
+// What a path check found: the move rule's own verdict, so the plan only names the refusal. Defined in TbPlacePure.h.
 
 // The world questions the plan asks. `ground` fills in the floor under a point (false when there is none, or the point is off the map);
 // `liquid` is true when a stand point is refused by the run's one liquid rule (water at or above the floor, lava, slime); `reachable` is the
@@ -372,11 +371,7 @@ struct Probe
     std::function<PathVerdict(size_t bot, Vec2 const&, float z)> reachable;
 };
 
-// The detour rule: a path this much longer than the straight line is a walk the group cannot hold.
-inline bool IsDetour(float pathLen, float straight)
-{
-    return pathLen > kDetourFactor * straight + kDetourSlackYd;
-}
+// The detour rule lives in TbPlacePure.h (`IsDetour`, shared with the walk-back verdict).
 
 struct Step
 {
@@ -412,7 +407,9 @@ struct Selection
 };
 
 // The selected bots in slot order (tanks, melee, ranged, healers; name breaks a tie). A who word that names no bot is a typed refusal.
-inline Selection SelectBots(std::vector<BotFacts> const& bots, std::vector<WhoToken> const& who)
+// `exclude` is the anchor tank's name: the tank is still a bot the words may name (never `bad-target`), but it is never a step and
+// never takes a slot (it holds its own mob). A selection left empty by the exclusion is `no-bots`.
+inline Selection SelectBots(std::vector<BotFacts> const& bots, std::vector<WhoToken> const& who, std::string_view exclude = {})
 {
     Selection out;
     for (WhoToken const& token : who)
@@ -435,6 +432,8 @@ inline Selection SelectBots(std::vector<BotFacts> const& bots, std::vector<WhoTo
     }
     for (size_t i = 0; i < bots.size(); ++i)
     {
+        if (!exclude.empty() && Lower(bots[i].name) == Lower(exclude))
+            continue;
         BotInfo const info{ bots[i].name, bots[i].className, bots[i].rank, bots[i].group };
         if (Selected(who, info))
             out.order.push_back(i);
@@ -510,11 +509,21 @@ inline char const* SlotDetail(std::string_view code)
     return "";
 }
 
+// The extra rules a plan adds to the common one. `guardCentre`/`guardHalf`: for a `target` ring a nudge may not walk a
+// bot inside the target (nearer than its combat reach). `nudgeCleared`: a fall back may nudge a slot whose only failure
+// is the commander's or the tank's own spot; a place leaves such a slot empty (round-1 rule).
+struct StepRules
+{
+    Vec2 guardCentre;
+    float guardHalf = 0.0f;
+    bool nudgeCleared = false;
+};
+
 // One step per selected bot: alive, on the map, a slot left, inside the ceiling, then the stand-point rules; a refused slot is nudged up to three
 // times towards the frame centre. A refusal never moves the bot (a fall back turns it into a to= row, PlanFallback).
 inline std::vector<Step> PlanSteps(std::vector<BotFacts> const& bots, std::vector<size_t> const& order, std::vector<Slot> const& slots,
     std::vector<bool> const& usable, Frame const& frame, Probe const& probe, float anchorZ, float gapYd,
-    std::vector<Vec2> const& cleared, int& placed, int& refused)
+    std::vector<Vec2> const& cleared, StepRules const& rules, int& placed, int& refused)
 {
     std::vector<Step> steps;
     std::vector<Vec2> accepted;
@@ -530,11 +539,13 @@ inline std::vector<Step> PlanSteps(std::vector<BotFacts> const& bots, std::vecto
             step.detail = SlotDetail(code);
             ++refused;
         };
+        bool const haveSlot = i < slots.size() && i < usable.size();
+        bool const slotUsable = haveSlot && usable[i];
         if (!bot.alive)
             refuse("dead");
         else if (!bot.sameMap)
             refuse("other-map");
-        else if (i >= slots.size() || i >= usable.size() || !usable[i])
+        else if (!haveSlot)
             refuse("no-slot");
         else
         {
@@ -543,7 +554,11 @@ inline std::vector<Step> PlanSteps(std::vector<BotFacts> const& bots, std::vecto
             float const reach = std::sqrt(dx * dx + dy * dy);
             float z = 0.0f;
             std::string code;
-            bool const ok = reach <= kMaxRadiusYd && JudgeSlot(point, anchorZ, step.bot, probe, code, z);
+            bool ok = false;
+            if (slotUsable)
+                ok = reach <= kMaxRadiusYd && JudgeSlot(point, anchorZ, step.bot, probe, code, z);
+            if (!slotUsable)
+                code = "no-slot";
             if (reach > kMaxRadiusYd)
                 code = "too-far";
             if (ok)
@@ -554,7 +569,7 @@ inline std::vector<Step> PlanSteps(std::vector<BotFacts> const& bots, std::vecto
                 accepted.push_back(point);
                 ++placed;
             }
-            else if (code != "too-far" && code != "no-ground")
+            else if (code != "too-far" && code != "no-ground" && (slotUsable || rules.nudgeCleared))
             {
                 // The nudge: the slot's own straight line towards the frame centre, 1, 2, 3 yd; the first dry, reachable, free candidate wins.
                 Vec2 const inward{ frame.centre.x - point.x, frame.centre.y - point.y };
@@ -567,6 +582,12 @@ inline std::vector<Step> PlanSteps(std::vector<BotFacts> const& bots, std::vecto
                     float const cx = candidate.x - frame.centre.x, cy = candidate.y - frame.centre.y;
                     if (std::sqrt(cx * cx + cy * cy) > kMaxRadiusYd)
                         continue;
+                    if (rules.guardHalf > 0.0f)
+                    {
+                        float const gx = candidate.x - rules.guardCentre.x, gy = candidate.y - rules.guardCentre.y;
+                        if (std::sqrt(gx * gx + gy * gy) < rules.guardHalf)
+                            continue;
+                    }
                     bool free = true;
                     for (Vec2 const& spot : cleared)
                     {
@@ -617,10 +638,10 @@ inline std::string RingTooFar(int bots)
 }
 
 inline PlanResult PlanPlace(Shape shape, GapSpec const& gap, AnchorFacts const& anchor, std::vector<BotFacts> const& bots,
-    std::vector<WhoToken> const& who, Probe const& probe)
+    std::vector<WhoToken> const& who, Probe const& probe, std::string_view anchorName = {})
 {
     PlanResult out;
-    Selection const selection = SelectBots(bots, who);
+    Selection const selection = SelectBots(bots, who, anchorName);
     if (!selection.code.empty())
     {
         out.code = selection.code;
@@ -664,18 +685,25 @@ inline PlanResult PlanPlace(Shape shape, GapSpec const& gap, AnchorFacts const& 
     if (anchor.kind == Anchor::Tank)
         spots.push_back(anchor.tankPos);
     std::vector<bool> const usable = ClearSpots(slots, shape, out.frame, spots, out.selected);
-    out.steps = PlanSteps(bots, selection.order, slots, usable, out.frame, probe, anchor.anchorZ, gap.yd, spots, out.placed, out.refused);
+    StepRules rules;
+    if (anchor.kind == Anchor::Target && anchor.targetHalf > 0.0f)
+    {
+        // A ring nudge must never walk a bot into the target's own body.
+        rules.guardCentre = anchor.target;
+        rules.guardHalf = anchor.targetHalf;
+    }
+    out.steps = PlanSteps(bots, selection.order, slots, usable, out.frame, probe, anchor.anchorZ, gap.yd, spots, rules, out.placed, out.refused);
     out.ok = true;
     return out;
 }
 
 inline PlanResult PlanPlace(Shape shape, Gap gap, AnchorFacts const& anchor, std::vector<BotFacts> const& bots,
-    std::vector<WhoToken> const& who, Probe const& probe)
+    std::vector<WhoToken> const& who, Probe const& probe, std::string_view anchorName = {})
 {
     GapSpec spec;
     spec.preset = gap;
     spec.yd = GapYd(gap);
-    return PlanPlace(shape, spec, anchor, bots, who, probe);
+    return PlanPlace(shape, spec, anchor, bots, who, probe, anchorName);
 }
 
 // The fall-back formation's front: from a stored rally point it faces the commander (the group came from that side), so the tanks stand nearest the
@@ -744,10 +772,10 @@ inline FallbackChoice ChooseFallback(FallbackTo to, bool stored, Vec2 storedPoin
 }
 
 inline PlanResult PlanFallback(GapSpec const& gap, Vec2 centre, Vec2 commander, Vec2 facing, bool storedRally,
-    float anchorZ, float commanderZ, std::vector<BotFacts> const& bots, Probe const& probe)
+    float anchorZ, float commanderZ, std::vector<BotFacts> const& bots, Probe const& probe, std::string_view anchorName = {})
 {
     PlanResult out;
-    Selection const selection = SelectBots(bots, {});
+    Selection const selection = SelectBots(bots, {}, anchorName);
     if (!selection.code.empty())
     {
         out.code = selection.code;
@@ -771,10 +799,13 @@ inline PlanResult PlanFallback(GapSpec const& gap, Vec2 centre, Vec2 commander, 
     out.frame.front = FallbackFront(centre, commander, facing, storedRally);
     std::vector<Vec2> const spots{ commander };
     std::vector<bool> const usable = ClearSpots(slots, Shape::Close, out.frame, spots, out.selected);
-    out.steps = PlanSteps(bots, selection.order, slots, usable, out.frame, probe, anchorZ, gap.yd, spots, out.placed, out.refused);
+    StepRules rules;
+    rules.nudgeCleared = true;      // a fall back may nudge a slot off the commander's own spot
+    out.steps = PlanSteps(bots, selection.order, slots, usable, out.frame, probe, anchorZ, gap.yd, spots, rules, out.placed, out.refused);
 
     // A fall back is an emergency: a bot whose slot still fails after the nudge is sent to the centre (when the centre itself is standable) or to
-    // the commander, so it drops its target instead of fighting where it stood. Only death, another map and the order queue leave it unqueued.
+    // the commander, so it drops its target instead of fighting where it stood. Both destinations are judged first: an unstandable point is not
+    // an emergency destination, and a bot that cannot be sent anywhere safe stays refused (only death, another map and the order queue also do).
     for (Step& step : out.steps)
     {
         if (step.placed || step.code == "dead" || step.code == "other-map")
@@ -790,8 +821,16 @@ inline PlanResult PlanFallback(GapSpec const& gap, Vec2 centre, Vec2 commander, 
         }
         else
         {
+            float commanderPointZ = 0.0f;
+            std::string commanderCode;
+            if (!JudgeSlot(commander, commanderZ, step.bot, probe, commanderCode, commanderPointZ))
+            {
+                step.code = refusal;
+                step.detail = detail;
+                continue;
+            }
             step.pos = commander;
-            step.z = commanderZ;
+            step.z = commanderPointZ;
             step.to = "commander";
         }
         step.placed = true;
@@ -807,12 +846,12 @@ inline PlanResult PlanFallback(GapSpec const& gap, Vec2 centre, Vec2 commander, 
 }
 
 inline PlanResult PlanFallback(Gap gap, Vec2 centre, Vec2 commander, Vec2 facing, bool storedRally,
-    std::vector<BotFacts> const& bots, Probe const& probe)
+    std::vector<BotFacts> const& bots, Probe const& probe, std::string_view anchorName = {})
 {
     GapSpec spec;
     spec.preset = gap;
     spec.yd = GapYd(gap);
-    return PlanFallback(spec, centre, commander, facing, storedRally, 0.0f, 0.0f, bots, probe);
+    return PlanFallback(spec, centre, commander, facing, storedRally, 0.0f, 0.0f, bots, probe, anchorName);
 }
 
 // ---- the hold's bookkeeping ----
@@ -848,6 +887,7 @@ struct HoldRow
     Rank rank = Rank::Melee;
     uint32_t walkMs = 0;    // when the walk back was last asked for
     uint32_t walkFails = 0; // failed reachability checks since the last walk back
+    bool disengage = false; // a fall back row: passive until the bot reaches the spot
 };
 
 // The walk back queued a `come` with a new order number: the row names it, so the stay it leaves can be cleared later
@@ -894,6 +934,57 @@ struct State
     std::map<uint32_t, RallyState> rallies;
     std::map<uint32_t, PendingRequest> pendings;
 };
+
+// The stored rally point that applies on this map and instance, or null. A point on another map is no point at all: `fallback
+// last` refuses rather than relabelling the old coordinates with the current map.
+inline RallyState const* StoredRallyFor(State const& state, uint32_t commander, uint32_t map, uint32_t instance)
+{
+    auto const it = state.rallies.find(commander);
+    if (it == state.rallies.end() || !it->second.set)
+        return nullptr;
+    if (it->second.map != map || it->second.instance != instance)
+        return nullptr;
+    return &it->second;
+}
+
+// What `rally here` / `rally at:` would store. The decision is made before any state is touched: a refused `rally at:` answers the
+// typed error and leaves the stored point (absent or older) exactly as it was. The host commits `value` only when `ok`.
+struct RallyDecision
+{
+    bool ok = true;
+    std::string code;
+    std::string detail;
+    RallyState value;
+};
+
+// `judgeAt(point, z, code, detail)` is the host's typed-point rule (ground, liquid, reach, path); it is only called for `At`.
+inline RallyDecision DecideRally(RallyWord word, Vec2 here, float hereZ, uint32_t map, uint32_t instance, Vec2 point,
+    std::function<bool(Vec2&, float&, std::string&, std::string&)> const& judgeAt)
+{
+    RallyDecision out;
+    Vec2 at = point;
+    float atZ = 0.0f;
+    if (word == RallyWord::At)
+    {
+        if (!judgeAt || !judgeAt(at, atZ, out.code, out.detail))
+        {
+            out.ok = false;
+            if (out.code.empty())
+            {
+                out.code = "no-ground";
+                out.detail = "no floor under the point";
+            }
+            return out;
+        }
+    }
+    out.value.set = true;
+    out.value.map = map;
+    out.value.instance = instance;
+    out.value.x = word == RallyWord::At ? at.x : here.x;
+    out.value.y = word == RallyWord::At ? at.y : here.y;
+    out.value.z = word == RallyWord::At ? atZ : hereZ;
+    return out;
+}
 
 // A new placement replaces only the rows of the bots it addressed (placed or refused); the rows of every other bot stay. A command that placed
 // nobody leaves the hold exactly as it was. The dropped rows are returned for their release.

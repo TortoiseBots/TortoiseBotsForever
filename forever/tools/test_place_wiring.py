@@ -45,10 +45,12 @@ class Wiring(unittest.TestCase):
         pure = strip_comments(self.pure)
         for name in ("LayoutShape(", "FrameFor(", "FallbackSlots(", "ParseMinimapPing(", "SortByRank(", "Selected("):
             self.assertIn(name, pure, f"{name} must live in TbPlacePure.h")
-        # The pure header names no core type: it stays compilable by the standalone unit test.
+        # The pure header names no core type: it stays compilable by the standalone unit test. The one quoted
+        # include is the run's own pure liquid rule (no core header), so the path verdict asks the ONE rule.
         for line in pure.splitlines():
             if line.strip().startswith("#include"):
-                self.assertNotIn('"', line, f"TbPlacePure.h includes a quoted header: {line.strip()}")
+                self.assertTrue('"' not in line or "../run/TbRunLiquid.h" in line,
+                                f"TbPlacePure.h includes a non-pure header: {line.strip()}")
         host = strip_comments(self.place)
         plan = strip_comments(self.plan)
         self.assertIn("LayoutShape(", plan)
@@ -67,14 +69,16 @@ class Wiring(unittest.TestCase):
         # The unit test covers every shape, the gap rules, the ring floor, the 35 yd ceiling, the slot order and the ping layout.
         test = strip_comments(self.test_pure)
         for name in ("TestWords", "TestLayouts", "TestFrames", "TestRanksAndWho", "TestFallback", "TestMinimapPing",
-                     "TestGapYards", "TestFaceOverride", "TestPointAnchor", "TestTankAnchor", "TestClearSpots"):
+                     "TestGapYards", "TestWalkVerdict", "TestFaceOverride", "TestPointAnchor", "TestTankAnchor", "TestClearSpots"):
             self.assertIn(f"static void {name}()", test)
         # The behaviour test drives the words `.tb cmd` hands over and checks who moved and to which slot.
         behaviour = strip_comments(self.test_plan)
         for name in ("TestCommandWords", "TestPlaceCircle", "TestPlaceRefusalsArePerBot", "TestCommanderSpot",
                      "TestFallbackFront", "TestHoldBookkeeping", "TestClock", "TestLedgeSlotIsRefused",
                      "TestLiquidSlotIsNudged", "TestNudgeGoesInward", "TestPathVerdicts", "TestTankExcluded",
-                     "TestFallbackRefusedStillDisengages", "TestRallyAndFallbackWords", "TestCardHoldKeys"):
+                     "TestFallbackRefusedStillDisengages", "TestFallbackCommanderValidated",
+                     "TestRallyAndFallbackWords", "TestRallyDecision", "TestStoredRallyFilter",
+                     "TestTargetNudgeGuard", "TestCardHoldKeys"):
             self.assertIn(f"static void {name}()", behaviour)
         for words in ('{ "fall", "back" }', '{ "place", "circle", "target" }', '{ "rally", "here" }', '{ "fallback" }'):
             self.assertIn(words, behaviour, f"the behaviour test must drive {words}")
@@ -89,7 +93,12 @@ class Wiring(unittest.TestCase):
 
     def test_slots_are_snapped_and_skipped(self):
         host = strip_comments(self.place)
-        self.assertIn("GetHeightCompat(", host)
+        # The floor is the core's own bounded vmap read, never the compat helper's 10,000 yd retry, and it starts high
+        # enough to find a slot up to the ledge limit uphill.
+        self.assertIn("GroundUnder(", host)
+        self.assertIn("kMaxSlotStepYd", host)
+        self.assertNotIn("GetHeightCompat(", host)
+        self.assertNotIn("10000.0f", host)
         self.assertIn("PathCalculateCompat(", host)
         self.assertIn("PathActualEndCompat(", host)
         self.assertIn("PathPointsCompat(", host)
@@ -140,10 +149,19 @@ class Wiring(unittest.TestCase):
         # A run owns its members: a hold never walks them (its `come` would read as an outside order).
         self.assertIn("bool InRun(Player* bot)", host)
         self.assertIn("if (InRun(bot))", host)
-        # The walk back re-checks the path and gives up after three failures, saying so once.
-        self.assertIn("if (!Reachable(bot, row.x, row.y, row.z))", host)
+        # The walk back asks the SAME path verdict the placement used (liquid path and detour included) and gives up after
+        # three failures, saying which rule refused.
+        self.assertIn("PathVerdict const verdict = VerdictFor(bot, { row.x, row.y }, row.z);", host)
+        self.assertNotIn("Reachable(", host)
         self.assertIn("WalkGiveUp(row.walkFails)", host)
-        self.assertIn("TortoiseBots place: giving up %s's slot after %u failed walk-backs", host)
+        self.assertIn("failed walk-backs (%s)", host)
+        # A fall back's passive hold ends when the bot reaches the spot; an attack/pull that ends the hold clears its stay/passive.
+        self.assertIn("ReleasePlaceDisengage(bot, row.seq)", host)
+        self.assertIn("ReleasePlaceHold(bot, row.x, row.y, row.z)", host)
+        self.assertIn("if (o.disengage)", strip_comments(self.orders))
+        self.assertIn("bot->AttackStop();", strip_comments(self.orders))
+        self.assertIn("bot->InterruptNonMeleeSpells(false);", strip_comments(self.orders))
+        self.assertIn('ChangeStrategy("+passive"', strip_comments(self.orders))
         # Every terminal row releases the bot (follow while ours; only the placement's stay once it changed commander).
         self.assertIn("ReleaseRow(row, ReleaseOn(end, ours))", host)
         self.assertIn("h3::ReleasePlaceStay(bot, row.seq)", host)
@@ -219,12 +237,16 @@ class Wiring(unittest.TestCase):
 
     def test_terrain_rules_are_the_run_rules(self):
         host = strip_comments(self.place)
-        # The stand rule and the move rule are the module's ONE liquid rules, not a second copy.
+        pure = strip_comments(self.pure)
+        # The stand rule and the move rule are the module's ONE liquid rules, not a second copy. The move rule is asked
+        # ONCE over the whole path (PathPrefixRefused), never per leg.
         self.assertIn("run::liquid::PointRefusedOnMap(", host)
-        self.assertIn("run::liquid::SegmentPrefixRefusedOnMap(", host)
-        self.assertIn("IsDetour(", host)
-        self.assertIn("PathVerdict::LiquidPath", host)
-        self.assertIn("PathVerdict::Detour", host)
+        self.assertIn("run::liquid::PathPrefixRefused(", pure)
+        self.assertNotIn("SegmentPrefixRefusedOnMap(", host)
+        self.assertIn("WalkVerdict(", host)
+        self.assertIn("IsDetour(", pure)
+        self.assertIn("PathVerdict::LiquidPath", pure)
+        self.assertIn("PathVerdict::Detour", pure)
         plan = strip_comments(self.plan)
         for code in ("ledge", "liquid", "liquid-path", "detour"):
             self.assertIn(f'"{code}"', plan, f"per-slot refusal {code} missing")
@@ -250,10 +272,13 @@ class Wiring(unittest.TestCase):
 
     def test_anchor_tank_is_removed(self):
         host = strip_comments(self.place)
+        plan = strip_comments(self.plan)
         self.assertIn("FindAnchorTank(", host)
-        self.assertRegex(host, r"picked\.bots\.erase\(picked\.bots\.begin\(\) \+ i\)")
-        self.assertRegex(host, r"picked\.info\.erase\(picked\.info\.begin\(\) \+ i\)")
-        self.assertIn('return h3::Fail(handler, args, "cmd", "no-bots", "the selection matches nobody outside the anchor tank")', host)
+        # The exclusion is the plan's (SelectBots' `exclude`), so the host cannot forget it and the behaviour test drives it.
+        self.assertIn("SelectBots(bots, who, anchorName)", plan)
+        self.assertIn("std::string_view anchorName", plan)
+        self.assertIn("WorldProbe(commander, picked.bots, anchor.z), tankName)", host)
+        self.assertNotIn("picked.bots.erase(", host)
 
     def test_card_keys_are_written_once(self):
         b = strip_comments(self.binding)
@@ -269,16 +294,78 @@ class Wiring(unittest.TestCase):
             self.assertNotIn('"rmap"', source, f"{path.name} writes the card's rally map key")
             self.assertNotIn('"rinst"', source, f"{path.name} writes the card's rally instance key")
 
+    def test_facing_is_the_core_convention(self):
+        host = strip_comments(self.place)
+        pure = strip_comments(self.pure)
+        thrown = strip_comments(read(SRC / "host" / "TbThrown.cpp"))
+        # ONE helper: Position::RelocateOffset/GetNearPoint2D's x += cos(o), y += sin(o).
+        self.assertIn("FrontFromOrientation(ori)", host)
+        self.assertIn("FrontFromOrientation(tankOri)", host)
+        self.assertIn("FaceFront(command.faceDeg)", host)
+        self.assertIn("FrontFromOrientation(bot->GetOrientation())", thrown)
+        self.assertIn("inline Vec2 FrontFromOrientation(float radians)", pure)
+        for source in (host, thrown):
+            self.assertNotIn("std::sin(ori)", source)
+            self.assertNotIn("std::cos(ori)", source)
+            self.assertNotIn("std::sin(tankOri)", source)
+
+    def test_rally_state_is_committed_after_the_judge(self):
+        host = strip_comments(self.place)
+        plan = strip_comments(self.plan)
+        self.assertIn("DecideRally(", plan)
+        self.assertIn("DecideRally(", host)
+        self.assertIn("Memory().rallies[key] = decision.value;", host)
+        # No rally entry is created before the decision; a refused point stores nothing.
+        self.assertNotIn("rallies[key];", host)
+        self.assertNotIn("rally.set = true;", host)
+        # The stored point only applies on its own map and instance.
+        self.assertIn("StoredRallyFor(Memory()", host)
+        self.assertIn("StoredRallyFor(State const& state", plan)
+
+    def test_access_on_every_entry(self):
+        host = strip_comments(self.place)
+        self.assertIn("bool CheckAccess(ChatHandler* handler, Binding const& binding", host)
+        self.assertIn("h3::CheckBotAccess(handler, binding.lead", host)
+        self.assertIn("for (ObjectGuid const& member : binding.bots)", host)
+        # The chat form and the deferred ping run the same check; party chat must hold the bots it would order.
+        self.assertIn("CheckAccess(handler, binding, code, detail)", host)
+        self.assertIn("group->IsMember(lead)", host)
+        self.assertIn("group->IsMember(members[i])", host)
+        self.assertIn("place::HandleChat(player, msg, group)", strip_comments(self.scripts))
+        self.assertIn("HandleChat(Player* sender, std::string const& text, Group* group", strip_comments(self.place_h))
+
+    def test_typed_point_bounds(self):
+        host = strip_comments(self.place)
+        # Finite, on the map (with its z), bounded on every axis from the commander, floor-snapped over a bounded band,
+        # dry, and walkable by the commander.
+        self.assertIn("std::isfinite(point.x)", host)
+        self.assertIn("Trinity::IsValidMapCoord(point.x, point.y, command.pointZ)", host)
+        self.assertRegex(host, r"std::fabs\(command\.pointZ - commanderZ\) > kPointReachYd")
+        self.assertRegex(host, r"std::fabs\(z - commanderZ\) > kPointReachYd")
+        self.assertIn("VerdictFor(commander, point, z)", host)
+
+    def test_fallback_emergency(self):
+        plan = strip_comments(self.plan)
+        host = strip_comments(self.place)
+        # A fall back nudge may use a slot that only collides with the commander/tank; both emergency destinations are
+        # judged (never an unchecked commander point), and a target-ring nudge cannot enter the target.
+        self.assertIn("rules.nudgeCleared = true", plan)
+        self.assertIn("if (!JudgeSlot(commander, commanderZ, step.bot, probe, commanderCode, commanderPointZ))", plan)
+        self.assertIn("rules.guardHalf = anchor.targetHalf;", plan)
+        self.assertIn("if (std::sqrt(gx * gx + gy * gy) < rules.guardHalf)", plan)
+        self.assertIn("ApplyPlan(reply, \"fallback\", plan, picked, facts, true,", host)
+        self.assertIn("ApplyPlan(reply, \"place\", plan, picked, anchor, false,", host)
+
     def test_chat_form(self):
         host = strip_comments(self.place)
-        self.assertIn("bool HandleChat(Player* sender, std::string const& text)", host)
+        self.assertIn("bool HandleChat(Player* sender, std::string const& text, Group* group)", host)
         self.assertIn("bool IsPlaceText(std::string const& text)", host)
         self.assertIn("ChatWordsAreCommand(", host)
         self.assertIn("cmd::ResolveBinding(sender->GetGUID()", host)
         scripts = strip_comments(self.scripts)
         self.assertIn("void OnChatSent(Player* player", scripts)
         self.assertIn("void OnChat(Player* player", scripts)
-        self.assertIn("TortoiseBots::place::HandleChat(player, msg)", scripts)
+        self.assertIn("TortoiseBots::place::HandleChat(player, msg, group)", scripts)
         self.assertIn("TortoiseBots::place::OnPacket(session, packet)", scripts)
         self.assertIn("TortoiseBots::place::Update()", scripts)
         self.assertIn("class tortoisebots_server : public ServerScript", scripts)
@@ -309,8 +396,18 @@ def follow_guard_pin(src):
 
 def liquid_pin(src):
     c = strip_comments(src)
-    return "probe.liquid = [map]" in c and "run::liquid::PointRefusedOnMap(" in c \
-        and "run::liquid::SegmentPrefixRefusedOnMap(" in c
+    return "probe.liquid = [map]" in c and "run::liquid::PointRefusedOnMap(" in c
+
+
+def facing_pin(src):
+    c = strip_comments(src)
+    return "FrontFromOrientation(ori)" in c and "FrontFromOrientation(tankOri)" in c \
+        and "std::sin(ori)" not in c and "std::cos(ori)" not in c
+
+
+def rally_pin(src):
+    c = strip_comments(src)
+    return "Memory().rallies[key] = decision.value;" in c and "rallies[key];" not in c
 
 
 def card_pin(src):
@@ -333,6 +430,10 @@ MUTANTS = [
      "probe.liquid = [](Vec2 const&, float) { return false; };", liquid_pin),
     ("the card never reads the hold", CMD / "TbCmdBinding.cpp",
      "place::CardHoldKeys(place::ViewFor(PlayerGuid(v.commanderGuid)))", "place::CardHoldKeys(place::HoldView{})", card_pin),
+    ("the player facing is 90 degrees off", CMD / "TbPlace.cpp",
+     "facts.playerFront = FrontFromOrientation(ori);", "facts.playerFront = { std::sin(ori), std::cos(ori) };", facing_pin),
+    ("a refused rally still creates the entry", CMD / "TbPlace.cpp",
+     "Memory().rallies[key] = decision.value;", "RallyState& rally = Memory().rallies[key]; rally.set = true;", rally_pin),
 ]
 
 

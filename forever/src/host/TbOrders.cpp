@@ -40,6 +40,7 @@
 #include "Group.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "Pet.h"
 #include "Player.h"
 #include "Unit.h"
 
@@ -87,6 +88,7 @@ struct Order
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (Codex review fix)
     uint32 queuedAt = 0;
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
+    bool disengage = false;     // come: the fall back (stop the attack/cast/pet and hold passive on the way)
 };
 
 struct BotRec
@@ -368,12 +370,34 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     {
         // The stay position is the spot (PullActions.cpp:128-133 writes it the same way); the stay strategy's own trigger
         // ("return to stay position", StayStrategy.cpp:25-30) walks the bot there. An explicit order is a fresh walk (StayWalkOrdered).
-        ai->Reset();
+        //
+        // A fall back disengages first: the swing, the cast and the pet's attack stop, and the bot is held passive on the way, so a
+        // fighting bot actually leaves instead of re-engaging on its next combat tick. A placed bot is not an emergency: its target is
+        // left alone while it fights (no Reset mid-fight) and `stay` is kept out of the combat state, so reach/LOS micro-movement still
+        // works; out of combat it walks to its slot as before.
+        if (o.disengage)
+        {
+            bot->AttackStop();
+            bot->InterruptNonMeleeSpells(false);
+            if (Pet* pet = bot->GetPet())
+                pet->AttackStop();
+            ai->Reset();
+        }
+        else if (!bot->IsInCombat())
+            ai->Reset();
         ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
         ai::PositionEntry stay = positions["stay"];
         stay.Set(o.x, o.y, o.z, o.map);
         positions["stay"] = stay;
         ai->SetMovementStrategy("stay");
+        if (o.disengage)
+        {
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_REACTION);
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_NON_COMBAT);
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_COMBAT);
+        }
+        else
+            ai->ChangeStrategy("-stay", BotState::BOT_STATE_COMBAT);
         TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
         return ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) ? "ok" : "fail:strategy-not-registered:stay";
     }
@@ -874,6 +898,45 @@ bool ReleasePlaceStay(Player* bot, uint32 seq)
     return true;
 }
 
+bool ReleasePlaceDisengage(Player* bot, uint32 seq)
+{
+    if (!bot)
+        return false;
+    OrderStatus const last = LastOrder(bot->GetGUID());
+    if (last.seq != seq || last.verb != "come")
+        return false;      // the fall-back order is not the bot's own any more
+    PlayerbotAI* ai = AiOf(bot);
+    if (!ai || !ai->GetAiObjectContext())
+        return false;
+    ai->ChangeStrategy("-passive", BotState::BOT_STATE_REACTION);
+    ai->ChangeStrategy("-passive", BotState::BOT_STATE_NON_COMBAT);
+    ai->ChangeStrategy("-passive", BotState::BOT_STATE_COMBAT);
+    // The bot fights what follows it now; the non-combat stay still brings it back to the spot after the fight.
+    ai->ChangeStrategy("-stay", BotState::BOT_STATE_COMBAT);
+    return true;
+}
+
+bool ReleasePlaceHold(Player* bot, float x, float y, float z)
+{
+    PlayerbotAI* ai = AiOf(bot);
+    if (!ai || !ai->GetAiObjectContext())
+        return false;
+    ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    ai::PositionEntry const& stay = positions["stay"];
+    if (!stay.valueSet)
+        return false;
+    float const dx = stay.x - x, dy = stay.y - y, dz = stay.z - z;
+    if (dx * dx + dy * dy > 1.0f || std::fabs(dz) > 2.0f)
+        return false;      // a movement order wrote its own stay: leave it alone
+    ai->ChangeStrategy("-stay", BotState::BOT_STATE_REACTION);
+    ai->ChangeStrategy("-stay", BotState::BOT_STATE_NON_COMBAT);
+    ai->ChangeStrategy("-stay", BotState::BOT_STATE_COMBAT);
+    ai->ChangeStrategy("-passive", BotState::BOT_STATE_REACTION);
+    ai->ChangeStrategy("-passive", BotState::BOT_STATE_NON_COMBAT);
+    ai->ChangeStrategy("-passive", BotState::BOT_STATE_COMBAT);
+    return true;
+}
+
 // ---- O6: the queue as a call (TbOrdersApi.h) ----
 
 namespace
@@ -1055,6 +1118,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.map = spec.map;
     order.instance = spec.instance;
     order.fromRun = spec.fromRun;
+    order.disengage = spec.disengage;
     Player* commander = CommanderOf(bot);
     order.owner = (commander && !spec.fromRun) ? commander->GetGUID() : bot->GetGUID();
     return Enqueue(bot, std::move(order), code, detail, seq);

@@ -234,8 +234,10 @@ static void TestFallbackFront()
     // A fall-back slot on the commander's spot is dropped, and nobody stands on it; the refused bot still disengages to the centre.
     P::PlanResult const underCommander = P::PlanFallback(P::Gap::Normal, { 0.0f, 0.0f }, { 0.0f, 2.0f }, { 0.0f, 1.0f }, true, Party(), FlatWorld());
     CHECK(underCommander.ok && underCommander.placed == 4 && underCommander.refused == 0);
-    CHECK(underCommander.steps[0].placed && underCommander.steps[0].slot == -1 && underCommander.steps[0].to == "centre");   // the tank's front row is the commander's own spot
-    CHECK(underCommander.steps[0].code == "no-slot");
+    // The tank's front row is the commander's own spot: a fall back nudges it off the spot instead of walking the bot onto the commander.
+    CHECK(underCommander.steps[0].placed && underCommander.steps[0].slot == 0 && underCommander.steps[0].to.empty());
+    CHECK(underCommander.steps[0].nudged > 1.0f);
+    CHECK(Dist(underCommander.steps[0].pos, { 0.0f, 2.0f }) >= P::kCommanderClearYd - 1e-3f);
     CHECK(underCommander.steps[1].placed && std::fabs(underCommander.steps[1].pos.y + 2.0f) < 1e-3f);
     for (P::Step const& step : underCommander.steps)
         if (step.placed && step.to.empty())
@@ -446,21 +448,29 @@ static void TestPathVerdicts()
 
 static void TestTankExcluded()
 {
-    // The selection after the anchor tank is removed: tanks-only leaves nobody, so the command is no-bots.
-    std::vector<P::BotFacts> withoutTank = Party();
-    withoutTank.erase(withoutTank.begin());
+    // The plan itself removes the anchor tank from a party that includes it: tanks-only leaves nobody, so the command is no-bots.
+    std::vector<P::BotFacts> const party = Party();
     P::WhoToken tanks;
     P::ParseWho("tanks", tanks);
     P::PlanResult const empty = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
-        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), withoutTank, { tanks }, FlatWorld());
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), party, { tanks }, FlatWorld(), "Mtank");
     CHECK(!empty.ok && empty.code == "no-bots");
 
-    // With the tank removed the plan never has a step for it; the remaining bot is the only slot.
+    // Naming the tank alone is the same: the tank is a bot the words may name (never bad-target), but it takes no slot.
+    P::WhoToken byName;
+    P::ParseWho("Mtank", byName);
+    P::PlanResult const named = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), party, { byName }, FlatWorld(), "Mtank");
+    CHECK(!named.ok && named.code == "no-bots");
+
+    // `all` leaves the three other bots; there is no step for the tank.
     P::WhoToken all;
     P::ParseWho("all", all);
     P::PlanResult const rest = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
-        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), withoutTank, { all }, FlatWorld());
+        TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 2.0f), party, { all }, FlatWorld(), "Mtank");
     CHECK(rest.ok && rest.selected == 3 && rest.steps.size() == 3 && rest.placed == 3);
+    for (P::Step const& step : rest.steps)
+        CHECK(step.bot != 0);
 }
 
 static void TestFallbackRefusedStillDisengages()
@@ -561,6 +571,107 @@ static void TestRallyAndFallbackWords()
     CHECK(!P::ChatWordsAreCommand({ "fallback", "here" }));
 }
 
+// Both fall-back destinations are judged before a bot is sent there: an unstandable centre AND an unstandable commander
+// leave the bot refused instead of ordering it somewhere the feature promised to avoid.
+static void TestFallbackCommanderValidated()
+{
+    P::Probe probe = FlatWorld();
+    // Everything within 30 yd of the centre is wet (the centre, every slot and every nudge).
+    probe.liquid = [](P::Vec2 const& point, float) { return Dist(point, { 0.0f, 0.0f }) < 30.0f; };
+    // The commander's own spot has no floor.
+    probe.ground = [](P::Vec2 const& point, float& z)
+    {
+        if (Dist(point, { 0.0f, 20.0f }) < 1.0f)
+            return false;
+        z = 0.0f;
+        return true;
+    };
+    P::PlanResult const plan = P::PlanFallback(P::Gap::Normal, { 0.0f, 0.0f }, { 0.0f, 20.0f }, { 0.0f, 1.0f }, true,
+        Party(), probe);
+    CHECK(plan.ok);
+    CHECK(plan.placed == 0 && plan.refused == 4);
+    for (P::Step const& step : plan.steps)
+    {
+        CHECK(!step.placed && step.to.empty());
+        CHECK(step.code == "liquid" || step.code == "no-ground");
+    }
+}
+
+// A ring nudge towards the target may not walk a bot inside the target's own combat reach.
+static void TestTargetNudgeGuard()
+{
+    P::AnchorFacts anchor = TargetAnchor({ 0.0f, 10.0f }, { 0.0f, 0.0f }, 1.0f);
+    std::vector<P::BotFacts> const one{ { "Mtank", "warrior", 1, P::Rank::Tank } };
+    P::GapSpec gap;
+    gap.preset = P::Gap::Normal;
+    gap.yd = 1.5f;
+    gap.custom = true;
+    P::PlanResult const base = P::PlanPlace(P::Shape::Circle, gap, anchor, one, {}, FlatWorld());
+    CHECK(base.ok && base.placed == 1);
+    P::Vec2 const slot = base.steps[0].pos;
+    CHECK(Dist(slot, { 0.0f, 0.0f }) >= 1.0f);
+    P::Probe probe = FlatWorld();
+    // The slot and its 1 yd nudge are wet; the 2 yd nudge is dry but would be inside the target (0.5 yd from its centre).
+    probe.liquid = [slot](P::Vec2 const& point, float) { return Dist(point, slot) < 1.2f; };
+    P::PlanResult const plan = P::PlanPlace(P::Shape::Circle, gap, anchor, one, {}, probe);
+    P::Step const* tank = StepOfBot(plan, 0);
+    CHECK(tank && !tank->placed && tank->code == "liquid");
+}
+
+// `rally at:` decides the point before any state changes: a refused point stores nothing and never relabels an older one.
+static void TestRallyDecision()
+{
+    P::State state;
+    P::RallyState old;
+    old.set = true;
+    old.x = 5.0f; old.y = 6.0f; old.z = 7.0f;
+    old.map = 1; old.instance = 2;
+    state.rallies[9] = old;
+
+    bool asked = false;
+    auto refusedAt = [&asked](P::Vec2&, float&, std::string& code, std::string& detail)
+    {
+        asked = true;
+        code = "liquid";
+        detail = "the point is in water or lava";
+        return false;
+    };
+    P::RallyDecision const refused = P::DecideRally(P::RallyWord::At, { 1.0f, 2.0f }, 3.0f, 8, 9, { 10.0f, 20.0f }, refusedAt);
+    CHECK(asked && !refused.ok && refused.code == "liquid" && !refused.value.set);
+    CHECK(state.rallies[9].x == 5.0f && state.rallies[9].map == 1);      // the decision touched nothing
+
+    auto goodAt = [](P::Vec2& point, float& z, std::string&, std::string&)
+    {
+        point.x = 30.0f;
+        point.y = 40.0f;
+        z = 50.0f;
+        return true;
+    };
+    P::RallyDecision const at = P::DecideRally(P::RallyWord::At, { 1.0f, 2.0f }, 3.0f, 8, 9, { 10.0f, 20.0f }, goodAt);
+    CHECK(at.ok && at.value.set && at.value.x == 30.0f && at.value.y == 40.0f && std::fabs(at.value.z - 50.0f) < 1e-4f);
+    CHECK(at.value.map == 8 && at.value.instance == 9);
+
+    P::RallyDecision const here = P::DecideRally(P::RallyWord::Here, { 1.0f, 2.0f }, 3.0f, 8, 9, {}, nullptr);
+    CHECK(here.ok && here.value.x == 1.0f && here.value.y == 2.0f && std::fabs(here.value.z - 3.0f) < 1e-4f);
+}
+
+// A stored rally point only applies on its own map and instance; another map is no point at all.
+static void TestStoredRallyFilter()
+{
+    P::State state;
+    P::RallyState rally;
+    rally.set = true;
+    rally.x = 1.0f; rally.y = 2.0f; rally.z = 3.0f;
+    rally.map = 1; rally.instance = 2;
+    state.rallies[9] = rally;
+    CHECK(P::StoredRallyFor(state, 9, 1, 2) != nullptr);
+    CHECK(P::StoredRallyFor(state, 9, 1, 3) == nullptr);      // same map, another instance
+    CHECK(P::StoredRallyFor(state, 9, 0, 2) == nullptr);      // another map
+    CHECK(P::StoredRallyFor(state, 10, 1, 2) == nullptr);     // another commander
+    state.rallies[9].set = false;
+    CHECK(P::StoredRallyFor(state, 9, 1, 2) == nullptr);
+}
+
 static void TestCardHoldKeys()
 {
     P::HoldView view;
@@ -610,6 +721,10 @@ int main()
     TestTankExcluded();
     TestFallbackRefusedStillDisengages();
     TestRallyAndFallbackWords();
+    TestTargetNudgeGuard();
+    TestFallbackCommanderValidated();
+    TestRallyDecision();
+    TestStoredRallyFilter();
     TestCardHoldKeys();
     if (g_fail)
     {

@@ -29,6 +29,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../run/TbRunLiquid.h"   // the ONE liquid rule (pure: no core header)
+
 namespace TortoiseBots
 {
 namespace place
@@ -56,8 +58,82 @@ constexpr float kNudgeStepsYd[] = { 1.0f, 2.0f, 3.0f };
 // A path more than this factor of the straight distance (plus the slack) is a detour the group cannot hold.
 constexpr float kDetourFactor = 2.5f;
 constexpr float kDetourSlackYd = 10.0f;
-// `at:` / `rally at:`: how far from the commander a typed point may be.
+// `at:` / `rally at:`: how far from the commander a typed point may be, in every axis (a floor tens of yards above or
+// below the commander is not the point the player meant).
 constexpr float kPointReachYd = 100.0f;
+// A path that ends farther than this from the slot did not reach it.
+constexpr float kPathReachYd = 3.0f;
+
+// A world point on the horizontal plane.
+struct Vec2
+{
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+// The move rule's own verdict, so a plan only names the refusal.
+enum class PathVerdict { Ok, NoPath, LiquidPath, Detour };
+
+inline char const* PathVerdictWord(PathVerdict verdict)
+{
+    switch (verdict)
+    {
+        case PathVerdict::Ok: return "ok";
+        case PathVerdict::NoPath: return "unreachable";
+        case PathVerdict::LiquidPath: return "liquid-path";
+        case PathVerdict::Detour: return "detour";
+    }
+    return "";
+}
+
+// The detour rule: a path this much longer than the straight line is a walk the group cannot hold.
+inline bool IsDetour(float pathLen, float straight)
+{
+    return pathLen > kDetourFactor * straight + kDetourSlackYd;
+}
+
+struct PathPoint
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+
+// One PathFinder answer as the pure verdict reads it: the type, the points in order and the actual end.
+struct PathWalk
+{
+    bool noPath = false;
+    std::vector<PathPoint> points;
+    PathPoint end;
+};
+
+// One path's verdict: no path, an end that does not reach the slot, liquid, or a detour. The liquid rule is the run's
+// ONE move rule over the WHOLE path (a bot that stands in water may walk out of it: a wet prefix followed by dry ground
+// is accepted; a wet sample after dry ground, or a wet end, is refused). Asking it per leg would refuse a wet start
+// whose own leg ends wet even when the path walks out.
+template <class LiquidRefused>
+inline PathVerdict WalkVerdict(PathWalk const& walk, Vec2 point, float z, Vec2 start, LiquidRefused&& refused)
+{
+    if (walk.noPath || walk.points.size() < 2)
+        return PathVerdict::NoPath;
+    float const ex = walk.end.x - point.x, ey = walk.end.y - point.y, ez = walk.end.z - z;
+    if (std::sqrt(ex * ex + ey * ey + ez * ez) > kPathReachYd)
+        return PathVerdict::NoPath;
+    if (run::liquid::PathPrefixRefused(walk.points.data(), walk.points.size(), refused))
+        return PathVerdict::LiquidPath;
+    float length = 0.0f;
+    for (size_t i = 1; i < walk.points.size(); ++i)
+    {
+        float const lx = walk.points[i].x - walk.points[i - 1].x;
+        float const ly = walk.points[i].y - walk.points[i - 1].y;
+        float const lz = walk.points[i].z - walk.points[i - 1].z;
+        length += std::sqrt(lx * lx + ly * ly + lz * lz);
+    }
+    float const sx = point.x - start.x, sy = point.y - start.y;
+    if (IsDetour(length, std::sqrt(sx * sx + sy * sy)))
+        return PathVerdict::Detour;
+    return PathVerdict::Ok;
+}
 
 enum class Shape { Close, Circle, Arc, Spread, Line, Column, Spear, Arrow };
 enum class Gap { Tight, Normal, Wide };
@@ -202,6 +278,8 @@ inline bool ParseGapNumber(std::string_view word, float& yd)
             if (++fraction > 1)
                 return false;
         }
+        if (fraction == 0)      // `5.` is not a gap: one fraction digit is required after the point
+            return false;
     }
     if (i != word.size())
         return false;
@@ -211,16 +289,15 @@ inline bool ParseGapNumber(std::string_view word, float& yd)
     return end && *end == '\0' && std::isfinite(yd);
 }
 
-// The parser asks this to tell "a gap word I do not know" (a who name) from "a number I must refuse": no bot is named like a number.
+// The parser asks this to tell "a gap word I do not know" (a who name) from "a number I must refuse": a word that
+// starts like a number is a bad gap, never a bot name. A bare `nan`/`inf` is NOT numeric-looking: `Nan` and `Inf`
+// are legal character names, and the gap parser already refuses those words as gaps.
 inline bool LooksNumeric(std::string_view word)
 {
     if (word.empty())
         return false;
     char const c = word[0];
-    if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.')
-        return true;
-    std::string const w = Lower(word);
-    return w == "nan" || w == "inf" || w == "infinity";
+    return (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.';
 }
 
 inline bool ParseGapWord(std::string_view word, GapSpec& out)
@@ -452,19 +529,6 @@ inline Layout LayoutShape(Shape shape, Gap gap, int count, float targetHalfYd)
     return LayoutShape(shape, GapYd(gap), count, targetHalfYd);
 }
 
-struct Vec2
-{
-    float x = 0.0f;
-    float y = 0.0f;
-};
-
-// `face:<deg>`: the game's own orientation in degrees (0 = +X, 90 = +Y).
-inline Vec2 FaceFront(int deg)
-{
-    float const rad = float(deg) * 3.14159265358979f / 180.0f;
-    return { std::cos(rad), std::sin(rad) };
-}
-
 // `at:<x>,<y>[,<z>]`: two or three strict decimals. One or four parts is refused.
 inline bool ParsePoint(std::string_view word, Vec2& point, float& z, bool& hasZ)
 {
@@ -503,6 +567,21 @@ struct Frame
     Vec2 centre;    // the shape's centre in the world
     Vec2 front;     // unit vector: where the group faces
 };
+
+// The core's forward vector for an orientation, in world (x, y): x += cos(o) * d, y += sin(o) * d
+// (Position::RelocateOffset, WorldObject::GetNearPoint2D). The ONE facing helper of the module: player facing, anchor
+// tank facing, `face:<deg>` and TbThrown's knockback point all come from here, so an orientation means the same
+// direction everywhere.
+inline Vec2 FrontFromOrientation(float radians)
+{
+    return { std::cos(radians), std::sin(radians) };
+}
+
+// `face:<deg>`: the game's own orientation in degrees (0 = +X, 90 = +Y), the number `.gps` prints.
+inline Vec2 FaceFront(int deg)
+{
+    return FrontFromOrientation(float(deg) * 3.14159265358979f / 180.0f);
+}
 
 // Everything the frames read from the world, one struct so the round-1 call stays a call.
 struct FrameInput
