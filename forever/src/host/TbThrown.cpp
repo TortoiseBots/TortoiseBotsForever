@@ -1,0 +1,158 @@
+// S3 (throws and falls): see TbThrown.h. Core only; no engine header and no legacy type.
+#include "host/TbThrown.h"
+#include "host/TbThrownPure.h"
+#include "host/TbEngineBrain.h"
+#include "host/TbH3.h"
+#include "TbBotMgr.h"
+
+#include "CharacterCache.h"
+#include "Log.h"
+#include "Chat.h"
+#include "MotionMaster.h"
+#include "Player.h"
+#include "Timer.h"
+#include "Unit.h"
+
+#include "compat/TbCompat_KB.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+namespace TortoiseBots
+{
+namespace kb
+{
+namespace
+{
+struct Record
+{
+    State flight;
+    uint32 thrown = 0;
+    uint32 falldmg = 0;
+};
+
+std::map<ObjectGuid, Record>& Records()
+{
+    static std::map<ObjectGuid, Record> records;
+    return records;
+}
+
+Player* BotByName(ChatHandler* handler, std::string const& name)
+{
+    ObjectGuid const guid = sCharacterCache ? sCharacterCache->GetCharacterGuidByName(name) : ObjectGuid::Empty;
+    if (guid.IsEmpty())
+    {
+        handler->PSendSysMessage("TortoiseBots: no character named %s.", name.c_str());
+        handler->SetSentErrorMessage(true);
+        return nullptr;
+    }
+    if (Player* bot = BotMgr::Instance().FindBot(guid))
+        return bot;
+    handler->PSendSysMessage("TortoiseBots: %s is not a logged-in bot.", name.c_str());
+    handler->SetSentErrorMessage(true);
+    return nullptr;
+}
+}
+
+void Update(Player* bot, engine::Brain* brain)
+{
+    if (!bot || !bot->IsInWorld())
+        return;
+
+    Record& record = Records()[bot->GetGUID()];
+    MotionMaster* motion = bot->GetMotionMaster();
+    bool const effectMotion = motion && motion->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE;
+    bool const splineDone = !bot->movespline || bot->movespline->Finalized();
+    uint32 const remainingMs = splineDone ? 0 : uint32(std::max(0, bot->movespline->timeRemaining()));
+
+    Step const step = Observe(record.flight, effectMotion, splineDone, bot->GetPositionZ(), getMSTime(), remainingMs);
+    switch (step.kind)
+    {
+        case Kind::Start:
+            ++record.thrown;
+            if (brain)
+                engine::NoteThrown(brain, step.jumpUntilMs, true);
+            break;
+        case Kind::Flying:
+            // A flight may grow (the spline is re-timed); the engine's wait follows it, never shrinks.
+            if (brain)
+                engine::NoteThrown(brain, step.jumpUntilMs, false);
+            break;
+        case Kind::Land:
+            record.falldmg = tbcompat::FallLandCompat(bot, step.apexZ);
+            TC_LOG_INFO("tortoisebots", "thrown: {} landed at z {:.1f} from apex {:.1f} ({} fall damage)", bot->GetName(),
+                step.landZ, step.apexZ, record.falldmg);
+            break;
+        case Kind::None:
+            break;
+    }
+}
+
+void Forget(ObjectGuid guid)
+{
+    Records().erase(guid);
+}
+
+void AppendThrownState(h3::Rec& rec, Player* bot)
+{
+    Record const& record = Records()[bot->GetGUID()];
+    rec.N("thrown", record.thrown).N("falldmg", record.falldmg).F("runrate", bot->GetSpeedRate(MOVE_RUN), 2);
+}
+
+bool HandleKnock(ChatHandler* handler, std::string name, float speedXY, float speedZ)
+{
+    Player* bot = BotByName(handler, name);
+    if (!bot)
+        return false;
+    if (!bot->IsAlive())
+    {
+        handler->PSendSysMessage("TortoiseBots: %s is dead.", name.c_str());
+        handler->SetSentErrorMessage(true);
+        return false;
+    }
+    if (std::abs(speedXY) < 0.01f && std::abs(speedZ) < 0.01f)
+    {
+        handler->PSendSysMessage("TortoiseBots: both speeds are zero: nothing would move.");
+        handler->SetSentErrorMessage(true);
+        return false;
+    }
+
+    float const x = bot->GetPositionX() + std::cos(bot->GetOrientation());
+    float const y = bot->GetPositionY() + std::sin(bot->GetOrientation());
+    bot->KnockbackFrom(Position(x, y, bot->GetPositionZ(), bot->GetOrientation()), speedXY, speedZ);
+    handler->PSendSysMessage("TortoiseBots: %s knocked back (speedXY %.1f, speedZ %.1f); the host watches the flight and lands it with the core's fall damage.",
+        name.c_str(), speedXY, speedZ);
+    return true;
+}
+
+bool HandleSpeed(ChatHandler* handler, std::string name, std::string kind, float rate)
+{
+    Player* bot = BotByName(handler, name);
+    if (!bot)
+        return false;
+    UnitMoveType type;
+    if (kind == "run")
+        type = MOVE_RUN;
+    else if (kind == "walk")
+        type = MOVE_WALK;
+    else if (kind == "swim")
+        type = MOVE_SWIM;
+    else
+    {
+        handler->PSendSysMessage("TortoiseBots: the speed is run, walk or swim.");
+        handler->SetSentErrorMessage(true);
+        return false;
+    }
+    if (!(rate > 0.0f) || rate > 10.0f)
+    {
+        handler->PSendSysMessage("TortoiseBots: the rate must be above 0 and at most 10.");
+        handler->SetSentErrorMessage(true);
+        return false;
+    }
+    bot->SetSpeedRate(type, rate);
+    handler->PSendSysMessage("TortoiseBots: %s %s rate is %.2f (runrate=%.2f).", name.c_str(), kind.c_str(), rate, bot->GetSpeedRate(MOVE_RUN));
+    return true;
+}
+}
+}
