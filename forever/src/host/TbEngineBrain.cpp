@@ -317,6 +317,23 @@ void Tick(Brain* brain, uint32 diff)
     }
 }
 
+void NoteThrown(Brain* brain, uint32 jumpUntilMs, bool start)
+{
+    if (!Usable(brain))
+        return;
+    PlayerbotAI* pai = brain->ai;
+    if (start)
+    {
+        // The Turtle knockback packet handler's first two steps (PlayerbotAIPackets.cpp:475-478): the cast bar ends, and a landing
+        // target from an older jump must not pull the bot back to it when the flight ends.
+        pai->InterruptSpell(false, "knockback");
+        pai->ResetJumpDestination();
+    }
+    // A re-timed flight may extend the wait; a later report never shortens it.
+    if (int32(jumpUntilMs - pai->GetJumpTime()) > 0)
+        pai->SetJumpTime(jumpUntilMs);
+}
+
 void ReapplyStrategies(Brain* brain, bool free)
 {
     if (!brain || !brain->ai)
@@ -493,6 +510,7 @@ void BindMaster(Brain*, Player*) {}
 void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
+void NoteThrown(Brain*, uint32, bool) {}
 std::string InjectCastResult(Player*, uint32, uint32, bool) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
 std::vector<std::string> Describe(Brain const*) { return { "engine: not built with the slice" }; }
 }

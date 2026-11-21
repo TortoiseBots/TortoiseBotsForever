@@ -589,3 +589,21 @@ ignore-end count=1 records=1 verb=list target=Mtank commander=Mcmd ok=1 refused=
 error code=duplicate cmd=ignore msg=the%20list%20already%20names%20that%20mob #i3
 ```
 (The samples are specified, not yet live output: the first boot replaces them.)
+
+## 17. S3 (ForeverCore): throws, falls and forced speed
+
+### `.tb knock <bot> <speedXY> <speedZ>` and `.tb speed <bot> run|walk|swim <rate>`
+Test setup, both builds. `.tb knock` calls the core's `Unit::KnockbackFrom` with an origin one yard in front of the bot, so the bot flies
+backwards: the core moves it server-side (a bot has no client to answer `SMSG_MOVE_KNOCK_BACK`), and the host watcher waits the flight out
+(no engine `StopMoving`, no cast) and applies the core's own fall damage from the flight's highest point. `.tb speed` calls
+`Unit::SetSpeedRate`; it shows in the bot's state as `runrate=`.
+
+Both print one `TortoiseBots:` line. The state record's new keys (appended after `paura=`):
+`thrown=<flights seen>` `falldmg=<health the last landing cost>` `runrate=<run speed rate, two decimals>`.
+
+```
+.tb knock Mwar 10 7
+TortoiseBots: Mwar knocked back (speedXY 10.0, speedZ 7.0); the host watches the flight and lands it with the core's fall damage.
+.tb speed Mwar run 0.5
+TortoiseBots: Mwar run rate is 0.50 (runrate=0.50).
+```

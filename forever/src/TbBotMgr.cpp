@@ -17,6 +17,7 @@
 #include "StringFormat.h"
 #include "DB2Stores.h"
 #include "host/TbEngineMapPure.h"
+#include "host/TbThrown.h"
 #include "Map.h"
 #include "MiscPackets.h"
 #include "MotionMaster.h"
@@ -539,6 +540,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     // which the engine can still be taken down in the order the legacy code requires. Covers the logouts the core
     // starts by itself as well as ours.
     ObjectGuid const leaving = player->GetGUID();
+    kb::Forget(leaving);
 
     // The bots whose MASTER is the player logging out (R9, findings R1'): their engines hold a pointer to it (the engine re-checks it by guid
     // every tick, so it is safe today; this is the defence). R10 (S2): the original keeps hired bots through the master's disconnect and reunites them
@@ -1261,6 +1263,8 @@ void BotMgr::Update(uint32 diff)
 
         bot.followRetryMs = bot.followRetryMs > diff ? bot.followRetryMs - diff : 0;
         bot.catchUpCooldownMs = bot.catchUpCooldownMs > diff ? bot.catchUpCooldownMs - diff : 0;
+
+        kb::Update(me, bot.brain.get());
 
         // H4: a teleport the host started (`.tb tele`) has finished: where it ended is the answer (`entered=` / `block=teleport-refused`).
         if (bot.landing.pending)

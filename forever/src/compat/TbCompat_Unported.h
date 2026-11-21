@@ -247,7 +247,7 @@ inline uint32 WorldAverageDiffCompat() { tbcompat::Unported(tbcompat::Feature::W
 
 // Fall bookkeeping for fall damage: T `bot->SetFallInformation(z)` (time 0), F `SetFallInformation(time, z)` with a different
 // meaning of the pair. Failure value: nothing is recorded ("no fall damage is computed from this jump").
-inline void SetFallInformationCompat(Player* /*player*/, float /*z*/) { tbcompat::Unported(tbcompat::Feature::JumpFall); }
+inline void SetFallInformationCompat(Player* player, float z) { player->SetFallInformation(0, z); }
 
 
 // ===============================================================================================================
