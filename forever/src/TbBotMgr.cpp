@@ -1,5 +1,7 @@
 #include "TbBotMgr.h"
-#include "host/TbHostGuildOrders.h"
+#include "host/TbHostGroupQuestPure.h"
+#include "host/TbHostCapitalErrands.h"
+#include "host/TbHostGuildMail.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostProfession.h"
 #include "TbBotSession.h"
@@ -8,6 +10,8 @@
 #include "CellImpl.h"
 #include "CharacterPackets.h"
 #include "DatabaseEnv.h"
+#include "GameTime.h"
+#include "QuestDef.h"
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "GroupMgr.h"
@@ -62,7 +66,7 @@ constexpr uint32 DeadBackstopDefaultMs = 180000;   // TortoiseBots.Slice.DeadBac
 // H4: the walk to the trigger makes no progress (the best distance does not shrink by a yard) for this long: `block=stuck`.
 constexpr uint32 EntryNoProgressMs = 20000;
 
-// The core's reason for refusing a far teleport (Map::PlayerCannotEnter, Maps/Map.cpp:1864-1910), in words.
+// The core's reason for refusing a far teleport (Map::PlayerCannotEnter, Maps/Map.cpp:1978-2024), in words.
 std::string AbortReasonText(TransferAbortParams const& denied)
 {
     char const* what = nullptr;
@@ -89,8 +93,8 @@ std::string AbortReasonText(TransferAbortParams const& denied)
 
 namespace
 {
-// L8 (package L): reason TRANSFER_ABORT_DIFFICULTY has two sources (Maps/Map.cpp:1878: no MapDifficulty row, id 0; Player::Satisfy,
-// Entities/Player/Player.cpp:21473: a failed MapDifficultyXCondition, id != 0). For the second, read the failed condition's PlayerCondition: a
+// L8 (package L): reason TRANSFER_ABORT_DIFFICULTY has two sources (Maps/Map.cpp:1992: no MapDifficulty row, id 0; Player::Satisfy,
+// Entities/Player/Player.cpp:21587: a failed MapDifficultyXCondition, id != 0). For the second, read the failed condition's PlayerCondition: a
 // minimum level the player is under is "level too low for this instance (needs N)" (measured live: level 9 refused, 10 allowed for Ragefire
 // Chasm); any other condition is "refused by an entry condition". The text of the other reasons is AbortReasonText's.
 std::string EntryRefusalText(TransferAbortParams const& denied, uint32 mapId, Player* who)
@@ -141,7 +145,7 @@ std::string EntryRefusalCode(TransferAbortParams const& denied, std::string cons
 }
 
 // N1 (package N): the ONE place the module asks the core whether a character may enter a map. Map::PlayerCannotEnter reaches InstanceMap::CannotEnter
-// (Maps/Map.cpp:3014-3020), which ABORTS the server when the player already stands in the instance it is asked about (live: package L, twice). So the
+// (Maps/Map.cpp:3138-3144), which ABORTS the server when the player already stands in the instance it is asked about (live: package L, twice). So the
 // question is never asked for a character that is not in the world, is being teleported, or whose map id IS the one asked about. Returns the code and the
 // reason in words; an empty code = the core has no objection (or the map is not a dungeon).
 // H4 (C1): CanEnterMap (below) and the entry code both go through here: `grep PlayerCannotEnter forever/src` finds this one call.
@@ -153,14 +157,43 @@ BotMgr::EntryCheck BotMgr::CheckEntry(Player* who, uint32 mapId)
         return { "teleporting", "the character is being teleported" };
     if (who->GetMapId() == mapId)
         return { "already-on-map", "already on that map" };
-    if (!sMapStore.LookupEntry(mapId))
+    MapEntry const* target = sMapStore.LookupEntry(mapId);
+    if (!target)
         return { "other", Trinity::StringFormat("map {} is not in the map store", mapId) };
     TransferAbortParams const denied = Map::PlayerCannotEnter(mapId, who);
     if (!denied)
+    {
+        // F-population: a free bot does not pile into a dungeon or raid past its size (dungeons 5, raids 10/20/40 by the map
+        // row's player count). Commanded bots enter as a group of their own, under the core's group rules, not this cap.
+        if (Instance().IsFreeBot(who->GetGUID()))
+        {
+            uint32 const cap = world::FreeMapCapFor(target->IsDungeon(), target->IsRaid(), target->MaxPlayers, Instance().GetFreeMapCaps());
+            if (cap)
+            {
+                uint32 const present = Instance().FreeBotsOnMap(mapId);
+                if (present >= cap)
+                    return { "map-cap", Trinity::StringFormat("map {} already holds {} free bot(s): the cap is {}", mapId, present, cap) };
+            }
+        }
         return {};
+    }
     std::string text = EntryRefusalText(denied, mapId, who);
     std::string code = EntryRefusalCode(denied, text);
     return { std::move(code), std::move(text) };
+}
+
+uint32 BotMgr::FreeBotsOnMap(uint32 mapId) const
+{
+    uint32 count = 0;
+    for (ObjectGuid const guid : BotGuids())
+    {
+        if (!IsFreeBot(guid))
+            continue;
+        Player const* bot = FindBot(guid);
+        if (bot && bot->GetMapId() == mapId)
+            ++count;
+    }
+    return count;
 }
 
 // Returns "" when the core has no objection (or the map is not a dungeon), else the reason in words.
@@ -194,12 +227,23 @@ void BotMgr::LoadConfig()
     _enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Enable", false);
     _followDistance = sConfigMgr->GetFloatDefault("TortoiseBots.Spike.FollowDistance", 3.0f);
     _engineByDefault = sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false);
+    _capitalErrandsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.CapitalErrands", true);
+    _guildMailEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail", true);
+    _guildMailAllowMixed = sConfigMgr->GetBoolDefault("TortoiseBots.World.GuildMail.AllowMixedGuild", false);
+    _groupQuestsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.GroupQuests", true);
+    _professionsEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", false);
+    _botAcceptDuelMinLevel = static_cast<uint8>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.BotAcceptDuelMinimumLevel", 10), 1, 255));
     // R10 (S2): how long a bot waits for a master that logged out. Default 300 s, the hire lifecycle's own: AiPlayerbot.HireDisconnectGracePeriod,
     // default 300 (ai/playerbot/PlayerbotAIConfig.h:621, read at PlayerbotAIConfig.cpp:1050, capped at 3600 on the next line, used by
     // HireLifecycle::SweepGracePeriod, runtime/HireLifecycle.cpp:781-896). The same cap here; 0 = no grace, the bots log out with their master.
     int32 const graceSeconds = sConfigMgr->GetIntDefault("TortoiseBots.Slice.MasterGraceSeconds", 300);
     _masterGraceMs = uint32(std::clamp<int32>(graceSeconds, 0, 3600)) * 1000;
     _deadBackstopMs = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Slice.DeadBackstopSeconds", DeadBackstopDefaultMs / 1000), 10, 3600)) * 1000;
+    // F-population: how many free bots one map of each kind holds before another free bot is refused its entry (0 = no cap).
+    _freeMapCaps.dungeon = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Dungeon", 5), 0, 1000));
+    _freeMapCaps.raid10 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid10", 10), 0, 1000));
+    _freeMapCaps.raid20 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid20", 20), 0, 1000));
+    _freeMapCaps.raid40 = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Free.MaxPerMap.Raid40", 40), 0, 1000));
     if (_engineByDefault && !engine::Built())
     {
         TC_LOG_WARN("tortoisebots", "BotMgr: TortoiseBots.Slice.EngineByDefault is 1 but the engine is not built in (TORTOISEBOTS_SLICE1 is off); bots use the spike behaviour");
@@ -290,6 +334,7 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
         return "the login could not be started (see the server log)";
 
     _bots.emplace(characterGuid, std::move(bot));
+    _knownBots.insert(characterGuid);
     TC_LOG_INFO("tortoisebots", "BotMgr: login started for {} (account {})", characterGuid.ToString(), accountId);
     return {};
 }
@@ -633,6 +678,8 @@ void BotMgr::OnPlayerLogout(Player* player)
     chatin::Forget(leaving);     // S1-R2: the bot's chat inbox and its counters go with it (a later bot reusing the guid starts clean)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     tbhost::prof::ClearBotErrands(leaving);
+    tbhost::errands::ClearBotCapitalErrands(leaving);
+    tbhost::guild_mail::ClearBotGuildMail(leaving);
 #endif
     DropBrain(itr->second);
     // A bot that leaves the world leaves its party too (a dismissed hire): the core keeps a logged-out member in the saved group, which
@@ -1117,7 +1164,7 @@ void BotMgr::MarkPractice(ObjectGuid botGuid)
 }
 
 // D2 (the lead's decision of 2026-11-19): the entrance of a dungeon is given to the instance's script by the host, so a release inside revives the
-// bot at the entrance INSIDE the instance (Player::RepopAtGraveyard asks the script first, Player.cpp:5227-5228, and revives in place for every
+// bot at the entrance INSIDE the instance (Player::RepopAtGraveyard asks the script first, Player.cpp:5248-5249, and revives in place for every
 // non-raid dungeon, :5220; without an entrance it falls to the closest graveyard, which for Ragefire Chasm and an Alliance bot is Razor Hill).
 // InstanceScript::SetEntranceLocation is a public member (InstanceScript.h:293). Once per instance; the trigger the first entry used is the source, else
 // ObjectMgr::GetMapEntranceTrigger(map) (the first areatrigger_teleport row that leads into the map; a dungeon with several entrances needs the entry's own).
@@ -1136,7 +1183,7 @@ bool BotMgr::IsCommandedHere(Bot const& bot, Player* me) const
 // retried at the next think (the log line is once per (map, instance)). The trigger of the last entry into the instance is used only when its target is this
 // map (a stale RFC trigger must not name an entrance for Deadmines); otherwise the first trigger that leads into the map (ObjectMgr::GetMapEntranceTrigger).
 // InstanceScript::SetEntranceLocation is public (InstanceScript.h:293). D2: the bot then revives at the entrance inside the instance after a release
-// (Player::RepopAtGraveyard, Player.cpp:5227-5228) instead of at the zone's graveyard (Razor Hill for Ragefire Chasm).
+// (Player::RepopAtGraveyard, Player.cpp:5248-5249) instead of at the zone's graveyard (Razor Hill for Ragefire Chasm).
 void BotMgr::EnsureEntrance(Bot const& bot, Player* me)
 {
     Map* map = me->GetMap();
@@ -1198,7 +1245,7 @@ bool BotMgr::ReleaseHasEntrance(Player* bot) const
     if (!map || !map->ToInstanceMap() || !map->IsDungeon())
         return true;                      // not inside a dungeon: the stock rules (a graveyard is where the core sends a ghost)
     // The stricter of the two entrance checks (P4's InstanceEntranceKnownCompat names a real world_safe_locs row, H4's was only non-zero): the core's own
-    // lookup (RepopAtGraveyard, Player.cpp:5230) uses the row, so an id with no row would fall back to the zone's graveyard outside.
+    // lookup (RepopAtGraveyard, Player.cpp:5251) uses the row, so an id with no row would fall back to the zone's graveyard outside.
     uint32 const entrance = InstanceEntrance(bot);
     return entrance != 0 && sObjectMgr->GetWorldSafeLoc(entrance) != nullptr;
 }
@@ -1475,17 +1522,25 @@ void BotMgr::Update(uint32 diff)
         // the brain is gone by then.
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::prof::TickErrands(me, diff);
+        bool const pauseEngineForErrand = bot.free && !me->IsInCombat() &&
+            (tbhost::errands::HasActiveErrand(me) || tbhost::guild_mail::HasActiveErrand(me));
+#else
+        bool const pauseEngineForErrand = false;
 #endif
-        if (bot.brain && !bot.session->LogoutRequested() && !me->IsBeingTeleported())
+        if (bot.brain && !bot.session->LogoutRequested() && !me->IsBeingTeleported() && !pauseEngineForErrand)
             engine::Tick(bot.brain.get(), diff);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickBotOrder(me);
-        if (bot.free && sConfigMgr->GetBoolDefault("TortoiseBots.World.Professions", false))
+        if (bot.free && _professionsEnabled)
         {
             if (tbhost::prof::AdvanceFreeGatherTimer(guid.GetCounter(), diff))
                 tbhost::prof::TickFreeGather(me);
         }
+        if (bot.free && _capitalErrandsEnabled)
+            tbhost::errands::TickCapitalErrands(me, diff);
+        if (bot.free && _guildMailEnabled)
+            tbhost::guild_mail::TickGuildMail(me, diff);
 #endif
     }
 
@@ -1495,10 +1550,184 @@ void BotMgr::Update(uint32 diff)
         // Normally gone already (OnPlayerLogout, or the pending-logout check above); never leave one behind.
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::prof::ClearBotErrands(guid);
+        tbhost::errands::ClearBotCapitalErrands(guid);
+        tbhost::guild_mail::ClearBotGuildMail(guid);
 #endif
         if (auto itr = _bots.find(guid); itr != _bots.end())
             DropBrain(itr->second);
         _bots.erase(guid);
+    }
+
+    TickQuestGroups(diff);
+}
+
+void BotMgr::TickQuestGroups(uint32 diff)
+{
+    if (!_groupQuestsEnabled)
+        return;
+
+    _questGroupTimerMs += diff;
+    if (_questGroupTimerMs < 10000)
+        return;
+    _questGroupTimerMs = 0;
+
+    uint64 const nowMs = GameTime::GetGameTimeMS();
+
+    // 1. Disband finished/broken quest groups.
+    for (auto it = _questGroups.begin(); it != _questGroups.end();)
+    {
+        Group* group = nullptr;
+        for (ObjectGuid const& mGuid : it->members)
+        {
+            if (Player* p = FindBot(mGuid))
+            {
+                if (Group* g = p->GetGroup(); g && g->GetGUID() == it->groupGuid)
+                {
+                    group = g;
+                    break;
+                }
+            }
+        }
+
+        tbhost::group_quest::QuestGroupState st;
+        st.questId = it->questId;
+        st.formedAtMs = it->formedAtMs;
+        ObjectGuid const leaderGuid = it->members.empty() ? ObjectGuid::Empty : it->members.front();
+        if (group)
+        {
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            {
+                auto bIt = _bots.find(slot.guid);
+                if (bIt == _bots.end())
+                {
+                    st.hasRealPlayer = true;
+                    break;
+                }
+                if (!bIt->second.free || !bIt->second.master.IsEmpty())
+                {
+                    // The engine adopts the party leader as master for grouped bots: the party working, not lost.
+                    if (!bIt->second.master.IsEmpty() && bIt->second.master == leaderGuid)
+                    {
+                        ++st.membersBoundToLeader;
+                        if (Player* p = bIt->second.session ? bIt->second.session->GetPlayer() : nullptr)
+                        {
+                            if (p->GetQuestStatus(it->questId) == QUEST_STATUS_INCOMPLETE)
+                                ++st.membersStillIncomplete;
+                        }
+                        continue;
+                    }
+                    st.anyMemberLostFree = true;
+                    continue;
+                }
+                ++st.activeMemberCount;
+                if (Player* p = bIt->second.session ? bIt->second.session->GetPlayer() : nullptr)
+                {
+                    if (p->GetQuestStatus(it->questId) == QUEST_STATUS_INCOMPLETE)
+                        ++st.membersStillIncomplete;
+                }
+            }
+        }
+
+        char const* reason = nullptr;
+        if (!group || tbhost::group_quest::ShouldDisbandQuestGroup(st, nowMs, &reason))
+        {
+            if (group && !st.hasRealPlayer)
+                group->Disband(true);
+            for (ObjectGuid const& mGuid : it->members)
+            {
+                auto bIt = _bots.find(mGuid);
+                if (bIt == _bots.end())
+                    continue;
+                if (!bIt->second.master.IsEmpty() && bIt->second.master == leaderGuid && !st.hasRealPlayer)
+                {
+                    // The engine adopted the party leader while questing: hand the bot back to the free kit
+                    // instead of stranding it master-bound. The AI pointer goes first so its master-strip
+                    // does not fire on the next tick and undo the free strategies.
+                    if (bIt->second.brain)
+                        engine::BindMaster(bIt->second.brain.get(), nullptr);
+                    bIt->second.master = ObjectGuid::Empty;
+                    bIt->second.free = true;
+                    bIt->second.useEngine = true;
+                    if (bIt->second.brain)
+                        engine::ReapplyStrategies(bIt->second.brain.get(), true);
+                    continue;
+                }
+                if (bIt->second.free && bIt->second.brain)
+                    engine::SetQuestGroupMember(bIt->second.brain.get(), false);
+            }
+            TC_LOG_INFO("tortoisebots", "[W3] group-quest disband quest={} reason={}",
+                it->questId, reason ? reason : "gone");
+            it = _questGroups.erase(it);
+        }
+        else
+            ++it;
+    }
+
+    // 2. Collect free bots holding incomplete group/elite quests (in-memory only, no world scan).
+    std::vector<tbhost::group_quest::BotQuestCandidate> candidates;
+    for (auto const& [guid, bot] : _bots)
+    {
+        if (!bot.free || !bot.master.IsEmpty())
+            continue;
+        Player* me = bot.session ? bot.session->GetPlayer() : nullptr;
+        if (!me || !me->IsInWorld() || !me->FindMap() || !me->IsAlive() || me->IsInCombat())
+            continue;
+        if (me->GetGroup() || me->GetGroupInvite())
+            continue;
+
+        tbhost::group_quest::BotQuestCandidate cand;
+        cand.guidLow = guid.GetCounter();
+        cand.mapId = me->GetMapId();
+        cand.x = me->GetPositionX();
+        cand.y = me->GetPositionY();
+        cand.level = me->GetLevel();
+        cand.alive = true;
+        cand.inCombat = false;
+        cand.inGroup = false;
+        cand.team = uint32_t(me->GetTeam());
+
+        for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        {
+            uint32 const qid = me->GetQuestSlotQuestId(slot);
+            if (!qid)
+                continue;
+            Quest const* q = sObjectMgr->GetQuestTemplate(qid);
+            if (!q || !tbhost::group_quest::IsGroupOrEliteQuest(q->GetQuestInfoID(), q->GetSuggestedPlayers()))
+                continue;
+            if (me->GetQuestStatus(qid) == QUEST_STATUS_INCOMPLETE)
+                cand.incompleteGroupQuests.push_back(qid);
+        }
+        if (!cand.incompleteGroupQuests.empty())
+            candidates.push_back(std::move(cand));
+    }
+
+    auto const plans = tbhost::group_quest::PlanQuestGroups(candidates);
+    for (auto const& plan : plans)
+    {
+        ObjectGuid const leaderGuid = ObjectGuid::Create<HighGuid::Player>(plan.leaderGuidLow);
+        Player* leader = FindBot(leaderGuid);
+        if (!leader)
+            continue;
+        std::vector<ObjectGuid> members{ leaderGuid };
+        for (uint32 mLow : plan.memberGuidLows)
+        {
+            ObjectGuid const mGuid = ObjectGuid::Create<HighGuid::Player>(mLow);
+            Player* member = FindBot(mGuid);
+            if (!member)
+                continue;
+            if (JoinParty(member, leader).empty())
+            {
+                members.push_back(mGuid);
+                if (auto bIt = _bots.find(mGuid); bIt != _bots.end() && bIt->second.brain)
+                    engine::SetQuestGroupMember(bIt->second.brain.get(), true);
+            }
+        }
+        if (Group* g = leader->GetGroup(); g && members.size() >= 2)
+        {
+            _questGroups.push_back({ g->GetGUID(), plan.questId, nowMs, std::move(members) });
+            TC_LOG_INFO("tortoisebots", "[W3] group-quest form leader={} members={} quest={}",
+                leader->GetName(), uint32(members.size()), plan.questId);
+        }
     }
 }
 

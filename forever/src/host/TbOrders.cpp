@@ -13,6 +13,7 @@
 #include "host/TbHostTransport.h"
 #include "host/TbIgnore.h"   // I13: explicit orders take a listed mob off the commander's ignore list
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
+#include "host/TbOnyxiaGround.h"
 #include "MiscPackets.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
@@ -43,6 +44,7 @@
 #include "Player.h"
 #include "Unit.h"
 
+#include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PullStartPolicy.h"
@@ -342,11 +344,12 @@ void RelaxTankForPull(Player* tank, PlayerbotAI* ai, bool fromRun)
 // Role: the forced role of the AI, then a rebuild of the kit from it (the slice's AiFactory reads it), then the movement mode back as it was.
 void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
 {
+    bool const freeMove = ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
     bool const stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
     if (setRole)
         ai->SetForcedRole(role);
     ai->ResetStrategies();
-    ai->SetMovementStrategy(stay ? "stay" : "follow");
+    ai->SetMovementStrategy(freeMove ? "free" : (stay ? "stay" : "follow"));
 }
 
 std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
@@ -732,7 +735,7 @@ std::string JoinFrom(std::vector<std::string> const& words, size_t from)
 
 // H4 (slice 4, spec section 2): who offered the dead bot a resurrection, when that is a member of its party or its commander (a stranger's offer is
 // DECLINED: the bot does nothing, the offer lapses by itself; the legacy action would accept any). The core keeps the pending offer on the Player
-// (Player::SetResurrectRequestData, Player.cpp:25480); `IsResurrectRequestedBy` is the public question. Reading the Player's own state replaces a capture
+// (Player::SetResurrectRequestData, Player.cpp:25625); `IsResurrectRequestedBy` is the public question. Reading the Player's own state replaces a capture
 // of SMSG_RESURRECT_REQUEST in the session: the same fact, on the world thread, with no packet to parse.
 Player* ResurrectOffererOf(Player* bot)
 {
@@ -772,7 +775,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         }
 
     // N7 (package N): a resurrection request that is NOT from the bot's party or its commander (a GM or a player outside) is DECLINED, not left pending: the core
-    // keeps one request per player and refuses a second caster's while one is stored (Spell::EffectResurrect, SpellEffects.cpp:3825), so a stranger's request
+    // keeps one request per player and refuses a second caster's while one is stored (Spell::EffectResurrect, SpellEffects.cpp:3833), so a stranger's request
     // would block the party priest and the body would wait. The core's own decline: ResurrectResponse with Response != 0 clears the request whoever sent it
     // (WorldSession::HandleResurrectResponse, MiscHandler.cpp:511-515).
     if (!bot->IsAlive() && bot->IsResurrectRequested() && !ResurrectOffererOf(bot) && bot->GetSession())
@@ -787,6 +790,23 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // before its first tick, so the kit it runs is the one the role asks for.
     if (auto role = Roles().find(guid); role != Roles().end() && ai->GetForcedRole() != role->second)
         ApplyKit(ai, role->second, true);
+    else if (ai->GetForcedRole() == 0 && Roles().find(guid) == Roles().end())
+    {
+        bool const hasTankKit = ai->ContainsStrategy(STRATEGY_TYPE_TANK);
+        if (bot->GetGroup() || hasTankKit)
+        {
+            static std::map<ObjectGuid, uint32> lastRoleCheck;
+            uint32 const nowMs = NowMs();
+            uint32& last = lastRoleCheck[guid];
+            if (!last || nowMs - last >= 1000)
+            {
+                last = nowMs;
+                bool const shouldTank = (AiFactory::GetPlayerRoles(bot) & BOT_ROLE_TANK) != 0;
+                if (shouldTank != hasTankKit)
+                    ApplyKit(ai, 0, false);
+            }
+        }
+    }
 
     // R6 (review item 5): a run's leader out of combat with no pull under way never follows its commander (ShouldHoldLead): it holds where it stands.
     if (RunLeads().count(guid))
@@ -1280,7 +1300,7 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         else if (verb == "release")
         {
             needAction[0] = "release";
-            // D2: no entrance on the instance = the core would revive the bot at a graveyard OUTSIDE (Player::RepopAtGraveyard, Player.cpp:5237-5242): refused.
+            // D2: no entrance on the instance = the core would revive the bot at a graveyard OUTSIDE (Player::RepopAtGraveyard, Player.cpp:5258-5263): refused.
             if (!BotMgr::Instance().ReleaseHasEntrance(bot))
             {
                 refuse("no-entrance", "the instance has no entrance point (no script or no trigger target): a release would revive the bot outside, so it is held");
@@ -1334,12 +1354,16 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (missing)
             continue;
 
+        bool const ownPull = verb == "pull" && onyxia::GroundBoss(bot->GetGUID()) == order.unit &&
+            onyxia::GroundOwner(bot->GetGUID()) == bot->GetGUID();
         uint32 seq = 0;
         if (!Enqueue(bot, std::move(order), code, detail, seq))
         {
             refuse(code, detail);
             continue;
         }
+        if (!ownPull)
+            onyxia::ForgetGround(bot->GetGUID());
         ++queued;
         outcomes.push_back({ bot, std::string() });
         Rec rec("order");
