@@ -4,6 +4,7 @@
 #include "dash/TbDashRuns.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/cmd/TbCmdOrders.h"
+#include "host/cmd/TbPlace.h"
 #include "host/run/TbPlanCommands.h"
 #include "host/run/TbRunCommands.h"
 #include "host/TbPet.h"
@@ -232,6 +233,7 @@ public:
         TortoiseBots::run::Update(diff);      // S6 (C6): the dungeon runs, once a second each; its cost is its own (`.tb run status all`: tick_avg_us, tick_max_us), not in the share above
         TortoiseBots::DashRuns::Update(diff);  // dashboard round 1: COMMANDERS and the run summaries (forever/docs/DASH-RUNS-R1-NOTES.md)
         TortoiseBots::cmd::Maintain();         // P2: the binding timers (dead lead, absent commander) and the stored rows whose party is back
+        TortoiseBots::place::Update();          // #15: the minimap-ping timeouts and the walk back of a placed bot that lost its slot
 #endif
     }
 
@@ -291,6 +293,26 @@ public:
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override { TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr); }
 
+    // #15: a commander's whisper to one of its own bots is the same command `.tb cmd place|rally|fallback` takes.
+    void OnChatSent(Player* player, uint32 type, uint32 /*lang*/, std::string const& msg, Player* receiver) override
+    {
+        if (type != CHAT_MSG_WHISPER || !player || !receiver || BotMgr::Instance().IsBot(player->GetGUID()))
+            return;
+        if (!BotMgr::Instance().IsBot(receiver->GetGUID()) || !TortoiseBots::cmd::IsCommandedBy(player, receiver))
+            return;
+        TortoiseBots::place::HandleChat(player, msg);
+    }
+
+    // #15: the same words in the party or raid chat of a group the commander drives.
+    void OnChat(Player* player, uint32 type, uint32 /*lang*/, std::string& msg, Group* /*group*/) override
+    {
+        if (type != CHAT_MSG_PARTY && type != CHAT_MSG_PARTY_LEADER && type != CHAT_MSG_RAID && type != CHAT_MSG_RAID_LEADER)
+            return;
+        if (!player || BotMgr::Instance().IsBot(player->GetGUID()))
+            return;
+        TortoiseBots::place::HandleChat(player, msg);
+    }
+
     void OnLogin(Player* player, bool /*firstLogin*/) override
     {
         if (BotMgr::Instance().IsBot(player->GetGUID()))
@@ -311,6 +333,14 @@ public:
         // Before the Player is deleted: the engine brain (PlayerbotAI) must be gone by then.
         BotMgr::Instance().OnPlayerLogout(player);
     }
+};
+
+// #15: the commander's minimap ping (CMSG_MINIMAP_PING) completes a pending `place ... cursor`. The packet is only read: its handler still runs.
+class tortoisebots_server : public ServerScript
+{
+public:
+    tortoisebots_server() : ServerScript("tortoisebots_server") { }
+    void OnPacketReceive(WorldSession* session, WorldPacket& packet) override { TortoiseBots::place::OnPacket(session, packet); }
 };
 
 class tortoisebots_commands : public CommandScript
@@ -1403,5 +1433,6 @@ void AddSC_tortoisebots()
     new tortoisebots_player();
     new tortoisebots_unit();
     new tortoisebots_group();
+    new tortoisebots_server();
     new tortoisebots_commands();
 }
