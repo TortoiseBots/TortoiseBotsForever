@@ -1,0 +1,141 @@
+# S1-R2 (chat commands in): `PlayerScript::OnChat` -> an inbox -> `PlayerbotAI::HandleCommand`
+
+Round S1-R2 of `~/TortoiseBots-audit/FOREVER-SMALL-SLICES-SPEC.md` (section 3), on top of `slice/s1r1` (chat links, reviewed and fixed).
+Worktree `~/wt-s1r2`, branch `slice/s1r2`; gates on core d02645dd21. Zero core changes.
+
+## 1. The way a line reaches a bot
+
+```
+client / agent                 core (world thread)                     module
+/p stay or /w Mtank stay  ->   Handlers/ChatHandler.cpp                 -
+                               .tb lines parsed first (:233)            -
+                               links validated (:241)                   -
+                               Player::Whisper -> OnPlayerChat          -> PlayerScript::OnChat(sender, type, lang, text, receiver)
+                               ChatHandler party case -> OnPlayerChat   -> PlayerScript::OnChat(sender, type, lang, text, group)
+                                                                          one Judge per receiving bot -> its inbox (16, mutex)
+                                                                       -> engine::Tick -> engine::DeliverChat -> PlayerbotAI::HandleCommand
+                                                                          -> chatCommands -> HandleCommands -> the trigger -> the action
+```
+
+* **Hook** `forever/src/host/chat/TbChatIn.{h,cpp}`: `class tortoisebots_chat : public PlayerScript` overrides both `OnChat` forms and never
+  writes the text (it copies accepted lines into the inbox). Registered by `TortoiseBots::chatin::AddScripts()` (one line in
+  `AddSC_tortoisebots`). The hook exists in both builds; without the engine it returns at once (no bot has a brain, so `Judge` answers
+  `no-engine` anyway).
+* **Filter** `forever/src/host/chat/TbChatInPure.h` (core-free, `TortoiseBots::chatin`): `Verdict Judge(ChatInFacts)`, in the spec's
+  refusal order `kind`, `addon`, `self`, `not-real`, `length`, `not-authorized`, `no-engine`. A party-leader line is accepted and stored as
+  `CHAT_MSG_PARTY` (the kind `PlayerbotAI::HandleCommand` reads). The core's kind/language numbers are `static_assert`ed in `TbChatIn.cpp`
+  (`CHAT_MSG_PARTY` 0x02, `CHAT_MSG_PARTY_LEADER` 0x31, `CHAT_MSG_WHISPER` 0x07, `LANG_ADDON` 183, `LANG_ADDON_LOGGED` 184 at
+  d02645dd21), so a core that moves them fails the build. *The spec's failing case says "kind 51"; at this pin `CHAT_MSG_PARTY_LEADER`
+  is 0x31 = 49 (SharedDefines.h:6532), so the test uses the core's constant and pins it with the static_assert.*
+* **Ownership (D2)**: the bot's master (`BotMgr::MasterOf`), the commander a binding names (`cmd::IsCommandedBy`, TbCmdBinding.h:60), or a
+  member of the bot's own group — the legacy rule of `PlayerbotAIPackets.cpp:376-384`. Sender must be a real player
+  (`isRealPlayer_Helper`, TbCompat_Unit.h): a bot's own whisper or party reply re-enters the hook and is refused as `not-real`, so two
+  bots cannot command each other. `PlayerbotAI::HandleCommand` keeps its own rules afterwards (security level, separator, prefix;
+  `.bot`/`.tb` lines never reach it: the core parses them first).
+* **Inbox**: per bot guid counter, 16 lines `{sender guid words, kind, lang, text, injected}`, arrival order, oldest dropped and counted;
+  one mutex for every box (`Player::Whisper` may be called by a script off the world thread). Cleared when the bot logs out
+  (`BotMgr::OnPlayerLogout`, one line) so a later bot reusing the guid starts clean.
+* **Drain** `engine::DeliverChat(brain)` in `TbEngineBrain.cpp`, called right after `DeliverCastResults` and before
+  `BeforeEngineTick`/`UpdateAI`: the sender is looked up again (`ObjectAccessor::FindConnectedPlayer`), a gone sender or
+  `!AllowActivity()` drops the line, else `pai->HandleCommand(kind, text, *sender, lang)`. At most `InboxCapacity` lines per step. The
+  engine's own `chatCommands` queue and `HandleCommands` (reaction pass) are unchanged: `reaction pass forced` already counts a queued
+  command (`runtime/ReactionWorkPolicy.h`), so a line is read even by an idle hired bot.
+* `.tb` lines, link validation, heard-message recording and guild-order answers stay out: the first two are the core's, the last two are
+  the seam's (spec section 2).
+
+## 2. Engine kit
+
+* `chat` is added to the reaction engine for **every class** (`SliceAiFactory.cpp`, the full factory's `AiFactory.cpp:1988` without
+  `react`, `avoid aoe`, `potions`): its reaction triggers are the chat commands.
+* Files added to the build (`forever/SLICE-W1.txt`, the list CMake reads) and to `SLICE-CH.txt`: `strategy/generic/ChatCommandHandlerStrategy.cpp`
+  and `actions/{StatsAction,HelpAction,ListSpellsAction,TellCastFailedAction,TellTargetAction,RtiAction,RangeAction,SaveManaAction,TellLosAction}.cpp`
+  (the spec's list). `HelpAction` also needs `PlayerbotHelpMgr.cpp` … see section 5.
+* `CH_KEYS` in `forever/tools/slice_gen_context.py` (appended last): strategy `chat`; actions and triggers of the spec's table. Registered
+  trigger -> action:
+
+| Command | Trigger -> action |
+|---|---|
+| follow, stay, attack | trigger `follow`/`stay`/`attack` (new) -> `follow chat shortcut`, `stay chat shortcut`, `attack my target` (slice 3) |
+| tank attack, flee, max dps | trigger -> `tank attack chat shortcut`, `flee chat shortcut`, `max dps chat shortcut` |
+| stats, help, spells, spell, los, rti, range, save mana, co, nc, formation | same-name trigger -> same-name action |
+| attackers, possible attack targets | trigger -> `tell attackers`, `tell possible attack targets` (both classes in `TellTargetAction.cpp`) |
+| wait <s>, logout, logout cancel | inside `PlayerbotAI::HandleCommand` (:3080-3140); no trigger |
+| out (nothing registered) | `cast`/`castnc` (CastCustomSpellAction.cpp), the quest/item/trade/guild commands (seam), `jump` (D5) |
+
+* The strategy's **other 118 trigger names stay unregistered** (it names 138 in `supported` + `InitReactionTriggers`; 19 are registered
+  here, `pet` was since slice 11). Each gets one `slice: missing trigger <name>` line at the first reaction pass (the slice's
+  `MissingKeyLog`, once per name per process), and the command does nothing (LESS). The registry check sees 43 more trigger names than
+  before (63 -> 106 referenced and unregistered). List, grouped by what owns them later:
+  * **seam (quest/item/trade/guild)**: `accept`, `q`, `quests`, `quest reward`, `r`, `drop`, `share`, `e`, `equip`, `ue`, `u`, `c`, `items`,
+    `inv`, `ll`, `ss`, `t`, `nt`, `s`, `b`, `bb`, `loot`, `add all loot`, `repair`, `trainer`, `bank`, `gb`, `mail`, `sendmail`, `ah`,
+    `ah bid`, `ah cancel`, `craft`, `guild invite|join|promote|demote|remove|leave|leader`, `talents`, `skill`, `faction`, `unlock traded item`.
+  * **a kit this slice does not have**: `pet`, `focus heal`, `buff`, `buff target`, `boost target`, `revive target`, `self res`,
+    `corpse run`, `revive`, `release`, `talk`, `grind`, `guard`, `free`, `wander`, `runaway`, `warning`, `ready`, `rebuff`,
+    `wait for attack time`, `pull`, `pull back`, `pull rti`, `pullback`, `end pull`, `attack rti`, `portal`, `summon`, `go`, `where`,
+    `who`, `leave`, `invite`, `join`, `lfg`, `home`, `position`, `stance`, `move style`, `outfit`, `keep`, `dismiss`-less `destroy`,
+    `emote`, `rep`, `reputation`, `log`, `debug`, `cdebug`, `cs`, `cheat`, `flag`, `ra`, `bg free`, `doquest`, `speak`, `set value`,
+    `reset ai`, `reset strats`, `reset values`, `save ai`, `load ai`, `list ai`, `hire`, `give leader`, `react`, `all`, `de`, `wts`, `taxi`,
+    `teleport`, `jump`, `cast`, `chat`.
+  * Both lists are what the strategy *asks for*; each absent one also logs `slice: missing action <name>` once when its node fires.
+
+## 3. Host
+
+* `.tb hear <bot> <sender> whisper|party <text> [#token]` (`forever/src/host/chat/TbChatCmd.{h,cpp}`, row at the end of `tbTable`): runs
+  `Judge` with `injected` (only `not-real` is skipped) into the same inbox; reply `hear-begin` / `hear bot= sender= kind= verdict= queued=` /
+  `hear-end count=1 records=1`; `no-such-player`, `not-a-bot`, `missing-argument`, `bad-argument` refusals. Engine build only: the
+  option-OFF build's stub is in `TbH3Off.cpp` (`error code=engine-not-built cmd=hear`, the CMake filter keeps `TbChatCmd.cpp` out of it).
+* `.tb state`: appended after `ghostyd=` — `chatin=<accepted>:<refused>:<dropped>` and `chatlast=<word>` (empty until a line was judged).
+* TB-COMMANDS.md section 18 documents the command and the two keys.
+* Rows: `incoming: chat message` now reads "host hook (S1-R2); the 1.12 packet case stays dead" (`UNPORTED.md`,
+  `UnportedFeatures.h`; the enum entry stays, the legacy packet case still uses it).
+
+## 4. Tests
+
+* `forever/tools/test_chat_in.cpp` (pure, `g++ -std=c++17 -Wall -Wextra -I.`): failing case first `party_leader_line_from_master_accepted`
+  (0x31 from the master -> accepted, delivered as PARTY); stranger `not-authorized`; group member and commander-outside-the-group accepted;
+  bot sender `not-real`; self `self`; addon `addon`; raid/say/guild `kind`; 255 bytes accepted, 256 and empty `length`; no brain
+  `no-engine`; `.tb hear`'s injected line (only `not-real` skipped, every other rule still applies); the inbox (16, ordered, 17th drops
+  the oldest, counters, last word); and the hostile block — a 500-byte line of 200 item links, 128 two-byte characters (256 bytes),
+  200-byte multi-byte text, 30,000 pushes into the ring — all under the test's own 20 s alarm.
+  Failing-first evidence: with `CHAT_MSG_PARTY_LEADER` taken out of the accepted kinds (the state before this round, nothing listening)
+  the same run printed `FAIL line 54: v.accepted()` (and lines 55, 56), rc 1.
+* `forever/tools/test_chat_in_wiring.py` + `--mutate` (15 mutations, each must raise): hook registered; both `OnChat` forms overridden and
+  the text never written; `Judge` called in the hook and `Hear` from `.tb hear`; the drain in `Tick` before `UpdateAI`, after the cast
+  results, bounded and re-finding the sender; `chat` in the reaction kit and every registered key in the generated context and in
+  `CH_KEYS`; each action's `.cpp` in the build list; no throwing conversion and no narrow index in the new text handling; the core's
+  numbers pinned; `InboxCapacity` 16 and `MaxTextBytes` 255 in one place; the state block, the logout cleanup, the rows and the docs;
+  `SLICE-CH.txt` = `SLICE-W1.txt` + this round's files.
+
+## 5. Shared lines touched (other rounds own the files; only these lines)
+
+| File | Lines |
+|---|---|
+| `forever/src/TbScripts.cpp` | `+1` include, `+1` row at the end of `tbTable`, `+1` `chatin::AddScripts();` in `AddSC_tortoisebots` |
+| `forever/src/host/TbEngineBrain.cpp` | `+1` include (`ObjectAccessor.h`), `+1` include (TbChatIn.h), `+1` call in `Tick`, the new `DeliverChat` |
+| `forever/src/host/TbPartyState.cpp` | `+1` include, `+1` `chatin::AppendState(rec, guid);` before `return rec` |
+| `forever/src/TbBotMgr.cpp` | `+1` include, `+1` `chatin::Forget(leaving);` in `OnPlayerLogout` |
+| `forever/src/slice/SliceAiFactory.cpp` | `+1` `reactionEngine->addStrategy("chat");` |
+| `forever/tools/slice_gen_context.py` | the own `CH_KEYS` block, appended to `_join(...)` last |
+| `forever/slice/SLICE-W1.txt` | `+11` lines (header comment + the round's ten legacy files) |
+| `CMakeLists.txt` | the option-OFF filter names `chat/TbChatCmd` (comment says why) |
+| `ai/playerbot/strategy/actions/RtiAction.cpp` | `+1` include, `SetTargetIcon` through the new compat (ForeverCore takes the changer's guid) |
+| `ai/playerbot/UnportedFeatures.h` | the `X(IncomingChat, ...)` text only |
+
+New compat pair for the legacy file this round compiles: `forever/src/compat/TbCompat_CH.h` (ForeverCore) + `ai/cmangos-compat-ch.h`
+(Turtle, the original two-argument call) + dispatch `ai/playerbot/TbCompatCH.h` — `SetTargetIconCompat(group, index, unit, changedBy)`.
+`Group::SetTargetIcon` on ForeverCore takes the guid of whoever changed the mark (Group.h:361) because the packet echoes it; a bot passes
+its own guid. Turtle behaviour is unchanged (the helper is the original call).
+
+## 6. Gates
+
+(filled by the gate runs below)
+
+## 7. Live checks (not run this round)
+
+The live server was not used (brief). When it is, with Mcmd as commander and Mwar + Mpriest in his party:
+a) whisper `follow`, `stay`, `follow` to Mwar: it stops and resumes within 2 s (`mv=` in `.tb state`); b) party `attack` on a target:
+both bots engage (`tgt=`, `stmg`, the engine's `target:` line in `.tb where`); c) whisper `stats` to Mpriest: a reply whisper arrives at
+the agent; d) a second agent account outside the party whispers `stay`: ignored, `.tb state` shows `chatlast=not-authorized` and
+`chatin=0:1:0`; e) `spell` + a Smite link (`|cff71d5ff|Hspell:585:0|h[Smite]|h|r`): the reply names spell 585; f) 30 minutes with a
+command every minute: no crash, no reply loop (a bot's reply is `not-real` and cannot re-enter), `.tb state` counters move only up.
+Also: `.tb hear <bot> <sender> whisper stats` with the bot's brain before the next tick -> `verdict=accepted queued=yes`, then the reply.

@@ -50,6 +50,13 @@ UNPORTED_MD = read("forever/docs/UNPORTED.md")
 UNPORTED_T = read("ai/playerbot/UnportedFeatures.h")
 DOCS = read("forever/docs/TB-COMMANDS.md")
 CMAKE = read("CMakeLists.txt")
+STATS = read("ai/playerbot/strategy/actions/StatsAction.cpp")
+LISTSPELLS = read("ai/playerbot/strategy/actions/ListSpellsAction.cpp")
+HELP = read("ai/playerbot/strategy/actions/HelpAction.cpp")
+HELP_H = read("ai/playerbot/strategy/actions/HelpAction.h")
+COMPAT_F = read("forever/src/compat/TbCompat_CH.h")
+COMPAT_T = read("ai/cmangos-compat-ch.h")
+WRAPPER_CH = read("ai/playerbot/TbCompatCH.h")
 
 # The trigger/action keys this round registers (the spec's table).
 CH_TRIGGERS = ["follow", "stay", "attack", "tank attack", "flee", "max dps", "stats", "help", "spells", "spell", "los", "rti",
@@ -74,7 +81,8 @@ def context_body(text, kind):
 
 
 def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, scripts, off, party_state, bot_mgr,
-          unported_md, unported_t, docs, pure_h, cmake, slice_ch, slice_w1, root):
+          unported_md, unported_t, docs, pure_h, cmake, slice_ch, slice_w1, root,
+          stats=STATS, listspells=LISTSPELLS, help=HELP, help_h=HELP_H, compat_f=COMPAT_F, compat_t=COMPAT_T, wrapper_ch=WRAPPER_CH):
     code = code_only(hook_cpp)
 
     # ---- the hook: registered, both forms, the message is never written ----
@@ -176,6 +184,38 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
         if rel not in w1:
             raise AssertionError("SLICE-W1.txt (the build list) lacks " + rel)
 
+    # ---- the legacy files this round compiles name no 1.12 field the core lacks ----
+    stats_code = code_only(stats)
+    for gone in ("PLAYER_XP", "PLAYER_NEXT_LEVEL_XP", "PLAYER_REST_STATE_EXPERIENCE", "ITEM_FIELD_MAXDURABILITY",
+                 "ITEM_FIELD_DURABILITY", "GetUInt32Value", "quality_mod"):
+        if gone in stats_code:
+            raise AssertionError("StatsAction.cpp still names " + gone)
+    for used in ("RestXPCompat(bot)", "PlayerXPCompat(bot)", "PlayerNextLevelXPCompat(bot)", "ItemRepairCostCompat(item)",
+                 "ItemDurabilityCompat(item)", "ItemMaxDurabilityCompat(item)"):
+        if used not in stats_code:
+            raise AssertionError("StatsAction.cpp must read " + used)
+    spells_code = code_only(listspells)
+    for gone in ("skillLine->skillId", "skillLine->spellId", "skillLine->min_value", "skillLine->max_value", "FindEquipSlot("):
+        if gone in spells_code:
+            raise AssertionError("ListSpellsAction.cpp still names " + gone)
+    for used in ("SkillLineAbilitySkillCompat(", "SkillLineAbilitySpellCompat(", "SkillLineAbilityMinCompat(",
+                 "SkillLineAbilityMaxCompat(", "ItemProtoFitsSlotCompat("):
+        if used not in spells_code:
+            raise AssertionError("ListSpellsAction.cpp must read " + used)
+    if "ChatActionContext" in code_only(help) or "ChatActionContext" in code_only(help_h):
+        raise AssertionError("HelpAction must not pull the full ChatActionContext header (it does not compile on the core)")
+    if "ChatCommandKeys(ai)" not in help:
+        raise AssertionError("HelpAction must list the commands through ChatCommandKeys(ai)")
+    for helper in ("SetTargetIconCompat", "RestXPCompat", "ItemRepairCostCompat", "SkillLineAbilityMinCompat",
+                   "SkillLineAbilityMaxCompat", "ChatCommandKeys"):
+        for name, src in (("TbCompat_CH.h", compat_f), ("ai/cmangos-compat-ch.h", compat_t)):
+            if helper + "(" not in code_only(src):
+                raise AssertionError(name + " lacks " + helper)
+    for helper in ("SetTargetIconCompat", "RestXPCompat", "ItemRepairCostCompat", "SkillLineAbilityMinCompat",
+                   "SkillLineAbilityMaxCompat", "ChatCommandKeys"):
+        if helper + " (" not in wrapper_ch and helper + "(" not in code_only(compat_f):
+            raise AssertionError("the wrapper loses " + helper)
+
     # ---- chat text handling: the S1-R1 parser rules ----
     for name, src in (("TbChatIn.cpp", hook_cpp), ("TbChatCmd.cpp", cmd_cpp), ("TbChatInPure.h", pure_h), ("TbChatCmd.h", cmd_h)):
         body = code_only(src)
@@ -243,7 +283,8 @@ class ChatInWiring(unittest.TestCase):
 
     def test_mutations_fail(self):
         base = (HOOK_CPP, HOOK_H, CMD_CPP, CMD_H, BRAIN, FACTORY, CONTEXT, GENERATOR, SCRIPTS, OFF, PARTYSTATE, BOTMGR,
-                UNPORTED_MD, UNPORTED_T, DOCS, PURE_H, CMAKE, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT)
+                UNPORTED_MD, UNPORTED_T, DOCS, PURE_H, CMAKE, read("forever/SLICE-CH.txt"), read("forever/SLICE-W1.txt"), ROOT,
+                STATS, LISTSPELLS, HELP, HELP_H, COMPAT_F, COMPAT_T, WRAPPER_CH)
         mutations = [
             # the hook unregistered: nothing listens again
             (8, SCRIPTS.replace("TortoiseBots::chatin::AddScripts();", "")),
@@ -280,6 +321,16 @@ class ChatInWiring(unittest.TestCase):
             (14, DOCS.replace("`.tb hear", "`.tb listen")),
             # the census list trimmed
             (17, read("forever/SLICE-CH.txt").replace("forever/src/host/chat/TbChatIn.cpp\n", "")),
+            # a 1.12 update field back in StatsAction
+            (19, STATS.replace("uint32 curXP = PlayerXPCompat(bot);", "uint32 curXP = bot->GetUInt32Value(PLAYER_XP);")),
+            # the repair estimate back inside StatsAction (the core's stores have other fields)
+            (19, STATS.replace("return ItemRepairCostCompat(item);", "return item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);")),
+            # a 1.12 skill line field back
+            (20, LISTSPELLS.replace("SkillLineAbilitySkillCompat(skillLine) != skill", "skillLine->skillId != skill")),
+            # the full chat context back in HelpAction
+            (21, HELP.replace('#include "playerbot/TbCompatCH.h"', '#include "ChatActionContext.h"')),
+            # the compat helper gone from the Turtle side
+            (24, COMPAT_T.replace("inline uint32 RestXPCompat(Player const* player)", "inline uint32 RestXPCompatX(Player const* player)")),
         ]
         for i, (slot, mutation) in enumerate(mutations):
             args = list(base)

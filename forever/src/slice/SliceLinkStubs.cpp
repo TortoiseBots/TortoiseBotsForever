@@ -442,6 +442,18 @@ PlayerbotHelpMgr::PlayerbotHelpMgr() {}
 PlayerbotHelpMgr::~PlayerbotHelpMgr() {}
 void PlayerbotHelpMgr::LoadBotHelpTexts() { NoteTexts(); }
 
+// S1-R2 (chat commands in): the text side of the "help" chat command (HelpAction.cpp is in the build now). The texts are the "bot texts and help"
+// row (ai_playerbot_texts and help topics are not ported, R6B), so every lookup answers what the real manager answers with no rows: no text,
+// no topic, and the format helpers are unreachable (HelpAction calls them only for a text that came back). LESS: `help` whispers the command
+// and strategy lists, never the text topics.
+void PlayerbotHelpMgr::replace(std::string&, const std::string, const std::string) { NoteTexts(); }
+std::string PlayerbotHelpMgr::makeList(std::vector<std::string> const, std::string, uint32) { NoteTexts(); return std::string(); }
+void PlayerbotHelpMgr::FormatHelpTopic(std::string&) { NoteTexts(); }
+void PlayerbotHelpMgr::FormatHelpTopics() { NoteTexts(); }
+std::string PlayerbotHelpMgr::GetBotText(std::string) { NoteTexts(); return std::string(); }
+bool PlayerbotHelpMgr::GetBotText(std::string, std::string&) { NoteTexts(); return false; }
+std::vector<std::string> PlayerbotHelpMgr::FindBotText(std::string) { NoteTexts(); return {}; }
+
 // Talentspec.cpp: no spec is read, no spec checks pass or fail (the premade spec config is not loaded).
 void TalentSpec::GetTalents(uint32) { NoteSpecs(); }
 void TalentSpec::ReadTalents(std::string) { NoteSpecs(); }
