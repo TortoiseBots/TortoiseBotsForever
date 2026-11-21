@@ -598,7 +598,7 @@ backwards: the core moves it server-side (a bot has no client to answer `SMSG_MO
 (no engine `StopMoving`, no cast) and applies the core's own fall damage from the flight's highest point. `.tb speed` calls
 `Unit::SetSpeedRate`; it shows in the bot's state as `runrate=`.
 
-Both print one `TortoiseBots:` line. The state record's new keys (appended after `paura=`):
+Both print one `TortoiseBots:` line. The state record's new keys (appended after the P11 keys):
 `thrown=<flights seen>` `falldmg=<health the last landing cost>` `runrate=<run speed rate, two decimals>`.
 
 ```

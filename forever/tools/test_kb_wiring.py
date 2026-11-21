@@ -121,7 +121,7 @@ def check_rows(features, unported, commands, listing):
     w1 = (ROOT / "forever/SLICE-W1.txt").read_text()
     if not listing.startswith(w1.splitlines()[0] + "\n") and not listing.startswith("#"):
         raise AssertionError("SLICE-KB.txt is not built on SLICE-W1.txt")
-    if "forever/src/host/TbThrown.cpp" not in listing or "forever/src/compat/TbCompat_KB.h" not in listing:
+    if "forever/src/host/TbThrownPure.h" not in listing or "forever/src/compat/TbCompat_KB.h" not in listing:
         raise AssertionError("SLICE-KB.txt misses the round's files")
 
 
