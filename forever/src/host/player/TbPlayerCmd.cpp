@@ -42,7 +42,7 @@ namespace
 bool s_commands = true;
 [[maybe_unused]] std::uint32_t s_maxBots = 4;   // TortoiseBots.Player.MaxBots: the owned-login cap of round 2's `add`
 
-// Game account -> Battle.net account, read once per account (a command must not cost a login-DB query per bot in `who all`).
+// Game account -> Battle.net account, read once per account (a `who` must not cost a login-DB query per bot in the roster).
 // A link or unlink is a restart-level event; a config reload clears it.
 std::unordered_map<std::uint32_t, std::uint32_t> s_bnetOfGameAccount;
 

@@ -369,8 +369,8 @@ TortoiseBots.Player.Commands = 1
 
 #
 #    TortoiseBots.Player.MaxBots
-#        Description: How many of a player's own characters (the same game account) `.bot add` may put in the world at once,
-#                     under the one-session-per-account rule. 0 to 4. Only the engine build has it.
+#        Description: How many of a player's own characters (on the player's Battle.net account) `.bot add` may put in the
+#                     world at once, under the one-session-per-account rule. 0 to 4. Only the engine build has it.
 #        Default:     4
 #
 

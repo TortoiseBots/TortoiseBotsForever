@@ -34,7 +34,7 @@ core pin unchanged (`forever/PINNED_CORE` d3358c21dc: `PlayerScript::OnCommand` 
 * **Two tiers now, four later.** `TierOf` already classifies the whole round-1..3 set (`help` none; `follow stay attack flee who roster list stats`
   tactical; `add logout remove summon` owner; everything unknown owner, fail closed), so the rule is tested once for R2/R3. R1's `Dispatch` serves
   only `help` and `who`; the other words answer `unknown-verb` until their round lands.
-* **`who` lists online bots only (D-10).** The caller's own bots are those with the same account, the caller as master, the caller as commander, or
+* **`who` lists online bots only (D-10).** The caller's own bots are those on the same Battle.net account, the caller as master, the caller as commander, or
   a real player leading the bot's party — the same four faces as D-4, without the GM widening. `who all` is the GM's every-bot listing; a player's
   `all` names no more than `who`. A run hides nothing here (a run refuses orders, not the listing). Movement reads `free` (the free kit), `stay`
   (the last order verb), else `follow`; the brain reads `engine` when the bot has a brain, else `spike`.
