@@ -108,10 +108,41 @@ struct QuestRaw
     std::vector<uint32_t> srcLearns;
 };
 
-// D3: the allow-listed spells this quest teaches its class.
-inline std::vector<uint32_t> CollectTaught(QuestRaw const& /*q*/, uint8_t /*classId*/)
+// D3: the allow-listed spells this quest teaches its class. What a quest shows it gives (its display spells) counts too, and so
+// does the spell cast on accept; only ids in the allow-list for the class are kept.
+inline std::vector<uint32_t> CollectTaught(QuestRaw const& q, uint8_t classId)
 {
-    return {};
+    std::vector<uint32_t> taught;
+    if (!classId || classId > 32 || !q.classMask || q.repeatable)
+        return taught;
+    if (!(q.classMask & (1u << (classId - 1))))
+        return taught;
+
+    auto add = [&](uint32_t spellId)
+    {
+        if (!spellId || !FindRow(classId, spellId))
+            return;
+        for (uint32_t known : taught)
+            if (known == spellId)
+                return;
+        taught.push_back(spellId);
+    };
+
+    if (q.rewSpell > 0)
+    {
+        add(uint32_t(q.rewSpell));
+        for (uint32_t spellId : q.rewLearns)
+            add(spellId);
+    }
+    for (uint32_t spellId : q.displays)
+        add(spellId);
+    if (q.srcSpell)
+    {
+        add(q.srcSpell);
+        for (uint32_t spellId : q.srcLearns)
+            add(spellId);
+    }
+    return taught;
 }
 
 // One indexed quest for a row: whether the bot's race can take it and the level its gate resolves to.
@@ -141,11 +172,49 @@ struct Decision
 };
 
 // D4/D5: what to do with one row for one bot.
-inline Decision Decide(AllowedSpell const& row, uint8_t /*botLevel*/, std::vector<Candidate> const& /*cands*/, bool /*known*/, bool /*fits*/)
+inline Decision Decide(AllowedSpell const& row, uint8_t botLevel, std::vector<Candidate> const& cands, bool known, bool fits)
 {
     Decision d;
     d.spellId = row.spellId;
-    d.verdict = Verdict::NoQuest;
+    if (cands.empty())
+    {
+        d.verdict = Verdict::NoQuest;
+        return d;
+    }
+
+    size_t raceOkCount = 0;
+    for (Candidate const& cand : cands)
+        if (cand.raceOk)
+            ++raceOkCount;
+    if (row.race == RaceRule::QuestRace && !raceOkCount)
+    {
+        d.verdict = Verdict::NoRaceQuest;
+        return d;
+    }
+
+    // A race-fitting quest decides the level; a class-wide row falls back to all of the class's quests when none fits the race.
+    bool const countedRaceOk = raceOkCount > 0;
+    bool have = false;
+    for (Candidate const& cand : cands)
+    {
+        if (countedRaceOk && !cand.raceOk)
+            continue;
+        if (!have || cand.minLevel < d.gate || (cand.minLevel == d.gate && cand.questId < d.questId))
+        {
+            d.gate = cand.minLevel;
+            d.questId = cand.questId;
+            have = true;
+        }
+    }
+
+    if (botLevel < d.gate)
+        d.verdict = Verdict::BelowLevel;
+    else if (known)
+        d.verdict = Verdict::Known;
+    else if (!fits)
+        d.verdict = Verdict::Unfit;
+    else
+        d.verdict = Verdict::Teach;
     return d;
 }
 
