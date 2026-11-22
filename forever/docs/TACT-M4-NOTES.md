@@ -18,7 +18,7 @@ Grammar (D13, `TbRunOrdersPure.h` `ParseOrder`):
 | `cc moon <guid> Mmage` | the bot `Mmage` (not a family word) |
 | `cc moon <guid> Mmage polymorph` | unchanged (the run's form) |
 | `cc moon <guid> none` | the bot named `none`; a bot named like a family uses `cc moon <guid> <bot> none` |
-| `cc clear` | clear every bound bot |
+| `cc clear` | clear every bound bot; the answer is `party <n>` and, when a bot could not be cleared, `failed=<names>` (Codex review) |
 | `cc clear <bot> [<mark> <guid>]` | unchanged |
 
 The unit word of both verbs is read like pull and attack: a run handle or the 32-hex guid text (`targetToken`), so a commander can type

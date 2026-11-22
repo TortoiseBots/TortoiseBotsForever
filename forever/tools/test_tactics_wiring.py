@@ -413,6 +413,8 @@ def check_cc_clear_all(src):
         raise AssertionError("`cc clear` with no bot no longer clears every bound bot")
     if "h8::ClearCcOrder(" not in body:
         raise AssertionError("DoCcClear lost h8::ClearCcOrder")
+    if 'answer.text += " failed=" + failedNames' not in body:
+        raise AssertionError("a partial `cc clear` no longer names the bots it could not clear")
 
 
 def check_cc_pick_rules(src):
@@ -626,6 +628,7 @@ MUTATIONS = [
     ("cc-bookkeeping-without-run", "run_orders", lambda s: s.replace("    if (rec)\n    {\n        DropPendingCc(bot->GetName());      // a newer", "    {\n        DropPendingCc(bot->GetName());      // a newer", 1), check_cc_bookkeeping_only_with_run),
     ("cc-drop-pick", "run_orders", lambda s: s.replace("tactics::PickCcPlayer(", "tactics::PickInterruptBot(", 1), check_cc_pick_call),
     ("cc-clear-one-bot", "run_orders", lambda s: s.replace("targets = party.bots;", "targets.push_back(party.lead);", 1), check_cc_clear_all),
+    ("cc-clear-hides-failures", "run_orders", lambda s: s.replace('answer.text += " failed=" + failedNames;', "", 1), check_cc_clear_all),
     ("cc-drop-prepull", "tactics_pure", lambda s: s.replace("row.prePull && (targetEngaged || c.inCombat)", "false", 1), check_cc_pick_rules),
     ("cc-drop-deny", "tactics_pure", lambda s: s.replace("c.denied & ai::CcPermissions::KindFromSpellName(row.spell)", "false", 1), check_cc_pick_rules),
     ("cc-none-is-a-family", "tactics_pure", lambda s: s.replace('token.empty() || token == "none"', "token.empty()", 1), check_cc_pick_rules),

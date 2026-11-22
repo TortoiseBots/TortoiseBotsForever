@@ -829,12 +829,13 @@ OrderAnswer DoCcClear(RunRec* rec, Party const& ctx, ResolvedParty const& party,
             return Refuse("invalid-target", "No unit with that GUID is known to this run.");
     }
     uint32 cleared = 0;
-    std::string firstCode, firstDetail;
+    std::string firstCode, firstDetail, failedNames;
     for (Player* bot : targets)
     {
         std::string code, detail;
         if (!h8::ClearCcOrder(party.lead, bot, p.mark, guid, code, &detail))
         {
+            failedNames += (failedNames.empty() ? "" : ",") + NameOf(bot);
             if (firstCode.empty())
             {
                 firstCode = code;
@@ -851,7 +852,13 @@ OrderAnswer DoCcClear(RunRec* rec, Party const& ctx, ResolvedParty const& party,
     }
     if (!cleared)
         return Refuse(od::CcAnswerCode(firstCode.empty() ? std::string("failed") : firstCode), firstDetail.empty() ? std::string("No bot of the group had a crowd-control mark to clear.") : firstDetail);
-    return p.bot.empty() ? Accept(OrderAnswer(), "party", cleared) : Accept(OrderAnswer(), "bot:" + NameOf(targets.front()), 1);
+    if (!p.bot.empty())
+        return Accept(OrderAnswer(), "bot:" + NameOf(targets.front()), 1);
+    // A bot the clear could not reach (no engine, a refused read-back) keeps its mark: the answer says so instead of passing for a full clear.
+    OrderAnswer answer = Accept(OrderAnswer(), "party", cleared);
+    if (!failedNames.empty())
+        answer.text += " failed=" + failedNames;
+    return answer;
 }
 
 // A party-wide order with no argument (rest, stay, follow, hold): the bots that pass their pre-flight take it; at least one must. `verbFor` names the verb per bot.
