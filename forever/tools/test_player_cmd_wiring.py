@@ -309,6 +309,9 @@ class Wiring(unittest.TestCase):
     def test_help_lists_new_verbs(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         help_body = function_body(cmd, r"bool HandleHelp\(Player\* player, Caller const& caller\)")
+        for verb in ("add", "logout", "follow", "stay", "attack", "flee", "maintenance", "summon", "stats"):
+            self.assertIn(verb, help_body)
+
     def test_maintenance_handler_present(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         upkeep = read(PLAYER / "TbUpkeep.cpp")
@@ -325,9 +328,6 @@ class Wiring(unittest.TestCase):
         self.assertIn("InitAmmo", upkeep)
         self.assertIn("pool", pure)
         self.assertIn("disabled", pure)
-        for verb in ("add", "logout", "follow", "stay", "attack", "flee", "maintenance", "summon", "stats"):
-            self.assertIn(verb, help_body)
-
     # ---- R3: summon, stats, the run refusal on every verb, the cooldown ----
 
     SUMMON = r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{"
