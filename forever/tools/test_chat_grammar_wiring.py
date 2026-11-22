@@ -312,6 +312,21 @@ class Grammar(unittest.TestCase):
             with self.subTest(tactical_word=word):
                 self.assertEqual(tier_of(text, word), "Tactical", "%r is the read-only tactical surface" % word)
 
+    def test_tactical_words_reach_only_the_bots_own_group(self):
+        # Codex (R5 review): the legacy gate treats a Tactical word as open to anyone the first check lets in, and that check admits
+        # outsiders for a random bot. In this module a line reaches the legacy gate only after the host's own rule (TbChatIn.cpp
+        # Authorized: the bot's master, its commander, or a member of the bot's group); a stranger is dropped as not-authorized. Pin
+        # both halves so `who` / `c` stay a group-member surface.
+        text = read("forever/src/host/chat/TbChatIn.cpp")
+        self.assertIn("facts.authorized = Authorized(bot, sender);", text)
+        body = text[text.index("bool Authorized(Player* bot, Player* sender)"):]
+        body = body[:body.index("\n}\n")]
+        for needle in ("BotMgr::Instance().MasterOf(bot->GetGUID()) == sender->GetGUID()", "cmd::IsCommandedBy(sender, bot)",
+                       "group->IsMember(sender->GetGUID())"):
+            self.assertIn(needle, body)
+        judge = read("forever/src/host/chat/TbChatInPure.h")
+        self.assertRegex(judge, r"if \(!facts\.authorized\)\s*\{\s*verdict\.code = Code::NotAuthorized;")
+
     def test_r5_mutations_turn_it_red(self):
         base = (self.gen, self.strategy, self.context, self.build_list)
         mutations = [

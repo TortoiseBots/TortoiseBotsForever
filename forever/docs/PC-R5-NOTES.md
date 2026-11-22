@@ -44,6 +44,15 @@ Left out of the round: `ll` and `ss` (`LootStrategyAction.cpp`, `SkipSpellsListA
 Residual: the trade-skill link in a `who <skill>` reply carries the character's database counter where Turtle carried the 64-bit guid;
 the live check reads one back on the client.
 
+## Review (Codex adversarial)
+
+* Codex [medium]: `who`, `c`, `items`, `inventory`, `inv` are Tactical on the legacy gate, which lets in anyone `LevelFor` admits, and that
+  admits outsiders for a random bot, so a stranger could read a bot's class/spec/gear or inventory. Refuted for this module, not changed:
+  a line reaches the legacy gate only after the host's own rule (`TbChatIn.cpp` `Authorized`: the bot's master, its commander, or a real
+  member of the bot's group); a stranger's whisper is dropped as `not-authorized` before the legacy code runs (the S1-R2 live check
+  already saw `chatlast=not-authorized`). The new test `test_tactical_words_reach_only_the_bots_own_group` pins both halves. The live row
+  adds a stranger's `who` and `c`: no answer.
+
 ## Tests and gates
 
 See the PR body for the gate lines.
