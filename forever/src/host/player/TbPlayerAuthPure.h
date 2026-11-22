@@ -42,7 +42,9 @@ inline Tier TierOf(std::string_view verb)
     return Tier::Owner;
 }
 
-// The caller and the bot, as the host reads them (D-2: ownership is the game account, never a Battle.net account or a guid guess).
+// The caller and the bot, as the host reads them. Ownership is the Battle.net account (D-1 amendment, 2026-11-22):
+// the bot character's game account is mapped with Battlenet::AccountMgr::GetIdByGameAccount and compared with the
+// requester's, so two game accounts of one Battle.net account own the same bots. A guid is never a guess at ownership.
 struct Caller
 {
     bool gm = false;
@@ -79,7 +81,7 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
         return Verdict::InRun;                   // every caller, GMs included (`.tb run pause` is the GM's way)
     if (caller.gm)
         return Verdict::Allowed;
-    // D-2: the bot's own game account. Account 0 is "unknown", never a match between two characters without one.
+    // The bot's own Battle.net account. Account 0 is "unknown", never a match between two characters without one.
     if (caller.account != 0 && bot.account != 0 && caller.account == bot.account)
         return Verdict::Allowed;
     if (tier == Tier::Tactical)
@@ -128,8 +130,9 @@ inline bool ClaimsCommand(std::string_view text, std::string_view& rest)
     return true;
 }
 
-// D-3/D-7: an owned login may skip the one-bot-per-account rule only for the owner's own account and only under the cap; a GM
-// may log any character in. `code` is the reply word on refusal ("" when allowed).
+// D-3/D-7: an owned login may skip the one-bot-per-account rule only for a character on the owner's Battle.net account and
+// only under the cap; a GM may log any character in. Both accounts are Battle.net ids. `code` is the reply word on
+// refusal ("" when allowed).
 inline bool MayLoginOwned(std::uint32_t callerAccount, std::uint32_t characterAccount, bool callerGm, std::uint32_t ownedOnline,
                           std::uint32_t maxBots, std::string& code)
 {

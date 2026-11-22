@@ -13,12 +13,12 @@ static int g_checks = 0, g_fail = 0;
 
 namespace
 {
-// A real player on account 42, guid 100.
+// A real player on Battle.net account 42, guid 100.
 constexpr p::Caller Owner{false, 42, 100};
 constexpr p::Caller Stranger{false, 43, 200};
 constexpr p::Caller GameMaster{true, 43, 300};
 
-// An owned alt of account 42, following guid 100: the caller's own bot.
+// An owned alt on an account of Battle.net account 42, following guid 100: the caller's own bot.
 p::BotFacts OwnerBot()
 {
     p::BotFacts bot;
@@ -28,7 +28,7 @@ p::BotFacts OwnerBot()
     return bot;
 }
 
-// A bot of another account, masterless and in nobody's group.
+// A bot of another Battle.net account, masterless and in nobody's group.
 p::BotFacts OtherBot()
 {
     p::BotFacts bot;
@@ -40,32 +40,32 @@ p::BotFacts OtherBot()
 
 int main()
 {
-    // THE FAILING CASE: the owner (the bot's own game account) may order its alt, and follow is a tactical verb.
+    // THE FAILING CASE: the owner (the bot's own Battle.net account) may order its alt, and follow is a tactical verb.
     {
         CHECK(p::TierOf("follow") == p::Tier::Tactical);
         CHECK(p::Decide(Owner, OwnerBot(), p::Tier::Tactical) == p::Verdict::Allowed);
-        // The same account without any master binding still owns the bot (D-2).
+        // The same Battle.net account without any master binding still owns the bot (D-2).
         p::BotFacts unbound = OwnerBot();
         unbound.master = 0;
         CHECK(p::Decide(Owner, unbound, p::Tier::Tactical) == p::Verdict::Allowed);
         CHECK(p::Decide(Owner, unbound, p::Tier::Owner) == p::Verdict::Allowed);
     }
 
-    // A stranger's follow of another account's bot is refused, and the refusal code is the stable word.
+    // A stranger's follow of another Battle.net account's bot is refused, and the refusal code is the stable word.
     {
         p::Verdict const v = p::Decide(Stranger, OtherBot(), p::Tier::Tactical);
         CHECK(v == p::Verdict::NotYours);
         CHECK(std::string_view(p::CodeOf(v)) == "not-yours");
     }
 
-    // A master that is not on the bot's account may use the tactical verbs, never the owner verbs (logout).
+    // A master that is not on the bot's Battle.net account may use the tactical verbs, never the owner verbs (logout).
     {
         p::BotFacts bot = OtherBot();
         bot.master = 200;                 // the stranger is the bot's master
         CHECK(p::Decide(Stranger, bot, p::Tier::Tactical) == p::Verdict::Allowed);
         CHECK(p::TierOf("logout") == p::Tier::Owner);
         CHECK(p::Decide(Stranger, bot, p::Tier::Owner) == p::Verdict::NotYours);
-        bot.account = 43;                 // on the stranger's account it is his bot again
+        bot.account = 43;                 // on the stranger's Battle.net account it is his bot again
         CHECK(p::Decide(Stranger, bot, p::Tier::Owner) == p::Verdict::Allowed);
     }
 
@@ -92,6 +92,18 @@ int main()
         bot.commandedByCaller = true;
         CHECK(p::Decide(Stranger, bot, p::Tier::Tactical) == p::Verdict::Allowed);
         CHECK(p::Decide(Stranger, bot, p::Tier::Owner) == p::Verdict::NotYours);
+    }
+
+    // Two game accounts of one Battle.net account own the same bots: the rule sees Battle.net ids, so its owner branch
+    // covers the alt the requester logs in on his second game account (D-1 amendment, 2026-11-22).
+    {
+        p::Caller secondGameAccount{false, 7, 101};        // another character of Battle.net account 7
+        p::BotFacts alt = OtherBot();
+        alt.account = 7;
+        alt.master = 0;
+        CHECK(p::Decide(secondGameAccount, alt, p::Tier::Owner) == p::Verdict::Allowed);
+        p::Caller otherBnet{false, 8, 102};
+        CHECK(p::Decide(otherBnet, alt, p::Tier::Owner) == p::Verdict::NotYours);
     }
 
     // The GM may use every verb on every bot.

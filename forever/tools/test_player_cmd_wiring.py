@@ -142,6 +142,22 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("inRun", visible)
         self.assertNotIn("gm", visible)
 
+    def test_ownership_is_the_battlenet_account(self):
+        # D-1 amendment (2026-11-22): a requester owns a bot when the bot character's game account belongs to the
+        # requester's Battle.net account. Both sides go through GetIdByGameAccount; the game account itself is only
+        # the input to that mapping, never the compared value.
+        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        self.assertIn("BnetOf(player->GetSession()->GetAccountId())", dispatch)
+        facts = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot\)\s*\{")
+        self.assertIn("sCharacterCache->GetCharacterAccountIdByGuid(guid)", facts)
+        self.assertIn("BnetOf(sCharacterCache->GetCharacterAccountIdByGuid(guid))", facts)
+        mapping = function_body(self.cpp, r"std::uint32_t BnetOf\(std::uint32_t gameAccountId\)\s*\{")
+        self.assertIn("Battlenet::AccountMgr::GetIdByGameAccount(gameAccountId)", mapping)
+        # The pure rule's account field carries a Battle.net account, then compared for equality.
+        self.assertIn("caller.account == bot.account", self.pure)
+        self.assertIn("battlenet", self.pure.lower())
+        self.assertNotIn("never a battle.net account", self.pure.lower())
+
     def test_facts_come_from_the_core_objects(self):
         body = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot\)\s*\{")
         self.assertIn("BotMgr::Instance().IsBot(guid)", body)

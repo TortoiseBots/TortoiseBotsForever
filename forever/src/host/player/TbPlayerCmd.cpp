@@ -12,6 +12,7 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 
+#include "BattlenetAccountMgr.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Config.h"
@@ -27,6 +28,7 @@
 #include <algorithm>
 #include <cctype>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace TortoiseBots
@@ -39,6 +41,22 @@ namespace
 {
 bool s_commands = true;
 [[maybe_unused]] std::uint32_t s_maxBots = 4;   // TortoiseBots.Player.MaxBots: the owned-login cap of round 2's `add`
+
+// Game account -> Battle.net account, read once per account (a command must not cost a login-DB query per bot in `who all`).
+// A link or unlink is a restart-level event; a config reload clears it.
+std::unordered_map<std::uint32_t, std::uint32_t> s_bnetOfGameAccount;
+
+std::uint32_t BnetOf(std::uint32_t gameAccountId)
+{
+    if (!gameAccountId)
+        return 0;
+    auto const itr = s_bnetOfGameAccount.find(gameAccountId);
+    if (itr != s_bnetOfGameAccount.end())
+        return itr->second;
+    std::uint32_t const bnetAccountId = Battlenet::AccountMgr::GetIdByGameAccount(gameAccountId);
+    s_bnetOfGameAccount.emplace(gameAccountId, bnetAccountId);
+    return bnetAccountId;
+}
 
 std::string Lower(std::string_view word)
 {
@@ -178,8 +196,8 @@ bool HandleWho(Player* player, Caller const& caller, std::string_view tail)
 }
 }
 
-// Fills the pure rule's facts from the live objects: the bot table for the guid and the master, the character cache for the account
-// (D-2), the commander binding, the bot's party and the run gate.
+// Fills the pure rule's facts from the live objects: the bot table for the guid and the master, the character cache's game
+// account mapped to its Battle.net account, the commander binding, the bot's party and the run gate.
 BotFacts FactsOf(Player* requester, Player* bot)
 {
     BotFacts facts;
@@ -187,7 +205,7 @@ BotFacts FactsOf(Player* requester, Player* bot)
         return facts;
     ObjectGuid const guid = bot->GetGUID();
     facts.isBot = BotMgr::Instance().IsBot(guid);
-    facts.account = sCharacterCache->GetCharacterAccountIdByGuid(guid);
+    facts.account = BnetOf(sCharacterCache->GetCharacterAccountIdByGuid(guid));
     facts.master = BotMgr::Instance().MasterOf(guid).GetCounter();
     facts.commandedByCaller = requester && cmd::IsCommandedBy(requester, bot);
     if (Group* group = bot->GetGroup())
@@ -202,6 +220,7 @@ BotFacts FactsOf(Player* requester, Player* bot)
 
 void LoadConfig()
 {
+    s_bnetOfGameAccount.clear();
     s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
     s_maxBots = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4), 0, 4));
 }
@@ -216,7 +235,7 @@ bool Dispatch(Player* player, std::string_view rest)
 
     Caller caller;
     caller.gm = player->GetSession() && player->GetSession()->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
-    caller.account = player->GetSession() ? player->GetSession()->GetAccountId() : 0;
+    caller.account = player->GetSession() ? BnetOf(player->GetSession()->GetAccountId()) : 0;
     caller.guid = player->GetGUID().GetCounter();
 
     std::string const verb = Lower(FirstWord(rest));
