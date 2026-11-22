@@ -171,6 +171,9 @@ public:
         TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B: the scheduler's target, window, session and offline times
         TortoiseBots::bg::LoadConfig();        // BG1: the battleground keys (off by default)
         TortoiseBots::questspells::LoadConfig();   // the class-quest spell switch, on by default
+        // A reload that turns the switch on builds the index at once (the stores are loaded by then); one that turns it off drops it.
+        if (reload)
+            TortoiseBots::questspells::BuildIndex();
         // A reload gives a failed engine config load (a missing aiplayerbot.conf, now present) another try at once; the first load is
         // made by OnWorldInitialized, when the stores the engine reads are there.
         if (reload && BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
@@ -187,8 +190,9 @@ public:
     // character DB (no core reload reads them) and the engine config through OnConfigLoad above.
     void OnAfterReload(std::string_view command) override
     {
-        // The class-quest spell index reads the quest store and the spells their rewards teach, so both reloads rebuild it.
-        if (TortoiseBots::questspells::Enabled() && (command == "reload all" || command.find("quest") != std::string_view::npos))
+        // The class-quest spell index holds Quest pointers into the store a quest reload replaces, so both reloads rebuild it, and a
+        // disabled switch drops it (BuildIndex resets the index then): no stale pointer survives for a later re-enable to read.
+        if (command == "reload all" || command.find("quest") != std::string_view::npos)
             TortoiseBots::questspells::BuildIndex();
 #ifdef TORTOISEBOTS_SLICE1
         // The quest starter/ender tables feed the bots' quest eligibility sets. A reload while the module is off still drops
