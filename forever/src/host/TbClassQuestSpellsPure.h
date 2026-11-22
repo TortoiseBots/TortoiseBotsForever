@@ -1,5 +1,5 @@
-// #189: the class spells a real player gets from its class quests, as a reviewed allow-list. Core-free, so a unit test proves the
-// policy (forever/tools/test_class_quest_spells.cpp) and the host half (TbClassQuestSpells.cpp) only reads the world.
+// The class spells a real player gets from its class quests, as a reviewed allow-list. Core-free, so a unit test proves the policy
+// (forever/tools/test_class_quest_spells.cpp) and the host half (TbClassQuestSpells.cpp) only reads the world.
 //
 // The table never teaches anything else, and nothing in it is taught without a class-masked, non-repeatable quest of the running
 // world DB that teaches the spell (the host builds the index from sObjectMgr->GetQuestTemplates()).
@@ -31,7 +31,7 @@ struct AllowedSpell
     RaceRule race;
 };
 
-// Section 3 of CLASS-QUEST-SPELLS-SPEC.md: read from the pinned core's quest tables and reviewed by hand.
+// Read from the pinned core's quest tables and reviewed by hand: nothing else is ever taught.
 inline constexpr AllowedSpell kAllowed[] =
 {
     { 1, 71, "Defensive Stance", 8121, 10, RaceRule::ClassWide },
@@ -108,8 +108,8 @@ struct QuestRaw
     std::vector<uint32_t> srcLearns;
 };
 
-// D3: the allow-listed spells this quest teaches its class. What a quest shows it gives (its display spells) counts too, and so
-// does the spell cast on accept; only ids in the allow-list for the class are kept.
+// The allow-listed spells this quest teaches its class. What a quest shows it gives (its display spells) counts too, and so does
+// the spell cast on accept; only ids in the allow-list for the class are kept.
 inline std::vector<uint32_t> CollectTaught(QuestRaw const& q, uint8_t classId)
 {
     std::vector<uint32_t> taught;
@@ -171,7 +171,7 @@ struct Decision
     Verdict verdict = Verdict::NoQuest;
 };
 
-// D4/D5: what to do with one row for one bot.
+// What to do with one row for one bot: the race rule, then the quest's own gate, then what the bot already knows.
 inline Decision Decide(AllowedSpell const& row, uint8_t botLevel, std::vector<Candidate> const& cands, bool known, bool fits)
 {
     Decision d;

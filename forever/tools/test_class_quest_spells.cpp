@@ -1,6 +1,6 @@
-// #189: the core-free half of the class-quest spells (forever/src/host/TbClassQuestSpellsPure.h).
+// The core-free half of the class-quest spells (forever/src/host/TbClassQuestSpellsPure.h).
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_class_quest_spells.cpp -o /tmp/test_class_quest_spells && /tmp/test_class_quest_spells
-// The fixtures are QuestRaw literals copied from the pinned core's quest data (CLASS-QUEST-SPELLS-SPEC.md section 3).
+// The fixtures are QuestRaw literals copied from the pinned core's quest data.
 #include "forever/src/host/TbClassQuestSpellsPure.h"
 
 #include <cstdio>
@@ -280,7 +280,7 @@ static void TestCase10()
     }
     for (uint8_t classId : { 1, 2, 3, 4, 5, 7, 9, 11 })
         CHECK(kCase10, !Q::RowsForClass(static_cast<uint8_t>(classId)).empty());
-    CHECK(kCase10, Q::RowsForClass(8).empty());   // D11: the mage has no row
+    CHECK(kCase10, Q::RowsForClass(8).empty());   // the mage has no row
     CHECK(kCase10, Q::VerdictName(Q::Verdict::Teach) == std::string("teach"));
     CHECK(kCase10, Q::VerdictName(Q::Verdict::NoRaceQuest) == std::string("no-race-quest"));
 }
