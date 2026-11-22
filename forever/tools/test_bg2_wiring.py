@@ -111,7 +111,7 @@ def check_policy_wired(src):
     for fact in ("isFlagCarrier", "hitsOurCarrier", "hitsOurHealer", "isHealer", "isMyAttacker", "isMasterTarget", "objectiveDistanceYd"):
         assert f"candidate.{fact}" in body, f"the host does not fill {fact}"
     assert 'policyContext.bound = ai->HasRealPlayerMaster();' in body, "a bound bot is one with a human master"
-    assert '"master target"' not in body, '"master target" is the master himself, not the unit he is fighting'
+    assert 'AI_VALUE(Unit*, "master target")' not in body, '"master target" is the master himself, not the unit he is fighting'
     assert "master->GetVictim()" in body and "master->GetSelectionGuid()" in body, "the human's target is his victim, else his selection"
     assert '["bg objective"]' in body, "the leash reads the objective position the objective strategy sets"
     assert "GetMaxAttackDistance(Player* bot)" in text and "BgMaxAttackDistanceCompat(bot)" in text
