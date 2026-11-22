@@ -52,7 +52,7 @@ Spec: `~/TortoiseBots-audit/PLAYER-COMMANDS-SPEC.md` (TBF #129 + #132), round R3
 | `python3 forever/tools/test_player_cmd_wiring.py` | 32 tests OK |
 | `PLAYER_CMD_MUTATE=1 python3 forever/tools/test_player_cmd_wiring.py` (build VM) | 8/8 mutations caught |
 | `test_player_auth.cpp` (g++ -std=c++17 -Wall -Wextra, build VM) | 96 checks, 0 failed |
-| `tbf-premerge ~/wt-tbf-pcmd3 6` (Turtle build + module ON/OFF + no-direct-queries) | see the PR |
+| no-direct-queries test, Turtle build, module SLICE1 ON and OFF (slot 6) on the stack itself | PASS (`tbf-premerge` on top of tbf/main stops at a merge conflict in `TbOrders.cpp`, the R2 file; R3 does not touch it) |
 
 The two named failing cases were written first and failed on the R2 source:
 `test_summon_uses_shared_teleport` (FAIL: `'h4::TeleportBotNextTo(' not found`) and `test_cooldown_stamped_only_on_start`
