@@ -830,7 +830,7 @@ OrderAnswer DoReviveParty(Party const& ctx, ResolvedParty const& party, std::str
     {
         if (bot->IsAlive())
         {
-            if (bot != party.lead)
+            if (bot != party.lead || !ctx.commander.IsEmpty())     // a player-led run's tank follows the player like the rest
             {
                 if (h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
                     return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
@@ -846,7 +846,7 @@ OrderAnswer DoReviveParty(Party const& ctx, ResolvedParty const& party, std::str
         }
         batch.Add(bot, "release", true, false);
         // After its release the revived bot follows the lead again (the follow runs in the same tick, after the release).
-        if (bot != party.lead && h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander)
+        if ((bot != party.lead || !ctx.commander.IsEmpty()) && h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander)
             batch.Add(bot, "follow", false, false);
     }
     if (!dead)
@@ -894,7 +894,7 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         case od::Verb::Stay:
             return DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string("stay"); });
         case od::Verb::Follow:
-            return DoPartyWide(ctx, party, order, nowMs, [&](Player* bot) { return std::string((ctx.fromRun && bot == party.lead) ? "stay" : "follow"); });
+            return DoPartyWide(ctx, party, order, nowMs, [&](Player* bot) { return std::string((ctx.fromRun && bot == party.lead && ctx.commander.IsEmpty()) ? "stay" : "follow"); });
         case od::Verb::Hold:
             return DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string("hold"); });
         case od::Verb::ReviveParty:
@@ -936,6 +936,14 @@ OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gath
     party.leader = rec.leader;
     party.owner = rec.leader;
     party.commander = rec.commander;     // empty for a bot-led run: the members are bound to the lead bot
+    if (IsPlayerLed(rec))
+    {
+        // A player-led run orders only the roster it accepted at the start (`bound` plus the tank), never every bot the group holds now: a bot that joined later, or was
+        // rebound to another commander, is not this player's to order (TickRun drops it from the roster). The tank itself in the list keeps it non-empty (ReadParty skips the lead).
+        party.members.push_back(rec.leader);
+        for (auto const& entry : rec.bound)
+            party.members.push_back(entry.first);
+    }
     party.runRec = &rec;
     party.fromRun = true;
     party.persistentIcons = false;

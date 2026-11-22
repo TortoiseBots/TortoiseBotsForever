@@ -612,6 +612,28 @@ void NotePlayerOrders(RunRec& rec)
     }
 }
 
+// A player-led run orders only the roster it accepted at the start. A bot that left the party, or that somebody else commands now, drops out of the roster and is
+// never ordered again (the Turtle rule: a later joiner is a party member the run never orders). Each drop is one `roster` event.
+void SyncPlayerLedRoster(RunRec& rec, Group* group, uint32 nowMs)
+{
+    std::vector<std::pair<ObjectGuid, char const*>> dropped;
+    for (auto const& entry : rec.bound)
+    {
+        if (!group->IsMember(entry.first))
+            dropped.emplace_back(entry.first, "left the party");
+        else if (h3::CommanderGuid(entry.first) != rec.commander)
+            dropped.emplace_back(entry.first, "is commanded by somebody else now");
+    }
+    for (auto const& [guid, why] : dropped)
+    {
+        Player* bot = InWorld(guid);
+        std::string const name = bot ? std::string(bot->GetName()) : h3::GuidText(guid);
+        rec.bound.erase(guid);
+        rec.orderSeen.erase(guid);
+        Note(rec, nowMs, "roster", -1, name + " " + why + ": the run no longer orders it");
+    }
+}
+
 void NoteStepEnd(RunRec& rec, uint32 nowMs, size_t stepIndex);     // S9 (C9), defined with the other step-event helpers below
 
 // ---- events and counters from what a tick saw ----
@@ -907,6 +929,15 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
     if (group && !playerLed)            // a player-led run binds nothing: the bots keep the player as their commander
         SyncBinding(rec, group, lead);
+    if (group && playerLed)
+    {
+        if (h3::CommanderGuid(rec.leader) != rec.commander)
+        {
+            EndEarly(rec, nowMs, DungeonRun::RunStopNote("the tank bot is no longer commanded by you"));
+            return;
+        }
+        SyncPlayerLedRoster(rec, group, nowMs);
+    }
 
     // A real player in the group pauses a system run until the group is bots only again (T: L6; the binding stands meanwhile). A player-led run has one by design.
     bool realPlayer = false;

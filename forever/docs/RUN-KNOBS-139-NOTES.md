@@ -81,6 +81,9 @@ plan's map), `bags`, `loot-method`. "Owned" means the bot's host master or its c
 * `SyncBinding` would bind every member to the tank (`TbRun.cpp:907`, `BindMember`): skipped for a player-led run, as is the real-player pause (`:912`) and `OutsideOrder`'s pause (`:970`, replaced by `PlayerLed::NotePlayerOrder`);
 * the executor requires followers bound to the lead bot (`TbRunOrders.cpp:127`, `expectedCommander`): the new `Party::commander` is the player for a player-led run, so `follow` and `revive party` line up with the bots' real commander;
 * the tank is not held from following (`HoldRunLead`, `TbOrders.cpp:894`, is not called): it follows the player like the other bots, and pulls on the run's orders;
+* the run orders only the roster it accepted at the start: the executor's party is the tank plus `bound` (`Issue`, `TbRunOrders.cpp`, `party.members`), never every bot the group holds now;
+  every second `SyncPlayerLedRoster` drops a bot that left the party or is commanded by somebody else (one `roster` event each), and the run ends when its tank is rebound ("the tank bot is no longer commanded by you");
+* `follow` (the player is back) and `revive party` go to the tank too in a player-led run (a bot-led run's lead gets `stay` there, `TbRunOrders.cpp` `DoPartyWide`/`DoReviveParty`): the player, not the tank, walks;
 * the party-wide reads (`PartyGuids`: the tank and `bound`) list the owned bots, so a stop, a pause and the combat read cover them; `ReleaseMember` leaves their binding alone because their commander is not the tank (`TbRun.cpp` `ReleaseMember`);
 * a group's run is found by the group leader or, for a player-led run, by its commander (`RunOfGroupLeader`, `TbRun.cpp:275`): the hooks the bot engine asks (`BotInRunningRun`, ...) answer for a player-led party too.
 
@@ -94,10 +97,20 @@ ladder's `summon <bot>` is refused `unsupported` by the executor and the run's n
 * `g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_run_playerled.cpp -o /tmp/test_run_playerled && /tmp/test_run_playerled` - 143 checks: the `lead=` word, every start refusal, and the scripted headless
   check: a GM walks a seven-step plan from its entrance, the run pulls pack one, two, three and then the first boss each only when he stands near it and still, in plan order, never orders a walk,
   and never touches the pack after the boss; the default (state off) still walks the plan itself; the GM away is `stay`, back is `follow`.
+* `python3 forever/tools/test_run_playerled_wiring.py` - 14 source pins for the glue no standalone test can run: a bot-led run is untouched (`StartRun`, `SyncBinding`, the real-player pause), the player-led tick (group leader,
+  roster, tank rebound, key off, pick before the facts, the player-led `Tick`), the executor (roster only, followers lined up with the player, the tank follows), the end sends `follow`, the three keys are read by the glue.
 * the policy's own tests stay in `tools/test_player_led_policy.cpp` (`tools/verify_all.sh`).
 
 Mutations the tests catch (run by hand, 2026-11-22): a not-read key that a built file starts to read; a `read` row whose line moved; the `lead=` word taken from the leader or plan position; `DecideStart` skipping the owned-bot
 refusal or the commander rule; `Pick` never picking a step (the boss is never reached); `Dropped` letting a walk through; a bot-led tick routed through the player-led policy.
+
+## Review decisions (Codex adversarial, 2026-11-22)
+
+* **"Enabled by default": not changed.** The opt-in is the explicit word `lead=player` on the start (owner decision 2026-11-22: "an explicit option ... default stays D1"): with no word no run is ever player-led, whatever
+  the key says. `AiPlayerbot.DungeonRunPlayerLed` is only the server owner's kill switch and keeps the Turtle default 1: the same shared `PlayerbotAIConfig.cpp` sets it for the Turtle build, and a TBF-only default would
+  break the AGENTS.md rule that the code fallback equals the shipped template. Set it to 0 to refuse the word everywhere.
+* **Orders to a bot that joined or was rebound after the start** (real): fixed, the roster above.
+* **The recovery `follow` made the tank stay** (real): fixed, the tank follows in a player-led run.
 
 ## Live check
 
