@@ -382,13 +382,13 @@ class Wiring(unittest.TestCase):
         # `stats` whisper (that needs an engine tick and answers on another channel).
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         stats = function_body(cmd, self.STATS)
-        for needle in ('"stats "', "GetLevel()", "ClassName(", "GetHealthPct()", "GetPowerPct(POWER_MANA)", "GetMoney()",
-                       "GetZoneId()", "sAreaTableStore", "IsAlive()"):
+        for needle in ('"TortoiseBots: stats "', "GetLevel()", "ClassName(", "GetHealthPct()", "GetPowerPct(POWER_MANA)",
+                       "GetMoney()", "GetZoneId()", "sAreaTableStore", "IsAlive()"):
             self.assertIn(needle, stats)
         self.assertNotIn("QueueOrder", stats)
         self.assertNotIn("stats chat", stats)
         # Level, class, health %, mana %, money in g/s/c, zone id and name, alive/dead, movement strategy (D-9).
-        for token in ('"% hp"', '"% mana"', '"g "', '"s "', '"c "', '"zone "', '"alive"', '"dead"'):
+        for token in ('"% hp"', '"% mana"', '"g "', '"s "', '"c"', '"zone "', '"alive"', '"dead"'):
             self.assertIn(token, stats)
         self.assertIn("MoveWord(", stats)
         self.assertIn("Decide(caller, facts, Tier::Tactical)", stats)

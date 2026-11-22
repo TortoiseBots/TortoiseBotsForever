@@ -32,17 +32,21 @@ Spec: `~/TortoiseBots-audit/PLAYER-COMMANDS-SPEC.md` (TBF #129 + #132), round R3
   list. `conf/tortoisebots.conf.dist`: the `AiPlayerbot.OwnedBotSummonCooldown` paragraph (where the key lives, its default
   and cap, that the other `OwnedBotSummon*` keys are not read).
 
-## Files changed
+## Files changed (lines added / removed against the R2 tip, `git diff --numstat`)
 
-* `forever/src/host/TbH4.h` — `class Player;`, `class Rec;` forward declaration, `TeleportBotNextTo` declaration.
-* `forever/src/host/TbH4.cpp` — the function moved out of the anonymous namespace and renamed; `.tb tele` form 1 calls it.
-* `forever/src/host/player/TbPlayerAuthPure.h` — `EncDecode`.
-* `forever/src/host/player/TbPlayerCmd.cpp` — `HandleSummon`, `HandleStats`, `SummonStamps`/`SummonStampOf`,
+* `forever/src/host/TbH4.h` +6/-1 — `class Player;`, `class Rec;` forward declaration, `TeleportBotNextTo` declaration.
+* `forever/src/host/TbH4.cpp` +4/-6 — the function moved out of the anonymous namespace and renamed; `.tb tele` form 1 calls it.
+* `forever/src/host/player/TbPlayerAuthPure.h` +36 — `EncDecode`.
+* `forever/src/host/player/TbPlayerCmd.cpp` +157 — `HandleSummon`, `HandleStats`, `SummonStamps`/`SummonStampOf`,
   `TeleportRefusal`, the `s_summonCooldown` key, two help rows, two `Dispatch` routes, `host/TbH4.h`, `Timer.h`,
   `SharedDefines.h`, `<cmath>` includes.
-* `forever/tools/test_player_cmd_wiring.py` — the R3 wiring tests (the two named failing cases first).
-* `forever/tools/test_player_auth.cpp` — `case: encoded_text_decodes`.
-* `forever/conf/tortoisebots.conf.dist`, `forever/docs/TB-COMMANDS.md` — as above.
+* `forever/tools/test_player_cmd_wiring.py` +88/-2 — the R3 wiring tests (the two named failing cases first).
+* `forever/tools/test_player_auth.cpp` +13 — `case: encoded_text_decodes`.
+* `forever/conf/tortoisebots.conf.dist` +12, `forever/docs/TB-COMMANDS.md` +20/-4 — as above.
+* `forever/docs/PC-R3-NOTES.md` +65 — this file.
+
+The branch also carries one no-op-to-R3 merge of `tbf/main` (main had moved since R2): the only conflict was the order verb table
+in `forever/src/host/TbOrders.cpp`, resolved by keeping both this branch's `flee` and main's `tame`.
 
 ## Tests and gates
 
