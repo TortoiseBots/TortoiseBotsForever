@@ -1,0 +1,85 @@
+# BG2: the fight in a battleground (round BG2)
+
+`BATTLEGROUNDS-SPEC.md` round BG2 (D9, the "port the PvP kit" row). It sits on BG1 (queue, join, leave, death; `TortoiseBots.Bg.Enable`,
+default 0) and changes nothing for a bot outside a battleground. Nothing in it needs a core change: every call is a public member the core
+itself uses. The class kits (`SliceAiFactory.cpp`, Sagiroth's) are not changed: BG2 adds its strategies after them.
+
+## What a bot does in a battleground now
+
+Before BG2 a bot inside a WSG or AB match had the class kit and nothing PvP: no `pvp` strategy, so no enemy player was ever a target
+(`AttackersValue` drops a player unless the bot holds `pvp`), the engine's `enemy player target` values were not registered, the sight
+distance for an enemy player was a 10 yd stub, a free pool bot kept its `grind` strategy (it looked for mobs to grind inside the match), and
+`PlayerbotAI` reset the bot's strategies on every tick because the non-combat engine had no `battleground` strategy.
+
+Now, for a bot with `InBattleground()`:
+
+- **Combat engine:** the class kit, then `pvp` ("duel" never), and the open-world escapes off: `flee`, `cast time`, `threat`; a free bot also
+  drops `follow`. A bound bot (a human master) keeps its escort movement.
+- **Non-combat engine:** the class kit, then `pvp` and `battleground`; a free bot also drops `grind` and `follow`. An idle bot standing next
+  to an enemy player now starts the fight (the `enemy player near` trigger is wired into both engines).
+- **Who it hits** (`ai/playerbot/policy/bg/BgTargetPolicy.h`, spec D9, in this order, nearer enemy on a tie): a bound bot's human's target
+  within 40 yd, the enemy flag carrier within 40 yd, an enemy hitting our flag carrier or one of our healers within 40 yd, an enemy healer
+  within 30 yd, the enemy with the least health within 30 yd, whoever is attacking the bot at any range. The leash: when the bot has an
+  objective (the `bg objective` position, which BG3 sets), an enemy more than 40 yd from it is not chased, except the carrier and an enemy
+  already hitting the bot. A bound bot has no leash.
+- **Sight:** 60 yd outside a battleground (unchanged), 40 yd inside one.
+- **Flag carrier:** read from the carrier aura on the player (23333 on an Alliance carrier, 23335 on a Horde one), never from the map
+  script's state (D2). `enemy flag carrier` and `team flag carrier` values walk `Battleground::GetPlayers()`.
+
+## Parts
+
+| Part | Where |
+|---|---|
+| Target order, pure and tested | `ai/playerbot/policy/bg/BgTargetPolicy.h` (ranges in `BgLimits.h`, aura ids in `BgIds.h`) |
+| The pair | `forever/src/compat/TbCompat_BG.h` (ForeverCore) and `ai/cmangos-compat-bg.h` (Turtle, the old expressions), found through `ai/playerbot/TbCompatBg.h` |
+| Legacy files now in the slice (`forever/SLICE-W4.txt`) | `EnemyPlayerValue.cpp`, `PvpValues.cpp`, `PvpTriggers.cpp`, `AttackEnemyPlayersStrategy.cpp`, `BattlegroundStrategy.cpp` |
+| Registered keys | `BG2_KEYS` in `slice_gen_context.py`: strategies `pvp`, `battleground`; action `attack enemy player`; trigger `enemy player near`; values `enemy player target(s)`, `has enemy player targets`, `enemy flag carrier`, `team flag carrier` |
+| The kit | `ApplyBattlegroundCombatKit` and `ApplyBattlegroundNonCombatKit` in `forever/src/slice/SliceAiFactory.cpp`, run from a scope guard that is the first statement of each kit function, so the early `return` of a class switch (a tank spec) still gets them |
+| Stubs | `GetMaxAttackDistance` stub removed (the real one is compiled); `WorldPvpSeekChecks::FindAssistTarget` stubbed (open-world PvP seeking stays out) |
+
+What the legacy files lost to the pair, with the Turtle behaviour kept on the Turtle side: the cmangos `BattleGroundWS` reads (picker guids,
+flag state) in `PvpValues.cpp` and `PvpTriggers.cpp`; the `m_duel` read (now the existing `DuelOpponentGuidCompat`); the Alterac Valley
+sight rule; the battlemaster values (`BgMastersValue`, `BgMasterValue`, `RpgBgTypeValue`), compiled only where `TB_BG_BATTLEMASTER_PATH` is 1
+(Turtle). `BgInviteActiveTrigger` lost a loop that did nothing (it returned false either way). The target policy is switched on by
+`kBgTargetPolicyCompat` (true on ForeverCore, false on Turtle, where the bot keeps its old pick).
+
+Not ported, on purpose: `BattleGroundTactics.cpp` (cmangos battleground internals, hand paths), the battlemaster queue actions (BG1 queues
+through the core), the objective play and the `warsong`/`arathi`/`alterac` strategies (BG3, BG4). `BattlegroundStrategy.cpp` is compiled and its
+`battleground` strategy is registered, but its triggers are not: the strategy is inert until BG3 registers the objective keys, and exists now
+because `PlayerbotAI::UpdateAIGroupMaster` resets the strategies of a bot inside a match on every tick while the non-combat engine lacks it.
+
+## Tests
+
+Run on the build VM (nothing runs on the laptop); `FOREVER_CORE=<a core checkout at the pin>` for the core-text pin.
+
+```
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_target_policy.cpp       # 26 checks: the spec's three cases and every rule edge
+python3 -m unittest forever.tools.test_bg2_wiring                                   # 13 pins
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 14 mutations, each must fail its pin
+python3 -m unittest forever.tools.test_bg1_wiring                                   # BG1's pins (its pin 10 now lives in test_bg2_wiring)
+python3 forever/tools/slice_gen_context.py --check                                  # clean
+```
+
+The policy cases that fail before the code exists: the carrier at 35 yd over a 10 % HP enemy at 10 yd, the leash at 41 yd, the bound bot's
+human's target (the header did not exist). The wiring pins fail on the tree before BG2 because the five files are not in the list, the pair does
+not exist and the kit has no battleground part.
+
+## Gates
+
+See the PR. Slot gates: `slice_registry_check.py`, the census of `forever/SLICE-W4.txt` (the list the build reads; it now holds the five files),
+the module with `SLICE1=ON` and `OFF`, the full `worldserver` link, `tbf-premerge`.
+
+## Live check (queued, not run in this round)
+
+WSG match, 10v10 with pool bots and one human at level 19 (`LIVE-QUEUE.md`): the two sides fight at the flag rooms and mid-field, a free bot
+does not wander off to grind, a killed bot releases and is back on the next wave (BG1) and fights again, nothing in the log repeats
+"reset strategies" for a bot in the match, and `.tb state` of a bound bot shows it taking its human's target. Open: the human's own queue and
+bound bots (a human who groups bots) are BG1's; AB nodes and flag objectives are BG3/BG4, so bots only fight what they meet.
+
+## Risks
+
+- The `battleground` strategy has no triggers yet: a bot inside a match only moves when it meets an enemy (or on the order of a human).
+  Fights happen where the bots already stand until BG3 gives them an objective.
+- The `pvp` trigger fires for every class: a healer in a match also attacks an enemy in reach when no heal is due (relevance 55, below the
+  heals).
+- The leash is only as good as the objective position; until BG3 sets `bg objective` the leash is off.

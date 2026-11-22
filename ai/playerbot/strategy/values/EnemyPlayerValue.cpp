@@ -4,6 +4,10 @@
 #include "EnemyPlayerValue.h"
 #include "WorldPvpSeekChecks.h"
 #include "TargetValue.h"
+#include "PositionValue.h"
+#include "playerbot/TbCompatBg.h"
+#include "playerbot/policy/bg/BgIds.h"
+#include "playerbot/policy/bg/BgTargetPolicy.h"
 
 using namespace ai;
 
@@ -219,6 +223,9 @@ Unit* EnemyPlayerValue::Calculate()
 
     Unit* bestEnemyPlayer = nullptr;
     std::list<ObjectGuid> enemyPlayers = AI_VALUE(std::list<ObjectGuid>, "enemy player targets");
+    if (kBgTargetPolicyCompat && bot->InBattleGround())
+        return PickInBattleground(enemyPlayers);
+
     if (!enemyPlayers.empty())
     {
         const bool isMelee = !ai->IsRanged(bot);
@@ -240,8 +247,8 @@ Unit* EnemyPlayerValue::Calculate()
             if (target)
             {
                 // Prioritize an enemy player if it has a battleground flag
-                if ((bot->GetTeam() == HORDE && target->HasAura(23333)) ||
-                    (bot->GetTeam() == ALLIANCE && target->HasAura(23335)))
+                if ((bot->GetTeam() == HORDE && target->HasAura(TortoiseBots::bg::kWsgCarrierAuraWarsong)) ||
+                    (bot->GetTeam() == ALLIANCE && target->HasAura(TortoiseBots::bg::kWsgCarrierAuraSilverwing)))
                 {
                     bestEnemyPlayer = target;
                     break;
@@ -278,4 +285,76 @@ Unit* EnemyPlayerValue::Calculate()
 float EnemyPlayerValue::GetMaxAttackDistance(Player* bot)
 {
     return MaxEnemyPlayerAttackDistanceCompat(bot);
+}
+
+// An enemy player counts as a healer for the battleground target order when its spec heals or it is casting a heal now (the test
+// "enemy healer target" makes, without that value's interrupt gate: the pick is about who to hit, not what can be kicked).
+static bool IsEnemyHealer(Unit* enemy)
+{
+    if (Player* player = dynamic_cast<Player*>(enemy))
+    {
+        if (PlayerbotAI::IsHeal(player))
+            return true;
+    }
+
+    Spell* spell = enemy->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (spell && PlayerbotAI::IsHealSpell(GetSpellEntryCompat(spell->m_spellInfo)))
+        return true;
+    spell = enemy->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    return spell && PlayerbotAI::IsHealSpell(GetSpellEntryCompat(spell->m_spellInfo));
+}
+
+// The battleground target order (policy/bg/BgTargetPolicy.h): the engine's own list of valid enemy players, ranked by the pure policy.
+// The objective the leash reads is the "bg objective" position, which the objective strategy of the match sets.
+Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPlayers)
+{
+    if (enemyPlayers.empty())
+        return nullptr;
+
+    uint32 const ownCarrierAura = bot->GetTeam() == HORDE ? TortoiseBots::bg::kWsgCarrierAuraSilverwing : TortoiseBots::bg::kWsgCarrierAuraWarsong;
+    uint32 const enemyCarrierAura = bot->GetTeam() == HORDE ? TortoiseBots::bg::kWsgCarrierAuraWarsong : TortoiseBots::bg::kWsgCarrierAuraSilverwing;
+
+    TortoiseBots::bg::BgTargetContext policyContext;
+    policyContext.bound = ai->HasRealPlayerMaster();
+
+    PositionEntry objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
+    policyContext.hasObjective = objective.isSet() && objective.mapId == bot->GetMapId();
+
+    Unit* masterTarget = policyContext.bound ? AI_VALUE(Unit*, "master target") : nullptr;
+
+    std::vector<Unit*> units;
+    std::vector<TortoiseBots::bg::BgTargetCandidate> candidates;
+    for (ObjectGuid const& guid : enemyPlayers)
+    {
+        Unit* enemy = ai->GetUnit(guid);
+        if (!enemy)
+            continue;
+
+        TortoiseBots::bg::BgTargetCandidate candidate;
+        candidate.handle = uint32(units.size());
+        candidate.distanceYd = enemy->GetDistance(bot);
+        if (policyContext.hasObjective)
+            candidate.objectiveDistanceYd = sServerFacade.getDistance2d(enemy, objective.x, objective.y);
+        candidate.healthPct = enemy->GetHealthPercent();
+        candidate.isFlagCarrier = enemy->HasAura(enemyCarrierAura);
+        candidate.isHealer = IsEnemyHealer(enemy);
+        candidate.isMyAttacker = enemy->GetVictim() == bot;
+        candidate.isMasterTarget = masterTarget && masterTarget == enemy;
+        if (Unit* victim = enemy->GetVictim())
+        {
+            if (victim->HasAura(ownCarrierAura))
+                candidate.hitsOurCarrier = true;
+            if (Player* victimPlayer = dynamic_cast<Player*>(victim))
+            {
+                if (victimPlayer->GetTeam() == bot->GetTeam() && PlayerbotAI::IsHeal(victimPlayer))
+                    candidate.hitsOurHealer = true;
+            }
+        }
+
+        units.push_back(enemy);
+        candidates.push_back(candidate);
+    }
+
+    TortoiseBots::bg::BgTargetPick const pick = TortoiseBots::bg::BgPickTarget(candidates, policyContext);
+    return pick.found ? units[pick.handle] : nullptr;
 }

@@ -1,0 +1,301 @@
+"""Wiring pins for round BG2 (BATTLEGROUNDS-SPEC.md D9): the PvP fight kit of a bot inside a battleground.
+
+The engine cannot run without a server, so these pin the wiring in the source; each assertion fails on the tree before BG2.
+
+  1 the five BG2 files are in SLICE-W4.txt (the list the build reads), once each, and exist
+  2 the BG pair: ForeverCore's TbCompat_BG.h and Turtle's cmangos-compat-bg.h define the same helper names, the Turtle side keeps the old
+    behaviour (target policy off, battlemaster path on), and ai/playerbot/TbCompatBg.h finds either
+  3 the legacy files hold no cmangos battleground internals (BattleGroundWS, the picker getters, m_duel): they went into the pair
+  4 EnemyPlayerValue.cpp ranks the enemy players through the pure policy inside a battleground, behind the pair's switch
+  5 the pure policy includes no core header and the target ranges are named constants of BgLimits.h
+  6 the carrier aura ids in BgIds.h are in the pinned core script (skipped when no core checkout can be read)
+  7 the slice registers the PvP keys (BG2_KEYS) and slice_gen_context.py --check is clean
+  8 the battleground kit is added after the class kit by a scope guard in both kit functions, adds "pvp" (and "battleground" to the
+    non-combat engine), never adds "duel", and the class kits are untouched (no removed line in SliceAiFactory.cpp)
+  9 PlayerbotAI's per-tick strategy reset for a bot inside a battleground is answered by the "battleground" strategy of the kit
+ 10 the old stub of GetMaxAttackDistance is gone (the real one is compiled) and the one WorldPvpSeekChecks member the value calls is stubbed
+ 11 no file under the core's src/ is in the diff (needs the base ref; skipped when git cannot answer)
+
+BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
+"""
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_bg1_wiring as bg1  # noqa: E402  (the pinned-core reader and the core-diff check)
+
+FILES = {
+    "enemy": "ai/playerbot/strategy/values/EnemyPlayerValue.cpp",
+    "pvpvalues": "ai/playerbot/strategy/values/PvpValues.cpp",
+    "pvptriggers": "ai/playerbot/strategy/triggers/PvpTriggers.cpp",
+    "pvpstrategy": "ai/playerbot/strategy/generic/AttackEnemyPlayersStrategy.cpp",
+    "bgstrategy": "ai/playerbot/strategy/generic/BattlegroundStrategy.cpp",
+    "enemyh": "ai/playerbot/strategy/values/EnemyPlayerValue.h",
+    "forever_pair": "forever/src/compat/TbCompat_BG.h",
+    "turtle_pair": "ai/cmangos-compat-bg.h",
+    "wrapper": "ai/playerbot/TbCompatBg.h",
+    "policy": "ai/playerbot/policy/bg/BgTargetPolicy.h",
+    "limits": "ai/playerbot/policy/bg/BgLimits.h",
+    "ids": "ai/playerbot/policy/bg/BgIds.h",
+    "factory": "forever/src/slice/SliceAiFactory.cpp",
+    "stubs": "forever/src/slice/SliceLinkStubs.cpp",
+    "gen": "forever/tools/slice_gen_context.py",
+    "context": "forever/src/slice/SliceAiObjectContext.cpp",
+    "w4": "forever/SLICE-W4.txt",
+    "ai": "ai/playerbot/PlayerbotAI.cpp",
+    "cmake": "CMakeLists.txt",
+}
+
+BG2_LIST = (FILES["enemy"], FILES["pvpvalues"], FILES["pvptriggers"], FILES["pvpstrategy"], FILES["bgstrategy"])
+PAIR_NAMES = ("BgMaxAttackDistanceCompat", "BgFlagCarrierCompat", "BgBotCarriesFlagCompat", "BgBotMayQueueCompat",
+              "BgDistanceToCompat", "kBgTargetPolicyCompat", "TB_BG_BATTLEMASTER_PATH")
+
+
+def sources(overrides=None):
+    overrides = overrides or {}
+    out = {}
+    for key, rel in FILES.items():
+        out[key] = overrides.get(key, (ROOT / rel).read_text())
+    return out
+
+
+def check_slice_list(src):
+    lines = [l.strip() for l in src["w4"].splitlines() if l.strip() and not l.startswith("#")]
+    for rel in BG2_LIST:
+        assert lines.count(rel) == 1, f"{rel} must be in SLICE-W4.txt exactly once"
+        assert (ROOT / rel).exists(), f"{rel} does not exist"
+    assert "forever/SLICE-W4.txt" in src["cmake"], "the build must read the list the BG2 files are in"
+
+
+def check_pair(src):
+    forever, turtle, wrapper = src["forever_pair"], src["turtle_pair"], src["wrapper"]
+    for name in PAIR_NAMES:
+        assert name in forever, f"TbCompat_BG.h lacks {name}"
+        assert name in turtle, f"cmangos-compat-bg.h lacks {name}"
+    assert "inline constexpr bool kBgTargetPolicyCompat = true;" in forever, "ForeverCore ranks targets through the policy"
+    assert "inline constexpr bool kBgTargetPolicyCompat = false;" in turtle, "the Turtle build keeps its own pick"
+    assert "#define TB_BG_BATTLEMASTER_PATH 0" in forever and "#define TB_BG_BATTLEMASTER_PATH 1" in turtle
+    assert '__has_include("TbCompat_BG.h")' in wrapper and '#include "cmangos-compat-bg.h"' in wrapper
+    assert "BattleGroundWS" in turtle and "BattleGroundWS" not in forever, "the cmangos battleground class stays on its side of the pair"
+    assert "kWsgCarrierAuraWarsong" in forever and "GetBgMap()->GetPlayer" in turtle
+
+
+def check_legacy_files_clean(src):
+    for key in ("enemy", "pvptriggers"):
+        # three old triggers sit in `#ifdef MANGOS` blocks, which no build of this tree defines: they are not compiled on either core
+        text = re.sub(r"#ifdef MANGOS.*?#endif", "", src[key], flags=re.S)
+        for forbidden in ("BattleGroundWS", "FlagPickerGuid", "m_duel", "GetFlagState"):
+            assert forbidden not in text, f"{FILES[key]} still reads {forbidden} (it belongs to the Turtle side of the pair)"
+    values = src["pvpvalues"]
+    assert "BattleGroundWS" not in values and "FlagPickerGuid" not in values, "FlagCarrierValue reads the pair"
+    assert "BgFlagCarrierCompat(bot, sameTeam, sPlayerbotAIConfig.sightDistance, ignoreRange)" in values
+    # the battlemaster values only exist where the legacy queue path does
+    assert values.count("#if TB_BG_BATTLEMASTER_PATH") == 2 and "#endif // TB_BG_BATTLEMASTER_PATH" in values
+    for key in ("enemy", "pvptriggers", "pvpvalues"):
+        assert '#include "playerbot/TbCompatBg.h"' in src[key], f"{FILES[key]} must include the pair"
+
+
+def check_policy_wired(src):
+    text, header = src["enemy"], src["enemyh"]
+    assert '#include "playerbot/policy/bg/BgTargetPolicy.h"' in text
+    assert "if (kBgTargetPolicyCompat && bot->InBattleGround())" in text and "return PickInBattleground(enemyPlayers);" in text, \
+        "the policy ranks the enemies inside a battleground, behind the pair's switch"
+    assert "Unit* PickInBattleground(" in header
+    body = text[text.index("Unit* EnemyPlayerValue::PickInBattleground("):]
+    assert "TortoiseBots::bg::BgPickTarget(candidates, policyContext)" in body
+    for fact in ("isFlagCarrier", "hitsOurCarrier", "hitsOurHealer", "isHealer", "isMyAttacker", "isMasterTarget", "objectiveDistanceYd"):
+        assert f"candidate.{fact}" in body, f"the host does not fill {fact}"
+    assert 'policyContext.bound = ai->HasRealPlayerMaster();' in body, "a bound bot is one with a human master"
+    assert '["bg objective"]' in body, "the leash reads the objective position the objective strategy sets"
+    assert "GetMaxAttackDistance(Player* bot)" in text and "BgMaxAttackDistanceCompat(bot)" in text
+
+
+def check_policy_pure(src):
+    policy = src["policy"]
+    for line in policy.splitlines():
+        if line.startswith("#include"):
+            assert re.match(r'#include (<[a-z_]+>|"BgLimits\.h")', line), f"the pure policy includes a core header: {line}"
+    limits = src["limits"]
+    for name, value in (("kBgFlagCarrierYd", "40.0f"), ("kBgDefendYd", "40.0f"), ("kBgNearYd", "30.0f"), ("kBgLeashYd", "40.0f")):
+        assert f"inline constexpr float {name} = {value};" in limits, f"{name} must be {value} (spec D9)"
+        assert name in policy, f"the policy does not use {name}"
+
+
+def check_ids(src):
+    ids = src["ids"]
+    wanted = {"kWsgCarrierAuraWarsong": "23333", "kWsgCarrierAuraSilverwing": "23335"}
+    script = None
+    for name, number in wanted.items():
+        match = re.search(rf"{name}\s*=\s*(\d+);", ids)
+        assert match and match.group(1) == number, f"{name} must be {number}"
+        if script is None:
+            script = bg1.core_text("scripts/Battlegrounds/WarsongGulch/battleground_warsong_gulch.cpp")
+        if script is None:
+            raise unittest.SkipTest(f"no core checkout at the pin {bg1.PIN[:9]} (set FOREVER_CORE)")
+        assert re.search(rf"SPELL_(WARSONG|SILVERWING)_FLAG\s*=\s*{number}", script), f"{number} is not a carrier spell at the pin"
+
+
+def check_keys(src):
+    gen, context = src["gen"], src["context"]
+    assert "BG2_KEYS" in gen and "CLASS_EXTRAS_KEYS, BG2_KEYS)" in gen, "the keys must be part of KEYS"
+    for needle in ('creators["pvp"]', 'creators["battleground"]', 'creators["attack enemy player"]', 'creators["enemy player near"]',
+                   'creators["enemy player target"]', 'creators["enemy player targets"]', 'creators["has enemy player targets"]',
+                   'creators["enemy flag carrier"]', 'creators["team flag carrier"]'):
+        assert needle in context, f"{needle} is not registered by the slice"
+
+
+def check_slice_gen_clean():
+    run = subprocess.run(["python3", str(ROOT / "forever/tools/slice_gen_context.py"), "--check"], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def check_kit(src):
+    text = src["factory"]
+    combat = text[text.index("void ApplyBattlegroundCombatKit("):text.index("void ApplyBattlegroundNonCombatKit(")]
+    non_combat = text[text.index("void ApplyBattlegroundNonCombatKit("):text.index("} // namespace\n\nvoid AiFactory::AddDefaultCombatStrategies")]
+    assert 'combatEngine->addStrategy("pvp");' in combat, "the combat kit adds pvp"
+    assert 'addStrategy("duel")' not in combat and 'removeStrategy("duel")' in combat, "duel never belongs in a battleground"
+    assert 'nonCombatEngine->addStrategies("pvp", "battleground", NULL);' in non_combat
+    assert 'removeStrategy("grind")' in non_combat, "a free bot has no grind in a battleground"
+    assert "player->InBattleground()" in combat and "player->InBattleground()" in non_combat
+    assert "AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });" in text
+    assert "AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });" in text
+    # the guard is the first statement of each kit function, so every early return of a class switch still runs it
+    for fn, guard in (("void AiFactory::AddDefaultCombatStrategies(", "ApplyBattlegroundCombatKit"),
+                      ("void AiFactory::AddDefaultNonCombatStrategies(", "ApplyBattlegroundNonCombatKit")):
+        body = text[text.index(fn):]
+        first = body[body.index("{") + 1:].lstrip().splitlines()[0]
+        assert guard in first, f"the scope guard must be the first statement of {fn}"
+
+
+def check_class_kits_untouched():
+    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--numstat", "tbf/main...HEAD", "--", FILES["factory"]],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        raise unittest.SkipTest("git cannot name the base ref")
+    for line in run.stdout.splitlines():
+        added, removed, _ = line.split("\t")
+        assert removed == "0", f"SliceAiFactory.cpp lost {removed} lines: the class kits are Sagiroth's and stay as they are"
+
+
+def check_tick_reset(src):
+    assert 'if (bot->InBattleGround() && !HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))' in src["ai"], \
+        "PlayerbotAI's reset condition changed: re-read the BG kit"
+    assert '"pvp", "battleground"' in src["factory"], "the non-combat kit must carry the strategy the tick reset looks for"
+    assert 'creators["battleground"]' in src["context"], "the strategy the kit adds must be registered"
+
+
+def check_stubs(src):
+    stubs = src["stubs"]
+    assert "EnemyPlayerValue::GetMaxAttackDistance" not in stubs, "the stub would clash with the compiled value"
+    assert "WorldPvpSeekChecks::FindAssistTarget" in stubs, "EnemyPlayerValue.cpp calls FindAssistTarget; nothing else defines it"
+
+
+class Bg2Wiring(unittest.TestCase):
+    def test_files_are_in_the_build_list(self):
+        check_slice_list(sources())
+
+    def test_compat_pair(self):
+        check_pair(sources())
+
+    def test_legacy_files_hold_no_cmangos_battleground(self):
+        check_legacy_files_clean(sources())
+
+    def test_policy_is_wired(self):
+        check_policy_wired(sources())
+
+    def test_policy_is_pure(self):
+        check_policy_pure(sources())
+
+    def test_ids_match_the_pinned_core(self):
+        check_ids(sources())
+
+    def test_keys_are_registered(self):
+        check_keys(sources())
+
+    def test_slice_context_is_generated(self):
+        check_slice_gen_clean()
+
+    def test_kit_is_added_after_the_class_kit(self):
+        check_kit(sources())
+
+    def test_class_kits_untouched(self):
+        check_class_kits_untouched()
+
+    def test_tick_reset_is_answered(self):
+        check_tick_reset(sources())
+
+    def test_stubs(self):
+        check_stubs(sources())
+
+    def test_no_core_file_touched(self):
+        bg1.check_core_untouched()
+
+
+@unittest.skipUnless(os.environ.get("BG_MUTATE") == "1", "mutations are run on purpose: BG_MUTATE=1")
+class Bg2Mutations(unittest.TestCase):
+    """Each check must fail on a broken tree: the mutation is the smallest change that removes the guarantee."""
+
+    def assertFails(self, fn, *args):
+        with self.assertRaises(AssertionError):
+            fn(*args)
+
+    def mutate(self, key, old, new):
+        text = (ROOT / FILES[key]).read_text()
+        assert old in text, f"mutation target missing in {FILES[key]}: {old}"
+        return sources({key: text.replace(old, new)})
+
+    def test_list_mutation(self):
+        self.assertFails(check_slice_list, self.mutate("w4", "ai/playerbot/strategy/values/PvpValues.cpp\n", ""))
+
+    def test_pair_mutation(self):
+        self.assertFails(check_pair, self.mutate("turtle_pair", "inline constexpr bool kBgTargetPolicyCompat = false;",
+                                                  "inline constexpr bool kBgTargetPolicyCompat = true;"))
+
+    def test_legacy_internals_mutation(self):
+        self.assertFails(check_legacy_files_clean, self.mutate("pvptriggers", "return BgBotCarriesFlagCompat(bot);",
+                                                                "return bot->getObjectGuid() == ((BattleGroundWS*)bot->GetBattleGround())->GetAllianceFlagPickerGuid();"))
+
+    def test_battlemaster_guard_mutation(self):
+        self.assertFails(check_legacy_files_clean, self.mutate("pvpvalues", "#if TB_BG_BATTLEMASTER_PATH\n#include", "#include"))
+
+    def test_policy_switch_mutation(self):
+        self.assertFails(check_policy_wired, self.mutate("enemy", "return PickInBattleground(enemyPlayers);", "(void)0;"))
+
+    def test_policy_fact_mutation(self):
+        self.assertFails(check_policy_wired, self.mutate("enemy", "candidate.hitsOurCarrier = true;", ""))
+
+    def test_policy_core_include_mutation(self):
+        self.assertFails(check_policy_pure, self.mutate("policy", '#include <vector>', '#include "Player.h"'))
+
+    def test_policy_range_mutation(self):
+        self.assertFails(check_policy_pure, self.mutate("limits", "kBgNearYd = 30.0f;", "kBgNearYd = 35.0f;"))
+
+    def test_aura_id_mutation(self):
+        self.assertFails(check_ids, self.mutate("ids", "kWsgCarrierAuraWarsong = 23333;", "kWsgCarrierAuraWarsong = 23334;"))
+
+    def test_key_mutation(self):
+        self.assertFails(check_keys, self.mutate("context", 'creators["pvp"]', 'creators["pvp2"]'))
+
+    def test_kit_duel_mutation(self):
+        self.assertFails(check_kit, self.mutate("factory", 'combatEngine->removeStrategy("duel");', 'combatEngine->addStrategy("duel");'))
+
+    def test_kit_guard_mutation(self):
+        self.assertFails(check_kit, self.mutate("factory",
+            "AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });\n    if (!player)\n        return;\n",
+            "if (!player)\n        return;\n    AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });\n"))
+
+    def test_kit_battleground_mutation(self):
+        self.assertFails(check_tick_reset, self.mutate("factory", '"pvp", "battleground"', '"pvp"'))
+
+    def test_stub_mutation(self):
+        self.assertFails(check_stubs, self.mutate("stubs", "Unit* WorldPvpSeekChecks::FindAssistTarget(PlayerbotAI*", "Unit* WorldPvpSeekChecks::Other(PlayerbotAI*"))
+
+
+if __name__ == "__main__":
+    unittest.main()

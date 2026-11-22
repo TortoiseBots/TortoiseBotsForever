@@ -35,6 +35,11 @@ inline constexpr std::int32_t kWsgFlagTakenHorde = 1546;
 inline constexpr std::int32_t kWsgCapturesAlliance = 1581;
 inline constexpr std::int32_t kWsgCapturesHorde = 1582;
 
+// The flag a player carries is an aura on him (battleground_warsong_gulch.cpp:647-648, the carrier spell of the OTHER side's flag): an
+// Alliance player carries the Horde's Warsong flag (23333), a Horde player the Alliance's Silverwing flag (23335).
+inline constexpr std::uint32_t kWsgCarrierAuraWarsong = 23333;
+inline constexpr std::uint32_t kWsgCarrierAuraSilverwing = 23335;
+
 // ---- Arathi Basin, map 529 (battleground_arathi_basin.cpp:706-723) ----
 // Node order is the core's NodeData order: 0 Stables, 1 Blacksmith, 2 Farm, 3 Lumber Mill, 4 Gold Mine.
 inline constexpr std::uint32_t kAbNodeBannerCount = 5;
