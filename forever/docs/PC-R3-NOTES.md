@@ -44,8 +44,6 @@ Spec: `~/TortoiseBots-audit/PLAYER-COMMANDS-SPEC.md` (TBF #129 + #132), round R3
 * `forever/conf/tortoisebots.conf.dist` +12, `forever/docs/TB-COMMANDS.md` +20/-4 — as above.
 * `forever/docs/PC-R3-NOTES.md` +65 — this file.
 
-The branch also carries one no-op-to-R3 merge of `tbf/main` (main had moved since R2): the only conflict was the order verb table
-in `forever/src/host/TbOrders.cpp`, resolved by keeping both this branch's `flee` and main's `tame`.
 
 ## Tests and gates
 

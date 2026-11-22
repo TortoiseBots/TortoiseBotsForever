@@ -29,13 +29,13 @@
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
-#include "Timer.h"
 #include "WorldSession.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbAutogear.h"
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <string>
 #include <unordered_map>
@@ -541,7 +541,10 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     std::uint32_t left = 0;
-    std::uint32_t const nowMs = getMSTime();   // the core's own clock (Timer.h), the one the legacy WorldTimer wraps
+    // A 64-bit monotonic clock: the core's getMSTime() is 32 bits and wraps after 49.7 days, and a stamp taken just before the wrap
+    // would read as "just stamped" until a restart. steady_clock never wraps and never goes back; a restart forgets the stamps anyway.
+    std::uint64_t const nowMs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
     if (SummonCooldownLeft(nowMs, SummonStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
     {
         Refuse(player, "summon", "on-cooldown", "that bot was summoned moments ago; try again in " + std::to_string(left) + " s");

@@ -377,6 +377,18 @@ class Wiring(unittest.TestCase):
         self.assertLess(summon.index("Decide(caller, facts, Tier::Owner)"), summon.index("SummonCooldownLeft("))
         self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec)", summon)   # no revive for players
 
+    def test_summon_clock_is_64_bit_monotonic(self):
+        # Review R3: getMSTime() is a 32-bit millisecond count that wraps after 49.7 days of uptime. A stamp taken just before the
+        # wrap reads as "the clock went backwards", which the pure rule treats as just stamped: that bot could not be summoned again
+        # until a restart. The handler's clock is a 64-bit monotonic one that never wraps and never goes back.
+        cmd = read(PLAYER / "TbPlayerCmd.cpp")
+        code = strip_comments(cmd)
+        self.assertNotIn("getMSTime", code)
+        summon = function_body(cmd, self.SUMMON)
+        self.assertIn("steady_clock", summon)
+        self.assertIn("std::uint64_t const nowMs", summon)
+        self.assertIn("#include <chrono>", cmd)
+
     def test_stats_is_host_built(self):
         # D-9: one line built from the Player objects on the world thread, in the command's own channel; not the engine's
         # `stats` whisper (that needs an engine tick and answers on another channel).
