@@ -168,6 +168,17 @@ class Wiring(unittest.TestCase):
         self.assertIn("BotMgr::Instance().IsBot(leader)", body)
         self.assertIn("run::BotInRunningRun(bot)", body)
 
+    def test_required_cases_are_named(self):
+        # The spec's R1 case list, each name on the block that checks it (the unit test runs them all).
+        for case in (
+            "owner_same_account_follow_allowed", "stranger_follow_refused_not_yours", "master_logout_refused",
+            "leader_real_player_follow_allowed", "leader_bot_not_counted", "gm_any_verb_allowed", "zero_account_never_owner",
+            "in_run_refused_even_for_gm", "unknown_verb_is_owner_tier", "claims_bot_not_botany", "claims_case_insensitive",
+            "may_login_owned_cap", "may_login_owned_other_account_refused", "may_login_owned_gm_any_account",
+            "cooldown_left_and_gm_exempt",
+        ):
+            self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
+
     def test_the_pure_rule_is_core_free(self):
         for line in self.pure.splitlines():
             if line.strip().startswith("#include"):

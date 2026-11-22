@@ -41,6 +41,7 @@ p::BotFacts OtherBot()
 int main()
 {
     // THE FAILING CASE: the owner (the bot's own Battle.net account) may order its alt, and follow is a tactical verb.
+    // case: owner_same_account_follow_allowed
     {
         CHECK(p::TierOf("follow") == p::Tier::Tactical);
         CHECK(p::Decide(Owner, OwnerBot(), p::Tier::Tactical) == p::Verdict::Allowed);
@@ -52,6 +53,7 @@ int main()
     }
 
     // A stranger's follow of another Battle.net account's bot is refused, and the refusal code is the stable word.
+    // case: stranger_follow_refused_not_yours
     {
         p::Verdict const v = p::Decide(Stranger, OtherBot(), p::Tier::Tactical);
         CHECK(v == p::Verdict::NotYours);
@@ -59,6 +61,7 @@ int main()
     }
 
     // A master that is not on the bot's Battle.net account may use the tactical verbs, never the owner verbs (logout).
+    // case: master_logout_refused
     {
         p::BotFacts bot = OtherBot();
         bot.master = 200;                 // the stranger is the bot's master
@@ -70,6 +73,7 @@ int main()
     }
 
     // The real player leading the bot's group may use the tactical verbs.
+    // case: leader_real_player_follow_allowed
     {
         p::BotFacts bot = OtherBot();
         bot.groupLeader = 200;
@@ -79,6 +83,7 @@ int main()
     }
 
     // A bot leading the group is not a real player: the caller gets nothing from the coincidence.
+    // case: leader_bot_not_counted
     {
         p::BotFacts bot = OtherBot();
         bot.groupLeader = 200;
@@ -87,6 +92,7 @@ int main()
     }
 
     // A commander (cmd::IsCommandedBy) gets the tactical verbs only.
+    // case: commander_tactical_only
     {
         p::BotFacts bot = OtherBot();
         bot.commandedByCaller = true;
@@ -94,6 +100,7 @@ int main()
         CHECK(p::Decide(Stranger, bot, p::Tier::Owner) == p::Verdict::NotYours);
     }
 
+    // case: owner_bnet_across_game_accounts
     // Two game accounts of one Battle.net account own the same bots: the rule sees Battle.net ids, so its owner branch
     // covers the alt the requester logs in on his second game account (D-1 amendment, 2026-11-22).
     {
@@ -107,6 +114,7 @@ int main()
     }
 
     // The GM may use every verb on every bot.
+    // case: gm_any_verb_allowed
     {
         CHECK(p::Decide(GameMaster, OtherBot(), p::Tier::Owner) == p::Verdict::Allowed);
         CHECK(p::Decide(GameMaster, OtherBot(), p::Tier::Tactical) == p::Verdict::Allowed);
@@ -115,6 +123,7 @@ int main()
     }
 
     // Account 0 (a character without an account in the cache) never makes anyone an owner, on either side.
+    // case: zero_account_never_owner
     {
         p::Caller zeroCaller{false, 0, 100};
         p::BotFacts zeroBot = OtherBot();
@@ -129,6 +138,7 @@ int main()
     }
 
     // A bot in a running dungeon run refuses every order, GMs included (they use `.tb run pause`).
+    // case: in_run_refused_even_for_gm
     {
         p::BotFacts bot = OwnerBot();
         bot.inRun = true;
@@ -141,6 +151,7 @@ int main()
     }
 
     // Unknown verbs are owner tier (fail closed); help needs no bot, and the tactical/owner words are pinned.
+    // case: unknown_verb_is_owner_tier
     {
         CHECK(p::TierOf("dance") == p::Tier::Owner);
         CHECK(p::TierOf("") == p::Tier::None);
@@ -158,6 +169,7 @@ int main()
     }
 
     // `.bot` claims the word `bot`, never a prefix of another word.
+    // case: claims_bot_not_botany
     {
         std::string_view rest;
         CHECK(!p::ClaimsCommand("botany", rest));
@@ -175,6 +187,7 @@ int main()
     }
 
     // The case-insensitive claim, spelled out.
+    // case: claims_case_insensitive
     {
         std::string_view rest;
         CHECK(p::ClaimsCommand("BoT help", rest));
@@ -185,6 +198,9 @@ int main()
     }
 
     // D-3/D-7: an owned login is the owner's account only (unless a GM), and the cap holds.
+    // case: may_login_owned_cap
+    // case: may_login_owned_other_account_refused
+    // case: may_login_owned_gm_any_account
     {
         std::string code;
         CHECK(p::MayLoginOwned(42, 42, false, 0, 4, code));
@@ -204,6 +220,7 @@ int main()
     }
 
     // D-8: the summon cooldown, stamped only by a teleport that started, and GMs are exempt.
+    // case: cooldown_left_and_gm_exempt
     {
         std::uint32_t left = 0;
         CHECK(!p::SummonCooldownLeft(1000, 0, 300, false, left));   // never summoned: not on cooldown
