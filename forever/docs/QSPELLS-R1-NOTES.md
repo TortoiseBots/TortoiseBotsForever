@@ -12,7 +12,7 @@ Ticket: bots learn the class spells real players get from class quests (Summon I
 | `forever/src/TbScripts.cpp` | +17 | the config load, the world-start build, the quest reload, the login sync and a new `OnLevelChanged` |
 | `forever/conf/tortoisebots.conf.dist` | +11 | `TortoiseBots.ClassQuestSpells = 1` with its comment block |
 | `forever/tools/test_class_quest_spells.cpp` | 315 | the ten policy cases |
-| `forever/tools/test_class_quest_spells_wiring.py` | 179 | the eight wiring pins, `--mutate` |
+| `forever/tools/test_class_quest_spells_wiring.py` | 189 | the nine wiring pins, `--mutate` |
 
 Learning is `Player::LearnSpell(id, false)` only: no cast, no `LearnQuestRewardedSpells`, no quest status rows, and
 `TbBotMgr.cpp`, `AutoLearnSpellAction.*`, `TrainerAction.*` and `forever/SLICE*.txt` are untouched. No core file changed.
@@ -80,8 +80,8 @@ rows were not re-read there; a live world whose data differs supplies its own ga
 `FOREVER_CORE=~/forever-build/src-4 python3 forever/tools/test_class_quest_spells_wiring.py` on the build VM:
 
 ```
-........
-Ran 8 tests in 0.040s
+.........
+Ran 9 tests in 0.045s
 
 OK
 ```
@@ -91,18 +91,29 @@ OK
 ```
 mutation login_sync: caught
 mutation level_sync: caught
+mutation config_load: caught
 mutation world_init_builds: caught
 mutation reload_rebuilds: caught
 mutation conf_key: caught
 mutation learn_only: caught
 mutation off_build_has_it: caught
 mutation core_pins: caught
-8/8 mutations caught
+9/9 mutations caught
 ```
 
 ## Gates
 
-(pending)
+On the build VM, slot 4 (core `d3358c21dc`), through the slot lock:
+
+| Gate | Result |
+|---|---|
+| module, `-DTORTOISEBOTS_SLICE1=ON` | `CMAKE_RC=0` `MAKE_RC=0` |
+| module, slice OFF | `CMAKE_RC=0` `MAKE_RC=0` |
+| full `worldserver` link, slice ON | `CMAKE_RC=0` `MAKE_RC=0` (`[2/2] Linking CXX executable bin/Release/bin/worldserver`) |
+| pure test | 10 cases PASS, 350 checks |
+| wiring test | 9 tests, OK |
+| wiring `--mutate` | 9/9 mutations caught |
+| `tbf-premerge` | pending |
 
 ## Left for the live queue (spec section 6)
 
