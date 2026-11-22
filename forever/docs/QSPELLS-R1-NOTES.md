@@ -113,7 +113,7 @@ On the build VM, slot 4 (core `d3358c21dc`), through the slot lock:
 | pure test | 10 cases PASS, 350 checks |
 | wiring test | 9 tests, OK |
 | wiring `--mutate` | 9/9 mutations caught |
-| `tbf-premerge` | pending |
+| `tbf-premerge` | stopped on the lead's waiver of the Turtle compile gate; it did not reach its slice1-ON/OFF steps |
 
 ## Left for the live queue (spec section 6)
 
