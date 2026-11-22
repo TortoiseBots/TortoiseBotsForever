@@ -1,0 +1,55 @@
+# Player commands, round R5: chat grammar B (small legacy action files)
+
+Spec: `~/TortoiseBots-audit/PLAYER-COMMANDS-SPEC.md` (TBF #129 + #132), round R5 of section 6. Branch `feat/player-commands-r5`,
+stacked on `feat/player-commands-r4` (draft PR #204), which is stacked on R2 (PR #197). No pin move, no ForeverCore core change.
+
+## What the round adds
+
+Six chat words (ten trigger keys) whose action needs one small legacy file each, now compiled into the module and registered:
+
+| Word (trigger keys) | Action key | Legacy file | Whisper tier (legacy gate, unchanged, D-5) |
+|---|---|---|---|
+| `who` | `who` | `WhoAction.cpp` | tactical (any group member the gate lets in) |
+| `c`, `items`, `inventory`, `inv` | `item count` | `TellItemCountAction.cpp` | tactical |
+| `ue` | `unequip` | `UnequipAction.cpp` | owner or GM |
+| `quests` | `quests` | `ListQuestsActions.cpp` | owner or GM (unlisted word: the gate's fail-closed default) |
+| `leave` | `leave` | `LeaveGroupAction.cpp` | owner or GM |
+| `rep`, `reputation` | `reputation` | `TellReputationAction.cpp` | owner or GM (unlisted word: fail-closed default) |
+
+* `PC_CHAT_B_KEYS` in `forever/tools/slice_gen_context.py`, joined into `KEYS`; `SliceAiObjectContext.cpp` regenerated.
+* The six sources are on `forever/SLICE-W4.txt` (the list the module build reads).
+* One hand-written strategy change: an `inventory` TriggerNode next to `inv` in `ChatCommandHandlerStrategy.cpp`. `inventory` was a
+  registered trigger key that no node watched (the same dead-word trap as R4's `use`), so the word did nothing; the wiring test fails
+  for it.
+* Permission tiers are the whisper gate's (`PlayerbotAI::AuthTierForCommand`, D-5, not edited): a led bot answers `who` and `c` to any
+  group member the gate admits; `ue`, `leave`, `quests`, `rep` are the owner's (the gate's `IsBotOwnerOrGm`) or a GM's. `.bot` is not
+  involved (the chat words go through the bot's own whisper path). A new wiring test pins both lists against the gate source.
+
+## Compat (the files differ by a few lines from the Turtle originals)
+
+New helper pair `forever/src/compat/TbCompat_PC5.h` (F) and `ai/cmangos-compat-pc5.h` (T), reached through
+`ai/playerbot/TbCompatPC5.h`; the legacy action files call the helpers instead of the Turtle engine:
+
+* `AutoStoreItemCompat` (unequip): the typed `AutoStoreBagItem` packet on F, the legacy packet on T.
+* `BotLeaveGroupCompat` (leave): the typed `LeaveGroup` packet on F (the core's handler refuses a battleground and a bot without a
+  group), the disband packet on T.
+* `SkillMaxOfCompat`, `GuidLinkNumberCompat` (who), `ReputationRankSpanCompat` (rep: F has no public rank table; the eight rank
+  sizes are the same, the ladder starts at `Reputation_Bottom`).
+* Existing helpers reused: `UnitInMapCompat`, `FactionOfTemplateCompat`, `FactionEntryOfCompat`, `FactionNameCompat`,
+  `AreaNameCompat`. `rep` also gained two null checks the original lacked (no faction template / entry: answer nothing).
+* No file exceeded the ~80-line compat budget; none was dropped.
+
+Left out of the round: `ll` and `ss` (`LootStrategyAction.cpp`, `SkipSpellsListAction.cpp`), not in the words assigned to this round.
+
+Residual: the trade-skill link in a `who <skill>` reply carries the character's database counter where Turtle carried the 64-bit guid;
+the live check reads one back on the client.
+
+## Tests and gates
+
+See the PR body for the gate lines.
+
+## Live
+
+Queued on forever-test2 (`LIVE-QUEUE.md`, spec A-10): the owner whispers `who`, `c`, `quests`, `rep` (with a selected mob), `ue <slot item>`,
+`who <skill>`; a non-owner group member whispers `who` and `c` (answered) and `ue`, `leave`, `quests` (refused with "Only this bot's owner
+(or a GameMaster) may do that."); the owner whispers `leave` and the bot leaves the party.
