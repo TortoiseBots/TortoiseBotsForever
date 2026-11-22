@@ -541,8 +541,8 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     std::uint32_t left = 0;
-    std::uint64_t const nowMs = WorldTimer::getMSTime();
-    if (SummonCooldownLeft(nowMs, SummonStampOf(bot->GetGUID().GetRawValue()), s_summonCooldown, caller.gm, left))
+    std::uint32_t const nowMs = getMSTime();   // the core's own clock (Timer.h), the one the legacy WorldTimer wraps
+    if (SummonCooldownLeft(nowMs, SummonStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
     {
         Refuse(player, "summon", "on-cooldown", "that bot was summoned moments ago; try again in " + std::to_string(left) + " s");
         return true;
@@ -556,7 +556,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", refusal.c_str(), text);
         return true;
     }
-    SummonStamps()[bot->GetGUID().GetRawValue()] = nowMs;   // D-8: stamped only by a teleport that started
+    SummonStamps()[bot->GetGUID().GetCounter()] = nowMs;   // D-8: stamped only by a teleport that started
     Say(player, "TortoiseBots: summon " + bot->GetName() + ": ok started; it arrives next to you");
     return true;
 }

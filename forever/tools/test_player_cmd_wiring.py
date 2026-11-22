@@ -364,7 +364,7 @@ class Wiring(unittest.TestCase):
         self.assertLess(refused, stamp)                                     # the refusal branch comes first ...
         self.assertIn("Refuse(", summon[refused:stamp])
         self.assertNotIn("SummonStamps()[", summon[refused:stamp])           # ... and stamps nothing
-        self.assertIn("GetRawValue()", summon)                              # keyed on the bot's guid
+        self.assertIn("GetCounter()", summon)                                # keyed on the bot's guid, the file's own accessor
 
     def test_summon_owner_tier_master_rule_and_flight_refusal(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
