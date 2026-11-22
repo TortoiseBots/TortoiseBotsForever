@@ -50,6 +50,11 @@ def check_level_sync(s):
     assert 'TortoiseBots::questspells::Sync(player, "level");' in body
 
 
+def check_config_load(s):
+    body = member_body(s["scripts"], "void OnConfigLoad(bool reload) override")
+    assert "TortoiseBots::questspells::LoadConfig();" in body
+
+
 def check_world_init_builds(s):
     body = member_body(s["scripts"], "void OnWorldInitialized() override")
     assert "TortoiseBots::questspells::BuildIndex();" in body
@@ -110,6 +115,7 @@ MUTATIONS = {
     "reload_rebuilds": ("scripts", "        if (TortoiseBots::questspells::Enabled() && (command ==",
                         "#ifdef TORTOISEBOTS_SLICE1\n        if (TortoiseBots::questspells::Enabled() && (command =="),
     "conf_key": ("conf", "TortoiseBots.ClassQuestSpells = 1", "TortoiseBots.ClassQuestSpells = 0"),
+    "config_load": ("scripts", "        TortoiseBots::questspells::LoadConfig();", ""),
     "learn_only": ("host", "bot->LearnSpell(row->spellId, false);", "bot->CastSpell(bot, row->spellId, true);"),
     "off_build_has_it": ("cmake", "host/TbHost[^/]*", "host/TbHost[^/]*|host/TbClassQuestSpells"),
     "core_pins": ("scriptmgr", "virtual void OnLevelChanged(Player* player, uint8 oldLevel);",
@@ -119,6 +125,7 @@ MUTATIONS = {
 CHECKS = {
     "login_sync": check_login_sync,
     "level_sync": check_level_sync,
+    "config_load": check_config_load,
     "world_init_builds": check_world_init_builds,
     "reload_rebuilds": check_reload_rebuilds,
     "conf_key": check_conf_key,
@@ -134,6 +141,9 @@ class ClassQuestSpellsWiring(unittest.TestCase):
 
     def test_level_sync(self):
         check_level_sync(sources())
+
+    def test_config_load(self):
+        check_config_load(sources())
 
     def test_world_init_builds(self):
         check_world_init_builds(sources())
