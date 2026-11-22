@@ -1,0 +1,58 @@
+name: forever-tools-tests
+
+# Daily, and on a pull request that touches forever/tools/**: the Python tests of the ForeverCore module tools
+# (forever/tools/test_*.py). verify.yml runs only tools/test_*.py; these are the ones under forever/tools. Each file runs
+# the way its docstring says (python3 -m unittest forever/tools/<file>.py from the repo root); a file that fails is run
+# once more before it counts as failed (two of them use a fake ssh and flock and are timing sensitive on a loaded box).
+# One job, about 1 minute; no secrets.
+on:
+  schedule:
+    - cron: "11 5 * * *"
+  pull_request:
+    paths:
+      - "forever/tools/**"
+      - ".github/workflows/tools-tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: forever-tools-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tools-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install rsync (the fake-ssh census tests call it)
+        run: |
+          command -v rsync >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends rsync; }
+
+      - name: python3 -m unittest forever/tools/test_*.py
+        run: |
+          set -uo pipefail
+          failed=()
+          n=0
+          for f in forever/tools/test_*.py; do
+            n=$((n + 1))
+            if python3 -m unittest "$f" >"$RUNNER_TEMP/out.txt" 2>&1; then continue; fi
+            if python3 -m unittest "$f" >"$RUNNER_TEMP/out2.txt" 2>&1; then
+              echo "::warning::$f failed once and passed on the rerun"
+              continue
+            fi
+            echo "::group::FAILED $f"
+            tail -40 "$RUNNER_TEMP/out2.txt"
+            echo "::endgroup::"
+            failed+=("$f")
+          done
+          echo "$n test files, ${#failed[@]} failed"
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf 'failed: %s\n' "${failed[@]}"
+            exit 1
+          fi
