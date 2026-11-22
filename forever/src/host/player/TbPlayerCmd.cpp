@@ -1,6 +1,7 @@
 // The `.bot` entry: PlayerScript::OnCommand claims the word `bot` before the core's lookup and RBAC check (D-1), Dispatch reads the
-// caller and answers. Round 1 serves `help` and `who`; the pure rule (tiers, ownership, login cap, cooldown) is TbPlayerAuthPure.h
-// and is tested standalone by forever/tools/test_player_auth.cpp.
+// caller and answers. Rounds R1-R3 serve `help`, `who` (+ `roster`, `list`), `add`, `logout` (+ `remove`), `follow`, `stay`, `attack`,
+// `flee`, `summon` and `stats`; the pure rule (tiers, ownership, login cap, summon cooldown, the encoded-text decode) is
+// TbPlayerAuthPure.h and is tested standalone by forever/tools/test_player_auth.cpp.
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbUpkeep.h"

@@ -10,11 +10,10 @@ Spec: `~/TortoiseBots-audit/PLAYER-COMMANDS-SPEC.md` (TBF #129 + #132), round R3
   <character>` calls it unchanged. `.bot summon` calls the same function, so the map, instance (owning-group), combat, death,
   teleporting and entry rules exist once (D-8: "no second copy").
 * **`.bot summon <bot>`** (`host/player/TbPlayerCmd.cpp`, `HandleSummon`) — Owner tier (`Decide`), then, in this order:
-  `not-master` (the caller must be the bot's master; a GM need not be — the bot would walk back to its master), `in-flight`
-  (the caller is being teleported or rides a taxi: `IsBeingTeleported()` / `IsInFlight()`), `on-cooldown`
-  (`SummonCooldownLeft`), then the shared teleport with `revive = false`. The shared refusal is read back out of the reply
-  record and its code and message pass through unchanged (`in-combat`, `dead`, `teleporting`, `already-on-map`,
-  `not-in-group`, `teleport-refused`, entry codes, ...).
+  `not-master` (the caller must be the bot's master; a GM need not be — the bot would walk back to its master), `teleporting`
+  (the caller is being teleported) or `in-flight` (the caller rides a taxi), `on-cooldown` (`SummonCooldownLeft`), then the
+  shared teleport with `revive = false`. The shared refusal is read back out of the reply record and its code and message pass
+  through unchanged (`in-combat`, `dead`, `already-on-map`, `not-in-group`, `teleport-refused`, entry codes, ...).
 * **The cooldown** (D-8, D-13) — one stamp per bot guid in an in-memory map, written **only** when `TeleportBotNextTo`
   started; a refused summon stamps nothing. `AiPlayerbot.OwnedBotSummonCooldown` is the legacy key, read at config load
   through `sConfigMgr` with the legacy read's own default (300 s) and cap (3600 s); 0 = no wait; GMs are exempt (the pure
