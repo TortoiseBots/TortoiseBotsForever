@@ -187,10 +187,6 @@ inline void PollItemPush(Player* bot, tbs9::BotLootMemo& memo, TriggerType& trig
     }
 }
 
-// The won-roll poll lives in TbRollWon.cpp (it needs the complete Player); it raises its event through this.
-template <class TriggerType>
-inline void RaiseWonEventCompat(TriggerType& trigger, WorldPacket& event) { trigger.ExternalEvent(event, nullptr); }
-
 template <class TriggerType>
 inline void PollPacketEventCompat(Player* bot, std::string const& name, TriggerType& trigger)
 {
@@ -208,7 +204,7 @@ inline void PollPacketEventCompat(Player* bot, std::string const& name, TriggerT
     }
     if (name == "loot roll won")
     {
-        ::TortoiseBots::rollwon::PollRollWon(bot, [&](WorldPacket& event) { RaiseWonEventCompat(trigger, event); });
+        ::TortoiseBots::rollwon::PollRollWon(bot, [&](WorldPacket& event) { trigger.ExternalEvent(event, nullptr); });
         return;
     }
     if (name != "loot start roll" && name != "loot response")
