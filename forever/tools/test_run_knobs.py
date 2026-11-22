@@ -3,7 +3,8 @@
 a "read" row names real lines of TBF-built files that name the config member, a not-read / hard-coded / ported-other row has no reader
 in any TBF-built file (so a port that forgets the table fails here), and the shipped conf.dist carries the table's status.
 
-    python3 forever/tools/test_run_knobs.py
+    python3 forever/tools/test_run_knobs.py          # check
+    python3 forever/tools/test_run_knobs.py --fix    # move the file:line of every "read" / "ported-now" row to the line that names the member now
 """
 import glob, os, re, subprocess, sys
 
@@ -12,6 +13,33 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 os.chdir(ROOT)
 STATUSES = {"read", "ported-now", "ported-other", "hard-coded", "not-read"}
 failures = []
+FIX = "--fix" in sys.argv
+
+# The statements a hard-coded / ported-other row makes about the run glue, as code that must still be there (a line number would drift).
+CODE_CHECKS = {
+    "DungeonRunRaid": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
+    "DungeonRunRaidBossRules": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
+    "DungeonRunRaidHealerGuard": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
+    "DungeonRunGuardLeavesAssignedTank": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
+    "DungeonRunGuardClockHittable": ("forever/src/host/run/TbRun.cpp", 'refuse("group-raid"'),
+    "DungeonRunRezHold": ("forever/src/host/run/TbRunFacts.cpp", "f.rezHold = true;"),
+    "DungeonRunWalkBackRescue": ("forever/src/host/run/TbRunFactsPure.h", "f.walkBackRescue = false;"),
+    "DungeonRunDryWalk": ("forever/src/host/run/TbRunFactsPure.h", "f.dryWalk = false;"),
+    "DungeonRunBotKeysForPlayers": ("forever/src/host/run/TbRunFactsPure.h", "f.botKeysForPlayers = false;"),
+    "DungeonRunFactJudgeCharmedLead": ("forever/src/host/run/TbRunFacts.cpp", "if (lead->IsAlive() && !lead->IsCharmed())"),
+    "DungeonRunLootFfa": ("forever/src/host/run/TbRunFactsPure.h", "f.lootFfaOn = false;"),
+}
+CODE_CHECKS_EXTRA = {
+    "DungeonRunLootFfa": [("forever/src/host/run/TbRun.cpp", 'refuse("loot-method"'), ("forever/src/host/run/TbRun.cpp", 'PauseWith(rec, "loot-method");')],
+}
+# The not-read rows that say "ApplyConfig forces it off": the flag is forced off in the pure half.
+FORCED_OFF = {
+    "DungeonRunPullStand": "f.pullStand = false;", "DungeonRunStandClearance": "f.standClearance = false;", "DungeonRunStandPullPreCc": "f.standPullPreCc = false;",
+    "DungeonRunStandDiscipline": "f.standDiscipline = false;", "DungeonRunAggroEstimate": "f.joinerCeiling = 0;", "DungeonRunAggroCeiling": "f.joinerCeiling = 0;",
+    "DungeonRunAggroWalkRing": "f.aggroWalkRing = false;", "DungeonRunStragglerPull": "f.stragglerPull = false;", "DungeonRunRespawnNest": "f.respawnNest = false;",
+    "DungeonRunTotemFocus": "f.totemFocus = false;", "DungeonRunPackFocusSparesTacticUnits": "f.packFocusSparesTacticUnits = false;",
+    "DungeonRunAutoCcRisky": "f.autoCcRisky = false;",
+}
 
 
 def fail(msg):
@@ -70,6 +98,14 @@ def has_member(path, member):
     return any(rx.search(l) for l in read_lines(path))
 
 
+fixes = {}
+
+
+def check_code(k, path, snippet):
+    if not any(snippet in l for l in read_lines(path)):
+        fail("%s: %s no longer holds `%s`, the row's statement is stale" % (k, path, snippet))
+
+
 def main():
     keys = source_keys()
     rows = load_table()
@@ -101,7 +137,11 @@ def main():
                     fail("%s: %s is not a TBF-built file" % (k, path))
                 lines = read_lines(path)
                 if line > len(lines) or not re.search(r"\b" + member + r"\b", lines[line - 1]):
-                    fail("%s: %s does not name %s" % (k, cite, member))
+                    near = [n for n, l in enumerate(lines, 1) if re.search(r"\b" + member + r"\b", l)]
+                    if FIX and near:
+                        fixes[(k, cite)] = "%s:%d" % (path, min(near, key=lambda n: abs(n - line)))
+                    else:
+                        fail("%s: %s does not name %s (run with --fix)" % (k, cite, member))
         else:
             for path in sorted(built):
                 if path.endswith("PlayerbotAIConfig.cpp") or path.endswith("PlayerbotAIConfig.h"):
@@ -112,12 +152,27 @@ def main():
             for path, line in re.findall(r"((?:forever|ai|commands|runtime|host)/[\w/.-]+\.(?:cpp|h)):(\d+)", note + " " + where):
                 if not os.path.exists(path) or int(line) > len(read_lines(path)):
                     fail("%s: citation %s:%s does not exist" % (k, path, line))
+            if k in CODE_CHECKS and status in ("hard-coded", "ported-other"):
+                check_code(k, *CODE_CHECKS[k])
+                for extra in CODE_CHECKS_EXTRA.get(k, []):
+                    check_code(k, *extra)
+            elif status in ("hard-coded", "ported-other"):
+                fail("%s: no CODE_CHECKS entry for its %s statement" % (k, status))
+            if k in FORCED_OFF and status == "not-read":
+                check_code(k, "forever/src/host/run/TbRunFactsPure.h", FORCED_OFF[k])
             if status == "not-read":
                 m = re.fullmatch(r"TB reader: (.+):(\d+)", where)
                 if m:
                     lines = read_lines(m.group(1))
                     if not re.search(r"\b" + member + r"\b", lines[int(m.group(2)) - 1]):
                         fail("%s: TB reader citation %s:%s does not name %s" % (k, m.group(1), m.group(2), member))
+    if FIX and fixes:
+        text = open("forever/data/run-knobs-139.tsv", encoding="utf-8").read()
+        for (k, old), new in fixes.items():
+            text = re.sub(r"^(%s\t[^\n]*?)%s" % (re.escape(k), re.escape(old)), lambda m: m.group(1) + new, text, count=1, flags=re.M)
+        open("forever/data/run-knobs-139.tsv", "w", encoding="utf-8", newline="\n").write(text)
+        print("moved %d citation(s): run the test again" % len(fixes))
+        return 0
     gen = subprocess.run([sys.executable, "forever/tools/gen_aiplayerbot_conf.py", "--check"], capture_output=True, text=True)
     if gen.returncode != 0:
         fail("conf.dist is not what gen_aiplayerbot_conf.py writes: " + gen.stdout.strip())

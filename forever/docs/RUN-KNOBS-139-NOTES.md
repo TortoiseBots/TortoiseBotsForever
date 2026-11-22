@@ -17,10 +17,10 @@ TBF build reads the config member: `forever/src/**`, the files of `forever/SLICE
 
 | status | keys | meaning |
 |---|---|---|
-| read | 30 | 11 by the run glue (`TbRunFacts.cpp:149-158`, `TbRun.cpp:866`), 19 by the bot-side files that are compiled (threat, taunt, charm yield, aura targets, ...); for the 19 the run-glue half of the key is not ported, the table says so |
+| read | 30 | 11 by the run glue (`ReadConfig` in `TbRunFacts.cpp`, `TickRun` in `TbRun.cpp`), 19 by the bot-side files that are compiled (threat, taunt, charm yield, aura targets, ...); for the 19 the run-glue half of the key is not ported, the table says so |
 | ported-now | 3 | `DungeonRunPlayerLed`, `DungeonRunPlayerLedPullYd`, `DungeonRunPlayerLedAwayMinutes`: read by Part 2 |
-| ported-other | 1 | `DungeonRunLootFfa`: the detour is never needed, a run starts and goes on only on group loot or need-before-greed (`TbRun.cpp:1261` start, `:1027` every tick) |
-| hard-coded | 10 | raid keys (the run refuses a raid group, `TbRun.cpp:1228`), `RezHold` = 1, `WalkBackRescue`/`DryWalk`/`BotKeysForPlayers` = 0, `FactJudgeCharmedLead` = 1 |
+| ported-other | 1 | `DungeonRunLootFfa`: the detour is never needed, a run starts and goes on only on group loot or need-before-greed (`StartRun` refuses `loot-method`, `TickRun` pauses on it every tick) |
+| hard-coded | 10 | raid keys (the run refuses a raid group, `StartRun` `group-raid`), `RezHold` = 1, `WalkBackRescue`/`DryWalk`/`BotKeysForPlayers` = 0, `FactJudgeCharmedLead` = 1 |
 | not read | 61 | no TBF source reads them; the template line has no effect and says so |
 
 The per-key table is `forever/data/run-knobs-139.tsv` (key, TB default, status, where, note). It is the source of the PR table and of the
@@ -40,10 +40,10 @@ The owner's list: tank post, pull gate, seek, stand, loot rules, boss spread, ca
   249; `seek_aura` / `seek_pull` / `spread` / `pull_gate` / `heal_reserve` / `avoid_cast` Zul'Gurub 309; `burn_mana` / `use_object` / `swap_on_aura` AQ20 509;
   `add_crew` Onyxia 249. **No 5-man map carries a row of any key-gated kind**: the 5-man maps (Deadmines 36, WC 43, Uldaman 70, Zul'Farrak 209, Scholomance 289,
   Stratholme 329, ...) carry `interrupt`, `kill_first` and `behind` rows only, and those kinds have no key. The TBF world schema has the table but ships 0 rows
-  (`forever/sql/README.md`). The TBF run refuses a raid group (`TbRun.cpp:1228`). So these keys cannot change a 5-man run in either codebase.
+  (`forever/sql/README.md`). The TBF run refuses a raid group (`StartRun`, `group-raid`). So these keys cannot change a 5-man run in either codebase.
 * **Stand (pull stand, stand clearance, stand discipline, stand pull pre-cc), the aggro estimate (4 keys), straggler pull, respawn nest, totem focus, pack focus,
   auto cc above/risky (14 keys)**: these are the 5-man keys that do matter, and they are not ported here on purpose. `ApplyConfig` forces them off
-  (`TbRunFactsPure.h:75-93`) because the readers are not ported; each reader is a 100-600 line geometry search in `commands/Commander.cpp` (hostile scans, navmesh and
+  (`TbRunFactsPure.h`) because the readers are not ported; each reader is a 100-600 line geometry search in `commands/Commander.cpp` (hostile scans, navmesh and
   line-of-sight queries; for example `ReadStandPullHold` 11115, the clearance read 10640, the ahead estimate 11265) whose result only a live run can tune. Porting
   them blind would put 14 switches in the template that look live and were never walked. They are the follow-up (one key family per PR, each with a live check),
   listed in the table with their TB reader line.
@@ -76,16 +76,16 @@ then the executor's tank check (`no-engine`, `no-tank`: a warrior tank or a bear
 plan's map), `bags`, `loot-method`. "Owned" means the bot's host master or its commander is the starter. Other real players in the party are allowed (they are never ordered).
 
 **Engine facts used** (all in project files; no ForeverCore change):
-* the bot-led run is keyed by its tank and requires the tank to lead the group (`TbRun.cpp` tick, `group->GetLeaderGUID() != rec.leader`): the player-led tick expects the player
-  as group leader instead (`TbRun.cpp:888-893`);
-* `SyncBinding` would bind every member to the tank (`TbRun.cpp:907`, `BindMember`): skipped for a player-led run, as is the real-player pause (`:912`) and `OutsideOrder`'s pause (`:970`, replaced by `PlayerLed::NotePlayerOrder`);
-* the executor requires followers bound to the lead bot (`TbRunOrders.cpp:127`, `expectedCommander`): the new `Party::commander` is the player for a player-led run, so `follow` and `revive party` line up with the bots' real commander;
-* the tank is not held from following (`HoldRunLead`, `TbOrders.cpp:894`, is not called): it follows the player like the other bots, and pulls on the run's orders;
+* the bot-led run is keyed by its tank and requires the tank to lead the group (`TickRun`, `group->GetLeaderGUID() != rec.leader`): the player-led tick expects the player
+  as group leader instead;
+* `SyncBinding` would bind every member to the tank (`SyncBinding`, `BindMember`): skipped for a player-led run, as is the real-player pause and `OutsideOrder`'s pause (replaced by `PlayerLed::NotePlayerOrder`);
+* the executor requires followers bound to the lead bot (`ReadParty` in `TbRunOrders.cpp`, `expectedCommander`): the new `Party::commander` is the player for a player-led run, so `follow` and `revive party` line up with the bots' real commander;
+* the tank is not held from following (`HoldRunLead`, read in `TbOrders.cpp` `BeforeEngineTick`, is not called): it follows the player like the other bots, and pulls on the run's orders;
 * the run orders only the roster it accepted at the start: the executor's party is the tank plus `bound` (`Issue`, `TbRunOrders.cpp`, `party.members`), never every bot the group holds now;
   every second `SyncPlayerLedRoster` drops a bot that left the party or is commanded by somebody else (one `roster` event each), and the run ends when its tank is rebound ("the tank bot is no longer commanded by you");
 * `follow` (the player is back) and `revive party` go to the tank too in a player-led run (a bot-led run's lead gets `stay` there, `TbRunOrders.cpp` `DoPartyWide`/`DoReviveParty`): the player, not the tank, walks;
 * the party-wide reads (`PartyGuids`: the tank and `bound`) list the owned bots, so a stop, a pause and the combat read cover them; `ReleaseMember` leaves their binding alone because their commander is not the tank (`TbRun.cpp` `ReleaseMember`);
-* a group's run is found by the group leader or, for a player-led run, by its commander (`RunOfGroupLeader`, `TbRun.cpp:275`): the hooks the bot engine asks (`BotInRunningRun`, ...) answer for a player-led party too.
+* a group's run is found by the group leader or, for a player-led run, by its commander (`RunOfGroupLeader`, `TbRun.cpp`): the hooks the bot engine asks (`BotInRunningRun`, ...) answer for a player-led party too.
 
 **Not done / limits.** A bot that joins the party after the start is not part of the run (Turtle: the same). `summon` is still not supported on ForeverCore (decision D3), so the straggler
 ladder's `summon <bot>` is refused `unsupported` by the executor and the run's note says so; the player brings the straggler. The run rows' `from step N` start of
@@ -97,11 +97,11 @@ ladder's `summon <bot>` is refused `unsupported` by the executor and the run's n
 * `g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_run_playerled.cpp -o /tmp/test_run_playerled && /tmp/test_run_playerled` - 143 checks: the `lead=` word, every start refusal, and the scripted headless
   check: a GM walks a seven-step plan from its entrance, the run pulls pack one, two, three and then the first boss each only when he stands near it and still, in plan order, never orders a walk,
   and never touches the pack after the boss; the default (state off) still walks the plan itself; the GM away is `stay`, back is `follow`.
-* `python3 forever/tools/test_run_playerled_wiring.py` - 15 source pins for the glue no standalone test can run: a bot-led run is untouched (`StartRun`, `SyncBinding`, the real-player pause), the player-led tick (group leader,
+* `python3 forever/tools/test_run_playerled_wiring.py` - 16 source pins for the glue no standalone test can run: a bot-led run is untouched (`StartRun`, `SyncBinding`, the real-player pause), the player-led tick (group leader,
   roster, tank rebound, key off, pick before the facts, the player-led `Tick`), the executor (roster only, followers lined up with the player, the tank follows), the end sends `follow`, the three keys are read by the glue.
 * the policy's own tests stay in `tools/test_player_led_policy.cpp` (`tools/verify_all.sh`).
 
-Mutations the tests catch (run by hand, 2026-11-22): a not-read key that a built file starts to read; a `read` row whose line moved; the `lead=` word taken from the leader or plan position; `DecideStart` skipping the owned-bot
+Mutations the tests catch (run by hand, 2026-11-22; the knob test: a built file starting to read a not-read key, a moved `read` citation, a stale code statement; the wiring test: the tank given `stay`, a bind in a player-led run): a not-read key that a built file starts to read; a `read` row whose line moved; the `lead=` word taken from the leader or plan position; `DecideStart` skipping the owned-bot
 refusal or the commander rule; `Pick` never picking a step (the boss is never reached); `Dropped` letting a walk through; a bot-led tick routed through the player-led policy.
 
 ## Review decisions (Codex adversarial, 2026-11-22)
@@ -112,6 +112,7 @@ refusal or the commander rule; `Pick` never picking a step (the boss is never re
 * **Orders to a bot that joined or was rebound after the start** (real): fixed, the roster above. Round 2: a dropped bot's queued run orders and run pull are cancelled before the entry goes
   (`CancelRunWork` cannot reach it afterwards), and `RunOfBot` gives a late joiner or a dropped bot no run policy (kill-first, armed triggers, plan map).
 * **The recovery `follow` made the tank stay** (real): fixed, the tank follows in a player-led run.
+* **Two player-led runs in one party** (real): `StartPlayerLedRun` refuses `already-running` when the player has a live player-led run or any bot of the party (the tank included) is in another live run.
 
 ## Live check
 

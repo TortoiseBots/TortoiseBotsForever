@@ -41,7 +41,7 @@ class BotLedUntouched(unittest.TestCase):
 
     def test_default_start_word_changes_nothing(self):
         self.assertIn("leadWord == playerled::LeadWord::Player ? StartPlayerLedRun(", CMDS)
-        self.assertIn(": StartRun(leader, plan, nowMs)", CMDS)
+        self.assertIn(": StartRun(leader, plan, nowMs, fromStep)", CMDS)
 
 
 class PlayerLedTick(unittest.TestCase):
@@ -67,6 +67,11 @@ class PlayerLedTick(unittest.TestCase):
     def test_pick_before_the_facts_and_player_led_tick(self):
         self.assertLess(self.tick.index("anchor = PlayerLedPick(rec, lead);"), self.tick.index("ReadFacts(rec, nowMs, facts)"))
         self.assertIn("playerLed ? PlayerLed::Tick(run, rec.pl, facts, anchor, dt) : DungeonRun::Tick(run, facts, dt)", self.tick)
+
+    def test_one_live_run_per_party(self):
+        body = func(RUN_CPP, "StartOutcome StartPlayerLedRun(")
+        self.assertIn("IsPlayerLed(*other) && other->commander == commander->GetGUID()", body)
+        self.assertIn("other->leader == bot->GetGUID() || other->bound.count(bot->GetGUID())", body)
 
     def test_the_tank_is_not_held_from_following(self):
         body = func(RUN_CPP, "StartOutcome StartPlayerLedRun(")

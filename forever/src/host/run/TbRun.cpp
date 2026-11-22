@@ -1420,6 +1420,18 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     std::string const name = tank->GetName();
     if (RunRec* old = Find(tank->GetGUID()); old && !Ended(*old))
         return refuse("already-running", name + " already has a run (.tb run status " + name + ")");
+    // One live run per party: a player has one player-led run, and no bot of this party is in another live run (a second tank in the same party would give two
+    // runs competing orders to the same bots).
+    for (RunRec* other : All())
+    {
+        if (Ended(*other))
+            continue;
+        bool busy = IsPlayerLed(*other) && other->commander == commander->GetGUID();
+        for (Player* bot : bots)
+            busy = busy || other->leader == bot->GetGUID() || other->bound.count(bot->GetGUID());
+        if (busy)
+            return refuse("already-running", "the party is in a run already (.tb run status " + other->leaderName + "): .tb run stop " + other->leaderName + " first");
+    }
     if (commander->GetMapId() != plan->map)
         return refuse("wrong-map", std::string(commander->GetName()) + " is not on map " + std::to_string(plan->map) + " (the plan's map)");
     for (Player* bot : bots)
