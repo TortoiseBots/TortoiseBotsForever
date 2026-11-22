@@ -112,3 +112,12 @@ ForeverCore `BattlenetAccountMgr.cpp:183`, a login-DB read through the core, no 
 still refused "Only this bot's owner (or a GameMaster) may do that." Re-check live: owner-tier words (`repair`, `trainer`, `u`, `use`, `loot`,
 `bb`, `quests`, `rep`) to the bot on the owner's other game account now act; `quests` on a same-account and an other-account bot answers and
 the server stays up; a stranger (B/C) is still refused.
+
+### Review of the fix (Codex adversarial)
+
+* Codex [high]: a durable `BotRecord` / `OwnedCharacter` owner that differs from the sender still falls through to the Battle.net helper.
+  Refuted for ForeverCore, not changed: the host's `BotManager::FindBot` returns null and `GetOwnedCharacter` returns false for every bot
+  (`TbHostBotManager.cpp:56-64`: no legacy record on this host), so the two record branches never run and the helper is the only owner path,
+  which is exactly the `.bot` rule (`Decide`, `TbPlayerAuthPure.h`: the bot's game account's Battle.net account against the caller's). On
+  Turtle the helper is the old comparison and the record branches are unchanged. `test_forever_has_no_durable_owner_record_for_the_fallback_to_override`
+  pins both answers.

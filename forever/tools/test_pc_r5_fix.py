@@ -239,6 +239,14 @@ class R5OwnerGate(unittest.TestCase):
             with self.assertRaises(AssertionError, msg="gate mutation %d was not caught" % i):
                 check_owner_gate(*args)
 
+    def test_forever_has_no_durable_owner_record_for_the_fallback_to_override(self):
+        # Codex (R5 fix review): a BotRecord whose owner differs would still fall through to the Battle.net helper. On ForeverCore no such
+        # record exists: the host's BotManager answers "no record" for every bot, so the helper IS the legacy gate's only owner path there
+        # (the same rule as `.bot`). Pin both answers so a later round that adds records must revisit the order.
+        text = chk.strip_comments(read("forever/src/host/TbHostBotManager.cpp"))
+        self.assertRegex(text, r"BotRecord\* BotManager::FindBot\(ObjectGuid[^)]*\)\s*\{\s*return nullptr;\s*\}")
+        self.assertRegex(text, r"bool BotManager::GetOwnedCharacter\([^)]*\)\s*\{\s*return false;")
+
     def test_pure_rule(self):
         # The rule without the core, compiled and run: the owner's OTHER game account (same Battle.net account) is the owner; a stranger,
         # an unlinked account (bnet 0) and a bot on another Battle.net account are not; a GM always passes.
