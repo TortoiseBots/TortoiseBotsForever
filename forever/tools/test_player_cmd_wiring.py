@@ -356,7 +356,7 @@ class Wiring(unittest.TestCase):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         summon = function_body(cmd, self.SUMMON)
         self.assertIn("SummonCooldownLeft(", summon)
-        self.assertIn("sPlayerbotAIConfig.ownedBotSummonCooldown", summon)   # the legacy key, wired
+        self.assertIn("s_summonCooldown", summon)                            # the legacy key's value, read at config load
         tele = summon.index("h4::TeleportBotNextTo(")
         self.assertLess(summon.index("SummonCooldownLeft("), tele)           # the check precedes the action
         refused = summon.index("if (!started)")
@@ -394,13 +394,16 @@ class Wiring(unittest.TestCase):
         self.assertIn("Decide(caller, facts, Tier::Tactical)", stats)
 
     def test_summon_cooldown_key_is_the_legacy_one(self):
-        # D-13: AiPlayerbot.OwnedBotSummonCooldown is the wired legacy key; the other OwnedBotSummon* keys stay unread.
+        # D-13: AiPlayerbot.OwnedBotSummonCooldown is the wired legacy key, read once at config load with the legacy read's own
+        # default (300) and cap (3600); the other OwnedBotSummon* keys stay unread.
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
-        self.assertIn("sPlayerbotAIConfig.ownedBotSummonCooldown", cmd)
+        cfg = function_body(cmd, r"void LoadConfig\(\)\s*\{")
+        self.assertIn('GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300)', cfg)
+        self.assertIn("3600", cfg)
+        self.assertNotIn("OwnedBotSummonCooldown", function_body(cmd, self.SUMMON))   # the handler reads the value, not the key
         for key in ("OwnedBotSummonAllowInCombat", "OwnedBotSummonAllowMasterDead", "OwnedBotSummonAllowBotDead",
                     "OwnedBotSummonRevive", "OwnedBotSummonRepair", "OwnedBotSummonWhenGroup"):
             self.assertNotIn(key, cmd)
-        self.assertNotIn('GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown"', cmd)   # read once, by the legacy config
         self.assertIn("AiPlayerbot.OwnedBotSummonCooldown", self.conf)
         self.assertIn("not read", self.conf)
 
