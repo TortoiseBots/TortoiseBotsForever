@@ -65,6 +65,8 @@ R5_ACTION_SOURCES = {
 # they fall to the fail-closed default OwnerOrGm. A word a stranger could use to move items or drop the bot from its group must stay owner.
 R5_OWNER_TIER = ["ue", "unequip", "leave", "quests", "rep", "reputation"]
 R5_TACTICAL_TIER = ["who", "c", "items", "inv", "inventory"]
+# The values the R5 actions read that the slice did not register (R5 fix of PR #211: `quests` crashed the worldserver on the first).
+R5_VALUES = ["focus travel target", "experience", "honor"]
 
 KINDS = ("strategy", "action", "trigger", "value")
 BASE_KIND = {"Strategy": "strategy", "Action": "action", "Trigger": "trigger", "UntypedValue": "value"}
@@ -216,8 +218,11 @@ def check_r5(gen_text, strategy_text, context_text, build_list):
         missing = [k for k in R5_ACTIONS if k not in block["action"]]
         extra = [k for k in block["action"] if k not in R5_ACTIONS]
         raise AssertionError("PC_CHAT_B_KEYS actions differ from the spec: missing %s, extra %s" % (missing, extra))
-    if block["strategy"] or block["value"]:
-        raise AssertionError("PC_CHAT_B_KEYS registers a strategy or a value: R5 adds triggers and actions only")
+    if block["strategy"]:
+        raise AssertionError("PC_CHAT_B_KEYS registers a strategy: R5 adds triggers, actions and the values they read only")
+    # the values the R5 actions read (the `quests` crash fix; forever/tools/test_pc_r5_fix.py pins the full read set)
+    if sorted(block["value"]) != sorted(R5_VALUES):
+        raise AssertionError("PC_CHAT_B_KEYS values differ from the R5 read set: %s" % block["value"])
     reg = registered(context_text)
     for key in block["action"]:
         if key not in reg["action"]:

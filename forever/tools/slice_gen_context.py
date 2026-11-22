@@ -247,7 +247,10 @@ PC_CHAT_B_KEYS = {
     "strategy": "",
     "action": "who, item count, unequip, quests, leave, reputation",
     "trigger": "who, c, items, inventory, inv, ue, quests, leave, rep, reputation",
-    "value": "",
+    # The values those actions read and the slice did not register (R5 fix, live batch 4): `focus travel target` is read by the
+    # PlayerTravelInfo constructor (TravelMgr.cpp:72) that ListQuestsAction builds on every call (a missing value read as a type the
+    # stand-in lacked crashed the worldserver on `quests`), `experience` and `honor` by LeaveGroupAction.cpp (MEM_AI_VALUE derefs them).
+    "value": "focus travel target, experience, honor",
 }
 # W8 (auction house): ah sell/list, ah buy, ah cancel.
 W8_KEYS = {
