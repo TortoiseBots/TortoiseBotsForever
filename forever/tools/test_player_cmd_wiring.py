@@ -389,6 +389,17 @@ class Wiring(unittest.TestCase):
         self.assertIn("std::uint64_t const nowMs", summon)
         self.assertIn("#include <chrono>", cmd)
 
+    def test_shared_teleport_refuses_a_bot_on_a_taxi(self):
+        # Review R3 (Codex + cold review): Player::TeleportTo does not end a taxi flight, so a bot in flight would keep its flight
+        # state after the teleport and the cooldown would be spent. The shared rule refuses either side in flight, before the
+        # teleport, so `.tb tele` and `.bot summon` both get it (D-8: one copy).
+        h4 = read(SRC / "host" / "TbH4.cpp")
+        body = function_body(h4, r"bool TeleportBotNextTo\(Player\* source, Player\* dest, bool revive, Rec& rec\)\s*\{")
+        self.assertIn("source->IsInFlight()", body)
+        self.assertIn("dest->IsInFlight()", body)
+        self.assertIn('"in-flight"', body)
+        self.assertLess(body.index('"in-flight"'), body.index("TeleportTo("))
+
     def test_stats_is_host_built(self):
         # D-9: one line built from the Player objects on the world thread, in the command's own channel; not the engine's
         # `stats` whisper (that needs an engine tick and answers on another channel).

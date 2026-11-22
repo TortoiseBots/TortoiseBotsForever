@@ -563,6 +563,9 @@ bool TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec& rec)
         return refuse("bad-target", "a character cannot be teleported to itself");
     if (source->IsBeingTeleported() || dest->IsBeingTeleported())
         return refuse("teleporting", "one of the two is being teleported");
+    // Player::TeleportTo does not end a taxi flight: a character in flight would keep its flight state at the new place.
+    if (source->IsInFlight() || dest->IsInFlight())
+        return refuse("in-flight", "one of the two is on a taxi");
     if (source->IsInCombat() || dest->IsInCombat())
         return refuse("in-combat", "one of the two is in combat");
     if (!dest->IsAlive())

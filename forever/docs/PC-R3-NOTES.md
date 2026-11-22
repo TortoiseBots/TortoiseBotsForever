@@ -49,7 +49,7 @@ Spec: `~/TortoiseBots-audit/PLAYER-COMMANDS-SPEC.md` (TBF #129 + #132), round R3
 
 | Gate | Result |
 |---|---|
-| `python3 forever/tools/test_player_cmd_wiring.py` (build VM) | 30 tests OK |
+| `python3 forever/tools/test_player_cmd_wiring.py` | 32 tests OK |
 | `PLAYER_CMD_MUTATE=1 python3 forever/tools/test_player_cmd_wiring.py` (build VM) | 8/8 mutations caught |
 | `test_player_auth.cpp` (g++ -std=c++17 -Wall -Wextra, build VM) | 96 checks, 0 failed |
 | `tbf-premerge ~/wt-tbf-pcmd3 6` (Turtle build + module ON/OFF + no-direct-queries) | see the PR |
@@ -58,6 +58,16 @@ The two named failing cases were written first and failed on the R2 source:
 `test_summon_uses_shared_teleport` (FAIL: `'h4::TeleportBotNextTo(' not found`) and `test_cooldown_stamped_only_on_start`
 (FAIL: `'SummonCooldownLeft(' not found`); the cooldown-stamp case also pins the refusal branch between the teleport and the
 stamp, which is the reviewer's mutation 9.
+
+## Review round (Codex adversarial + Opus cold review)
+
+* Both found the same real gap: a bot on a taxi could be summoned (`Player::TeleportTo` does not end a flight; the cooldown was spent).
+  Fixed in the shared `TeleportBotNextTo`: `in-flight` for either side, so `.tb tele` gets it too. Test `test_shared_teleport_refuses_a_bot_on_a_taxi`.
+* Found in the lead's pass: the cooldown clock was the core's 32-bit `getMSTime()` (wraps after 49.7 days; a stamp near the wrap would
+  lock a bot out until restart). Now a 64-bit `steady_clock`. Test `test_summon_clock_is_64_bit_monotonic`.
+* Noted, not changed: `stats` is tactical tier (D-4), so a group leader or commander reads the bot's money; the cooldown is stamped
+  when the core accepts the teleport (D-8 wording) and a GM's summon stamps it too; a requester on a transport drops the bot at world
+  coordinates (already true of `.tb tele`).
 
 ## Live
 
