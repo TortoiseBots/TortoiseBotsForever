@@ -78,8 +78,10 @@ bound bots (a human who groups bots) are BG1's; AB nodes and flag objectives are
 
 ## Risks
 
-- The `battleground` strategy has no triggers yet: a bot inside a match only moves when it meets an enemy (or on the order of a human).
-  Fights happen where the bots already stand until BG3 gives them an objective.
+- The `battleground` strategy has no triggers yet and a free bot has no `grind` (the grind kit would send it after mobs and travel targets):
+  a bot inside a match stands where it is and fights what comes within 40 yd, or what its human orders. Nothing moves a free bot across the map
+  until BG3 (objective play) lands, which is the spec's order (BG3 needs BG1 and BG2); a match of bots alone therefore does not play itself out
+  yet. Codex's adversarial review flagged exactly this; it is left as is on purpose, because the fallback (the grind kit) is worse.
 - The `pvp` trigger fires for every class: a healer in a match also attacks an enemy in reach when no heal is due (relevance 55, below the
   heals).
 - The leash is only as good as the objective position; until BG3 sets `bg objective` the leash is off.
