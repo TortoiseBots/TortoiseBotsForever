@@ -111,6 +111,8 @@ def check_policy_wired(src):
     for fact in ("isFlagCarrier", "hitsOurCarrier", "hitsOurHealer", "isHealer", "isMyAttacker", "isMasterTarget", "objectiveDistanceYd"):
         assert f"candidate.{fact}" in body, f"the host does not fill {fact}"
     assert 'policyContext.bound = ai->HasRealPlayerMaster();' in body, "a bound bot is one with a human master"
+    assert '"master target"' not in body, '"master target" is the master himself, not the unit he is fighting'
+    assert "master->GetVictim()" in body and "master->GetSelectionGuid()" in body, "the human's target is his victim, else his selection"
     assert '["bg objective"]' in body, "the leash reads the objective position the objective strategy sets"
     assert "GetMaxAttackDistance(Player* bot)" in text and "BgMaxAttackDistanceCompat(bot)" in text
 
@@ -269,6 +271,10 @@ class Bg2Mutations(unittest.TestCase):
 
     def test_policy_fact_mutation(self):
         self.assertFails(check_policy_wired, self.mutate("enemy", "candidate.hitsOurCarrier = true;", ""))
+
+    def test_master_target_mutation(self):
+        self.assertFails(check_policy_wired, self.mutate("enemy", "masterTargetGuid = master->GetSelectionGuid();",
+                                                         'masterTargetGuid = AI_VALUE(Unit*, "master target")->getObjectGuid();'))
 
     def test_policy_core_include_mutation(self):
         self.assertFails(check_policy_pure, self.mutate("policy", '#include <vector>', '#include "Player.h"'))

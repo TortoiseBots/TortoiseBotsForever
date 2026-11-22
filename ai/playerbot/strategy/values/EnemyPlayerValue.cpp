@@ -320,7 +320,18 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
     PositionEntry objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
     policyContext.hasObjective = objective.isSet() && objective.mapId == bot->GetMapId();
 
-    Unit* masterTarget = policyContext.bound ? AI_VALUE(Unit*, "master target") : nullptr;
+    // The human's target: what he is hitting, else what he has selected ("master target" is the master himself, the follow target).
+    ObjectGuid masterTargetGuid;
+    if (policyContext.bound)
+    {
+        if (Player* master = ai->GetMaster())
+        {
+            if (Unit* victim = master->GetVictim())
+                masterTargetGuid = victim->getObjectGuid();
+            else
+                masterTargetGuid = master->GetSelectionGuid();
+        }
+    }
 
     std::vector<Unit*> units;
     std::vector<TortoiseBots::bg::BgTargetCandidate> candidates;
@@ -339,7 +350,7 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
         candidate.isFlagCarrier = enemy->HasAura(enemyCarrierAura);
         candidate.isHealer = IsEnemyHealer(enemy);
         candidate.isMyAttacker = enemy->GetVictim() == bot;
-        candidate.isMasterTarget = masterTarget && masterTarget == enemy;
+        candidate.isMasterTarget = !masterTargetGuid.IsEmpty() && masterTargetGuid == enemy->getObjectGuid();
         if (Unit* victim = enemy->GetVictim())
         {
             if (victim->HasAura(ownCarrierAura))
