@@ -51,10 +51,10 @@ in `forever/src/host/TbOrders.cpp`, resolved by keeping both this branch's `flee
 
 | Gate | Result |
 |---|---|
-| `python3 forever/tools/test_player_cmd_wiring.py` (build VM) | see the run below |
-| `PLAYER_CMD_MUTATE=1 python3 forever/tools/test_player_cmd_wiring.py` (build VM) | see the run below |
-| `test_player_auth.cpp` (g++ -std=c++17 -Wall -Wextra, build VM) | see the run below |
-| `tbf-premerge ~/wt-tbf-pcmd3 6` (Turtle build + module ON/OFF + no-direct-queries) | see the run below |
+| `python3 forever/tools/test_player_cmd_wiring.py` (build VM) | 30 tests OK |
+| `PLAYER_CMD_MUTATE=1 python3 forever/tools/test_player_cmd_wiring.py` (build VM) | 8/8 mutations caught |
+| `test_player_auth.cpp` (g++ -std=c++17 -Wall -Wextra, build VM) | 96 checks, 0 failed |
+| `tbf-premerge ~/wt-tbf-pcmd3 6` (Turtle build + module ON/OFF + no-direct-queries) | see the PR |
 
 The two named failing cases were written first and failed on the R2 source:
 `test_summon_uses_shared_teleport` (FAIL: `'h4::TeleportBotNextTo(' not found`) and `test_cooldown_stamped_only_on_start`
