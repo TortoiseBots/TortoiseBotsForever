@@ -68,6 +68,10 @@ OwnerScope ScopeOf(Player* player)
             scope.gameAccounts.insert((*result)[0].GetUInt32());
         while (result->NextRow());
     }
+    // The session keeps its login Battle.net id after a live unlink or move of its own game account: that id is the caller's
+    // only while the caller's game account is still one of its game accounts now, else the caller owns nothing.
+    if (!scope.gameAccounts.count(session->GetAccountId()))
+        return OwnerScope{};
     return scope;
 }
 
@@ -263,7 +267,11 @@ bool Dispatch(Player* player, std::string_view rest)
     if (verb.empty() || verb == "help")
         return HandleHelp(player, caller);
     if (verb == "who" || verb == "roster" || verb == "list")
-        return HandleWho(player, caller, ScopeOf(player), AfterFirstWord(rest));
+    {
+        OwnerScope const scope = ScopeOf(player);
+        caller.account = scope.bnet;   // 0 when the session's Battle.net id no longer holds the caller's game account
+        return HandleWho(player, caller, scope, AfterFirstWord(rest));
+    }
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;

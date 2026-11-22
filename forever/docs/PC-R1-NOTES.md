@@ -27,7 +27,8 @@ later moved the pin to b441bf74e0, which has the same hook and the Battle.net ma
   (`WorldSession::GetBattlenetAccountId`, the core's identity of the player). For a line that names bots (`who`) the game accounts that
   Battle.net account holds are read from the login DB once (`SELECT id FROM account WHERE battlenet_account = ?`, the core's own
   query in `LoginRESTService.cpp`), and a bot is owned when its character's game account (`sCharacterCache->GetCharacterAccountIdByGuid`)
-  is in that set. Two game accounts of one Battle.net account therefore own the same bots; a character on another Battle.net account is a
+  is in that set. The session's Battle.net id counts only while the caller's own game account is still in that set (a session keeps
+  its login id after a live unlink); otherwise the caller owns nothing. Two game accounts of one Battle.net account therefore own the same bots; a character on another Battle.net account is a
   stranger. Account 0 is "unknown" and never a match (a session without a Battle.net id owns nothing: fail closed). Nothing is cached
   across lines (review fix: the first build kept a game-account to Battle.net map until a reload, so a live `.bnetaccount unlink` or
   relink left the old owner seeing, and from R2 ordering, the moved account's bots); one login-DB query per `.bot who` whatever the

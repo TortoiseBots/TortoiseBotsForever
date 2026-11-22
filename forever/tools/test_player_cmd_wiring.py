@@ -148,11 +148,15 @@ class Wiring(unittest.TestCase):
         # against the game accounts that Battle.net account holds NOW (read per command), never a raw game-account compare.
         dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn("GetSession()->GetBattlenetAccountId()", dispatch)
-        self.assertNotIn("GetAccountId()", dispatch.replace("GetBattlenetAccountId()", ""))
         self.assertIn("ScopeOf(player)", dispatch)
         scope = function_body(self.cpp, r"OwnerScope ScopeOf\(Player\* player\)\s*\{")
         self.assertIn("GetBattlenetAccountId()", scope)
         self.assertIn('"SELECT id FROM account WHERE battlenet_account = {}", scope.bnet', scope)
+        # A live unlink of the caller's own game account leaves the session's old Battle.net id: the scope holds only while
+        # the caller's game account is still in the set read now.
+        self.assertIn("scope.gameAccounts.count(session->GetAccountId())", scope)
+        self.assertLess(scope.index("PQuery"), scope.index("scope.gameAccounts.count(session->GetAccountId())"))
+        self.assertIn("caller.account = scope.bnet", dispatch)
         facts = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot, OwnerScope const& scope\)\s*\{")
         self.assertIn("sCharacterCache->GetCharacterAccountIdByGuid(guid)", facts)
         self.assertIn("scope.gameAccounts.count(gameAccount)", facts)
