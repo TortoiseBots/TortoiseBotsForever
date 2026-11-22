@@ -102,7 +102,7 @@ def check_legacy_files_clean(src):
 
 def check_policy_wired(src):
     text, header = src["enemy"], src["enemyh"]
-    assert '#include "playerbot/policy/bg/BgTargetPolicy.h"' in text
+    assert '#include "playerbot/policy/bg/BgTargetPolicy.h"' in text and '#include "playerbot/policy/bg/BgIds.h"' in text, "the Turtle side gets the aura ids only through this include"
     assert "if (kBgTargetPolicyCompat && bot->InBattleGround())" in text and "return PickInBattleground(enemyPlayers);" in text, \
         "the policy ranks the enemies inside a battleground, behind the pair's switch"
     assert "Unit* PickInBattleground(" in header
