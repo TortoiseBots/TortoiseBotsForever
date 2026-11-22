@@ -53,6 +53,9 @@ def check_level_sync(s):
 def check_config_load(s):
     body = member_body(s["scripts"], "void OnConfigLoad(bool reload) override")
     assert "TortoiseBots::questspells::LoadConfig();" in body
+    # A config reload builds (switch on) or drops (switch off) the index at once.
+    load_at = body.index("TortoiseBots::questspells::LoadConfig();")
+    assert "if (reload)\n            TortoiseBots::questspells::BuildIndex();" in body[load_at:]
 
 
 def check_world_init_builds(s):
@@ -66,6 +69,8 @@ def check_reload_rebuilds(s):
     body = member_body(s["scripts"], "void OnAfterReload(std::string_view command) override")
     build_at = body.index("TortoiseBots::questspells::BuildIndex();")
     assert 'command == "reload all"' in body[:build_at]
+    # Not gated on the switch: a disabled server must still drop the index that points into the replaced quest store.
+    assert "questspells::Enabled()" not in body[:build_at]
     assert 'command.find("quest")' in body[:build_at]
     # Outside the slice block: the index is not slice-1 code.
     if "#ifdef TORTOISEBOTS_SLICE1" in body:
@@ -112,8 +117,9 @@ MUTATIONS = {
     "login_sync": ("scripts", '            TortoiseBots::questspells::Sync(player, "login");\n', ""),
     "level_sync": ("scripts", 'TortoiseBots::questspells::Sync(player, "level");', 'TortoiseBots::questspells::Sync(player, "login");'),
     "world_init_builds": ("scripts", "        if (TortoiseBots::questspells::Enabled())\n            TortoiseBots::questspells::BuildIndex();\n", ""),
-    "reload_rebuilds": ("scripts", "        if (TortoiseBots::questspells::Enabled() && (command ==",
-                        "#ifdef TORTOISEBOTS_SLICE1\n        if (TortoiseBots::questspells::Enabled() && (command =="),
+    "reload_rebuilds": ("scripts", "        if (command == \"reload all\" || command.find(\"quest\") != std::string_view::npos)\n            TortoiseBots::questspells::BuildIndex();",
+                        "        if (TortoiseBots::questspells::Enabled() && (command == \"reload all\" || command.find(\"quest\") != std::string_view::npos))\n            TortoiseBots::questspells::BuildIndex();"),
+    "config_reload_builds": ("scripts", "        if (reload)\n            TortoiseBots::questspells::BuildIndex();\n", ""),
     "conf_key": ("conf", "TortoiseBots.ClassQuestSpells = 1", "TortoiseBots.ClassQuestSpells = 0"),
     "config_load": ("scripts", "        TortoiseBots::questspells::LoadConfig();", ""),
     "learn_only": ("host", "bot->LearnSpell(row->spellId, false);", "bot->CastSpell(bot, row->spellId, true);"),
@@ -128,6 +134,7 @@ CHECKS = {
     "config_load": check_config_load,
     "world_init_builds": check_world_init_builds,
     "reload_rebuilds": check_reload_rebuilds,
+    "config_reload_builds": check_config_load,
     "conf_key": check_conf_key,
     "learn_only": check_learn_only,
     "off_build_has_it": check_off_build_has_it,
@@ -184,6 +191,9 @@ def mutate():
 
 
 if __name__ == "__main__":
+    if "-h" in sys.argv or "--help" in sys.argv:
+        print("usage: test_class_quest_spells_wiring.py [--mutate] [unittest options]\n"
+              "  --mutate  apply each source mutation and require its check to fail (exit 0 when all are caught)\n")
     if "--mutate" in sys.argv:
         sys.exit(mutate())
     unittest.main()
