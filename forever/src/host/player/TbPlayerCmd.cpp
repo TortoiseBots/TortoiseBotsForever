@@ -528,10 +528,15 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", "not-master", "that bot follows another master; only its master may summon it");
         return true;
     }
-    // The destination must hold still: the shared teleport refuses its own cases (combat, dead, teleporting, instances), not this one.
-    if (player->IsBeingTeleported() || player->IsInFlight())
+    // The destination must hold still: the shared teleport refuses its own cases (combat, dead, instances), not these two.
+    if (player->IsBeingTeleported())
     {
-        Refuse(player, "summon", "in-flight", "wait until you stand still and are off the taxi");
+        Refuse(player, "summon", "teleporting", "you are being teleported; summon when you land");
+        return true;
+    }
+    if (player->IsInFlight())
+    {
+        Refuse(player, "summon", "in-flight", "you ride a taxi; summon when you land");
         return true;
     }
     std::uint32_t left = 0;
