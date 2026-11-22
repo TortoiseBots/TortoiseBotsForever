@@ -55,7 +55,18 @@ the live check reads one back on the client.
 
 ## Tests and gates
 
-See the PR body for the gate lines.
+| Gate | Result |
+|---|---|
+| `python3 -m unittest forever/tools/test_chat_grammar_wiring.py` | 10 tests OK (R4 + R5, incl. the 8-mutation R5 test) |
+| `python3 forever/tools/slice_gen_context.py --check` | up to date |
+| `python3 forever/tools/slice_registry_check.py` | `(a)=0` |
+| module build, slot 6 (`tortoisebots` and `worldserver`, SLICE1=ON) | CMAKE_RC=0, MAKE_RC=0 |
+| `tbf-premerge ~/wt-tbf-pcmd5 6` | `PREMERGE: PASS` (no-direct-queries test, Turtle build, module ON, module OFF) |
+
+The failing case was written first: `test_who_trigger_and_action_registered` (`who` had a trigger but no action key). Not run: the
+per-file census of the new list (the module and worldserver builds compile and link every file on it).
+`test_w1_wiring` / `test_wl0_wiring` / `test_class_quest_spells_wiring` fail on the R2 base already (they pin the pre-R2 `Login` signature
+and a build-box path); this round does not touch them.
 
 ## Live
 
