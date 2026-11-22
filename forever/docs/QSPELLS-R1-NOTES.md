@@ -124,3 +124,20 @@ On the build VM, slot 4 (core `d3358c21dc`), through the slot lock:
 - L4: the level-1 warlock summons the Imp in its first fight.
 - Startup line `class quest spells: 39 of 39 rows active`: a disabled row is a data finding for round 2, and the offline SQL
   check tool (round 2) makes a wrong row fail before it ships.
+
+## Review round (Claude cold review + Codex adversarial)
+
+- Fixed: a config reload that turned `TortoiseBots.ClassQuestSpells` on left no index until a restart; `OnConfigLoad(reload)`
+  now builds the index (switch on) or drops it (switch off) at once.
+- Fixed: `OnAfterReload` rebuilt only while the switch was on, so a quest reload with the switch off kept an index whose `Quest`
+  pointers point into the replaced store (`ObjectMgr::LoadQuests` clears `_questTemplates`), read again after a re-enable. The
+  rebuild now runs on every `reload all` / quest reload and `BuildIndex` drops the index when the switch is off.
+- Wiring test: both pinned (`config_reload_builds` mutation added, 10/10 caught); `--help` names `--mutate`.
+- Kept: the switch is on by default (spec D10, the lead's decision: it is what a real player has). Codex read AGENTS.md's
+  "big new feature ships off by default" against it; the lead settles it.
+- Table: the warlock and hunter rows and the warrior 1498/1719, shaman 1518/96/92468/94505, priest 5658, druid 6001/31/98362
+  rows were checked against the pinned core's quest_template / quest_template_addon / quest_classic_level rows: reward and display
+  spells and min levels agree with the table. Forever hunter quests 94013/94050 sit at QuestLevel 10, so their min level comes
+  from `quest level - 3` (7); they count only for a race that can take them, or as the class-wide fallback.
+- Live risk recorded: `IsSpellFitByClassAndRace` returns false when the client DB2 has no SkillRaceClassInfo row for a race and
+  class; a Forever-race bot could then miss a class-wide row (the live check uses classic races).
