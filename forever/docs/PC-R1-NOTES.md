@@ -63,9 +63,9 @@ Changed: `forever/src/TbScripts.cpp` (include, `player::LoadConfig` in `OnConfig
   `leader_real_player_follow_allowed`, `leader_bot_not_counted`, `gm_any_verb_allowed`, `zero_account_never_owner`,
   `in_run_refused_even_for_gm`, `unknown_verb_is_owner_tier`, `claims_bot_not_botany`, `claims_case_insensitive`, `may_login_owned_cap`,
   `may_login_owned_other_account_refused`, `may_login_owned_gm_any_account`, `cooldown_left_and_gm_exempt`.
-* `forever/tools/test_player_cmd_wiring.py` (13 tests OK): the claim in `OnCommand`, the false return with the module or engine off, the RBAC 371
+* `forever/tools/test_player_cmd_wiring.py` (14 tests OK): the claim in `OnCommand`, the false return with the module or engine off, the RBAC 371
   GM test, `AddScripts`/`LoadConfig` from `TbScripts.cpp`, the reply grammar and refusal codes, no account identity in a reply, `who`'s online-only
-  listing and its four faces, `FactsOf`'s sources, the core-free pure header, the key/fallback match, and `test_ownership_is_the_battlenet_account`
+  listing and its four faces, `FactsOf`'s sources, the core-free pure header, the key/fallback match, `test_required_cases_are_named` (every case name the spec lists) and `test_ownership_is_the_battlenet_account`
   (the amendment; it failed before the fix: `GetIdByGameAccount` was absent from `Dispatch`, the caller compared raw game account ids). `PLAYER_CMD_MUTATE=1` compiles the real
   unit test against eight mutated headers and all are caught: `gm-branch-dropped`, `account-zero-allowed`, `logout-tactical`,
   `leader-bot-counted`, `claim-prefix`, `in-run-after-gm`, `login-cap-dropped`, `cooldown-gm-not-exempt`.
@@ -83,7 +83,7 @@ is tested once; nothing calls them yet.
 | Gate | Result |
 |---|---|
 | `test_player_auth.cpp` | `89 checks, 0 failed` |
-| `test_player_cmd_wiring.py` (`PLAYER_CMD_MUTATE=1`) | 13 tests OK; 8/8 mutations caught |
+| `test_player_cmd_wiring.py` (`PLAYER_CMD_MUTATE=1`) | 14 tests OK; 8/8 mutations caught |
 | module ON (`-DTORTOISEBOTS_SLICE1=ON`) | `CMAKE_RC=0` `MAKE_RC=0` (`TOTAL_SECONDS=28`) |
 | module OFF (`-DTORTOISEBOTS_SLICE1=OFF`) | `CMAKE_RC=0` `MAKE_RC=0` (`TOTAL_SECONDS=24`) |
-| `tbf-premerge ~/wt-tbf-pcmd 8` | pending |
+| `tbf-premerge ~/wt-tbf-pcmd` | PASS (Turtle build, module ON and OFF on the merged tree; see the handover report) |
