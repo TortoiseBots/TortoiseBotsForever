@@ -14,7 +14,7 @@ namespace TortoiseBots
 namespace questspells
 {
 
-// TortoiseBots.ClassQuestSpells (default 1), read by the script's OnConfigLoad.
+// TortoiseBots.ClassQuestSpells (default 0), read by the script's OnConfigLoad.
 void LoadConfig();
 bool Enabled();
 

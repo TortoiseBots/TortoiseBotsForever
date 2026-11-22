@@ -78,8 +78,8 @@ def check_reload_rebuilds(s):
 
 
 def check_conf_key(s):
-    assert re.search(r"^TortoiseBots\.ClassQuestSpells = 1$", s["conf"], re.M)
-    assert 'GetBoolDefault("TortoiseBots.ClassQuestSpells", true)' in s["host"]
+    assert re.search(r"^TortoiseBots\.ClassQuestSpells = 0$", s["conf"], re.M)
+    assert 'GetBoolDefault("TortoiseBots.ClassQuestSpells", false)' in s["host"]
 
 
 def check_learn_only(s):

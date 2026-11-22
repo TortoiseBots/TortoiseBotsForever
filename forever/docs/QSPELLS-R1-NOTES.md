@@ -10,7 +10,7 @@ Ticket: bots learn the class spells real players get from class quests (Summon I
 | `forever/src/host/TbClassQuestSpells.h` | 30 | `LoadConfig`, `Enabled`, `BuildIndex`, `Sync` |
 | `forever/src/host/TbClassQuestSpells.cpp` | 234 | the index over `sObjectMgr->GetQuestTemplates()`, the row checks, the per-bot sync |
 | `forever/src/TbScripts.cpp` | +17 | the config load, the world-start build, the quest reload, the login sync and a new `OnLevelChanged` |
-| `forever/conf/tortoisebots.conf.dist` | +11 | `TortoiseBots.ClassQuestSpells = 1` with its comment block |
+| `forever/conf/tortoisebots.conf.dist` | +11 | `TortoiseBots.ClassQuestSpells = 0` with its comment block |
 | `forever/tools/test_class_quest_spells.cpp` | 315 | the ten policy cases |
 | `forever/tools/test_class_quest_spells_wiring.py` | 189 | the nine wiring pins, `--mutate` |
 
@@ -133,8 +133,7 @@ On the build VM, slot 4 (core `d3358c21dc`), through the slot lock:
   pointers point into the replaced store (`ObjectMgr::LoadQuests` clears `_questTemplates`), read again after a re-enable. The
   rebuild now runs on every `reload all` / quest reload and `BuildIndex` drops the index when the switch is off.
 - Wiring test: both pinned (`config_reload_builds` mutation added, 10/10 caught); `--help` names `--mutate`.
-- Kept: the switch is on by default (spec D10, the lead's decision: it is what a real player has). Codex read AGENTS.md's
-  "big new feature ships off by default" against it; the lead settles it.
+- Changed (lead, after review): the switch is OFF by default, following AGENTS.md "big new feature ships off by default"; test servers set it to 1.
 - Table: the warlock and hunter rows and the warrior 1498/1719, shaman 1518/96/92468/94505, priest 5658, druid 6001/31/98362
   rows were checked against the pinned core's quest_template / quest_template_addon / quest_classic_level rows: reward and display
   spells and min levels agree with the table. Forever hunter quests 94013/94050 sit at QuestLevel 10, so their min level comes
