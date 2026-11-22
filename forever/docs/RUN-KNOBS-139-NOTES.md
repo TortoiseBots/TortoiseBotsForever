@@ -97,7 +97,7 @@ ladder's `summon <bot>` is refused `unsupported` by the executor and the run's n
 * `g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_run_playerled.cpp -o /tmp/test_run_playerled && /tmp/test_run_playerled` - 143 checks: the `lead=` word, every start refusal, and the scripted headless
   check: a GM walks a seven-step plan from its entrance, the run pulls pack one, two, three and then the first boss each only when he stands near it and still, in plan order, never orders a walk,
   and never touches the pack after the boss; the default (state off) still walks the plan itself; the GM away is `stay`, back is `follow`.
-* `python3 forever/tools/test_run_playerled_wiring.py` - 14 source pins for the glue no standalone test can run: a bot-led run is untouched (`StartRun`, `SyncBinding`, the real-player pause), the player-led tick (group leader,
+* `python3 forever/tools/test_run_playerled_wiring.py` - 15 source pins for the glue no standalone test can run: a bot-led run is untouched (`StartRun`, `SyncBinding`, the real-player pause), the player-led tick (group leader,
   roster, tank rebound, key off, pick before the facts, the player-led `Tick`), the executor (roster only, followers lined up with the player, the tank follows), the end sends `follow`, the three keys are read by the glue.
 * the policy's own tests stay in `tools/test_player_led_policy.cpp` (`tools/verify_all.sh`).
 
@@ -109,7 +109,8 @@ refusal or the commander rule; `Pick` never picking a step (the boss is never re
 * **"Enabled by default": not changed.** The opt-in is the explicit word `lead=player` on the start (owner decision 2026-11-22: "an explicit option ... default stays D1"): with no word no run is ever player-led, whatever
   the key says. `AiPlayerbot.DungeonRunPlayerLed` is only the server owner's kill switch and keeps the Turtle default 1: the same shared `PlayerbotAIConfig.cpp` sets it for the Turtle build, and a TBF-only default would
   break the AGENTS.md rule that the code fallback equals the shipped template. Set it to 0 to refuse the word everywhere.
-* **Orders to a bot that joined or was rebound after the start** (real): fixed, the roster above.
+* **Orders to a bot that joined or was rebound after the start** (real): fixed, the roster above. Round 2: a dropped bot's queued run orders and run pull are cancelled before the entry goes
+  (`CancelRunWork` cannot reach it afterwards), and `RunOfBot` gives a late joiner or a dropped bot no run policy (kill-first, armed triggers, plan map).
 * **The recovery `follow` made the tank stay** (real): fixed, the tank follows in a player-led run.
 
 ## Live check

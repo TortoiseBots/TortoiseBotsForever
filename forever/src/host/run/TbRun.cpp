@@ -628,6 +628,9 @@ void SyncPlayerLedRoster(RunRec& rec, Group* group, uint32 nowMs)
     {
         Player* bot = InWorld(guid);
         std::string const name = bot ? std::string(bot->GetName()) : h3::GuidText(guid);
+        h3::CancelRunOrders(guid);         // what the run queued for it before the change dies with the roster entry (CancelRunWork cannot reach it after)
+        if (bot)
+            h3::EndRunPull(bot);
         rec.bound.erase(guid);
         rec.orderSeen.erase(guid);
         Note(rec, nowMs, "roster", -1, name + " " + why + ": the run no longer orders it");
@@ -1575,7 +1578,12 @@ RunRec* RunOfBot(Player* bot)
 {
     Group* group = bot ? bot->GetGroup() : nullptr;
     RunRec* rec = group ? RunOfGroupLeader(group->GetLeaderGUID()) : nullptr;
-    return rec && !Ended(*rec) ? rec : nullptr;
+    if (!rec || Ended(*rec))
+        return nullptr;
+    // A player-led run belongs to its roster: a bot that joined after the start, or dropped out of it, gets no run policy (kill-first, armed triggers, plan map).
+    if (IsPlayerLed(*rec) && bot->GetGUID() != rec->leader && !rec->bound.count(bot->GetGUID()))
+        return nullptr;
+    return rec;
 }
 }
 

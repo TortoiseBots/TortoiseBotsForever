@@ -55,6 +55,9 @@ class PlayerLedTick(unittest.TestCase):
         self.assertIn("SyncPlayerLedRoster(rec, group, nowMs);", self.tick)
         self.assertIn("h3::CommanderGuid(rec.leader) != rec.commander", self.tick)
         roster = func(RUN_CPP, "void SyncPlayerLedRoster(")
+        self.assertIn("h3::CancelRunOrders(guid);", roster)
+        self.assertIn("h3::EndRunPull(bot);", roster)
+        self.assertLess(roster.index("h3::CancelRunOrders(guid);"), roster.index("rec.bound.erase(guid);"))
         self.assertIn("group->IsMember(entry.first)", roster)
         self.assertIn("h3::CommanderGuid(entry.first) != rec.commander", roster)
 
@@ -70,6 +73,12 @@ class PlayerLedTick(unittest.TestCase):
         self.assertNotIn("HoldRunLead", body)
         self.assertNotIn("BindMember", body)
         self.assertNotIn("BindBotMaster", body)
+
+
+class RunPolicyForTheRosterOnly(unittest.TestCase):
+    def test_a_late_joiner_gets_no_run_policy(self):
+        body = func(RUN_CPP, "RunRec* RunOfBot(Player* bot)")
+        self.assertIn("IsPlayerLed(*rec) && bot->GetGUID() != rec->leader && !rec->bound.count(bot->GetGUID())", body)
 
 
 class Executor(unittest.TestCase):
