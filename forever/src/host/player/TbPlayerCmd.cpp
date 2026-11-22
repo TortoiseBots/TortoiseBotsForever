@@ -12,10 +12,10 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 
-#include "BattlenetAccountMgr.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Config.h"
+#include "DatabaseEnv.h"
 #include "DB2Stores.h"
 #include "Define.h"
 #include "Group.h"
@@ -28,34 +28,47 @@
 #include <algorithm>
 #include <cctype>
 #include <string>
-#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace TortoiseBots
 {
 namespace player
 {
-BotFacts FactsOf(Player* requester, Player* bot);   // fills the pure rule's facts; defined below the reply helpers
+// Who the caller is as an owner: the Battle.net account of the caller's own session and every game account it holds now. Read
+// fresh for each `.bot` line (one login-DB query), never kept across lines: a `.bnetaccount link`/`unlink` takes effect for
+// the next line, so a game account moved to another Battle.net account stops being "owned" at once (fail closed on 0).
+struct OwnerScope
+{
+    std::uint32_t bnet = 0;
+    std::unordered_set<std::uint32_t> gameAccounts;
+};
+
+BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope);   // fills the pure rule's facts; defined below
 
 namespace
 {
 bool s_commands = true;
 [[maybe_unused]] std::uint32_t s_maxBots = 4;   // TortoiseBots.Player.MaxBots: the owned-login cap of round 2's `add`
 
-// Game account -> Battle.net account, read once per account (a `who` must not cost a login-DB query per bot in the roster).
-// A link or unlink is a restart-level event; a config reload clears it.
-std::unordered_map<std::uint32_t, std::uint32_t> s_bnetOfGameAccount;
-
-std::uint32_t BnetOf(std::uint32_t gameAccountId)
+// The caller's Battle.net account is the one its session logged in with (the core's own identity of the player); its game
+// accounts are read from the login DB now, so a roster of any size costs one query, not one per bot.
+OwnerScope ScopeOf(Player* player)
 {
-    if (!gameAccountId)
-        return 0;
-    auto const itr = s_bnetOfGameAccount.find(gameAccountId);
-    if (itr != s_bnetOfGameAccount.end())
-        return itr->second;
-    std::uint32_t const bnetAccountId = Battlenet::AccountMgr::GetIdByGameAccount(gameAccountId);
-    s_bnetOfGameAccount.emplace(gameAccountId, bnetAccountId);
-    return bnetAccountId;
+    OwnerScope scope;
+    WorldSession* session = player ? player->GetSession() : nullptr;
+    if (!session)
+        return scope;
+    scope.bnet = session->GetBattlenetAccountId();
+    if (!scope.bnet)
+        return scope;
+    if (QueryResult result = LoginDatabase.PQuery("SELECT id FROM account WHERE battlenet_account = {}", scope.bnet))
+    {
+        do
+            scope.gameAccounts.insert((*result)[0].GetUInt32());
+        while (result->NextRow());
+    }
+    return scope;
 }
 
 std::string Lower(std::string_view word)
@@ -158,7 +171,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     return true;
 }
 
-bool HandleWho(Player* player, Caller const& caller, std::string_view tail)
+bool HandleWho(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
 {
     std::string const argument = Lower(tail);
     bool all = false;
@@ -178,7 +191,7 @@ bool HandleWho(Player* player, Caller const& caller, std::string_view tail)
         Player* bot = ObjectAccessor::FindPlayer(guid);
         if (!bot || !bot->IsInWorld())
             continue;
-        if (!all && !Visible(caller, FactsOf(player, bot)))
+        if (!all && !Visible(caller, FactsOf(player, bot, scope)))
             continue;
         bots.push_back(bot);
     }
@@ -197,15 +210,18 @@ bool HandleWho(Player* player, Caller const& caller, std::string_view tail)
 }
 
 // Fills the pure rule's facts from the live objects: the bot table for the guid and the master, the character cache's game
-// account mapped to its Battle.net account, the commander binding, the bot's party and the run gate.
-BotFacts FactsOf(Player* requester, Player* bot)
+// account checked against the caller's Battle.net account, the commander binding, the bot's party and the run gate.
+// `account` is the bot's Battle.net account when it is the caller's, else 0 ("not the caller's": never an owner match).
+BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
 {
     BotFacts facts;
     if (!bot)
         return facts;
     ObjectGuid const guid = bot->GetGUID();
     facts.isBot = BotMgr::Instance().IsBot(guid);
-    facts.account = BnetOf(sCharacterCache->GetCharacterAccountIdByGuid(guid));
+    std::uint32_t const gameAccount = sCharacterCache->GetCharacterAccountIdByGuid(guid);
+    if (scope.bnet && gameAccount && scope.gameAccounts.count(gameAccount))
+        facts.account = scope.bnet;
     facts.master = BotMgr::Instance().MasterOf(guid).GetCounter();
     facts.commandedByCaller = requester && cmd::IsCommandedBy(requester, bot);
     if (Group* group = bot->GetGroup())
@@ -220,7 +236,6 @@ BotFacts FactsOf(Player* requester, Player* bot)
 
 void LoadConfig()
 {
-    s_bnetOfGameAccount.clear();
     s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
     s_maxBots = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4), 0, 4));
 }
@@ -235,7 +250,7 @@ bool Dispatch(Player* player, std::string_view rest)
 
     Caller caller;
     caller.gm = player->GetSession() && player->GetSession()->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
-    caller.account = player->GetSession() ? BnetOf(player->GetSession()->GetAccountId()) : 0;
+    caller.account = player->GetSession() ? player->GetSession()->GetBattlenetAccountId() : 0;
     caller.guid = player->GetGUID().GetCounter();
 
     std::string const verb = Lower(FirstWord(rest));
@@ -248,7 +263,7 @@ bool Dispatch(Player* player, std::string_view rest)
     if (verb.empty() || verb == "help")
         return HandleHelp(player, caller);
     if (verb == "who" || verb == "roster" || verb == "list")
-        return HandleWho(player, caller, AfterFirstWord(rest));
+        return HandleWho(player, caller, ScopeOf(player), AfterFirstWord(rest));
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;

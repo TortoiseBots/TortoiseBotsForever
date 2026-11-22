@@ -43,8 +43,9 @@ inline Tier TierOf(std::string_view verb)
 }
 
 // The caller and the bot, as the host reads them. Ownership is the Battle.net account (D-1 amendment, 2026-11-22):
-// the bot character's game account is mapped with Battlenet::AccountMgr::GetIdByGameAccount and compared with the
-// requester's, so two game accounts of one Battle.net account own the same bots. A guid is never a guess at ownership.
+// `Caller.account` is the Battle.net account of the caller's session; `BotFacts.account` is that same id when the bot
+// character's game account is one of the caller's Battle.net account's game accounts (read fresh per command), else 0.
+// So two game accounts of one Battle.net account own the same bots. A guid is never a guess at ownership.
 struct Caller
 {
     bool gm = false;

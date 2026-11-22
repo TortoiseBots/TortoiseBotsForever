@@ -23,12 +23,15 @@ later moved the pin to b441bf74e0, which has the same hook and the Battle.net ma
 
 ## Rules as built
 
-* **Ownership is the Battle.net account (D-1 amendment, 2026-11-22).** The bot character's game account
-  (`sCharacterCache->GetCharacterAccountIdByGuid`) is mapped with `Battlenet::AccountMgr::GetIdByGameAccount`, and the same mapping is done
-  for the caller's session account; `Decide` allows the owner when both Battle.net ids are equal and non-zero. Two game accounts of one
-  Battle.net account therefore own the same bots; a character on another Battle.net account is a stranger. Account 0 is "unknown" and never
-  a match. The mapping is cached per game account (`s_bnetOfGameAccount`) so `who` costs no login-DB query per bot; a reload clears it. This
-  supersedes the earlier game-account rule (`Caller.account`/`BotFacts.account` now carry Battle.net ids).
+* **Ownership is the Battle.net account (D-1 amendment, 2026-11-22).** The caller's Battle.net id is its own session's
+  (`WorldSession::GetBattlenetAccountId`, the core's identity of the player). For a line that names bots (`who`) the game accounts that
+  Battle.net account holds are read from the login DB once (`SELECT id FROM account WHERE battlenet_account = ?`, the core's own
+  query in `LoginRESTService.cpp`), and a bot is owned when its character's game account (`sCharacterCache->GetCharacterAccountIdByGuid`)
+  is in that set. Two game accounts of one Battle.net account therefore own the same bots; a character on another Battle.net account is a
+  stranger. Account 0 is "unknown" and never a match (a session without a Battle.net id owns nothing: fail closed). Nothing is cached
+  across lines (review fix: the first build kept a game-account to Battle.net map until a reload, so a live `.bnetaccount unlink` or
+  relink left the old owner seeing, and from R2 ordering, the moved account's bots); one login-DB query per `.bot who` whatever the
+  roster size. `Caller.account`/`BotFacts.account` carry Battle.net ids; `BotFacts.account` is the caller's id when the bot is the caller's, else 0.
 * **The order of `Decide` is the spec's:** not a bot (`not-a-bot`), in a running dungeon run (`in-run`, every caller, GMs included), GM, owner, then
   the tactical-only faces: master, commander (`cmd::IsCommandedBy`), real-player leader of the bot's group. Everything else is `not-yours`. A bot
   leading the group is not a real player (`leaderIsBot`).
@@ -63,10 +66,10 @@ Changed: `forever/src/TbScripts.cpp` (include, `player::LoadConfig` in `OnConfig
   `leader_real_player_follow_allowed`, `leader_bot_not_counted`, `gm_any_verb_allowed`, `zero_account_never_owner`,
   `in_run_refused_even_for_gm`, `unknown_verb_is_owner_tier`, `claims_bot_not_botany`, `claims_case_insensitive`, `may_login_owned_cap`,
   `may_login_owned_other_account_refused`, `may_login_owned_gm_any_account`, `cooldown_left_and_gm_exempt`.
-* `forever/tools/test_player_cmd_wiring.py` (14 tests OK): the claim in `OnCommand`, the false return with the module or engine off, the RBAC 371
+* `forever/tools/test_player_cmd_wiring.py` (15 tests OK): the claim in `OnCommand`, the false return with the module or engine off, the RBAC 371
   GM test, `AddScripts`/`LoadConfig` from `TbScripts.cpp`, the reply grammar and refusal codes, no account identity in a reply, `who`'s online-only
   listing and its four faces, `FactsOf`'s sources, the core-free pure header, the key/fallback match, `test_required_cases_are_named` (every case name the spec lists) and `test_ownership_is_the_battlenet_account`
-  (the amendment; it failed before the fix: `GetIdByGameAccount` was absent from `Dispatch`, the caller compared raw game account ids). `PLAYER_CMD_MUTATE=1` compiles the real
+  (the amendment), `test_ownership_is_never_cached_across_commands` (review fix; it and four tests that read the new signatures fail on the cached build ce97d0072). `PLAYER_CMD_MUTATE=1` compiles the real
   unit test against eight mutated headers and all are caught: `gm-branch-dropped`, `account-zero-allowed`, `logout-tactical`,
   `leader-bot-counted`, `claim-prefix`, `in-run-after-gm`, `login-cap-dropped`, `cooldown-gm-not-exempt`.
 * Live: not run. A non-GM `.bot who` today answers the core's "There is no such command" (A-1's failing observation); the live table is the

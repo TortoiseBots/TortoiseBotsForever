@@ -115,15 +115,15 @@ class Wiring(unittest.TestCase):
         for code in ("not-a-bot", "not-yours", "in-run"):
             self.assertIn(f'"{code}"', self.pure, f"refusal code {code} missing from the pure rule")
         # A list verb prints the count first, then one line per bot.
-        who = function_body(self.cpp, r"bool HandleWho\(Player\* player, Caller const& caller, std::string_view tail\)\s*\{")
+        who = function_body(self.cpp, r"bool HandleWho\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
         self.assertIn('" bot(s)"', who)
         self.assertLess(who.index('" bot(s)"'), who.index("for (Player* bot : bots)"))
 
     def test_who_lists_online_bots_of_the_caller(self):
-        who = function_body(self.cpp, r"bool HandleWho\(Player\* player, Caller const& caller, std::string_view tail\)\s*\{")
+        who = function_body(self.cpp, r"bool HandleWho\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
         self.assertIn("BotMgr::Instance().BotGuids()", who)
         self.assertIn("IsInWorld()", who)
-        self.assertIn("Visible(caller, FactsOf(player, bot))", who)
+        self.assertIn("Visible(caller, FactsOf(player, bot, scope))", who)
         self.assertIn("caller.gm", who)                             # `who all` is the GM widening
         self.assertIn("level ", who)
         self.assertIn("map ", who)
@@ -144,22 +144,35 @@ class Wiring(unittest.TestCase):
 
     def test_ownership_is_the_battlenet_account(self):
         # D-1 amendment (2026-11-22): a requester owns a bot when the bot character's game account belongs to the
-        # requester's Battle.net account. Both sides go through GetIdByGameAccount; the game account itself is only
-        # the input to that mapping, never the compared value.
+        # requester's Battle.net account. The caller's Battle.net id is its session's; the bot's game account is checked
+        # against the game accounts that Battle.net account holds NOW (read per command), never a raw game-account compare.
         dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
-        self.assertIn("BnetOf(player->GetSession()->GetAccountId())", dispatch)
-        facts = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot\)\s*\{")
+        self.assertIn("GetSession()->GetBattlenetAccountId()", dispatch)
+        self.assertNotIn("GetAccountId()", dispatch.replace("GetBattlenetAccountId()", ""))
+        self.assertIn("ScopeOf(player)", dispatch)
+        scope = function_body(self.cpp, r"OwnerScope ScopeOf\(Player\* player\)\s*\{")
+        self.assertIn("GetBattlenetAccountId()", scope)
+        self.assertIn('"SELECT id FROM account WHERE battlenet_account = {}", scope.bnet', scope)
+        facts = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot, OwnerScope const& scope\)\s*\{")
         self.assertIn("sCharacterCache->GetCharacterAccountIdByGuid(guid)", facts)
-        self.assertIn("BnetOf(sCharacterCache->GetCharacterAccountIdByGuid(guid))", facts)
-        mapping = function_body(self.cpp, r"std::uint32_t BnetOf\(std::uint32_t gameAccountId\)\s*\{")
-        self.assertIn("Battlenet::AccountMgr::GetIdByGameAccount(gameAccountId)", mapping)
+        self.assertIn("scope.gameAccounts.count(gameAccount)", facts)
+        self.assertIn("facts.account = scope.bnet", facts)
         # The pure rule's account field carries a Battle.net account, then compared for equality.
         self.assertIn("caller.account == bot.account", self.pure)
-        self.assertIn("battlenet", self.pure.lower())
-        self.assertNotIn("never a battle.net account", self.pure.lower())
+        self.assertIn("battle.net", self.pure.lower())
+
+    def test_ownership_is_never_cached_across_commands(self):
+        # A `.bnetaccount link`/`unlink` runs live: a mapping kept past one command would keep a moved game account's bots
+        # visible (and, from R2, orderable) to the old Battle.net account until a restart. No static or namespace-scope
+        # container may hold account ids; the scope lives on the stack of one Dispatch.
+        code = strip_comments(self.cpp)
+        self.assertNotRegex(code, r"(?m)^\s*(static\s+)?std::unordered_map<std::uint32_t,\s*std::uint32_t>\s+s_")
+        self.assertNotIn("s_bnetOf", code)
+        self.assertNotIn("GetIdByGameAccount", code)
+        self.assertNotRegex(code, r"(?m)^(static\s+)?std::(unordered_)?(map|set)<[^;]*>\s+s_\w+\s*;")
 
     def test_facts_come_from_the_core_objects(self):
-        body = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot\)\s*\{")
+        body = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot, OwnerScope const& scope\)\s*\{")
         self.assertIn("BotMgr::Instance().IsBot(guid)", body)
         self.assertIn("sCharacterCache->GetCharacterAccountIdByGuid(guid)", body)
         self.assertIn("BotMgr::Instance().MasterOf(guid)", body)
