@@ -137,11 +137,6 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
         message = "Usage: " + usage;
         return false;
     };
-    auto const handleOf = [&](std::string const& token)
-    {
-        uint64_t raw = 0;
-        return RemoteCommander::ParseGuid(token, raw) ? raw : uint64_t(0);
-    };
     auto const targetOf = [&](std::string const& token, uint64_t& handleOut, std::string& tokenOut)
     {
         uint64_t raw = 0;
