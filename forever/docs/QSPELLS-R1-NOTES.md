@@ -8,7 +8,7 @@ Ticket: bots learn the class spells real players get from class quests (Summon I
 |---|---|---|
 | `forever/src/host/TbClassQuestSpellsPure.h` | 236 | the 39-row reviewed allow-list, `RowsForClass`, `FindRow`, `CollectTaught`, `Decide`, `VerdictName`; no core header |
 | `forever/src/host/TbClassQuestSpells.h` | 30 | `LoadConfig`, `Enabled`, `BuildIndex`, `Sync` |
-| `forever/src/host/TbClassQuestSpells.cpp` | 234 | the index over `sObjectMgr.GetQuestTemplates()`, the row checks, the per-bot sync |
+| `forever/src/host/TbClassQuestSpells.cpp` | 234 | the index over `sObjectMgr->GetQuestTemplates()`, the row checks, the per-bot sync |
 | `forever/src/TbScripts.cpp` | +17 | the config load, the world-start build, the quest reload, the login sync and a new `OnLevelChanged` |
 | `forever/conf/tortoisebots.conf.dist` | +11 | `TortoiseBots.ClassQuestSpells = 1` with its comment block |
 | `forever/tools/test_class_quest_spells.cpp` | 315 | the ten policy cases |
