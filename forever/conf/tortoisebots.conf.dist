@@ -103,7 +103,7 @@ TortoiseBots.Commander.KeepBindings = 0
 #                     the known bosses of its lead's dungeon with their state, and what each bot is doing: cast, crowd control, rest, target, the boss
 #                     debuffs it carries, the ready check) in the dashboard's COMMANDERS report. Only in the engine build and only while a binding
 #                     stands; a layer whose scan did not run is sent as null, never as an empty list. 0 = the card keeps the layers greyed out.
-#        Default:     0 (test servers turn it on)
+#        Default:     1
 #
 
 TortoiseBots.Commander.Feeds = 1
@@ -131,7 +131,7 @@ TortoiseBots.Commander.PosMs = 100
 #
 #    TortoiseBots.Dashboard.Enable
 #        Description: Send the bot roster to the TortoiseBots dashboard (tools/observability) over UDP. Only while TortoiseBots.Enable = 1.
-#        Default:     0 (test servers turn it on)
+#        Default:     1
 #
 
 TortoiseBots.Dashboard.Enable = 1
@@ -176,7 +176,7 @@ TortoiseBots.Dashboard.NamesFile = ""
 #    TortoiseBots.Dashboard.Runs
 #        Description: Send the dungeon runs (`.tb run`) to the dashboard's Commander tab (one COMMANDERS datagram per cycle, one binding per
 #                     run). Only in the engine build, and only while TortoiseBots.Dashboard.Enable = 1.
-#        Default:     0 (test servers turn it on)
+#        Default:     1
 #
 
 TortoiseBots.Dashboard.Runs = 1
@@ -209,7 +209,7 @@ TortoiseBots.World.Auction = 0
 #
 #    TortoiseBots.World.GroupQuests
 #        Description: Allow nearby free bots holding the same group or elite quest to form a party and disband when done.
-#        Default:     0 (test servers turn it on)
+#        Default:     1
 #
 
 TortoiseBots.World.GroupQuests = 1
@@ -218,7 +218,7 @@ TortoiseBots.World.GroupQuests = 1
 #    TortoiseBots.World.CapitalErrands
 #        Description: Allow free bots (`free`) in a capital to occasionally run mailbox, trainer, bank, and AH errands,
 #                     and challenge/accept bot-vs-bot duels in dueling areas (city gates).
-#        Default:     0 (test servers turn it on)
+#        Default:     1
 #
 
 TortoiseBots.World.CapitalErrands = 1
@@ -227,7 +227,7 @@ TortoiseBots.World.CapitalErrands = 1
 #    TortoiseBots.World.GuildMail
 #        Description: Allow free bots in a bot guild to mail surplus gold to the poorest online bot member and unused
 #                     crafting materials to online bot crafters who use them. Never mails real players' items or gold.
-#        Default:     0 (test servers turn it on)
+#        Default:     1
 #
 
 TortoiseBots.World.GuildMail = 1
@@ -394,7 +394,7 @@ TortoiseBots.Bg.Maps = "wsg,ab"
 #                     each side has the module minimum below plus one, counting everyone already waiting. Both sides are filled
 #                     (the human's own side first needs bots too). At most 5 bots per side per 5 s check. A side still short after
 #                     180 s says so to the waiting player once: "not enough Horde bots for levels 10-19: 2 of 5".
-#        Default:     0 (test servers turn it on)
+#        Default:     1
 #
 
 TortoiseBots.Bg.FillHumanQueues = 1
