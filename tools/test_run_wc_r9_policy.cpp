@@ -281,7 +281,7 @@ static void TestWalkBackPullCapIsTheHostsToRaise()
 
 // Proof-2: RFC step 14 as the plan now writes it, one pull of seven from the pair's stand. Run A (level 22), the 11-21 test3 run
 // (level 28) and the S6 walk (level 18) all lost step 14: the trogg pair and the five-pack were two rows, the pair stood 16.9 yd
-// from the five-pack's Shaman inside a level-55 mob's 20 yd aggro, and the healer died in the tank's own second. The merged row
+// from the five-pack's Shaman inside a same-level mob's 20 yd aggro, and the healer died in the tank's own second. The merged row
 // (leg 2 seq 4: the seven unit rows of forever/sql/world/2026_11_20_02_...sql, centroid -256.6 -35.0 -59.43, radius 20) is pulled
 // from the pair's stand (-205 -34 -49.9). The host's own facts (ApplyConfig asks for the gate): the party at the stand with a healer
 // 35 yd behind the tank is held with the gate's note; the healer 12 yd out in sight and the pull goes out.
