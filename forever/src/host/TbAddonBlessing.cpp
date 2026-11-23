@@ -273,6 +273,8 @@ bool HandleBlessingChat(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 
 #else
 
+#include "Chat.h"
+
 namespace TortoiseBots
 {
 namespace blessing
