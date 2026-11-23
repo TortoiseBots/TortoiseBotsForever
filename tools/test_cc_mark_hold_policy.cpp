@@ -178,6 +178,16 @@ int main()
     CHECK(CcChooserKeepsResult(true));
     CHECK(!CcChooserKeepsResult(false));
 
+    // CC chooser's first candidate: a mark an order assigned is the target at
+    // any range, before the engaged-attacker tournament (live #208: `cmd cc`
+    // order before the pack opens, no Polymorph ever); a plain Moon mark
+    // without an order keeps the old pick. It is still dropped once only CC
+    // marks are left (the party kills those last).
+    CHECK(CcChooserTakesAssignedMark(true, false));
+    CHECK(!CcChooserTakesAssignedMark(true, true));
+    CHECK(!CcChooserTakesAssignedMark(false, false));
+    CHECK(!CcChooserTakesAssignedMark(false, true));
+
     // Owner decision: the tank's Taunt (and nothing else) passes the hold,
     // while the held mark is not CC'd yet, no CC cast bar is on it and it is
     // hitting a healer.

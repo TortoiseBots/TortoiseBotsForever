@@ -55,3 +55,29 @@ Failing first: `test_run_orders.cpp` (`cc moon 77` was `invalid`, `cc clear` was
 `test_tactics_pure.cpp` (no `PickCcBot`). Mutations (`TACTICS_MUTATE=1`): the prePull rule dropped, the deny filter dropped, `none`
 treated as a family (pure and parse), cc refused again without a run, the run bookkeeping unguarded, the pick call dropped, `cc clear`
 limited to one bot, the host deny read dropped.
+
+## Live fix (#208): the order starts its cast
+
+The first live row (`notes/milestone-runb-recheck-2026-11-23.md` row 2) showed three accepted `cmd cc moon <guid>` orders and no
+Polymorph: `result=bot:Pmag 1 family=polymorph` and `rticc=moon ccfam=polymorph` took, and the mage kept following while the
+marked trogg died with its pack. Two gaps, both on the order-to-cast path:
+
+* `h8::ApplyCcOrder` only wrote the values and the icon; the cast was left to the mage's fight-start trigger. TB's `.bot action cc`
+  starts the cast at the assignment itself (`RunCcOrder` in `commands/Action.cpp`: selection, current target, facing, a direct run of
+  the class action, and the mature action queued behind its own `reach cc` when the target is out of reach). Without it an order
+  given outside combat asked no bot to do anything.
+* `CcTargetValue::Calculate` only ever offered units from the engaged-attacker tournament, so an order given before its pack opened
+  had no `cc target` at all: the trigger never fired and the queued reach chain had nothing to cast. The chooser now takes the bot's
+  own `rti cc target` first, at any range (`CcChooserTakesAssignedMark` in `CcMarkHoldPolicy.h`), through the same assigned-mark
+  rules (`CheckAttacker`: only-marks-left, party DoTs, castability); `reach cc` closes the distance and `CcCastRangeMargin`/LOS gate
+  the cast.
+
+`StartCcCast` (`TbCc.cpp`) now runs after the order's read-back: it drops the cached mark picks (`rti cc target`, `cc target::<spell>`,
+`possible attack targets`), selects and faces the unit, finds the crowd-control action for the picked family through the action graph
+(`IsCrowdControlAction`/`GetCrowdControlSpellName`, as TB's `FindCcAction`), runs it once (`DoSpecificAction`), and when that refuses
+queues it (`Engine::QueueAction`, `ACTION_PASSTROUGH`) so its `reach cc` prerequisite moves the bot in and the cast follows. A
+hand-written order with no family (`none`) starts no probe; the fight-start trigger remains the fallback. The family-to-spell table is
+pure (`TbCcPure.h` `CcFamilySpellName`).
+
+Tests: `tools/test_cc_assigned_mark_first_wiring.py` (the chooser pick order and the probe's shape; two checks fail on the old code),
+`tools/test_cc_mark_hold_policy.cpp` (the chooser rule) and `forever/tools/test_cc_order.cpp` (the family table).

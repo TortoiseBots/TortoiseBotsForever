@@ -148,6 +148,22 @@ namespace ai
         return resultIsAssignedMark;
     }
 
+    // The CC chooser's first candidate: a mark an ORDER assigned (a family is
+    // on the bot, so `rti cc` came with a cc order, not the default Moon) is
+    // the target at any range, before the tournament over units already
+    // fighting the group. The `reach cc` prerequisite walks the bot in and the
+    // cast itself waits for line of sight and CcCastRangeMargin. Without this
+    // the mark of an order given before its pack opens was no candidate at all
+    // (the tournament lists engaged attackers only), and the ordered cast
+    // never went out (live #208: three accepted `cmd cc` orders, no
+    // Polymorph). Only-marks-left still ends the pick: the party kills the
+    // marks last, so there is nothing to sheep. A plain Moon mark without an
+    // order keeps the old engaged-only pick.
+    inline bool CcChooserTakesAssignedMark(bool assignedByOrder, bool onlyCrowdControlMarksLeft)
+    {
+        return assignedByOrder && !onlyCrowdControlMarksLeft;
+    }
+
     // Blade Flurry reach: a running one is cancelled within the cancel
     // radius (the core's 5 yd proc radius plus drift while it runs), and
     // it is not started within the larger start radius. The gap is the

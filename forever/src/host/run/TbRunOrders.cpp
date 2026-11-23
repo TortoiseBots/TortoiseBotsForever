@@ -759,8 +759,9 @@ OrderAnswer DoFocus(Party const& ctx, ResolvedParty const& party, od::Parsed con
 
 // G8: `cc <mark> <handle> <bot> [family]`. The run's crowd-control assignment (the plan's cc rows) is carried out SYNCHRONOUSLY by h8::ApplyCcOrder, the same
 // call `.tb cc` makes: the group's raid icon goes onto the unit, the bot's `rti cc` and `run cc family` are set, and the change is read back (undone when it
-// did not hold). No cast is started here: the mage's `cc` strategy polymorphs the `rti cc` unit when its fight starts. Nothing is queued, so nothing can
-// fail late: the answer is the final one. A refusal changes nothing (ApplyCcOrder puts everything back).
+// did not hold). The order then starts the cast itself (ApplyCcOrder's StartCcCast: TB's immediate probe, the mature action queued behind its own `reach cc`
+// when the unit is out of reach); the `cc` strategy's fight-start trigger stays the fallback. A refusal changes nothing (ApplyCcOrder puts everything back),
+// so an accepted answer is the final one.
 // M4 (tactical orders D12/D13): a commander's `cc <mark> <guid> [family]` names no bot: tactics::PickCcPlayer picks one from the run's own cc table, then the
 // same ApplyCcOrder runs with the picked family token. `rec` is the run when a run sent the order: only then is the run's bookkeeping (a pending clear, the
 // bots it marked) touched; a commander's order has no run behind it.
