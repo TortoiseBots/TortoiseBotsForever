@@ -125,7 +125,36 @@ PREMERGE: PASS
 
 (the run is on the branch at 018d60f32; the commits after it change comments and this note only),
 
-forever-agent: `vm-test ta ~/wt-agent-p2` -> GATE-TA-LINE
+forever-agent: `vm-test ta ~/wt-agent-p2` (full) is **not green: a decision is owed** (see below). The spec's own
+checks pass:
+
+```
+ok  github.com/pjerra/forever-agent/internal/dungeon       (TestRagefire*, TestRagefireOnNavmesh, -RouteHasNoUnplannedPack)
+ok  github.com/pjerra/forever-agent/internal/planexport    (TestForeverRagefireGolden)
+ok  github.com/pjerra/forever-agent/cmd/forever-agent      (TestPlanExportForeverRagefire, -Report) with -run "Ragefire|PlanExport|PlansAll"
+```
+
+## The full suite's count pins (the decision)
+
+`vm-test ta` over the whole repo fails in `tools/dungeongen` on three tests that pin a per-plan count and fail on any
+change, up or down (`pull_size_test.go`: "any change in a count, up or down, fails, so a drop needs the pin updated
+with a one-line reason"; `overlap_test.go`, `route_aggro_test.go` the same):
+
+| Test | ragefire_chasm before (origin/main) | after this branch |
+|---|---|---|
+| `TestNoMobStandsInAPullGroupsRangeUnlisted` | 0 findings | **2** findings (13 mobs: 9 x 11318 and 4 x 11319 stand within the merged group's radius 20 + 3 of its seven positions, listed 5 and 2) |
+| `TestPullSizesUnderCeiling` | 27 | 26 |
+| `TestNoRouteSegmentPassesALaterPack` | 164 | 153 |
+
+All three pass on `origin/main` 507ee91c (`vm-test ta /tmp/wt-agent-base -- 'go test ./tools/dungeongen/ -run
+"TestNoMobStandsInAPullGroupsRangeUnlisted|TestPullSizesUnderCeiling|TestNoRouteSegmentPassesALaterPack"'`: PASS),
+so they are this change's. The overlap finding is geometry, not an error: a radius-20 ring round seven positions that
+span 63 yd reaches the cave's other packs (the 48648 patrol's spawn rows, the terrace pair). The repo's own path for
+a plan edit is to re-pin the three counts with a one-line reason (every entry in those maps carries one; RFC's
+pull-size 27 already covers 27 over-ceiling pulls). The spec's step 2 says the opposite ("Update only pins that name
+the pull-group count or the step count") and "a failing ... overlap test means STOP and ESCALATE. Do not loosen it",
+so this is escalated rather than resolved here. `cmd/forever-agent` `TestFleetChildFailsBeforeWorldTheRestCarryOn`
+failed in the full run only (a realmd login rejection; it passes on the same tree alone): see the report.
 
 ## Out of scope (as specced)
 
