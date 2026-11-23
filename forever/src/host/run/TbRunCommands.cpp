@@ -135,15 +135,16 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (!IsHostBot(leader) || !MayLeadBots(handler, leader->GetGUID()))
             return Fail(handler, args, "run", "not-bot", leaderName + " is not a host bot: a run is led by a bot");
         {
+            // proof-1 A: a GM observer (TortoiseBots.Run.GmObserver) may start a run the ownership guard refuses; the party-lead rule stands for everyone else.
             std::string code, detail;
-            if (!h3::CheckPartyLeadAccess(handler, leader, code, detail))
+            if (!h3::CheckRunObserverAccess(handler, leader, code, detail) && !h3::CheckPartyLeadAccess(handler, leader, code, detail))
                 return Fail(handler, args, "run", code, detail);
             if (Group* group = leader->GetGroup())
             {
                 for (Group::MemberSlot const& slot : group->GetMemberSlots())
                 {
                     Player* m = ObjectAccessor::FindPlayer(slot.guid);
-                    if (m && m->IsInWorld() && h3::IsHostBot(m) && !h3::CheckBotAccess(handler, m, code, detail))
+                    if (m && m->IsInWorld() && h3::IsHostBot(m) && !h3::CheckRunObserverAccess(handler, m, code, detail))
                         return Fail(handler, args, "run", code, detail);
                 }
             }
@@ -226,7 +227,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (verb == "stop")
     {
         std::string code, detail;
-        if (!h3::CheckBotAccess(handler, rec->leader, code, detail))
+        if (!h3::CheckRunObserverAccess(handler, rec->leader, code, detail))
             return Fail(handler, args, "run", code, detail);
         StopOutcome const stopped = StopRun(*rec, nowMs, reason.empty() ? std::string("by .tb run stop") : reason);
         if (!stopped.code.empty())
@@ -240,7 +241,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     {
         std::string code, detail;
-        if (!h3::CheckBotAccess(handler, rec->leader, code, detail))
+        if (!h3::CheckRunObserverAccess(handler, rec->leader, code, detail))
             return Fail(handler, args, "run", code, detail);
     }
     StateOutcome const changed = verb == "pause" ? PauseRun(*rec, nowMs) : ResumeRun(*rec, nowMs);

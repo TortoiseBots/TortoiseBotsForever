@@ -1012,6 +1012,40 @@ void TickRun(RunRec& rec, uint32 nowMs)
         else if (!verdict.why.empty())
             Note(rec, nowMs, "gather-stop", at, verdict.why);
     }
+    // proof-1 B: the policy's own regroups at a step did not hold (its pause note says so, both sites). The host answers that pause itself, once per step and
+    // at most kMaxRecoversPerRun per run, with what a player party does: the dead release their spirits (the core revives them at the entrance, D2) and the
+    // policy's own resume runs a fresh regroup (revive wait, gather, rest, the wc-r9 walk back that pulls the respawned packs one at a time). No teleport,
+    // no GM revive, no summon; the order goes out from the run, so it is not an outside order.
+    if (run.state == State::Paused && recover::IsRegroupsDidNotHoldPause(run.note))
+    {
+        bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.SelfRecover", true);
+        recover::Decision const verdict = recover::Decide(rec.recover, run.step, run.note, facts.maxMemberYd, optionOn);
+        int32 const at = run.step < plan->steps.size() ? int32(run.step) : -1;
+        if (verdict.recover)
+        {
+            bool deadToRelease = false;
+            if (Group* group = lead ? lead->GetGroup() : nullptr)
+                for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                {
+                    Player* member = ObjectAccessor::FindPlayer(slot.guid);
+                    if (member && member->IsInWorld() && BotMgr::Instance().IsBot(member->GetGUID()) && !member->IsAlive() &&
+                        !member->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+                    {
+                        deadToRelease = true;
+                        break;
+                    }
+                }
+            if (deadToRelease)
+            {
+                Issue(rec, "revive party", nowMs);
+                BaselineOrders(rec);
+            }
+            DungeonRun::Resume(run);
+            Note(rec, nowMs, "self-recover", at, verdict.why);
+        }
+        else if (!verdict.why.empty())
+            Note(rec, nowMs, "self-recover-stop", at, verdict.why);
+    }
     // The searches the policy asks the glue for after its tick (Commander.cpp:13941-13971), once per request, here and never per tick (N6: ported in
     // TbRunStands.cpp; before N6 both answered "found nothing"). A stalled walk asks for a dry stand-in near the step's point, an approach whose hops
     // got no nearer to a pack or boss asks for a stand with sight of it.
