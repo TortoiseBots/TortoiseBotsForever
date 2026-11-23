@@ -1,9 +1,11 @@
 // Standalone check for the WC run 9 fixes in the run leader (runtime/DungeonRunPolicy.h), from live run 8
 // (notes/live-wc-run8-2026-11-22.md, forever/docs/WC-R9-NOTES.md):
-//   g++ -std=c++17 -Wall -Wextra tools/test_run_wc_r9_policy.cpp -o /tmp/test_run_wc_r9_policy && /tmp/test_run_wc_r9_policy
+//   g++ -std=c++17 -Wall -Wextra -I. tools/test_run_wc_r9_policy.cpp -o /tmp/test_run_wc_r9_policy && /tmp/test_run_wc_r9_policy
 //  - the pull's healer gate (HealerOutOfReach): no pull goes out while no living healer stands within kPullHealerMaxYd of
 //    the tank in its line of sight, for at most kPullHealerHoldMs, then the pull goes out with a note that says so;
-//  - the walk back's pull cap (Facts::walkBackPullCap): a host that raises it keeps pulling the respawned packs on the way.
+//  - the walk back's pull cap (Facts::walkBackPullCap): a host that raises it keeps pulling the respawned packs on the way;
+//  - the gate holds the merged Ragefire Chasm step 14 (proof-2): the host's own ApplyConfig facts, the trogg pair and the
+//    five-pack as one pull of seven (TestHealerGateHoldsTheRfcTroggPull).
 #include "../runtime/DungeonRunPolicy.h"
 #include "../forever/src/host/run/TbRunFactsPure.h"
 
