@@ -34,6 +34,8 @@
 #include "playerbot/strategy/actions/GiveItemAction.h"
 #include "playerbot/strategy/actions/HelpAction.h"
 #include "playerbot/strategy/actions/ImbueAction.h"
+#include "playerbot/strategy/actions/LeaveGroupAction.h"
+#include "playerbot/strategy/actions/ListQuestsActions.h"
 #include "playerbot/strategy/actions/ListSpellsAction.h"
 #include "playerbot/strategy/actions/LootAction.h"
 #include "playerbot/strategy/actions/LootRollAction.h"
@@ -57,14 +59,18 @@
 #include "playerbot/strategy/actions/TalkToQuestGiverAction.h"
 #include "playerbot/strategy/actions/TameAction.h"
 #include "playerbot/strategy/actions/TellCastFailedAction.h"
+#include "playerbot/strategy/actions/TellItemCountAction.h"
 #include "playerbot/strategy/actions/TellLosAction.h"
+#include "playerbot/strategy/actions/TellReputationAction.h"
 #include "playerbot/strategy/actions/TellTargetAction.h"
 #include "playerbot/strategy/actions/TrainerAction.h"
+#include "playerbot/strategy/actions/UnequipAction.h"
 #include "playerbot/strategy/actions/UseConsumableAction.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
 #include "playerbot/strategy/actions/UseTrinketAction.h"
 #include "playerbot/strategy/actions/ValueActions.h"
 #include "playerbot/strategy/actions/WaitForAttackAction.h"
+#include "playerbot/strategy/actions/WhoAction.h"
 #include "playerbot/strategy/generic/CastTimeStrategy.h"
 #include "playerbot/strategy/generic/ChatCommandHandlerStrategy.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
@@ -366,7 +372,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatActionContext (43 of its keys)
+    // the registry of ChatActionContext (54 of its keys)
     class SliceChatActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -412,13 +418,24 @@ namespace slice
             creators["co"] = [](PlayerbotAI* ai) { return new ChangeCombatStrategyAction(ai); };
             creators["nc"] = [](PlayerbotAI* ai) { return new ChangeNonCombatStrategyAction(ai); };
             creators["formation"] = [](PlayerbotAI* ai) { return new SetFormationAction(ai); };
+            creators["buy back"] = [](PlayerbotAI* ai) { return new BuyBackAction(ai); };
+            creators["corpse run"] = [](PlayerbotAI* ai) { return new CorpseRunAction(ai); };
+            creators["equip"] = [](PlayerbotAI* ai) { return new EquipAction(ai); };
+            creators["free chat shortcut"] = [](PlayerbotAI* ai) { return new FreeChatShortcutAction(ai); };
+            creators["position"] = [](PlayerbotAI* ai) { return new PositionAction(ai); };
+            creators["who"] = [](PlayerbotAI* ai) { return new WhoAction(ai); };
+            creators["item count"] = [](PlayerbotAI* ai) { return new TellItemCountAction(ai); };
+            creators["unequip"] = [](PlayerbotAI* ai) { return new UnequipAction(ai); };
+            creators["quests"] = [](PlayerbotAI* ai) { return new ListQuestsAction(ai); };
+            creators["leave"] = [](PlayerbotAI* ai) { return new LeaveGroupAction(ai); };
+            creators["reputation"] = [](PlayerbotAI* ai) { return new TellReputationAction(ai); };
             creators["spread distance"] = [](PlayerbotAI* ai) { return new SpreadDistanceAction(ai); };
             creators["buff"] = [](PlayerbotAI* ai) { return new BuffAction(ai); };
             creators["tame"] = [](PlayerbotAI* ai) { return new TameAction(ai); };
         }
     };
 
-    // the registry of WorldPacketActionContext (12 of its keys)
+    // the registry of WorldPacketActionContext (13 of its keys)
     class SliceWorldPacketActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -430,6 +447,7 @@ namespace slice
             creators["loot start roll"] = [](PlayerbotAI* ai) { return (QueryItemUsageAction*)new LootStartRollAction(ai); };
             creators["loot vote"] = [](PlayerbotAI* ai) { return (QueryItemUsageAction*)new LootVoteAction(ai); };
             creators["loot roll"] = [](PlayerbotAI* ai) { return (QueryItemUsageAction*)new LootRollAction(ai); };
+            creators["log roll won"] = [](PlayerbotAI* ai) { return new RollWonLogAction(ai); };
             creators["find corpse"] = [](PlayerbotAI* ai) { return new FindCorpseAction(ai); };
             creators["revive from corpse"] = [](PlayerbotAI* ai) { return new ReviveFromCorpseAction(ai); };
             creators["talk to quest giver"] = [](PlayerbotAI* ai) { return new TalkToQuestGiverAction(ai); };
@@ -582,7 +600,7 @@ namespace slice
         }
     };
 
-    // the registry of ChatTriggerContext (20 of its keys)
+    // the registry of ChatTriggerContext (59 of its keys)
     class SliceChatTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -608,10 +626,49 @@ namespace slice
             creators["co"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "co"); };
             creators["nc"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "nc"); };
             creators["formation"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "formation"); };
+            creators["quest reward"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "quest reward"); };
+            creators["drop"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "drop"); };
+            creators["roll"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "roll"); };
+            creators["share"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "share"); };
+            creators["loot"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "add all loot"); };
+            creators["add all loot"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "add all loot"); };
+            creators["release"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "release"); };
+            creators["repair"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "repair"); };
+            creators["u"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "use"); };
+            creators["use"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "use"); };
+            creators["s"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "s"); };
+            creators["b"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "b"); };
+            creators["trainer"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "trainer"); };
+            creators["attack rti"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "attack rti"); };
+            creators["pull"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "pull"); };
+            creators["end pull"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "end pull"); };
+            creators["accept"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "accept"); };
+            creators["follow target"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "follow target"); };
+            creators["revive"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "revive"); };
+            creators["mail"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "mail"); };
+            creators["ah"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "ah"); };
+            creators["ah bid"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "ah bid"); };
+            creators["ah cancel"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "ah cancel"); };
+            creators["corpse run"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "corpse run"); };
+            creators["e"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "e"); };
+            creators["equip"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "e"); };
+            creators["bb"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "bb"); };
+            creators["free"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "free"); };
+            creators["position"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "position"); };
+            creators["who"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "who"); };
+            creators["c"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "c"); };
+            creators["items"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "c"); };
+            creators["inventory"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "c"); };
+            creators["inv"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "c"); };
+            creators["ue"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "ue"); };
+            creators["quests"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "quests"); };
+            creators["leave"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "leave"); };
+            creators["rep"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "reputation"); };
+            creators["reputation"] = [](PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "reputation"); };
         }
     };
 
-    // the registry of WorldPacketTriggerContext (6 of its keys)
+    // the registry of WorldPacketTriggerContext (7 of its keys)
     class SliceWorldPacketTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -621,12 +678,13 @@ namespace slice
             creators["loot start roll"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "loot start roll"); };
             creators["loot vote"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "loot vote"); };
             creators["loot roll"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "loot roll"); };
+            creators["loot roll won"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "loot roll won"); };
             creators["item push result"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "item push result"); };
             creators["quest share"] = [](PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "quest share"); };
         }
     };
 
-    // the registry of ValueContext (210 of its keys)
+    // the registry of ValueContext (213 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -834,6 +892,9 @@ namespace slice
             creators["min repair cost"] = [](PlayerbotAI* ai) { return new MinRepairCostValue(ai); };
             creators["has all money for"] = [](PlayerbotAI* ai) { return new HasAllMoneyForValue(ai); };
             creators["quest reward"] = [](PlayerbotAI* ai) { return new QuestRewardValue(ai); };
+            creators["focus travel target"] = [](PlayerbotAI* ai) { return new FocusTravelTargetValue(ai); };
+            creators["experience"] = [](PlayerbotAI* ai) { return new ExperienceValue(ai); };
+            creators["honor"] = [](PlayerbotAI* ai) { return new HonorValue(ai); };
             creators["least hp target"] = [](PlayerbotAI* ai) { return new LeastHpTargetValue(ai); };
             creators["attacker without aura"] = [](PlayerbotAI* ai) { return new AttackerWithoutAuraTargetValue(ai); };
             creators["attacker without my aura"] = [](PlayerbotAI* ai) { return new AttackerWithoutMyAuraTargetValue(ai); };
@@ -846,7 +907,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 39, kActions = 142, kTriggers = 160, kValues = 210;
+    constexpr unsigned kStrategies = 39, kActions = 154, kTriggers = 200, kValues = 213;
 }
 }
 

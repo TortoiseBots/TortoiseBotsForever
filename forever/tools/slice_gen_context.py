@@ -171,17 +171,19 @@ def _join(*ds):
     return out
 # Slice 9 (package L9, FOREVER-SLICE9-SPEC section 6, listed with creator file:line in forever/docs/SLICE9-L-NOTES.md): item loot and group loot rolls. The
 # `roll` strategy is the one whose `very often` trigger fires `auto loot roll`; `loot start roll` / `loot vote` are the pass-through names of the
-# `default` strategy (WorldPacketHandlerStrategy::supported), fed by the poll of TbCompat_S9.h. Left out on purpose (each one does less): `loot roll won`
-# and `log roll won` (nothing feeds them; the trigger's second action is `equip upgrades`, so registering it would wire AUTO-EQUIP), `delayed roll`,
-# `equip upgrades`, `item push result`; the item usage value's own dependencies (mount list, craft spells, should craft spell, free money for): their
+# `default` strategy (WorldPacketHandlerStrategy::supported), fed by the poll of TbCompat_S9.h. Piece C feeds `loot roll won` from the PollRollWon
+# host poll (forever/src/host/TbRollWon.*): it remembers the bot's open rolls and raises the event once when a roll disappears with the bot as
+# winner, so `log roll won` logs the win and the already-registered `equip upgrades` action equips it when it is an upgrade. Still left out on
+# purpose (each one does less): `delayed roll`, `equip upgrades` (fed by the maintenance strategy, W6_KEYS), `item push result` (fed by the same
+# strategy's bag-generation poll); the item usage value's own dependencies (mount list, craft spells, should craft spell, free money for): their
 # absence reads as the empty value, so no mount, craft or purchase is planned.
 SLICE9_KEYS = {
     "strategy": "roll",
-    "action": "loot start roll, loot vote, loot roll, auto loot roll, roll, release loot",
-    "trigger": "loot start roll, loot vote, loot roll",
+    "action": "loot start roll, loot vote, loot roll, auto loot roll, roll, release loot, log roll won",
+    "trigger": "loot start roll, loot vote, loot roll, loot roll won",
     "value": "active rolls, seen need rolls, item usage, skip go loot list",
 }
-# W6a (package E6): auto-equip upgrades for free bots (`equipment audit` 300 s + `item push result` bag-generation poll).
+# W6a (package E6): auto-equip upgrades for every bot (`equipment audit` 300 s + `item push result` bag-generation poll); commanded bots self-equip iff ClaimedBotSelfEquip.
 # Other keys named by MaintenanceStrategy.cpp (`clean quest log`, `use random recipe`, `open random item`, `disenchant random item`,
 # `enchant random item`, `smart destroy item`, `pool gear top up`, `use random quest item`, `auto share quest`, `auto complete quest`)
 # stay unregistered and are skipped by the engine.
@@ -218,6 +220,38 @@ CH_KEYS = {
                "stats, help, spells, spell, los, rti, range, save mana, attackers, possible attack targets, co, nc, formation",
     "value": "",
 }
+# R4 of PLAYER-COMMANDS-SPEC ("chat grammar A", forever/docs/PC-R1-NOTES.md has the round table): the chat words whose ACTION is
+# already registered (or whose class is already compiled), so the bot answers the master's word without a new .cpp. The chat
+# strategy's pass-through fires an action of the word's own name, so a word also registers that action when the full build has one;
+# where the strategy names another action (`e` -> equip, `u` -> use, `s` -> sell, `b` -> buy, `bb` -> buy back, `free` -> free chat
+# shortcut, `pull` -> pull my target, `attack rti` -> attack rti target, `accept` -> accept quest, `revive` -> spirit healer,
+# `follow target` -> follow target) only the trigger is new. Left out on purpose: `pullback` (`pullback my target` is not
+# registered; `.tb order pullback` exists), `de react all` (strategy edits of other states: with the behaviour toggles later),
+# `guard` / `wander` / `grind` / `runaway` / `warning` (those strategies are not registered), the value setters (`boost target`,
+# `buff target`, `revive target`, `wait for attack time`, `self res`), `portal` (round 7) and `jump` (D5). Registered keys: forever/docs/PC-R4-NOTES.md.
+PC_CHAT_KEYS = {
+    "strategy": "",
+    "action": "buy back, corpse run, equip, free chat shortcut, position",
+    "trigger": "quest reward, drop, roll, share, loot, add all loot, release, repair, u, use, s, b, trainer, attack rti, pull, "
+               "end pull, accept, follow target, revive, mail, ah, ah bid, ah cancel, "
+               "corpse run, e, equip, bb, free, position",
+    "value": "",
+}
+# R5 of PLAYER-COMMANDS-SPEC ("chat grammar B"): the chat words that need ONE small legacy action file each, now on the build list
+# (forever/SLICE-W4.txt): `who` (WhoAction.cpp), `c` / `items` / `inventory` / `inv` (`item count`, TellItemCountAction.cpp), `ue`
+# (`unequip`, UnequipAction.cpp), `quests` (ListQuestsActions.cpp), `leave` (LeaveGroupAction.cpp) and `rep` / `reputation`
+# (TellReputationAction.cpp). Every trigger copies its ChatTriggerContext.h creator, every action its ChatActionContext.h creator.
+# `ll` and `ss` (LootStrategyAction.cpp, SkipSpellsListAction.cpp) are not in this round. Who may use a word is the legacy whisper
+# gate's table (PlayerbotAI::AuthTierForCommand), unchanged. Notes: forever/docs/PC-R5-NOTES.md.
+PC_CHAT_B_KEYS = {
+    "strategy": "",
+    "action": "who, item count, unequip, quests, leave, reputation",
+    "trigger": "who, c, items, inventory, inv, ue, quests, leave, rep, reputation",
+    # The values those actions read and the slice did not register (R5 fix, live batch 4): `focus travel target` is read by the
+    # PlayerTravelInfo constructor (TravelMgr.cpp:72) that ListQuestsAction builds on every call (a missing value read as a type the
+    # stand-in lacked crashed the worldserver on `quests`), `experience` and `honor` by LeaveGroupAction.cpp (MEM_AI_VALUE derefs them).
+    "value": "focus travel target, experience, honor",
+}
 # W8 (auction house): ah sell/list, ah buy, ah cancel.
 W8_KEYS = {
     "strategy": "",
@@ -251,7 +285,7 @@ CLASS_EXTRAS_KEYS = {
     "trigger": "dispel enrage",
     "value": "warlock spread attacker my aura, warlock spread attacker, warlock spread attacker manual",
 }
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, SLICE9_KEYS, W1_KEYS, W6_KEYS, W2_KEYS, W3_KEYS, W8_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, WL0_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS)
 
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
