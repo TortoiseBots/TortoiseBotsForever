@@ -111,7 +111,19 @@ Each mutation was reverted; `git diff` on the mutated files is empty afterwards.
 
 ## Gates
 
-TBF: `tbf-premerge ~/wt-proof2 7` -> GATE-TBF-LINE
+TBF: `tbf-premerge ~/wt-proof2 7`:
+
+```
+base: tbf/dev
+merge: clean (48 commits over tbf/dev)
+pytest test_forever_no_direct_queries.py: PASS
+COMPILE_SECONDS=13 CMAKE_RC=0 MAKE_RC=0 turtle: PASS
+slice1-ON: PASS
+slice1-OFF: PASS
+PREMERGE: PASS
+```
+
+(the run is on the branch at 018d60f32; the commits after it change comments and this note only),
 
 forever-agent: `vm-test ta ~/wt-agent-p2` -> GATE-TA-LINE
 
