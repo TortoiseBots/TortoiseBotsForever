@@ -780,6 +780,9 @@ void BotMgr::OnPlayerLogout(Player* player)
         return;
     chatin::Forget(leaving);     // S1-R2: the bot's chat inbox and its counters go with it (a later bot reusing the guid starts clean)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // TBF-B1 (review finding 7) + TBF-B2 review: the bot's per-bot order records go with it (nothing leaks across a relog), and every
+    // sequence they still owed ends `fail:logged-out` while the errand state it names still exists.
+    h3::ForgetBotRecords(player);
     tbhost::prof::ClearBotErrands(leaving);
     tbhost::errands::ClearBotCapitalErrands(leaving);
     tbhost::ah_market::ClearBotAhMarket(leaving);
@@ -794,10 +797,8 @@ void BotMgr::OnPlayerLogout(Player* player)
         player->RemoveFromGroup(GROUP_REMOVEMETHOD_LEAVE);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     tbhost::guild_orders::OnBotLogout(leaving.GetCounter());
-    // TBF-B1 (review finding 7): the bot's per-bot records go with it: its order record and ring (nothing of the order or of the
-    // ring leaks across a relog), the accept/role-check timers, and an ENDED run record it left in the run table (a live one is
-    // the tick's to stop). The run record is removed after the provider took its unread events (run::Remove's flush listener).
-    h3::ForgetBotRecords(leaving);
+    // An ENDED run record it left in the run table goes too (a live one is the tick's to stop); it is removed after the provider
+    // took its unread events (run::Remove's flush listener).
     run::OnBotLogout(leaving);
 #endif
 }

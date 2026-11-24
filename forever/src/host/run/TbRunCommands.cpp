@@ -12,14 +12,11 @@
 #include "host/TbH3.h"
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
-#include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunPlayerLedPure.h"
 #include "host/run/TbRunStands.h"
 #include "runtime/DecisionCapture.h"
 
 #include "GameTime.h"
-#include "Group.h"
-#include "ObjectAccessor.h"
 #include "Player.h"
 
 #include <algorithm>
@@ -118,6 +115,8 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     int limit = DecisionCapture::kDefaultRows;
     bool haveLimit = false;
     std::string reason;
+    DungeonRun::StartFrom startFrom = DungeonRun::StartFrom::Beginning;
+    std::string startFromValue;
     if (verb == "start")
     {
         if (startWords.size() < 3)
@@ -136,6 +135,8 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             DungeonRun::StartArgs const parsed = DungeonRun::ParseStartArgs(joined);
             if (!parsed.ok || parsed.from == DungeonRun::StartFrom::Beginning || parsed.plan != Lower(startWords[2]))
                 return Fail(handler, args, "run", "unexpected-argument", startWords[3]);
+            startFrom = parsed.from;
+            startFromValue = parsed.value;
         }
     }
     else if (verb == "stop")
@@ -193,44 +194,14 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (verb == "start")
     {
         Player* leader = FindOnline(leaderName);
-        if (!leader)
-            return Fail(handler, args, "run", "not-bot", leaderName + " is not in the world");
-        if (!IsHostBot(leader) || !MayLeadBots(handler, leader->GetGUID()))
-            return Fail(handler, args, "run", "not-bot", leaderName + " is not a host bot: a run is led by a bot");
-        {
-            // proof-1 A: a GM observer (TortoiseBots.Run.GmObserver) may start a run the ownership guard refuses; the party-lead rule stands for everyone else.
-            std::string code, detail;
-            if (!h3::CheckRunObserverAccess(handler, leader, code, detail) && !h3::CheckPartyLeadAccess(handler, leader, code, detail))
-                return Fail(handler, args, "run", code, detail);
-            if (Group* group = leader->GetGroup())
-            {
-                for (Group::MemberSlot const& slot : group->GetMemberSlots())
-                {
-                    Player* m = ObjectAccessor::FindPlayer(slot.guid);
-                    if (m && m->IsInWorld() && h3::IsHostBot(m) && !h3::CheckRunObserverAccess(handler, m, code, detail))
-                        return Fail(handler, args, "run", code, detail);
-                }
-            }
-        }
-        ai::DungeonPlanTable& table = ai::GetDungeonPlans();
-        if (!table.Sealed())
-            return Fail(handler, args, "run", "not-loaded", "the dungeon plans are not loaded (the plan loader has not run, or the module is off)");
-        ai::DungeonPlan const* plan = FindPlan(table, startWords[2]);
-        if (!plan)
-            return Fail(handler, args, "run", "no-plan", startWords[2] + " is not a loaded dungeon plan (.tb plan list)");
-        size_t fromStep = 0;
-        if (startWords.size() > 3)
-        {
-            std::string joined;
-            for (size_t i = 2; i < startWords.size(); ++i)
-                joined += (joined.empty() ? "" : " ") + Lower(startWords[i]);
-            DungeonRun::StartArgs const parsed = DungeonRun::ParseStartArgs(joined);
-            if (facts::ResolvePlacedStart(*plan, parsed.from, parsed.value, fromStep) != DungeonRun::FromResult::Ok)
-                return Fail(handler, args, "run", "no-step", startWords[startWords.size() - 1] + " is not a step or leg of " + plan->name + " (.tb plan " + plan->name + " check)");
-        }
+        // The one start preflight (TbRun.cpp): the access rules, the loaded plans, the plan and its placed start step. The provider
+        // calls the same function with no handler, so a script gets the console's checks and the console's codes.
+        StartPreflight const check = PreflightStart(handler, leader, leaderName, startWords[2], startFrom, startFromValue);
+        if (!check.code.empty())
+            return Fail(handler, args, "run", check.code, check.detail);
         // `leader` is the tank bot either way; with `lead=player` the sender is the player who leads and walks (a bot-led run is the default, D1).
-        StartOutcome const started = leadWord == playerled::LeadWord::Player ? StartPlayerLedRun(SenderPlayer(handler), leader, plan, nowMs)
-                                                                             : StartRun(leader, plan, nowMs, fromStep);
+        StartOutcome const started = leadWord == playerled::LeadWord::Player ? StartPlayerLedRun(SenderPlayer(handler), leader, check.plan, nowMs)
+                                                                             : StartRun(leader, check.plan, nowMs, check.fromStep);
         if (!started.code.empty())
             return Fail(handler, args, "run", started.code, started.detail);
         Rec end("run");
@@ -353,11 +324,12 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         reply.End(end);
         return true;
     }
+    // One preflight for every verb that changes an existing run (stop, pause, resume): no-run or the leader's access rule.
+    std::string code, detail;
+    if (!PreflightRunControl(handler, rec, leaderName, code, detail))
+        return Fail(handler, args, "run", code, detail);
     if (verb == "stop")
     {
-        std::string code, detail;
-        if (!h3::CheckRunObserverAccess(handler, rec->leader, code, detail))
-            return Fail(handler, args, "run", code, detail);
         StopOutcome const stopped = StopRun(*rec, nowMs, reason.empty() ? std::string("by .tb run stop") : reason);
         if (!stopped.code.empty())
             return Fail(handler, args, "run", stopped.code, stopped.detail);
@@ -367,11 +339,6 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             end.N("stayed", stopped.stayed);
         ReplyRun(handler, args, *rec, nowMs, end);
         return true;
-    }
-    {
-        std::string code, detail;
-        if (!h3::CheckRunObserverAccess(handler, rec->leader, code, detail))
-            return Fail(handler, args, "run", code, detail);
     }
     StateOutcome const changed = verb == "pause" ? PauseRun(*rec, nowMs) : ResumeRun(*rec, nowMs);
     if (!changed.code.empty())

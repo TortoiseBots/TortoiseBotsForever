@@ -254,13 +254,14 @@ def check_b2_provider(cpp_src):
         "void submitCrowdControl(fl::OrderRequest const& order": ["h8::ApplyCcOrder(partyLeaderOf(bot), bot, mark, unit, family, code, &detail)"],
         "void submitCrowdControlClear(fl::OrderRequest const& order": ["h8::ClearCcOrder(partyLeaderOf(bot), bot, std::string(), ObjectGuid(), code, &detail)"],
         "void submitPlace(fl::OrderRequest const& order": ["place::HandleChat(player, plan.arg, nullptr)"],
-        "void submitRunStart(fl::OrderRequest const& order": ["ai::GetDungeonPlans()", "run::FindPlan(table, order.arg)",
-                                                             "run::facts::ResolveScriptStart(*planTarget, plan.fromStep, fromStep)",
-                                                             "run::StartRun(bot, planTarget, GameTime::GetGameTimeMS(), fromStep)",
-                                                             'refuseVerdict(verdict, "no-step"'],
-        "void submitRunStop(fl::OrderRequest const& order": ["run::Find(bot->GetGUID())",
+        "void submitRunStart(fl::OrderRequest const& order": ["run::PreflightStart(",
+                                                             "run::StartRun(leader, check.plan, GameTime::GetGameTimeMS(), check.fromStep)",
+                                                             "refuseVerdict(verdict, check.code, check.detail);"],
+        "void submitRunStop(fl::OrderRequest const& order": ["run::Find(coreGuid(order.bot.guid))",
+                                                             "run::PreflightRunControl(nullptr, rec, runLabel(order.bot.guid), code, detail)",
                                                              "run::StopRun(*rec, GameTime::GetGameTimeMS(), luabots::ScriptStopReason(order.arg))"],
-        "void submitRunState(fl::OrderRequest const& order": ["run::Find(bot->GetGUID())",
+        "void submitRunState(fl::OrderRequest const& order": ["run::Find(coreGuid(order.bot.guid))",
+                                                             "run::PreflightRunControl(nullptr, rec, runLabel(order.bot.guid), code, detail)",
                                                              "luabots::ApplyRunState(op, *rec, GameTime::GetGameTimeMS(), run::PauseRun, run::ResumeRun)"],
     }
     for signature, tokens in entries.items():
@@ -279,9 +280,7 @@ def check_b2_provider(cpp_src):
                   "refuseVerdict(verdict, \"not-a-bot\"", "refuseVerdict(verdict, \"not-in-group\"",
                   "refuseVerdict(verdict, \"nothing-to-assist\"", "refuseVerdict(verdict, \"no-target\"",
                   "refuseVerdict(verdict, \"dead-target\"", "refuseVerdict(verdict, \"not-casting\"",
-                  "refuseVerdict(verdict, \"no-interrupt\"", "refuseVerdict(verdict, \"no-run\"",
-                  "refuseVerdict(verdict, \"no-plan\"", "refuseVerdict(verdict, \"not-loaded\"",
-                  "refuseVerdict(verdict, \"no-step\"", "refuseVerdict(verdict, \"too-far\""):
+                  "refuseVerdict(verdict, \"no-interrupt\"", "refuseVerdict(verdict, \"too-far\""):
         if token not in cpp_src:
             raise AssertionError(f"the provider lost a refusal: {token}")
     # The console's own codes, not the provider's earlier words.
@@ -298,7 +297,9 @@ def check_b2_orders_api(orders_src, orders_api, run_h, run_commands):
     # Every site that writes an order's result also writes the ring: queued, the run's word, a cancel, and the interrupt paths through the
     # one helper that writes both rings.
     for push in ("Outcomes().Push(order.seq, \"queued\");", "Outcomes().Push(order.seq, result);",
-                 "Outcomes().Push(rec->second.seq, errandResult);", "Outcomes().Push(rec->second.seq, \"fail:cancelled\");"):
+                 "Outcomes().Push(rec->second.seq, errandResult);",
+                 "PushOrderOutcome(bot, order.seq, order.verb, \"fail:cancelled\");",
+                 "PushOrderOutcome(guid, order.seq, order.verb, \"fail:logged-out\");"):
         if push not in orders_src:
             raise AssertionError(f"an order result site does not write the outcome ring: {push}")
     if "void PushOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, std::string const& result)" not in orders_src or \
@@ -425,11 +426,11 @@ def check_order_and_run(orders_src, orders_api, run_src, botmgr_cpp):
             raise AssertionError(f"the order transitions must be pushed: {push}")
     if "bool PollOrderEvent(ObjectGuid bot, OrderStatus& out)" not in orders_src:
         raise AssertionError("the provider's transition poll must be defined")
-    if "void ForgetBotRecords(ObjectGuid bot)" not in orders_src or "Recs().erase(bot);" not in orders_src:
+    if "void ForgetBotRecords(Player* bot)" not in orders_src or "Recs().erase(guid);" not in orders_src:
         raise AssertionError("the per-bot order record must be erased at logout")
-    if "void ForgetBotRecords(ObjectGuid bot);" not in orders_api:
+    if "void ForgetBotRecords(Player* bot);" not in orders_api:
         raise AssertionError("TbOrdersApi.h must declare ForgetBotRecords")
-    if "h3::ForgetBotRecords(leaving);" not in botmgr_cpp or "run::OnBotLogout(leaving);" not in botmgr_cpp:
+    if "h3::ForgetBotRecords(player);" not in botmgr_cpp or "run::OnBotLogout(leaving);" not in botmgr_cpp:
         raise AssertionError("BotMgr::OnPlayerLogout must erase the order record and the ended run record")
     # TBF-B1 third review finding 3: a monotonic run id, the flush listener called before the record dies.
     if "rec->runId = NextRunId();" not in run_src:
@@ -554,7 +555,8 @@ if __name__ == "__main__":
                 "    verdict.accepted = true;\n    verdict.seq = 0;   // a synchronous verb", "    verdict.accepted = true;\n    verdict.seq = 1;   // a synchronous verb"))),
             ("b2-state-swap", lambda: check_b2_provider(CPP.replace("run::PauseRun, run::ResumeRun", "run::ResumeRun, run::PauseRun"))),
             ("b2-raw-start", lambda: check_b2_provider(CPP.replace(
-                "run::facts::ResolveScriptStart(*planTarget, plan.fromStep, fromStep)", "(fromStep = plan.fromStep, true)"))),
+                "run::PreflightStart(\n        nullptr, leader, runLabel(order.bot.guid), order.arg,",
+                "run::StartPreflight check; // no preflight\n    if (false) (void)("))),
             ("b2-empty-stop-reason", lambda: check_b2_provider(CPP.replace("luabots::ScriptStopReason(order.arg)", "order.arg"))),
             ("b2-no-after-queue", lambda: check_b2_provider(CPP.replace(
                 "h3::AfterOrderQueued(bot, spec.verb, spec.unit);", "// removed"))),

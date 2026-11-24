@@ -56,8 +56,11 @@ void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit);
 bool OrderOutcome(uint32 seq, std::string& result);
 
 // TBF-B1 (review finding 7): the bot's per-bot order state goes with it at logout: the order record and its transition ring, and the
-// accept and role-check wait clocks (the three maps the review found growing with every bot guid). Called from BotMgr::OnPlayerLogout.
-void ForgetBotRecords(ObjectGuid bot);
+// accept and role-check wait clocks (the three maps the review found growing with every bot guid). TBF-B2 review: before the record goes,
+// every sequence it still owed ends with one terminal word (`fail:logged-out`, or the errand's own finished word) through the same helper
+// normal cancellation uses: the queued orders, the pending interrupt and the multi-tick errand. Called from BotMgr::OnPlayerLogout (while
+// the bot's errands still exist).
+void ForgetBotRecords(Player* bot);
 
 // The two role calls the dungeon finder's fill needs, the same ones `.tb role` makes. `BotNaturalRoles` is the bot's own spec mask
 // (ai::BotRoles from AiFactory::GetPlayerRoles; 0 for no bot). `SetBotRole` commits a role now: the stored role, the role map, the

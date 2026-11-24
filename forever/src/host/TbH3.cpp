@@ -435,7 +435,8 @@ bool ParseGuidText(std::string_view text, ObjectGuid& out)
 
 Player* SenderPlayer(ChatHandler* handler)
 {
-    return handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
+    // No handler is the console's authority: a script's run verbs call the console's preflight without one (TbRun.h).
+    return handler && handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
 }
 
 Player* FindOnline(std::string_view name)
@@ -570,7 +571,7 @@ bool CheckRunObserverAccess(ChatHandler* handler, ObjectGuid botGuid, std::strin
             guid = next;
         }
     }
-    WorldSession* session = handler->GetSession();
+    WorldSession* session = handler ? handler->GetSession() : nullptr;
     bool const senderIsGm = session && session->GetSecurity() >= SEC_GAMEMASTER;
     bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.GmObserver", true);
     if (!guard::ObserverMayControlRun(optionOn, senderIsGm, chainEndsAtPlayer))

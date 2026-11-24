@@ -19,6 +19,9 @@ bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut = nul
 // Polls and cancels the multi-tick ride errand outcome for `.tb order`.
 bool PollOrderErrand(Player const* bot, uint32_t orderSeq, std::string& outResult);
 void CancelOrderErrand(Player const* bot);
+// The same at logout, by guid (the Player may be leaving): the order ticket the ride errand still owes, and its finished word when
+// it reached one before the record goes (empty while the ride runs, so the caller ends it `fail:logged-out`).
+bool OrderErrandAtLogout(ObjectGuid const& botGuid, uint32_t& orderSeq, std::string& result);
 
 // Per-tick ride state machine: waits at dock, boards when stopped in range,
 // idles while FindMap() is null (far teleport), and leaves at destination dock.

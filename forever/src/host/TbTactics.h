@@ -49,6 +49,11 @@ uint32 CancelPendingInterrupt(Player* bot);
 // replaced sequence's ticket ends `fail:superseded`.
 uint32 PendingInterruptSeq(Player* bot);
 
+// The same two by guid: a bot whose Player is leaving the world still has a pending interrupt in the host's table, and its ticket
+// must end with the logout's word (TbOrders.cpp's ForgetBotRecords).
+uint32 CancelPendingInterrupt(ObjectGuid const& bot);
+uint32 PendingInterruptSeq(ObjectGuid const& bot);
+
 // The interrupt executor among `bots` (already the party order, or just the named bot): the first with a castable interrupt action.
 // `action` is the action name the queued order runs; when none is found `reasons` is one `name:reason` per probed bot (dead, other-map,
 // far, no-spell, no-engine). The probe is TB FindInterruptAction (BotCommandContext.cpp:556-586): registered action, known spell, the

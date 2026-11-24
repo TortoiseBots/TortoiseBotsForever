@@ -1115,13 +1115,36 @@ bool OrderOutcome(uint32 seq, std::string& result)
     return Outcomes().Find(seq, result);
 }
 
-void ForgetBotRecords(ObjectGuid bot)
+void ForgetBotRecords(Player* bot)
 {
+    if (!bot)
+        return;
+    ObjectGuid const guid = bot->GetGUID();
+    if (auto rec = Recs().find(guid); rec != Recs().end())
+    {
+        // TBF-B2 review: every accepted sequence ends with ONE terminal word before the queue and the record go. The queued orders,
+        // the pending interrupt and the multi-tick errand (with its own finished word when it reached one) must not be left
+        // `queued`/`pending`: the engine would only end those tickets as `lost` at its 30 s timeout.
+        for (Order const& order : rec->second.queue)
+            PushOrderOutcome(guid, order.seq, order.verb, "fail:logged-out");
+        if (uint32 const pendingInterrupt = tactics::PendingInterruptSeq(guid))
+            PushOrderOutcome(guid, pendingInterrupt, "interrupt", "fail:logged-out");
+        uint32 errandSeq = 0;
+        std::string errandResult;
+        bool const errand = tbhost::prof::OrderErrandAtLogout(guid, errandSeq, errandResult) ||
+                            tbhost::ride::OrderErrandAtLogout(guid, errandSeq, errandResult);
+        if (errand)
+            PushOrderOutcome(guid, errandSeq, rec->second.verb, errandResult.empty() ? "fail:logged-out" : errandResult);
+        // The pending work itself goes too: nothing ticks for a guid that left the world.
+        tactics::CancelPendingInterrupt(bot);
+        tbhost::prof::CancelOrderErrand(bot);
+        tbhost::ride::CancelOrderErrand(bot);
+    }
     // TBF-B1 review finding 7: the bot's order record (the ring with it), the accept clock and the role-check clock go at logout:
     // none of them grows with every bot guid that ever ticked, and nothing of the old session reaches the next reader.
-    Recs().erase(bot);
-    LastAcceptMs().erase(bot);
-    LastRoleCheckMs().erase(bot);
+    Recs().erase(guid);
+    LastAcceptMs().erase(guid);
+    LastRoleCheckMs().erase(guid);
 }
 
 uint8 WantedRole(ObjectGuid bot)
@@ -1462,14 +1485,15 @@ uint32 CancelRunOrders(ObjectGuid bot)
     if (rec == Recs().end())
         return 0;
     uint32 lastCancelled = 0;
-    size_t const removed = CancelFromRun(rec->second.queue, [&lastCancelled](Order const& order) { lastCancelled = std::max(lastCancelled, order.seq); });
+    // TBF-B2 review: every removed sequence ends with its own terminal word, through the helper normal cancellation uses; only the
+    // record's newest slot is a single one.
+    size_t const removed = CancelFromRun(rec->second.queue, [&lastCancelled, bot](Order const& order) {
+        lastCancelled = std::max(lastCancelled, order.seq);
+        PushOrderOutcome(bot, order.seq, order.verb, "fail:cancelled");
+    });
     // The bot's last order was one of them: its result must not read "queued" (nothing is going to run it), and the run's late-failure read hears the truth.
     if (removed && rec->second.seq == lastCancelled)
-    {
         rec->second.result = "fail:cancelled";
-        rec->second.ring.Push(rec->second.seq, rec->second.verb, "fail:cancelled");   // finding 2: the ticket hears the truth
-        Outcomes().Push(rec->second.seq, "fail:cancelled");
-    }
     return uint32(removed);
 }
 

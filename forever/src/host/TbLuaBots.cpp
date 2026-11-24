@@ -1,8 +1,10 @@
 // TBF-B1 + TBF-B2: the module's provider for the ForeverLua bot API (SPEC-forever-lua-bot-api.md section 7, items 2 and 4). B1 fills
 // the engine's snapshot once per world tick (the bots in the world, their owner/group/role/spec/master/order/run and the group
 // members the WIPE edge reads) and reports the run ring's step/done/stop events; B2 hands the scripts' orders to the SAME module
-// entry points the `.tb` commands use (h3::QueueOrder, tactics::PickInterruptBot, h8::ApplyCcOrder/ClearCcOrder, place::HandleChat,
-// run::FindPlan/StartRun/Find/StopRun/PauseRun/ResumeRun) and answers the per-seq outcome from h3::OrderOutcome's ring.
+// entry points the `.tb` commands use (h3::QueueOrder, tactics::PickInterruptBot, h8::ApplyCcOrder/ClearCcOrder, place::HandleChat, and for the
+// run verbs `.tb run`'s own shared preflight: run::PreflightStart/PreflightRunControl then StartRun/StopRun/PauseRun/ResumeRun) and answers the
+// per-seq outcome from h3::OrderOutcome's ring. A script has the server console's authority, not a player's: the run preflight is called with no
+// handler, so a script gets the console's checks and codes (TbRun.cpp).
 //
 // Compiled only when both modules are built (TBF_WITH_FOREVER_LUA from BUILD_FOREVER_LUA) and only in the slice build that
 // owns the bot engine (the CMake filter compiles this file for TORTOISEBOTS_SLICE1 only). Registered once by
@@ -24,9 +26,7 @@
 #include "host/TbTactics.h"
 #include "host/cmd/TbPlace.h"
 #include "host/run/TbRun.h"
-#include "host/run/TbRunFactsPure.h"
 
-#include "ai/playerbot/DungeonPlanMgr.h"
 #include "compat/botpch_forever.h"
 
 #include "GameTime.h"
@@ -368,6 +368,25 @@ Player* partyLeaderOf(Player* bot)
     return leader && leader->IsInWorld() ? leader : nullptr;
 }
 
+// The player a run verb names: in the world now, as `.tb run`'s FindOnline requires. The handle may name a bot that left the world,
+// or a character that is not a bot at all; the shared preflight answers the console's refusal for both.
+Player* playerInWorld(fl::Guid const& guid)
+{
+    if (guid.hi == 0 && guid.lo == 0)
+        return nullptr;
+    Player* player = ObjectAccessor::FindPlayer(coreGuid(guid));
+    return player && player->IsInWorld() ? player : nullptr;
+}
+
+// The label a run refusal names: the player's name while it is in the world, else the guid (a run record survives a logout, and the
+// console can stop it by name all the same).
+std::string runLabel(fl::Guid const& guid)
+{
+    if (Player* player = playerInWorld(guid))
+        return player->GetName();
+    return h3::GuidText(coreGuid(guid));
+}
+
 // `h3::QueueOrder`: the `.tb order` queue, pre-flight and all.
 void submitQueue(fl::OrderRequest const& order, luabots::OrderPlan const& plan, fl::OrderVerdict& verdict)
 {
@@ -516,25 +535,20 @@ void submitPlace(fl::OrderRequest const& order, luabots::OrderPlan const& plan, 
     syncVerdict(verdict);
 }
 
-// `run::FindPlan` + `run::StartRun`: the bot is the run's leader, as `.tb run start` makes it. The step is resolved through the console's own
-// `facts::ResolvePlacedStart`, so a start on an event's hold moves back to the step that sends the ritual (a raw index would start the run on
-// the hold and wait for a ritual nobody sends).
+// `run::PreflightStart` + `run::StartRun`: the bot is the run's leader, as `.tb run start` makes it. The provider runs the console's
+// own start preflight with no handler: a script has the server console's authority, not a player's, so the player-only access rules
+// pass exactly as they do for the console while every check the console still makes applies and the same codes travel back. The step is
+// resolved there through `facts::ResolvePlacedStart` too, so a start on an event's hold moves back to the step that sends the ritual.
 void submitRunStart(fl::OrderRequest const& order, luabots::OrderPlan const& plan, fl::OrderVerdict& verdict)
 {
-    Player* bot = botOf(order.bot.guid);
-    if (!bot)
-        return refuseVerdict(verdict, "not-a-bot", "no bot of the world has that guid now");
-    ai::DungeonPlanTable& table = ai::GetDungeonPlans();
-    if (!table.Sealed())
-        return refuseVerdict(verdict, "not-loaded", "the dungeon plans are not loaded (the plan loader has not run, or the module is off)");
-    ai::DungeonPlan const* planTarget = run::FindPlan(table, order.arg);
-    if (!planTarget)
-        return refuseVerdict(verdict, "no-plan", order.arg + " is not a loaded dungeon plan (.tb plan list)");
-    std::size_t fromStep = 0;
-    if (plan.hasFromStep && !run::facts::ResolveScriptStart(*planTarget, plan.fromStep, fromStep))
-        return refuseVerdict(verdict, "no-step", std::to_string(plan.fromStep) + " is not a step of " + planTarget->name +
-            " (.tb plan " + planTarget->name + " check)");
-    run::StartOutcome const started = run::StartRun(bot, planTarget, GameTime::GetGameTimeMS(), fromStep);
+    Player* leader = playerInWorld(order.bot.guid);
+    run::StartPreflight const check = run::PreflightStart(
+        nullptr, leader, runLabel(order.bot.guid), order.arg,
+        plan.hasFromStep ? DungeonRun::StartFrom::Step : DungeonRun::StartFrom::Beginning,
+        plan.hasFromStep ? std::to_string(plan.fromStep) : std::string());
+    if (!check.code.empty())
+        return refuseVerdict(verdict, check.code, check.detail);
+    run::StartOutcome const started = run::StartRun(leader, check.plan, GameTime::GetGameTimeMS(), check.fromStep);
     if (!started.code.empty())
         return refuseVerdict(verdict, started.code, started.detail);
     syncVerdict(verdict);
@@ -542,12 +556,10 @@ void submitRunStart(fl::OrderRequest const& order, luabots::OrderPlan const& pla
 
 void submitRunStop(fl::OrderRequest const& order, fl::OrderVerdict& verdict)
 {
-    Player* bot = botOf(order.bot.guid);
-    if (!bot)
-        return refuseVerdict(verdict, "not-a-bot", "no bot of the world has that guid now");
-    run::RunRec* rec = run::Find(bot->GetGUID());
-    if (!rec)
-        return refuseVerdict(verdict, "no-run", bot->GetName() + std::string(" has no run (.tb run start; .tb run status all)"));
+    run::RunRec* rec = run::Find(coreGuid(order.bot.guid));
+    std::string code, detail;
+    if (!run::PreflightRunControl(nullptr, rec, runLabel(order.bot.guid), code, detail))
+        return refuseVerdict(verdict, code, detail);
     run::StopOutcome const stopped = run::StopRun(*rec, GameTime::GetGameTimeMS(), luabots::ScriptStopReason(order.arg));
     if (!stopped.code.empty())
         return refuseVerdict(verdict, stopped.code, stopped.detail);
@@ -556,12 +568,10 @@ void submitRunStop(fl::OrderRequest const& order, fl::OrderVerdict& verdict)
 
 void submitRunState(fl::OrderRequest const& order, fl::OrderVerdict& verdict, luabots::RunStateOp op)
 {
-    Player* bot = botOf(order.bot.guid);
-    if (!bot)
-        return refuseVerdict(verdict, "not-a-bot", "no bot of the world has that guid now");
-    run::RunRec* rec = run::Find(bot->GetGUID());
-    if (!rec)
-        return refuseVerdict(verdict, "no-run", bot->GetName() + std::string(" has no run (.tb run start; .tb run status all)"));
+    run::RunRec* rec = run::Find(coreGuid(order.bot.guid));
+    std::string code, detail;
+    if (!run::PreflightRunControl(nullptr, rec, runLabel(order.bot.guid), code, detail))
+        return refuseVerdict(verdict, code, detail);
     run::StateOutcome const state = luabots::ApplyRunState(op, *rec, GameTime::GetGameTimeMS(), run::PauseRun, run::ResumeRun);
     if (!state.code.empty())
         return refuseVerdict(verdict, state.code, state.detail);

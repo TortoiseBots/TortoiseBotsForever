@@ -244,23 +244,28 @@ static ai::DungeonPlan EventPlan()
     return plan;
 }
 
-// `startrun(plan, fromStep)` resolves exactly as `.tb run start ... from step N` does: a start on the hold, or on the moves into it, goes back
-// to the step that sends the ritual (otherwise the run starts on the hold and waits for a ritual nobody sends).
+// `startrun(plan, fromStep)` resolves exactly as `.tb run start ... from step N` does (the provider calls the command's own
+// `run::PreflightStart`): a start on the hold, or on the moves into it, goes back to the step that sends the ritual (otherwise the run
+// starts on the hold and waits for a ritual nobody sends).
 static void TestStartStep()
 {
     ai::DungeonPlan const plan = EventPlan();
+    auto const resolve = [&plan](std::uint32_t fromStep, std::size_t& step)
+    {
+        return fs::ResolvePlacedStart(plan, DR::StartFrom::Step, std::to_string(fromStep), step) == DR::FromResult::Ok;
+    };
     std::size_t step = 99;
-    CHECK(fs::ResolveScriptStart(plan, 3, step));   // the hold itself
+    CHECK(resolve(3, step));   // the hold itself
     CHECK(step == 1);
-    CHECK(fs::ResolveScriptStart(plan, 2, step));   // a move into the hold
+    CHECK(resolve(2, step));   // a move into the hold
     CHECK(step == 1);
-    CHECK(fs::ResolveScriptStart(plan, 1, step));   // the ritual
+    CHECK(resolve(1, step));   // the ritual
     CHECK(step == 1);
-    CHECK(fs::ResolveScriptStart(plan, 0, step));   // an ordinary step stays put
+    CHECK(resolve(0, step));   // an ordinary step stays put
     CHECK(step == 0);
-    CHECK(fs::ResolveScriptStart(plan, 4, step));   // the move out of the event is not a hold's start
+    CHECK(resolve(4, step));   // the move out of the event is not a hold's start
     CHECK(step == 4);
-    CHECK(!fs::ResolveScriptStart(plan, 5, step));  // past the plan: the provider refuses no-step
+    CHECK(!resolve(5, step));  // past the plan: the provider refuses no-step
 }
 
 // `.tb run pause` pauses and `.tb run resume` resumes: the route picks the operation, and the operation runs the policy's own state change

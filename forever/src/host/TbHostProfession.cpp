@@ -1192,6 +1192,26 @@ void ClearBotErrands(ObjectGuid const& botGuid)
     upkeep::ForgetProfessionUpkeep(botGuid.GetCounter());
 }
 
+bool OrderErrandAtLogout(ObjectGuid const& botGuid, uint32_t& orderSeq, std::string& result)
+{
+    orderSeq = 0;
+    result.clear();
+    auto const it = Errands().find(botGuid);
+    if (it == Errands().end())
+        return false;
+    BotProfessionErrands const& e = it->second;
+    if (e.gather.active && e.gather.orderSeq)
+        orderSeq = e.gather.orderSeq;
+    else if (e.craft.active && e.craft.orderSeq)
+        orderSeq = e.craft.orderSeq;
+    else if (!e.outcome.result.empty() && e.outcome.orderSeq)
+    {
+        orderSeq = e.outcome.orderSeq;
+        result = e.outcome.result;
+    }
+    return orderSeq != 0;
+}
+
 void TickFreeGather(Player* bot)
 {
     if (!bot || !bot->IsAlive() || bot->IsInCombat() || bot->isMoving() || bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))

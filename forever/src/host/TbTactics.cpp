@@ -535,9 +535,12 @@ std::string InterruptTickAt(Player* bot, PlayerbotAI* ai, PendingInterrupt& pend
 
 uint32 CancelPendingInterrupt(Player* bot)
 {
-    if (!bot)
-        return 0;
-    auto it = PendingInterrupts().find(bot->GetGUID());
+    return bot ? CancelPendingInterrupt(bot->GetGUID()) : 0;
+}
+
+uint32 CancelPendingInterrupt(ObjectGuid const& bot)
+{
+    auto it = PendingInterrupts().find(bot);
     if (it == PendingInterrupts().end())
         return 0;
     uint32 const seq = it->second.seq;
@@ -547,9 +550,12 @@ uint32 CancelPendingInterrupt(Player* bot)
 
 uint32 PendingInterruptSeq(Player* bot)
 {
-    if (!bot)
-        return 0;
-    auto const it = PendingInterrupts().find(bot->GetGUID());
+    return bot ? PendingInterruptSeq(bot->GetGUID()) : 0;
+}
+
+uint32 PendingInterruptSeq(ObjectGuid const& bot)
+{
+    auto const it = PendingInterrupts().find(bot);
     return it == PendingInterrupts().end() ? 0 : it->second.seq;
 }
 
@@ -763,7 +769,11 @@ bool PollPendingInterrupt(Player*, PlayerbotAI*, uint32&, std::string&)
 
 uint32 CancelPendingInterrupt(Player*) { return 0; }
 
+uint32 CancelPendingInterrupt(ObjectGuid const&) { return 0; }
+
 uint32 PendingInterruptSeq(Player*) { return 0; }
+
+uint32 PendingInterruptSeq(ObjectGuid const&) { return 0; }
 
 Player* PickInterruptBot(std::vector<Player*> const&, Unit*, std::string& action, std::string& reasons)
 {
