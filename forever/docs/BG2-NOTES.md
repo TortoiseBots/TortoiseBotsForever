@@ -63,25 +63,34 @@ decided per bot, and one where NO bot may bind refuses before anything changes. 
 handler wiring is pinned in `test_bg2_wiring.py`. `NoteMaster` is handed only the bots that really bound, so a refused member of a party never
 joins the commander card.
 
-### A battleground bind is its own kind (the cold review's F1)
+### A battleground bind is its own kind, per bound bot (the cold reviews' F1, F2, F3)
 
 A bind made inside one match does not live by the world binding rules. Those read the lead's group, and inside a match that group is the
 battleground raid: `groupIsBg` released the record as `group-raid` on the first 1 Hz tick, and usually `leader-changed` before that (the bot does
 not lead the raid). The release also ran the in-party party rule against the raid, which hands the human the raid's lead when the bot happened to
-hold it. So the handler flags the bind at the moment it is made (`master_bind::IsBgBind`: both in the same instance, same team) and hands that
-flag to `cmd::NoteMaster`. The record keeps it (`Meta.bgBind`, `Meta.bgInstance`; memory only) and the pure header decides it apart:
+hold it.
 
-- never stored: no `SaveRow` on the bind, the tick or a partial release, and a row an earlier world binding of the same commander left is erased
-  (`KeepBindings` never brings a BG bind back);
-- no normal rule: `life::Decide` answers a BG record through `BgBindEnd` only - `group-raid`, `leader-changed`, `player-joined`, the size,
-  `lead-left`/`lead-dead` and `commander-away` never apply (a dead bot in a match is a revive wave); `Disabled` still ends it;
-- one end: the match. `bg-bot-left` / `bg-commander-left` (either leaves the instance, or logs out - `NoteLogout` releases at once, no grace) /
-  `bg-match-ended` (both gone from the instance, or the recorded instance is 0);
-- release never touches the raid: `ReleaseCommander` skips the party action for a BG record, so the raid's leader stands;
-- outside a battleground nothing changes: the flag is false, and a normal binding in a battleground group is still released as before.
+The kind belongs to each bound BOT, not to the commander's record (F2: a command-wide flag applied to the whole record let a standing world
+binding release a new BG bind, or lose its row and rules, and a later world bind turned a BG bind back into a stored one). The handler reads the
+kind per bot at the moment it binds (`master_bind::IsBgBind`: both in the same instance, same team) and hands `cmd::NoteMaster` one
+`life::Kind` per bound bot plus the COMMANDER's instance. The pure header (`TbCmdBindingLifePure.h`, the "kind is per bound bot" section) decides:
 
-`test_bg2_wiring.py`'s check 14 pins the path (handler flag -> `NoteMaster` kind -> no store -> hooks and login join skip it -> tick facts are
-the instance ids -> release skips the party rule), with a mutation for each guarantee, so the fix cannot regress to a yes/no-only bind test.
+- `ApplyBind`: a bot that really bound takes the kind of this bind; a bg bot goes into the in-memory `BgBook` (bot, commander, instance), a
+  normal bot leaves it; a refused bot changes nothing, and a command where nothing bound changes nothing at all;
+- `NormalMembers` / `NormalRecordUpdate`: the commander's record (members, followers, lead, stored row, the 1 Hz life rules, the group and login
+  hooks, `KeepBindings`) is made of his NORMAL bots only. A bg-only bind leaves it exactly as it was (`Keep`); a normal bind rebuilds it from the
+  normal bots (`Rebind`); a record member rebound inside the match leaves it (`Shrink`, or `Drop` when it was the last: record and row go, no
+  release). A commander may hold both kinds at once;
+- `CheckBg` (1 Hz, and at a logout with that side offline): each bg member on its own facts. `bg-bot-left` releases that bot alone (it left
+  the instance, logged out, or has no live row); `bg-commander-left` releases all of that commander's bg members; `bg-match-ended` when both are
+  gone from the instance or none was recorded; `disabled` when the module is off. A member h3 now gives to someone else is dropped, not released;
+- `ReleaseReachesParty`: only a normal in-party record's release runs the party rule. A bg release (`ReleaseBgMember`) never touches a group, so
+  the raid's leader stands; the log line is `the battleground bind of <bot> to <commander> was released: ... (<code>)`;
+- a bg member is commanded (`IsCommandedBy`) while h3 binds it to that commander and it is inside the instance it was bound in.
+
+Tested in `forever/tools/cmd_binding_life_check.cpp` (`TestKindPerBot`: the review's cases a-f plus kind moves, hand-overs and the off switch).
+`test_bg2_wiring.py`'s check 14 pins the path (per-bot kind in the handler -> `NoteMaster` reads `kinds[i]` and the handler's instance -> the book
+-> the record from normal bots only -> `RunBgCheck` in the tick and at logout -> the bg release reaches no group), with a mutation for each.
 
 ## Tests
 
@@ -92,7 +101,7 @@ g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_target_policy.cpp    
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_flag_carrier.cpp        # 29 checks: the carrier auras and their sides (row 4)
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_master_bind_pure.cpp       # 58 checks: the BG bind verdict and kind (row 5)
 python3 -m unittest forever.tools.test_bg2_wiring                                   # 16 pins
-BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 25 mutations, each must fail its pin
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 29 mutations, each must fail its pin
 python3 -m unittest forever.tools.test_bg1_wiring                                   # BG1's pins (its pin 10 now lives in test_bg2_wiring)
 python3 forever/tools/slice_gen_context.py --check                                  # clean
 ```

@@ -17,8 +17,9 @@ The engine cannot run without a server, so these pin the wiring in the source; e
  11 no file under the core's src/ is in the diff (needs the base ref; skipped when git cannot answer)
  12 the carrier auras are read through the pure side mapping (BgIds.h) at both detection sites, never typed there (live row 4)
  13 `.tb master` asks the plain N5 rule first and, only where it refuses, one battleground instance and one team (live row 5)
- 14 a bind made inside one match is flagged as a battleground bind through the check, is never stored, ends only with its match (either leave,
-    a logout, the BG ending), never runs the release party rule (the raid's leader stands), and a normal binding is released as before
+ 14 a bind made inside one match gives THAT bot the bg kind (per bound bot, with the commander's instance): a bg bot is never in the record or
+    stored, is checked on its own facts and released alone (its leave, the commander's, a logout, the BG ending), never runs the release party
+    rule (the raid's leader stands), and the commander's normal members keep the record, its row and its rules
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -198,51 +199,61 @@ def check_master_bind(src):
 
 
 def check_bg_bind_life(src):
-    """A bind made inside a battleground is its own short-lived kind (BG2 live row 5, the cold review's F1). The handler flags it from the core's
-    match facts (IsBgBind), the binding check keeps that flag and the instance in memory only, and the 1 Hz tick reads that match - never the
-    battleground raid's group or leader, which released the bind within a second. It is never stored, no group or login event releases it, its
-    release never reaches into the raid (the release party rule would hand the human the raid's lead), and a normal binding is untouched."""
+    """A bind made inside a battleground is its own short-lived kind (BG2 live row 5), and the kind is PER BOUND BOT (the cold review's F2/F3).
+    The handler reads the kind for each bot from the core's match facts (IsBgBind) and hands one kind per bound bot plus the COMMANDER's instance
+    to the binding check. A bg bot goes into the in-memory book, never into the commander's record: it is never stored, no normal life rule or
+    group/login event reaches it, it is checked once a second on its own facts (each member alone; the commander leaving releases all of his),
+    its release never reaches into the raid (the raid's leader stands), and the normal members keep the record, its row and its rules."""
     header, life, orders, binding = src["bindpure"], src["life"], src["orders"], src["binding"]
-    # The flag's rule is pure and reads the core's three facts.
+    # The kind's rule is pure and reads the core's three facts.
     assert "inline bool IsBgBind(Facts const& facts)" in header, "the BG bind kind must be a pure rule"
     assert "facts.botInstance != 0 && facts.botInstance == facts.commanderInstance && facts.sameTeam" in header
-    # The handler flags the bind at the check, from the same facts it judges.
+    # The handler reads the kind per bot at the check and hands it, per bound bot, with the commander's instance.
     body = orders[orders.index("bool HandleMaster("):]
     body = body[:body.index("// ---- `.tb spec")]
-    assert "bool bgBind = !release && commanderInstance != 0;" in body, "the handler does not read the commander's match"
-    assert "cmd::master_bind::IsBgBind(bgFacts)" in body, "the bind is not flagged as a battleground bind"
-    assert "cmd::NoteMaster(boundBots, who.leader, commander, !boundBots.empty() && bgBind)" in body, \
-        "the flag never reaches the binding check"
-    # ...and the check keeps it, with the instance it was made in (memory only: the record is never stored).
+    assert "uint32 const commanderInstance = (!release && commander) ? commander->GetBattlegroundId() : 0;" in body
+    assert "kind = cmd::master_bind::IsBgBind(bgFacts) ? cmd::life::Kind::Bg : cmd::life::Kind::Normal;" in body, \
+        "the bot's kind is not read from its match facts"
+    assert "boundBots.push_back(bot);\n        boundKinds.push_back(kind);" in body, "the kind is not kept beside each bound bot"
+    assert "cmd::NoteMaster(boundBots, boundKinds, who.leader, commander, commanderInstance);" in body, \
+        "the per-bot kind (or the commander's instance) never reaches the binding check"
+    assert "bool bgBind" not in body, "a single command-wide flag is back"
+    # The record has no kind of its own: the bg members are a per-bot book beside it.
     meta = re.search(r"struct Meta\s*\{.*?\};", binding, re.S).group(0)
-    assert "bool bgBind = false;" in meta and "uint32 bgInstance = 0;" in meta, "the record has no battleground fields"
-    assert "m.bgBind = bgBind;" in binding and "m.bgInstance = player->GetBattlegroundId();" in binding
-    assert "if (!bgBind)\n        SaveRow(commander->GetGUID(), m);" in binding, "a battleground bind is written to the characters table"
-    assert "&& !m.bgBind)\n                SaveRow(cmd, m);" in binding, "a partial release writes the battleground bind"
-    assert "if (m.flags != flagsBefore && !m.bgBind)" in binding, "the tick writes the battleground bind"
-    assert "store::Erase(commander->GetGUID().GetCounter());" in binding, "an earlier row of the commander is not superseded"
-    # Its own life: the tick reads the two live instance ids and the two logins and nothing else.
-    assert "facts.bgBind = true;" in binding
-    assert "facts.bg.botInstance = lead ? lead->GetBattlegroundId() : 0;" in binding
-    assert "facts.bg.commanderInstance = commanderPlayer ? commanderPlayer->GetBattlegroundId() : 0;" in binding
-    assert "facts.bg.botOnline = lead != nullptr;" in binding and "facts.bg.commanderOnline = commanderPlayer != nullptr;" in binding
-    # No battleground raid event and no login join ends it; a logout of either side does, at once.
-    assert len(re.findall(r"if \(m\.bgBind\)\n            continue;", binding)) == 4, \
-        "a group hook (add, remove, leader, disband) still releases a battleground bind"
-    assert "if (!m.restored || m.bgBind ||" in binding, "a login join still releases a battleground bind"
-    assert "releases.emplace_back(commander, L::End::BgBotLeft);" in binding and \
-        "releases.emplace_back(commander, L::End::BgCommanderLeft);" in binding, "a logout does not end the battleground bind"
-    # The release never reaches into the match: the party rule would hand the human the raid's lead.
-    assert "if (!m.bgBind && (m.flags & L::FlagInParty))" in binding, "a battleground bind's release applies the party rule"
+    assert "bgBind" not in meta and "bgInstance" not in meta, "the commander record carries a kind again (F2)"
+    assert "L::BgBook bg;" in binding
+    note = binding[binding.index("void NoteMaster(std::vector<Player*> const& bots, std::vector<L::Kind> const& kinds"):]
+    note = note[:note.index("void NoteOrder(")]
+    assert "result.kind = i < kinds.size() ? kinds[i] : L::Kind::Normal;" in note, "the binding check does not read each bot's own kind"
+    assert "if (!L::ApplyBind(s.bg, commanderGuid.GetCounter(), results, bgInstance))\n        return;" in note, \
+        "a command that bound nothing changes the state, or the instance is not the handler's"
+    assert "switch (L::NormalRecordUpdate(results, recordMembers))" in note
+    assert "std::vector<ObjectGuid> const bound = NormalBoundTo(commander->GetGUID());" in note, "the record is rebuilt from bg members too"
+    assert "GetBattlegroundId" not in note, "the instance is read from a bot of the record (F2)"
+    # The record's members, followers and release are the normal bots only.
+    for site in ("std::vector<ObjectGuid> const bound = NormalBoundTo(commander);",        # SyncFollowers
+                 "for (ObjectGuid bot : NormalBoundTo(commander))\n    {\n        // A released bot"):  # ReleaseCommander
+        assert site in binding, f"a normal-record path reads the bg members: {site[:50]}"
+    # The bg members' own check: once a second and at a logout, each on its own facts, released alone.
+    assert "    RunBgCheck();\n    if (s.metas.empty())" in binding, "the 1 Hz tick does not check the bg members (or only with a record)"
+    assert "RunBgCheck(player->GetGUID());" in binding, "a logout does not end the bg binds"
+    assert "for (L::BgVerdict const& verdict : L::CheckBg(s.bg, live, BotMgr::Instance().Enabled()))" in binding
+    assert "facts.botInstance = bot ? bot->GetBattlegroundId() : 0;" in binding
+    assert "facts.commanderInstance = commanderPlayer ? commanderPlayer->GetBattlegroundId() : 0;" in binding
+    release = binding[binding.index("void ReleaseBgMember("):binding.index("void RunBgCheck(")]
+    for touch in ("ApplyPartyAction", "ChangeLeader", "SaveRow", "store::"):
+        assert touch not in release, f"a bg release reaches {touch}"
+    assert "if (L::ReleaseReachesParty(L::Kind::Normal, m.flags))" in binding, "the normal release's party rule is not the pure one"
+    assert "m.bgBind" not in binding, "a record-wide battleground flag is back"
     # The pure rule and its verdicts.
-    for name in ("struct BgFacts", "enum class BgEnd", "inline BgEnd BgBindEnd(", "inline End BgEndToEnd(",
+    for name in ("struct BgFacts", "enum class BgEnd", "inline BgEnd BgBindEnd(", "inline End BgEndToEnd(", "enum class Kind",
+                 "inline bool ApplyBind(", "inline std::vector<uint64_t> NormalMembers(", "inline NormalUpdate NormalRecordUpdate(",
+                 "inline std::vector<BgVerdict> CheckBg(", "inline bool ReleaseReachesParty(",
                  "case BgEnd::BotLeft: return End::BgBotLeft;", "case BgEnd::MatchEnded: return End::BgMatchEnded;"):
         assert name in life, f"TbCmdBindingLifePure.h lacks {name}"
-    assert "    if (facts.bgBind)\n        return BgEndToEnd(BgBindEnd(facts.bg));" in life, \
-        "Decide still applies the normal life rules to a battleground bind"
+    assert "facts.bgBind" not in life, "Decide reads a record-wide battleground flag again"
     for code in ('"bg-bot-left"', '"bg-commander-left"', '"bg-match-ended"'):
         assert code in life, f"the release log lacks the code {code}"
-
 
 
 def check_keys(src):
@@ -416,30 +427,54 @@ class Bg2Mutations(unittest.TestCase):
                                                         "facts.sameTeam = true;"))
 
     def test_bg_flag_mutation(self):
-        # the bind is let through by the match rule but never flagged as a battleground bind: the record is a normal one again
-        self.assertFails(check_bg_bind_life, self.mutate("orders", "bgBind = bgBind && cmd::master_bind::IsBgBind(bgFacts);", "bgBind = false;"))
+        # the bind is let through by the match rule but its bot is never given the bg kind: it joins the record again
+        self.assertFails(check_bg_bind_life, self.mutate("orders",
+            "kind = cmd::master_bind::IsBgBind(bgFacts) ? cmd::life::Kind::Bg : cmd::life::Kind::Normal;", "kind = cmd::life::Kind::Normal;"))
 
     def test_bg_handoff_mutation(self):
-        # a yes/no-only flag: the handler allows the bind but hands the check no kind
+        # the kinds never reach the check
+        self.assertFails(check_bg_bind_life, self.mutate("orders", "boundKinds.push_back(kind);", ""))
+
+    def test_bg_per_bot_kind_mutation(self):
+        # the cold review's F2: one kind for the whole command (the first bot's) instead of each bot's own
+        self.assertFails(check_bg_bind_life, self.mutate("binding", "result.kind = i < kinds.size() ? kinds[i] : L::Kind::Normal;",
+                                                         "result.kind = kinds.empty() ? L::Kind::Normal : kinds[0];"))
+
+    def test_bg_instance_source_mutation(self):
+        # the cold review's F2: the instance read from a bot of the record, not the handler's commander instance
         self.assertFails(check_bg_bind_life, self.mutate("orders",
-            "cmd::NoteMaster(boundBots, who.leader, commander, !boundBots.empty() && bgBind)",
-            "cmd::NoteMaster(boundBots, who.leader, commander, false)"))
+            "cmd::NoteMaster(boundBots, boundKinds, who.leader, commander, commanderInstance);",
+            "cmd::NoteMaster(boundBots, boundKinds, who.leader, commander, boundBots.empty() ? 0 : boundBots.front()->GetBattlegroundId());"))
 
-    def test_bg_stored_mutation(self):
-        self.assertFails(check_bg_bind_life, self.mutate("binding", "if (!bgBind)\n        SaveRow(commander->GetGUID(), m);",
-                                                         "SaveRow(commander->GetGUID(), m);"))
+    def test_bg_nothing_bound_mutation(self):
+        # a command where nothing bound still touches the record
+        self.assertFails(check_bg_bind_life, self.mutate("binding",
+            "if (!L::ApplyBind(s.bg, commanderGuid.GetCounter(), results, bgInstance))\n        return;",
+            "L::ApplyBind(s.bg, commanderGuid.GetCounter(), results, bgInstance);"))
 
-    def test_bg_normal_rules_mutation(self):
-        # the cold review's F1: the normal life rules run on the battleground record again and release it within a tick
-        self.assertFails(check_bg_bind_life, self.mutate("life", "    if (facts.bgBind)\n        return BgEndToEnd(BgBindEnd(facts.bg));\n", ""))
+    def test_bg_record_members_mutation(self):
+        # the record is rebuilt from every bot h3 gives the commander, bg members included (they get stored and judged by the world rules)
+        self.assertFails(check_bg_bind_life, self.mutate("binding", "std::vector<ObjectGuid> const bound = NormalBoundTo(commander->GetGUID());",
+                                                         "std::vector<ObjectGuid> const bound = BoundTo(commander->GetGUID());"))
+
+    def test_bg_release_with_record_mutation(self):
+        # a normal release takes the bg members with it
+        self.assertFails(check_bg_bind_life, self.mutate("binding",
+            "for (ObjectGuid bot : NormalBoundTo(commander))\n    {\n        // A released bot",
+            "for (ObjectGuid bot : BoundTo(commander))\n    {\n        // A released bot"))
+
+    def test_bg_tick_mutation(self):
+        # the bg members are only checked when some record stands (or not at all): a bot that left keeps its bind (F3)
+        self.assertFails(check_bg_bind_life, self.mutate("binding", "    RunBgCheck();\n    if (s.metas.empty())", "    if (s.metas.empty())"))
+
+    def test_bg_logout_mutation(self):
+        self.assertFails(check_bg_bind_life, self.mutate("binding", "RunBgCheck(player->GetGUID());", ""))
 
     def test_bg_party_action_mutation(self):
-        self.assertFails(check_bg_bind_life, self.mutate("binding", "if (!m.bgBind && (m.flags & L::FlagInParty))",
-                                                         "if (m.flags & L::FlagInParty)"))
-
-    def test_bg_group_hook_mutation(self):
-        self.assertFails(check_bg_bind_life, self.mutate("binding", "if (m.bgBind)\n            continue;   // its own life",
-                                                         "if (false)\n            continue;   // its own life"))
+        self.assertFails(check_bg_bind_life, self.mutate("binding",
+            "    s.log.Retain(StandingKeys());\n    sLog.outString(\"TortoiseBots: the battleground bind",
+            "    if (Group* raid = InWorld(botGuid) ? InWorld(botGuid)->GetGroup() : nullptr)\n        raid->ChangeLeader(commanderGuid);\n"
+            "    s.log.Retain(StandingKeys());\n    sLog.outString(\"TortoiseBots: the battleground bind"))
 
     def test_key_mutation(self):
         self.assertFails(check_keys, self.mutate("context", 'creators["pvp"]', 'creators["pvp2"]'))
