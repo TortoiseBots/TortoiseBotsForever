@@ -274,6 +274,19 @@ def fix_shadowfang_keep(steps, units, log):
         units[:] = [u for u in units if not (u['leg'] == 0 and u['seq'] == p2['seq'])]
         renumber_leg(steps, units, 0)
         log.append(f"  fix: leg 0 pull group 2 (3873 on the wall, z 97) and its {len(gone) - 1} approach moves through the keep dropped")
+    # Leg 4 walks from Springvale back to the cells; its last path points drop off the entrance gallery (z 87 -> 83 -> 81 -> 77)
+    # and climb back to the cells (z 81): Turtle's navmesh, not this world's. Live run 2 paused there ("no navmesh route
+    # reaches" -233.3 2133.3 83.4). The run walks every move on the navmesh, so the points between the gallery and the
+    # leg's stand go and the lead bot finds its own way down.
+    to4 = next(s for s in steps if s['leg'] == 4 and s['kind'] == 'move' and s['comment'] == 'to')
+    gal = next(s for s in steps if s['leg'] == 4 and s['kind'] == 'move' and abs(s['x'] + 234.667) < 0.01
+               and abs(s['y'] - 2133.333) < 0.01 and s['z'] > 86.9)
+    drop4 = [s for s in steps if s['leg'] == 4 and gal['seq'] < s['seq'] < to4['seq']]
+    assert drop4 and all(s['kind'] == 'move' for s in drop4)
+    for s in drop4:
+        steps.remove(s)
+    renumber_leg(steps, units, 4)
+    log.append(f"  fix: leg 4: {len(drop4)} path points off the entrance gallery (Turtle's navmesh) dropped before the cells")
     w = next(s for s in steps if s['kind'] == 'wait_object' and s['entry'] == 18895)
     insert_step(steps, units, w['leg'], w['seq'], dict(kind='gossip', entry=3850, x=-240.904, y=2122.550, z=81.263, param=1,
                 timeout_s=60, comment='talk to 3850 Sorcerer Ashcrombe, menu 301 line 1 (Alliance party): he walks to the Courtyard Door'))

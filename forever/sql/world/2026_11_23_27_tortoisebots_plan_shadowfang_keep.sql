@@ -12,7 +12,7 @@
 --
 -- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.
 
--- shadowfang_keep: map 33, 10 legs, 323 steps, 64 pull groups, 140 unit rows
+-- shadowfang_keep: map 33, 10 legs, 315 steps, 64 pull groups, 140 unit rows
 START TRANSACTION;
 DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'shadowfang_keep';
 DELETE FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep';
@@ -126,17 +126,9 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('shadowfang_keep', 4, 21, 'move', 0, -238.400, 2163.733, 90.228, 0.000, 0, 0, 0, 0, '', 'path'),
 ('shadowfang_keep', 4, 22, 'move', 0, -240.267, 2157.067, 90.761, 0.000, 0, 0, 0, 0, '', 'path'),
 ('shadowfang_keep', 4, 23, 'move', 0, -234.667, 2133.333, 87.028, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 24, 'move', 0, -233.333, 2133.333, 83.402, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 25, 'move', 0, -234.667, 2133.333, 81.428, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 26, 'move', 0, -245.852, 2133.333, 77.269, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 27, 'move', 0, -245.867, 2133.333, 81.428, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 28, 'move', 0, -248.000, 2128.533, 81.269, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 29, 'move', 0, -251.733, 2119.200, 81.269, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 30, 'move', 0, -251.733, 2118.400, 81.269, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 31, 'move', 0, -249.600, 2117.600, 81.269, 0.000, 0, 0, 0, 0, '', 'path'),
-('shadowfang_keep', 4, 32, 'move', 0, -243.700, 2116.900, 81.300, 0.000, 0, 0, 0, 0, '', 'to'),
-('shadowfang_keep', 4, 33, 'gossip', 3850, -240.904, 2122.550, 81.263, 0, 0, 1, 0, 60, '', 'talk to 3850 Sorcerer Ashcrombe, menu 301 line 1 (Alliance party): he walks to the Courtyard Door'),
-('shadowfang_keep', 4, 34, 'wait_object', 18895, -242.580, 2159.050, 90.620, 0.000, 0, 1, 256, 60, '', 'wait for object 18895 active or gone: the Courtyard Door, after Ashcrombe''s gossip (he walks to it; the Horde party''s prisoner is Deathstalker Adamant 3849)'),
+('shadowfang_keep', 4, 24, 'move', 0, -243.700, 2116.900, 81.300, 0.000, 0, 0, 0, 0, '', 'to'),
+('shadowfang_keep', 4, 25, 'gossip', 3850, -240.904, 2122.550, 81.263, 0, 0, 1, 0, 60, '', 'talk to 3850 Sorcerer Ashcrombe, menu 301 line 1 (Alliance party): he walks to the Courtyard Door'),
+('shadowfang_keep', 4, 26, 'wait_object', 18895, -242.580, 2159.050, 90.620, 0.000, 0, 1, 256, 60, '', 'wait for object 18895 active or gone: the Courtyard Door, after Ashcrombe''s gossip (he walks to it; the Horde party''s prisoner is Deathstalker Adamant 3849)'),
 ('shadowfang_keep', 5, 0, 'move', 0, -249.600, 2117.600, 81.269, 0.000, 0, 0, 0, 0, '', 'path'),
 ('shadowfang_keep', 5, 1, 'move', 0, -251.733, 2118.400, 81.269, 0.000, 0, 0, 0, 0, '', 'path'),
 ('shadowfang_keep', 5, 2, 'move', 0, -251.733, 2119.200, 81.269, 0.000, 0, 0, 0, 0, '', 'path'),
