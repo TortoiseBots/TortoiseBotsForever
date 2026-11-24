@@ -567,3 +567,35 @@ slice1-ON: PASS
 slice1-OFF: PASS
 PREMERGE: PASS
 ```
+
+## Round 4 (fix round 3, #259): the fall back releases only the passive it set (F1)
+
+The dev-based cold review (`6b1a3d95`) found one blocking issue: the fall back's passive release was unconditional, so a newer dev order
+that sets `passive` itself (`flee`, `hold`, an owner's `+passive`) had its passivity stripped at the fall back's exit (arrival/cap in
+`place::Update`, a dropped row, `place follow`, `resume`, `logout`, `follow`) and a fleeing bot started fighting again.
+
+**The fix: the record of whose passive it is.** The fall back's `come` records that IT added the passive (`BotRec::placePassiveSeq`, set only
+when the bot was not already passive in any state, so an owner's `+passive`/`hold`/`flee` is never the row's; a walk-back `come` of the same
+row carries the record on under the row's new number). Every order that sets `passive` itself (`hold`, `flee`, `co/nc +passive`, a fall back's
+`come`) records its number (`BotRec::lastPassiveSeq`) and, when newer than the fall back's `come`, takes the row's record over. The release
+(`ReleasePlacePassive(Player*, seq)`, all seven exit sites pass the row's `seq`) drops passive only for the row that owns the record, and only
+while no newer order that sets `passive` itself is the bot's last one. The decision is pure (`PlaceClaimsPassive`, `OrderSetsPassive`,
+`PlacePassiveReleasable` in `TbPlacePlan.h`), so the 21 Nov rule "passive is released on every exit path" still holds for the fall back's own
+passive: a row that set it and was replaced/ended by a plain `come`, `attack`, `follow` or `free` releases it exactly as before.
+
+Boundary (documented, not fixed): the core `.bot co +passive` typed *on a bot mid-fall-back* is not an order (`PlayerbotAI::HandleCommand`), so
+the order record cannot see it; the fall back still releases the passive it set in that one case. The `+passive` typed *before* the fall back is
+covered (the row never claims a passive that was already on). The module's order form (`<owner> .tb order <bot> co +passive`) is covered.
+
+Tests (fail on the reviewed head; the three helpers do not exist there):
+
+* `TestFallbackPassiveOwnership` (`test_place_plan.cpp`): fall back then `flee` and fall back then `hold` keep the passive (at the 10 s cap and at
+  the stopped-short end); `<owner> co +passive` after the fall back keeps it too while `co -passive` does not block the row's release; an owner's
+  `+passive` before a fall back is never released (the row has no record); a fall back alone releases on every exit shape (its own `come` number,
+  a walk-back number, an older hold that does not block it, a newer `attack`/`follow`/`free`/plain `come`).
+* Wiring (`test_place_wiring.py`): all seven exit sites pass `row.seq` and no bare `ReleasePlacePassive(bot)` remains; the release consults
+  `PlacePassiveReleasable`, the `come` records `placePassiveSeq`, and the runner records `OrderSetsPassive`. Mutation mode adds "the fall back drops
+  passive whatever set it" and "the fall back's come records no passive of its own" (12 of 12 caught).
+
+Fail-before: with `PlacePassiveReleasable` returning `claimed` alone, the flee/hold cases of `TestFallbackPassiveOwnership` fail; with the
+`ReleasePlacePassive` guard reduced to the old unconditional clear, "the fall back drops passive whatever set it" is caught.

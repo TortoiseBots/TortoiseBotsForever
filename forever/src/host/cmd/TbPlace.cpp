@@ -611,7 +611,7 @@ void ReleaseRow(HoldRow const& row, Release how)
     else
         h3::ReleasePlaceStay(bot, row.seq);
     if (row.disengage)
-        h3::ReleasePlacePassive(bot);      // the emergency hold never outlives its row (cancel, death, logout, unbind)
+        h3::ReleasePlacePassive(bot, row.seq);      // the emergency hold never outlives its row (cancel, death, logout, unbind), and never strips another's
 }
 
 // Every dropped row is released. `commander` may be null (the commander left): then only the placement's own stay is cleared.
@@ -745,7 +745,7 @@ bool RunPlaceFollow(ChatHandler* handler, h3::Words const& args, Player* command
     }))
         if (row.disengage)
             if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
-                h3::ReleasePlacePassive(bot);
+                h3::ReleasePlacePassive(bot, row.seq);
     NoteOrder(binding, "place follow", "released " + std::to_string(released));
 
     Player* lead = ObjectAccessor::FindPlayer(binding.lead);
@@ -989,7 +989,7 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
     }))
         if (row.disengage)
             if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
-                h3::ReleasePlacePassive(bot);
+                h3::ReleasePlacePassive(bot, row.seq);
     std::vector<HoldRow> const dropped = DropRows(Memory(), key, [&](HoldRow const& row)
     {
         return std::any_of(stale.begin(), stale.end(), [&](GuidKey const& guid) { return guid == row.bot; });
@@ -1114,7 +1114,7 @@ void NoteLogout(Player* player)
         for (HoldRow const& row : hold->second.rows)
             if (row.disengage)
                 if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
-                    h3::ReleasePlacePassive(bot);
+                    h3::ReleasePlacePassive(bot, row.seq);
     Forget(Memory(), key);
 }
 
@@ -1183,7 +1183,7 @@ void NoteOrdered(ObjectGuid commander, std::string const& verb)
         for (HoldRow const& row : it->second.rows)
             if (row.disengage)
                 if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
-                    h3::ReleasePlacePassive(bot);
+                    h3::ReleasePlacePassive(bot, row.seq);
         Memory().holds.erase(it);
     }
     else if (it->second.fallback && (verb == "attack" || verb == "pull" || verb == "pullback" || verb == "resume"))
@@ -1193,7 +1193,7 @@ void NoteOrdered(ObjectGuid commander, std::string const& verb)
             {
                 h3::ReleasePlaceHold(bot, row.x, row.y, row.z);
                 if (row.disengage)
-                    h3::ReleasePlacePassive(bot);
+                    h3::ReleasePlacePassive(bot, row.seq);
             }
         Memory().holds.erase(it);
     }
@@ -1272,9 +1272,9 @@ void Update()
             {
                 // The fall back has landed, or the bot stopped short in a fight (a blocked spot), or the walk outlived its cap: the
                 // emergency passivity ends, the bot fights what follows it (and still returns to the spot after the fight). A newer order
-                // may own the bot by now (its number no longer matches), so the passive is released either way; only the matching `come`
-                // still owns the combat-state stay.
-                if (h3::ReleasePlaceDisengage(bot, row.seq) || h3::ReleasePlacePassive(bot))
+                // may own the bot by now (its number no longer matches): only the row's OWN passive is released (F1), so a `flee` or `hold`
+                // ordered on the way keeps its own; only the matching `come` still owns the combat-state stay.
+                if (h3::ReleasePlaceDisengage(bot, row.seq) || h3::ReleasePlacePassive(bot, row.seq))
                     row.disengage = false;
             }
             bool const idle = !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(true, false, true) && bot->movespline->Finalized();

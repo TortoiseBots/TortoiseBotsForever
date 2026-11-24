@@ -737,6 +737,60 @@ static void TestDisengageEnds()
     CHECK(!P::DisengageEnds(10.0f, true, false, P::kDisengageMaxMs - 1));
 }
 
+static void TestFallbackPassiveOwnership()
+{
+    // F1 (cold review): a fall back's `come` owns the passive only when it added it. A bot the owner already held passive keeps that
+    // passive when the fall back ends; the row's own walk-back `come` carries the record on.
+    CHECK(P::PlaceClaimsPassive(false, false));     // a fall back on a bot that was not passive: the row owns what it adds
+    CHECK(!P::PlaceClaimsPassive(true, false));     // an owner's `+passive` (or a hold/flee) was already on: nothing to own
+    CHECK(P::PlaceClaimsPassive(true, true));       // the row's walk-back: the record it already has carries over
+    CHECK(P::PlaceClaimsPassive(false, true));
+
+    // The orders that set `passive` themselves: `hold`, `flee` (its chat shortcut sets it in both states), an owner's `co/nc +passive`, and
+    // a fall back's own `come` (the disengage one). A plain `come`, a `co -passive` or a `co +follow` does not.
+    CHECK(P::OrderSetsPassive("hold", "", false));
+    CHECK(P::OrderSetsPassive("flee", "", false));
+    CHECK(P::OrderSetsPassive("co", "+passive", false));
+    CHECK(P::OrderSetsPassive("nc", "+passive", false));
+    CHECK(!P::OrderSetsPassive("co", "-passive", false));
+    CHECK(!P::OrderSetsPassive("co", "+follow", false));
+    CHECK(P::OrderSetsPassive("come", "", true));
+    CHECK(!P::OrderSetsPassive("come", "", false));
+    CHECK(!P::OrderSetsPassive("attack", "", false));
+    CHECK(!P::OrderSetsPassive("follow", "", false));
+
+    // The number the order record keeps for a ran order: its seq when it sets passive itself, else none (0).
+    auto const lastPassive = [](char const* verb, char const* arg, bool disengage, uint32_t seq) -> uint32_t
+    {
+        return P::OrderSetsPassive(verb, arg, disengage) ? seq : 0u;
+    };
+
+    // Fall back then flee: at the cap (the bot is still walking) the hold ends, but the passive is the flee's own and stays.
+    CHECK(P::DisengageEnds(10.0f, false, false, P::kDisengageMaxMs));
+    CHECK(!P::PlacePassiveReleasable(true, 7, lastPassive("flee", "", false, 9)));
+    // Fall back then hold: same.
+    CHECK(P::DisengageEnds(1.0f, true, true, P::kDisengageStoppedShortMs));
+    CHECK(!P::PlacePassiveReleasable(true, 7, lastPassive("hold", "", false, 9)));
+    // `.tb order <bot> co +passive` after the fall back: same; a `co -passive` of the same shape never blocks the row's own release.
+    CHECK(!P::PlacePassiveReleasable(true, 7, lastPassive("co", "+passive", false, 9)));
+    CHECK(P::PlacePassiveReleasable(true, 7, lastPassive("co", "-passive", false, 9)));
+
+    // The owner's passive before the fall back is never the row's, whatever order ran last.
+    CHECK(!P::PlacePassiveReleasable(false, 7, 7));
+    CHECK(!P::PlacePassiveReleasable(false, 7, 9));
+
+    // A fall back alone releases its own passive on every exit path: the row's `come` is its last order (the walk-back keeps the row's
+    // number), and an older passive-setting order (a hold before the fall back) does not block it.
+    CHECK(P::PlacePassiveReleasable(true, 7, lastPassive("come", "", true, 7)));
+    CHECK(P::PlacePassiveReleasable(true, 7, lastPassive("hold", "", false, 4)));
+    CHECK(P::PlacePassiveReleasable(true, 9, lastPassive("come", "", true, 9)));   // after a walk-back (a new seq)
+    CHECK(P::PlacePassiveReleasable(true, 7, 0));                                   // no passive-setting order ran at all
+    // A newer order that does NOT set passive leaves the release to the row (attack, follow, free, a plain come).
+    for (char const* verb : { "attack", "follow", "free", "stay", "stop" })
+        CHECK(P::PlacePassiveReleasable(true, 7, lastPassive(verb, "", false, 9)));
+    CHECK(P::PlacePassiveReleasable(true, 7, lastPassive("come", "", false, 9)));
+}
+
 int main()
 {
     TestCommandWords();
@@ -746,6 +800,7 @@ int main()
     TestFallbackFront();
     TestComePolicy();
     TestDisengageEnds();
+    TestFallbackPassiveOwnership();
     TestHoldBookkeeping();
     TestClock();
     TestWalkBackKeepsTheRowsOrder();

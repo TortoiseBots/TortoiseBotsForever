@@ -65,9 +65,12 @@ bool ReleasePlaceStay(Player* bot, uint32 seq);
 // the bot reaches its fall-back spot, but only while the fall-back order (by `seq`) is still its last one. Safe with no engine.
 bool ReleasePlaceDisengage(Player* bot, uint32 seq);
 
-// Issue #15: drops the emergency `passive` in all three states, whatever order owns the bot now: a fall back must not leave a bot unable to attack, heal
-// or follow after its row is dropped (a cancelled fall back, death, logout, unbind). Clears no stay and queues nothing. Safe with no engine.
-bool ReleasePlacePassive(Player* bot);
+// Issue #15 F1: drops the emergency `passive` of the fall back's own `come` (by `seq`), whatever order owns the bot now, and only while no newer
+// order that sets `passive` itself is the bot's last one: `hold`, `flee` and an owner's `+passive` keep their own, so a fleeing bot never starts
+// fighting again. A passive the fall back did not set (the owner's, a hold's, a flee's) is never touched; the row's own walk-back `come` carries
+// the record. Returns true when the row has no passive record left to serve (released, or never the row's), i.e. the row may stop disengaging;
+// false only with no engine (a bot that is away). Safe with no engine.
+bool ReleasePlacePassive(Player* bot, uint32 seq);
 
 // Issue #15: an `attack`/`pull`/`pullback`/`resume` ended a fall back. Drops the emergency `passive` and `stay` ONLY while the stay position still
 // is the row's spot (the placement's own), so a movement order that wrote its own stay is never touched. Never queues an order. Safe with no engine.

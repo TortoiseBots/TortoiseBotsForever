@@ -928,6 +928,40 @@ inline bool DisengageEnds(float distance, bool inCombat, bool walkEnded, uint32_
     return elapsedMs >= kDisengageMaxMs;
 }
 
+// F1 (cold review): the fall back's passive is the row's own only when the row added it. A bot the owner already held passive
+// (`.bot co +passive`, a `hold`, a `flee`) keeps that passive when the fall back ends, and the row's legal walk-back `come`
+// (`carried`: the bot already carries this row's record) takes the record on under its new order number.
+inline bool PlaceClaimsPassive(bool passiveAlreadyOn, bool carried)
+{
+    return carried || !passiveAlreadyOn;
+}
+
+// F1: an order that sets `passive` itself: `hold`, `flee` (its chat shortcut sets it in both states), an owner's `co/nc +passive`,
+// and a fall back's own `come` (the disengage one; a plain `come` sets no passive).
+inline bool OrderSetsPassive(std::string_view verb, std::string_view arg, bool disengage)
+{
+    if (verb == "come")
+        return disengage;
+    if (verb == "hold" || verb == "flee")
+        return true;
+    if (verb == "co" || verb == "nc")
+        return arg.find("+passive") != std::string_view::npos;
+    return false;
+}
+
+// F1: whether a fall back's exit may drop `passive` now. `claimed` is the row's record (this `come` set the passive itself);
+// `lastPassiveSeq` is the number of the bot's last order that sets `passive` itself (0: none, or one that is not newer than the row).
+// The row drops only what it set, and never while a newer order that sets passive itself is the bot's last one: `flee` and `hold`
+// keep their own, and so does an owner's `+passive`. The row's own `come` (the walk-back carries the row's number) and any newer
+// order that sets no passive leave the release to the row, so the 21 Nov rule "passive is released on every exit path" still holds
+// for the fall back's own passive.
+inline bool PlacePassiveReleasable(bool claimed, uint32_t rowSeq, uint32_t lastPassiveSeq)
+{
+    if (!claimed)
+        return false;
+    return lastPassiveSeq == 0 || lastPassiveSeq <= rowSeq;
+}
+
 // The walk back queued a `come` with a new order number: the row names it, so the stay it leaves can be cleared later
 // (h3::ReleasePlaceStay matches the row's seq against the bot's last order).
 inline void AfterWalkBack(HoldRow& row, uint32_t seq, uint32_t now)

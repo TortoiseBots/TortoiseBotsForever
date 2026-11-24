@@ -77,7 +77,7 @@ class Wiring(unittest.TestCase):
                      "TestFallbackFront", "TestHoldBookkeeping", "TestClock", "TestLedgeSlotIsRefused",
                      "TestLiquidSlotIsNudged", "TestNudgeGoesInward", "TestPathVerdicts", "TestTankExcluded",
                      "TestFallbackRefusedStillDisengages", "TestFallbackCommanderValidated",
-                     "TestComePolicy", "TestDisengageEnds",
+                     "TestComePolicy", "TestDisengageEnds", "TestFallbackPassiveOwnership",
                      "TestRallyAndFallbackWords", "TestRallyDecision", "TestStoredRallyFilter",
                      "TestTargetNudgeGuard", "TestCardHoldKeys"):
             self.assertIn(f"static void {name}()", behaviour)
@@ -160,7 +160,11 @@ class Wiring(unittest.TestCase):
         # hold clears its stay/passive, and a dropped row releases the passive on every exit path (cancel, death, logout, unbind).
         self.assertIn("ReleasePlaceDisengage(bot, row.seq)", host)
         self.assertIn("ReleasePlaceHold(bot, row.x, row.y, row.z)", host)
-        self.assertIn("ReleasePlacePassive(bot)", host)
+        # F1: every exit passes the row's own order number, and there is no unconditional clear left: only the passive the fall back
+        # set itself is released.
+        self.assertEqual(host.count("ReleasePlacePassive(bot, row.seq)"), 7)
+        self.assertNotIn("ReleasePlacePassive(bot);", host)
+        self.assertIn("ReleasePlaceDisengage(bot, row.seq) || h3::ReleasePlacePassive(bot, row.seq)", host)
         self.assertIn("DisengageEnds(distance, bot->IsInCombat(), bot->movespline->Finalized(), now - row.walkMs)", host)
         self.assertIn("if (row.disengage)", host)
         # Only a placement's own `come` takes the combat-time behaviour; a run's walk, a rally and a plain come reset as on tbf/main.
@@ -437,7 +441,18 @@ def placed_come_pin(src):
 def dropped_passive_pin(src):
     c = strip_comments(src)
     body = re.search(r"void ReleaseRow\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
-    return body is not None and "ReleasePlacePassive(bot);" in body.group(1)
+    return body is not None and "ReleasePlacePassive(bot, row.seq);" in body.group(1)
+
+
+def fallback_passive_pin(src):
+    c = strip_comments(src)
+    body = re.search(r"bool ReleasePlacePassive\(Player\* bot, uint32 seq\)\s*\{([\s\S]*?)\n\}", c)
+    return (body is not None
+            and "place::PlacePassiveReleasable(true, seq, rec->second.lastPassiveSeq)" in body.group(1)
+            and "place::PlaceClaimsPassive(alreadyPassive, carried)" in c
+            and "rec->placePassiveSeq = o.seq;" in c
+            and "place::OrderSetsPassive(order.verb, order.arg, order.disengage)" in c
+            and "rec.placePassiveSeq = 0;" in c)
 
 
 MUTANTS = [
@@ -462,8 +477,12 @@ MUTANTS = [
     ("a run's come takes the placement's combat path", SRC / "host" / "TbOrders.cpp",
      "PlanCome(o.placed, o.disengage, bot->IsInCombat())", "PlanCome(true, o.disengage, bot->IsInCombat())", placed_come_pin),
     ("a dropped fall-back row keeps its passive", CMD / "TbPlace.cpp",
-     "    if (row.disengage)\n        h3::ReleasePlacePassive(bot);      // the emergency hold never outlives its row (cancel, death, logout, unbind)",
+     "        h3::ReleasePlacePassive(bot, row.seq);      // the emergency hold never outlives its row (cancel, death, logout, unbind), and never strips another's",
      "", dropped_passive_pin),
+    ("the fall back drops passive whatever set it", SRC / "host" / "TbOrders.cpp",
+     "place::PlacePassiveReleasable(true, seq, rec->second.lastPassiveSeq)", "true", fallback_passive_pin),
+    ("the fall back's come records no passive of its own", SRC / "host" / "TbOrders.cpp",
+     "rec->placePassiveSeq = o.seq;", "rec->placePassiveSeq = 0;", fallback_passive_pin),
 ]
 
 
