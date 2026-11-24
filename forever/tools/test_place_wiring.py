@@ -77,7 +77,7 @@ class Wiring(unittest.TestCase):
                      "TestFallbackFront", "TestHoldBookkeeping", "TestClock", "TestLedgeSlotIsRefused",
                      "TestLiquidSlotIsNudged", "TestNudgeGoesInward", "TestPathVerdicts", "TestTankExcluded",
                      "TestFallbackRefusedStillDisengages", "TestFallbackCommanderValidated",
-                     "TestComePolicy", "TestDisengageEnds", "TestFallbackPassiveOwnership",
+                     "TestComePolicy", "TestDisengageEnds", "TestFallbackCapSurvivesWalkBacks", "TestFallbackPassiveOwnership",
                      "TestRallyAndFallbackWords", "TestRallyDecision", "TestStoredRallyFilter",
                      "TestTargetNudgeGuard", "TestCardHoldKeys"):
             self.assertIn(f"static void {name}()", behaviour)
@@ -165,7 +165,12 @@ class Wiring(unittest.TestCase):
         self.assertEqual(host.count("ReleasePlacePassive(bot, row.seq)"), 7)
         self.assertNotIn("ReleasePlacePassive(bot);", host)
         self.assertIn("ReleasePlaceDisengage(bot, row.seq) || h3::ReleasePlacePassive(bot, row.seq)", host)
-        self.assertIn("DisengageEnds(distance, bot->IsInCombat(), bot->movespline->Finalized(), now - row.walkMs)", host)
+        # F1b (live 11-24): the cap counts from the fall back's start, not from the last walk back (which restarts every 5 s while the
+        # bot stands idle off its slot, so a cap on walkMs never fired and the passive lasted until `resume`).
+        self.assertIn("RowDisengageEnds(row, distance, bot->IsInCombat(), bot->movespline->Finalized(), now)", host)
+        self.assertNotIn("now - row.walkMs", host)
+        self.assertIn("StartRowClock(row, now);", host)
+        self.assertTrue(fallback_cap_pin(read(CMD / "TbPlacePlan.h")))
         self.assertIn("if (row.disengage)", host)
         # Only a placement's own `come` takes the combat-time behaviour; a run's walk, a rally and a plain come reset as on tbf/main.
         orders = strip_comments(self.orders)
@@ -455,6 +460,16 @@ def fallback_passive_pin(src):
             and "rec.placePassiveSeq = 0;" in c)
 
 
+def fallback_cap_pin(src):
+    c = strip_comments(src)
+    ends = re.search(r"inline bool RowDisengageEnds\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    start = re.search(r"inline void StartRowClock\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    back = re.search(r"inline void AfterWalkBack\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    return (ends is not None and "now - row.disengageMs" in ends.group(1)
+            and start is not None and "row.disengageMs = now;" in start.group(1)
+            and back is not None and "disengageMs" not in back.group(1))
+
+
 MUTANTS = [
     # (name, file, original text, mutant text, pin)
     ("place verbs fall through to the judge", CMD / "TbCmdOrders.cpp",
@@ -483,6 +498,10 @@ MUTANTS = [
      "place::PlacePassiveReleasable(true, seq, rec->second.lastPassiveSeq)", "true", fallback_passive_pin),
     ("the fall back's come records no passive of its own", SRC / "host" / "TbOrders.cpp",
      "rec->placePassiveSeq = o.seq;", "rec->placePassiveSeq = 0;", fallback_passive_pin),
+    ("the fall back's cap restarts with every walk back", CMD / "TbPlacePlan.h",
+     "now - row.disengageMs", "now - row.walkMs", fallback_cap_pin),
+    ("the walk back restarts the fall back's cap", CMD / "TbPlacePlan.h",
+     "    row.walkFails = 0;\n    row.seq = seq;", "    row.walkFails = 0;\n    row.disengageMs = now;\n    row.seq = seq;", fallback_cap_pin),
 ]
 
 

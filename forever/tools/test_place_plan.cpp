@@ -737,6 +737,52 @@ static void TestDisengageEnds()
     CHECK(!P::DisengageEnds(10.0f, true, false, P::kDisengageMaxMs - 1));
 }
 
+// F1b (live 11-24, #259): a plain fall back out of combat whose bot stands still off its slot (it does not walk there, or it is blocked)
+// must still end at the cap. place::Update asks once a second; the walk back re-queues the row's `come` every kWalkBackEveryMs while the
+// bot is idle off its slot. The cap counts from the fall back's start: a walk back (or a failed path check) does not restart it, or the
+// passive would never end (the live row: still passive at 17 s and 40 s, `hold=fallback` on every row, only `resume` cleared it).
+static void TestFallbackCapSurvivesWalkBacks()
+{
+    P::HoldRow row;
+    row.seq = 7u;
+    row.disengage = true;
+    uint32_t const start = 50000u;
+    P::StartRowClock(row, start);
+    uint32_t seq = row.seq, endedAt = 0;
+    for (uint32_t now = start; now <= start + 40000u && !endedAt; now += 1000u)
+    {
+        // Out of combat, 8 yd off the slot, not moving (Update's `idle`).
+        if (P::RowDisengageEnds(row, 8.0f, false, true, now))
+        {
+            endedAt = now;
+            row.disengage = false;
+        }
+        if (now - row.walkMs >= P::kWalkBackEveryMs)
+            P::AfterWalkBack(row, ++seq, now);
+    }
+    CHECK(endedAt != 0u);
+    CHECK(endedAt - start == P::kDisengageMaxMs);
+    // The walk backs still ran on their own clock (they serve the slot after the fall back's passive ends).
+    CHECK(seq > 7u);
+
+    // A failed path check rests the walk back (Update writes row.walkMs = now): the cap is still the fall back's own.
+    P::HoldRow blocked;
+    blocked.disengage = true;
+    P::StartRowClock(blocked, 1000u);
+    blocked.walkMs = 9000u;
+    CHECK(P::RowDisengageEnds(blocked, 8.0f, false, true, 1000u + P::kDisengageMaxMs));
+    CHECK(!P::RowDisengageEnds(blocked, 8.0f, false, true, 1000u + P::kDisengageMaxMs - 1u));
+    // The stopped-short grace in a fight counts from the start too, and a row that is not a fall back never "ends" a disengage.
+    CHECK(P::RowDisengageEnds(blocked, 8.0f, true, true, 1000u + P::kDisengageStoppedShortMs));
+    blocked.disengage = false;
+    CHECK(!P::RowDisengageEnds(blocked, 1.0f, false, true, 1000u + P::kDisengageMaxMs));
+    // Arrival ends it at once.
+    P::HoldRow there;
+    there.disengage = true;
+    P::StartRowClock(there, 1000u);
+    CHECK(P::RowDisengageEnds(there, P::kSlotToleranceYd - 0.1f, false, true, 1000u));
+}
+
 static void TestFallbackPassiveOwnership()
 {
     // F1 (cold review): a fall back's `come` owns the passive only when it added it. A bot the owner already held passive keeps that
@@ -800,6 +846,7 @@ int main()
     TestFallbackFront();
     TestComePolicy();
     TestDisengageEnds();
+    TestFallbackCapSurvivesWalkBacks();
     TestFallbackPassiveOwnership();
     TestHoldBookkeeping();
     TestClock();

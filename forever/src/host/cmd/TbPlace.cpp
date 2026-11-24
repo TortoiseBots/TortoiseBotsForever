@@ -55,7 +55,7 @@ using h3::Rec;      // the reply record builder (TbH3.h): every line here is a `
 
 // How often a bot that lost its slot outside combat is walked back, at the most. The engine's own stay walk handles the small drift; this is the net
 // under the cases it gives up in (`return to stay position` drops a stay point past reactDistance; a knockback lands a bot on another ledge).
-constexpr uint32 kWalkBackEveryMs = 5000u;
+// kWalkBackEveryMs (5 s) is in TbPlacePlan.h: the fall back's cap must not be measured on its clock (F1b).
 // The floor search under a slot: wide enough for a ledge or a stair, narrow enough never to find another floor of the map.
 constexpr float kGroundSearchYd = 25.0f;
 // `fall back` forms in the normal gap.
@@ -575,7 +575,7 @@ uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& pl
         row.slot = step.slot;
         row.seq = seq;
         row.rank = picked.info[step.bot].rank;
-        row.walkMs = now;
+        StartRowClock(row, now);
         row.placed = placed;
         row.disengage = disengage;
         rows.push_back(row);
@@ -1268,7 +1268,7 @@ void Update()
             }
             float const dx = bot->GetPositionX() - row.x, dy = bot->GetPositionY() - row.y;
             float const distance = std::sqrt(dx * dx + dy * dy);
-            if (row.disengage && DisengageEnds(distance, bot->IsInCombat(), bot->movespline->Finalized(), now - row.walkMs))
+            if (RowDisengageEnds(row, distance, bot->IsInCombat(), bot->movespline->Finalized(), now))
             {
                 // The fall back has landed, or the bot stopped short in a fight (a blocked spot), or the walk outlived its cap: the
                 // emergency passivity ends, the bot fights what follows it (and still returns to the spot after the fight). A newer order

@@ -886,6 +886,7 @@ struct HoldRow
     uint32_t seq = 0;       // the `come` order that put the bot on the slot
     Rank rank = Rank::Melee;
     uint32_t walkMs = 0;    // when the walk back was last asked for
+    uint32_t disengageMs = 0; // a fall back row: when its passive hold started (the cap's clock; a walk back never restarts it)
     uint32_t walkFails = 0; // failed reachability checks since the last walk back
     bool disengage = false; // a fall back row: passive until the bot reaches the spot
     bool placed = false;    // a placement row: its `come` keeps the combat-time behaviour (no Reset, no combat `stay`)
@@ -926,6 +927,24 @@ inline bool DisengageEnds(float distance, bool inCombat, bool walkEnded, uint32_
     if (inCombat && walkEnded && elapsedMs >= kDisengageStoppedShortMs)
         return true;
     return elapsedMs >= kDisengageMaxMs;
+}
+
+// The walk back re-queues an off-slot idle bot's `come` at most this often (place::Update).
+constexpr uint32_t kWalkBackEveryMs = 5000u;
+
+// A new row: the walk-back clock and the fall back's own clock both start with the row's `come`.
+inline void StartRowClock(HoldRow& row, uint32_t now)
+{
+    row.walkMs = now;
+    row.disengageMs = now;
+}
+
+// F1b (live 11-24): the fall back's passive ends at its spot, when the bot stops short in a fight, or at the cap, all counted from the
+// fall back's start (`disengageMs`). The walk back restarts `walkMs` every kWalkBackEveryMs while the bot is idle off its slot, so a
+// cap on `walkMs` never fired for a bot that stood still out of combat: the passive and the row's re-queued `come` went on until `resume`.
+inline bool RowDisengageEnds(HoldRow const& row, float distance, bool inCombat, bool walkEnded, uint32_t now)
+{
+    return row.disengage && DisengageEnds(distance, inCombat, walkEnded, now - row.disengageMs);
 }
 
 // F1 (cold review): the fall back's passive is the row's own only when the row added it. A bot the owner already held passive

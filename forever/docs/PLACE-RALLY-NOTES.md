@@ -599,3 +599,27 @@ Tests (fail on the reviewed head; the three helpers do not exist there):
 
 Fail-before: with `PlacePassiveReleasable` returning `claimed` alone, the flee/hold cases of `TestFallbackPassiveOwnership` fail; with the
 `ReleasePlacePassive` guard reduced to the old unconditional clear, "the fall back drops passive whatever set it" is caught.
+
+## Round 5 (fix round 4, #259): the fall back's 10 s cap restarted with every walk back (F1b)
+
+**Live 11-24 (forever-test3, row F1b): FAIL.** A plain `fallback here` with no passive before: passive stayed on three of four bots at 2 s,
+8 s and 17 s (and 40 s after an earlier `fallback last`), `hold=fallback` on every row, the bots idle off their slots; only `resume` cleared it.
+
+**Cause (`place::Update`, TbPlace.cpp).** The cap and the stopped-short grace were measured as `now - row.walkMs`, but `walkMs` is the walk
+back's own clock: every `kWalkBackEveryMs` (5 s) a bot that stands idle out of combat more than `kSlotToleranceYd` off its slot gets its `come`
+re-queued (`AfterWalkBack` writes `walkMs = now`; a failed path check writes it too). So the elapsed time never reached `kDisengageMaxMs`
+(10 s); out of combat the stopped-short end does not apply and the bot was not on its slot, so no exit path ever fired, and each re-queued
+`come` (still `disengage`) set the passive again. Not the F1 ownership record: the release itself was never asked. The F1 record behaves (the
+walk back's `come` carries it, its number is the row's).
+
+**Fix.** `HoldRow::disengageMs`: the fall back's own start, written once with the row (`StartRowClock`) and never by a walk back.
+`RowDisengageEnds(row, distance, inCombat, walkEnded, now)` measures the cap and the grace from it; `kWalkBackEveryMs` moved into
+`TbPlacePlan.h` so the test drives the same interval. The walk back keeps its own clock (it serves the slot after the passive ends).
+
+Tests: `TestFallbackCapSurvivesWalkBacks` (`test_place_plan.cpp`) drives Update's 1 Hz pass with the 5 s walk back on an idle bot 8 yd off its
+slot: the hold ends at exactly 10 s (on the reviewed head's clock it never ends in 40 s: 3 checks fail), a failed path check does not move the
+cap, the in-fight grace counts from the start. Wiring: Update calls `RowDisengageEnds(..., now)`, no `now - row.walkMs` is left, the row starts
+with `StartRowClock`; mutation mode adds "the fall back's cap restarts with every walk back" and "the walk back restarts the fall back's cap".
+
+Open for the live re-run: why the bots did not walk to their slots at all (positions unchanged for 40 s). The engine's passive multiplier
+lets `return to stay position` through ("stay" part), so the passive alone does not explain it; the re-run must show whether the bots walk.
