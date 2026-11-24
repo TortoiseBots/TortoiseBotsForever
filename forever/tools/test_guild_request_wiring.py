@@ -15,7 +15,8 @@ What it proves:
   * HandleJoinRequest is gated by TortoiseBots.World.GuildAcceptPlayers AND TortoiseBots.World.Guilds, decides with
     the pure policy and sends the invite through the existing InviteByName seam, answering in one whisper;
   * the bot-run guild test is IsPoolCharacter in TbHostGuild.h/.cpp;
-  * the config template's key and the code fallback agree (1); the kFeatures row is present;
+  * the feature is opt-in: the config template and the code fallback are both off (0/false), and the kFeatures row
+    carries the same default;
   * the new files make no direct database query;
   * the pure policy test compiles and passes.
 """
@@ -166,18 +167,18 @@ def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, req
         raise AssertionError("HandleJoinRequest must be gated by TortoiseBots.World.GuildAcceptPlayers")
     if "GuildsEnabled()" not in hook_body:
         raise AssertionError("HandleJoinRequest must be gated by TortoiseBots.World.Guilds")
-    if 'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", true)' not in code_only(botmgr):
-        raise AssertionError("BotMgr::LoadConfig must read TortoiseBots.World.GuildAcceptPlayers, defaulting to on")
+    if 'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false)' not in code_only(botmgr):
+        raise AssertionError("BotMgr::LoadConfig must read TortoiseBots.World.GuildAcceptPlayers, defaulting to off (opt-in)")
     if "bool GuildAcceptPlayersEnabled() const { return _guildAcceptPlayers; }" not in code_only(botmgr_h):
         raise AssertionError("BotMgr must expose GuildAcceptPlayersEnabled()")
     if "bool _guildAcceptPlayers" not in code_only(botmgr_h):
         raise AssertionError("BotMgr must hold _guildAcceptPlayers")
-    if re.search(r"^TortoiseBots\.World\.GuildAcceptPlayers = 1$", conf, re.M) is None:
-        raise AssertionError("the template must set TortoiseBots.World.GuildAcceptPlayers = 1 (the code fallback)")
+    if re.search(r"^TortoiseBots\.World\.GuildAcceptPlayers = 0$", conf, re.M) is None:
+        raise AssertionError("the template must ship TortoiseBots.World.GuildAcceptPlayers = 0 (opt-in, the code fallback)")
     if re.search(r"^TortoiseBots\.World\.Guilds = 1$", conf, re.M) is None:
         raise AssertionError("the template must keep TortoiseBots.World.Guilds = 1")
-    if '{ "guild-accept-players", "TortoiseBots.World.GuildAcceptPlayers", true, 1, "Join bot guilds by whisper" }' not in addon_info:
-        raise AssertionError("TbAddonInfo.cpp kFeatures must carry the guild-accept-players row")
+    if '{ "guild-accept-players", "TortoiseBots.World.GuildAcceptPlayers", true, 0, "Join bot guilds by whisper" }' not in addon_info:
+        raise AssertionError("TbAddonInfo.cpp kFeatures must carry the guild-accept-players row, defaulting to off")
 
     # ---- the docs carry the new bullet ----
     if "GuildAcceptPlayers" not in docs or "ginv" not in docs:
@@ -230,8 +231,11 @@ class GuildRequestWiring(unittest.TestCase):
                   .replace("HandleJoinRequest(receiver, sender, line.text))\n            return;\n#endif",
                            "HandleJoinRequest(receiver, sender, line.text))\n            return;")),
             # the config key not read
-            (1, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", true)',
-                               'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayersX", true)')),
+            (1, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false)',
+                               'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayersX", false)')),
+            # the code fallback turned on, so an absent line enables the feature
+            (1, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false)',
+                               'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", true)')),
             # the accessor gone
             (2, BOTMGR_H.replace("bool GuildAcceptPlayersEnabled() const { return _guildAcceptPlayers; }", "")),
             # the driver loses one of its gates
@@ -260,9 +264,9 @@ class GuildRequestWiring(unittest.TestCase):
             # the bot character test forgets the pool's own name shape
             (5, HOST_GUILD.replace("TortoiseBots::world::IsPoolAccountName(accountName)", "false")),
             # the template default out of step with the code fallback
-            (10, CONF.replace("TortoiseBots.World.GuildAcceptPlayers = 1", "TortoiseBots.World.GuildAcceptPlayers = 0")),
+            (10, CONF.replace("TortoiseBots.World.GuildAcceptPlayers = 0", "TortoiseBots.World.GuildAcceptPlayers = 1")),
             # the Info-window row gone
-            (9, ADDON_INFO.replace('    { "guild-accept-players", "TortoiseBots.World.GuildAcceptPlayers", true, 1, "Join bot guilds by whisper" },\n', "")),
+            (9, ADDON_INFO.replace('    { "guild-accept-players", "TortoiseBots.World.GuildAcceptPlayers", true, 0, "Join bot guilds by whisper" },\n', "")),
             # the docs bullet gone
             (11, DOCS.replace("GuildAcceptPlayers", "GuildX")),
             # a direct database query in the new code

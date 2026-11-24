@@ -390,11 +390,12 @@ TortoiseBots.World.GuildForming = 0
 #                     invite, or why not (already in a guild, our guild is full, other faction, no officer online).
 #                     One request per player per 20 seconds (repeats are answered silently). A guild led by a
 #                     character of a player's own account is not bot-run and never invites this way.
+#                     Off by default: a server turns this on by setting it to 1.
 #                     Effective only with TortoiseBots.World.Guilds = 1.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.World.GuildAcceptPlayers = 1
+TortoiseBots.World.GuildAcceptPlayers = 0
 
 #
 #    TortoiseBots.World.GuildOrderBotRank
