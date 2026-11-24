@@ -32,7 +32,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -60,8 +62,14 @@ std::atomic<bool> g_available{false};
 std::atomic<bool> g_shutdown{false};   // finding 8: a shutdown is final, later config loads cannot re-enable the provider
 std::atomic<bool> g_registered{false};
 // The spec and role words per bot (finding 1: recomputing them scans the talents, so the snapshot reads them here).
-// World thread only: readSnapshot, and luabots::Invalidate from the player script's level/talent hooks.
+// World thread only (readSnapshot); the player script's level/talent hooks reach it through the guarded g_invalid queue below.
 SpecRoleCache g_specRole;
+// The level/talent hooks fire on whichever thread changed the bot (a map worker when MapUpdate.Threads > 1), so they never touch
+// g_specRole: Invalidate() only queues the guid here, and the snapshot (world thread) applies the queue before it reads the cache.
+// Bounded by the number of distinct bot guids, and only filled while the API is available.
+std::mutex g_invalidMutex;
+std::set<GuidHalves> g_invalid;
+constexpr size_t kMaxPendingFlush = 4096;   // the flushed run events no reader has taken yet
 
 GuidHalves halves(ObjectGuid const& guid)
 {
@@ -171,6 +179,15 @@ SnapshotRows readSnapshot(SpecRoleCache& specRole)
 {
     BotMgr& bots = BotMgr::Instance();
     uint32 const nowMs = getMSTime();
+    {
+        std::set<GuidHalves> queued;
+        {
+            std::lock_guard<std::mutex> lock(g_invalidMutex);
+            queued.swap(g_invalid);
+        }
+        for (GuidHalves const& key : queued)
+            specRole.Invalidate(key);
+    }
 
     std::set<ObjectGuid> groupGuids;
     std::vector<GroupState> groups;
@@ -346,7 +363,14 @@ private:
 public:
     // Finding 3: the record is about to be removed (run::Remove calls the flush listener first). Its unread events are taken
     // now, while the record is whole, and handed out by the next takeRunEvents: nothing of the replaced run is lost.
-    void Flush(run::RunRec const& rec) { Take(rec, _pending); }
+    void Flush(run::RunRec const& rec)
+    {
+        if (!available())
+            return;   // takeRunEvents drops what nobody can read while the API is off, so nothing is kept for it
+        Take(rec, _pending);
+        if (_pending.size() > kMaxPendingFlush)   // a reader that stopped ticking cannot make the buffer grow for good
+            _pending.erase(_pending.begin(), _pending.begin() + static_cast<std::ptrdiff_t>(_pending.size() - kMaxPendingFlush));
+    }
 
 private:
     RunCursor _cursor;
@@ -397,7 +421,10 @@ void Shutdown()
 
 void Invalidate(ObjectGuid const& bot)
 {
-    g_specRole.Invalidate(halves(bot));
+    if (!g_available.load(std::memory_order_relaxed))
+        return;   // nothing reads the cache while the API is off
+    std::lock_guard<std::mutex> lock(g_invalidMutex);
+    g_invalid.insert(halves(bot));
 }
 }  // namespace luabots
 }  // namespace TortoiseBots

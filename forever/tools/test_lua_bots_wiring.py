@@ -152,8 +152,17 @@ def check_provider(cpp_src):
     # TBF-B1 third review finding 3: an ended run whose events are all read is not walked again; a removed record is flushed first.
     if "run::Ended(*rec) && _cursor.Seen(halves(rec->leader), rec->runId) == rec->eventSeq" not in cpp_src:
         raise AssertionError("an ended, fully read run must not be walked every tick")
-    if "void Flush(run::RunRec const& rec) { Take(rec, _pending); }" not in cpp_src:
+    if "void Flush(run::RunRec const& rec)" not in cpp_src or "        Take(rec, _pending);" not in cpp_src:
         raise AssertionError("the flush listener must take a removed record's unread events")
+    if "kMaxPendingFlush" not in cpp_src:
+        raise AssertionError("the flushed-events buffer must stay bounded")
+    # Final check of TBF-B1 (PR 264): the level/talent hooks can fire on a map worker (MapUpdate.Threads > 1), so Invalidate only
+    # queues the guid under a mutex and the world thread's snapshot applies the queue; it never touches g_specRole itself.
+    if "std::mutex g_invalidMutex;" not in cpp_src or "g_invalid.insert(halves(bot));" not in cpp_src or \
+            "queued.swap(g_invalid);" not in cpp_src or "specRole.Invalidate(key);" not in cpp_src:
+        raise AssertionError("Invalidate must queue under a mutex and the snapshot must apply the queue")
+    if "g_specRole.Invalidate(" in cpp_src:
+        raise AssertionError("Invalidate must not touch the world thread's cache from a hook thread")
     if "run::SetFlushListener(&FlushRun);" not in cpp_src:
         raise AssertionError("the provider must install its run flush listener")
     # TBF-B1 third review finding 7: an ended run is not reported as active.
@@ -321,6 +330,8 @@ if __name__ == "__main__":
             ("spec-uncached", lambda: check_provider(CPP.replace("state.spec = cached.spec;", "state.spec = h3::SpecText(bot);"))),
             ("no-invalidate", lambda: check_scripts_registration(SCRIPTS.replace(
                 "TortoiseBots::luabots::Invalidate(player->GetGUID());", "// removed", 1))),
+            ("invalidate-unsafe", lambda: check_provider(CPP.replace(
+                "g_invalid.insert(halves(bot));", "g_specRole.Invalidate(halves(bot));"))),
             ("no-cmake-guard", lambda: check_cmake(CMAKE.replace('if(NOT EXISTS "${TB_ENGINE_BOT_PROVIDER}")', 'if(FALSE)'))),
         ]
         failed = False
