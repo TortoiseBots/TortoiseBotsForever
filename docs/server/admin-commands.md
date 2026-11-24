@@ -15,7 +15,7 @@ relates_to:
 
 Every command on this page is a **GameMaster or server-console** command. Players use `.bot` (see [What bots can do](../play/features.md)); admins use `.tb`.
 
-All `.tb` commands are registered by the module and are available while it is enabled. Commands that need the bot engine refuse when the module was built with `TORTOISEBOTS_SLICE1=OFF`; most answer `error code=engine-not-built`, and the rest name the missing engine.
+All `.tb` commands are registered by the module and are available while it is enabled. Commands that need the bot engine refuse when the module was built with `TORTOISEBOTS_SLICE1=OFF`, naming the missing engine: the command-channel commands answer `error code=engine-not-built`, and a human-facing one says so in its own words (`.tb addonhint` answers `TortoiseBots: addonhint: the engine is not built in (this build has no add-on channel).`).
 
 ## Permissions
 

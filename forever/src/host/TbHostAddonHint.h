@@ -6,9 +6,13 @@
 // it once across relogs and restarts. The rule without the core is
 // host/TbHostAddonHintPure.h; this is the live half.
 //
-// Threading: NoteAddonSeen runs on the addon hook's thread (the core processes
-// the addon packet wherever it lands) and touches only a mutex-guarded set;
-// every other entry point runs on the world thread. A missing table degrades
+// Threading: NoteAddonSeen touches only a mutex-guarded set, and the world
+// tick takes that set, decides and answers one pending character under the
+// same mutex: an observation that lands before the decision always wins, one
+// that lands after it comes from a character already told. ForeverCore
+// dispatches the addon opcode as PROCESS_THREADUNSAFE (world thread), so today
+// both run there; the mutex keeps the rule if the core moves that handler.
+// Every other entry point runs on the world thread. A missing table degrades
 // to once per server run (one warning), never to a repeat in a session.
 #pragma once
 

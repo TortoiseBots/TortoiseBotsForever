@@ -18,7 +18,6 @@
 #include "Timer.h"
 #include "WorldSession.h"
 
-#include <algorithm>
 #include <ctime>
 #include <mutex>
 #include <set>
@@ -213,42 +212,54 @@ void Tick(uint32_t nowMs)
     }
 
     // A TBM message is the add-on: flag the character even when no hint was
-    // pending (a client that loses the add-on later is not nagged).
+    // pending (a client that loses the add-on later is not nagged). The entry
+    // is settled with it.
     for (uint64_t const key : seen)
+    {
         FlagCharacter(key);
+        s.pending.erase(key);
+    }
 
     uint32_t sent = 0;
     for (auto it = s.pending.begin(); it != s.pending.end();)
     {
         uint64_t const key = it->first;
-        bool const seenNow = std::find(seen.begin(), seen.end(), key) != seen.end();
-        pure::HintStep const step = pure::Decide(s.flagged.count(key) != 0, seenNow, it->second, nowMs, g_delayMs);
-        if (step == pure::HintStep::DropSeen)
-        {
-            it = s.pending.erase(it);
-            continue;
-        }
         Player* const player = ConnectedPlayer(key);
         if (!player)
         {
             it = s.pending.erase(it);
             continue;
         }
-        if (step != pure::HintStep::Send)
+        bool settled = false;
+        {
+            // The observation is taken and the line sent under the one lock
+            // NoteAddonSeen takes: a TBM message that arrives before the
+            // decision always wins, and one that arrives after it comes from a
+            // player already told. NoteAddonSeen waits on nothing else while
+            // holding the mutex, so one SendSysMessage inside it cannot
+            // deadlock.
+            std::lock_guard<std::mutex> lock(s.seenMutex);
+            bool const seenNow = s.seen.erase(key) != 0;
+            pure::HintStep const step = pure::Decide(s.flagged.count(key) != 0, seenNow, it->second, nowMs, g_delayMs);
+            if (step == pure::HintStep::DropSeen)
+            {
+                settled = true;
+            }
+            else if (step == pure::HintStep::Send && sent < pure::kMaxHintsPerTick)
+            {
+                std::string const text = pure::HintText(g_url);
+                ChatHandler(player->GetSession()).SendSysMessage(text);
+                settled = true;
+                ++sent;
+            }
+        }
+        if (!settled)
         {
             ++it;
             continue;
         }
-        if (sent >= pure::kMaxHintsPerTick)
-        {
-            ++it;
-            continue;
-        }
-        std::string const text = pure::HintText(g_url);
-        ChatHandler(player->GetSession()).SendSysMessage(text);
         FlagCharacter(key);
         it = s.pending.erase(it);
-        ++sent;
     }
 }
 

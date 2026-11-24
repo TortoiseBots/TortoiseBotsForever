@@ -1099,8 +1099,9 @@ Get it at <TortoiseBots.Player.AddonHintUrl> (shown once).
   (a player who later removes the add-on is not told again). A missing table logs one warning and
   degrades to once per server run.
 * Config (`tortoisebots.conf.dist`, Player section): `TortoiseBots.Player.AddonHint` (1 = on, the
-  default), `TortoiseBots.Player.AddonHintDelay` (45), `TortoiseBots.Player.AddonHintUrl` (empty
-  drops the "Get it at ..." clause). Only the engine build (`TORTOISEBOTS_SLICE1`) has it.
+  default), `TortoiseBots.Player.AddonHintDelay` (45), `TortoiseBots.Player.AddonHintUrl` (the
+  TortoiseBotsForeverManager releases page by default; empty drops the "Get it at ..." clause).
+  Only the engine build (`TORTOISEBOTS_SLICE1`) has it.
 
 `.tb addonhint status|reset <character>` (GM, console yes):
 

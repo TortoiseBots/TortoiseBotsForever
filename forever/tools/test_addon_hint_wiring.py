@@ -11,6 +11,11 @@ still does what the spec decided:
     hint is ever sent);
   * the hint is a system message, not a whisper from a bot (mutation: send it
     with addon::Send);
+  * a pending entry's observation is read and answered under the one lock
+    NoteAddonSeen takes (mutation: decide from the swept copy after the lock is
+    released, and a TBM message that lands after the sweep is still nagged);
+  * a character seen with the add-on leaves the pending set in that same sweep
+    (mutation: drop the erase and the tick keeps looking it up every pass);
   * the row is written on send AND on the first TBM message (mutation: drop
     one FlagCharacter call and `reset` becomes the only way to see it again);
   * the SQL file's CREATE equals the code's CREATE (mutation: edit one only);
@@ -110,6 +115,67 @@ def check_system_message():
     for forbidden in ("WhisperAddon", "addon::Send(", "addon::Ack("):
         if forbidden in host:
             raise AssertionError(f"the hint must not go out as an addon whisper (`{forbidden}`)")
+
+
+def lock_block(source, marker):
+    """The `{ ... }` block that holds the first `lock(s.seenMutex)` after `marker`."""
+    idx = source.find("std::lock_guard<std::mutex> lock(s.seenMutex);", marker)
+    if idx < 0:
+        raise AssertionError(f"no `lock(s.seenMutex)` after `{marker}`")
+    depth = 0
+    open_at = -1
+    for i in range(idx, -1, -1):
+        if source[i] == "}":
+            depth += 1
+        elif source[i] == "{":
+            if depth == 0:
+                open_at = i
+                break
+            depth -= 1
+    if open_at < 0:
+        raise AssertionError("the seenMutex lock sits outside any block")
+    depth = 0
+    for i in range(open_at, len(source)):
+        if source[i] == "{":
+            depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[open_at:i + 1]
+    raise AssertionError("unbalanced braces around the seenMutex lock")
+
+
+def check_decision_under_seen_lock():
+    # Mutation: copy `seen` into a vector, release seenMutex, then decide from
+    # that copy — a TBM message landing after the copy is nagged anyway.
+    host = strip_comments(read(HOST / "TbHostAddonHint.cpp"))
+    body = body_after(host, "void Tick(uint32_t nowMs)")
+    body = body[:body.find("\nvoid ")] if "\nvoid " in body else body
+    if "std::find(seen.begin()" in body:
+        raise AssertionError("Tick decides a pending entry from the swept copy, not the live seen set")
+    loop = body.find("for (auto it = s.pending.begin()")
+    if loop < 0:
+        raise AssertionError("Tick lost its pending loop")
+    block = lock_block(body, loop)
+    for pin in ("s.seen.erase(key)", "pure::Decide(", "SendSysMessage("):
+        if pin not in block:
+            raise AssertionError(f"the observation read and the send must share one seenMutex block (missing `{pin}`)")
+
+
+def check_seen_leaves_pending():
+    # Mutation: flag a seen character but keep its pending entry — the tick
+    # looks the character up on every pass and `addonhint status` keeps
+    # answering `not-told pending` for a character that has the add-on.
+    host = strip_comments(read(HOST / "TbHostAddonHint.cpp"))
+    body = body_after(host, "void Tick(uint32_t nowMs)")
+    start = body.find("for (uint64_t const key : seen)")
+    end = body.find("uint32_t sent = 0;", start)
+    if start < 0 or end < 0:
+        raise AssertionError("Tick lost its seen sweep")
+    sweep = body[start:end]
+    for pin in ("FlagCharacter(key);", "s.pending.erase(key);"):
+        if pin not in sweep:
+            raise AssertionError(f"a seen character must leave the pending set at once (missing `{pin}`)")
 
 
 def check_row_on_both_paths():
@@ -212,6 +278,8 @@ def main():
     check_seen_after_prefix()
     check_tick_after_drain()
     check_system_message()
+    check_decision_under_seen_lock()
+    check_seen_leaves_pending()
     check_row_on_both_paths()
     check_sql_matches_create()
     check_conf_defaults()
