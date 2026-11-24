@@ -1960,7 +1960,8 @@ bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         }
         if (!bindable)
         {
-            cmd::master_bind::Verdict const verdict = verdicts[who.bots.front()->GetGUID()];
+            auto const itr = verdicts.find(who.bots.front()->GetGUID());
+            cmd::master_bind::Verdict const verdict = itr == verdicts.end() ? cmd::master_bind::Verdict::NotAllowed : itr->second;
             return Fail(handler, args, "master", cmd::master_bind::CodeOf(verdict), cmd::master_bind::DetailOf(verdict, name));
         }
     }

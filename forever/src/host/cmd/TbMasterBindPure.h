@@ -34,8 +34,8 @@ struct Facts
 
 enum class Verdict : std::uint8_t
 {
+    NotAllowed = 0,   // outside a battleground: neither a host bot nor the sender's own character (the plain rule's refusal); the default, so a missing verdict refuses
     Allowed,          // the plain rule, or one battleground instance and one team
-    NotAllowed,       // outside a battleground: neither a host bot nor the sender's own character (the plain rule's refusal)
     OtherInstance,    // both inside battlegrounds, but not the same match instance
     OtherTeam,        // the same match instance, on the other team
 };
