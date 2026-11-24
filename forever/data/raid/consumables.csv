@@ -32,3 +32,13 @@ melee,weapon,18262,22756,0,50,Elemental Sharpening Stone (edged weapon)
 melee,weapon,12404,16138,0,35,Dense Sharpening Stone (edged weapon)
 caster,weapon,20749,25122,0,45,Brilliant Wizard Oil
 healer,weapon,20748,25123,0,45,Brilliant Mana Oil
+#
+# Not covered: the slots a role promises (a food buff and a weapon stone or oil, on top of a flask or elixirs) that the
+# table has no item for. The read-out prints them per bot (`consnotcovered=` in `.tb state`), so a role is never called
+# ready for a slot the table cannot fill. The generator refuses a role with neither a row nor a line here, and a line that
+# contradicts a row. Replace a line with rows once the pin's data has an item for the slot.
+role,category,reason
+tank,food,the table's food buffs are strength/agility/spell power; none is a tank buff
+tank,weapon,a tank may wield a blunt weapon; the table's stones are for edged weapons
+ranged,weapon,a bow or gun takes no temporary weapon enchantment
+healer,food,the table's food buffs are strength/agility/spell power; none is a healing buff

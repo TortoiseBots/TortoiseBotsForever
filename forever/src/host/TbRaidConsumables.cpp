@@ -71,6 +71,7 @@ struct Row
 };
 
 std::vector<Row> rows;
+std::vector<ai::raidcons::RowView> indexViews;   // `rows` as the pure rules ask for them, rebuilt when the index is
 bool indexBuilt = false;
 bool unbuiltLogged = false;   // the "store is not ready" line once per process (`.tb state` asks six times a bot)
 
@@ -148,7 +149,8 @@ bool Enabled()
 void LoadConfig()
 {
     std::int32_t const mode = sConfigMgr->GetIntDefault("TortoiseBots.RaidConsumables", 0);
-    config.mode = mode <= 0 ? Mode::Off : mode == 1 ? Mode::Items : Mode::Free;
+    if (!ai::raidcons::ModeFromInt(mode, config.mode))
+        LogAt("server.loading", LOG_LEVEL_ERROR, "TortoiseBots.RaidConsumables = {} is not a mode (0 off, 1 items, 2 free); raid consumables stay off", mode);
     config.dungeons = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.Dungeons", false);
     config.freeForOwned = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.FreeForOwned", false);
 }
@@ -156,6 +158,7 @@ void LoadConfig()
 void BuildIndex()
 {
     rows.clear();
+    indexViews.clear();
     indexBuilt = false;
     // The rows are checked against the item and spell mirrors, which answer nothing until their stores are ready. Leave the
     // index unbuilt then and let the first answer try again (a world that starts with the module off must not cache an
@@ -224,15 +227,33 @@ void BuildIndex()
         row.note = source.note;
         rows.push_back(row);
     }
+    indexViews.reserve(rows.size());
+    for (Row const& row : rows)
+    {
+        ai::raidcons::RowView view;
+        view.role = row.role;
+        view.category = row.category;
+        view.item = row.item;
+        view.spell = row.spell;
+        view.aura = row.aura;
+        view.minLevel = row.minLevel;
+        indexViews.push_back(view);
+    }
     indexBuilt = true;
     LogAt("server.loading", LOG_LEVEL_INFO, "TortoiseBots: {}", BootLine());
+    for (std::size_t i = 0; i < tbdata::raidcons::kNotCoveredCount; ++i)
+    {
+        tbdata::raidcons::NotCoveredRow const& gap = tbdata::raidcons::kNotCovered[i];
+        LogAt("server.loading", LOG_LEVEL_INFO, "TortoiseBots: raid consumables: {}/{} not covered: {}", gap.role, gap.category, gap.reason);
+    }
 }
 
 std::string BootLine()
 {
     std::string line = "raid consumables: " + std::to_string(tbdata::raidcons::kConsumableCount) + " rows, " +
-        std::to_string(rows.size()) + " kept (mode " + std::to_string(uint32(config.mode)) + ", dungeons " +
-        (config.dungeons ? "yes" : "no") + ", free for owned " + (config.freeForOwned ? "yes" : "no") + ")";
+        std::to_string(rows.size()) + " kept, " + std::to_string(tbdata::raidcons::kNotCoveredCount) + " uncovered (mode " +
+        std::to_string(uint32(config.mode)) + ", dungeons " + (config.dungeons ? "yes" : "no") + ", free for owned " +
+        (config.freeForOwned ? "yes" : "no") + ")";
     return line;
 }
 
@@ -329,37 +350,42 @@ std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)
     return 0;
 }
 
-bool ApplyFree(Player* bot, tbdata::raidcons::ConsumableRow const& source)
+bool ApplyFree(Player* bot, ai::raidcons::Category category)
 {
-    if (!Enabled() || !bot || source.spell == 0)
+    if (!Enabled() || !bot)
         return false;
     if (ModeFor(bot) != Mode::Free)
         return false;
     if (!MapAllows(bot) || !bot->IsAlive() || bot->IsInCombat())
         return false;
-    if (bot->GetLevel() < source.minLevel)
+    Role role = Role::Count;
+    if (!RoleOf(bot, role))
         return false;
 
-    Category category = Category::Count;
-    if (!ai::raidcons::CategoryFromWord(source.category, category))
+    // The cast row comes from the checked index: the bot's own role, the category asked for, at or below its level, and a
+    // category that is not held already. A generated row the startup check dropped is not in the index and can never be
+    // cast, and the spell and aura cast here are the indexed row's, never a caller's.
+    EnsureIndex();
+    std::uint32_t heldAura = 0;
+    ai::raidcons::RowView const* row = ai::raidcons::FreeCastRow(role, category, bot->GetLevel(),
+        Held(bot, category, heldAura), indexViews.data(), indexViews.size());
+    if (!row)
         return false;
 
     if (category == Category::Weapon)
     {
         Item* const mainHand = MainHandOf(bot);
-        if (!mainHand || HasWeaponEnchant(bot))
+        if (!mainHand)
             return false;
-        SpellCastResult const result = bot->CastSpell(CastSpellTargetArg(mainHand), source.spell, CastSpellExtraArgs(true));
+        SpellCastResult const result = bot->CastSpell(CastSpellTargetArg(mainHand), row->spell, CastSpellExtraArgs(true));
         if (result != SPELL_CAST_OK)
-            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots raid consumables: {}: the core refused the free {} cast ({})", bot->GetName(), source.note, uint32(result));
+            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots raid consumables: {}: the core refused the free {} cast of item {} ({})", bot->GetName(), ai::raidcons::CategoryWord(category), uint32(row->item), uint32(result));
         return result == SPELL_CAST_OK;
     }
 
-    if (source.aura != 0 && bot->HasAura(source.aura))
-        return false;   // the buff is already on the bot: nothing to do
-    SpellCastResult const result = bot->CastSpell(CastSpellTargetArg(static_cast<WorldObject*>(bot)), source.spell, CastSpellExtraArgs(true));
+    SpellCastResult const result = bot->CastSpell(CastSpellTargetArg(static_cast<WorldObject*>(bot)), row->spell, CastSpellExtraArgs(true));
     if (result != SPELL_CAST_OK)
-        LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots raid consumables: {}: the core refused the free {} cast ({})", bot->GetName(), source.note, uint32(result));
+        LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots raid consumables: {}: the core refused the free {} cast of item {} ({})", bot->GetName(), ai::raidcons::CategoryWord(category), uint32(row->item), uint32(result));
     return result == SPELL_CAST_OK;
 }
 
@@ -404,23 +430,33 @@ std::vector<std::string> MissingCategories(Player* bot)
         if (row.aura != 0 && bot->HasAura(row.aura))
             heldAuras.push_back(row.aura);
 
-    std::vector<ai::raidcons::RowView> views;
-    views.reserve(rows.size());
-    for (Row const& row : rows)
-    {
-        ai::raidcons::RowView view;
-        view.role = row.role;
-        view.category = row.category;
-        view.item = row.item;
-        view.spell = row.spell;
-        view.aura = row.aura;
-        view.minLevel = row.minLevel;
-        views.push_back(view);
-    }
-
-    for (std::uint8_t id : ai::raidcons::DueCategories(role, heldAuras, HasWeaponEnchant(bot), bot->GetLevel(), views.data(), views.size()))
+    for (std::uint8_t id : ai::raidcons::DueCategories(role, heldAuras, HasWeaponEnchant(bot), bot->GetLevel(), indexViews.data(), indexViews.size()))
         missing.push_back(ai::raidcons::CategoryWord(static_cast<Category>(id)));
     return missing;
+}
+
+std::vector<std::string> NotCoveredCategories(Player* bot)
+{
+    std::vector<std::string> uncovered;
+    if (!Enabled() || !bot)
+        return uncovered;
+    Role role = Role::Count;
+    if (!RoleOf(bot, role))
+        return uncovered;
+
+    std::vector<ai::raidcons::NotCovered> declared;
+    declared.reserve(tbdata::raidcons::kNotCoveredCount);
+    for (std::size_t i = 0; i < tbdata::raidcons::kNotCoveredCount; ++i)
+    {
+        ai::raidcons::NotCovered gap;
+        if (!ai::raidcons::RoleFromWord(tbdata::raidcons::kNotCovered[i].role, gap.role) ||
+            !ai::raidcons::CategoryFromWord(tbdata::raidcons::kNotCovered[i].category, gap.category))
+            continue;
+        declared.push_back(gap);
+    }
+    for (std::uint8_t id : ai::raidcons::NotCoveredCategories(role, declared.data(), declared.size()))
+        uncovered.push_back(ai::raidcons::CategoryWord(static_cast<Category>(id)));
+    return uncovered;
 }
 } // namespace raidcons
 } // namespace TortoiseBots

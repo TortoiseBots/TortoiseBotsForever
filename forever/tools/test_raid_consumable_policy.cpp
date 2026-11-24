@@ -1,9 +1,11 @@
 // Standalone test of the raid-consumable policy (ai/playerbot/policy/raid/RaidConsumablePolicy.h, issue #22 round 1):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_raid_consumable_policy.cpp -o /tmp/test_raid_consumable_policy && /tmp/test_raid_consumable_policy
 //
-// The cases the host and the brain depend on: the mode switch, the map gate (raids, a dungeon only with its key, never a
-// battleground), a player's bot gets free mode only with the opt-in, a held flask covers both elixir slots, a row below
-// the bot's level is not applied, and a weapon row is due exactly while the main hand carries no temporary enchant.
+// The cases the host and the brain depend on: the mode switch (0, 1, 2 and nothing else), the map gate (raids, a dungeon
+// only with its key, never a battleground), a player's bot gets free mode only with the opt-in, a held flask covers both
+// elixir slots, a row below the bot's level is not applied, a weapon row is due exactly while the main hand carries no
+// temporary enchant, a free cast is chosen from the checked index by the bot's own role and category, and the table's
+// not-covered declarations answer per role.
 #include "ai/playerbot/policy/raid/RaidConsumablePolicy.h"
 
 #include <cstdint>
@@ -182,6 +184,66 @@ int main()
         CHECK(rc::RoleFromWord("caster", role));
         CHECK_EQ(static_cast<int>(role), static_cast<int>(rc::Role::Caster));
         CHECK(!rc::RoleFromWord("healers", role));
+    }
+
+    // ModeFromInt: exactly 0, 1 and 2 are the documented values. Anything else is a typo and must not enable a mode: it
+    // falls back to off (the host logs the configured value once), so `3` never turns on the item-free casts.
+    {
+        rc::Mode mode = rc::Mode::Free;
+        CHECK(rc::ModeFromInt(0, mode));
+        CHECK_EQ(static_cast<int>(mode), 0);
+        CHECK(rc::ModeFromInt(1, mode));
+        CHECK_EQ(static_cast<int>(mode), 1);
+        CHECK(rc::ModeFromInt(2, mode));
+        CHECK_EQ(static_cast<int>(mode), 2);
+        CHECK(!rc::ModeFromInt(3, mode));
+        CHECK_EQ(static_cast<int>(mode), 0);
+        CHECK(!rc::ModeFromInt(7, mode));
+        CHECK_EQ(static_cast<int>(mode), 0);
+        CHECK(!rc::ModeFromInt(-1, mode));
+        CHECK_EQ(static_cast<int>(mode), 0);
+    }
+
+    // FreeCastRow: a free cast uses one row of the checked index, the bot's own role and the category asked for, at or
+    // below its level, and only while the category is not held. A category the index has no row for answers nothing, so a
+    // row the startup check dropped can never be cast.
+    {
+        std::vector<rc::RowView> const index = TankRows();
+        rc::RowView const* row = rc::FreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, false, index.data(), index.size());
+        CHECK(row != nullptr);
+        CHECK_EQ(row ? row->item : 0, 13510u);
+        CHECK_EQ(row ? row->spell : 0, 17626u);
+        CHECK_EQ(row ? row->aura : 0, kTitansAura);
+        // The bot's role decides: a healer never gets the tank's flask even when a flask is asked for.
+        CHECK(rc::FreeCastRow(rc::Role::Healer, rc::Category::Flask, 60, false, index.data(), index.size()) == nullptr);
+        // Held: nothing to cast again.
+        CHECK(rc::FreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, true, index.data(), index.size()) == nullptr);
+        // Level: the flask needs 50, the stone 35.
+        CHECK(rc::FreeCastRow(rc::Role::Tank, rc::Category::Flask, 49, false, index.data(), index.size()) == nullptr);
+        rc::RowView const* stone = rc::FreeCastRow(rc::Role::Tank, rc::Category::Weapon, 35, false, index.data(), index.size());
+        CHECK(stone != nullptr);
+        CHECK_EQ(stone ? stone->item : 0, 12404u);
+        // The weapon row is cast on the main hand, so it carries no aura.
+        CHECK_EQ(stone ? stone->aura : 1, 0u);
+        // An empty index (the table did not resolve on this server) answers nothing.
+        CHECK(rc::FreeCastRow(rc::Role::Tank, rc::Category::Flask, 60, false, nullptr, 0) == nullptr);
+    }
+
+    // NotCoveredCategories: the declarations of the bot's role, in the table's order, whatever order the file lists them
+    // in; another role's declarations never answer.
+    {
+        rc::NotCovered const declared[] = {
+            { rc::Role::Tank, rc::Category::Weapon },
+            { rc::Role::Ranged, rc::Category::Food },
+            { rc::Role::Tank, rc::Category::Food },
+        };
+        std::vector<std::uint8_t> const tank = rc::NotCoveredCategories(rc::Role::Tank, declared, 3);
+        CHECK_EQ(tank.size(), std::size_t(2));
+        CHECK_EQ(static_cast<int>(tank[0]), static_cast<int>(rc::Category::Food));
+        CHECK_EQ(static_cast<int>(tank[1]), static_cast<int>(rc::Category::Weapon));
+        std::vector<std::uint8_t> const healer = rc::NotCoveredCategories(rc::Role::Healer, declared, 3);
+        CHECK_EQ(healer.size(), std::size_t(0));
+        CHECK_EQ(rc::NotCoveredCategories(rc::Role::Tank, nullptr, 0).size(), std::size_t(0));
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

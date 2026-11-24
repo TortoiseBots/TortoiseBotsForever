@@ -2,6 +2,7 @@
 // forever/data/raid/consumables.csv; --check fails on a hand edit.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -42,5 +43,22 @@ inline constexpr ConsumableRow kConsumables[] = {
     { "healer", "weapon", 20748u, 25123u, 0u, 45, "Brilliant Mana Oil" },
 };
 inline constexpr std::size_t kConsumableCount = sizeof(kConsumables) / sizeof(kConsumables[0]);
+
+// A role/category pair the table deliberately has no consumable for: the `.tb state` read-out names the slot
+// (`consnotcovered=`) instead of leaving it silently ready.
+struct NotCoveredRow
+{
+    char const* role;        // role
+    char const* category;    // category
+    char const* reason;      // why the table has no consumable for it
+};
+
+inline constexpr std::array<NotCoveredRow, 4> kNotCovered = {{
+    { "tank", "food", "the table's food buffs are strength/agility/spell power; none is a tank buff" },
+    { "tank", "weapon", "a tank may wield a blunt weapon; the table's stones are for edged weapons" },
+    { "ranged", "weapon", "a bow or gun takes no temporary weapon enchantment" },
+    { "healer", "food", "the table's food buffs are strength/agility/spell power; none is a healing buff" },
+}};
+inline constexpr std::size_t kNotCoveredCount = kNotCovered.size();
 }
 }

@@ -17,6 +17,9 @@ Pins:
     effect is a temporary enchantment) and every other row a real aura; an unknown role or category, an item or spell id
     that is not a number, a level outside 1..60, a duplicate role and item, a missing or quoted note, a short row and a
     table with no rows are all refused with their line number.
+  * the not-covered section: every role resolves a food and a weapon slot with a row or a declaration (a tank's food and
+    weapon, a hunter's weapon and a healer's food are declared today), a pair is one or the other, never both, and a
+    declaration needs a known role and category and a reason, one line per pair.
 """
 import pathlib
 import subprocess
@@ -39,6 +42,7 @@ CONSUMABLES_OUT = ROOT / "forever/src/host/data/TbConsumableData.gen.h"
 
 HEADER = "class,spec,school,spell_name,order\n"
 CONSUMABLE_HEADER = "role,category,item_id,spell_id,aura_id,min_level,note\n"
+NOT_COVERED_HEADER = "role,category,reason\n"
 
 # The fifteen seeds: role, category, item, spell, aura, level.
 SEEDS = [
@@ -70,6 +74,10 @@ def creatures(text):
 
 def consumables(text):
     return gen.parse_consumables(text)
+
+
+def not_covered(text):
+    return gen.parse_not_covered(text)
 
 
 def consumable_row(**cells):
@@ -160,6 +168,41 @@ class ShippedConsumables(unittest.TestCase):
         self.assertIn("kConsumableCount = sizeof(kConsumables) / sizeof(kConsumables[0])", text)
 
 
+class ShippedCoverage(unittest.TestCase):
+    """The per-role matrix: a food and a weapon slot resolved by a row or declared uncovered, never silently ready."""
+
+    def test_every_role_resolves_food_and_weapon(self):
+        text = CONSUMABLES.read_text()
+        rows = {(row.role, row.category) for row in consumables(text)}
+        declared = {(row.role, row.category) for row in not_covered(text)}
+        for role in gen.ROLES:
+            for slot in gen.PER_ROLE_SLOTS:
+                self.assertTrue((role, slot) in rows or (role, slot) in declared,
+                                "%s has no %s row and no not-covered line" % (role, slot))
+                self.assertFalse((role, slot) in rows and (role, slot) in declared,
+                                 "%s/%s is both a row and a not-covered line" % (role, slot))
+
+    def test_the_declarations_are_the_gaps_the_table_cannot_fill(self):
+        declared = {(row.role, row.category): row.reason for row in not_covered(CONSUMABLES.read_text())}
+        self.assertEqual(set(declared), {("tank", "food"), ("tank", "weapon"), ("ranged", "weapon"),
+                                         ("healer", "food")})
+        for reason in declared.values():
+            self.assertTrue(reason.strip())
+
+    def test_the_generator_refuses_the_shipped_table_without_its_declarations(self):
+        text = CONSUMABLES.read_text()
+        rows = consumables(text)
+        with self.assertRaises(gen.RowError) as caught:
+            gen.check_coverage(rows, [], str(CONSUMABLES))
+        self.assertIn("tank has no food row and no not-covered line", str(caught.exception))
+
+    def test_header_carries_the_declarations(self):
+        text = CONSUMABLES_OUT.read_text()
+        self.assertIn("std::array<NotCoveredRow, 4> kNotCovered", text)
+        self.assertIn('{ "ranged", "weapon", "a bow or gun takes no temporary weapon enchantment" }', text)
+        self.assertIn("kNotCoveredCount = kNotCovered.size()", text)
+
+
 class BadConsumableRows(unittest.TestCase):
     def assertRefused(self, text, needle, line=2):
         with self.assertRaises(gen.RowError) as caught:
@@ -202,7 +245,7 @@ class BadConsumableRows(unittest.TestCase):
     def test_wrong_header(self):
         with self.assertRaises(gen.RowError) as caught:
             consumables("role,category,item\n")
-        self.assertIn("the header is", str(caught.exception))
+        self.assertIn("no header row", str(caught.exception))
 
     def test_table_without_rows(self):
         with self.assertRaises(gen.RowError) as caught:
@@ -212,6 +255,71 @@ class BadConsumableRows(unittest.TestCase):
     def test_same_item_for_two_roles_is_allowed(self):
         rows = consumables(CONSUMABLE_HEADER + consumable_row() + consumable_row(role="ranged"))
         self.assertEqual([row.role for row in rows], ["melee", "ranged"])
+
+
+class BadNotCoveredLines(unittest.TestCase):
+    """The not-covered section validates like the rows: known words, a reason, one line per pair."""
+
+    def assertRefused(self, text, needle, line=4):
+        with self.assertRaises(gen.RowError) as caught:
+            not_covered(text)
+        self.assertIn(needle, str(caught.exception))
+        self.assertIn("line %d" % line, str(caught.exception))
+
+    def table(self, line):
+        return CONSUMABLE_HEADER + consumable_row() + NOT_COVERED_HEADER + line
+
+    def test_unknown_role(self):
+        self.assertRefused(self.table("rogue,food,no rogue food\n"), "unknown role 'rogue'")
+
+    def test_unknown_category(self):
+        self.assertRefused(self.table("tank,potion,no potion\n"), "unknown category 'potion'")
+
+    def test_empty_reason(self):
+        self.assertRefused(self.table("tank,food,\n"), "empty reason")
+
+    def test_reason_with_a_quote_is_refused(self):
+        self.assertRefused(self.table('tank,food,the "food" gap\n'),
+                           "contains a double quote or a backslash")
+
+    def test_short_line(self):
+        self.assertRefused(self.table("tank,food\n"), "2 columns, expected 3")
+
+    def test_duplicate_line(self):
+        self.assertRefused(self.table("tank,food,no tank food\ntank,food,no tank food\n"),
+                           "duplicate not-covered line for tank/food", line=5)
+
+    def test_repeated_header(self):
+        self.assertRefused(self.table("") + NOT_COVERED_HEADER, "appears twice", line=4)
+
+
+class CoverageRefusals(unittest.TestCase):
+    """The matrix: a slot is a row or a declaration, never neither and never both."""
+
+    def assertRefused(self, text, needle):
+        with self.assertRaises(gen.RowError) as caught:
+            gen.check_coverage(gen.parse_consumables(text), gen.parse_not_covered(text))
+        self.assertIn(needle, str(caught.exception))
+
+    def test_a_declaration_contradicts_a_row(self):
+        text = (CONSUMABLE_HEADER + consumable_row(category="food") + NOT_COVERED_HEADER + "melee,food,no melee food\n")
+        self.assertRefused(text, "melee/food is declared not covered but the table has a row for it")
+
+    def test_a_role_without_a_row_or_a_declaration(self):
+        text = CONSUMABLES.read_text().replace("tank,food,the table's food buffs are strength/agility/spell power; none is a tank buff\n", "")
+        self.assertRefused(text, "tank has no food row and no not-covered line")
+
+    def test_the_generator_fails_instead_of_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = pathlib.Path(tmp) / "consumables.csv"
+            table.write_text(CONSUMABLE_HEADER + consumable_row(category="food") + NOT_COVERED_HEADER)
+            result = subprocess.run([sys.executable, str(HERE / "gen_data_tables.py"),
+                                     "--consumables", str(table),
+                                     "--consumables-out", str(pathlib.Path(tmp) / "TbConsumableData.gen.h")],
+                                    cwd=str(ROOT), capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("tank has no food row and no not-covered line", result.stderr)
+
 
 
 class BadRows(unittest.TestCase):

@@ -10,7 +10,8 @@ The two combat tables (issue #48 round 1) become forever/src/host/data/TbSchoolD
 Inputs (owned by the data collaborator, never this script):
   forever/data/combat/school-nukes.csv      class,spec,school,spell_name,order   the caster specs' nukes
   forever/data/combat/creature-schools.csv  entry,name,immune_mask,vuln_mask,source  the extra statements, header-only
-  forever/data/raid/consumables.csv         role,category,item_id,spell_id,aura_id,min_level,note  one raid consumable
+  forever/data/raid/consumables.csv         role,category,item_id,spell_id,aura_id,min_level,note  one raid consumable,
+                                            then a role,category,reason section for the slots the table leaves uncovered
 
 Every row is validated, and a bad one stops the run with `file:line N: <why>` instead of being dropped: a silent drop would
 turn a typo into "this spec never switches". The checks are the rules the host relies on — a known class and school, one
@@ -22,7 +23,9 @@ The sets and the names are C++ constants the host compares against its own: the 
 the school order is SpellEntry::School's, both spelled the same as forever/src/host/TbSchool.cpp reads them. The consumable
 roles and categories are the two enums of ai/playerbot/policy/raid/RaidConsumablePolicy.h, spelled as the CSV spells them; a
 `role,item_id` pair may appear once (a row is one item in one role's category) and a weapon row carries aura 0 because its
-effect is the main hand's temporary enchantment, not a buff.
+effect is the main hand's temporary enchantment, not a buff. The consumable table's second section declares the role/category
+slots it has no item for; every role must resolve a food and a weapon slot with a row or a declaration, so the `.tb state`
+read-out can name an uncovered slot instead of calling the role ready.
 """
 import argparse
 import difflib
@@ -62,6 +65,11 @@ ROLES = ("tank", "melee", "ranged", "caster", "healer")
 CATEGORIES = ("flask", "battle", "guardian", "food", "weapon", "scroll")
 
 CONSUMABLE_COLUMNS = ("role", "category", "item_id", "spell_id", "aura_id", "min_level", "note")
+NOT_COVERED_COLUMNS = ("role", "category", "reason")
+
+# The per-role slots the documented policy promises (a food buff and a weapon stone or oil): the table must resolve each one
+# for every role, or declare it uncovered, so the read-out never calls a materially incomplete loadout ready.
+PER_ROLE_SLOTS = ("food", "weapon")
 
 
 class RowError(Exception):
@@ -90,6 +98,13 @@ class ConsumableRow:
     def __init__(self, role, category, item, spell, aura, minLevel, note, line):
         self.role, self.category, self.item, self.spell = role, category, item, spell
         self.aura, self.minLevel, self.note, self.line = aura, minLevel, note, line
+
+
+class NotCoveredRow:
+    __slots__ = ("role", "category", "reason", "line")
+
+    def __init__(self, role, category, reason, line):
+        self.role, self.category, self.reason, self.line = role, category, reason, line
 
 
 def rows(text, path, columns):
@@ -270,10 +285,41 @@ def render(nuke_rows, creature_rows):
     return "\n".join(out)
 
 
+def sections(text, path, headers):
+    """The data rows of a CSV that holds several header-led sections, keyed by the header tuple.
+
+    Every section header must appear once; a line before the first header, or a repeated header, is an error. A section the
+    file does not carry maps to an empty list. Each row keeps its line number.
+    """
+    found = {header: [] for header in headers}
+    seen = set()
+    current = None
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        cells = [cell.strip() for cell in line.split(",")]
+        header = tuple(cells)
+        if header in found:
+            if header in seen:
+                raise RowError("%s:line %d: the header %s appears twice" % (path, number, ",".join(header)))
+            seen.add(header)
+            current = header
+            continue
+        if current is None:
+            raise RowError("%s:line %d: no header row (%s)" %
+                           (path, number, " / ".join(",".join(header) for header in headers)))
+        found[current].append((number, cells))
+    if current is None:
+        raise RowError("%s:line 1: no header row (%s)" %
+                       (path, " / ".join(",".join(header) for header in headers)))
+    return found
+
+
 def parse_consumables(text, path="consumables.csv"):
     """The raid-consumable rows, validated: ids, roles, categories, levels and one row per role and item."""
     parsed = []
-    for number, cells in rows(text, path, CONSUMABLE_COLUMNS):
+    for number, cells in sections(text, path, (CONSUMABLE_COLUMNS, NOT_COVERED_COLUMNS))[CONSUMABLE_COLUMNS]:
         if len(cells) != len(CONSUMABLE_COLUMNS):
             raise RowError("%s:line %d: %d columns, expected %d (%s)" %
                            (path, number, len(cells), len(CONSUMABLE_COLUMNS), ",".join(CONSUMABLE_COLUMNS)))
@@ -304,6 +350,49 @@ def parse_consumables(text, path="consumables.csv"):
     return parsed
 
 
+def parse_not_covered(text, path="consumables.csv"):
+    """The table's not-covered declarations, validated: known role and category, a reason, one line per pair."""
+    declared = []
+    seen = {}
+    for number, cells in sections(text, path, (CONSUMABLE_COLUMNS, NOT_COVERED_COLUMNS))[NOT_COVERED_COLUMNS]:
+        if len(cells) != len(NOT_COVERED_COLUMNS):
+            raise RowError("%s:line %d: %d columns, expected %d (%s)" %
+                           (path, number, len(cells), len(NOT_COVERED_COLUMNS), ",".join(NOT_COVERED_COLUMNS)))
+        role, category, reason = cells
+        if role not in ROLES:
+            raise RowError("%s:line %d: unknown role '%s' (one of %s)" % (path, number, role, ", ".join(ROLES)))
+        if category not in CATEGORIES:
+            raise RowError("%s:line %d: unknown category '%s' (one of %s)" %
+                           (path, number, category, ", ".join(CATEGORIES)))
+        if not reason:
+            raise RowError("%s:line %d: empty reason" % (path, number))
+        literal_cell(path, number, "reason", reason)
+        if (role, category) in seen:
+            raise RowError("%s:line %d: duplicate not-covered line for %s/%s (first on line %d)" %
+                           (path, number, role, category, seen[(role, category)]))
+        seen[(role, category)] = number
+        declared.append(NotCoveredRow(role, category, reason, number))
+    return declared
+
+
+def check_coverage(consumable_rows, not_covered_rows, path="consumables.csv"):
+    """The per-role matrix: every role promises a food and a weapon slot, each resolved by a row or declared uncovered.
+
+    A pair is one or the other, never both, so the read-out cannot call a slot covered and uncovered at once.
+    """
+    covered = {(row.role, row.category) for row in consumable_rows}
+    declared = {(row.role, row.category) for row in not_covered_rows}
+    for row in not_covered_rows:
+        if (row.role, row.category) in covered:
+            raise RowError("%s:line %d: %s/%s is declared not covered but the table has a row for it" %
+                           (path, row.line, row.role, row.category))
+    for role in ROLES:
+        for slot in PER_ROLE_SLOTS:
+            if (role, slot) not in covered and (role, slot) not in declared:
+                raise RowError("%s: %s has no %s row and no not-covered line; the read-out would call the slot ready" %
+                               (path, role, slot))
+
+
 def number_cell(path, number, column, text, low, high=0xFFFFFFFF):
     """A numeric cell inside its range: a bad id is the difference between "this row fires" and "it never does"."""
     if not text.isdigit():
@@ -314,13 +403,14 @@ def number_cell(path, number, column, text, low, high=0xFFFFFFFF):
     return value
 
 
-def render_consumables(consumable_rows):
-    """The C++ header text the consumable rows generate, byte for byte."""
+def render_consumables(consumable_rows, not_covered_rows):
+    """The C++ header text the consumable rows and their not-covered declarations generate, byte for byte."""
     out = []
     out.append("// GENERATED FILE: do not edit. Written by forever/tools/gen_data_tables.py from")
     out.append("// forever/data/raid/consumables.csv; --check fails on a hand edit.")
     out.append("#pragma once")
     out.append("")
+    out.append("#include <array>")
     out.append("#include <cstddef>")
     out.append("#include <cstdint>")
     out.append("")
@@ -349,6 +439,21 @@ def render_consumables(consumable_rows):
                    (row.role, row.category, row.item, row.spell, row.aura, row.minLevel, row.note))
     out.append("};")
     out.append("inline constexpr std::size_t kConsumableCount = sizeof(kConsumables) / sizeof(kConsumables[0]);")
+    out.append("")
+    out.append("// A role/category pair the table deliberately has no consumable for: the `.tb state` read-out names the slot")
+    out.append("// (`consnotcovered=`) instead of leaving it silently ready.")
+    out.append("struct NotCoveredRow")
+    out.append("{")
+    out.append("    char const* role;        // role")
+    out.append("    char const* category;    // category")
+    out.append("    char const* reason;      // why the table has no consumable for it")
+    out.append("};")
+    out.append("")
+    out.append("inline constexpr std::array<NotCoveredRow, %d> kNotCovered = {{" % len(not_covered_rows))
+    for row in not_covered_rows:
+        out.append('    { "%s", "%s", "%s" },' % (row.role, row.category, row.reason))
+    out.append("}};")
+    out.append("inline constexpr std::size_t kNotCoveredCount = kNotCovered.size();")
     out.append("}")
     out.append("}")
     out.append("")
@@ -362,7 +467,11 @@ def build(nukes_path, creatures_path):
 
 def build_consumables(consumables_path=None):
     consumables_path = CONSUMABLES_PATH if consumables_path is None else consumables_path
-    return render_consumables(parse_consumables(pathlib.Path(consumables_path).read_text(), str(consumables_path)))
+    text = pathlib.Path(consumables_path).read_text()
+    rows_ = parse_consumables(text, str(consumables_path))
+    declared = parse_not_covered(text, str(consumables_path))
+    check_coverage(rows_, declared, str(consumables_path))
+    return render_consumables(rows_, declared)
 
 
 def write_or_check(out, text, check):
