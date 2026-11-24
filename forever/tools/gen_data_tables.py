@@ -11,7 +11,8 @@ Inputs (owned by the data collaborator, never this script):
 Every row is validated, and a bad one stops the run with `file:line N: <why>` instead of being dropped: a silent drop would
 turn a typo into "this spec never switches". The checks are the rules the host relies on — a known class and school, one
 main row (order 0) and contiguous orders per spec, no duplicate order or spell inside a spec, masks that stay inside the
-seven schools and say something (a 0/0 creature row could never fire).
+seven schools and say something (a 0/0 creature row could never fire). A spell, creature name or source written into the
+generated header is refused when it carries a double quote or a backslash, which a C++ string literal cannot hold.
 
 The sets and the names are C++ constants the host compares against its own: the class ids are the core's CLASS_* values and
 the school order is SpellEntry::School's, both spelled the same as forever/src/host/TbSchool.cpp reads them.
@@ -105,6 +106,7 @@ def parse_nukes(text, path="school-nukes.csv"):
                            (path, number, school, ", ".join(SCHOOLS)))
         if not spell:
             raise RowError("%s:line %d: empty spell_name" % (path, number))
+        literal_cell(path, number, "spell_name", spell)
         if not order.isdigit():
             raise RowError("%s:line %d: order '%s' is not a number" % (path, number, order))
         parsed.append(NukeRow(CLASSES[className], spec, school, spell, int(order), number))
@@ -149,6 +151,14 @@ def parse_mask(path, number, column, text):
     return mask
 
 
+def literal_cell(path, number, column, text):
+    """A cell render() writes into a C++ string literal: refuse what the literal cannot carry unescaped."""
+    if '"' in text or "\\" in text:
+        raise RowError("%s:line %d: %s '%s' contains a double quote or a backslash; the generated C++ string literal cannot hold it"
+                       % (path, number, column, text))
+    return text
+
+
 def parse_creatures(text, path="creature-schools.csv"):
     parsed = []
     for number, cells in rows(text, path, CREATURE_COLUMNS):
@@ -160,12 +170,14 @@ def parse_creatures(text, path="creature-schools.csv"):
             raise RowError("%s:line %d: entry is not a number '%s'" % (path, number, entry))
         if not name:
             raise RowError("%s:line %d: empty name" % (path, number))
+        literal_cell(path, number, "name", name)
         immuneMask = parse_mask(path, number, "immune_mask", immune)
         vulnMask = parse_mask(path, number, "vuln_mask", vuln)
         if immuneMask == 0 and vulnMask == 0:
             raise RowError("%s:line %d: both masks are 0 (the row could never fire)" % (path, number))
         if not source:
             raise RowError("%s:line %d: empty source" % (path, number))
+        literal_cell(path, number, "source", source)
         parsed.append(CreatureRow(int(entry), name, immuneMask, vulnMask, source, number))
     seen_entries = {}
     for row in parsed:

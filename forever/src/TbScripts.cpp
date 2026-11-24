@@ -242,7 +242,9 @@ public:
         TortoiseBots::autotools::LoadConfig();     // auto-grant missing profession tools to pool/free bots, on by default
         TortoiseBots::autohunterpet::LoadConfig(); // starter pet on level 10 / login for hunter bots without a pet
         TortoiseBots::autofood::LoadConfig();
+        TortoiseBots::school::LoadConfig();        // #48: the spell-school switch and the gain it needs
         // A reload that turns the switch on builds the index at once (the stores are loaded by then); one that turns it off drops it.
+        // BuildIndex reads the switch, so the load above must stay above this block.
         if (reload)
         {
             tbhost::autotrain::BuildIndex();
@@ -257,7 +259,6 @@ public:
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
         TortoiseBots::player::LoadConfig();        // R1: the `.bot` keys (TortoiseBots.Player.Commands, MaxBots)
-        TortoiseBots::school::LoadConfig();        // #48: the spell-school switch and the gain it needs
     }
 
     // `reload all` is the operator's "read the database again". The plan tables are the module's own (ai_dungeon_plan and

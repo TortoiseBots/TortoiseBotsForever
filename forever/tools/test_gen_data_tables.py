@@ -10,7 +10,8 @@ Pins:
     school order (the policy's tie-break reads that order);
   * a bad row is REFUSED with its line number, never silently dropped: an unknown school, an unknown class, a spec with no
     row order 0, a gap in the orders, a duplicate order, a duplicate spell in one spec, a creature row that can never fire
-    (both masks 0) and a mask bit outside 0..6.
+    (both masks 0), a mask bit outside 0..6, and a spell, name or source carrying a double quote or a backslash (the header
+    writes those cells into C++ string literals, which cannot hold them unescaped).
 """
 import pathlib
 import subprocess
@@ -142,6 +143,18 @@ class BadRows(unittest.TestCase):
     def test_creature_row_without_a_source(self):
         self.assertRefused(creatures, "entry,name,immune_mask,vuln_mask,source\n"
                            "1234,Some Slime,4,0,\n", "empty source", 2)
+
+    def test_creature_name_with_a_quote_is_refused(self):
+        self.assertRefused(creatures, "entry,name,immune_mask,vuln_mask,source\n"
+                           '1234,Some "Slime",4,0,scripted hook\n', "contains a double quote or a backslash", 2)
+
+    def test_creature_source_with_a_backslash_is_refused(self):
+        self.assertRefused(creatures, "entry,name,immune_mask,vuln_mask,source\n"
+                           "1234,Some Slime,4,0,scripted\\hook\n", "contains a double quote or a backslash", 2)
+
+    def test_spell_name_with_a_quote_is_refused(self):
+        self.assertRefused(nukes, HEADER + 'mage,fire,fire,Fire"ball,0\n',
+                           "contains a double quote or a backslash", 2)
 
 
 class CheckGate(unittest.TestCase):

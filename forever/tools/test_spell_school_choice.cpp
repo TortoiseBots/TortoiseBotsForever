@@ -119,6 +119,26 @@ void ImmuneCandidatesAreSkipped()
     CHECK(P::PickSchool(state, MageFire, Fire, 10) == Frost);
 }
 
+void PointsGainOnAScaledMainSchool()
+{
+    // The main school already takes more than plain damage, so a relative gain would demand a bigger fallback than the rule
+    // does. 160 is a 10 point gain over 150 and switches; at 10 % relative it would not (150 + 10 % = 165).
+    std::uint8_t const warlock = Bit(Shadow) | Bit(Fire);
+    P::SchoolState state = Plain();
+    state.takenPct[Shadow] = 150;
+    state.takenPct[Fire] = 160;
+    CHECK(P::PickSchool(state, warlock, Shadow, 10) == Fire);
+
+    // One point below the points bar stays.
+    state.takenPct[Fire] = 159;
+    CHECK(P::PickSchool(state, warlock, Shadow, 10) == NotSchool);
+
+    // A larger main percent does not widen the bar either: 200 switches to 210, where 10 % relative would ask for 220.
+    state.takenPct[Shadow] = 200;
+    state.takenPct[Fire] = 210;
+    CHECK(P::PickSchool(state, warlock, Shadow, 10) == Fire);
+}
+
 void GainIsTheMainSchoolsPercentPlusMin()
 {
     // Warlock: shadow main at 100, Searing Pain (fire) at 150. A 60 point minimum refuses the row, a 50 point one takes it
@@ -148,6 +168,7 @@ int main()
     TieKeepsCsvOrder();
     UnknownSchoolsAreNotPicked();
     ImmuneCandidatesAreSkipped();
+    PointsGainOnAScaledMainSchool();
     GainIsTheMainSchoolsPercentPlusMin();
     if (g_fail)
     {

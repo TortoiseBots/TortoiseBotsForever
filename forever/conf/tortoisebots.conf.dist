@@ -41,9 +41,10 @@ TortoiseBots.SpellSchool.Enable = 0
 
 #
 #    TortoiseBots.SpellSchool.VulnerableMinPct
-#        Description: The extra damage a fallback school must take before a caster leaves its main school, in percent of the
-#                     main school's own taken percent (110 = 10 % more). A target immune to the main school switches whatever
-#                     this value is. 0 to 1000.
+#        Description: The extra damage a fallback school must take before a caster leaves its main school, measured in
+#                     percentage points above the main school's taken percent: with the main school at 100, 10 means the
+#                     fallback must take at least 110. A target immune to the main school switches whatever this value is.
+#                     0 to 1000.
 #        Default:     10
 #
 

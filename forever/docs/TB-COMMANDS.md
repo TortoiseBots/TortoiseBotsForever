@@ -1181,5 +1181,6 @@ school-end count=1 records=1 bots=1 on=yes gain=10 target=Flivmage #s1
 ```
 
 Config keys (`forever/conf/tortoisebots.conf.dist`): `TortoiseBots.SpellSchool.Enable` (default `0`; off = no bot ever
-switches, and no spell name is looked up) and `TortoiseBots.SpellSchool.VulnerableMinPct` (default `10`; the extra damage a
-fallback school must take before a caster leaves its main school; `0` to `1000`).
+switches, and no spell name is looked up) and `TortoiseBots.SpellSchool.VulnerableMinPct` (default `10`; how many percentage
+points above the main school's taken percent a fallback school must take before a caster leaves its main school; `0` to
+`1000`).
