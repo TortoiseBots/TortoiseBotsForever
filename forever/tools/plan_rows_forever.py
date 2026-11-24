@@ -295,6 +295,13 @@ def fix_shadowfang_keep(steps, units, log):
     log.append("  fix: gossip 3850 Sorcerer Ashcrombe before the Courtyard Door wait (the exporter refuses gossip; Alliance party)")
 
 
+# Creatures nobody can fight in this world (unit_flags IMMUNE_TO_PC 256): as pack members a pull would wait for a kill that
+# cannot happen. They leave the unit rows and every entry list, like a creature that is not in this world.
+NEVER_KILLABLE = {
+    10000: "Arugal on Shadowfang Keep's courtyard wall, an event NPC (live run 3, 2026-11-23: leg 5 pull group 3 paused "
+           "twice, 'a fight lasted more than 180 s (kept on by nothing hostile engaged)')",
+}
+
 # Bosses with no creature row that this world's scripts bring in: their boss steps stay.
 EVENT_BOSSES = {
     10813: "Balnazzar: Grand Crusader Dathrohan (10812) turns into him in the fight (Stratholme)",
@@ -364,6 +371,11 @@ def main():
     spawns, paths = read_spawns(plan['map'])
     log = [f"{plan['plan']} (map {plan['map']}): {len(steps)} steps, {len(units)} unit rows in; {len(spawns)} creature spawns on the map"]
     units, absent, used = reanchor(plan, steps, units, spawns, paths, log)
+    for e, why in NEVER_KILLABLE.items():
+        if any(u['entry'] == e for u in units):
+            units = [u for u in units if u['entry'] != e]
+            absent.add(e)
+            log.append(f"  dropped the unit rows of {e}: {why}")
     # entries that are not in this world leave the steps' lists
     for s in steps:
         if s['entries']:

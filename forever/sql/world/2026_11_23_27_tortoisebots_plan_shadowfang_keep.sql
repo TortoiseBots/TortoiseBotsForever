@@ -12,14 +12,14 @@
 --
 -- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.
 
--- shadowfang_keep: map 33, 10 legs, 315 steps, 64 pull groups, 140 unit rows
+-- shadowfang_keep: map 33, 10 legs, 315 steps, 64 pull groups, 139 unit rows
 START TRANSACTION;
 DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'shadowfang_keep';
 DELETE FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep';
 DELETE FROM `ai_dungeon_leg` WHERE `plan` = 'shadowfang_keep';
 DELETE FROM `ai_dungeon_plan` WHERE `plan` = 'shadowfang_keep';
 INSERT INTO `ai_dungeon_plan` (`plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `source`, `comment`) VALUES
-('shadowfang_keep', 33, '3855,10000', '', '', 'forever-agent dc169d89 shadowfang_keep.json, TDB 2026-10-14 spaw', 'plan v1, live-checked');
+('shadowfang_keep', 33, '3855', '', '', 'forever-agent dc169d89 shadowfang_keep.json, TDB 2026-10-14 spaw', 'plan v1, live-checked');
 INSERT INTO `ai_dungeon_leg` (`plan`, `leg`, `name`, `comment`) VALUES
 ('shadowfang_keep', 0, 'rethilgore', ''),
 ('shadowfang_keep', 1, 'razorclaw_the_butcher', ''),
@@ -144,7 +144,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('shadowfang_keep', 5, 12, 'pull', 0, -202.440, 2187.570, 79.850, 13.800, 0, 0, 0, 0, '3853,3862', 'pull group 0'),
 ('shadowfang_keep', 5, 13, 'pull', 0, -200.540, 2159.630, 79.840, 12.000, 0, 0, 0, 0, '3853,3862', 'pull group 1'),
 ('shadowfang_keep', 5, 14, 'pull', 0, -222.210, 2159.760, 79.850, 10.000, 0, 0, 0, 0, '3875', 'pull group 2'),
-('shadowfang_keep', 5, 15, 'pull', 0, -225.450, 2155.450, 80.850, 19.000, 0, 0, 0, 0, '3862,3853,10000', 'pull group 3'),
+('shadowfang_keep', 5, 15, 'pull', 0, -225.450, 2155.450, 80.850, 19.000, 0, 0, 0, 0, '3862,3853', 'pull group 3'),
 ('shadowfang_keep', 5, 16, 'move', 0, -216.000, 2193.067, 80.894, 0.000, 0, 0, 0, 0, '', 'approach path'),
 ('shadowfang_keep', 5, 17, 'move', 0, -213.333, 2197.333, 79.828, 0.000, 0, 0, 0, 0, '', 'approach path'),
 ('shadowfang_keep', 5, 18, 'move', 0, -192.000, 2218.667, 79.828, 0.000, 0, 0, 0, 0, '', 'approach path'),
@@ -432,8 +432,7 @@ INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `
 ('shadowfang_keep', 5, 14, 0, 3875, -222.213, 2159.760, 79.847, 'pack', ''),
 ('shadowfang_keep', 5, 15, 0, 3862, -220.820, 2153.530, 81.211, 'pack', ''),
 ('shadowfang_keep', 5, 15, 1, 3853, -230.152, 2158.710, 81.236, 'pack', ''),
-('shadowfang_keep', 5, 15, 2, 10000, -219.345, 2154.020, 81.210, 'pack', ''),
-('shadowfang_keep', 5, 15, 3, 3862, -231.866, 2165.910, 79.848, 'pack', ''),
+('shadowfang_keep', 5, 15, 2, 3862, -231.866, 2165.910, 79.848, 'pack', ''),
 ('shadowfang_keep', 5, 47, 0, 3877, -250.608, 2169.110, 94.020, 'pack', ''),
 ('shadowfang_keep', 5, 48, 0, 3877, -251.156, 2175.530, 94.020, 'pack', ''),
 ('shadowfang_keep', 5, 49, 0, 3877, -247.763, 2186.550, 94.020, 'pack', ''),
