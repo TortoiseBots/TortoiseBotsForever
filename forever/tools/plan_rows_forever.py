@@ -236,8 +236,8 @@ def renumber_leg(steps, units, leg):
 
 
 def fix_deadmines(steps, units, log):
-    """The in-game checks of this world's Deadmines (client 70959 on the repack, sessions 17 and 18,
-    out/hypeer-r11-capture-notes.txt and deadmines-doors.csv): no lever opens a door here; the doors open on a click,
+    """The in-game checks of this world's Deadmines (client 70959, a real player's spot checks, see
+    forever/data/waterys/deadmines-doors.csv): no lever opens a door here; the doors open on a click,
     the Iron Clad Door is blown open by the Defias Cannon (16398, needs the Defias Gunpowder 5397)."""
     # The Mast Room Door (16400) after Sneed and the Foundry Door (16399) after Gilnid: the core links them to the boss's
     # death, and a player clicks them open in this world. A click on an open door does nothing, so an `open` before the
