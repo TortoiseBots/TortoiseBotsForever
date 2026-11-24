@@ -292,7 +292,7 @@ TortoiseBots.World.PoolShareMobs.FarYd = 60
 #    TortoiseBots.World.PoolShareMobs.QuestSpotCap
 #        Description: How many workers one quest objective site feeds before a pool bot past the cap gives that objective
 #                     up and picks another: real players first, then companions (bots with a real master or an owner), then
-#                     pool bots, each by guid. 1-10.
+#                     pool bots, each by guid. 1-10. Round 1 only reads it; the cap acts in round 2.
 #        Default:     3
 #
 
@@ -301,6 +301,7 @@ TortoiseBots.World.PoolShareMobs.QuestSpotCap = 3
 #
 #    TortoiseBots.World.PoolShareMobs.GiveUpSeconds
 #        Description: How long (seconds) a pool bot that lost a quest spot to the cap leaves that objective alone. 60-3600.
+#                     Round 1 only reads it; the give-up acts with the cap in round 2.
 #        Default:     600
 #
 

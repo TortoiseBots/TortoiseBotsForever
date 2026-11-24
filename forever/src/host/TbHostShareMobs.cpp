@@ -85,7 +85,9 @@ bool GroupedWithRealPlayer(Player* bot)
 }
 
 // The creature entries of the player's incomplete MONSTER objectives and the item ids of his incomplete ITEM objectives. Only
-// what a kill or a drop can serve is kept: no gameobject, talk-to or currency objectives.
+// what a kill or a drop can serve is kept: no gameobject, talk-to or currency objectives, and nothing already complete. The
+// policy's AddQuestObjective holds that rule; this loop only maps the core's objective type onto it and hands it the core's
+// own completion answer.
 void CollectQuestNeeds(Player* player, PlayerRow& row)
 {
     for (std::uint16_t slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
@@ -98,16 +100,13 @@ void CollectQuestNeeds(Player* player, PlayerRow& row)
             continue;
         for (QuestObjective const& objective : quest->GetObjectives())
         {
-            if (objective.Amount <= 0 || objective.ObjectID <= 0)
-                continue;
-            if (objective.Type != QUEST_OBJECTIVE_MONSTER && objective.Type != QUEST_OBJECTIVE_ITEM)
-                continue;
-            if (player->IsQuestObjectiveComplete(questId, objective.ID))
-                continue;
+            TortoiseBots::world::QuestNeedKind kind = TortoiseBots::world::QuestNeedKind::None;
             if (objective.Type == QUEST_OBJECTIVE_MONSTER)
-                row.monsterEntries.push_back(std::uint32_t(objective.ObjectID));
-            else
-                row.itemIds.push_back(std::uint32_t(objective.ObjectID));
+                kind = TortoiseBots::world::QuestNeedKind::Monster;
+            else if (objective.Type == QUEST_OBJECTIVE_ITEM)
+                kind = TortoiseBots::world::QuestNeedKind::Item;
+            TortoiseBots::world::AddQuestObjective(row, kind, std::uint32_t(objective.ObjectID), objective.Amount,
+                player->IsQuestObjectiveComplete(questId, objective.ID));
         }
     }
     auto tidy = [](std::vector<std::uint32_t>& ids)
@@ -233,8 +232,6 @@ MobVerdict Judge(Player* bot, Unit* unit)
     Creature* creature = unit->ToCreature();
     if (!creature)
         return MobVerdict::None;
-    if (!TortoiseBots::world::ShareMobsApplies(Facts(bot, config)))
-        return MobVerdict::None;
 
     MobPoint mob;
     mob.mapId = unit->GetMapId();
@@ -248,12 +245,23 @@ MobVerdict Judge(Player* bot, Unit* unit)
     std::uint32_t const lootId = creature->GetLootId();
 
     MapTable const& table = found->second;
+    // Every other fact (owner, master, guild order, party, map) is a group walk and a guild-order lookup: it is read once per
+    // bot per pass, and only when a real player is actually in range of this mob.
+    bool haveFacts = false;
+    TortoiseBots::world::BotFacts facts;
     for (std::size_t index = 0; index < table.rows.size(); ++index)
     {
         PlayerRow const& row = table.rows[index];
         float const distance = TortoiseBots::world::ShareMobsDistanceYd(row, mob);
         if (distance > config.farYd)
             continue;
+        if (!haveFacts)
+        {
+            facts = Facts(bot, config);
+            haveFacts = true;
+            if (!TortoiseBots::world::ShareMobsApplies(facts))
+                return MobVerdict::None;
+        }
         bool const lootNeeded = distance > config.nearYd && !row.needsMonster(mob.entry) &&
             LootNeeded(row, table.guids[index], lootId);
         MobVerdict const verdict = TortoiseBots::world::JudgeMob(config, row, botGroupGuid, mob, lootNeeded);

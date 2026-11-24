@@ -135,6 +135,30 @@ def check_bot_mgr(src):
     assert '#include "host/TbHostShareMobs.h"' in src[MGR]
 
 
+def check_quest_needs_skip_complete(src):
+    # The row's lists only hold what the player's open quests still need: the core's own "objective complete" answer
+    # reaches the rule, and the rule drops it.
+    body = func(src[HOST], "void CollectQuestNeeds(")
+    assert "player->IsQuestObjectiveComplete(questId, objective.ID)" in body, \
+        "a finished objective must never enter the row"
+    assert "AddQuestObjective(" in body, "the host fills the lists through the policy's rule"
+    assert "player->IsQuestObjectiveComplete(questId, objective.ID));" in body, "the answer is passed as the rule's argument"
+    add = func(src[POLICY], "inline void AddQuestObjective(")
+    assert "|| complete ||" in add, "the rule reads the answer"
+    assert "return;" in add, "and drops such an objective"
+
+
+def check_facts_once_per_pass(src):
+    # The bot's other facts cost a party walk, a guild-order lookup and an AI lookup: once, and only when a real player is
+    # actually within the far ring of this mob.
+    body = func(src[HOST], "MobVerdict Judge(")
+    assert body.count("Facts(bot, config)") == 1, "read once per pass"
+    assert body.index("if (distance > config.farYd)") < body.index("Facts(bot, config)"), \
+        "not for a mob no real player is near"
+    gate = body.find("if (!haveFacts)")
+    assert gate != -1 and gate < body.index("Facts(bot, config)"), "not for every nearby row"
+
+
 def check_conf(src):
     conf = src[CONF]
     for key, default in KEYS:
@@ -177,6 +201,12 @@ class ShareMobsWiring(unittest.TestCase):
 
     def test_the_conf_documents_the_five_keys(self):
         check_conf(sources())
+
+    def test_the_row_skips_objectives_the_player_already_finished(self):
+        check_quest_needs_skip_complete(sources())
+
+    def test_the_bot_facts_are_read_once_per_pass(self):
+        check_facts_once_per_pass(sources())
 
     def test_the_host_makes_no_database_call(self):
         check_host_has_no_query(sources())
@@ -224,6 +254,33 @@ class ShareMobsMutations(unittest.TestCase):
             "inline bool PoolShareMobsSkipCompat(Player* /*bot*/, Unit* /*unit*/)\n{\n    return false;",
             "inline bool PoolShareMobsSkipCompat(Player* /*bot*/, Unit* /*unit*/)\n{\n    return true;")}
         self.assertFails(check_compat_pair, sources(overrides))
+
+    def test_completed_objective_kept(self):
+        # The host stops asking the core and passes `false`: a finished objective stays in the row and bots step aside.
+        overrides = {HOST: (ROOT / HOST).read_text().replace(
+            "player->IsQuestObjectiveComplete(questId, objective.ID)", "false")}
+        self.assertFails(check_quest_needs_skip_complete, sources(overrides))
+
+    def test_policy_keeps_completed_objectives(self):
+        overrides = {POLICY: (ROOT / POLICY).read_text().replace(
+            "if (kind == QuestNeedKind::None || complete || amount <= 0 || objectId == 0)",
+            "if (kind == QuestNeedKind::None || amount <= 0 || objectId == 0)")}
+        self.assertFails(check_quest_needs_skip_complete, sources(overrides))
+
+    def test_facts_per_nearby_row(self):
+        # The gate dropped: every nearby player's row recomputes the bot's party walk and guild lookup.
+        lazy = ("        if (!haveFacts)\n"
+                "        {\n"
+                "            facts = Facts(bot, config);\n"
+                "            haveFacts = true;\n"
+                "            if (!TortoiseBots::world::ShareMobsApplies(facts))\n"
+                "                return MobVerdict::None;\n"
+                "        }\n")
+        eager = ("        facts = Facts(bot, config);\n"
+                 "        if (!TortoiseBots::world::ShareMobsApplies(facts))\n"
+                 "            return MobVerdict::None;\n")
+        overrides = {HOST: (ROOT / HOST).read_text().replace(lazy, eager)}
+        self.assertFails(check_facts_once_per_pass, sources(overrides))
 
     def test_default_on(self):
         overrides = {

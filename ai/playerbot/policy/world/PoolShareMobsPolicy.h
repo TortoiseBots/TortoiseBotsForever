@@ -103,6 +103,29 @@ struct PlayerRow
     }
 };
 
+// What one of the player's quest objectives asks the world for: a kill (`Monster`), a dropped item (`Item`), or something
+// neither a fight nor a loot roll can serve.
+enum class QuestNeedKind : std::uint8_t
+{
+    None = 0,
+    Monster = 1,
+    Item = 2,
+};
+
+// One objective of one open quest into the row's lists. Only an incomplete objective that a kill or a drop can serve is kept:
+// a finished objective keeps nothing - bots would otherwise step aside for a quest the player already handed in. `amount` and
+// `objectId` are the objective's own fields (a zero of either asks for nothing). The caller sorts the lists once it is done;
+// duplicates are allowed here and removed there.
+inline void AddQuestObjective(PlayerRow& row, QuestNeedKind kind, std::uint32_t objectId, std::int32_t amount, bool complete)
+{
+    if (kind == QuestNeedKind::None || complete || amount <= 0 || objectId == 0)
+        return;
+    if (kind == QuestNeedKind::Monster)
+        row.monsterEntries.push_back(objectId);
+    else
+        row.itemIds.push_back(objectId);
+}
+
 // A candidate mob as the rule sees it. `entry` is the creature entry (`Creature::GetEntry`), the key of the player's MONSTER list.
 struct MobPoint
 {

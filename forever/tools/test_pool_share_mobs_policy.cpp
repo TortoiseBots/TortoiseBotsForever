@@ -7,6 +7,7 @@
 // represented here.
 #include "ai/playerbot/policy/world/PoolShareMobsPolicy.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -56,6 +57,11 @@ w::BotFacts PoolBot(w::ShareMobsConfig const& config)
     facts.poolBot = true;
     facts.freeBot = true;
     return facts;
+}
+
+bool Holds(std::vector<std::uint32_t> const& ids, std::uint32_t id)
+{
+    return std::find(ids.begin(), ids.end(), id) != ids.end();
 }
 }
 
@@ -109,6 +115,30 @@ int main()
         w::BotFacts instance = PoolBot(config);
         instance.mapInstanceable = true;
         CHECK(!w::ShareMobsApplies(instance));
+    }
+
+    // ---- the row's quest needs ------------------------------------------------------------------------------------------
+    // Only an objective a kill or a drop can serve, and only while it is still open, enters the lists.
+    {
+        w::PlayerRow row;
+        w::AddQuestObjective(row, w::QuestNeedKind::Monster, 6, 10, false);
+        w::AddQuestObjective(row, w::QuestNeedKind::Item, 12345, 4, false);
+        CHECK(Holds(row.monsterEntries, 6));
+        CHECK(Holds(row.itemIds, 12345));
+
+        // CompleteObjectiveNotKept: an objective the player has already finished never keeps a bot away from the mob.
+        w::AddQuestObjective(row, w::QuestNeedKind::Monster, 400, 10, true);
+        w::AddQuestObjective(row, w::QuestNeedKind::Item, 777, 1, true);
+        CHECK(!Holds(row.monsterEntries, 400));
+        CHECK(!Holds(row.itemIds, 777));
+
+        // OtherObjectivesNotKept: talk-to, gameobject and currency objectives, a zero count and an empty object id add
+        // nothing either.
+        w::AddQuestObjective(row, w::QuestNeedKind::None, 6, 10, false);
+        w::AddQuestObjective(row, w::QuestNeedKind::Monster, 6, 0, false);
+        w::AddQuestObjective(row, w::QuestNeedKind::Item, 0, 3, false);
+        CHECK(row.monsterEntries.size() == 1);
+        CHECK(row.itemIds.size() == 1);
     }
 
     // ---- the mob rule ---------------------------------------------------------------------------------------------------
