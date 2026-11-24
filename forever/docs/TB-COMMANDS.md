@@ -1218,7 +1218,7 @@ los a=<name|guid|x,y,z> b=<...> map=<id> los=<0|1> dist=<yards, one decimal> sam
 | `a`, `b` | the side as resolved: a unit's name, a guid's 32 hex digits when it did not resolve, the word as typed for an unresolved name or `target`, `x,y,z` with two decimals for a position |
 | `map` | side a's map id (a position-position query: the `map=` word); empty when no side was placed |
 | `los` | `1` when the server's line of sight between the two is clear, else `0` (also `0` on a refusal) |
-| `dist` | the horizontal distance in yards, one decimal, the number the bots' attack gate compares (`GetDistance2d`: both combat reaches subtracted); empty on a refusal before both sides were placed |
+| `dist` | the horizontal distance in yards, one decimal: between units the number the bots' attack gate compares (`GetDistance2d`, both combat reaches subtracted), between two positions the plain centre-to-centre distance; empty on a refusal before both sides were placed |
 | `same_map` | `1`/`0` when both maps are known, empty otherwise |
 | `in_world` | `1` when both sides are in the world (a position: its map is loaded), else `0`; empty when a side was not resolved |
 | `reason` | present only on a refusal: `bad-argument`, `unknown-unit` (GameMaster and console only), `not-in-world`, `different-maps`, `no-access` or `rate`; on `no-access` the world keys are empty and only the typed words show |

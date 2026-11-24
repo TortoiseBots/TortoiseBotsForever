@@ -49,8 +49,8 @@ los a=<name|guid|x,y,z> b=<...> map=<id> los=<0|1> dist=<yards, one decimal> sam
 ```
 
 - `los=1` means the server's line of sight is clear.
-- `dist=` is the horizontal distance in yards with one decimal, the same number the bots compare against their sight
-  distance.
+- `dist=` is the horizontal distance in yards with one decimal: between units the same number the bots compare against
+  their sight distance (the game subtracts both bodies' reach), between two positions the centre-to-centre distance.
 - `same_map=` and `in_world=` say whether both sides are on one map and in the world at all.
 - `reason=` appears only when the query was refused: `bad-argument`, `unknown-unit`, `not-in-world`, `different-maps`,
   `no-access` or `rate`. A refused query still prints the same line, so tools read one shape either way.

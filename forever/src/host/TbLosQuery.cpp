@@ -290,10 +290,11 @@ bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         }
         if (query.hasMap)
         {
-            a.state.mapKnown = a.state.isPosition;
-            b.state.mapKnown = b.state.isPosition;
-            a.state.mapId = a.state.isPosition ? query.mapId : a.state.mapId;
-            b.state.mapId = b.state.isPosition ? query.mapId : b.state.mapId;
+            // ParseQuery only lets `map=` through for two positions, so both sides take it.
+            a.state.mapKnown = true;
+            b.state.mapKnown = true;
+            a.state.mapId = query.mapId;
+            b.state.mapId = query.mapId;
         }
         // A position's world state is its map being loaded.
         if (a.state.isPosition)
