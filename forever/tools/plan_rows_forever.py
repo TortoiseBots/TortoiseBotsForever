@@ -239,6 +239,21 @@ def fix_deadmines(steps, units, log):
         log.append(f"  fix: open {door} ({what}) before its wait (doors open on click in this world)")
 
 
+def fix_shadowfang_keep(steps, units, log):
+    """The courtyard door gossip. The exporter refuses the plan's gossip step (the forever format has no gossip field), so
+    the export is made from the plan with that step taken out (forever/docs/PLANS-159-NOTES.md) and the row is put back
+    here, in the module's own gossip row form (the Wailing Caverns plan's Disciple row: entry = the NPC, param = the menu
+    line, 1-based). The plan is the Horde one (Deathstalker Adamant 3849, faction 68): this world's test party is
+    Alliance, so the row names the Alliance prisoner, Sorcerer Ashcrombe 3850 (faction 12, spawn 20016262), menu 301
+    line 1. Both have the same SmartAI: the gossip starts his walk to the door (smart_scripts 950000305 / 950000306)."""
+    w = next(s for s in steps if s['kind'] == 'wait_object' and s['entry'] == 18895)
+    insert_step(steps, units, w['leg'], w['seq'], dict(kind='gossip', entry=3850, x=-240.904, y=2122.550, z=81.263, param=1,
+                timeout_s=60, comment='talk to 3850 Sorcerer Ashcrombe, menu 301 line 1 (Alliance party): he walks to the Courtyard Door'))
+    w['comment'] = ("wait for object 18895 active or gone: the Courtyard Door, after Ashcrombe's gossip (he walks to it; "
+                    "the Horde party's prisoner is Deathstalker Adamant 3849)")
+    log.append("  fix: gossip 3850 Sorcerer Ashcrombe before the Courtyard Door wait (the exporter refuses gossip; Alliance party)")
+
+
 # Bosses with no creature row that this world's scripts bring in: their boss steps stay.
 EVENT_BOSSES = {
     10813: "Balnazzar: Grand Crusader Dathrohan (10812) turns into him in the fight (Stratholme)",
@@ -246,6 +261,7 @@ EVENT_BOSSES = {
 
 PLAN_FIXES = {
     'deadmines': fix_deadmines,
+    'shadowfang_keep': fix_shadowfang_keep,
 }
 
 # ------------------------------------------------------------------------------------------------------------- writing
