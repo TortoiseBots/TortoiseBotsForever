@@ -89,6 +89,7 @@
 #include "TbBotSession.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbSpellDelayPure.h"
+#include "host/TbResistGear.h"
 #include "host/TbAutoTrain.h"
 #include "host/TbSchool.h"
 #include "host/TbAutoSkillSpells.h"
@@ -264,6 +265,7 @@ public:
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
         TortoiseBots::player::LoadConfig();        // R1: the `.bot` keys (TortoiseBots.Player.Commands, MaxBots)
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
+        TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
     }
 
     // `reload all` is the operator's "read the database again". The plan tables are the module's own (ai_dungeon_plan and
@@ -348,6 +350,8 @@ public:
         // #22: the raid-consumable table, every row checked against the item and spell mirrors now that they answer.
         TortoiseBots::raidcons::LoadConfig();
         TortoiseBots::raidcons::BuildIndex();
+        // #20: the boss -> school table, every row checked against its evidence spell's school now that the mirror answers.
+        TortoiseBots::resistgear::BuildIndex();
         // The class quests' spells, once, from the loaded quest store; a quest reload rebuilds it.
         tbhost::autotrain::LoadConfig();
         tbhost::autotrain::BuildIndex();
@@ -620,6 +624,8 @@ public:
         tbhost::ritualfill::NoteLogout(player);   // #14: a bot's ritual-fill hold (and the targets it started) goes with it
         TortoiseBots::addonhint::Forget(player->GetGUID());   // a login is one session: nothing pends across it
 #endif
+        // #20: the pieces the bot's own are due back before the Player is deleted (the hold map is host state: it must not leak).
+        TortoiseBots::resistgear::Restore(player, "logout");
         // Before the Player is deleted: the engine brain (PlayerbotAI) must be gone by then.
         BotMgr::Instance().OnPlayerLogout(player);
     }

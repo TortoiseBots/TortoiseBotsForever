@@ -164,6 +164,31 @@ TortoiseBots.Commander.PosMs = 100
 TortoiseBots.Orders.Tactical = 1
 
 #
+#    TortoiseBots.RaidResistGear.Enable
+#        Description: The resistance-gear swap around a raid pull (issue #20): a bot grouped with a real player on a raid map
+#                     puts on the bag pieces carrying the resistance school of the boss it is standing at (the boss table is
+#                     forever/data/raid/boss-resist.csv), then puts its own pieces back when the boss is dead or out of range.
+#                     Nothing is bought, created, sold or destroyed: the swap is in place (Player::SwapItem). The armour slots
+#                     (head, shoulders, chest, legs, feet, hands) are the non-tank's only; weapons, trinkets, ranged, shirt and
+#                     tabard are never swapped. Off by default: with it at 0 no bot ever swaps.
+#        Default:     0
+#
+
+TortoiseBots.RaidResistGear.Enable = 0
+
+#
+#    TortoiseBots.RaidResistGear.Range
+#    TortoiseBots.RaidResistGear.ReleaseSeconds
+#        Description: Range (yd, 5-200): how near a listed boss the set goes on and how near it has to stay on. ReleaseSeconds
+#                     (s, 0-600): how long after the last listed boss left the range the bot's own pieces go back on; a boss that
+#                     is still alive near the raid keeps the set on (the raid returns to the same boss). A logout restores at once.
+#        Default:     60 / 15
+#
+
+TortoiseBots.RaidResistGear.Range = 60
+TortoiseBots.RaidResistGear.ReleaseSeconds = 15
+
+#
 #    TortoiseBots.Dashboard.Enable
 #        Description: Send the bot roster to the TortoiseBots dashboard (tools/observability) over UDP. Only while TortoiseBots.Enable = 1.
 #        Default:     1

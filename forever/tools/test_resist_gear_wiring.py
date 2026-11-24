@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Wiring pins for the resistance-gear swap (issue #20 round 1, SPEC-TortoiseBotsForever-20.md).
+
+The rules themselves are pure and unit-tested (forever/tools/test_resist_gear_policy.cpp); this file pins the wiring
+that makes them reach the game:
+  * the auto-equip gate consults the hold (a bot wearing resist gear is not "upgraded" back out of it);
+  * a logout restores the bot's own pieces BEFORE the Player is deleted (BotMgr::Instance().OnPlayerLogout);
+  * the host swap touches nothing but `Player::SwapItem`: no item is ever destroyed, sold, created or mailed;
+  * `Apply` records the hold it took, so `Holding` answers and the read-out has something to show;
+  * `.tb state` carries `resist=`/`rgear=` and `.tb gear ... show` carries `res=` (the shared read-out of #26);
+  * the three config keys are in tortoisebots.conf.dist with issue #20's defaults, and the data table is current
+    (forever/tools/gen_data_tables.py --check) with the entries the spec seeds.
+
+Run:
+    python3 -m unittest forever/tools/test_resist_gear_wiring.py
+    RESIST_MUTATE=1 python3 forever/tools/test_resist_gear_wiring.py     # mutations: tank-armour, no-hold, destroy-on-restore
+"""
+import csv
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+POLICY = "ai/playerbot/policy/raid/ResistGearPolicy.h"
+HOST_H = "forever/src/host/TbResistGear.h"
+HOST_CPP = "forever/src/host/TbResistGear.cpp"
+W6 = "forever/src/compat/TbCompat_W6.h"
+RESIST_COMPAT = "forever/src/compat/TbCompat_Resist.h"
+RESIST_DISPATCH = "ai/playerbot/TbCompatResist.h"
+TURTLE_TWIN = "ai/cmangos-compat-resist.h"
+SCRIPTS = "forever/src/TbScripts.cpp"
+PARTY = "forever/src/host/TbPartyState.cpp"
+H3_H = "forever/src/host/TbH3.h"
+CONF = "forever/conf/tortoisebots.conf.dist"
+CSV = "forever/data/raid/boss-resist.csv"
+
+
+def read(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def code_only(text):
+    """The source without its comments: the pins below are about code, and a comment may name a ban word."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return "\n".join(line.split("//", 1)[0] for line in text.splitlines())
+
+
+def check_hold_gate(w6_text):
+    code = code_only(w6_text)
+    if "ResistGearHoldingCompat(bot)" not in code:
+        raise AssertionError("TbCompat_W6.h's MayAutoEquipUpgradesCompat must consult the resist-gear hold")
+    if not re.search(r"ExplicitEquipOrderFlag\(\)\)\s*&&\s*!ResistGearHoldingCompat\(bot\)", code):
+        raise AssertionError("the hold must be an AND on the auto-equip answer, not a replacement for it")
+
+
+def check_logout_order(scripts_text):
+    code = code_only(scripts_text)
+    logout = code.index("void OnLogout(Player* player) override")
+    end = code.index("BotMgr::Instance().OnPlayerLogout(player);", logout)
+    restore = code.find('TortoiseBots::resistgear::Restore(player, "logout")', logout)
+    if restore < 0:
+        raise AssertionError('OnLogout does not call resistgear::Restore(player, "logout")')
+    if restore > end:
+        raise AssertionError("the resist-gear restore runs after BotMgr::Instance().OnPlayerLogout (too late)")
+    if 'TortoiseBots::resistgear::Restore(player, "logout")' in code[:logout]:
+        raise AssertionError("the restore call is outside OnLogout")
+
+
+def check_no_item_removal(host_cpp_text):
+    code = code_only(host_cpp_text)
+    banned = ("DestroyItem", "SellItem", "StoreNewItem", "EquipNewItem", "MailDraft", "AddItem", "CheckSell")
+    for word in banned:
+        if word in code:
+            raise AssertionError("%s: the resist-gear swap must not %s (%s found)" % (HOST_CPP, word, word))
+
+
+def check_apply_registers_hold(host_cpp_text):
+    code = code_only(host_cpp_text)
+    if "holds.emplace(bot->GetGUID(), Hold{" not in code:
+        raise AssertionError("Apply does not record the hold it took (Holding would answer no and rgear= would stay empty)")
+    if not re.search(r"bool Holding\(Player\* bot\)\s*\{\s*return bot && holds\.find\(bot->GetGUID\(\)\) != holds\.end\(\);", code):
+        raise AssertionError("Holding does not read the recorded holds")
+
+
+def check_slot_rule(policy_text):
+    code = code_only(policy_text)
+    if not re.search(r"case 1: case 5: case 8: case 10: case 11: case 14:\s*return true;", code):
+        raise AssertionError("the always-allowed slots (neck, waist, wrists, both fingers, back) changed")
+    if not re.search(r"case 0: case 2: case 4: case 6: case 7: case 9:\s*return !tank;", code):
+        raise AssertionError("the armour slots must be allowed for non-tanks only (return !tank)")
+    if "kResistGain = 5" not in code:
+        raise AssertionError("the 5-point gain threshold changed")
+
+
+class ResistGearWiring(unittest.TestCase):
+    def test_auto_equip_gate_consults_the_hold(self):
+        check_hold_gate(read(W6))
+
+    def test_logout_restores_before_the_player_is_deleted(self):
+        check_logout_order(read(SCRIPTS))
+
+    def test_swap_removes_no_item(self):
+        check_no_item_removal(read(HOST_CPP))
+
+    def test_apply_records_the_hold(self):
+        check_apply_registers_hold(read(HOST_CPP))
+
+    def test_slot_rule_is_the_specs(self):
+        check_slot_rule(read(POLICY))
+
+    def test_host_swap_uses_the_cores_swap_item(self):
+        code = code_only(read(HOST_CPP))
+        self.assertIn("bot->SwapItem(", code)
+        self.assertIn("bot->GetItemByGuid(", code)     # restore by guid, as the spec's held map says
+        self.assertIn("bot->CanEquipItem(", code)      # the per-slot candidate check
+        self.assertIn("IsRaid()", code)
+        self.assertIn("playerbot/strategy/values/ItemUsageValue.h", read(HOST_CPP))   # the pin read
+
+    def test_config_keys_and_read(self):
+        code = code_only(read(HOST_CPP))
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Enable", 0)', code)
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Range", 60)', code)
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.ReleaseSeconds", 15)', code)
+        conf = read(CONF)
+        for line in ("TortoiseBots.RaidResistGear.Enable = 0",
+                     "TortoiseBots.RaidResistGear.Range = 60",
+                     "TortoiseBots.RaidResistGear.ReleaseSeconds = 15"):
+            self.assertIn(line, conf)
+        self.assertIn("resistgear::LoadConfig();", code_only(read(SCRIPTS)))
+
+    def test_build_index_checks_each_evidence_spell_school(self):
+        code = code_only(read(HOST_CPP))
+        self.assertIn("#include \"host/data/TbResistData.gen.h\"", read(HOST_CPP))
+        self.assertIn("tbdata::resist::kBossResist", code)
+        self.assertIn("tbdata::resist::kResistRowCount", code)
+        self.assertIn("->School", code)               # the spell mirror's school, compared with the row
+        self.assertIn("MaxSpellId() == 0", code)     # an unready mirror leaves the index unbuilt (a module off at boot)
+        self.assertIn("resistgear::BuildIndex();", code_only(read(SCRIPTS)))
+
+    def test_read_outs(self):
+        party = code_only(read(PARTY))
+        self.assertIn('rec.Csv("resist", resist)', party)
+        self.assertIn('rec.P("rgear"', party)
+        self.assertIn('verb == "show"', party)
+        self.assertIn('rec.Csv("res"', party)
+        self.assertIn("Csv(std::string_view key, std::vector<int64> const& values);", read(H3_H))
+
+    def test_compat_trio(self):
+        forever = read(RESIST_COMPAT)
+        self.assertIn("ResistGearHoldingCompat", forever)
+        self.assertIn("ResistGearApplyCompat", forever)
+        self.assertIn("ResistGearRestoreCompat", forever)
+        self.assertIn("ResistGearSchoolForCompat", forever)
+        self.assertIn('#include "TbCompat_Resist.h"', read(RESIST_DISPATCH))
+        self.assertIn('#include "cmangos-compat-resist.h"', read(RESIST_DISPATCH))
+        turtle = read(TURTLE_TWIN)
+        self.assertEqual(turtle.count("return false;"), 3)   # every helper is a no-op on the Turtle core
+        self.assertEqual(turtle.count("return 0;"), 1)
+
+    def test_data_table_is_current_and_seeded(self):
+        proc = subprocess.run([sys.executable, str(ROOT / "forever/tools/gen_data_tables.py"), "--check"],
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        with open(ROOT / CSV, encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        schools = {"fire": 2, "nature": 3, "frost": 4, "shadow": 5}
+        seeded = {
+            11982: "fire", 12056: "fire", 11988: "fire", 11502: "fire", 10184: "fire", 12435: "fire", 13020: "fire",
+            12118: "shadow", 12259: "shadow", 11583: "shadow", 15509: "nature", 15299: "nature", 15989: "frost",
+        }
+        got = {}
+        for row in rows:
+            entry = int(row["entry"])
+            self.assertNotIn(entry, got, "duplicate entry %d" % entry)
+            self.assertIn(row["school"], schools, row["school"])
+            self.assertTrue(int(row["evidence_spell"]) > 0)
+            self.assertTrue(row["note"].strip())
+            got[entry] = row["school"]
+        self.assertEqual(got, seeded)
+        generated = read("forever/src/host/data/TbResistData.gen.h")
+        for entry, school in seeded.items():
+            self.assertRegex(generated, r"\{ %du, \"[^\"]+\", %d, \d+u, " % (entry, schools[school]))
+
+
+def mutations():
+    policy = read(POLICY)
+    host = read(HOST_CPP)
+    caught = 0
+
+    mutated = policy.replace("case 0: case 2: case 4: case 6: case 7: case 9:\n            return !tank;",
+                             "case 0: case 2: case 4: case 6: case 7: case 9:\n            return true;")
+    try:
+        check_slot_rule(mutated)
+    except AssertionError:
+        print("MUTATION CAUGHT: tank-armour")
+        caught += 1
+    else:
+        print("ERROR: tank-armour mutation survived", file=sys.stderr)
+
+    mutated = re.sub(r"holds\.emplace\(bot->GetGUID\(\), Hold\{[^;]*;", ";", host, count=1)
+    try:
+        check_apply_registers_hold(mutated)
+    except AssertionError:
+        print("MUTATION CAUGHT: no-hold")
+        caught += 1
+    else:
+        print("ERROR: no-hold mutation survived", file=sys.stderr)
+
+    mutated = host.replace("bot->SwapItem(", "bot->DestroyItem(0, 0, true); bot->SwapItem(", 1)
+    try:
+        check_no_item_removal(mutated)
+    except AssertionError:
+        print("MUTATION CAUGHT: destroy-on-restore")
+        caught += 1
+    else:
+        print("ERROR: destroy-on-restore mutation survived", file=sys.stderr)
+
+    return 0 if caught == 3 else 1
+
+
+if __name__ == "__main__":
+    if os.environ.get("RESIST_MUTATE") == "1":
+        sys.exit(mutations())
+    unittest.main()
