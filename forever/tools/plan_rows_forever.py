@@ -336,6 +336,14 @@ def main():
     for s in gone:
         log.append(f"  dropped pull step leg {s['leg']} seq {s['seq']} at {s['x']:.1f} {s['y']:.1f} {s['z']:.1f} ({s['entries']}): none of its pack is in this world")
         steps.remove(s)
+        # the exporter's approach moves of that pull group (--approach-hops: comment "pull group N approach") go with it:
+        # they lead to the pack's Turtle place (Deadmines live run 1 paused on one: "no walkable path toward ... -186 -533")
+        m = re.match(r'pull group (\d+)$', str(s['comment']))
+        if m:
+            for move in [t for t in steps if t['leg'] == s['leg'] and t['kind'] == 'move'
+                      and str(t['comment']) == f'pull group {m.group(1)} approach']:
+                log.append(f"  dropped approach move leg {move['leg']} seq {move['seq']} at {move['x']:.1f} {move['y']:.1f} {move['z']:.1f}: its pull group {m.group(1)} is gone")
+                steps.remove(move)
     # renumber
     for leg in sorted({s['leg'] for s in steps}):
         ls = sorted([s for s in steps if s['leg'] == leg], key=lambda s: s['seq'])

@@ -72,6 +72,11 @@ def check(path):
         if i not in got and by_entry.get(u['entry']):
             errs.append(f"unit row leg {u['leg']} seq {u['seq']} idx {u['idx']} {u['role']} {u['entry']} matches no free spawn")
     for s in steps.values():
+        c = str(s['comment'])
+        if s['kind'] == 'move' and c.startswith('pull group ') and c.endswith(' approach'):
+            group = c[:-len(' approach')]
+            if not any(t['leg'] == s['leg'] and t['kind'] == 'pull' and str(t['comment']) == group for t in steps.values()):
+                errs.append(f"approach move leg {s['leg']} seq {s['seq']} leads to {group}, which is not in the plan")
         if s['kind'] == 'pull' and not any((u['leg'], u['seq']) == (s['leg'], s['seq']) for u in units):
             errs.append(f"pull step leg {s['leg']} seq {s['seq']} has no unit row")
     return plan['plan'], len(units), errs

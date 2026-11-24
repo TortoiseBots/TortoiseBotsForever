@@ -12,7 +12,7 @@
 --
 -- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.
 
--- deadmines: map 36, 15 legs, 186 steps, 122 pull groups, 171 unit rows
+-- deadmines: map 36, 15 legs, 184 steps, 122 pull groups, 171 unit rows
 START TRANSACTION;
 DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'deadmines';
 DELETE FROM `ai_dungeon_step` WHERE `plan` = 'deadmines';
@@ -121,8 +121,6 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('deadmines', 4, 17, 'wait_object', 17154, -242.965, -578.561, 51.137, 0.000, 0, 1, 0, 60, '', 'wait for object 17154 active: The Heavy Door 17154 at -243.0 -578.6 (spawn 26184) has no instance script and no lever: a plain door (lock 86) that a player clicks open. If it does not open, the mapping walk must find what opens it.'),
 ('deadmines', 5, 0, 'move', 0, -245.500, -575.800, 51.200, 0.000, 0, 0, 0, 0, '', 'to'),
 ('deadmines', 5, 1, 'pull', 0, -205.310, -548.820, 51.230, 15.000, 0, 0, 0, 0, '634', 'pull group 0'),
-('deadmines', 5, 2, 'move', 0, -186.000, -533.000, 51.310, 0.000, 0, 0, 0, 0, '', 'pull group 2 approach'),
-('deadmines', 5, 3, 'move', 0, -176.000, -544.000, 51.260, 0.000, 0, 0, 0, 0, '', 'pull group 3 approach'),
 ('deadmines', 6, 0, 'move', 0, -199.700, -551.400, 51.300, 0.000, 0, 0, 0, 0, '', 'to'),
 ('deadmines', 6, 1, 'pull', 0, -182.800, -565.800, 51.130, 20.000, 0, 0, 0, 0, '1731', 'pull group 0'),
 ('deadmines', 6, 2, 'pull', 0, -188.730, -600.470, 36.580, 12.000, 0, 0, 0, 0, '1731', 'pull group 1'),
