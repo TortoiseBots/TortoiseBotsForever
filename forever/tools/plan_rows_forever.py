@@ -224,6 +224,17 @@ def insert_step(steps, units, leg, seq, row):
     steps.sort(key=lambda s: (s['leg'], s['seq']))
 
 
+def renumber_leg(steps, units, leg):
+    """Steps of the leg 0.. again in their order; the unit rows follow their step."""
+    ls = sorted([s for s in steps if s['leg'] == leg], key=lambda s: s['seq'])
+    remap = {s['seq']: n for n, s in enumerate(ls)}
+    for s in ls:
+        s['seq'] = remap[s['seq']]
+    for u in units:
+        if u['leg'] == leg:
+            u['seq'] = remap[u['seq']]
+
+
 def fix_deadmines(steps, units, log):
     """The in-game checks of this world's Deadmines (client 70959 on the repack, sessions 17 and 18,
     out/hypeer-r11-capture-notes.txt and deadmines-doors.csv): no lever opens a door here; the doors open on a click,
@@ -246,6 +257,23 @@ def fix_shadowfang_keep(steps, units, log):
     line, 1-based). The plan is the Horde one (Deathstalker Adamant 3849, faction 68): this world's test party is
     Alliance, so the row names the Alliance prisoner, Sorcerer Ashcrombe 3850 (faction 12, spawn 20016262), menu 301
     line 1. Both have the same SmartAI: the gossip starts his walk to the door (smart_scripts 950000305 / 950000306)."""
+    # Leg 0 pull group 2: one Tormented Officer (3873) on the wall above the entrance (z 97). On this world's navmesh the way
+    # up is the whole keep: the exporter's approach hops walk through the courtyard (its door shut until Ashcrombe's gossip,
+    # leg 4), round the keep and back, ~95 move rows. Live run 1 (2026-11-23) fought the courtyard packs on that walk
+    # (4 deaths) and paused at step 18 (off the mesh in the courtyard). The pull and its walk there and back go; the officer
+    # stands next to the keep route the later legs walk.
+    p2 = next((s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and s['comment'] == 'pull group 2'), None)
+    if p2:
+        pulls = sorted((s for s in steps if s['leg'] == 0 and s['kind'] in ('pull', 'boss')), key=lambda s: s['seq'])
+        i = pulls.index(p2)
+        lo, hi = pulls[i - 1]['seq'], pulls[i + 1]['seq']
+        gone = [s for s in steps if s['leg'] == 0 and lo < s['seq'] < hi]
+        assert all(s is p2 or (s['kind'] == 'move' and s['comment'] == 'approach path') for s in gone), 'leg 0 between pulls 1 and 3'
+        for s in gone:
+            steps.remove(s)
+        units[:] = [u for u in units if not (u['leg'] == 0 and u['seq'] == p2['seq'])]
+        renumber_leg(steps, units, 0)
+        log.append(f"  fix: leg 0 pull group 2 (3873 on the wall, z 97) and its {len(gone) - 1} approach moves through the keep dropped")
     w = next(s for s in steps if s['kind'] == 'wait_object' and s['entry'] == 18895)
     insert_step(steps, units, w['leg'], w['seq'], dict(kind='gossip', entry=3850, x=-240.904, y=2122.550, z=81.263, param=1,
                 timeout_s=60, comment='talk to 3850 Sorcerer Ashcrombe, menu 301 line 1 (Alliance party): he walks to the Courtyard Door'))
