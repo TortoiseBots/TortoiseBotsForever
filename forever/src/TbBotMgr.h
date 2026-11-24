@@ -149,6 +149,9 @@ public:
     FleetCounts GetFleetCounts() const;
     // H3 (slice 3): the host master guid of a bot (empty = none or not a bot), and what `.tb state` shows of its follow state.
     ObjectGuid MasterOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? ObjectGuid::Empty : itr->second.master; }
+    // D-3: the Battle.net account memoised for an owned bot at login (0 = unknown, a free/pool bot or not a bot). The Lua
+    // bot API's GetBotsOfOwner compares it with the caller's session account.
+    uint32 OwnerBnetOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? 0 : itr->second.ownerBnet; }
     bool FollowStatus(ObjectGuid characterGuid, bool& away, uint32& awaySeconds, bool& blocked, std::string& blockedWhy, bool& hasBrain) const { auto itr = _bots.find(characterGuid); if (itr == _bots.end()) return false; Bot const& b = itr->second; away = b.masterAway; awaySeconds = (b.graceLeftMs + 999) / 1000; blocked = b.followBlocked; blockedWhy = b.followBlockedWhy; hasBrain = b.brain != nullptr; return true; }
 
     // ---- slice 4, host package H4: entering an instance as a group, the entrance rule, life state ----

@@ -50,7 +50,7 @@ option(TORTOISEBOTS_SLICE1 "Also build the slice-1 legacy bot engine (forever/SL
 # follows the same rule (host/chat/TbChatCmd.cpp: it names the engine's reply types); the chat hook itself (TbChatIn.cpp) is in both builds and inert here.
 if(NOT TORTOISEBOTS_SLICE1)
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/compat/(TbCompat_C|TbCompat_Config|TbCompat_Unported|TbCompat_V|TbCompat_WL4)\\.cpp$")
-  list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/(TbH3|TbOrders|TbPartyState|TbTestKit|chat/TbChatCmd)\\.cpp$")
+  list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/(TbH3|TbOrders|TbPartyState|TbTestKit|TbLuaBots|chat/TbChatCmd)\\.cpp$")
 else()
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/TbH3Off\\.cpp$")
 endif()
@@ -71,6 +71,15 @@ target_link_libraries(tortoisebots
     trinity-core-interface
   PUBLIC
     game-interface)
+
+# ForeverLua bot API (SPEC-forever-lua-bot-api.md section 1, TBF-B1): with the engine module built in the same tree, the
+# module's provider (forever/src/host/TbLuaBots.cpp) is compiled and linked against the game-free engine. host/TbLuaBots.cpp
+# belongs to the slice build only (the filter above); the whole file is wrapped in
+# `#if TORTOISEBOTS_SLICE1 && TBF_WITH_FOREVER_LUA`, so without the engine it compiles to nothing.
+if(BUILD_FOREVER_LUA)
+  target_compile_definitions(tortoisebots PRIVATE TBF_WITH_FOREVER_LUA=1)
+  target_link_libraries(tortoisebots PRIVATE forever-lua-engine)
+endif()
 
 set_target_properties(tortoisebots
   PROPERTIES

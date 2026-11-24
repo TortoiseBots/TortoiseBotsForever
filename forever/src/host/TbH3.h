@@ -71,6 +71,13 @@ struct OrderStatus
 };
 OrderStatus LastOrder(ObjectGuid bot);
 uint8 WantedRole(ObjectGuid bot);
+// Bot API (TBF-B1, host/TbLuaBots.cpp): the words a Bot handle reads instead of the whole `.tb state` record.
+// RoleText is RoleOf with "" for an unknown role; EngineStateText is the `.tb state` word (combat|non-combat|dead);
+// SpecText is the spec name `.tb state` shows; RoleForced is the `.tb role` override flag. Defined with the slice only.
+std::string RoleText(Player* bot, PlayerbotAI* ai);
+bool RoleForced(ObjectGuid bot);
+std::string SpecText(Player* bot);
+std::string EngineStateText(Player* bot, PlayerbotAI* ai);
 // H4 (slice 4): the member of the dead bot's party (or its commander) that offered it a resurrection that is still pending; null when there is none or the
 // bot is alive. Defined with the slice only.
 Player* ResurrectOffererOf(Player* bot);

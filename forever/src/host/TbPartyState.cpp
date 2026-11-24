@@ -953,6 +953,34 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     reply.End(end);
     return true;
 }
+
+// Bot API (TBF-B1): the words the provider copies into a Bot handle, the same ones `.tb state` writes.
+std::string RoleText(Player* bot, PlayerbotAI* ai)
+{
+    std::string const role = RoleOf(bot, ai);
+    return role == "none" ? std::string() : role;
+}
+
+bool RoleForced(ObjectGuid bot)
+{
+    return PlayerbotAIStorage::Instance().GetPlayerForcedRole(bot) != 0;
+}
+
+std::string SpecText(Player* bot)
+{
+    uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
+    if (!specId)
+        specId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
+    return sRandomItemMgr.GetSpecName(specId);
+}
+
+std::string EngineStateText(Player* bot, PlayerbotAI* ai)
+{
+    std::string state = !bot->IsAlive() ? "dead" : bot->IsInCombat() ? "combat" : "non-combat";
+    if (ai)
+        state = ai->GetState() == BotState::BOT_STATE_DEAD ? "dead" : ai->GetState() == BotState::BOT_STATE_COMBAT ? "combat" : "non-combat";
+    return state;
+}
 }
 }
 
