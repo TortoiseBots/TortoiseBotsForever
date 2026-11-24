@@ -1029,6 +1029,16 @@ Free (pool) bots take part in guilds under `TortoiseBots.World.Guilds` (default 
   `[W9] guild-whisper bot=<bot> from=<sender> cmd=<verb> target=<name> result=ok|fail:<code>`.
 * **Guild chat.** `/w <bot> speak /g <text>` makes the bot say the line in its guild chat, through the guild's real
   speak right (a rank without `GR_RIGHT_GCHATSPEAK` says nothing).
+* **Asking for an invite.** Under `TortoiseBots.World.GuildAcceptPlayers` (default 1, needs `Guilds = 1`) a guildless
+  player whispers a bot of a bot-run guild (its leader is a pool bot) one of `ginv`, `ginvite`, `guild inv`,
+  `can i join`, `can i join your guild`, `can i join the guild`, `invite me`, `invite me to your guild`,
+  `invite me to the guild`, `inv me to guild` (case, extra spaces and a trailing `?!.`/`please`/`pls` do not matter)
+  and gets the core's normal guild invite: from the whispered bot when its rank may invite, else the online officer
+  bot of the lowest rank sends it. The bot answers with one whisper (`Sent you an invite to <Guild>.`, `I asked
+  <Officer> to invite you to <Guild>.`, or a refusal: already in a guild, full, other faction, no officer online, not
+  in a guild, not a bot-run guild). One request per player per 20 s; repeats are answered silently and the line never
+  reaches the engine's chat commands. Log: `[W9] guild-request bot=<bot> from=<player> guild=<id>
+  inviter=<name|-> result=invited|<code>`.
 
 ## Diagnostics (#142)
 

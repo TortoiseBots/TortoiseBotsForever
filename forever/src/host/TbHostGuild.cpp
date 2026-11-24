@@ -1,7 +1,10 @@
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildPure.h"
+#include "host/pool/TbPoolRegistry.h"
 
+#include "AccountMgr.h"
+#include "CharacterCache.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "Guild.h"
@@ -20,6 +23,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "playerbot/policy/town/TownErrandPolicy.h"
+#include "playerbot/policy/world/PoolRegistryPolicy.h"
 
 namespace tbhost
 {
@@ -156,6 +160,21 @@ bool IsMemberOnline(uint64_t guildId, ObjectGuid const& memberGuid)
         return false;
     Guild::Member const* member = guild->GetMember(memberGuid);
     return member && member->IsOnline();
+}
+
+// The account test of host/TbHostThievery.cpp without its manager shortcut: the leader's ACCOUNT is the pool's, so an
+// owned alt leading a player's guild is not a pool character and its guild is not bot-run (TBF #30).
+bool IsPoolCharacter(ObjectGuid const& guid)
+{
+    if (guid.IsEmpty())
+        return false;
+    uint32_t const accountId = sCharacterCache->GetCharacterAccountIdByGuid(guid);
+    if (!accountId)
+        return false;
+    if (TortoiseBots::pool::AccountRegistered(accountId))
+        return true;
+    std::string accountName;
+    return AccountMgr::GetName(accountId, accountName) && TortoiseBots::world::IsPoolAccountName(accountName);
 }
 
 bool InviteByName(Player* inviter, std::string const& targetName, std::string* failReason)
