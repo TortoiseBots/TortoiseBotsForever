@@ -1,10 +1,10 @@
 // The resistance-gear swap rules (issue #20 round 1): ai/playerbot/policy/raid/ResistGearPolicy.h and
 // ResistHoldPolicy.h (putting the set back: a dead bot keeps its hold, a partial pass keeps only the pieces it could
-// not move, the retry is bounded, switching the key off releases).
+// not move, the retry slows down but never gives up, switching the key off releases).
 // Build: g++ -std=c++20 -I. forever/tools/test_resist_gear_policy.cpp -o /tmp/t && /tmp/t
 // (`policy-tests.sh` on the build VM compiles every forever/tools/test_*.cpp the same way.)
 // Every case fails against a plausible wrong rule: the slot list, the 5-point gain, the pin, the ring pairing, an
-// erased hold on a dead bot, an unbounded retry.
+// erased hold on a dead bot, a retry that stops after its fast budget.
 #include "ai/playerbot/policy/raid/ResistGearPolicy.h"
 #include "ai/playerbot/policy/raid/ResistHoldPolicy.h"
 
@@ -187,16 +187,55 @@ void PartialRestoreKeepsTheRest()
     assert(!ai::HoldHasPieces(0));
 }
 
-// The automatic retry is only for a living bot out of combat and stops after kMaxRestoreAttempts (the host logs once
-// and a later logout/login still tries).
-void RetryIsBoundedAndOnlyForALiveBotOutOfCombat()
+// The automatic retry waits for a living bot out of combat and never stops: the fast passes are seconds apart, then
+// the hold waits a minute between passes and keeps waiting for as long as the bot lives.
+void RetryNeverStopsWhileTheBotCanMove()
 {
-    assert(ai::ShouldRetryRestore(true, false, 0));
-    assert(!ai::ShouldRetryRestore(false, false, 0));
-    assert(!ai::ShouldRetryRestore(true, true, 0));
-    assert(ai::ShouldRetryRestore(true, false, ai::kMaxRestoreAttempts - 1));
-    assert(!ai::ShouldRetryRestore(true, false, ai::kMaxRestoreAttempts));
-    assert(!ai::ShouldRetryRestore(true, false, ai::kMaxRestoreAttempts + 1));
+    assert(!ai::ShouldRetryRestore(false, false));
+    assert(!ai::ShouldRetryRestore(false, true));
+    assert(!ai::ShouldRetryRestore(true, true));
+    assert(ai::ShouldRetryRestore(true, false));
+
+    for (std::uint32_t attempts = 0; attempts < ai::kMaxRestoreAttempts; ++attempts)
+    {
+        assert(ai::ShouldRetryRestore(true, false));
+        assert(ai::RetryDelaySeconds(attempts) == ai::kRetrySeconds);
+    }
+    for (std::uint32_t attempts : { ai::kMaxRestoreAttempts, ai::kMaxRestoreAttempts + 1u, 1000u })
+    {
+        assert(ai::ShouldRetryRestore(true, false));
+        assert(ai::RetryDelaySeconds(attempts) == ai::kBackoffRetrySeconds);
+    }
+}
+
+// The shape of the fix Codex asked for: a full bag outlasts every fast pass, the hold keeps waiting, and the bag
+// position that frees up later still gets the set back.
+void BackoffWaitsUntilTheBagFrees()
+{
+    std::uint32_t attempts = 0;
+    while (attempts < 40)
+    {
+        assert(ai::ShouldRetryRestore(true, false));
+        // The slot was empty when the set went on and no bag position is free: the piece stays in the hold.
+        assert(ai::PlanPieceBack(true, true, false, false, false) == ai::PieceBack::Hold);
+        assert(ai::HoldHasPieces(1));
+        ++attempts;
+    }
+    assert(ai::RetryDelaySeconds(attempts) == ai::kBackoffRetrySeconds);
+    // A bag position is free again: the next pass takes the resist piece off the slot.
+    assert(ai::ShouldRetryRestore(true, false));
+    assert(ai::PlanPieceBack(true, true, false, false, true) == ai::PieceBack::BagResist);
+}
+
+// Switching the feature off does not resolve a hold the bot cannot put back yet: a dead or fighting bot keeps every
+// piece recorded, and the first living pass out of combat takes them.
+void DisableWaitsForABotThatCanMove()
+{
+    assert(ai::ReleaseOnDisable(true, false, true));
+    assert(!ai::MayRestoreHold(false));
+    assert(!ai::ShouldRetryRestore(false, false));
+    assert(!ai::ShouldRetryRestore(true, true));
+    assert(ai::ShouldRetryRestore(true, false));
 }
 
 // Turning TortoiseBots.RaidResistGear.Enable off while a set is held releases it; a world that started at 0, a world
@@ -228,9 +267,11 @@ int main()
     NoSchoolNoPlan();
     RestoreLeavesADeadBotsHold();
     PartialRestoreKeepsTheRest();
-    RetryIsBoundedAndOnlyForALiveBotOutOfCombat();
+    RetryNeverStopsWhileTheBotCanMove();
+    BackoffWaitsUntilTheBagFrees();
+    DisableWaitsForABotThatCanMove();
     DisableReleasesTheHold();
     AStoredHoldIsRecoveredOnLogin();
-    std::cout << "PASS: test_resist_gear_policy (11 cases)" << std::endl;
+    std::cout << "PASS: test_resist_gear_policy (13 cases)" << std::endl;
     return 0;
 }

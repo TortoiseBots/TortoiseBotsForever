@@ -171,10 +171,12 @@ TortoiseBots.Orders.Tactical = 1
 #                     Nothing is bought, created, sold or destroyed: the swap is in place (Player::SwapItem). The armour slots
 #                     (head, shoulders, chest, legs, feet, hands) are the non-tank's only; weapons, trinkets, ranged, shirt and
 #                     tabard are never swapped. A bot that cannot put every piece back (dead, in combat, a full bag) keeps the
-#                     rest waiting and tries again a bounded number of times; the held set is stored in the characters database
-#                     (tortoise_bots_resist_hold), so a crash or a restart restores the normal set on the next login. Turning
-#                     this off while a set is held puts the set back and drops the hold. Off by default: with it at 0 no bot
-#                     ever swaps.
+#                     rest waiting and tries again: every 5 s at first, then once a minute for as long as the bot lives, so a bag
+#                     slot that frees up later still gets the set off. The held set is stored in the characters database
+#                     (tortoise_bots_resist_hold), so a crash or a restart restores the normal set on the next login, and the
+#                     swap itself is refused when that record cannot be written. Turning this off while a set is held puts it
+#                     back at once and keeps a hold it could not finish until the pieces are really back. Off by default: with
+#                     it at 0 no bot ever swaps.
 #        Default:     0
 #
 

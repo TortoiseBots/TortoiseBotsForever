@@ -6,30 +6,42 @@ that makes them reach the game:
   * the auto-equip gate consults the hold (a bot wearing resist gear is not "upgraded" back out of it);
   * a logout restores the bot's own pieces BEFORE the Player is deleted (BotMgr::Instance().OnPlayerLogout);
   * the host swap touches nothing but `Player::SwapItem`: no item is ever destroyed, sold, created or mailed;
-  * `Apply` records the hold it took, so `Holding` answers and the read-out has something to show;
-  * a dead bot keeps its hold, a partial restore keeps only the pieces it could not move, the world tick retries a
-    bounded number of times, a login/module start recovers the characters-database store and an Enable=0 release runs
-    (the rules themselves are pure: ai/playerbot/policy/raid/ResistHoldPolicy.h, cases in test_resist_gear_policy.cpp);
+  * `Apply` records the hold it took, so `Holding` answers and the read-out has something to show, and it refuses the
+    swap when that recovery record cannot be written first (no piece ever goes on with nothing recording it);
+  * a dead bot keeps its hold, a partial restore keeps only the pieces it could not move, the world tick never stops
+    retrying (fast passes, then one a minute), an Enable=0 release keeps a hold it could not resolve, a login/module
+    start recovers the characters-database store (the rules themselves are pure:
+    ai/playerbot/policy/raid/ResistHoldPolicy.h, cases in test_resist_gear_policy.cpp);
+  * the hold's own translation unit runs against a fake core (forever/tools/resist_gear_host_check.cpp): bag space
+    that frees up after the fast retries still restores the set, disabling while dead or in combat restores later, and
+    a store that refuses the record blocks the swap;
   * `.tb state` carries `resist=`/`rgear=` and `.tb gear ... show` carries `res=` (the shared read-out of #26);
   * the three config keys are in tortoisebots.conf.dist with issue #20's defaults, and the data table is current
     (forever/tools/gen_data_tables.py --check) with the entries the spec seeds.
 
 Run:
     python3 -m unittest forever/tools/test_resist_gear_wiring.py
-    RESIST_MUTATE=1 python3 forever/tools/test_resist_gear_wiring.py     # mutations: tank-armour, no-hold, destroy-on-restore,
-                                                                         # dead-hold-erased, unbounded-retry, disable-ignored
+    RESIST_MUTATE=1 python3 forever/tools/test_resist_gear_wiring.py     # the pins' mutations, and the host check built
+                                                                         # with a mutated host: tank-armour, no-hold,
+                                                                         # destroy-on-restore, dead-hold-erased,
+                                                                         # retry-unconditional, disable-ignored,
+                                                                         # persist-not-required, disable-drops-hold,
+                                                                         # retry-stops
 """
 import csv
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 POLICY = "ai/playerbot/policy/raid/ResistGearPolicy.h"
+HOLD_POLICY = "ai/playerbot/policy/raid/ResistHoldPolicy.h"
 HOST_H = "forever/src/host/TbResistGear.h"
 HOST_CPP = "forever/src/host/TbResistGear.cpp"
 W6 = "forever/src/compat/TbCompat_W6.h"
@@ -42,6 +54,11 @@ H3_H = "forever/src/host/TbH3.h"
 CONF = "forever/conf/tortoisebots.conf.dist"
 CSV = "forever/data/raid/boss-resist.csv"
 HOLD_SQL = "forever/sql/characters/2026_11_24_11_tb_resist_hold.sql"
+HOST_CHECK = "forever/tools/resist_gear_host_check.cpp"
+HOST_FAKES = "forever/tools/resist_gear_host_fakes"
+CHAR_STORE = "forever/src/compat/TbCompat_CharStore.h"
+RESIST_DATA = "forever/src/host/data/TbResistData.gen.h"
+TOOLS = pathlib.Path(__file__).resolve().parent
 
 
 def read(rel):
@@ -131,6 +148,42 @@ def check_hold_wiring(host_cpp_text, scripts_text):
         raise AssertionError("the resist-gear recovery runs after NoteLogin (the hold should go back first)")
 
 
+def function_body(code, signature):
+    """The text of one function, from its signature to the closing brace at column 0."""
+    start = code.index(signature)
+    end = code.index("\n}\n", start)
+    return code[start:end]
+
+
+def check_swap_needs_a_persisted_hold(host_cpp_text):
+    """No recovery record, no swap: a resist piece never goes on with nothing that could put it back."""
+    code = code_only(host_cpp_text)
+    body = function_body(code, "bool Apply(Player* bot, int school)")
+    guard = body.find("if (!PersistHold(")
+    if guard < 0:
+        raise AssertionError("Apply does not refuse the swap when the recovery record cannot be written")
+    swap = body.find("bot->SwapItem(")
+    if swap < 0 or guard > swap:
+        raise AssertionError("Apply swaps before the recovery record is written (a crash would leave a resist set on with no row)")
+    if "return false;" not in body[guard:swap]:
+        raise AssertionError("Apply does not return false when the recovery record cannot be written")
+    persist = function_body(code, "bool PersistHold(uint64 playerKey, Hold const& hold)")
+    if "ReadStoredHold(playerKey)" not in persist:
+        raise AssertionError("PersistHold does not read its rows back (a write that did not land would look saved)")
+    if "return false;" not in persist or "return true;" not in persist:
+        raise AssertionError("PersistHold must answer whether the rows really are in the store")
+
+
+def check_disable_keeps_an_unresolved_hold(host_cpp_text):
+    """Switching the key off must not drop a hold the bot could not put back: only Restore clears a hold."""
+    code = code_only(host_cpp_text)
+    body = function_body(code, "void ReleaseAll(char const* why)")
+    if "ai::ShouldRetryRestore(" not in body:
+        raise AssertionError("ReleaseAll does not ask whether the bot can take its pieces back now")
+    if "holds.erase" in body:
+        raise AssertionError("ReleaseAll erases a hold it could not restore (a dead or fighting bot would keep the resist set for good)")
+
+
 class ResistGearWiring(unittest.TestCase):
     def test_auto_equip_gate_consults_the_hold(self):
         check_hold_gate(read(W6))
@@ -146,6 +199,12 @@ class ResistGearWiring(unittest.TestCase):
 
     def test_hold_retry_recovery_and_disable_are_wired(self):
         check_hold_wiring(read(HOST_CPP), read(SCRIPTS))
+
+    def test_swap_needs_a_persisted_hold(self):
+        check_swap_needs_a_persisted_hold(read(HOST_CPP))
+
+    def test_disable_keeps_an_unresolved_hold(self):
+        check_disable_keeps_an_unresolved_hold(read(HOST_CPP))
 
     def test_hold_store_migration_matches_the_host_create(self):
         sql = read(HOLD_SQL)
@@ -231,6 +290,43 @@ class ResistGearWiring(unittest.TestCase):
             self.assertRegex(generated, r"\{ %du, \"[^\"]+\", %d, \d+u, " % (entry, schools[school]))
 
 
+def build_host_check(tmp, host_cpp_text=None):
+    """Compiles the hold's own translation unit against the fake core, then runs it; returns the run's result.
+
+    The copies are what a build tree looks like: the host file under forever/src/host, the real guarded store helper,
+    the generated data table and the policy headers, with the fakes first on the include path.
+    """
+    gxx = shutil.which("g++")
+    if not gxx:
+        return None
+    tmp = pathlib.Path(tmp)
+    for rel in (HOST_H, CHAR_STORE, RESIST_DATA):
+        (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, tmp / rel)
+    (tmp / HOST_CPP).write_text(host_cpp_text if host_cpp_text is not None else read(HOST_CPP))
+    fakes = tmp / HOST_FAKES
+    if fakes.exists():
+        shutil.rmtree(fakes)
+    shutil.copytree(TOOLS / "resist_gear_host_fakes", fakes)
+    exe = tmp / "resist_gear_host_check"
+    subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(fakes), "-I", str(tmp / "forever/src"),
+                    "-I", str(ROOT), str(ROOT / HOST_CHECK), str(tmp / HOST_CPP), "-o", str(exe)],
+                   check=True, capture_output=True, text=True)
+    return subprocess.run([str(exe)], capture_output=True, text=True)
+
+
+class HostBehaviour(unittest.TestCase):
+    """The hold's own translation unit against a fake core: the three paths where a bot could be left in resist gear."""
+
+    def test_the_hold_check_passes(self):
+        if not shutil.which("g++"):
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="resist-hold-") as tmp:
+            out = build_host_check(tmp)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("RESULT: PASS", out.stdout)
+
+
 def mutations():
     policy = read(POLICY)
     host = read(HOST_CPP)
@@ -273,14 +369,14 @@ def mutations():
     else:
         print("ERROR: dead-hold-erased mutation survived", file=sys.stderr)
 
-    mutated = re.sub(r"ai::ShouldRetryRestore\([^)]*\)", "true", host, count=1)
+    mutated = re.sub(r"ai::ShouldRetryRestore\([^)]*\)", "true", host)
     try:
         check_hold_wiring(mutated, read(SCRIPTS))
     except AssertionError:
-        print("MUTATION CAUGHT: unbounded-retry")
+        print("MUTATION CAUGHT: retry-unconditional")
         caught += 1
     else:
-        print("ERROR: unbounded-retry mutation survived", file=sys.stderr)
+        print("ERROR: retry-unconditional mutation survived", file=sys.stderr)
 
     mutated = re.sub(r"if \(ai::ReleaseOnDisable\([^)]*\)\)", "if (false)", host, count=1)
     try:
@@ -291,7 +387,40 @@ def mutations():
     else:
         print("ERROR: disable-ignored mutation survived", file=sys.stderr)
 
-    return 0 if caught == 6 else 1
+    for name, (old, new) in (
+            ("persist-not-required",
+             ("if (!PersistHold(key, Hold{ school, planned }))", "if (false)")),
+            ("disable-drops-hold",
+             ("""        it = holds.find(guid);
+        if (it == holds.end())
+            continue;
+        LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {}: the feature is off;""",
+              """        it = holds.find(guid);
+        if (it != holds.end())
+            holds.erase(it);
+        if (true)
+            continue;
+        LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {}: the feature is off;""")),
+            ("retry-stops",
+             ("""        if (!ai::ShouldRetryRestore(bot->IsAlive(), bot->IsInCombat()))
+        {
+            // Dead or fighting""",
+              """        if (!ai::ShouldRetryRestore(bot->IsAlive(), bot->IsInCombat()) || it->second.attempts >= ai::kMaxRestoreAttempts)
+        {
+            // Dead or fighting""")),
+    ):
+        if old not in host:
+            print("ERROR: %s mutation no longer applies" % name, file=sys.stderr)
+            continue
+        with tempfile.TemporaryDirectory(prefix="resist-mutate-") as tmp:
+            out = build_host_check(tmp, host.replace(old, new, 1))
+        if out is not None and out.returncode != 0:
+            print("MUTATION CAUGHT: %s" % name)
+            caught += 1
+        else:
+            print("ERROR: %s mutation survived" % name, file=sys.stderr)
+
+    return 0 if caught == 9 else 1
 
 
 if __name__ == "__main__":

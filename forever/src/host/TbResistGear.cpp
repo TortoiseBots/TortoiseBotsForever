@@ -82,9 +82,9 @@ struct Hold
 {
     int school = 0;
     std::vector<HeldPiece> pieces;
-    uint32 attempts = 0;      // restore passes that left pieces behind (the tick's retry is bounded)
+    uint32 attempts = 0;      // restore passes that left pieces behind (the first are fast, then one a minute)
     uint64 nextRetryMs = 0;   // the world clock when the tick may try again
-    bool gaveUpLogged = false;
+    bool backoffLogged = false;
 };
 
 std::map<ObjectGuid, Hold> holds;
@@ -269,42 +269,6 @@ bool EnsureStore()
     return storeAvailable;
 }
 
-// One row per held piece: what `Apply` put on, so a crash or a restart can put the same pieces back.
-void PersistHold(uint64 playerKey, Hold const& hold)
-{
-    if (hold.pieces.empty() || !EnsureStore())
-        return;
-    std::vector<std::string> statements;
-    statements.push_back("DELETE FROM `" + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey));
-    std::string insert = "INSERT INTO `" + std::string(kHoldTable) + "` (`guid`, `slot`, `school`, `own_guid`, `resist_guid`) VALUES ";
-    bool first = true;
-    for (HeldPiece const& piece : hold.pieces)
-    {
-        insert += first ? "(" : ",(";
-        insert += std::to_string(playerKey) + "," + std::to_string(piece.slot) + "," + std::to_string(hold.school) + ","
-            + std::to_string(piece.own.IsEmpty() ? 0 : piece.own.GetCounter()) + "," + std::to_string(piece.resist.GetCounter()) + ")";
-        first = false;
-    }
-    statements.push_back(insert);
-    CharacterTransactGuardedCompat(statements);
-}
-
-// Forgets the given slots (the pieces that went back or that the slot no longer holds); no slots means the whole hold.
-void ForgetPieces(uint64 playerKey, std::vector<uint8> const& slots)
-{
-    if (!playerKey || !EnsureStore())
-        return;
-    std::string sql = "DELETE FROM `" + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey);
-    if (!slots.empty())
-    {
-        sql += " AND `slot` IN (";
-        for (size_t i = 0; i < slots.size(); ++i)
-            sql += (i ? "," : "") + std::to_string(slots[i]);
-        sql += ")";
-    }
-    CharacterExecuteGuardedCompat(sql);
-}
-
 // The stored pieces of one character (empty when the store has none or cannot answer).
 Hold ReadStoredHold(uint64 playerKey)
 {
@@ -327,6 +291,57 @@ Hold ReadStoredHold(uint64 playerKey)
         hold.pieces.push_back(HeldPiece{ slot, own ? ItemGuid(own) : ObjectGuid(), ItemGuid(resist) });
     } while (result->NextRow());
     return hold;
+}
+
+// One row per held piece: what `Apply` put on, so a crash or a restart can put the same pieces back. False when the
+// row is not in the database afterwards (no store, or a write that did not land): the caller must not swap then,
+// because a resist piece on a bot with no record of it is a piece nothing puts back.
+bool PersistHold(uint64 playerKey, Hold const& hold)
+{
+    if (hold.pieces.empty() || !EnsureStore())
+        return false;
+    std::vector<std::string> statements;
+    statements.push_back("DELETE FROM `" + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey));
+    std::string insert = "INSERT INTO `" + std::string(kHoldTable) + "` (`guid`, `slot`, `school`, `own_guid`, `resist_guid`) VALUES ";
+    bool first = true;
+    for (HeldPiece const& piece : hold.pieces)
+    {
+        insert += first ? "(" : ",(";
+        insert += std::to_string(playerKey) + "," + std::to_string(piece.slot) + "," + std::to_string(hold.school) + ","
+            + std::to_string(piece.own.IsEmpty() ? 0 : piece.own.GetCounter()) + "," + std::to_string(piece.resist.GetCounter()) + ")";
+        first = false;
+    }
+    statements.push_back(insert);
+    CharacterTransactGuardedCompat(statements);
+
+    // A one-way transaction cannot answer, so the rows are read back (the commander binding store does the same): the
+    // swap happens only after the database really holds every piece it is about to put on.
+    Hold const stored = ReadStoredHold(playerKey);
+    if (stored.pieces.size() != hold.pieces.size())
+        return false;
+    for (HeldPiece const& piece : hold.pieces)
+        if (std::none_of(stored.pieces.begin(), stored.pieces.end(), [&](HeldPiece const& row)
+            {
+                return row.slot == piece.slot && row.resist == piece.resist;
+            }))
+            return false;
+    return true;
+}
+
+// Forgets the given slots (the pieces that went back or that the slot no longer holds); no slots means the whole hold.
+void ForgetPieces(uint64 playerKey, std::vector<uint8> const& slots)
+{
+    if (!playerKey || !EnsureStore())
+        return;
+    std::string sql = "DELETE FROM `" + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey);
+    if (!slots.empty())
+    {
+        sql += " AND `slot` IN (";
+        for (size_t i = 0; i < slots.size(); ++i)
+            sql += (i ? "," : "") + std::to_string(slots[i]);
+        sql += ")";
+    }
+    CharacterExecuteGuardedCompat(sql);
 }
 
 // Every row at startup (one query, O(rows)): the bot may already be in the world when the module starts, and a login
@@ -398,9 +413,10 @@ void RecoverStoredForOnline()
     }
 }
 
-// TortoiseBots.RaidResistGear.Enable went to 0 while a set is held: put it back now when the bot is alive and out of
-// combat, and drop the hold whatever happened (the feature is off: `Holding` must answer no at once; a piece that
-// could not move stays recorded in the store for the next login).
+// TortoiseBots.RaidResistGear.Enable went to 0 while a set is held: put it back now for every bot that can take it
+// (alive, out of combat) and keep the hold for every piece that did not move. Only a pass that really brings the last
+// piece back clears a hold (Restore does), so switching the key off never strands a resist piece: the world tick keeps
+// trying with the backoff, and the store restores the set at the next login.
 void ReleaseAll(char const* why)
 {
     std::vector<ObjectGuid> keys;
@@ -412,16 +428,13 @@ void ReleaseAll(char const* why)
         auto it = holds.find(guid);
         if (it == holds.end())
             continue;
-        uint32 const pieces = uint32(it->second.pieces.size());
         Player* bot = ConnectedPlayer(guid);
-        if (bot)
+        if (bot && ai::ShouldRetryRestore(bot->IsAlive(), bot->IsInCombat()))
             Restore(bot, why);
         it = holds.find(guid);
-        if (it != holds.end())
-        {
-            holds.erase(it);
-            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {}: the feature is off; {} piece(s) stay on and the store restores them at the next login", bot ? bot->GetName() : "?", pieces);
-        }
+        if (it == holds.end())
+            continue;
+        LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {}: the feature is off; {} piece(s) stay on and are put back as soon as the bot can wear them again", bot ? bot->GetName() : "?", uint32(it->second.pieces.size()));
     }
 }
 } // namespace
@@ -623,10 +636,15 @@ bool Apply(Player* bot, int school)
     if (planned.empty())
         return false;
 
-    // Record the intended set BEFORE any swap: a crash halfway leaves rows the next login reconciles (a slot that did
-    // not get its piece is stale and forgotten), never a resist piece on with no record of it.
+    // Record the intended set BEFORE any swap, and only swap once the record is really in the database: a crash halfway
+    // then leaves rows the next login reconciles (a slot that did not get its piece is stale and forgotten), and a bot
+    // never wears a resist piece the store has no row for. No recovery record, no swap.
     uint64 const key = bot->GetGUID().GetCounter();
-    PersistHold(key, Hold{ school, planned });
+    if (!PersistHold(key, Hold{ school, planned }))
+    {
+        LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {}: the {} set's recovery record could not be written, so no piece was swapped", bot->GetName(), SchoolWord(school));
+        return false;
+    }
 
     std::vector<HeldPiece> pieces;
     std::vector<uint8> failed;
@@ -763,17 +781,17 @@ bool Restore(Player* bot, char const* why)
         if (!moved.empty())
             ForgetPieces(key, moved);
         ++it->second.attempts;
-        it->second.nextRetryMs = clockMs + uint64(ai::kRetrySeconds) * 1000;
+        it->second.nextRetryMs = clockMs + uint64(ai::RetryDelaySeconds(it->second.attempts)) * 1000;
         if (reason == "logout")
         {
             LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {} put back {}/{} piece(s) ({}); the rest stays in the store for the next login", bot->GetName(), restored, pieces, reason);
             holds.erase(it);
             return restored > 0;
         }
-        if (it->second.attempts >= ai::kMaxRestoreAttempts && !it->second.gaveUpLogged)
+        if (it->second.attempts == ai::kMaxRestoreAttempts && !it->second.backoffLogged)
         {
-            it->second.gaveUpLogged = true;
-            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {} put back {}/{} piece(s) ({}); stopping the automatic retry after {} pass(es), the rest stays on", bot->GetName(), restored, pieces, reason, it->second.attempts);
+            it->second.backoffLogged = true;
+            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {} put back {}/{} piece(s) ({}); the fast retries are spent, so the rest is retried every {} s until it can move", bot->GetName(), restored, pieces, reason, ai::kBackoffRetrySeconds);
         }
         else
             LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {} put back {}/{} piece(s) ({}); the rest stays held", bot->GetName(), restored, pieces, reason);
@@ -821,8 +839,9 @@ void RecoverLogin(Player* bot)
     RecoverHold(bot, std::move(hold), "login");
 }
 
-// The world tick: a stored hold whose bot has come online since the module start, and the bounded retry of an
-// unfinished restore (one sweep a second, a retry every kRetrySeconds).
+// The world tick: a stored hold whose bot has come online since the module start, and the retry of an unfinished
+// restore (one sweep a second; the first passes kRetrySeconds apart, then kBackoffRetrySeconds apart, never stopping
+// while the bot lives out of combat).
 void Update(uint32 diff)
 {
     clockMs += diff;
@@ -851,14 +870,10 @@ void Update(uint32 diff)
             it->second.nextRetryMs = clockMs + uint64(ai::kRetrySeconds) * 1000;
             continue;
         }
-        if (!ai::ShouldRetryRestore(bot->IsAlive(), bot->IsInCombat(), it->second.attempts))
+        if (!ai::ShouldRetryRestore(bot->IsAlive(), bot->IsInCombat()))
         {
-            if (it->second.attempts >= ai::kMaxRestoreAttempts && !it->second.gaveUpLogged)
-            {
-                it->second.gaveUpLogged = true;
-                LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {}: stopped retrying after {} pass(es); {} piece(s) stay on (a login or the store restores them)", bot->GetName(), it->second.attempts, uint32(it->second.pieces.size()));
-            }
-            it->second.nextRetryMs = clockMs + uint64(ai::kRetrySeconds) * 1000;
+            // Dead or fighting: the hold waits for a living pass out of combat (and never stops waiting).
+            it->second.nextRetryMs = clockMs + uint64(ai::RetryDelaySeconds(it->second.attempts)) * 1000;
             continue;
         }
         Restore(bot, "retry");

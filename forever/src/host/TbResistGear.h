@@ -22,7 +22,8 @@ namespace TortoiseBots
 namespace resistgear
 {
 // TortoiseBots.RaidResistGear.Enable (default 0), .Range (60), .ReleaseSeconds (15): OnConfigLoad (TbScripts.cpp).
-// Turning Enable off while a set is held puts the set back (alive, out of combat) and drops the hold at once.
+// Turning Enable off while a set is held puts the set back for every bot that can take it (alive, out of combat) and
+// keeps a hold it could not resolve: only the pass that brings the last piece back clears a hold.
 void LoadConfig();
 bool Enabled();
 uint32 Range();            // yd: how near a listed boss the swap is armed (SPEC-20 round 2 uses it)
@@ -36,7 +37,8 @@ void LoadAtStartup();
 void RecoverLogin(Player* bot);
 
 // The world tick (OnBeforeMapsUpdate): recovers a stored hold once its bot is online, and retries an unfinished restore
-// no more often than ai::kRetrySeconds while the bot lives out of combat, at most ai::kMaxRestoreAttempts times.
+// while the bot lives out of combat: ai::kRetrySeconds between the first passes, then ai::kBackoffRetrySeconds apart,
+// for as long as the hold has pieces (a full bag or a dead boss phase delays the set, never abandons it).
 void Update(uint32 diff);
 
 // Builds entry -> school from the generated table and checks every row: the evidence spell's school (the spell mirror
@@ -53,7 +55,9 @@ char const* SchoolWord(int school);
 
 // Puts the school's resistance pieces on (one per allowed slot, see ai::PlanSwaps). Refuses (false) when the feature is
 // off, the bot is not a grouped host bot on a raid map, is dead or in combat, is already holding, or the school is
-// unknown. Returns true when at least one piece went on.
+// unknown, and also when the recovery record cannot be written first (the store is missing or the write did not land):
+// nothing is swapped then, so no piece is ever on without a row that puts it back. Returns true when at least one piece
+// went on.
 bool Apply(Player* bot, int school);
 
 // Puts back every piece that can move now and keeps the rest in the hold (a dead bot keeps all of it; a piece whose
