@@ -18,6 +18,7 @@
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbOrdersApi.h"
+#include "host/TbLuaBotsOrdersPure.h"
 #include "host/TbOrderQueuePure.h"
 #include "host/TbOrderRingPure.h"
 #include "host/TbOrderOutcomePure.h"
@@ -162,6 +163,16 @@ OrderOutcomeRing& Outcomes()
 {
     static OrderOutcomeRing ring;
     return ring;
+}
+
+// One order's result word, to its own ticket (the outcome ring, by its sequence) and to the bot's transition ring (the one `.tb order events`
+// drains). The ticket word is published whatever the bot's newest order is: a later order keeps the newer record slot, never this sequence's
+// outcome. A bot whose record is gone (a logout) still gets its ticket word.
+void PushOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, std::string const& result)
+{
+    Outcomes().Push(seq, result);
+    if (auto rec = Recs().find(bot); rec != Recs().end())
+        rec->second.ring.Push(seq, verb, result);
 }
 
 constexpr uint8 RoleTank = 1, RoleHealer = 2, RoleDps = 4;      // ChatHelper.h BOT_ROLE_*
@@ -998,13 +1009,13 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         std::string pendingResult;
         if (tactics::PollPendingInterrupt(bot, ai, pendingSeq, pendingResult))
         {
+            // The ticket is the sequence's, not the bot's newest order: a later order of this bot must not hide a landing interrupt (the engine
+            // would call the sequence `lost` after 30 s, and the interrupt is ended by its own terminal word below).
+            if (luabots::PublishesInterruptTerminal(pendingResult))
+                PushOrderOutcome(guid, pendingSeq, "interrupt", pendingResult);
             auto pendingRec = Recs().find(guid);
             if (pendingRec != Recs().end() && pendingRec->second.seq == pendingSeq)
-            {
                 pendingRec->second.result = pendingResult;
-                pendingRec->second.ring.Push(pendingSeq, "interrupt", pendingResult);
-                Outcomes().Push(pendingSeq, pendingResult);
-            }
             if (pendingResult != "ok" && pendingResult.compare(0, 7, "pending") != 0)
                 sLog.outString("TortoiseBots order: %s seq %u (interrupt) -> %s", bot->GetName().c_str(), pendingSeq, pendingResult.c_str());
         }
@@ -1035,23 +1046,36 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     {
         Order order = std::move(rec->second.queue.front());
         rec->second.queue.pop_front();
-        if (order.verb != "interrupt")
-            tactics::CancelPendingInterrupt(bot);
+        bool const expired = now - order.queuedAt > OrderMaxAgeMs;
+        // The pending interrupt this order drops (0 = none), by its own sequence: a newer interrupt that runs supersedes it, any other order
+        // cancels it. Its ticket must end with that word; a sequence left `pending:interrupt` is called `lost` by the engine after 30 s, even
+        // when it landed. An expired order runs nothing, so an expired interrupt replaces nothing and the pending attempt keeps its own poll.
+        uint32 const droppedInterrupt = order.verb == "interrupt"
+            ? (expired ? 0 : tactics::PendingInterruptSeq(bot))
+            : tactics::CancelPendingInterrupt(bot);
         if (order.verb != "gather" && order.verb != "craft")
             tbhost::prof::CancelOrderErrand(bot);
         if (order.verb != "ride")
             tbhost::ride::CancelOrderErrand(bot);
-        std::string result = now - order.queuedAt > OrderMaxAgeMs ? "fail:expired" : Run(bot, ai, order);
+        std::string result = expired ? "fail:expired" : Run(bot, ai, order);
         if (result == "ok" || result.compare(0, 7, "pending") == 0)
             NoteRanOrderPassive(rec->second, order);
         // TBF-B1 review finding 2: this order's own outcome is kept for the provider whatever the record's newest word is (a newer
         // order may have taken `seq` over, and its ok/fail used to be the only one the API ever saw).
         rec->second.ring.Push(order.seq, order.verb, result);
         Outcomes().Push(order.seq, result);
+        // TBF-B2 review finding: the dropped interrupt's ticket, by its own sequence, one terminal word (superseded or cancelled).
+        std::vector<luabots::OutcomePush> interruptDrops;
+        luabots::InterruptDropPushes(order.verb, droppedInterrupt, interruptDrops);
+        for (luabots::OutcomePush const& drop : interruptDrops)
+            PushOrderOutcome(guid, drop.seq, "interrupt", drop.word);
         if (rec->second.seq == order.seq)       // a later order of the same bot keeps the later one's name and seq
             rec->second.result = result;
         if (result != "ok" && result.compare(0, 7, "pending") != 0)
             sLog.outString("TortoiseBots order: %s seq %u (%s) -> %s", bot->GetName().c_str(), order.seq, order.verb.c_str(), result.c_str());
+        if (droppedInterrupt)
+            sLog.outString("TortoiseBots order: %s seq %u (interrupt) -> %s", bot->GetName().c_str(), droppedInterrupt,
+                luabots::DroppedInterruptResult(order.verb == "interrupt").c_str());
     }
 }
 
@@ -1372,6 +1396,17 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     Player* commander = CommanderOf(bot);
     order.owner = (commander && !spec.fromRun) ? commander->GetGUID() : bot->GetGUID();
     return Enqueue(bot, std::move(order), code, detail, seq);
+}
+
+// The ground watch of `.tb order` (TbOrdersApi.h): the one place the console and the script provider agree on when a queued order drops it.
+void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit)
+{
+    if (!bot)
+        return;
+    bool const ownPull = verb == "pull" && onyxia::GroundBoss(bot->GetGUID()) == unit &&
+        onyxia::GroundOwner(bot->GetGUID()) == bot->GetGUID();
+    if (!ownPull)
+        onyxia::ForgetGround(bot->GetGUID());
 }
 
 uint8 BotNaturalRoles(Player* bot)
@@ -1849,16 +1884,14 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (missing)
             continue;
 
-        bool const ownPull = verb == "pull" && onyxia::GroundBoss(bot->GetGUID()) == order.unit &&
-            onyxia::GroundOwner(bot->GetGUID()) == bot->GetGUID();
+        ObjectGuid const queuedUnit = order.unit;
         uint32 seq = 0;
         if (!Enqueue(bot, std::move(order), code, detail, seq))
         {
             refuse(code, detail);
             continue;
         }
-        if (!ownPull)
-            onyxia::ForgetGround(bot->GetGUID());
+        AfterOrderQueued(bot, verb, queuedUnit);
         ++queued;
         outcomes.push_back({ bot, std::string() });
         Rec rec("order");
@@ -2221,6 +2254,8 @@ namespace TortoiseBots
 {
 namespace h3
 {
+void AfterOrderQueued(Player*, std::string const&, ObjectGuid) {}
+
 bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
     Words const args = Split(tail);

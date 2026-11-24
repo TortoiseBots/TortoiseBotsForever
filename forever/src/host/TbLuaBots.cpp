@@ -24,6 +24,7 @@
 #include "host/TbTactics.h"
 #include "host/cmd/TbPlace.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunFactsPure.h"
 
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "compat/botpch_forever.h"
@@ -425,6 +426,7 @@ void submitQueue(fl::OrderRequest const& order, luabots::OrderPlan const& plan, 
     uint32 seq = 0;
     if (!h3::QueueOrder(bot, spec, code, detail, seq))
         return refuseVerdict(verdict, code, detail);
+    h3::AfterOrderQueued(bot, spec.verb, spec.unit);   // the console's own post-queue rule (an Onyxia ground watch, a pull's)
     queuedVerdict(verdict, seq);
 }
 
@@ -514,7 +516,9 @@ void submitPlace(fl::OrderRequest const& order, luabots::OrderPlan const& plan, 
     syncVerdict(verdict);
 }
 
-// `run::FindPlan` + `run::StartRun`: the bot is the run's leader, as `.tb run start` makes it.
+// `run::FindPlan` + `run::StartRun`: the bot is the run's leader, as `.tb run start` makes it. The step is resolved through the console's own
+// `facts::ResolvePlacedStart`, so a start on an event's hold moves back to the step that sends the ritual (a raw index would start the run on
+// the hold and wait for a ritual nobody sends).
 void submitRunStart(fl::OrderRequest const& order, luabots::OrderPlan const& plan, fl::OrderVerdict& verdict)
 {
     Player* bot = botOf(order.bot.guid);
@@ -522,11 +526,15 @@ void submitRunStart(fl::OrderRequest const& order, luabots::OrderPlan const& pla
         return refuseVerdict(verdict, "not-a-bot", "no bot of the world has that guid now");
     ai::DungeonPlanTable& table = ai::GetDungeonPlans();
     if (!table.Sealed())
-        return refuseVerdict(verdict, "no-plan", "the dungeon plans are not loaded (the plan loader has not run, or the module is off)");
+        return refuseVerdict(verdict, "not-loaded", "the dungeon plans are not loaded (the plan loader has not run, or the module is off)");
     ai::DungeonPlan const* planTarget = run::FindPlan(table, order.arg);
     if (!planTarget)
         return refuseVerdict(verdict, "no-plan", order.arg + " is not a loaded dungeon plan (.tb plan list)");
-    run::StartOutcome const started = run::StartRun(bot, planTarget, GameTime::GetGameTimeMS(), plan.hasFromStep ? plan.fromStep : 0);
+    std::size_t fromStep = 0;
+    if (plan.hasFromStep && !run::facts::ResolveScriptStart(*planTarget, plan.fromStep, fromStep))
+        return refuseVerdict(verdict, "no-step", std::to_string(plan.fromStep) + " is not a step of " + planTarget->name +
+            " (.tb plan " + planTarget->name + " check)");
+    run::StartOutcome const started = run::StartRun(bot, planTarget, GameTime::GetGameTimeMS(), fromStep);
     if (!started.code.empty())
         return refuseVerdict(verdict, started.code, started.detail);
     syncVerdict(verdict);
@@ -539,22 +547,22 @@ void submitRunStop(fl::OrderRequest const& order, fl::OrderVerdict& verdict)
         return refuseVerdict(verdict, "not-a-bot", "no bot of the world has that guid now");
     run::RunRec* rec = run::Find(bot->GetGUID());
     if (!rec)
-        return refuseVerdict(verdict, "not-running", bot->GetName() + std::string(" has no run (.tb run start; .tb run status all)"));
-    run::StopOutcome const stopped = run::StopRun(*rec, GameTime::GetGameTimeMS(), order.arg);
+        return refuseVerdict(verdict, "no-run", bot->GetName() + std::string(" has no run (.tb run start; .tb run status all)"));
+    run::StopOutcome const stopped = run::StopRun(*rec, GameTime::GetGameTimeMS(), luabots::ScriptStopReason(order.arg));
     if (!stopped.code.empty())
         return refuseVerdict(verdict, stopped.code, stopped.detail);
     syncVerdict(verdict);
 }
 
-void submitRunState(fl::OrderRequest const& order, fl::OrderVerdict& verdict, bool pause)
+void submitRunState(fl::OrderRequest const& order, fl::OrderVerdict& verdict, luabots::RunStateOp op)
 {
     Player* bot = botOf(order.bot.guid);
     if (!bot)
         return refuseVerdict(verdict, "not-a-bot", "no bot of the world has that guid now");
     run::RunRec* rec = run::Find(bot->GetGUID());
     if (!rec)
-        return refuseVerdict(verdict, "not-running", bot->GetName() + std::string(" has no run (.tb run start; .tb run status all)"));
-    run::StateOutcome const state = pause ? run::PauseRun(*rec, GameTime::GetGameTimeMS()) : run::ResumeRun(*rec, GameTime::GetGameTimeMS());
+        return refuseVerdict(verdict, "no-run", bot->GetName() + std::string(" has no run (.tb run start; .tb run status all)"));
+    run::StateOutcome const state = luabots::ApplyRunState(op, *rec, GameTime::GetGameTimeMS(), run::PauseRun, run::ResumeRun);
     if (!state.code.empty())
         return refuseVerdict(verdict, state.code, state.detail);
     syncVerdict(verdict);
@@ -588,9 +596,13 @@ void submitOne(fl::OrderRequest const& order, fl::OrderVerdict& verdict)
     case luabots::OrderRoute::RunStop:
         return submitRunStop(order, verdict);
     case luabots::OrderRoute::RunPause:
-        return submitRunState(order, verdict, true);
     case luabots::OrderRoute::RunResume:
-        return submitRunState(order, verdict, false);
+    {
+        luabots::RunStateOp op = luabots::RunStateOp::Pause;
+        if (!luabots::RunStateOpFor(plan.route, op))
+            return refuseVerdict(verdict, "unknown-verb", order.verb);
+        return submitRunState(order, verdict, op);
+    }
     case luabots::OrderRoute::Unknown:
         break;
     }

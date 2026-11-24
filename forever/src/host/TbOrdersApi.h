@@ -44,6 +44,11 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
 // Preflight, then queue (the bot's engine runs it at its next tick). `seq` is the order's number for `h3::LastOrder`.
 bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::string& detail, uint32& seq);
 
+// What `.tb order` does right after it queues a verb (HandleOrder's own rule, TBF-B2): the Onyxia ground watch survives only the bot's own pull
+// at its ground boss; any other queued order drops it (`onyxia::ForgetGround`), so a later pull is not still watched as the old one. A caller that
+// queues the `.tb order` verbs without a command line (the ForeverLua provider) calls this at the same point the console does. World thread only.
+void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit);
+
 // TBF-B2 (SPEC-forever-lua-bot-api.md section 7, item 4): the newest result word of an order by its sequence number, from the bounded
 // per-order outcome ring TbOrders.cpp writes at every site that sets an order's result (`queued`, `ok`, `fail:<code>`,
 // `pending:interrupt`, `fail:cancelled`). False when the ring holds no entry for it (0 = a synchronous verb has no sequence; a seq

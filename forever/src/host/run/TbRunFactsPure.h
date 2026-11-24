@@ -479,6 +479,14 @@ inline DungeonRun::FromResult ResolvePlacedStart(ai::DungeonPlan const& plan, Du
     return DungeonRun::ResolveStartStep(plan, from, value, step);
 }
 
+// A script's `startrun(plan, fromStep)`: the same resolution the console's `.tb run start ... from step N` makes, with `N` the plan index the
+// script holds (the number `.tb run status` shows as `step=`, counted from 0). A start on a hold, or on the moves into one, moves back to the
+// ritual/open/use_item/gossip step that begins the event: starting on the hold would wait for a ritual nobody sends.
+inline bool ResolveScriptStart(ai::DungeonPlan const& plan, std::uint32_t fromStep, std::size_t& step)
+{
+    return ResolvePlacedStart(plan, DungeonRun::StartFrom::Step, std::to_string(fromStep), step) == DungeonRun::FromResult::Ok;
+}
+
 // A hostile near the step's point on a move step: what is read about it before it is a hop unit.
 struct HopObs
 {

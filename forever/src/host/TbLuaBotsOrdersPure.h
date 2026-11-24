@@ -304,5 +304,76 @@ inline std::string OutcomeText(bool known, std::string const& result)
         return result;
     return std::string();
 }
+
+// ---- `.tb run pause|resume`: the route names the operation, and the operation names the policy call ----
+// The provider used to write the pause/resume choice as a boolean at its call site: swapping the two branches there turned `.tb run pause` into a
+// resume, and no source test of the labels could see it. The decision lives here instead, and ApplyRunState takes the two policy calls, so the
+// provider has no branch of its own to swap.
+enum class RunStateOp : uint8_t
+{
+    Pause = 0,
+    Resume = 1
+};
+
+// False for every route that is not a state verb (the caller refuses it rather than guessing an operation).
+inline bool RunStateOpFor(OrderRoute route, RunStateOp& op)
+{
+    if (route == OrderRoute::RunPause)
+    {
+        op = RunStateOp::Pause;
+        return true;
+    }
+    if (route == OrderRoute::RunResume)
+    {
+        op = RunStateOp::Resume;
+        return true;
+    }
+    return false;
+}
+
+// The one state call of an operation. The policy calls are passed in, so the mapping op -> call is what the tests drive (a fake that counts its
+// two calls) and what the provider uses (run::PauseRun, run::ResumeRun).
+template <class Rec, class PauseFn, class ResumeFn>
+auto ApplyRunState(RunStateOp op, Rec& rec, uint32_t nowMs, PauseFn pauseFn, ResumeFn resumeFn) -> decltype(pauseFn(rec, nowMs))
+{
+    return op == RunStateOp::Pause ? pauseFn(rec, nowMs) : resumeFn(rec, nowMs);
+}
+
+// `.tb run stop` writes its own note when the command gives no reason (`by .tb run stop`); a script's stop names the script, never an empty note
+// (the run's report reads it back, and a stop with no reason reads as if nobody stopped the run).
+inline std::string ScriptStopReason(std::string const& reason)
+{
+    return reason.empty() ? std::string("by script") : reason;
+}
+
+// ---- interrupt tickets: one terminal word per sequence, published by that sequence ----
+// `result` is an interrupt attempt's word from the retry loop: `pending:interrupt` while the bot keeps trying, `ok` when the cast was requested,
+// `fail:<code>` when the target left, stopped casting or the window ran out. Only the ends are published (the pending word is already in the
+// ring from the tick that queued the attempt), and they are published by the interrupt's OWN sequence, whatever order the bot has taken since.
+inline bool PublishesInterruptTerminal(std::string const& result)
+{
+    return result == "ok" || result.compare(0, 5, "fail:") == 0;
+}
+
+// The terminal word of an interrupt that is dropped before it ends by itself: a newer interrupt of the same bot supersedes it, any other order of
+// the bot cancels it. Both are failures of the drop, not of the spell, and they name which.
+inline std::string DroppedInterruptResult(bool superseded)
+{
+    return superseded ? "fail:superseded" : "fail:cancelled";
+}
+
+struct OutcomePush
+{
+    uint32_t seq;
+    std::string word;
+};
+
+// What one dequeued order publishes about the bot's pending interrupt: exactly one terminal word for the pending sequence, when one is pending
+// (0 = none). The caller reads the pending sequence before it drops it.
+inline void InterruptDropPushes(std::string const& orderVerb, uint32_t pendingSeq, std::vector<OutcomePush>& out)
+{
+    if (pendingSeq)
+        out.push_back({ pendingSeq, DroppedInterruptResult(orderVerb == "interrupt") });
+}
 }  // namespace luabots
 }  // namespace TortoiseBots

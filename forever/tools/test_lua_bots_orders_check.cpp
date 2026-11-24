@@ -1,16 +1,21 @@
-// Standalone test of the module's B2 order table (forever/src/host/TbLuaBotsOrdersPure.h):
+// Standalone test of the module's B2 order surface (forever/src/host/TbLuaBotsOrdersPure.h and the pure run/facts header it defers to):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_lua_bots_orders_check.cpp -o /tmp/test_lua_bots_orders_check && /tmp/test_lua_bots_orders_check
 // The table is SPEC-forever-lua-bot-api.md section 3's B2 row: every Lua order maps to the module entry point that runs it, every
 // synchronous verb has no sequence, and the argument shapes the entry points take as plain data are refused before the world is read.
-// Which route calls which entry point, and that it does so once with the right arguments, is pinned in test_lua_bots_wiring.py.
+// The DECISIONS the provider leaves to these headers run here: the start step's resolution (a start on an event's hold moves back to the
+// ritual), pause/resume (route -> operation -> the policy's own state change), and the interrupt ticket's one terminal word (landed,
+// superseded, cancelled). Which route sets up which world state is pinned in test_lua_bots_wiring.py.
 #include "forever/src/host/TbLuaBotsOrdersPure.h"
 #include "forever/src/host/TbOrderOutcomePure.h"
+#include "forever/src/host/run/TbRunFactsPure.h"
 
 #include <cstdio>
 #include <string>
 #include <vector>
 
 namespace lb = TortoiseBots::luabots;
+namespace fs = TortoiseBots::run::facts;
+namespace DR = TortoiseBots::DungeonRun;
 
 static int g_checks = 0, g_fail = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_fail; std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -215,6 +220,149 @@ static void TestTicketWalk()
     CHECK(outcome(7) == "fail:no-interrupt");
 }
 
+// A plan with a scripted event: gossip 1 starts it, a move at 2 leads into the hold at 3.
+static ai::DungeonPlan EventPlan()
+{
+    ai::DungeonPlan plan;
+    plan.name = "b2_event_plan";
+    plan.map = 389;
+    plan.legs = { { 0, "tunnel" }, { 1, "event" } };
+    auto add = [&plan](ai::PlanStepKind kind, std::uint8_t leg, std::uint32_t entry)
+    {
+        ai::PlanStep step;
+        step.leg = leg;
+        step.seq = std::uint16_t(plan.steps.size());
+        step.kind = kind;
+        step.entry = entry;
+        plan.steps.push_back(std::move(step));
+    };
+    add(ai::PlanStepKind::Move, 0, 0);        // 0
+    add(ai::PlanStepKind::Gossip, 0, 9000);   // 1: the event's ritual
+    add(ai::PlanStepKind::Move, 0, 0);        // 2: the moves into the hold
+    add(ai::PlanStepKind::Hold, 1, 0);        // 3
+    add(ai::PlanStepKind::Move, 1, 0);        // 4
+    return plan;
+}
+
+// `startrun(plan, fromStep)` resolves exactly as `.tb run start ... from step N` does: a start on the hold, or on the moves into it, goes back
+// to the step that sends the ritual (otherwise the run starts on the hold and waits for a ritual nobody sends).
+static void TestStartStep()
+{
+    ai::DungeonPlan const plan = EventPlan();
+    std::size_t step = 99;
+    CHECK(fs::ResolveScriptStart(plan, 3, step));   // the hold itself
+    CHECK(step == 1);
+    CHECK(fs::ResolveScriptStart(plan, 2, step));   // a move into the hold
+    CHECK(step == 1);
+    CHECK(fs::ResolveScriptStart(plan, 1, step));   // the ritual
+    CHECK(step == 1);
+    CHECK(fs::ResolveScriptStart(plan, 0, step));   // an ordinary step stays put
+    CHECK(step == 0);
+    CHECK(fs::ResolveScriptStart(plan, 4, step));   // the move out of the event is not a hold's start
+    CHECK(step == 4);
+    CHECK(!fs::ResolveScriptStart(plan, 5, step));  // past the plan: the provider refuses no-step
+}
+
+// `.tb run pause` pauses and `.tb run resume` resumes: the route picks the operation, and the operation runs the policy's own state change
+// (DungeonRun::PausePlayer / Resume). Neither layer has a boolean a branch could swap.
+static void TestRunStateOps()
+{
+    ai::DungeonPlan const plan = EventPlan();
+
+    // The operation a route means, and that it calls only its own function.
+    lb::RunStateOp op = lb::RunStateOp::Resume;
+    CHECK(lb::RunStateOpFor(lb::OrderRoute::RunPause, op) && op == lb::RunStateOp::Pause);
+    CHECK(lb::RunStateOpFor(lb::OrderRoute::RunResume, op) && op == lb::RunStateOp::Resume);
+    CHECK(!lb::RunStateOpFor(lb::OrderRoute::RunStart, op));
+    CHECK(!lb::RunStateOpFor(lb::OrderRoute::Unknown, op));
+
+    int pauses = 0, resumes = 0;
+    int rec = 0;
+    auto countPause = [&](int&, std::uint32_t) { ++pauses; return 1; };
+    auto countResume = [&](int&, std::uint32_t) { ++resumes; return 2; };
+    CHECK(lb::ApplyRunState(lb::RunStateOp::Pause, rec, 0, countPause, countResume) == 1);
+    CHECK(pauses == 1 && resumes == 0);
+    CHECK(lb::ApplyRunState(lb::RunStateOp::Resume, rec, 0, countPause, countResume) == 2);
+    CHECK(pauses == 1 && resumes == 1);
+
+    // The real policy: a pause really pauses the run, a resume really starts it again.
+    DR::Run run = DR::Start(&plan);
+    CHECK(run.state == DR::State::Running);
+    auto policyPause = [](DR::Run& r, std::uint32_t) { DR::PausePlayer(r, "paused by .tb run pause"); return true; };
+    auto policyResume = [](DR::Run& r, std::uint32_t) { return DR::Resume(r); };
+    CHECK(lb::RunStateOpFor(lb::OrderRoute::RunPause, op));
+    CHECK(lb::ApplyRunState(op, run, 0, policyPause, policyResume));
+    CHECK(run.state == DR::State::Paused);
+    CHECK(run.pausedByPlayer);
+    CHECK(lb::RunStateOpFor(lb::OrderRoute::RunResume, op));
+    CHECK(lb::ApplyRunState(op, run, 0, policyPause, policyResume));
+    CHECK(run.state == DR::State::Running);
+
+    // A stop with no reason still names who stopped the run.
+    CHECK(lb::ScriptStopReason("") == "by script");
+    CHECK(lb::ScriptStopReason("wipe") == "wipe");
+}
+
+// Every interrupt sequence gets one terminal word, by its own sequence: the landed cast is published by the interrupt's seq even when the bot
+// has taken a newer order since, and a dropped attempt ends `superseded` (a newer interrupt) or `cancelled` (any other order).
+static void TestInterruptTickets()
+{
+    using TortoiseBots::h3::OrderOutcomeRing;
+    auto outcome = [](OrderOutcomeRing const& ring, std::uint32_t seq) {
+        std::string word;
+        bool const known = ring.Find(seq, word);
+        return lb::OutcomeText(known, word);
+    };
+
+    CHECK(lb::PublishesInterruptTerminal("ok"));
+    CHECK(lb::PublishesInterruptTerminal("fail:no-target"));
+    CHECK(lb::PublishesInterruptTerminal("fail:interrupt"));
+    CHECK(!lb::PublishesInterruptTerminal("pending:interrupt"));
+    CHECK(!lb::PublishesInterruptTerminal("queued"));
+    CHECK(lb::DroppedInterruptResult(false) == "fail:cancelled");
+    CHECK(lb::DroppedInterruptResult(true) == "fail:superseded");
+
+    std::vector<lb::OutcomePush> pushes;
+    lb::InterruptDropPushes("flee", 0, pushes);              // nothing pending: nothing to publish
+    CHECK(pushes.empty());
+    lb::InterruptDropPushes("flee", 11, pushes);
+    CHECK(pushes.size() == 1 && pushes[0].seq == 11 && pushes[0].word == "fail:cancelled");
+    pushes.clear();
+    lb::InterruptDropPushes("interrupt", 12, pushes);
+    CHECK(pushes.size() == 1 && pushes[0].seq == 12 && pushes[0].word == "fail:superseded");
+
+    // The review's scenario: an interrupt (11) lands while a later order (12) has taken the bot's newest slot. The landed word goes to 11's
+    // ticket; 12 stays running. The old gate (publish only while 11 was the newest) left 11 pending for the engine's `lost`.
+    OrderOutcomeRing ring;
+    ring.Push(11, "queued");
+    ring.Push(11, "pending:interrupt");
+    CHECK(outcome(ring, 11).empty());
+    ring.Push(12, "queued");
+    if (lb::PublishesInterruptTerminal("ok"))
+        ring.Push(11, "ok");
+    CHECK(outcome(ring, 11) == "ok");
+    CHECK(outcome(ring, 12).empty());
+
+    // A dropped attempt ends once, by its own sequence.
+    ring.Push(21, "pending:interrupt");
+    pushes.clear();
+    lb::InterruptDropPushes("flee", 21, pushes);
+    for (lb::OutcomePush const& push : pushes)
+        ring.Push(push.seq, push.word);
+    CHECK(outcome(ring, 21) == "fail:cancelled");
+    pushes.clear();
+    lb::InterruptDropPushes("flee", 0, pushes);              // the pending entry is gone: no second terminal word
+    CHECK(pushes.empty());
+
+    // A newer interrupt supersedes the older attempt without cancelling it.
+    ring.Push(31, "pending:interrupt");
+    pushes.clear();
+    lb::InterruptDropPushes("interrupt", 31, pushes);
+    for (lb::OutcomePush const& push : pushes)
+        ring.Push(push.seq, push.word);
+    CHECK(outcome(ring, 31) == "fail:superseded");
+}
+
 int main()
 {
     TestVerbTable();
@@ -222,6 +370,9 @@ int main()
     TestPoint();
     TestStep();
     TestShapes();
+    TestStartStep();
+    TestRunStateOps();
+    TestInterruptTickets();
     TestOutcomeText();
     TestTicketWalk();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

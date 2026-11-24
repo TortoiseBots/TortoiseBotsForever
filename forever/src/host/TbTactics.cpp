@@ -533,10 +533,24 @@ std::string InterruptTickAt(Player* bot, PlayerbotAI* ai, PendingInterrupt& pend
 }
 }
 
-void CancelPendingInterrupt(Player* bot)
+uint32 CancelPendingInterrupt(Player* bot)
 {
-    if (bot)
-        PendingInterrupts().erase(bot->GetGUID());
+    if (!bot)
+        return 0;
+    auto it = PendingInterrupts().find(bot->GetGUID());
+    if (it == PendingInterrupts().end())
+        return 0;
+    uint32 const seq = it->second.seq;
+    PendingInterrupts().erase(it);
+    return seq;
+}
+
+uint32 PendingInterruptSeq(Player* bot)
+{
+    if (!bot)
+        return 0;
+    auto const it = PendingInterrupts().find(bot->GetGUID());
+    return it == PendingInterrupts().end() ? 0 : it->second.seq;
 }
 
 bool PollPendingInterrupt(Player* bot, PlayerbotAI* ai, uint32& seq, std::string& result)
@@ -747,7 +761,9 @@ bool PollPendingInterrupt(Player*, PlayerbotAI*, uint32&, std::string&)
     return false;
 }
 
-void CancelPendingInterrupt(Player*) {}
+uint32 CancelPendingInterrupt(Player*) { return 0; }
+
+uint32 PendingInterruptSeq(Player*) { return 0; }
 
 Player* PickInterruptBot(std::vector<Player*> const&, Unit*, std::string& action, std::string& reasons)
 {

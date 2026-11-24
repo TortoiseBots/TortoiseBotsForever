@@ -237,9 +237,15 @@ def check_b2_provider(cpp_src):
     for route in ("Queue", "Interrupt", "CrowdControl", "CrowdControlClear", "Place", "RunStart", "RunStop", "RunPause", "RunResume"):
         if f"case luabots::OrderRoute::{route}:" not in one:
             raise AssertionError(f"the route {route} has no branch in submitOne")
+    # Pause and resume share one branch: the route names the operation through the pure mapping (no boolean written at a call site).
+    if "luabots::RunStateOpFor(plan.route, op)" not in one:
+        raise AssertionError("submitOne must take `.tb run pause|resume` through luabots::RunStateOpFor")
+    if "submitRunState(order, verdict, true)" in cpp_src or "submitRunState(order, verdict, false)" in cpp_src:
+        raise AssertionError("the pause/resume choice must not be a boolean at the call site")
     # One entry point per route, and the same one the `.tb` command uses.
     entries = {
         "void submitQueue(fl::OrderRequest const& order": ["h3::OrderSpec spec;", "h3::QueueOrder(bot, spec, code, detail, seq)",
+                                                          "h3::AfterOrderQueued(bot, spec.verb, spec.unit);",
                                                           "spec.who = memberGuid;", "spec.arg = h3::Lower(member->GetName());",
                                                           "spec.map = bot->GetMapId();"],
         "void submitInterrupt(fl::OrderRequest const& order": ["tactics::PickInterruptBot(bots, target, action, reasons)",
@@ -249,10 +255,13 @@ def check_b2_provider(cpp_src):
         "void submitCrowdControlClear(fl::OrderRequest const& order": ["h8::ClearCcOrder(partyLeaderOf(bot), bot, std::string(), ObjectGuid(), code, &detail)"],
         "void submitPlace(fl::OrderRequest const& order": ["place::HandleChat(player, plan.arg, nullptr)"],
         "void submitRunStart(fl::OrderRequest const& order": ["ai::GetDungeonPlans()", "run::FindPlan(table, order.arg)",
-                                                             "run::StartRun(bot, planTarget, GameTime::GetGameTimeMS()"],
-        "void submitRunStop(fl::OrderRequest const& order": ["run::Find(bot->GetGUID())", "run::StopRun(*rec, GameTime::GetGameTimeMS(), order.arg)"],
-        "void submitRunState(fl::OrderRequest const& order": ["run::Find(bot->GetGUID())", "run::PauseRun(*rec, GameTime::GetGameTimeMS())",
-                                                             "run::ResumeRun(*rec, GameTime::GetGameTimeMS())"],
+                                                             "run::facts::ResolveScriptStart(*planTarget, plan.fromStep, fromStep)",
+                                                             "run::StartRun(bot, planTarget, GameTime::GetGameTimeMS(), fromStep)",
+                                                             'refuseVerdict(verdict, "no-step"'],
+        "void submitRunStop(fl::OrderRequest const& order": ["run::Find(bot->GetGUID())",
+                                                             "run::StopRun(*rec, GameTime::GetGameTimeMS(), luabots::ScriptStopReason(order.arg))"],
+        "void submitRunState(fl::OrderRequest const& order": ["run::Find(bot->GetGUID())",
+                                                             "luabots::ApplyRunState(op, *rec, GameTime::GetGameTimeMS(), run::PauseRun, run::ResumeRun)"],
     }
     for signature, tokens in entries.items():
         body = body_of(cpp_src, signature)
@@ -270,27 +279,60 @@ def check_b2_provider(cpp_src):
                   "refuseVerdict(verdict, \"not-a-bot\"", "refuseVerdict(verdict, \"not-in-group\"",
                   "refuseVerdict(verdict, \"nothing-to-assist\"", "refuseVerdict(verdict, \"no-target\"",
                   "refuseVerdict(verdict, \"dead-target\"", "refuseVerdict(verdict, \"not-casting\"",
-                  "refuseVerdict(verdict, \"no-interrupt\"", "refuseVerdict(verdict, \"not-running\"",
-                  "refuseVerdict(verdict, \"no-plan\"", "refuseVerdict(verdict, \"too-far\""):
+                  "refuseVerdict(verdict, \"no-interrupt\"", "refuseVerdict(verdict, \"no-run\"",
+                  "refuseVerdict(verdict, \"no-plan\"", "refuseVerdict(verdict, \"not-loaded\"",
+                  "refuseVerdict(verdict, \"no-step\"", "refuseVerdict(verdict, \"too-far\""):
         if token not in cpp_src:
             raise AssertionError(f"the provider lost a refusal: {token}")
+    # The console's own codes, not the provider's earlier words.
+    for wrong in ("refuseVerdict(verdict, \"no-plan\", \"the dungeon plans are not loaded",
+                  "refuseVerdict(verdict, \"not-running\""):
+        if wrong in cpp_src:
+            raise AssertionError(f"the provider answers a code the console does not use: {wrong}")
 
 
 def check_b2_orders_api(orders_src, orders_api, run_h, run_commands):
-    """TBF-B2's two module additions: the per-order outcome ring and the exported plan lookup."""
+    """TBF-B2's two module additions: the per-order outcome ring, the shared after-queue hook and the exported plan lookup."""
     if "OrderOutcomeRing& Outcomes()" not in orders_src:
         raise AssertionError("TbOrders.cpp must own one bounded outcome ring")
-    # Every site that writes an order's result also writes the ring: queued, the run's word, a pending interrupt's retry, a cancel.
+    # Every site that writes an order's result also writes the ring: queued, the run's word, a cancel, and the interrupt paths through the
+    # one helper that writes both rings.
     for push in ("Outcomes().Push(order.seq, \"queued\");", "Outcomes().Push(order.seq, result);",
-                 "Outcomes().Push(rec->second.seq, errandResult);", "Outcomes().Push(pendingSeq, pendingResult);",
-                 "Outcomes().Push(rec->second.seq, \"fail:cancelled\");"):
+                 "Outcomes().Push(rec->second.seq, errandResult);", "Outcomes().Push(rec->second.seq, \"fail:cancelled\");"):
         if push not in orders_src:
             raise AssertionError(f"an order result site does not write the outcome ring: {push}")
+    if "void PushOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, std::string const& result)" not in orders_src or \
+            "Outcomes().Push(seq, result);" not in orders_src:
+        raise AssertionError("PushOrderOutcome must write an order's word to the outcome ring by its own sequence")
+    # The interrupt paths publish by sequence, never behind the bot's newest-order gate: a landed interrupt a later order outran must not read `lost`.
+    hook = body_of(orders_src, "void BeforeEngineTick(Player* bot, PlayerbotAI* ai)")
+    if "if (luabots::PublishesInterruptTerminal(pendingResult))" not in hook or \
+            "PushOrderOutcome(guid, pendingSeq, \"interrupt\", pendingResult);" not in hook:
+        raise AssertionError("a polled interrupt must publish its terminal word by its own sequence")
+    if "pendingRec->second.ring.Push(pendingSeq" in orders_src:
+        raise AssertionError("a polled interrupt's outcome must not be gated on the bot's newest order")
+    for token in ("uint32 const droppedInterrupt =",
+                  "tactics::PendingInterruptSeq(bot)",
+                  "tactics::CancelPendingInterrupt(bot)",
+                  "luabots::InterruptDropPushes(order.verb, droppedInterrupt, interruptDrops);",
+                  "PushOrderOutcome(guid, drop.seq, \"interrupt\", drop.word);"):
+        if token not in hook:
+            raise AssertionError(f"the dequeue loop does not end a dropped interrupt's ticket: {token}")
+    # The shared post-queue hook: the console and the provider call the same function, and the console's own body uses it.
+    if "void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit)" not in orders_src:
+        raise AssertionError("TbOrders.cpp must define h3::AfterOrderQueued")
+    if "onyxia::ForgetGround(bot->GetGUID());" not in body_of(orders_src, "void AfterOrderQueued(Player* bot"):
+        raise AssertionError("AfterOrderQueued must drop the Onyxia ground watch")
+    if "AfterOrderQueued(bot, verb, queuedUnit);" not in orders_src or \
+            "if (!ownPull)\n            onyxia::ForgetGround(bot->GetGUID());" in orders_src:
+        raise AssertionError("`.tb order` must use the shared AfterOrderQueued, not keep its own copy")
     if "bool OrderOutcome(uint32 seq, std::string& result)" not in orders_src or \
             "return Outcomes().Find(seq, result);" not in orders_src:
         raise AssertionError("h3::OrderOutcome(seq) must read the ring")
     if "bool OrderOutcome(uint32 seq, std::string& result);" not in orders_api:
         raise AssertionError("TbOrdersApi.h must declare h3::OrderOutcome")
+    if "void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit);" not in orders_api:
+        raise AssertionError("TbOrdersApi.h must declare the shared after-queue hook")
     # The B2 verbs QueueOrder could not reach before: `free` (no action of its own) and `assist` (the member's victim).
     if 'verb == "hold" || verb == "free"' not in orders_src:
         raise AssertionError("PreflightOrder must accept `free` (the B2 table's verb)")
@@ -320,7 +362,9 @@ def check_b2_pure(orders_pure, outcome_pure):
                     stripped):
                 raise AssertionError(f"{name} must stay game-free and engine-free: {stripped}")
     for token in ("enum class OrderRoute", "VerbTable()", "RouteOf(", "IsSynchronous(", "IsGuidText(", "ParsePoint(",
-                  "ParseStep(", "JoinWords(", "OrderPlan PlanOrder(", "OutcomeText("):
+                  "ParseStep(", "JoinWords(", "OrderPlan PlanOrder(", "OutcomeText(", "enum class RunStateOp",
+                  "RunStateOpFor(", "ApplyRunState(", "ScriptStopReason(", "PublishesInterruptTerminal(",
+                  "DroppedInterruptResult(", "InterruptDropPushes("):
         if token not in orders_pure:
             raise AssertionError(f"TbLuaBotsOrdersPure.h lost {token}")
     for verb in ("follow", "stay", "come", "attack", "pull", "endpull", "hold", "free", "assist", "release", "stop", "flee",
@@ -508,6 +552,23 @@ if __name__ == "__main__":
             ("b2-table-verb", lambda: check_b2_pure(ORDERS_PURE.replace('{"free", OrderRoute::Queue},', "{}"), OUTCOME_PURE)),
             ("b2-sync-seq", lambda: check_b2_provider(CPP.replace(
                 "    verdict.accepted = true;\n    verdict.seq = 0;   // a synchronous verb", "    verdict.accepted = true;\n    verdict.seq = 1;   // a synchronous verb"))),
+            ("b2-state-swap", lambda: check_b2_provider(CPP.replace("run::PauseRun, run::ResumeRun", "run::ResumeRun, run::PauseRun"))),
+            ("b2-raw-start", lambda: check_b2_provider(CPP.replace(
+                "run::facts::ResolveScriptStart(*planTarget, plan.fromStep, fromStep)", "(fromStep = plan.fromStep, true)"))),
+            ("b2-empty-stop-reason", lambda: check_b2_provider(CPP.replace("luabots::ScriptStopReason(order.arg)", "order.arg"))),
+            ("b2-no-after-queue", lambda: check_b2_provider(CPP.replace(
+                "h3::AfterOrderQueued(bot, spec.verb, spec.unit);", "// removed"))),
+            ("b2-gated-interrupt", lambda: check_b2_orders_api(ORDERS.replace(
+                "if (luabots::PublishesInterruptTerminal(pendingResult))\n                PushOrderOutcome(guid, pendingSeq, \"interrupt\", pendingResult);",
+                "if (pendingRec != Recs().end() && pendingRec->second.seq == pendingSeq)\n                PushOrderOutcome(guid, pendingSeq, \"interrupt\", pendingResult);"),
+                ORDERS_API, RUN_H, RUN_COMMANDS)),
+            ("b2-cancelled-lost", lambda: check_b2_orders_api(ORDERS.replace(
+                "PushOrderOutcome(guid, drop.seq, \"interrupt\", drop.word);", "// removed"),
+                ORDERS_API, RUN_H, RUN_COMMANDS)),
+            ("b2-own-ground-copy", lambda: check_b2_orders_api(ORDERS.replace(
+                "AfterOrderQueued(bot, verb, queuedUnit);",
+                "bool const ownPull = verb == \"pull\" && onyxia::GroundBoss(bot->GetGUID()) == queuedUnit;\n        if (!ownPull)\n            onyxia::ForgetGround(bot->GetGUID());"),
+                ORDERS_API, RUN_H, RUN_COMMANDS)),
         ]
         failed = False
         for name, mutate in mutations:
