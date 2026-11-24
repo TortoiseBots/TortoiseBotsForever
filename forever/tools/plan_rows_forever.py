@@ -246,7 +246,7 @@ def fix_deadmines(steps, units, log):
                                   (16399, (-168.514, -579.861, 19.316), "Foundry Door, after Gilnid")):
         w = next(s for s in steps if s['kind'] == 'wait_object' and s['entry'] == door)
         insert_step(steps, units, w['leg'], w['seq'], dict(kind='open', entry=door, x=x, y=y, z=z,
-                    comment=f'open: the {what}: a player click opens it in this world (client check, session 18)'))
+                    comment=f'open: the {what}: a player click opens it in this world (client check)'))
         log.append(f"  fix: open {door} ({what}) before its wait (doors open on click in this world)")
 
 
