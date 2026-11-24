@@ -79,6 +79,12 @@ def check(path):
                 errs.append(f"approach move leg {s['leg']} seq {s['seq']} leads to {group}, which is not in the plan")
         if s['kind'] == 'pull' and not any((u['leg'], u['seq']) == (s['leg'], s['seq']) for u in units):
             errs.append(f"pull step leg {s['leg']} seq {s['seq']} has no unit row")
+    if plan['plan'] == 'shadowfang_keep':
+        # the courtyard gossip row the script adds (the exporter refuses gossip): Ashcrombe, right before the door's wait
+        w = [t for t in steps.values() if t['kind'] == 'wait_object' and t['entry'] == 18895]
+        g = w and steps.get((w[0]['leg'], w[0]['seq'] - 1))
+        if not g or g['kind'] != 'gossip' or g['entry'] != 3850 or g['param'] != 1:
+            errs.append('shadowfang_keep: no gossip 3850 (menu line 1) right before the Courtyard Door wait')
     return plan['plan'], len(units), errs
 
 
