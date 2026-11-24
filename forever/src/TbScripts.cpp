@@ -88,6 +88,7 @@
 #include "host/TbEngineBrain.h"
 #include "host/TbSpellDelayPure.h"
 #include "host/TbAutoTrain.h"
+#include "host/TbSchool.h"
 #include "host/TbAutoSkillSpells.h"
 #include "host/TbClassQuestSpells.h"
 #include "host/TbTalents.h"
@@ -246,6 +247,7 @@ public:
         {
             tbhost::autotrain::BuildIndex();
             TortoiseBots::questspells::BuildIndex();
+            TortoiseBots::school::BuildIndex();
         }
         // A reload gives a failed engine config load (a missing aiplayerbot.conf, now present) another try at once; the first load is
         // made by OnWorldInitialized, when the stores the engine reads are there.
@@ -255,6 +257,7 @@ public:
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
         TortoiseBots::player::LoadConfig();        // R1: the `.bot` keys (TortoiseBots.Player.Commands, MaxBots)
+        TortoiseBots::school::LoadConfig();        // #48: the spell-school switch and the gain it needs
     }
 
     // `reload all` is the operator's "read the database again". The plan tables are the module's own (ai_dungeon_plan and
@@ -334,6 +337,8 @@ public:
         // store into a table that is never rebuilt.
         tbcompat::MarkSpellStoreReady();
         tbcompat::InitSpellTable();
+        // The spell-school tables (#48): the names resolve in the spell mirror, which is ready just above.
+        TortoiseBots::school::BuildIndex();
         // The class quests' spells, once, from the loaded quest store; a quest reload rebuilds it.
         tbhost::autotrain::LoadConfig();
         tbhost::autotrain::BuildIndex();
@@ -668,6 +673,7 @@ public:
             { "onyxia", TortoiseBots::onyxia::HandleCommand, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "state",  TortoiseBots::h3::HandleState,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "threat", TortoiseBots::h3::HandleThreat, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "school", TortoiseBots::h3::HandleSchool, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #48: the school switch's read-out (host/TbSchool.h)
             { "learn",  TortoiseBots::h3::HandleLearn,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "equip",  TortoiseBots::h3::HandleEquip,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "itemscan", TortoiseBots::h3::HandleItemScan, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
