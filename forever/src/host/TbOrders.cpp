@@ -1122,9 +1122,9 @@ void ForgetBotRecords(Player* bot)
     ObjectGuid const guid = bot->GetGUID();
     if (auto rec = Recs().find(guid); rec != Recs().end())
     {
-        // TBF-B2 review: every accepted sequence ends with ONE terminal word before the queue and the record go. The queued orders,
-        // the pending interrupt and the multi-tick errand (with its own finished word when it reached one) must not be left
-        // `queued`/`pending`: the engine would only end those tickets as `lost` at its 30 s timeout.
+        // Every accepted sequence ends with ONE terminal word before the queue and the record go. The queued orders, the pending
+        // interrupt and the multi-tick errand (with its own finished word when it reached one) must not be left `queued`/`pending`:
+        // the engine would only end those tickets as `lost` at its 30 s timeout.
         for (Order const& order : rec->second.queue)
             PushOrderOutcome(guid, order.seq, order.verb, "fail:logged-out");
         if (uint32 const pendingInterrupt = tactics::PendingInterruptSeq(guid))
@@ -1485,8 +1485,8 @@ uint32 CancelRunOrders(ObjectGuid bot)
     if (rec == Recs().end())
         return 0;
     uint32 lastCancelled = 0;
-    // TBF-B2 review: every removed sequence ends with its own terminal word, through the helper normal cancellation uses; only the
-    // record's newest slot is a single one.
+    // Every removed sequence ends with its own terminal word, through the helper normal cancellation uses; only the record's newest
+    // slot is a single one.
     size_t const removed = CancelFromRun(rec->second.queue, [&lastCancelled, bot](Order const& order) {
         lastCancelled = std::max(lastCancelled, order.seq);
         PushOrderOutcome(bot, order.seq, order.verb, "fail:cancelled");

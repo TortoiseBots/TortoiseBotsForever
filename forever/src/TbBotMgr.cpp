@@ -780,8 +780,8 @@ void BotMgr::OnPlayerLogout(Player* player)
         return;
     chatin::Forget(leaving);     // S1-R2: the bot's chat inbox and its counters go with it (a later bot reusing the guid starts clean)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // TBF-B1 (review finding 7) + TBF-B2 review: the bot's per-bot order records go with it (nothing leaks across a relog), and every
-    // sequence they still owed ends `fail:logged-out` while the errand state it names still exists.
+    // TBF-B1 (review finding 7): the bot's per-bot order records go with it (nothing leaks across a relog), and every sequence they
+    // still owed ends `fail:logged-out` here, while the errand state it names still exists.
     h3::ForgetBotRecords(player);
     tbhost::prof::ClearBotErrands(leaving);
     tbhost::errands::ClearBotCapitalErrands(leaving);
