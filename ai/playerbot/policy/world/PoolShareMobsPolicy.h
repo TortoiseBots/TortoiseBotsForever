@@ -82,13 +82,13 @@ constexpr bool ShareMobsApplies(BotFacts const& facts)
 // objectives and the item ids of his incomplete ITEM objectives, both sorted and unique for a binary search.
 struct PlayerRow
 {
-    std::uint64_t guid = 0;      // the player's raw guid
+    std::uint64_t guid = 0;      // the player's guid low (ObjectGuid::GetCounter): identity, and the cap's tie-break
     std::uint32_t mapId = 0;
     std::uint32_t instanceId = 0;
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
-    std::uint64_t groupGuid = 0; // raw group guid, 0 = not in a party
+    std::uint64_t groupGuid = 0; // group guid low, 0 = not in a party
     std::vector<std::uint32_t> monsterEntries;
     std::vector<std::uint32_t> itemIds;
 
@@ -187,7 +187,7 @@ enum class WorkerRank : std::uint8_t
 struct Worker
 {
     WorkerRank rank = WorkerRank::PoolBot;
-    std::uint64_t guid = 0;
+    std::uint64_t guid = 0;   // guid low, the tie-break inside a rank
 };
 
 inline void SortWorkers(std::vector<Worker>& workers)
