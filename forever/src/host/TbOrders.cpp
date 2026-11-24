@@ -1977,6 +1977,11 @@ bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
     uint32 done = 0, queued = 0, refused = 0;
     std::vector<Player*> boundBots;   // what really bound or released: h3's table, after the host's answer
+    // BG2 live row 5: a bind made while both sides stand in one battleground instance is its own short-lived kind (never stored; it ends only with
+    // that match, host/cmd/TbCmdBindingLifePure.h BgFacts). The flag is read from the core's own instance and team facts, per bot, and handed to
+    // the binding check below; outside a battleground it is false and nothing changes.
+    uint32 const commanderInstance = (!release && commander) ? commander->GetBattlegroundId() : 0;
+    bool bgBind = !release && commanderInstance != 0;
     Reply reply(handler, args, "master");
     reply.Begin();
     auto const emit = [&](Rec const& rec) { reply.Line(rec); };
@@ -2023,6 +2028,12 @@ bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 continue;
             }
             SetCommander(guid, commander->GetGUID());
+            // The kind this record gets, decided where the binding check will read it: both in one match instance and on one team.
+            cmd::master_bind::Facts bgFacts;
+            bgFacts.botInstance = bot->GetBattlegroundId();
+            bgFacts.commanderInstance = commanderInstance;
+            bgFacts.sameTeam = bot->GetBGTeam() == commander->GetBGTeam();
+            bgBind = bgBind && cmd::master_bind::IsBgBind(bgFacts);
             Group* group = bot->GetGroup();
             rec.S("commander", commander->GetName()).B("commander_in_party", group && group->IsMember(commander->GetGUID()));
         }
@@ -2048,7 +2059,7 @@ bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             rec.S("status", "bound");
         emit(rec);
     }
-    cmd::NoteMaster(boundBots, who.leader, commander);   // P1: the commander record (lead, boundAt) beside h3's table — only what really bound (or was released)
+    cmd::NoteMaster(boundBots, who.leader, commander, !boundBots.empty() && bgBind);   // P1: the commander record (lead, boundAt) beside h3's table — only what really bound (or was released)
     Rec end("master");
     end.P("target", LabelParts(who.label)).S("commander", release ? std::string() : std::string(commander->GetName())).N("bots", who.bots.size()).N("bound", done).N("queued", queued).N("refused", refused);
     reply.End(end);

@@ -78,6 +78,8 @@ struct Meta
     int64 leadDeadSinceMs = 0;              // 0 = alive, or dead now
     int64 commanderGoneSinceMs = 0;         // 0 = in the world
     bool restored = true;                   // false: a stored row whose party is not back yet
+    bool bgBind = false;                    // a bind made inside one battleground instance (BG2 live row 5): its own life, never stored
+    uint32 bgInstance = 0;                  // the instance it was made in, in memory only (the match is the binding's whole life)
 };
 
 // A release a GroupScript hook asked for. The hook runs while the core is walking the group (and Group::Disband deletes it), so
@@ -418,7 +420,9 @@ void ReleaseCommander(ObjectGuid commander, L::End end, Group* partyGroup = null
     s.metas.erase(it);
     bool const wasReleasing = s.releasing;
     s.releasing = true;
-    if (m.flags & L::FlagInParty)
+    // A battleground bind never reaches into the battleground raid: its commander did not lead it, and a release that hands him the lead would
+    // change who leads the match for every player in it (BG2 live row 5). The bots leave the binding, not the raid.
+    if (!m.bgBind && (m.flags & L::FlagInParty))
         ApplyPartyAction(commander, m, end, partyKnown ? partyGroup : ReleaseGroup(commander, m));
     for (Follower const& follower : m.followers)
         RestoreFollower(follower, m.lead);
@@ -781,14 +785,26 @@ void Maintain()
         if (lead && lead->IsAlive())
             m.leadDeadSinceMs = 0;
         uint32 const flagsBefore = m.flags;
-        L::Facts const facts = FactsFor(commander, m, commanderPlayer, lead);   // also refreshes the live player-led flag
+        L::Facts facts = FactsFor(commander, m, commanderPlayer, lead);   // also refreshes the live player-led flag
+        if (m.bgBind)
+        {
+            // A battleground bind's whole world is the match it was made in (TbCmdBindingLifePure.h BgFacts): the two live instance ids and the
+            // two logins. Nothing else - no group, no leader, no grace - is read for it.
+            facts.bgBind = true;
+            facts.bg.instance = m.bgInstance;
+            facts.bg.botInstance = lead ? lead->GetBattlegroundId() : 0;
+            facts.bg.botOnline = lead != nullptr;
+            facts.bg.commanderInstance = commanderPlayer ? commanderPlayer->GetBattlegroundId() : 0;
+            facts.bg.commanderOnline = commanderPlayer != nullptr;
+        }
         L::End const end = L::Decide(RowOf(commander, m), facts);
         if (end != L::End::None)
         {
             ReleaseCommander(commander, end);
             continue;
         }
-        if (m.flags != flagsBefore)
+        // A battleground bind is never written: the match is its whole life, and no restart may restore one.
+        if (m.flags != flagsBefore && !m.bgBind)
             SaveRow(commander, m);
     }
 }
@@ -828,6 +844,8 @@ void NoteGroupAdd(Group* group, ObjectGuid guid)
     {
         if (!m.restored)
             continue;
+        if (m.bgBind)
+            continue;   // its own life: the match, read by Maintain (no raid event ends it)
         Player* lead = InWorld(m.lead);
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
         if (!sameGroup || guid == commander || guid == m.lead || BotMgr::Instance().IsBot(guid))
@@ -849,6 +867,8 @@ void NoteGroupRemove(Group* group, ObjectGuid guid)
     {
         if (!m.restored)
             continue;
+        if (m.bgBind)
+            continue;   // its own life: the match, read by Maintain (no raid event ends it)
         Player* lead = InWorld(m.lead);
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
         if (!sameGroup)
@@ -890,6 +910,8 @@ void NoteGroupLeader(Group* group, ObjectGuid newLeader)
     {
         if (!m.restored)
             continue;
+        if (m.bgBind)
+            continue;   // its own life: the match, read by Maintain (no raid event ends it)
         Player* lead = InWorld(m.lead);
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
         if (!sameGroup)
@@ -921,6 +943,8 @@ void NoteGroupDisband(Group* group)
     {
         if (!m.restored)
             continue;
+        if (m.bgBind)
+            continue;   // its own life: the match, read by Maintain (no raid event ends it)
         Player* lead = InWorld(m.lead);
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
         if (sameGroup)
@@ -960,7 +984,7 @@ void NoteLogin(Player* player)
         std::vector<ObjectGuid> releases;
         for (auto const& [commander, m] : s.metas)
         {
-            if (!m.restored || (m.flags & L::FlagInParty) || commander == player->GetGUID())
+            if (!m.restored || m.bgBind || (m.flags & L::FlagInParty) || commander == player->GetGUID())
                 continue;
             Player* lead = InWorld(m.lead);
             Group* group = lead ? lead->GetGroup() : nullptr;
@@ -977,16 +1001,26 @@ void NoteLogout(Player* player)
     if (!player || World::IsStopped())
         return;     // a server shutdown keeps every binding and its row: that is what a restore is for
     State& s = Get();
-    std::vector<ObjectGuid> releases;
+    std::vector<std::pair<ObjectGuid, L::End>> releases;
     for (auto& [commander, m] : s.metas)
     {
+        if (m.bgBind)
+        {
+            // A battleground bind ends with the match, and a logout is leaving it: either side, at once, with its own reason (no grace - the
+            // match does not wait for a re-login).
+            if (commander == player->GetGUID())
+                releases.emplace_back(commander, L::End::BgCommanderLeft);
+            else if (m.lead == player->GetGUID())
+                releases.emplace_back(commander, L::End::BgBotLeft);
+            continue;
+        }
         if (commander == player->GetGUID())
             m.commanderGoneSinceMs = m.commanderGoneSinceMs ? m.commanderGoneSinceMs : NowMs();   // the bots wait for their master's grace
         else if (m.lead == player->GetGUID())
-            releases.push_back(commander);
+            releases.emplace_back(commander, L::End::LeadLeft);
     }
-    for (ObjectGuid commander : releases)
-        ReleaseCommander(commander, L::End::LeadLeft);
+    for (auto const& [commander, end] : releases)
+        ReleaseCommander(commander, end);
 }
 
 bool IsCommandedBy(Player* commander, Player* bot)
@@ -1203,7 +1237,7 @@ void NoteLog(ObjectGuid commander, CT::OrderRecord rec)
 
 // ---- hooks ----
 
-void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* commander)
+void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* commander, bool bgBind)
 {
     (void)bots;
     State& s = Get();
@@ -1247,7 +1281,7 @@ void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* comman
                 m.lead = BoundTo(cmd).empty() ? m.members.front() : BoundTo(cmd).front();
             if (m.lead != previousLead)
                 SyncFollowers(cmd, m, previousLead);       // the followers pointed at the released lead get their own targets back
-            if (m.members.size() != before || m.lead != previousLead)
+            if ((m.members.size() != before || m.lead != previousLead) && !m.bgBind)
                 SaveRow(cmd, m);
         }
         return;
@@ -1271,6 +1305,22 @@ void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* comman
     ObjectGuid const previousLead = m.lead;
     if (!m.boundAt)
         m.boundAt = now;
+    // The kind of bind the command made (BG2 live row 5, host/cmd/TbMasterBindPure.h IsBgBind): a battleground bind is never stored, and its whole life
+    // is the match it was made in (Maintain's BgFacts). The instance is read from the bots that just bound, in memory only.
+    m.bgBind = bgBind;
+    m.bgInstance = 0;
+    if (bgBind)
+    {
+        for (ObjectGuid bot : bound)
+            if (Player* player = InWorld(bot))
+            {
+                m.bgInstance = player->GetBattlegroundId();
+                break;
+            }
+        // This explicit bind supersedes any earlier one, row included: a world binding of the same commander must not come back after a restart while
+        // the battleground bind stands.
+        store::Erase(commander->GetGUID().GetCounter());
+    }
     // The lead the bind named: the host bot it addressed, when that bot is bound to this commander. A player addressed through `party <player>` (a
     // commander leading his own party names himself) has no commander of his own for h3 to answer with, so the lead is a bot of the party instead -
     // a tank first, then the party's order - never an arbitrary bot bound elsewhere.
@@ -1301,7 +1351,8 @@ void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* comman
     m.members = bound;
     // A lead change first puts the followers' own targets back (they were pointed at the old lead), then the new lead is pointed at.
     SyncFollowers(commander->GetGUID(), m, previousLead);
-    SaveRow(commander->GetGUID(), m);
+    if (!bgBind)
+        SaveRow(commander->GetGUID(), m);
     PruneToStanding(s);
 }
 
@@ -1582,7 +1633,7 @@ bool HandleCommander(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     return false;
 }
 
-void NoteMaster(std::vector<Player*> const&, Player*, Player*) {}
+void NoteMaster(std::vector<Player*> const&, Player*, Player*, bool) {}
 void NoteOrder(std::vector<std::pair<Player*, std::string>> const&, std::string const&, std::string const&) {}
 void NoteRunOrder(ObjectGuid, std::string const&, bool, std::string const&, std::string const&) {}
 bool ResolveBinding(ObjectGuid, ObjectGuid&, std::vector<ObjectGuid>&) { return false; }

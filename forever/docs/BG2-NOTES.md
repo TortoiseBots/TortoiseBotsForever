@@ -63,6 +63,26 @@ decided per bot, and one where NO bot may bind refuses before anything changes. 
 handler wiring is pinned in `test_bg2_wiring.py`. `NoteMaster` is handed only the bots that really bound, so a refused member of a party never
 joins the commander card.
 
+### A battleground bind is its own kind (the cold review's F1)
+
+A bind made inside one match does not live by the world binding rules. Those read the lead's group, and inside a match that group is the
+battleground raid: `groupIsBg` released the record as `group-raid` on the first 1 Hz tick, and usually `leader-changed` before that (the bot does
+not lead the raid). The release also ran the in-party party rule against the raid, which hands the human the raid's lead when the bot happened to
+hold it. So the handler flags the bind at the moment it is made (`master_bind::IsBgBind`: both in the same instance, same team) and hands that
+flag to `cmd::NoteMaster`. The record keeps it (`Meta.bgBind`, `Meta.bgInstance`; memory only) and the pure header decides it apart:
+
+- never stored: no `SaveRow` on the bind, the tick or a partial release, and a row an earlier world binding of the same commander left is erased
+  (`KeepBindings` never brings a BG bind back);
+- no normal rule: `life::Decide` answers a BG record through `BgBindEnd` only - `group-raid`, `leader-changed`, `player-joined`, the size,
+  `lead-left`/`lead-dead` and `commander-away` never apply (a dead bot in a match is a revive wave); `Disabled` still ends it;
+- one end: the match. `bg-bot-left` / `bg-commander-left` (either leaves the instance, or logs out - `NoteLogout` releases at once, no grace) /
+  `bg-match-ended` (both gone from the instance, or the recorded instance is 0);
+- release never touches the raid: `ReleaseCommander` skips the party action for a BG record, so the raid's leader stands;
+- outside a battleground nothing changes: the flag is false, and a normal binding in a battleground group is still released as before.
+
+`test_bg2_wiring.py`'s check 14 pins the path (handler flag -> `NoteMaster` kind -> no store -> hooks and login join skip it -> tick facts are
+the instance ids -> release skips the party rule), with a mutation for each guarantee, so the fix cannot regress to a yes/no-only bind test.
+
 ## Tests
 
 Run on the build VM (nothing runs on the laptop); `FOREVER_CORE=<a core checkout at the pin>` for the core-text pin.
@@ -70,9 +90,9 @@ Run on the build VM (nothing runs on the laptop); `FOREVER_CORE=<a core checkout
 ```
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_target_policy.cpp       # 26 checks: the spec's three cases and every rule edge
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_flag_carrier.cpp        # 29 checks: the carrier auras and their sides (row 4)
-g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_master_bind_pure.cpp       # 36 checks: the BG bind verdict (row 5)
-python3 -m unittest forever.tools.test_bg2_wiring                                   # 15 pins
-BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 19 mutations, each must fail its pin
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_master_bind_pure.cpp       # 58 checks: the BG bind verdict and kind (row 5)
+python3 -m unittest forever.tools.test_bg2_wiring                                   # 16 pins
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 25 mutations, each must fail its pin
 python3 -m unittest forever.tools.test_bg1_wiring                                   # BG1's pins (its pin 10 now lives in test_bg2_wiring)
 python3 forever/tools/slice_gen_context.py --check                                  # clean
 ```

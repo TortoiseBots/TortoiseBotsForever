@@ -91,6 +91,34 @@ int main()
     CHECK(std::string(mb::CodeOf(mb::Verdict::OtherInstance)) != std::string(mb::CodeOf(mb::Verdict::NotAllowed)));
     CHECK(mb::DetailOf(mb::Verdict::Allowed, "Bghum").empty());
 
+    // The kind the binding check gets (IsBgBind): the same match instance and team, whatever let the bind through. It is what makes the record a
+    // battleground bind - never stored, ended only by its match - so the three live ids and the team decide it, nothing else.
+    {
+        f = mb::Facts{};
+        f.botInstance = 41;
+        f.commanderInstance = 41;
+        f.sameTeam = true;
+        CHECK(mb::IsBgBind(f));
+        f.commanderMayLead = true;              // a host bot or the sender's own character inside the match is a battleground bind too
+        CHECK(mb::IsBgBind(f));
+        f.sameTeam = false;
+        CHECK(!mb::IsBgBind(f));
+        f = mb::Facts{};
+        f.botInstance = 41;
+        f.commanderInstance = 42;
+        f.sameTeam = true;
+        CHECK(!mb::IsBgBind(f));
+        f = mb::Facts{};
+        f.botInstance = 0;
+        f.commanderInstance = 0;
+        f.sameTeam = true;
+        CHECK(!mb::IsBgBind(f));
+        f = mb::Facts{};
+        f.commanderInstance = 41;
+        f.sameTeam = true;
+        CHECK(!mb::IsBgBind(f));
+    }
+
     // The decision is total: every fact combination has a verdict, and only the plain rule or one instance + one team allows.
     for (unsigned mask = 0; mask < 16; ++mask)
     {
@@ -103,6 +131,7 @@ int main()
         bool const allowed = mb::Judge(g) == mb::Verdict::Allowed;
         bool const expect = g.commanderMayLead || (a && b && g.sameTeam);
         CHECK(allowed == expect);
+        CHECK(mb::IsBgBind(g) == (a && b && g.sameTeam));
     }
 
     std::printf("test_master_bind_pure: %d checks, %d failed\n", g_checks, g_fail);

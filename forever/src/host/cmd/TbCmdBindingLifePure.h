@@ -10,7 +10,8 @@
 //    failing case). The live group is always found through the lead.
 //  * when a standing binding ends, and why: the shared CheckBinding's verdicts (lead left, group changed, leader changed, a player joined, the group
 //    became a raid or grew beyond five, the commander left an in-party binding) plus the two timers P2 adds - a lead dead past its grace and a
-//    commander away past the mastered-bot grace. The timers never release sooner than their grace.
+//    commander away past the mastered-bot grace. The timers never release sooner than their grace. A battleground bind (BG2 live row 5) is apart:
+//    it is never stored, no normal rule touches it, and it ends only with the match it was made in (`BgFacts`, `BgBindEnd`).
 //  * how a stored row is restored: only with the commander and the lead back in the world (the spec's mutation: restoring with the lead offline must
 //    not happen), then meetings to join and bots to bind, online ones only - and only the members the HOST says are still this commander's
 //    (`Claim`: a bot handed to another commander, or a character that is no host bot, is never taken).
@@ -152,8 +153,68 @@ enum class End : uint8_t
     GroupTooLarge,      // the group grew beyond five (forty for a raid binding)
     CommanderLeftParty, // an in-party binding: the commander is no longer a member
     CommanderAway,      // the commander has been out of the world for the mastered-bot grace
+    BgBotLeft,          // a battleground bind: the bot left the match (or logged out); never a verdict of the party rules
+    BgCommanderLeft,    // a battleground bind: the commander left the match (or logged out)
+    BgMatchEnded,       // a battleground bind: the match it was made in is over
     Unbound,            // the commander's own release; not a verdict of Decide
 };
+
+// ---- a battleground bind (BG2 live row 5) ----
+
+// `.tb master <bot> <human>` inside one battleground instance (host/cmd/TbMasterBindPure.h: both in the same instance, on the same team) is its own
+// short-lived kind: it is never stored, and the rules below do not apply to it. Inside a match the lead's group is the battleground raid, so
+// groupIsBg / groupIsRaidOrBg would release it within one 1 Hz tick (group-raid), and the raid's leader is the human, not the bot (leader-changed).
+// It has exactly one end: the match it was made in, when either side leaves it (the instance changes or goes to 0, which covers a leave, the end of
+// the match and both logouts).
+struct BgFacts
+{
+    uint32_t instance = 0;              // the instance the bind was made in (0 = none recorded: a bind with no match is over)
+    uint32_t botInstance = 0;           // the bot's live GetBattlegroundId(): 0 = no longer inside a match
+    uint32_t commanderInstance = 0;     // the commander's live GetBattlegroundId()
+    bool botOnline = true;
+    bool commanderOnline = true;
+};
+
+enum class BgEnd : uint8_t
+{
+    None,
+    BotLeft,            // the bot left the match, or logged out
+    CommanderLeft,      // the commander left the match, or logged out
+    MatchEnded,         // the match is gone for both (it ended), or the record names none
+};
+
+// Both gone is the match ending; one gone is that one leaving. A logout ends it at once: the kind has no grace, the match is the whole life.
+inline BgEnd BgBindEnd(BgFacts const& facts)
+{
+    if (!facts.instance)
+        return BgEnd::MatchEnded;
+    if (!facts.botOnline)
+        return BgEnd::BotLeft;
+    if (!facts.commanderOnline)
+        return BgEnd::CommanderLeft;
+    bool const botHere = facts.botInstance == facts.instance;
+    bool const commanderHere = facts.commanderInstance == facts.instance;
+    if (!botHere && !commanderHere)
+        return BgEnd::MatchEnded;
+    if (!botHere)
+        return BgEnd::BotLeft;
+    if (!commanderHere)
+        return BgEnd::CommanderLeft;
+    return BgEnd::None;
+}
+
+// The verdict's End, so Decide and the host read one value. No normal end is ever produced for a battleground bind.
+inline End BgEndToEnd(BgEnd end)
+{
+    switch (end)
+    {
+        case BgEnd::BotLeft: return End::BgBotLeft;
+        case BgEnd::CommanderLeft: return End::BgCommanderLeft;
+        case BgEnd::MatchEnded: return End::BgMatchEnded;
+        case BgEnd::None: break;
+    }
+    return End::None;
+}
 
 // What the world says about one standing binding now. Timers are in milliseconds; a grace of 0 releases at once.
 struct Facts
@@ -175,15 +236,20 @@ struct Facts
     int64_t commanderGoneMs = 0;
     int64_t commanderGraceMs = 0;
     bool commanderInGroup = false;      // an in-party binding needs him there
+    bool bgBind = false;                // a battleground bind (BgFacts below): the normal rules never apply to it
+    BgFacts bg;                         // read only when bgBind
 };
 
 // The most specific verdict; None while the binding stands. A classic binding (the commander outside the party) ends on a lead, group, leadership,
 // party-size or joined-player change; an in-party or player-led one also when the commander is gone from the party. The two timers end last, so a
-// binding that already lost its group is released with the group's reason, not with the commander's.
+// binding that already lost its group is released with the group's reason, not with the commander's. A battleground bind has its own life and gets
+// only a Bg* verdict (or Disabled: the module is switched off).
 inline End Decide(Stored const& stored, Facts const& facts)
 {
     if (!facts.enabled)
         return End::Disabled;
+    if (facts.bgBind)
+        return BgEndToEnd(BgBindEnd(facts.bg));
     if (!facts.leadInWorld)
         return End::LeadLeft;
     if (!facts.leadAlive && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)
@@ -224,6 +290,9 @@ inline char const* EndCode(End end)
         case End::GroupTooLarge: return "group-full";
         case End::CommanderLeftParty: return "commander-left-party";
         case End::CommanderAway: return "commander-away";
+        case End::BgBotLeft: return "bg-bot-left";
+        case End::BgCommanderLeft: return "bg-commander-left";
+        case End::BgMatchEnded: return "bg-match-ended";
         case End::Unbound: return "unbound";
     }
     return "";
@@ -245,6 +314,9 @@ inline char const* EndText(End end)
         case End::GroupTooLarge: return "the group grew beyond its size";
         case End::CommanderLeftParty: return "the commander left the party";
         case End::CommanderAway: return "the commander has been away past the grace";
+        case End::BgBotLeft: return "the bound bot left the battleground";
+        case End::BgCommanderLeft: return "the commander left the battleground";
+        case End::BgMatchEnded: return "the battleground the binding was made in has ended";
         case End::Unbound: return "released by the commander";
     }
     return "unknown";

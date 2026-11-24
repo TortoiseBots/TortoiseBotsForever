@@ -17,6 +17,8 @@ The engine cannot run without a server, so these pin the wiring in the source; e
  11 no file under the core's src/ is in the diff (needs the base ref; skipped when git cannot answer)
  12 the carrier auras are read through the pure side mapping (BgIds.h) at both detection sites, never typed there (live row 4)
  13 `.tb master` asks the plain N5 rule first and, only where it refuses, one battleground instance and one team (live row 5)
+ 14 a bind made inside one match is flagged as a battleground bind through the check, is never stored, ends only with its match (either leave,
+    a logout, the BG ending), never runs the release party rule (the raid's leader stands), and a normal binding is released as before
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -53,6 +55,8 @@ FILES = {
     "cmake": "CMakeLists.txt",
     "orders": "forever/src/host/TbOrders.cpp",
     "bindpure": "forever/src/host/cmd/TbMasterBindPure.h",
+    "binding": "forever/src/host/cmd/TbCmdBinding.cpp",
+    "life": "forever/src/host/cmd/TbCmdBindingLifePure.h",
 }
 
 BG2_LIST = (FILES["enemy"], FILES["pvpvalues"], FILES["pvptriggers"], FILES["pvpstrategy"], FILES["bgstrategy"])
@@ -193,6 +197,54 @@ def check_master_bind(src):
     assert "verdicts.empty()" in body, "the per-bot refusal must only run when the plain rule refused"
 
 
+def check_bg_bind_life(src):
+    """A bind made inside a battleground is its own short-lived kind (BG2 live row 5, the cold review's F1). The handler flags it from the core's
+    match facts (IsBgBind), the binding check keeps that flag and the instance in memory only, and the 1 Hz tick reads that match - never the
+    battleground raid's group or leader, which released the bind within a second. It is never stored, no group or login event releases it, its
+    release never reaches into the raid (the release party rule would hand the human the raid's lead), and a normal binding is untouched."""
+    header, life, orders, binding = src["bindpure"], src["life"], src["orders"], src["binding"]
+    # The flag's rule is pure and reads the core's three facts.
+    assert "inline bool IsBgBind(Facts const& facts)" in header, "the BG bind kind must be a pure rule"
+    assert "facts.botInstance != 0 && facts.botInstance == facts.commanderInstance && facts.sameTeam" in header
+    # The handler flags the bind at the check, from the same facts it judges.
+    body = orders[orders.index("bool HandleMaster("):]
+    body = body[:body.index("// ---- `.tb spec")]
+    assert "bool bgBind = !release && commanderInstance != 0;" in body, "the handler does not read the commander's match"
+    assert "cmd::master_bind::IsBgBind(bgFacts)" in body, "the bind is not flagged as a battleground bind"
+    assert "cmd::NoteMaster(boundBots, who.leader, commander, !boundBots.empty() && bgBind)" in body, \
+        "the flag never reaches the binding check"
+    # ...and the check keeps it, with the instance it was made in (memory only: the record is never stored).
+    meta = re.search(r"struct Meta\s*\{.*?\};", binding, re.S).group(0)
+    assert "bool bgBind = false;" in meta and "uint32 bgInstance = 0;" in meta, "the record has no battleground fields"
+    assert "m.bgBind = bgBind;" in binding and "m.bgInstance = player->GetBattlegroundId();" in binding
+    assert "if (!bgBind)\n        SaveRow(commander->GetGUID(), m);" in binding, "a battleground bind is written to the characters table"
+    assert "&& !m.bgBind)\n                SaveRow(cmd, m);" in binding, "a partial release writes the battleground bind"
+    assert "if (m.flags != flagsBefore && !m.bgBind)" in binding, "the tick writes the battleground bind"
+    assert "store::Erase(commander->GetGUID().GetCounter());" in binding, "an earlier row of the commander is not superseded"
+    # Its own life: the tick reads the two live instance ids and the two logins and nothing else.
+    assert "facts.bgBind = true;" in binding
+    assert "facts.bg.botInstance = lead ? lead->GetBattlegroundId() : 0;" in binding
+    assert "facts.bg.commanderInstance = commanderPlayer ? commanderPlayer->GetBattlegroundId() : 0;" in binding
+    assert "facts.bg.botOnline = lead != nullptr;" in binding and "facts.bg.commanderOnline = commanderPlayer != nullptr;" in binding
+    # No battleground raid event and no login join ends it; a logout of either side does, at once.
+    assert len(re.findall(r"if \(m\.bgBind\)\n            continue;", binding)) == 4, \
+        "a group hook (add, remove, leader, disband) still releases a battleground bind"
+    assert "if (!m.restored || m.bgBind ||" in binding, "a login join still releases a battleground bind"
+    assert "releases.emplace_back(commander, L::End::BgBotLeft);" in binding and \
+        "releases.emplace_back(commander, L::End::BgCommanderLeft);" in binding, "a logout does not end the battleground bind"
+    # The release never reaches into the match: the party rule would hand the human the raid's lead.
+    assert "if (!m.bgBind && (m.flags & L::FlagInParty))" in binding, "a battleground bind's release applies the party rule"
+    # The pure rule and its verdicts.
+    for name in ("struct BgFacts", "enum class BgEnd", "inline BgEnd BgBindEnd(", "inline End BgEndToEnd(",
+                 "case BgEnd::BotLeft: return End::BgBotLeft;", "case BgEnd::MatchEnded: return End::BgMatchEnded;"):
+        assert name in life, f"TbCmdBindingLifePure.h lacks {name}"
+    assert "    if (facts.bgBind)\n        return BgEndToEnd(BgBindEnd(facts.bg));" in life, \
+        "Decide still applies the normal life rules to a battleground bind"
+    for code in ('"bg-bot-left"', '"bg-commander-left"', '"bg-match-ended"'):
+        assert code in life, f"the release log lacks the code {code}"
+
+
+
 def check_keys(src):
     gen, context = src["gen"], src["context"]
     assert "BG2_KEYS" in gen and "WPVP_KEYS, BG2_KEYS)" in gen, "the BG2 keys must be part of KEYS"
@@ -281,6 +333,9 @@ class Bg2Wiring(unittest.TestCase):
     def test_master_bind_in_a_battleground(self):
         check_master_bind(sources())
 
+    def test_a_battleground_bind_has_its_own_life(self):
+        check_bg_bind_life(sources())
+
     def test_keys_are_registered(self):
         check_keys(sources())
 
@@ -359,6 +414,32 @@ class Bg2Mutations(unittest.TestCase):
     def test_master_bind_team_mutation(self):
         self.assertFails(check_master_bind, self.mutate("orders", "facts.sameTeam = bot->GetBGTeam() == commander->GetBGTeam();",
                                                         "facts.sameTeam = true;"))
+
+    def test_bg_flag_mutation(self):
+        # the bind is let through by the match rule but never flagged as a battleground bind: the record is a normal one again
+        self.assertFails(check_bg_bind_life, self.mutate("orders", "bgBind = bgBind && cmd::master_bind::IsBgBind(bgFacts);", "bgBind = false;"))
+
+    def test_bg_handoff_mutation(self):
+        # a yes/no-only flag: the handler allows the bind but hands the check no kind
+        self.assertFails(check_bg_bind_life, self.mutate("orders",
+            "cmd::NoteMaster(boundBots, who.leader, commander, !boundBots.empty() && bgBind)",
+            "cmd::NoteMaster(boundBots, who.leader, commander, false)"))
+
+    def test_bg_stored_mutation(self):
+        self.assertFails(check_bg_bind_life, self.mutate("binding", "if (!bgBind)\n        SaveRow(commander->GetGUID(), m);",
+                                                         "SaveRow(commander->GetGUID(), m);"))
+
+    def test_bg_normal_rules_mutation(self):
+        # the cold review's F1: the normal life rules run on the battleground record again and release it within a tick
+        self.assertFails(check_bg_bind_life, self.mutate("life", "    if (facts.bgBind)\n        return BgEndToEnd(BgBindEnd(facts.bg));\n", ""))
+
+    def test_bg_party_action_mutation(self):
+        self.assertFails(check_bg_bind_life, self.mutate("binding", "if (!m.bgBind && (m.flags & L::FlagInParty))",
+                                                         "if (m.flags & L::FlagInParty)"))
+
+    def test_bg_group_hook_mutation(self):
+        self.assertFails(check_bg_bind_life, self.mutate("binding", "if (m.bgBind)\n            continue;   // its own life",
+                                                         "if (false)\n            continue;   // its own life"))
 
     def test_key_mutation(self):
         self.assertFails(check_keys, self.mutate("context", 'creators["pvp"]', 'creators["pvp2"]'))

@@ -41,8 +41,9 @@ bool HandleCommander(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 
 // ---- hooks (one line each in the file that calls them) ----
 // HandleMaster (TbOrders.cpp), after the bindings were written: `bots` are the bots the command addressed, `leader` the party leader the command named
-// (null for a single bot or a `party` without a leader), `commander` the new commander (null: release).
-void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* commander);
+// (null for a single bot or a `party` without a leader), `commander` the new commander (null: release), `bgBind` the kind the handler read from the
+// match (host/cmd/TbMasterBindPure.h IsBgBind): a battleground bind is never stored and ends only with its match (TbCmdBindingLifePure.h BgFacts).
+void NoteMaster(std::vector<Player*> const& bots, Player* leader, Player* commander, bool bgBind);
 // HandleOrder (TbOrders.cpp), once per command: one entry per addressed bot, its refusal code (empty when it queued the order). Logged once per card the
 // addressed bots stand on, each with its own counts and first refusal.
 void NoteOrder(std::vector<std::pair<Player*, std::string>> const& results, std::string const& verb, std::string const& arg);

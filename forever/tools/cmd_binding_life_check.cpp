@@ -239,6 +239,119 @@ void TestReleaseReasons()
     CHECK(std::string(L::EndCode(L::End::CommanderAway)) == "commander-away");
 }
 
+void TestBgBind()
+{
+    // A battleground bind (BG2 live row 5): `.tb master <bot> <human>` made inside one match instance. It is its own kind - never stored, and the
+    // normal release reasons do not apply - and it has exactly one end, the match it was made in. The live failure this replaces: the 1 Hz tick
+    // read the battleground raid as the binding's group and released it within a second (group-raid, and usually leader-changed first).
+    L::Stored const party = Party();
+    L::Facts bg = Healthy();
+    bg.bgBind = true;
+    bg.bg.instance = 41;
+    bg.bg.botInstance = 41;
+    bg.bg.commanderInstance = 41;
+
+    // It survives every normal reason the battleground raid would give it: the lead does not lead the raid, a real player is in the group, the
+    // group is a battleground raid, and it is larger than a party. None of them touches a battleground bind.
+    CHECK(L::Decide(party, bg) == L::End::None);
+    {
+        L::Facts facts = bg;
+        facts.leadIsLeader = false;
+        facts.leaderGuid = Cmd;
+        facts.realPlayerInGroup = true;
+        facts.groupIsRaidOrBg = true;
+        facts.groupIsBg = true;
+        facts.memberCount = 10;
+        CHECK(L::Decide(party, facts) == L::End::None);
+    }
+    // Nor do the timers: a dead bot in a match is a revive wave, and the commander's absence is the match's business, not the grace's.
+    {
+        L::Facts facts = bg;
+        facts.leadInWorld = false;
+        facts.leadAlive = false;
+        facts.leadDeadMs = 900000;
+        facts.leadDeadGraceMs = 180000;
+        facts.leadGroup = false;
+        facts.commanderOnline = false;
+        facts.commanderGoneMs = 900000;
+        facts.commanderGraceMs = 300000;
+        CHECK(L::Decide(party, facts) == L::End::None);
+    }
+    // The one end: the bot leaving the match (its instance goes to 0), the commander leaving it, or the match ending for both.
+    {
+        L::Facts facts = bg;
+        facts.bg.botInstance = 0;
+        CHECK(L::Decide(party, facts) == L::End::BgBotLeft);
+        CHECK(std::string(L::EndCode(L::Decide(party, facts))) == "bg-bot-left");
+        CHECK(std::string(L::EndText(L::Decide(party, facts))).find("bot left") != std::string::npos);
+        facts = bg;
+        facts.bg.commanderInstance = 0;
+        CHECK(L::Decide(party, facts) == L::End::BgCommanderLeft);
+        CHECK(std::string(L::EndCode(L::Decide(party, facts))) == "bg-commander-left");
+        facts = bg;
+        facts.bg.botInstance = 0;
+        facts.bg.commanderInstance = 0;
+        CHECK(L::Decide(party, facts) == L::End::BgMatchEnded);
+        CHECK(std::string(L::EndCode(L::Decide(party, facts))) == "bg-match-ended");
+        // A record naming no instance is over, whatever the live ids say (nothing to be inside of).
+        facts = bg;
+        facts.bg.instance = 0;
+        CHECK(L::Decide(party, facts) == L::End::BgMatchEnded);
+    }
+    // A logout is a leave, at once and with its own side: the kind has no grace.
+    {
+        L::Facts facts = bg;
+        facts.bg.botOnline = false;
+        CHECK(L::Decide(party, facts) == L::End::BgBotLeft);
+        facts = bg;
+        facts.bg.commanderOnline = false;
+        CHECK(L::Decide(party, facts) == L::End::BgCommanderLeft);
+        facts = bg;
+        facts.bg.botOnline = false;
+        facts.bg.commanderOnline = false;
+        CHECK(L::Decide(party, facts) == L::End::BgBotLeft);      // the bot's own departure first
+    }
+    // The direct rule, without a stored row: the bind survives only while both are inside the very instance it was made in.
+    {
+        L::BgFacts facts;
+        CHECK(L::BgBindEnd(facts) == L::BgEnd::MatchEnded);
+        facts.instance = 41;
+        facts.botInstance = 41;
+        facts.commanderInstance = 41;
+        CHECK(L::BgBindEnd(facts) == L::BgEnd::None);
+        facts.commanderInstance = 42;
+        CHECK(L::BgBindEnd(facts) == L::BgEnd::CommanderLeft);
+        facts.commanderInstance = 41;
+        facts.botInstance = 42;
+        CHECK(L::BgBindEnd(facts) == L::BgEnd::BotLeft);
+        facts.botInstance = 42;
+        facts.commanderInstance = 42;
+        CHECK(L::BgBindEnd(facts) == L::BgEnd::MatchEnded);       // both somewhere else: this match is gone
+    }
+    // The module switched off still ends every binding, the battleground kind included.
+    {
+        L::Facts facts = bg;
+        facts.enabled = false;
+        CHECK(L::Decide(party, facts) == L::End::Disabled);
+    }
+    // Outside the kind nothing changes: a normal binding in a battleground group is released as before (the live row's failure, kept as a test).
+    {
+        L::Facts facts = Healthy();
+        facts.groupIsRaidOrBg = true;
+        facts.groupIsBg = true;
+        CHECK(L::Decide(party, facts) == L::End::GroupRaid);
+        facts.groupIsRaidOrBg = false;
+        facts.groupIsBg = false;
+        facts.leadIsLeader = false;
+        CHECK(L::Decide(party, facts) == L::End::LeaderChanged);
+    }
+    // The battleground end texts exist and never read as a normal release; the codes are distinct.
+    CHECK(std::string(L::EndText(L::End::BgCommanderLeft)).find("commander left the battleground") != std::string::npos);
+    CHECK(std::string(L::EndText(L::End::BgMatchEnded)).find("has ended") != std::string::npos);
+    CHECK(std::string(L::EndCode(L::End::BgBotLeft)) != std::string(L::EndCode(L::End::BgCommanderLeft)));
+    CHECK(std::string(L::EndCode(L::End::BgMatchEnded)) != std::string(L::EndCode(L::End::BgCommanderLeft)));
+}
+
 void TestDeferredRelease()
 {
     // A group hook records its event; the tick releases only while the binding and the very group the hook saw still stand.
@@ -419,6 +532,7 @@ int main()
 {
     TestRow();
     TestReleaseReasons();
+    TestBgBind();
     TestDeferredRelease();
     TestMayCommand();
     TestPickLead();

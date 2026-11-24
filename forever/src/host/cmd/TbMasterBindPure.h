@@ -53,6 +53,15 @@ inline Verdict Judge(Facts const& facts)
     return Verdict::Allowed;
 }
 
+// Is this bind a battleground bind? Both stand in ONE match instance (both ids non-zero and equal) on the same team: the very condition that lets
+// an operator bind outside the plain rule, and also the condition under which a bind made through the plain rule is short-lived. The binding check
+// takes this flag (cmd::NoteMaster's `bgBind`): the record is never stored and its only end is the match it was made in
+// (TbCmdBindingLifePure.h, `BgFacts` / `BgBindEnd`). Ordering the ids as Judge does keeps the two reading the same facts.
+inline bool IsBgBind(Facts const& facts)
+{
+    return facts.botInstance != 0 && facts.botInstance == facts.commanderInstance && facts.sameTeam;
+}
+
 // The reply's refusal code (the grammar of forever/docs/TB-COMMANDS.md section 3). Allowed has no code: it is not a refusal.
 inline char const* CodeOf(Verdict verdict)
 {
