@@ -217,7 +217,9 @@ def check_slice_gen_clean():
 
 
 def check_core_untouched():
-    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--name-only", "tbf/main...HEAD"], capture_output=True, text=True)
+    # The base the PR is read against: tbf/dev when the branch is ported on it, else tbf/main.
+    base = "tbf/dev" if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "-q", "--verify", "tbf/dev"], capture_output=True).returncode == 0 else "tbf/main"
+    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--name-only", f"{base}...HEAD"], capture_output=True, text=True)
     if run.returncode != 0:
         raise unittest.SkipTest("git cannot name the base ref")
     touched = [p for p in run.stdout.split() if p.startswith(("src/server/", "src/common/"))]

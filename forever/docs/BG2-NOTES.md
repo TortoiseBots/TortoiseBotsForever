@@ -72,7 +72,7 @@ g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_target_policy.cpp    
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_flag_carrier.cpp        # 29 checks: the carrier auras and their sides (row 4)
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_master_bind_pure.cpp       # 36 checks: the BG bind verdict (row 5)
 python3 -m unittest forever.tools.test_bg2_wiring                                   # 15 pins
-BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 18 mutations, each must fail its pin
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 19 mutations, each must fail its pin
 python3 -m unittest forever.tools.test_bg1_wiring                                   # BG1's pins (its pin 10 now lives in test_bg2_wiring)
 python3 forever/tools/slice_gen_context.py --check                                  # clean
 ```

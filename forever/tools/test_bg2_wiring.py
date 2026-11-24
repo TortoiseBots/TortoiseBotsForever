@@ -56,7 +56,7 @@ FILES = {
 }
 
 BG2_LIST = (FILES["enemy"], FILES["pvpvalues"], FILES["pvptriggers"], FILES["pvpstrategy"], FILES["bgstrategy"])
-PAIR_NAMES = ("BgMaxAttackDistanceCompat", "BgFlagCarrierCompat", "BgBotCarriesFlagCompat", "BgBotMayQueueCompat",
+PAIR_NAMES = ("BgFlagCarrierCompat", "BgBotCarriesFlagCompat", "BgBotMayQueueCompat",
               "BgDistanceToCompat", "kBgTargetPolicyCompat", "TB_BG_BATTLEMASTER_PATH")
 
 
@@ -87,6 +87,9 @@ def check_pair(src):
     assert '__has_include("TbCompat_BG.h")' in wrapper and '#include "cmangos-compat-bg.h"' in wrapper
     assert "BattleGroundWS" in turtle and "BattleGroundWS" not in forever, "the cmangos battleground class stays on its side of the pair"
     assert "kWsgCarrierAuraWarsong" in forever and "GetBgMap()->GetPlayer" in turtle
+    # The enemy-player sight range is the open-world PvP seek port's helper on both cores (TbCompatPvP.h / cmangos-compat-pvp.h): one rule,
+    # not a second BgMaxAttackDistanceCompat beside it.
+    assert "BgMaxAttackDistanceCompat" not in forever and "BgMaxAttackDistanceCompat" not in turtle
 
 
 def check_legacy_files_clean(src):
@@ -118,7 +121,9 @@ def check_policy_wired(src):
     assert 'AI_VALUE(Unit*, "master target")' not in body, '"master target" is the master himself, not the unit he is fighting'
     assert "master->GetVictim()" in body and "master->GetSelectionGuid()" in body, "the human's target is his victim, else his selection"
     assert '["bg objective"]' in body, "the leash reads the objective position the objective strategy sets"
-    assert "GetMaxAttackDistance(Player* bot)" in text and "BgMaxAttackDistanceCompat(bot)" in text
+    assert "GetMaxAttackDistance(Player* bot)" in text and "MaxEnemyPlayerAttackDistanceCompat(bot)" in text, \
+        "the sight range is TbCompatPvP.h's helper (60 yd in the world, 40 in a battleground)"
+    assert "BgMaxAttackDistanceCompat" not in text, "no second sight helper on the BG2 side"
 
 
 def check_policy_pure(src):
@@ -190,7 +195,10 @@ def check_master_bind(src):
 
 def check_keys(src):
     gen, context = src["gen"], src["context"]
-    assert "BG2_KEYS" in gen and "CLASS_EXTRAS_KEYS, BG2_KEYS)" in gen, "the keys must be part of KEYS"
+    assert "BG2_KEYS" in gen and "WPVP_KEYS, BG2_KEYS)" in gen, "the BG2 keys must be part of KEYS"
+    # "pvp", "attack enemy player", "enemy player near" and the enemy player values came with the open-world PvP seek port (WPVP_KEYS);
+    # BG2 adds "battleground" and the two flag carrier values.
+    assert '"strategy": "battleground"' in gen and '"value": "enemy flag carrier, team flag carrier"' in gen
     for needle in ('creators["pvp"]', 'creators["battleground"]', 'creators["attack enemy player"]', 'creators["enemy player near"]',
                    'creators["enemy player target"]', 'creators["enemy player targets"]', 'creators["has enemy player targets"]',
                    'creators["enemy flag carrier"]', 'creators["team flag carrier"]'):
@@ -222,7 +230,8 @@ def check_kit(src):
 
 
 def check_class_kits_untouched():
-    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--numstat", "tbf/main...HEAD", "--", FILES["factory"]],
+    # The PR's base is tbf/dev: the branch's own diff must not remove a line of Sagiroth's class kits.
+    run = subprocess.run(["git", "-C", str(ROOT), "diff", "--numstat", "tbf/dev...HEAD", "--", FILES["factory"]],
                          capture_output=True, text=True)
     if run.returncode != 0:
         raise unittest.SkipTest("git cannot name the base ref")
@@ -239,9 +248,12 @@ def check_tick_reset(src):
 
 
 def check_stubs(src):
-    stubs = src["stubs"]
+    stubs, w4 = src["stubs"], src["w4"]
     assert "EnemyPlayerValue::GetMaxAttackDistance" not in stubs, "the stub would clash with the compiled value"
-    assert "WorldPvpSeekChecks::FindAssistTarget" in stubs, "EnemyPlayerValue.cpp calls FindAssistTarget; nothing else defines it"
+    # The open-world PvP seek port (dev) compiles WorldPvpSeekChecks.cpp: the member EnemyPlayerValue calls has a real body, so a stub here
+    # would be a duplicate symbol.
+    assert "WorldPvpSeekChecks::FindAssistTarget" not in stubs, "WorldPvpSeekChecks.cpp is compiled: no stub may define it"
+    assert "ai/playerbot/strategy/values/WorldPvpSeekChecks.cpp" in w4
 
 
 class Bg2Wiring(unittest.TestCase):
@@ -363,7 +375,11 @@ class Bg2Mutations(unittest.TestCase):
         self.assertFails(check_tick_reset, self.mutate("factory", '"pvp", "battleground"', '"pvp"'))
 
     def test_stub_mutation(self):
-        self.assertFails(check_stubs, self.mutate("stubs", "Unit* WorldPvpSeekChecks::FindAssistTarget(PlayerbotAI*", "Unit* WorldPvpSeekChecks::Other(PlayerbotAI*"))
+        self.assertFails(check_stubs, self.mutate("stubs", "bool SummonAction::FindSpotBeside(",
+            "Unit* WorldPvpSeekChecks::FindAssistTarget(PlayerbotAI*, Player*) { return nullptr; }\nbool SummonAction::FindSpotBeside("))
+
+    def test_seek_slice_mutation(self):
+        self.assertFails(check_stubs, self.mutate("w4", "ai/playerbot/strategy/values/WorldPvpSeekChecks.cpp\n", ""))
 
 
 if __name__ == "__main__":
