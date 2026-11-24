@@ -224,6 +224,29 @@ int main()
     // and does not reopen area spells.
     CHECK(CcAreaSpellBlocked(false, false, true, CcOnlyMarksLeft(0, false)));
 
+    // TBF #208: a sheep that opened the fight (the cc order casts at once and
+    // pulls its mark alone) is no "last mark": the party does not kill it,
+    // DoT it or splash it while it is in its fight-start window.
+    CHECK(CcOpeningHold(true, 0));
+    CHECK(CcOpeningHold(true, CcMarkHoldSeconds));
+    CHECK(!CcOpeningHold(true, CcMarkHoldSeconds + 1));  // past the window: a lone mark is killed again
+    CHECK(!CcOpeningHold(true, -1));                     // unknown engage time: old answer
+    CHECK(!CcOpeningHold(false, 0));                     // a free mark is no hold
+    CHECK(!CcOnlyMarksLeft(1, false, CcOpeningHold(true, 1)));
+    CHECK(CcOnlyMarksLeft(1, false, CcOpeningHold(true, CcMarkHoldSeconds + 5)));
+    CHECK(CcAreaSpellBlocked(false, false, true, CcOnlyMarksLeft(1, false, CcOpeningHold(true, 1))));
+    // The hold window only opens with a known engage time: ForeverCore's first
+    // CombatTimeCompat answered -1 for every creature, so a ready CC bot's
+    // mark was never held at fight start (TbCombatClockPure.h measures it now).
+    {
+        CcMarkHoldState ready;
+        ready.ccBotReady = true;
+        ready.combatSeconds = -1;
+        CHECK(!CcMarkHeld(ready));
+        ready.combatSeconds = 0;
+        CHECK(CcMarkHeld(ready));
+    }
+
     std::printf("cc mark hold policy: %d checks passed\n", checks);
     return 0;
 }

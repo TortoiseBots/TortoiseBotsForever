@@ -81,3 +81,21 @@ pure (`TbCcPure.h` `CcFamilySpellName`).
 
 Tests: `tools/test_cc_assigned_mark_first_wiring.py` (the chooser pick order and the probe's shape; two checks fail on the old code),
 `tools/test_cc_mark_hold_policy.cpp` (the chooser rule) and `forever/tools/test_cc_order.cpp` (the family table).
+
+## Live fix 2 (#208): the sheep holds
+
+Recheck 2 (bot logs on the box, `Pmag`): the order and the trigger DID cast. 13 Polymorph casts started on the marked unit
+(06:10:10, 06:14:44 from the order's own probe, 06:14:55-06:15:20, 06:19:09-06:19:27), none held. The party fought the mark: the
+priest's Shadow Word: Pain on it 0.9 s after the order's sheep (06:14:47), the tank's Taunt, Thunder Clap, Sunder Armor and Heroic
+Strike on it (06:19:12-16) while another trogg was still up. Two causes:
+
+* `CombatTimeCompat` (`forever/src/compat/TbCompat_Unit.h`) answered a constant -1 (findings item 14), so `CcMarkHeld`'s
+  fight-start window, which leaves a ready cc bot's mark alone for `CcMarkHoldSeconds`, never opened on ForeverCore. The module
+  now measures the engage time (`TbCombatClockPure.h` `CombatClock`: the first question while the creature is in combat starts its
+  clock, leaving combat drops it). Different answer: a mark first looked at mid-fight gets its window from then on.
+* `FindNonCcTargetStrategy::OnlyCcMarksLeft` read a fresh sheep that pulled its mark alone (the order casts at once) as "only cc
+  marks left", so every bot's `FindLastCcTarget` took it. A crowd-controlled mark inside its window is an opening hold
+  (`CcOpeningHold`, `CcMarkHoldPolicy.h`), not the end of the fight; past the window a lone mark is killed as before.
+
+Tests: `tools/test_cc_hold_window_forever_wiring.py` (fails at 696f4828a: the constant -1, no opening hold),
+`tools/test_cc_mark_hold_policy.cpp` (opening hold cases), `forever/tools/test_combat_clock.cpp` (the clock and the window).
