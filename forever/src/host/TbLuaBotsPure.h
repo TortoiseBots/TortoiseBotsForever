@@ -4,7 +4,10 @@
 // and hands these functions its plain state, and forever/tools/test_lua_bots_check.cpp drives them directly.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +25,68 @@ struct GuidHalves
 };
 inline bool operator==(GuidHalves const& a, GuidHalves const& b) { return a.hi == b.hi && a.lo == b.lo; }
 inline bool operator!=(GuidHalves const& a, GuidHalves const& b) { return !(a == b); }
+inline bool operator<(GuidHalves const& a, GuidHalves const& b) { return a.hi != b.hi ? a.hi < b.hi : a.lo < b.lo; }
+
+// ---- the bot's role/spec words (TBF-B1 review finding 1): h3::RoleText and h3::SpecText scan the bot's talents
+// (RandomItemMgr::GetPlayerSpecId copies every weight scale per call and scans the tabs), so the provider keeps the last
+// values per bot and recomputes them at most once a second, and at once on the hooks that can change them (level up,
+// free talent points, talent reset). The snapshot only reads this cache. World thread only; no lock.
+constexpr uint32_t kSpecRoleRefreshMs = 1000;
+
+struct SpecRoleEntry
+{
+    std::string role;   // h3::RoleText
+    std::string spec;   // h3::SpecText
+    uint32_t refreshedMs = 0;
+};
+
+class SpecRoleCache
+{
+public:
+    // True when the bot has an entry stored inside the window that ends at nowMs. The subtraction is unsigned, so the
+    // test survives getMSTime's ~49-day wrap; a clock that went backwards reads as stale and refetches.
+    bool Fresh(GuidHalves const& bot, uint32_t nowMs) const
+    {
+        auto const it = _rows.find(bot);
+        return it != _rows.end() && nowMs - it->second.refreshedMs < kSpecRoleRefreshMs;
+    }
+
+    SpecRoleEntry const* Find(GuidHalves const& bot) const
+    {
+        auto const it = _rows.find(bot);
+        return it == _rows.end() ? nullptr : &it->second;
+    }
+
+    void Store(GuidHalves const& bot, std::string role, std::string spec, uint32_t nowMs)
+    {
+        SpecRoleEntry& entry = _rows[bot];
+        entry.role = std::move(role);
+        entry.spec = std::move(spec);
+        entry.refreshedMs = nowMs;
+    }
+
+    // A level or talent event: the next snapshot recomputes this bot's words.
+    void Invalidate(GuidHalves const& bot) { _rows.erase(bot); }
+
+    // Drops the entries of bots that left the world, so the cache stays as small as the live bot list.
+    void Retain(std::vector<GuidHalves> const& live)
+    {
+        std::set<GuidHalves> const keep(live.begin(), live.end());
+        for (auto it = _rows.begin(); it != _rows.end();)
+        {
+            if (keep.count(it->first))
+                ++it;
+            else
+                it = _rows.erase(it);
+        }
+    }
+
+    size_t Size() const { return _rows.size(); }
+    void Clear() { _rows.clear(); }
+
+private:
+    std::map<GuidHalves, SpecRoleEntry> _rows;
+};
 
 // The engine's HandleData without its ObjKind/map fields: the .cpp sets the kind, this carries where the object is.
 struct HandleRow
@@ -101,6 +166,18 @@ struct MemberState
     bool alive = true;
     bool inWorld = true;
 };
+
+// A group member row from what the player table says of its character: a member that is not in the world is alive=false
+// too (the hub skips it, and WIPE counts only in-world members), so a WIPE needs every in-world member dead.
+inline MemberState MemberFrom(GuidHalves guid, bool isBot, bool online, bool inWorld, bool alive)
+{
+    MemberState member;
+    member.guid = guid;
+    member.isBot = isBot;
+    member.inWorld = online && inWorld;
+    member.alive = member.inWorld && alive;
+    return member;
+}
 
 struct GroupState
 {

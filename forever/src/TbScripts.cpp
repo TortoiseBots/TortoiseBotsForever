@@ -542,7 +542,29 @@ public:
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
             TortoiseBots::autofood::Sync(player, "level");
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+            TortoiseBots::luabots::Invalidate(player->GetGUID());   // TBF-B1: the level's talents change the cached spec/role
+#endif
         }
+    }
+
+    // TBF-B1: the spec/role words the Lua bot snapshot caches change with the talents too (host/TbLuaBots.cpp).
+    void OnFreeTalentPointsChanged(Player* player, uint32 /*points*/) override
+    {
+        if (!player || !BotMgr::Instance().IsBot(player->GetGUID()))
+            return;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+        TortoiseBots::luabots::Invalidate(player->GetGUID());
+#endif
+    }
+
+    void OnTalentsReset(Player* player, bool /*involuntarily*/) override
+    {
+        if (!player || !BotMgr::Instance().IsBot(player->GetGUID()))
+            return;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+        TortoiseBots::luabots::Invalidate(player->GetGUID());
+#endif
     }
 
     void OnLogout(Player* player) override

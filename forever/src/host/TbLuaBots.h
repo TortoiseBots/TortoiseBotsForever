@@ -3,6 +3,8 @@
 // implementations are not compiled and both calls are compiled out at the call sites.
 #pragma once
 
+class ObjectGuid;
+
 namespace TortoiseBots
 {
 namespace luabots
@@ -12,5 +14,7 @@ namespace luabots
 void Register();
 // After the world shutdown the provider answers available() == false; the engine empties its snapshot on the next tick.
 void Shutdown();
+// A level or talent change: the bot's cached role/spec words are recomputed on the next snapshot (host/TbLuaBots.cpp).
+void Invalidate(ObjectGuid const& bot);
 }  // namespace luabots
 }  // namespace TortoiseBots

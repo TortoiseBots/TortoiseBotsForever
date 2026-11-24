@@ -23,6 +23,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "Player.h"
+#include "Timer.h"
 #include "playerbot/PlayerbotAI.h"
 #include "PlayerbotAIStorage.h"
 
@@ -31,6 +32,7 @@
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -55,6 +57,9 @@ static_assert(RunKindStep == static_cast<int>(fl::RunEventKind::Step) &&
 
 std::atomic<bool> g_available{false};
 std::atomic<bool> g_registered{false};
+// The spec and role words per bot (finding 1: recomputing them scans the talents, so the snapshot reads them here).
+// World thread only: readSnapshot, and luabots::Invalidate from the player script's level/talent hooks.
+SpecRoleCache g_specRole;
 
 GuidHalves halves(ObjectGuid const& guid)
 {
@@ -149,36 +154,47 @@ void toEngine(GroupRow const& in, fl::GroupInfo& out)
 }
 
 // The bots in the world now, their groups (only groups that hold a bot, every member with both flags) and the run each
-// bot leads. World thread, from the host tables only: no database, no Lua.
-SnapshotRows readSnapshot()
+// bot leads. World thread, from the host tables only: no database, no Lua. The role/spec words come from `specRole`: a
+// bot's entry is refreshed at most once a second here (the hooks invalidate it sooner), so the per-tick cost per bot is
+// one map lookup instead of a talent scan.
+SnapshotRows readSnapshot(SpecRoleCache& specRole)
 {
     BotMgr& bots = BotMgr::Instance();
+    uint32 const nowMs = getMSTime();
 
-    std::vector<ObjectGuid> groupGuids;
+    std::set<ObjectGuid> groupGuids;
     std::vector<GroupState> groups;
     std::map<ObjectGuid, run::RunRec const*> runs;
     for (run::RunRec* rec : run::All())
         runs[rec->leader] = rec;
 
     std::vector<BotFacts> rows;
+    std::vector<GuidHalves> liveBots;
     std::vector<ObjectGuid> const guids = bots.BotGuids();
     rows.reserve(guids.size());
+    liveBots.reserve(guids.size());
     for (ObjectGuid const& guid : guids)
     {
         Player* bot = bots.FindBot(guid);   // in the world only: a loading bot is not in the snapshot
         if (!bot)
             continue;
 
+        GuidHalves const key = halves(guid);
+        liveBots.push_back(key);
+        PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+        if (!specRole.Fresh(key, nowMs))
+            specRole.Store(key, h3::RoleText(bot, ai), h3::SpecText(bot), nowMs);
+        SpecRoleEntry const& cached = *specRole.Find(key);
+
         BotFacts state;
         state.player = HandleRow{halves(guid), bot->GetMapId(), bot->GetInstanceId()};
         state.name = bot->GetName();
         state.level = bot->GetLevel();
         state.cls = uint32_t(bot->GetClass());
-        PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
         state.hasEngine = ai != nullptr;
-        state.role = h3::RoleText(bot, ai);
+        state.role = cached.role;
         state.roleForced = h3::RoleForced(guid);
-        state.spec = h3::SpecText(bot);
+        state.spec = cached.spec;
         state.engineState = h3::EngineStateText(bot, ai);
         state.alive = bot->IsAlive();
         state.inCombat = bot->IsInCombat();
@@ -194,20 +210,15 @@ SnapshotRows readSnapshot()
         if (Group* group = bot->GetGroup())
         {
             state.group = HandleRow{halves(group->GetGUID()), 0, 0};
-            if (std::find(groupGuids.begin(), groupGuids.end(), group->GetGUID()) == groupGuids.end())
+            if (groupGuids.insert(group->GetGUID()).second)
             {
-                groupGuids.push_back(group->GetGUID());
                 GroupState members;
                 members.guid = halves(group->GetGUID());
                 for (Group::MemberSlot const& slot : group->GetMemberSlots())
                 {
-                    MemberState member;
-                    member.guid = halves(slot.guid);
-                    member.isBot = bots.IsBot(slot.guid);
                     Player* online = ObjectAccessor::FindPlayer(slot.guid);
-                    member.inWorld = online && online->IsInWorld();
-                    member.alive = member.inWorld && online->IsAlive();
-                    members.members.push_back(member);
+                    members.members.push_back(MemberFrom(halves(slot.guid), bots.IsBot(slot.guid), online != nullptr,
+                                                         online && online->IsInWorld(), online && online->IsAlive()));
                 }
                 groups.push_back(std::move(members));
             }
@@ -229,6 +240,7 @@ SnapshotRows readSnapshot()
         }
         rows.push_back(std::move(state));
     }
+    specRole.Retain(liveBots);   // a bot that left the world keeps no entry
     return BuildSnapshot(rows, groups);
 }
 
@@ -243,7 +255,7 @@ public:
         out.groups.clear();
         if (!available())
             return;
-        SnapshotRows const rows = readSnapshot();
+        SnapshotRows const rows = readSnapshot(g_specRole);
         out.bots.reserve(rows.bots.size());
         for (BotRow const& bot : rows.bots)
             toEngine(bot, out.bots.emplace_back());
@@ -313,6 +325,11 @@ void Register()
 void Shutdown()
 {
     g_available.store(false, std::memory_order_release);
+}
+
+void Invalidate(ObjectGuid const& bot)
+{
+    g_specRole.Invalidate(halves(bot));
 }
 }  // namespace luabots
 }  // namespace TortoiseBots

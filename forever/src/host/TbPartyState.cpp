@@ -954,7 +954,9 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     return true;
 }
 
-// Bot API (TBF-B1): the words the provider copies into a Bot handle, the same ones `.tb state` writes.
+// Bot API (TBF-B1): the words the provider copies into a Bot handle, the same ones `.tb state` writes. Only the engine
+// build carries their code: a slice build without ForeverLua must stay exactly as it was.
+#if defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
 std::string RoleText(Player* bot, PlayerbotAI* ai)
 {
     std::string const role = RoleOf(bot, ai);
@@ -981,6 +983,7 @@ std::string EngineStateText(Player* bot, PlayerbotAI* ai)
         state = ai->GetState() == BotState::BOT_STATE_DEAD ? "dead" : ai->GetState() == BotState::BOT_STATE_COMBAT ? "combat" : "non-combat";
     return state;
 }
+#endif
 }
 }
 

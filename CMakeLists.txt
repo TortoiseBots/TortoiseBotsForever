@@ -77,6 +77,15 @@ target_link_libraries(tortoisebots
 # belongs to the slice build only (the filter above); the whole file is wrapped in
 # `#if TORTOISEBOTS_SLICE1 && TBF_WITH_FOREVER_LUA`, so without the engine it compiles to nothing.
 if(BUILD_FOREVER_LUA)
+  # TBF-B1 needs the engine's bot API (forever-lua 01c9a36, src/engine/BotProvider.h). Without the header the build used to
+  # stop at compile time with a plain "No such file"; it stops here with what to do instead. The engine module sits beside
+  # this module in the core (src/modules/ForeverLua), so the path is relative and works whichever module configures first.
+  set(TB_ENGINE_BOT_PROVIDER "${CMAKE_CURRENT_SOURCE_DIR}/../ForeverLua/src/engine/BotProvider.h")
+  if(NOT EXISTS "${TB_ENGINE_BOT_PROVIDER}")
+    message(FATAL_ERROR "TortoiseBots: BUILD_FOREVER_LUA=1 but the ForeverLua engine is not beside the module: "
+      "expected ${TB_ENGINE_BOT_PROVIDER} (forever-lua >= 01c9a36). Clone or link forever-lua at <core>/src/modules/ForeverLua, "
+      "or configure with -DBUILD_FOREVER_LUA=0.")
+  endif()
   target_compile_definitions(tortoisebots PRIVATE TBF_WITH_FOREVER_LUA=1)
   target_link_libraries(tortoisebots PRIVATE forever-lua-engine)
 endif()

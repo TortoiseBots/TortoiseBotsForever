@@ -171,6 +171,94 @@ static void TestGroupsAndWipeShape()
     CHECK(!dead.members[2].inWorld && !dead.members[2].alive);
 }
 
+static void TestSpecRoleCache()
+{
+    lb::SpecRoleCache cache;
+    CHECK(cache.Size() == 0);
+    CHECK(!cache.Fresh(G(1, 11), 1000));   // no entry yet
+    CHECK(cache.Find(G(1, 11)) == nullptr);
+
+    cache.Store(G(1, 11), "tank", "Protection", 1000);
+    CHECK(cache.Size() == 1);
+    CHECK(cache.Fresh(G(1, 11), 1000));    // stored now
+    CHECK(cache.Fresh(G(1, 11), 1999));    // right before one second: not refreshed
+    CHECK(!cache.Fresh(G(1, 11), 2000));   // one second later: refreshed, not before
+    lb::SpecRoleEntry const* entry = cache.Find(G(1, 11));
+    CHECK(entry && entry->role == "tank" && entry->spec == "Protection" && entry->refreshedMs == 1000);
+
+    cache.Store(G(1, 11), "healer", "Holy", 2000);   // the refresh
+    CHECK(cache.Fresh(G(1, 11), 2000));
+    entry = cache.Find(G(1, 11));
+    CHECK(entry && entry->role == "healer" && entry->spec == "Holy");
+    CHECK(!cache.Fresh(G(1, 11), 2001 + 999));       // the window is stamped by the refresh, not by the first store
+
+    // getMSTime wraps after ~49.7 days: the unsigned difference must still read as fresh across the wrap.
+    cache.Store(G(1, 13), "dps", "Fire", 0xFFFFFF00u);
+    CHECK(cache.Fresh(G(1, 13), 0x00000010u));       // 0x110 ms later
+    CHECK(!cache.Fresh(G(1, 13), 0x00000400u));      // 0x500 ms later
+
+    // A level or talent hook invalidates one bot only.
+    cache.Invalidate(G(1, 11));
+    CHECK(!cache.Fresh(G(1, 11), 2001) && cache.Find(G(1, 11)) == nullptr);
+    CHECK(cache.Find(G(1, 13)) != nullptr);
+
+    // A bot that left the world loses its entry; the rest stay.
+    cache.Store(G(1, 12), "dps", "Shadow", 5000);
+    cache.Retain({G(1, 12)});
+    CHECK(cache.Size() == 1);
+    CHECK(cache.Find(G(1, 13)) == nullptr && cache.Find(G(1, 12)) != nullptr);
+
+    cache.Clear();
+    CHECK(cache.Size() == 0);
+}
+
+static void TestDeadGroupMember()
+{
+    // An in-world member that is dead is reported alive=false: the WIPE edge reads these two flags, so a dead member must
+    // never travel as alive. A member out of the world is alive=false too and is not counted by WIPE.
+    lb::MemberState const dead = lb::MemberFrom(G(1, 11), true, true, true, false);
+    CHECK(dead.inWorld && !dead.alive);
+    lb::MemberState const gone = lb::MemberFrom(G(1, 12), true, true, false, true);
+    CHECK(!gone.inWorld && !gone.alive);
+    lb::MemberState const offline = lb::MemberFrom(G(1, 13), true, false, true, true);
+    CHECK(!offline.inWorld && !offline.alive);
+    lb::MemberState const live = lb::MemberFrom(G(1, 14), true, true, true, true);
+    CHECK(live.inWorld && live.alive);
+
+    // The same through the snapshot: one group, every in-world member dead -> the rows the hub's WIPE reads.
+    lb::GroupState wiped;
+    wiped.guid = G(3, 700);
+    wiped.members = {dead, lb::MemberFrom(G(2, 400), false, true, true, false), gone};
+    lb::SnapshotRows const rows = lb::BuildSnapshot({}, {wiped});
+    CHECK(rows.groups.size() == 1);
+    lb::GroupRow const& group = rows.groups.at(0);
+    CHECK(group.members.size() == 3);
+    for (lb::MemberRow const& member : group.members)
+        if (member.inWorld)
+            CHECK(!member.alive);   // every in-world member dead: the WIPE condition
+}
+
+static void TestMasterIsNotCommander()
+{
+    // `master` is BotMgr::MasterOf and `commander` is h3::CommanderGuid: a bot with both must keep each value in its own
+    // field (BOT_ADDED/`master` reads the first, the commander-driven commands the second).
+    lb::BotFacts bot = Bot(21, "Nia");
+    bot.master = lb::HandleRow{G(2, 900), 1, 7};
+    bot.commander = lb::HandleRow{G(2, 901), 1, 7};
+    lb::SnapshotRows const rows = lb::BuildSnapshot({bot}, {});
+    lb::BotRow const& row = rows.bots.at(0);
+    CHECK(row.master.guid == G(2, 900));
+    CHECK(row.commander.guid == G(2, 901));
+    CHECK(row.master.guid != row.commander.guid);
+    CHECK(row.master.mapId == 1 && row.master.instanceId == 7);
+
+    // A bot with a commander and no master keeps the master empty (never filled from the commander).
+    bot.master = lb::HandleRow{};
+    lb::SnapshotRows const commanderOnly = lb::BuildSnapshot({bot}, {});
+    lb::BotRow const& only = commanderOnly.bots.at(0);
+    CHECK(only.master.empty() && !only.commander.empty() && only.commander.guid == G(2, 901));
+}
+
 static void TestRunKinds()
 {
     CHECK(lb::RunKind("step") == lb::RunKindStep);
@@ -227,6 +315,9 @@ int main()
     TestWords();
     TestBotMapping();
     TestGroupsAndWipeShape();
+    TestSpecRoleCache();
+    TestDeadGroupMember();
+    TestMasterIsNotCommander();
     TestRunKinds();
     TestRunCursor();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
