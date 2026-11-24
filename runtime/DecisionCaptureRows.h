@@ -5,12 +5,12 @@
 //
 // One row is the DECISION of one run-leader tick, not a capture record: the
 // tick's identity (`seq`, the capture's tick number, which is the cursor; `t`;
-// `dt`) and the four values the capture writes under a record's `out` object
-// (the run's state, phase, step, note, say after the tick, and the order the
-// tick gave). A `stub` record (a tick whose full record was too big for its
-// size cap) still has its row here: the row is the decision, the stub is the
-// file's cap. The facts and the plan are not in a row; the capture's files
-// have them (docs/server/decision-capture.md).
+// `dt`) and the values the capture writes under a record's `out` object (the
+// run's state, phase, step, note and say after the tick, and the order the tick
+// gave). A `stub` record (a tick whose full record was too big for its size
+// cap) still has its row here: the row is the decision, the stub is the file's
+// cap. The facts and the plan are not in a row; the capture's files have them
+// (docs/server/decision-capture.md).
 //
 // The window holds the newest kRowWindow rows of a LIVE capture, oldest first;
 // a full log drops its oldest row. That is the whole read path: no new capture,
