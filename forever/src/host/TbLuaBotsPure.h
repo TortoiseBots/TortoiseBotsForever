@@ -97,6 +97,36 @@ struct HandleRow
     bool empty() const { return guid.empty(); }
 };
 
+// TBF-B1 review finding 1: whether a bot stays in the snapshot this tick. A cross-map teleport (Player::TeleportTo's far teleport)
+// takes the player off its map for a tick: IsInWorld() is false and IsBeingTeleportedFar() is true, and the worldport is
+// acknowledged on the next tick. The bot stays while its character object exists and its session has not asked for a logout, so a
+// teleport is never a BOT_REMOVED/BOT_ADDED pair for the engine.
+inline bool KeepInSnapshot(bool havePlayer, bool inWorld, bool teleportingFar, bool logoutRequested)
+{
+    return havePlayer && !logoutRequested && (inWorld || teleportingFar);
+}
+
+// Review finding 4: a player handle is the guid AND the place. A character that is offline or out of the world has no place, so the
+// handle is EMPTY: a guid at map 0 (and instance 0) would read as Eastern Kingdoms and alias every offline character onto one spot.
+inline HandleRow PlayerHandle(GuidHalves const& guid, bool havePlayer, bool inWorld, uint32_t mapId, uint32_t instanceId)
+{
+    HandleRow row;
+    if (!havePlayer || !inWorld)
+        return row;
+    row.guid = guid;
+    row.mapId = mapId;
+    row.instanceId = instanceId;
+    return row;
+}
+
+// Review finding 6: the role word is never empty. IsTank/IsHeal read the forced role, the engine's strategies and the bot's talents
+// and need no PlayerbotAI object, so the word is right before the brain is built and while it is away (an entry walk, a master
+// away); dps is the fallback.
+inline std::string RoleWord(bool isTank, bool isHealer)
+{
+    return isTank ? "tank" : isHealer ? "healer" : "dps";
+}
+
 // h3::LastOrder's result word mapped to the engine's OrderInfo (BotProvider.h):
 //   seq 0             -> None    (no order yet)
 //   "ok"              -> Done    (result "ok")
@@ -382,24 +412,25 @@ struct RunEventRow
     std::string why;
 };
 
-// One cursor per run. A run is identified by its leader and its start clock (a re-created RunRec for the same leader has
-// a new start); `latestSeq` is the run's own eventSeq, so a ring that went backwards is a new run too.
+// One cursor per run. A run is identified by its leader and the record's monotonic `runId` (RunRec::runId): a stop and a restart in
+// the same tick create a new record with a new id, so its events are new whatever the world clock says (the start clock is cached per
+// tick, so the old start clock test could not tell the runs apart). `seq` is the newest event taken for that record.
 class RunCursor
 {
 public:
-    // True when this ring entry is new for its run, and advances the cursor past it (whether or not the caller reports
-    // its kind). Call once per ring entry, in ring order.
-    bool Admit(GuidHalves const& leader, uint32_t startedMs, uint32_t eventSeq, uint32_t latestSeq)
+    // True when this ring entry is new for its run, and advances the cursor past it (whether or not the caller reports its kind).
+    // Call once per ring entry, in ring order.
+    bool Admit(GuidHalves const& leader, uint32_t runId, uint32_t eventSeq)
     {
         Row* row = Find(leader);
         if (!row)
         {
-            _rows.push_back(Row{leader, startedMs, 0});
+            _rows.push_back(Row{leader, runId, 0});
             row = &_rows.back();
         }
-        else if (row->startedMs != startedMs || latestSeq < row->seq)
+        else if (row->runId != runId)
         {
-            row->startedMs = startedMs;
+            row->runId = runId;
             row->seq = 0;
         }
         if (eventSeq <= row->seq)
@@ -408,14 +439,14 @@ public:
         return true;
     }
 
-    // Drops the cursors of runs that are no longer in the table.
+    // Drops the cursors of runs that are no longer in the table. A key is (leader, runId): a replaced run's cursor goes with it.
     void Prune(std::vector<std::pair<GuidHalves, uint32_t>> const& live)
     {
         for (auto it = _rows.begin(); it != _rows.end();)
         {
             bool keep = false;
             for (auto const& key : live)
-                if (key.first == it->leader && key.second == it->startedMs)
+                if (key.first == it->leader && key.second == it->runId)
                 {
                     keep = true;
                     break;
@@ -424,10 +455,11 @@ public:
         }
     }
 
-    uint32_t Seen(GuidHalves const& leader) const
+    // The newest seq taken for that record (0 when the cursor has none for it).
+    uint32_t Seen(GuidHalves const& leader, uint32_t runId) const
     {
         Row const* row = Find(leader);
-        return row ? row->seq : 0;
+        return row && row->runId == runId ? row->seq : 0;
     }
 
     void Clear() { _rows.clear(); }
@@ -436,7 +468,7 @@ private:
     struct Row
     {
         GuidHalves leader;
-        uint32_t startedMs = 0;
+        uint32_t runId = 0;
         uint32_t seq = 0;
     };
 

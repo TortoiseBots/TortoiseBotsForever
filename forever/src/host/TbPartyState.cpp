@@ -12,6 +12,7 @@
 #include "host/TbHostGuildOrders.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbLuaBotsPure.h"   // TBF-B1 finding 6: RoleWord, the role word both `.tb state` and the provider write
 #include "host/chat/TbChatIn.h"
 #include "host/TbCc.h"
 #include "host/TbThrown.h"
@@ -90,13 +91,12 @@ std::vector<std::string> Names(PlayerbotAI* ai, BotState state)
     return names;
 }
 
-std::string RoleOf(Player* bot, PlayerbotAI* ai)
+std::string RoleOf(Player* bot, PlayerbotAI* /*ai*/)
 {
-    if (ai ? PlayerbotAI::IsTank(bot, true) : PlayerbotAIStorage::Instance().GetPlayerForcedRole(bot->GetGUID()) == 1)
-        return "tank";
-    if (ai ? PlayerbotAI::IsHeal(bot, true) : PlayerbotAIStorage::Instance().GetPlayerForcedRole(bot->GetGUID()) == 2)
-        return "healer";
-    return ai || PlayerbotAIStorage::Instance().GetPlayerForcedRole(bot->GetGUID()) ? "dps" : "none";
+    // TBF-B1 third review finding 6: the word is never empty. IsTank/IsHeal read the forced role, the engine's strategies when there
+    // is one, and the bot's talents otherwise (AiFactory::GetPlayerRoles); neither needs a PlayerbotAI object, so the word is right
+    // before the brain is built and while it is away (an entry walk, a master away, masterAway), and dps is the fallback.
+    return luabots::RoleWord(PlayerbotAI::IsTank(bot, true), PlayerbotAI::IsHeal(bot, true));
 }
 
 std::string DistanceTo(Player* bot, Player* other)
@@ -959,8 +959,7 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 #if defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
 std::string RoleText(Player* bot, PlayerbotAI* ai)
 {
-    std::string const role = RoleOf(bot, ai);
-    return role == "none" ? std::string() : role;
+    return RoleOf(bot, ai);   // never empty (finding 6)
 }
 
 bool RoleForced(ObjectGuid bot)

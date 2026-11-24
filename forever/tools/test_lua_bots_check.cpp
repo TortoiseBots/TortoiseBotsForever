@@ -36,6 +36,37 @@ static lb::BotFacts Bot(uint64_t lo, char const* name)
     return b;
 }
 
+static void TestSnapshotRetention()
+{
+    // TBF-B1 third review finding 1: a bot on a far teleport stays in the snapshot for the tick it is off its map.
+    CHECK(lb::KeepInSnapshot(true, true, false, false));    // in the world
+    CHECK(lb::KeepInSnapshot(true, false, true, false));    // mid-teleport: IsInWorld false, IsBeingTeleportedFar true
+    CHECK(!lb::KeepInSnapshot(true, false, false, false));  // out of the world and not teleporting
+    CHECK(!lb::KeepInSnapshot(false, true, true, false));   // no character object
+    CHECK(!lb::KeepInSnapshot(true, true, false, true));    // a logout was asked for: the bot leaves now
+    CHECK(!lb::KeepInSnapshot(true, false, true, true));    // ... even mid-teleport
+}
+
+static void TestPlayerHandle()
+{
+    // TBF-B1 third review finding 4: no place -> no handle (never a guid at map 0).
+    lb::HandleRow const offline = lb::PlayerHandle(G(1, 11), false, false, 0, 0);
+    CHECK(offline.empty() && offline.mapId == 0 && offline.instanceId == 0);
+    lb::HandleRow const loading = lb::PlayerHandle(G(1, 11), true, false, 0, 0);
+    CHECK(loading.empty());
+    lb::HandleRow const here = lb::PlayerHandle(G(1, 11), true, true, 1, 7);
+    CHECK(!here.empty() && here.guid == G(1, 11) && here.mapId == 1 && here.instanceId == 7);
+}
+
+static void TestRoleWord()
+{
+    // TBF-B1 third review finding 6: the word is never empty.
+    CHECK(lb::RoleWord(true, false) == "tank");
+    CHECK(lb::RoleWord(false, true) == "healer");
+    CHECK(lb::RoleWord(false, false) == "dps");
+    CHECK(lb::RoleWord(true, true) == "tank");   // a tank that can heal reads tank (IsTank is asked first)
+}
+
 static void TestReadOrder()
 {
     lb::OrderView const none = lb::ReadOrder(0, "none");
@@ -273,44 +304,47 @@ static void TestRunCursor()
 {
     lb::GuidHalves const leader = G(1, 11);
     lb::RunCursor cursor;
-    CHECK(cursor.Seen(leader) == 0);
-    CHECK(cursor.Admit(leader, 1000, 1, 5));   // start
-    CHECK(cursor.Admit(leader, 1000, 2, 5));   // step
-    CHECK(cursor.Admit(leader, 1000, 3, 5));   // pull: skipped by kind but the cursor still advances
-    CHECK(cursor.Admit(leader, 1000, 4, 5));
-    CHECK(!cursor.Admit(leader, 1000, 2, 5));  // a replay of an old entry is refused
-    CHECK(!cursor.Admit(leader, 1000, 1, 5));
-    CHECK(cursor.Admit(leader, 1000, 5, 5));   // done
-    CHECK(cursor.Seen(leader) == 5);
-    CHECK(!cursor.Admit(leader, 1000, 5, 5));
-    for (int i = 0; i < 3; ++i)                 // the whole ring is walked every tick: old entries stay refused
-        CHECK(!cursor.Admit(leader, 1000, 5, 5));
+    CHECK(cursor.Seen(leader, 1) == 0);
+    CHECK(cursor.Admit(leader, 1, 1));   // start
+    CHECK(cursor.Admit(leader, 1, 2));   // step
+    CHECK(cursor.Admit(leader, 1, 3));   // pull: skipped by kind but the cursor still advances
+    CHECK(cursor.Admit(leader, 1, 4));
+    CHECK(!cursor.Admit(leader, 1, 2));  // a replay of an old entry is refused
+    CHECK(!cursor.Admit(leader, 1, 1));
+    CHECK(cursor.Admit(leader, 1, 5));   // done
+    CHECK(cursor.Seen(leader, 1) == 5);
+    CHECK(!cursor.Admit(leader, 1, 5));
+    for (int i = 0; i < 3; ++i)           // the whole ring is walked every tick: old entries stay refused
+        CHECK(!cursor.Admit(leader, 1, 5));
 
-    // A new run for the same leader: a new start clock admits its events from the start.
-    CHECK(cursor.Admit(leader, 2000, 1, 1));
-    CHECK(cursor.Seen(leader) == 1);
-    CHECK(cursor.Admit(leader, 2000, 2, 2));
-
-    // A ring that went backwards is a re-created run, even on the same clock.
-    CHECK(cursor.Admit(leader, 2000, 1, 1));
-    CHECK(cursor.Seen(leader) == 1);
+    // A stop and a restart in the same tick: a NEW record, so a NEW runId admits its events from the start even when the world clock is
+    // the same and its seqs restart below the old ones (finding 3: the same-tick restart used to keep the old start clock).
+    CHECK(cursor.Admit(leader, 2, 1));
+    CHECK(cursor.Seen(leader, 2) == 1);
+    CHECK(cursor.Seen(leader, 1) == 0);   // the old record's cursor is gone with the key
+    CHECK(cursor.Admit(leader, 2, 2));
 
     // A second leader keeps its own cursor.
     lb::GuidHalves const other = G(1, 12);
-    CHECK(cursor.Admit(other, 1000, 1, 1));
-    CHECK(cursor.Seen(other) == 1 && cursor.Seen(leader) == 1);
+    CHECK(cursor.Admit(other, 1, 1));
+    CHECK(cursor.Seen(other, 1) == 1 && cursor.Seen(leader, 2) == 2);
 
-    // Prune keeps the live runs and drops the rest.
-    cursor.Prune({{leader, 2000}});
-    CHECK(cursor.Seen(leader) == 1);
-    CHECK(cursor.Seen(other) == 0);
+    // Prune keeps the live records (leader and runId) and drops the rest.
+    cursor.Prune({{leader, 2}, {other, 1}});
+    CHECK(cursor.Seen(leader, 2) == 2);
+    CHECK(cursor.Seen(other, 1) == 1);
+    cursor.Prune({{other, 1}});
+    CHECK(cursor.Seen(leader, 2) == 0 && cursor.Seen(other, 1) == 1);
 
     cursor.Clear();
-    CHECK(cursor.Seen(leader) == 0);
+    CHECK(cursor.Seen(other, 1) == 0);
 }
 
 int main()
 {
+    TestSnapshotRetention();
+    TestPlayerHandle();
+    TestRoleWord();
     TestReadOrder();
     TestWords();
     TestBotMapping();

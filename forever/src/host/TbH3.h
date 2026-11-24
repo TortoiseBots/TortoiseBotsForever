@@ -80,6 +80,10 @@ std::string RoleText(Player* bot, PlayerbotAI* ai);
 bool RoleForced(ObjectGuid bot);
 std::string SpecText(Player* bot);
 std::string EngineStateText(Player* bot, PlayerbotAI* ai);
+// The next order transition the provider has not taken yet (queued, ok, fail:<code>), in ring order: one per snapshot, so an order
+// that a newer one overwrote still reaches the engine as its own transition (TBF-B1 third review finding 2). LastOrder stays the
+// record's NEWEST word (what `.tb state` shows).
+bool PollOrderEvent(ObjectGuid bot, OrderStatus& out);
 #endif
 // H4 (slice 4): the member of the dead bot's party (or its commander) that offered it a resurrection that is still pending; null when there is none or the
 // bot is alive. Defined with the slice only.

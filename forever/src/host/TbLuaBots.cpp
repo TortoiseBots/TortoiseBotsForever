@@ -4,10 +4,11 @@
 //
 // Compiled only when both modules are built (TBF_WITH_FOREVER_LUA from BUILD_FOREVER_LUA) and only in the slice build that
 // owns the bot engine (the CMake filter compiles this file for TORTOISEBOTS_SLICE1 only). Registered once by
-// AddSC_tortoisebots, static lifetime, never unregistered; available() answers false after TBF's OnShutdown.
+// AddSC_tortoisebots, static lifetime, never unregistered; available() follows TortoiseBots.Enable (set at every config load)
+// and answers false for good after TBF's OnShutdown, once the bots have been logged out.
 //
-// Threading: available() is read from map threads, so it is one atomic set at start and cleared for good at shutdown, with
-// no game read. snapshot()/takeRunEvents() run on the world thread only (ForeverLua's WorldScript::OnUpdate).
+// Threading: available() is read from map threads, so it is one atomic word the world thread writes (no game read).
+// snapshot()/takeRunEvents() run on the world thread only (ForeverLua's WorldScript::OnUpdate).
 #include "host/TbLuaBots.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
@@ -56,6 +57,7 @@ static_assert(RunKindStep == static_cast<int>(fl::RunEventKind::Step) &&
               "RunKind and fl::RunEventKind must name the same kinds in the same order");
 
 std::atomic<bool> g_available{false};
+std::atomic<bool> g_shutdown{false};   // finding 8: a shutdown is final, later config loads cannot re-enable the provider
 std::atomic<bool> g_registered{false};
 // The spec and role words per bot (finding 1: recomputing them scans the talents, so the snapshot reads them here).
 // World thread only: readSnapshot, and luabots::Invalidate from the player script's level/talent hooks.
@@ -71,18 +73,26 @@ fl::Guid engineGuid(HandleRow const& handle)
     return fl::Guid{handle.guid.hi, handle.guid.lo};
 }
 
-// A player handle: the guid plus where the character is in the world now (the engine's access rule compares both; an
-// offline character keeps an empty map and answers "no longer exists").
+// A player handle: the guid plus where the character is in the world now (the engine's access rule compares both). A character that
+// is offline or out of the world has no place, so the handle is EMPTY (finding 4: a guid at map 0 read as Eastern Kingdoms).
 HandleRow playerAt(ObjectGuid const& guid)
 {
-    HandleRow row;
-    row.guid = halves(guid);
-    if (Player* player = ObjectAccessor::FindPlayer(guid))
-    {
-        row.mapId = player->GetMapId();
-        row.instanceId = player->GetInstanceId();
-    }
-    return row;
+    if (guid.IsEmpty())
+        return HandleRow{};
+    Player* player = ObjectAccessor::FindPlayer(guid);
+    return PlayerHandle(halves(guid), player != nullptr, player && player->IsInWorld(), player ? player->GetMapId() : 0,
+                        player ? player->GetInstanceId() : 0);
+}
+
+// The commander the API shows (finding 4): a run binds every follower to the tank BOT, so a bot's bound commander can itself be a
+// bot; the handle is the human commander behind it (one hop, h3::CheckBotAccess's rule, TbH3.cpp:472-478). The bound guid is
+// returned unchanged for a real player, and an empty binding stays empty.
+ObjectGuid commanderGuid(ObjectGuid const& botGuid)
+{
+    ObjectGuid const bound = h3::CommanderGuid(botGuid);
+    if (bound.IsEmpty() || !BotMgr::Instance().IsBot(bound))
+        return bound;
+    return h3::CommanderGuid(bound);
 }
 
 fl::HandleData toHandle(HandleRow const& row, fl::ObjKind kind)
@@ -175,7 +185,9 @@ SnapshotRows readSnapshot(SpecRoleCache& specRole)
     liveBots.reserve(guids.size());
     for (ObjectGuid const& guid : guids)
     {
-        Player* bot = bots.FindBot(guid);   // in the world only: a loading bot is not in the snapshot
+        // Finding 1: in the world OR on a far teleport, and no logout asked: a cross-map teleport leaves IsInWorld() false for a
+        // tick, and the bot must not leave the snapshot (a BOT_REMOVED/BOT_ADDED pair for a teleport).
+        Player* bot = bots.SnapshotBot(guid);
         if (!bot)
             continue;
 
@@ -199,10 +211,14 @@ SnapshotRows readSnapshot(SpecRoleCache& specRole)
         state.alive = bot->IsAlive();
         state.inCombat = bot->IsInCombat();
         state.master = playerAt(bots.MasterOf(guid));
-        state.commander = playerAt(h3::CommanderGuid(guid));
+        state.commander = playerAt(commanderGuid(guid));
         state.owner = bots.OwnerBnetOf(guid);
 
-        h3::OrderStatus const order = h3::LastOrder(guid);
+        // Finding 2: one unread order transition per snapshot (queued, then ok/fail), so an order overwritten by a newer one still
+        // reaches the engine with its own outcome; with none left, the record's newest word is what `GetLastOrder` reads.
+        h3::OrderStatus order;
+        if (!h3::PollOrderEvent(guid, order))
+            order = h3::LastOrder(guid);
         state.orderSeq = order.seq;
         state.orderVerb = order.seq ? order.verb : std::string();
         state.orderResult = order.result;
@@ -225,8 +241,10 @@ SnapshotRows readSnapshot(SpecRoleCache& specRole)
         }
 
         auto const runRec = runs.find(guid);
-        if (runRec != runs.end() && runRec->second->run.plan)
+        if (runRec != runs.end() && runRec->second->run.plan && !run::Ended(*runRec->second))
         {
+            // Finding 7: an ENDED run is not reported as active (its terminal event already went out through the run ring), so a
+            // relogged bot does not come back carrying the run it finished.
             run::RunRec const& rec = *runRec->second;
             state.hasRun = true;
             state.run.leader = playerAt(rec.leader);
@@ -267,63 +285,113 @@ public:
     void takeRunEvents(std::vector<fl::RunEventInfo>& out) override
     {
         if (!available())
+        {
+            _pending.clear();   // no reader can take them: the buffer never grows while the API is off
             return;
+        }
+        // Finding 3: events flushed from a record that was removed before this tick (a stop and a restart in the same tick, a
+        // logout) go out first; a stop can never be lost to a restart.
+        for (fl::RunEventInfo& info : _pending)
+            out.push_back(std::move(info));
+        _pending.clear();
         // The run table's ring is the user's (`.tb run events`), so it is read, not drained: the cursor holds the newest
-        // seq taken per run. Every tick walks the rings, whether a listener exists or not (the engine drops what nobody
-        // listens for), so the cursors always catch up.
+        // seq taken per record (leader + RunRec::runId). Every tick walks the rings, whether a listener exists or not (the
+        // engine drops what nobody listens for), so the cursors always catch up.
         std::vector<std::pair<GuidHalves, uint32_t>> live;
         std::vector<run::RunRec*> const records = run::All();
         live.reserve(records.size());
         for (run::RunRec* rec : records)
         {
-            GuidHalves const leader = halves(rec->leader);
-            live.emplace_back(leader, rec->startedMs);
-            HandleRow leaderAt;
-            bool haveLeader = false;
-            for (run::RunEvent const& event : rec->events)
-            {
-                if (!_cursor.Admit(leader, rec->startedMs, event.seq, rec->eventSeq))
-                    continue;
-                int const kind = RunKind(event.kind);
-                if (kind == RunKindSkip)
-                    continue;
-                if (!haveLeader)
-                {
-                    leaderAt = playerAt(rec->leader);
-                    haveLeader = true;
-                }
-                fl::RunEventInfo info;
-                info.kind = static_cast<fl::RunEventKind>(kind);
-                info.leader = toHandle(leaderAt, fl::ObjKind::Player);
-                info.plan = rec->planName;
-                info.step = event.step;
-                info.leg = event.leg;
-                info.why = event.why;
-                out.push_back(std::move(info));
-            }
+            live.emplace_back(halves(rec->leader), rec->runId);
+            // Finding 7: an ended run whose events are all read is not walked again (its ring holds up to 1024 entries and
+            // nothing new can arrive): the per-tick cost falls back to one entry per live run.
+            if (run::Ended(*rec) && _cursor.Seen(halves(rec->leader), rec->runId) == rec->eventSeq)
+                continue;
+            Take(*rec, out);
         }
         _cursor.Prune(live);
     }
 
 private:
+    // Takes the record's ring entries the cursor has not seen, in ring order. Skipped kinds still advance the cursor (the
+    // engine does not need them, and a later pass must not re-read them).
+    void Take(run::RunRec const& rec, std::vector<fl::RunEventInfo>& out)
+    {
+        GuidHalves const leader = halves(rec.leader);
+        HandleRow leaderAt;
+        bool haveLeader = false;
+        for (run::RunEvent const& event : rec.events)
+        {
+            if (!_cursor.Admit(leader, rec.runId, event.seq))
+                continue;
+            int const kind = RunKind(event.kind);
+            if (kind == RunKindSkip)
+                continue;
+            if (!haveLeader)
+            {
+                leaderAt = playerAt(rec.leader);
+                haveLeader = true;
+            }
+            fl::RunEventInfo info;
+            info.kind = static_cast<fl::RunEventKind>(kind);
+            info.leader = toHandle(leaderAt, fl::ObjKind::Player);
+            info.plan = rec.planName;
+            info.step = event.step;
+            info.leg = event.leg;
+            info.why = event.why;
+            out.push_back(std::move(info));
+        }
+    }
+
+public:
+    // Finding 3: the record is about to be removed (run::Remove calls the flush listener first). Its unread events are taken
+    // now, while the record is whole, and handed out by the next takeRunEvents: nothing of the replaced run is lost.
+    void Flush(run::RunRec const& rec) { Take(rec, _pending); }
+
+private:
     RunCursor _cursor;
+    std::vector<fl::RunEventInfo> _pending;   // events of a removed record, until the next takeRunEvents (world thread only)
 };
+
+// The one provider (static lifetime, like the engine's registration: never unregistered, so it must outlive the world).
+TbfBotProvider& Provider()
+{
+    static TbfBotProvider provider;
+    return provider;
+}
+
+// The run module's flush listener (TbRun.h): the provider takes a removed record's unread events before the record dies.
+void FlushRun(run::RunRec const& rec)
+{
+    Provider().Flush(rec);
+}
 }  // namespace
 
 void Register()
 {
-    g_available.store(true, std::memory_order_relaxed);
     bool expected = false;
     if (g_registered.compare_exchange_strong(expected, true, std::memory_order_acq_rel))
     {
         // Static lifetime, never unregistered (BotProvider.h / docs/BOT-API-NOTES.md): a server shutdown only makes
-        // available() false, and the engine empties its snapshot on the next tick.
-        fl::registerBotProvider(new TbfBotProvider());
+        // available() false, and the engine empties its snapshot on the next tick. available() itself follows
+        // TortoiseBots.Enable, set on the world thread at config load (SetEnabled): a disabled module has no bot API.
+        fl::registerBotProvider(&Provider());
+        run::SetFlushListener(&FlushRun);
     }
+}
+
+void SetEnabled(bool enabled)
+{
+    // Finding 8: one atomic word, read from map threads; the world thread writes it after every config load. A shutdown is
+    // final: a later config load never makes the API available again.
+    if (g_shutdown.load(std::memory_order_relaxed))
+        return;
+    g_available.store(enabled, std::memory_order_relaxed);
 }
 
 void Shutdown()
 {
+    g_shutdown.store(true, std::memory_order_relaxed);
     g_available.store(false, std::memory_order_release);
 }
 
