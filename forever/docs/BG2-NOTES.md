@@ -24,7 +24,10 @@ Now, for a bot with `InBattleground()`:
   already hitting the bot. A bound bot has no leash.
 - **Sight:** 60 yd outside a battleground (unchanged), 40 yd inside one.
 - **Flag carrier:** read from the carrier aura on the player (23333 on an Alliance carrier, 23335 on a Horde one), never from the map
-  script's state (D2). `enemy flag carrier` and `team flag carrier` values walk `Battleground::GetPlayers()`.
+  script's state (D2). `enemy flag carrier` and `team flag carrier` values walk `Battleground::GetPlayers()`. Both ids and the side
+  mapping are pure (`BgIds.h`: `WsgCarrierAuraOf`/`WsgEnemyCarrierAura`/`WsgOwnCarrierAura`) and tested offline by
+  `forever/tools/test_bg_flag_carrier.cpp`; the core's cast site is cited there (`battleground_warsong_gulch.cpp:925`, `CarrierSpell` at
+  `:706`, the ids at `:51-54`). Live row 4 still needs a real flag pickup: the test box has no way to place the aura provably.
 
 ## Parts
 
@@ -48,14 +51,28 @@ through the core), the objective play and the `warsong`/`arathi`/`alterac` strat
 `battleground` strategy is registered, but its triggers are not: the strategy is inert until BG3 registers the objective keys, and exists now
 because `PlayerbotAI::UpdateAIGroupMaster` resets the strategies of a bot inside a match on every tick while the non-combat engine lacks it.
 
+## Binding a bot inside a match (live row 5)
+
+`.tb master <pool bot> <human>` was refused inside a match, as it is outside one: `not-allowed`, "neither a host bot nor your own character"
+(the N5 rule, `TbH3.cpp` `MayLeadBots`). That rule keeps a third real player from making himself the commander of someone else's bots, but it
+also blocked the live row: an operator binding a pool bot to the human he watches. BG2 lifts it ONLY inside one battleground, where both
+already stand in the same match, on the same team, out of reach of anyone outside the instance: `host/cmd/TbMasterBindPure.h`
+(`Judge`/`CodeOf`/`DetailOf`) allows the bind when both `GetBattlegroundId()`s are equal and non-zero and `GetBGTeam()` matches, and refuses
+with `other-instance` or `other-team` otherwise. Every other refusal is unchanged, including the text outside a match; a party command is
+decided per bot, and one where NO bot may bind refuses before anything changes. Tested by `forever/tools/test_master_bind_pure.cpp`; the
+handler wiring is pinned in `test_bg2_wiring.py`. `NoteMaster` is handed only the bots that really bound, so a refused member of a party never
+joins the commander card.
+
 ## Tests
 
 Run on the build VM (nothing runs on the laptop); `FOREVER_CORE=<a core checkout at the pin>` for the core-text pin.
 
 ```
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_target_policy.cpp       # 26 checks: the spec's three cases and every rule edge
-python3 -m unittest forever.tools.test_bg2_wiring                                   # 13 pins
-BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 14 mutations, each must fail its pin
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_flag_carrier.cpp        # 29 checks: the carrier auras and their sides (row 4)
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_master_bind_pure.cpp       # 36 checks: the BG bind verdict (row 5)
+python3 -m unittest forever.tools.test_bg2_wiring                                   # 15 pins
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg2_wiring                      # 18 mutations, each must fail its pin
 python3 -m unittest forever.tools.test_bg1_wiring                                   # BG1's pins (its pin 10 now lives in test_bg2_wiring)
 python3 forever/tools/slice_gen_context.py --check                                  # clean
 ```

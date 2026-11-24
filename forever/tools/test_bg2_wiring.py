@@ -15,6 +15,8 @@ The engine cannot run without a server, so these pin the wiring in the source; e
   9 PlayerbotAI's per-tick strategy reset for a bot inside a battleground is answered by the "battleground" strategy of the kit
  10 the old stub of GetMaxAttackDistance is gone (the real one is compiled) and the one WorldPvpSeekChecks member the value calls is stubbed
  11 no file under the core's src/ is in the diff (needs the base ref; skipped when git cannot answer)
+ 12 the carrier auras are read through the pure side mapping (BgIds.h) at both detection sites, never typed there (live row 4)
+ 13 `.tb master` asks the plain N5 rule first and, only where it refuses, one battleground instance and one team (live row 5)
 
 BG_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -49,6 +51,8 @@ FILES = {
     "w4": "forever/SLICE-W4.txt",
     "ai": "ai/playerbot/PlayerbotAI.cpp",
     "cmake": "CMakeLists.txt",
+    "orders": "forever/src/host/TbOrders.cpp",
+    "bindpure": "forever/src/host/cmd/TbMasterBindPure.h",
 }
 
 BG2_LIST = (FILES["enemy"], FILES["pvpvalues"], FILES["pvptriggers"], FILES["pvpstrategy"], FILES["bgstrategy"])
@@ -142,6 +146,48 @@ def check_ids(src):
         assert re.search(rf"SPELL_(WARSONG|SILVERWING)_FLAG\s*=\s*{number}", script), f"{number} is not a carrier spell at the pin"
 
 
+def check_carrier_sites(src):
+    text, pair = src["enemy"], src["forever_pair"]
+    # BG2 live row 4: the carrier is the AURA on the player, and both sites read it through the pure side mapping (BgIds.h) so the two
+    # spell ids are not typed a third time. The ids themselves are pinned against the pinned core by check_ids.
+    assert "candidate.isFlagCarrier = enemy->HasAura(enemyCarrierAura);" in text, "the enemy carrier must be read from the aura on the enemy"
+    assert "victim->HasAura(ownCarrierAura)" in text, "an enemy hitting OUR carrier must be found by the aura on the victim"
+    body = text[text.index("Unit* EnemyPlayerValue::PickInBattleground("):]
+    assert "bg::WsgOwnCarrierAura(AiSide(bot))" in body and "bg::WsgEnemyCarrierAura(AiSide(bot))" in body, \
+        "own and enemy carrier auras must come from the pure mapping (BgIds.h)"
+    calc = text[text.index("EnemyPlayerValue::Calculate()"):text.index("float EnemyPlayerValue::GetMaxAttackDistance(")]
+    assert "bg::WsgEnemyCarrierAura(AiSide(bot))" in calc, "the pre-policy flag pick must read the same aura"
+    assert "kWsgCarrierAuraWarsong" not in text and "kWsgCarrierAuraSilverwing" not in text, \
+        "the ids belong to BgIds.h: no site types them"
+    assert "bg::WsgCarrierAuraOf(side == ALLIANCE ? TortoiseBots::bg::BgSide::Alliance : TortoiseBots::bg::BgSide::Horde)" in pair, \
+        "BgFlagCarrierCompat must read the clock-race-free pure mapping too"
+    assert "static TortoiseBots::bg::BgSide AiSide(Player* bot)" in text, "the bot's side must be one helper"
+
+
+def check_master_bind(src):
+    header, orders = src["bindpure"], src["orders"]
+    for name in ("struct Facts", "enum class Verdict", "inline Verdict Judge(Facts const& facts)", "inline char const* CodeOf(Verdict verdict)",
+                 "inline std::string DetailOf(Verdict verdict"):
+        assert name in header, f"TbMasterBindPure.h lacks {name}"
+    assert header.count('"not-allowed"') == 1 and '"other-instance"' in header and '"other-team"' in header
+    assert "is neither a host bot nor your own character: it cannot be made the commander of bots" in header, \
+        "the plain rule's refusal text lives in the header"
+    body = orders[orders.index("bool HandleMaster("):]
+    body = body[:body.index("// ---- `.tb spec")]
+    assert '#include "host/cmd/TbMasterBindPure.h"' in orders, "HandleMaster must use the pure BG bind rule"
+    assert "if (!release && !MayLeadBots(handler, commander->GetGUID()))" in body, "the plain N5 rule is still asked first"
+    assert "cmd::master_bind::Judge(facts)" in body, "the verdict must come from the pure header"
+    assert "facts.botInstance = bot->GetBattlegroundId();" in body and "facts.commanderInstance = commander->GetBattlegroundId();" in body, \
+        "the facts are the core's own instance ids"
+    assert "facts.sameTeam = bot->GetBGTeam() == commander->GetBGTeam();" in body, "the facts are the core's own fighting teams"
+    assert "cmd::master_bind::CodeOf(verdict)" in body and "cmd::master_bind::DetailOf(verdict, name)" in body, \
+        "the refusal uses the verdict's own code and text"
+    assert "neither a host bot nor your own character: it cannot be made the commander of bots" not in body, \
+        "the refusal text must not be copied beside the header's"
+    assert "if (!bindable)" in body or "bindable" in body, "a command where nothing may bind refuses before anything changes"
+    assert "verdicts.empty()" in body, "the per-bot refusal must only run when the plain rule refused"
+
+
 def check_keys(src):
     gen, context = src["gen"], src["context"]
     assert "BG2_KEYS" in gen and "CLASS_EXTRAS_KEYS, BG2_KEYS)" in gen, "the keys must be part of KEYS"
@@ -217,6 +263,12 @@ class Bg2Wiring(unittest.TestCase):
     def test_ids_match_the_pinned_core(self):
         check_ids(sources())
 
+    def test_carrier_aura_sites(self):
+        check_carrier_sites(sources())
+
+    def test_master_bind_in_a_battleground(self):
+        check_master_bind(sources())
+
     def test_keys_are_registered(self):
         check_keys(sources())
 
@@ -284,6 +336,17 @@ class Bg2Mutations(unittest.TestCase):
 
     def test_aura_id_mutation(self):
         self.assertFails(check_ids, self.mutate("ids", "kWsgCarrierAuraWarsong = 23333;", "kWsgCarrierAuraWarsong = 23334;"))
+
+    def test_carrier_site_mutation(self):
+        self.assertFails(check_carrier_sites, self.mutate("enemy", "candidate.isFlagCarrier = enemy->HasAura(enemyCarrierAura);",
+                                                          "candidate.isFlagCarrier = enemy->HasAura(23333);"))
+
+    def test_master_bind_rule_mutation(self):
+        self.assertFails(check_master_bind, self.mutate("orders", "cmd::master_bind::Judge(facts)", "true"))
+
+    def test_master_bind_team_mutation(self):
+        self.assertFails(check_master_bind, self.mutate("orders", "facts.sameTeam = bot->GetBGTeam() == commander->GetBGTeam();",
+                                                        "facts.sameTeam = true;"))
 
     def test_key_mutation(self):
         self.assertFails(check_keys, self.mutate("context", 'creators["pvp"]', 'creators["pvp2"]'))
