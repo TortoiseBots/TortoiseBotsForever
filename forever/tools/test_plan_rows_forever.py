@@ -85,6 +85,9 @@ def check(path):
         g = w and steps.get((w[0]['leg'], w[0]['seq'] - 1))
         if not g or g['kind'] != 'gossip' or g['entry'] != 3850 or g['param'] != 1:
             errs.append('shadowfang_keep: no gossip 3850 (menu line 1) right before the Courtyard Door wait')
+        # live run 5 paused on this stables yard point: it is off this world's navmesh
+        if any(t['kind'] == 'move' and abs(t['x'] + 260.549) < 0.01 and abs(t['y'] - 2283.210) < 0.01 for t in steps.values()):
+            errs.append('shadowfang_keep: leg 5 still walks to -260.5 2283.2 (off the navmesh)')
     return plan['plan'], len(units), errs
 
 

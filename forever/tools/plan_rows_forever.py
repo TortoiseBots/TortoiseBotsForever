@@ -293,6 +293,17 @@ def fix_shadowfang_keep(steps, units, log):
     w['comment'] = ("wait for object 18895 active or gone: the Courtyard Door, after Ashcrombe's gossip (he walks to it; "
                     "the Horde party's prisoner is Deathstalker Adamant 3849)")
     log.append("  fix: gossip 3850 Sorcerer Ashcrombe before the Courtyard Door wait (the exporter refuses gossip; Alliance party)")
+    # Legs 5 and 6 walk round the stables yard to the stairs (leg 5 pull group 3 -> 4, and leg 6 to Odo); leg 5 comes back
+    # (7 -> 8). On the way out one point, -260.5 2283.2 80.3, is off this world's navmesh (live run 5, 2026-11-24: paused
+    # at step 121 "not on walkable ground"); the way back passes the same spot at -234.1 2272.0 78.0. Each way out takes
+    # the way back's point.
+    out5 = [s for s in steps if s['kind'] == 'move' and abs(s['x'] + 260.549) < 0.01 and abs(s['y'] - 2283.210) < 0.01]
+    back5 = [s for s in steps if s['leg'] == 5 and s['kind'] == 'move' and abs(s['x'] + 234.118) < 0.01
+             and abs(s['y'] - 2271.990) < 0.01]
+    assert sorted(s['leg'] for s in out5) == [5, 6] and len(back5) == 1, 'stables yard points'
+    for s in out5:
+        s.update(x=back5[0]['x'], y=back5[0]['y'], z=back5[0]['z'])
+    log.append("  fix: legs 5 and 6: the stables yard point off the navmesh (-260.5 2283.2) takes leg 5's way back point")
 
 
 # Creatures nobody can fight in this world (unit_flags IMMUNE_TO_PC 256): as pack members a pull would wait for a kill that
