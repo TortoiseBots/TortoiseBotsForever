@@ -34,13 +34,6 @@ using namespace h3;
 
 namespace
 {
-ai::DungeonPlan const* FindPlan(ai::DungeonPlanTable const& table, std::string const& typed)
-{
-    if (ai::DungeonPlan const* plan = table.Find(typed))
-        return plan;
-    return table.Find(Lower(typed));
-}
-
 // A run by its leader's name, in the table (an ended run stays there until the leader starts another; the leader need not be in the world).
 RunRec* RunByName(std::string const& typed)
 {
@@ -85,6 +78,15 @@ RunRec* RunByArg(std::string const& typed)
                 return rec;
     return nullptr;
 }
+}
+
+// TBF-B2 (SPEC-forever-lua-bot-api.md section 7, item 4): the plan lookup `.tb run start` makes (the exact name, then lower case),
+// exported for the ForeverLua provider's `startrun` order, which has no command line to parse.
+ai::DungeonPlan const* FindPlan(ai::DungeonPlanTable const& table, std::string const& typed)
+{
+    if (ai::DungeonPlan const* plan = table.Find(typed))
+        return plan;
+    return table.Find(Lower(typed));
 }
 
 bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)

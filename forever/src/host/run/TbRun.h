@@ -145,6 +145,10 @@ RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan
 bool Remove(ObjectGuid leader);
 std::vector<RunRec*> All();                         // by leader name
 
+// TBF-B2: the loaded plan `typed` names, with the lookup `.tb run start` makes (the exact name, then lower case). Null when the name
+// is no plan of the table. The ForeverLua provider's `startrun` order uses it before run::StartRun.
+ai::DungeonPlan const* FindPlan(ai::DungeonPlanTable const& table, std::string const& typed);
+
 // One listener for a run that ends (Finish is its only writer of endedMs): the dashboard feed copies what it needs while the record is
 // whole, because a later `.tb run start` removes it before the next world tick. Null when nothing is installed; a refused start calls it
 // never. The listener must not keep the record or a Player pointer.

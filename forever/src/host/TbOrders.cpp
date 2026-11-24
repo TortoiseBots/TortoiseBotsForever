@@ -20,6 +20,7 @@
 #include "host/TbOrdersApi.h"
 #include "host/TbOrderQueuePure.h"
 #include "host/TbOrderRingPure.h"
+#include "host/TbOrderOutcomePure.h"
 #include "host/TbTactics.h"
 #include "host/TbTacticsPure.h"
 #include "host/cmd/TbCmdBinding.h"
@@ -153,6 +154,14 @@ uint32& SeqCounter()
 {
     static uint32 seq = 0;
     return seq;
+}
+
+// TBF-B2: every order's newest result word by seq, for the ForeverLua provider's outcomes() (TbOrderOutcomePure.h). Bounded at 4096
+// orders; the oldest seqs are dropped, and a ticket whose word was dropped ends `lost` engine-side.
+OrderOutcomeRing& Outcomes()
+{
+    static OrderOutcomeRing ring;
+    return ring;
 }
 
 constexpr uint8 RoleTank = 1, RoleHealer = 2, RoleDps = 4;      // ChatHelper.h BOT_ROLE_*
@@ -865,6 +874,7 @@ bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, u
     rec.verb = order.verb;
     rec.result = "queued";
     rec.ring.Push(order.seq, order.verb, "queued");
+    Outcomes().Push(order.seq, "queued");
     rec.queue.push_back(std::move(order));
     return true;
 }
@@ -993,6 +1003,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             {
                 pendingRec->second.result = pendingResult;
                 pendingRec->second.ring.Push(pendingSeq, "interrupt", pendingResult);
+                Outcomes().Push(pendingSeq, pendingResult);
             }
             if (pendingResult != "ok" && pendingResult.compare(0, 7, "pending") != 0)
                 sLog.outString("TortoiseBots order: %s seq %u (interrupt) -> %s", bot->GetName().c_str(), pendingSeq, pendingResult.c_str());
@@ -1012,6 +1023,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         {
             rec->second.result = errandResult;
             rec->second.ring.Push(rec->second.seq, rec->second.verb, errandResult);
+            Outcomes().Push(rec->second.seq, errandResult);
             if (errandResult.compare(0, 5, "fail:") == 0)
                 sLog.outString("TortoiseBots order: %s seq %u (%s) -> %s", bot->GetName().c_str(), rec->second.seq, rec->second.verb.c_str(), errandResult.c_str());
         }
@@ -1035,6 +1047,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         // TBF-B1 review finding 2: this order's own outcome is kept for the provider whatever the record's newest word is (a newer
         // order may have taken `seq` over, and its ok/fail used to be the only one the API ever saw).
         rec->second.ring.Push(order.seq, order.verb, result);
+        Outcomes().Push(order.seq, result);
         if (rec->second.seq == order.seq)       // a later order of the same bot keeps the later one's name and seq
             rec->second.result = result;
         if (result != "ok" && result.compare(0, 7, "pending") != 0)
@@ -1071,6 +1084,11 @@ bool PollOrderEvent(ObjectGuid bot, OrderStatus& out)
     out.verb = entry.verb;
     out.result = entry.result;
     return true;
+}
+
+bool OrderOutcome(uint32 seq, std::string& result)
+{
+    return Outcomes().Find(seq, result);
 }
 
 void ForgetBotRecords(ObjectGuid bot)
@@ -1237,8 +1255,8 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
         return need("stay chat shortcut");
     if (verb == "endpull")
         return need("end pull");
-    if (verb == "come" || verb == "move-direct" || verb == "hold")
-        return true;
+    if (verb == "come" || verb == "move-direct" || verb == "hold" || verb == "free")
+        return true;   // free drops every order (the kit, follow, the explicit attack target); no action of its own
     if (verb == "release")
     {
         if (!need("release"))
@@ -1277,6 +1295,8 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
         }
         return (!needMana || need("drink")) && (!needHealth || need("food"));
     }
+    if (verb == "assist")
+        return need("attack rti target");   // the victim is the member's, resolved by the caller (spec.who) and again at the run
     if (verb == "attack" || verb == "focus" || verb == "pull" || verb == "pullback")
     {
         char const* key = (verb == "attack" || verb == "focus") ? "attack rti target" : "pull my target";
@@ -1340,6 +1360,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.verb = spec.verb;
     order.arg = spec.arg;
     order.unit = spec.unit;
+    order.who = spec.who;
     order.x = spec.x;
     order.y = spec.y;
     order.z = spec.z;
@@ -1412,6 +1433,7 @@ uint32 CancelRunOrders(ObjectGuid bot)
     {
         rec->second.result = "fail:cancelled";
         rec->second.ring.Push(rec->second.seq, rec->second.verb, "fail:cancelled");   // finding 2: the ticket hears the truth
+        Outcomes().Push(rec->second.seq, "fail:cancelled");
     }
     return uint32(removed);
 }

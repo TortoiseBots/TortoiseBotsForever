@@ -27,6 +27,7 @@ struct OrderSpec
     std::string verb;
     std::string arg;
     ObjectGuid unit;
+    ObjectGuid who;             // assist: the member whose victim the bot takes (the `.tb order assist` form)
     float x = 0, y = 0, z = 0;
     uint32 map = 0;
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (0 = not recorded); two copies of a dungeon share the map id
@@ -42,6 +43,12 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
 
 // Preflight, then queue (the bot's engine runs it at its next tick). `seq` is the order's number for `h3::LastOrder`.
 bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::string& detail, uint32& seq);
+
+// TBF-B2 (SPEC-forever-lua-bot-api.md section 7, item 4): the newest result word of an order by its sequence number, from the bounded
+// per-order outcome ring TbOrders.cpp writes at every site that sets an order's result (`queued`, `ok`, `fail:<code>`,
+// `pending:interrupt`, `fail:cancelled`). False when the ring holds no entry for it (0 = a synchronous verb has no sequence; a seq
+// older than the ring's 4096 orders was dropped). The ForeverLua provider's outcomes() answers from it; world thread only.
+bool OrderOutcome(uint32 seq, std::string& result);
 
 // TBF-B1 (review finding 7): the bot's per-bot order state goes with it at logout: the order record and its transition ring, and the
 // accept and role-check wait clocks (the three maps the review found growing with every bot guid). Called from BotMgr::OnPlayerLogout.

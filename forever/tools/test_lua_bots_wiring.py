@@ -31,9 +31,18 @@ BOTMGR_CPP = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
 ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 ORDERS_API = (ROOT / "forever/src/host/TbOrdersApi.h").read_text()
 RUN_CPP = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+RUN_H = (ROOT / "forever/src/host/run/TbRun.h").read_text()
+RUN_COMMANDS = (ROOT / "forever/src/host/run/TbRunCommands.cpp").read_text()
+CC_H = (ROOT / "forever/src/host/TbCc.h").read_text()
+PLACE_H = (ROOT / "forever/src/host/cmd/TbPlace.h").read_text()
+TACTICS_H = (ROOT / "forever/src/host/TbTactics.h").read_text()
+ORDERS_PURE = (ROOT / "forever/src/host/TbLuaBotsOrdersPure.h").read_text()
+OUTCOME_PURE = (ROOT / "forever/src/host/TbOrderOutcomePure.h").read_text()
 CHECK_CPP = TOOLS / "test_lua_bots_check.cpp"
 RING_CPP = TOOLS / "test_order_ring_check.cpp"
 RING_H = (ROOT / "forever/src/host/TbOrderRingPure.h").read_text()
+ORDERS_CHECK_CPP = TOOLS / "test_lua_bots_orders_check.cpp"
+OUTCOME_CHECK_CPP = TOOLS / "test_order_outcome_check.cpp"
 
 GUARD = "#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA"
 
@@ -197,6 +206,133 @@ def check_provider(cpp_src):
         raise AssertionError("takeRunEvents must filter the ring by kind")
 
 
+def body_of(src, signature):
+    at = src.index(signature)
+    return src[at:src.index("\n}\n", at)]
+
+
+def check_b2_provider(cpp_src):
+    """TBF-B2: each route reaches its entry point once, with the arguments the `.tb` command hands it."""
+    submit = body_of(cpp_src, "void submit(std::vector<fl::OrderRequest> const& orders")
+    if "verdicts.emplace_back();" not in submit or "verdict.ticket = order.ticket;" not in submit:
+        raise AssertionError("submit() must answer exactly one verdict per request, carrying its ticket")
+    if "submitOne(order, verdict);" not in submit:
+        raise AssertionError("submit() must route each request through submitOne")
+    outcomes = body_of(cpp_src, "void outcomes(std::vector<uint32_t> const& seqs")
+    if "results.push_back(luabots::OutcomeText(known, word));" not in outcomes or \
+            "bool const known = h3::OrderOutcome(seq, word);" not in outcomes:
+        raise AssertionError("outcomes() must answer one OutcomeText per seq, in the order asked")
+    one = body_of(cpp_src, "void submitOne(fl::OrderRequest const& order")
+    # The kill switch first (`disabled`), then the pure plan's checks, then the route.
+    def at(body, token):
+        if token not in body:
+            raise AssertionError(f"submitOne lost {token}")
+        return body.index(token)
+
+    enabled = at(one, "tactics::Enabled()")
+    plan = at(one, "luabots::PlanOrder(")
+    switch = at(one, "switch (plan.route)")
+    if not enabled < plan < switch:
+        raise AssertionError("submitOne must check tactics::Enabled() first, then plan the argument, then dispatch")
+    for route in ("Queue", "Interrupt", "CrowdControl", "CrowdControlClear", "Place", "RunStart", "RunStop", "RunPause", "RunResume"):
+        if f"case luabots::OrderRoute::{route}:" not in one:
+            raise AssertionError(f"the route {route} has no branch in submitOne")
+    # One entry point per route, and the same one the `.tb` command uses.
+    entries = {
+        "void submitQueue(fl::OrderRequest const& order": ["h3::OrderSpec spec;", "h3::QueueOrder(bot, spec, code, detail, seq)",
+                                                          "spec.who = memberGuid;", "spec.arg = h3::Lower(member->GetName());",
+                                                          "spec.map = bot->GetMapId();"],
+        "void submitInterrupt(fl::OrderRequest const& order": ["tactics::PickInterruptBot(bots, target, action, reasons)",
+                                                              "h3::QueueOrder(picked, spec, code, detail, seq)",
+                                                              "verdict.bot = botHandle(picked->GetGUID(), picked);"],
+        "void submitCrowdControl(fl::OrderRequest const& order": ["h8::ApplyCcOrder(partyLeaderOf(bot), bot, mark, unit, family, code, &detail)"],
+        "void submitCrowdControlClear(fl::OrderRequest const& order": ["h8::ClearCcOrder(partyLeaderOf(bot), bot, std::string(), ObjectGuid(), code, &detail)"],
+        "void submitPlace(fl::OrderRequest const& order": ["place::HandleChat(player, plan.arg, nullptr)"],
+        "void submitRunStart(fl::OrderRequest const& order": ["ai::GetDungeonPlans()", "run::FindPlan(table, order.arg)",
+                                                             "run::StartRun(bot, planTarget, GameTime::GetGameTimeMS()"],
+        "void submitRunStop(fl::OrderRequest const& order": ["run::Find(bot->GetGUID())", "run::StopRun(*rec, GameTime::GetGameTimeMS(), order.arg)"],
+        "void submitRunState(fl::OrderRequest const& order": ["run::Find(bot->GetGUID())", "run::PauseRun(*rec, GameTime::GetGameTimeMS())",
+                                                             "run::ResumeRun(*rec, GameTime::GetGameTimeMS())"],
+    }
+    for signature, tokens in entries.items():
+        body = body_of(cpp_src, signature)
+        for token in tokens:
+            if token not in body:
+                raise AssertionError(f"{signature.split('(')[0]} lost its entry point call: {token}")
+    # The refusals travel unchanged; a synchronous verb answers seq 0, a queued one the queue's seq.
+    if "verdict.seq = 0;" not in body_of(cpp_src, "void syncVerdict(fl::OrderVerdict& verdict)"):
+        raise AssertionError("a synchronous verb must answer seq 0")
+    if "verdict.seq = int64_t(seq);" not in body_of(cpp_src, "void queuedVerdict(fl::OrderVerdict& verdict, uint32 seq)"):
+        raise AssertionError("a queued verb must answer the queue's sequence number")
+    for token in ("verdict.code = code.empty() ? \"failed\" : code;",
+                  "verdict.accepted = false;", "verdict.accepted = true;",
+                  "refuseVerdict(verdict, \"disabled\", \"TortoiseBots.Orders.Tactical is 0\")",
+                  "refuseVerdict(verdict, \"not-a-bot\"", "refuseVerdict(verdict, \"not-in-group\"",
+                  "refuseVerdict(verdict, \"nothing-to-assist\"", "refuseVerdict(verdict, \"no-target\"",
+                  "refuseVerdict(verdict, \"dead-target\"", "refuseVerdict(verdict, \"not-casting\"",
+                  "refuseVerdict(verdict, \"no-interrupt\"", "refuseVerdict(verdict, \"not-running\"",
+                  "refuseVerdict(verdict, \"no-plan\"", "refuseVerdict(verdict, \"too-far\""):
+        if token not in cpp_src:
+            raise AssertionError(f"the provider lost a refusal: {token}")
+
+
+def check_b2_orders_api(orders_src, orders_api, run_h, run_commands):
+    """TBF-B2's two module additions: the per-order outcome ring and the exported plan lookup."""
+    if "OrderOutcomeRing& Outcomes()" not in orders_src:
+        raise AssertionError("TbOrders.cpp must own one bounded outcome ring")
+    # Every site that writes an order's result also writes the ring: queued, the run's word, a pending interrupt's retry, a cancel.
+    for push in ("Outcomes().Push(order.seq, \"queued\");", "Outcomes().Push(order.seq, result);",
+                 "Outcomes().Push(rec->second.seq, errandResult);", "Outcomes().Push(pendingSeq, pendingResult);",
+                 "Outcomes().Push(rec->second.seq, \"fail:cancelled\");"):
+        if push not in orders_src:
+            raise AssertionError(f"an order result site does not write the outcome ring: {push}")
+    if "bool OrderOutcome(uint32 seq, std::string& result)" not in orders_src or \
+            "return Outcomes().Find(seq, result);" not in orders_src:
+        raise AssertionError("h3::OrderOutcome(seq) must read the ring")
+    if "bool OrderOutcome(uint32 seq, std::string& result);" not in orders_api:
+        raise AssertionError("TbOrdersApi.h must declare h3::OrderOutcome")
+    # The B2 verbs QueueOrder could not reach before: `free` (no action of its own) and `assist` (the member's victim).
+    if 'verb == "hold" || verb == "free"' not in orders_src:
+        raise AssertionError("PreflightOrder must accept `free` (the B2 table's verb)")
+    if 'if (verb == "assist")\n        return need("attack rti target");' not in orders_src:
+        raise AssertionError("PreflightOrder must accept `assist`")
+    if "order.who = spec.who;" not in orders_src:
+        raise AssertionError("QueueOrder must carry the assist member into the queued order")
+    if "ObjectGuid who;" not in orders_api:
+        raise AssertionError("OrderSpec must carry the assist member")
+    if "ai::DungeonPlan const* FindPlan(ai::DungeonPlanTable const& table, std::string const& typed);" not in run_h:
+        raise AssertionError("TbRun.h must export run::FindPlan")
+    if "ai::DungeonPlan const* FindPlan(ai::DungeonPlanTable const& table, std::string const& typed)" not in run_commands:
+        raise AssertionError("run::FindPlan must be defined outside the anonymous namespace")
+    if "ai::DungeonPlan const* FindPlan(" not in run_commands:
+        raise AssertionError("run::FindPlan must be defined")
+    if run_commands.index("ai::DungeonPlan const* FindPlan(") < run_commands.index("namespace\n{\n"):
+        raise AssertionError("run::FindPlan must be the exported definition, not the anonymous one")
+
+
+def check_b2_pure(orders_pure, outcome_pure):
+    """The two new pure headers stay game-free and engine-free (only std and the module's own pure policy headers)."""
+    for name, text in (("TbLuaBotsOrdersPure.h", orders_pure), ("TbOrderOutcomePure.h", outcome_pure)):
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#include") and not re.match(
+                    r'#include (<(cstddef|cstdint|cstdlib|map|set|string|utility|vector)>|"(ai/playerbot/[\w/]+\.h|TbTacticsPure\.h|run/TbRunOrdersPure\.h)")',
+                    stripped):
+                raise AssertionError(f"{name} must stay game-free and engine-free: {stripped}")
+    for token in ("enum class OrderRoute", "VerbTable()", "RouteOf(", "IsSynchronous(", "IsGuidText(", "ParsePoint(",
+                  "ParseStep(", "JoinWords(", "OrderPlan PlanOrder(", "OutcomeText("):
+        if token not in orders_pure:
+            raise AssertionError(f"TbLuaBotsOrdersPure.h lost {token}")
+    for verb in ("follow", "stay", "come", "attack", "pull", "endpull", "hold", "free", "assist", "release", "stop", "flee",
+                 "guard", "stance", "engage", "rebuff", "aoe", "autocc", "sap", "loot", "corpserun", "interrupt", "cc",
+                 "cc-clear", "place", "startrun", "stoprun", "pauserun", "resumerun"):
+        if f'{{"{verb}",' not in orders_pure:
+            raise AssertionError(f"the verb table lost `{verb}`")
+    for token in ("kCapacity = 4096", "void Push(uint32_t seq, std::string result)", "bool Find(uint32_t seq, std::string& result)"):
+        if token not in outcome_pure:
+            raise AssertionError(f"TbOrderOutcomePure.h lost {token}")
+
+
 def check_pure_purity(pure_src, ring_src=None):
     for line in pure_src.splitlines():
         stripped = line.strip()
@@ -284,6 +420,35 @@ class LuaBotsWiring(unittest.TestCase):
     def test_order_and_run(self):
         check_order_and_run(ORDERS, ORDERS_API, RUN_CPP, BOTMGR_CPP)
 
+    def test_b2_provider_orders(self):
+        check_b2_provider(CPP)
+
+    def test_b2_orders_api(self):
+        check_b2_orders_api(ORDERS, ORDERS_API, RUN_H, RUN_COMMANDS)
+
+    def test_b2_pure_headers(self):
+        check_b2_pure(ORDERS_PURE, OUTCOME_PURE)
+
+    def run_cpp_check(self, source):
+        gxx = shutil.which("g++") or shutil.which("c++")
+        if not gxx:
+            self.skipTest("no C++ compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / source.stem
+            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(source), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            if build.returncode != 0:
+                self.fail(source.name + " does not compile:\n" + build.stderr[-3000:])
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            if run.returncode != 0 or "0 failed" not in run.stdout:
+                self.fail(source.name + " failed:\n" + run.stdout + run.stderr)
+
+    def test_b2_order_table_runs(self):
+        self.run_cpp_check(ORDERS_CHECK_CPP)
+
+    def test_order_outcome_ring_runs(self):
+        self.run_cpp_check(OUTCOME_CHECK_CPP)
+
     def test_order_ring_runs(self):
         gxx = shutil.which("g++") or shutil.which("c++")
         if not gxx:
@@ -333,6 +498,16 @@ if __name__ == "__main__":
             ("invalidate-unsafe", lambda: check_provider(CPP.replace(
                 "g_invalid.insert(halves(bot));", "g_specRole.Invalidate(halves(bot));"))),
             ("no-cmake-guard", lambda: check_cmake(CMAKE.replace('if(NOT EXISTS "${TB_ENGINE_BOT_PROVIDER}")', 'if(FALSE)'))),
+            ("b2-no-kill-switch", lambda: check_b2_provider(CPP.replace(
+                'if (!tactics::Enabled())\n        return refuseVerdict(verdict, "disabled", "TortoiseBots.Orders.Tactical is 0");',
+                '// removed'))),
+            ("b2-outcome-word", lambda: check_b2_provider(CPP.replace(
+                "results.push_back(luabots::OutcomeText(known, word));", "results.push_back(word);"))),
+            ("b2-no-who", lambda: check_b2_orders_api(ORDERS.replace("order.who = spec.who;", ""), ORDERS_API, RUN_H, RUN_COMMANDS)),
+            ("b2-no-result-push", lambda: check_b2_orders_api(ORDERS.replace("Outcomes().Push(order.seq, result);", ""), ORDERS_API, RUN_H, RUN_COMMANDS)),
+            ("b2-table-verb", lambda: check_b2_pure(ORDERS_PURE.replace('{"free", OrderRoute::Queue},', "{}"), OUTCOME_PURE)),
+            ("b2-sync-seq", lambda: check_b2_provider(CPP.replace(
+                "    verdict.accepted = true;\n    verdict.seq = 0;   // a synchronous verb", "    verdict.accepted = true;\n    verdict.seq = 1;   // a synchronous verb"))),
         ]
         failed = False
         for name, mutate in mutations:
