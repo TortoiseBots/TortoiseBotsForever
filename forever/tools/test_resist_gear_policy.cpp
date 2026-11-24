@@ -1,8 +1,12 @@
-// The resistance-gear swap rules (issue #20 round 1): ai/playerbot/policy/raid/ResistGearPolicy.h.
+// The resistance-gear swap rules (issue #20 round 1): ai/playerbot/policy/raid/ResistGearPolicy.h and
+// ResistHoldPolicy.h (putting the set back: a dead bot keeps its hold, a partial pass keeps only the pieces it could
+// not move, the retry is bounded, switching the key off releases).
 // Build: g++ -std=c++20 -I. forever/tools/test_resist_gear_policy.cpp -o /tmp/t && /tmp/t
 // (`policy-tests.sh` on the build VM compiles every forever/tools/test_*.cpp the same way.)
-// Every case fails against a plausible wrong rule: the slot list, the 5-point gain, the pin, the ring pairing.
+// Every case fails against a plausible wrong rule: the slot list, the 5-point gain, the pin, the ring pairing, an
+// erased hold on a dead bot, an unbounded retry.
 #include "ai/playerbot/policy/raid/ResistGearPolicy.h"
+#include "ai/playerbot/policy/raid/ResistHoldPolicy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -159,6 +163,59 @@ void NoSchoolNoPlan()
     std::vector<ai::Piece> const bag = { Bag(2, ai::kSlotNeck, 40) };
     assert(ai::PlanSwaps(0, false, {}, bag).empty());
 }
+
+// A dead bot's restore must not touch the hold: every piece stays recorded for the living retry.
+void RestoreLeavesADeadBotsHold()
+{
+    assert(!ai::MayRestoreHold(false));
+    assert(ai::MayRestoreHold(true));
+}
+
+// One restore pass: the slot no longer holding the resist piece is stale, the own piece goes back when the core
+// accepts it, an empty slot takes a free bag position, and everything else stays in the hold (never dropped).
+void PartialRestoreKeepsTheRest()
+{
+    using ai::PieceBack;
+    assert(ai::PlanPieceBack(false, false, true, true, true) == PieceBack::DropStale);
+    assert(ai::PlanPieceBack(true, false, true, true, false) == PieceBack::SwapOwn);
+    assert(ai::PlanPieceBack(true, false, false, false, true) == PieceBack::Hold);
+    assert(ai::PlanPieceBack(true, false, true, false, true) == PieceBack::Hold);
+    assert(ai::PlanPieceBack(true, true, false, false, true) == PieceBack::BagResist);
+    assert(ai::PlanPieceBack(true, true, false, false, false) == PieceBack::Hold);
+
+    assert(ai::HoldHasPieces(1));
+    assert(!ai::HoldHasPieces(0));
+}
+
+// The automatic retry is only for a living bot out of combat and stops after kMaxRestoreAttempts (the host logs once
+// and a later logout/login still tries).
+void RetryIsBoundedAndOnlyForALiveBotOutOfCombat()
+{
+    assert(ai::ShouldRetryRestore(true, false, 0));
+    assert(!ai::ShouldRetryRestore(false, false, 0));
+    assert(!ai::ShouldRetryRestore(true, true, 0));
+    assert(ai::ShouldRetryRestore(true, false, ai::kMaxRestoreAttempts - 1));
+    assert(!ai::ShouldRetryRestore(true, false, ai::kMaxRestoreAttempts));
+    assert(!ai::ShouldRetryRestore(true, false, ai::kMaxRestoreAttempts + 1));
+}
+
+// Turning TortoiseBots.RaidResistGear.Enable off while a set is held releases it; a world that started at 0, a world
+// still at 1 and a bot holding nothing are not release edges.
+void DisableReleasesTheHold()
+{
+    assert(ai::ReleaseOnDisable(true, false, true));
+    assert(!ai::ReleaseOnDisable(false, false, true));
+    assert(!ai::ReleaseOnDisable(true, true, true));
+    assert(!ai::ReleaseOnDisable(true, false, false));
+}
+
+// A hold read back from the characters store is restored on login unless the bot already holds one.
+void AStoredHoldIsRecoveredOnLogin()
+{
+    assert(ai::RecoverOnLogin(true, false));
+    assert(!ai::RecoverOnLogin(false, false));
+    assert(!ai::RecoverOnLogin(true, true));
+}
 } // namespace
 
 int main()
@@ -169,6 +226,11 @@ int main()
     PinnedPieceStays();
     BestOfTwoRingsBothFingers();
     NoSchoolNoPlan();
-    std::cout << "PASS: test_resist_gear_policy (6 cases)" << std::endl;
+    RestoreLeavesADeadBotsHold();
+    PartialRestoreKeepsTheRest();
+    RetryIsBoundedAndOnlyForALiveBotOutOfCombat();
+    DisableReleasesTheHold();
+    AStoredHoldIsRecoveredOnLogin();
+    std::cout << "PASS: test_resist_gear_policy (11 cases)" << std::endl;
     return 0;
 }

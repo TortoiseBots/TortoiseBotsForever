@@ -352,6 +352,8 @@ public:
         TortoiseBots::raidcons::BuildIndex();
         // #20: the boss -> school table, every row checked against its evidence spell's school now that the mirror answers.
         TortoiseBots::resistgear::BuildIndex();
+        // #20: every stored resist-gear hold (a crash or a restart while a set was on), and a restore for a bot already in the world.
+        TortoiseBots::resistgear::LoadAtStartup();
         // The class quests' spells, once, from the loaded quest store; a quest reload rebuilds it.
         tbhost::autotrain::LoadConfig();
         tbhost::autotrain::BuildIndex();
@@ -401,6 +403,7 @@ public:
             TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, and never in a tick with a login
         TortoiseBots::bg::Update(diff);           // BG1: the queue fill, the invitations, the leaves and the spirit healer
         TortoiseBots::Dashboard::Update(diff);
+        TortoiseBots::resistgear::Update(diff);   // #20: recover a stored hold, retry an unfinished restore (bounded, 1 s sweep)
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
         uint32 const worldMs = sWorldUpdateTime.GetLastUpdateTime();
         PerfWindow& perf = Perf();
@@ -556,6 +559,8 @@ public:
             // with the pole in hand and would fight with a tool.
             tbhost::fishing::RepairPoleInHand(player);
 #endif
+            // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
+            TortoiseBots::resistgear::RecoverLogin(player);
             // A bot's first login after its creation, and every later one, catches up on the class-quest spells its level earns.
             tbhost::autotrain::Sync(player, "login");
             // Abilities the world grants through skill values (Dual Wield, Block,

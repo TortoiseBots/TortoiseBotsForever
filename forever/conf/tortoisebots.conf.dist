@@ -170,7 +170,11 @@ TortoiseBots.Orders.Tactical = 1
 #                     forever/data/raid/boss-resist.csv), then puts its own pieces back when the boss is dead or out of range.
 #                     Nothing is bought, created, sold or destroyed: the swap is in place (Player::SwapItem). The armour slots
 #                     (head, shoulders, chest, legs, feet, hands) are the non-tank's only; weapons, trinkets, ranged, shirt and
-#                     tabard are never swapped. Off by default: with it at 0 no bot ever swaps.
+#                     tabard are never swapped. A bot that cannot put every piece back (dead, in combat, a full bag) keeps the
+#                     rest waiting and tries again a bounded number of times; the held set is stored in the characters database
+#                     (tortoise_bots_resist_hold), so a crash or a restart restores the normal set on the next login. Turning
+#                     this off while a set is held puts the set back and drops the hold. Off by default: with it at 0 no bot
+#                     ever swaps.
 #        Default:     0
 #
 

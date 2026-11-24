@@ -7,13 +7,17 @@ that makes them reach the game:
   * a logout restores the bot's own pieces BEFORE the Player is deleted (BotMgr::Instance().OnPlayerLogout);
   * the host swap touches nothing but `Player::SwapItem`: no item is ever destroyed, sold, created or mailed;
   * `Apply` records the hold it took, so `Holding` answers and the read-out has something to show;
+  * a dead bot keeps its hold, a partial restore keeps only the pieces it could not move, the world tick retries a
+    bounded number of times, a login/module start recovers the characters-database store and an Enable=0 release runs
+    (the rules themselves are pure: ai/playerbot/policy/raid/ResistHoldPolicy.h, cases in test_resist_gear_policy.cpp);
   * `.tb state` carries `resist=`/`rgear=` and `.tb gear ... show` carries `res=` (the shared read-out of #26);
   * the three config keys are in tortoisebots.conf.dist with issue #20's defaults, and the data table is current
     (forever/tools/gen_data_tables.py --check) with the entries the spec seeds.
 
 Run:
     python3 -m unittest forever/tools/test_resist_gear_wiring.py
-    RESIST_MUTATE=1 python3 forever/tools/test_resist_gear_wiring.py     # mutations: tank-armour, no-hold, destroy-on-restore
+    RESIST_MUTATE=1 python3 forever/tools/test_resist_gear_wiring.py     # mutations: tank-armour, no-hold, destroy-on-restore,
+                                                                         # dead-hold-erased, unbounded-retry, disable-ignored
 """
 import csv
 import os
@@ -37,6 +41,7 @@ PARTY = "forever/src/host/TbPartyState.cpp"
 H3_H = "forever/src/host/TbH3.h"
 CONF = "forever/conf/tortoisebots.conf.dist"
 CSV = "forever/data/raid/boss-resist.csv"
+HOLD_SQL = "forever/sql/characters/2026_11_24_11_tb_resist_hold.sql"
 
 
 def read(rel):
@@ -96,6 +101,36 @@ def check_slot_rule(policy_text):
         raise AssertionError("the 5-point gain threshold changed")
 
 
+def check_hold_wiring(host_cpp_text, scripts_text):
+    """The review fixes: the hold policy is asked at the places that matter, and the store goes through the guard."""
+    code = code_only(host_cpp_text)
+    for needle in ("ai::MayRestoreHold(bot->IsAlive())", "ai::PlanPieceBack(", "ai::ShouldRetryRestore(",
+                   "ai::RecoverOnLogin(", "ai::ReleaseOnDisable("):
+        if needle not in code:
+            raise AssertionError("%s does not ask %s (a dead bot would lose its hold, the retry would be unbounded or the recovery disabled)" % (HOST_CPP, needle))
+    if "CharacterDatabase." in code:
+        raise AssertionError("%s makes a direct characters-database call; use the guarded helpers of compat/TbCompat_CharStore.h" % HOST_CPP)
+    for helper in ("CharacterSchemaHasCompat(", "CharacterQueryGuardedCompat(", "CharacterExecuteGuardedCompat(",
+                   "CharacterTransactGuardedCompat("):
+        if helper not in code:
+            raise AssertionError("%s does not use %s (the store must stay behind the schema guard)" % (HOST_CPP, helper))
+    if "tortoise_bots_resist_hold" not in code:
+        raise AssertionError("the hold is not persisted to tortoise_bots_resist_hold")
+
+    scripts = code_only(scripts_text)
+    if "TortoiseBots::resistgear::Update(diff)" not in scripts:
+        raise AssertionError("the world tick does not retry an unfinished resist-gear restore")
+    if "TortoiseBots::resistgear::LoadAtStartup()" not in scripts:
+        raise AssertionError("the module start does not read the stored holds")
+    login = scripts.index("void OnLogin(Player* player")
+    end = scripts.index("TortoiseBots::cmd::NoteLogin(player);", login)
+    recover = scripts.find("TortoiseBots::resistgear::RecoverLogin(player)", login)
+    if recover < 0:
+        raise AssertionError("OnLogin does not recover a stored resist-gear hold")
+    if recover > end:
+        raise AssertionError("the resist-gear recovery runs after NoteLogin (the hold should go back first)")
+
+
 class ResistGearWiring(unittest.TestCase):
     def test_auto_equip_gate_consults_the_hold(self):
         check_hold_gate(read(W6))
@@ -108,6 +143,16 @@ class ResistGearWiring(unittest.TestCase):
 
     def test_apply_records_the_hold(self):
         check_apply_registers_hold(read(HOST_CPP))
+
+    def test_hold_retry_recovery_and_disable_are_wired(self):
+        check_hold_wiring(read(HOST_CPP), read(SCRIPTS))
+
+    def test_hold_store_migration_matches_the_host_create(self):
+        sql = read(HOLD_SQL)
+        for column in ("guid", "slot", "school", "own_guid", "resist_guid"):
+            self.assertIn("`%s`" % column, sql)
+        self.assertIn("PRIMARY KEY (`guid`, `slot`)", sql)
+        self.assertIn("CREATE TABLE IF NOT EXISTS `tortoise_bots_resist_hold`", read(HOST_CPP))
 
     def test_slot_rule_is_the_specs(self):
         check_slot_rule(read(POLICY))
@@ -219,7 +264,34 @@ def mutations():
     else:
         print("ERROR: destroy-on-restore mutation survived", file=sys.stderr)
 
-    return 0 if caught == 3 else 1
+    mutated = host.replace("if (!ai::MayRestoreHold(bot->IsAlive()))", "if (false)")
+    try:
+        check_hold_wiring(mutated, read(SCRIPTS))
+    except AssertionError:
+        print("MUTATION CAUGHT: dead-hold-erased")
+        caught += 1
+    else:
+        print("ERROR: dead-hold-erased mutation survived", file=sys.stderr)
+
+    mutated = re.sub(r"ai::ShouldRetryRestore\([^)]*\)", "true", host, count=1)
+    try:
+        check_hold_wiring(mutated, read(SCRIPTS))
+    except AssertionError:
+        print("MUTATION CAUGHT: unbounded-retry")
+        caught += 1
+    else:
+        print("ERROR: unbounded-retry mutation survived", file=sys.stderr)
+
+    mutated = re.sub(r"if \(ai::ReleaseOnDisable\([^)]*\)\)", "if (false)", host, count=1)
+    try:
+        check_hold_wiring(mutated, read(SCRIPTS))
+    except AssertionError:
+        print("MUTATION CAUGHT: disable-ignored")
+        caught += 1
+    else:
+        print("ERROR: disable-ignored mutation survived", file=sys.stderr)
+
+    return 0 if caught == 6 else 1
 
 
 if __name__ == "__main__":

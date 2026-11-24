@@ -1,7 +1,9 @@
 // The resistance-gear swap around the raid pull (issue #20, SPEC-TortoiseBotsForever-20.md). Host side: it owns the
 // boss entry -> school index (from forever/data/raid/boss-resist.csv through the generated TbResistData.gen.h), the
-// swap itself (core Player::SwapItem, in place: nothing is bought, created, sold or destroyed) and the map of what each
-// bot is holding (guid -> the pieces to put back).
+// swap itself (core Player::SwapItem, in place: nothing is bought, created, sold or destroyed), the map of what each
+// bot is holding (guid -> the pieces still to put back) and that map's characters-database copy
+// (tortoise_bots_resist_hold), so a crash, a restart or a logout that could not finish does not leave a resist set on
+// with nothing recording it.
 //
 // Compiled with and without TORTOISEBOTS_SLICE1: the hold is plain host state, and `Holding` is what the auto-equip gate
 // (compat/TbCompat_W6.h through compat/TbCompat_Resist.h) asks, so a slice-OFF build must answer it too (there it is
@@ -20,10 +22,22 @@ namespace TortoiseBots
 namespace resistgear
 {
 // TortoiseBots.RaidResistGear.Enable (default 0), .Range (60), .ReleaseSeconds (15): OnConfigLoad (TbScripts.cpp).
+// Turning Enable off while a set is held puts the set back (alive, out of combat) and drops the hold at once.
 void LoadConfig();
 bool Enabled();
 uint32 Range();            // yd: how near a listed boss the swap is armed (SPEC-20 round 2 uses it)
 uint32 ReleaseSeconds();   // s: how long after the last listed boss left the range the set comes off (round 2)
+
+// The characters store (tortoise_bots_resist_hold, read and written through the schema guard): what a bot is holding
+// survives a crash or a restart. LoadAtStartup reads every row once at OnWorldInitialized (creating the table when
+// missing) and restores a bot already in the world; a login restores its own rows through RecoverLogin. Both are
+// harmless when the store is absent: the hold is then memory-only and one warning says so.
+void LoadAtStartup();
+void RecoverLogin(Player* bot);
+
+// The world tick (OnBeforeMapsUpdate): recovers a stored hold once its bot is online, and retries an unfinished restore
+// no more often than ai::kRetrySeconds while the bot lives out of combat, at most ai::kMaxRestoreAttempts times.
+void Update(uint32 diff);
 
 // Builds entry -> school from the generated table and checks every row: the evidence spell's school (the spell mirror
 // TbSpellEntry) must be the row's school, else the row is logged and dropped (a data typo must not swap the wrong set).
@@ -42,9 +56,11 @@ char const* SchoolWord(int school);
 // unknown. Returns true when at least one piece went on.
 bool Apply(Player* bot, int school);
 
-// Puts the bot's own pieces back and forgets the hold (always forgets it: a logout cannot leave a stale entry). A
-// piece that is gone from the bags, or a slot that no longer holds the resist piece, is skipped and logged; `why` says
-// who asked ("logout", the release action, ...) and goes in the log line.
+// Puts back every piece that can move now and keeps the rest in the hold (a dead bot keeps all of it; a piece whose
+// own counterpart is gone, whose slot no longer holds the resist piece, or that the core refuses is skipped or dropped
+// from the hold and logged; the world tick retries the kept pieces). `why` says who asked ("logout", the release
+// action, "login", "retry", "disable") and goes in the log line. A logout ends the in-memory hold after the try: the
+// remaining pieces stay in the characters store, so the next login restores them.
 bool Restore(Player* bot, char const* why);
 
 // Whether the bot is wearing a resist set this module put on it. The auto-equip gate reads this: an upgrade pass must
