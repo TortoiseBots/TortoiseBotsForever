@@ -1,0 +1,426 @@
+// Raid consumables for bots (issue #22 round 1): see host/TbRaidConsumables.h.
+//
+// The table is compiled in (forever/src/host/data/TbConsumableData.gen.h, from forever/tools/gen_data_tables.py); building
+// the index checks every row against the core's own stores, so a wrong id can never hand a bot the wrong buff: a row whose
+// item is missing, whose item does not list that spell, or whose spell leaves another aura is dropped with a log line.
+//
+// Nothing here creates, buys or mails an item: mode 1 only names an item the bags already hold, and mode 2 only casts the
+// row's spell (the core's spell groups decide the stacking, never this file).
+#include "host/TbRaidConsumables.h"
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "compat/botpch_forever.h"   // the core headers, then the shim: every core include after this one is a no-op
+#endif
+
+#include "Config.h"
+#include "Item.h"
+#include "Log.h"
+#include "Map.h"
+#include "ObjectGuid.h"
+#include "Player.h"
+#include "SharedDefines.h"
+
+#include "TbBotMgr.h"
+#include "compat/TbItemPrototype.h"
+#include "compat/TbSpellEntry.h"
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "playerbot/AiFactory.h"
+#include "playerbot/PlayerbotAI.h"
+#endif
+
+#include <algorithm>
+#include <utility>
+
+namespace TortoiseBots
+{
+namespace raidcons
+{
+namespace
+{
+using ai::raidcons::Category;
+using ai::raidcons::Mode;
+using ai::raidcons::Role;
+
+// The logging goes straight to the core's logger: in the engine build the compat shim has already replaced the legacy
+// `sLog` with its printf proxy, so the TC_LOG_ macros do not compile there (the same reason host/TbResistGear.cpp does it).
+template <typename... Args>
+void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> message, Args&&... args)
+{
+    Log::instance()->OutMessage(logger, level, message, std::forward<Args>(args)...);
+}
+
+struct Config
+{
+    Mode mode = Mode::Off;
+    bool dungeons = false;
+    bool freeForOwned = false;
+};
+Config config;
+
+// One row of the table that resolved on this server, with its words already turned into the policy's enums.
+struct Row
+{
+    Role role = Role::Melee;
+    Category category = Category::Battle;
+    std::uint32_t item = 0;
+    std::uint32_t spell = 0;
+    std::uint32_t aura = 0;
+    std::uint8_t minLevel = 0;
+    char const* note = "";
+};
+
+std::vector<Row> rows;
+bool indexBuilt = false;
+bool unbuiltLogged = false;   // the "store is not ready" line once per process (`.tb state` asks six times a bot)
+
+// A classic item id. A Turtle custom consumable (250000+) must be named here before the table may use it, so a typo in
+// a large id is dropped at boot instead of naming an unrelated custom item.
+constexpr std::uint32_t kClassicItemCeiling = 25000;
+bool ListedCustomItem(std::uint32_t /*itemId*/)
+{
+    return false;   // none yet: the R1 seeds are all classic ids, and later rounds list their custom rows here
+}
+
+// Whether the spell leaves `aura` on its caster: the aura is the spell itself (a flask, an elixir, a food spell that
+// applies its own buff) or a spell one of its effects triggers (the pin's food rows: "Nutritious Food" triggers the
+// 15-minute "Well Fed"). A spell with no aura effect of its own and no such trigger does not qualify.
+bool AuraOfSpell(SpellEntry const& spell, std::uint32_t aura)
+{
+    if (aura == spell.Id)
+        for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+            if (spell.EffectApplyAuraName[effect] != 0)
+                return true;
+    for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+        if (spell.EffectTriggerSpell[effect] == aura)
+            return true;
+    return false;
+}
+
+// A weapon row's effect: the temporary enchantment of the main-hand item (sharpen stones and the oils). The core names two
+// spell effects for it (SharedDefines.h: the classic 1.60 one and the older one).
+bool TemporaryEnchantSpell(SpellEntry const& spell)
+{
+    for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+        if (spell.Effect[effect] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY ||
+            spell.Effect[effect] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY_2)
+            return true;
+    return false;
+}
+
+void EnsureIndex()
+{
+    if (!indexBuilt)
+        BuildIndex();
+}
+
+Item* MainHandOf(Player* bot)
+{
+    return bot ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : nullptr;
+}
+
+bool HasWeaponEnchant(Player* bot)
+{
+    Item* const mainHand = MainHandOf(bot);
+    return mainHand && mainHand->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) != 0;
+}
+
+// A player's bot — an owned alt, a hire, anything bound to a real player — rather than a pool bot or a server-run free
+// bot. The master is the binding (`.bot add`, a hire); a bot with neither a master nor free mode fails closed as owned,
+// so a test login never gets something for free that an owner would pay for.
+bool PlayerBound(Player* bot)
+{
+    ObjectGuid const guid = bot->GetGUID();
+    BotMgr& mgr = BotMgr::Instance();
+    if (mgr.IsPoolBot(guid))
+        return false;
+    if (mgr.MasterOf(guid) != ObjectGuid::Empty)
+        return true;
+    return !mgr.IsFreeBot(guid);
+}
+} // namespace
+
+bool Enabled()
+{
+    return config.mode != Mode::Off;
+}
+
+void LoadConfig()
+{
+    std::int32_t const mode = sConfigMgr->GetIntDefault("TortoiseBots.RaidConsumables", 0);
+    config.mode = mode <= 0 ? Mode::Off : mode == 1 ? Mode::Items : Mode::Free;
+    config.dungeons = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.Dungeons", false);
+    config.freeForOwned = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.FreeForOwned", false);
+}
+
+void BuildIndex()
+{
+    rows.clear();
+    indexBuilt = false;
+    // The rows are checked against the item and spell mirrors, which answer nothing until their stores are ready. Leave the
+    // index unbuilt then and let the first answer try again (a world that starts with the module off must not cache an
+    // empty table for good).
+    if (tbcompat::MaxSpellId() == 0)
+    {
+        if (!unbuiltLogged)
+        {
+            unbuiltLogged = true;
+            LogAt("server.loading", LOG_LEVEL_INFO, "TortoiseBots: raid consumables index left unbuilt (the spell store is not ready); the first lookup builds it");
+        }
+        return;
+    }
+
+    for (std::size_t i = 0; i < tbdata::raidcons::kConsumableCount; ++i)
+    {
+        tbdata::raidcons::ConsumableRow const& source = tbdata::raidcons::kConsumables[i];
+        Role role = Role::Count;
+        Category category = Category::Count;
+        if (!ai::raidcons::RoleFromWord(source.role, role) || !ai::raidcons::CategoryFromWord(source.category, category))
+        {
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: unknown role or category", uint32(source.item), source.note);
+            continue;
+        }
+        if (source.item >= kClassicItemCeiling && !ListedCustomItem(source.item))
+        {
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: a custom item id is not listed", uint32(source.item), source.note);
+            continue;
+        }
+        ItemPrototype const* item = tbcompat::ItemProto(source.item);
+        if (!item)
+        {
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: the item is not in the item store", uint32(source.item), source.note);
+            continue;
+        }
+        bool listsSpell = false;
+        for (std::uint32_t slot = 0; slot < MAX_ITEM_PROTO_SPELLS; ++slot)
+            if (item->Spells[slot].SpellId == source.spell)
+            {
+                listsSpell = true;
+                break;
+            }
+        if (!listsSpell)
+        {
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: the item's spells do not include {}", uint32(source.item), source.note, uint32(source.spell));
+            continue;
+        }
+        SpellEntry const* spell = tbcompat::SpellProto(source.spell);
+        if (!spell)
+        {
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: spell {} is not in the spell store", uint32(source.item), source.note, uint32(source.spell));
+            continue;
+        }
+        if (source.aura != 0 ? !AuraOfSpell(*spell, source.aura) : !TemporaryEnchantSpell(*spell))
+        {
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: spell {} leaves no aura {} and no temporary enchantment", uint32(source.item), source.note, uint32(source.spell), uint32(source.aura));
+            continue;
+        }
+        Row row;
+        row.role = role;
+        row.category = category;
+        row.item = source.item;
+        row.spell = source.spell;
+        row.aura = source.aura;
+        row.minLevel = source.minLevel;
+        row.note = source.note;
+        rows.push_back(row);
+    }
+    indexBuilt = true;
+    LogAt("server.loading", LOG_LEVEL_INFO, "TortoiseBots: {}", BootLine());
+}
+
+std::string BootLine()
+{
+    std::string line = "raid consumables: " + std::to_string(tbdata::raidcons::kConsumableCount) + " rows, " +
+        std::to_string(rows.size()) + " kept (mode " + std::to_string(uint32(config.mode)) + ", dungeons " +
+        (config.dungeons ? "yes" : "no") + ", free for owned " + (config.freeForOwned ? "yes" : "no") + ")";
+    return line;
+}
+
+ai::raidcons::Mode ModeFor(Player* bot)
+{
+    if (!Enabled() || !bot)
+        return Mode::Off;
+    if (!BotMgr::Instance().IsBot(bot->GetGUID()))
+        return Mode::Off;   // a real player's character is never given one
+    bool const pool = BotMgr::Instance().IsPoolBot(bot->GetGUID());
+    bool const owned = !pool && PlayerBound(bot);
+    return ai::raidcons::EffectiveMode(config.mode, pool, owned, config.freeForOwned);
+}
+
+bool MapAllows(Player* bot)
+{
+    Map* const map = bot ? bot->GetMap() : nullptr;
+    if (!map)
+        return false;
+    return ai::raidcons::MapAllowed(ModeFor(bot), map->IsRaid(), map->IsDungeon(), map->IsBattleground(), config.dungeons);
+}
+
+bool RoleOf(Player* bot, ai::raidcons::Role& role)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!bot)
+        return false;
+    // The same table the brain's own consumable picker uses (UseConsumableAction::GetBotRole: the class, the spec tab, and
+    // for the shaman and druid tank tabs the engine's tank view). Karrz's file is read-only, so the mapping lives here.
+    std::uint8_t const playerClass = bot->GetClass();
+    int const tab = AiFactory::GetPlayerSpecTab(bot);
+    switch (playerClass)
+    {
+        case CLASS_WARRIOR:
+            role = tab == 2 ? Role::Tank : Role::Melee;
+            return true;
+        case CLASS_PALADIN:
+            role = tab == 0 ? Role::Healer : tab == 1 ? Role::Tank : Role::Melee;
+            return true;
+        case CLASS_HUNTER:
+            role = Role::Ranged;
+            return true;
+        case CLASS_ROGUE:
+            role = Role::Melee;
+            return true;
+        case CLASS_PRIEST:
+            role = tab == 2 ? Role::Caster : Role::Healer;
+            return true;
+        case CLASS_SHAMAN:
+            if (tab == 1 && PlayerbotAI::IsTank(bot, true))
+                role = Role::Tank;
+            else if (tab == 0)
+                role = Role::Caster;
+            else if (tab == 1)
+                role = Role::Melee;
+            else
+                role = Role::Healer;
+            return true;
+        case CLASS_MAGE:
+        case CLASS_WARLOCK:
+            role = Role::Caster;
+            return true;
+        case CLASS_DRUID:
+            if (tab == 0)
+                role = Role::Caster;
+            else if (tab == 1)
+                role = PlayerbotAI::IsTank(bot, true) ? Role::Tank : Role::Melee;
+            else
+                role = Role::Healer;
+            return true;
+        default:
+            role = Role::Melee;
+            return true;
+    }
+#else
+    (void)bot;
+    (void)role;
+    return false;
+#endif
+}
+
+std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)
+{
+    if (!Enabled() || !bot)
+        return 0;
+    Role role = Role::Count;
+    if (!RoleOf(bot, role))
+        return 0;
+    EnsureIndex();
+    for (Row const& row : rows)
+        if (row.role == role && row.category == category && bot->GetLevel() >= row.minLevel &&
+            bot->GetItemCount(row.item, false) > 0)
+            return row.item;
+    return 0;
+}
+
+bool ApplyFree(Player* bot, tbdata::raidcons::ConsumableRow const& source)
+{
+    if (!Enabled() || !bot || source.spell == 0)
+        return false;
+    if (ModeFor(bot) != Mode::Free)
+        return false;
+    if (!MapAllows(bot) || !bot->IsAlive() || bot->IsInCombat())
+        return false;
+    if (bot->GetLevel() < source.minLevel)
+        return false;
+
+    Category category = Category::Count;
+    if (!ai::raidcons::CategoryFromWord(source.category, category))
+        return false;
+
+    if (category == Category::Weapon)
+    {
+        Item* const mainHand = MainHandOf(bot);
+        if (!mainHand || HasWeaponEnchant(bot))
+            return false;
+        SpellCastResult const result = bot->CastSpell(CastSpellTargetArg(mainHand), source.spell, CastSpellExtraArgs(true));
+        if (result != SPELL_CAST_OK)
+            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots raid consumables: {}: the core refused the free {} cast ({})", bot->GetName(), source.note, uint32(result));
+        return result == SPELL_CAST_OK;
+    }
+
+    if (source.aura != 0 && bot->HasAura(source.aura))
+        return false;   // the buff is already on the bot: nothing to do
+    SpellCastResult const result = bot->CastSpell(CastSpellTargetArg(static_cast<WorldObject*>(bot)), source.spell, CastSpellExtraArgs(true));
+    if (result != SPELL_CAST_OK)
+        LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots raid consumables: {}: the core refused the free {} cast ({})", bot->GetName(), source.note, uint32(result));
+    return result == SPELL_CAST_OK;
+}
+
+bool Held(Player* bot, ai::raidcons::Category category, std::uint32_t& auraId)
+{
+    auraId = 0;
+    if (!bot)
+        return false;
+    if (category == Category::Weapon)
+        return HasWeaponEnchant(bot);
+    // The compiled table, not the checked index: a bot's auras are a fact even while the feature is off (the index needs
+    // the spell mirror, which a module that starts off leaves down, and `.tb state` still says what the bot carries).
+    for (std::size_t i = 0; i < tbdata::raidcons::kConsumableCount; ++i)
+    {
+        tbdata::raidcons::ConsumableRow const& source = tbdata::raidcons::kConsumables[i];
+        Category rowCategory = Category::Count;
+        if (!ai::raidcons::CategoryFromWord(source.category, rowCategory) || rowCategory != category || source.aura == 0)
+            continue;
+        if (bot->HasAura(source.aura))
+        {
+            auraId = source.aura;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> MissingCategories(Player* bot)
+{
+    std::vector<std::string> missing;
+    if (!Enabled() || !bot)
+        return missing;
+    if (!MapAllows(bot) || !bot->IsAlive() || bot->IsInCombat())
+        return missing;
+    Role role = Role::Count;
+    if (!RoleOf(bot, role))
+        return missing;
+    EnsureIndex();
+
+    std::vector<std::uint32_t> heldAuras;
+    for (Row const& row : rows)
+        if (row.aura != 0 && bot->HasAura(row.aura))
+            heldAuras.push_back(row.aura);
+
+    std::vector<ai::raidcons::RowView> views;
+    views.reserve(rows.size());
+    for (Row const& row : rows)
+    {
+        ai::raidcons::RowView view;
+        view.role = row.role;
+        view.category = row.category;
+        view.item = row.item;
+        view.spell = row.spell;
+        view.aura = row.aura;
+        view.minLevel = row.minLevel;
+        views.push_back(view);
+    }
+
+    for (std::uint8_t id : ai::raidcons::DueCategories(role, heldAuras, HasWeaponEnchant(bot), bot->GetLevel(), views.data(), views.size()))
+        missing.push_back(ai::raidcons::CategoryWord(static_cast<Category>(id)));
+    return missing;
+}
+} // namespace raidcons
+} // namespace TortoiseBots

@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Generate forever/src/host/data/TbSchoolData.gen.h from the two combat tables (issue #48 round 1).
+"""Generate the module's compiled-in data headers from the CSVs under forever/data.
 
-    python3 forever/tools/gen_data_tables.py            # write the header
-    python3 forever/tools/gen_data_tables.py --check    # exit 1 with a diff when the header is stale
+The two combat tables (issue #48 round 1) become forever/src/host/data/TbSchoolData.gen.h, the raid-consumable table
+(issue #22 round 1) TbConsumableData.gen.h beside it.
+
+    python3 forever/tools/gen_data_tables.py            # write the headers
+    python3 forever/tools/gen_data_tables.py --check    # exit 1 with a diff when a header is stale
 
 Inputs (owned by the data collaborator, never this script):
   forever/data/combat/school-nukes.csv      class,spec,school,spell_name,order   the caster specs' nukes
   forever/data/combat/creature-schools.csv  entry,name,immune_mask,vuln_mask,source  the extra statements, header-only
+  forever/data/raid/consumables.csv         role,category,item_id,spell_id,aura_id,min_level,note  one raid consumable
 
 Every row is validated, and a bad one stops the run with `file:line N: <why>` instead of being dropped: a silent drop would
 turn a typo into "this spec never switches". The checks are the rules the host relies on — a known class and school, one
@@ -15,7 +19,10 @@ seven schools and say something (a 0/0 creature row could never fire). A spell, 
 generated header is refused when it carries a double quote or a backslash, which a C++ string literal cannot hold.
 
 The sets and the names are C++ constants the host compares against its own: the class ids are the core's CLASS_* values and
-the school order is SpellEntry::School's, both spelled the same as forever/src/host/TbSchool.cpp reads them.
+the school order is SpellEntry::School's, both spelled the same as forever/src/host/TbSchool.cpp reads them. The consumable
+roles and categories are the two enums of ai/playerbot/policy/raid/RaidConsumablePolicy.h, spelled as the CSV spells them; a
+`role,item_id` pair may appear once (a row is one item in one role's category) and a weapon row carries aura 0 because its
+effect is the main hand's temporary enchantment, not a buff.
 """
 import argparse
 import difflib
@@ -47,6 +54,15 @@ NUKES_COLUMNS = ("class", "spec", "school", "spell_name", "order")
 CREATURE_COLUMNS = ("entry", "name", "immune_mask", "vuln_mask", "source")
 SCHOOL_MASK = (1 << len(SCHOOLS)) - 1
 
+CONSUMABLES_PATH = ROOT / "forever/data/raid/consumables.csv"
+CONSUMABLES_OUTPUT = ROOT / "forever/src/host/data/TbConsumableData.gen.h"
+
+# The bot's consumable roles and the exclusivity groups (the two enums of RaidConsumablePolicy.h, spelled as the CSV does).
+ROLES = ("tank", "melee", "ranged", "caster", "healer")
+CATEGORIES = ("flask", "battle", "guardian", "food", "weapon", "scroll")
+
+CONSUMABLE_COLUMNS = ("role", "category", "item_id", "spell_id", "aura_id", "min_level", "note")
+
 
 class RowError(Exception):
     """A CSV row that breaks a rule; the message carries the file and line."""
@@ -66,6 +82,14 @@ class CreatureRow:
     def __init__(self, entry, name, immuneMask, vulnMask, source, line):
         self.entry, self.name, self.immuneMask, self.vulnMask, self.source, self.line = \
             entry, name, immuneMask, vulnMask, source, line
+
+
+class ConsumableRow:
+    __slots__ = ("role", "category", "item", "spell", "aura", "minLevel", "note", "line")
+
+    def __init__(self, role, category, item, spell, aura, minLevel, note, line):
+        self.role, self.category, self.item, self.spell = role, category, item, spell
+        self.aura, self.minLevel, self.note, self.line = aura, minLevel, note, line
 
 
 def rows(text, path, columns):
@@ -246,30 +270,104 @@ def render(nuke_rows, creature_rows):
     return "\n".join(out)
 
 
+def parse_consumables(text, path="consumables.csv"):
+    """The raid-consumable rows, validated: ids, roles, categories, levels and one row per role and item."""
+    parsed = []
+    for number, cells in rows(text, path, CONSUMABLE_COLUMNS):
+        if len(cells) != len(CONSUMABLE_COLUMNS):
+            raise RowError("%s:line %d: %d columns, expected %d (%s)" %
+                           (path, number, len(cells), len(CONSUMABLE_COLUMNS), ",".join(CONSUMABLE_COLUMNS)))
+        role, category, item, spell, aura, level, note = cells
+        if role not in ROLES:
+            raise RowError("%s:line %d: unknown role '%s' (one of %s)" % (path, number, role, ", ".join(ROLES)))
+        if category not in CATEGORIES:
+            raise RowError("%s:line %d: unknown category '%s' (one of %s)" %
+                           (path, number, category, ", ".join(CATEGORIES)))
+        item = number_cell(path, number, "item_id", item, low=1)
+        spell = number_cell(path, number, "spell_id", spell, low=1)
+        aura = number_cell(path, number, "aura_id", aura, low=0)
+        level = number_cell(path, number, "min_level", level, low=1, high=60)
+        if not note:
+            raise RowError("%s:line %d: empty note" % (path, number))
+        literal_cell(path, number, "note", note)
+        parsed.append(ConsumableRow(role, category, item, spell, aura, level, note, number))
+
+    if not parsed:
+        raise RowError("%s: no rows (the table would never fire)" % path)
+    seen = {}
+    for row in parsed:
+        key = (row.role, row.item)
+        if key in seen:
+            raise RowError("%s:line %d: duplicate row for %s and item %d (first on line %d)" %
+                           (path, row.line, row.role, row.item, seen[key]))
+        seen[key] = row.line
+    return parsed
+
+
+def number_cell(path, number, column, text, low, high=0xFFFFFFFF):
+    """A numeric cell inside its range: a bad id is the difference between "this row fires" and "it never does"."""
+    if not text.isdigit():
+        raise RowError("%s:line %d: %s '%s' is not a number" % (path, number, column, text))
+    value = int(text)
+    if not low <= value <= high:
+        raise RowError("%s:line %d: %s %d is outside %d..%d" % (path, number, column, value, low, high))
+    return value
+
+
+def render_consumables(consumable_rows):
+    """The C++ header text the consumable rows generate, byte for byte."""
+    out = []
+    out.append("// GENERATED FILE: do not edit. Written by forever/tools/gen_data_tables.py from")
+    out.append("// forever/data/raid/consumables.csv; --check fails on a hand edit.")
+    out.append("#pragma once")
+    out.append("")
+    out.append("#include <cstddef>")
+    out.append("#include <cstdint>")
+    out.append("")
+    out.append("namespace tbdata")
+    out.append("{")
+    out.append("// A raid consumable of one role and category, with the item, spell and aura that apply it (issue #22).")
+    out.append("// `aura` is the buff the spell leaves on the bot (the food rows' 15-minute Well Fed); 0 on a weapon row,")
+    out.append("// whose effect is the main hand's temporary enchantment. The host keeps a row only when the item exists,")
+    out.append("// it lists that spell and the spell leaves that aura (host/TbRaidConsumables.cpp: BuildIndex).")
+    out.append("namespace raidcons")
+    out.append("{")
+    out.append("struct ConsumableRow")
+    out.append("{")
+    out.append("    char const* role;        // role")
+    out.append("    char const* category;    // category")
+    out.append("    std::uint32_t item;      // item_id")
+    out.append("    std::uint32_t spell;     // spell_id")
+    out.append("    std::uint32_t aura;      // aura_id")
+    out.append("    std::uint8_t minLevel;   // min_level")
+    out.append("    char const* note;        // note")
+    out.append("};")
+    out.append("")
+    out.append("inline constexpr ConsumableRow kConsumables[] = {")
+    for row in consumable_rows:
+        out.append('    { "%s", "%s", %du, %du, %du, %d, "%s" },' %
+                   (row.role, row.category, row.item, row.spell, row.aura, row.minLevel, row.note))
+    out.append("};")
+    out.append("inline constexpr std::size_t kConsumableCount = sizeof(kConsumables) / sizeof(kConsumables[0]);")
+    out.append("}")
+    out.append("}")
+    out.append("")
+    return "\n".join(out)
+
+
 def build(nukes_path, creatures_path):
     return render(parse_nukes(pathlib.Path(nukes_path).read_text(), str(nukes_path)),
                   parse_creatures(pathlib.Path(creatures_path).read_text(), str(creatures_path)))
 
 
-def main(argv):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--check", action="store_true", help="fail (exit 1) when the header differs instead of writing it")
-    parser.add_argument("--nukes", default=str(NUKES), help="the nuke table (default %(default)s)")
-    parser.add_argument("--creatures", default=str(CREATURES), help="the creature table (default %(default)s)")
-    parser.add_argument("--out", default=str(OUTPUT), help="the header to write (default %(default)s)")
-    args = parser.parse_args(argv)
+def build_consumables(consumables_path=None):
+    consumables_path = CONSUMABLES_PATH if consumables_path is None else consumables_path
+    return render_consumables(parse_consumables(pathlib.Path(consumables_path).read_text(), str(consumables_path)))
 
-    try:
-        text = build(args.nukes, args.creatures)
-    except RowError as error:
-        print(str(error), file=sys.stderr)
-        return 2
-    except OSError as error:
-        print(str(error), file=sys.stderr)
-        return 2
 
-    out = pathlib.Path(args.out)
-    if args.check:
+def write_or_check(out, text, check):
+    """Write one generated header, or (with --check) fail when it is missing or stale. Returns 0, or 1 when stale."""
+    if check:
         if not out.exists():
             print("stale: %s does not exist; run python3 forever/tools/gen_data_tables.py" % out, file=sys.stderr)
             return 1
@@ -287,6 +385,32 @@ def main(argv):
     out.write_text(text)
     print("wrote %s" % out)
     return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", help="fail (exit 1) when a header differs instead of writing it")
+    parser.add_argument("--nukes", default=str(NUKES), help="the nuke table (default %(default)s)")
+    parser.add_argument("--creatures", default=str(CREATURES), help="the creature table (default %(default)s)")
+    parser.add_argument("--consumables", default=str(CONSUMABLES_PATH), help="the consumable table (default %(default)s)")
+    parser.add_argument("--out", default=str(OUTPUT), help="the school header to write (default %(default)s)")
+    parser.add_argument("--consumables-out", default=str(CONSUMABLES_OUTPUT),
+                        help="the consumable header to write (default %(default)s)")
+    args = parser.parse_args(argv)
+
+    try:
+        school_text = build(args.nukes, args.creatures)
+        consumables_text = build_consumables(args.consumables)
+    except RowError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    except OSError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+
+    stale = write_or_check(pathlib.Path(args.out), school_text, args.check)
+    stale += write_or_check(pathlib.Path(args.consumables_out), consumables_text, args.check)
+    return 1 if stale else 0
 
 
 if __name__ == "__main__":

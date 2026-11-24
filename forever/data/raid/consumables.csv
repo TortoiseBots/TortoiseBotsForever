@@ -1,0 +1,34 @@
+# Raid consumables (issue #22 round 1): one row = one item a bot's role keeps up, per category.
+#
+# role     tank | melee | ranged | caster | healer        (the brain's BotConsumableRole, UseConsumableAction.h:18-25)
+# category flask | battle | guardian | food | weapon | scroll   (the core's exclusivity groups: a flask fills both elixir slots)
+# item_id  the item the bot carries (mode 1) or the row the cast stands for (mode 2)
+# spell_id the item's on-use spell: what a triggered mode-2 cast of the row casts (weapon rows: on the main-hand item)
+# aura_id  the aura that spell leaves on the bot (what "held" means); 0 for a weapon row, whose effect is a temporary enchant
+# min_level the item's own required level
+# note     the item's name at the pin (forever-test1, 2026-11-24), and the classic name where the data renamed it
+#
+# Every id below was read from the pin's stores: the item ids from world.armory_item, the spell and aura ids from the live
+# server's own spell records (`.tb spell`), and the auras are the buffs those spells apply (the food rows are the modern
+# "Nutritious Food" spells, which leave a 15-minute "Well Fed" on the bot: 1248421/1248422/1249520). The host keeps a row
+# only when the item exists, the item lists that spell, and the spell leaves that aura; a row that fails is logged and
+# dropped, never guessed at.
+#
+# Row order is the mode-1 priority inside one role and category: the first row whose item is in the bags wins (the melee
+# battle slot lists the Elixir of the Mongoose before the Elixir of Giants, since more melee specs want agility).
+role,category,item_id,spell_id,aura_id,min_level,note
+tank,flask,13510,17626,17626,50,Flask of the Titans
+caster,flask,13512,17628,17628,50,Flask of Supreme Power
+healer,flask,13511,17627,17627,50,Flask of Distilled Wisdom
+melee,battle,13452,17538,17538,46,Elixir of the Mongoose
+ranged,battle,13452,17538,17538,46,Elixir of the Mongoose
+melee,battle,9206,11405,11405,48,Elixir of Giants (the pin names item 9206 Elixir of Greater Strength)
+tank,guardian,13445,11348,11348,43,Elixir of Superior Defense (the pin names it Elixir of Greater Defense)
+healer,guardian,20007,24363,24363,40,Mageblood Potion (the pin names it Mageblood Elixir)
+melee,food,20452,1248401,1248422,45,Smoked Desert Dumplings (strength; Well Fed 1248422)
+ranged,food,18254,1248396,1248421,35,Runn Tum Tuber Surprise (agility at the pin; Well Fed 1248421)
+caster,food,13931,1249513,1249520,35,Nightfin Soup (spell power; Well Fed 1249520)
+melee,weapon,18262,22756,0,50,Elemental Sharpening Stone (edged weapon)
+melee,weapon,12404,16138,0,35,Dense Sharpening Stone (edged weapon)
+caster,weapon,20749,25122,0,45,Brilliant Wizard Oil
+healer,weapon,20748,25123,0,45,Brilliant Mana Oil
