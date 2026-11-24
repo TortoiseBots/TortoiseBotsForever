@@ -2,7 +2,7 @@
 // (forever/tools/test_los_query.cpp). The handler is host/TbLosQuery.cpp; here live the argument forms, the one-line
 // answer's fields, the refusal codes, the per-caller rate limit and the access rule.
 //
-// The command answers ONE line (forever/docs/TB-COMMANDS.md, section 21): `los a=.. b=.. map=.. los=.. dist=.. same_map=..
+// The command answers ONE line (forever/docs/TB-COMMANDS.md, section 24): `los a=.. b=.. map=.. los=.. dist=.. same_map=..
 // in_world=.. [reason=..]`. A side is a character/bot name, `target` (the caller's selection), a 32-hex creature/character
 // guid as `.tb state` prints it (or the core's `0x...` form), or a position `x,y,z` on the other side's map (two positions
 // need `map=<id>`).
