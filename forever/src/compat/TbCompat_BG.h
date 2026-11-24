@@ -39,8 +39,8 @@ inline Unit* BgFlagCarrierCompat(Player* bot, bool sameTeam, float sightDistance
         return nullptr;
 
     Team const side = sameTeam ? bot->GetBGTeam() : (bot->GetBGTeam() == ALLIANCE ? HORDE : ALLIANCE);
-    // Alliance players carry the Horde's flag (Warsong), Horde players the Alliance's (Silverwing).
-    uint32 const aura = side == ALLIANCE ? TortoiseBots::bg::kWsgCarrierAuraWarsong : TortoiseBots::bg::kWsgCarrierAuraSilverwing;
+    // Alliance players carry the Horde's flag (Warsong), Horde players the Alliance's (Silverwing): the mapping is pure (BgIds.h).
+    uint32 const aura = TortoiseBots::bg::WsgCarrierAuraOf(side == ALLIANCE ? TortoiseBots::bg::BgSide::Alliance : TortoiseBots::bg::BgSide::Horde);
     for (auto const& entry : battleground->GetPlayers())
     {
         if (entry.second.Team != side)

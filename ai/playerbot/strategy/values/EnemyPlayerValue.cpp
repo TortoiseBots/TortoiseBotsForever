@@ -11,6 +11,13 @@
 
 using namespace ai;
 
+// The bot's side for the carrier auras (policy/bg/BgIds.h): a player fights for its own faction here, and the auras are read through the
+// pure mapping so the two ids are never typed twice (forever/tools/test_bg_flag_carrier.cpp pins the mapping).
+static TortoiseBots::bg::BgSide AiSide(Player* bot)
+{
+    return bot->GetTeam() == HORDE ? TortoiseBots::bg::BgSide::Horde : TortoiseBots::bg::BgSide::Alliance;
+}
+
 std::list<ObjectGuid> EnemyPlayersValue::Calculate()
 {
     std::list<ObjectGuid> result;
@@ -246,9 +253,8 @@ Unit* EnemyPlayerValue::Calculate()
             Unit* target = ai->GetUnit(targetGuid);
             if (target)
             {
-                // Prioritize an enemy player if it has a battleground flag
-                if ((bot->GetTeam() == HORDE && target->HasAura(TortoiseBots::bg::kWsgCarrierAuraWarsong)) ||
-                    (bot->GetTeam() == ALLIANCE && target->HasAura(TortoiseBots::bg::kWsgCarrierAuraSilverwing)))
+                // Prioritize an enemy player if it has a battleground flag (the aura the enemy's own side carries, BgIds.h)
+                if (target->HasAura(TortoiseBots::bg::WsgEnemyCarrierAura(AiSide(bot))))
                 {
                     bestEnemyPlayer = target;
                     break;
@@ -311,8 +317,8 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
     if (enemyPlayers.empty())
         return nullptr;
 
-    uint32 const ownCarrierAura = bot->GetTeam() == HORDE ? TortoiseBots::bg::kWsgCarrierAuraSilverwing : TortoiseBots::bg::kWsgCarrierAuraWarsong;
-    uint32 const enemyCarrierAura = bot->GetTeam() == HORDE ? TortoiseBots::bg::kWsgCarrierAuraWarsong : TortoiseBots::bg::kWsgCarrierAuraSilverwing;
+    uint32 const ownCarrierAura = TortoiseBots::bg::WsgOwnCarrierAura(AiSide(bot));
+    uint32 const enemyCarrierAura = TortoiseBots::bg::WsgEnemyCarrierAura(AiSide(bot));
 
     TortoiseBots::bg::BgTargetContext policyContext;
     policyContext.bound = ai->HasRealPlayerMaster();
