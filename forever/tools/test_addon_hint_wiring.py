@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Wiring pins for the add-on hint (TBF #46).
+
+Each check names the mutation it catches, so a passing run means the live half
+still does what the spec decided:
+  * NoteLogin is never reached for a bot or a bot session (mutation: drop the
+    IsBot guards and a pool bot logs in as a candidate);
+  * NoteAddonSeen sits after the TBM prefix check (mutation: move it before it
+    and any whisper marks the character as an add-on user);
+  * Tick runs on the world tick after Drain() (mutation: drop the call and no
+    hint is ever sent);
+  * the hint is a system message, not a whisper from a bot (mutation: send it
+    with addon::Send);
+  * the row is written on send AND on the first TBM message (mutation: drop
+    one FlagCharacter call and `reset` becomes the only way to see it again);
+  * the SQL file's CREATE equals the code's CREATE (mutation: edit one only);
+  * the conf defaults equal the code fallbacks (mutation: change one only);
+  * the call sites sit inside the slice guard (mutation: build the OFF slice
+    against a header its sources do not compile);
+  * no module query bypasses the characters-DB guard.
+
+Run:
+  python3 forever/tools/test_addon_hint_wiring.py
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+SRC = ROOT / "forever" / "src"
+HOST = SRC / "host"
+SQL = ROOT / "forever" / "sql" / "characters" / "2026_11_24_10_tb_player_flag.sql"
+CONF = ROOT / "forever" / "conf" / "tortoisebots.conf.dist"
+
+GUARD = "#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1"
+DIRECT = re.compile(r"\b(?:World|Character|Login|Hotfix)Database\s*(?:\.|->)\s*"
+                    r"(?:Query|PQuery|AsyncQuery|AsyncPQuery|Execute|PExecute|DirectExecute|DirectPExecute|GetPreparedStatement)\b")
+
+
+def read(path):
+    return Path(path).read_text() if Path(path).exists() else ""
+
+
+def strip_comments(text):
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def body_after(source, marker):
+    start = source.find(marker)
+    if start < 0:
+        raise AssertionError(f"missing `{marker}`")
+    return source[start:]
+
+
+def guarded_call(source, call, label):
+    """`call` appears, and the nearest open slice guard has no #endif before it."""
+    idx = source.find(call)
+    if idx < 0:
+        raise AssertionError(f"{label}: never calls {call}")
+    guard = source.rfind(GUARD, 0, idx)
+    if guard < 0:
+        raise AssertionError(f"{label}: {call} is not inside the slice guard")
+    if "#endif" in source[guard:idx]:
+        raise AssertionError(f"{label}: {call} sits outside the slice guard")
+
+
+def check_slice_guards():
+    scripts = strip_comments(read(SRC / "TbScripts.cpp"))
+    channel = strip_comments(read(HOST / "TbAddonChannel.cpp"))
+    guarded_call(scripts, "addonhint::NoteLogin(", "TbScripts.cpp")
+    guarded_call(scripts, "addonhint::Forget(", "TbScripts.cpp")
+    guarded_call(scripts, "addonhint::LoadConfig(", "TbScripts.cpp")
+    guarded_call(scripts, "addonhint::LoadAtStartup(", "TbScripts.cpp")
+    guarded_call(channel, "addonhint::NoteAddonSeen(", "TbAddonChannel.cpp")
+    guarded_call(channel, "addonhint::Tick(", "TbAddonChannel.cpp")
+
+
+def check_login_skips_bots():
+    host = strip_comments(read(HOST / "TbHostAddonHint.cpp"))
+    body = body_after(host, "void NoteLogin(Player* player)")
+    body = body[:body.find("\nvoid ")] if "\nvoid " in body else body
+    for pin in ("BotMgr::Instance().IsBot(guid)", "player->GetSession()->IsBot()", "s.pending[key]"):
+        if pin not in body:
+            raise AssertionError(f"NoteLogin lost `{pin}`")
+
+
+def check_seen_after_prefix():
+    channel = strip_comments(read(HOST / "TbAddonChannel.cpp"))
+    body = body_after(channel, "void OnAddonText(Player* player")
+    prefix = body.find("prefix != pure::kPrefix")
+    seen = body.find("addonhint::NoteAddonSeen(")
+    if prefix < 0 or seen < 0 or seen < prefix:
+        raise AssertionError("NoteAddonSeen must run after the TBM prefix check")
+
+
+def check_tick_after_drain():
+    channel = strip_comments(read(HOST / "TbAddonChannel.cpp"))
+    body = body_after(channel, "class tortoisebots_addon_tick")
+    drain = body.find("Drain();")
+    tick = body.find("addonhint::Tick(")
+    if drain < 0 or tick < 0 or tick < drain:
+        raise AssertionError("addonhint::Tick must run on the world tick, after Drain()")
+
+
+def check_system_message():
+    host = strip_comments(read(HOST / "TbHostAddonHint.cpp"))
+    if "SendSysMessage(" not in host:
+        raise AssertionError("the hint is never sent as a system message")
+    for forbidden in ("WhisperAddon", "addon::Send(", "addon::Ack("):
+        if forbidden in host:
+            raise AssertionError(f"the hint must not go out as an addon whisper (`{forbidden}`)")
+
+
+def check_row_on_both_paths():
+    host = strip_comments(read(HOST / "TbHostAddonHint.cpp"))
+    if host.count("INSERT IGNORE INTO `tortoise_bots_player_flag`") != 1:
+        raise AssertionError("exactly one INSERT IGNORE should write the row")
+    # definition plus the seen sweep and the send path
+    if host.count("FlagCharacter(") != 3:
+        raise AssertionError(f"expected FlagCharacter twice (seen and send), found {host.count('FlagCharacter(') - 1}")
+    if "HintStep::Send" not in host:
+        raise AssertionError("the send branch never reads Decide's Send step")
+
+
+def check_sql_matches_create():
+    sql = read(SQL)
+    if not sql:
+        raise AssertionError(f"{SQL.relative_to(ROOT)} is missing")
+    sql = re.sub(r"--[^\n]*", "", sql)
+    start = sql.find("CREATE TABLE")
+    end = sql.find(";", start)
+    if start < 0 or end < 0:
+        raise AssertionError("the SQL file has no CREATE statement")
+    sql_ddl = re.sub(r"\s+", "", sql[start:end])
+    sql = read(SQL)
+
+    host = read(HOST / "TbHostAddonHint.cpp")
+    block = re.search(r"char const\* const kCreate =\s*(.*?);", host, re.S)
+    if not block:
+        raise AssertionError("TbHostAddonHint.cpp has no kCreate")
+    code_ddl = re.sub(r"\s+", "", "".join(re.findall(r'"([^"]*)"', block.group(1))))
+    if sql_ddl != code_ddl:
+        raise AssertionError(f"the SQL CREATE and the code's kCreate differ:\n  sql:  {sql_ddl}\n  code: {code_ddl}")
+    for pin in ("tortoise_bots_player_flag", "'addon-hint'"):
+        if pin not in sql:
+            raise AssertionError(f"the SQL file lost `{pin}`")
+    if "PRIMARY KEY (`guid`, `flag`)" not in sql:
+        raise AssertionError("the SQL file lost its (guid, flag) primary key")
+
+
+def check_conf_defaults():
+    conf = read(CONF)
+    host = read(HOST / "TbHostAddonHint.cpp")
+    pins = {
+        "TortoiseBots.Player.AddonHint": "1",
+        "TortoiseBots.Player.AddonHintDelay": "45",
+        "TortoiseBots.Player.AddonHintUrl": '"https://github.com/TortoiseBots/TortoiseBotsForeverManager/releases"',
+    }
+    for key, value in pins.items():
+        if not re.search(rf"^{re.escape(key)}\s*=\s*{re.escape(value)}$", conf, re.M):
+            raise AssertionError(f"{CONF.name} lost `{key} = {value}`")
+    for pin in ('kKeyEnabled = "TortoiseBots.Player.AddonHint"',
+                'kKeyDelay = "TortoiseBots.Player.AddonHintDelay"',
+                'kKeyUrl = "TortoiseBots.Player.AddonHintUrl"',
+                "GetBoolDefault(kKeyEnabled, true)",
+                "GetIntDefault(kKeyDelay, kDefaultDelaySeconds)",
+                "GetStringDefault(kKeyUrl, kDefaultUrl)",
+                "kDefaultDelaySeconds = 45",
+                'kDefaultUrl = "https://github.com/TortoiseBots/TortoiseBotsForeverManager/releases"'):
+        if pin not in host:
+            raise AssertionError(f"TbHostAddonHint.cpp lost its conf read `{pin}`")
+
+
+def check_feature_row_and_command():
+    info = strip_comments(read(HOST / "TbAddonInfo.cpp"))
+    if not re.search(r'\{\s*"addon-hint",\s*"TortoiseBots\.Player\.AddonHint",\s*true,\s*1,\s*"Add-on hint for new players"\s*\}', info):
+        raise AssertionError("TbAddonInfo.cpp lost the addon-hint feature row")
+    scripts = strip_comments(read(SRC / "TbScripts.cpp"))
+    if not re.search(r'\{\s*"addonhint",\s*HandleAddonHint,\s*rbac::RBAC_PERM_COMMAND_GM,\s*Console::Yes\s*\}', scripts):
+        raise AssertionError("TbScripts.cpp lost the `.tb addonhint` GM command row")
+    if "addonhint::HandleCommand(" not in scripts:
+        raise AssertionError("the command handler never reaches addonhint::HandleCommand")
+
+
+def check_pure_core_free():
+    pure = strip_comments(read(HOST / "TbHostAddonHintPure.h"))
+    for pin in ("Player.h", "Config.h", "ObjectGuid.h", "Chat.h", "class Player", "DatabaseEnv.h"):
+        if pin in pure:
+            raise AssertionError(f"TbHostAddonHintPure.h names core type `{pin}`")
+
+
+def check_no_raw_db():
+    found = {}
+    for path in list(SRC.rglob("*.cpp")) + list(SRC.rglob("*.h")):
+        text = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+        hits = [text.count("\n", 0, m.start()) + 1 for m in DIRECT.finditer(text)]
+        if hits:
+            found[str(path.relative_to(ROOT))] = hits
+    allowed = {"forever/src/compat/TbCompat_S5.h", "forever/src/compat/TbCompat_CharStore.h",
+               "forever/src/compat/TbCompat_Unported.h", "forever/src/compat/TbCompat_WL4n.h",
+               "forever/src/TbBotMgr.cpp"}
+    extra = {k: v for k, v in found.items() if k not in allowed}
+    if extra:
+        raise AssertionError(f"direct database calls outside the guards: {extra}")
+
+
+def main():
+    check_pure_core_free()
+    check_slice_guards()
+    check_login_skips_bots()
+    check_seen_after_prefix()
+    check_tick_after_drain()
+    check_system_message()
+    check_row_on_both_paths()
+    check_sql_matches_create()
+    check_conf_defaults()
+    check_feature_row_and_command()
+    check_no_raw_db()
+    print("test_addon_hint_wiring: pins hold")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except AssertionError as error:
+        print(f"FAIL: {error}")
+        sys.exit(1)
