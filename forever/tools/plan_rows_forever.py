@@ -304,6 +304,17 @@ def fix_shadowfang_keep(steps, units, log):
     for s in out5:
         s.update(x=back5[0]['x'], y=back5[0]['y'], z=back5[0]['z'])
     log.append("  fix: legs 5 and 6: the stables yard point off the navmesh (-260.5 2283.2) takes leg 5's way back point")
+    # The same ledge point off the entrance gallery (-233.3 2133.3 83.4, Turtle's navmesh) is on leg 5's way back down and
+    # leg 6's way up (live run 6, 2026-11-24: paused at step 184, "no navmesh route reaches it"). The points on either
+    # side (z 81.4 and z 87) are walkable, so only the ledge point goes.
+    ledge = [s for s in steps if s['kind'] == 'move' and abs(s['x'] + 233.333) < 0.01 and abs(s['y'] - 2133.333) < 0.01
+             and abs(s['z'] - 83.402) < 0.05]
+    assert sorted(s['leg'] for s in ledge) == [5, 6], 'gallery ledge points'
+    for s in ledge:
+        steps.remove(s)
+    renumber_leg(steps, units, 5)
+    renumber_leg(steps, units, 6)
+    log.append("  fix: legs 5 and 6: the gallery ledge point -233.3 2133.3 83.4 (Turtle's navmesh) dropped")
 
 
 # Creatures nobody can fight in this world (unit_flags IMMUNE_TO_PC 256): as pack members a pull would wait for a kill that

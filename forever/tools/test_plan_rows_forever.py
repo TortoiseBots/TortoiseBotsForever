@@ -88,6 +88,10 @@ def check(path):
         # live run 5 paused on this stables yard point: it is off this world's navmesh
         if any(t['kind'] == 'move' and abs(t['x'] + 260.549) < 0.01 and abs(t['y'] - 2283.210) < 0.01 for t in steps.values()):
             errs.append('shadowfang_keep: leg 5 still walks to -260.5 2283.2 (off the navmesh)')
+        # live runs 2 and 6 paused on this gallery ledge point: no navmesh route reaches it
+        if any(t['kind'] == 'move' and abs(t['x'] + 233.333) < 0.01 and abs(t['y'] - 2133.333) < 0.01 and abs(t['z'] - 83.402) < 0.05
+               for t in steps.values()):
+            errs.append('shadowfang_keep: a leg still walks to the gallery ledge -233.3 2133.3 83.4 (no navmesh route)')
     return plan['plan'], len(units), errs
 
 
