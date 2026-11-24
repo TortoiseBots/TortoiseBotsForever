@@ -22,8 +22,8 @@ namespace tbhost
 {
 namespace ritualfill
 {
-// ServerScript::OnPacketReceive: records a real player's `use` of a game object for the next tick. A bot's own use is ignored;
-// the object is re-read (and type-checked) on the world thread.
+// ServerScript::OnPacketReceive: records a real player's `use` of a game object for the next tick, only while the fill is on.
+// A bot's own use is ignored; the object is re-read (and type-checked) on the world thread.
 void OnPacket(WorldSession* session, WorldPacket& packet);
 
 // BotMgr::Update (world thread): the fill runs once a second, `diffMs` only drives that clock.

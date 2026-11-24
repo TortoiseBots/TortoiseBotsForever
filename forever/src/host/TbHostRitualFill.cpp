@@ -102,6 +102,7 @@ struct Target
     std::uint32_t casters = 0;
     std::vector<ObjectGuid> clickers;   // the real players who clicked it
     std::set<ObjectGuid> used;       // bots that already used this object: once per object per bot
+    std::uint64_t lastSeenMs = 0;    // last click, hold step or channel scan: the target's memory window
 };
 
 // One bot held at one object.
@@ -126,9 +127,9 @@ std::mutex& ClickLock()
     return lock;
 }
 
-std::vector<Click>& Clicks()
+TortoiseBots::objuse::ClickQueue<Click>& Clicks()
 {
-    static std::vector<Click> clicks;
+    static TortoiseBots::objuse::ClickQueue<Click> clicks;
     return clicks;
 }
 
@@ -216,7 +217,7 @@ void DrainClicks()
     std::vector<Click> clicks;
     {
         std::lock_guard<std::mutex> guard(ClickLock());
-        clicks.swap(Clicks());
+        clicks = Clicks().Drain();
     }
     for (Click const& click : clicks)
     {
@@ -233,6 +234,7 @@ void DrainClicks()
         Target& target = Targets()[go->GetGUID()];
         target.go = go->GetGUID();
         target.mapId = player->GetMapId();
+        target.lastSeenMs = click.ms;
         target.casters = std::max(target.casters, casters);
         if (!go->GetOwnerGUID().IsEmpty())
         {
@@ -293,6 +295,7 @@ void ScanOwnedRituals()
         Target& target = Targets()[ritual->GetGUID()];
         target.go = ritual->GetGUID();
         target.mapId = caster->GetMapId();
+        target.lastSeenMs = NowMs();
         target.owned = true;
         target.owner = caster->GetGUID();
         target.initiator = caster->GetGUID();
@@ -320,13 +323,14 @@ PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
             continue;
         if (member->GetGUID() == initiator->GetGUID() || (!target.owner.IsEmpty() && member->GetGUID() == target.owner))
             continue;
-        if (target.used.count(member->GetGUID()) || Holds().count(member->GetGUID()))
+        if (Holds().count(member->GetGUID()))
             continue;
 
         TortoiseBots::objuse::Candidate candidate;
         candidate.guid = GuidKeyCompat(member->GetGUID());
         candidate.alive = member->IsAlive();
         candidate.inCombat = member->IsInCombat();
+        candidate.used = target.used.count(member->GetGUID()) != 0;
         candidate.held = HeldByCommander(member);
         candidate.inRun = TortoiseBots::run::BotInRunningRun(member);
         candidate.inBattleground = member->InBattleground() || member->InArena();
@@ -427,23 +431,37 @@ void FillTarget(Target const& target, std::uint64_t now)
     }
 }
 
-// World thread: targets with nobody held have no purpose left (the next click makes a new one); one whose last bot was released
-// while the object was still filling is dropped with its per-object record.
-void PruneTargets()
+// World thread: a target with no bot held is kept while its object still fills (so its `used` record outlives a release and a
+// bot is not held twice for one object), for at most kTargetMemoryMs after it was last seen; otherwise it is dropped.
+void PruneTargets(std::uint64_t now)
 {
     for (auto it = Targets().begin(); it != Targets().end();)
     {
+        Target& target = it->second;
         bool held = false;
         for (auto const& entry : Holds())
-            if (entry.second.go == it->second.go)
+            if (entry.second.go == target.go)
             {
                 held = true;
                 break;
             }
         if (held)
+        {
+            target.lastSeenMs = now;
             ++it;
-        else
-            it = Targets().erase(it);
+            continue;
+        }
+        Player* initiator = FindPlayer(target.initiator);
+        GameObject* go = initiator ? FindObject(initiator, target.mapId, target.go) : nullptr;
+        // A click can be newer than this tick's clock, so the age never goes below zero.
+        std::uint64_t const seenAgoMs = now > target.lastSeenMs ? now - target.lastSeenMs : 0;
+        if (TortoiseBots::objuse::RemembersTarget(go && go->isSpawned(), go && go->GetGoState() == GO_STATE_READY,
+            seenAgoMs, TortoiseBots::objuse::kTargetMemoryMs))
+        {
+            ++it;
+            continue;
+        }
+        it = Targets().erase(it);
     }
 }
 
@@ -529,7 +547,7 @@ void TickOnce()
     for (auto const& entry : Targets())
         FillTarget(entry.second, now);
     StepHolds();
-    PruneTargets();
+    PruneTargets(now);
 }
 }
 
@@ -537,6 +555,8 @@ void OnPacket(WorldSession* session, WorldPacket& packet)
 {
     if (!session || packet.GetOpcode() != CMSG_GAME_OBJ_USE)
         return;
+    if (!Enabled())
+        return;                                  // the fill is off: record no packet
     Player* player = session->GetPlayer();
     if (!player)
         return;
@@ -549,7 +569,7 @@ void OnPacket(WorldSession* session, WorldPacket& packet)
     if (go.IsEmpty())
         return;
     std::lock_guard<std::mutex> guard(ClickLock());
-    Clicks().push_back({ player->GetGUID(), go, NowMs() });
+    Clicks().Record({ player->GetGUID(), go, NowMs() });
 }
 
 void Tick(std::uint32_t diffMs)
@@ -558,7 +578,12 @@ void Tick(std::uint32_t diffMs)
     if (ElapsedMs() < kTickMs)
         return;
     ElapsedMs() = 0;
-    if (!Enabled())
+    bool const enabled = Enabled();
+    {
+        std::lock_guard<std::mutex> guard(ClickLock());
+        Clicks().SetEnabled(enabled);            // off: queued clicks are dropped, never replayed
+    }
+    if (!enabled)
     {
         ReleaseAll("disabled");
         return;

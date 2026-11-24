@@ -2,8 +2,9 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_object_use_policy.cpp -o /tmp/test_object_use_policy && /tmp/test_object_use_policy
 //
 // The cases are the ones a live fill depends on: a scripted altar whose users the core never counts, a summoned ritual whose owner
-// must keep the channel, the pick order (damage, then healers, tanks last) and every reason a bot is not picked, the release rules of
-// a fill hold and of a named-use hold, and the chat words (`use`, `ritual`, `soulstone`) with their refusal order.
+// must keep the channel, the pick order (damage, then healers, tanks last) and every reason a bot is not picked (including one
+// that already used the object), the release rules of a fill hold and of a named-use hold, how long a target remembers a released
+// bot, the closed click queue with the fill off, and the chat words (`use`, `ritual`, `soulstone`) with their refusal order.
 #include "forever/src/host/TbObjectUsePure.h"
 
 #include <cstdio>
@@ -129,6 +130,54 @@ static void PickerSkipsCombatRunHeldUnauthorized()
     CHECK(!ou::CandidateUsable(running, ou::kDefaultRangeYd));
     CHECK(!ou::CandidateUsable(stranger, ou::kDefaultRangeYd));
     CHECK(!ou::CandidateUsable(outOfRange, ou::kDefaultRangeYd));
+}
+
+// A bot that already used this object is not picked again for it ("once per GO per bot").
+static void PickerSkipsUsedBot()
+{
+    ou::Candidate used = Bot(1, 1.0f);
+    used.used = true;
+    ou::Candidate fresh = Bot(2, 1.0f);
+
+    std::vector<ou::Candidate> bots = { used, fresh };
+    std::vector<std::uint64_t> picked = ou::PickFillers(bots, 2, ou::kDefaultRangeYd);
+    CHECK(picked.size() == 1 && picked[0] == 2);
+    CHECK(!ou::CandidateUsable(used, ou::kDefaultRangeYd));
+}
+
+// A target nobody is held on keeps its `used` record while the object still fills, so a released bot is not held again.
+static void TargetMemoryOutlivesRelease()
+{
+    CHECK(ou::RemembersTarget(true, true, 0, ou::kTargetMemoryMs));
+    CHECK(ou::RemembersTarget(true, true, ou::kTargetMemoryMs, ou::kTargetMemoryMs));       // at the bound still remembered
+    CHECK(!ou::RemembersTarget(true, true, ou::kTargetMemoryMs + 1, ou::kTargetMemoryMs));  // older: a new ritual starts over
+    CHECK(!ou::RemembersTarget(true, false, 0, ou::kTargetMemoryMs));                       // used up / not ready
+    CHECK(!ou::RemembersTarget(false, true, 0, ou::kTargetMemoryMs));                       // gone (a summoned ritual ends with its channel)
+}
+
+// With the fill off the click queue stays empty however many uses arrive, and switching it off drops what was queued.
+static void DisabledFillRecordsNothing()
+{
+    ou::ClickQueue<int> queue;
+    queue.SetEnabled(false);
+    std::uint32_t accepted = 0;
+    for (int i = 0; i < 1000; ++i)
+        if (queue.Record(i))
+            ++accepted;
+    CHECK(accepted == 0);
+    CHECK(queue.items.empty());
+
+    queue.SetEnabled(true);
+    CHECK(queue.Record(1));
+    CHECK(queue.items.size() == 1);
+    std::vector<int> drained = queue.Drain();
+    CHECK(queue.items.empty() && drained.size() == 1);
+
+    CHECK(queue.Record(2));
+    queue.SetEnabled(false);                                                               // the switch goes off with a use queued
+    CHECK(queue.items.empty());                                                            // it is dropped, not replayed
+    CHECK(!queue.Record(3));
+    CHECK(queue.items.empty());
 }
 
 static void BattlegroundNeverFills()
@@ -362,6 +411,9 @@ int main()
     OwnedRitualNeedsChannel();
     PickerTanksAndHealersLast();
     PickerSkipsCombatRunHeldUnauthorized();
+    PickerSkipsUsedBot();
+    TargetMemoryOutlivesRelease();
+    DisabledFillRecordsNothing();
     BattlegroundNeverFills();
     HoldReleasesOnCombat();
     HoldReleasesWhenObjectGone();

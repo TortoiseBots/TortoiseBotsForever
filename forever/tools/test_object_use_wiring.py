@@ -13,6 +13,8 @@ standalone by forever/tools/test_object_use_policy.cpp. Each assertion fails on 
   8 a bot's own use never starts a fill (the hook drops bots, the drain drops them again)
   9 no database query and no core file is touched
  10 the four config keys are in the template, the service reads its three, and `.tb feature` lists them
+ 11 the off switch records no click and drops what was already queued (nothing is replayed on the next switch-on)
+ 12 a target nobody holds keeps its `used` record while the object still fills (once per object per bot)
 
 OBJECT_USE_MUTATE=1 runs the fill mutations against mutated text and expects each check to fail.
 """
@@ -156,6 +158,34 @@ def check_no_sql(src):
             assert forbidden not in stripped, f"no direct database query ({forbidden})"
 
 
+def check_disabled_no_record(src):
+    # Off: the hook records nothing, and the tick drops what was queued before the switch went off (never replayed on).
+    service = strip_comments(src["service"])
+    hook_at = service.find("void OnPacket(WorldSession* session, WorldPacket& packet)")
+    assert hook_at >= 0
+    hook = service[hook_at:]
+    gate_at = hook.find("if (!Enabled())")
+    record_at = hook.find("Clicks().Record(")
+    assert gate_at >= 0 and 0 < record_at and gate_at < record_at, \
+        "the packet hook must return before recording when the fill is off"
+    tick = service[service.find("void Tick("):]
+    lock_at = tick.find("std::lock_guard<std::mutex> guard(ClickLock());")
+    clear_at = tick.find("Clicks().SetEnabled(enabled);")
+    disabled_at = tick.find('ReleaseAll("disabled");')
+    assert 0 <= lock_at < clear_at < disabled_at, "the off path drops queued clicks under the lock"
+
+
+def check_target_memory(src):
+    # A released bot's "already used" record lives on the target while the object fills: a bot is never held twice for one object.
+    service = strip_comments(src["service"])
+    assert "lastSeenMs" in service, "a target remembers when it was last seen"
+    prune = service[service.find("void PruneTargets("):]
+    assert prune and "it = Targets().erase(it);" in prune
+    remember_at = prune.find("objuse::RemembersTarget(")
+    assert remember_at >= 0, "a target nobody holds is kept while its object still fills"
+    assert service.count("Targets()[") >= 2, "both the click drain and the channel scan reuse the target"
+
+
 def check_config(src):
     conf = src["conf"]
     for key, value in (("TortoiseBots.RitualFill.Enable", "1"), ("TortoiseBots.RitualFill.Range", "30"),
@@ -204,6 +234,12 @@ class Wiring(unittest.TestCase):
 
     def test_no_sql(self):
         check_no_sql(sources())
+
+    def test_disabled_no_record(self):
+        check_disabled_no_record(sources())
+
+    def test_target_memory(self):
+        check_target_memory(sources())
 
     def test_config(self):
         check_config(sources())
@@ -254,6 +290,22 @@ class Mutations(unittest.TestCase):
     def test_core_use_dropped_in(self):
         self.mutate("service", "TortoiseBots::run::tasks::SendGameObjectUse(bot, go)", "go->Use(bot)")
         self.assertFails(check_no_core_use)
+
+    def test_disabled_records_clicks(self):
+        self.mutate("service", "    if (!Enabled())\n        return;", "")
+        self.assertFails(check_disabled_no_record)
+
+    def test_disabled_queue_not_cleared(self):
+        self.mutate("service", "Clicks().SetEnabled(enabled);", "")
+        self.assertFails(check_disabled_no_record)
+
+    def test_target_dropped_on_release(self):
+        self.mutate("service",
+                    "        if (TortoiseBots::objuse::RemembersTarget(go && go->isSpawned(), go && go->GetGoState() == GO_STATE_READY,\n"
+                    "            seenAgoMs, TortoiseBots::objuse::kTargetMemoryMs))\n"
+                    "        {\n            ++it;\n            continue;\n        }\n",
+                    "")
+        self.assertFails(check_target_memory)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -30,6 +31,49 @@ inline constexpr float kDefaultRangeYd = 30.0f;
 // Soulstone use range (the item spell's own range) and the ritual's `already-here` distance (the issue's "within 40 yd").
 inline constexpr float kSoulstoneYd = 30.0f;
 inline constexpr float kRitualAlreadyHereYd = 40.0f;
+// How long a target with no bot held keeps its per-object `used` record (the HoldSeconds ceiling): a bot released by timeout is
+// not picked again for the same object while it still fills, and a permanent altar does not remember bots forever.
+inline constexpr std::uint64_t kTargetMemoryMs = 600000ull;
+
+// -------------------------------------------------------------------------------------------------------------------------------
+// The click queue
+// -------------------------------------------------------------------------------------------------------------------------------
+// Recorded only while the fill is on; switching it off drops what is queued, so switching it back on cannot replay stale uses.
+template <typename Click>
+struct ClickQueue
+{
+    bool enabled = true;
+    std::vector<Click> items;
+
+    void SetEnabled(bool on)
+    {
+        enabled = on;
+        if (!on)
+            items.clear();
+    }
+
+    bool Record(Click click)
+    {
+        if (!enabled)
+            return false;
+        items.push_back(std::move(click));
+        return true;
+    }
+
+    std::vector<Click> Drain()
+    {
+        std::vector<Click> taken;
+        taken.swap(items);
+        return taken;
+    }
+};
+
+// A target nobody is held on is remembered (its `used` set included) while the object still fills: present, ready and seen
+// within the memory window. Otherwise it is dropped, so a new ritual on the same object starts a new record.
+inline bool RemembersTarget(bool objectPresent, bool objectReady, std::uint64_t sinceLastSeenMs, std::uint64_t memoryMs)
+{
+    return objectPresent && objectReady && sinceLastSeenMs <= memoryMs;
+}
 
 // -------------------------------------------------------------------------------------------------------------------------------
 // Counting the users of one object
@@ -77,6 +121,7 @@ struct Candidate
     bool inRun = false;              // a dungeon run drives the bot (run::BotInRunningRun)
     bool inBattleground = false;     // a battleground or arena (Map::PlayerCannotEnter refuses both)
     bool authorized = false;         // chatin::StillAuthorized(bot, initiator)
+    bool used = false;               // already used this object: once per GO per bot
     bool isTank = false;
     bool isHealer = false;
     float distance = 0.0f;           // to the object, yards
@@ -86,7 +131,7 @@ struct Candidate
 inline bool CandidateUsable(Candidate const& bot, float range)
 {
     return bot.alive && !bot.inCombat && !bot.held && !bot.inRun && !bot.inBattleground &&
-        bot.authorized && bot.distance <= range;
+        bot.authorized && !bot.used && bot.distance <= range;
 }
 
 // damage first, then healers, tanks last (the issue's rule: the pull's tank and healer keep their places); among equals the
