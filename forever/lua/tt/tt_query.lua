@@ -139,7 +139,7 @@ TT.subs["q.gos"] = function(ctx, player, req)
     local R = math.min(1000, math.sqrt(r * r + CFG.z_slack * CFG.z_slack))
     local list = {}
     for _, go in ipairs(map:gameObjects(x, y, z, R, entry and { entry = entry } or nil) or {}) do
-        local gx, gy, gz = go:pos()
+        local gx, gy = go:pos()
         if gx then
             local d = TT.dist2(x, y, gx, gy)
             if d <= r then list[#list + 1] = { go = go, d = d } end

@@ -43,7 +43,7 @@ TT.CFG = {
     quiet_roam_moved = 2.0,   -- moved more than this between two reads = roamer
 }
 
-local floor, sqrt, abs = math.floor, math.sqrt, math.abs
+local floor, sqrt = math.floor, math.sqrt
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- small helpers
@@ -330,7 +330,7 @@ end
 
 TT.dispatch = dispatch
 -- Registered for every security level: a caller below min_gm_rank gets the toolkit's own `not_allowed` reply.
-Cmd.register("tt", function(ctx)
+local registered, why = Cmd.register("tt", function(ctx)
     if ctx.security < TT.CFG.min_gm_rank then
         TT.send(ctx, { cmd = "tt", id = ctx.id, ok = false, err = "not_allowed",
             msg = "GM rank " .. TT.CFG.min_gm_rank .. "+ only" })
@@ -341,5 +341,9 @@ Cmd.register("tt", function(ctx)
         TT.send(ctx, { cmd = "tt", id = ctx.id, ok = false, err = "lua_error", msg = tostring(err):sub(1, 300) })
     end
 end, 0)
+if not registered then
+    World.log("warn", "tt toolkit: Cmd.register('tt') was refused (" .. tostring(why) ..
+        "): add tt to ForeverLua.CommandRoots and restart")
+end
 
 return TT
