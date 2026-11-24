@@ -1,12 +1,14 @@
 // Pure tests for the join-by-whisper request rules (TbHostGuildRequestPure.h, TBF #30).
 // Build & run:
 //   g++ -std=c++17 -I. -Iforever/src forever/tools/test_guild_request_pure.cpp -o /tmp/test_guild_request_pure && /tmp/test_guild_request_pure
+#include "host/TbHostGuildInvitePure.h"
 #include "host/TbHostGuildJoinPure.h"
 #include "host/TbHostGuildRequestPure.h"
 
 #include <cassert>
 #include <cstring>
 #include <string>
+#include <vector>
 
 using namespace tbhost::guildjoin;
 
@@ -208,6 +210,116 @@ void CooldownSilent()
     assert(RequestCooldownPassed(0xFFFFF000u, 0x00000000u) == false);
 }
 
+// A player's own alt is in the guild with the best rank and every right: it must never be the one that invites a
+// stranger, even when the stranger whispered it. Then the pick is by the lowest rank id (the guild master's is the
+// lowest), never the highest.
+void InviterPicking()
+{
+    assert(PickInviterIndex({}) == -1);
+
+    // The whispered bot is the owned alt: the fleet's own bot invites instead, even at a higher rank.
+    std::vector<InviterCandidate> candidates = {
+        InviterCandidate{ true, false, true, true, 0 },
+        InviterCandidate{ false, true, true, true, 5 },
+    };
+    assert(PickInviterIndex(candidates) == 1);
+
+    // The whispered bot wins over a lower rank when it may invite itself.
+    candidates = {
+        InviterCandidate{ false, true, true, true, 0 },
+        InviterCandidate{ true, true, true, true, 4 },
+    };
+    assert(PickInviterIndex(candidates) == 1);
+
+    // The highest rank must not win (it is the first one here, rank 4).
+    candidates = {
+        InviterCandidate{ false, true, true, true, 4 },
+        InviterCandidate{ false, true, true, true, 1 },
+        InviterCandidate{ false, true, true, true, 0 },
+    };
+    assert(PickInviterIndex(candidates) == 2);
+
+    // Offline, without the right, or not a bot: never picked.
+    candidates = {
+        InviterCandidate{ true, true, false, true, 0 },
+        InviterCandidate{ false, true, true, false, 1 },
+        InviterCandidate{ false, false, true, true, 2 },
+        InviterCandidate{ false, true, true, true, 3 },
+    };
+    assert(PickInviterIndex(candidates) == 3);
+
+    // The first of equal ranks is stable.
+    candidates = {
+        InviterCandidate{ false, true, true, true, 2 },
+        InviterCandidate{ false, true, true, true, 2 },
+    };
+    assert(PickInviterIndex(candidates) == 0);
+
+    // An owned alt is never a fallback, even when nothing else can invite.
+    candidates = { InviterCandidate{ true, false, true, true, 0 } };
+    assert(PickInviterIndex(candidates) == -1);
+}
+
+// Every refusal the core can report is answered with its own line; only the rest share the generic one.
+void InviteRefusalsAnswered()
+{
+    using tbhost::guild::InviteOutcome;
+    std::string const guild = "Bot Guild";
+    char const* const side = "Alliance";
+
+    assert(InviteRefusalAnswer(InviteOutcome::Ok, guild, side, "Taurenbot").empty());
+    assert(InviteRefusalAnswer(InviteOutcome::TargetIgnoring, guild, side, "Taurenbot")
+        == "You are ignoring Taurenbot, so the invite cannot reach you.");
+    assert(InviteRefusalAnswer(InviteOutcome::TargetAlreadyInvited, guild, side, "Taurenbot")
+        == "You already have a guild invite; accept or decline it first.");
+    assert(InviteRefusalAnswer(InviteOutcome::TargetInGuild, guild, side, "Taurenbot")
+        == "You are already in a guild.");
+    assert(InviteRefusalAnswer(InviteOutcome::WrongFaction, guild, side, "Taurenbot")
+        == "We only take Alliance members.");
+    assert(InviteRefusalAnswer(InviteOutcome::NoInviteRight, guild, side, "Taurenbot")
+        == "No one in Bot Guild can invite you right now, try later.");
+    assert(InviteRefusalAnswer(InviteOutcome::TargetNotFound, guild, side, "Taurenbot")
+        == "I cannot find you right now.");
+
+    for (InviteOutcome generic : { InviteOutcome::NotInWorld, InviteOutcome::NotInGuild,
+                                   InviteOutcome::EmptyTarget, InviteOutcome::CoreRefused })
+        assert(InviteRefusalAnswer(generic, guild, side, "Taurenbot") == "I could not invite you right now.");
+
+    // The codes are the seam's `reason=` tokens and every outcome has one.
+    for (InviteOutcome outcome : { InviteOutcome::Ok, InviteOutcome::NotInWorld, InviteOutcome::NotInGuild,
+                                   InviteOutcome::EmptyTarget, InviteOutcome::TargetNotFound,
+                                   InviteOutcome::TargetIgnoring, InviteOutcome::WrongFaction,
+                                   InviteOutcome::TargetInGuild, InviteOutcome::TargetAlreadyInvited,
+                                   InviteOutcome::NoInviteRight, InviteOutcome::CoreRefused })
+        assert(tbhost::guild::InviteOutcomeCode(outcome) && tbhost::guild::InviteOutcomeCode(outcome)[0] != '\0');
+    assert(tbhost::guild::InviteSucceeded(InviteOutcome::Ok));
+    assert(!tbhost::guild::InviteSucceeded(InviteOutcome::CoreRefused));
+}
+
+// The per-asker map admits once per cooldown and drops the entries that can no longer matter.
+void RequestCooldownsPruned()
+{
+    RequestCooldowns cooldowns;
+    assert(cooldowns.Size() == 0);
+
+    for (std::uint32_t asker = 1; asker <= 20; ++asker)
+        assert(cooldowns.Admit(asker, 5000));
+    assert(cooldowns.Size() == 20);
+
+    // Still inside the 20 s cooldown: handled silently, and nothing new is recorded.
+    assert(!cooldowns.Admit(7, 5000 + kRequestCooldownMs - 1));
+    assert(cooldowns.Size() == 20);
+
+    // A request at the prune age drops all 20 stale entries before recording the new one.
+    assert(cooldowns.Admit(100, 5000 + kRequestPruneMs));
+    assert(cooldowns.Size() == 1);
+
+    // A pruned asker is admitted again and counted afresh.
+    assert(cooldowns.Admit(7, 5000 + kRequestPruneMs));
+    assert(cooldowns.Size() == 2);
+    assert(!cooldowns.Admit(7, 5000 + kRequestPruneMs + 1));
+}
+
 void Codes()
 {
     assert(std::strcmp(RequestCode(RequestVerdict::Invite), "invited") == 0);
@@ -238,6 +350,9 @@ int main()
     FullAtLimit();
     NoOfficer();
     CooldownSilent();
+    InviterPicking();
+    InviteRefusalsAnswered();
+    RequestCooldownsPruned();
     Codes();
     return 0;
 }

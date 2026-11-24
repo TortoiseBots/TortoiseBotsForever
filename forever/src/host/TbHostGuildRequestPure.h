@@ -10,11 +10,14 @@
 // (host/TbHostGuildJoinPure.h). One handled request per asker per cooldown, so a player who repeats the line is not
 // whispered at every time.
 
+#include "host/TbHostGuildInvitePure.h"   // InviteOutcome: the invite seam's refusal codes
 #include "host/TbHostGuildJoinPure.h"   // GuildMemberLimit: one limit for accepting and for inviting
 
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace tbhost
 {
@@ -84,6 +87,71 @@ inline bool RequestCooldownPassed(std::uint32_t lastMs, std::uint32_t nowMs)
     return std::uint32_t(nowMs - lastMs) >= kRequestCooldownMs;
 }
 
+// The per-asker record of handled requests. Admit answers false inside the asker's cooldown and records nothing;
+// otherwise it drops every entry older than kRequestPruneMs and records the asker, so the map is bounded by the
+// players who asked in the last minute, not by everyone who ever did.
+class RequestCooldowns
+{
+public:
+    bool Admit(std::uint32_t askerKey, std::uint32_t nowMs)
+    {
+        auto const seen = _times.find(askerKey);
+        if (seen != _times.end() && !RequestCooldownPassed(seen->second, nowMs))
+            return false;
+        for (auto it = _times.begin(); it != _times.end();)
+        {
+            if (std::uint32_t(nowMs - it->second) >= kRequestPruneMs)
+                it = _times.erase(it);
+            else
+                ++it;
+        }
+        _times[askerKey] = nowMs;
+        return true;
+    }
+
+    std::size_t Size() const { return _times.size(); }
+
+private:
+    std::unordered_map<std::uint32_t, std::uint32_t> _times;
+};
+
+// One guild member as the inviter choice sees it.
+struct InviterCandidate
+{
+    bool preferred = false; // the whispered bot itself: it invites first when its rank may
+    bool bot = false;       // a pool bot still playing free: a player's owned alt never speaks for the guild
+    bool online = false;
+    bool canInvite = false;
+    std::uint8_t rank = 0;
+};
+
+// The inviter: the whispered bot when it may invite, else the eligible candidate with the lowest rank id (the guild
+// master's is the lowest, as the core orders ranks). -1 when no candidate may invite. An owned alt and an offline bot
+// are never candidates.
+inline int PickInviterIndex(std::vector<InviterCandidate> const& candidates)
+{
+    int best = -1;
+    bool bestPreferred = false;
+    std::uint8_t bestRank = 0;
+    for (std::size_t i = 0; i < candidates.size(); ++i)
+    {
+        InviterCandidate const& candidate = candidates[i];
+        if (!candidate.bot || !candidate.online || !candidate.canInvite)
+            continue;
+        if (best >= 0)
+        {
+            if (bestPreferred && !candidate.preferred)
+                continue;
+            if (bestPreferred == candidate.preferred && candidate.rank >= bestRank)
+                continue;
+        }
+        best = int(i);
+        bestPreferred = candidate.preferred;
+        bestRank = candidate.rank;
+    }
+    return best;
+}
+
 // The log token (`result=<code>`), and "invited" for the one verdict that sends the core's guild invite.
 inline char const* RequestCode(RequestVerdict verdict)
 {
@@ -100,6 +168,38 @@ inline char const* RequestCode(RequestVerdict verdict)
         case RequestVerdict::Invite: return "invited";
     }
     return "not-handled";
+}
+
+// The answer when the seam refuses the invite after every policy check passed. Each code the core can report has its
+// own line, so the asker is never told "no officer" for a refusal that had nothing to do with an officer; anything
+// else gets one generic line. Empty for Ok (the caller has something nicer to say then).
+inline std::string InviteRefusalAnswer(tbhost::guild::InviteOutcome outcome, std::string const& guildName,
+    char const* side, std::string const& inviterName)
+{
+    using tbhost::guild::InviteOutcome;
+    switch (outcome)
+    {
+        case InviteOutcome::Ok:
+            return std::string();
+        case InviteOutcome::TargetIgnoring:
+            return "You are ignoring " + inviterName + ", so the invite cannot reach you.";
+        case InviteOutcome::TargetAlreadyInvited:
+            return "You already have a guild invite; accept or decline it first.";
+        case InviteOutcome::TargetInGuild:
+            return "You are already in a guild.";
+        case InviteOutcome::WrongFaction:
+            return std::string("We only take ") + side + " members.";
+        case InviteOutcome::NoInviteRight:
+            return "No one in " + guildName + " can invite you right now, try later.";
+        case InviteOutcome::TargetNotFound:
+            return "I cannot find you right now.";
+        case InviteOutcome::NotInWorld:
+        case InviteOutcome::NotInGuild:
+        case InviteOutcome::EmptyTarget:
+        case InviteOutcome::CoreRefused:
+            break;
+    }
+    return "I could not invite you right now.";
 }
 
 namespace detail

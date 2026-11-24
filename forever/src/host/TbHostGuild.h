@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ObjectGuid.h"
+#include "host/TbHostGuildInvitePure.h"
 
 #include <cstdint>
 #include <string>
@@ -31,7 +32,7 @@ bool IsMemberOnline(uint64_t guildId, ObjectGuid const& memberGuid);
 bool IsPoolCharacter(ObjectGuid const& guid);
 
 // Membership and ranks.
-bool InviteByName(Player* inviter, std::string const& targetName, std::string* failReason = nullptr);
+InviteOutcome InviteByName(Player* inviter, std::string const& targetName, std::string* failReason = nullptr);
 bool AcceptInvite(Player* invitee, uint64_t guildId, std::string* failReason = nullptr);
 bool DeclineInvite(Player* invitee, std::string* failReason = nullptr);
 bool SetMemberRank(Player* setter, ObjectGuid const& targetGuid, uint8_t rankOrder, std::string* failReason = nullptr);
