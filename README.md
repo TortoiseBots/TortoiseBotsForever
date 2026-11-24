@@ -3,20 +3,19 @@
 [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/sagiroth)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/FT2rZcXm3)
 
-# TortoiseBots for WoW Forever
+# TortoiseBots for ForeverCore
 
 The **ForeverCore port** of [TortoiseBots](https://github.com/Sagiroth/TortoiseBots), the native PlayerBots module for
 Tortoise WoW 1.18.1. This repository runs the same bot brain on **ForeverCore**
-([`Karrz1/TrinityCore`](https://github.com/Karrz1/TrinityCore), branch `forever`), the server for the WoW Forever
-(Classic 1.60.1) client. This is an unofficial, community-driven project made for educational purposes, not affiliated
-with Blizzard Entertainment, Turtle WoW or the WoW Forever project.
+([`Karrz1/TrinityCore`](https://github.com/Karrz1/TrinityCore), branch `forever`). This is an unofficial, community-driven project made for educational
+purposes, not affiliated with Blizzard Entertainment, Turtle WoW or the ForeverCore project.
 
 The module plugs into the core's module system (`src/modules/`) and does not change the core: it uses only the core's
 public game API and script hooks. Bots are ordinary characters that the module logs in as headless sessions, with no
 game client. The core builds and runs the same without the module.
 
 > [!WARNING]
-> **Work in progress, private repository.** Not everything from the Tortoise WoW build is on WoW Forever yet; see
+> **Work in progress, private repository.** Not everything from the Tortoise WoW build is on ForeverCore yet; see
 > [Known limitations](docs/play/known-limitations.md). Do not mention this repository in public places (TortoiseBots
 > PRs, docs, Discord).
 
@@ -55,7 +54,7 @@ player levels and gears up at their own pace, and bots fill the world and their 
   with free bots; battleground fill for Warsong Gulch and Arathi Basin.
 - [Server & Monitoring](docs/play/features.md#server--monitoring): Live browser map, bot roster and character sheets.
 
-Not on WoW Forever yet: hired companions, alt-bots, boss and raid tactics, Alterac Valley and arenas, and the Turtle WoW
+Not on ForeverCore yet: hired companions, alt-bots, boss and raid tactics, Alterac Valley and arenas, and the Turtle WoW
 custom content. See [Known limitations](docs/play/known-limitations.md).
 
 ## 📚 Documentation
@@ -64,7 +63,7 @@ custom content. See [Known limitations](docs/play/known-limitations.md).
 | :--- | :--- |
 | **[Getting Started](docs/play/getting-started.md)** | **Start here:** client setup, `/tbfm` addon, your own characters as bots, first party |
 | [What Bots Can Do](docs/play/features.md) | Feature catalog, defaults, and configuration flags |
-| [Known Limitations](docs/play/known-limitations.md) | What is not on WoW Forever yet, and timers you will notice |
+| [Known Limitations](docs/play/known-limitations.md) | What is not on ForeverCore yet, and timers you will notice |
 | [Documentation Start Page](docs/README.md) | Central switchboard, quick task finder, and audience directory |
 | [Player Commands](docs/play/commands/README.md) | `.bot` command reference and the addon |
 | [Class AI & Rotations](docs/classes/overview.md) | Rotations, specs and roles for all classes |
@@ -128,5 +127,5 @@ Licensed under **AGPL-3.0-or-later** ([`LICENSE`](LICENSE)). Donor code keeps it
 - TortoiseBots is a non-commercial hobby project. Donations (Ko-fi) only support development. They buy no access,
   features or service, and are not tied to any server.
 - The author is not affiliated with any server that uses this code, and is not responsible for how third parties use it.
-- Not affiliated with Blizzard Entertainment, Turtle WoW or the WoW Forever project. World of Warcraft is a trademark of
+- Not affiliated with Blizzard Entertainment, Turtle WoW or the ForeverCore project. World of Warcraft is a trademark of
   Blizzard Entertainment.
