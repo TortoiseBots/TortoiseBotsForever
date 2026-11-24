@@ -114,6 +114,18 @@ def check_rate(cpp):
     assert "IsHostBot(player)" in cpp
 
 
+def check_no_oracle(cpp):
+    # A caller below GameMaster must not tell a foreign character from a name that resolved to nothing, and a no-access
+    # answer must carry no resolved name, map, same_map or in_world.
+    assert "reason = SeenByCaller(isGm, Decide(facts));" in cpp, "the answer must pass the caller-facing rule"
+    body = function_body(cpp, SEND_SIG)
+    assert "bool const hideWorld = AnswerHidesWorld(reason);" in body, "a no-access answer must hide the world fields"
+    assert "rec.S(key, hideWorld ? side.typed : side.display);" in body, "a hidden answer shows the typed words only"
+    for key in ('if (a.state.mapKnown && !hideWorld)', 'if (a.state.mapKnown && b.state.mapKnown && !hideWorld)',
+                'if (a.state.found && b.state.found && !hideWorld)'):
+        assert key in body, f"a no-access answer must hide the world fields: missing {key}"
+
+
 def check_one_line(cpp):
     assert 'Reply(handler, args, "los").Single(rec)' in cpp, "the answer is one line: Reply(..).Single(rec)"
     body = function_body(cpp, SEND_SIG)
@@ -165,6 +177,9 @@ class Wiring(unittest.TestCase):
     def test_the_answer_is_one_line_in_published_order(self):
         check_one_line(read(CPP))
 
+    def test_a_refusal_is_no_oracle(self):
+        check_no_oracle(read(CPP))
+
     def test_the_sight_call_is_the_bots_call(self):
         check_sight_call(read(CPP))
         check_same_check_as_bots(read(CPP), read(RtiTarget), read(ATTACK), read(COMPAT))
@@ -196,6 +211,10 @@ PURE_MUTANTS = [
      "        if (!side.botAccessAllowed)\n            return false;", "access"),
     ("map-guessed", "    if (bothPositions && words.size() != 3)",
      "    if (false)", "map"),
+    ("oracle-reopened", "    return !senderIsGm && reason == Reason::UnknownUnit ? Reason::NoAccess : reason;",
+     "    return reason;", "oracle"),
+    ("answer-leaks", "inline bool AnswerHidesWorld(Reason reason) { return reason == Reason::NoAccess; }",
+     "inline bool AnswerHidesWorld(Reason reason) { return false; }", "oracle"),
 ]
 
 
@@ -225,6 +244,7 @@ def run_mutations():
          check_sight_call),
         ("order-swapped", '    rec.N("los", los ? 1 : 0);\n    rec.S("dist", distance);',
          '    rec.S("dist", distance);\n    rec.N("los", los ? 1 : 0);', check_one_line),
+        ("hidden-map-leaks", "if (a.state.mapKnown && !hideWorld)", "if (a.state.mapKnown)", check_no_oracle),
     ]
     for name, original, mutant, check in cpp_mutants:
         if cpp.count(original) != 1:

@@ -244,6 +244,26 @@ int main()
         assert(Decide({missing, unit, false}) == Reason::UnknownUnit);
     }
 
+    // ---- what the caller is told: no presence or map oracle for a caller below GameMaster ----
+    {
+        // Another player's character and a name that resolved to nothing give one answer: the same code and the same
+        // (empty) world fields, so neither presence nor a map can be read from a refusal.
+        assert(SeenByCaller(false, Reason::NoAccess) == Reason::NoAccess);
+        assert(SeenByCaller(false, Reason::UnknownUnit) == Reason::NoAccess);
+        assert(SeenByCaller(false, Reason::BadArgument) == Reason::BadArgument);
+        assert(SeenByCaller(false, Reason::NotInWorld) == Reason::NotInWorld);
+        assert(SeenByCaller(false, Reason::DifferentMaps) == Reason::DifferentMaps);
+        assert(SeenByCaller(false, Reason::Rate) == Reason::Rate);
+        // The GameMaster and the console keep the precise code.
+        assert(SeenByCaller(true, Reason::UnknownUnit) == Reason::UnknownUnit);
+        assert(SeenByCaller(true, Reason::NoAccess) == Reason::NoAccess);
+        assert(AnswerHidesWorld(Reason::NoAccess));
+        assert(!AnswerHidesWorld(Reason::UnknownUnit));
+        assert(!AnswerHidesWorld(Reason::NotInWorld));
+        assert(!AnswerHidesWorld(Reason::DifferentMaps));
+        assert(!AnswerHidesWorld(Reason::None));
+    }
+
     // ---- what the line prints ----
     {
         assert(FormatCoord({-601.25f, -4250.5f, 38.9f}) == "-601.25,-4250.50,38.90");

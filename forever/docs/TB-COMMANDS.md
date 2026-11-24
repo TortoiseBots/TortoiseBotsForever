@@ -1221,7 +1221,7 @@ los a=<name|guid|x,y,z> b=<...> map=<id> los=<0|1> dist=<yards, one decimal> sam
 | `dist` | the horizontal distance in yards, one decimal, the number the bots' attack gate compares (`GetDistance2d`: both combat reaches subtracted); empty on a refusal before both sides were placed |
 | `same_map` | `1`/`0` when both maps are known, empty otherwise |
 | `in_world` | `1` when both sides are in the world (a position: its map is loaded), else `0`; empty when a side was not resolved |
-| `reason` | present only on a refusal: `bad-argument`, `unknown-unit`, `not-in-world`, `different-maps`, `no-access` or `rate` |
+| `reason` | present only on a refusal: `bad-argument`, `unknown-unit` (GameMaster and console only), `not-in-world`, `different-maps`, `no-access` or `rate`; on `no-access` the world keys are empty and only the typed words show |
 
 The caller's `#token` is the last word, as everywhere else. A refusal does not print `error`: the `los` line is the answer,
 so a tool reads the same record either way.
@@ -1259,6 +1259,11 @@ character, or a host bot in a run or party they lead or observe, through the sha
 (`CheckRunObserverAccess` / `CheckPartyLeadAccess`) — and never for another player's character: that side answers
 `no-access`, so the command cannot be used to probe players. A creature is nobody's, and two positions name no unit at all,
 so a non-GM caller needs at least one unit of its own in the query.
+
+A caller below GameMaster cannot tell an online foreign character from a name that resolved to nothing: both answer the
+same `no-access`, and a `no-access` answer shows only the words it typed — `a=`, `b=` as typed, and `map=`,
+`same_map=`, `in_world=` empty — never a resolved name, a map id or a world state. So the command is no presence, map or
+guid oracle. A GameMaster and the console keep the precise `unknown-unit`.
 
 Rate: five queries a second per caller (a five-token bucket, one token back every 200 ms). The sixth answers
 `reason=rate`; a refused query still costs its token, so a spammer cannot mint answers faster than five a second.

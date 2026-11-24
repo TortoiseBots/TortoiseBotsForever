@@ -156,6 +156,13 @@ struct Facts
 };
 Reason Decide(Facts const& facts);
 
+// What the caller is told. A caller below GameMaster never learns whether a side was another player's character or a
+// name that resolved to nothing: both answer `no-access` (the same code, the same fields), so the command cannot be used
+// as a presence or map oracle. A `no-access` answer also carries no resolved name, map, `same_map` or `in_world`: only
+// the words the caller typed. The GameMaster and the console keep the precise `unknown-unit`.
+Reason SeenByCaller(bool senderIsGm, Reason reason);
+bool AnswerHidesWorld(Reason reason);
+
 // The line's values. A position side prints as `x,y,z` with two decimals (the grammar's position form); a resolved
 // unit as its name; an unresolved guid as its 32 hex digits; a name or `target` it could not resolve as typed.
 std::string FormatCoord(Vec3 const& pos);
@@ -384,6 +391,13 @@ inline Reason Decide(Facts const& facts)
         return Reason::DifferentMaps;
     return Reason::None;
 }
+
+inline Reason SeenByCaller(bool senderIsGm, Reason reason)
+{
+    return !senderIsGm && reason == Reason::UnknownUnit ? Reason::NoAccess : reason;
+}
+
+inline bool AnswerHidesWorld(Reason reason) { return reason == Reason::NoAccess; }
 
 inline std::string FormatCoord(Vec3 const& pos)
 {

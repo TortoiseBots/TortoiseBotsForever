@@ -55,7 +55,8 @@ struct Resolved
     SideState state;
     AccessSide access;
     Unit* unit = nullptr;
-    std::string display;
+    std::string display;        // the resolved name, or the typed word when it did not resolve
+    std::string typed;          // always the word as typed (`target`, a name, a guid, x,y,z): what a hidden answer shows
 };
 
 Unit* LookupUnit(ObjectGuid guid, Player* sender, Unit* other)
@@ -80,6 +81,7 @@ bool Resolve(Side const& side, Player* sender, Unit* other, Resolved& out)
     out = Resolved();
     out.side = &side;
     out.display = DisplaySide(side, "");
+    out.typed = out.display;
     if (side.kind == SideKind::Position)
     {
         // The map is filled in once both sides are known: the other side's map, or the `map=` word.
@@ -152,6 +154,9 @@ void FillAccess(Resolved& resolved, ChatHandler* handler, Player* sender)
 // for tools). A key whose fact is unknown is empty; `los` is 0 and `dist` empty whenever the query was refused.
 void SendAnswer(ChatHandler* handler, Words const& args, Resolved const& a, Resolved const& b, Reason reason)
 {
+    // A `no-access` answer shows only what the caller typed: no resolved name, map, same_map or in_world, so another
+    // player's character cannot be told from a name that resolved to nothing.
+    bool const hideWorld = AnswerHidesWorld(reason);
     bool los = false;
     std::string distance;
     if (reason == Reason::None)
@@ -190,21 +195,21 @@ void SendAnswer(ChatHandler* handler, Words const& args, Resolved const& a, Reso
         if (side.state.isPosition)
             rec.Coord(key, side.side->pos.x, side.side->pos.y, side.side->pos.z);
         else
-            rec.S(key, side.display);
+            rec.S(key, hideWorld ? side.typed : side.display);
     };
     value("a", a);
     value("b", b);
-    if (a.state.mapKnown)
+    if (a.state.mapKnown && !hideWorld)
         rec.N("map", static_cast<int64>(a.state.mapId));
     else
         rec.S("map", "");
     rec.N("los", los ? 1 : 0);
     rec.S("dist", distance);
-    if (a.state.mapKnown && b.state.mapKnown)
+    if (a.state.mapKnown && b.state.mapKnown && !hideWorld)
         rec.N("same_map", a.state.mapId == b.state.mapId ? 1 : 0);
     else
         rec.S("same_map", "");
-    if (a.state.found && b.state.found)
+    if (a.state.found && b.state.found && !hideWorld)
         rec.N("in_world", a.state.inWorld && b.state.inWorld ? 1 : 0);
     else
         rec.S("in_world", "");
@@ -299,7 +304,8 @@ bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         FillAccess(a, handler, sender);
         FillAccess(b, handler, sender);
         Facts const facts{ a.state, b.state, AccessAllowed(isGm, { a.access, b.access }) };
-        reason = Decide(facts);
+        // `SeenByCaller`: below GameMaster, a foreign character and a name that resolved to nothing answer one code.
+        reason = SeenByCaller(isGm, Decide(facts));
     }
 
     SendAnswer(handler, args, a, b, reason);

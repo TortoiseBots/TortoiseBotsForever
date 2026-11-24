@@ -19,7 +19,9 @@ attack target. It changes nothing: no movement, no target change, no combat stat
 
 It is a GameMaster and console command. A player who is not a GameMaster may use it only on a unit of their own: their
 own character, or a bot in a run or party they lead or observe. It never answers about another player's character, so it
-cannot be used to look at players.
+cannot be used to look at players — and it does not even say whether such a character is online: for a caller below
+GameMaster, another player's character and a name that does not exist get the same `no-access` answer, which shows only the
+words that were typed and no map or world state.
 
 ## Usage
 
