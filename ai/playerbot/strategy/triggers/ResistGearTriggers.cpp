@@ -16,10 +16,11 @@ bool ResistGearDueTrigger::IsActive()
     bool const inCombat = sServerFacade.IsInCombat(bot);
     bool const holding = ResistGearHoldingCompat(bot);
     bool const eligible = ResistGearEligibleCompat(bot);
-    // The scan is the expensive part (it walks the units the bot can see): only run it for a bot that could take a set.
-    bool const listedBossInRange = enabled && alive && !inCombat && !holding && eligible
-        && ListedBossSchoolInRange(ai, float(ResistGearRangeCompat())) != 0;
-    return ai::MayArm(enabled, alive, inCombat, holding, eligible, listedBossInRange);
+    // The map walk is the expensive part: ask it only for a bot that could take a set, and only for the nearest listed
+    // boss in the arming range (that is the set that belongs here).
+    bool const bossInRange = enabled && alive && !inCombat && !holding && eligible
+        && ResistGearListedBossWithinCompat(bot, ResistGearRangeCompat()).Found();
+    return ai::MayArm(enabled, alive, inCombat, holding, eligible, bossInRange);
 }
 
 bool ResistGearReleaseTrigger::IsActive()
@@ -33,25 +34,30 @@ bool ResistGearReleaseTrigger::IsActive()
     }
 
     ReleaseFacts facts;
-    facts.now = uint32(time(0));
+    facts.now = ResistGearNowSecondsCompat();   // the world tick's clock: a release delay is not a wall clock
     facts.mapId = bot->GetMapId();
+    facts.instanceId = bot->GetInstanceId();
     facts.enabled = ResistGearEnabledCompat();
     facts.eligible = ResistGearEligibleCompat(bot);
     facts.alive = sServerFacade.IsAlive(bot);
     facts.inCombat = sServerFacade.IsInCombat(bot);
     facts.holding = true;
     facts.releaseSeconds = ResistGearReleaseSecondsCompat();
-    // The release range is wider than the arming one (one state machine with hysteresis, so the arming range's edge
-    // never takes the set off and puts it back on). The host answers both boss facts from one walk of the map's
-    // creatures, cached for a second: this is no per-bot scan.
-    facts.listedBossAlive = ResistGearListedBossAliveCompat(bot);
-    facts.bossWithinReleaseRange = facts.listedBossAlive
-        && ResistGearListedBossWithinCompat(bot, ai::ReleaseRangeYd(ResistGearRangeCompat()));
+    // The hold's own boss and school: the arming range names the set that belongs here (the nearest listed boss), the
+    // wider release range answers "still at this fight", and an armed boss whose grid the core dropped is unknown, not
+    // dead. The host answers all of it from one walk of the map's creatures, cached for a second: no per-bot scan.
+    ai::HeldBossFacts const bosses = ResistGearHeldBossFactsCompat(bot, ResistGearRangeCompat(),
+        ai::ReleaseRangeYd(ResistGearRangeCompat()));
+    facts.listedBossAlive = bosses.alive;
+    facts.bossWithinReleaseRange = bosses.withinReleaseRange;
+    facts.armedBossUnloaded = bosses.unloaded;
+    facts.otherSchoolBossInArmRange = bosses.otherSchoolNearest;
     facts.wiped = ResistGearWipedCompat(bot);
 
     bool const due = state.Due(facts);
-    // Back at the fight: the wipe is over, so a later walk-away may take the set off.
-    if (facts.bossWithinReleaseRange && facts.wiped)
+    // Back at the fight: the wipe is over, so a later walk-away may take the set off. The state decides what "back"
+    // means (the release range, not merely a live boss somewhere on the map), so this glue cannot lose the protection.
+    if (facts.clearWiped)
         ResistGearClearWipedCompat(bot);
     return due;
 }

@@ -435,6 +435,8 @@ void AWipeKeepsTheSetUntilTheBossIsGone()
         assert(!walked.Due(away));
         away.bossWithinReleaseRange = false;
         away.now += 15;
+        assert(!walked.Due(away));                  // the clock starts at the first tick that sees the boss gone
+        away.now += 15;
         assert(walked.Due(away));                   // alive and walking away: the delay is enough
     }
 
@@ -473,9 +475,11 @@ void AWipeKeepsTheSetUntilTheBossIsGone()
     facts.wiped = false;
     assert(!state.Due(facts));
 
-    // The boss dies: the reason is really gone, and the delay has run.
+    // The boss dies: the reason is really gone, and the delay runs from the first tick that saw it gone.
     facts.listedBossAlive = false;
     facts.bossWithinReleaseRange = false;
+    facts.now += 1;
+    assert(!state.Due(facts));
     facts.now += 15;
     assert(state.Due(facts));
 }
@@ -534,9 +538,12 @@ void AnUnloadedBossIsNotADeadBoss()
         assert(!state.Due(facts));                  // ten minutes outside and the set is still on
     }
 
-    // The boss's spawn is recorded dead (or it loads again as a corpse): now the delay means something.
+    // The boss's spawn is recorded dead (or it loads again as a corpse): the clock starts on the tick that sees it,
+    // and the delay means what the setting says from there.
     facts.armedBossUnloaded = false;
     facts.listedBossAlive = false;
+    facts.now += 15;
+    assert(!state.Due(facts));
     facts.now += 15;
     assert(state.Due(facts));
 }
@@ -624,6 +631,6 @@ int main()
     AnUnloadedBossIsNotADeadBoss();
     TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone();
     TheWipeFlagClearsOnlyBackAtTheFight();
-    std::cout << "PASS: test_resist_gear_policy (19 cases)" << std::endl;
+    std::cout << "PASS: test_resist_gear_policy (23 cases)" << std::endl;
     return 0;
 }

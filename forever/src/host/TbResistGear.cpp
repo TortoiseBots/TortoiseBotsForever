@@ -79,10 +79,12 @@ struct HeldPiece
     ObjectGuid resist;
 };
 
-// What a bot is holding: the school and the pieces still to put back.
+// What a bot is holding: the school and the listed boss it went on for, and the pieces still to put back.
 struct Hold
 {
     int school = 0;
+    uint32 bossEntry = 0;     // the listed boss the set was armed for (the store's `boss_entry`, the release's subject)
+    uint32 bossSpawnId = 0;   // that boss's spawn on the map it went on for (memory only: the respawn record's key)
     std::vector<HeldPiece> pieces;
     uint32 attempts = 0;      // restore passes that left pieces behind (the first are fast, then one a minute)
     uint64 nextRetryMs = 0;   // the world clock when the tick may try again
@@ -105,6 +107,7 @@ char const* const kHoldCreate =
     "`guid` bigint unsigned NOT NULL,"
     "`slot` tinyint unsigned NOT NULL,"
     "`school` tinyint unsigned NOT NULL,"
+    "`boss_entry` int unsigned NOT NULL DEFAULT '0',"
     "`own_guid` bigint unsigned NOT NULL DEFAULT '0',"
     "`resist_guid` bigint unsigned NOT NULL,"
     "`releasing` tinyint unsigned NOT NULL DEFAULT '0',"
@@ -288,19 +291,19 @@ bool EnsureStore(bool mayCreate)
             CharacterExecuteGuardedCompat(kHoldCreate);
             storeCreated = true;
         }
-        static std::set<std::string> const columns = { "guid", "slot", "school", "own_guid", "resist_guid", "releasing" };
+        static std::set<std::string> const columns = { "guid", "slot", "school", "boss_entry", "own_guid", "resist_guid", "releasing" };
         uint64 const present = CharacterSchemaColumnCountCompat(kHoldTable, columns);
         storeAvailable = present == columns.size();
         storeProbed = true;
         if (!storeAvailable && present > 0 && !storeShapeWarned)
         {
             storeShapeWarned = true;
-            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` exists without the `releasing` column, so the state migration has not run and its stored holds are ignored (a statement naming the column would abort the world). Apply forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql.", kHoldTable);
+            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` is missing the `boss_entry` or `releasing` column, so a migration has not run and its stored holds are ignored (a statement naming a missing column would abort the world). Apply forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql and forever/sql/characters/2026_11_25_10_tb_resist_hold_boss.sql.", kHoldTable);
         }
         else if (!storeAvailable && present == 0 && mayCreate && !storeWarned)
         {
             storeWarned = true;
-            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` is missing or lacks columns; a resist-gear hold is kept in memory only. Apply forever/sql/characters/2026_11_24_11_tb_resist_hold.sql and forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql.", kHoldTable);
+            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` is missing or lacks columns; a resist-gear hold is kept in memory only. Apply forever/sql/characters/2026_11_24_11_tb_resist_hold.sql, forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql and forever/sql/characters/2026_11_25_10_tb_resist_hold_boss.sql.", kHoldTable);
         }
     }
     return storeAvailable;
@@ -312,7 +315,7 @@ Hold ReadStoredHold(uint64 playerKey)
     Hold hold;
     if (!playerKey || !EnsureStore(config.enabled))
         return hold;
-    QueryResult result = CharacterQueryGuardedCompat("SELECT `slot`, `school`, `own_guid`, `resist_guid`, `releasing` FROM `"
+    QueryResult result = CharacterQueryGuardedCompat("SELECT `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
         + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey) + " ORDER BY `slot`");
     if (!result)
         return hold;
@@ -321,11 +324,12 @@ Hold ReadStoredHold(uint64 playerKey)
         Field* fields = result->Fetch();
         uint8 const slot = fields[0].GetUInt8();
         hold.school = fields[1].GetUInt8();
-        uint64 const own = fields[2].GetUInt64();
-        uint64 const resist = fields[3].GetUInt64();
+        hold.bossEntry = fields[2].GetUInt32();
+        uint64 const own = fields[3].GetUInt64();
+        uint64 const resist = fields[4].GetUInt64();
         if (!resist)
             continue;
-        hold.state = fields[4].GetUInt8() ? ai::HoldState::Releasing : ai::HoldState::Held;
+        hold.state = fields[5].GetUInt8() ? ai::HoldState::Releasing : ai::HoldState::Held;
         hold.pieces.push_back(HeldPiece{ slot, own ? ItemGuid(own) : ObjectGuid(), ItemGuid(resist) });
     } while (result->NextRow());
     return hold;
@@ -342,12 +346,13 @@ bool PersistHold(uint64 playerKey, Hold const& hold)
     int const releasing = hold.state == ai::HoldState::Releasing ? 1 : 0;
     std::vector<std::string> statements;
     statements.push_back("DELETE FROM `" + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey));
-    std::string insert = "INSERT INTO `" + std::string(kHoldTable) + "` (`guid`, `slot`, `school`, `own_guid`, `resist_guid`, `releasing`) VALUES ";
+    std::string insert = "INSERT INTO `" + std::string(kHoldTable) + "` (`guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing`) VALUES ";
     bool first = true;
     for (HeldPiece const& piece : hold.pieces)
     {
         insert += first ? "(" : ",(";
         insert += std::to_string(playerKey) + "," + std::to_string(piece.slot) + "," + std::to_string(hold.school) + ","
+            + std::to_string(hold.bossEntry) + ","
             + std::to_string(piece.own.IsEmpty() ? 0 : piece.own.GetCounter()) + "," + std::to_string(piece.resist.GetCounter())
             + "," + std::to_string(releasing) + ")";
         first = false;
@@ -409,7 +414,7 @@ void LoadStoredHolds()
     storedHolds.clear();
     if (!EnsureStore(config.enabled))
         return;
-    QueryResult result = CharacterQueryGuardedCompat("SELECT `guid`, `slot`, `school`, `own_guid`, `resist_guid`, `releasing` FROM `"
+    QueryResult result = CharacterQueryGuardedCompat("SELECT `guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
         + std::string(kHoldTable) + "` ORDER BY `guid`, `slot`");
     if (!result)
         return;
@@ -420,13 +425,15 @@ void LoadStoredHolds()
         uint64 const key = fields[0].GetUInt64();
         uint8 const slot = fields[1].GetUInt8();
         uint8 const school = fields[2].GetUInt8();
-        uint64 const own = fields[3].GetUInt64();
-        uint64 const resist = fields[4].GetUInt64();
+        uint32 const bossEntry = fields[3].GetUInt32();
+        uint64 const own = fields[4].GetUInt64();
+        uint64 const resist = fields[5].GetUInt64();
         if (!key || !resist)
             continue;
         Hold& hold = storedHolds[key];
         hold.school = school;
-        hold.state = fields[5].GetUInt8() ? ai::HoldState::Releasing : ai::HoldState::Held;
+        hold.bossEntry = bossEntry;
+        hold.state = fields[6].GetUInt8() ? ai::HoldState::Releasing : ai::HoldState::Held;
         hold.pieces.push_back(HeldPiece{ slot, own ? ItemGuid(own) : ObjectGuid(), ItemGuid(resist) });
         ++rows;
     } while (result->NextRow());
@@ -606,92 +613,168 @@ bool Eligible(Player* bot)
     return bot && bot->GetMap() && bot->GetMap()->IsRaid() && BotMgr::Instance().IsBot(bot->GetGUID()) && GroupHasRealPlayer(bot);
 }
 
-// ---- the boss facts the release asks (round 2, the state machine's boss half) ----
+// ---- the boss facts the arming and the release ask ----
 //
-// The alive listed bosses of a map, refreshed at most once a second: the brain asks per bot and per tick, and the walk
-// over the map's creatures is the expensive half. The entries are few (the raid maps a bot's hold lives on), so a small
-// fixed table, the stalest entry reused for a new map, keeps two raids from walking each other's map on every tick.
-// Corpses stay in the store until they decay, so `IsAlive` is what makes a dead boss stop being a reason. A creature
-// removed from the world between the walk and a caller's lookup simply answers nothing to that lookup (the guids are
-// re-read, never cached as pointers).
+// The listed creatures of a map, refreshed at most once a second: the brain asks per bot and per tick, and the walk over
+// the map's creatures is the expensive half. The table is the maps with a hold at once, a named bound
+// (kListedBossCaches) with the least recently used slot reused for a new map: with more raids at once the oldest one's
+// next call walks its map again, which is the price of a fixed table and never a walk per call.
+//
+// The walk keeps every listed creature of the map, corpses included (`alive` false): the armed boss's loaded corpse is
+// how the release knows the boss died, and the ones that stay loaded are re-read per lookup, so a guid whose creature
+// left the world answers nothing to that lookup (nothing is cached as a pointer). The per-bot questions (the nearest
+// boss, the hold's own boss and school) are answered from this list.
 namespace
 {
-constexpr size_t kListedBossCaches = 4;
+constexpr size_t kListedBossCaches = 16;
+
+struct ListedCreature
+{
+    ObjectGuid guid;
+    uint32 entry = 0;
+    int school = 0;
+    bool alive = false;
+};
 
 struct ListedBossCache
 {
     Map const* map = nullptr;
+    uint32 instanceId = 0;
     bool fresh = false;
-    uint64 atMs = 0;
-    std::vector<ObjectGuid> alive;
+    uint64 atMs = 0;     // the walk's clock (the one-second reuse)
+    uint64 usedMs = 0;   // the last question's clock (the least-recently-used eviction)
+    std::vector<ListedCreature> creatures;
 };
 std::array<ListedBossCache, kListedBossCaches> listedBossCaches;
 
-ListedBossCache& CacheFor(Map* map)
+ListedBossCache* CacheFor(Map* map)
 {
-    ListedBossCache* slot = nullptr;
+    uint32 const instanceId = map->GetInstanceId();
+    ListedBossCache* lru = &listedBossCaches[0];
     for (ListedBossCache& cache : listedBossCaches)
     {
-        if (cache.map == map)
-            return cache;
+        if (cache.map == map && cache.instanceId == instanceId)
+        {
+            cache.usedMs = clockMs;
+            return &cache;
+        }
         if (!cache.map)
         {
-            slot = &cache;
+            lru = &cache;
             break;
         }
-        if (!slot || cache.atMs < slot->atMs)
-            slot = &cache;
+        if (cache.usedMs < lru->usedMs)
+            lru = &cache;
     }
-    slot->map = map;
-    slot->fresh = false;   // a new map is walked on its first question
-    slot->atMs = 0;
-    slot->alive.clear();
-    return *slot;
+    lru->map = map;
+    lru->instanceId = instanceId;
+    lru->fresh = false;   // a new map is walked on its first question
+    lru->atMs = 0;
+    lru->usedMs = clockMs;
+    lru->creatures.clear();
+    return lru;
 }
 
-void RefreshListedBosses(ListedBossCache& cache)
+void RefreshListedCreatures(ListedBossCache& cache)
 {
     if (cache.fresh && clockMs >= cache.atMs && clockMs - cache.atMs < 1000)
         return;
     cache.fresh = true;
     cache.atMs = clockMs;
-    cache.alive.clear();
+    cache.creatures.clear();
     if (!cache.map)
         return;
     for (auto const& entry : cache.map->GetCreatureBySpawnIdStore())
     {
         Creature* creature = entry.second;
-        if (!creature || !creature->IsAlive())
+        if (!creature)
             continue;
-        if (!SchoolFor(creature->GetEntry()))
+        int const school = SchoolFor(creature->GetEntry());
+        if (!school)
             continue;
-        cache.alive.push_back(creature->GetGUID());
+        cache.creatures.push_back(ListedCreature{ creature->GetGUID(), creature->GetEntry(), school, creature->IsAlive() });
     }
 }
 } // namespace
 
-bool ListedBossAlive(Player* bot)
+BossInRange NearestListedBossWithin(Player* bot, uint32 range)
 {
-    if (!bot || !bot->GetMap())
-        return false;
-    ListedBossCache& cache = CacheFor(bot->GetMap());
-    RefreshListedBosses(cache);
-    return !cache.alive.empty();
+    BossInRange nearest;
+    if (!bot || !bot->GetMap() || !range)
+        return nearest;
+    Map* map = bot->GetMap();
+    ListedBossCache& cache = *CacheFor(map);
+    RefreshListedCreatures(cache);
+    for (ListedCreature const& listed : cache.creatures)
+    {
+        if (!listed.alive)
+            continue;
+        Creature* creature = map->GetCreature(listed.guid);
+        if (!creature || !creature->IsAlive())
+            continue;
+        float const distance = bot->GetDistance(creature);
+        if (distance > float(range))
+            continue;
+        if (nearest.school != 0 && distance >= nearest.distance)
+            continue;
+        nearest.school = listed.school;
+        nearest.entry = listed.entry;
+        nearest.distance = distance;
+    }
+    return nearest;
 }
 
-bool ListedBossWithin(Player* bot, uint32 range)
+HeldBossFacts HeldBossFactsFor(Player* bot, uint32 armRange, uint32 releaseRange)
 {
-    if (!bot || !bot->GetMap() || !range)
-        return false;
-    ListedBossCache& cache = CacheFor(bot->GetMap());
-    RefreshListedBosses(cache);
-    for (ObjectGuid const& guid : cache.alive)
+    HeldBossFacts facts;
+    if (!bot || !bot->GetMap())
+        return facts;
+    auto const holdIt = holds.find(bot->GetGUID());
+    if (holdIt == holds.end())
+        return facts;
+    Hold const& hold = holdIt->second;
+    Map* map = bot->GetMap();
+
+    BossInRange const nearest = NearestListedBossWithin(bot, armRange);
+
+    ListedBossCache& cache = *CacheFor(map);
+    RefreshListedCreatures(cache);
+    bool armedLoaded = false;
+    bool armedLoadedAlive = false;
+    bool schoolLoadedAlive = false;
+    bool schoolWithin = false;
+    for (ListedCreature const& listed : cache.creatures)
     {
-        Creature* creature = bot->GetMap()->GetCreature(guid);
-        if (creature && creature->IsAlive() && bot->GetDistance(creature) <= float(range))
-            return true;
+        if (hold.bossEntry != 0 && listed.entry == hold.bossEntry)
+        {
+            armedLoaded = true;
+            armedLoadedAlive = armedLoadedAlive || listed.alive;
+        }
+        if (!listed.alive || listed.school != hold.school)
+            continue;
+        schoolLoadedAlive = true;
+        Creature* creature = map->GetCreature(listed.guid);
+        if (creature && creature->IsAlive() && bot->GetDistance(creature) <= float(releaseRange))
+            schoolWithin = true;
     }
-    return false;
+
+    // The loaded corpse answers the death (armedLoadedAlive false, armedLoaded true). With the whole raid outside, the
+    // core drops the empty grid and there is nothing left to read: the spawn's respawn record answers when the set was
+    // armed for that boss on this map (`bossSpawnId`), and a boss with no record at all has not died here -- unknown is
+    // alive, so the set stays through the wait. Without a recorded spawn (a hold read back from the store) there is no
+    // record to ask: the set is then the school's alone, and the load/death facts decide it.
+    bool unloaded = false;
+    if (hold.bossEntry != 0 && !armedLoaded)
+    {
+        bool const spawnDied = hold.bossSpawnId != 0 && map->GetCreatureRespawnTime(hold.bossSpawnId) != 0;
+        unloaded = !spawnDied;
+    }
+
+    facts.alive = schoolLoadedAlive || unloaded;
+    facts.withinReleaseRange = schoolWithin;
+    facts.unloaded = unloaded;
+    facts.otherSchoolNearest = nearest.school != 0 && nearest.school != hold.school;
+    return facts;
 }
 
 bool Wiped(Player* bot)
@@ -711,14 +794,35 @@ void ClearWiped(Player* bot)
         it->second.wiped = false;
 }
 
-bool Apply(Player* bot, int school)
+bool Apply(Player* bot, int school, uint32 bossEntry)
 {
-    if (!config.enabled || !bot || school < 1 || school > 6)
+    if (!config.enabled || !bot || school < 1 || school > 6 || !bossEntry)
         return false;
-    if (!bot->IsAlive() || bot->IsInCombat() || Holding(bot))
+    // Mid-cast (or channelling) the swap waits for the next tick: moving a piece must not interrupt a spell.
+    if (!bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false) || Holding(bot))
         return false;
     if (!Eligible(bot))
         return false;
+
+    // The boss the set goes on for: the arming row names its entry, and the loaded spawn of that entry is what the
+    // release can later ask for a respawn time once the grid is gone.
+    uint32 bossSpawnId = 0;
+    if (Map* map = bot->GetMap())
+    {
+        ListedBossCache& cache = *CacheFor(map);
+        RefreshListedCreatures(cache);
+        for (ListedCreature const& listed : cache.creatures)
+        {
+            if (listed.entry != bossEntry || !listed.alive)
+                continue;
+            Creature* creature = map->GetCreature(listed.guid);
+            if (creature && creature->IsAlive())
+            {
+                bossSpawnId = creature->GetSpawnId();
+                break;
+            }
+        }
+    }
 
     bool const tank = IsTank(bot);
 
@@ -815,7 +919,11 @@ bool Apply(Player* bot, int school)
     // then leaves rows the next login reconciles (a slot that did not get its piece is stale and forgotten), and a bot
     // never wears a resist piece the store has no row for. No recovery record, no swap.
     uint64 const key = bot->GetGUID().GetCounter();
-    if (!PersistHold(key, Hold{ school, planned }))
+    Hold record;
+    record.school = school;
+    record.bossEntry = bossEntry;
+    record.pieces = planned;
+    if (!PersistHold(key, record))
     {
         LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots resist gear: {}: the {} set's recovery record could not be written, so no piece was swapped", bot->GetName(), SchoolWord(school));
         return false;
@@ -854,7 +962,12 @@ bool Apply(Player* bot, int school)
     uint32 const pieceCount = uint32(pieces.size());
     LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots resist gear: {} put on {} {} piece(s)", bot->GetName(), pieceCount, SchoolWord(school));
     // HELD from here on: the set stays on through the pull and the world tick has nothing to retry until a release asks.
-    holds.emplace(bot->GetGUID(), Hold{ school, std::move(pieces) });
+    Hold held;
+    held.school = school;
+    held.bossEntry = bossEntry;
+    held.bossSpawnId = bossSpawnId;
+    held.pieces = std::move(pieces);
+    holds.emplace(bot->GetGUID(), std::move(held));
     storedHolds.erase(key);   // a stale snapshot row for this bot is superseded by the hold just written
     leftHolds.erase(key);
     return true;
@@ -1095,6 +1208,11 @@ void Update(uint32 diff)
         }
         Restore(bot, "retry");
     }
+}
+
+uint32 NowSeconds()
+{
+    return uint32(clockMs / 1000);
 }
 
 bool Holding(Player* bot)

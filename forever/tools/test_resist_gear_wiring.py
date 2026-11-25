@@ -19,6 +19,10 @@ that makes them reach the game:
     (ai/playerbot/policy/raid/ResistArmPolicy.h), are registered in the full context headers and in the generated slice
     context (forever/tools/slice_gen_context.py), are on forever/SLICE-W4.txt, and SliceAiFactory gives the strategy to
     a bot only while TortoiseBots.RaidResistGear.Enable is on;
+  * round 3: the boss facts are the held school's and the armed boss's (the nearest listed boss arms, another school's
+    boss at the arming distance releases), an armed boss whose grid is unloaded counts as alive, the cache is keyed per
+    map and instance with a named least-recently-used bound, the release clock starts when the reason is first seen gone
+    and runs on the world tick, a cast defers the swap, and the hold store carries the armed boss entry;
   * the hold's own translation unit runs against a fake core (forever/tools/resist_gear_host_check.cpp): the world tick
     leaves a fresh set on (and a wipe keeps it), a release that cannot finish is retried, bag space that frees up after
     the fast retries still restores the set, an own piece parked in the bank keeps the hold, disabling while dead or in
@@ -34,7 +38,7 @@ Run:
     python3 -m unittest forever/tools/test_resist_gear_wiring.py
     RESIST_MUTATE=1 python3 forever/tools/test_resist_gear_wiring.py     # the pins' mutations, and the host check built
                                                                          # with a mutated host: tank-armour, no-hold,
-                                                                         # destroy-on-restore, dead-hold-erased,
+                                                                         # wipe-cleared-while-alive, destroy-on-restore, dead-hold-erased,
                                                                          # retry-unconditional, disable-ignored,
                                                                          # login-queries, persist-not-required,
                                                                          # disable-drops-hold, retry-stops,
@@ -70,6 +74,7 @@ CONF = "forever/conf/tortoisebots.conf.dist"
 CSV = "forever/data/raid/boss-resist.csv"
 HOLD_SQL = "forever/sql/characters/2026_11_24_11_tb_resist_hold.sql"
 HOLD_STATE_SQL = "forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql"
+HOLD_BOSS_SQL = "forever/sql/characters/2026_11_25_10_tb_resist_hold_boss.sql"
 HOST_CHECK = "forever/tools/resist_gear_host_check.cpp"
 HOST_FAKES = "forever/tools/resist_gear_host_fakes"
 CHAR_STORE = "forever/src/compat/TbCompat_CharStore.h"
@@ -132,8 +137,12 @@ def check_no_item_removal(host_cpp_text):
 
 def check_apply_registers_hold(host_cpp_text):
     code = code_only(host_cpp_text)
-    if "holds.emplace(bot->GetGUID(), Hold{" not in code:
+    body = function_body(code, "bool Apply(Player* bot, int school, uint32 bossEntry)")
+    if "holds.emplace(bot->GetGUID(), std::move(held))" not in body:
         raise AssertionError("Apply does not record the hold it took (Holding would answer no and rgear= would stay empty)")
+    for needle in ("held.bossEntry = bossEntry;", "record.bossEntry = bossEntry;"):
+        if needle not in body:
+            raise AssertionError("Apply does not record %s (the release would not know which boss the set is for)" % needle)
     if not re.search(r"bool Holding\(Player\* bot\)\s*\{\s*return bot && holds\.find\(bot->GetGUID\(\)\) != holds\.end\(\);", code):
         raise AssertionError("Holding does not read the recorded holds")
 
@@ -205,7 +214,7 @@ def function_body(code, signature):
 def check_swap_needs_a_persisted_hold(host_cpp_text):
     """No recovery record, no swap: a resist piece never goes on with nothing that could put it back."""
     code = code_only(host_cpp_text)
-    body = function_body(code, "bool Apply(Player* bot, int school)")
+    body = function_body(code, "bool Apply(Player* bot, int school, uint32 bossEntry)")
     guard = body.find("if (!PersistHold(")
     if guard < 0:
         raise AssertionError("Apply does not refuse the swap when the recovery record cannot be written")
@@ -245,7 +254,7 @@ def check_tick_releases_lost_conditions(host_cpp_text):
         raise AssertionError("Update does not remember a death with the set on: the graveyard run would release it")
     if "no longer in a raid group" not in update:
         raise AssertionError("the lost-condition release is silent; the log says which bot and which set")
-    apply_body = function_body(code, "bool Apply(Player* bot, int school)")
+    apply_body = function_body(code, "bool Apply(Player* bot, int school, uint32 bossEntry)")
     if "if (!Eligible(bot))" not in apply_body:
         raise AssertionError("Apply does not refuse a bot Eligible refuses (the brain's trigger asks the same question)")
     eligible = function_body(code, "bool Eligible(Player* bot)")
@@ -270,19 +279,30 @@ def check_old_table_shape_is_logged_once(host_cpp_text):
 
 
 def check_boss_facts(host_cpp_text):
-    """The release's boss half: one walk of the map's creatures, cached for a second, and a corpse is not a boss."""
+    """The release's boss half: one walk of the map's creatures, cached per map and instance, and the hold names the boss."""
     code = code_only(host_cpp_text)
-    refresh = function_body(code, "void RefreshListedBosses(ListedBossCache& cache)")
-    if "GetCreatureBySpawnIdStore()" not in refresh or "IsAlive()" not in refresh or "SchoolFor(" not in refresh:
-        raise AssertionError("the boss-fact walk does not filter the map's creatures by alive and listed entry")
+    refresh = function_body(code, "void RefreshListedCreatures(ListedBossCache& cache)")
+    if "GetCreatureBySpawnIdStore()" not in refresh or "SchoolFor(" not in refresh or "IsAlive()" not in refresh:
+        raise AssertionError("the boss-fact walk does not read the map's creatures, their listed entry and their life")
     if "1000" not in refresh or "fresh" not in refresh:
         raise AssertionError("the boss-fact walk is not cached for a second: the brain asks it per bot and per tick")
-    alive = function_body(code, "bool ListedBossAlive(Player* bot)")
-    within = function_body(code, "bool ListedBossWithin(Player* bot, uint32 range)")
-    if "CacheFor(" not in alive or "CacheFor(" not in within:
-        raise AssertionError("the two boss facts do not share the cached walk")
-    if "GetCreature(guid)" not in within or "IsAlive()" not in within or "GetDistance(" not in within:
-        raise AssertionError("ListedBossWithin does not re-read the creature and its distance (a cached guid may be gone)")
+    if "kListedBossCaches = 16" not in code:
+        raise AssertionError("the boss-fact cache has no named bound (kListedBossCaches): several raids at once would evict one another every call")
+    cache = function_body(code, "ListedBossCache* CacheFor(Map* map)")
+    for needle in ("GetInstanceId()", "cache.usedMs < lru->usedMs"):
+        if needle not in cache:
+            raise AssertionError("CacheFor does not key or evict by %s (a reinstanced map or a fifth raid would answer from a stale walk)" % needle)
+    nearest = function_body(code, "BossInRange NearestListedBossWithin(Player* bot, uint32 range)")
+    if "GetCreature(" not in nearest or "IsAlive()" not in nearest or "GetDistance(" not in nearest:
+        raise AssertionError("NearestListedBossWithin does not re-read the creature, its life and the distance")
+    if "distance >= nearest.distance" not in nearest:
+        raise AssertionError("NearestListedBossWithin does not keep the nearest boss (the first one the walk lists would win)")
+    facts = function_body(code, "HeldBossFacts HeldBossFactsFor(Player* bot, uint32 armRange, uint32 releaseRange)")
+    for needle in ("hold.school", "hold.bossEntry", "bossSpawnId", "GetCreatureRespawnTime(", "otherSchoolNearest"):
+        if needle not in facts:
+            raise AssertionError("HeldBossFactsFor does not ask %s (the release would ignore the held school or the unloaded boss)" % needle)
+    if "unloaded = !spawnDied" not in facts:
+        raise AssertionError("an armed boss that is not loaded must count as alive unless its spawn has a respawn time")
     for signature in ("bool Wiped(Player* bot)", "void ClearWiped(Player* bot)"):
         if signature not in code:
             raise AssertionError("%s is missing: a death with the set on would not survive the graveyard run" % signature)
@@ -293,20 +313,29 @@ def check_release_state_machine(policy_text):
     code = code_only(policy_text)
     if "kReleaseMarginYd = 20" not in code or "armRange + kReleaseMarginYd" not in code:
         raise AssertionError("the release range is not the arming range plus the named margin (the anti-flap pair)")
-    boss = code.find("if (facts.bossWithinReleaseRange)")
-    delay = code.find("return facts.outOfRangeSeconds >= facts.releaseSeconds;")
-    if boss < 0 or delay < 0 or boss > delay:
-        raise AssertionError("a listed boss inside the release range must return false before the delay is read")
+    other = code.find("if (facts.otherSchoolBossInArmRange && !facts.bossWithinReleaseRange)")
+    boss = code.find("if (facts.bossWithinReleaseRange)\n        return false;")
+    unloaded = code.find("if (facts.armedBossUnloaded)")
     wiped = code.find("if (facts.listedBossAlive && facts.wiped)")
+    delay = code.find("return facts.outOfRangeSeconds >= facts.releaseSeconds;")
+    if other < 0 or other > boss:
+        raise AssertionError("another school's boss at the arming distance must release before the in-range check")
+    if boss < 0 or boss > delay:
+        raise AssertionError("a boss of the held school inside the release range must return false before the delay is read")
+    if unloaded < 0 or unloaded > delay or unloaded < boss:
+        raise AssertionError("an unloaded armed boss must keep the set before the delay is read")
     if wiped < 0 or wiped > delay:
         raise AssertionError("a wipe with its boss alive must hold the set before the delay is read")
     if "if (!facts.alive || facts.inCombat)" not in code:
         raise AssertionError("a dead or fighting bot must not release: the host retries when it can move pieces")
     state = function_body(code, "inline bool ReleaseState::Due(ReleaseFacts& facts)")
-    if "armedMapId" not in state or "lastNear" not in state or "facts.bossWithinReleaseRange" not in state:
-        raise AssertionError("ReleaseState does not own the map and the release clock")
-    if "facts.mapChanged = facts.mapId != armedMapId;" not in state:
-        raise AssertionError("ReleaseState does not derive mapChanged from the map the set went on for")
+    for needle in ("armedMapId", "armedInstanceId", "reasonGoneSince", "facts.armedBossUnloaded"):
+        if needle not in state:
+            raise AssertionError("ReleaseState does not own %s (the map, the instance or the release clock)" % needle)
+    if "facts.mapChanged = facts.mapId != armedMapId || facts.instanceId != armedInstanceId;" not in state:
+        raise AssertionError("ReleaseState does not derive mapChanged from the map and instance the set went on for")
+    if "facts.clearWiped = facts.bossWithinReleaseRange && facts.wiped;" not in state:
+        raise AssertionError("the state must clear the wipe flag only back inside the release range (the trigger glue cannot own that rule)")
 
 
 def check_brain_wiring():
@@ -316,8 +345,8 @@ def check_brain_wiring():
         raise AssertionError("%s does not name the strategy \"resist gear\"" % STRATEGY_H)
     if "STRATEGY_TYPE_NONCOMBAT" not in strategy:
         raise AssertionError("%s is not a non-combat strategy" % STRATEGY_H)
-    if "int ListedBossSchoolInRange(PlayerbotAI* ai, float range);" not in strategy:
-        raise AssertionError("%s does not declare the shared boss-range scan" % STRATEGY_H)
+    if "ListedBossSchoolInRange" in strategy or "ListedBossSchoolInRange" in code_only(read(STRATEGY_CPP)):
+        raise AssertionError("the engine still scans bosses of its own; the host's nearest-listed-boss walk is the one source")
 
     rows = code_only(read(STRATEGY_CPP))
     for trigger, action in (("resist gear release", "resist gear off"), ("resist gear due", "resist gear on")):
@@ -327,30 +356,29 @@ def check_brain_wiring():
     triggers = code_only(read(TRIGGERS_CPP))
     for needle in ("ai::MayArm(", "state.Due(", "ai::ReleaseRangeYd(", "ResistGearRangeCompat()",
                    "ResistGearReleaseSecondsCompat()", "ResistGearHoldingCompat(", "ResistGearEligibleCompat(",
-                   "ResistGearReleasingCompat(", "ResistGearListedBossAliveCompat(", "ResistGearListedBossWithinCompat(",
-                   "ResistGearWipedCompat(", "ResistGearClearWipedCompat("):
+                   "ResistGearReleasingCompat(", "ResistGearListedBossWithinCompat(", "ResistGearHeldBossFactsCompat(",
+                   "ResistGearNowSecondsCompat()", "ResistGearWipedCompat(", "facts.clearWiped"):
         if needle not in triggers:
             raise AssertionError("%s does not ask %s (the rules and the state machine must stay in the policy)" % (TRIGGERS_CPP, needle))
-    if not re.search(r"ListedBossWithinCompat\(bot, ai::ReleaseRangeYd\(ResistGearRangeCompat\(\)\)\)", triggers):
-        raise AssertionError("the release asks its boss range with the arming range, not the wider release range (a bot at the edge would flap)")
-    if "ResistGearClearWipedCompat(bot)" not in triggers:
-        raise AssertionError("the trigger never clears the wipe flag: a bot back at the fight could not later walk away and release")
+    if not re.search(r"ResistGearHeldBossFactsCompat\(bot, ResistGearRangeCompat\(\),\s*ai::ReleaseRangeYd\(ResistGearRangeCompat\(\)\)\)", triggers):
+        raise AssertionError("the release asks its facts with the arming range, not the wider release range (a bot at the edge would flap)")
+    if "if (facts.clearWiped)" not in triggers or "facts.bossWithinReleaseRange && facts.wiped" in triggers:
+        raise AssertionError("the trigger clears the wipe flag on its own rule again; the state owns it")
 
     actions = code_only(read(ACTIONS_CPP))
-    if "ResistGearApplyCompat(bot, school)" not in actions:
-        raise AssertionError("%s does not call the host's Apply" % ACTIONS_CPP)
+    if "ResistGearListedBossWithinCompat(bot, ResistGearRangeCompat())" not in actions:
+        raise AssertionError("%s does not ask the host's nearest-listed-boss walk" % ACTIONS_CPP)
+    if "ResistGearApplyCompat(bot, boss.school, boss.entry)" not in actions:
+        raise AssertionError("%s does not tell the host which boss the set goes on for" % ACTIONS_CPP)
     if 'ResistGearRestoreCompat(bot, "release")' not in actions:
         raise AssertionError("%s does not call the host's Restore" % ACTIONS_CPP)
     if "!ResistGearReleasingCompat(bot)" not in actions:
         raise AssertionError("%s would ask for a release every tick while the world tick is retrying one" % ACTIONS_CPP)
 
-    # A boss is hostile, and "nearest npcs" drops every hostile unit: the scan must read "possible targets", or no set
-    # would ever arm (NearestNpcsValue::AcceptUnit: `!IsHostileTo(unit, bot)`).
     scan = code_only(read(STRATEGY_CPP))
-    if '"possible targets"' not in scan:
-        raise AssertionError("%s does not scan \"possible targets\": a hostile boss is not in \"nearest npcs\"" % STRATEGY_CPP)
-    if '"nearest npcs"' in scan:
-        raise AssertionError("%s scans \"nearest npcs\", which drops every hostile unit (the boss included)" % STRATEGY_CPP)
+    for word in ('"possible targets"', '"nearest npcs"'):
+        if word in scan:
+            raise AssertionError("%s scans %s; the host's map walk answers the nearest listed boss" % (STRATEGY_CPP, word))
 
     # No chat to other players, and no gear choice of its own: the rows only ask the host.
     for path in (STRATEGY_CPP, TRIGGERS_CPP, ACTIONS_CPP):
@@ -441,11 +469,18 @@ class ResistGearWiring(unittest.TestCase):
         self.assertIn("PRIMARY KEY (`guid`, `slot`)", sql)
         host = read(HOST_CPP)
         self.assertIn("CREATE TABLE IF NOT EXISTS `tortoise_bots_resist_hold`", host)
-        # The state is durable: the host's CREATE writes it and the follow-up migration adds it to an older table.
+        # The state and the boss the set went on for are durable: the host's CREATE writes both and one follow-up
+        # migration each adds one to an older table, without depending on the other having run.
         self.assertIn("`releasing` tinyint unsigned NOT NULL DEFAULT '0'", host)
         state_sql = read(HOLD_STATE_SQL)
         self.assertIn("ADD COLUMN `releasing` tinyint unsigned NOT NULL DEFAULT 0", state_sql)
         self.assertIn("information_schema.COLUMNS", state_sql)   # idempotent: only when the column is missing
+        self.assertIn("`boss_entry` int unsigned NOT NULL DEFAULT '0'", host)
+        boss_sql = read(HOLD_BOSS_SQL)
+        self.assertIn("ADD COLUMN `boss_entry` int unsigned NOT NULL DEFAULT 0", boss_sql)
+        self.assertIn("information_schema.COLUMNS", boss_sql)
+        # Safe on the round-1 shape: the boss migration adds its own column only, whatever the state column's story.
+        self.assertNotIn("`releasing`", boss_sql.split("SET @s")[1])
 
     def test_slot_rule_is_the_specs(self):
         check_slot_rule(read(POLICY))
@@ -492,14 +527,14 @@ class ResistGearWiring(unittest.TestCase):
         for helper in ("ResistGearHoldingCompat", "ResistGearApplyCompat", "ResistGearRestoreCompat",
                        "ResistGearReleasingCompat", "ResistGearSchoolForCompat", "ResistGearEnabledCompat",
                        "ResistGearEligibleCompat", "ResistGearRangeCompat", "ResistGearReleaseSecondsCompat",
-                       "ResistGearListedBossAliveCompat", "ResistGearListedBossWithinCompat",
+                       "ResistGearListedBossWithinCompat", "ResistGearHeldBossFactsCompat", "ResistGearNowSecondsCompat",
                        "ResistGearWipedCompat", "ResistGearClearWipedCompat"):
             self.assertIn(helper, forever)
         self.assertIn('#include "TbCompat_Resist.h"', read(RESIST_DISPATCH))
         self.assertIn('#include "cmangos-compat-resist.h"', read(RESIST_DISPATCH))
         turtle = read(TURTLE_TWIN)
-        self.assertEqual(turtle.count("return false;"), 9)   # every helper is a no-op on the Turtle core
-        self.assertEqual(turtle.count("return 0;"), 3)       # school, range and release delay
+        self.assertEqual(turtle.count("return false;"), 7)   # every boolean helper is a no-op on the Turtle core
+        self.assertEqual(turtle.count("return 0;"), 4)       # school, range, release delay and the world clock
 
     def test_data_table_is_current_and_seeded(self):
         proc = subprocess.run([sys.executable, str(ROOT / "forever/tools/gen_data_tables.py"), "--check"],
@@ -563,6 +598,26 @@ class HostBehaviour(unittest.TestCase):
         self.assertIn("RESULT: PASS", out.stdout)
 
 
+def policy_test_passes(arm_policy_text):
+    """Compile and run the arm policy's own cases against the given header; None without a compiler."""
+    gxx = shutil.which("g++")
+    if not gxx:
+        return None
+    with tempfile.TemporaryDirectory(prefix="resist-policy-") as tmp:
+        tmp = pathlib.Path(tmp)
+        for rel in (POLICY, HOLD_POLICY):
+            (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, tmp / rel)
+        (tmp / ARM_POLICY).parent.mkdir(parents=True, exist_ok=True)
+        (tmp / ARM_POLICY).write_text(arm_policy_text)
+        exe = tmp / "policy"
+        proc = subprocess.run([gxx, "-std=c++17", "-I", str(tmp), str(ROOT / "forever/tools/test_resist_gear_policy.cpp"),
+                               "-o", str(exe)], capture_output=True, text=True)
+        if proc.returncode != 0:
+            return False   # a mutation that will not compile is caught just the same
+        return subprocess.run([str(exe)], capture_output=True, text=True).returncode == 0
+
+
 def mutations():
     policy = read(POLICY)
     host = read(HOST_CPP)
@@ -597,7 +652,20 @@ def mutations():
         else:
             print("ERROR: %s mutation survived" % name, file=sys.stderr)
 
-    mutated = re.sub(r"holds\.emplace\(bot->GetGUID\(\), Hold\{[^;]*;", ";", host, count=1)
+    # The wipe protection is behaviour, not a text pin: clearing the flag while a boss of the school is merely alive
+    # (instead of back inside the release range) must fail the policy's own cases.
+    if policy_test_passes(read(ARM_POLICY)) is not True:
+        print("ERROR: the unmutated policy test does not pass", file=sys.stderr)
+    mutated = read(ARM_POLICY).replace(
+        "facts.clearWiped = facts.bossWithinReleaseRange && facts.wiped;",
+        "facts.clearWiped = facts.listedBossAlive && facts.wiped;", 1)
+    if policy_test_passes(mutated) is False:
+        print("MUTATION CAUGHT: wipe-cleared-while-alive")
+        caught += 1
+    else:
+        print("ERROR: wipe-cleared-while-alive mutation survived", file=sys.stderr)
+
+    mutated = host.replace("holds.emplace(bot->GetGUID(), std::move(held));", ";", 1)
     try:
         check_apply_registers_hold(mutated)
     except AssertionError:
@@ -659,7 +727,7 @@ def mutations():
 
     for name, (old, new) in (
             ("persist-not-required",
-             ("if (!PersistHold(key, Hold{ school, planned }))", "if (false)")),
+             ("if (!PersistHold(key, record))", "if (false)")),
             ("disable-drops-hold",
              ("""        it = holds.find(guid);
         if (it == holds.end())
@@ -705,7 +773,7 @@ def mutations():
              ("""        if (!storeAvailable && present > 0 && !storeShapeWarned)
         {
             storeShapeWarned = true;
-            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` exists without the `releasing` column, so the state migration has not run and its stored holds are ignored (a statement naming the column would abort the world). Apply forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql.", kHoldTable);
+            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` is missing the `boss_entry` or `releasing` column, so a migration has not run and its stored holds are ignored (a statement naming a missing column would abort the world). Apply forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql and forever/sql/characters/2026_11_25_10_tb_resist_hold_boss.sql.", kHoldTable);
         }""",
               """        if (false)
         {
@@ -722,7 +790,7 @@ def mutations():
         else:
             print("ERROR: %s mutation survived" % name, file=sys.stderr)
 
-    return 0 if caught == 19 else 1
+    return 0 if caught == 20 else 1
 
 
 if __name__ == "__main__":

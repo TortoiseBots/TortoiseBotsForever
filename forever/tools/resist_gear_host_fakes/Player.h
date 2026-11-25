@@ -29,6 +29,8 @@ public:
 
     bool IsAlive() const { return _alive; }
     bool IsInCombat() const { return _inCombat; }
+    // The core's cast question: a swap is deferred while the bot casts or channels.
+    bool IsNonMeleeSpellCast(bool withDelayed) const { (void)withDelayed; return _casting; }
     Map* GetMap() const { return _map; }
     Group* GetGroup() const { return _group; }
 
@@ -50,6 +52,7 @@ public:
 
     void SetAlive(bool alive) { _alive = alive; }
     void SetInCombat(bool inCombat) { _inCombat = inCombat; }
+    void SetCasting(bool casting) { _casting = casting; }
     void SetMap(Map* map) { _map = map; }
     void SetGroup(Group* group) { _group = group; }
 
@@ -163,6 +166,7 @@ private:
     std::string _name;
     bool _alive = true;
     bool _inCombat = false;
+    bool _casting = false;
     Map* _map = nullptr;
     Group* _group = nullptr;
     float _x = 0.0f;

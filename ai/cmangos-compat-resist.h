@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Common.h"   // the Turtle core's shared types (uint32); Define.h is a ForeverCore header
+#include "playerbot/policy/raid/ResistArmPolicy.h"   // ai::ListedBoss / ai::HeldBossFacts, the facts' shape
 
 class Player;
 
@@ -15,7 +16,7 @@ inline bool ResistGearHoldingCompat(Player*)
     return false;
 }
 
-inline bool ResistGearApplyCompat(Player*, int)
+inline bool ResistGearApplyCompat(Player*, int, uint32)
 {
     return false;
 }
@@ -55,14 +56,19 @@ inline uint32 ResistGearReleaseSecondsCompat()
     return 0;
 }
 
-inline bool ResistGearListedBossAliveCompat(Player*)
+inline ai::ListedBoss ResistGearListedBossWithinCompat(Player*, uint32)
 {
-    return false;
+    return ai::ListedBoss{};
 }
 
-inline bool ResistGearListedBossWithinCompat(Player*, uint32)
+inline ai::HeldBossFacts ResistGearHeldBossFactsCompat(Player*, uint32, uint32)
 {
-    return false;
+    return ai::HeldBossFacts{};
+}
+
+inline uint32 ResistGearNowSecondsCompat()
+{
+    return 0;
 }
 
 inline bool ResistGearWipedCompat(Player*)

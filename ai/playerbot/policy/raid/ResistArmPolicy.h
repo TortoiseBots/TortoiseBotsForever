@@ -1,22 +1,31 @@
-// When the brain puts a resist set on and when it asks for it back (issue #20 round 2): the pure rules, with no core
-// include (fully testable on the toolchain alone).
+// When the brain puts a resist set on and when it asks for it back (issue #20): the pure rules, with no core include
+// (fully testable on the toolchain alone).
 //
 // The host (forever/src/host/TbResistGear.cpp) owns the swap, the hold and the characters store; these answers only say
 // whether the brain should ask at all, so the engine's rows do not knock on the host every tick with a question it
 // would refuse. The facts come from the caller: `eligible` is the host's own "a host bot on a raid map in a group with a
-// real player" (ResistGearEligibleCompat), and the boss facts are the host's look at its map's creatures (a listed boss
-// alive anywhere on the raid map, and one alive inside the wider release range).
+// real player" (ResistGearEligibleCompat), and the boss facts are the host's look at its hold and its map's creatures.
+//
+// A raid holds bosses of several schools (Molten Core's Magmadar is fire, Gehennas shadow), so the boss facts are about
+// the set's own boss: the hold records which listed boss and which school it was armed for, and "the boss is alive" and
+// "the boss is in range" mean that boss and the bosses of its school. A listed boss of another school inside the
+// arming distance with none of the held school's inside the wider release distance is the wrong fight for this set: the
+// set comes off, and the nearest boss's set arms after it.
 //
 // Arming and releasing are one state machine with hysteresis, never two independent tests:
-//   - arm inside TortoiseBots.RaidResistGear.Range;
-//   - release only once the reason is really gone: the feature is off, the bot left the raid map or the group (or the
-//     group has no real player), or no listed boss has been alive inside Range + kReleaseMarginYd for ReleaseSeconds
-//     (the boss died or left, or the bot walked well beyond the arming distance). A death does not release anything on
-//     its own: a bot that cannot move pieces waits, and a wipe with the boss alive keeps the set through the ghost
-//     and the run back from the graveyard, however far it is.
+//   - arm inside TortoiseBots.RaidResistGear.Range, for the nearest listed boss there;
+//   - release only once the reason is really gone: the feature is off, the bot left the raid map, instance or group (or
+//     the group has no real player), another school's boss is the one at the arming distance, or no boss of the held
+//     school has been alive inside Range + kReleaseMarginYd for ReleaseSeconds (the boss died or left, or the bot
+//     walked well beyond the arming distance). A death does not release anything on its own: a bot that cannot move
+//     pieces waits, and a wipe with the boss alive keeps the set through the ghost and the run back from the graveyard,
+//     however far it is. An armed boss whose grid the core dropped (the whole raid waited outside) is unknown, not
+//     dead: the set stays until the bot leaves the raid map.
 //
 // Tests: forever/tools/test_resist_gear_policy.cpp (ArmNeedsAListedBossInRangeAndNoHold, ReleaseNeedsARealReason,
-// AZeroDelayNeverReleasesOnTopOfTheBoss, WalkingAcrossTheArmingEdgeDoesNotFlap, AWipeKeepsTheSetUntilTheBossIsGone).
+// AZeroDelayNeverReleasesOnTopOfTheBoss, WalkingAcrossTheArmingEdgeDoesNotFlap, AWipeKeepsTheSetUntilTheBossIsGone,
+// ASecondSchoolsBossReleasesTheHeldSet, AnUnloadedBossIsNotADeadBoss, TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone,
+// TheWipeFlagClearsOnlyBackAtTheFight).
 #pragma once
 
 #include <cstdint>
@@ -93,12 +102,22 @@ inline bool ReleaseDue(ReleaseFacts const& facts)
     // A dead or fighting bot cannot move pieces: the host holds on and retries once it can.
     if (!facts.alive || facts.inCombat)
         return false;
-    // Reasons that need no delay: the feature was switched off, the bot left the map the set went on for, or it is no
-    // longer in a raid group that has a real player.
+    // Reasons that need no delay: the feature was switched off, the bot left the map (or the instance) the set went on
+    // for, or it is no longer in a raid group that has a real player.
     if (!facts.enabled || facts.mapChanged || !facts.eligible)
+        return true;
+    // Another school's boss is the nearest one at the arming distance and none of the held school's is inside the
+    // release range: this set is for the wrong fight, so it comes off now and the right one arms after it. A boss of the
+    // held school inside the wider range keeps the set instead, which is the margin that stops the arming edge (and two
+    // bosses standing close) from flapping.
+    if (facts.otherSchoolBossInArmRange && !facts.bossWithinReleaseRange)
         return true;
     // Still the same encounter: the arming range's edge does not count as leaving.
     if (facts.bossWithinReleaseRange)
+        return false;
+    // The armed boss is not loaded (the core dropped its empty grid while the raid waited outside) and its spawn has not
+    // died in this instance: unknown is alive, so the set stays until the bot leaves the raid map.
+    if (facts.armedBossUnloaded)
         return false;
     // A wipe with the boss still up, and the ghost or the run back from the graveyard: the raid goes back to the same
     // fight, so the set stays however far the bot is.
@@ -107,26 +126,31 @@ inline bool ReleaseDue(ReleaseFacts const& facts)
     return facts.outOfRangeSeconds >= facts.releaseSeconds;
 }
 
-// The trigger's side of the machine: the map the set went on for, and the clock since a listed boss was last alive
-// inside the release range. Kept out of the trigger so the timing is testable without a core.
+// The trigger's side of the machine: the map and instance the set went on for, and the clock since a boss of the held
+// school was last inside the release range. Kept out of the trigger so the timing is testable without a core.
 class ReleaseState
 {
 public:
-    // One evaluation, whether or not a set is held (a hold that ended resets the state). `facts.now` is the caller's
-    // clock in seconds and `facts.mapId` the map the bot stands on; both are filled in here.
+    // One evaluation, whether or not a set is held (a hold that ended resets the state). `facts.now` is the world tick's
+    // clock in seconds and `facts.mapId`/`facts.instanceId` the map the bot stands on, all filled by the caller;
+    // `facts.clearWiped` is filled in here, and `facts.mapChanged` and `facts.outOfRangeSeconds` too.
     bool Due(ReleaseFacts& facts);
 
     void Reset()
     {
         tracking = false;
-        lastNear = 0;
+        reasonPresent = false;
+        reasonGoneSince = 0;
         armedMapId = 0;
+        armedInstanceId = 0;
     }
 
 private:
     bool tracking = false;
-    std::uint32_t lastNear = 0;
+    bool reasonPresent = false;    // the previous evaluation had a boss of the held school inside the release range
+    std::uint32_t reasonGoneSince = 0;
     std::uint32_t armedMapId = 0;
+    std::uint32_t armedInstanceId = 0;
 };
 
 inline bool ReleaseState::Due(ReleaseFacts& facts)
@@ -141,12 +165,29 @@ inline bool ReleaseState::Due(ReleaseFacts& facts)
         // The set just went on (or this bot logged in holding one): the map it went on for and the clock start here.
         tracking = true;
         armedMapId = facts.mapId;
-        lastNear = facts.now;
+        armedInstanceId = facts.instanceId;
+        reasonPresent = false;
+        reasonGoneSince = facts.now;
     }
-    if (facts.bossWithinReleaseRange)
-        lastNear = facts.now;
-    facts.mapChanged = facts.mapId != armedMapId;
-    facts.outOfRangeSeconds = facts.now > lastNear ? facts.now - lastNear : 0;
+    facts.mapChanged = facts.mapId != armedMapId || facts.instanceId != armedInstanceId;
+    // The delay runs from the moment the reason was first seen gone, not from the last evaluation before it: the
+    // trigger only runs out of combat, so a clock kept from before a fight would spend the whole fight and release on
+    // the first out-of-combat tick. An unloaded armed boss is unknown, which is not gone either, so its clock waits for
+    // the answer too. A clock that went backwards starts the delay again.
+    bool const reasonAlive = facts.bossWithinReleaseRange || facts.armedBossUnloaded;
+    if (reasonAlive)
+    {
+        reasonPresent = true;
+        reasonGoneSince = facts.now;
+    }
+    else if (reasonPresent || facts.now < reasonGoneSince)
+    {
+        reasonPresent = false;
+        reasonGoneSince = facts.now;
+    }
+    facts.outOfRangeSeconds = reasonPresent ? 0 : facts.now - reasonGoneSince;
+    // Back inside the release range with the set on: the fight is on again, so a later walk-away may take the set off.
+    facts.clearWiped = facts.bossWithinReleaseRange && facts.wiped;
     return ReleaseDue(facts);
 }
 }

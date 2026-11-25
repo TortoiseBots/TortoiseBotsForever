@@ -7,6 +7,7 @@
 #pragma once
 
 #include "host/TbResistGear.h"
+#include "playerbot/policy/raid/ResistArmPolicy.h"   // ai::ListedBoss / ai::HeldBossFacts, the facts' shape
 
 // The bot is wearing a resist set this module put on it (the auto-equip gate in TbCompat_W6.h asks this).
 inline bool ResistGearHoldingCompat(Player* bot)
@@ -14,10 +15,10 @@ inline bool ResistGearHoldingCompat(Player* bot)
     return TortoiseBots::resistgear::Holding(bot);
 }
 
-// Puts the school's set on (the action "resist gear on").
-inline bool ResistGearApplyCompat(Player* bot, int school)
+// Puts the school's set on for the boss the arming row named (the action "resist gear on").
+inline bool ResistGearApplyCompat(Player* bot, int school, uint32 bossEntry)
 {
-    return TortoiseBots::resistgear::Apply(bot, school);
+    return TortoiseBots::resistgear::Apply(bot, school, bossEntry);
 }
 
 // A restore was asked for this hold and did not finish: the host's world tick owns the retries, so the brain asks once.
@@ -61,15 +62,35 @@ inline uint32 ResistGearReleaseSecondsCompat()
     return TortoiseBots::resistgear::ReleaseSeconds();
 }
 
-// A listed boss of the bot's raid map is alive somewhere on the map, and one is alive within `range` yd.
-inline bool ResistGearListedBossAliveCompat(Player* bot)
+// The nearest listed boss inside `range` of the bot: the arming row's set, and the same boss the release's "wrong
+// school" reason names.
+inline ai::ListedBoss ResistGearListedBossWithinCompat(Player* bot, uint32 range)
 {
-    return TortoiseBots::resistgear::ListedBossAlive(bot);
+    TortoiseBots::resistgear::BossInRange const boss = TortoiseBots::resistgear::NearestListedBossWithin(bot, range);
+    ai::ListedBoss listed;
+    listed.entry = boss.entry;
+    listed.school = boss.school;
+    listed.distance = boss.distance;
+    return listed;
 }
 
-inline bool ResistGearListedBossWithinCompat(Player* bot, uint32 range)
+// The held set's own boss and school: alive, inside the wider release range, an unloaded armed boss, or another school's
+// boss at the arming distance.
+inline ai::HeldBossFacts ResistGearHeldBossFactsCompat(Player* bot, uint32 armRange, uint32 releaseRange)
 {
-    return TortoiseBots::resistgear::ListedBossWithin(bot, range);
+    TortoiseBots::resistgear::HeldBossFacts const held = TortoiseBots::resistgear::HeldBossFactsFor(bot, armRange, releaseRange);
+    ai::HeldBossFacts facts;
+    facts.alive = held.alive;
+    facts.withinReleaseRange = held.withinReleaseRange;
+    facts.unloaded = held.unloaded;
+    facts.otherSchoolNearest = held.otherSchoolNearest;
+    return facts;
+}
+
+// The release delay is measured on the world tick's clock, not the wall clock.
+inline uint32 ResistGearNowSecondsCompat()
+{
+    return TortoiseBots::resistgear::NowSeconds();
 }
 
 // The bot died with the set on: the hold stays through the wipe and the run back while a listed boss is alive.

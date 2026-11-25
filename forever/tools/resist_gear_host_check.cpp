@@ -28,6 +28,7 @@
 #include "compat/TbItemPrototype.h"
 #include "compat/TbSpellEntry.h"
 #include "host/data/TbResistData.gen.h"
+#include "ai/playerbot/policy/raid/ResistArmPolicy.h"
 
 #include <cstdio>
 #include <memory>
@@ -56,12 +57,16 @@ std::vector<std::unique_ptr<Item>> g_items;
 std::vector<std::unique_ptr<ItemTemplate>> g_templates;
 
 uint32 const kFireNeckEntry = 5001;   // a fire-resist neck (40 fire resistance)
+uint32 const kShadowNeckEntry = 5002; // a shadow-resist neck (40 shadow resistance)
 uint32 const kJunkEntry = 5099;       // an item with no resistance: it only takes a bag row
+uint32 const kFireBossEntry = 10184u;   // Onyxia, the table's fire row most cases arm for
+uint32 const kShadowBossEntry = 12259u; // Gehennas, the table's shadow row
+uint32 const kOtherFireBossEntry = 11982u;   // Magmadar, a second fire boss for the two-school run
 
 void Reset()
 {
     CharacterDatabase.rows.clear();
-    CharacterDatabase.availableColumns = 6;
+    CharacterDatabase.availableColumns = 7;
     CharacterDatabase.failWrites = false;
     CharacterDatabase.selects = 0;
     CharacterDatabase.probes = 0;
@@ -88,6 +93,9 @@ void Reset()
     ItemPrototype fire;
     fire.FireRes = 40;
     tbcompat::ItemProtoTable()[kFireNeckEntry] = fire;
+    ItemPrototype shadow;
+    shadow.ShadowRes = 40;
+    tbcompat::ItemProtoTable()[kShadowNeckEntry] = shadow;
 }
 
 ItemTemplate const* NeckTemplate() { return g_templates[0].get(); }
@@ -106,13 +114,28 @@ Item* ResistNeck(Player* bot, uint8 slot)
     return item;
 }
 
-// A creature in the world of the raid map: `listed` picks an entry from the boss table, else an ordinary one.
-Creature* NewCreature(bool listed, float x, float y, float z = 0.0f)
+Item* ShadowNeck(Player* bot, uint8 slot)
 {
-    uint32 const entry = listed ? tbdata::resist::kBossResist[0].entry : 5099;
+    Item* item = NewItem(kShadowNeckEntry, NeckTemplate());
+    bot->Place(item, INVENTORY_SLOT_BAG_0, slot);
+    return item;
+}
+
+// A creature in the world of the raid map: a boss entry from the table, or an ordinary one (5099). Its spawn id is
+// 8000 + its index, the key the map's respawn record uses.
+Creature* NewCreature(uint32 entry, float x, float y, float z = 0.0f)
+{
     g_creatures.push_back(std::make_unique<Creature>(uint64(7000 + g_creatures.size()), entry, x, y, z));
     g_raid.AddCreature(uint64(8000 + g_creatures.size()), g_creatures.back().get());
     return g_creatures.back().get();
+}
+
+// The grid unloaded: the creature is no longer in the map's store (the core keeps only the respawn record then).
+void UnloadCreature(Creature* creature)
+{
+    auto& store = g_raid.GetCreatureBySpawnIdStore();
+    for (auto it = store.begin(); it != store.end();)
+        it = it->second == creature ? store.erase(it) : std::next(it);
 }
 
 // The generated table checked against a spell mirror that agrees with every row: the index the boss facts need.
@@ -172,6 +195,52 @@ void Tick(uint32 seconds)
         R::Update(1000);
 }
 
+// The brain's two non-combat rows, as the trigger asks them once: a holding bot asks the release policy with the host's
+// boss facts and restores when it is due; a bot holding nothing arms the nearest listed boss's set. Answers 0 for
+// nothing, 1 for an arm and 2 for a release, and counts both in the caller's totals.
+int BrainStep(Player* bot, ai::ReleaseState& state, int& arms, int& releases)
+{
+    uint32 const armRange = R::Range();
+    ai::ReleaseFacts facts;
+    facts.now = R::NowSeconds();
+    facts.mapId = bot->GetMap()->GetId();
+    facts.instanceId = bot->GetMap()->GetInstanceId();
+    facts.enabled = R::Enabled();
+    facts.eligible = R::Eligible(bot);
+    facts.alive = bot->IsAlive();
+    facts.inCombat = bot->IsInCombat();
+    facts.holding = R::Holding(bot);
+    facts.releaseSeconds = R::ReleaseSeconds();
+    if (facts.holding)
+    {
+        R::HeldBossFacts const bosses = R::HeldBossFactsFor(bot, armRange, ai::ReleaseRangeYd(armRange));
+        facts.listedBossAlive = bosses.alive;
+        facts.bossWithinReleaseRange = bosses.withinReleaseRange;
+        facts.armedBossUnloaded = bosses.unloaded;
+        facts.otherSchoolBossInArmRange = bosses.otherSchoolNearest;
+        facts.wiped = R::Wiped(bot);
+        bool const due = state.Due(facts);
+        if (facts.clearWiped)
+            R::ClearWiped(bot);
+        if (due && R::Restore(bot, "release"))
+        {
+            ++releases;
+            return 2;
+        }
+        return 0;
+    }
+    state.Reset();
+    R::BossInRange const near = R::NearestListedBossWithin(bot, armRange);
+    if (!near.school || !ai::MayArm(R::Enabled(), bot->IsAlive(), bot->IsInCombat(), false, R::Eligible(bot), true))
+        return 0;
+    if (R::Apply(bot, near.school, near.entry))
+    {
+        ++arms;
+        return 1;
+    }
+    return 0;
+}
+
 int CountLogs(std::string const& needle)
 {
     int count = 0;
@@ -194,7 +263,7 @@ void BaselineSwapAndRestore()
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
 
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(R::Holding(bot));
     CHECK(!R::Releasing(bot));          // a fresh set is HELD: nothing asked for a restore
     CHECK(R::HeldCount(bot) == 1);
@@ -220,7 +289,7 @@ void MissingStoreRefusesTheSwap()
     Item* resist = ResistNeck(bot, 23);
 
     CharacterDatabase.availableColumns = 0;
-    CHECK(!R::Apply(bot, 2));
+    CHECK(!R::Apply(bot, 2, kFireBossEntry));
     CHECK(!R::Holding(bot));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == nullptr);
     CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
@@ -228,9 +297,9 @@ void MissingStoreRefusesTheSwap()
     CHECK(CountLogs("could not be written") == 1);
 
     // The migration was applied and the config reloaded: the one more probe sees it.
-    CharacterDatabase.availableColumns = 6;
+    CharacterDatabase.availableColumns = 7;
     Enable(1);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == resist);
     CHECK(CharacterDatabase.rows.size() == 1);
     CHECK(R::Restore(bot, "release"));
@@ -246,7 +315,7 @@ void RefusedWriteBlocksTheSwap()
     Item* resist = ResistNeck(bot, 23);
 
     CharacterDatabase.failWrites = true;
-    CHECK(!R::Apply(bot, 2));
+    CHECK(!R::Apply(bot, 2, kFireBossEntry));
     CHECK(!R::Holding(bot));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == nullptr);
     CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
@@ -256,7 +325,7 @@ void RefusedWriteBlocksTheSwap()
     CHECK(CharacterDatabase.selects >= 1);   // ...and read back, which is how the drop was noticed
 
     CharacterDatabase.failWrites = false;
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(R::HeldCount(bot) == 1);
 }
 
@@ -271,7 +340,7 @@ void BagSpaceFreesAfterTheRetriesRanOut()
     for (uint8 slot = 24; slot < 39; ++slot)
         Junk(bot, slot);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == resist);
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 23) == nullptr);   // the swap freed its bag row
 
@@ -309,7 +378,7 @@ void DisableKeepsAnUnrestorableHold()
     Player* bot = MakeBot(501, "Fighting");
     JoinGroup(bot);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
 
     bot->SetInCombat(true);
     Enable(0);
@@ -328,7 +397,7 @@ void DisableKeepsAnUnrestorableHold()
     Player* dead = MakeBot(502, "Dead");
     JoinGroup(dead);
     Item* deadResist = ResistNeck(dead, 23);
-    CHECK(R::Apply(dead, 2));
+    CHECK(R::Apply(dead, 2, kFireBossEntry));
 
     dead->SetAlive(false);
     Enable(0);
@@ -356,7 +425,7 @@ void TheTickLeavesAFreshSetAlone()
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
 
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(R::Holding(bot));
     CHECK(CharacterDatabase.rows.size() == 1);
     CHECK(!CharacterDatabase.rows[0].releasing);   // the durable record says HELD
@@ -399,7 +468,7 @@ void ABankPieceKeepsTheHold()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
 
     // The bot's own neck goes to the bank: a position outside the bags (the backpack and the four worn bags).
     bot->Remove(own);
@@ -453,7 +522,7 @@ void DisabledStillRestoresAStoredHold()
 
     Item* own = NewItem(5000, NeckTemplate());
     Item* resist = NewItem(kFireNeckEntry, NeckTemplate());
-    CharacterDatabase.rows.push_back(HoldRow{ 901, 1, 2, own->GetGUID().GetCounter(), resist->GetGUID().GetCounter(), true });
+    CharacterDatabase.rows.push_back(HoldRow{ 901, 1, 2, 0, own->GetGUID().GetCounter(), resist->GetGUID().GetCounter(), true });
 
     R::LoadAtStartup();
     CHECK(CharacterDatabase.holdReads == 1);     // the one startup read
@@ -486,7 +555,7 @@ void ALogoutHandsTheHoldToTheNextLogin()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
 
     // The logout pass cannot put the piece back (its own neck is in the bank), so the hold is handed to the next login.
     bot->Remove(own);
@@ -523,7 +592,7 @@ void LeavingTheGroupPutsTheSetBack()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(CharacterDatabase.rows.size() == 1);
 
     bot->SetGroup(nullptr);
@@ -550,13 +619,13 @@ void ABotOnlyGroupPutsTheSetBack()
     Item* resist = ResistNeck(bot, 23);
 
     // Nothing to arm for: Apply already refuses a group without a real player.
-    CHECK(!R::Apply(bot, 2));
+    CHECK(!R::Apply(bot, 2, kFireBossEntry));
     CHECK(!R::Holding(bot));
 
     // And a set that was on when the real player left goes back on the next tick.
     bot->SetGroup(&g_group);
     JoinGroup(bot);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(R::Holding(bot));
     bot->SetGroup(&botsOnly);
     Tick(10);
@@ -577,7 +646,7 @@ void LeavingTheRaidMapPutsTheSetBack()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(CharacterDatabase.rows.size() == 1);
 
     bot->SetMap(&openWorld);
@@ -588,34 +657,219 @@ void LeavingTheRaidMapPutsTheSetBack()
     CHECK(CharacterDatabase.rows.empty());
 }
 
-// The release's boss facts: a listed boss alive anywhere on the raid map, and whether one is alive inside a range. A
-// corpse is no reason to keep a set; an entry the table does not list is not a boss; the answer is cached for a second,
-// which is what keeps the brain's per-tick question off the map walk.
-void TheBossFactsComeFromTheMap()
+// The release's boss facts follow the held school: a boss of another school is not this set's boss, an ordinary creature
+// is not a boss, and a corpse is not alive. The walk behind them is cached for a second, which is what keeps the brain's
+// per-tick question off the map.
+void TheBossFactsFollowTheHeldSchool()
 {
     Reset();
     Enable(1);
     SeedSpellMirror();
     Player* bot = MakeBot(1401, "Facts");
     JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    ResistNeck(bot, 23);
     bot->SetPosition(0.0f, 0.0f, 0.0f);
 
-    CHECK(!R::ListedBossAlive(bot));            // an empty map has no listed boss
-    CHECK(!R::ListedBossWithin(bot, 80));
+    R::HeldBossFacts held = R::HeldBossFactsFor(bot, 60, 80);
+    CHECK(!held.alive);                         // nothing is held: no facts
 
-    Creature* onyxia = NewCreature(true, 50.0f, 0.0f);
-    NewCreature(false, 5.0f, 0.0f);             // an ordinary creature is not a boss
-    Tick(1);                                    // the walk is cached for a second
-    CHECK(R::ListedBossAlive(bot));
-    CHECK(R::ListedBossWithin(bot, 80));
-    CHECK(R::ListedBossWithin(bot, 50));
-    CHECK(!R::ListedBossWithin(bot, 40));
+    Creature* onyxia = NewCreature(kFireBossEntry, 50.0f, 0.0f);
+    NewCreature(5099u, 5.0f, 0.0f);             // an ordinary creature is not a boss
+    NewCreature(kShadowBossEntry, 55.0f, 0.0f);
+    Tick(1);
 
-    // The kill: the corpse stays in the world, but no listed boss is alive any more.
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    held = R::HeldBossFactsFor(bot, 60, 80);
+    CHECK(held.alive);
+    CHECK(held.withinReleaseRange);
+    CHECK(!held.otherSchoolNearest);            // the fire boss (50 yd) is nearer than the shadow one (55 yd)
+
+    // The kill: the corpse stays in the world, so the fire boss stops being alive; the shadow boss is another school.
     onyxia->SetAlive(false);
     Tick(1);
-    CHECK(!R::ListedBossAlive(bot));
-    CHECK(!R::ListedBossWithin(bot, 80));
+    held = R::HeldBossFactsFor(bot, 60, 80);
+    CHECK(!held.alive);
+    CHECK(!held.withinReleaseRange);
+    CHECK(held.otherSchoolNearest);
+
+    // A second fire boss elsewhere on the map is the same school: alive, but not within the release range.
+    NewCreature(kOtherFireBossEntry, 300.0f, 0.0f);
+    Tick(1);
+    held = R::HeldBossFactsFor(bot, 60, 80);
+    CHECK(held.alive);
+    CHECK(!held.withinReleaseRange);
+    CHECK(held.otherSchoolNearest);             // the shadow boss (55 yd) is the nearest alive one now
+}
+
+// The arming scan and the release's "wrong school" reason name the same boss: the nearest listed one inside the range,
+// not the first one the walk lists.
+void TheNearestListedBossWins()
+{
+    Reset();
+    Enable(1);
+    SeedSpellMirror();
+    Player* bot = MakeBot(1901, "Nearest");
+    JoinGroup(bot);
+    bot->SetPosition(0.0f, 0.0f, 0.0f);
+
+    NewCreature(kFireBossEntry, 50.0f, 0.0f);      // fire at 50 yd, listed first
+    NewCreature(kShadowBossEntry, 20.0f, 0.0f);    // shadow at 20 yd
+    Tick(1);
+    R::BossInRange const near = R::NearestListedBossWithin(bot, 60);
+    CHECK(near.school == 5);
+    CHECK(near.entry == kShadowBossEntry);
+
+    bot->SetPosition(200.0f, 0.0f, 0.0f);
+    Tick(1);
+    CHECK(R::NearestListedBossWithin(bot, 60).school == 0);
+}
+
+// L4: a swap never starts mid-cast; the arming row asks again on a later tick.
+void ACastDefersTheSwap()
+{
+    Reset();
+    Enable(1);
+    SeedSpellMirror();
+    Player* bot = MakeBot(1801, "Casting");
+    JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    Item* resist = ResistNeck(bot, 23);
+    NewCreature(kFireBossEntry, 40.0f, 0.0f);
+
+    bot->SetCasting(true);
+    CHECK(!R::Apply(bot, 2, kFireBossEntry));
+    CHECK(!R::Holding(bot));
+    CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
+
+    bot->SetCasting(false);
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(R::Holding(bot));
+}
+
+// M1 end to end, as the brain runs it: the raid kills Magmadar (fire) and walks on to Gehennas (shadow). The fire set
+// comes off at the shadow boss and the shadow set goes on, with no flapping while the raid walks between them.
+void TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss()
+{
+    Reset();
+    Enable(1);
+    SeedSpellMirror();
+    Player* bot = MakeBot(1601, "Schools");
+    JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    ResistNeck(bot, 23);
+    ShadowNeck(bot, 24);
+
+    Creature* magmadar = NewCreature(kOtherFireBossEntry, 0.0f, 0.0f);     // the fire boss the bot dies on
+    NewCreature(kFireBossEntry, 400.0f, 0.0f);                             // a fire boss alive in another wing
+    Creature* gehennas = NewCreature(kShadowBossEntry, 100.0f, 0.0f);      // the shadow boss the raid walks to
+
+    ai::ReleaseState state;
+    int arms = 0;
+    int releases = 0;
+    bot->SetPosition(20.0f, 0.0f, 0.0f);
+    Tick(1);
+    CHECK(BrainStep(bot, state, arms, releases) == 1);
+    CHECK(R::HeldSchool(bot) == 2);                // fire
+    CHECK(arms == 1);
+
+    // The pull goes wrong: the bot dies with the set on and the boss dies too. The ghost waits at the entrance.
+    bot->SetAlive(false);
+    Tick(1);
+    bot->SetAlive(true);
+    bot->SetPosition(-300.0f, 0.0f, 0.0f);
+    Tick(1);
+    for (int step = 0; step < 10; ++step)
+    {
+        Tick(1);
+        CHECK(BrainStep(bot, state, arms, releases) == 0);   // the fire boss elsewhere on the map keeps the set
+    }
+    CHECK(R::Holding(bot));
+    CHECK(releases == 0);
+
+    // The run to Gehennas: the fire boss is far, the shadow boss is at the arming distance. The fire set comes off and
+    // the next tick arms shadow: one release, one arm.
+    bot->SetPosition(85.0f, 0.0f, 0.0f);
+    Tick(1);
+    CHECK(BrainStep(bot, state, arms, releases) == 2);
+    CHECK(!R::Holding(bot));
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);    // the bot's own neck is back
+    Tick(1);
+    CHECK(BrainStep(bot, state, arms, releases) == 1);
+    CHECK(R::HeldSchool(bot) == 5);                // shadow
+    CHECK(arms == 2);
+    CHECK(releases == 1);
+
+    // Pacing between the two bosses does not flap: the wider release range keeps the shadow set while Gehennas is near.
+    for (float x = 90.0f; x >= 25.0f; x -= 5.0f)
+    {
+        bot->SetPosition(x, 0.0f, 0.0f);
+        Tick(1);
+        BrainStep(bot, state, arms, releases);
+    }
+    for (float x = 25.0f; x <= 90.0f; x += 5.0f)
+    {
+        bot->SetPosition(x, 0.0f, 0.0f);
+        Tick(1);
+        BrainStep(bot, state, arms, releases);
+    }
+    CHECK(arms == 2);
+    CHECK(releases == 1);
+    CHECK(R::HeldSchool(bot) == 5);
+
+    // Both fire bosses die and Gehennas too: with every listed boss of the map gone the set comes off after the delay.
+    magmadar->SetAlive(false);
+    gehennas->SetAlive(false);
+    Tick(1);
+    BrainStep(bot, state, arms, releases);   // the clock starts on the first tick that sees them gone
+    Tick(15);
+    CHECK(BrainStep(bot, state, arms, releases) == 2);
+    CHECK(!R::Holding(bot));
+}
+
+// M2: the core drops an empty grid while the whole raid waits outside, so the armed boss is not loaded. Unknown is
+// alive: the set stays. A recorded respawn (the boss died in this instance) is the answer that lets it come off.
+void AnUnloadedBossKeepsTheSet()
+{
+    Reset();
+    Enable(1);
+    SeedSpellMirror();
+    Player* bot = MakeBot(1701, "Unloaded");
+    JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    ResistNeck(bot, 23);
+
+    Creature* onyxia = NewCreature(kFireBossEntry, 300.0f, 0.0f);
+    ai::ReleaseState state;
+    int arms = 0;
+    int releases = 0;
+    Tick(1);
+    CHECK(R::Apply(bot, 2, kFireBossEntry));       // the boss is loaded, so the hold learns its spawn
+    CHECK(R::Holding(bot));
+
+    // Five minutes of no player near Onyxia: the core drops the grid.
+    UnloadCreature(onyxia);
+    Tick(1);
+    for (int step = 0; step < 40; ++step)          // ten minutes at the entrance
+    {
+        Tick(15);
+        CHECK(BrainStep(bot, state, arms, releases) == 0);
+    }
+    CHECK(R::Holding(bot));
+    CHECK(releases == 0);
+
+    // The spawn now has a respawn time: the boss died in this instance, so the delay decides.
+    g_raid.SetCreatureRespawnTime(onyxia->GetSpawnId(), 86400);
+    Tick(1);
+    CHECK(BrainStep(bot, state, arms, releases) == 0);   // the clock starts on the first tick that sees it dead
+    Tick(15);
+    CHECK(BrainStep(bot, state, arms, releases) == 2);
+    CHECK(!R::Holding(bot));
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
 }
 
 // A death with the set on is remembered and keeps the hold: the tick never asks for the pieces while the bot is dead or
@@ -629,7 +883,7 @@ void ADeathWithTheSetOnIsRemembered()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2));
+    CHECK(R::Apply(bot, 2, kFireBossEntry));
     CHECK(!R::Wiped(bot));
 
     bot->SetAlive(false);
@@ -654,8 +908,9 @@ void ADeathWithTheSetOnIsRemembered()
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
 }
 
-// Ticket 314: a server whose hold table is still the five-column shape (the state migration has not run) ignores its
-// stored holds; with the feature off that must not happen silently, and the line is written once, whatever the reloads.
+// A server whose hold table is an older shape (the five-column round-1 table, or the six of the state migration that is
+// still missing `boss_entry`) ignores its stored holds; with the feature off that must not happen silently, and the line
+// names both migrations, once, whatever the reloads.
 void AnOldTableShapeIsLoggedOnce()
 {
     Reset();
@@ -666,14 +921,22 @@ void AnOldTableShapeIsLoggedOnce()
     CHECK(CharacterDatabase.probes == 1);        // one question, as before
     CHECK(CharacterDatabase.holdReads == 0);     // and no read: a statement naming the missing column would abort the world
     CHECK(CountLogs("2026_11_25_00_tb_resist_hold_state.sql") == 1);
+    CHECK(CountLogs("2026_11_25_10_tb_resist_hold_boss.sql") == 1);
 
     R::LoadAtStartup();
-    Enable(0);                                   // a reload probes again (the migration may have been applied since)...
+    Enable(0);                                   // a reload probes again (the migrations may have been applied since)...
     R::LoadAtStartup();
     CHECK(CountLogs("2026_11_25_00_tb_resist_hold_state.sql") == 1);   // ...and still says it once
 
-    // The migration is applied: the store answers again and nothing more is logged.
+    // The state migration only: the table still lacks the boss entry, and the same line says so once.
     CharacterDatabase.availableColumns = 6;
+    Enable(0);
+    R::LoadAtStartup();
+    CHECK(CharacterDatabase.holdReads == 0);
+    CHECK(CountLogs("2026_11_25_10_tb_resist_hold_boss.sql") == 1);
+
+    // Both migrations applied: the store answers again and nothing more is logged.
+    CharacterDatabase.availableColumns = 7;
     Enable(0);
     R::LoadAtStartup();
     CHECK(CountLogs("2026_11_25_00_tb_resist_hold_state.sql") == 1);
@@ -700,7 +963,11 @@ int main()
     LeavingTheGroupPutsTheSetBack();
     ABotOnlyGroupPutsTheSetBack();
     LeavingTheRaidMapPutsTheSetBack();
-    TheBossFactsComeFromTheMap();
+    TheBossFactsFollowTheHeldSchool();
+    TheNearestListedBossWins();
+    ACastDefersTheSwap();
+    TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss();
+    AnUnloadedBossKeepsTheSet();
     ADeathWithTheSetOnIsRemembered();
     AnOldTableShapeIsLoggedOnce();
 

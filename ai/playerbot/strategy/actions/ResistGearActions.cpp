@@ -12,10 +12,10 @@ bool ResistGearOnAction::isUseful()
 
 bool ResistGearOnAction::Execute(Event&)
 {
-    int const school = ListedBossSchoolInRange(ai, float(ResistGearRangeCompat()));
-    if (!school)
+    ai::ListedBoss const boss = ResistGearListedBossWithinCompat(bot, ResistGearRangeCompat());
+    if (!boss.Found())
         return false;
-    return ResistGearApplyCompat(bot, school);
+    return ResistGearApplyCompat(bot, boss.school, boss.entry);
 }
 
 bool ResistGearOffAction::isUseful()
