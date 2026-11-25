@@ -255,6 +255,14 @@ void AStoredHoldIsRecoveredOnLogin()
     assert(!ai::RecoverOnLogin(false, false));
     assert(!ai::RecoverOnLogin(true, true));
 }
+
+// A fresh set is HELD: the world tick must not touch it, however long the bot keeps it on. Only a restore that was
+// asked for (and did not finish) is RELEASING, and only that state is retried.
+void OnlyARequestedReleaseIsRetried()
+{
+    assert(!ai::ShouldRetryHold(ai::HoldState::Held));
+    assert(ai::ShouldRetryHold(ai::HoldState::Releasing));
+}
 } // namespace
 
 int main()
@@ -272,6 +280,7 @@ int main()
     DisableWaitsForABotThatCanMove();
     DisableReleasesTheHold();
     AStoredHoldIsRecoveredOnLogin();
-    std::cout << "PASS: test_resist_gear_policy (13 cases)" << std::endl;
+    OnlyARequestedReleaseIsRetried();
+    std::cout << "PASS: test_resist_gear_policy (14 cases)" << std::endl;
     return 0;
 }

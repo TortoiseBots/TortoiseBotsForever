@@ -11,8 +11,8 @@
 //
 // Tests: forever/tools/test_resist_gear_policy.cpp (RestoreLeavesADeadBotsHold, PartialRestoreKeepsTheRest,
 // RetryNeverStopsWhileTheBotCanMove, BackoffWaitsUntilTheBagFrees, DisableWaitsForABotThatCanMove,
-// DisableReleasesTheHold, AStoredHoldIsRecoveredOnLogin); the whole hold against a fake core,
-// forever/tools/resist_gear_host_check.cpp.
+// DisableReleasesTheHold, AStoredHoldIsRecoveredOnLogin, OnlyARequestedReleaseIsRetried); the whole hold against a
+// fake core, forever/tools/resist_gear_host_check.cpp.
 #pragma once
 
 #include <cstddef>
@@ -20,6 +20,21 @@
 
 namespace ai
 {
+// Where a hold stands. HELD is a set this module just put on and nobody asked to take off: the world tick leaves it
+// alone, so a bot that arms before the pull keeps the set through the pull. RELEASING is a restore that was asked for
+// (a release, a disable, a logout, a recovery after a restart) and has not put every piece back yet: only this state
+// is retried, and Apply never creates it.
+enum class HoldState
+{
+    Held,
+    Releasing
+};
+
+inline bool ShouldRetryHold(HoldState state)
+{
+    return state == HoldState::Releasing;
+}
+
 // One restore pass tries every held piece once; a piece that cannot move stays in the hold. The first
 // kMaxRestoreAttempts passes are the fast ones (kRetrySeconds apart); after that the hold waits kBackoffRetrySeconds
 // between passes and keeps waiting while its bot lives and is out of combat. There is no limit on the total: a hold

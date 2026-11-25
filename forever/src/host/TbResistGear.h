@@ -30,15 +30,18 @@ uint32 Range();            // yd: how near a listed boss the swap is armed (SPEC
 uint32 ReleaseSeconds();   // s: how long after the last listed boss left the range the set comes off (round 2)
 
 // The characters store (tortoise_bots_resist_hold, read and written through the schema guard): what a bot is holding
-// survives a crash or a restart. LoadAtStartup reads every row once at OnWorldInitialized (creating the table when
-// missing) and restores a bot already in the world; a login restores its own rows through RecoverLogin. Both are
+// survives a crash or a restart. Each row carries the hold's state, so a restart knows whether the set is still meant to
+// be on (HELD) or a restore was in flight (RELEASING). LoadAtStartup asks once whether the table exists; with the
+// feature off that is all it does (no CREATE, no read, no warning) unless the table is there, in which case its rows are
+// read once into a snapshot. A login takes its hold from that snapshot (never a query) and restores it. Both are
 // harmless when the store is absent: the hold is then memory-only and one warning says so.
 void LoadAtStartup();
 void RecoverLogin(Player* bot);
 
-// The world tick (OnBeforeMapsUpdate): recovers a stored hold once its bot is online, and retries an unfinished restore
-// while the bot lives out of combat: ai::kRetrySeconds between the first passes, then ai::kBackoffRetrySeconds apart,
-// for as long as the hold has pieces (a full bag or a dead boss phase delays the set, never abandons it).
+// The world tick (OnBeforeMapsUpdate): recovers a stored hold once its bot is online, and retries a RELEASING hold
+// (a restore that was asked for and did not finish) while the bot lives out of combat: ai::kRetrySeconds between the
+// first passes, then ai::kBackoffRetrySeconds apart, for as long as the hold has pieces (a full bag delays the set,
+// never abandons it). A hold that is merely HELD (the set is on for the pull) is never touched here.
 void Update(uint32 diff);
 
 // Builds entry -> school from the generated table and checks every row: the evidence spell's school (the spell mirror
@@ -53,18 +56,19 @@ int SchoolFor(uint32 entry);
 // The school's word as the data file writes it ("fire", "shadow", ...); "" for 0.
 char const* SchoolWord(int school);
 
-// Puts the school's resistance pieces on (one per allowed slot, see ai::PlanSwaps). Refuses (false) when the feature is
-// off, the bot is not a grouped host bot on a raid map, is dead or in combat, is already holding, or the school is
-// unknown, and also when the recovery record cannot be written first (the store is missing or the write did not land):
-// nothing is swapped then, so no piece is ever on without a row that puts it back. Returns true when at least one piece
-// went on.
+// Puts the school's resistance pieces on (one per allowed slot, see ai::PlanSwaps) and records the hold as HELD: the
+// world tick has nothing to retry until a release asks. Refuses (false) when the feature is off, the bot is not a
+// grouped host bot on a raid map, is dead or in combat, is already holding, or the school is unknown, and also when the
+// recovery record cannot be written first (the store is missing or the write did not land): nothing is swapped then, so
+// no piece is ever on without a row that puts it back. Returns true when at least one piece went on.
 bool Apply(Player* bot, int school);
 
 // Puts back every piece that can move now and keeps the rest in the hold (a dead bot keeps all of it; a piece whose
-// own counterpart is gone, whose slot no longer holds the resist piece, or that the core refuses is skipped or dropped
-// from the hold and logged; the world tick retries the kept pieces). `why` says who asked ("logout", the release
-// action, "login", "retry", "disable") and goes in the log line. A logout ends the in-memory hold after the try: the
-// remaining pieces stay in the characters store, so the next login restores them.
+// own counterpart is gone, is not in the bags (the bank is not a swap source), whose slot no longer holds the resist
+// piece, or that the core refuses is skipped or dropped from the hold and logged). Asking for a restore makes the hold
+// RELEASING, so the world tick retries the pieces left behind. `why` says who asked ("logout", the release action,
+// "login", "retry", "disable") and goes in the log line. A logout ends the in-memory hold after the try: the remaining
+// pieces stay in the characters store (and in the startup snapshot), so the next login restores them.
 bool Restore(Player* bot, char const* why);
 
 // Whether the bot is wearing a resist set this module put on it. The auto-equip gate reads this: an upgrade pass must
@@ -74,5 +78,11 @@ bool Holding(Player* bot);
 // The read-out halves: the school of the held set (0 when not holding) and how many pieces it put on.
 int HeldSchool(Player* bot);
 uint32 HeldCount(Player* bot);
+
+#if defined(TB_RESIST_GEAR_TEST)
+// The host check's between-scenario reset (forever/tools/resist_gear_host_check.cpp): forget every hold, the startup
+// snapshot and what was learned about the store. Never called by the module.
+void ResetForTest();
+#endif
 }
 }
