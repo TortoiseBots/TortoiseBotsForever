@@ -37,6 +37,7 @@
 #include "generic/AttackEnemyPlayersStrategy.h"
 #include "generic/WorldPvpStrategy.h"
 #include "generic/MarkRtiStrategy.h"
+#include "generic/ResistGearStrategy.h"
 #include "generic/MeleeCombatStrategy.h"
 #include "generic/PullStrategy.h"
 #include "generic/RangedCombatStrategy.h"
@@ -148,6 +149,7 @@ namespace ai
             creators["warsong"] = [](PlayerbotAI* ai) { return new WarsongStrategy(ai); };
             creators["alterac"] = [](PlayerbotAI* ai) { return new AlteracStrategy(ai); };
             creators["arathi"] = [](PlayerbotAI* ai) { return new ArathiStrategy(ai); };
+            creators["resist gear"] = [](PlayerbotAI* ai) { return new ResistGearStrategy(ai); };
             creators["mount"] = [](PlayerbotAI* ai) { return new MountStrategy(ai); };
             creators["attack tagged"] = [](PlayerbotAI* ai) { return new AttackTaggedStrategy(ai); };
             creators["debug"] = [](PlayerbotAI* ai) { return new DebugStrategy(ai); };

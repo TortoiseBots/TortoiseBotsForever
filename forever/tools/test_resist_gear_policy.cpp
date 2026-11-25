@@ -1,12 +1,14 @@
-// The resistance-gear swap rules (issue #20 round 1): ai/playerbot/policy/raid/ResistGearPolicy.h and
+// The resistance-gear swap rules (issue #20): ai/playerbot/policy/raid/ResistGearPolicy.h (which pieces swap),
 // ResistHoldPolicy.h (putting the set back: a dead bot keeps its hold, a partial pass keeps only the pieces it could
-// not move, the retry slows down but never gives up, switching the key off releases).
+// not move, the retry slows down but never gives up, switching the key off releases) and ResistArmPolicy.h (round 2, the
+// brain: when the set goes on and when the release is due).
 // Build: g++ -std=c++20 -I. forever/tools/test_resist_gear_policy.cpp -o /tmp/t && /tmp/t
 // (`policy-tests.sh` on the build VM compiles every forever/tools/test_*.cpp the same way.)
 // Every case fails against a plausible wrong rule: the slot list, the 5-point gain, the pin, the ring pairing, an
-// erased hold on a dead bot, a retry that stops after its fast budget.
+// erased hold on a dead bot, a retry that stops after its fast budget, an arm in combat, a release with the boss still up.
 #include "ai/playerbot/policy/raid/ResistGearPolicy.h"
 #include "ai/playerbot/policy/raid/ResistHoldPolicy.h"
+#include "ai/playerbot/policy/raid/ResistArmPolicy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -263,6 +265,35 @@ void OnlyARequestedReleaseIsRetried()
     assert(!ai::ShouldRetryHold(ai::HoldState::Held));
     assert(ai::ShouldRetryHold(ai::HoldState::Releasing));
 }
+
+// Round 2, the brain's arming rule: the set goes on for a bot the host would accept (feature on, alive, out of combat,
+// a raid map, a group with a real player, no hold yet) only while a listed boss is alive inside the arming range.
+void ArmNeedsAListedBossInRangeAndNoHold()
+{
+    assert(ai::MayArm(true, true, false, false, true, true));
+    assert(!ai::MayArm(false, true, false, false, true, true));   // feature off
+    assert(!ai::MayArm(true, false, false, false, true, true));   // dead
+    assert(!ai::MayArm(true, true, true, false, true, true));     // in combat
+    assert(!ai::MayArm(true, true, false, true, true, true));     // already holding a set
+    assert(!ai::MayArm(true, true, false, false, false, true));   // no raid map, or no real player in the group
+    assert(!ai::MayArm(true, true, false, false, true, false));   // no listed boss inside the range
+}
+
+// Round 2, the brain's release rule: out of combat and alive, the set comes off when the bot stands on another map, or
+// when no listed boss has been alive in range for the release delay. A boss still in range keeps it (a wipe keeps it),
+// and a 0-second delay releases as soon as the boss is gone.
+void ReleaseWaitsForTheDelayAndTheBoss()
+{
+    assert(!ai::ReleaseDue(false, true, false, false, 100, 15));   // nothing held
+    assert(!ai::ReleaseDue(true, false, false, false, 100, 15));   // dead: the hold waits for a living pass
+    assert(!ai::ReleaseDue(true, true, true, false, 100, 15));     // in combat: never
+    assert(!ai::ReleaseDue(true, true, false, false, 0, 15));      // a listed boss is in range right now
+    assert(!ai::ReleaseDue(true, true, false, false, 14, 15));     // inside the delay
+    assert(ai::ReleaseDue(true, true, false, false, 15, 15));      // the delay is over
+    assert(ai::ReleaseDue(true, true, false, false, 300, 15));
+    assert(ai::ReleaseDue(true, true, false, true, 0, 15));        // left the map: no delay to serve
+    assert(ai::ReleaseDue(true, true, false, false, 0, 0));        // a 0-second delay: the boss is gone, off it goes
+}
 } // namespace
 
 int main()
@@ -281,6 +312,8 @@ int main()
     DisableReleasesTheHold();
     AStoredHoldIsRecoveredOnLogin();
     OnlyARequestedReleaseIsRetried();
-    std::cout << "PASS: test_resist_gear_policy (14 cases)" << std::endl;
+    ArmNeedsAListedBossInRangeAndNoHold();
+    ReleaseWaitsForTheDelayAndTheBoss();
+    std::cout << "PASS: test_resist_gear_policy (16 cases)" << std::endl;
     return 0;
 }

@@ -4,7 +4,8 @@
 // found: a recovery record that cannot be written before the swap, a fresh set the world tick must leave on (and a
 // wipe that keeps it), a full bag that outlasts the fast retries, switching the feature off while the bot cannot put its
 // pieces back, an own piece parked in the bank, a store with the feature off, and a logout that hands its hold to the
-// next login.
+// next login. Round 2 (#314): the tick puts the set back when the bot left the group, sits in a bot-only group or left
+// the raid map, and a hold table of the old shape says so once.
 //
 //   g++ -std=c++17 -O1 -Wall -Wextra -DTB_RESIST_GEAR_TEST -I forever/tools/resist_gear_host_fakes -I forever/src -I .
 //       forever/tools/resist_gear_host_check.cpp forever/src/host/TbResistGear.cpp -o /tmp/resist_gear_host_check
@@ -168,6 +169,7 @@ void BaselineSwapAndRestore()
 
     CHECK(R::Apply(bot, 2));
     CHECK(R::Holding(bot));
+    CHECK(!R::Releasing(bot));          // a fresh set is HELD: nothing asked for a restore
     CHECK(R::HeldCount(bot) == 1);
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == resist);
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 23) == own);
@@ -175,6 +177,7 @@ void BaselineSwapAndRestore()
 
     CHECK(R::Restore(bot, "release"));
     CHECK(!R::Holding(bot));
+    CHECK(!R::Releasing(bot));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
     CHECK(CharacterDatabase.rows.empty());
 }
@@ -250,6 +253,7 @@ void BagSpaceFreesAfterTheRetriesRanOut()
     Item* loot = Junk(bot, 23);
     CHECK(!R::Restore(bot, "release"));
     CHECK(R::Holding(bot));
+    CHECK(R::Releasing(bot));            // the restore was asked for: the world tick owns the passes now
 
     // Far past the fast retries (5 s each): the hold is still ours and the piece is still worn.
     Tick(200);
@@ -265,6 +269,7 @@ void BagSpaceFreesAfterTheRetriesRanOut()
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == nullptr);
     CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
     CHECK(!R::Holding(bot));
+    CHECK(!R::Releasing(bot));
     CHECK(CharacterDatabase.rows.empty());
 }
 
@@ -479,6 +484,108 @@ void ALogoutHandsTheHoldToTheNextLogin()
     CHECK(CharacterDatabase.rows.empty());
 }
 
+// Ticket 314: the conditions a set was armed under are not permanent. A bot that left the group (or sits in a group of
+// bots only) must not keep a resist piece it will never be asked to wear again: the world tick asks the same questions
+// the swap asked and puts the bot's own pieces back, with the store cleared.
+void LeavingTheGroupPutsTheSetBack()
+{
+    Reset();
+    Enable(1);
+    Player* bot = MakeBot(1101, "LeftGroup");
+    JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    Item* resist = ResistNeck(bot, 23);
+    CHECK(R::Apply(bot, 2));
+    CHECK(CharacterDatabase.rows.size() == 1);
+
+    bot->SetGroup(nullptr);
+    Tick(10);
+    CHECK(!R::Holding(bot));
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
+    CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
+    CHECK(CharacterDatabase.rows.empty());
+    CHECK(CountLogs("no longer in a raid group") == 1);
+}
+
+// A group of bots only is not a raid a real player leads: the set comes back the same way.
+void ABotOnlyGroupPutsTheSetBack()
+{
+    Reset();
+    Enable(1);
+    Group botsOnly;
+    Player* bot = MakeBot(1201, "BotsOnly");
+    bot->SetGroup(&botsOnly);
+    botsOnly.AddMember(bot->GetGUID());
+    botsOnly.AddMember(MakeBot(1202, "Other")->GetGUID());
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    Item* resist = ResistNeck(bot, 23);
+
+    // Nothing to arm for: Apply already refuses a group without a real player.
+    CHECK(!R::Apply(bot, 2));
+    CHECK(!R::Holding(bot));
+
+    // And a set that was on when the real player left goes back on the next tick.
+    bot->SetGroup(&g_group);
+    JoinGroup(bot);
+    CHECK(R::Apply(bot, 2));
+    CHECK(R::Holding(bot));
+    bot->SetGroup(&botsOnly);
+    Tick(10);
+    CHECK(!R::Holding(bot));
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
+    CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
+    CHECK(CharacterDatabase.rows.empty());
+}
+
+// The bot left the raid map (the instance, or a teleport out of it): the set comes back.
+void LeavingTheRaidMapPutsTheSetBack()
+{
+    Reset();
+    Enable(1);
+    static Map openWorld(false);
+    Player* bot = MakeBot(1301, "LeftMap");
+    JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    Item* resist = ResistNeck(bot, 23);
+    CHECK(R::Apply(bot, 2));
+    CHECK(CharacterDatabase.rows.size() == 1);
+
+    bot->SetMap(&openWorld);
+    Tick(10);
+    CHECK(!R::Holding(bot));
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
+    CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
+    CHECK(CharacterDatabase.rows.empty());
+}
+
+// Ticket 314: a server whose hold table is still the five-column shape (the state migration has not run) ignores its
+// stored holds; with the feature off that must not happen silently, and the line is written once, whatever the reloads.
+void AnOldTableShapeIsLoggedOnce()
+{
+    Reset();
+    Enable(0);
+    CharacterDatabase.availableColumns = 5;
+
+    R::LoadAtStartup();
+    CHECK(CharacterDatabase.probes == 1);        // one question, as before
+    CHECK(CharacterDatabase.holdReads == 0);     // and no read: a statement naming the missing column would abort the world
+    CHECK(CountLogs("2026_11_25_00_tb_resist_hold_state.sql") == 1);
+
+    R::LoadAtStartup();
+    Enable(0);                                   // a reload probes again (the migration may have been applied since)...
+    R::LoadAtStartup();
+    CHECK(CountLogs("2026_11_25_00_tb_resist_hold_state.sql") == 1);   // ...and still says it once
+
+    // The migration is applied: the store answers again and nothing more is logged.
+    CharacterDatabase.availableColumns = 6;
+    Enable(0);
+    R::LoadAtStartup();
+    CHECK(CountLogs("2026_11_25_00_tb_resist_hold_state.sql") == 1);
+}
+
 } // namespace
 
 int main()
@@ -497,6 +604,10 @@ int main()
     DisabledWithoutAStoreDoesNothing();
     DisabledStillRestoresAStoredHold();
     ALogoutHandsTheHoldToTheNextLogin();
+    LeavingTheGroupPutsTheSetBack();
+    ABotOnlyGroupPutsTheSetBack();
+    LeavingTheRaidMapPutsTheSetBack();
+    AnOldTableShapeIsLoggedOnce();
 
     std::printf("resist_gear_host_check: %d checks, %d failed\n", g_checks, g_fail);
     std::printf("RESULT: %s\n", g_fail == 0 ? "PASS" : "FAIL");

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pins for the resistance-gear swap (issue #20 round 1, SPEC-TortoiseBotsForever-20.md).
+"""Wiring pins for the resistance-gear swap (issue #20, SPEC-TortoiseBotsForever-20.md).
 
 The rules themselves are pure and unit-tested (forever/tools/test_resist_gear_policy.cpp); this file pins the wiring
 that makes them reach the game:
@@ -12,11 +12,20 @@ that makes them reach the game:
     retrying (fast passes, then one a minute), an Enable=0 release keeps a hold it could not resolve, a login/module
     start recovers the characters-database store (the rules themselves are pure:
     ai/playerbot/policy/raid/ResistHoldPolicy.h, cases in test_resist_gear_policy.cpp);
+  * round 2 (#314): the world tick puts a set back once its bot is no longer a host bot on a raid map in a group with a
+    real player, and the five-column table of the first migration (the state migration not applied) is reported once
+    instead of being ignored in silence;
+  * round 2: the brain's strategy, its two triggers and its two actions exist, ask the pure arm/release rules
+    (ai/playerbot/policy/raid/ResistArmPolicy.h), are registered in the full context headers and in the generated slice
+    context (forever/tools/slice_gen_context.py), are on forever/SLICE-W4.txt, and SliceAiFactory gives the strategy to
+    a bot only while TortoiseBots.RaidResistGear.Enable is on;
   * the hold's own translation unit runs against a fake core (forever/tools/resist_gear_host_check.cpp): the world tick
     leaves a fresh set on (and a wipe keeps it), a release that cannot finish is retried, bag space that frees up after
     the fast retries still restores the set, an own piece parked in the bank keeps the hold, disabling while dead or in
     combat restores later, a store that refuses the record blocks the swap, the feature off asks one existence question
-    and nothing else, a stored hold still restores with the feature off, and a logout hands its hold to the next login;
+    and nothing else, a stored hold still restores with the feature off, a logout hands its hold to the next login, the
+    tick puts the set back when the bot left the group, sits in a bot-only group or left the raid map, and an old-shape
+    store says so once;
   * `.tb state` carries `resist=`/`rgear=` and `.tb gear ... show` carries `res=` (the shared read-out of #26);
   * the three config keys are in tortoisebots.conf.dist with issue #20's defaults, and the data table is current
     (forever/tools/gen_data_tables.py --check) with the entries the spec seeds.
@@ -30,7 +39,9 @@ Run:
                                                                          # login-queries, persist-not-required,
                                                                          # disable-drops-hold, retry-stops,
                                                                          # held-not-retried, off-creates,
-                                                                         # bank-piece-swapped
+                                                                         # bank-piece-swapped,
+                                                                         # tick-ignores-lost-conditions,
+                                                                         # old-shape-silent
 """
 import csv
 import os
@@ -63,6 +74,20 @@ HOST_CHECK = "forever/tools/resist_gear_host_check.cpp"
 HOST_FAKES = "forever/tools/resist_gear_host_fakes"
 CHAR_STORE = "forever/src/compat/TbCompat_CharStore.h"
 RESIST_DATA = "forever/src/host/data/TbResistData.gen.h"
+ARM_POLICY = "ai/playerbot/policy/raid/ResistArmPolicy.h"
+STRATEGY_H = "ai/playerbot/strategy/generic/ResistGearStrategy.h"
+STRATEGY_CPP = "ai/playerbot/strategy/generic/ResistGearStrategy.cpp"
+TRIGGERS_H = "ai/playerbot/strategy/triggers/ResistGearTriggers.h"
+TRIGGERS_CPP = "ai/playerbot/strategy/triggers/ResistGearTriggers.cpp"
+ACTIONS_H = "ai/playerbot/strategy/actions/ResistGearActions.h"
+ACTIONS_CPP = "ai/playerbot/strategy/actions/ResistGearActions.cpp"
+STRATEGY_CTX = "ai/playerbot/strategy/StrategyContext.h"
+ACTION_CTX = "ai/playerbot/strategy/actions/ActionContext.h"
+TRIGGER_CTX = "ai/playerbot/strategy/triggers/TriggerContext.h"
+SLICE_GEN = "forever/tools/slice_gen_context.py"
+SLICE_CTX = "forever/src/slice/SliceAiObjectContext.cpp"
+SLICE_LIST = "forever/SLICE-W4.txt"
+SLICE_FACTORY = "forever/src/slice/SliceAiFactory.cpp"
 TOOLS = pathlib.Path(__file__).resolve().parent
 
 
@@ -135,7 +160,7 @@ def check_hold_wiring(host_cpp_text, scripts_text):
         raise AssertionError("Update does not ask ShouldRetryHold: a held set would be taken off by the world tick")
     if "CharacterDatabase." in code:
         raise AssertionError("%s makes a direct characters-database call; use the guarded helpers of compat/TbCompat_CharStore.h" % HOST_CPP)
-    for helper in ("CharacterSchemaHasCompat(", "CharacterQueryGuardedCompat(", "CharacterExecuteGuardedCompat(",
+    for helper in ("CharacterSchemaColumnCountCompat(", "CharacterQueryGuardedCompat(", "CharacterExecuteGuardedCompat(",
                    "CharacterTransactGuardedCompat("):
         if helper not in code:
             raise AssertionError("%s does not use %s (the store must stay behind the schema guard)" % (HOST_CPP, helper))
@@ -206,6 +231,120 @@ def check_disable_keeps_an_unresolved_hold(host_cpp_text):
         raise AssertionError("ReleaseAll erases a hold it could not restore (a dead or fighting bot would keep the resist set for good)")
 
 
+def check_tick_releases_lost_conditions(host_cpp_text):
+    """Issue #314: the tick asks a HELD hold whether its bot still meets the conditions and asks for the set back."""
+    code = code_only(host_cpp_text)
+    update = function_body(code, "void Update(uint32 diff)")
+    if "Eligible(bot)" not in update:
+        raise AssertionError("Update does not ask Eligible: a bot that left the group or the raid map would keep its set")
+    if "MarkReleasing(" not in update:
+        raise AssertionError("Update does not make a held set whose reason is gone RELEASING (the retry would never take it)")
+    if "ai::HoldState::Held" not in update:
+        raise AssertionError("Update does not limit the lost-condition ask to HELD holds (a set being released would be re-marked)")
+    if "no longer in a raid group" not in update:
+        raise AssertionError("the lost-condition release is silent; the log says which bot and which set")
+    apply_body = function_body(code, "bool Apply(Player* bot, int school)")
+    if "if (!Eligible(bot))" not in apply_body:
+        raise AssertionError("Apply does not refuse a bot Eligible refuses (the brain's trigger asks the same question)")
+    eligible = function_body(code, "bool Eligible(Player* bot)")
+    for needle in ("IsRaid()", "IsBot(", "GroupHasRealPlayer("):
+        if needle not in eligible:
+            raise AssertionError("Eligible does not ask %s: the swap could arm without a raid map, a host bot or a real player" % needle)
+
+
+def check_old_table_shape_is_logged_once(host_cpp_text):
+    """Issue #314: the five-column table (the state migration not applied) is reported once, with the feature off too."""
+    code = code_only(host_cpp_text)
+    ensure = function_body(code, "bool EnsureStore(bool mayCreate)")
+    if "CharacterSchemaColumnCountCompat(" not in ensure:
+        raise AssertionError("EnsureStore counts the hold's columns; the yes/no answer cannot tell 'no table' from the old shape")
+    if "2026_11_25_00_tb_resist_hold_state.sql" not in ensure:
+        raise AssertionError("the old-shape line does not name the state migration")
+    guards = [line for line in ensure.splitlines() if "!storeShapeWarned" in line]
+    if not guards:
+        raise AssertionError("the old-shape line is not guarded: it must be written once per process")
+    if "mayCreate" in guards[0]:
+        raise AssertionError("the old-shape line sits behind the feature's state; it must be said with the key off too")
+
+
+def check_brain_wiring():
+    """Round 2: the strategy, its rows, their creators, the slice keys and the factory's kit."""
+    strategy = code_only(read(STRATEGY_H))
+    if 'return "resist gear"' not in strategy:
+        raise AssertionError("%s does not name the strategy \"resist gear\"" % STRATEGY_H)
+    if "STRATEGY_TYPE_NONCOMBAT" not in strategy:
+        raise AssertionError("%s is not a non-combat strategy" % STRATEGY_H)
+    if "int ListedBossSchoolInRange(PlayerbotAI* ai, float range);" not in strategy:
+        raise AssertionError("%s does not declare the shared boss-range scan" % STRATEGY_H)
+
+    rows = code_only(read(STRATEGY_CPP))
+    for trigger, action in (("resist gear release", "resist gear off"), ("resist gear due", "resist gear on")):
+        if not re.search(r'"%s",\s*NextAction::array\(0, new NextAction\("%s"' % (trigger, action), rows):
+            raise AssertionError("%s does not wire %s -> %s" % (STRATEGY_CPP, trigger, action))
+
+    triggers = code_only(read(TRIGGERS_CPP))
+    for needle in ("ai::MayArm(", "ai::ReleaseDue(", "ResistGearRangeCompat()", "ResistGearReleaseSecondsCompat()",
+                   "ResistGearHoldingCompat(", "ResistGearEligibleCompat(", "ResistGearReleasingCompat("):
+        if needle not in triggers:
+            raise AssertionError("%s does not ask %s (the rules must stay in the policy)" % (TRIGGERS_CPP, needle))
+
+    actions = code_only(read(ACTIONS_CPP))
+    if "ResistGearApplyCompat(bot, school)" not in actions:
+        raise AssertionError("%s does not call the host's Apply" % ACTIONS_CPP)
+    if 'ResistGearRestoreCompat(bot, "release")' not in actions:
+        raise AssertionError("%s does not call the host's Restore" % ACTIONS_CPP)
+    if "!ResistGearReleasingCompat(bot)" not in actions:
+        raise AssertionError("%s would ask for a release every tick while the world tick is retrying one" % ACTIONS_CPP)
+
+    # A boss is hostile, and "nearest npcs" drops every hostile unit: the scan must read "possible targets", or no set
+    # would ever arm (NearestNpcsValue::AcceptUnit: `!IsHostileTo(unit, bot)`).
+    scan = code_only(read(STRATEGY_CPP))
+    if '"possible targets"' not in scan:
+        raise AssertionError("%s does not scan \"possible targets\": a hostile boss is not in \"nearest npcs\"" % STRATEGY_CPP)
+    if '"nearest npcs"' in scan:
+        raise AssertionError("%s scans \"nearest npcs\", which drops every hostile unit (the boss included)" % STRATEGY_CPP)
+
+    # No chat to other players, and no gear choice of its own: the rows only ask the host.
+    for path in (STRATEGY_CPP, TRIGGERS_CPP, ACTIONS_CPP):
+        code = code_only(read(path))
+        for word in ("TellPlayer", "TellMaster", "Say(", "Whisper(", "DestroyItem", "SellItem", "StoreNewItem"):
+            if word in code:
+                raise AssertionError("%s must not %s: the rows only put the module's own swap in motion" % (path, word))
+
+    creators = {
+        STRATEGY_CTX: 'creators["resist gear"] = [](PlayerbotAI* ai) { return new ResistGearStrategy(ai); };',
+        ACTION_CTX: 'creators["resist gear on"] = [](PlayerbotAI* ai) { return new ResistGearOnAction(ai); };',
+        TRIGGER_CTX: 'creators["resist gear due"] = [](PlayerbotAI* ai) { return new ResistGearDueTrigger(ai); };',
+    }
+    for path, line in creators.items():
+        if line not in code_only(read(path)):
+            raise AssertionError("%s does not register %s" % (path, line))
+
+    gen = read(SLICE_GEN)
+    if "RESIST_KEYS = {" not in gen or "BG2_KEYS, RESIST_KEYS)" not in gen:
+        raise AssertionError("%s does not carry RESIST_KEYS into the slice key list" % SLICE_GEN)
+    ctx = code_only(read(SLICE_CTX))
+    for key, cls in (("resist gear", "ResistGearStrategy"), ("resist gear on", "ResistGearOnAction"),
+                     ("resist gear off", "ResistGearOffAction"), ("resist gear due", "ResistGearDueTrigger"),
+                     ("resist gear release", "ResistGearReleaseTrigger")):
+        if not re.search(r'creators\["%s"\] = .*new %s\(' % (key, cls), ctx):
+            raise AssertionError("%s is not generated with the %s creator (rerun slice_gen_context.py)" % (SLICE_CTX, key))
+
+    listed = [line.strip() for line in read(SLICE_LIST).splitlines()]
+    for path in (STRATEGY_CPP, TRIGGERS_CPP, ACTIONS_CPP):
+        if path not in listed:
+            raise AssertionError("%s is not on %s (the slice build would not compile it)" % (path, SLICE_LIST))
+
+    factory = code_only(read(SLICE_FACTORY))
+    if "AtScopeExit const resistGearKit([&] { ApplyResistGearNonCombatKit(player, nonCombatEngine); });" not in factory:
+        raise AssertionError("%s does not run the resist-gear kit from a scope guard beside battlegroundKit" % SLICE_FACTORY)
+    kit = re.search(r"void ApplyResistGearNonCombatKit\(Player\* player, Engine\* nonCombatEngine\)\s*\{(.*?)\n\}", factory, re.S)
+    if not kit:
+        raise AssertionError("%s has no ApplyResistGearNonCombatKit" % SLICE_FACTORY)
+    if "ResistGearEnabledCompat()" not in kit.group(1) or 'addStrategy("resist gear")' not in kit.group(1):
+        raise AssertionError("the kit must add \"resist gear\" only while the feature is on")
+
+
 class ResistGearWiring(unittest.TestCase):
     def test_auto_equip_gate_consults_the_hold(self):
         check_hold_gate(read(W6))
@@ -230,6 +369,15 @@ class ResistGearWiring(unittest.TestCase):
 
     def test_the_off_switch_is_inert(self):
         check_off_is_inert(read(HOST_CPP))
+
+    def test_tick_releases_a_set_whose_conditions_are_gone(self):
+        check_tick_releases_lost_conditions(read(HOST_CPP))
+
+    def test_old_table_shape_is_logged_once(self):
+        check_old_table_shape_is_logged_once(read(HOST_CPP))
+
+    def test_brain_rows_creators_and_slice_keys(self):
+        check_brain_wiring()
 
     def test_hold_store_migration_matches_the_host_create(self):
         sql = read(HOLD_SQL)
@@ -286,15 +434,15 @@ class ResistGearWiring(unittest.TestCase):
 
     def test_compat_trio(self):
         forever = read(RESIST_COMPAT)
-        self.assertIn("ResistGearHoldingCompat", forever)
-        self.assertIn("ResistGearApplyCompat", forever)
-        self.assertIn("ResistGearRestoreCompat", forever)
-        self.assertIn("ResistGearSchoolForCompat", forever)
+        for helper in ("ResistGearHoldingCompat", "ResistGearApplyCompat", "ResistGearRestoreCompat",
+                       "ResistGearReleasingCompat", "ResistGearSchoolForCompat", "ResistGearEnabledCompat",
+                       "ResistGearEligibleCompat", "ResistGearRangeCompat", "ResistGearReleaseSecondsCompat"):
+            self.assertIn(helper, forever)
         self.assertIn('#include "TbCompat_Resist.h"', read(RESIST_DISPATCH))
         self.assertIn('#include "cmangos-compat-resist.h"', read(RESIST_DISPATCH))
         turtle = read(TURTLE_TWIN)
-        self.assertEqual(turtle.count("return false;"), 3)   # every helper is a no-op on the Turtle core
-        self.assertEqual(turtle.count("return 0;"), 1)
+        self.assertEqual(turtle.count("return false;"), 6)   # every helper is a no-op on the Turtle core
+        self.assertEqual(turtle.count("return 0;"), 3)       # school, range and release delay
 
     def test_data_table_is_current_and_seeded(self):
         proc = subprocess.run([sys.executable, str(ROOT / "forever/tools/gen_data_tables.py"), "--check"],
@@ -467,6 +615,20 @@ def mutations():
             ("bank-piece-swapped",
              ("Item* own = ownWasEmpty ? nullptr : FindBagItem(bot, piece.own);",
               "Item* own = ownWasEmpty ? nullptr : bot->GetItemByGuid(piece.own);")),
+            # Round 2 (#314): the tick must put the set back once the bot lost the conditions it was armed under, and the
+            # old-shape table must be reported rather than ignored in silence.
+            ("tick-ignores-lost-conditions",
+             ("        if (!bot || Eligible(bot))",
+              "        if (!bot || true)")),
+            ("old-shape-silent",
+             ("""        if (!storeAvailable && present > 0 && !storeShapeWarned)
+        {
+            storeShapeWarned = true;
+            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` exists without the `releasing` column, so the state migration has not run and its stored holds are ignored (a statement naming the column would abort the world). Apply forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql.", kHoldTable);
+        }""",
+              """        if (false)
+        {
+        }""")),
     ):
         if old not in host:
             print("ERROR: %s mutation no longer applies" % name, file=sys.stderr)
@@ -479,7 +641,7 @@ def mutations():
         else:
             print("ERROR: %s mutation survived" % name, file=sys.stderr)
 
-    return 0 if caught == 13 else 1
+    return 0 if caught == 15 else 1
 
 
 if __name__ == "__main__":

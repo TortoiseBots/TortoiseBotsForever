@@ -111,6 +111,7 @@ bool storeProbed = false;    // the existence/column question was asked (once, w
 bool storeCreated = false;   // this process ran the CREATE (only with the feature on)
 bool storeAvailable = false;
 bool storeWarned = false;
+bool storeShapeWarned = false;   // the pre-state table (five columns): one line whatever the key, never repeated
 
 // The rows read at startup whose bots have not logged in yet. A login takes its hold from here and never asks the
 // database, and the scan that hands one to a bot already in the world reads only this map.
@@ -269,6 +270,12 @@ Player* ConnectedPlayer(ObjectGuid const& guid)
 // table is probed before any statement names it. Only a caller that may write (the feature is on) runs the CREATE, and
 // only once; with the feature off nothing but the existence question is asked, so a server that never used the feature
 // pays one probe at startup and nothing at any login. A missing store keeps the hold in memory (one warning).
+//
+// The probe answers how many of the hold's columns are there, which tells the two degraded shapes apart: no table at all
+// (the feature's own CREATE runs when it may), and the five-column table of the first migration, whose rows every
+// statement would abort on. The second one is reported once whatever the feature's state: with the key off the hold is
+// kept in memory and the stored rows are ignored, and an operator who sees nothing but a silent gear swap is worse off
+// than one line naming the migration (issue #314).
 bool EnsureStore(bool mayCreate)
 {
     if (!storeProbed || (mayCreate && !storeCreated))
@@ -279,9 +286,15 @@ bool EnsureStore(bool mayCreate)
             storeCreated = true;
         }
         static std::set<std::string> const columns = { "guid", "slot", "school", "own_guid", "resist_guid", "releasing" };
-        storeAvailable = CharacterSchemaHasCompat(kHoldTable, columns);
+        uint64 const present = CharacterSchemaColumnCountCompat(kHoldTable, columns);
+        storeAvailable = present == columns.size();
         storeProbed = true;
-        if (!storeAvailable && mayCreate && !storeWarned)
+        if (!storeAvailable && present > 0 && !storeShapeWarned)
+        {
+            storeShapeWarned = true;
+            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` exists without the `releasing` column, so the state migration has not run and its stored holds are ignored (a statement naming the column would abort the world). Apply forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql.", kHoldTable);
+        }
+        else if (!storeAvailable && present == 0 && mayCreate && !storeWarned)
         {
             storeWarned = true;
             LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` is missing or lacks columns; a resist-gear hold is kept in memory only. Apply forever/sql/characters/2026_11_24_11_tb_resist_hold.sql and forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql.", kHoldTable);
@@ -585,15 +598,18 @@ char const* SchoolWord(int school)
     }
 }
 
+bool Eligible(Player* bot)
+{
+    return bot && bot->GetMap() && bot->GetMap()->IsRaid() && BotMgr::Instance().IsBot(bot->GetGUID()) && GroupHasRealPlayer(bot);
+}
+
 bool Apply(Player* bot, int school)
 {
     if (!config.enabled || !bot || school < 1 || school > 6)
         return false;
     if (!bot->IsAlive() || bot->IsInCombat() || Holding(bot))
         return false;
-    if (!bot->GetMap() || !bot->GetMap()->IsRaid())
-        return false;
-    if (!BotMgr::Instance().IsBot(bot->GetGUID()) || !GroupHasRealPlayer(bot))
+    if (!Eligible(bot))
         return false;
 
     bool const tank = IsTank(bot);
@@ -921,6 +937,21 @@ void Update(uint32 diff)
         return;
     lastSweepMs = clockMs;
 
+    // A set was armed to be worn in a raid group on a raid map (issue #314). A bot that lost one of those conditions --
+    // removed from the group, left with a group that has no real player, off the raid map -- has nothing to wear it for,
+    // and a held set also blocks its gear upgrades, so the tick asks for the set back. The hold becomes RELEASING and the
+    // same sweep's retry below puts the pieces back (a dead or fighting bot waits for a pass that can move them).
+    for (auto& entry : holds)
+    {
+        if (entry.second.state != ai::HoldState::Held)
+            continue;
+        Player* bot = ConnectedPlayer(entry.first);
+        if (!bot || Eligible(bot))
+            continue;
+        MarkReleasing(entry.first.GetCounter(), entry.second);
+        LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots resist gear: {} is no longer in a raid group on a raid map; putting the {} set back", bot->GetName(), SchoolWord(entry.second.school));
+    }
+
     // Only a restore that was asked for is retried. A hold that is merely HELD (the set is on for the pull) is never
     // touched here, so the tick cannot put the bot's own pieces back five seconds after it armed.
     std::vector<ObjectGuid> due;
@@ -954,6 +985,14 @@ bool Holding(Player* bot)
     return bot && holds.find(bot->GetGUID()) != holds.end();
 }
 
+bool Releasing(Player* bot)
+{
+    if (!bot)
+        return false;
+    auto const it = holds.find(bot->GetGUID());
+    return it != holds.end() && it->second.state == ai::HoldState::Releasing;
+}
+
 int HeldSchool(Player* bot)
 {
     if (!bot)
@@ -980,6 +1019,7 @@ void ResetForTest()
     storeCreated = false;
     storeAvailable = false;
     storeWarned = false;
+    storeShapeWarned = false;
     clockMs = 0;
     lastSweepMs = 0;
     lastStoredScanMs = 0;

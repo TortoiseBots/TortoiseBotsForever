@@ -1,5 +1,6 @@
-// ForeverCore side of the both-core helpers for the resistance-gear swap (issue #20): the hold, the swap and the boss
-// entry's school, as the engine-side files ask them. Turtle side: ai/cmangos-compat-resist.h (every answer inert).
+// ForeverCore side of the both-core helpers for the resistance-gear swap (issue #20): the hold, the swap, the boss
+// entry's school and the feature's settings, as the engine-side files ask them. Turtle side: ai/cmangos-compat-resist.h
+// (every answer inert).
 //
 // The host module is the one owner of the state (host/TbResistGear.h); these inline functions are only the names the
 // engine's side uses, so a Turtle build reads the same call sites as no-ops instead of needing a second implementation.
@@ -19,6 +20,12 @@ inline bool ResistGearApplyCompat(Player* bot, int school)
     return TortoiseBots::resistgear::Apply(bot, school);
 }
 
+// A restore was asked for this hold and did not finish: the host's world tick owns the retries, so the brain asks once.
+inline bool ResistGearReleasingCompat(Player* bot)
+{
+    return TortoiseBots::resistgear::Releasing(bot);
+}
+
 // Puts the bot's own pieces back (the action "resist gear off", and a logout).
 inline bool ResistGearRestoreCompat(Player* bot, char const* why)
 {
@@ -29,4 +36,27 @@ inline bool ResistGearRestoreCompat(Player* bot, char const* why)
 inline int ResistGearSchoolForCompat(uint32 entry)
 {
     return TortoiseBots::resistgear::SchoolFor(entry);
+}
+
+// Whether the feature is on (the brain's rows are given to a bot only while it is, and every trigger asks it again).
+inline bool ResistGearEnabledCompat()
+{
+    return TortoiseBots::resistgear::Enabled();
+}
+
+// A host bot on a raid map in a group with a real player: the condition the arming trigger and the world tick share.
+inline bool ResistGearEligibleCompat(Player* bot)
+{
+    return TortoiseBots::resistgear::Eligible(bot);
+}
+
+// The arming distance and the release delay, both read from the config at load.
+inline uint32 ResistGearRangeCompat()
+{
+    return TortoiseBots::resistgear::Range();
+}
+
+inline uint32 ResistGearReleaseSecondsCompat()
+{
+    return TortoiseBots::resistgear::ReleaseSeconds();
 }

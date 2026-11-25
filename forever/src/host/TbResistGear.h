@@ -38,10 +38,12 @@ uint32 ReleaseSeconds();   // s: how long after the last listed boss left the ra
 void LoadAtStartup();
 void RecoverLogin(Player* bot);
 
-// The world tick (OnBeforeMapsUpdate): recovers a stored hold once its bot is online, and retries a RELEASING hold
-// (a restore that was asked for and did not finish) while the bot lives out of combat: ai::kRetrySeconds between the
-// first passes, then ai::kBackoffRetrySeconds apart, for as long as the hold has pieces (a full bag delays the set,
-// never abandons it). A hold that is merely HELD (the set is on for the pull) is never touched here.
+// The world tick (OnBeforeMapsUpdate): recovers a stored hold once its bot is online, puts a held set back once its bot
+// no longer meets the conditions it was armed under (not a host bot in a group with a real player on a raid map any
+// more: removed from the group, left with a bot-only group, off the raid map), and retries a RELEASING hold (a restore
+// that was asked for and did not finish) while the bot lives out of combat: ai::kRetrySeconds between the first passes,
+// then ai::kBackoffRetrySeconds apart, for as long as the hold has pieces (a full bag delays the set, never abandons it).
+// A hold that is merely HELD and still wanted (the set is on for the pull, the boss still up) is never touched here.
 void Update(uint32 diff);
 
 // Builds entry -> school from the generated table and checks every row: the evidence spell's school (the spell mirror
@@ -55,6 +57,12 @@ int SchoolFor(uint32 entry);
 
 // The school's word as the data file writes it ("fire", "shadow", ...); "" for 0.
 char const* SchoolWord(int school);
+
+// Whether the bot may wear a resist set at all: a host bot, on a raid map, in a group with a real player. The brain's
+// arming trigger asks this before it looks for a boss (so the engine does not knock every tick for a bot that will not
+// be armed), `Apply` refuses without it, and the world tick asks it to know when a held set has lost its reason (the bot
+// left the group, or the group has no real player left, or the bot is no longer on a raid map: issue #314).
+bool Eligible(Player* bot);
 
 // Puts the school's resistance pieces on (one per allowed slot, see ai::PlanSwaps) and records the hold as HELD: the
 // world tick has nothing to retry until a release asks. Refuses (false) when the feature is off, the bot is not a
@@ -74,6 +82,10 @@ bool Restore(Player* bot, char const* why);
 // Whether the bot is wearing a resist set this module put on it. The auto-equip gate reads this: an upgrade pass must
 // not "improve" the resist piece back into the bags mid-hold.
 bool Holding(Player* bot);
+
+// Whether a restore was asked for this hold and still has pieces left: the world tick owns the retries then (spaced,
+// never dropped), so the brain asks for a release once and does not queue one every tick.
+bool Releasing(Player* bot);
 
 // The read-out halves: the school of the held set (0 when not holding) and how many pieces it put on.
 int HeldSchool(Player* bot);

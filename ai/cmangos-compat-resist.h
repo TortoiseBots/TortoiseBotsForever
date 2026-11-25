@@ -2,7 +2,8 @@
 // forever/src/compat/TbCompat_Resist.h.
 //
 // The swap needs the ForeverCore host module (host/TbResistGear.cpp), which the Turtle core does not build, so every
-// helper is the inert answer here: no hold, no swap, no boss school. The Turtle core's own auto-equip path is untouched.
+// helper is the inert answer here: no hold, no swap, no boss school, the feature off and no range. The Turtle core's own
+// auto-equip path is untouched.
 #pragma once
 
 #include "Define.h"
@@ -24,7 +25,32 @@ inline bool ResistGearRestoreCompat(Player*, char const*)
     return false;
 }
 
+inline bool ResistGearReleasingCompat(Player*)
+{
+    return false;
+}
+
 inline int ResistGearSchoolForCompat(uint32)
+{
+    return 0;
+}
+
+inline bool ResistGearEnabledCompat()
+{
+    return false;
+}
+
+inline bool ResistGearEligibleCompat(Player*)
+{
+    return false;
+}
+
+inline uint32 ResistGearRangeCompat()
+{
+    return 0;
+}
+
+inline uint32 ResistGearReleaseSecondsCompat()
 {
     return 0;
 }
