@@ -100,6 +100,7 @@ struct Order
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
     bool disengage = false;     // come: the fall back (stop the attack/cast/pet and hold passive on the way)
     bool placed = false;        // come: the placement's own order (only it keeps the combat-time behaviour)
+    uint32 passiveToken = 0;    // come: the row's passive owner a walk back carries; 0 = the fall back's own come
 };
 
 struct BotRec
@@ -426,15 +427,31 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         if (come.passive)
         {
             // F1: the row owns the passive it adds, so its exit never strips one an owner order set (`hold`, `flee`, `.bot co +passive`).
-            // A bot that was already passive keeps that passive; the same row's walk-back `come` keeps the row's token, never its new number.
-            bool const alreadyPassive = ai->HasStrategy("passive", BotState::BOT_STATE_REACTION) ||
-                ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
-                ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT);
-            ai->ChangeStrategy("+passive", BotState::BOT_STATE_REACTION);
-            ai->ChangeStrategy("+passive", BotState::BOT_STATE_NON_COMBAT);
-            ai->ChangeStrategy("+passive", BotState::BOT_STATE_COMBAT);
+            // The read of "already passive" happens inside ApplyComePassive, before any `+passive`: a bot that was already passive keeps that
+            // passive, and the same row's walk-back `come` keeps the row's token, never its new number. That token also gates the add: a walk
+            // back whose row the 10 s cap already ended (the order may live 15 s) moves the bot and adds nothing, instead of turning it passive
+            // with no owner left to release it.
+            struct Engine
+            {
+                PlayerbotAI* ai;
+                bool PassiveOn() const
+                {
+                    return ai->HasStrategy("passive", BotState::BOT_STATE_REACTION) ||
+                        ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
+                        ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT);
+                }
+                void AddPassive() const
+                {
+                    ai->ChangeStrategy("+passive", BotState::BOT_STATE_REACTION);
+                    ai->ChangeStrategy("+passive", BotState::BOT_STATE_NON_COMBAT);
+                    ai->ChangeStrategy("+passive", BotState::BOT_STATE_COMBAT);
+                }
+            };
+            place::PassiveBook* book = nullptr;
             if (auto rec = Recs().find(bot->GetGUID()); rec != Recs().end())
-                rec->second.placePassive.owner = place::RanComePassiveOwner(rec->second.placePassive, alreadyPassive, o.seq);
+                book = &rec->second.placePassive;
+            Engine engine{ ai };
+            place::ApplyComePassive(engine, book, o.seq, o.passiveToken);
         }
         if (come.keepCombatStayOut)
             ai->ChangeStrategy("-stay", BotState::BOT_STATE_COMBAT);
@@ -1333,6 +1350,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.fromRun = spec.fromRun;
     order.disengage = spec.disengage;
     order.placed = spec.placed;
+    order.passiveToken = spec.passiveToken;
     Player* commander = CommanderOf(bot);
     order.owner = (commander && !spec.fromRun) ? commander->GetGUID() : bot->GetGUID();
     return Enqueue(bot, std::move(order), code, detail, seq);

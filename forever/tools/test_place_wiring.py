@@ -78,7 +78,8 @@ class Wiring(unittest.TestCase):
                      "TestLiquidSlotIsNudged", "TestNudgeGoesInward", "TestPathVerdicts", "TestTankExcluded",
                      "TestFallbackRefusedStillDisengages", "TestFallbackCommanderValidated",
                      "TestComePolicy", "TestDisengageEnds", "TestFallbackCapSurvivesWalkBacks", "TestFallbackPassiveOwnership",
-                     "TestWhisperFollowEndsTheHold", "TestWalkBackPassiveOwner",
+                     "TestWhisperFollowEndsTheHold", "TestWalkBackPassiveOwner", "TestLateWalkBackIsNotPassive",
+                     "TestComePassiveReadsBeforeAdding",
                      "TestRallyAndFallbackWords", "TestRallyDecision", "TestStoredRallyFilter",
                      "TestTargetNudgeGuard", "TestCardHoldKeys"):
             self.assertIn(f"static void {name}()", behaviour)
@@ -176,6 +177,9 @@ class Wiring(unittest.TestCase):
         self.assertTrue(passive_owner_pin(read(CMD / "TbPlacePlan.h")))
         # #316 follow-up: the record's owner is the row's token, kept by the walk back that runs; the release consumes it either way.
         self.assertTrue(passive_book_pin(read(CMD / "TbPlacePlan.h")))
+        # #321 review: a walk back that runs after the 10 s cap carries the row's token and adds nothing; the come's passive step reads
+        # "already passive" before it adds, so a bot the owner held passive keeps that record (a behavioural test covers both).
+        self.assertTrue(come_passive_pin(read(CMD / "TbPlacePlan.h")))
         # F1b (live 11-24): the cap counts from the fall back's start, not from the last walk back (which restarts every 5 s while the
         # bot stands idle off its slot, so a cap on walkMs never fired and the passive lasted until `resume`).
         self.assertIn("RowDisengageEnds(row, distance, bot->IsInCombat(), bot->movespline->Finalized(), now)", host)
@@ -194,6 +198,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("bot->AttackStop();", orders)
         self.assertIn("bot->InterruptNonMeleeSpells(false);", orders)
         self.assertIn('ChangeStrategy("+passive"', orders)
+        self.assertIn("place::ApplyComePassive(engine, book, o.seq, o.passiveToken)", orders)
+        self.assertIn("place::PassiveBook* book = nullptr;", orders)
         # Every terminal row releases the bot (follow while ours; only the placement's stay once it changed commander).
         self.assertIn("ReleaseRow(row, ReleaseOn(end, ours))", host)
         self.assertIn("h3::ReleasePlaceStay(bot, row.seq)", host)
@@ -502,14 +508,27 @@ def passive_book_pin(src):
             and "PlacePassiveReleasable(true, token, book.last)" in take.group(1))
 
 
-def fallback_passive_pin(src):
+def come_passive_pin(src):
+    """#321: the come's passive step reads the strategies BEFORE it adds `passive`, records only the passive it added, and a walk back whose
+    row the cap already ended (its token is no longer the record) adds nothing."""
     c = strip_comments(src)
-    body = re.search(r"bool ReleasePlacePassive\(Player\* bot, uint32 seq\)\s*\{([\s\S]*?)\n\}", c)
-    return (body is not None
-            and "place::TakeOwnerPassive(rec->second.placePassive, seq)" in body.group(1)
-            and "place::RanComePassiveOwner(rec->second.placePassive, alreadyPassive, o.seq)" in c
-            and "place::NoteRanPassive(rec.placePassive, order.verb, order.arg, order.disengage, order.seq)" in c
-            and "place::PassiveBook placePassive;" in c)
+    keeps = re.search(r"inline bool ComeKeepsPassive\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    apply = re.search(r"inline void ApplyComePassive\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    if keeps is None or apply is None:
+        return False
+    body = apply.group(1)
+    read = body.find("bool const alreadyPassive = engine.PassiveOn();")
+    add = body.find("engine.AddPassive();")
+    return ("token == 0 || book.owner == token" in keeps.group(1)
+            and read != -1 and add != -1 and read < add
+            and "book->owner = RanComePassiveOwner(*book, alreadyPassive, seq);" in body
+            and "if (book && !ComeKeepsPassive(token, *book))" in body)
+
+
+def walk_back_token_pin(src):
+    """#321 follow-up: the walk back's queued `come` carries the row's passive owner, so it can tell its own row from a released one."""
+    c = strip_comments(src)
+    return "row.placed, row.disengage, PassiveOwner(row), seq, code, detail)" in c
 
 
 def fallback_cap_pin(src):
@@ -557,9 +576,16 @@ MUTANTS = [
      "bool const drop = PlacePassiveReleasable(true, token, book.last);", "bool const drop = true;", passive_book_pin),
     ("the walk back's come takes the passive over", CMD / "TbPlacePlan.h",
      "return carried ? book.owner : seq;", "return seq;", passive_book_pin),
-    ("the fall back's come records no passive of its own", SRC / "host" / "TbOrders.cpp",
-     "rec->second.placePassive.owner = place::RanComePassiveOwner(rec->second.placePassive, alreadyPassive, o.seq);",
-     "rec->second.placePassive.owner = 0;", fallback_passive_pin),
+    ("the fall back's come records no passive of its own", CMD / "TbPlacePlan.h",
+     "        book->owner = RanComePassiveOwner(*book, alreadyPassive, seq);", "        book->owner = 0;", come_passive_pin),
+    ("a walk back whose row ended turns the passive back on", CMD / "TbPlacePlan.h",
+     "    return token == 0 || book.owner == token;", "    return true;", come_passive_pin),
+    ("the come reads the strategies after adding the passive", CMD / "TbPlacePlan.h",
+     "    bool const alreadyPassive = engine.PassiveOn();\n    engine.AddPassive();",
+     "    engine.AddPassive();\n    bool const alreadyPassive = engine.PassiveOn();", come_passive_pin),
+    ("the walk back's come carries no token", CMD / "TbPlace.cpp",
+     "QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, PassiveOwner(row), seq, code, detail)",
+     "QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, 0, seq, code, detail)", walk_back_token_pin),
     ("the fall back's cap restarts with every walk back", CMD / "TbPlacePlan.h",
      "now - row.disengageMs", "now - row.walkMs", fallback_cap_pin),
     ("the walk back restarts the fall back's cap", CMD / "TbPlacePlan.h",

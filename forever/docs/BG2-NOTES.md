@@ -83,7 +83,9 @@ kind per bot at the moment it binds (`master_bind::IsBgBind`: both in the same i
   release). A commander may hold both kinds at once;
 - `CheckBg` (1 Hz, and at a logout with that side offline): each bg member on its own facts. `bg-bot-left` releases that bot alone (it left
   the instance, logged out, or has no live row); `bg-commander-left` releases all of that commander's bg members; `bg-match-ended` when both are
-  gone from the instance or none was recorded; `disabled` when the module is off. A member h3 now gives to someone else is dropped, not released;
+  gone from the instance or none was recorded; `bg-team-changed` when both stand in the instance on different teams (a mid-match transfer: the
+  order gate refuses the commander from that moment, and the bind must not outlive it either); `disabled` when the module is off. A member h3
+  now gives to someone else is dropped, not released;
 - `ReleaseReachesParty`: only a normal in-party record's release runs the party rule. A bg release (`ReleaseBgMember`) never touches a group, so
   the raid's leader stands; the log line is `the battleground bind of <bot> to <commander> was released: ... (<code>)`;
 - a bg member is commanded (`IsCommandedBy`) while h3 binds it to that commander AND both are still in the world, in the instance the bind was
@@ -127,8 +129,9 @@ bound bots (a human who groups bots) are BG1's; AB nodes and flag objectives are
 
 #315's own check, in the same match: `.tb master <pool bot> <human>` inside the instance, an order accepted; the human leaves the battleground
 (`/afk` out or the match ends) and the SAME `.tb cmd` order sent immediately is refused before the next second's log line, then the log line
-`the battleground bind of <bot> to <human> was released: ... (bg-commander-left)` follows within a second. A commander moved to the other side
-(`other-team`) and a bot that left are refused the same way; the bind must never authorise an order out of the match.
+`the battleground bind of <bot> to <human> was released: ... (bg-commander-left)` follows within a second. A commander transferred to the other
+side (`other-team`) is refused the same way, and the next 1 Hz pass releases the bind with `bg-team-changed`; a bot that left is refused and
+released with `bg-bot-left`. The bind must never authorise an order out of the match or across sides.
 
 ## Re-read (#321 review): a commander between maps, an offline pointer, the cost
 

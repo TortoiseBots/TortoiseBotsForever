@@ -400,7 +400,8 @@ bool ResolveAnchor(Player* commander, Binding const& binding, Command const& com
     return false;
 }
 
-bool QueueCome(Player* bot, float x, float y, float z, bool placed, bool disengage, uint32& seq, std::string& code, std::string& detail)
+bool QueueCome(Player* bot, float x, float y, float z, bool placed, bool disengage, uint32 passiveToken, uint32& seq, std::string& code,
+    std::string& detail)
 {
     h3::OrderSpec spec;
     spec.verb = "come";
@@ -410,6 +411,7 @@ bool QueueCome(Player* bot, float x, float y, float z, bool placed, bool disenga
     spec.map = bot->GetMapId();
     spec.placed = placed;
     spec.disengage = disengage;
+    spec.passiveToken = passiveToken;
     return h3::QueueOrder(bot, spec, code, detail, seq);
 }
 
@@ -551,7 +553,7 @@ uint32 ApplyPlan(h3::Reply& reply, std::string const& verb, PlanResult const& pl
         }
         uint32 seq = 0;
         std::string code, detail;
-        if (!QueueCome(bot, step.pos.x, step.pos.y, step.z, placed, disengage, seq, code, detail))
+        if (!QueueCome(bot, step.pos.x, step.pos.y, step.z, placed, disengage, 0, seq, code, detail))
         {
             rec.S("status", "refused").S("code", code.empty() ? std::string("failed") : code).T("msg", detail);
             reply.Line(rec);
@@ -1305,7 +1307,7 @@ void Update()
                 {
                     uint32 seq = 0;
                     std::string code, detail;
-                    if (QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, seq, code, detail))
+                    if (QueueCome(bot, row.x, row.y, row.z, row.placed, row.disengage, PassiveOwner(row), seq, code, detail))
                         AfterWalkBack(row, seq, now);
                 }
             }

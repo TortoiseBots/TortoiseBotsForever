@@ -277,6 +277,17 @@ void TestBgBind()
         live.botOnline = false;
         live.commanderOnline = false;
         CHECK(L::CheckBg(book, { live }, true).at(0).end == L::End::BgBotLeft);      // the bot's own departure first
+        // #321 follow-up: a mid-match transfer puts them on different teams. The order gate refuses every command then, and the bind must be
+        // released, not left standing to the end of the match.
+        live.botOnline = true;
+        live.commanderOnline = true;
+        live.sameTeam = false;
+        auto const transferred = L::CheckBg(book, { live }, true);
+        CHECK(transferred.size() == 1 && transferred[0].release && transferred[0].end == L::End::BgTeamChanged);
+        CHECK(std::string(L::EndCode(L::End::BgTeamChanged)) == "bg-team-changed");
+        CHECK(std::string(L::EndText(L::End::BgTeamChanged)).find("different teams") != std::string::npos);
+        live.sameTeam = true;
+        CHECK(L::CheckBg(book, { live }, true).empty());     // one team again: the bind stands
     }
     // The direct rule, without a stored row: the bind survives only while both are inside the very instance it was made in.
     {
@@ -294,6 +305,12 @@ void TestBgBind()
         facts.botInstance = 42;
         facts.commanderInstance = 42;
         CHECK(L::BgBindEnd(facts) == L::BgEnd::MatchEnded);       // both somewhere else: this match is gone
+        facts.botInstance = 41;
+        facts.commanderInstance = 41;
+        facts.sameTeam = false;
+        CHECK(L::BgBindEnd(facts) == L::BgEnd::TeamChanged);      // same instance, opposite sides
+        facts.botOnline = false;
+        CHECK(L::BgBindEnd(facts) == L::BgEnd::BotLeft);          // leaving the match still reads first
     }
     // Outside the kind nothing changes: a normal binding in a battleground group is released as before (the live row's failure, kept as a test).
     {

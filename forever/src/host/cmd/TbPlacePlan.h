@@ -1071,6 +1071,29 @@ inline bool TakeOwnerPassive(PassiveBook& book, uint32_t token)
     return drop;
 }
 
+// A walk back carries the row's owner token on the queued `come`. The come may add `passive` only while that token still owns the record: the
+// 10 s cap (the order lives 15 s) or an owner's `co -passive` released it, and the row is over then. Without this the late come claimed the record
+// with its own newer number and turned the bot passive for good (#321 review). A token of 0 is a fall back's own come, which always may.
+inline bool ComeKeepsPassive(uint32_t token, PassiveBook const& book)
+{
+    return token == 0 || book.owner == token;
+}
+
+// The come's passive step as the engine sees it: `PassiveOn` answers whether the bot carries `passive` in any of the three states NOW, `AddPassive`
+// adds it in all three. The read happens BEFORE the add: a bot that was already passive keeps that passive's record (`hold`, `flee`, an owner's
+// `+passive`), and the come owns only the passive it added itself. `book` is the bot's record, null when it has none (the passive is still added,
+// there is simply nothing to release later).
+template <typename Engine>
+inline void ApplyComePassive(Engine& engine, PassiveBook* book, uint32_t seq, uint32_t token)
+{
+    if (book && !ComeKeepsPassive(token, *book))
+        return;
+    bool const alreadyPassive = engine.PassiveOn();
+    engine.AddPassive();
+    if (book)
+        book->owner = RanComePassiveOwner(*book, alreadyPassive, seq);
+}
+
 struct Hold
 {
     bool fallback = false;

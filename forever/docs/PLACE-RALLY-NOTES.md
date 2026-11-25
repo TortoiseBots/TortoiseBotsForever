@@ -52,7 +52,7 @@ what decides what, why, and what has to be checked live.
    and the bot returns to the slot when the fight ends; a fall back keeps `stay` and adds `passive` until the bot reaches its spot. `place::Update()` adds the net under the cases that walk gives up in: outside combat, more than 3 yd
    (`kSlotToleranceYd`) from the slot, not casting, not moving, at most a fresh `come` every 5 s. A bot that leaves the map/instance, dies, is unbound or
    logs out drops out of the hold, and so does a bot a dungeon run drives (the run owns its movement; a walk-back `come` would read as an outside order and
-   pause the run) or one a newer order of someone else left off its stay — a whisper shortcut (`follow`, `free`, …) counts: it runs in the engine's chat path and advances no order number, so the row ends on the stay being gone (only its own `come` still in the queue is exempt, #316). A place command typed while a run goes on still moves the bots — the run pauses
+   pause the run) or one a newer order of someone else left off its stay — a whisper shortcut (`follow`, `free`, …) counts: it runs in the engine's chat path and advances no order number, so the row ends on the stay being gone (only its own `come` still in the queue is exempt, #316). Any other loss of the stay ends the row the same way, including a rebuilt tank kit: `ApplyKit` (`.tb role`, and the 1 Hz check that re-applies the kit the bot's spec asks for) resets the strategies, so the bot gets a new kit and is not walked back against it. A place command typed while a run goes on still moves the bots — the run pauses
    itself with `outside-order`, exactly as for a hand-typed `.tb cmd` order. `follow` and `place follow` release the hold; `attack`/`pull`/`pullback` do not (the placed bots must keep their slots
    through every fight).
 7. **Fall back.** The rally point is memory per commander (`rally here`: the player's position, map, instance). `fallback` uses it while the player is on the
@@ -73,7 +73,7 @@ what decides what, why, and what has to be checked live.
    order, so the old commander never orders a bot it no longer owns. A placement replaces only the rows of the bots it addressed; a placement that put
    nobody leaves the hold exactly as it was (a fall back always replaces the whole hold).
 10. **The clock and the walk-back.** `Update` gates on a `uint32` clock with a wrap-safe compare (`TimeReached`, `int32(now - target) >= 0`), never an
-   `int64` wall comparison. A walk-back re-runs the placement's own `VerdictFor` first (no-path, liquid path and detour included) and gives up after three failed checks, logging the rule that refused; the row is then released.
+   `int64` wall comparison. A walk-back re-runs the placement's own `VerdictFor` first (no-path, liquid path and detour included) and gives up after three failed checks, logging the rule that refused; the row is then released. The queued order outlives the cap (it may run up to 15 s, the fall back's cap is 10 s), so it carries the row's passive owner (`OrderSpec::passiveToken`): once the cap released that record the come only moves the bot, where before it claimed the passive under its own new number and left the bot passive for good.
 11. **The cursor request is cancellable.** A pending `place ... cursor` is ended by any later command from the commander — every `.tb cmd` verb, every
    `.tb order`, and the place/chat forms — with `error code=cancelled` on its own token. A malformed ping leaves the request waiting. Logout forgets the
    commander's rallies, holds and pending request.

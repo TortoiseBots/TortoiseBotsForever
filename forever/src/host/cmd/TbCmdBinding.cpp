@@ -474,7 +474,7 @@ void ReleaseBgMember(uint64_t bot, uint64_t commander, L::End end)
         L::EndText(end), L::EndCode(end));
 }
 
-// Every bg member on its own facts (L::CheckBg): the two live instance ids, the two logins and h3's commander. `leaving` is a character that is
+// Every bg member on its own facts (L::CheckBg): the two live instance ids, the two logins, the team pair and h3's commander. `leaving` is a character that is
 // logging out now (still in the world during the hook): it reads as offline, so a logout ends its binds at once.
 void RunBgCheck(ObjectGuid leaving = ObjectGuid::Empty)
 {
@@ -495,6 +495,10 @@ void RunBgCheck(ObjectGuid leaving = ObjectGuid::Empty)
         facts.botCommander = h3::CommanderGuid(botGuid).GetCounter();
         facts.commanderOnline = commanderPlayer != nullptr;
         facts.commanderInstance = commanderPlayer ? commanderPlayer->GetBattlegroundId() : 0;
+        // A mid-match transfer takes the bot and the commander to different sides: the bind cannot move a bot across sides, and the order gate
+        // already refuses it (#315); the bind must not outlive it either.
+        if (bot && commanderPlayer)
+            facts.sameTeam = bot->GetBGTeam() == commanderPlayer->GetBGTeam();
         live.push_back(facts);
     }
     for (L::BgVerdict const& verdict : L::CheckBg(s.bg, live, BotMgr::Instance().Enabled()))
