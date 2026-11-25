@@ -333,8 +333,8 @@ TortoiseBots.World.GroupQuests = 1
 #    TortoiseBots.World.PoolShareMobs
 #        Description: Pool bots (no owner, no master, still playing free) leave the camps and quest mobs of real players
 #                     who are working them. A player is working when he has the mob tagged, has been fighting at that
-#                     spot for three seconds (a drink of up to ten seconds between pulls keeps it, a fight that moves
-#                     along does not) or holds the quest it serves; standing or riding by is not work. They open no fight
+#                     spot for three seconds (a drink of up to ten seconds between pulls keeps it, even with a walk to
+#                     the next mob; a fresh fight that moves along does not) or holds the quest it serves; standing or riding by is not work. They open no fight
 #                     on a mob within NearYd of such a player who is not in their group, nor on a mob within FarYd of him
 #                     that his open quests still need (its kill, or the quest item its loot drops). They do not pick a
 #                     grind spot within FarYd of a working player, and leave a held one when he comes within NearYd (at

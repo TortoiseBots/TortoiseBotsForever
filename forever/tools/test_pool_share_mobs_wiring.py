@@ -281,7 +281,8 @@ def check_work_evidence(src):
     assert "bool workingCamp() const { return workMs >= ShareMobsWorkMinMs; }" in policy, \
         "the clock keeps the grace; the row asks only the accumulated work time"
     assert "class WorkClock" in policy and "ShareMobsWorkGraceMs" in func(policy, "class WorkClock")
-    assert "ShareMobsWorkAnchorYd" in func(policy, "class WorkClock"), "a fight that moves is not work on the camps it passes"
+    assert "std::min(nearYd, ShareMobsWorkAnchorYd)" in func(policy, "class WorkClock"), "a fight that moves is not work on the camps it passes"
+    assert "_wasInCombat" in func(policy, "class WorkClock"), "the move test is for fighting samples; a drink may walk around the camp"
     spot = func(policy, "inline bool SpotWorked(")
     assert "workingCamp()" in spot, "standing or riding through never moves a bot"
     judge = func(policy, "inline MobVerdict JudgeMob(")

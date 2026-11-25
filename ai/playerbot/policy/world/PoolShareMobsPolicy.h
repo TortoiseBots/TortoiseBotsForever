@@ -51,9 +51,10 @@ constexpr std::uint32_t ShareMobsWorkMinMs = 3000;
 constexpr std::uint32_t ShareMobsWorkGraceMs = 10000;
 // A bot that stepped aside once is not made to step aside again before this, however many players cross its camp.
 constexpr std::uint32_t ShareMobsYieldCooldownMs = 30000;
-// Where a fight counts as the camp's work: the player stays within this many yards (or NearYd when that is tighter) of the spot
-// where the clock started. A fight that moves faster than a few yards a second - a mob dragged along a road, a mounted pull -
-// leaves it within seconds and never reaches the minimum, so it is not work on any camp it passes.
+// Where a fresh fight counts as the camp's work: the player stays within this many yards (or NearYd when that is tighter) of the
+// spot where the clock started until the minimum is reached. A fight that moves faster than a few yards a second - a mob
+// dragged along a road, a mounted pull - leaves it within seconds and never reaches the minimum, so it is not work on any camp
+// it passes. Once the minimum is reached the fight may range over NearYd (a kite, a chase inside the camp).
 constexpr float ShareMobsWorkAnchorYd = 15.0f;
 // A fresh Grind pick's spot drop looks at this many spawn points at most; the rest of the list is kept (a held target is still
 // expired by the tick if its player is working it).
@@ -104,28 +105,51 @@ constexpr bool ShareMobsApplies(BotFacts const& facts)
 }
 
 // The one place the work evidence is decided. Sampled for one player with where he is and whether he is fighting; the answer
-// is how long he has been fighting at this spot, 0 when he is not working it. A fight starts the clock and anchors it at the
-// spot; blows within ShareMobsWorkGraceMs of the last one keep it going (a drink between pulls), so the answer stays up through
-// the grace; a longer gap, another map or instance, or leaving the anchor by more than ShareMobsWorkAnchorYd (NearYd when
-// that is tighter) ends it, and the next blow starts a fresh clock where he now stands. The grace itself is never counted as
-// fighting: a scuffle of one second followed by standing around stays under the minimum.
+// is how long he has been fighting at this camp, 0 when he is not working it. A fight starts the clock and anchors it at the
+// spot. Blows within ShareMobsWorkGraceMs of the last one keep it going, so the answer stays up through the grace (a drink
+// between pulls, and a walk to the next mob while he drinks: out of combat nothing is measured but the grace); a longer gap or
+// another map or instance ends it. The first blow after a gap moves the anchor to where he now stands and keeps the time when
+// he is within NearYd of the old anchor (a camp spread over a few dozen yards is one camp); farther off it is another camp and
+// the clock starts over there. While he keeps fighting, the fight must stay near its anchor: within ShareMobsWorkAnchorYd
+// (NearYd when that is tighter) until the minimum is reached, then within NearYd (so a kite inside the camp keeps the work);
+// a mob dragged along a road or a mounted pull leaves that ring within seconds and starts over each time, so it never counts on
+// the camps it passes. The grace itself is never counted as fighting: a scuffle of one second followed by standing around
+// stays under the minimum.
 class WorkClock
 {
 public:
     std::uint32_t Sample(std::uint64_t nowMs, bool inCombat, std::uint32_t mapId, std::uint32_t instanceId, float x, float y,
         float z, float nearYd)
     {
-        if (_started)
+        bool const wasInCombat = _wasInCombat;
+        _wasInCombat = inCombat;
+        if (_started && (nowMs - _lastCombatMs > ShareMobsWorkGraceMs || mapId != _mapId || instanceId != _instanceId))
+            _started = false;
+        if (inCombat && _started)
         {
-            bool const expired = nowMs - _lastCombatMs > ShareMobsWorkGraceMs;
             float const dx = x - _x;
             float const dy = y - _y;
             float const dz = z - _z;
-            float const radius = std::min(nearYd, ShareMobsWorkAnchorYd);
-            bool const moved = mapId != _mapId || instanceId != _instanceId ||
-                std::sqrt(dx * dx + dy * dy + dz * dz) > radius;
-            if (expired || moved)
-                _started = false;
+            float const distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!wasInCombat)
+            {
+                // The first blow after a gap: the same camp when it is near the one he was working, else a new one.
+                if (distance > nearYd)
+                    _started = false;
+                else
+                {
+                    _x = x;
+                    _y = y;
+                    _z = z;
+                }
+            }
+            else
+            {
+                bool const established = _lastCombatMs - _sinceMs >= ShareMobsWorkMinMs;
+                float const radius = established ? nearYd : std::min(nearYd, ShareMobsWorkAnchorYd);
+                if (distance > radius)
+                    _started = false;
+            }
         }
         if (inCombat)
         {
@@ -148,6 +172,7 @@ public:
 
 private:
     bool _started = false;
+    bool _wasInCombat = false;
     std::uint64_t _sinceMs = 0;
     std::uint64_t _lastCombatMs = 0;
     std::uint32_t _mapId = 0;
