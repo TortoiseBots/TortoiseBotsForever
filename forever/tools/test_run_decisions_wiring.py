@@ -60,10 +60,10 @@ class RunDecisionsWiring(unittest.TestCase):
 
     def test_a_player_led_run_is_refused_and_starts_no_capture(self):
         body = decision_body()
-        self.assertIn("if (IsPlayerLed(*rec))", body)
+        self.assertIn("if (rec && IsPlayerLed(*rec))", body)
         # The refusal comes before the lookup, so an empty capture cannot pass
         # for a run with no decisions.
-        self.assertLess(body.index("if (IsPlayerLed(*rec))"), body.index("Rows(captureKey)"))
+        self.assertLess(body.index("IsPlayerLed(*rec)"), body.index("Rows(captureKey)"))
         run_cpp = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("if (captureTicks)", run_cpp)
         self.assertIn("Create(tank->GetGUID(), name, plan, nowMs, 0, false)", run_cpp)
@@ -132,6 +132,23 @@ class RunDecisionsWiring(unittest.TestCase):
         self.assertIn("ClampLastRunMinutes", text("runtime/DecisionCaptureLimits.h"))
         self.assertIn('"AiPlayerbot.DecisionCapture.LastRunMinutes", 5', text("ai/playerbot/PlayerbotAIConfig.cpp"))
         self.assertIn("decisionCaptureLastRunMinutes", text("runtime/DecisionCapture.cpp"))
+
+    def test_a_removed_run_record_still_answers_from_the_window(self):
+        cpp = text("forever/src/host/run/TbRunCommands.cpp")
+        # The read resolves a finished window when the run table no longer has
+        # the record (a leader who left the world removes it), and it does not
+        # fall back to an empty guid the access check would allow.
+        self.assertIn("FindFinished(leaderName, finished)", cpp)
+        self.assertIn("sCharacterCache->GetCharacterGuidByName(finished.leaderName)", cpp)
+        self.assertIn("CaptureKey(leader) != finished.leaderRaw", cpp)
+        self.assertIn("CheckRunObserverAccess(handler, leader, code, detail)", cpp)
+        capture = text("runtime/DecisionCapture.h")
+        self.assertIn("struct FinishedRun", capture)
+        self.assertIn("bool FindFinished(", capture)
+        self.assertIn("entry.second.leaderName", capture)
+        self.assertIn("entry.second.runId", capture)
+        run_cpp = text("forever/src/host/run/TbRun.cpp")
+        self.assertIn("raw->runId", run_cpp)
 
     def test_the_field_table_is_documented_as_the_stable_interface(self):
         page = text("docs/play/dungeon-run-leader.md")

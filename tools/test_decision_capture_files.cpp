@@ -629,7 +629,7 @@ void TestFinishedWindow()
     std::uint64_t now = kStart;
     DecisionCaptureRegistry registry(settings, {}, [&now] { return now; });
 
-    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", now);
+    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", now, 42);
     CHECK(!id.empty());
     CHECK(!registry.Finished(1));
     Run run;
@@ -652,6 +652,21 @@ void TestFinishedWindow()
     CHECK(rows->Newest() == 3);
     CHECK(registry.CaptureId(1) == id);
     CHECK(registry.Finished(1));
+    // The window names its run, so the read can find it after the run record
+    // is gone (a leader who left the world): by name in any case, or by id.
+    DecisionCaptureRegistry::FinishedRun found;
+    CHECK(registry.FindFinished("fionaa", found));
+    CHECK(found.leaderRaw == 1);
+    CHECK(found.leaderName == "Fionaa");
+    CHECK(found.planName == "zul_gurub");
+    CHECK(found.runId == 42);
+    CHECK(found.captureId == id);
+    CHECK(found.rows != nullptr && found.rows->Size() == 3);
+    DecisionCaptureRegistry::FinishedRun byId;
+    CHECK(registry.FindFinished("42", byId));
+    CHECK(byId.leaderRaw == 1);
+    CHECK(!registry.FindFinished("ghost", byId));
+    CHECK(!registry.FindFinished("43", byId));
     // Another leader whose capture never ran has nothing.
     CHECK(registry.Rows(2) == nullptr);
     CHECK(!registry.Finished(2));
@@ -665,17 +680,21 @@ void TestFinishedWindow()
     CHECK(registry.Rows(1) == nullptr);
     CHECK(!registry.Finished(1));
     CHECK(registry.CaptureId(1).empty());
+    CHECK(!registry.FindFinished("Fionaa", found));
 
     // The next run of the same leader replaces a kept window at once.
-    std::string const second = registry.Begin(1, "Fionaa", "zul_gurub", now);
+    std::string const second = registry.Begin(1, "Fionaa", "zul_gurub", now, 43);
     CHECK(!second.empty());
     CHECK(!registry.Finished(1));
     CHECK(registry.CaptureId(1) == second);
     CHECK(registry.Rows(1) != nullptr);
     CHECK(registry.Rows(1)->Empty());
+    CHECK(!registry.FindFinished("42", found));
     registry.End(1, "stopped");
     CHECK(registry.Finished(1));
     CHECK(registry.CaptureId(1) == second);
+    CHECK(registry.FindFinished("43", found));
+    CHECK(found.rows != nullptr && found.rows->Empty());
 
     for (int attempt = 0; attempt < 400 && registry.HasWork(); ++attempt)
     {
@@ -701,6 +720,8 @@ void TestFinishedWindowOff()
     CHECK(registry.Rows(1) == nullptr);
     CHECK(!registry.Finished(1));
     CHECK(registry.CaptureId(1).empty());
+    DecisionCaptureRegistry::FinishedRun found;
+    CHECK(!registry.FindFinished("Fionaa", found));
     WaitRegistryIdle(registry);
     registry.Shutdown();
 }

@@ -70,7 +70,7 @@ public:
     // "" when off or when the folder cannot be made (`lastError()` says why),
     // otherwise the capture id. A capture this commander still has ends first.
     std::string Begin(std::uint64_t commanderRaw, std::string const& commander,
-        std::string const& planName, std::uint64_t nowUnixMs);
+        std::string const& planName, std::uint64_t nowUnixMs, std::uint32_t runId = 0);
     void BeforeTick(std::uint64_t commanderRaw, DungeonRun::Run const& run, DungeonRun::Facts const& facts,
         std::uint32_t dt);
     void AfterTick(std::uint64_t commanderRaw, DungeonRun::Run const& run, std::string const& order);
@@ -106,12 +106,32 @@ public:
     std::string CaptureId(std::uint64_t commanderRaw) const;
     bool Finished(std::uint64_t commanderRaw) const;
 
+    // #318: a finished window's identity, so the read command can answer after
+    // the run record is gone (a leader who left the world removes it). `rows`
+    // points into the window and is valid until the next registry call.
+    struct FinishedRun
+    {
+        std::uint64_t leaderRaw = 0;
+        std::string leaderName;
+        std::string planName;
+        std::uint32_t runId = 0;
+        std::string captureId;
+        DecisionCapture::RowLog const* rows = nullptr;
+    };
+    // Fills `out` from the newest finished window a leader's name (any case) or
+    // a run id names; false when none matches or the window has expired.
+    bool FindFinished(std::string const& word, FinishedRun& out) const;
+
 private:
     struct Capture
     {
         std::unique_ptr<FileSink> sink;
         std::unique_ptr<DecisionCapture::Recorder> recorder;
         std::uint32_t map = 0;
+        // #318: what the finished window names after the run record is gone.
+        std::uint32_t runId = 0;
+        std::string commander;
+        std::string planName;
     };
 
     // What the total cap knows about one folder on disk without measuring it
@@ -131,6 +151,9 @@ private:
         DecisionCapture::RowLog rows;
         std::string captureId;
         std::uint64_t expiresUnixMs = 0;
+        std::string leaderName;
+        std::string planName;
+        std::uint32_t runId = 0;
     };
 
     std::uint64_t Now() const;
@@ -233,7 +256,7 @@ inline void DecisionCaptureRegistry::SinkSettings(FileLimits& file, DecisionCapt
 }
 
 inline std::string DecisionCaptureRegistry::Begin(std::uint64_t commanderRaw, std::string const& commander,
-    std::string const& planName, std::uint64_t nowUnixMs)
+    std::string const& planName, std::uint64_t nowUnixMs, std::uint32_t runId)
 {
     lastError_.clear();
     End(commanderRaw, "restarted");
@@ -281,6 +304,9 @@ inline std::string DecisionCaptureRegistry::Begin(std::uint64_t commanderRaw, st
     capture.sink = std::move(sink);
     capture.recorder = std::make_unique<DecisionCapture::Recorder>(
         std::move(header), recorderLimits, *capture.sink);
+    capture.runId = runId;
+    capture.commander = commander;
+    capture.planName = planName;
     captures_.emplace(commanderRaw, std::move(capture));
     // At capture open only ended captures may go; a running one is never cut
     // for a capture that just started.
@@ -328,6 +354,9 @@ inline void DecisionCaptureRegistry::End(std::uint64_t commanderRaw, std::string
         window.rows = it->second.recorder->TakeRows();
         window.captureId = it->second.sink->CaptureId();
         window.expiresUnixMs = now + static_cast<std::uint64_t>(settings_.lastRunMinutes) * 60ull * 1000ull;
+        window.leaderName = it->second.commander;
+        window.planName = it->second.planName;
+        window.runId = it->second.runId;
         finished_[commanderRaw] = std::move(window);
     }
     Retire(std::move(it->second.sink));
@@ -391,6 +420,47 @@ inline std::string DecisionCaptureRegistry::CaptureId(std::uint64_t commanderRaw
 inline bool DecisionCaptureRegistry::Finished(std::uint64_t commanderRaw) const
 {
     return captures_.find(commanderRaw) == captures_.end() && FinishedFor(commanderRaw) != nullptr;
+}
+
+inline bool DecisionCaptureRegistry::FindFinished(std::string const& word, FinishedRun& out) const
+{
+    if (word.empty())
+        return false;
+    bool numeric = word.size() <= 9;
+    std::uint32_t id = 0;
+    for (char c : word)
+    {
+        if (c < '0' || c > '9')
+        {
+            numeric = false;
+            break;
+        }
+        id = id * 10 + static_cast<std::uint32_t>(c - '0');
+    }
+    auto lower = [](std::string text)
+    {
+        for (char& c : text)
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+        return text;
+    };
+    std::string const wanted = lower(word);
+    std::uint64_t const now = Now();
+    for (auto const& entry : finished_)
+    {
+        if (now >= entry.second.expiresUnixMs)
+            continue;
+        if (!(numeric && entry.second.runId == id) && lower(entry.second.leaderName) != wanted)
+            continue;
+        out.leaderRaw = entry.first;
+        out.leaderName = entry.second.leaderName;
+        out.planName = entry.second.planName;
+        out.runId = entry.second.runId;
+        out.captureId = entry.second.captureId;
+        out.rows = &entry.second.rows;
+        return true;
+    }
+    return false;
 }
 
 inline void DecisionCaptureRegistry::Update()
@@ -582,9 +652,9 @@ public:
     static DecisionCaptureService& Instance();
 
     std::string Begin(std::uint64_t commanderRaw, std::string const& commander,
-        std::string const& planName, std::uint64_t nowUnixMs)
+        std::string const& planName, std::uint64_t nowUnixMs, std::uint32_t runId = 0)
     {
-        return registry_.Begin(commanderRaw, commander, planName, nowUnixMs);
+        return registry_.Begin(commanderRaw, commander, planName, nowUnixMs, runId);
     }
     void BeforeTick(std::uint64_t commanderRaw, DungeonRun::Run const& run, DungeonRun::Facts const& facts,
         std::uint32_t dt)
@@ -616,6 +686,10 @@ public:
     std::string CaptureId(std::uint64_t commanderRaw) const { return registry_.CaptureId(commanderRaw); }
     // #318: these rows are the most recent finished run's window.
     bool Finished(std::uint64_t commanderRaw) const { return registry_.Finished(commanderRaw); }
+    bool FindFinished(std::string const& word, DecisionCaptureRegistry::FinishedRun& out) const
+    {
+        return registry_.FindFinished(word, out);
+    }
 
 private:
     DecisionCaptureService();

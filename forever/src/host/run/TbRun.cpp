@@ -155,7 +155,8 @@ RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan
     // Decision capture (opt-in, test servers): the run leader's policy facts for this run, one JSONL capture. A
     // player-led run asks for none: nothing ticks the policy, so the capture would stay empty (#307).
     if (captureTicks)
-        DecisionCaptureService::Instance().Begin(CaptureKey(leader), leaderName, plan->name, DecisionCaptureNowUnixMs());
+        DecisionCaptureService::Instance().Begin(CaptureKey(leader), leaderName, plan->name, DecisionCaptureNowUnixMs(),
+            raw->runId);
     return raw;
 }
 
