@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 377 keys, 368 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 328 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 380 keys, 371 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 325 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -692,6 +692,9 @@ AiPlayerbot.HireMaxLevelAboveHirer = 0
 # AiPlayerbot.HireFreeMinSecurity  (int, PlayerbotAIConfig.cpp:1019)
 AiPlayerbot.HireFreeMinSecurity = 0
 
+# AiPlayerbot.HireAllowPvP  (bool, PlayerbotAIConfig.cpp:1021)
+AiPlayerbot.HireAllowPvP = 0
+
 # AiPlayerbot.HireLoot  (bool, PlayerbotAIConfig.cpp:1023)
 AiPlayerbot.HireLoot = 0
 
@@ -766,6 +769,12 @@ AiPlayerbot.HireGearOptionalMaps =
 
 # AiPlayerbot.HireGearTierCostMultipliers  (string, PlayerbotAIConfig.cpp:1099)
 AiPlayerbot.HireGearTierCostMultipliers = 1,1.5,2,3,4,5,6,6
+
+# AiPlayerbot.WorldBuffsEnabled  (bool, PlayerbotAIConfig.cpp:1105)
+AiPlayerbot.WorldBuffsEnabled = 1
+
+# AiPlayerbot.WorldBuffsKeepInRaids  (bool, PlayerbotAIConfig.cpp:1106)
+AiPlayerbot.WorldBuffsKeepInRaids = 0
 
 # AiPlayerbot.WorldBuffsMinLevel  (int, PlayerbotAIConfig.cpp:1107)
 AiPlayerbot.WorldBuffsMinLevel = 60
