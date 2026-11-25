@@ -41,6 +41,7 @@
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostRitualFill.h"
 #include "runtime/PassingBuffsService.h"
+#include "runtime/HireLifecycle.h"
 #if defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
 #include "host/TbLuaBots.h"
 #endif
@@ -394,6 +395,10 @@ public:
     {
         auto const started = std::chrono::steady_clock::now();
         BotMgr::Instance().Update(diff);
+#ifdef TORTOISEBOTS_SLICE1
+        // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
+        TortoiseBots::HireLifecycle::Instance().Update(diff);
+#endif
         TortoiseBots::pool::Reset::Update(diff);   // the startup reset, one step and at most one deletion per tick
 #ifdef TORTOISEBOTS_SLICE1
         TortoiseBots::PassingBuffsService::Instance().Update(diff);   // pool bots' buffs for the real players they pass
@@ -497,10 +502,19 @@ public:
     void OnAddMember(Group* group, ObjectGuid guid) override { TortoiseBots::cmd::NoteGroupAdd(group, guid); }
     void OnRemoveMember(Group* group, ObjectGuid guid, RemoveMethod /*method*/, ObjectGuid /*kicker*/, char const* /*reason*/) override
     {
+#ifdef TORTOISEBOTS_SLICE1
+        TortoiseBots::HireLifecycle::Instance().OnGroupMemberRemoved(group, guid);
+#endif
         TortoiseBots::cmd::NoteGroupRemove(group, guid);
     }
     void OnChangeLeader(Group* group, ObjectGuid newLeaderGuid, ObjectGuid /*oldLeaderGuid*/) override { TortoiseBots::cmd::NoteGroupLeader(group, newLeaderGuid); }
-    void OnDisband(Group* group) override { TortoiseBots::cmd::NoteGroupDisband(group); }
+    void OnDisband(Group* group) override
+    {
+#ifdef TORTOISEBOTS_SLICE1
+        TortoiseBots::HireLifecycle::Instance().OnGroupDisband(group);
+#endif
+        TortoiseBots::cmd::NoteGroupDisband(group);
+    }
 };
 
 class tortoisebots_player : public PlayerScript
@@ -576,6 +590,10 @@ public:
             TortoiseBots::autofood::Sync(player, "login");
         }
         TortoiseBots::cmd::NoteLogin(player);     // P2: a commander back inside the grace, or the last member of a stored binding
+#ifdef TORTOISEBOTS_SLICE1
+        // A hire's master is back inside the disconnect grace: its companions rejoin the party (host/hire/TbHireLifecycle.cpp).
+        TortoiseBots::HireLifecycle::Instance().OnMasterLogin(player);
+#endif
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::addonhint::NoteLogin(player);   // a real player whose client has not spoken TBM yet
 #endif
@@ -631,6 +649,10 @@ public:
 #endif
         // #20: the pieces the bot's own are due back before the Player is deleted (the hold map is host state: it must not leak).
         TortoiseBots::resistgear::Restore(player, "logout");
+#ifdef TORTOISEBOTS_SLICE1
+        // A hire's master logs out: the disconnect grace starts, and the companions wait (host/hire/TbHireLifecycle.cpp).
+        TortoiseBots::HireLifecycle::Instance().OnMasterLogout(player);
+#endif
         // Before the Player is deleted: the engine brain (PlayerbotAI) must be gone by then.
         BotMgr::Instance().OnPlayerLogout(player);
     }
