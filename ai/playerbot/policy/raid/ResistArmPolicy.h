@@ -42,21 +42,45 @@ inline std::uint32_t ReleaseRangeYd(std::uint32_t armRange)
     return armRange + kReleaseMarginYd;
 }
 
+// The listed boss an arming row found: its school, its creature entry (the hold records which boss the set went on for)
+// and its distance. The arming scan and the "wrong set" release reason name the same boss, the nearest one.
+struct ListedBoss
+{
+    std::uint32_t entry = 0;
+    int school = 0;
+    float distance = 0.0f;
+
+    bool Found() const { return entry != 0 && school != 0; }
+};
+
+// The held set's boss half, as the host answers it from the hold and its map.
+struct HeldBossFacts
+{
+    bool alive = false;                 // a listed boss of the held school is alive (an unloaded one counts as alive)
+    bool withinReleaseRange = false;    // ... and one is loaded and alive inside ReleaseRangeYd of the bot
+    bool unloaded = false;              // the armed boss's grid is unloaded and its spawn has not died
+    bool otherSchoolNearest = false;    // the nearest listed boss inside the arming range asks for another school
+};
+
 // Everything the release decides on, gathered by the trigger.
 struct ReleaseFacts
 {
     std::uint32_t now = 0;            // the caller's clock, in seconds
     std::uint32_t mapId = 0;          // the map the bot stands on
+    std::uint32_t instanceId = 0;     // ... and its instance (a new instance of the same raid is a new map)
     bool enabled = false;             // the feature is on
     bool eligible = false;            // a host bot on a raid map in a group with a real player
     bool alive = false;
     bool inCombat = false;
     bool holding = false;
-    bool mapChanged = false;          // the bot left the map the set was armed on
-    bool listedBossAlive = false;     // a listed boss of this raid map is alive, anywhere on it
-    bool bossWithinReleaseRange = false;   // ... and one is alive inside ReleaseRangeYd of the bot
+    bool mapChanged = false;          // the bot left the map and the instance the set was armed on
+    bool listedBossAlive = false;     // a listed boss of the held school is alive (an unloaded armed boss counts)
+    bool bossWithinReleaseRange = false;   // ... and one is loaded and alive inside ReleaseRangeYd of the bot
+    bool armedBossUnloaded = false;   // the armed boss is not loaded and its spawn has not died in this instance
+    bool otherSchoolBossInArmRange = false;   // the nearest listed boss inside the arming range is another school
     bool wiped = false;               // the bot died with this set on (a wipe, or the run back to the body)
-    std::uint32_t outOfRangeSeconds = 0;   // since a listed boss was last alive inside the release range
+    bool clearWiped = false;          // from ReleaseState: back inside the release range, the wipe is over
+    std::uint32_t outOfRangeSeconds = 0;   // since a boss of the held school was last inside the release range
     std::uint32_t releaseSeconds = 0;      // the release delay; 0 means "as soon as the reason is really gone"
 };
 

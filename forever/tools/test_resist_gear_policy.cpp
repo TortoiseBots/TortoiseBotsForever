@@ -481,6 +481,124 @@ void AWipeKeepsTheSetUntilTheBossIsGone()
 }
 } // namespace
 
+// Round 3 (M1): the release is about the boss the set was armed for and its school. A boss of another school at the
+// arming distance is a reason to take the held set off, even while a boss of the held school is alive elsewhere on the
+// map and the bot died wearing it: the next boss is not this set's fight, and the set must be off before that pull.
+void ASecondSchoolsBossReleasesTheHeldSet()
+{
+    ai::ReleaseFacts facts;
+    facts.mapId = 409;                              // Molten Core
+    facts.instanceId = 7;
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.holding = true;
+    facts.wiped = true;                             // the bot died on the fire boss
+    facts.listedBossAlive = true;                   // another fire boss is alive on the map
+    facts.bossWithinReleaseRange = false;           // ... but not near the bot
+    facts.otherSchoolBossInArmRange = true;         // a shadow boss is right there
+    facts.releaseSeconds = 15;
+    facts.now = 1000;
+
+    ai::ReleaseState state;
+    assert(state.Due(facts));                       // the fire set comes off now, not after the shadow pull
+
+    // While a boss of the held school is inside the release range the set stays: the second boss does not win at once,
+    // so pacing between two bosses that stand close does not flap.
+    facts.bossWithinReleaseRange = true;
+    facts.listedBossAlive = true;
+    assert(!ai::ReleaseDue(facts));
+}
+
+// Round 3 (M2): an armed boss whose grid is unloaded is not a dead boss. The core drops an empty grid after a few
+// minutes, and a raid waiting out a wipe at the entrance must not take the set off for it.
+void AnUnloadedBossIsNotADeadBoss()
+{
+    ai::ReleaseState state;
+    ai::ReleaseFacts facts;
+    facts.mapId = 249;                              // Onyxia's Lair
+    facts.instanceId = 3;
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.holding = true;
+    facts.releaseSeconds = 15;
+    facts.armedBossUnloaded = true;
+    facts.listedBossAlive = true;                   // unknown is alive
+    facts.bossWithinReleaseRange = false;           // the boss's grid is gone, so nothing answers "in range"
+    facts.now = 200;
+    assert(!state.Due(facts));
+    for (std::uint32_t step = 0; step < 40; ++step)
+    {
+        facts.now += 15;
+        assert(!state.Due(facts));                  // ten minutes outside and the set is still on
+    }
+
+    // The boss's spawn is recorded dead (or it loads again as a corpse): now the delay means something.
+    facts.armedBossUnloaded = false;
+    facts.listedBossAlive = false;
+    facts.now += 15;
+    assert(state.Due(facts));
+}
+
+// Round 3 (L1): the release delay runs from the moment the reason was first seen gone. The trigger is non-combat only,
+// so the state's clock must not keep counting through the fight: after a kill the set comes off ReleaseSeconds after
+// the kill, not on the first out-of-combat tick.
+void TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone()
+{
+    ai::ReleaseState state;
+    ai::ReleaseFacts facts;
+    facts.mapId = 409;
+    facts.instanceId = 7;
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.holding = true;
+    facts.releaseSeconds = 15;
+    facts.listedBossAlive = true;
+    facts.bossWithinReleaseRange = true;
+    facts.now = 100;
+    assert(!state.Due(facts));
+
+    // The pull: 300 s of fight in which the trigger never ran, and the boss dies.
+    facts.now = 400;
+    facts.listedBossAlive = true;                   // another boss of the school is alive elsewhere on the map
+    facts.bossWithinReleaseRange = false;
+    assert(!state.Due(facts));                      // the clock starts here, not 300 s ago
+    facts.now = 414;
+    assert(!state.Due(facts));
+    facts.now = 415;
+    assert(state.Due(facts));
+}
+
+// The trigger's other half: the wipe flag is cleared when the bot is back inside the release range, not merely when a
+// boss of its school is alive somewhere on the map (clearing it early would let the graveyard run take the set off).
+void TheWipeFlagClearsOnlyBackAtTheFight()
+{
+    ai::ReleaseState state;
+    ai::ReleaseFacts facts;
+    facts.mapId = 409;
+    facts.instanceId = 7;
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.holding = true;
+    facts.releaseSeconds = 15;
+    facts.wiped = true;
+    facts.listedBossAlive = true;
+    facts.bossWithinReleaseRange = true;
+    facts.now = 500;
+    assert(!state.Due(facts));
+    assert(facts.clearWiped);                       // right at the boss: the fight goes on
+
+    // The ghost and the graveyard: the boss is alive on the map but the bot is far from it.
+    facts.bossWithinReleaseRange = false;
+    facts.now = 510;
+    assert(!state.Due(facts));                      // the wipe still holds
+    assert(!facts.clearWiped);                      // ... and the flag stays set for the run back
+    assert(facts.wiped);
+}
+
 int main()
 {
     TankKeepsArmourSlots();
@@ -502,6 +620,10 @@ int main()
     AZeroDelayNeverReleasesOnTopOfTheBoss();
     WalkingAcrossTheArmingEdgeDoesNotFlap();
     AWipeKeepsTheSetUntilTheBossIsGone();
+    ASecondSchoolsBossReleasesTheHeldSet();
+    AnUnloadedBossIsNotADeadBoss();
+    TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone();
+    TheWipeFlagClearsOnlyBackAtTheFight();
     std::cout << "PASS: test_resist_gear_policy (19 cases)" << std::endl;
     return 0;
 }
