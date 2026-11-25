@@ -258,7 +258,8 @@ def check_bg_bind_life(src):
 
 def check_keys(src):
     gen, context = src["gen"], src["context"]
-    assert "BG2_KEYS" in gen and re.search(r"KEYS = _join\([^)]*WPVP_KEYS, BG2_KEYS", gen), "the BG2 keys must be part of KEYS"
+    # The join entry follows WPVP_KEYS' (the closing paren may later hold another list: #20 round 2's RESIST_KEYS does).
+    assert "BG2_KEYS" in gen and "WPVP_KEYS, BG2_KEYS" in gen, "the BG2 keys must be part of KEYS"
     # "pvp", "attack enemy player", "enemy player near" and the enemy player values came with the open-world PvP seek port (WPVP_KEYS);
     # BG2 adds "battleground" and the two flag carrier values.
     assert '"strategy": "battleground"' in gen and '"value": "enemy flag carrier, team flag carrier"' in gen
