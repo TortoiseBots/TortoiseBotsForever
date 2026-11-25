@@ -38,6 +38,7 @@
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/gear/TbGearGen.h"
+#include "host/hire/TbHireTiers.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostRitualFill.h"
@@ -375,6 +376,7 @@ public:
                 LoadEngineConfig();
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised
                 TortoiseBots::gear::InitGearIndex();
+                TortoiseBots::hire::LoadAtStartup();   // P4: the contract gear sets (a missing table leaves tier sets off)
                 TortoiseBots::run::LoadPlans();     // S5 (H5): the dungeon plan tables and the step unit rows
                 TortoiseBots::cmd::LoadBindings();   // P2: TortoiseBots.Commander.KeepBindings and the stored rows
                 TortoiseBots::cmd::LoadFeeds();      // P4: the boss roster (the plans are sealed now) and the feeds' keys
@@ -2064,6 +2066,7 @@ void AddSC_tortoisebots()
     TortoiseBots::bg::RegisterScripts();            // BG1: the battleground queue join, invite and port-failed hooks (inert while off)
     TortoiseBots::lfg::RegisterScripts();           // #160: the dungeon-finder fill tick (inert while off)
     TortoiseBots::hire::worldbuffs::AddScripts();   // world-buff aura/kill credit and the raid-entry rule (engine build only)
+    TortoiseBots::hire::RegisterScripts();          // P4: the contract kill credit (boss kills, kill-store load/drop)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
     TortoiseBots::luabots::Register();              // B1: the ForeverLua bot API provider (host/TbLuaBots.cpp); once, never unregistered
 #endif
