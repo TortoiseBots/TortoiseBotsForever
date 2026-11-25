@@ -93,13 +93,13 @@ void pick_skips_cc_and_cursed()
 {
     std::vector<HavocCandidate> candidates(3);
     candidates[0].guid = 1;
-    candidates[0].health = 100;
+    candidates[0].healthPct = 100;
     candidates[0].ccBlocked = true;
     candidates[1].guid = 2;
-    candidates[1].health = 90;
+    candidates[1].healthPct = 90;
     candidates[1].hasOwnBane = true;
     candidates[2].guid = 3;
-    candidates[2].health = 80;
+    candidates[2].healthPct = 80;
     CHECK(PickHavocCandidate(candidates) == 2);
 
     candidates[0].ccBlocked = false;
@@ -108,7 +108,7 @@ void pick_skips_cc_and_cursed()
     CHECK(PickHavocCandidate(candidates) == 0);
 
     // Equal health: the lowest GUID wins, so the pick is stable between checks.
-    candidates[2].health = 100;
+    candidates[2].healthPct = 100;
     candidates[2].guid = 0;
     CHECK(PickHavocCandidate(candidates) == 2);
 
@@ -116,6 +116,23 @@ void pick_skips_cc_and_cursed()
         candidates[i].ccBlocked = true;
     CHECK(PickHavocCandidate(candidates) == -1);
     std::cout << "  [PASS] the candidate pick skips CC and own-cursed attackers\n";
+}
+
+// A big mob at 35% must not hide a smaller one at 100%: the pick follows the
+// candidate's health percent, not its absolute health, because the cast's own
+// rule refuses a below-40% candidate.
+void pick_follows_health_percent()
+{
+    std::vector<HavocCandidate> candidates(2);
+    candidates[0].guid = 1;
+    candidates[0].healthPct = 35;   // the big mob, nearly dead
+    candidates[1].guid = 2;
+    candidates[1].healthPct = 100;  // the small mob at full health
+    CHECK(PickHavocCandidate(candidates) == 1);
+    // The pick honours the cast's own floor: below 40% there is no candidate.
+    candidates[1].healthPct = HAVOC_CANDIDATE_MIN_HEALTH_PCT - 1;
+    CHECK(PickHavocCandidate(candidates) == -1);
+    std::cout << "  [PASS] the pick follows health percent and honours the 40% floor\n";
 }
 
 // The 30% / 40% lines are inclusive.
@@ -142,6 +159,7 @@ int main()
     all_good();
     boundaries_inclusive();
     pick_skips_cc_and_cursed();
+    pick_follows_health_percent();
     std::cout << "All TortoiseBots warlock Bane of Havoc policy tests passed.\n";
     return 0;
 }

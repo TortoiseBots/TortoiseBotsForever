@@ -38,30 +38,37 @@ namespace ai
     constexpr int HAVOC_PRIMARY_MIN_HEALTH_PCT = 30;
     constexpr int HAVOC_CANDIDATE_MIN_HEALTH_PCT = 40;
 
+    // The talent's own aura: the spell shares the talent's name, so the
+    // triggers read the client id. The client's SpellEffect row for it is a
+    // single apply-aura effect with no triggered spell, so the aura carries
+    // the spell id.
+    constexpr std::uint32_t HAVOC_AURA_ID = 1225228;
+
     // One secondary attacker as the target pick sees it.
     struct HavocCandidate
     {
         std::uint64_t guid = 0;
-        int health = 0;
+        int healthPct = 0;
         bool ccBlocked = false;
         bool hasOwnBane = false;
     };
 
-    // The attacker Bane of Havoc should go on: the healthiest eligible one
-    // (ties by lowest GUID, so two checks of one pull agree), or -1 when none
-    // is eligible. Ineligible picks are skipped, not selected and then
-    // rejected, so a cursed or crowd-controlled top pick never hides a legal
-    // second target.
+    // The attacker Bane of Havoc should go on: the healthiest eligible one by
+    // health percent (ties by lowest GUID, so two checks of one pull agree), or
+    // -1 when none is eligible. A candidate below the cast's own 40% floor is
+    // skipped here too: picking by absolute health would let a big mob near
+    // death hide a smaller one at full health that the cast would take.
     inline int PickHavocCandidate(std::vector<HavocCandidate> const& candidates)
     {
         int best = -1;
         for (int i = 0; i < int(candidates.size()); ++i)
         {
             HavocCandidate const& candidate = candidates[size_t(i)];
-            if (candidate.ccBlocked || candidate.hasOwnBane)
+            if (candidate.ccBlocked || candidate.hasOwnBane ||
+                candidate.healthPct < HAVOC_CANDIDATE_MIN_HEALTH_PCT)
                 continue;
-            if (best < 0 || candidate.health > candidates[size_t(best)].health ||
-                (candidate.health == candidates[size_t(best)].health &&
+            if (best < 0 || candidate.healthPct > candidates[size_t(best)].healthPct ||
+                (candidate.healthPct == candidates[size_t(best)].healthPct &&
                  candidate.guid < candidates[size_t(best)].guid))
                 best = i;
         }

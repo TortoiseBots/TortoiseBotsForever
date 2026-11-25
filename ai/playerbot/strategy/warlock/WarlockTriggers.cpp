@@ -21,10 +21,6 @@ using namespace ai;
 
 namespace
 {
-// Destruction talent aura: the damage-copy curse's own aura id (the name is
-// also the talent's, so the trigger cannot read it by name).
-uint32 const BANE_OF_HAVOC_AURA = 1225228;
-
 // AiPlayerbot.WarlockRaidRotation (runtime/WarlockRaidRotationPolicy.h).
 // Off: every helper passes, so the rows behave exactly as before the key.
 
@@ -423,6 +419,21 @@ bool HasMyCurse(PlayerbotAI* ai, Unit* target)
             return true;
     return false;
 }
+
+// The spread's "this attacker already wears my curse" test. It reads the same
+// slot as HasMyCurse, plus the Destruction Bane of Havoc: on Forever the Bane
+// is a curse there, so the Agony spread must not replace it.
+bool SpreadCurseOnAttacker(PlayerbotAI* ai, Unit* attacker)
+{
+    if (HasMyCurse(ai, attacker))
+        return true;
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    // Own aura only: another warlock's Bane does not occupy this bot's slot.
+    return ai->HasAura(HAVOC_AURA_ID, attacker, true);
+#else
+    return false;
+#endif
+}
 }  // namespace
 
 bool CurseOfRecklessnessRaidTrigger::IsActive()
@@ -475,20 +486,9 @@ bool NoCurseOnAttackerTrigger::IsActive()
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
     {
         Unit* attacker = ai->GetUnit(*i);
-        if (attacker && attacker != currentTarget && WarlockDotTargetAllowed(ai, attacker, true))
-        {
-			if (!ai->HasAura("curse of agony", attacker, false, true) &&
-				!ai->HasAura("curse of doom", attacker, false, true) &&
-				!ai->HasAura("curse of recklessness", attacker, false, true) &&
-				!ai->HasAura("curse of shadow", attacker, false, true) &&
-				!ai->HasAura("curse of the elements", attacker, false, true) &&
-				!ai->HasAura("curse of weakness", attacker, false, true) &&
-				!ai->HasAura("curse of tongues", attacker, false, true) &&
-				!ai->HasAura("curse of exhaustion", attacker, false, true))
-			{
-				return true;
-			}
-        }
+        if (attacker && attacker != currentTarget && WarlockDotTargetAllowed(ai, attacker, true) &&
+            !SpreadCurseOnAttacker(ai, attacker))
+            return true;
     }
 
 	return false;
@@ -565,11 +565,14 @@ bool BaneOfHavocTrigger::IsActive()
         Unit* unit = ai->GetUnit(*i);
         if (!unit || !unit->IsAlive())
             continue;
+        // A Bane on a mob that stepped out of cast range still sits in that
+        // mob's curse slot and still copies the damage; counting only in-range
+        // attackers would recast it the moment it walks back in.
+        if (ai->HasAura(HAVOC_AURA_ID, unit, true))
+            inputs.havocActiveSomewhere = true;
         if (bot->GetDistance(unit) > ai->GetRange("spell"))
             continue;
         ++inputs.attackersInRange;
-        if (ai->HasAura(BANE_OF_HAVOC_AURA, unit, true))
-            inputs.havocActiveSomewhere = true;
     }
 
     if (Unit* candidate = AI_VALUE(Unit*, "bane of havoc target"))
