@@ -10,6 +10,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbH3.h"          // h3::Rec, for the `.tb state` block
 #include "host/TbHostGuildJoin.h"   // TBF #30: a player's whisper asking a bot-run guild for an invite
+#include "host/TbHostObjectUse.h"   // #14: `use`, `ritual`, `soulstone` claimed before the inbox
 #endif
 
 #include "Group.h"
@@ -180,6 +181,12 @@ void Resolve(Arrival const& line)
             && RealPlayer(sender) && !BotMgr::Instance().IsBot(sender->GetGUID())
             && tbhost::guildjoin::HandleJoinRequest(receiver, sender, line.text))
             return;
+        // #14: `use <object>`, `ritual <name>` and `soulstone [name]` answer here, before the inbox push, so an
+        // answered line never reaches the engine. An unclaimed line is unchanged.
+        if (line.kind == KindWhisper && line.lang != LangAddon && line.lang != LangAddonLogged
+            && RealPlayer(sender) && !BotMgr::Instance().IsBot(sender->GetGUID())
+            && tbhost::objuse::HandleChat(receiver, sender, false, line.text))
+            return;
 #endif
         Consider(receiver, sender, line.kind, line.lang, line.text, false);
         return;
@@ -196,6 +203,14 @@ void Resolve(Arrival const& line)
         // The core's party broadcast keys on the member slots (`GetMemberGroup(sender)`); the guid overload reads the same slots,
         // including a battleground's original group, where the Player overload's current-group test would refuse every member.
         bool const sameSubGroup = group->SameSubGroup(senderGuid, member->GetGUID());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // #14: `<BotName> use ...` / `all use ...` (a party or raid line), claimed for this bot before its push; the other
+        // bots of the group still judge the same line.
+        if (line.lang != LangAddon && line.lang != LangAddonLogged && RealPlayer(sender)
+            && !BotMgr::Instance().IsBot(sender->GetGUID())
+            && tbhost::objuse::HandleChat(member, sender, true, line.text))
+            continue;
+#endif
         Consider(member, sender, line.kind, line.lang, line.text, false, sameSubGroup);
     }
 }
@@ -271,6 +286,17 @@ void Forget(ObjectGuid bot)
 
 Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text)
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // #14: `.tb hear` runs the object-word claim a real line gets, so the manual test exercises it; a claimed line is answered,
+    // not queued.
+    if (tbhost::objuse::HandleChat(bot, sender, kind != KindWhisper, text))
+    {
+        Verdict claimed;
+        claimed.code = Code::Claimed;
+        claimed.kind = kind;
+        return claimed;
+    }
+#endif
     return Consider(bot, sender, kind, LANG_UNIVERSAL, text, true);
 }
 

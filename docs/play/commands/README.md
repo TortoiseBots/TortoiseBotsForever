@@ -25,7 +25,7 @@ This page is the index of the command surfaces the Forever build actually has. E
 | Channel | How you use it | What it carries |
 | :--- | :--- | :--- |
 | **`.bot` chat** | Typed in chat or bound to a macro | Ownership, movement, the party toggles and the panel verbs listed below. Handled by the module's player entry. |
-| **Whisper or party chat** | `/w <BotName> <words>`, or the same words in the bot's party | The bot's own command list (loot, vendors, quests, strategies, training), plus, on a server that enables it, a guildless player's request to join a bot-run guild. See [Whisper Commands](whispers.md). |
+| **Whisper or party chat** | `/w <BotName> <words>`, or the same words in the bot's party | The bot's own command list (loot, vendors, quests, strategies, training), the multi-user object words (`use <object>`, `ritual <name>`, `soulstone [name]`) and the automatic fill of an object you use, plus, on a server that enables it, a guildless player's request to join a bot-run guild. See [Whisper Commands](whispers.md). |
 | **Addon (TBM channel)** | The TortoiseBotsForeverManager addon | Party-wide orders (`action`), roster, inventory, behaviour, blessing, choice, totem, service, loot history, guild orders and run status. See [Addon](addon.md). |
 | **`.tb` console** | A GameMaster in chat, or the server console | Host commands: bot login and group, pool, plans and runs, orders, gear, talents, traces and test helpers. |
 

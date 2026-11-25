@@ -344,15 +344,17 @@ PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
     return list;
 }
 
-void AssignHold(Player* bot, GameObject* go, Player* initiator, Target const& target, std::uint64_t now)
+void AssignHold(Player* bot, GameObject* go, Player* initiator, bool named, bool owned, ObjectGuid owner,
+    std::uint32_t casters, std::uint64_t now)
 {
     Hold hold;
     hold.bot = bot->GetGUID();
     hold.go = go->GetGUID();
     hold.initiator = initiator->GetGUID();
-    hold.owner = target.owner;
-    hold.owned = target.owned;
-    hold.casters = target.casters;
+    hold.owner = owner;
+    hold.owned = owned;
+    hold.named = named;
+    hold.casters = casters;
     hold.mapId = bot->GetMapId();
     hold.bornMs = now;
     Holds()[bot->GetGUID()] = hold;
@@ -365,8 +367,8 @@ void AssignHold(Player* bot, GameObject* go, Player* initiator, Target const& ta
     std::string const name = go->GetGOInfo()->name.empty() ? std::to_string(go->GetEntry()) : go->GetGOInfo()->name;
     if (initiator->GetSession())
         bot->Whisper("using " + name, LANG_UNIVERSAL, initiator);
-    sLog.outDetail("ritual-fill: bot=%s held for object=%s (%s) by %s", bot->GetName().c_str(), name.c_str(),
-        go->GetGUID().ToString().c_str(), initiator->GetName().c_str());
+    sLog.outDetail("ritual-fill: bot=%s held for object=%s (%s) by %s%s", bot->GetName().c_str(), name.c_str(),
+        go->GetGUID().ToString().c_str(), initiator->GetName().c_str(), named ? " on order" : "");
 }
 
 // World thread: one object, one second. Counts its users, picks what is missing and holds it.
@@ -427,7 +429,7 @@ void FillTarget(Target const& target, std::uint64_t now)
     {
         auto found = list.players.find(key);
         if (found != list.players.end() && found->second)
-            AssignHold(found->second, go, initiator, target, now);
+            AssignHold(found->second, go, initiator, false, target.owned, target.owner, target.casters, now);
     }
 }
 
@@ -521,7 +523,7 @@ void StepHolds()
             if (bot->isMoving())
                 bot->StopMoving();
         }
-        else if (facts.objectPresent && bot->GetGameObjectIfCanInteractWith(hold.go, GAMEOBJECT_TYPE_RITUAL))
+        else if (facts.objectPresent && bot->GetGameObjectIfCanInteractWith(hold.go))
         {
             bot->StopMoving();
             if (TortoiseBots::run::tasks::SendGameObjectUse(bot, go))
@@ -549,6 +551,89 @@ void TickOnce()
     StepHolds();
     PruneTargets(now);
 }
+}
+
+// Round 2: the explicit `use <object>` hold. A bot already filling the same object becomes a named hold (it then stays until an
+// order); any other hold is left alone, so a commander's or another fill's hold is never stolen.
+bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t casters)
+{
+    if (!bot || !go || !initiator || !bot->IsInWorld() || go->GetMapId() != bot->GetMapId())
+        return false;
+    if (auto existing = Holds().find(bot->GetGUID()); existing != Holds().end())
+    {
+        if (existing->second.go != go->GetGUID())
+            return false;
+        existing->second.named = true;
+        return true;
+    }
+    if (HeldByCommander(bot))
+        return false;
+
+    bool const owned = go->GetGoType() == GAMEOBJECT_TYPE_RITUAL && !go->GetOwnerGUID().IsEmpty();
+    AssignHold(bot, go, initiator, true, owned, owned ? go->GetOwnerGUID() : ObjectGuid::Empty, casters, NowMs());
+    return true;
+}
+
+bool ReleaseNamed(Player* bot)
+{
+    if (!bot)
+        return false;
+    auto it = Holds().find(bot->GetGUID());
+    if (it == Holds().end() || !it->second.named)
+        return false;
+    ReleaseHold(it, "ordered");
+    return true;
+}
+
+bool HoldsObject(Player* bot, GameObject* go)
+{
+    if (!bot || !go)
+        return false;
+    auto it = Holds().find(bot->GetGUID());
+    return it != Holds().end() && it->second.go == go->GetGUID();
+}
+
+// Round 2: does this type-18 object still want another user? The same count the fill uses (the core's counter, the recorded
+// clicks, the bots this fill sent and the ones already walking).
+bool HasRoomForUser(GameObject* go, std::uint32_t casters)
+{
+    if (!go || casters < 2)
+        return true;
+
+    bool const owned = !go->GetOwnerGUID().IsEmpty();
+    bool ownerChanneling = true;
+    if (owned)
+        ownerChanneling = OwnerChannels(FindPlayer(go->GetOwnerGUID()), go);
+
+    std::uint32_t recorded = 0;
+    if (auto it = Targets().find(go->GetGUID()); it != Targets().end())
+        for (ObjectGuid const& clickerGuid : it->second.clickers)
+        {
+            Player* clicker = FindPlayer(clickerGuid);
+            if (clicker && clicker->GetDistance(go) <= TortoiseBots::objuse::kScriptedUserYd)
+                ++recorded;
+        }
+
+    std::uint32_t usedBots = 0, walking = 0;
+    for (auto const& entry : Holds())
+    {
+        if (entry.second.go != go->GetGUID())
+            continue;
+        if (entry.second.used)
+            ++usedBots;
+        else
+            ++walking;
+    }
+
+    TortoiseBots::objuse::FillFacts facts;
+    facts.ownedRitual = owned;
+    facts.ownerChanneling = ownerChanneling;
+    facts.casters = casters;
+    facts.uniqueUses = go->GetUniqueUseCount();
+    facts.recordedUsers = recorded;
+    facts.heldBotsUsed = usedBots;
+    facts.walking = walking;
+    return TortoiseBots::objuse::MissingUsers(facts) > 0;
 }
 
 void OnPacket(WorldSession* session, WorldPacket& packet)

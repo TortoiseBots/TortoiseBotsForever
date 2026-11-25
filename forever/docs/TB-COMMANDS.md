@@ -294,7 +294,7 @@ take a move. Errors: `missing-leader`, `unexpected-argument`, `no-such-player`, 
 | `form` `totems` `imbue` `seal` `paura` | slice 10 (appended after `practice=`): `form` = the shapeshift form id the bot is in (bear 5, cat 1, ghost wolf 16) or `none`; `totems` = `<creature entry>:<seconds left>;...` for the bot's live totems (summon slots 1-4, read only), empty when none; `imbue` = `<enchant id>:<seconds left>` of the main-hand weapon's temporary enchantment, empty when none; `seal` = the aura id of a paladin's own active "Seal of ..." (empty for every other class), `paura` = the aura id of a paladin's own active "... Aura" (empty otherwise). The power type and amount stay in `power` `pw` `pwmax`; no second `power=` is added |
 | `spec` `gear` | W6a (appended after `money=`): `spec` = the bot's active weightscale spec name (empty when none); `gear` = `<slot>:<item>;...` for each occupied equipment slot (`0..18`), empty when none |
 | `resist` `rgear` | #20: `resist` = the six resistances the worn gear gives, in the client's school order `<holy>,<fire>,<nature>,<frost>,<shadow>,<arcane>` (a comma tuple, like `pos=`); `rgear` = the resist set this module holds on the bot as `<school>:<pieces>` (`school` the data file's word: `fire`, `nature`, `frost`, `shadow`, ...), empty when it holds none. A hold that could not put a piece back (dead bot, full bag, refused swap) stays listed and is retried (every 5 s, then once a minute, never dropped); it is also stored in the characters database, so a crash or a restart restores the normal set on the next login |
-| `chatin` `chatlast` | S1-R2 (appended after `ghostyd=`): `chatin` = `<accepted>:<refused>:<dropped>` of the bot's chat inbox (lines the filter accepted, lines it refused, lines dropped — a full inbox of 16 drops its oldest, and a line dropped on its way to the engine counts here too); `chatlast` = the word of the last decision: `accepted`, `kind`, `addon`, `self`, `not-real`, `length`, `not-authorized`, `other-subgroup`, `no-engine`, `dropped` (empty until a line was judged) |
+| `chatin` `chatlast` | S1-R2 (appended after `ghostyd=`): `chatin` = `<accepted>:<refused>:<dropped>` of the bot's chat inbox (lines the filter accepted, lines it refused, lines dropped — a full inbox of 16 drops its oldest, and a line dropped on its way to the engine counts here too); `chatlast` = the word of the last decision: `accepted`, `claimed`, `kind`, `addon`, `self`, `not-real`, `length`, `not-authorized`, `other-subgroup`, `no-engine`, `dropped` (empty until a line was judged; `claimed` is a line one of the host claims answered instead of the inbox — today the #14 object words) |
 | `stance` `rebuff` | issue #131 M1 (appended after `held=`/`combo=`): `stance` = the stance the bot is in (`near`, `tank`, `turnback`, `behind`; empty without an engine); `rebuff` = whole seconds left of a force-rebuff window, empty when no window runs |
 | `cons` `consmiss` `consnotcovered` | issue #22 (appended after `runrate=`): `cons` = the raid consumables the bot holds, `<category>:<aura id>;...` per held category (`flask`, `battle`, `guardian`, `food`, `weapon`, `scroll`; a weapon row is held by one of the table's own temporary enchantments on the main hand (a rogue poison or a shaman imbue does not count) and shows `weapon:0`), empty when none; `consmiss` = the categories still due for its role, level and map, a `;` list in the table's order, empty while `TortoiseBots.RaidConsumables` is 0, the map is not a raid (or a dungeon with the key), or the bot is dead or in combat; `consnotcovered` = the slots the table has no item for on this bot's role (today a tank's `battle`, `food` and `weapon`, a caster's `guardian`, a hunter's `weapon`, a healer's `battle` and `food`), a `;` list in the table's order, empty while `TortoiseBots.RaidConsumables` is 0 or the bot has no role |
 
@@ -762,6 +762,26 @@ that group, as the core broadcasts it (`other-subgroup`); and only when it has a
 never runs (its sender logged out, lost the right to command the bot, or the bot may not act this tick) is counted in `dropped` and
 `chatlast` reads `dropped`. `PlayerbotAI::HandleCommand` keeps its own rules on top (security level, command separator and prefix, `.tb`
 lines are the core's and never reach a bot).
+
+Some lines are answered by a host claim before they reach the inbox, and those never see the AI's rules: the guild-join request
+(section 1a), and the #14 object words (`use <object>`, `ritual <name>`, `soulstone [name]`). A claimed line answers in one whisper
+from the bot to the sender (the object words' answers are on the [Whisper Commands](../../docs/play/commands/whispers.md#multi-user-objects-and-summons)
+page); `.tb hear` runs the same claim, so its record reads `verdict=claimed queued=no` for one. The object words are read while
+`TortoiseBots.ObjectUse.Commands` is `1` (the template's default); at `0` the claim declines and the line is judged as any other.
+
+The object words, for a console test:
+- `use <name or entry>`: one bot walks to the nearest matching object within 30 yards (a type-18 object with all its users answers
+  `the <object> has all its users`; no match answers `no '<word>' within 30 yards of me` unless the bot carries an item of that name).
+  In party or raid chat the line is `<BotName> use ...` or `all use ...`; a bare party `use` is the engine's item use.
+- `ritual <name>`: a warlock bot casts Ritual of Summoning on a group member (master or commander only); answers `summoning <Name>:
+  <n> more needed`, or one of `not-yours`, `not-warlock`, `not-known`, `in-combat`, `battleground`, `no-target`, `already-here`,
+  `cannot-enter`, `failed <n>`.
+- `soulstone [name]`: a warlock bot uses its best soulstone (bare: the sender's target, else the sender); answers `soulstone on
+  <Name>`, or one of `not-yours`, `not-warlock`, `no-stone`, `in-combat`, `no-target`, `dead`, `not-grouped`, `out-of-range`,
+  `on-cooldown`.
+
+A bot sent to an object for `use` stands there until an order (`follow`, `stay` or `attack`, by chat or `.bot`) or until it fights,
+dies or changes map. `.bot follow|stay|attack` ends that hold before the order is queued.
 
 Real output:
 ```

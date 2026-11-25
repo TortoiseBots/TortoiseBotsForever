@@ -7,8 +7,8 @@
 // never reaches that counter (its GO AI returns true in OnGossipHello, GameObject.cpp:2709) and remembers its users itself, within
 // 8 yd (classic_instance_blackrock_spire.cpp:1543-1590). The fill therefore believes the larger of the two counts.
 //
-// `ParseObjectWord`, `NameMatches`, `JudgeRitual` and `JudgeSoulstone` are the chat rules of round 2; they live here with the fill
-// because one header and one test cover the whole feature.
+// `ParseObjectWord`, `ParseVerbWord`, `NameMatches`, `JudgeRitual` and `JudgeSoulstone` are the chat rules of round 2; they live here
+// with the fill because one header and one test cover the whole feature.
 #pragma once
 
 #include <algorithm>
@@ -31,6 +31,8 @@ inline constexpr float kDefaultRangeYd = 30.0f;
 // Soulstone use range (the item spell's own range) and the ritual's `already-here` distance (the issue's "within 40 yd").
 inline constexpr float kSoulstoneYd = 30.0f;
 inline constexpr float kRitualAlreadyHereYd = 40.0f;
+// `use <object>` looks this far, and the whisper's refusal names the same 30 yards.
+inline constexpr float kObjectUseYd = 30.0f;
 // How long a target with no bot held keeps its per-object `used` record (the HoldSeconds ceiling): a bot released by timeout is
 // not picked again for the same object while it still fills, and a permanent altar does not remember bots forever.
 inline constexpr std::uint64_t kTargetMemoryMs = 600000ull;
@@ -345,6 +347,74 @@ inline bool NameMatches(std::string_view name, std::uint32_t entry, std::string_
     for (char& c : needle)
         c = LowerAscii(c);
     return haystack.find(needle) != std::string::npos;
+}
+
+// The other verbs a bot obeys in chat (round 2), read the way ParseObjectWord reads `use`:
+//   whisper  `follow|stay|attack`                 an order that ends a named-use hold
+//   whisper  `ritual <name>`                      a warlock casts Ritual of Summoning on a group member
+//   whisper  `soulstone [name]`                   a warlock stones a group member; bare = the sender's target, else the sender
+//   party    `<BotName> follow|stay|attack` / `all follow|stay|attack`   the order, addressed to one bot / every bot
+// A bare party order or verb is not ours: the party line is a broadcast, and the engine's own command list reads it.
+struct VerbWord
+{
+    enum class Kind
+    {
+        None,
+        Order,      // follow, stay or attack
+        Ritual,
+        Soulstone,
+    };
+    Kind kind = Kind::None;
+    std::string arg;        // the name after `ritual` / `soulstone`; empty when the word carries none
+};
+
+inline VerbWord ParseVerbWord(bool party, std::string_view text, std::string_view botName)
+{
+    VerbWord out;
+    std::string_view rest = Trim(text);
+    if (rest.empty())
+        return out;
+
+    auto classify = [&out](std::string_view verb, std::string_view args) -> bool
+    {
+        if (EqualsNoCase(verb, "follow") || EqualsNoCase(verb, "stay") || EqualsNoCase(verb, "attack"))
+        {
+            out.kind = VerbWord::Kind::Order;
+            return true;
+        }
+        if (EqualsNoCase(verb, "ritual"))
+        {
+            args = Trim(args);
+            if (args.empty())
+                return false;
+            out.kind = VerbWord::Kind::Ritual;
+            out.arg = std::string(args);
+            return true;
+        }
+        if (EqualsNoCase(verb, "soulstone"))
+        {
+            out.kind = VerbWord::Kind::Soulstone;
+            out.arg = std::string(Trim(args));
+            return true;
+        }
+        return false;
+    };
+
+    std::string_view const first = rest.substr(0, rest.find(' '));
+    std::string_view const afterFirst = Trim(rest.substr(first.size()));
+    if (!party)
+    {
+        classify(first, afterFirst);
+        return out;
+    }
+    if (!EqualsNoCase(first, "all") && !EqualsNoCase(first, botName))
+        return out;
+    std::string_view const verb = afterFirst.substr(0, afterFirst.find(' '));
+    classify(verb, afterFirst.substr(verb.size()));
+    // A party or raid line carries the orders only: `ritual` and `soulstone` are asked of one bot by whisper.
+    if (out.kind == VerbWord::Kind::Ritual || out.kind == VerbWord::Kind::Soulstone)
+        out = VerbWord();
+    return out;
 }
 
 // -------------------------------------------------------------------------------------------------------------------------------

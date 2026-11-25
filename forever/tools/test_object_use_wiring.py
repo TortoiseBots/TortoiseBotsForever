@@ -233,7 +233,7 @@ def check_chat_slice_only(src):
     for call in ("tbhost::objuse::HandleChat(receiver, sender, false, line.text)",
                  "tbhost::objuse::HandleChat(member, sender, true, line.text)",
                  "tbhost::objuse::HandleChat(bot, sender, kind != KindWhisper, text)"):
-        assert guarded(chat, call), f"the claim must be slice-guarded: {call}"
+        assert guarded(chat, call, span=1200), f"the claim must be slice-guarded: {call}"
 
 
 def check_claim_before_inbox(src):
@@ -285,7 +285,7 @@ def check_named_use(src):
     header = strip_comments(src["header"])
     for call in ("ritualfill::HoldNamed(", "ritualfill::HasRoomForUser(", "ritualfill::ReleaseNamed("):
         assert call in use, call
-    assert '"has all its users"' in use and '"no \'"' in use and "within 30 yards of me" in use
+    assert "has all its users" in use and '"no \'"' in use and " yards of me" in use and "ou::kObjectUseYd" in use
     assert "bool HoldNamed(" in header and "bool HasRoomForUser(" in header and "bool ReleaseNamed(" in header
     assert "hold.named = true;" in service or "second.named = true;" in service
     orders = strip_comments(src["orders"])
@@ -429,8 +429,8 @@ class Mutations(unittest.TestCase):
         self.assertFails(check_bare_party_use)
 
     def test_ritual_owner_check_dropped(self):
-        self.mutate("use", "    facts.targetInGroup = target && target != bot && bot->GetGroup() && bot->GetGroup()->IsMember(target->GetGUID());\n", "")
-        self.mutate("use", "    facts.targetIsSelf = target && target == bot;\n", "")
+        self.mutate("use", "    facts.targetInGroup = target != nullptr && target != bot && bot->GetGroup() && bot->GetGroup()->IsMember(target->GetGUID());\n", "")
+        self.mutate("use", "    facts.targetIsSelf = target != nullptr && target == bot;\n", "")
         self.assertFails(check_ritual_owner)
 
 

@@ -97,6 +97,8 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Run leader walks a stored dungeon plan (a server-admin command) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
 | Raid consumables: raid bots keep up their role's flask or elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
 | Boss-specific raid tactics (Molten Core to Naxxramas) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| Bots join the multi-user objects you use (the Uldaman altars, the UBRS Blackrock Altar, a summoning ritual) | Yes | `TortoiseBots.RitualFill.Enable = 1` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
+| A warlock bot summons a group member (`ritual <name>`) or stones one (`soulstone [name]`); `use <object>` sends one bot | Yes | `TortoiseBots.ObjectUse.Commands = 1` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | Resistance gear swapped before a raid boss's school (not armed automatically yet) | No | `TortoiseBots.RaidResistGear.Enable = 0` | [Resist gear](resist-gear.md) |
 | Turtle custom raids (Emerald Sanctum, Karazhan) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
 

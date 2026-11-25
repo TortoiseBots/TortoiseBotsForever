@@ -338,6 +338,10 @@ static void RitualAndSoulstoneWords()
     CHECK(named.kind == Kind::Soulstone && named.arg == "Bob");
     CHECK(ou::ParseVerbWord(false, "soulstones", "Bot1").kind == Kind::None);
     CHECK(ou::ParseVerbWord(false, "use altar", "Bot1").kind == Kind::None);
+
+    CHECK(ou::ParseVerbWord(true, "Bot1 ritual Bob", "Bot1").kind == Kind::None);   // party carries the orders only
+    CHECK(ou::ParseVerbWord(true, "all soulstone", "Bot1").kind == Kind::None);
+    CHECK(ou::ParseVerbWord(true, "Bot1 soulstone Bob", "Bot1").kind == Kind::None);
 }
 
 static void RitualRefusalOrder()

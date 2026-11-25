@@ -15,6 +15,7 @@
 #include <cstdint>
 
 class Player;
+class GameObject;
 class WorldPacket;
 class WorldSession;
 
@@ -32,5 +33,21 @@ void Tick(std::uint32_t diffMs);
 // PlayerScript::OnLogout: forgets the bot's hold (a later character reusing the guid must not inherit it) and the targets the
 // player started. World thread.
 void NoteLogout(Player* player);
+
+// Round 2: a bot ordered to use one object (`use <name|entry>`, host/TbHostObjectUse.cpp). It walks, uses the object once and
+// stands until an explicit order (ReleaseNamed), combat, death or a map change, not the fill's own release rules. False when
+// the bot cannot take the hold now (already held for another object, or held by another system). World thread.
+bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t casters);
+
+// Whether a type-18 object still has room for one more user, by the fill's own count (clicks, held bots, walking). `casters`
+// is the object template's ritual.casters. World thread.
+bool HasRoomForUser(GameObject* go, std::uint32_t casters);
+
+// Ends a named-use hold (`follow`/`stay`/`attack` from an authorized sender, or `.bot follow|stay|attack`). False when this
+// bot is not held by `use`, so the order still reaches the engine. World thread.
+bool ReleaseNamed(Player* bot);
+
+// Whether this bot already holds this object for the fill (an explicit `use` upgrades that hold to a named one). World thread.
+bool HoldsObject(Player* bot, GameObject* go);
 }
 }

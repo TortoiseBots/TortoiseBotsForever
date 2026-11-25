@@ -1,0 +1,336 @@
+// Issue #14 round 2: `use <object>`, `ritual <name>` and `soulstone [name]` (see host/TbHostObjectUse.h). The decisions are in
+// host/TbObjectUsePure.h; this file reads the world (the nearest matching object, the bot's bags and spell map, the named group
+// member), answers in one whisper and hands the work to host/TbHostRitualFill.cpp (the walk, the use, the stand-still).
+//
+// The claim runs on the world thread from chatin::Resolve before the inbox push, so an answered line never reaches the engine. A
+// line this file leaves alone (a bare party `use`, an item the engine knows, another bot's name) is unchanged for the engine.
+#include "host/TbHostObjectUse.h"
+
+#include "host/TbHostRitualFill.h"
+#include "host/TbObjectUsePure.h"
+
+#include "compat/botpch_forever.h"
+
+#include "compat/TbItemPrototype.h"
+
+#include <list>
+#include <string>
+#include <vector>
+
+#include "CellImpl.h"
+#include "Config.h"
+#include "GameObject.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "Group.h"
+#include "GroupReference.h"
+#include "Item.h"
+#include "ItemTemplate.h"
+#include "Map.h"
+#include "ObjectGuid.h"
+#include "ObjectMgr.h"
+#include "Player.h"
+#include "SharedDefines.h"
+#include "Spell.h"
+#include "SpellHistory.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
+
+#include "TbBotMgr.h"
+#include "host/chat/TbChatIn.h"
+#include "host/cmd/TbCmdBinding.h"
+#include "runtime/PlayerbotAIStorage.h"
+#include "runtime/policy/class/WarlockSoulstonePolicy.h"
+#include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/AiObjectContext.h"
+
+namespace tbhost
+{
+namespace objuse
+{
+namespace
+{
+namespace ou = TortoiseBots::objuse;
+
+constexpr char const* kRitualSpellName = "ritual of summoning";
+
+bool Enabled()
+{
+    return sConfigMgr->GetBoolDefault("TortoiseBots.ObjectUse.Commands", true, true);
+}
+
+void Tell(Player* bot, Player* to, std::string const& text)
+{
+    if (bot && to)
+        bot->Whisper(text, LANG_UNIVERSAL, to);
+}
+
+std::string ObjectName(GameObject* go)
+{
+    if (!go)
+        return "object";
+    if (!go->GetGOInfo() || go->GetGOInfo()->name.empty())
+        return std::to_string(go->GetEntry());
+    return go->GetGOInfo()->name;
+}
+
+// The narrow permission of `ritual` and `soulstone`: the bot's master, or the commander its binding names. A group member may
+// order the fill and `use`, but not spend the warlock's shard or stone.
+bool MasterOrCommander(Player* bot, Player* sender)
+{
+    return TortoiseBots::BotMgr::Instance().MasterOf(bot->GetGUID()) == sender->GetGUID()
+        || TortoiseBots::cmd::IsCommandedBy(sender, bot);
+}
+
+// The nearest ready object within `kObjectUseYd` whose name or entry the word names.
+GameObject* FindNearestObject(Player* bot, std::string const& word)
+{
+    if (!bot || !bot->IsInWorld() || !bot->FindMap())
+        return nullptr;
+    std::list<GameObject*> objects;
+    Trinity::GameObjectInRangeCheck check(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), ou::kObjectUseYd, 0);
+    Trinity::GameObjectListSearcher<Trinity::GameObjectInRangeCheck> searcher(bot, objects, check);
+    Cell::VisitGridObjects(bot, searcher, ou::kObjectUseYd);
+
+    GameObject* best = nullptr;
+    float bestDist = ou::kObjectUseYd + 1.0f;
+    for (GameObject* go : objects)
+    {
+        if (!go || !go->isSpawned() || !go->GetGOInfo() || go->GetGoState() != GO_STATE_READY)
+            continue;
+        if (!go->InSamePhase(bot))
+            continue;
+        if (!ou::NameMatches(go->GetGOInfo()->name, go->GetEntry(), word))
+            continue;
+        float const distance = bot->GetDistance(go);
+        if (distance <= ou::kObjectUseYd && distance < bestDist)
+        {
+            bestDist = distance;
+            best = go;
+        }
+    }
+    return best;
+}
+
+bool HasBagItemNamed(Player* bot, std::string const& word)
+{
+    bool found = false;
+    bot->ForEachItem(ItemSearchLocation::Inventory, [&found, &word](Item* item)
+    {
+        if (!item)
+            return ItemSearchCallbackResult::Continue;
+        ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
+        if (proto && ou::NameMatches(proto->Name1, proto->ItemId, word))
+        {
+            found = true;
+            return ItemSearchCallbackResult::Stop;
+        }
+        return ItemSearchCallbackResult::Continue;
+    });
+    return found;
+}
+
+// The ritual template's caster count (a data table, never a constant): the object the spell summons is one of its effects' GO
+// entry, and the object the cast just created is the fallback. The two summon-object effects are the ones a ritual portal uses.
+std::uint32_t RitualCasters(Player* bot, SpellInfo const* info, std::uint32_t spellId)
+{
+    if (info)
+        for (SpellEffectInfo const& effect : info->GetEffects())
+        {
+            if (effect.Effect != SPELL_EFFECT_TRANS_DOOR && effect.Effect != SPELL_EFFECT_SUMMON_OBJECT_WILD)
+                continue;
+            GameObjectTemplate const* tpl = sObjectMgr.GetGameObjectTemplate(static_cast<std::uint32_t>(effect.MiscValue));
+            if (tpl && tpl->type == GAMEOBJECT_TYPE_RITUAL)
+                return tpl->ritual.casters;
+        }
+    if (GameObject* go = bot->GetGameObject(spellId))
+        if (go->GetGOInfo() && go->GetGoType() == GAMEOBJECT_TYPE_RITUAL)
+            return go->GetGOInfo()->ritual.casters;
+    return 0;
+}
+
+Player* FindGroupMember(Player* bot, std::string const& name)
+{
+    std::string wanted = name;
+    if (!normalizePlayerName(wanted))
+        return nullptr;
+    if (bot->GetName() == wanted)
+        return bot;
+    Group* group = bot->GetGroup();
+    if (!group)
+        return nullptr;
+    for (GroupReference const& reference : group->GetMembers())
+    {
+        Player* member = reference.GetSource();
+        if (member && member->IsInWorld() && member->GetName() == wanted)
+            return member;
+    }
+    return nullptr;
+}
+
+// `use <name|entry>`: the nearest match walks and uses it. A type-18 object obeys the fill's count, so the bot that arrives after
+// the last free user is told so instead of being held for nothing.
+bool HandleUse(Player* bot, Player* sender, bool party, ou::UseWord const& word)
+{
+    if (!TortoiseBots::chatin::StillAuthorized(bot, sender))
+        return false;                              // a stranger's line keeps the inbox's own refusal
+    GameObject* go = FindNearestObject(bot, word.what);
+    if (!go)
+    {
+        if (party || HasBagItemNamed(bot, word.what))
+            return false;                          // the engine's item use, unchanged
+        Tell(bot, sender, "no '" + word.what + "' within " + std::to_string(int(ou::kObjectUseYd)) + " yards of me");
+        return true;
+    }
+
+    std::uint32_t casters = 0;
+    if (go->GetGoType() == GAMEOBJECT_TYPE_RITUAL && go->GetGOInfo())
+        casters = go->GetGOInfo()->ritual.casters;
+    bool const already = ritualfill::HoldsObject(bot, go);
+    if (!already && casters >= 2 && !ritualfill::HasRoomForUser(go, casters))
+    {
+        Tell(bot, sender, "the " + ObjectName(go) + " has all its users");
+        return true;
+    }
+    if (!ritualfill::HoldNamed(bot, go, sender, casters))
+    {
+        Tell(bot, sender, "busy");
+        return true;
+    }
+    return true;
+}
+
+// `ritual <name>`: the warlock bot channels the summoning ritual on a group member; the fill brings the clickers.
+bool HandleRitual(Player* bot, Player* sender, std::string const& name)
+{
+    ou::RitualFacts facts;
+    facts.authorized = MasterOrCommander(bot, sender);
+    facts.warlock = bot->GetClass() == CLASS_WARLOCK;
+
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    std::uint32_t spellId = 0;
+    SpellInfo const* info = nullptr;
+    if (ai && ai->GetAiObjectContext())
+    {
+        spellId = ai->GetAiObjectContext()->GetValue<std::uint32_t>("spell id", kRitualSpellName)->Get();
+        if (spellId)
+            info = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+    }
+    facts.known = info != nullptr;
+    facts.inCombat = bot->IsInCombat();
+    facts.battleground = bot->InBattleground() || bot->InArena();
+
+    Player* target = facts.warlock && facts.known ? FindGroupMember(bot, name) : nullptr;
+    facts.targetInGroup = target != nullptr && target != bot && bot->GetGroup() && bot->GetGroup()->IsMember(target->GetGUID());
+    facts.targetIsSelf = target != nullptr && target == bot;
+    facts.sameMapWithin40 = target && target != bot && target->GetMapId() == bot->GetMapId()
+        && bot->GetDistance(target) <= ou::kRitualAlreadyHereYd;
+    facts.canEnter = !target || target == bot || !bool(Map::PlayerCannotEnter(bot->GetMapId(), target));
+    facts.casters = info ? RitualCasters(bot, info, spellId) : 0;
+
+    ou::RitualVerdict const verdict = ou::JudgeRitual(facts);
+    if (!verdict.ok)
+    {
+        Tell(bot, sender, verdict.code);
+        return true;
+    }
+    if (!facts.casters || facts.casters < 2)
+    {
+        Tell(bot, sender, "failed template");
+        return true;
+    }
+
+    bot->SetSelection(target->GetGUID());
+    SpellCastResult const result = bot->CastSpell(target, spellId, false);
+    if (result != SPELL_CAST_OK)
+    {
+        Tell(bot, sender, "failed " + std::to_string(std::uint32_t(result)));
+        return true;
+    }
+    Tell(bot, sender, "summoning " + std::string(target->GetName()) + ": " + std::to_string(verdict.more) + " more needed");
+    return true;
+}
+
+// `soulstone [name]`: the core's own item cast (the call a client's use-item packet ends in).
+bool HandleSoulstone(Player* bot, Player* sender, std::string const& name)
+{
+    ou::SoulstoneFacts facts;
+    facts.authorized = MasterOrCommander(bot, sender);
+    facts.warlock = bot->GetClass() == CLASS_WARLOCK;
+
+    Item* item = nullptr;
+    std::uint32_t spellId = 0;
+    if (facts.warlock)
+    {
+        std::uint32_t const itemId = TortoiseBots::PickSoulstoneItem(bot->GetLevel(), [bot](std::uint32_t entry)
+        {
+            return bot->GetItemCount(entry);
+        });
+        if (itemId)
+            item = bot->GetItemByEntry(itemId, ItemSearchLocation::Inventory);
+    }
+    if (item)
+        for (ItemEffectEntry const* effect : item->GetEffects())
+            if (effect->SpellID > 0 && effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE)
+            {
+                spellId = std::uint32_t(effect->SpellID);
+                break;
+            }
+    facts.hasStone = item != nullptr && spellId != 0;
+    facts.inCombat = bot->IsInCombat();
+
+    Unit* chosen = nullptr;
+    if (!name.empty())
+        chosen = FindGroupMember(bot, name);
+    else
+        chosen = sender->GetSelectedUnit() ? sender->GetSelectedUnit() : sender;
+    Player* target = chosen && chosen->GetTypeId() == TYPEID_PLAYER ? chosen->ToPlayer() : nullptr;
+    facts.targetExists = chosen != nullptr;
+    facts.targetAlive = chosen && chosen->IsAlive();
+    facts.targetInGroup = target != nullptr && (target == bot || (bot->GetGroup() && bot->GetGroup()->IsMember(target->GetGUID())));
+    facts.inRange = chosen && chosen->GetMapId() == bot->GetMapId() && bot->GetDistance(chosen) <= ou::kSoulstoneYd;
+    facts.spellReady = spellId != 0 && bot->GetSpellHistory() && !bot->GetSpellHistory()->HasCooldown(spellId);
+
+    ou::SoulstoneVerdict const verdict = ou::JudgeSoulstone(facts);
+    if (!verdict.ok)
+    {
+        Tell(bot, sender, verdict.code);
+        return true;
+    }
+
+    SpellCastTargets targets;
+    targets.SetUnitTarget(chosen);
+    bot->CastItemUseSpell(item, spellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
+    Tell(bot, sender, "soulstone on " + std::string(chosen->GetName()));
+    return true;
+}
+}
+
+bool HandleChat(Player* bot, Player* sender, bool party, std::string const& text)
+{
+    if (!bot || !sender || bot == sender || !Enabled())
+        return false;
+    if (TortoiseBots::BotMgr::Instance().IsBot(sender->GetGUID()))
+        return false;
+
+    // An explicit order ends a named-use hold; the line itself still reaches the engine, which runs the order.
+    ou::VerbWord const verb = ou::ParseVerbWord(party, text, bot->GetName());
+    if (verb.kind == ou::VerbWord::Kind::Order)
+    {
+        if (TortoiseBots::chatin::StillAuthorized(bot, sender))
+            ritualfill::ReleaseNamed(bot);
+        return false;
+    }
+
+    if (verb.kind == ou::VerbWord::Kind::Ritual)
+        return HandleRitual(bot, sender, verb.arg);
+    if (verb.kind == ou::VerbWord::Kind::Soulstone)
+        return HandleSoulstone(bot, sender, verb.arg);
+
+    ou::UseWord const word = ou::ParseObjectWord(party, text, bot->GetName());
+    if (!word.claimed)
+        return false;
+    return HandleUse(bot, sender, party, word);
+}
+}
+}
