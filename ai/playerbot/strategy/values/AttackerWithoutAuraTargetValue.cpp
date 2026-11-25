@@ -42,7 +42,9 @@ Unit* BaneOfHavocTargetValue::Calculate()
             continue;
 
         HavocCandidate candidate;
-        candidate.guid = unit->GetObjectGuid().GetRawValue();
+        // Both cores' ObjectGuid answer GetCounter() as the numeric id; GetRawValue()
+        // is a byte span on one of them.
+        candidate.guid = unit->GetObjectGuid().GetCounter();
         candidate.health = int(unit->GetHealth());
         candidate.ccBlocked = DotTargetBlockedByCc(ai, unit);
         candidate.hasOwnBane = ai->HasAura("curse of agony", unit, false, true) ||
