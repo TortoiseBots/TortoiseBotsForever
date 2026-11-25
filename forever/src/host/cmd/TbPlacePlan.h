@@ -1022,6 +1022,55 @@ inline bool DisengageSettled(HoldRow& row, bool passiveGone)
     return true;
 }
 
+// The bot's record of the emergency passive (BotRec in TbOrders.cpp), pure so the row and the order bookkeeping are tested as one state. `owner`
+// is the row's token - the fall back `come` whose `passive` is on (0: none of a fall back's); `last` is the token of the last order that set
+// `passive` itself (0: none, or older than the row). A token, not the order number: a walk back re-queues the movement under a new number and
+// must not look like a newer owner.
+struct PassiveBook
+{
+    uint32_t owner = 0;
+    uint32_t last = 0;
+};
+
+// A fall back `come` that just ran added the passive. It owns it only when it added it (PlaceClaimsPassive): a bot the owner already held
+// passive keeps that passive, and the row's own walk back carries the row's token instead of taking the record over under its newer number.
+// Returns the owner to record.
+inline uint32_t RanComePassiveOwner(PassiveBook const& book, bool alreadyPassive, uint32_t seq)
+{
+    bool const carried = book.owner != 0;
+    if (!PlaceClaimsPassive(alreadyPassive, carried))
+        return book.owner;
+    return seq;
+}
+
+// An order that just ran, for the record. A fall back `come` (a walk back included) records the token of the `come` that owns the passive, never
+// its own newer number; any other order that sets `passive` itself (`hold`, `flee`, `co/nc +passive`) becomes the newer one and takes the row's
+// record away. Failures are no record.
+inline void NoteRanPassive(PassiveBook& book, std::string_view verb, std::string_view arg, bool disengage, uint32_t seq)
+{
+    if (!OrderSetsPassive(verb, arg, disengage))
+        return;
+    if (verb == "come")
+    {
+        book.last = book.owner;
+        return;
+    }
+    book.last = seq;
+    book.owner = 0;
+}
+
+// The release of a fall back's passive by the row's owner token. Returns whether the host drops `passive` now: true only when the record is the
+// row's and no newer order that sets `passive` itself took it over. The record is consumed either way; a token that is not the record's leaves
+// another row's (or another order's) passive alone.
+inline bool TakeOwnerPassive(PassiveBook& book, uint32_t token)
+{
+    if (book.owner != token)
+        return false;
+    bool const drop = PlacePassiveReleasable(true, token, book.last);
+    book.owner = 0;
+    return drop;
+}
+
 struct Hold
 {
     bool fallback = false;

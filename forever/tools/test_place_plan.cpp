@@ -421,6 +421,110 @@ static void TestWalkBackPassiveOwner()
     CHECK(P::PassiveOwner(placed) == 3u);
 }
 
+static void TestExecutedWalkBackPassiveOwner()
+{
+    // #316 follow-up (review): the ordinary case is the walk back that RUNS. The engine re-queues the movement `come` under a new number and
+    // executes it, so the record's owner must not move: the row and the order bookkeeping are driven here as the host drives them, the row
+    // (TbPlacePlan.h) and the bot's record (PassiveBook, the functions TbOrders.cpp calls).
+    P::HoldRow row;
+    row.seq = 7u;
+    row.disengage = true;
+    P::StartRowClock(row, 1000u);
+    P::PassiveBook book;
+    // The fall back's own `come` runs on a bot that was not passive: it owns the passive it adds, and is the last one that set it.
+    book.owner = P::RanComePassiveOwner(book, false, 7u);
+    P::NoteRanPassive(book, "come", "", true, 7u);
+    CHECK(book.owner == 7u && book.last == 7u);
+    CHECK(book.owner == P::PassiveOwner(row));
+
+    // 5 s later the walk back runs: a new order number, the same row's passive.
+    P::AfterWalkBack(row, 12u, 6000u);
+    book.owner = P::RanComePassiveOwner(book, true, 12u);
+    P::NoteRanPassive(book, "come", "", true, 12u);
+    CHECK(row.seq == 12u);
+    CHECK(P::PassiveOwner(row) == 7u);
+    CHECK(book.owner == 7u);                  // the walk-back `come` is not a newer owner
+    CHECK(book.last == 7u);                   // ... and not a newer order that set `passive` itself
+    CHECK(P::RowDisengageEnds(row, 8.0f, false, true, 1000u + P::kDisengageMaxMs));
+    // The cap fires: the passive is dropped once, and the row settles.
+    CHECK(P::TakeOwnerPassive(book, P::PassiveOwner(row)));
+    CHECK(book.owner == 0u);
+    CHECK(P::DisengageSettled(row, true));
+    CHECK(!row.disengage && row.passiveSeq == 0u);
+    CHECK(!P::TakeOwnerPassive(book, P::PassiveOwner(row)));   // a second pass drops nothing more
+
+    // The walk back that stays queued: the same record, the same single release.
+    P::HoldRow queued;
+    queued.seq = 21u;
+    queued.disengage = true;
+    P::StartRowClock(queued, 1000u);
+    P::PassiveBook qbook;
+    qbook.owner = P::RanComePassiveOwner(qbook, false, 21u);
+    P::NoteRanPassive(qbook, "come", "", true, 21u);
+    P::AfterWalkBack(queued, 30u, 6000u);
+    CHECK(P::TakeOwnerPassive(qbook, P::PassiveOwner(queued)));
+    CHECK(P::DisengageSettled(queued, true));
+    CHECK(!P::TakeOwnerPassive(qbook, 30u));   // asking with the walk-back's number drops nothing (and leaves nothing to drop)
+
+    // No walk back at all: same.
+    P::HoldRow plain;
+    plain.seq = 41u;
+    plain.disengage = true;
+    P::StartRowClock(plain, 1000u);
+    P::PassiveBook pbook;
+    pbook.owner = P::RanComePassiveOwner(pbook, false, 41u);
+    P::NoteRanPassive(pbook, "come", "", true, 41u);
+    CHECK(P::TakeOwnerPassive(pbook, P::PassiveOwner(plain)));
+    CHECK(P::DisengageSettled(plain, true));
+
+    // A fall back on a bot the owner already held passive owns nothing: its walk back must not create a record either.
+    P::HoldRow kept;
+    kept.seq = 55u;
+    kept.disengage = true;
+    P::StartRowClock(kept, 1000u);
+    P::PassiveBook kbook;
+    kbook.owner = P::RanComePassiveOwner(kbook, true, 55u);
+    P::NoteRanPassive(kbook, "come", "", true, 55u);
+    CHECK(kbook.owner == 0u && kbook.last == 0u);
+    P::AfterWalkBack(kept, 60u, 6000u);
+    kbook.owner = P::RanComePassiveOwner(kbook, true, 60u);
+    P::NoteRanPassive(kbook, "come", "", true, 60u);
+    CHECK(kbook.owner == 0u);
+    CHECK(!P::TakeOwnerPassive(kbook, P::PassiveOwner(kept)));
+    CHECK(P::DisengageSettled(kept, true));    // the row served its record (none): the owner keeps the passive
+
+    // A `flee` after the executed walk back takes the record over: the cap drops nothing, the bot keeps the flee's passive.
+    P::HoldRow fleeRow;
+    fleeRow.seq = 71u;
+    fleeRow.disengage = true;
+    P::StartRowClock(fleeRow, 1000u);
+    P::PassiveBook fbook;
+    fbook.owner = P::RanComePassiveOwner(fbook, false, 71u);
+    P::NoteRanPassive(fbook, "come", "", true, 71u);
+    P::AfterWalkBack(fleeRow, 80u, 6000u);
+    fbook.owner = P::RanComePassiveOwner(fbook, true, 80u);
+    P::NoteRanPassive(fbook, "come", "", true, 80u);
+    P::NoteRanPassive(fbook, "flee", "", false, 90u);
+    CHECK(fbook.owner == 0u && fbook.last == 90u);
+    CHECK(!P::TakeOwnerPassive(fbook, P::PassiveOwner(fleeRow)));
+
+    // A `hold` between the fall back and its walk back: the walk back runs without recreating a record the hold now owns.
+    P::HoldRow heldRow;
+    heldRow.seq = 101u;
+    heldRow.disengage = true;
+    P::StartRowClock(heldRow, 1000u);
+    P::PassiveBook hbook;
+    hbook.owner = P::RanComePassiveOwner(hbook, false, 101u);
+    P::NoteRanPassive(hbook, "come", "", true, 101u);
+    P::NoteRanPassive(hbook, "hold", "", false, 105u);
+    CHECK(hbook.owner == 0u && hbook.last == 105u);
+    P::AfterWalkBack(heldRow, 112u, 6000u);
+    hbook.owner = P::RanComePassiveOwner(hbook, true, 112u);
+    P::NoteRanPassive(hbook, "come", "", true, 112u);
+    CHECK(hbook.owner == 0u);
+    CHECK(!P::TakeOwnerPassive(hbook, P::PassiveOwner(heldRow)));
+}
+
 static void TestLedgeSlotIsRefused()
 {
     P::PlanResult const base = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
@@ -934,6 +1038,7 @@ int main()
     TestDroppedFollowYieldsToNewerOrder();
     TestWhisperFollowEndsTheHold();
     TestWalkBackPassiveOwner();
+    TestExecutedWalkBackPassiveOwner();
     TestLedgeSlotIsRefused();
     TestLiquidSlotIsNudged();
     TestNudgeGoesInward();
