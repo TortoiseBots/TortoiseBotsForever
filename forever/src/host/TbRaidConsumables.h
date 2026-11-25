@@ -68,9 +68,6 @@ bool RoleOf(Player* bot, ai::raidcons::Role& role);
 // weapon answers no item, so nothing is cast at nothing); every other category answers no target. Never creates an item.
 ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category);
 
-// Mode 1's item alone, as the read-outs ask it (0 = none): BagUseFor's item.
-std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category);
-
 // Mode 2: a triggered cast of one checked index row's spell, chosen for the bot's own role and the category asked for (a
 // weapon row casts on the main-hand item, and only when that weapon is of the family the row names). The generated table is
 // never accepted at this boundary: a row the startup check dropped is not in the index and cannot be cast. False when the

@@ -432,11 +432,6 @@ ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)
     return use;
 }
 
-std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)
-{
-    return BagUseFor(bot, category).item;
-}
-
 bool ApplyFree(Player* bot, ai::raidcons::Category category)
 {
     if (!Enabled() || !bot)

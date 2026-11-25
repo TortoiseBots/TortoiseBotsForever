@@ -174,8 +174,6 @@ def check_weapon_item_uses_the_main_hand_target(src):
     assert "MainHandFacts(equipped)" in body
     assert "use.target = equipped;" in body
     assert "return use;" in body
-    # The item-only answer stays the same rule, so no caller can select an item with no target.
-    assert "return BagUseFor(bot, category).item;" in func(host, "std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)")
 
     compat = code_only(src[COMPAT_F])
     assert "inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player* bot, int category)" in compat
