@@ -298,6 +298,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.Disenchant` | `1` | Enchanters break down disenchantable gear they carry. |
 | `TortoiseBots.World.EnchantGear` | `1` | Enchanters apply their best permanent enchant to their own gear. |
 | `TortoiseBots.World.Auction` | `0` | Free bots use the auction house (orders and, with `AiPlayerbot.AhMarketEnabled`, their own postings). |
+| `TortoiseBots.Slice.EngineByDefault` | `0` | A bot that logs in runs the real bot engine instead of the follow/assist spike. |
 | `TortoiseBots.Slice.RestHealthPct` / `RestManaPct` | `90` / `80` | The bars at which `.tb state` reports a bot as rested. |
 
 ### Pool bots and the real players' camps
@@ -306,13 +307,13 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 
 While it is on, a pool bot — a scheduled pool character with no owner, no master and no open guild order, never an owned alt, a hire or a bot grouped with a player — looks at the real players around it once a second:
 
-- a player counts as working a camp only when he is really there for it: he has the mob tagged, he has been fighting there for at least three seconds (or was fighting there within the last ten, so drinking between pulls still counts), or his open quests need the mob. Standing nearby, riding through, or a fight shorter than that is not work and moves no bot;
+- a player counts as working a camp only when he is really there for it: he has the mob tagged, he has been fighting at that spot for at least three seconds (the clock keeps running through up to ten seconds without a blow, so drinking between pulls still counts, and a drink that long keeps his camp his), or his open quests need the mob. Standing nearby, riding through, a fight shorter than that, and a fight that moves along with him (a mob dragged down a road, a mounted pull) are not work and move no bot on the camps he passes;
 - it opens no new fight on a mob within `NearYd` (30 yards) of a working player it is not grouped with, whatever that mob's faction;
 - between `NearYd` and `FarYd` (60 yards) it also leaves a mob that player's open quests still need — a creature an incomplete kill objective names, or one whose loot holds a quest item he still needs — even while he is not fighting yet;
 - it picks no grind spot within `FarYd` of such a working player, and leaves a spot it already holds once the player comes within `NearYd`; a bot that leaves a spot waits 30 seconds before it can be moved again, and it only leaves when another spawn point of that grind destination is free — otherwise it stays rather than idling;
 - at a quest objective site the first `QuestSpotCap` (3) workers keep going — real players first, then companions (a bot with a real master, or an owner's alt), then pool bots, each by character id — and a pool bot that comes past the cap gives that objective up for `GiveUpSeconds` (600) and travels elsewhere.
 
-The work is bounded per server tick: at most 512 online players have their row refreshed and at most 64 pool bots are asked about a held target each second, with the rest carried over, and every lookup reads a small map grid around the camp instead of the whole player list. On a server with a normal population the whole list is covered every second, as before.
+The work is bounded per server tick: at most 512 online players have their row refreshed and at most 64 pool bots are asked about a held target each second, with the rest carried over, and every lookup reads a small map grid around the camp instead of the whole player list. A server with more than 512 players online, or more than 64 pool bots, takes a few seconds to go round the whole list: a position or a held target can be a few seconds old, and with 2000 pool bots each is asked about once every half minute or so. Real players are kept in a grid of their own, apart from the bots, and a pick looks at no more than 1024 grind points.
 
 This is never self-defence: a mob already fighting the bot or its group is answered as before. Dungeons, raids, battlegrounds and arenas are never affected, and neither are quest givers, turn-ins, gathering nodes or a bot walking through a camp (it still fights what attacks it).
 

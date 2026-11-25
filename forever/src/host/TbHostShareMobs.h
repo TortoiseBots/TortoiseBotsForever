@@ -39,8 +39,10 @@ using ShareMobsTravelPoints = std::map<std::uint32_t, std::vector<ShareMobsTrave
 // (the pass continues on the next tick and drops the players it never saw at its end), then expires the Grind targets and
 // gives up the quest objectives of at most ShareMobsBotsPerTick pool bots (also carried over). Every lookup goes through a
 // spatial index of ShareMobsCellYd squares, so a mob or a quest site sees the players around it, never the online population.
-// A player only counts as working a camp after ShareMobsWorkMinMs of fighting, and a bot that stepped aside waits
-// ShareMobsYieldCooldownMs and only leaves when another spawn point is free. While the switch is off the tables are cleared at
+// A player only counts as working a camp after ShareMobsWorkMinMs of fighting at one spot (the policy's WorkClock: the grace of
+// a drink between pulls and the spot the fight began at are decided there), and a bot that stepped aside waits
+// ShareMobsYieldCooldownMs (the policy's YieldLedger) and only leaves when another spawn point is free. The mob rule and the
+// spot drop read an index of real players only; the quest-spot cap reads the one that holds the bots too. While the switch is off the tables are cleared at
 // once and the default costs one branch a tick. The first pass takes a few ticks to fill; the live test turns the switch on two
 // minutes before the player arrives.
 void Tick(std::uint32_t diff);
