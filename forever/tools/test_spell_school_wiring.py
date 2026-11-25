@@ -13,8 +13,8 @@ from pathlib import Path
 FOREVER = Path(__file__).resolve().parent.parent
 ROOT = FOREVER.parent
 
-# The five caster classes with rows in school-nukes.csv: their class base strategy gets the switch row and their class
-# context registers the trigger and the action.
+# The five caster classes with rows in school-nukes.csv: their class base strategy defines the rotation the switch must not
+# reorder, and their class context registers the main nuke's action the switch borrows.
 CASTER_CLASSES = {
     "mage": ("MageStrategy.cpp", "MageAiObjectContext.cpp"),
     "warlock": ("WarlockStrategy.cpp", "WarlockAiObjectContext.cpp"),
@@ -83,6 +83,18 @@ def check_policy_adds_points(s):
     assert "taken < mainTaken + minGainPct" in s["policy"], "PickSchool must add the gain as percentage points"
 
 
+def check_policy_casts_in_the_main_slot(s):
+    # Round 2's one step, pure and tested in test_spell_school_choice: a castable fallback takes the slot, otherwise the main
+    # spell stays, unless the main school is immune and nothing can replace the cast (then the slot stands down).
+    body = function_body(s["policy"], "inline SchoolCast CastChoice(bool mainImmune, bool fallbackCastable)")
+    assert "if (fallbackCastable)\n            return kSchoolCastFallback;" in body, \
+        "a castable fallback always takes the main nuke's slot"
+    assert "return mainImmune ? kSchoolStepAside : kSchoolCastMain;" in body, \
+        "with no fallback the main spell stays, unless its own school is immune: then the slot stands down"
+    assert "kSchoolMemoMs = 250" in s["policy"], "one reading per bot stands for a quarter second"
+    assert "nowMs - entryAtMs < kSchoolMemoMs" in s["policy"], "the memo expires; a wrapped millisecond counter stays fresh"
+
+
 def check_host_hands_out_the_rows_spell(s):
     # Round 2 casts the row's own spell name, never a name rebuilt from the school word: a CSV row is the only authority on
     # which spell a school means. A row BuildIndex skipped (unknown name, a school the spell store disagrees with) adds no
@@ -90,9 +102,9 @@ def check_host_hands_out_the_rows_spell(s):
     assert "std::string PickSpellName(Player const* bot, Unit const* target, int talentSpec);" in s["host_h"], \
         "TbSchool.h must declare the cast's pick (the spell name the engine resolves to the bot's best rank)"
     assert "bool IsMainNuke(Player const* bot, char const* spellName, int talentSpec);" in s["host_h"], \
-        "TbSchool.h must declare the main-row test the step-aside uses"
+        "TbSchool.h must declare the main-row test the switch borrows"
     assert "bool MainSchoolImmune(Player const* bot, Unit const* target, int talentSpec);" in s["host_h"], \
-        "TbSchool.h must declare the immunity the step-aside is limited to"
+        "TbSchool.h must declare the immunity that stands a slot down"
     immune = function_body(s["host_cpp"], "bool MainSchoolImmune(Player const* bot, Unit const* target, int talentSpec)")
     assert "CachedPick(bot, target, talentSpec).mainImmune" in immune, \
         "the immunity answer rides the same memoised reading as the pick"
@@ -105,16 +117,16 @@ def check_host_hands_out_the_rows_spell(s):
     assert "entry.schools.knownMask == 0" in body, "a spec whose rows were all skipped has no pick"
     assert "entry.spellName[pick]" in body, "the answer is the row's spell name for the picked school"
 
-    # One bot, one reading per short interval: the trigger, the step-aside and the cast all ask in a tick.
+    # One bot, one reading per short interval: the main nuke's cast check and its action log all ask in a tick. The lifetime and
+    # the expiry rule are the pure policy's (tested in test_spell_school_choice).
     assert "return CachedPick(bot, target, talentSpec).spell;" in \
         function_body(s["host_cpp"], "std::string PickSpellName(Player const* bot, Unit const* target, int talentSpec)"), \
         "the public pick is the memoised answer's spell"
     cache = function_body(s["host_cpp"], "PickAnswer CachedPick(Player const* bot, Unit const* target, int talentSpec)")
-    ttl = re.search(r"constexpr std::uint32_t kPickCacheMs = (\d+);", s["host_cpp"])
-    assert ttl and 0 < int(ttl.group(1)) <= 1000, "the memo's lifetime is a positive, sub-second-scale interval"
-    assert "g_picks" in cache and "now - itr->second.atMs < kPickCacheMs" in cache, \
+    assert "g_picks" in cache and "ai::MemoFresh(" in cache, \
         "the pick is memoised per bot and answered from the memo while it is fresh"
     assert "ComputePick(bot, target, talentSpec)" in cache, "a cache miss asks the one true computation"
+    assert ">= ai::kSchoolMemoMs" in cache, "the prune uses the same lifetime the freshness test does"
     compute = function_body(s["host_cpp"], "PickAnswer ComputePick(Player const* bot, Unit const* target, int talentSpec)")
     assert "mainImmune = (state.immuneMask & (1u << entry.schools.mainSchool)) != 0" in compute, \
         "one reading answers both the picked spell and the main school's immunity"
@@ -125,86 +137,116 @@ def check_host_hands_out_the_rows_spell(s):
     assert "ai::SameSpellName(" in main, "the main-row test compares the row name case-insensitively with the action's spell"
     assert "mainSchool" in main, "the main row is the table's order-0 row"
 
+    # The engine asks the main-row test of every cast action every tick, so a spec without rows is refused by one atomic read
+    # (no index load, no mutex), and the published index is read lock-free because it is immutable.
+    assert "std::atomic<std::uint64_t> g_specRows" in s["host_cpp"], \
+        "the specs with rows are published as one atomic bit set"
+    assert "g_specRows.store(specRows, std::memory_order_release)" in s["host_cpp"], \
+        "a new index republishes the specs with rows"
+    assert "bool SpecHasRows(int talentSpec)" in s["host_cpp"], "the early-out is one predicate"
+    assert "!SpecHasRows(talentSpec)" in cache, "a healer or melee spec never touches the pick memo"
+    assert "!SpecHasRows(talentSpec)" in main, "a healer or melee spec never touches the index"
+    assert "std::atomic_load(&g_index)" in s["host_cpp"], "a map-thread reader takes no index lock"
+    assert "std::atomic_store(&g_index, std::move(index))" in s["host_cpp"], "the publish is the atomic store of a whole index"
+    assert "g_indexMutex" not in s["host_cpp"], "the immutable index needs no mutex"
+
 
 def check_engine_seam_is_the_one_guarded_place(s):
-    # The Turtle build compiles every caller and has no host: all host access sits in one engine seam (ai/playerbot/
-    # SchoolSwitchCast.h, implemented in PlayerbotAISpells.cpp) whose guarded block is the only reach into the host, and both
-    # answers are "no switch" without it.
-    assert "std::string SchoolSwitchPick(PlayerbotAI* ai, Unit* target);" in s["seam_h"], "the seam declares the pick"
-    assert "bool SchoolSwitchReplaces(PlayerbotAI* ai, Unit* target, std::string const& spellName);" in s["seam_h"], \
-        "the seam declares the step-aside test"
-    body = function_body(s["seam_cpp"], "std::string SchoolSwitchPick(PlayerbotAI* ai, Unit* target)")
-    assert FOREVER_GUARD in body and "#else" in body, "the pick's host call is guarded, with an inert answer"
+    # The Turtle build compiles the caller and has no host: all host access sits in one engine seam (ai/playerbot/
+    # SchoolSwitchCast.h, implemented in PlayerbotAISpells.cpp) whose guarded block is the only reach into the host, and the
+    # answer without it is "cast the action's own spell".
+    assert "SchoolCast SchoolSwitchCasts(PlayerbotAI* ai, Unit* target, std::string const& spellName, std::string& fallback);" \
+        in s["seam_h"], "the seam declares the one cast decision"
+    assert "CastChoice(" in s["seam_cpp"], "the decision itself is the pure policy's"
+    body = function_body(s["seam_cpp"], "SchoolCast SchoolSwitchCasts(PlayerbotAI* ai, Unit* target, std::string const& spellName, std::string& fallback)")
+    assert FOREVER_GUARD in body and "#else" in body, "the cast decision's host calls are guarded, with an inert answer"
+    assert "TortoiseBots::school::IsMainNuke(" in body, "only the spec's main nuke is offered the switch"
     assert "TortoiseBots::school::PickSpellName(" in body, "the seam asks the host for the picked spell"
-    assert 'GetValue<uint32>("spell id", spell)' in body, \
-        "an untrained fallback is no switch (the engine's own rank resolution answers)"
-    body = function_body(s["seam_cpp"], "bool SchoolSwitchReplaces(PlayerbotAI* ai, Unit* target, std::string const& spellName)")
-    assert "TortoiseBots::school::IsMainNuke(" in body and "TortoiseBots::school::MainSchoolImmune(" in body, \
-        "the step-aside needs the main row and the target's immunity to it, never a gain-only pick"
+    assert "ai->CanCastSpell(pick, target, 0, nullptr, false, false, false, &probe)" in body, \
+        "the picked spell must pass the ordinary cast checks now, or the main nuke keeps the slot"
+    assert "TortoiseBots::school::MainSchoolImmune(" in body, \
+        "the step-aside needs the target's immunity, never a gain-only pick"
 
-    # No caller reaches the host itself: the trigger and the action ask the seam.
+    # No caller reaches the host itself: the base cast action asks the seam.
     for key in ("triggers_cpp", "spells_cpp"):
         assert "TortoiseBots::school::" not in s[key], "%s must ask the seam, not the host" % key
         assert '#include "host/TbSchool.h"' not in s[key], "%s must not include the host" % key
 
 
-def check_trigger_asks_the_seam(s):
-    assert "class SchoolSwitchTrigger : public Trigger" in s["triggers_h"], "the trigger class must be declared"
-    body = function_body(s["triggers_cpp"], "bool SchoolSwitchTrigger::IsActive()")
-    assert "SchoolSwitchPick(ai, target)" in body, "the trigger's whole question is the seam's pick"
-    assert "AI_VALUE(Unit*, \"current target\")" in body, "the pick is about the current target"
-    read = body.index("SchoolSwitchPick(ai, target)")
-    assert body.index("if (!target || target == bot") < read, "a null target answers before the host is asked"
+def check_no_school_row_outranks_upkeep(s):
+    # The team rule: this feature picks a school, it does not reorder a rotation that belongs to another owner. It therefore
+    # owns no trigger and no row at all: a "school nuke" row above the upkeep/proc rows was the original defect. If a row ever
+    # comes back, it must sit at the main nuke's own priority, never above an upkeep row, and this pin is what fails first.
+    for path in sorted((ROOT / "ai" / "playerbot" / "strategy").rglob("*.cpp")):
+        text = path.read_text()
+        for needle in ('"school nuke"', '"school switch"'):
+            assert needle not in text, \
+                "%s adds a row for the spell-school switch; the spec's main nuke own slot carries it" % path.name
+
+    # The class kits and contexts carry no registration for a switch row either.
+    for cls in CASTER_CLASSES:
+        assert '"school switch"' not in s["strategy:" + cls] and '"school nuke"' not in s["strategy:" + cls], \
+            "%s's kit must not add a switch row" % cls
+        ctx = s["context:" + cls]
+        assert 'creators["school switch"]' not in ctx and 'creators["school nuke"]' not in ctx, \
+            "%s's context must not register a switch trigger or action" % cls
+    assert "class SchoolSwitchTrigger" not in s["triggers_h"], "no switch trigger exists"
+    assert "CastSchoolNukeAction" not in s["spells_h"] + s["spells_cpp"], "no switch action exists"
+
+    # Every spec's order-0 spell still has its own action: that action is the slot the switch borrows, so a rename or a lost
+    # creator silently disables the whole feature.
+    rows = (FOREVER / "data" / "combat" / "school-nukes.csv").read_text().splitlines()
+    class_of = {"mage": "mage", "warlock": "warlock", "priest": "priest", "druid": "druid", "shaman": "shaman"}
+    for line in rows:
+        if not line or line.startswith("#") or line.startswith("class,"):
+            continue
+        cls, _spec, _school, spell, order = line.split(",")
+        if order != "0":
+            continue
+        key = spell.lower()
+        ctx = s["context:" + class_of[cls]]
+        lines = [l for l in ctx.splitlines() if 'creators["%s"]' % key in l]
+        assert any("new Cast" in l and "Action(ai)" in l for l in lines), \
+            "%s's context must still register an action for the main-row spell '%s'" % (cls, spell)
 
 
 def check_action_keeps_the_base_gates(s):
-    # The picked spell keeps every gate of a normal cast: range/reach (the prerequisites are built from the picked name),
-    # power, cooldown, the target's school immunity, the CC-splash and skip-spell checks. The action only points the base
-    # action at the picked spell first, then runs the base checks.
-    assert "class CastSchoolNukeAction : public CastSpellAction" in s["spells_h"], \
-        "the switch casts through a CastSpellAction"
-    body = function_body(s["spells_cpp"], "bool CastSchoolNukeAction::Refresh()")
-    assert "SchoolSwitchPick(ai, target)" in body, "the action asks the seam (the target can change between ticks)"
-    assert "if (spell != GetSpellName())" in body and "SetSpellName(spell);" in body, \
-        "the picked name goes through the base action's name resolution (best rank), and only when it changed"
-    for method, base in (("isUseful", "CastSpellAction::isUseful()"),
-                         ("isPossible", "CastSpellAction::isPossible()"),
-                         ("Execute", "CastSpellAction::Execute(event)")):
-        fn = function_body(s["spells_cpp"], "bool CastSchoolNukeAction::%s(" % method)
-        assert "return Refresh() && " + base in fn, \
-            "CastSchoolNukeAction::%s must refresh the pick and then run the base %s" % (method, base)
+    # The picked spell keeps every gate of a normal cast: the action swaps its own name to the picked spell (the engine resolves
+    # the bot's best rank of it), then runs the base checks, so range/reach, power, cooldown, the target's school immunity, the
+    # CC-splash and skip-spell gates all apply to the spell actually cast.
+    assert "bool RefreshSchoolSwitch();" in s["spells_h"], "the base cast action carries the switch"
+    assert "std::string const mainSpellName;" in s["spells_h"], \
+        "the action keeps the kit's own spell name, so the switch is asked with the same name every tick"
+    assert "bool schoolSwitchSwapped = false;" in s["spells_h"], \
+        "only a name this switch put there is put back: blessings, aspects and stings rename themselves"
+    assert ", mainSpellName(spell)" in s["spells_cpp"], "the constructor records the kit's own spell"
+    body = function_body(s["spells_cpp"], "bool CastSpellAction::RefreshSchoolSwitch()")
+    assert "SchoolSwitchCasts(ai, GetTarget(), mainSpellName, fallback)" in body, \
+        "the seam decides for the current target and the kit's own spell (never a name the action set itself)"
+    assert "if (cast == kSchoolCastFallback)" in body and "SetSpellName(fallback);" in body, \
+        "the fallback goes through the base name resolution (best rank) and the base checks run on it"
+    assert "if (schoolSwitchSwapped)" in body and "SetSpellName(mainSpellName);" in body, \
+        "a previous pick never leaks into the next check"
+    assert "return cast != kSchoolStepAside;" in body, "an immune main school with no replacement stands the slot down"
 
-    # The row replaces the main school's nuke instead of taking turns with it: the main action steps aside while a pick holds.
-    useful = function_body(s["spells_cpp"], "bool CastSpellAction::isUseful()")
-    aside = useful.index("SchoolSwitchReplaces(ai, spellTarget, spellName)")
-    immune = useful.index("CreatureSchoolImmuneMaskCompat(creatureInfo)")
-    assert aside < immune, "the step-aside runs before the school-immunity gate, with the target in hand"
-    assert "return false;" in useful[aside:immune], "a main-school nuke under an active pick is not useful"
-
-
-SWITCH_ROW = ('    triggers.push_back(new TriggerNode(\n'
-              '        "school switch",\n'
-              '        NextAction::array(0, new NextAction("school nuke", ACTION_NORMAL + 4), NULL)));')
-
-
-def check_every_caster_kit_has_the_row(s):
-    for cls in CASTER_CLASSES:
-        # Above the kits' own filler nukes (ACTION_NORMAL + 1..3): the picked school must win the tick over the main one.
-        assert SWITCH_ROW in s["strategy:" + cls], \
-            "%s's base kit must add the school switch row at ACTION_NORMAL + 4" % cls
-        ctx = s["context:" + cls]
-        assert 'creators["school switch"] = [](PlayerbotAI* ai) { return new SchoolSwitchTrigger(ai); };' in ctx, \
-            "%s's context must register the trigger" % cls
-        assert 'creators["school nuke"] = [](PlayerbotAI* ai) { return new CastSchoolNukeAction(ai); };' in ctx, \
-            "%s's context must register the action" % cls
+    for method, following in (("isUseful", "if (FankrissBlocksAoe"),
+                              ("isPossible", 'if (spellName == "mount")'),
+                              ("Execute", "if (bot->GetMapId() == 533")):
+        fn = function_body(s["spells_cpp"], "bool CastSpellAction::%s(" % method)
+        head = "{\n    if (!RefreshSchoolSwitch())\n        return false;\n    " + following
+        assert head in fn, "CastSpellAction::%s must settle the slot first and then run on the spell it picked" % method
 
 
 def check_docs_describe_the_cast(s):
     docs = s["docs"]
     block = docs[docs.index("## Spell-school switch read-out (#48)"):]
-    assert "It casts the table's spell for the picked" in block, "the docs must describe the cast round 2 adds"
-    assert "school-nuke" in block and "school nuke" in block, "the docs must name the action and the table it reads"
-    assert "training" in block or "trained" in block, "the docs must say an untrained fallback leaves the rotation alone"
+    assert "takes the main nuke's\nown slot" in block, "the docs must say the fallback borrows the main nuke's own slot"
+    assert "adds one row" not in block, "the docs must not describe a rotation row the feature no longer adds"
+    assert "`school nuke`" not in block, "the docs must not name an action the feature no longer has"
+    assert "Mind Flay" in block and "Insect Swarm" in block and "Earth Shock" in block, \
+        "the docs must name the same-school spells that keep casting into an immunity (the known limit)"
+    assert "trigger already refuses" in block and "Mind Blast" in block, \
+        "the docs must say a row whose own trigger refuses the cast is not forced open (the shadow priest's immune case)"
 
 
 MUTATIONS = {
@@ -214,36 +256,52 @@ MUTATIONS = {
     "conf_says_points": ("conf", "percentage points above the main school's taken percent",
                          "in percent of the main school's own taken percent"),
     "policy_adds_points": ("policy", "mainTaken + minGainPct", "mainTaken * (100 + minGainPct) / 100"),
-    # The row is present in every caster class, so a trigger that reads the target with the key off is a per-tick read the
-    # module was told never to do.
-    "seam_known_spell": ("seam_cpp", 'if (spell.empty() || !ai->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get())',
-                         "if (spell.empty())"),
-    "step_aside_immunity_only": ("seam_cpp", "return TortoiseBots::school::MainSchoolImmune(ai->GetBot(), target, int(ai->GetTalentSpec()));",
-                                 "return !SchoolSwitchPick(ai, target).empty();"),
+    "policy_step_aside": ("policy", "return mainImmune ? kSchoolStepAside : kSchoolCastMain;", "return kSchoolCastMain;"),
+    "memo_ttl": ("policy", "kSchoolMemoMs = 250", "kSchoolMemoMs = 0"),
+    "memo_expiry": ("policy", "nowMs - entryAtMs < kSchoolMemoMs", "true"),
     "host_row_name": ("host_cpp", "spec.spellName[row.school] = row.spell;", 'spec.spellName[row.school] = "";'),
-    "pick_memo": ("host_cpp", "kPickCacheMs = 250", "kPickCacheMs = 0"),
-    "step_aside": ("spells_cpp", "if (SchoolSwitchReplaces(ai, spellTarget, spellName))\n        return false;\n", ""),
-    "action_guard": ("spells_cpp", "return Refresh() && CastSpellAction::isUseful();",
-                     "return CastSpellAction::isUseful();"),
-    "kit_row": ("strategy:mage", '"school nuke", ACTION_NORMAL + 4', '"school nuke", ACTION_NORMAL - 4'),
+    "memo_used": ("host_cpp", "ai::MemoFresh(", "false ||"),
+    "early_out_pick": ("host_cpp", "if (!Enabled() || !bot || !target || !SpecHasRows(talentSpec))",
+                       "if (!Enabled() || !bot || !target)"),
+    "early_out_main": ("host_cpp", "if (!SpecHasRows(talentSpec))\n        return false;\n    char const* const spec",
+                       "char const* const spec"),
+    "atomic_index": ("host_cpp", "return std::atomic_load(&g_index);", "return g_index;"),
+    "seam_castability": ("seam_cpp", "castable = ai->CanCastSpell(pick, target, 0, nullptr, false, false, false, &probe);",
+                         "castable = true;"),
+    "action_guard": ("spells_cpp", "    if (!RefreshSchoolSwitch())\n        return false;\n    if (FankrissBlocksAoe",
+                     "    if (FankrissBlocksAoe"),
+    "pick_restore": ("spells_cpp",
+                     "    if (schoolSwitchSwapped)\n    {\n        SetSpellName(mainSpellName);\n        schoolSwitchSwapped = false;\n    }\n",
+                     ""),
+    "kit_row": ("strategy:mage", "    ClassStrategy::InitCombatTriggers(triggers);\n",
+                "    ClassStrategy::InitCombatTriggers(triggers);\n"
+                "    triggers.push_back(new TriggerNode(\n"
+                '        "school switch",\n'
+                '        NextAction::array(0, new NextAction("school nuke", ACTION_NORMAL + 4), NULL)));\n'),
     "context_row": ("context:mage",
-                    '                creators["school switch"] = [](PlayerbotAI* ai) { return new SchoolSwitchTrigger(ai); };\n',
-                    ""),
-    "docs_nuke": ("docs", "It casts the table's spell for the picked", "It casts nothing"),
+                    '                creators["fireball"] = [](PlayerbotAI* ai) { return new FireballTrigger(ai); };\n',
+                    '                creators["school switch"] = [](PlayerbotAI* ai) { return new SchoolSwitchTrigger(ai); };\n'
+                    '                creators["fireball"] = [](PlayerbotAI* ai) { return new FireballTrigger(ai); };\n'),
+    "docs_nuke": ("docs", "takes the main nuke's\nown slot", "adds one row"),
 }
 
 CHECKS = {
     "config_before_build": check_config_before_build,
     "conf_says_points": check_conf_says_points,
     "policy_adds_points": check_policy_adds_points,
+    "policy_step_aside": check_policy_casts_in_the_main_slot,
+    "memo_ttl": check_policy_casts_in_the_main_slot,
+    "memo_expiry": check_policy_casts_in_the_main_slot,
     "host_row_name": check_host_hands_out_the_rows_spell,
-    "pick_memo": check_host_hands_out_the_rows_spell,
-    "seam_known_spell": check_engine_seam_is_the_one_guarded_place,
-    "step_aside": check_action_keeps_the_base_gates,
-    "step_aside_immunity_only": check_engine_seam_is_the_one_guarded_place,
+    "memo_used": check_host_hands_out_the_rows_spell,
+    "early_out_pick": check_host_hands_out_the_rows_spell,
+    "early_out_main": check_host_hands_out_the_rows_spell,
+    "atomic_index": check_host_hands_out_the_rows_spell,
+    "seam_castability": check_engine_seam_is_the_one_guarded_place,
     "action_guard": check_action_keeps_the_base_gates,
-    "kit_row": check_every_caster_kit_has_the_row,
-    "context_row": check_every_caster_kit_has_the_row,
+    "pick_restore": check_action_keeps_the_base_gates,
+    "kit_row": check_no_school_row_outranks_upkeep,
+    "context_row": check_no_school_row_outranks_upkeep,
     "docs_nuke": check_docs_describe_the_cast,
 }
 
@@ -258,20 +316,20 @@ class SpellSchoolWiring(unittest.TestCase):
     def test_policy_adds_points(self):
         check_policy_adds_points(sources())
 
+    def test_policy_casts_in_the_main_slot(self):
+        check_policy_casts_in_the_main_slot(sources())
+
     def test_host_row_name(self):
         check_host_hands_out_the_rows_spell(sources())
 
     def test_engine_seam(self):
         check_engine_seam_is_the_one_guarded_place(sources())
 
-    def test_trigger(self):
-        check_trigger_asks_the_seam(sources())
+    def test_no_school_row_outranks_upkeep(self):
+        check_no_school_row_outranks_upkeep(sources())
 
-    def test_action_guard(self):
+    def test_action_keeps_the_base_gates(self):
         check_action_keeps_the_base_gates(sources())
-
-    def test_kit_and_context_rows(self):
-        check_every_caster_kit_has_the_row(sources())
 
     def test_docs_nuke(self):
         check_docs_describe_the_cast(sources())

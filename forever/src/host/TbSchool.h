@@ -14,8 +14,8 @@
 // LoadConfig from the world's OnConfigLoad list.
 //
 // Threading: OnConfigLoad and OnWorldInitialized are world-thread, and so is the `.tb school` console/GM command; PickSpellName
-// is read by the bot rotation on a map thread. The index is an immutable shared_ptr swapped under a mutex, so a map-thread
-// reader sees a whole index or none, and the target it reads is on that thread's own map.
+// and IsMainNuke are read by the bot rotation on a map thread. The index is an immutable shared_ptr replaced with an atomic
+// store, so a map-thread reader sees a whole index or none and takes no lock; the target it reads is on that thread's own map.
 #pragma once
 
 #include "ai/playerbot/policy/combat/SpellSchoolChoicePolicy.h"   // the repository root is on the include path in both builds
@@ -79,14 +79,15 @@ int PickFor(SpecSchools const& spec, Unit const* target);
 std::string PickSpellName(Player const* bot, Unit const* target, int talentSpec);
 
 // True when the switch reads the target as immune to the bot's spec main school (the template row, an aura immunity or the data
-// row): the main-school nuke could not land, so its action steps aside whatever the rule picked (an immune cast is wasted even
-// when the fallback is on cooldown). False while the switch is off, for a spec with no rows and on a target that takes the main
-// school. Reads the target like PickSpellName and shares its memo.
+// row): the main-school nuke could not land, so its slot must not spend the cast when nothing can replace it. False while the
+// switch is off, for a spec with no rows and on a target that takes the main school. Reads the target like PickSpellName and
+// shares its memo.
 bool MainSchoolImmune(Player const* bot, Unit const* target, int talentSpec);
 
-// True when `spellName` is the spec's main-school nuke: the `school-nukes.csv` row with order 0 (the spell the cast replaces).
-// Case-insensitive, because the table spells a row `Fireball` and the rotation's action `fireball`. No aura is read here, so the
-// rotation may ask it of every cast action; "" and a spec with no rows answer false.
+// True when `spellName` is the spec's main-school nuke: the `school-nukes.csv` row with order 0 (the spell whose own action the
+// switch borrows). Case-insensitive, because the table spells a row `Fireball` and the rotation's action `fireball`. No aura is
+// read here, so the rotation may ask it of every cast action; a spec with no rows is refused by one atomic read before the
+// index is touched.
 bool IsMainNuke(Player const* bot, char const* spellName, int talentSpec);
 }
 }

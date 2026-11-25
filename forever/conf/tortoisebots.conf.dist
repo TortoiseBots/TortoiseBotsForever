@@ -36,8 +36,9 @@ TortoiseBots.ClassQuestSpells = 0
 #                     from than their main one (the Death Talon frost vulnerability, a frost-immune slime). Only the five caster
 #                     kits (fire/frost/arcane mage, the three warlock specs, shadow priest, balance druid, elemental shaman);
 #                     healers and melee never switch. 0 = no bot switches and no spell name is resolved at startup.
-#                     `.tb school <bot>` reports what the switch sees and picks; the bots act on it (a main-school nuke on an
-#                     immune target steps aside, and the picked fallback is cast as itself).
+#                     `.tb school <bot>` reports what the switch sees and picks; the bots act on it (the spec's main-nuke row
+#                     casts the picked fallback in its own slot when it can be cast now, and stands down on an immune main
+#                     school when nothing can replace the cast).
 #        Default:     0
 #
 

@@ -181,6 +181,40 @@ void SpellNamesMatchLikeTheCsvAndTheAction()
     CHECK(!P::SameSpellName(nullptr, "fireball"));
 }
 
+void TheChoiceTakesTheMainNukesOwnSlot()
+{
+    // Round 2: the switch adds no row. The main nuke's action asks this, so its answer is only ever "the fallback in my
+    // slot", "my own spell", or, while my school is immune and nothing can replace the cast, "no cast".
+    CHECK(P::CastChoice(false, false) == P::kSchoolCastMain);
+
+    // A vulnerable target with a castable fallback (Death Talon): the fallback takes the filler's turn.
+    CHECK(P::CastChoice(false, true) == P::kSchoolCastFallback);
+
+    // The main school immune is the stronger case; a fallback castable now is still the answer.
+    CHECK(P::CastChoice(true, true) == P::kSchoolCastFallback);
+
+    // The main school immune and the fallback uncastable (cooldown, mana, range): stand the slot down rather than cast into
+    // an immunity; the kit's other rows decide.
+    CHECK(P::CastChoice(true, false) == P::kSchoolStepAside);
+}
+
+void TheMemoLastsAQuarterSecond()
+{
+    // One reading per bot per interval: the trigger-equivalent cast, its reach prerequisite and its action log all ask in a
+    // tick, and a target aura that changes the answer must be seen within 250 ms ("aura gone -> back to normal").
+    CHECK(P::kSchoolMemoMs == 250);
+    CHECK(P::MemoFresh(7, 23, 1000, 7, 23, 1000));
+    CHECK(P::MemoFresh(7, 23, 1000, 7, 23, 1249));
+
+    // Expiry: the 250th millisecond is already stale, and a new target or spec never reuses the old answer.
+    CHECK(!P::MemoFresh(7, 23, 1000, 7, 23, 1250));
+    CHECK(!P::MemoFresh(7, 23, 1000, 8, 23, 1010));
+    CHECK(!P::MemoFresh(7, 23, 1000, 7, 24, 1010));
+
+    // The engine's millisecond counter wraps; a reading from just before the wrap is still fresh just after it.
+    CHECK(P::MemoFresh(7, 23, 0xFFFFFFE0u, 7, 23, 0x00000010u));   // 48 ms across the wrap
+}
+
 void GainIsTheMainSchoolsPercentPlusMin()
 {
     // Warlock: shadow main at 100, Searing Pain (fire) at 150. A 60 point minimum refuses the row, a 50 point one takes it
@@ -214,6 +248,8 @@ int main()
     GainIsTheMainSchoolsPercentPlusMin();
     SpecOfTheCachedTalentSpecValue();
     SpellNamesMatchLikeTheCsvAndTheAction();
+    TheChoiceTakesTheMainNukesOwnSlot();
+    TheMemoLastsAQuarterSecond();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

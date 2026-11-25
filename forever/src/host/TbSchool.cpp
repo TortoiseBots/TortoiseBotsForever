@@ -1,6 +1,7 @@
 // #48: the runtime of the spell-school switch; see TbSchool.h. Core and compat only, so both builds (slice ON and OFF) compile
 // it: nothing here needs the bot engine. Round 1 answers the read-out (`.tb school`); round 2 hands the engine the spell name to
-// cast, and the engine's own name resolution turns it into the bot's best rank.
+// cast, and the engine's own name resolution turns it into the bot's best rank. The rotation adds no row for it: the spec's
+// main-nuke action asks here through its own slot (ai/playerbot/SchoolSwitchCast.h).
 #include "host/TbSchool.h"
 
 #include "host/data/TbSchoolData.gen.h"
@@ -32,7 +33,6 @@ namespace
 struct SpecEntry
 {
     SpecSchools schools;
-    std::uint32_t spellId[ai::kSchoolCount] = {};   // the resolved id of the spec's spell of each school, 0 = none
     char const* spellName[ai::kSchoolCount] = {};   // the row's own name of that spell (the cast resolves the bot's rank)
 };
 
@@ -47,25 +47,43 @@ struct Index
 std::atomic<bool> g_enabled{ false };
 std::atomic<int> g_minGainPct{ 10 };
 
-std::mutex g_indexMutex;
+// A published index is immutable, so an atomic load hands a map-thread reader either the previous index or the next one, never
+// a half-built one, and never blocks it on the world thread's publish.
 std::shared_ptr<Index const> g_index;
 
 std::shared_ptr<Index const> CurrentIndex()
 {
-    std::lock_guard<std::mutex> lock(g_indexMutex);
-    return g_index;
+    return std::atomic_load(&g_index);
 }
 
 void Publish(std::shared_ptr<Index const> index)
 {
-    std::lock_guard<std::mutex> lock(g_indexMutex);
-    g_index = std::move(index);
+    std::atomic_store(&g_index, std::move(index));
 }
 
-// One bot's last answer. The rotation asks several times in one tick (the trigger, the main nuke's step-aside and the cast) and
-// each reading walks the target's auras for all seven schools; a short lifetime bounds that to one reading per interval per bot.
+// The talent-spec values (PlayerTalentSpec, 1..33) whose class and tab have a row in school-nukes.csv, one bit each. The
+// engine asks IsMainNuke of every cast action every tick; this atomic read refuses a healer or melee spec before the index is
+// touched, so the hot path takes no lock at all.
+std::atomic<std::uint64_t> g_specRows{ 0 };
+
+bool SpecHasRows(int talentSpec)
+{
+    return talentSpec >= 0 && talentSpec < 64 &&
+        (g_specRows.load(std::memory_order_acquire) & (std::uint64_t(1) << talentSpec)) != 0;
+}
+
+// The tab of a spec name from the CSV row's class, the inverse of ai::SpecNameOf; -1 when the name is not that class's.
+int SpecTabOf(int classId, std::string const& spec)
+{
+    for (int tab = 0; tab < 3; ++tab)
+        if (spec == ai::SpecNameOf(classId, tab))
+            return tab;
+    return -1;
+}
+
+// One bot's last answer. The rotation asks several times in one tick (the main nuke's own cast check and its action log) and
+// each reading walks the target's auras for all seven schools; ai::MemoFresh bounds that to one reading per interval per bot.
 // An aura that changes the answer (a scripted immunity) is seen within it.
-constexpr std::uint32_t kPickCacheMs = 250;
 
 // What the switch sees for one bot and one target: the spell to cast instead of the main nuke ("" = stay) and whether the target
 // is immune to the main school (the cast could not land, whatever the rule picked).
@@ -122,7 +140,7 @@ PickAnswer ComputePick(Player const* bot, Unit const* target, int talentSpec)
 PickAnswer CachedPick(Player const* bot, Unit const* target, int talentSpec)
 {
     PickAnswer answer;
-    if (!Enabled() || !bot || !target)
+    if (!Enabled() || !bot || !target || !SpecHasRows(talentSpec))
         return answer;
     std::uint32_t const botKey = bot->GetGUID().GetCounter();
     std::uint32_t const targetKey = target->GetGUID().GetCounter();
@@ -131,8 +149,8 @@ PickAnswer CachedPick(Player const* bot, Unit const* target, int talentSpec)
     {
         std::lock_guard<std::mutex> lock(g_pickMutex);
         auto const itr = g_picks.find(botKey);
-        if (itr != g_picks.end() && itr->second.target == targetKey && itr->second.talentSpec == talentSpec &&
-            now - itr->second.atMs < kPickCacheMs)
+        if (itr != g_picks.end() && ai::MemoFresh(itr->second.target, itr->second.talentSpec, itr->second.atMs,
+                targetKey, talentSpec, now))
             return itr->second.answer;
     }
 
@@ -144,7 +162,7 @@ PickAnswer CachedPick(Player const* bot, Unit const* target, int talentSpec)
         if (g_picks.size() > 2048)   // a long uptime with bots coming and going: drop what already expired
             for (auto itr = g_picks.begin(); itr != g_picks.end();)
             {
-                if (now - itr->second.atMs >= kPickCacheMs)
+                if (now - itr->second.atMs >= ai::kSchoolMemoMs)
                     itr = g_picks.erase(itr);
                 else
                     ++itr;
@@ -217,17 +235,24 @@ void BuildIndex()
             continue;
         if (row.order == 0)
             spec.schools.mainSchool = row.school;
-        spec.spellId[row.school] = spellId;
         spec.spellName[row.school] = row.spell;
     }
 
     // A spec whose main row was skipped has no baseline for the gain test: no pick, as if the spec had no rows.
+    std::uint64_t specRows = 0;
     for (auto& entry : index->specs)
     {
         SpecSchools& schools = entry.second.schools;
         if (schools.mainSchool < 0 || (schools.knownMask & (1u << schools.mainSchool)) == 0)
             schools.knownMask = 0;
+        else
+        {
+            int const tab = SpecTabOf(entry.first.first, entry.first.second);
+            if (tab >= 0)
+                specRows |= std::uint64_t(1) << (entry.first.first * 3 - 2 + tab);
+        }
     }
+    g_specRows.store(specRows, std::memory_order_release);
 
     for (data::CreatureRow const& row : data::kCreatures)
         index->creatures[row.entry] = { row.immuneMask, row.vulnMask };
@@ -327,6 +352,10 @@ bool MainSchoolImmune(Player const* bot, Unit const* target, int talentSpec)
 bool IsMainNuke(Player const* bot, char const* spellName, int talentSpec)
 {
     if (!Enabled() || !bot || !spellName || !*spellName)
+        return false;
+    // Every cast action asks this: a spec with no rows (every healer and melee spec) is refused by one atomic read, before the
+    // spec name or the published index is touched.
+    if (!SpecHasRows(talentSpec))
         return false;
     char const* const spec = ai::SpecNameOfTalentSpec(bot->GetClass(), talentSpec);
     if (!spec || !*spec)

@@ -2295,38 +2295,37 @@ uint32 PlayerbotAI::GetBuffedCount(Player* player, std::string spellname)
 
 namespace ai
 {
-std::string SchoolSwitchPick(PlayerbotAI* ai, Unit* target)
+SchoolCast SchoolSwitchCasts(PlayerbotAI* ai, Unit* target, std::string const& spellName, std::string& fallback)
 {
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
-    if (!ai || !target)
-        return {};
-    Player* bot = ai->GetBot();
-    // The cached talent spec value, not GetPlayerSpecTab: this runs on a bot tick and the talent scan is a store walk.
-    std::string const spell = TortoiseBots::school::PickSpellName(bot, target, int(ai->GetTalentSpec()));
-    // A fallback the bot has not trained is no switch: the row would only queue a cast the core must refuse, every tick.
-    if (spell.empty() || !ai->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get())
-        return {};
-    return spell;
-#else
-    (void)ai;
-    (void)target;
-    return {};
-#endif
-}
-
-bool SchoolSwitchReplaces(PlayerbotAI* ai, Unit* target, std::string const& spellName)
-{
+    fallback.clear();
 #if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     if (!ai || !target || spellName.empty())
-        return false;
-    if (!TortoiseBots::school::IsMainNuke(ai->GetBot(), spellName.c_str(), int(ai->GetTalentSpec())))
-        return false;
-    return TortoiseBots::school::MainSchoolImmune(ai->GetBot(), target, int(ai->GetTalentSpec()));
+        return kSchoolCastMain;
+    Player* bot = ai->GetBot();
+    // The cached talent spec value, not GetPlayerSpecTab: this runs on a bot tick and the talent scan is a store walk.
+    int const talentSpec = int(ai->GetTalentSpec());
+    if (!TortoiseBots::school::IsMainNuke(bot, spellName.c_str(), talentSpec))
+        return kSchoolCastMain;
+    std::string const pick = TortoiseBots::school::PickSpellName(bot, target, talentSpec);
+    bool castable = false;
+    if (!pick.empty())
+    {
+        // "Castable now" is the ordinary cast question, asked of the picked spell: the engine's best rank of it, its power,
+        // cooldown, range, reach and the target's immunity. A pick that cannot take this tick leaves the main nuke in place, so
+        // the switch never costs the slot a cast (a fallback on cooldown or out of mana must not idle the bot). The probe asks
+        // for its own result and neither logs nor feeds the commander's failure feed.
+        SpellCastResult probe = SPELL_CAST_OK;
+        castable = ai->CanCastSpell(pick, target, 0, nullptr, false, false, false, &probe);
+    }
+    SchoolCast const cast = CastChoice(TortoiseBots::school::MainSchoolImmune(bot, target, talentSpec), castable);
+    if (cast == kSchoolCastFallback)
+        fallback = pick;
+    return cast;
 #else
     (void)ai;
     (void)target;
     (void)spellName;
-    return false;
+    return kSchoolCastMain;
 #endif
 }
 }

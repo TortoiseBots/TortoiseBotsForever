@@ -193,6 +193,7 @@ bool BuffClaimRegistry::IsTargetClaimedByOther(Player* caster, Unit* target, std
 CastSpellAction::CastSpellAction(PlayerbotAI* ai, std::string spell)
 : Action(ai, spell)
 , range(ai->GetRange("spell"))
+, mainSpellName(spell)
 {
     SetSpellName(spell);
 
@@ -203,8 +204,32 @@ CastSpellAction::CastSpellAction(PlayerbotAI* ai, std::string spell)
     }
 }
 
+bool CastSpellAction::RefreshSchoolSwitch()
+{
+    // Asked with the kit's own name, never with a name this action may itself have set (blessings, aspects, stings and pets
+    // rename per target and rank): only the spec's main nuke is ever answered otherwise.
+    std::string fallback;
+    SchoolCast const cast = SchoolSwitchCasts(ai, GetTarget(), mainSpellName, fallback);
+    if (cast == kSchoolCastFallback)
+    {
+        SetSpellName(fallback);
+        schoolSwitchSwapped = true;
+        return true;
+    }
+    // Put the kit's own spell back after a pick: the swap is this action's alone and must not leak into the next tick. An
+    // action that never borrowed the slot keeps whatever name its owner set.
+    if (schoolSwitchSwapped)
+    {
+        SetSpellName(mainSpellName);
+        schoolSwitchSwapped = false;
+    }
+    return cast != kSchoolStepAside;
+}
+
 bool CastSpellAction::Execute(Event& event)
 {
+    if (!RefreshSchoolSwitch())
+        return false;
     if (bot->GetMapId() == 533 && (IsRaidHealerFiller(spellName) || IsRaidHealerFiller(getName())) &&
         RaidHealerShouldHoldDamage(ai))
         return false;
@@ -286,6 +311,8 @@ bool CastSpellAction::Execute(Event& event)
 
 bool CastSpellAction::isPossible()
 {
+    if (!RefreshSchoolSwitch())
+        return false;
     if (spellName == "mount")
     {
         if (!bot->IsMounted() && !bot->IsInCombat())
@@ -367,6 +394,8 @@ bool CastSpellAction::isPossible()
 
 bool CastSpellAction::isUseful()
 {
+    if (!RefreshSchoolSwitch())
+        return false;
     if (FankrissBlocksAoe(ai, spellId))
         return false;
     // A Patchwerk healer spends no cast on damage filler while a Patchwerk tank is hurt.
@@ -421,13 +450,6 @@ bool CastSpellAction::isUseful()
                     info->EffectImplicitTargetA, MAX_EFFECT_INDEX, info->IsPositiveSpell()))
                 return false;
     }
-
-    // Issue #48: when the switch reads the target as immune to this spell's school and this is the spec's main-school nuke (the
-    // table's order-0 row), the action steps aside: the cast could not land, and the "school nuke" row has the picked fallback.
-    // A gain-only switch does not come here, so the main nuke stays available when the fallback cannot take the tick (the
-    // fallback row outranks this one, so it is tried first anyway).
-    if (SchoolSwitchReplaces(ai, spellTarget, spellName))
-        return false;
 
     // A creature's template can be immune to a whole spell school
     // (school_immune_mask), not just to mechanics. A non-positive spell of
@@ -1446,37 +1468,4 @@ bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
     }
 
     return false;
-}
-
-bool CastSchoolNukeAction::Refresh()
-{
-    Unit* target = GetTarget();
-    if (!target || target == bot)
-        return false;
-    // "" while the switch is off, the spec has no rows, the rule says stay, or the fallback is untrained; the host memoises the
-    // reading, so the trigger's answer this tick is reused here.
-    std::string const spell = SchoolSwitchPick(ai, target);
-    if (spell.empty())
-        return false;
-    if (spell != GetSpellName())
-        SetSpellName(spell);
-    return GetSpellID() != 0;
-}
-
-bool CastSchoolNukeAction::isUseful()
-{
-    // The base checks keep running, on the picked spell: the target's school immunity, the CC-splash and skip-spell gates,
-    // the power and cast-in-progress checks, and the reach prerequisite (built from the picked name, so its range is the
-    // fallback's own).
-    return Refresh() && CastSpellAction::isUseful();
-}
-
-bool CastSchoolNukeAction::isPossible()
-{
-    return Refresh() && CastSpellAction::isPossible();
-}
-
-bool CastSchoolNukeAction::Execute(Event& event)
-{
-    return Refresh() && CastSpellAction::Execute(event);
 }

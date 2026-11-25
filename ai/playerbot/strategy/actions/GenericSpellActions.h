@@ -75,7 +75,14 @@ namespace ai
 		float range;
 
     private:
+        // Issue #48: the switch owns no row of the rotation. The spec's main-nuke action asks it which spell its own slot
+        // casts: the picked fallback while that can be cast now, the kit's own spell otherwise, no cast while its school is
+        // immune and nothing can replace it. Every other cast action is answered "keep" at once.
+        bool RefreshSchoolSwitch();
+
         std::string spellName;
+        std::string const mainSpellName;   // the kit's own spell, the name the switch compares with the table's main row
+        bool schoolSwitchSwapped = false;  // the current name is a fallback this switch put here; a keep restores the kit's
         uint32 spellId;
         // Rank override from SetSpellId (0 = none, cast by spell name).
         // resolvedSpellId is the id SetSpellName resolved, so clearing the
@@ -94,25 +101,6 @@ namespace ai
     protected:
         virtual std::string GetTargetName() override { return "current target"; }
         std::string GetReachActionName() override { return ""; }
-    };
-
-    // Issue #48: the nuke the spell-school switch picked for the current target, cast as that fallback's own spell (its
-    // range, cooldown and reach) so the rule needs no row per school. The action's name stays "school nuke" - the word the
-    // live action log shows - while the spell underneath is re-read from the host on every check. With
-    // TortoiseBots.SpellSchool.Enable at 0 (the default) there is never a pick, so the row does nothing.
-    class CastSchoolNukeAction : public CastSpellAction
-    {
-    public:
-        CastSchoolNukeAction(PlayerbotAI* ai) : CastSpellAction(ai, "school nuke") {}
-
-        virtual bool isPossible() override;
-        virtual bool isUseful() override;
-        virtual bool Execute(Event& event) override;
-
-    private:
-        // Point the action at the spell the switch picks for the current target; false when there is no pick, the bot has
-        // not trained the fallback, or the host is not built in.
-        bool Refresh();
     };
 
 	//---------------------------------------------------------------------------------------------------------------------

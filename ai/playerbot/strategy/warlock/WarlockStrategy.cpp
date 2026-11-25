@@ -30,13 +30,6 @@ void WarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassStrategy::InitCombatTriggers(triggers);
 
-    // Issue #48: the spell-school switch. When the target is immune to the spec's main school, or takes enough more from a
-    // fallback the bot knows, "school switch" arms this row and "school nuke" casts the fallback's own spell (so its range,
-    // cooldown and reach are the fallback's). Above the kits' filler nukes; off by default (TortoiseBots.SpellSchool.Enable).
-    triggers.push_back(new TriggerNode(
-        "school switch",
-        NextAction::array(0, new NextAction("school nuke", ACTION_NORMAL + 4), NULL)));
-
     triggers.push_back(new TriggerNode(
         "critical health",
         NextAction::array(0, new NextAction("sacrifice", ACTION_EMERGENCY), NULL)));

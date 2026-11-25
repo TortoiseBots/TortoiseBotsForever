@@ -19,6 +19,11 @@
 //   * no such school -> stay (-1). A school outside `knownMask` is never picked, and the main school is never "picked" for
 //     itself.
 // Healers need no case here: their specs have no `school-nukes.csv` rows, so their main school is unknown.
+//
+// Round 2 turns the choice into a cast without adding a rotation row: the spec's main-nuke action borrows its own slot, so a
+// fallback can never outrank an upkeep or proc row. `CastChoice` is that one step (cast the fallback, keep the main spell, or,
+// while the main school is immune and nothing can replace the cast, stand down instead of wasting it), and `MemoFresh` is the
+// lifetime of the host's one reading per bot.
 
 #include <cstdint>
 
@@ -124,5 +129,37 @@ namespace ai
             }
         }
         return best;
+    }
+
+    // What the spec's main-nuke slot casts this tick. The switch owns no row of the rotation: the main nuke's own action asks
+    // this, so the upkeep rows (DoTs, curses, debuffs) and the proc rows above it keep their slots and their priorities.
+    enum SchoolCast
+    {
+        kSchoolCastMain = 0,    // the kit's own main-school spell, exactly as before the switch
+        kSchoolCastFallback,    // the picked fallback, castable now: it takes the main nuke's turn
+        kSchoolStepAside       // the main school is immune and no fallback can take the tick
+    };
+
+    inline SchoolCast CastChoice(bool mainImmune, bool fallbackCastable)
+    {
+        // A fallback that can be cast now always wins the slot: on an immune main school it is the only damage, on a
+        // vulnerable one it is the better damage. With no fallback the main spell stays as it is, unless its own school does
+        // nothing to the target: then the slot stays empty (the kit's other rows, a wand, decide) rather than burning a cast.
+        if (fallbackCastable)
+            return kSchoolCastFallback;
+        return mainImmune ? kSchoolStepAside : kSchoolCastMain;
+    }
+
+    // How long one bot's memoised switch answer stands. The rotation asks several times in one tick (the main nuke's cast,
+    // its reach prerequisite, the log) and one answer walks the target's auras for all seven schools; a quarter second bounds
+    // that to one reading while a changing aura ("gone -> back to normal") is seen within it.
+    constexpr std::uint32_t kSchoolMemoMs = 250;
+
+    // A memo made for `entryTarget` and `entryTalentSpec` at `entryAtMs` still answers this target and spec. The subtraction is
+    // unsigned, so it stays right across the engine's millisecond counter wrap (the fresh interval is short).
+    inline bool MemoFresh(std::uint32_t entryTarget, int entryTalentSpec, std::uint32_t entryAtMs,
+        std::uint32_t target, int talentSpec, std::uint32_t nowMs)
+    {
+        return entryTarget == target && entryTalentSpec == talentSpec && nowMs - entryAtMs < kSchoolMemoMs;
     }
 } // namespace ai
