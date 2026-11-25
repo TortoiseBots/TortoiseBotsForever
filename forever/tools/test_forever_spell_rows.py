@@ -225,6 +225,19 @@ class ForeverSpellRowsTest(unittest.TestCase):
         self.assertTrue(gen.live_id_proven('lava burst', 21158, {}),
                         'a name the client table does not carry is the hotfix-only case')
 
+    def test_every_forever_guarded_row_has_a_proof_line(self):
+        # The dicts above are the declared inventory; this is the other
+        # direction, so a row added inside the Forever-only guard of a listed
+        # rotation file without a name-proof line fails here.
+        rows = rotation_spell_rows(read('forever/data/waterys/forever-rotation-spells.csv'))
+        guarded_actions = []
+        for rel in sorted(set(FOREVER_ROWS) | set(FOREVER_TRIGGER_ROWS)):
+            inside, _ = guard_parts(read(rel), FOREVER_GUARD)
+            guarded_actions += re.findall(r'NextAction\("([^"]+)"', inside)
+        self.assertTrue(guarded_actions, 'no Forever-guarded row found: the guard string changed?')
+        for action in guarded_actions:
+            self.assertIn(strip_target(action), rows, 'no name proof for the Forever-guarded row "%s"' % action)
+
     def test_generator_help(self):
         path = os.path.join(ROOT, 'forever', 'tools', 'gen_forever_rotation_spells.py')
         result = subprocess.run([sys.executable, path, '--help'], capture_output=True, text=True)
