@@ -193,6 +193,27 @@ bool HotStreakTrigger::IsActive()
     return ShouldCastHotStreakPyroblast(state);
 }
 
+bool HeatingUpTrigger::IsActive()
+{
+    Unit* target = GetTarget();
+    if (!target || !target->IsAlive())
+        return false;
+    if (!ai->HasSpell("pyroblast"))
+        return false;
+
+    // Own aura only: 400625 is the bot's charge of the proc, not something
+    // another mage's crit put there.
+    Aura* aura = ai->GetAura(400625, bot);
+    if (!aura)
+        return false;
+
+    // The stack cap is the spell's own StackAmount; a store without the row
+    // (0) accepts any stack rather than never firing.
+    SpellEntry const* proc = GetSpellEntryCompat(aura->GetSpellProto());
+    uint32 const maxStacks = proc ? proc->StackAmount : 0;
+    return maxStacks == 0 || aura->GetStackAmount() >= maxStacks;
+}
+
 bool NoImprovedScorchDebuffTrigger::IsActive()
 {
     // Fire Vulnerability talent ranks (Turtle ids, same set as

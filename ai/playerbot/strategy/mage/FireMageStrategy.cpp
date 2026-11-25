@@ -47,9 +47,19 @@ void FireMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "no fire vulnerability",
         NextAction::array(0, new NextAction("scorch", ACTION_NORMAL + 2), NULL)));
 
+    // Turtle Hot Streak (proc auras 51930/51931) is absent from the client: Forever's
+    // stacking proc is Heating Up (aura 400625), and a full stack makes Pyroblast instant.
+#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "hot streak",
         NextAction::array(0, new NextAction("pyroblast", ACTION_HIGH + 2), NULL)));
+#endif
+
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    triggers.push_back(new TriggerNode(
+        "heating up",
+        NextAction::array(0, new NextAction("pyroblast", ACTION_HIGH + 2), NULL)));
+#endif
 
     triggers.push_back(new TriggerNode(
         "pyroblast",

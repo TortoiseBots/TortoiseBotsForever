@@ -14,11 +14,17 @@
 #include "../../../runtime/policy/class/WarlockRaidRotationPolicy.h"
 #include "../../../runtime/policy/class/WarlockStonePolicy.h"
 #include "../../../../runtime/policy/class/WarlockSoulstonePolicy.h"
+#include "../../policy/class/WarlockHavocPolicy.h"
+#include "playerbot/strategy/values/AttackerWithoutAuraTargetValue.h"
 
 using namespace ai;
 
 namespace
 {
+// Destruction talent aura: the damage-copy curse's own aura id (the name is
+// also the talent's, so the trigger cannot read it by name).
+uint32 const BANE_OF_HAVOC_AURA = 1225228;
+
 // AiPlayerbot.WarlockRaidRotation (runtime/WarlockRaidRotationPolicy.h).
 // Off: every helper passes, so the rows behave exactly as before the key.
 
@@ -539,6 +545,43 @@ bool FearPvpTrigger::IsActive()
 	}
 
 	return false;
+}
+
+bool BaneOfHavocTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    if (!target || !target->IsAlive())
+        return false;
+
+    HavocInputs inputs;
+    inputs.primaryHealthPct = int(target->GetHealthPercent());
+
+    std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
+    for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
+    {
+        Unit* unit = ai->GetUnit(*i);
+        if (!unit || !unit->IsAlive())
+            continue;
+        if (bot->GetDistance(unit) > ai->GetRange("spell"))
+            continue;
+        ++inputs.attackersInRange;
+        if (ai->HasAura(BANE_OF_HAVOC_AURA, unit, true))
+            inputs.havocActiveSomewhere = true;
+    }
+
+    if (Unit* candidate = AI_VALUE(Unit*, "bane of havoc target"))
+    {
+        inputs.candidate = true;
+        inputs.candidateHealthPct = int(candidate->GetHealthPercent());
+        inputs.candidateCcBlocked = DotTargetBlockedByCc(ai, candidate);
+        inputs.candidateHasOwnBane = ai->HasAura("curse of agony", candidate, false, true) ||
+                                     ai->HasAura("curse of doom", candidate, false, true);
+    }
+
+    return ShouldCastBaneOfHavoc(inputs);
 }
 
 bool ConflagrateTrigger::IsActive()

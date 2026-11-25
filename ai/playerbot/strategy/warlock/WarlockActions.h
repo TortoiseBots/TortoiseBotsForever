@@ -909,6 +909,20 @@ namespace ai
         CastWrackAction(PlayerbotAI* ai) : CastRangedDebuffSpellAction(ai, "wrack") {}
     };
 
+    // Bane of Havoc goes on the second target the policy picked, not on the
+    // current target; the trigger and the action read the same value.
+    class CastBaneOfHavocAction : public CastRangedDebuffSpellOnAttackerAction
+    {
+    public:
+        CastBaneOfHavocAction(PlayerbotAI* ai) : CastRangedDebuffSpellOnAttackerAction(ai, "bane of havoc") {}
+
+    protected:
+        std::string GetTargetName() override { return "bane of havoc target"; }
+        // The row asks for the plain name, so the action reports the same one (the
+        // base's "<spell> on attacker" name would not match its creator key).
+        std::string getName() override { return "bane of havoc"; }
+    };
+
     class CastHowlOfTerrorAction : public CastMeleeAoeSpellAction
     {
     public:

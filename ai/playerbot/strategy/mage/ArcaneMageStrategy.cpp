@@ -53,11 +53,27 @@ void ArcaneMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "arcane wrath",
         NextAction::array(0, new NextAction("arcane wrath", ACTION_NORMAL + 2), NULL)));
 
+    // Trait-taught (acq 3) and not in the current Arcane preset: the row stays
+    // dormant until the preset takes it.
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    triggers.push_back(new TriggerNode(
+        "arcane barrage",
+        NextAction::array(0, new NextAction("arcane barrage", ACTION_NORMAL + 2.5f), NULL)));
+#endif
+
     // Missile Barrage proc (talent node 105809): the next channel is shorter
     // and cheaper, so it goes before both fillers.
     triggers.push_back(new TriggerNode(
         "missile barrage",
         NextAction::array(0, new NextAction("arcane missiles", ACTION_NORMAL + 3), NULL)));
+
+    // The Arcane preset takes the same fire talent (node 105786), so a full
+    // Heating Up stack is spent here too, below the Missile Barrage proc.
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    triggers.push_back(new TriggerNode(
+        "heating up",
+        NextAction::array(0, new NextAction("pyroblast", ACTION_NORMAL + 4), NULL)));
+#endif
 
     // MAG-5: rupture (damage + self buff) while the missiles buff is down;
     // the arcane-missiles default owns the GCD while buffed.
