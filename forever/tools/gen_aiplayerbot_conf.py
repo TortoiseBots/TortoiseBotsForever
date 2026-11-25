@@ -177,8 +177,8 @@ def compiled_sources():
             sources.update(_glob_recurse(pattern))
 
     exclusions = [
-        # :40, unconditional: the slice, TbHost and hire files are added back by the slice block below.
-        (r"/forever/src/(slice/[^/]*|host/TbHost[^/]*|host/hire/[^/]*)\\.cpp$", "the slice/TbHost/hire glob exclusion"),
+        # :39, unconditional: the slice and TbHost files are added back by the slice block below.
+        (r"/forever/src/(slice/[^/]*|host/TbHost[^/]*)\\.cpp$", "the slice/TbHost glob exclusion"),
         # :55, the `else` of `if(NOT TORTOISEBOTS_SLICE1)`: the option-OFF stub is not compiled with the slice.
         (r"/forever/src/host/TbH3Off\\.cpp$", "the TbH3Off exclusion"),
     ]

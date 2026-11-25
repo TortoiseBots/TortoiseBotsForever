@@ -64,8 +64,8 @@ def main():
     check("HireLifecycle::Instance().OnMasterLogout(player)" in scripts, "a master's logout reaches the ledger")
 
     # Build gating: slice-only, exactly like the other engine-facing host files.
-    check('host/hire/[^/]*)\\\\.cpp$"' in cmake, "host/hire is excluded from the base source list")
-    check("forever/src/host/hire/*.cpp" in cmake, "the slice build compiles host/hire")
+    off = cmake.split("if(NOT TORTOISEBOTS_SLICE1)", 1)[1].split("else()", 1)[0]
+    check('host/hire/[^/]*\\\\.cpp$"' in off, "host/hire is excluded from the option-OFF build")
 
     # The durable side.
     check("CREATE TABLE IF NOT EXISTS `tb_hire`" in sql, "the migration creates tb_hire")

@@ -35,9 +35,8 @@ file(GLOB_RECURSE PRIVATE_SOURCES CONFIGURE_DEPENDS
 # forever/src/slice holds the sources of the slice-1 build (the AiObjectContext constructor, the AiFactory, the
 # missing-key guard); they belong to the TORTOISEBOTS_SLICE1 build only and are added below when it is ON.
 # forever/src/host/TbHost*.cpp are the host services that answer the legacy engine's questions (R6B): they include legacy
-# headers, so they too belong to the TORTOISEBOTS_SLICE1 build only. forever/src/host/hire is the hired-companion port
-# (runtime/HireLifecycle.h is the engine's contract): same rule.
-list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/(slice/[^/]*|host/TbHost[^/]*|host/hire/[^/]*)\\.cpp$")
+# headers, so they too belong to the TORTOISEBOTS_SLICE1 build only.
+list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/(slice/[^/]*|host/TbHost[^/]*)\\.cpp$")
 
 # Slice 1 (forever/docs/SLICE1-R2-NOTES.md): the legacy bot brain files listed in forever/SLICE1.txt, built next to the
 # module. OFF (the default) leaves the module exactly as it was: nothing below this option runs.
@@ -52,6 +51,8 @@ option(TORTOISEBOTS_SLICE1 "Also build the slice-1 legacy bot engine (forever/SL
 if(NOT TORTOISEBOTS_SLICE1)
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/compat/(TbCompat_C|TbCompat_Config|TbCompat_Unported|TbCompat_V|TbCompat_WL4)\\.cpp$")
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/(TbH3|TbOrders|TbPartyState|TbTestKit|TbLuaBots|chat/TbChatCmd)\\.cpp$")
+  # The hire provisioner is the engine's (it logs a bot in, levels it and gears it): forever/src/host/hire is slice-only.
+  list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/hire/[^/]*\\.cpp$")
 else()
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/TbH3Off\\.cpp$")
   # TBF-B1 third review finding 9: the provider is compiled only when the engine is built too (without BUILD_FOREVER_LUA the whole
@@ -135,8 +136,7 @@ if(TORTOISEBOTS_SLICE1)
   endforeach()
 
   file(GLOB TB_SLICE_NEW CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/forever/src/slice/*.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/forever/src/host/TbHost*.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/forever/src/host/hire/*.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/forever/src/host/TbHost*.cpp)
 
   target_sources(tortoisebots PRIVATE ${TB_SLICE_LEGACY} ${TB_SLICE_NEW})
 

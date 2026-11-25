@@ -441,7 +441,7 @@ void LoadAtStartup()
     std::vector<TierGearRow> rows;
     if (WorldSchemaHasCompat(kGearTable, GearColumns()))
     {
-        QueryResult result = WorldDatabase.Query(kGearSelect);
+        QueryResult result = WorldQueryCompat(kGearSelect);
         if (result)
             do
             {
