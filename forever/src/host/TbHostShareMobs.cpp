@@ -41,6 +41,8 @@ using TortoiseBots::world::MobPoint;
 using TortoiseBots::world::MobVerdict;
 using TortoiseBots::world::PlayerRow;
 using TortoiseBots::world::ShareMobsConfig;
+using TortoiseBots::world::WorkClock;
+using TortoiseBots::world::YieldLedger;
 using TortoiseBots::world::Worker;
 using TortoiseBots::world::WorkerRank;
 
@@ -53,19 +55,15 @@ struct RowSlot
     PlayerRow row;
     ObjectGuid guid;
     bool realPlayer = false;
-    bool indexed = false;
+    bool indexed = false;        // in Cells() (every sampled player: the quest-spot cap ranks bots against players)
+    bool realIndexed = false;    // in RealCells() (real players only: the mob rule and the spot drop never wade through bots)
+    bool workCounted = false;    // counted in WorkingByMap() under `workKey`
+    std::uint64_t workKey = 0;
     bool seenThisPass = false;
     WorkerRank rank = WorkerRank::PoolBot;
     std::vector<std::uint32_t> objectiveIds;   // QuestObjective::ID of every incomplete objective, sorted
 };
 
-// Continuous work tracking per player: a fight, or the grace after it, keeps `sinceMs` alive, so a player drinking between
-// pulls is still working the camp while one who ran through is not.
-struct WorkState
-{
-    std::uint64_t lastCombatMs = 0;
-    std::uint64_t sinceMs = 0;
-};
 
 std::unordered_map<std::uint64_t, RowSlot>& Rows()
 {
@@ -73,23 +71,44 @@ std::unordered_map<std::uint64_t, RowSlot>& Rows()
     return rows;
 }
 
-std::unordered_map<std::uint64_t, WorkState>& WorkStates()
+// One work clock per real player (the policy's WorkClock: the fight, the grace after it, and where it started).
+std::unordered_map<std::uint64_t, WorkClock>& WorkClocks()
 {
-    static std::unordered_map<std::uint64_t, WorkState> states;
-    return states;
+    static std::unordered_map<std::uint64_t, WorkClock> clocks;
+    return clocks;
 }
 
-// The spatial index every lookup goes through: a query touches the cells its ring crosses, not the online population.
+// The spatial index of every sampled player, bots included: only the quest-spot cap reads it (it ranks bots against players).
 TortoiseBots::world::PlayerCellIndex& Cells()
 {
     static TortoiseBots::world::PlayerCellIndex cells;
     return cells;
 }
 
-// Per-bot anti-thrash clock: the last time the tick made this bot step aside.
-std::unordered_map<std::uint64_t, std::uint64_t>& LastYield()
+// The spatial index of real players alone: the mob rule and the spot drop read this one, so a lookup in a bot-dense camp or
+// city never walks the bot entries.
+TortoiseBots::world::PlayerCellIndex& RealCells()
 {
-    static std::unordered_map<std::uint64_t, std::uint64_t> yields;
+    static TortoiseBots::world::PlayerCellIndex cells;
+    return cells;
+}
+
+std::uint64_t MapKey(std::uint32_t mapId, std::uint32_t instanceId)
+{
+    return (std::uint64_t(instanceId) << 32) | mapId;
+}
+
+// How many real players are working a camp on each (map, instance): a pick on a map where nobody works answers at once.
+std::unordered_map<std::uint64_t, std::uint32_t>& WorkingByMap()
+{
+    static std::unordered_map<std::uint64_t, std::uint32_t> working;
+    return working;
+}
+
+// Per-bot anti-thrash clock: the last time the tick made this bot step aside (the policy's YieldLedger stamps it).
+YieldLedger& Yields()
+{
+    static YieldLedger yields;
     return yields;
 }
 
@@ -199,26 +218,6 @@ std::uint64_t NowMs()
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-// How long this player has continuously been fighting, or been within the grace after a fight. A fight starts the clock; a
-// gap longer than ShareMobsWorkGraceMs clears it.
-std::uint32_t WorkMs(std::uint64_t guidLow, bool inCombat, std::uint64_t now)
-{
-    WorkState& state = WorkStates()[guidLow];
-    if (inCombat)
-    {
-        if (!state.lastCombatMs || now - state.lastCombatMs > TortoiseBots::world::ShareMobsWorkGraceMs)
-            state.sinceMs = now;
-        state.lastCombatMs = now;
-    }
-    else if (state.lastCombatMs && now - state.lastCombatMs > TortoiseBots::world::ShareMobsWorkGraceMs)
-        state.sinceMs = 0;
-
-    if (!state.sinceMs || !state.lastCombatMs || now - state.lastCombatMs > TortoiseBots::world::ShareMobsWorkGraceMs)
-        return 0;
-    std::uint64_t const span = now - state.sinceMs;
-    return static_cast<std::uint32_t>(std::min<std::uint64_t>(span, 0xffffffffu));
-}
-
 // The one gate: the switch on and this bot a pool bot still playing free (not owned, not mastered, no open guild order, not
 // in a party with a real player, on an open-world map).
 BotFacts Facts(Player* bot, ShareMobsConfig const& config)
@@ -264,31 +263,46 @@ std::uint32_t ObjectiveRowId(std::uint32_t questId, std::uint8_t index)
     return 0;
 }
 
+// Takes the row out of every table it is in, under the position it was added at.
+void Unindex(RowSlot& slot, std::uint64_t guidLow)
+{
+    if (slot.indexed)
+        Cells().Remove(slot.row.mapId, slot.row.instanceId, slot.row.x, slot.row.y, guidLow);
+    slot.indexed = false;
+    if (slot.realIndexed)
+        RealCells().Remove(slot.row.mapId, slot.row.instanceId, slot.row.x, slot.row.y, guidLow);
+    slot.realIndexed = false;
+    if (slot.workCounted)
+    {
+        auto const found = WorkingByMap().find(slot.workKey);
+        if (found != WorkingByMap().end() && --found->second == 0)
+            WorkingByMap().erase(found);
+    }
+    slot.workCounted = false;
+}
+
 void DropRow(std::uint64_t guidLow)
 {
     auto const found = Rows().find(guidLow);
     if (found != Rows().end())
     {
-        if (found->second.indexed)
-            Cells().Remove(found->second.row.mapId, found->second.row.instanceId, found->second.row.x,
-                found->second.row.y, guidLow);
+        Unindex(found->second, guidLow);
         Rows().erase(found);
     }
-    WorkStates().erase(guidLow);
-    LastYield().erase(guidLow);
+    WorkClocks().erase(guidLow);
+    Yields().Forget(guidLow);
     LootMemo().erase(guidLow);
 }
 
 // One player's row, refreshed in place. The old index entry goes before the position changes, so a query never sees the row
 // twice or in the wrong cell.
-void UpdateRow(Player* player, std::uint64_t now)
+void UpdateRow(Player* player, std::uint64_t now, ShareMobsConfig const& config)
 {
     TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
     ObjectGuid const guid = player->GetGUID();
     std::uint64_t const guidLow = guid.GetCounter();
     RowSlot& slot = Rows()[guidLow];
-    if (slot.indexed)
-        Cells().Remove(slot.row.mapId, slot.row.instanceId, slot.row.x, slot.row.y, guidLow);
+    Unindex(slot, guidLow);
 
     PlayerRow& row = slot.row;
     slot.guid = guid;
@@ -304,9 +318,18 @@ void UpdateRow(Player* player, std::uint64_t now)
     row.z = player->GetPositionZ();
     row.groupGuid = player->GetGroup() ? player->GetGroup()->GetGUID().GetCounter() : 0;
     row.inCombat = player->IsInCombat();
-    row.workMs = WorkMs(guidLow, row.inCombat, now);
     if (slot.realPlayer)
+    {
+        // The policy's clock decides what work is (the grace, and the spot the fight began at); the host only feeds it.
+        row.workMs = WorkClocks()[guidLow].Sample(now, row.inCombat, row.mapId, row.instanceId, row.x, row.y, row.z,
+            config.nearYd);
         CollectQuestNeeds(player, row);
+    }
+    else
+    {
+        row.workMs = 0;
+        WorkClocks().erase(guidLow);
+    }
     CollectObjectiveIds(player, slot.objectiveIds);
 
     if (slot.realPlayer)
@@ -323,12 +346,23 @@ void UpdateRow(Player* player, std::uint64_t now)
 
     Cells().Add(row.mapId, row.instanceId, row.x, row.y, row.z, guidLow);
     slot.indexed = true;
+    if (slot.realPlayer)
+    {
+        RealCells().Add(row.mapId, row.instanceId, row.x, row.y, row.z, guidLow);
+        slot.realIndexed = true;
+        if (row.workingCamp())
+        {
+            slot.workKey = MapKey(row.mapId, row.instanceId);
+            ++WorkingByMap()[slot.workKey];
+            slot.workCounted = true;
+        }
+    }
 }
 
 // The sampled pass: the guid list is refreshed at its start, then each tick rebuilds at most ShareMobsPlayersPerTick rows.
 // Players not reached this tick keep the row they last had (a position stale by at most one pass), and players the pass never
 // saw are dropped with its end.
-void SamplePlayers()
+void SamplePlayers(ShareMobsConfig const& config)
 {
     std::vector<ObjectGuid>& snapshot = Snapshot();
     if (!g_sampleCursor)
@@ -356,7 +390,7 @@ void SamplePlayers()
             DropRow(guid.GetCounter());
             continue;
         }
-        UpdateRow(player, now);
+        UpdateRow(player, now, config);
     }
     g_sampleCursor = window.next;
 
@@ -369,10 +403,9 @@ void SamplePlayers()
             ++it;
             continue;
         }
-        if (it->second.indexed)
-            Cells().Remove(it->second.row.mapId, it->second.row.instanceId, it->second.row.x, it->second.row.y, it->first);
-        WorkStates().erase(it->first);
-        LastYield().erase(it->first);
+        Unindex(it->second, it->first);
+        WorkClocks().erase(it->first);
+        Yields().Forget(it->first);
         it = Rows().erase(it);
     }
     // Answers outlive a tick but not a pass: a quest turned in mid-pass is re-read at the next one.
@@ -399,8 +432,11 @@ bool LootNeeded(PlayerRow const& row, ObjectGuid const& playerGuid, std::uint32_
 bool SpotWorkedAt(ShareMobsConfig const& config, std::uint32_t mapId, std::uint32_t instanceId, float x, float y, float z,
     float radiusYd)
 {
+    // Nobody works a camp on this map: no lookup at all.
+    if (!WorkingByMap().count(MapKey(mapId, instanceId)))
+        return false;
     std::vector<std::uint32_t> nearby;
-    Cells().Collect(mapId, instanceId, x, y, z, radiusYd, nearby);
+    RealCells().Collect(mapId, instanceId, x, y, z, radiusYd, nearby);
     for (std::uint32_t guidLow : nearby)
     {
         auto const found = Rows().find(guidLow);
@@ -457,19 +493,18 @@ void ExpireHeldTarget(Player* bot, ai::TravelTarget* target, ShareMobsConfig con
     TortoiseBots::world::SpotYieldFacts facts;
     facts.worked = true;
     facts.alternative = true;   // the cooldown is the first question; the probe answers the real one below
-    facts.lastYieldMs = LastYield()[guidLow];
-    if (!TortoiseBots::world::ShouldLeaveGrindSpot(config, facts, now))
+    if (!Yields().WouldLeave(config, guidLow, facts, now))
         return;
     // The alternative costs a walk over the destination's points: a few probes a tick, the rest waits for the next tick.
     if (g_yieldProbes >= TortoiseBots::world::ShareMobsYieldProbesPerTick)
         return;
     ++g_yieldProbes;
     facts.alternative = HasFreeSpot(bot, destination, config);
-    if (!TortoiseBots::world::ShouldLeaveGrindSpot(config, facts, now))
+    // The ledger asks the same question again and stamps the answer: the cooldown starts here, in the policy.
+    if (!Yields().Leave(config, guidLow, facts, now))
         return;
 
     target->SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);
-    LastYield()[guidLow] = now;
 }
 
 // A pool bot WORKING a quest objective site where more workers than QuestSpotCap still need that objective gives it up: the
@@ -548,9 +583,11 @@ void TickHeldTargets(ShareMobsConfig const& config)
 void ClearTables()
 {
     Rows().clear();
-    WorkStates().clear();
-    LastYield().clear();
+    WorkClocks().clear();
+    Yields().Clear();
     Cells().Clear();
+    RealCells().Clear();
+    WorkingByMap().clear();
     LootMemo().clear();
     Snapshot().clear();
     g_sampleCursor = 0;
@@ -564,7 +601,7 @@ void Tick(std::uint32_t diff)
     ShareMobsConfig const config = CurrentConfig();
     if (!config.enabled)
     {
-        if (!Rows().empty() || Cells().Size())
+        if (!Rows().empty() || Cells().Size() || RealCells().Size())
             ClearTables();
         g_elapsedMs = 0;
         return;
@@ -574,7 +611,7 @@ void Tick(std::uint32_t diff)
     if (g_elapsedMs < TickIntervalMs)
         return;
     g_elapsedMs = 0;
-    SamplePlayers();
+    SamplePlayers(config);
     TickHeldTargets(config);
 }
 
@@ -585,6 +622,12 @@ void DropSpots(Player* bot, ShareMobsTravelPoints& points)
         return;
 
     std::uint32_t const instanceId = bot->GetInstanceId();
+    // Nobody works a camp where this bot is: the list is left as it is, at the cost of one lookup.
+    if (!WorkingByMap().count(MapKey(bot->GetMapId(), instanceId)))
+        return;
+    // At most ShareMobsDropPointsPerPick Grind points are asked per pick; the rest of the list stays (the tick expires a held
+    // target a working player has, so a point past the bound costs one early arrival, never a stall).
+    std::uint32_t asked = 0;
     for (auto it = points.begin(); it != points.end();)
     {
         std::vector<ShareMobsTravelPoint>& list = it->second;
@@ -594,6 +637,9 @@ void DropSpots(Player* bot, ShareMobsTravelPoints& points)
             ai::WorldPosition* position = std::get<1>(point);
             if (!destination || !position || destination->GetPurpose() != ai::TravelDestinationPurpose::Grind)
                 return false;
+            if (asked >= TortoiseBots::world::ShareMobsDropPointsPerPick)
+                return false;
+            ++asked;
             return SpotWorkedAt(config, position->GetMapId(), instanceId, position->GetX(), position->GetY(),
                 position->GetZ(), config.farYd);
         }), list.end());
@@ -624,7 +670,7 @@ bool GivenUp(Player* bot, std::uint32_t questId, std::uint8_t objectiveIndex)
 void ForgetBot(std::uint64_t guidLow)
 {
     Books().erase(guidLow);
-    LastYield().erase(guidLow);
+    Yields().Forget(guidLow);
 }
 
 MobVerdict Judge(Player* bot, Unit* unit)
@@ -661,7 +707,7 @@ MobVerdict Judge(Player* bot, Unit* unit)
     // Only the real players near this mob come back from the index: the query cost is bounded by what stands around it, not
     // by how many are online.
     std::vector<std::uint32_t> nearby;
-    Cells().Collect(mob.mapId, mob.instanceId, mob.x, mob.y, mob.z, config.farYd, nearby);
+    RealCells().Collect(mob.mapId, mob.instanceId, mob.x, mob.y, mob.z, config.farYd, nearby);
     // Every other fact (owner, master, guild order, party, map) is a group walk and a guild-order lookup: it is read once per
     // bot per pass, and only when a real player is actually in range of this mob.
     bool haveFacts = false;

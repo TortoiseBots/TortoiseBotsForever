@@ -268,7 +268,7 @@ def check_bounded_work(src):
     assert "Cells().Collect(" in cap, "the cap reads the index around the point"
     assert "ObjectAccessor::GetPlayers()" not in cap, "never a walk over the online players per bot"
     judge = func(host, "MobVerdict Judge(")
-    assert "Cells().Collect(" in judge and "ObjectAccessor::GetPlayers()" not in judge
+    assert "ObjectAccessor::GetPlayers()" not in judge
     expiry = func(host, "void ExpireHeldTarget(")
     assert "ShareMobsYieldProbesPerTick" in expiry, "the alternative probes are bounded too"
     policy = src[POLICY]
@@ -278,7 +278,10 @@ def check_bounded_work(src):
 def check_work_evidence(src):
     # Proximity is not work: the near ring and the spot drop ask for evidence that lasts the named minimum.
     policy = src[POLICY]
-    assert "bool workingCamp() const { return inCombat && workMs >= ShareMobsWorkMinMs; }" in policy
+    assert "bool workingCamp() const { return workMs >= ShareMobsWorkMinMs; }" in policy, \
+        "the clock keeps the grace; the row asks only the accumulated work time"
+    assert "class WorkClock" in policy and "ShareMobsWorkGraceMs" in func(policy, "class WorkClock")
+    assert "ShareMobsWorkAnchorYd" in func(policy, "class WorkClock"), "a fight that moves is not work on the camps it passes"
     spot = func(policy, "inline bool SpotWorked(")
     assert "workingCamp()" in spot, "standing or riding through never moves a bot"
     judge = func(policy, "inline MobVerdict JudgeMob(")
@@ -286,21 +289,48 @@ def check_work_evidence(src):
     assert "mob.taggedBy == player.guid" in judge, "a tagged mob is its player's before the clock says so"
     host = src[HOST]
     row = func(host, "void UpdateRow(")
-    assert "player->IsInCombat()" in row and "WorkMs(" in row, "the host feeds the evidence"
+    assert "player->IsInCombat()" in row and "WorkClocks()[guidLow].Sample(" in row, "the host feeds the policy's clock"
+    assert "WorkMs(" not in host, "the grace lives in the policy only"
     assert "CreatureIsTappedByCompat(" in host, "the core says who has the mob tagged"
 
 
 def check_yield_gate(src):
     host = src[HOST]
     expiry = func(host, "void ExpireHeldTarget(")
-    assert "TortoiseBots::world::ShouldLeaveGrindSpot(" in expiry
+    assert "Yields().WouldLeave(" in expiry, "the cooldown is the first question"
     assert "HasFreeSpot(" in expiry, "nowhere else to go means the bot stays"
     policy = src[POLICY]
     gate = func(policy, "inline bool ShouldLeaveGrindSpot(")
     assert "facts.worked" in gate and "facts.alternative" in gate
     assert "facts.lastYieldMs + ShareMobsYieldCooldownMs" in gate, "one yield per cooldown, whatever the player does"
-    assert "void ForgetBot(" in host and "LastYield().erase(guidLow);" in func(host, "void ForgetBot(")
+    assert "void ForgetBot(" in host and "Yields().Forget(guidLow);" in func(host, "void ForgetBot(")
+    assert "Yields().Leave(" in expiry, "the stamp that starts the cooldown is written by the ledger"
+    ledger = func(policy, "class YieldLedger")
+    assert "_last[guidLow] =" in func(ledger, "bool Leave("), "a step aside is stamped (a pure test pins the cooldown)"
+    assert "LastYield()" not in host
 
+
+
+def check_real_players_have_their_own_index(src):
+    # The mob rule and the spot drop read an index of real players only, so a bot-dense camp does not slow them; the full index
+    # stays for the quest-spot cap, which ranks bots against players.
+    host = src[HOST]
+    assert "RealCells()" in host
+    assert "RealCells().Collect(" in func(host, "MobVerdict Judge(")
+    assert "RealCells().Collect(" in func(host, "bool SpotWorkedAt(")
+    assert "Cells().Collect(" in func(host, "void CheckQuestSpotCap("), "the cap ranks bots too"
+    assert "RealCells().Add(" in func(host, "void UpdateRow(") and "if (slot.realPlayer)" in func(host, "void UpdateRow(")
+    assert "RealCells().Remove(" in func(host, "void Unindex(")
+    assert "RealCells().Clear();" in func(host, "void ClearTables(")
+    drop = func(host, "void DropSpots(Player* bot, ShareMobsTravelPoints& points)")
+    assert "WorkingByMap()" in drop, "no working player on the map: the pick's list is left alone"
+
+
+def check_drop_spots_is_bounded(src):
+    host = src[HOST]
+    drop = func(host, "void DropSpots(Player* bot, ShareMobsTravelPoints& points)")
+    assert "ShareMobsDropPointsPerPick" in drop, "the spot drop asks a named number of points at most"
+    assert "ShareMobsDropPointsPerPick" in src[POLICY]
 
 
 def check_cap_orders_workers(src):
@@ -385,6 +415,12 @@ class ShareMobsWiring(unittest.TestCase):
 
     def test_a_yield_costs_a_cooldown_and_needs_another_spot(self):
         check_yield_gate(sources())
+
+    def test_real_players_have_their_own_index(self):
+        check_real_players_have_their_own_index(sources())
+
+    def test_the_spot_drop_is_bounded(self):
+        check_drop_spots_is_bounded(sources())
 
     def test_no_new_sql_file(self):
         check_no_new_sql_file(sources())
@@ -481,6 +517,36 @@ class ShareMobsMutations(unittest.TestCase):
             "    SortWorkers(workers);\n    for (std::size_t index = 0; index < workers.size(); ++index)",
             "    for (std::size_t index = 0; index < workers.size(); ++index)")}
         self.assertFails(check_cap_orders_workers, sources(overrides))
+
+    def test_ledger_never_stamps(self):
+        # The yield cooldown stamp deleted: a player can bounce a bot every second.
+        overrides = {POLICY: (ROOT / POLICY).read_text().replace(
+            "        _last[guidLow] = std::max<std::uint64_t>(nowMs, 1);\n", "")}
+        self.assertFails(check_yield_gate, sources(overrides))
+
+    def test_host_skips_the_ledger(self):
+        overrides = {HOST: (ROOT / HOST).read_text().replace("Yields().Leave(", "Yields().WouldLeave(")}
+        self.assertFails(check_yield_gate, sources(overrides))
+
+    def test_work_needs_only_combat_now(self):
+        overrides = {POLICY: (ROOT / POLICY).read_text().replace(
+            "bool workingCamp() const { return workMs >= ShareMobsWorkMinMs; }",
+            "bool workingCamp() const { return inCombat && workMs >= ShareMobsWorkMinMs; }")}
+        self.assertFails(check_work_evidence, sources(overrides))
+
+    def test_clock_without_anchor(self):
+        overrides = {POLICY: (ROOT / POLICY).read_text().replace("ShareMobsWorkAnchorYd, nearYd", "nearYd, nearYd").replace(
+            "std::min(nearYd, ShareMobsWorkAnchorYd)", "nearYd")}
+        self.assertFails(check_work_evidence, sources(overrides))
+
+    def test_judge_reads_the_full_index(self):
+        overrides = {HOST: (ROOT / HOST).read_text().replace(
+            "    RealCells().Collect(mob.mapId", "    Cells().Collect(mob.mapId")}
+        self.assertFails(check_real_players_have_their_own_index, sources(overrides))
+
+    def test_drop_unbounded(self):
+        overrides = {HOST: (ROOT / HOST).read_text().replace("ShareMobsDropPointsPerPick", "0xffffffffu")}
+        self.assertFails(check_drop_spots_is_bounded, sources(overrides))
 
 
 if __name__ == "__main__":
