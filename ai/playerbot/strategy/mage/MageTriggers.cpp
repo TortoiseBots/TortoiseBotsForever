@@ -195,7 +195,9 @@ bool HotStreakTrigger::IsActive()
 
 bool HeatingUpTrigger::IsActive()
 {
-    Unit* target = GetTarget();
+    // The Pyroblast lands on the current target; this trigger's own target is
+    // the bot, so it cannot answer whether there is something to hit.
+    Unit* target = AI_VALUE(Unit*, "current target");
     if (!target || !target->IsAlive())
         return false;
     if (!ai->HasSpell("pyroblast"))

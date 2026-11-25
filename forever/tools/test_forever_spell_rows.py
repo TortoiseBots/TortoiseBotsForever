@@ -130,10 +130,15 @@ def strip_target(action):
     return action
 
 
+def rotation_rows(text):
+    """The committed name proof's rows, one per action."""
+    return list(csv.DictReader(io.StringIO(text)))
+
+
 def rotation_spell_rows(text):
     """The committed name proof, keyed by action name (a line per action a Forever row casts)."""
     rows = {}
-    for row in csv.DictReader(io.StringIO(text)):
+    for row in rotation_rows(text):
         rows[strip_target(row['action'])] = row
     return rows
 
@@ -213,7 +218,51 @@ class ForeverSpellRowsTest(unittest.TestCase):
         for action in actions:
             name = strip_target(action)
             self.assertIn(name, rows, 'no %s line in forever-rotation-spells.csv' % name)
-            self.assertTrue(rows[name]['spell_id'].strip(), 'no spell id for %s' % name)
+            row = rows[name]
+            # The proof line must name the spell the action casts: a hand-edited
+            # name (or the id of another spell) must not satisfy the row.
+            self.assertEqual(row['spell_name'].strip().lower(), name,
+                             'the line for "%s" names "%s"' % (action, row['spell_name']))
+            self.assertTrue(row['spell_id'].strip().isdigit(),
+                            'no numeric spell id for %s ("%s")' % (action, rows[name]['spell_id']))
+
+    def test_input_list_matches_the_committed_proof(self):
+        # The generator is the only writer of the proof, so the input list and
+        # the committed rows must agree name for name; a stale line in either
+        # file is what a regeneration would change.
+        inputs = rotation_rows(read('forever/data/waterys/forever-rotation-spells.in.csv'))
+        proof = {row['action'].strip(): row for row in rotation_rows(
+            read('forever/data/waterys/forever-rotation-spells.csv'))}
+        self.assertTrue(inputs)
+        for row in inputs:
+            action = row['action'].strip()
+            self.assertIn(action, proof, 'the input list has no proof line for "%s"' % action)
+            proved = proof[action]
+            self.assertEqual(row['class'].strip(), proved['class'].strip(), action)
+            self.assertEqual(row['spell_name'].strip(), proved['spell_name'].strip(), action)
+            self.assertEqual(proved['spell_name'].strip().lower(), strip_target(action),
+                             'the proof line for "%s" must name the spell behind the action' % action)
+
+    def test_proof_ids_agree_with_the_committed_spell_id_table(self):
+        # The proof is generated from the client tables, which are never
+        # committed, so an offline test cannot re-derive an id. The older
+        # per-class id table is the independent id list the repo does carry:
+        # a proof line for a spell that table already verifies must use one of
+        # its rank ids, so a hand-edited numeric id is caught with the name
+        # still matching.
+        table = {row['tb_spell_name'].strip(): row for row in rotation_rows(
+            read('forever/data/waterys/forever-spell-ids.csv'))}
+        checked = 0
+        for row in rotation_rows(read('forever/data/waterys/forever-rotation-spells.csv')):
+            other = table.get(strip_target(row['action']))
+            if not other or other['status'].strip() != 'OK' or not other['verified_in'].strip():
+                continue
+            ids = {part.strip() for part in other['forever_all_rank_ids'].split(';') if part.strip()}
+            ids.add(other['forever_rank1_id'].strip())
+            self.assertIn(row['spell_id'].strip(), ids,
+                          'the proof id for "%s" is not one the id table names' % row['action'])
+            checked += 1
+        self.assertTrue(checked, 'no rotation line is covered by the id table: did its columns change?')
 
     def test_live_id_must_match_the_client_name(self):
         sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))
@@ -282,6 +331,10 @@ class ForeverTriggerGatesTest(unittest.TestCase):
         self.assertIn('GetStackAmount', fn)
         self.assertIn('HasSpell("pyroblast")', fn)
         self.assertIn('StackAmount', fn)
+        # The alive check is about the target the Pyroblast lands on, not the
+        # mage: Trigger::GetTarget() is the self target.
+        self.assertIn('AI_VALUE(Unit*, "current target")', fn)
+        self.assertNotIn('GetTarget()', fn)
 
     def test_bane_of_havoc_asks_the_cast_check_like_every_cooldown_row(self):
         fn = function(read('ai/playerbot/strategy/warlock/WarlockTriggers.cpp'), 'bool BaneOfHavocTrigger::IsActive()')
