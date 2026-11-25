@@ -281,6 +281,11 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.Professions` | `0` | Free bots gather herb and ore within 150 yards in their zone. |
 | `TortoiseBots.World.Fishing` | `1` | Free bots fish near where they stand, one session an hour, at most five casts in five minutes. |
 | `TortoiseBots.World.GroupQuests` | `1` | Free bots with the same group quest form a party nearby and disband when done. |
+| `TortoiseBots.World.PoolShareMobs` | `0` | Pool bots keep out of the camps and quest mobs of real players: no new fight next to a player, no quest mob he needs, no grind spot he works, and a cap on bots at one quest spot. Off by default (see below). |
+| `TortoiseBots.World.PoolShareMobs.NearYd` | `30` | The ring a real player stands in: inside it a pool bot opens no new fight and leaves a grind spot it holds (5-100 yards). |
+| `TortoiseBots.World.PoolShareMobs.FarYd` | `60` | The wider ring: inside it a pool bot leaves the mobs that player's open quests still need, and picks no grind spot he works (never tighter than `NearYd`, at most 150). |
+| `TortoiseBots.World.PoolShareMobs.QuestSpotCap` | `3` | How many workers one quest objective site feeds before a pool bot past the cap gives that objective up (1-10). |
+| `TortoiseBots.World.PoolShareMobs.GiveUpSeconds` | `600` | How long a pool bot that lost a quest spot to the cap leaves that objective alone (60-3600 seconds). |
 | `TortoiseBots.World.CapitalErrands` | `1` | Bank, mailbox, trainer and auction errands, bot duels, and learning riding and buying a mount at 40/60. |
 | `TortoiseBots.World.Guilds` | `1` | Guild invites in both directions, the 1000-member line and the owner's guild whispers. |
 | `TortoiseBots.World.GuildAcceptPlayers` | `0` | A guildless player's whisper asks a bot-run guild for an invite; off by default, needs `Guilds = 1`. |
@@ -293,8 +298,20 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.Disenchant` | `1` | Enchanters break down disenchantable gear they carry. |
 | `TortoiseBots.World.EnchantGear` | `1` | Enchanters apply their best permanent enchant to their own gear. |
 | `TortoiseBots.World.Auction` | `0` | Free bots use the auction house (orders and, with `AiPlayerbot.AhMarketEnabled`, their own postings). |
-| `TortoiseBots.Slice.EngineByDefault` | `0` | A bot that logs in runs the real bot engine instead of the follow/assist spike. |
 | `TortoiseBots.Slice.RestHealthPct` / `RestManaPct` | `90` / `80` | The bars at which `.tb state` reports a bot as rested. |
+
+### Pool bots and the real players' camps
+
+`TortoiseBots.World.PoolShareMobs` keeps the pool from competing with the people playing in the world. It is off by default, and a running world that already has both a pool and real players in one zone turns it on with `1` and a config reload.
+
+While it is on, a pool bot — a scheduled pool character with no owner, no master and no open guild order, never an owned alt, a hire or a bot grouped with a player — looks at the real players around it once a second:
+
+- it opens no new fight on a mob within `NearYd` (30 yards) of a player it is not grouped with, whatever that mob's faction;
+- between `NearYd` and `FarYd` (60 yards) it also leaves a mob that player's open quests still need — a creature an incomplete kill objective names, or one whose loot holds a quest item he still needs;
+- it picks no grind spot within `FarYd` of such a player, and leaves a spot it already holds once the player comes within `NearYd`;
+- at a quest objective site the first `QuestSpotCap` (3) workers keep going — real players first, then companions (a bot with a real master, or an owner's alt), then pool bots, each by character id — and a pool bot that comes past the cap gives that objective up for `GiveUpSeconds` (600) and travels elsewhere.
+
+This is never self-defence: a mob already fighting the bot or its group is answered as before. Dungeons, raids, battlegrounds and arenas are never affected, and neither are quest givers, turn-ins, gathering nodes or a bot walking through a camp (it still fights what attacks it).
 
 ## Keys the Forever build does not act on
 
