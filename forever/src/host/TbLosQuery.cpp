@@ -176,16 +176,16 @@ Map* FindLoadedMap(std::uint32_t mapId)
     return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));
 }
 
-// Who may read this side: the shared `.tb run` pair, exactly as `.tb run start` checks its leader. A creature is
-// nobody's unit (no gate), a position has no unit at all.
+// Who may read this side: the shared `.tb run` pair, exactly as `.tb run start` checks its leader. Every resolved unit is
+// marked as one; a player character (or host bot) adds the identity flags, a creature stays "somebody's unit".
 void FillAccess(Resolved& resolved, ChatHandler* handler, Player* sender)
 {
     if (!resolved.unit)
         return;
+    resolved.access.isUnit = true;
     Player* player = resolved.unit->ToPlayer();
     if (!player)
         return;
-    resolved.access.isUnit = true;
     resolved.access.isPlayerCharacter = true;
     resolved.access.isOwnCharacter = sender && player == sender;
     resolved.access.isHostBot = IsHostBot(player);
@@ -194,6 +194,30 @@ void FillAccess(Resolved& resolved, ChatHandler* handler, Player* sender)
         std::string code, detail;
         resolved.access.botAccessAllowed = CheckRunObserverAccess(handler, player, code, detail) ||
                                            CheckPartyLeadAccess(handler, player, code, detail);
+    }
+}
+
+// The other side's half of the rule: the caller's own unit's map and instance, within kPlayerLosMaxYd, and for a creature
+// visible to that unit. CanSeeOrDetect is the core's own seer check (ForeverCore src/server/game/Entities/Object/Object.cpp:
+// 857): phase (CanNeverSee), stealth and invisibility (CanDetect), private objects and spawn tracking. A pet, totem,
+// guardian or charm of any player (a host bot included) is a player's position by proxy and is refused outright
+// (IsControlledByPlayer, Unit.h:1253).
+void FillLimitedAccess(Resolved& other, Resolved const& own)
+{
+    if (!own.unit || !other.state.found)
+        return;
+    if (!SamePlace(other.state, own.state))
+        return;
+    other.access.samePlaceAsOwn = true;
+    float const distance = other.state.isPosition
+        ? own.unit->GetDistance2d(other.side->pos.x, other.side->pos.y)
+        : own.unit->GetDistance2d(other.unit);
+    other.access.withinOwnRange = distance <= kPlayerLosMaxYd;
+    if (other.access.isUnit && !other.access.isPlayerCharacter)
+    {
+        other.access.isPlayerOwnedCreature = other.unit->IsControlledByPlayer();
+        if (!other.access.isPlayerOwnedCreature)
+            other.access.seenByOwn = own.unit->CanSeeOrDetect(other.unit);
     }
 }
 
@@ -371,6 +395,10 @@ bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         {
             FillAccess(a, handler, sender);
             FillAccess(b, handler, sender);
+            if (IsOwnSide(a.access) && !IsOwnSide(b.access))
+                FillLimitedAccess(b, a);
+            else if (IsOwnSide(b.access) && !IsOwnSide(a.access))
+                FillLimitedAccess(a, b);
         }
         Facts const facts{ a.state, b.state, AccessAllowed(isGm, { a.access, b.access }) };
         // `SeenByCaller`: below GameMaster, a foreign character and a name that resolved to nothing answer one code.

@@ -29,9 +29,11 @@
 // claimed before the core's lookup (the `.bot` entry's path: PlayerScript::OnCommand) and reaches the same handler. Below
 // GameMaster the answer is only for a unit of its own (its character, or a host bot in a run or party it leads or
 // observes: the shared `.tb run` checks, CheckRunObserverAccess / CheckPartyLeadAccess) and never for another player's
-// character. A GameMaster caller skips those checks (they grant anyway, and they log an INFO line), so a polling tool never
-// floods the log. Rate: five queries a second per caller (host/TbLosQueryPure.h); console and SOAP have no character, so
-// all tool callers share one bucket.
+// character. The other side must be a position or a creature no player owns, within kPlayerLosMaxYd (100 yd) of that own
+// unit on the same map and instance, and a creature must be visible to it (CanSeeOrDetect: phase, stealth, invisibility);
+// every refusal is the same `no-access`. A GameMaster caller skips those checks (they grant anyway, and they log an INFO
+// line), so a polling tool never floods the log. Rate: five queries a second per caller (host/TbLosQueryPure.h); console
+// and SOAP have no character, so all tool callers share one bucket.
 //
 // Read-only: no movement, no target change, no combat state touched. Compiled with and without TORTOISEBOTS_SLICE1 (the
 // default build answers `error code=engine-not-built`, as the other slice commands do). Threading: every function runs

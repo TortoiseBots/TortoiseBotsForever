@@ -18,10 +18,14 @@ case — so this command answers with the server's own line-of-sight test: the s
 attack target. It changes nothing: no movement, no target change, no combat state.
 
 Any player can type it, and the console and a GameMaster can always use it. A player who is not a GameMaster may use it
-only on a unit of their own: their own character, or a bot in a run or party they lead or observe. It never answers about
-another player's character, so it cannot be used to look at players — and it does not even say whether such a character is
-online: for a caller below GameMaster, another player's character and a name that does not exist get the same `no-access`
-answer, which shows only the words that were typed and no map or world state.
+only on a unit of their own: their own character, or a bot in a run or party they lead or observe. The other side must
+also be something that player can already see and reach: a position or a creature no player owns, within 100 yards of
+their own unit on the same map and instance — and a creature must be visible to that unit, so stealth, invisibility and
+another phase hide it. A pet, totem, guardian or charm of any player is refused, and so is another player's character, so
+the command cannot be used to look at players or to sweep the map for creatures. It does not say whether another
+character is online, nor which of these rules refused: for a caller below GameMaster an online stranger, an unseen
+creature and a far one all get the same `no-access` answer, which shows only the words that were typed and no map or
+world state.
 
 ## Usage
 

@@ -38,6 +38,72 @@ Reason ParseQueryReason(std::vector<std::string> const& words)
     assert(result.reason != Reason::None);
     return result.reason;
 }
+
+AccessSide OwnCharacter()
+{
+    AccessSide side;
+    side.isUnit = true;
+    side.isPlayerCharacter = true;
+    side.isOwnCharacter = true;
+    return side;
+}
+
+AccessSide OwnBotInRun()
+{
+    AccessSide side;
+    side.isUnit = true;
+    side.isPlayerCharacter = true;
+    side.isHostBot = true;
+    side.botAccessAllowed = true;
+    return side;
+}
+
+AccessSide ForeignPlayer(bool sharedCheckLetIn = false)
+{
+    AccessSide side;
+    side.isUnit = true;
+    side.isPlayerCharacter = true;
+    // A real player's character: the shared check itself may let the caller through (guard::CheckControl has nothing to
+    // refuse), which is exactly why the access rule refuses it before asking.
+    side.botAccessAllowed = sharedCheckLetIn;
+    return side;
+}
+
+// A foreign player's character that is near, on the own map and visible: proximity must never make it readable.
+AccessSide ForeignPlayerNear(bool sharedCheckLetIn = false)
+{
+    AccessSide side = ForeignPlayer(sharedCheckLetIn);
+    side.withinOwnRange = true;
+    side.samePlaceAsOwn = true;
+    side.seenByOwn = true;
+    return side;
+}
+
+// The other side: a creature (not a player's unit), or a position, with its distance/place/visibility answers.
+AccessSide Creature(bool withinOwnRange, bool samePlaceAsOwn, bool seenByOwn)
+{
+    AccessSide side;
+    side.isUnit = true;
+    side.withinOwnRange = withinOwnRange;
+    side.samePlaceAsOwn = samePlaceAsOwn;
+    side.seenByOwn = seenByOwn;
+    return side;
+}
+
+AccessSide Position(bool withinOwnRange)
+{
+    AccessSide side;
+    side.withinOwnRange = withinOwnRange;
+    side.samePlaceAsOwn = true;
+    return side;
+}
+
+AccessSide PlayerOwnedCreature()
+{
+    AccessSide side = Creature(true, true, true);
+    side.isPlayerOwnedCreature = true;
+    return side;
+}
 }
 
 int main()
@@ -216,31 +282,46 @@ int main()
         assert(ReasonCode(Reason::None) == nullptr);
     }
 
-    // ---- the access rule: console and GM always; a player only on its own units ----
+    // ---- the access rule: console and GM always; a player only on its own units, and only near ones it can see ----
     {
-        // A unit side: a host bot, a real player's character, or a creature.
-        AccessSide const botInRun{true, true, true, false, true};
-        AccessSide const foreignPlayer{true, true, false, false, false};
-        // A real player in no party: the shared check itself lets the caller through (guard::CheckControl has nothing to
-        // refuse), which is exactly why the handler refuses another player's character before asking it.
-        AccessSide const foreignPlayerLetIn{true, true, false, false, true};
-        AccessSide const ownCharacter{true, true, false, true, false};
-        AccessSide const creature{true, false, false, false, false};
-        AccessSide const position{false, false, false, false, false};
-        // The console and a GM pass on everything.
-        assert(AccessAllowed(true, {position, position}));
-        assert(AccessAllowed(true, {foreignPlayer, creature}));
-        // A player needs one of its own allowed units, and may not name another player's character.
-        assert(AccessAllowed(false, {botInRun, creature}));
-        assert(AccessAllowed(false, {creature, botInRun}));
-        assert(AccessAllowed(false, {ownCharacter, position}));
-        assert(AccessAllowed(false, {botInRun, ownCharacter}));
-        assert(!AccessAllowed(false, {position, position}));          // no unit to be allowed on
-        assert(!AccessAllowed(false, {creature, position}));          // a mob is nobody's unit
-        assert(!AccessAllowed(false, {foreignPlayer, botInRun}));     // probing another player
-        assert(!AccessAllowed(false, {botInRun, foreignPlayer}));     // in either position
-        assert(!AccessAllowed(false, {foreignPlayerLetIn, botInRun})); // even when the shared check would let it through
-        assert(!AccessAllowed(false, {AccessSide{true, true, true, false, false}, creature}));   // a bot outside its party
+        // The console and a GM pass on everything, unchanged.
+        assert(AccessAllowed(true, {Position(false), PlayerOwnedCreature()}));
+        assert(AccessAllowed(true, {ForeignPlayer(), Creature(false, false, false)}));
+        assert(AccessAllowed(true, {Position(false), Position(false)}));
+        // A player needs one of its own allowed units (its character, or a host bot in a run or party it leads).
+        assert(AccessAllowed(false, {OwnBotInRun(), Creature(true, true, true)}));
+        assert(AccessAllowed(false, {Creature(true, true, true), OwnBotInRun()}));
+        assert(AccessAllowed(false, {OwnCharacter(), Position(true)}));
+        assert(AccessAllowed(false, {OwnBotInRun(), OwnCharacter()}));
+        assert(!AccessAllowed(false, {Position(true), Position(true)}));      // no unit to be allowed on
+        assert(!AccessAllowed(false, {Creature(true, true, true), Position(true)}));
+        assert(!AccessAllowed(false, {ForeignPlayer(), OwnBotInRun()}));      // another player's character
+        assert(!AccessAllowed(false, {OwnBotInRun(), ForeignPlayer()}));      // in either position
+        assert(!AccessAllowed(false, {ForeignPlayer(true), OwnBotInRun()}));  // even when the shared check would let it through
+        // Proximity never makes another player's character readable, even one the shared check lets through.
+        assert(!AccessAllowed(false, {OwnCharacter(), ForeignPlayerNear()}));
+        assert(!AccessAllowed(false, {ForeignPlayerNear(true), OwnCharacter()}));
+        {
+            AccessSide botOutsideParty;    // a bot outside the caller's run or party
+            botOutsideParty.isUnit = true;
+            botOutsideParty.isPlayerCharacter = true;
+            botOutsideParty.isHostBot = true;
+            assert(!AccessAllowed(false, {botOutsideParty, Creature(true, true, true)}));
+        }
+        // The other side must be near the caller's own unit on the same map and instance (PlayerLosMaxYd = 100 yd):
+        // 50 yd is inside, 150 yd is not.
+        assert(AccessAllowed(false, {OwnBotInRun(), Creature(true, true, true)}));
+        assert(!AccessAllowed(false, {OwnBotInRun(), Creature(false, true, true)}));
+        // ... and on the same map and instance.
+        assert(!AccessAllowed(false, {OwnBotInRun(), Creature(true, false, true)}));
+        // A creature the own unit cannot see (stealth, invisibility, another phase) is refused.
+        assert(!AccessAllowed(false, {OwnBotInRun(), Creature(true, true, false)}));
+        // A pet, totem, guardian or charm of a player is refused, visible and near or not.
+        assert(!AccessAllowed(false, {OwnCharacter(), PlayerOwnedCreature()}));
+        assert(!AccessAllowed(false, {PlayerOwnedCreature(), OwnCharacter()}));
+        // A position 150 yd away is refused; one near the own unit is answered.
+        assert(!AccessAllowed(false, {OwnCharacter(), Position(false)}));
+        assert(AccessAllowed(false, {OwnCharacter(), Position(true)}));
     }
 
     // ---- the decision, in order ----

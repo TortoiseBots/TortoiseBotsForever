@@ -1319,8 +1319,18 @@ permission of its own, and the line reaches this same handler. Every other `.tb`
 
 Below GameMaster the answer is only for a unit of the caller's own — its own character, or a host bot in a run or party it
 leads or observes, through the shared `.tb run` checks (`CheckRunObserverAccess` / `CheckPartyLeadAccess`) — and never for
-another player's character: that side answers `no-access`, so the command cannot be used to probe players. A creature is
-nobody's, and two positions name no unit at all, so a non-GM caller needs at least one unit of its own in the query.
+another player's character: that side answers `no-access`, so the command cannot be used to probe players. The other side
+must also be one of:
+
+- a creature that no player owns (a pet, totem, guardian or charm of any player, a host bot's included, is refused) or a
+  position;
+- within 100 yards horizontally of the caller's own unit, on that unit's map and instance;
+- for a creature, visible to the caller's own unit through the core's own seer check, so stealth, invisibility and another
+  phase hide it.
+
+A creature is nobody's, and two positions name no unit at all, so a non-GM caller needs at least one unit of its own in
+the query; a position outside the 100 yards answers `no-access` too. Every one of these refusals is the same hidden
+`no-access` — the answer never says which rule refused.
 
 A caller below GameMaster cannot tell an online foreign character from a name that resolved to nothing: both answer the
 same `no-access`, and a `no-access` answer shows only the words it typed — `a=`, `b=` as typed, and `map=`,

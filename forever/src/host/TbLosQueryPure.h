@@ -28,6 +28,10 @@ constexpr unsigned kMaxNameLength = 24;
 // The map bound of a `map=<id>` word: no map of this core is above 65535, and map 0 does not exist.
 constexpr std::uint32_t kMaxMapId = 65535;
 
+// How far (horizontal yards) the other side may be from the caller's own unit below GameMaster. It is the range a player
+// can already see and act at, so a run's pull stand is inside it, while a continent-wide creature or position probe is not.
+inline constexpr float kPlayerLosMaxYd = 100.0f;
+
 // Why a query was refused. The code is the `reason=` word of the answer and a stable interface for tools.
 enum class Reason
 {
@@ -130,6 +134,9 @@ private:
 // (CheckRunObserverAccess / CheckPartyLeadAccess) allows this caller to read that bot.
 // The observer check logs an INFO line for a GameMaster, so a GameMaster caller skips it (the access rule answers `true`
 // for a GameMaster anyway) and a polling tool cannot flood the log.
+// Below GameMaster the other side is limited: a position or a creature that no player owns, on the caller's own map and
+// instance, within kPlayerLosMaxYd of its own unit, and (a creature) visible to it. The world fills those four flags; the
+// rule here only reads them.
 struct AccessSide
 {
     bool isUnit = false;
@@ -137,10 +144,21 @@ struct AccessSide
     bool isHostBot = false;
     bool isOwnCharacter = false;
     bool botAccessAllowed = false;
+    bool isPlayerOwnedCreature = false; // a pet, totem, guardian or charm of a player (a host bot included)
+    bool withinOwnRange = false;        // at most kPlayerLosMaxYd from the caller's own unit
+    bool samePlaceAsOwn = false;        // the own unit's map and instance
+    bool seenByOwn = false;             // a creature the own unit can see (phase, stealth and invisibility included)
 };
 
+// The caller's own side of the query: its character, or a host bot the shared run/party check allows it to read.
+inline bool IsOwnSide(AccessSide const& side)
+{
+    return side.isUnit && (side.isOwnCharacter || (side.isHostBot && side.botAccessAllowed));
+}
+
 // Console and GameMaster always. Anyone else needs one unit of their own - their character, or a host bot in a run or
-// party they lead or observe - and may never name another player's character, so the command cannot probe players.
+// party they lead or observe - and the other side must be a nearby, visible (a creature) unowned thing on that unit's map
+// and instance; another player's character is always refused, so the command cannot probe players.
 bool AccessAllowed(bool senderIsGm, std::vector<AccessSide> const& sides);
 
 // What a side turned out to be once resolved.
@@ -418,19 +436,27 @@ inline bool AccessAllowed(bool senderIsGm, std::vector<AccessSide> const& sides)
         return true;
     bool granted = false;
     for (AccessSide const& side : sides)
-    {
-        if (!side.isUnit || !side.isPlayerCharacter)
-            continue;                               // a mob, or a position: neither is anybody's to read
-        if (side.isOwnCharacter)
-        {
+        if (IsOwnSide(side))
             granted = true;
+    if (!granted)
+        return false;
+    for (AccessSide const& side : sides)
+    {
+        if (IsOwnSide(side))
             continue;
-        }
-        if (!side.isHostBot || !side.botAccessAllowed)
-            return false;                           // another player's character, or a bot outside this caller's run or party
-        granted = true;
+        // Another player's character, or a bot outside this caller's run or party, is never readable.
+        if (side.isPlayerCharacter)
+            return false;
+        // A pet, totem, guardian or charm is a player's position by proxy: it is refused even when nearby and visible.
+        if (side.isUnit && side.isPlayerOwnedCreature)
+            return false;
+        // The other side must be near the caller's own unit, on its map and instance; a creature must also be seen by it.
+        if (!side.samePlaceAsOwn || !side.withinOwnRange)
+            return false;
+        if (side.isUnit && !side.seenByOwn)
+            return false;
     }
-    return granted;
+    return true;
 }
 
 inline bool SamePlace(SideState const& a, SideState const& b)
