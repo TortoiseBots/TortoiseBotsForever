@@ -122,7 +122,7 @@ struct Candidate
     bool held = false;               // this fill, a commander order, or any other hold
     bool inRun = false;              // a dungeon run drives the bot (run::BotInRunningRun)
     bool inBattleground = false;     // a battleground or arena (Map::PlayerCannotEnter refuses both)
-    bool authorized = false;         // chatin::StillAuthorized(bot, initiator)
+    bool authorized = false;         // the initiator owns it (ritualfill::OwnedBy): its master or its commander
     bool used = false;               // already used this object: once per GO per bot
     bool isTank = false;
     bool isHealer = false;
@@ -175,9 +175,10 @@ inline std::vector<std::uint64_t> PickFillers(std::vector<Candidate> const& bots
 // -------------------------------------------------------------------------------------------------------------------------------
 struct HoldFacts
 {
-    bool named = false;              // held by `use <object>` (round 2): released only on an order, combat, death or a map change
+    bool named = false;              // held by `use <object>` (round 2): the explicit order is one more way out, not a shield
     bool objectPresent = true;       // still in the world and spawned
     bool objectReady = true;         // GO_STATE_READY: a finished non-persistent ritual is not ready any more
+    bool outOfRange = false;         // farther from the object than the range the hold began with
     bool ownedRitual = false;
     bool ownerChanneling = true;
     bool ritualComplete = false;     // GetUniqueUseCount reached casters since this bot used it
@@ -187,6 +188,10 @@ struct HoldFacts
     bool offMap = false;             // another map than the object's (or teleporting)
     bool holdElapsed = false;        // TortoiseBots.RitualFill.HoldSeconds since the assignment
     bool releasedByCommand = false;  // follow/stay/attack from an authorized sender (named holds only)
+    bool ownerPresent = true;        // the initiator is still in the world (a logout ends the hold)
+    bool ownerAuthorized = true;     // ... still the bot's master or the commander its binding names
+    bool ownerHere = true;           // ... still in the bot's group, on the object's map
+    bool ownerWasHere = true;        // the state the hold began in: only a change ends it (a master may ask from afar)
 };
 
 struct HoldVerdict
@@ -195,36 +200,36 @@ struct HoldVerdict
     char const* code = "held";
 };
 
+// Every hold, named or automatic, ends on the same things: the explicit order (named only), its owner, the bot itself, the
+// object and the hard timeout. A named hold has no earlier exit, so a bot is never held forever.
 inline HoldVerdict JudgeHold(HoldFacts const& facts)
 {
-    if (facts.named)
-    {
-        if (facts.releasedByCommand)
-            return { true, "ordered" };
-        if (facts.inCombat)
-            return { true, "combat" };
-        if (facts.dead)
-            return { true, "dead" };
-        if (facts.offMap)
-            return { true, "off-map" };
-        return { false, "held" };
-    }
+    if (facts.releasedByCommand)
+        return { true, "ordered" };
+    if (!facts.ownerPresent)
+        return { true, "owner-gone" };
+    if (!facts.ownerAuthorized)
+        return { true, "not-yours" };
+    if (facts.ownerWasHere && !facts.ownerHere)
+        return { true, "owner-gone" };
+    if (facts.dead)
+        return { true, "dead" };
+    if (facts.inCombat)
+        return { true, "combat" };
+    if (facts.offMap)
+        return { true, "off-map" };
     if (!facts.objectPresent)
         return { true, "object-gone" };
     if (!facts.objectReady)
         return { true, "object-not-ready" };
+    if (facts.outOfRange)
+        return { true, "out-of-range" };
     if (facts.ownedRitual && !facts.ownerChanneling)
         return { true, "channel-ended" };
     if (facts.ritualComplete)
         return { true, "ritual-complete" };
     if (facts.ritualReset)
         return { true, "ritual-reset" };
-    if (facts.dead)
-        return { true, "dead" };
-    if (facts.offMap)
-        return { true, "off-map" };
-    if (facts.inCombat)
-        return { true, "combat" };
     if (facts.holdElapsed)
         return { true, "timeout" };
     return { false, "held" };
@@ -422,7 +427,7 @@ inline VerbWord ParseVerbWord(bool party, std::string_view text, std::string_vie
 // -------------------------------------------------------------------------------------------------------------------------------
 struct RitualFacts
 {
-    bool authorized = false;     // the bot's master or its commander binding (chatin::StillAuthorized)
+    bool authorized = false;     // the bot's master or its commander binding (ritualfill::OwnedBy)
     bool warlock = false;
     bool known = false;          // the engine value `spell id` names "ritual of summoning"
     bool inCombat = false;

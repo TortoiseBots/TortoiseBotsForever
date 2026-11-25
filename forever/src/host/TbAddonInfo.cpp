@@ -50,7 +50,7 @@ Feature const kFeatures[] = {
     { "ritual-fill", "TortoiseBots.RitualFill.Enable", true, 1, "Bots fill multi-user objects" },
     { "ritual-fill-range", "TortoiseBots.RitualFill.Range", false, 30, "Fill range (yd)" },
     { "ritual-fill-hold", "TortoiseBots.RitualFill.HoldSeconds", false, 120, "Fill hold (s)" },
-    { "object-use", "TortoiseBots.ObjectUse.Commands", true, 1, "use/ritual/soulstone" },
+    { "object-use", "TortoiseBots.ObjectUse.Commands", true, 0, "use/ritual/soulstone" },
     { "follow-distance", "TortoiseBots.Spike.FollowDistance", false, 3, "Follow distance (yd)" },
     { "master-grace", "TortoiseBots.Slice.MasterGraceSeconds", false, 300, "Master grace (s)" },
     { "auto-learn", "TortoiseBots.AutoLearnOnLevel", true, 1, "Auto-learn spells" },

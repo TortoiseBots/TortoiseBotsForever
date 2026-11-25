@@ -19,7 +19,7 @@ You can command one bot directly by whispering it (`/w <BotName> <words>`). In t
 For the command words below, a bot reads only a whisper, a party line or a party-leader line. The multi-user object words ([below](#multi-user-objects-and-summons)) are also read from a raid line, addressed to the bot by name or with `all`:
 
 - The sender must be a **real player** in the world. A bot, a creature or the console cannot order a bot.
-- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers.
+- The sender must be the bot's **master**, the **commander** it is bound to, or a **member of the bot's group**. A stranger's whisper is dropped, except the [guild-join request](#guild-invite-requests) a bot-run guild answers. The multi-user object words below are narrower: only the bot's master or its commander may ask, and a party member who is neither is answered `not-yours`.
 - The bot must be a **host bot running the AI engine**. Bots without an engine do nothing with these chat commands.
 - Lines longer than **255 bytes** are dropped, and addon-channel messages never command a bot.
 - The bot's `chat` strategy must be on. Every class kit gets it, so an ordinary bot always has it.
@@ -202,29 +202,30 @@ One handled request per player per 20 seconds; a repeat inside that window is an
 <a id="multi-user-objects-and-summons"></a>
 ## Multi-user objects, summons and soulstones
 
-The module answers these words itself, before the bot's AI command list, while `TortoiseBots.ObjectUse.Commands` is at its default `1`. With it set to `0` the words fall through to the bot's own list (its `use <item>` included). Whisper `use`, `ritual` and `soulstone`; party and raid chat carry `use` and the movement orders only.
+The module answers these words itself, before the bot's AI command list, once a server turns them on with `TortoiseBots.ObjectUse.Commands = 1`. The key is off by default (`0`); while it is `0` the words fall through to the bot's own list (its `use <item>` included), as before. Whisper `use`, `ritual` and `soulstone`; party and raid chat carry `use` and the movement orders only. The sender must be the bot's master or its commander, the same rule `ritual` and `soulstone` state below.
 
 ### Filling an object you use
 
-When you use an object that wants several people at once — the Altar of Archaedas and the Altar of the Keepers in Uldaman, a Ritual of Summoning portal, the scripted Blackrock Altar in UBRS — the bots of your own group within 30 yards of the object walk to it, use it once and stand still. Only the missing users are sent; damage dealers go first and your tanks and healers last. Each bot whispers `using <object name>` when it is sent.
+When you use an object that wants several people at once — the Altar of Archaedas and the Altar of the Keepers in Uldaman, a Ritual of Summoning portal, the scripted Blackrock Altar in UBRS — your own bots in your group within 30 yards of the object walk to it, use it once and stand still. Another player's bots are never taken, even in the same party. Only the missing users are sent; damage dealers go first and your tanks and healers last. Each bot whispers `using <object name>` when it is sent.
 
-A bot lets go when the object is done or gone, the summoner stops channeling, the bot fights, dies or changes map, or the hold runs out. The scripted Blackrock Altar never counts its users in the game core, so the module counts the real players still standing at it plus the bots it sent.
+A bot lets go when the object is done, gone or out of range, the summoner stops channeling, the bot fights, dies or changes map, you leave the group or the map or log out, or the hold runs out. The scripted Blackrock Altar never counts its users in the game core, so the module counts the real players still standing at it plus the bots it sent.
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
 | `TortoiseBots.RitualFill.Enable` | `1` | The fill itself. `0` reads no other key and records no use. |
 | `TortoiseBots.RitualFill.Range` | `30` | How far from the object a bot may be picked, in yards (1-100). |
-| `TortoiseBots.RitualFill.HoldSeconds` | `120` | The longest a bot stands at the object, in seconds (1-600). |
+| `TortoiseBots.RitualFill.HoldSeconds` | `120` | The longest any hold lasts, the fill's and `use`'s alike, in seconds (1-600). |
 
 ### `use <object>`
 
 `/w <Bot> use altar` sends one bot to the nearest object within 30 yards of the bot whose name contains the word (case does not matter) or whose entry is the number (`use 175706`). In party or raid chat, address the bot (`<BotName> use altar`) or every bot (`all use altar`); a bare party `use altar` stays the bot's own item use, as before.
 
+- `not-yours` is the answer to anyone who is neither the bot's master nor its commander, a party member included.
 - An object that already has all its users answers `the <object> has all its users`.
 - No object within 30 yards answers `no '<word>' within 30 yards of me`, unless the bot carries an item of that name: then the line is the bot's own `use <item>` word.
-- The bot walks there, uses it once and stands still until you say `follow`, `stay` or `attack` to it (or it fights, dies or changes map). `busy` means it is already held for another object or by a commander order.
+- The bot walks there, uses it once and stands still until you say `follow`, `stay` or `attack` to it, the object is done, gone or out of range, it fights, dies or changes map, you leave the group or the map or log out, or the hold runs out. `busy` means it is already held for another object or by a commander order.
 
-`use` needs a sender the bot already obeys: its master, its commander, or a member of its group.
+Only the bot's master or its commander may ask.
 
 ### `ritual <name>`
 
@@ -241,7 +242,7 @@ A warlock bot channels Ritual of Summoning on a group member. Only the bot's mas
 | `already-here` | The target is on the bot's map within 40 yards. |
 | `cannot-enter` | The game would not let the target into the bot's map. |
 
-On a successful cast the bot answers `summoning <Name>: <n> more needed`, and the fill above sends your group's bots to click the portal. The game still checks the shard, the level and the cast itself; a cast the game refuses answers `failed <number>` with its cast result code.
+On a successful cast the bot answers `summoning <Name>: <n> more needed`, and the fill above sends your own bots in the group to click the portal. The game still checks the shard, the level and the cast itself; a cast the game refuses answers `failed <number>` with its cast result code.
 
 ### `soulstone [name]`
 

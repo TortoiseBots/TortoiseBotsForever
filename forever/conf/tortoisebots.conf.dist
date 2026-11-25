@@ -811,11 +811,12 @@ TortoiseBots.RitualFill.HoldSeconds = 120
 
 #    TortoiseBots.ObjectUse.Commands
 #        Description: The chat words `use <object>` (whisper, or `<BotName> use ...` / `all use ...` in party chat), `ritual <name>`
-#                     and `soulstone [name]` to a bot.
-#        Default:     1
+#                     and `soulstone [name]` to a bot, from its master or its commander only.
+#                     Off by default: a server turns this on by setting it to 1.
+#        Default:     0
 #
 
-TortoiseBots.ObjectUse.Commands = 1
+TortoiseBots.ObjectUse.Commands = 0
 #
 #    TortoiseBots.Player.AddonHint
 #        Description: Tell a real player once, about 45 s after entering the world, where to get the

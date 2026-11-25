@@ -7,7 +7,8 @@
 //   * the groups of the world (once a second): a channeling member whose spell-created object is type 18 is a summoned ritual
 //     (Ritual of Summoning); its owner must keep the channel or every use is refused (GameObject.cpp:3169-3170);
 //   * the holds: each held bot walks, uses the object once and stands still. Every second it is re-judged (TbObjectUsePure.h
-//     JudgeHold) against the object, the channel, its own state and HoldSeconds.
+//     JudgeHold) against the object, the channel, its own state, its owner and HoldSeconds. Only the starter's own bots are
+//     ever held, and no hold outlives its owner's presence or the setting.
 #include "host/TbHostRitualFill.h"
 
 #include "host/TbObjectUsePure.h"
@@ -41,7 +42,7 @@
 #include "WorldSession.h"
 
 #include "TbBotMgr.h"
-#include "host/chat/TbChatIn.h"
+#include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTasks.h"
 #include "runtime/PlayerbotAIStorage.h"
@@ -113,11 +114,13 @@ struct Hold
     ObjectGuid initiator;
     ObjectGuid owner;
     bool owned = false;
-    bool named = false;              // round 2's `use <object>`; nothing sets it in round 1
+    bool named = false;              // round 2's `use <object>`
+    bool ownerHere = true;           // whether the owner stood with the bot when the hold began
     std::uint32_t casters = 0;
     std::uint32_t mapId = 0;
     std::uint64_t bornMs = 0;
     std::uint32_t maxUsers = 0;      // the highest use count seen since the assignment
+    float rangeYd = 0.0f;            // the range the bot was picked within; farther than this and the hold ends
     bool used = false;
 };
 
@@ -176,6 +179,16 @@ bool OwnerChannels(Player* owner, GameObject* go)
         return false;
     GameObject* summon = owner->GetGameObject(channel->GetSpellInfo()->Id);
     return summon && summon->GetGUID() == go->GetGUID();
+}
+
+// The owner stands where the object acts: in the bot's group, on the object's map, in the world. A hold remembers whether
+// that was true when it began, so only a change ends it (a master may order from elsewhere; HoldSeconds still bounds it).
+bool OwnerHere(Player* bot, Player* owner, std::uint32_t mapId)
+{
+    if (!bot || !owner || !owner->IsInWorld() || owner->IsBeingTeleported() || owner->GetMapId() != mapId)
+        return false;
+    Group* group = bot->GetGroup();
+    return group && group->IsMember(owner->GetGUID());
 }
 
 bool HeldByCommander(Player* bot)
@@ -292,13 +305,22 @@ void ScanOwnedRituals()
         if (!hasBot || !caster || !ritual)
             continue;
 
+        // A bot caster's owner is its master: the ritual it started fills with the master's own bots, as a player's does.
+        Player* initiator = caster;
+        if (TortoiseBots::BotMgr::Instance().IsBot(caster->GetGUID()))
+        {
+            initiator = FindPlayer(TortoiseBots::BotMgr::Instance().MasterOf(caster->GetGUID()));
+            if (!initiator)
+                continue;
+        }
+
         Target& target = Targets()[ritual->GetGUID()];
         target.go = ritual->GetGUID();
         target.mapId = caster->GetMapId();
         target.lastSeenMs = NowMs();
         target.owned = true;
         target.owner = caster->GetGUID();
-        target.initiator = caster->GetGUID();
+        target.initiator = initiator->GetGUID();
         target.casters = std::max(target.casters, ritual->GetGOInfo()->ritual.casters);
     }
 }
@@ -309,7 +331,7 @@ struct PickList
     std::map<std::uint64_t, Player*> players;
 };
 
-// The initiator's group bots, as the picker reads them.
+// The initiator's own bots in its group, as the picker reads them.
 PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
 {
     PickList list;
@@ -334,7 +356,7 @@ PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
         candidate.held = HeldByCommander(member);
         candidate.inRun = TortoiseBots::run::BotInRunningRun(member);
         candidate.inBattleground = member->InBattleground() || member->InArena();
-        candidate.authorized = TortoiseBots::chatin::StillAuthorized(member, initiator);
+        candidate.authorized = OwnedBy(member, initiator);
         candidate.isTank = PlayerbotAI::IsTank(member);
         candidate.isHealer = PlayerbotAI::IsHeal(member);
         candidate.distance = member->GetDistance(go);
@@ -345,7 +367,7 @@ PickList BuildPickList(Player* initiator, GameObject* go, Target const& target)
 }
 
 void AssignHold(Player* bot, GameObject* go, Player* initiator, bool named, bool owned, ObjectGuid owner,
-    std::uint32_t casters, std::uint64_t now)
+    std::uint32_t casters, float rangeYd, std::uint64_t now)
 {
     Hold hold;
     hold.bot = bot->GetGUID();
@@ -356,6 +378,8 @@ void AssignHold(Player* bot, GameObject* go, Player* initiator, bool named, bool
     hold.named = named;
     hold.casters = casters;
     hold.mapId = bot->GetMapId();
+    hold.rangeYd = rangeYd;
+    hold.ownerHere = OwnerHere(bot, initiator, hold.mapId);
     hold.bornMs = now;
     Holds()[bot->GetGUID()] = hold;
 
@@ -429,7 +453,7 @@ void FillTarget(Target const& target, std::uint64_t now)
     {
         auto found = list.players.find(key);
         if (found != list.players.end() && found->second)
-            AssignHold(found->second, go, initiator, false, target.owned, target.owner, target.casters, now);
+            AssignHold(found->second, go, initiator, false, target.owned, target.owner, target.casters, FillRangeYd(), now);
     }
 }
 
@@ -481,11 +505,6 @@ void StepHolds()
             continue;
         }
         Player* initiator = FindPlayer(hold.initiator);
-        if (!initiator || !TortoiseBots::chatin::StillAuthorized(bot, initiator))
-        {
-            ReleaseHold(it++, "not-authorized");
-            continue;
-        }
 
         GameObject* go = FindObject(bot, hold.mapId, hold.go);
         bool ownerChanneling = true;
@@ -499,6 +518,7 @@ void StepHolds()
         facts.named = hold.named;
         facts.objectPresent = go && go->isSpawned();
         facts.objectReady = go && go->GetGoState() == GO_STATE_READY;
+        facts.outOfRange = go && !bot->IsBeingTeleported() && bot->GetDistance(go) > hold.rangeYd;
         facts.ownedRitual = hold.owned;
         facts.ownerChanneling = ownerChanneling;
         facts.ritualComplete = hold.casters > 1 && users >= hold.casters;
@@ -507,6 +527,10 @@ void StepHolds()
         facts.dead = !bot->IsAlive();
         facts.offMap = bot->IsBeingTeleported() || bot->GetMapId() != hold.mapId;
         facts.holdElapsed = now - hold.bornMs >= HoldMs();
+        facts.ownerPresent = initiator != nullptr;
+        facts.ownerAuthorized = OwnedBy(bot, initiator);
+        facts.ownerHere = OwnerHere(bot, initiator, hold.mapId);
+        facts.ownerWasHere = hold.ownerHere;
 
         TortoiseBots::objuse::HoldVerdict verdict = TortoiseBots::objuse::JudgeHold(facts);
         if (verdict.release)
@@ -553,8 +577,8 @@ void TickOnce()
 }
 }
 
-// Round 2: the explicit `use <object>` hold. A bot already filling the same object becomes a named hold (it then stays until an
-// order); any other hold is left alone, so a commander's or another fill's hold is never stolen.
+// Round 2: the explicit `use <object>` hold. A bot already filling the same object becomes a named hold; any other hold is
+// left alone, so a commander's or another fill's hold is never stolen.
 bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t casters)
 {
     if (!bot || !go || !initiator || !bot->IsInWorld() || go->GetMapId() != bot->GetMapId())
@@ -570,8 +594,17 @@ bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t cas
         return false;
 
     bool const owned = go->GetGoType() == GAMEOBJECT_TYPE_RITUAL && !go->GetOwnerGUID().IsEmpty();
-    AssignHold(bot, go, initiator, true, owned, owned ? go->GetOwnerGUID() : ObjectGuid::Empty, casters, NowMs());
+    AssignHold(bot, go, initiator, true, owned, owned ? go->GetOwnerGUID() : ObjectGuid::Empty, casters,
+        TortoiseBots::objuse::kObjectUseYd, NowMs());
     return true;
+}
+
+bool OwnedBy(Player* bot, Player* player)
+{
+    if (!bot || !player)
+        return false;
+    return TortoiseBots::BotMgr::Instance().MasterOf(bot->GetGUID()) == player->GetGUID()
+        || TortoiseBots::cmd::IsCommandedBy(player, bot);
 }
 
 bool ReleaseNamed(Player* bot)

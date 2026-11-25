@@ -38,7 +38,6 @@
 
 #include "TbBotMgr.h"
 #include "host/chat/TbChatIn.h"
-#include "host/cmd/TbCmdBinding.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "runtime/policy/class/WarlockSoulstonePolicy.h"
 #include "playerbot/PlayerbotAI.h"
@@ -56,7 +55,7 @@ constexpr char const* kRitualSpellName = "ritual of summoning";
 
 bool Enabled()
 {
-    return sConfigMgr->GetBoolDefault("TortoiseBots.ObjectUse.Commands", true, true);
+    return sConfigMgr->GetBoolDefault("TortoiseBots.ObjectUse.Commands", false, true);
 }
 
 void Tell(Player* bot, Player* to, std::string const& text)
@@ -72,14 +71,6 @@ std::string ObjectName(GameObject* go)
     if (!go->GetGOInfo() || go->GetGOInfo()->name.empty())
         return std::to_string(go->GetEntry());
     return go->GetGOInfo()->name;
-}
-
-// The narrow permission of `ritual` and `soulstone`: the bot's master, or the commander its binding names. A group member may
-// order the fill and `use`, but not spend the warlock's shard or stone.
-bool MasterOrCommander(Player* bot, Player* sender)
-{
-    return TortoiseBots::BotMgr::Instance().MasterOf(bot->GetGUID()) == sender->GetGUID()
-        || TortoiseBots::cmd::IsCommandedBy(sender, bot);
 }
 
 // The nearest ready object within `kObjectUseYd` whose name or entry the word names.
@@ -168,12 +159,15 @@ Player* FindGroupMember(Player* bot, std::string const& name)
     return nullptr;
 }
 
-// `use <name|entry>`: the nearest match walks and uses it. A type-18 object obeys the fill's count, so the bot that arrives after
-// the last free user is told so instead of being held for nothing.
+// `use <name|entry>`: the owner's nearest match walks and uses it. A type-18 object obeys the fill's count, so the bot that
+// arrives after the last free user is told so instead of being held for nothing.
 bool HandleUse(Player* bot, Player* sender, bool party, ou::UseWord const& word)
 {
-    if (!TortoiseBots::chatin::StillAuthorized(bot, sender))
-        return false;                              // a stranger's line keeps the inbox's own refusal
+    if (!ritualfill::OwnedBy(bot, sender))
+    {
+        Tell(bot, sender, "not-yours");            // a group member is not the bot's owner
+        return true;                               // and the engine never sees the line
+    }
     GameObject* go = FindNearestObject(bot, word.what);
     if (!go)
     {
@@ -204,7 +198,7 @@ bool HandleUse(Player* bot, Player* sender, bool party, ou::UseWord const& word)
 bool HandleRitual(Player* bot, Player* sender, std::string const& name)
 {
     ou::RitualFacts facts;
-    facts.authorized = MasterOrCommander(bot, sender);
+    facts.authorized = ritualfill::OwnedBy(bot, sender);
     facts.warlock = bot->GetClass() == CLASS_WARLOCK;
 
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
@@ -255,7 +249,7 @@ bool HandleRitual(Player* bot, Player* sender, std::string const& name)
 bool HandleSoulstone(Player* bot, Player* sender, std::string const& name)
 {
     ou::SoulstoneFacts facts;
-    facts.authorized = MasterOrCommander(bot, sender);
+    facts.authorized = ritualfill::OwnedBy(bot, sender);
     facts.warlock = bot->GetClass() == CLASS_WARLOCK;
 
     Item* item = nullptr;

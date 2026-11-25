@@ -766,8 +766,10 @@ lines are the core's and never reach a bot).
 Some lines are answered by a host claim before they reach the inbox, and those never see the AI's rules: the guild-join request
 (section 1a), and the #14 object words (`use <object>`, `ritual <name>`, `soulstone [name]`). A claimed line answers in one whisper
 from the bot to the sender (the object words' answers are on the [Whisper Commands](../../docs/play/commands/whispers.md#multi-user-objects-and-summons)
-page); `.tb hear` runs the same claim, so its record reads `verdict=claimed queued=no` for one. The object words are read while
-`TortoiseBots.ObjectUse.Commands` is `1` (the template's default); at `0` the claim declines and the line is judged as any other.
+page); `.tb hear` runs the same claim, so its record reads `verdict=claimed queued=no` for one. The object words are off by
+default (`TortoiseBots.ObjectUse.Commands = 0`); set it to `1` and the claim answers them; at `0` the claim declines and the
+line is judged as any other. Only the bot's master or its commander may ask; anyone else is answered `not-yours` and the line
+never reaches the engine.
 
 The object words, for a console test:
 - `use <name or entry>`: one bot walks to the nearest matching object within 30 yards (a type-18 object with all its users answers

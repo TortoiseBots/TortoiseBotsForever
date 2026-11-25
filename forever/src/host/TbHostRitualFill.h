@@ -34,9 +34,15 @@ void Tick(std::uint32_t diffMs);
 // player started. World thread.
 void NoteLogout(Player* player);
 
-// Round 2: a bot ordered to use one object (`use <name|entry>`, host/TbHostObjectUse.cpp). It walks, uses the object once and
-// stands until an explicit order (ReleaseNamed), combat, death or a map change, not the fill's own release rules. False when
-// the bot cannot take the hold now (already held for another object, or held by another system). World thread.
+// The owner rule of every word and every hold: the bot's master, or the commander its binding names (`chatin::Authorized`'s
+// first two answers, and the rule `ritual` and `soulstone` already used). Bare membership of the bot's party is not enough to
+// move it. World thread.
+bool OwnedBy(Player* bot, Player* player);
+
+// Round 2: a bot ordered to use one object (`use <name|entry>`, host/TbHostObjectUse.cpp), always by its owner. It walks,
+// uses the object once and stands there until the same exits every hold has: the object is done/gone/out of range, the owner
+// leaves the group, the map or the world, combat, death, an explicit order or HoldSeconds. False when the bot cannot take the
+// hold now (already held for another object, or held by another system). World thread.
 bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t casters);
 
 // Whether a type-18 object still has room for one more user, by the fill's own count (clicks, held bots, walking). `casters`
