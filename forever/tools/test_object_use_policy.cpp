@@ -243,28 +243,71 @@ static void HoldReleasesWhenObjectGone()
     CHECK(verdict.release && std::string(verdict.code) == "timeout");
 }
 
-static void NamedUseHoldsUntilFollow()
+// Every hold, named or automatic, ends on the same exits: the bot's own state, the object, its owner and the hard timeout.
+// A named hold only adds the explicit order; it loses none of the others, so a bot is never held forever.
+static void NamedUseEndsOnEveryExit()
 {
-    ou::HoldFacts named;
-    named.named = true;
-    named.objectPresent = false;                  // a named bot does not walk off because its object is gone
-    named.objectReady = false;
-    named.holdElapsed = true;
-    CHECK(!ou::JudgeHold(named).release);
+    ou::HoldFacts quiet;
+    quiet.named = true;
+    CHECK(!ou::JudgeHold(quiet).release);          // a quiet named hold stays
 
-    named.releasedByCommand = true;
-    ou::HoldVerdict verdict = ou::JudgeHold(named);
-    CHECK(verdict.release && std::string(verdict.code) == "ordered");
+    auto check = [](char const* code, void (*set)(ou::HoldFacts&))
+    {
+        ou::HoldFacts facts;
+        facts.named = true;
+        set(facts);
+        ou::HoldVerdict const verdict = ou::JudgeHold(facts);
+        CHECK(verdict.release);
+        CHECK(std::string(verdict.code) == code);
+    };
 
-    ou::HoldFacts kept;
-    kept.named = true;
-    CHECK(!ou::JudgeHold(kept).release);
-    kept.inCombat = true;
-    verdict = ou::JudgeHold(kept);
-    CHECK(verdict.release && std::string(verdict.code) == "combat");
-    kept.inCombat = false;
-    kept.offMap = true;
-    CHECK(ou::JudgeHold(kept).release);
+    check("ordered", [](ou::HoldFacts& f) { f.releasedByCommand = true; });
+    check("object-gone", [](ou::HoldFacts& f) { f.objectPresent = false; });
+    check("object-not-ready", [](ou::HoldFacts& f) { f.objectReady = false; });
+    check("out-of-range", [](ou::HoldFacts& f) { f.outOfRange = true; });
+    check("channel-ended", [](ou::HoldFacts& f) { f.ownedRitual = true; f.ownerChanneling = false; });
+    check("ritual-complete", [](ou::HoldFacts& f) { f.ritualComplete = true; });
+    check("combat", [](ou::HoldFacts& f) { f.inCombat = true; });
+    check("dead", [](ou::HoldFacts& f) { f.dead = true; });
+    check("off-map", [](ou::HoldFacts& f) { f.offMap = true; });
+    check("owner-gone", [](ou::HoldFacts& f) { f.ownerPresent = false; });   // logged out
+    check("owner-gone", [](ou::HoldFacts& f) { f.ownerHere = false; });      // left the group or the map
+    check("not-yours", [](ou::HoldFacts& f) { f.ownerAuthorized = false; }); // no longer its master or commander
+    check("timeout", [](ou::HoldFacts& f) { f.holdElapsed = true; });
+}
+
+// A master who asks from another map (not grouped with the bot) still gets the walk and the use; the timeout bounds it.
+static void NamedUseFromAfarIsStillBounded()
+{
+    ou::HoldFacts far;
+    far.named = true;
+    far.ownerHere = false;
+    far.ownerWasHere = false;
+    CHECK(!ou::JudgeHold(far).release);
+    far.holdElapsed = true;
+    ou::HoldVerdict const verdict = ou::JudgeHold(far);
+    CHECK(verdict.release && std::string(verdict.code) == "timeout");
+}
+
+// The automatic fill ends on its owner too: the player who started it leaving the group, the map or the world, and on a bot
+// that drifted out of the fill's range.
+static void FillHoldEndsOnOwnerAndRange()
+{
+    ou::HoldFacts quiet;
+    CHECK(!ou::JudgeHold(quiet).release);
+
+    auto codeIs = [](char const* code, void (*set)(ou::HoldFacts&))
+    {
+        ou::HoldFacts facts;
+        set(facts);
+        ou::HoldVerdict const verdict = ou::JudgeHold(facts);
+        return verdict.release && std::string(verdict.code) == code;
+    };
+
+    CHECK(codeIs("out-of-range", [](ou::HoldFacts& f) { f.outOfRange = true; }));
+    CHECK(codeIs("owner-gone", [](ou::HoldFacts& f) { f.ownerPresent = false; }));
+    CHECK(codeIs("owner-gone", [](ou::HoldFacts& f) { f.ownerHere = false; }));
+    CHECK(codeIs("not-yours", [](ou::HoldFacts& f) { f.ownerAuthorized = false; }));
 }
 
 static void BarePartyUseNotClaimed()
@@ -454,7 +497,9 @@ int main()
     BattlegroundNeverFills();
     HoldReleasesOnCombat();
     HoldReleasesWhenObjectGone();
-    NamedUseHoldsUntilFollow();
+    NamedUseEndsOnEveryExit();
+    NamedUseFromAfarIsStillBounded();
+    FillHoldEndsOnOwnerAndRange();
     BarePartyUseNotClaimed();
     NameMatchCaseAndEntry();
     OrderWordsAddressOneBot();

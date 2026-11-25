@@ -9,23 +9,26 @@ standalone by forever/tools/test_object_use_policy.cpp. Each assertion fails on 
     JudgeRitual, JudgeSoulstone) and the header is core-free
   4 the engine hold is taken BEFORE the use packet is sent, and it is released on every path
   5 the use goes through the typed packet (run::tasks::SendGameObjectUse), never GameObject::Use
-  6 the pick re-checks chatin::StillAuthorized and the hold re-checks it every second
-  7 a bot in combat is released (the JudgeHold facts carry the bot's own combat state)
+  6 the pick and every hold answer to the bot's owner (its master or its commander), never to a bare group member
+  7 a bot in combat is released, and every hold is bounded by its owner, the object, the range and HoldSeconds
   8 a bot's own use never starts a fill (the hook drops bots, the drain drops them again)
   9 no database query and no core file is touched
  10 the four config keys are in the template, the services read theirs, and `.tb feature` lists them
  11 the off switch records no click and drops what was already queued (nothing is replayed on the next switch-on)
  12 a target nobody holds keeps its `used` record while the object still fills (once per object per bot)
  13 the chat claim runs in Resolve before the inbox push (and in `.tb hear`), and a bare party `use` stays the engine's
- 14 `ritual` is master/commander only and fills the group/self and map-entry facts before JudgeRitual
+ 14 `ritual` and `soulstone` are owner-only and fill the group/self and map-entry facts before their judges
  15 `soulstone` uses PickSoulstoneItem and the core's CastItemUseSpell; a named-use hold ends on an explicit order
- 16 the chat words are off with `TortoiseBots.ObjectUse.Commands = 0`
+ 16 the chat words are off by default (`TortoiseBots.ObjectUse.Commands = 0` in code, template and every page)
 
 OBJECT_USE_MUTATE=1 runs the mutations against mutated text and expects each check to fail.
 """
 import os
 import pathlib
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -42,6 +45,10 @@ CHAT_PATH = SRC / "host/chat/TbChatIn.cpp"
 ADDON_PATH = SRC / "host/TbAddonInfo.cpp"
 CONF_PATH = ROOT / "forever/conf/tortoisebots.conf.dist"
 CMAKE_PATH = ROOT / "CMakeLists.txt"
+WHISPERS_DOC = ROOT / "docs/play/commands/whispers.md"
+FEATURES_DOC = ROOT / "docs/play/features.md"
+CONFIG_DOC = ROOT / "docs/server/configuration.md"
+COMMANDS_DOC = ROOT / "forever/docs/TB-COMMANDS.md"
 GUARD = "#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1"
 
 
@@ -84,6 +91,10 @@ def sources(overrides=None):
         "addon": read(ADDON_PATH, overrides, "addon"),
         "conf": read(CONF_PATH, overrides, "conf"),
         "cmake": read(CMAKE_PATH, overrides, "cmake"),
+        "whispers_doc": read(WHISPERS_DOC, overrides, "whispers_doc"),
+        "features_doc": read(FEATURES_DOC, overrides, "features_doc"),
+        "config_doc": read(CONFIG_DOC, overrides, "config_doc"),
+        "commands_doc": read(COMMANDS_DOC, overrides, "commands_doc"),
     }
 
 
@@ -145,17 +156,55 @@ def check_no_core_use(src):
 
 
 def check_auth(src):
+    # Ownership, not group membership: the bot's master or the commander its binding names (chat/TbChatIn.cpp's first two
+    # answers, and the rule `ritual`/`soulstone` already use). One definition, shared by the fill and every word.
     service = strip_comments(src["service"])
-    assert service.count("chatin::StillAuthorized(") >= 2, "authorization is checked at the pick and every second"
+    use = strip_comments(src["use"])
+    header = strip_comments(src["header"])
+    assert "bool OwnedBy(Player* bot, Player* player);" in header, "the owner rule is declared once"
+    assert service.count("bool OwnedBy(Player* bot, Player* player)") == 1, "one ownership check, not a second copy"
+    assert "BotMgr::Instance().MasterOf(bot->GetGUID()) == player->GetGUID()" in service, "its master owns it"
+    assert "cmd::IsCommandedBy(player, bot)" in service, "the commander its binding names owns it"
+    assert "candidate.authorized = OwnedBy(member, initiator);" in service, \
+        "the automatic fill takes only the starter's own bots, never another player's"
+    assert "Player* initiator = caster;" in service and "MasterOf(caster->GetGUID())" in service, \
+        "a bot caster's ritual fills with its master's own bots"
     assert "initiator->GetGroup()" in service, "only the initiator's own group is filled"
     assert "BotMgr::Instance().IsBot(" in service
+    # `use`: an owner-only refusal before any object is touched; the order release still follows the engine's rule, because
+    # the engine is what runs the order.
+    handle_use = use[use.find("bool HandleUse("):use.find("bool HandleRitual(")]
+    assert handle_use, "HandleUse is gone"
+    assert "ritualfill::OwnedBy(bot, sender)" in handle_use, "`use` is owner-only"
+    assert "StillAuthorized" not in handle_use, "a non-owner group member is refused, not obeyed"
+    assert '"not-yours"' in handle_use, "the refusal is the module's standard one"
+    assert "chatin::StillAuthorized(bot, sender)" in use, "an order the engine accepts ends a named hold"
 
 
-def check_combat_release(src):
+def check_hold_facts(src):
+    # Every hold is judged on the same facts: its own combat/death/map, the object's presence/readiness, its owner and the
+    # range it began with. Named holds have no private release path (the policy test walks each exit).
     service = strip_comments(src["service"])
-    assert "facts.inCombat = bot->IsInCombat();" in service, "the held bot's own combat state reaches JudgeHold"
-    assert "facts.dead = !bot->IsAlive();" in service
-    assert "facts.holdElapsed" in service, "HoldSeconds reaches JudgeHold"
+    pure = strip_comments(src["pure"])
+    for line in ("facts.inCombat = bot->IsInCombat();", "facts.dead = !bot->IsAlive();",
+                 "facts.objectPresent = go && go->isSpawned();",
+                 "facts.objectReady = go && go->GetGoState() == GO_STATE_READY;",
+                 "facts.outOfRange = go && !bot->IsBeingTeleported() && bot->GetDistance(go) > hold.rangeYd;",
+                 "facts.ownerPresent = initiator != nullptr;",
+                 "facts.ownerAuthorized = OwnedBy(bot, initiator);",
+                 "facts.ownerHere = OwnerHere(bot, initiator, hold.mapId);",
+                 "facts.ownerWasHere = hold.ownerHere;",
+                 "facts.holdElapsed = now - hold.bornMs >= HoldMs();"):
+        assert line in service, line
+    assert "hold.rangeYd = rangeYd;" in service, "a hold remembers the range it began with"
+    assert "hold.ownerHere = OwnerHere(bot, initiator, hold.mapId);" in service, "a hold remembers whether its owner stood with it"
+    assert "group->IsMember(owner->GetGUID())" in service and "owner->GetMapId() != mapId" in service, \
+        "the owner leaves by leaving the group or the map"
+    assert "if (facts.named)" not in pure, "a named hold takes the same exits, not an earlier return"
+    assert 'if (!facts.ownerPresent)' in pure and 'if (!facts.ownerAuthorized)' in pure
+    assert 'facts.ownerWasHere && !facts.ownerHere' in pure
+    assert 'if (!facts.objectPresent)' in pure and 'if (!facts.objectReady)' in pure and 'if (facts.outOfRange)' in pure
+    assert 'if (facts.holdElapsed)' in pure, "HoldSeconds is the hard ceiling of every hold"
 
 
 def check_bot_use_ignored(src):
@@ -202,7 +251,7 @@ def check_target_memory(src):
 def check_config(src):
     conf = src["conf"]
     for key, value in (("TortoiseBots.RitualFill.Enable", "1"), ("TortoiseBots.RitualFill.Range", "30"),
-                       ("TortoiseBots.RitualFill.HoldSeconds", "120"), ("TortoiseBots.ObjectUse.Commands", "1")):
+                       ("TortoiseBots.RitualFill.HoldSeconds", "120"), ("TortoiseBots.ObjectUse.Commands", "0")):
         assert f"{key} = {value}" in conf, f"{key} = {value} in the template"
     service = strip_comments(src["service"])
     assert 'sConfigMgr->GetBoolDefault("TortoiseBots.RitualFill.Enable", true' in service
@@ -252,7 +301,7 @@ def check_chat_decisions(src):
     for call in ("ou::ParseVerbWord(", "ou::ParseObjectWord(", "ou::NameMatches(", "ou::JudgeRitual(",
                  "ou::JudgeSoulstone(", "ou::kObjectUseYd"):
         assert call in use, call
-    assert "chatin::StillAuthorized(" in use, "`use` is authorized like any whispered command"
+    assert "chatin::StillAuthorized(" in use, "the order release follows the engine's own chat rule"
 
 
 def check_bare_party_use(src):
@@ -266,14 +315,14 @@ def check_ritual_owner(src):
     for needle in ("ou::JudgeRitual(", "facts.authorized", "facts.targetInGroup", "facts.targetIsSelf",
                    "facts.sameMapWithin40", "facts.canEnter", "Map::PlayerCannotEnter("):
         assert needle in use, needle
-    assert "TortoiseBots::BotMgr::Instance().MasterOf(" in use and "cmd::IsCommandedBy(" in use, \
-        "ritual is master or commander only"
+    assert "facts.authorized = ritualfill::OwnedBy(bot, sender)" in use, "ritual is master or commander only"
     assert "CastSpell(target, spellId" in use, "the core cast is used"
     assert '"summoning "' in use and '" more needed"' in use
 
 
 def check_soulstone(src):
     use = strip_comments(src["use"])
+    assert "facts.authorized = ritualfill::OwnedBy(bot, sender)" in use, "soulstone is master or commander only"
     assert "PickSoulstoneItem(" in use
     assert "CastItemUseSpell(" in use
     assert '"soulstone on "' in use
@@ -292,11 +341,30 @@ def check_named_use(src):
     assert "tbhost::ritualfill::ReleaseNamed(bot)" in orders, "`.bot follow|stay|attack` ends a named-use hold"
 
 
-def check_use_config(src):
+def check_default_off(src):
+    # A new player-control surface ships off: the code fallback, the template, the add-on row and every page that states
+    # the default must agree (the rule the guild-invite and add-on-hint features follow).
     use = strip_comments(src["use"])
-    assert 'sConfigMgr->GetBoolDefault("TortoiseBots.ObjectUse.Commands", true' in use, \
-        "the chat words are read on use"
-    assert "TortoiseBots.ObjectUse.Commands = 1" in src["conf"]
+    assert 'sConfigMgr->GetBoolDefault("TortoiseBots.ObjectUse.Commands", false, true)' in use, \
+        "the chat words are off in the code fallback"
+    conf = src["conf"]
+    assert re.search(r"^TortoiseBots\.ObjectUse\.Commands = 0$", conf, re.M), "the template ships it off"
+    block = re.search(r"#\s+TortoiseBots\.ObjectUse\.Commands\n(.*?)\n\n", conf, re.S)
+    assert block and re.search(r"Default:\s+0\b", block.group(1)), \
+        "the template states the off default (Default: 0)"
+    addon = strip_comments(src["addon"])
+    assert re.search(r'\{\s*"object-use",\s*"TortoiseBots\.ObjectUse\.Commands",\s*true,\s*0,', addon), \
+        "TbAddonInfo.cpp lists object-use off by default"
+
+    whispers = src["whispers_doc"]
+    assert "off by default" in whispers.lower(), "whispers.md states the off default"
+    assert "is at its default `1`" not in whispers, "whispers.md still claims the words are on"
+    assert "`TortoiseBots.ObjectUse.Commands = 1`" in whispers, "whispers.md names the switch-on value"
+    assert "TortoiseBots.ObjectUse.Commands = 0" in src["features_doc"], "features.md row reads off"
+    assert "`TortoiseBots.ObjectUse.Commands` | `0`" in src["config_doc"], "configuration.md default is 0"
+    assert "`TortoiseBots.ObjectUse.Commands` is `1` (the template's default)" not in src["commands_doc"], \
+        "TB-COMMANDS.md still claims the words are on"
+    assert "`TortoiseBots.ObjectUse.Commands = 0`" in src["commands_doc"], "TB-COMMANDS.md states the off default"
 
 
 class Wiring(unittest.TestCase):
@@ -319,7 +387,7 @@ class Wiring(unittest.TestCase):
         check_auth(sources())
 
     def test_combat_release(self):
-        check_combat_release(sources())
+        check_hold_facts(sources())
 
     def test_bot_use_ignored(self):
         check_bot_use_ignored(sources())
@@ -360,8 +428,26 @@ class Wiring(unittest.TestCase):
     def test_named_use(self):
         check_named_use(sources())
 
-    def test_use_config(self):
-        check_use_config(sources())
+    def test_default_off(self):
+        check_default_off(sources())
+
+
+class Policy(unittest.TestCase):
+    """The decisions themselves: the standalone C++ test behind the same gate."""
+
+    def test_policy_cases_run(self):
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("no g++ on PATH")
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = pathlib.Path(tmp) / "test_object_use_policy"
+            built = subprocess.run([cxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                    str(ROOT / "forever/tools/test_object_use_policy.cpp"), "-o", str(binary)],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertIn("0 failed", ran.stdout)
 
 
 @unittest.skipUnless(os.environ.get("OBJECT_USE_MUTATE") == "1", "mutations are run on purpose: OBJECT_USE_MUTATE=1")
@@ -389,12 +475,34 @@ class Mutations(unittest.TestCase):
 
     def test_release_on_combat_dropped(self):
         self.mutate("service", "facts.inCombat = bot->IsInCombat();\n", "")
-        self.assertFails(check_combat_release)
+        self.assertFails(check_hold_facts)
+
+    def test_named_hold_unbounded(self):
+        self.mutate("pure", "    if (facts.releasedByCommand)\n", "    if (facts.named)\n        return { false, \"held\" };\n    if (facts.releasedByCommand)\n")
+        self.assertFails(check_hold_facts)
+
+    def test_hold_timeout_dropped(self):
+        self.mutate("pure", "    if (facts.holdElapsed)\n", "")
+        self.assertFails(check_hold_facts)
 
     def test_auth_skipped(self):
-        self.mutate("service", "candidate.authorized = TortoiseBots::chatin::StillAuthorized(member, initiator);",
+        self.mutate("service", "    return TortoiseBots::BotMgr::Instance().MasterOf(bot->GetGUID()) == player->GetGUID()\n"
+                               "        || TortoiseBots::cmd::IsCommandedBy(player, bot);",
+                    "    return TortoiseBots::chatin::StillAuthorized(bot, player);")
+        self.assertFails(check_auth)
+
+    def test_fill_takes_any_group_member(self):
+        self.mutate("service", "candidate.authorized = OwnedBy(member, initiator);",
                     "candidate.authorized = true;")
-        self.mutate("service", "|| !TortoiseBots::chatin::StillAuthorized(bot, initiator)", "")
+        self.assertFails(check_auth)
+
+    def test_use_takes_any_group_member(self):
+        self.mutate("use", "    if (!ritualfill::OwnedBy(bot, sender))\n",
+                    "    if (!TortoiseBots::chatin::StillAuthorized(bot, sender))\n")
+        self.assertFails(check_auth)
+
+    def test_use_refusal_dropped(self):
+        self.mutate("use", '        Tell(bot, sender, "not-yours");            // a group member is not the bot\'s owner\n', "")
         self.assertFails(check_auth)
 
     def test_slice_guard_dropped(self):
@@ -432,6 +540,14 @@ class Mutations(unittest.TestCase):
         self.mutate("use", "    facts.targetInGroup = target != nullptr && target != bot && bot->GetGroup() && bot->GetGroup()->IsMember(target->GetGUID());\n", "")
         self.mutate("use", "    facts.targetIsSelf = target != nullptr && target == bot;\n", "")
         self.assertFails(check_ritual_owner)
+
+    def test_code_fallback_on(self):
+        self.mutate("use", '"TortoiseBots.ObjectUse.Commands", false', '"TortoiseBots.ObjectUse.Commands", true')
+        self.assertFails(check_default_off)
+
+    def test_template_switched_on(self):
+        self.mutate("conf", "TortoiseBots.ObjectUse.Commands = 0", "TortoiseBots.ObjectUse.Commands = 1")
+        self.assertFails(check_default_off)
 
 
 if __name__ == "__main__":
