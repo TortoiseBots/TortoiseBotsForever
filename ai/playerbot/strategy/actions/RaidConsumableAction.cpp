@@ -37,7 +37,11 @@ bool RaidConsumableAction::Pick()
 
 bool RaidConsumableAction::isPossible()
 {
-    return Pick();
+    if (!Pick())
+        return false;
+    // Mode 1: the legacy item checks still apply (an on-use spell, the bot's level and skill, a cooldown), so an item the
+    // core would refuse is never attempted every three seconds. Mode 2 has no item: the host's checked row decides.
+    return selectedItem ? UseItemIdAction::isPossible() : true;
 }
 
 bool RaidConsumableAction::isUseful()
