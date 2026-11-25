@@ -200,7 +200,8 @@ def check_refused_use_waits_on_one_cooldown(src):
     action = code_only(src[ACTION_CPP])
     assert "ai::raidcons::kRefusedUseRetryKey" in action
     pick = func(action, "bool RaidConsumableAction::Pick()")
-    assert "RetryReady(" in pick, "Pick must skip a category whose refused use is still held"
+    assert "RetryReady(category, 0)" in pick, "a free mode category waits on its own cooldown"
+    assert "RetryReady(category, use.item)" in pick, "an item mode row waits on its item's cooldown"
     execute = func(action, "bool RaidConsumableAction::Execute(Event& event)")
     assert "RetryRefused(category, 0)" in execute, "a refused free cast must start its category's cooldown"
     assert "RetryRefused(selectedCategory, selectedItem)" in execute, "a refused item use must start its item's cooldown"
@@ -369,9 +370,15 @@ MUTATIONS = (
     ("weapon-no-target", "weapon-target", HOST,
      "use.target = equipped;",
      "use.target = nullptr;"),
+    ("weapon-null-target-path", "weapon-target", ACTION_CPP,
+     "UseItem(event.GetOwner(), selectedItem, selectedTarget)",
+     "UseItemIdAction::Execute(event)"),
     ("weapon-family-ignored", "weapon-target", POLICY,
      "if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))",
      "if (false)"),
+    ("pick-ignores-retry", "refused-cooldown", ACTION_CPP,
+     "if (!use.item || !RetryReady(category, use.item))",
+     "if (!use.item)"),
     ("no-refused-cooldown", "refused-cooldown", ACTION_CPP,
      "RetryRefused(selectedCategory, selectedItem)",
      "no_retry_getter(selectedCategory, selectedItem)"),
