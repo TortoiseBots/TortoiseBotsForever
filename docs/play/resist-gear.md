@@ -2,7 +2,7 @@
 id: play-resist-gear
 title: Resist Gear for Raid Bosses
 category: play
-summary: What the resistance-gear swap does for a bot in a raid group, the three TortoiseBots.RaidResistGear settings, the read-out keys, and the characters-database store that survives a crash.
+summary: What the resistance-gear swap does for a bot in a raid group, when a bot arms it and how it comes off, the three TortoiseBots.RaidResistGear settings, the read-out keys, and the characters-database store that survives a crash.
 tags: [raid, resistance, gear, swap, settings, bank]
 relates_to:
   - play-dungeons-and-raids
@@ -15,6 +15,16 @@ relates_to:
 Many raid bosses lean on one spell school (Ragnaros and most of Molten Core on fire, the Shadow bosses on shadow, Sapphiron on frost). A tank or a damage dealer in the wrong resistance set takes far more damage than it needs to, so the module can put the resistance pieces a bot already carries into the slots they fit, then put the bot's own pieces back afterwards.
 
 The swap is **in place**: `Player::SwapItem`, the piece that leaves a slot lands in the bag row the incoming piece came from. Nothing is bought, created, sold or destroyed, and the bot's kit is the same kit afterwards.
+
+## When a bot puts the set on
+
+A bot of a raid group that has a real player in it (hired or commanded alike), standing on a raid map, does this out of combat and while alive:
+
+- Once a listed boss of the table is **alive within the arming distance** (`TortoiseBots.RaidResistGear.Range`, 60 yd by default), the bot puts on the resistance pieces of that boss's school, before the pull. The bot has to see the boss: a distance beyond its sight (60 yd by default) behaves as the sight distance.
+- A bot already wearing a set never plans a second one, and a fight is never interrupted for a swap.
+- A free bot, a bot with no real player in its group, and any bot outside a raid map never swap.
+
+The rows that do this are a non-combat strategy (`resist gear`). They are given to a bot while the key is on when its kit is built (at login, and on a role or master change), so a server that turns the key on starts arming as its bots log in; turning it off takes effect at once and releases every held set.
 
 ## Which pieces go on
 
@@ -36,10 +46,11 @@ A replacement must come from the bot's own bags (never the bank) and carry more 
 The module remembers every piece it put on. While a set is held:
 
 - The automatic upgrade pass leaves the resist piece alone instead of "improving" it back into the bags.
-- A wipe does not take the set off.
-- The set comes off when a release is asked for: a boss's death or the bot leaving the range (the automatic arming step), the bot logging out, or the setting being turned off. In this build only the logout and the switch can ask.
+- A wipe does not take the set off: the boss is still up, so the raid goes back to the same fight in the same set.
+- The set comes off when its reason is gone: no listed boss has been alive within the arming distance for the release delay (`TortoiseBots.RaidResistGear.ReleaseSeconds`, 15 s by default), or the bot stands on another map. The bot also puts the set back when it leaves the raid group or its group has no real player left, or the bot is no longer on a raid map: the world checks every held set once a second and asks for a release.
 - A release that cannot finish keeps the pieces on and tries again: a dead bot, a bot in combat, a full bag, a piece the server refuses. The first passes are 5 seconds apart, then one a minute, for as long as the bot lives. Nothing is ever dropped while a piece is still named.
 - The bot's own piece must be in the bags to be swapped back. If it is in the bank, the pass reports it and keeps the hold; put the piece back in the bags and a later pass restores the set.
+- Logging out puts back what it can; the rest comes back at the next login.
 
 ## Surviving a crash or a restart
 
@@ -63,4 +74,7 @@ All three live in `worldserver.conf.d/tortoisebots.conf` (`TortoiseBots.*`), are
 
 ## What this build does not do yet
 
-The rule, the swap, the store and the read-outs are here; **nothing arms the swap before a pull automatically**, so a bot does not change its gear by itself on this build. The three settings and the `resist=`/`rgear=` read-outs are in place for the arming step that follows. With the shipped default (`Enable = 0`) nothing changes at all.
+- Nothing is bought, created or chosen: the swap only moves pieces the bot already carries, and a bot with no resistance piece in its bags stays as it is.
+- The boss's school comes from the table in `forever/data/raid/boss-resist.csv`; a boss that is not on it never arms a set.
+- A keep/equip order is respected in full (a pinned worn piece stays), but a bot's stat weights and talents are not consulted: this is a swap between sets the bot owns, not a gear choice.
+- With the shipped default (`Enable = 0`) nothing changes at all.

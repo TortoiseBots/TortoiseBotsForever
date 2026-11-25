@@ -189,9 +189,11 @@ TortoiseBots.Orders.Tactical = 1
 #                     bot lives, so a bag slot that frees up later still gets the set off. The held set is stored in the
 #                     characters database (tortoise_bots_resist_hold), with its state (the set is on, or a release is in
 #                     flight), so a crash or a restart restores the normal set on the next login; the swap itself is refused
-#                     when that record cannot be written. Turning this off while a set is held puts it back at once and keeps a
-#                     hold it could not finish until the pieces are really back. Nothing arms the swap automatically in this
-#                     build. Off by default: with it at 0 no bot ever swaps.
+#                     when that record cannot be written. With it on, the bot arms the set itself out of combat and alive, once a
+#                     boss of the table is alive inside Range, and takes it off again when no boss has been in range for
+#                     ReleaseSeconds (a wipe with the boss still up keeps it); the world also puts it back when the bot leaves the
+#                     raid group or the raid map. Turning this off while a set is held puts it back at once and keeps a hold it
+#                     could not finish until the pieces are really back. Off by default: with it at 0 no bot ever swaps.
 #        Default:     0
 #
 
@@ -200,10 +202,11 @@ TortoiseBots.RaidResistGear.Enable = 0
 #
 #    TortoiseBots.RaidResistGear.Range
 #    TortoiseBots.RaidResistGear.ReleaseSeconds
-#        Description: Range (yd, 5-200): the arming distance of the automatic boss-range step, and ReleaseSeconds (s, 0-600):
-#                     how long after the last listed boss left the range the bot's own pieces go back on. Both are read at load;
-#                     nothing arms the swap automatically in this build, so neither changes what you see yet. A logout restores
-#                     at once.
+#        Description: Range (yd, 5-200): the arming distance of the automatic step (a boss of the table alive inside it puts the
+#                     set on before the pull; the bot has to see the boss, so a larger value sits at its sight distance), and
+#                     ReleaseSeconds (s, 0-600): how long after the last listed boss left the range the bot's own pieces go back
+#                     on (0 puts them back as soon as the boss is gone). Both are read at load; a bot picks the arming rows up
+#                     when its kit is built (at login and on a role or master change). A logout restores at once.
 #        Default:     60 / 15
 #
 

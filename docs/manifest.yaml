@@ -143,7 +143,7 @@ nodes:
   - id: play-resist-gear
     path: play/resist-gear.md
     category: play
-    summary: What the raid-boss resistance-gear swap does, its three settings and read-out keys, and the characters-database store that puts a bot's own pieces back after a crash.
+    summary: What the raid-boss resistance-gear swap does, when a bot arms it and how the set comes off, its three settings and read-out keys, and the characters-database store that puts a bot's own pieces back after a crash.
   - id: play-refusal-rows
     path: play/refusal-rows.md
     category: play
