@@ -5,14 +5,16 @@ Round 1 shipped the rules, the table and the read-outs (forever/tools/test_raid_
 test_raid_consumables_wiring.py pin those). This file pins the round-2 wiring that makes a raiding bot keep its buffs up:
   * the "raid consumables" strategy is non-combat only, fires "raid consumable due" (checked at most once every three
     seconds per bot: one action per 3 s, bounded for a forty-bot raid) and runs "raid consumable";
-  * the action drinks the item the bags already hold (mode 1: `RaidConsBagItemForCompat` -> `UseItemIdAction`, and it
-    never creates, stores, mails, sells or destroys an item) and, only for a bot whose own mode is 2, casts the checked
-    index row (`RaidConsApplyFreeCompat`): a player's bot without `FreeForOwned` stays in items mode, so a server that
-    turns free mode on for everyone never gives an owner's bot something for nothing;
+  * the action uses the item the bags already hold (mode 1: `RaidConsBagUseForCompat` -> the item-target use, and it
+    never creates, stores, mails, sells or destroys an item), handing the equipped main hand as the target of a weapon
+    stone or oil so the core accepts it; only for a bot whose own mode is 2 it casts the checked index row
+    (`RaidConsApplyFreeCompat`): a player's bot without `FreeForOwned` stays in items mode, so a server that turns free
+    mode on for everyone never gives an owner's bot something for nothing;
+  * a use the game refuses waits on one named cooldown (`RefusedUseRetry`) instead of repeating every three seconds;
   * the bot's own state gates it: never in combat, never mid-cast, never dead, alive, in a raid map (a dungeon with the
     key, never a battleground), and only in a group that holds a real player (a raid of bots alone is not the ticket);
   * a category is only taken when the table says it is due (a held flask keeps the elixirs away and the reverse), and a
-    bot never drinks a consumable it does not own (mode 1 reads `BagItemFor`, whose ownership test is the item count);
+    bot never drinks a consumable it does not own (mode 1 reads `BagUseFor`, whose ownership test is the item count);
   * the keys are registered in the full context headers, listed in the slice generator (and the generated context is
     current), the two new .cpp files are on the slice build list, and the slice factory adds the strategy only when
     `TortoiseBots.RaidConsumables` is not 0;
@@ -170,16 +172,16 @@ def check_weapon_item_uses_the_main_hand_target(src):
     assert "return BagUseFor(bot, category).item;" in func(host, "std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)")
 
     compat = code_only(src[COMPAT_F])
-    assert "inline RaidConsBagUseCompat RaidConsBagUseForCompat(Player* bot, int category)" in compat
+    assert "inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player* bot, int category)" in compat
     assert "TortoiseBots::raidcons::BagUseFor(" in compat
-    assert "inline RaidConsBagUseCompat RaidConsBagUseForCompat(Player*, int)" in code_only(src[COMPAT_T])
+    assert "inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player*, int)" in code_only(src[COMPAT_T])
 
     action = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Execute(Event& event)")
     # The target travels with the item, and the item use is the one that takes an item target.
-    assert "RaidConsBagUseCompat use = RaidConsBagUseForCompat(" not in action  # picked once, in Pick()
+    assert "RaidConsBagItemForCompat" not in code_only(src[ACTION_CPP])
     assert "UseItem(event.GetOwner(), selectedItem, selectedTarget)" in action
     pick = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Pick()")
-    assert "RaidConsBagUseCompat use = RaidConsBagUseForCompat(bot, category)" in pick
+    assert "RaidConsBagUseForCompat(bot, category)" in pick
     assert "selectedTarget = use.target;" in pick
 
 
@@ -196,7 +198,8 @@ def check_refused_use_waits_on_one_cooldown(src):
     pick = func(action, "bool RaidConsumableAction::Pick()")
     assert "RetryReady(" in pick, "Pick must skip a category whose refused use is still held"
     execute = func(action, "bool RaidConsumableAction::Execute(Event& event)")
-    assert "RetryRefused(" in execute, "a refused use must start the named cooldown"
+    assert "RetryRefused(category, 0)" in execute, "a refused free cast must start its category's cooldown"
+    assert "RetryRefused(selectedCategory, selectedItem)" in execute, "a refused item use must start its item's cooldown"
     assert 'GetValue<int32>("manual int"' in action
 
 
@@ -241,9 +244,9 @@ def check_group_gate(src):
 
 
 def check_owned_items_only(src):
-    body = func(code_only(src[HOST]), "std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)")
+    body = func(code_only(src[HOST]), "ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)")
     assert "bot->GetItemCount(row.item, false) == 0" in body
-    assert "!MainHandFits(bot, row.weapon)" in body
+    assert "ai::raidcons::WeaponRowFits(row.weapon, mainHand)" in body
 
 
 def check_compat_twin_is_inert(src):
@@ -252,9 +255,10 @@ def check_compat_twin_is_inert(src):
     assert '#include "Define.h"' not in src[COMPAT_T]
     assert "inline std::vector<int> RaidConsDueCompat(Player*)" in src[COMPAT_T]
     assert "return {};" in func(src[COMPAT_T], "inline std::vector<int> RaidConsDueCompat(Player*)")
-    for name in ("inline int RaidConsModeForCompat(Player*)", "RaidConsBagItemForCompat(Player*, int)",
+    for name in ("inline int RaidConsModeForCompat(Player*)", "inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player*, int)",
                  "inline bool RaidConsApplyFreeCompat(Player*, int)"):
         assert name in src[COMPAT_T]
+    assert "return {};" in func(src[COMPAT_T], "inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player*, int)")
 
 
 def check_docs_match_the_wiring(src):
@@ -365,8 +369,8 @@ MUTATIONS = (
      "ai::raidcons::WeaponRowFits(row.weapon, mainHand)",
      "true"),
     ("no-refused-cooldown", "refused-cooldown", ACTION_CPP,
-     "RetryRefused(",
-     "no_retry_getter("),
+     "RetryRefused(selectedCategory, selectedItem)",
+     "no_retry_getter(selectedCategory, selectedItem)"),
 )
 
 

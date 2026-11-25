@@ -1,7 +1,8 @@
 // Raid consumables for bots (issue #22 round 1, SPEC-TortoiseBotsForever-22.md). Host side: it owns the table
 // (forever/data/raid/consumables.csv through the generated TbConsumableData.gen.h), the checked index of the rows that
 // resolve on this server, the mode of one bot and the two ways to pay for a buff:
-//   mode 1 (items)  the item already in the bot's bags (BagItemFor hands its id to the brain's UseItemIdAction);
+//   mode 1 (items)  the item already in the bot's bags, and the equipped main hand a weapon row's use goes on (BagUseFor
+//                   hands both to the brain: the core refuses a weapon enchant with no item target);
 //   mode 2 (free)   a triggered cast of a checked index row's spell (ApplyFree, by category; a weapon row casts on the
 //                   main-hand item, and only on the weapon family the table names).
 // Nothing here buys, mails, crafts or creates an item, and forever/ code queries no database: the rows come from the
@@ -62,7 +63,12 @@ bool GroupHasRealPlayer(Player* bot);
 // without the engine (no role to answer).
 bool RoleOf(Player* bot, ai::raidcons::Role& role);
 
-// Mode 1: the item of that category already in the bot's bags, by the table's order (0 = none). Never creates an item.
+// Mode 1: the item of that category already in the bot's bags (0 when none), by the table's order, and the equipped item
+// its use goes on: a weapon row's item is used ON the main hand, whose weapon must be of the family the row names (an unfit
+// weapon answers no item, so nothing is cast at nothing); every other category answers no target. Never creates an item.
+ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category);
+
+// Mode 1's item alone, as the read-outs ask it (0 = none): BagUseFor's item.
 std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category);
 
 // Mode 2: a triggered cast of one checked index row's spell, chosen for the bot's own role and the category asked for (a

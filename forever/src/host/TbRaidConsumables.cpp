@@ -120,16 +120,26 @@ void EnsureIndex()
         BuildIndex();
 }
 
-Item* MainHandOf(Player* bot)
+Item* MainHandItem(Player* bot)
 {
     return bot ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : nullptr;
+}
+
+// The main hand as the policy asks it: whether it carries a weapon, and that weapon's item subclass.
+ai::raidcons::MainHand MainHandFacts(Item* equipped)
+{
+    ai::raidcons::MainHand hand;
+    ItemTemplate const* const proto = equipped ? equipped->GetTemplate() : nullptr;
+    hand.weapon = proto && proto->GetClass() == ITEM_CLASS_WEAPON;
+    hand.subClass = proto ? proto->GetSubClass() : 0;
+    return hand;
 }
 
 // The main hand's temporary enchantment when it is one of the table's own weapon rows (a stone or an oil), else 0: a rogue
 // poison or a shaman imbue sits in the same slot and is not this feature's.
 std::uint32_t TableWeaponEnchant(Player* bot)
 {
-    Item* const mainHand = MainHandOf(bot);
+    Item* const mainHand = MainHandItem(bot);
     if (!mainHand)
         return 0;
     std::uint32_t const enchant = mainHand->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
@@ -139,16 +149,11 @@ std::uint32_t TableWeaponEnchant(Player* bot)
     return ai::raidcons::WeaponEnchantHeld(enchant, weaponEnchants.data(), weaponEnchants.size()) ? enchant : 0;
 }
 
-// Whether the main hand's weapon can take the row's enchantment (the table's `weapon` family). False without a weapon there.
+// Whether the main hand's weapon can take the row's enchantment (the table's `weapon` family). False without a weapon there
+// and for every family the weapon is not of.
 bool MainHandFits(Player* bot, ai::raidcons::WeaponFamily family)
 {
-    Item* const mainHand = MainHandOf(bot);
-    if (!mainHand)
-        return false;
-    ItemTemplate const* const proto = mainHand->GetTemplate();
-    if (!proto || proto->GetClass() != ITEM_CLASS_WEAPON)
-        return false;
-    return ai::raidcons::WeaponFits(family, proto->GetSubClass());
+    return ai::raidcons::WeaponRowFits(family, MainHandFacts(MainHandItem(bot)));
 }
 
 // A player's bot — an owned alt, a hire, anything bound to a real player — rather than a pool bot or a server-run free
@@ -410,26 +415,46 @@ bool RoleOf(Player* bot, ai::raidcons::Role& role)
 #endif
 }
 
-std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)
+ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)
 {
+    ai::raidcons::BagUse use;
     if (!Enabled() || !bot)
-        return 0;
+        return use;
     Role role = Role::Count;
     if (!RoleOf(bot, role))
-        return 0;
+        return use;
     EnsureIndex();
+    bool const weaponUse = ai::raidcons::BagUseTargetOf(category) == ai::raidcons::BagUseTarget::EquippedWeapon;
+    Item* equipped = nullptr;
+    ai::raidcons::MainHand mainHand;
+    if (weaponUse)
+    {
+        equipped = MainHandItem(bot);
+        mainHand = MainHandFacts(equipped);
+    }
     for (Row const& row : rows)
     {
         if (row.role != role || row.category != category || bot->GetLevel() < row.minLevel ||
             bot->GetItemCount(row.item, false) == 0)
             continue;
-        // A stone or an oil only goes on the weapon family the table names: a sharpening stone on a mace would be the wrong
-        // buff, and the core would let it through.
-        if (category == Category::Weapon && !MainHandFits(bot, row.weapon))
-            continue;
-        return row.item;
+        if (weaponUse)
+        {
+            // A stone or an oil only goes on the weapon family the table names: a sharpening stone on a mace would be the
+            // wrong buff, and the core would let it through. It is used ON that weapon, so the main hand is the use's item
+            // target; an unfit weapon refuses the row rather than leaving the use with no target.
+            if (!ai::raidcons::WeaponRowFits(row.weapon, mainHand))
+                continue;
+            use.target = equipped;
+        }
+        use.item = row.item;
+        return use;
     }
-    return 0;
+    return use;
+}
+
+std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)
+{
+    return BagUseFor(bot, category).item;
 }
 
 bool ApplyFree(Player* bot, ai::raidcons::Category category)
@@ -452,13 +477,8 @@ bool ApplyFree(Player* bot, ai::raidcons::Category category)
         if (row.aura != 0 && bot->HasAura(row.aura))
             heldAuras.push_back(row.aura);
     bool const weaponHeld = TableWeaponEnchant(bot) != 0;
-    ai::raidcons::MainHand mainHand;
-    if (Item* const equipped = category == Category::Weapon ? MainHandOf(bot) : nullptr)
-    {
-        ItemTemplate const* const proto = equipped->GetTemplate();
-        mainHand.weapon = proto && proto->GetClass() == ITEM_CLASS_WEAPON;
-        mainHand.subClass = proto ? proto->GetSubClass() : 0;
-    }
+    Item* const equipped = category == Category::Weapon ? MainHandItem(bot) : nullptr;
+    ai::raidcons::MainHand const mainHand = MainHandFacts(equipped);
     ai::raidcons::RowView const* row = ai::raidcons::DueFreeCastRow(role, category, bot->GetLevel(), heldAuras,
         weaponHeld, mainHand, indexViews.data(), indexViews.size());
     if (!row)
@@ -466,10 +486,9 @@ bool ApplyFree(Player* bot, ai::raidcons::Category category)
 
     if (category == Category::Weapon)
     {
-        Item* const mainHand = MainHandOf(bot);
-        if (!mainHand)
+        if (!equipped)
             return false;
-        SpellCastResult const result = bot->CastSpell(CastSpellTargetArg(mainHand), row->spell, CastSpellExtraArgs(true));
+        SpellCastResult const result = bot->CastSpell(CastSpellTargetArg(equipped), row->spell, CastSpellExtraArgs(true));
         if (result != SPELL_CAST_OK)
             LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots raid consumables: {}: the core refused the free {} cast of item {} ({})", bot->GetName(), ai::raidcons::CategoryWord(category), uint32(row->item), uint32(result));
         return result == SPELL_CAST_OK;

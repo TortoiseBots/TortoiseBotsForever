@@ -5,9 +5,38 @@
 
 using namespace ai;
 
+namespace
+{
+// One refused use's cooldown key: the named prefix plus the item (mode 1) or the category word (mode 2).
+std::string RetryKey(ai::raidcons::Category category, uint32 itemId)
+{
+    if (itemId)
+        return std::string(ai::raidcons::kRefusedUseRetryKey) + std::to_string(itemId);
+    return std::string(ai::raidcons::kRefusedUseRetryKey) + ai::raidcons::CategoryWord(category);
+}
+}
+
+bool RaidConsumableAction::RetryReady(int category, uint32 itemId) const
+{
+    ai::raidcons::RefusedUseRetry retry;
+    retry.readyAt = static_cast<uint32>(context->GetValue<int32>("manual int",
+        RetryKey(static_cast<ai::raidcons::Category>(category), itemId))->Get());
+    return retry.Ready(WorldTimer::getMSTime());
+}
+
+void RaidConsumableAction::RetryRefused(int category, uint32 itemId)
+{
+    ai::raidcons::RefusedUseRetry retry;
+    retry.Refused(WorldTimer::getMSTime());
+    context->GetValue<int32>("manual int", RetryKey(static_cast<ai::raidcons::Category>(category), itemId))->Set(
+        static_cast<int32>(retry.readyAt));
+}
+
 bool RaidConsumableAction::Pick()
 {
     selectedItem = 0;
+    selectedTarget = nullptr;
+    selectedCategory = -1;
     if (!bot || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCasted(false, false, true))
         return false;
 
@@ -22,15 +51,24 @@ bool RaidConsumableAction::Pick()
     if (due.empty())
         return false;
     if (mode == ai::raidcons::Mode::Free)
-        return true;
+    {
+        // A category whose last free cast the core refused waits on its cooldown; another due category still gets its turn.
+        for (int category : due)
+            if (RetryReady(category, 0))
+                return true;
+        return false;
+    }
     for (int category : due)
     {
-        uint32 const item = RaidConsBagItemForCompat(bot, category);
-        if (item)
-        {
-            selectedItem = item;
-            return true;
-        }
+        // The host also picks the target: a weapon row's item is used ON the main hand (and only when the row fits it), so
+        // the cast can never run with no item target while the category stays due.
+        ai::raidcons::BagUse const use = RaidConsBagUseForCompat(bot, category);
+        if (!use.item || !RetryReady(category, use.item))
+            continue;
+        selectedItem = use.item;
+        selectedTarget = use.target;
+        selectedCategory = category;
+        return true;
     }
     return false;
 }
@@ -71,12 +109,23 @@ bool RaidConsumableAction::Execute(Event& event)
         // casts only a row of the checked index. A category with no row for this role, level or main hand is refused
         // there without a log line (a weapon slot with no weapon is the usual case).
         for (int category : RaidConsDueCompat(bot))
+        {
+            if (!RetryReady(category, 0))
+                continue;
             if (RaidConsApplyFreeCompat(bot, category))
                 return true;
+            RetryRefused(category, 0);
+        }
         return false;
     }
 
     if (!selectedItem)
         return false;
-    return UseItemIdAction::Execute(event);
+    MakeVerbose(event.GetOwner() != nullptr);
+    // The item target is the equipped main hand for a weapon row, exactly as a player's client sends it; with no target the
+    // core refuses the enchant. A refusal starts the named cooldown, so it is not repeated on the next trigger.
+    if (UseItem(event.GetOwner(), selectedItem, selectedTarget))
+        return true;
+    RetryRefused(selectedCategory, selectedItem);
+    return false;
 }

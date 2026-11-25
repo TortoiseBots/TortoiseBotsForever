@@ -20,12 +20,14 @@ inline int RaidConsModeForCompat(Player* bot)
     return static_cast<int>(TortoiseBots::raidcons::ModeFor(bot));
 }
 
-// Mode 1: the item of that category already in the bot's bags, 0 for none. Never creates an item.
-inline uint32 RaidConsBagItemForCompat(Player* bot, int category)
+// Mode 1: the item of that category already in the bot's bags and the equipped item its use goes on (a weapon row: the
+// main hand, whose weapon must be of the family the row names; every other category: no target). No item is 0 with a null
+// target. Never creates an item.
+inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player* bot, int category)
 {
     if (category < 0 || category >= static_cast<int>(ai::raidcons::Category::Count))
-        return 0;
-    return TortoiseBots::raidcons::BagItemFor(bot, static_cast<ai::raidcons::Category>(category));
+        return {};
+    return TortoiseBots::raidcons::BagUseFor(bot, static_cast<ai::raidcons::Category>(category));
 }
 
 // Mode 2: a triggered cast of one checked index row's spell for that category (a weapon row: on the main-hand item). False

@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "playerbot/policy/raid/RaidConsumablePolicy.h"
+
 class Player;
 
 inline int RaidConsModeForCompat(Player*)
@@ -17,9 +19,10 @@ inline int RaidConsModeForCompat(Player*)
     return 0;
 }
 
-inline std::uint32_t RaidConsBagItemForCompat(Player*, int)
+// Mode 1's answer on this core: no item and no target (the feature has no host module here).
+inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player*, int)
 {
-    return 0;
+    return {};
 }
 
 inline bool RaidConsApplyFreeCompat(Player*, int)
