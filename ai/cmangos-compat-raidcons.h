@@ -1,4 +1,4 @@
-// Turtle side of the both-core helpers for the raid consumables (issue #22 round 1). ForeverCore side:
+// Turtle side of the both-core helpers for the raid consumables (issue #22 rounds 1-2). ForeverCore side:
 // forever/src/compat/TbCompat_RaidCons.h (the host module host/TbRaidConsumables.cpp).
 //
 // The feature needs that host module, which the Turtle core does not build, so every helper is the inert answer here: no
@@ -7,8 +7,7 @@
 // (ai/playerbot/policy/raid/RaidConsumablePolicy.h), the same on both cores.
 #pragma once
 
-#include "Define.h"
-
+#include <cstdint>
 #include <vector>
 
 class Player;
@@ -18,7 +17,7 @@ inline int RaidConsModeForCompat(Player*)
     return 0;
 }
 
-inline uint32 RaidConsBagItemForCompat(Player*, int)
+inline std::uint32_t RaidConsBagItemForCompat(Player*, int)
 {
     return 0;
 }
