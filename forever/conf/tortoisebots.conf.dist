@@ -788,10 +788,10 @@ TortoiseBots.Player.MaxBots = 4
 #        Description: A player's own group bots join a multi-user object the player uses (a summoning ritual, the Uldaman altars,
 #                     the scripted Blackrock Altar in UBRS): they walk to it, use it and stand still until it is done or
 #                     HoldSeconds runs out. Only the initiator's own group bots act; tanks and healers are picked last.
-#                     0 = off: the fill records no use, picks no bot and reads no key below. It covers the automatic fill
-#                     only: the chat words under TortoiseBots.ObjectUse.Commands work on their own, and a hold one of them
-#                     starts is not released when this is off (HoldSeconds still bounds it). The bot's owner saying follow,
-#                     stay or attack always frees a held bot.
+#                     0 = off: the fill records no use and picks no bot for its own holds (Range is not read). It covers the
+#                     automatic fill only: the chat words under TortoiseBots.ObjectUse.Commands work on their own, and a hold
+#                     one of them starts is not released when this is off (HoldSeconds still bounds it). The bot's owner
+#                     saying follow, stay or attack always frees a held bot.
 #                     Off by default: a server turns this on by setting it to 1.
 #        Default:     0
 #

@@ -221,7 +221,7 @@ A filled bot lets go when the object is done, gone or no longer ready, the bot i
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
-| `TortoiseBots.RitualFill.Enable` | `0` | The fill itself, off by default. `0` records no use, picks no bot and reads no fill key. |
+| `TortoiseBots.RitualFill.Enable` | `0` | The fill itself, off by default. `0` records no use and picks no bot for the fill; `Range` is not read, and a hold a word started still reads `HoldSeconds`. |
 | `TortoiseBots.RitualFill.Range` | `30` | How far from the object a bot may be picked, in yards (1-100). |
 | `TortoiseBots.RitualFill.HoldSeconds` | `120` | The longest any hold lasts, the fill's and `use`'s alike, in seconds (1-600). |
 
