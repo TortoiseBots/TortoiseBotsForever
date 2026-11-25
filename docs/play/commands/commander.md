@@ -85,7 +85,7 @@ The orders go to the party your binding commands; `.tb cmd` needs a player chara
 | `gossip <my\|guid\|entry:<id>> [bot] [option]` | A bot picks one gossip option of an allowlisted NPC. |
 | `lootmethod <ffa\|group\|rr\|master\|nbg> [threshold]` | Sets the party's loot method. |
 | `state [bot]` | Reads each bound bot's current task. |
-| `place ...`, `rally ...`, `fallback ...`, `resume` | Positions the party in a shape, stores a fall-back point, runs the fall back, or ends it. |
+| `place ...`, `rally ...`, `fallback ...`, `resume` | Positions the party in a shape, stores a fall-back point, runs the fall back, or ends it. A placed bot keeps walking back to its slot while it still answers to the hold: a whispered movement order to that bot (`follow`, `free`, …) or any newer order ends the hold instead of being pulled back against, and a fall back's emergency passivity always ends at its 10 s cap even when a walk-back order never runs. |
 
 Targets are a 32-hex GUID, `my` for your selection, or an object entry as `entry:<id>[@x,y,z]`. Accepted orders carry `status=accepted`; refusals answer one `error` line with a stable code (`not-bound`, `invalid`, `no-target`, `dead-target`, `no-bot`, `unsupported`, and the order's own codes).
 

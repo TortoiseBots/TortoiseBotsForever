@@ -293,7 +293,7 @@ static void TestHoldBookkeeping()
     CHECK(P::ReleaseOn(P::RowEnd::OtherMap, false) == P::Release::ClearStay);
     // A run or a newer order drives the bot: their driver must not be fought with a `follow`.
     CHECK(P::ReleaseOn(P::RowEnd::Run, true) == P::Release::ClearStay);
-    CHECK(P::ReleaseOn(P::RowEnd::NewerOrder, true) == P::Release::ClearStay);
+    CHECK(P::ReleaseOn(P::RowEnd::StayGone, true) == P::Release::ClearStay);
 
     // A later command ends the pending cursor request, and logout forgets rallies, holds and pendings.
     P::PendingRequest pending;
@@ -339,6 +339,86 @@ static void TestDroppedFollowYieldsToNewerOrder()
     CHECK(P::NewerOrderOwns(6u, 5u));
     CHECK(!P::NewerOrderOwns(4u, 5u));
     CHECK(!P::NewerOrderOwns(0u, 0u));
+}
+
+// #316 (1): a whispered `follow` runs in the engine's chat path. It drops the stay and advances no order number, so the row's `come` is still
+// the bot's last order: the old rule (`last.seq > row.seq && no stay`) never fired, the row survived, and across one walk-back interval it
+// queued another `come` that pulled the bot back to the old slot.
+static void TestWhisperFollowEndsTheHold()
+{
+    P::HoldRow row;
+    row.seq = 11u;
+    P::StartRowClock(row, 1000u);
+    uint32_t const lastSeq = 11u;                 // the row's own `come`; a whisper numbers nothing
+    bool const stayActive = false;                // the chat shortcut dropped the stay
+    CHECK(!P::NewerOrderOwns(lastSeq, row.seq));  // the old rule's whole condition: no newer order...
+    CHECK(P::RowStayGone(true, stayActive, false));
+
+    // Across one walk-back interval: Update's own order of checks, once a second. The row must end on the first pass, before any walk back
+    // is queued (the walk back is due 5 s after the row's clock).
+    uint32_t seq = row.seq, walks = 0, endedAt = 0;
+    for (uint32_t now = 1000u; now <= 1000u + 3u * P::kWalkBackEveryMs && !endedAt; now += 1000u)
+    {
+        if (P::RowStayGone(true, stayActive, false))
+        {
+            endedAt = now;
+            break;
+        }
+        if (now - row.walkMs >= P::kWalkBackEveryMs)
+        {
+            P::AfterWalkBack(row, ++seq, now);
+            ++walks;
+        }
+    }
+    CHECK(endedAt == 1000u);
+    CHECK(walks == 0u);
+    CHECK(row.seq == 11u);
+
+    // The row a placement's `come` still stands on: the stay is active, so it is served as before.
+    CHECK(!P::RowStayGone(true, true, false));
+    // The row's own `come` is still waiting in the queue: its stay has not been written yet, so the engine being late is no lost hold.
+    CHECK(!P::RowStayGone(true, false, true));
+    CHECK(!P::RowStayGone(false, false, false));  // no engine to read the strategy from: nothing to end on
+}
+
+// #316 (2): a fall back's walk-back queued a `come` that the engine never ran. The walk back moved the movement number (`row.seq`), while the
+// passive's record stays on the fall back's own `come`: the 10 s cap released with the new number, which found no record, answered "nothing to
+// release" and cleared the row's flag with the bot still passive. The nominal test is the pure state: the owner never moves, and the flag only
+// clears on a release that really ran.
+static void TestWalkBackPassiveOwner()
+{
+    P::HoldRow row;
+    row.seq = 7u;
+    row.disengage = true;
+    P::StartRowClock(row, 50000u);
+    CHECK(row.passiveSeq == 7u);                  // the fall back's own `come` owns the passive
+    P::AfterWalkBack(row, 9u, 55000u);            // the walk-back `come`, never run
+    CHECK(row.seq == 9u);
+    CHECK(row.passiveSeq == 7u);                  // the owner is unchanged by the walk back
+    CHECK(P::PassiveOwner(row) == 7u);
+    // The cap still fires on the fall back's own clock.
+    CHECK(P::RowDisengageEnds(row, 8.0f, false, true, 50000u + P::kDisengageMaxMs));
+    // The release ran with the owner's number: the row stops disengaging.
+    CHECK(P::DisengageSettled(row, true));
+    CHECK(!row.disengage && row.passiveSeq == 0u);
+
+    // A release that could not run (the bot's engine is away) leaves the row to retry: no flag cleared over a passive still on the bot.
+    P::HoldRow away;
+    away.seq = 7u;
+    away.disengage = true;
+    P::StartRowClock(away, 1000u);
+    P::AfterWalkBack(away, 9u, 6000u);
+    CHECK(!P::DisengageSettled(away, false));
+    CHECK(away.disengage && P::PassiveOwner(away) == 7u);
+    CHECK(P::RowDisengageEnds(away, 8.0f, false, true, 1000u + P::kDisengageMaxMs));   // the next pass asks again
+    CHECK(P::DisengageSettled(away, true));
+    CHECK(!away.disengage && away.passiveSeq == 0u);
+    // A row that is not a fall back owns no passive at all.
+    P::HoldRow placed;
+    placed.seq = 3u;
+    P::StartRowClock(placed, 1000u);
+    CHECK(placed.passiveSeq == 0u);
+    CHECK(P::PassiveOwner(placed) == 3u);
 }
 
 static void TestLedgeSlotIsRefused()
@@ -852,6 +932,8 @@ int main()
     TestClock();
     TestWalkBackKeepsTheRowsOrder();
     TestDroppedFollowYieldsToNewerOrder();
+    TestWhisperFollowEndsTheHold();
+    TestWalkBackPassiveOwner();
     TestLedgeSlotIsRefused();
     TestLiquidSlotIsNudged();
     TestNudgeGoesInward();
