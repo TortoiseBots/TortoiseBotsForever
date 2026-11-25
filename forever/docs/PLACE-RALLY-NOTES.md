@@ -666,4 +666,36 @@ Fail-before: mutation mode restores exactly the pre-fix lines (`last.seq > row.s
 `row.disengage = false`) and each pin fails on it; the pure tests' failing states are the pre-fix ones (no newer order yet the hold lived; the
 passive's record naming another number than the one the release asked with).
 
+## Round 7 (review fix, #321): the walk back that runs keeps the row's passive
+
+Review of round 6: the fix covered a walk-back order that never ran, and regressed the ordinary case where it does run. When the queued
+`come` executed, `TbOrders` saw a carried record, wrote the walk back's new number into `BotRec::placePassiveSeq` and noted it as the last
+order that set `passive` itself. The cap then called `ReleasePlacePassive` with the row's owner (number 7), the record said 12, so the release
+answered "not the row's" (true), `DisengageSettled` cleared the flag, and the bot stayed passive for good - the live symptom of (2), on the
+normal path.
+
+**One record, one token.** The bot's record is now `place::PassiveBook` (`owner`, `last`) beside the row rules in `TbPlacePlan.h`, with the
+three transitions the host uses:
+
+* `RanComePassiveOwner(book, alreadyPassive, seq)`: the `come` that just ran owns the passive only if it added it (`PlaceClaimsPassive`); a
+  walk back carries the row's token, never its own newer number.
+* `NoteRanPassive(book, verb, arg, disengage, seq)`: a `come` records its owner's token as the last order that set `passive`; `hold`, `flee`
+  and `co/nc +passive` still become the newer owner and take the row's record away.
+* `TakeOwnerPassive(book, token)`: drops `passive` only for the record's owner and only while no newer `passive` order took it over; the
+  record is consumed either way, so a second pass drops nothing.
+
+`TbOrders.cpp` keeps `place::PassiveBook placePassive` in `BotRec` and calls these; the row (`HoldRow::passiveSeq`, `PassiveOwner`) is
+unchanged. The release site's request is therefore the same number the record holds, in all three cases.
+
+Tests: `TestExecutedWalkBackPassiveOwner` (`test_place_plan.cpp`) drives the row helpers and the record together: the fall back with no walk
+back, the walk back that runs (new `row.seq`, unchanged owner and `last`), and the walk back that stays queued - each drops the passive exactly
+once and settles the row; a `flee` or `hold` after the executed walk back owns the passive and the row's release drops nothing; a bot the
+owner already held passive never gets a record (its walk back included). Wiring (`test_place_wiring.py`): the release asks
+`TakeOwnerPassive`, the `come` claims through `RanComePassiveOwner`, the runner notes through `NoteRanPassive`, and `passive_book_pin` pins the
+three bodies. Mutation mode adds "the walk back's come takes the passive over" and "the fall back drops passive whatever set it" (17 of 17
+caught).
+
+Fail-before: with `RanComePassiveOwner` returning the new number for a carried `come`, `TestExecutedWalkBackPassiveOwner` fails five checks
+(owner, last, the release and its one-shot behaviour) while the no-walk-back and never-run cases pass.
+
 #315 (the battleground bind's authorisation) is recorded in `forever/docs/BG2-NOTES.md`; the same round, a separate commit.

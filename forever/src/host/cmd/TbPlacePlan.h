@@ -1040,7 +1040,7 @@ inline uint32_t RanComePassiveOwner(PassiveBook const& book, bool alreadyPassive
     bool const carried = book.owner != 0;
     if (!PlaceClaimsPassive(alreadyPassive, carried))
         return book.owner;
-    return seq;
+    return carried ? book.owner : seq;
 }
 
 // An order that just ran, for the record. A fall back `come` (a walk back included) records the token of the `come` that owns the passive, never
