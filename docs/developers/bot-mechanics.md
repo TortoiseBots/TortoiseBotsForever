@@ -69,6 +69,7 @@ The legacy taxi and transport helpers remain unported (`forever/docs/UNPORTED.md
 | :--- | :--- |
 | Food and water | `host/TbAutoFood` seeds pool and free bots with level-fitting vendor food, and water for mana users, on login and level-up. The engine's `food` and `drink` strategies then eat and drink out of combat; a rest order sets the `rest to full` value. |
 | Group combat | A bot does not sit down while group members within sight are fighting; eating and drinking bots stand when combat starts. |
+| Raid consumables | With `TortoiseBots.RaidConsumables` at 1 (items) or 2 (free), the non-combat `raid consumables` strategy runs `raid consumable` when the host's due list says a category is missing (raid map, dungeons with `.Dungeons`, a group with a real player, alive, out of combat, never mid-cast; one try per 3 s per bot). Mode 1 drinks the item the bags hold (`BagItemFor`), mode 2 casts the table's checked row (`ApplyFree`); a player's own bot gets free mode only with `.FreeForOwned`. Off at 0, the shipped default. |
 | Conjured sharing | Mages share conjured food and water through `ConjuredTradePolicy.h`, which `TradeStatusAction.cpp` consults. |
 | Gear upgrades | `equipment audit` (300 s) plus the `item push result` trigger run `equip upgrades`; a commanded bot self-equips only when `AiPlayerbot.ClaimedBotSelfEquip` (default 1) allows it. Worn gear is never changed in combat. |
 | Pool gear top-up | `pool gear top up`, only for a masterless pool bot and only with `AiPlayerbot.PoolGearTopUpOnLevel` on (default 0): one gear pass per level. |
