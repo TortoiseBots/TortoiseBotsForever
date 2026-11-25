@@ -4,8 +4,8 @@
 -- (opposite-gender display and a new first name where the 1.18 display set has one, exactly as TortoiseBots
 -- ships them). The 44 inns TortoiseBots already covers keep their TB entry (1000000 + TB entry - 95000) and
 -- display; the 11 Forever-only inns (Riverglades, Zephras Isle, Shen'dralas, Mount Hyjal, Talrendis Point,
--- Kargath) get 1000041-1000045 and 1000049-1000054. Recruiter ids stay below 1000070: 1000070-1000099 are
--- the credit-only creatures of the tier and world-buff packages.
+-- Kargath) get 1000041-1000045 and 1000049-1000054. Recruiter ids stay below 1000070; 1000070-1000071 are the
+-- world-buff kill-credit creatures below, and the hire-contract credits (1000080+) belong to the tier package.
 --
 -- Spawn spots are 2.5 yd left of the innkeeper (r3 spot table), zoneId/areaId filled from this server's
 -- area ids; the Forever-only zones have no sub-area row yet, so their areaId is the zone id.
@@ -13,16 +13,21 @@
 -- Greetings: npc_text in this database; their broadcast_text rows are in
 -- forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql (Forever keeps broadcast_text there).
 --
--- Idempotent: every row this file owns (entries and spawn guids 1000000-1000054 / 4000000-4000054) is deleted first.
+-- 1000070-1000071 are the world-buff kill-credit creatures (never spawned, invisible display); the hire-contract
+-- credits 1000080+ belong to the tier package and are not here.
+--
+-- Idempotent: every row this file owns is deleted first: entries 1000000-1000054 and 1000070-1000071, spawn
+-- guids 4000000-4000054, npc_text 1000000-1000054 and 1000100-1000154.
 
-DELETE FROM `creature` WHERE `guid` BETWEEN 4000000 AND 4000054 OR `id` BETWEEN 1000000 AND 1000054;
-DELETE FROM `creature_template_model` WHERE `CreatureID` BETWEEN 1000000 AND 1000054;
-DELETE FROM `creature_classic_level` WHERE `entry` BETWEEN 1000000 AND 1000054;
-DELETE FROM `creature_template` WHERE `entry` BETWEEN 1000000 AND 1000054;
+DELETE FROM `creature` WHERE `guid` BETWEEN 4000000 AND 4000054 OR `id` BETWEEN 1000000 AND 1000054 OR `id` BETWEEN 1000070 AND 1000071;
+DELETE FROM `creature_template_model` WHERE `CreatureID` BETWEEN 1000000 AND 1000054 OR `CreatureID` BETWEEN 1000070 AND 1000071;
+DELETE FROM `creature_classic_level` WHERE `entry` BETWEEN 1000000 AND 1000054 OR `entry` BETWEEN 1000070 AND 1000071;
+DELETE FROM `creature_template` WHERE `entry` BETWEEN 1000000 AND 1000054 OR `entry` BETWEEN 1000070 AND 1000071;
 DELETE FROM `npc_text` WHERE `ID` BETWEEN 1000000 AND 1000054 OR `ID` BETWEEN 1000100 AND 1000154;
 
--- 55 recruiters. Health/mana/armor/damage come from the core's classic stat tables; the level is fixed at 30 by
--- creature_classic_level below, like the TB recruiters (a level-1 NPC would be attacked by town guards).
+-- 55 recruiters, then the two invisible world-buff credit creatures. Health/mana/armor/damage come from the
+-- core's classic stat tables; the recruiters' level is fixed at 30 by creature_classic_level below, like the TB
+-- recruiters (a level-1 NPC would be attacked by town guards); the credits are never spawned and take no level row.
 INSERT INTO `creature_template` (`entry`, `KillCredit1`, `KillCredit2`, `name`, `femaleName`, `subname`, `TitleAlt`, `IconName`, `RequiredExpansion`, `VignetteID`, `faction`, `npcflag`, `speed_walk`, `speed_run`, `scale`, `Classification`, `dmgschool`, `BaseAttackTime`, `RangeAttackTime`, `BaseVariance`, `RangeVariance`, `unit_class`, `unit_flags`, `unit_flags2`, `unit_flags3`, `family`, `trainer_class`, `type`, `VehicleId`, `AIName`, `MovementType`, `ExperienceModifier`, `RacialLeader`, `movementId`, `WidgetSetID`, `WidgetSetUnitConditionID`, `RegenHealth`, `CreatureImmunitiesId`, `flags_extra`, `ScriptName`, `StringId`, `VerifiedBuild`) VALUES
 (1000023, 0, 0, 'Recruiter Zazzle', '', 'Mercenary Hire', NULL, NULL, 0, 0, 120, 1, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, 'tortoisebots_hire_recruiter', NULL, 0),
 (1000008, 0, 0, 'Recruiter Grasha', '', 'Mercenary Hire', NULL, NULL, 0, 0, 29, 1, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, 'tortoisebots_hire_recruiter', NULL, 0),
@@ -78,9 +83,12 @@ INSERT INTO `creature_template` (`entry`, `KillCredit1`, `KillCredit2`, `name`, 
 (1000013, 0, 0, 'Recruiter Elunara', '', 'Mercenary Hire', NULL, NULL, 0, 0, 80, 1, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, 'tortoisebots_hire_recruiter', NULL, 0),
 (1000012, 0, 0, 'Recruiter Taeloran', '', 'Mercenary Hire', NULL, NULL, 0, 0, 80, 3, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, 'tortoisebots_hire_recruiter', NULL, 0),
 (1000053, 0, 0, 'Recruiter Donaal', '', 'Mercenary Hire', NULL, NULL, 0, 0, 35, 1, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, 'tortoisebots_hire_recruiter', NULL, 0),
-(1000054, 0, 0, 'Recruiter Coriella', '', 'Mercenary Hire', NULL, NULL, 0, 0, 35, 1, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, 'tortoisebots_hire_recruiter', NULL, 0);
+(1000054, 0, 0, 'Recruiter Coriella', '', 'Mercenary Hire', NULL, NULL, 0, 0, 35, 1, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, 'tortoisebots_hire_recruiter', NULL, 0),
+(1000070, 0, 0, 'Onyxia or Nefarian', '', '', NULL, NULL, 0, 0, 35, 0, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, '', NULL, 0),
+(1000071, 0, 0, 'Enemy player in Silithus', '', '', NULL, NULL, 0, 0, 35, 0, 1, 1.14286, 1, 0, 0, 2000, 2000, 1, 1, 1, 0, 0, 0, 0, 0, 7, 0, '', 0, 1, 0, 0, 0, 0, 1, 0, 0, '', NULL, 0);
 
--- One display each (Forever has no display columns on creature_template).
+-- One display each (Forever has no display columns on creature_template); the credits get the invisible
+-- display 11686 the TDB's own credit creatures use.
 INSERT INTO `creature_template_model` (`CreatureID`, `Idx`, `CreatureDisplayID`, `DisplayScale`, `Probability`, `VerifiedBuild`) VALUES
 (1000023, 0, 8630, 1, 1, 0),
 (1000008, 0, 1312, 1, 1, 0),
@@ -136,7 +144,9 @@ INSERT INTO `creature_template_model` (`CreatureID`, `Idx`, `CreatureDisplayID`,
 (1000013, 0, 1702, 1, 1, 0),
 (1000012, 0, 1701, 1, 1, 0),
 (1000053, 0, 139379, 1, 1, 0),
-(1000054, 0, 138005, 1, 1, 0);
+(1000054, 0, 138005, 1, 1, 0),
+(1000070, 0, 11686, 1, 1, 0),
+(1000071, 0, 11686, 1, 1, 0);
 
 -- Level 30 for every recruiter (the core consults creature_classic_level per entry).
 INSERT INTO `creature_classic_level` (`entry`, `level_min`, `level_max`) VALUES

@@ -24,7 +24,7 @@ constexpr uint32_t kRootContracts = 3;
 constexpr uint8_t kMaxClass = 11;
 constexpr uint8_t kMaxRace = 96;
 constexpr uint8_t kMaxSpecIndex = 3;   // shaman and druid have four rows
-constexpr uint8_t kMaxTier = 9;        // 520+t and 530+t must not reach the 540 back sender
+constexpr uint8_t kMaxTier = 9;        // protocol bound: 520+t and 530+t must stay below the 540 back sender (content is 0-6)
 
 // The one reserved action byte: "< Back". Every earlier step packs a real choice into each byte, so a
 // packed byte can never equal it: classes are 1-11, races 1-96, genders 0/1, specs 0-3.

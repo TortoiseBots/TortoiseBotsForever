@@ -30,7 +30,8 @@ HOTFIX_SQL = ROOT / "forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recrui
 RECRUITER_CPP = ROOT / "forever/src/host/hire/TbHireRecruiter.cpp"
 
 RECRUITER_FIRST, RECRUITER_LAST = 1000000, 1000099
-CREDIT_FIRST = 1000070                 # credit-only creatures belong to the tier and world-buff packages
+WORLD_BUFF_CREDITS = {1000070, 1000071}   # this file owns the two world-buff kill credits
+CONTRACT_CREDIT_FIRST = 1000080           # the hire-contract credits belong to the tier package
 SPAWN_GUID_FIRST = 4000000
 CAPITALS = {1000006, 1000012, 1000017, 1000018, 1000019, 1000025}
 
@@ -100,8 +101,8 @@ class RecruiterSql(unittest.TestCase):
                                      % (table, len(row), len(columns), row[:3]))
 
     def test_counts(self):
-        self.assertEqual(len(self.templates[1]), 55, "world: 55 recruiter templates")
-        self.assertEqual(len(self.models[1]), 55)
+        self.assertEqual(len(self.templates[1]), 57, "world: 55 recruiter templates + 2 world-buff credits")
+        self.assertEqual(len(self.models[1]), 57)
         self.assertEqual(len(self.levels[1]), 55)
         self.assertEqual(len(self.spawns[1]), 55, "world: 55 spawns (one per Forever inn)")
         self.assertEqual(len(self.npc_text[1]), 110, "world: greeting + HireAllowPvP variant per recruiter")
@@ -112,32 +113,41 @@ class RecruiterSql(unittest.TestCase):
         self.assertEqual(len(entries), len(set(entries)), "duplicate recruiter entry")
         for entry in entries:
             self.assertGreaterEqual(entry, RECRUITER_FIRST)
-            self.assertLess(entry, CREDIT_FIRST, "recruiter entry %d collides with the credit-only range" % entry)
+            self.assertLessEqual(entry, max(WORLD_BUFF_CREDITS),
+                                 "entry %d is past this file's ids" % entry)
+            if entry > max(WORLD_BUFF_CREDITS):
+                self.fail("entry %d would collide with the contract credits" % entry)
         guids = [to_int(r[0]) for r in self.spawns[1]]
         self.assertEqual(len(guids), len(set(guids)), "duplicate spawn guid")
         for guid in guids:
             self.assertGreaterEqual(guid, SPAWN_GUID_FIRST)
             self.assertLess(guid, SPAWN_GUID_FIRST + 1000)
 
+    def spawnable_entries(self):
+        return {to_int(r[0]) for r in self.templates[1]} - WORLD_BUFF_CREDITS
+
     def test_every_spawn_has_a_template_and_vice_versa(self):
         entries = {to_int(r[0]) for r in self.templates[1]}
         spawn_entries = [to_int(r[1]) for r in self.spawns[1]]
-        self.assertEqual(set(spawn_entries), entries, "a spawn without a template or a template without a spawn")
+        self.assertTrue(set(spawn_entries) <= entries, "a spawn has no template")
+        self.assertFalse(set(spawn_entries) & WORLD_BUFF_CREDITS, "a credit-only creature is spawned")
+        self.assertEqual(set(spawn_entries), self.spawnable_entries(),
+                         "a recruiter template has no spawn")
         for row in self.spawns[1]:
             self.assertNotEqual(to_int(row[3]), 0, "spawn %s has zoneId 0" % row[0])
             self.assertNotEqual(to_int(row[4]), 0, "spawn %s has areaId 0" % row[0])
 
     def test_every_template_has_model_level_and_text(self):
         entries = {to_int(r[0]) for r in self.templates[1]}
+        spawnable = self.spawnable_entries()
         model_ids = [to_int(r[0]) for r in self.models[1]]
         self.assertEqual(model_ids, list(dict.fromkeys(model_ids)), "a template has two model rows")
         self.assertEqual(set(model_ids), entries, "model rows do not match the templates")
         level_ids = {to_int(r[0]) for r in self.levels[1]}
-        self.assertEqual(level_ids, entries, "level rows do not match the templates")
+        self.assertEqual(level_ids, spawnable, "level rows do not match the spawned recruiters")
         text_ids = {to_int(r[0]) for r in self.npc_text[1]}
-        for entry in entries:
-            self.assertIn(entry, text_ids, "recruiter %d has no greeting npc_text" % entry)
-            self.assertIn(entry + 100, text_ids, "recruiter %d has no HireAllowPvP greeting" % entry)
+        self.assertEqual(text_ids, spawnable | {entry + 100 for entry in spawnable},
+                         "greeting npc_text rows do not match the spawned recruiters")
 
     def test_every_text_row_has_its_broadcast_text(self):
         texts = {to_int(r[0]): to_int(r[2]) for r in self.npc_text[1]}
@@ -191,12 +201,22 @@ class RecruiterSql(unittest.TestCase):
             for lo, hi in world_deletes.get(table, []):
                 if lo >= SPAWN_GUID_FIRST:
                     continue    # the spawn guid range, not an entry range
-                self.assertLess(lo, CREDIT_FIRST, "%s delete starts inside the credit range" % table)
-                self.assertLessEqual(hi, RECRUITER_LAST, "%s delete ends past the recruiter range" % table)
+                self.assertLess(hi, CONTRACT_CREDIT_FIRST,
+                                "%s delete reaches the contract credits" % table)
+                self.assertLessEqual(hi, max(WORLD_BUFF_CREDITS),
+                                     "%s delete ends past this file's ids" % table)
+        for entry in WORLD_BUFF_CREDITS:
+            self.assertTrue(any(lo <= entry <= hi
+                                for lo, hi in world_deletes.get("creature_template", [])),
+                            "world-buff credit %d is inserted but not deleted" % entry)
 
     def test_script_name_is_the_one_the_code_registers(self):
-        names = {r[39].strip("'") for r in self.templates[1]}
+        by_entry = {to_int(r[0]): r for r in self.templates[1]}
+        names = {by_entry[e][39].strip("'") for e in by_entry if e not in WORLD_BUFF_CREDITS}
         self.assertEqual(names, {"tortoisebots_hire_recruiter"})
+        for entry in WORLD_BUFF_CREDITS:
+            self.assertEqual(by_entry[entry][39].strip("'"), "",
+                             "credit creature %d must not carry the recruiter AI" % entry)
         code = RECRUITER_CPP.read_text(encoding="utf-8")
         self.assertIn('"tortoisebots_hire_recruiter"', code,
                       "the SQL ScriptName has no matching GenericCreatureScript name in TbHireRecruiter.cpp")
@@ -204,8 +224,8 @@ class RecruiterSql(unittest.TestCase):
     def test_capital_recruiters_are_quest_givers(self):
         by_entry = {to_int(r[0]): r for r in self.templates[1]}
         for entry, row in by_entry.items():
-            want = 3 if entry in CAPITALS else 1
-            self.assertEqual(to_int(row[11]), want, "recruiter %d npcflag" % entry)
+            want = 3 if entry in CAPITALS else (0 if entry in WORLD_BUFF_CREDITS else 1)
+            self.assertEqual(to_int(row[11]), want, "npcflag of %d" % entry)
         for entry in CAPITALS:
             self.assertIn(entry, by_entry, "capital recruiter %d is missing" % entry)
 

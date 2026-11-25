@@ -128,6 +128,7 @@ std::string FeeLabel(Player* player, uint32 copper)
 }
 
 void ShowClassMenu(Player* player, Creature* recruiter);
+void ShowRecruiterRoot(Player* player, Creature* recruiter);
 
 void ShowRaceMenu(Player* player, Creature* recruiter, uint8 classId)
 {
@@ -479,6 +480,29 @@ bool HandleSelect(Player* player, Creature* recruiter, uint32 sender, uint32 act
     return true;
 }
 
+// The front page: the wizard at every inn, plus the world-buff and contracts pages on top where they apply.
+// OnGossipHello builds it, and the other pages' back links call OnGossipHello again.
+void ShowRecruiterRoot(Player* player, Creature* recruiter)
+{
+    if (!player || !recruiter)
+        return;
+    ClearGossipMenuFor(player);
+    bool const buffs = WorldBuffsVisible(player, recruiter);
+    bool const contracts = ContractsVisible(player, recruiter);
+    if (!buffs && !contracts)
+    {
+        ShowClassMenu(player, recruiter);
+        return;
+    }
+    AddGossipItemFor(player, GossipOptionNpc::None, "Hire bots", wizard::kSenderRoot, wizard::kRootHire);
+    if (buffs)
+        AddGossipItemFor(player, GossipOptionNpc::Vendor, "World buffs", wizard::kSenderRoot, wizard::kRootWorldBuffs);
+    if (contracts)
+        AddGossipItemFor(player, GossipOptionNpc::Battlemaster, "Mercenary contracts",
+            wizard::kSenderRoot, wizard::kRootContracts);
+    Send(player, recruiter);
+}
+
 class RecruiterAI : public CreatureAI
 {
 public:
@@ -525,27 +549,6 @@ void RegisterRecruiterScripts()
     // script after the C++ class instead.
     new GenericCreatureScript<RecruiterAI>("tortoisebots_hire_recruiter");
 }
-
-void ShowRecruiterRoot(Player* player, Creature* recruiter)
-{
-    if (!player || !recruiter)
-        return;
-    ClearGossipMenuFor(player);
-    bool const buffs = WorldBuffsVisible(player, recruiter);
-    bool const contracts = ContractsVisible(player, recruiter);
-    if (!buffs && !contracts)
-    {
-        ShowClassMenu(player, recruiter);
-        return;
-    }
-    AddGossipItemFor(player, GossipOptionNpc::None, "Hire bots", wizard::kSenderRoot, wizard::kRootHire);
-    if (buffs)
-        AddGossipItemFor(player, GossipOptionNpc::Vendor, "World buffs", wizard::kSenderRoot, wizard::kRootWorldBuffs);
-    if (contracts)
-        AddGossipItemFor(player, GossipOptionNpc::Battlemaster, "Mercenary contracts",
-            wizard::kSenderRoot, wizard::kRootContracts);
-    Send(player, recruiter);
-}
 } // namespace TortoiseBots::hire
 
 #else
@@ -553,7 +556,6 @@ void ShowRecruiterRoot(Player* player, Creature* recruiter)
 namespace TortoiseBots::hire
 {
 void RegisterRecruiterScripts() {}
-void ShowRecruiterRoot(Player*, Creature*) {}
 }
 
 #endif
