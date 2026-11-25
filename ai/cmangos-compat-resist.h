@@ -6,7 +6,7 @@
 // auto-equip path is untouched.
 #pragma once
 
-#include "Define.h"
+#include "Common.h"   // the Turtle core's shared types (uint32); Define.h is a ForeverCore header
 
 class Player;
 
