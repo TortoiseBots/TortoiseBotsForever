@@ -54,3 +54,22 @@ inline uint32 ResistGearReleaseSecondsCompat()
 {
     return 0;
 }
+
+inline bool ResistGearListedBossAliveCompat(Player*)
+{
+    return false;
+}
+
+inline bool ResistGearListedBossWithinCompat(Player*, uint32)
+{
+    return false;
+}
+
+inline bool ResistGearWipedCompat(Player*)
+{
+    return false;
+}
+
+inline void ResistGearClearWipedCompat(Player*)
+{
+}

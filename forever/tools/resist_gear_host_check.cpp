@@ -14,6 +14,7 @@
 
 #include "Bag.h"
 #include "Config.h"
+#include "Creature.h"
 #include "DatabaseEnv.h"
 #include "Group.h"
 #include "Item.h"
@@ -25,6 +26,8 @@
 
 #include "TbBotMgr.h"
 #include "compat/TbItemPrototype.h"
+#include "compat/TbSpellEntry.h"
+#include "host/data/TbResistData.gen.h"
 
 #include <cstdio>
 #include <memory>
@@ -48,6 +51,7 @@ Map g_raid(true);
 Group g_group;
 
 std::vector<std::unique_ptr<Player>> g_players;
+std::vector<std::unique_ptr<Creature>> g_creatures;
 std::vector<std::unique_ptr<Item>> g_items;
 std::vector<std::unique_ptr<ItemTemplate>> g_templates;
 
@@ -68,9 +72,11 @@ void Reset()
     TortoiseBots::BotMgr::Bots().clear();
     R::ResetForTest();
     g_players.clear();
+    g_creatures.clear();
     g_items.clear();
     g_templates.clear();
     g_group = Group();
+    g_raid.ClearCreatures();
 
     auto neck = std::make_unique<ItemTemplate>();
     neck->equipSlot = 1;   // neck
@@ -98,6 +104,27 @@ Item* ResistNeck(Player* bot, uint8 slot)
     Item* item = NewItem(kFireNeckEntry, NeckTemplate());
     bot->Place(item, INVENTORY_SLOT_BAG_0, slot);
     return item;
+}
+
+// A creature in the world of the raid map: `listed` picks an entry from the boss table, else an ordinary one.
+Creature* NewCreature(bool listed, float x, float y, float z = 0.0f)
+{
+    uint32 const entry = listed ? tbdata::resist::kBossResist[0].entry : 5099;
+    g_creatures.push_back(std::make_unique<Creature>(uint64(7000 + g_creatures.size()), entry, x, y, z));
+    g_raid.AddCreature(uint64(8000 + g_creatures.size()), g_creatures.back().get());
+    return g_creatures.back().get();
+}
+
+// The generated table checked against a spell mirror that agrees with every row: the index the boss facts need.
+void SeedSpellMirror()
+{
+    tbcompat::SpellProtoTable().clear();
+    for (size_t i = 0; i < tbdata::resist::kResistRowCount; ++i)
+    {
+        tbdata::resist::BossResistRow const& row = tbdata::resist::kBossResist[i];
+        tbcompat::SpellProtoTable()[row.evidenceSpell].School = uint32(row.school);
+    }
+    R::BuildIndex();
 }
 
 Item* Junk(Player* bot, uint8 slot)
@@ -561,6 +588,72 @@ void LeavingTheRaidMapPutsTheSetBack()
     CHECK(CharacterDatabase.rows.empty());
 }
 
+// The release's boss facts: a listed boss alive anywhere on the raid map, and whether one is alive inside a range. A
+// corpse is no reason to keep a set; an entry the table does not list is not a boss; the answer is cached for a second,
+// which is what keeps the brain's per-tick question off the map walk.
+void TheBossFactsComeFromTheMap()
+{
+    Reset();
+    Enable(1);
+    SeedSpellMirror();
+    Player* bot = MakeBot(1401, "Facts");
+    JoinGroup(bot);
+    bot->SetPosition(0.0f, 0.0f, 0.0f);
+
+    CHECK(!R::ListedBossAlive(bot));            // an empty map has no listed boss
+    CHECK(!R::ListedBossWithin(bot, 80));
+
+    Creature* onyxia = NewCreature(true, 50.0f, 0.0f);
+    NewCreature(false, 5.0f, 0.0f);             // an ordinary creature is not a boss
+    Tick(1);                                    // the walk is cached for a second
+    CHECK(R::ListedBossAlive(bot));
+    CHECK(R::ListedBossWithin(bot, 80));
+    CHECK(R::ListedBossWithin(bot, 50));
+    CHECK(!R::ListedBossWithin(bot, 40));
+
+    // The kill: the corpse stays in the world, but no listed boss is alive any more.
+    onyxia->SetAlive(false);
+    Tick(1);
+    CHECK(!R::ListedBossAlive(bot));
+    CHECK(!R::ListedBossWithin(bot, 80));
+}
+
+// A death with the set on is remembered and keeps the hold: the tick never asks for the pieces while the bot is dead or
+// after it stands up, and only the brain's "back at the fight" clears the flag (so the graveyard run is not a release).
+void ADeathWithTheSetOnIsRemembered()
+{
+    Reset();
+    Enable(1);
+    Player* bot = MakeBot(1501, "Wipe");
+    JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    Item* resist = ResistNeck(bot, 23);
+    CHECK(R::Apply(bot, 2));
+    CHECK(!R::Wiped(bot));
+
+    bot->SetAlive(false);
+    Tick(30);
+    CHECK(R::Wiped(bot));
+    CHECK(R::Holding(bot));                     // a wipe is not a release
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == resist);
+    CHECK(CharacterDatabase.rows.size() == 1);
+
+    // Raised at the graveyard and running back: still held, still remembered.
+    bot->SetAlive(true);
+    Tick(30);
+    CHECK(R::Wiped(bot));
+    CHECK(R::Holding(bot));
+
+    // Back at the fight: the brain clears it, and a later walk-away is a normal distance release.
+    R::ClearWiped(bot);
+    CHECK(!R::Wiped(bot));
+    CHECK(R::Holding(bot));
+    CHECK(R::Restore(bot, "release"));
+    CHECK(!R::Holding(bot));
+    CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);
+}
+
 // Ticket 314: a server whose hold table is still the five-column shape (the state migration has not run) ignores its
 // stored holds; with the feature off that must not happen silently, and the line is written once, whatever the reloads.
 void AnOldTableShapeIsLoggedOnce()
@@ -607,6 +700,8 @@ int main()
     LeavingTheGroupPutsTheSetBack();
     ABotOnlyGroupPutsTheSetBack();
     LeavingTheRaidMapPutsTheSetBack();
+    TheBossFactsComeFromTheMap();
+    ADeathWithTheSetOnIsRemembered();
     AnOldTableShapeIsLoggedOnce();
 
     std::printf("resist_gear_host_check: %d checks, %d failed\n", g_checks, g_fail);

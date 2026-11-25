@@ -15,6 +15,7 @@
 
 #include "Bag.h"
 #include "Config.h"
+#include "Creature.h"
 #include "Group.h"
 #include "Item.h"
 #include "Log.h"
@@ -39,6 +40,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <set>
 #include <string>
@@ -86,6 +88,7 @@ struct Hold
     uint64 nextRetryMs = 0;   // the world clock when the tick may try again
     bool backoffLogged = false;
     ai::HoldState state = ai::HoldState::Held;   // HELD: the set is on; RELEASING: a restore was asked for
+    bool wiped = false;       // the bot died with the set on: the hold stays while a listed boss is still alive
 };
 
 std::map<ObjectGuid, Hold> holds;
@@ -603,6 +606,111 @@ bool Eligible(Player* bot)
     return bot && bot->GetMap() && bot->GetMap()->IsRaid() && BotMgr::Instance().IsBot(bot->GetGUID()) && GroupHasRealPlayer(bot);
 }
 
+// ---- the boss facts the release asks (round 2, the state machine's boss half) ----
+//
+// The alive listed bosses of a map, refreshed at most once a second: the brain asks per bot and per tick, and the walk
+// over the map's creatures is the expensive half. The entries are few (the raid maps a bot's hold lives on), so a small
+// fixed table, the stalest entry reused for a new map, keeps two raids from walking each other's map on every tick.
+// Corpses stay in the store until they decay, so `IsAlive` is what makes a dead boss stop being a reason. A creature
+// removed from the world between the walk and a caller's lookup simply answers nothing to that lookup (the guids are
+// re-read, never cached as pointers).
+namespace
+{
+constexpr size_t kListedBossCaches = 4;
+
+struct ListedBossCache
+{
+    Map const* map = nullptr;
+    bool fresh = false;
+    uint64 atMs = 0;
+    std::vector<ObjectGuid> alive;
+};
+std::array<ListedBossCache, kListedBossCaches> listedBossCaches;
+
+ListedBossCache& CacheFor(Map* map)
+{
+    ListedBossCache* slot = nullptr;
+    for (ListedBossCache& cache : listedBossCaches)
+    {
+        if (cache.map == map)
+            return cache;
+        if (!cache.map)
+        {
+            slot = &cache;
+            break;
+        }
+        if (!slot || cache.atMs < slot->atMs)
+            slot = &cache;
+    }
+    slot->map = map;
+    slot->fresh = false;   // a new map is walked on its first question
+    slot->atMs = 0;
+    slot->alive.clear();
+    return *slot;
+}
+
+void RefreshListedBosses(ListedBossCache& cache)
+{
+    if (cache.fresh && clockMs >= cache.atMs && clockMs - cache.atMs < 1000)
+        return;
+    cache.fresh = true;
+    cache.atMs = clockMs;
+    cache.alive.clear();
+    if (!cache.map)
+        return;
+    for (auto const& entry : cache.map->GetCreatureBySpawnIdStore())
+    {
+        Creature* creature = entry.second;
+        if (!creature || !creature->IsAlive())
+            continue;
+        if (!SchoolFor(creature->GetEntry()))
+            continue;
+        cache.alive.push_back(creature->GetGUID());
+    }
+}
+} // namespace
+
+bool ListedBossAlive(Player* bot)
+{
+    if (!bot || !bot->GetMap())
+        return false;
+    ListedBossCache& cache = CacheFor(bot->GetMap());
+    RefreshListedBosses(cache);
+    return !cache.alive.empty();
+}
+
+bool ListedBossWithin(Player* bot, uint32 range)
+{
+    if (!bot || !bot->GetMap() || !range)
+        return false;
+    ListedBossCache& cache = CacheFor(bot->GetMap());
+    RefreshListedBosses(cache);
+    for (ObjectGuid const& guid : cache.alive)
+    {
+        Creature* creature = bot->GetMap()->GetCreature(guid);
+        if (creature && creature->IsAlive() && bot->GetDistance(creature) <= float(range))
+            return true;
+    }
+    return false;
+}
+
+bool Wiped(Player* bot)
+{
+    if (!bot)
+        return false;
+    auto const it = holds.find(bot->GetGUID());
+    return it != holds.end() && it->second.wiped;
+}
+
+void ClearWiped(Player* bot)
+{
+    if (!bot)
+        return;
+    auto it = holds.find(bot->GetGUID());
+    if (it != holds.end())
+        it->second.wiped = false;
+}
+
 bool Apply(Player* bot, int school)
 {
     if (!config.enabled || !bot || school < 1 || school > 6)
@@ -941,12 +1049,21 @@ void Update(uint32 diff)
     // removed from the group, left with a group that has no real player, off the raid map -- has nothing to wear it for,
     // and a held set also blocks its gear upgrades, so the tick asks for the set back. The hold becomes RELEASING and the
     // same sweep's retry below puts the pieces back (a dead or fighting bot waits for a pass that can move them).
+    //
+    // A bot that dies with the set on keeps it: the raid usually goes back to the same boss, so the release's distance
+    // clock is not the thing to trust until the brain says the bot is back at the fight (Wiped / ClearWiped).
     for (auto& entry : holds)
     {
-        if (entry.second.state != ai::HoldState::Held)
-            continue;
         Player* bot = ConnectedPlayer(entry.first);
-        if (!bot || Eligible(bot))
+        if (!bot)
+            continue;
+        if (!bot->IsAlive())
+        {
+            if (entry.second.state == ai::HoldState::Held)
+                entry.second.wiped = true;
+            continue;
+        }
+        if (entry.second.state != ai::HoldState::Held || Eligible(bot))
             continue;
         MarkReleasing(entry.first.GetCounter(), entry.second);
         LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots resist gear: {} is no longer in a raid group on a raid map; putting the {} set back", bot->GetName(), SchoolWord(entry.second.school));
@@ -1023,6 +1140,7 @@ void ResetForTest()
     clockMs = 0;
     lastSweepMs = 0;
     lastStoredScanMs = 0;
+    listedBossCaches.fill(ListedBossCache{});
     config = Config{};
 }
 #endif

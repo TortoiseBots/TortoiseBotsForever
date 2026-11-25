@@ -5,7 +5,8 @@
 // Build: g++ -std=c++20 -I. forever/tools/test_resist_gear_policy.cpp -o /tmp/t && /tmp/t
 // (`policy-tests.sh` on the build VM compiles every forever/tools/test_*.cpp the same way.)
 // Every case fails against a plausible wrong rule: the slot list, the 5-point gain, the pin, the ring pairing, an
-// erased hold on a dead bot, a retry that stops after its fast budget, an arm in combat, a release with the boss still up.
+// erased hold on a dead bot, a retry that stops after its fast budget, an arm in combat, a release with the boss still up,
+// a 0-second delay that releases under the boss, and a release that keys off the arming range's edge and flaps.
 #include "ai/playerbot/policy/raid/ResistGearPolicy.h"
 #include "ai/playerbot/policy/raid/ResistHoldPolicy.h"
 #include "ai/playerbot/policy/raid/ResistArmPolicy.h"
@@ -279,20 +280,204 @@ void ArmNeedsAListedBossInRangeAndNoHold()
     assert(!ai::MayArm(true, true, false, false, true, false));   // no listed boss inside the range
 }
 
-// Round 2, the brain's release rule: out of combat and alive, the set comes off when the bot stands on another map, or
-// when no listed boss has been alive in range for the release delay. A boss still in range keeps it (a wipe keeps it),
-// and a 0-second delay releases as soon as the boss is gone.
-void ReleaseWaitsForTheDelayAndTheBoss()
+// Round 2, the release rule: a dead or fighting bot never asks; the reasons that need no delay release at once; a boss
+// inside the release range keeps the set; otherwise the delay decides, and 0 means as soon as the reason is really gone.
+void ReleaseNeedsARealReason()
 {
-    assert(!ai::ReleaseDue(false, true, false, false, 100, 15));   // nothing held
-    assert(!ai::ReleaseDue(true, false, false, false, 100, 15));   // dead: the hold waits for a living pass
-    assert(!ai::ReleaseDue(true, true, true, false, 100, 15));     // in combat: never
-    assert(!ai::ReleaseDue(true, true, false, false, 0, 15));      // a listed boss is in range right now
-    assert(!ai::ReleaseDue(true, true, false, false, 14, 15));     // inside the delay
-    assert(ai::ReleaseDue(true, true, false, false, 15, 15));      // the delay is over
-    assert(ai::ReleaseDue(true, true, false, false, 300, 15));
-    assert(ai::ReleaseDue(true, true, false, true, 0, 15));        // left the map: no delay to serve
-    assert(ai::ReleaseDue(true, true, false, false, 0, 0));        // a 0-second delay: the boss is gone, off it goes
+    ai::ReleaseFacts facts;
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.holding = true;
+    facts.releaseSeconds = 15;
+
+    assert(!ai::ReleaseDue(facts));                 // nothing is out of range yet
+    facts.outOfRangeSeconds = 14;
+    assert(!ai::ReleaseDue(facts));                 // inside the delay
+    facts.outOfRangeSeconds = 15;
+    assert(ai::ReleaseDue(facts));                  // the boss has been gone for the whole delay
+
+    // A boss inside the wider release range keeps the set, however long the bot has stood there: the arming range's edge
+    // is not a release.
+    facts.bossWithinReleaseRange = true;
+    facts.listedBossAlive = true;
+    facts.outOfRangeSeconds = 300;
+    assert(!ai::ReleaseDue(facts));
+
+    // Reasons that need no delay.
+    facts.bossWithinReleaseRange = false;
+    facts.outOfRangeSeconds = 0;
+    facts.mapChanged = true;
+    assert(ai::ReleaseDue(facts));                  // left the map the set went on for
+    facts.mapChanged = false;
+    facts.eligible = false;
+    assert(ai::ReleaseDue(facts));                  // left the group, or no real player left in it
+    facts.eligible = true;
+    facts.enabled = false;
+    assert(ai::ReleaseDue(facts));                  // the feature was switched off
+
+    // A dead or fighting bot cannot move pieces: the host keeps the hold and retries once it can.
+    facts.enabled = true;
+    facts.alive = false;
+    assert(!ai::ReleaseDue(facts));
+    facts.alive = true;
+    facts.inCombat = true;
+    assert(!ai::ReleaseDue(facts));
+    facts.inCombat = false;
+    facts.holding = false;
+    assert(!ai::ReleaseDue(facts));                 // nothing is held
+}
+
+// The review's zero-delay case: with ReleaseSeconds = 0 the set stays while the boss is inside the release range. The
+// old rule compared "0 seconds since the boss was seen" with a 0 delay, so it took the set off under the boss's nose.
+void AZeroDelayNeverReleasesOnTopOfTheBoss()
+{
+    ai::ReleaseFacts facts;
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.holding = true;
+    facts.listedBossAlive = true;
+    facts.bossWithinReleaseRange = true;
+    facts.releaseSeconds = 0;
+    assert(!ai::ReleaseDue(facts));
+    facts.outOfRangeSeconds = 300;                  // even a clock that says "long ago"
+    assert(!ai::ReleaseDue(facts));
+
+    // The boss is dead or gone: now the 0 delay means "as soon as the reason is gone".
+    facts.listedBossAlive = false;
+    facts.bossWithinReleaseRange = false;
+    facts.outOfRangeSeconds = 0;
+    assert(ai::ReleaseDue(facts));
+
+    // Alive but beyond the wider range: the same, at once.
+    facts.listedBossAlive = true;
+    assert(ai::ReleaseDue(facts));
+}
+
+// The state machine with hysteresis: the bot paces around the arming range's edge (60 yd) without leaving the wider
+// release range (80 yd). One arm, no release, however many times it crosses the edge; a release that keyed off the
+// arming range alone flapped once per passage. Then the clock is shown to be real: staying beyond the release range
+// longer than the delay does release the set.
+void WalkingAcrossTheArmingEdgeDoesNotFlap()
+{
+    ai::ReleaseState state;
+    ai::ReleaseFacts facts;
+    facts.mapId = 249;                              // Onyxia's Lair
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.releaseSeconds = 15;
+    facts.listedBossAlive = true;
+
+    float const armRange = 60.0f;
+    float const releaseRange = float(ai::ReleaseRangeYd(60));
+    int arms = 0;
+    int releases = 0;
+    for (int tick = 0; tick < 240; ++tick)          // four minutes of pacing
+    {
+        facts.now = 1000 + std::uint32_t(tick);
+        // 30 s inside the arming range, 30 s outside it but inside the release range, and so on.
+        float const distance = (tick % 60 < 30) ? 55.0f : 78.0f;
+        facts.bossWithinReleaseRange = distance <= releaseRange;
+        if (!facts.holding)
+        {
+            if (ai::MayArm(facts.enabled, facts.alive, facts.inCombat, facts.holding, facts.eligible, distance <= armRange))
+            {
+                ++arms;                             // the host puts the set on
+                facts.holding = true;
+            }
+            continue;
+        }
+        if (state.Due(facts))
+        {
+            ++releases;
+            facts.holding = false;
+        }
+    }
+    assert(arms == 1);                              // one arm for the whole pacing, not one per passage
+    assert(releases == 0);
+
+    // The clock is real: 15 s beyond the release range is the reason, so the set comes off.
+    for (int tick = 0; tick < 20; ++tick)
+    {
+        facts.now = 1240 + std::uint32_t(tick);
+        facts.bossWithinReleaseRange = false;
+        facts.holding = true;
+        if (state.Due(facts))
+        {
+            ++releases;
+            facts.holding = false;
+            break;
+        }
+    }
+    assert(releases == 1);
+}
+
+// A wipe with the boss alive keeps the set through the death, the ghost and the run back from the graveyard: the state's
+// clock runs far past the delay, but neither the ghost nor the distance releases anything. Only the boss being gone (or
+// the bot leaving the map or the group) does.
+void AWipeKeepsTheSetUntilTheBossIsGone()
+{
+    // The same walk-away without a death is a normal distance release: the wipe flag is what a death adds.
+    {
+        ai::ReleaseState walked;
+        ai::ReleaseFacts away;
+        away.mapId = 409;
+        away.enabled = true;
+        away.eligible = true;
+        away.alive = true;
+        away.holding = true;
+        away.listedBossAlive = true;
+        away.bossWithinReleaseRange = true;
+        away.releaseSeconds = 15;
+        away.now = 500;
+        assert(!walked.Due(away));
+        away.bossWithinReleaseRange = false;
+        away.now += 15;
+        assert(walked.Due(away));                   // alive and walking away: the delay is enough
+    }
+
+    ai::ReleaseState state;
+    ai::ReleaseFacts facts;
+    facts.mapId = 409;                              // Molten Core
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.holding = true;
+    facts.listedBossAlive = true;
+    facts.bossWithinReleaseRange = true;
+    facts.releaseSeconds = 15;
+    facts.now = 100;
+
+    assert(!state.Due(facts));                      // the pull is on, the boss is right there
+    facts.alive = false;
+    facts.wiped = true;                             // the tick saw the death
+    for (std::uint32_t step = 0; step < 10; ++step)
+    {
+        facts.now += 10;
+        assert(!state.Due(facts));                  // a dead bot cannot move pieces
+    }
+    // Ghost at the graveyard, then raised and running back: the body and the boss are far behind.
+    facts.alive = true;
+    facts.bossWithinReleaseRange = false;
+    for (std::uint32_t step = 0; step < 30; ++step)
+    {
+        facts.now += 10;
+        assert(!state.Due(facts));                  // 300 s past the delay and still held: the boss is alive
+    }
+    // Back at the fight: the brain clears the wipe, the fight goes on in the same set.
+    facts.bossWithinReleaseRange = true;
+    facts.now += 1;
+    assert(!state.Due(facts));
+    facts.wiped = false;
+    assert(!state.Due(facts));
+
+    // The boss dies: the reason is really gone, and the delay has run.
+    facts.listedBossAlive = false;
+    facts.bossWithinReleaseRange = false;
+    facts.now += 15;
+    assert(state.Due(facts));
 }
 } // namespace
 
@@ -313,7 +498,10 @@ int main()
     AStoredHoldIsRecoveredOnLogin();
     OnlyARequestedReleaseIsRetried();
     ArmNeedsAListedBossInRangeAndNoHold();
-    ReleaseWaitsForTheDelayAndTheBoss();
-    std::cout << "PASS: test_resist_gear_policy (16 cases)" << std::endl;
+    ReleaseNeedsARealReason();
+    AZeroDelayNeverReleasesOnTopOfTheBoss();
+    WalkingAcrossTheArmingEdgeDoesNotFlap();
+    AWipeKeepsTheSetUntilTheBossIsGone();
+    std::cout << "PASS: test_resist_gear_policy (19 cases)" << std::endl;
     return 0;
 }

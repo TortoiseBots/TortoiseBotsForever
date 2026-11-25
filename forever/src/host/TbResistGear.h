@@ -40,10 +40,12 @@ void RecoverLogin(Player* bot);
 
 // The world tick (OnBeforeMapsUpdate): recovers a stored hold once its bot is online, puts a held set back once its bot
 // no longer meets the conditions it was armed under (not a host bot in a group with a real player on a raid map any
-// more: removed from the group, left with a bot-only group, off the raid map), and retries a RELEASING hold (a restore
-// that was asked for and did not finish) while the bot lives out of combat: ai::kRetrySeconds between the first passes,
-// then ai::kBackoffRetrySeconds apart, for as long as the hold has pieces (a full bag delays the set, never abandons it).
-// A hold that is merely HELD and still wanted (the set is on for the pull, the boss still up) is never touched here.
+// more: removed from the group, left with a bot-only group, off the raid map), remembers that a bot died with its set
+// on (Wiped: the hold stays until the fight is over, not merely because the corpse lies far from the boss), and retries
+// a RELEASING hold (a restore that was asked for and did not finish) while the bot lives out of combat:
+// ai::kRetrySeconds between the first passes, then ai::kBackoffRetrySeconds apart, for as long as the hold has pieces (a
+// full bag delays the set, never abandons it). A hold that is merely HELD and still wanted (the set is on for the pull,
+// the boss still up) is never touched here.
 void Update(uint32 diff);
 
 // Builds entry -> school from the generated table and checks every row: the evidence spell's school (the spell mirror
@@ -63,6 +65,20 @@ char const* SchoolWord(int school);
 // be armed), `Apply` refuses without it, and the world tick asks it to know when a held set has lost its reason (the bot
 // left the group, or the group has no real player left, or the bot is no longer on a raid map: issue #314).
 bool Eligible(Player* bot);
+
+// The release's boss facts: a listed boss of the bot's raid map is alive somewhere on it, and whether one is alive
+// within `range` yd of the bot. Both answer from one walk of the map's creatures, cached for a second, so the brain asks
+// them per tick without walking the map per bot. A corpse is not alive, so a killed boss stops holding a set. The
+// release range is wider than the arming range (ai::kReleaseMarginYd): the brain never asks with the arming one.
+bool ListedBossAlive(Player* bot);
+bool ListedBossWithin(Player* bot, uint32 range);
+
+// The bot died with this set on (a wipe, or the run back from the graveyard). While a listed boss of the raid map is
+// alive the hold stays HELD however far the bot is, so neither the ghost nor the graveyard run takes the pieces off. The
+// world tick sets it; the brain clears it once the bot is back inside the release range (the fight is on again). Not
+// stored: a restart during a wipe restores the set on login and the brain takes the distance release from there.
+bool Wiped(Player* bot);
+void ClearWiped(Player* bot);
 
 // Puts the school's resistance pieces on (one per allowed slot, see ai::PlanSwaps) and records the hold as HELD: the
 // world tick has nothing to retry until a release asks. Refuses (false) when the feature is off, the bot is not a

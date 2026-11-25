@@ -60,3 +60,25 @@ inline uint32 ResistGearReleaseSecondsCompat()
 {
     return TortoiseBots::resistgear::ReleaseSeconds();
 }
+
+// A listed boss of the bot's raid map is alive somewhere on the map, and one is alive within `range` yd.
+inline bool ResistGearListedBossAliveCompat(Player* bot)
+{
+    return TortoiseBots::resistgear::ListedBossAlive(bot);
+}
+
+inline bool ResistGearListedBossWithinCompat(Player* bot, uint32 range)
+{
+    return TortoiseBots::resistgear::ListedBossWithin(bot, range);
+}
+
+// The bot died with the set on: the hold stays through the wipe and the run back while a listed boss is alive.
+inline bool ResistGearWipedCompat(Player* bot)
+{
+    return TortoiseBots::resistgear::Wiped(bot);
+}
+
+inline void ResistGearClearWipedCompat(Player* bot)
+{
+    TortoiseBots::resistgear::ClearWiped(bot);
+}

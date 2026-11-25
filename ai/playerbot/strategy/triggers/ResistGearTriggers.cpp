@@ -28,24 +28,30 @@ bool ResistGearReleaseTrigger::IsActive()
     // the hold): asking again every tick would queue a restore per tick and lose that spacing.
     if (!bot || !ResistGearHoldingCompat(bot) || ResistGearReleasingCompat(bot))
     {
-        tracking = false;
+        state.Reset();
         return false;
     }
 
-    time_t const now = time(0);
-    if (!tracking)
-    {
-        // The set just went on: the map it went on for and the clock start here, so a fresh set is never released
-        // before its release delay has really passed.
-        tracking = true;
-        armedMapId = bot->GetMapId();
-        lastListedBoss = now;
-    }
-    if (ListedBossSchoolInRange(ai, float(ResistGearRangeCompat())) != 0)
-        lastListedBoss = now;
+    ReleaseFacts facts;
+    facts.now = uint32(time(0));
+    facts.mapId = bot->GetMapId();
+    facts.enabled = ResistGearEnabledCompat();
+    facts.eligible = ResistGearEligibleCompat(bot);
+    facts.alive = sServerFacade.IsAlive(bot);
+    facts.inCombat = sServerFacade.IsInCombat(bot);
+    facts.holding = true;
+    facts.releaseSeconds = ResistGearReleaseSecondsCompat();
+    // The release range is wider than the arming one (one state machine with hysteresis, so the arming range's edge
+    // never takes the set off and puts it back on). The host answers both boss facts from one walk of the map's
+    // creatures, cached for a second: this is no per-bot scan.
+    facts.listedBossAlive = ResistGearListedBossAliveCompat(bot);
+    facts.bossWithinReleaseRange = facts.listedBossAlive
+        && ResistGearListedBossWithinCompat(bot, ai::ReleaseRangeYd(ResistGearRangeCompat()));
+    facts.wiped = ResistGearWipedCompat(bot);
 
-    uint32 const seconds = uint32(now > lastListedBoss ? now - lastListedBoss : 0);
-    bool const mapChanged = bot->GetMapId() != armedMapId;
-    return ai::ReleaseDue(true, sServerFacade.IsAlive(bot), sServerFacade.IsInCombat(bot), mapChanged,
-        seconds, ResistGearReleaseSecondsCompat());
+    bool const due = state.Due(facts);
+    // Back at the fight: the wipe is over, so a later walk-away may take the set off.
+    if (facts.bossWithinReleaseRange && facts.wiped)
+        ResistGearClearWipedCompat(bot);
+    return due;
 }
