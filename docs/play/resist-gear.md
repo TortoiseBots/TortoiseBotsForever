@@ -24,6 +24,8 @@ A bot of a raid group that has a real player in it (hired or commanded alike), s
 - A bot already wearing a set never plans a second one, and a fight is never interrupted for a swap.
 - A free bot, a bot with no real player in its group, and any bot outside a raid map never swap.
 
+Arming and releasing are one decision with room in the middle, not two tests that can disagree. The set goes on inside the arming distance and comes off only once its reason is really gone: no listed boss has been alive within **20 yd past the arming distance** (80 yd by default) for the release delay, or the bot leaves the raid map or the group. That wider release distance is why a bot standing near the arming edge keeps the set instead of taking it off and putting it back on every second.
+
 The rows that do this are a non-combat strategy (`resist gear`). They are given to a bot while the key is on when its kit is built (at login, and on a role or master change), so a server that turns the key on starts arming as its bots log in; turning it off takes effect at once and releases every held set.
 
 ## Which pieces go on
@@ -46,8 +48,9 @@ A replacement must come from the bot's own bags (never the bank) and carry more 
 The module remembers every piece it put on. While a set is held:
 
 - The automatic upgrade pass leaves the resist piece alone instead of "improving" it back into the bags.
-- A wipe does not take the set off: the boss is still up, so the raid goes back to the same fight in the same set.
-- The set comes off when its reason is gone: no listed boss has been alive within the arming distance for the release delay (`TortoiseBots.RaidResistGear.ReleaseSeconds`, 15 s by default), or the bot stands on another map. The bot also puts the set back when it leaves the raid group or its group has no real player left, or the bot is no longer on a raid map: the world checks every held set once a second and asks for a release.
+- A wipe does not take the set off: the boss is still up, so the raid goes back to the same fight in the same set. A bot that dies keeps the set through the ghost and the whole run back from the graveyard, however far it is, for as long as a listed boss of that raid is alive; coming back within the release distance makes it an ordinary hold again.
+- The set comes off when its reason is really gone: the boss is dead or gone (no listed boss of the raid is alive any more), or no listed boss has been alive within 20 yd past the arming distance for the release delay (`TortoiseBots.RaidResistGear.ReleaseSeconds`, 15 s by default). A delay of `0` means "as soon as the reason is gone", never "immediately": a boss that is still there keeps the set whatever the delay.
+- The bot also puts the set back when it leaves the raid group, its group has no real player left, the bot is no longer on a raid map, or the feature is switched off: the world checks every held set once a second and asks for a release.
 - A release that cannot finish keeps the pieces on and tries again: a dead bot, a bot in combat, a full bag, a piece the server refuses. The first passes are 5 seconds apart, then one a minute, for as long as the bot lives. Nothing is ever dropped while a piece is still named.
 - The bot's own piece must be in the bags to be swapped back. If it is in the bank, the pass reports it and keeps the hold; put the piece back in the bags and a later pass restores the set.
 - Logging out puts back what it can; the rest comes back at the next login.
@@ -65,8 +68,8 @@ All three live in `worldserver.conf.d/tortoisebots.conf` (`TortoiseBots.*`), are
 | Key | Default | Meaning |
 | :--- | :--- | :--- |
 | `TortoiseBots.RaidResistGear.Enable` | `0` | The swap itself. At `0` nothing swaps; turning it off while a set is held releases the set. |
-| `TortoiseBots.RaidResistGear.Range` | `60` | Arming distance in yards (5-200) for the automatic boss-range step. |
-| `TortoiseBots.RaidResistGear.ReleaseSeconds` | `15` | Release delay in seconds (0-600) after the last listed boss left the range. |
+| `TortoiseBots.RaidResistGear.Range` | `60` | Arming distance in yards (5-200) for the automatic boss-range step: a listed boss alive inside it puts the set on. The release distance is 20 yd wider, so a bot at the edge keeps the set. |
+| `TortoiseBots.RaidResistGear.ReleaseSeconds` | `15` | Release delay in seconds (0-600): how long the boss has to be dead or 20 yd past the arming distance before the bot's own pieces go back. `0` releases as soon as that reason is gone. |
 
 ## Reading it back
 
