@@ -506,6 +506,66 @@ int main()
         std::vector<w::PlayerRow> rows{ grinder };
         CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 310.0f, 100.0f, 0.0f, config.nearYd));
     }
+    // Pull at A, drink, walk 20 yd, pull at B: a camp spread over more than the anchor ring is still his camp, throughout.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        std::uint32_t work = 0;
+        for (int second = 0; second < 5; ++second, now += 1000)
+            work = clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(work >= w::ShareMobsWorkMinMs);
+        // The drink: out of combat, and he walks to the next mob while it lasts (20 yd in 4 s, then stands).
+        float x = 100.0f;
+        for (int second = 0; second < 6; ++second, now += 1000, x = std::min(120.0f, x + 5.0f))
+        {
+            work = clock.Sample(now, false, 0, 0, x, 100.0f, 0.0f, config.nearYd);
+            CHECK(work >= w::ShareMobsWorkMinMs);
+            w::PlayerRow walker = Player(3200, x, 100.0f);
+            walker.workMs = work;
+            CHECK(walker.workingCamp());
+            std::vector<w::PlayerRow> rows{ walker };
+            CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, x + 40.0f, 100.0f, 0.0f, config.farYd));
+        }
+        // The first blow at B, 20 yd from A: the same clock goes on with the time he already has.
+        work = clock.Sample(now, true, 0, 0, 120.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(work >= w::ShareMobsWorkMinMs + 6000);
+        // And his next pull, 20 yd further on, is still the same camp (each pull is measured from the one before).
+        now += 4000;
+        work = clock.Sample(now, true, 0, 0, 140.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(work >= w::ShareMobsWorkMinMs + 6000);
+    }
+    // A pull more than NearYd from where he worked is another camp: the clock starts over.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        for (int second = 0; second < 5; ++second, now += 1000)
+            clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        now += 2000;
+        CHECK(clock.Sample(now, false, 0, 0, 180.0f, 100.0f, 0.0f, config.nearYd) >= w::ShareMobsWorkMinMs);   // walking: still his
+        CHECK(clock.Sample(now + 1000, true, 0, 0, 180.0f, 100.0f, 0.0f, config.nearYd) < w::ShareMobsWorkMinMs);
+    }
+    // Kiting a mob 25 yd in a line inside the camp he is working (a fight he has been at for 5 s) keeps the work.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        std::uint32_t work = 0;
+        for (int second = 0; second < 5; ++second, now += 1000)
+            clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        float x = 100.0f;
+        for (int second = 0; second < 5; ++second, now += 1000, x += 5.0f)
+        {
+            work = clock.Sample(now, true, 0, 0, x, 100.0f, 0.0f, config.nearYd);
+            CHECK(work >= w::ShareMobsWorkMinMs);
+        }
+    }
+    // The same kite as a FRESH clock (no work at the camp yet) is a fight on the move and counts for nothing, as a road drag.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        float x = 100.0f;
+        for (int second = 0; second < 10; ++second, now += 1000, x += 8.0f)
+            CHECK(clock.Sample(now, true, 0, 0, x, 100.0f, 0.0f, config.nearYd) < w::ShareMobsWorkMinMs);
+    }
     // A fight that leaves the map or the instance restarts the clock.
     {
         w::WorkClock clock;
