@@ -172,7 +172,7 @@ def check_weapon_item_uses_the_main_hand_target(src):
     assert "ai::raidcons::BagUseTargetOf(category)" in body
     assert "ai::raidcons::BagRow(role, category, bot->GetLevel()" in body
     assert "MainHandFacts(equipped)" in body
-    assert "use.target = equipped;" in body
+    assert "if (weaponUse)\n        use.target = equipped;" in body
     assert "return use;" in body
 
     compat = code_only(src[COMPAT_F])
@@ -368,8 +368,11 @@ MUTATIONS = (
      "bot->IsNonMeleeSpellCasted(",
      "false && ("),
     ("weapon-no-target", "weapon-target", HOST,
-     "use.target = equipped;",
-     "use.target = nullptr;"),
+     "if (weaponUse)\n        use.target = equipped;",
+     "if (false)\n        use.target = equipped;"),
+    ("target-every-category", "weapon-target", HOST,
+     "if (weaponUse)\n        use.target = equipped;",
+     "use.target = equipped;"),
     ("weapon-null-target-path", "weapon-target", ACTION_CPP,
      "UseItem(event.GetOwner(), selectedItem, selectedTarget)",
      "UseItemIdAction::Execute(event)"),
