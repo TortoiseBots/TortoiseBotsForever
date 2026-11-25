@@ -525,6 +525,101 @@ static void TestExecutedWalkBackPassiveOwner()
     CHECK(!P::TakeOwnerPassive(hbook, P::PassiveOwner(heldRow)));
 }
 
+// #321 review: the order lives 15 s (OrderMaxAgeMs), the fall back's cap is 10 s, so a walk back can run AFTER the cap released the passive. The
+// row is over then and nobody owns the passive: the queued `come` must move the bot and add nothing (before, it claimed the record with its own
+// newer number and turned the bot passive for good). The same end comes through an owner's `co +passive`, `co -passive`: the record is no
+// longer the row's token either.
+struct FakeEngine
+{
+    bool passive = false;
+    std::string events;                       // 'r' = asked for the passive now, 'a' = added it
+    bool PassiveOn()
+    {
+        events.push_back('r');
+        return passive;
+    }
+    void AddPassive()
+    {
+        events.push_back('a');
+        passive = true;
+    }
+};
+
+static void TestLateWalkBackIsNotPassive()
+{
+    P::HoldRow row;
+    row.seq = 7u;
+    row.disengage = true;
+    P::StartRowClock(row, 1000u);
+    P::PassiveBook book;
+    book.owner = P::RanComePassiveOwner(book, false, 7u);
+    P::NoteRanPassive(book, "come", "", true, 7u);
+    P::AfterWalkBack(row, 30u, 9000u);            // the walk back queued and never run: the order waits
+    // The cap fires at 10 s while the order still waits: the passive is dropped once and the row settles.
+    CHECK(P::TakeOwnerPassive(book, P::PassiveOwner(row)));
+    CHECK(P::DisengageSettled(row, true));
+    CHECK(book.owner == 0u);
+    // The walk back now runs (it may live to 15 s): the bot moves, no passive comes back, and nobody owns one.
+    FakeEngine engine;
+    P::ApplyComePassive(engine, &book, 30u, P::PassiveOwner(row));
+    CHECK(!engine.passive);
+    CHECK(engine.events.empty());                 // not even a look at the strategies: the row is over
+    CHECK(book.owner == 0u);
+
+    // The owner's own `co +passive`, then `co -passive`, then the walk back runs: passive stays off.
+    P::HoldRow typed;
+    typed.seq = 41u;
+    typed.disengage = true;
+    P::StartRowClock(typed, 1000u);
+    P::PassiveBook tbook;
+    tbook.owner = P::RanComePassiveOwner(tbook, false, 41u);
+    P::NoteRanPassive(tbook, "come", "", true, 41u);
+    P::NoteRanPassive(tbook, "co", "+passive", false, 42u);
+    P::NoteRanPassive(tbook, "co", "-passive", false, 43u);
+    CHECK(tbook.owner == 0u);
+    FakeEngine typedEngine;
+    P::ApplyComePassive(typedEngine, &tbook, 44u, P::PassiveOwner(typed));
+    CHECK(!typedEngine.passive);
+    CHECK(typedEngine.events.empty());
+    CHECK(tbook.owner == 0u);
+
+    // The ordinary walk back, before any cap: the token still owns the record, so the come keeps the passive and the record unchanged.
+    P::HoldRow early;
+    early.seq = 51u;
+    early.disengage = true;
+    P::StartRowClock(early, 1000u);
+    P::PassiveBook ebook;
+    ebook.owner = P::RanComePassiveOwner(ebook, false, 51u);
+    P::NoteRanPassive(ebook, "come", "", true, 51u);
+    FakeEngine earlyEngine;
+    earlyEngine.passive = true;
+    P::ApplyComePassive(earlyEngine, &ebook, 60u, P::PassiveOwner(early));
+    CHECK(earlyEngine.passive);
+    CHECK(ebook.owner == 51u);                    // the walk back's newer number never takes the record over
+}
+
+// #321 review follow-up: the come reads the strategies BEFORE it adds `passive`. Read after the three `+passive` calls, every come would see
+// "already passive", claim nothing and leave a passive nobody releases; the read is inside the helper so this order is testable.
+static void TestComePassiveReadsBeforeAdding()
+{
+    FakeEngine engine;                            // not passive
+    P::PassiveBook book;
+    P::ApplyComePassive(engine, &book, 11u, 0u);
+    CHECK(engine.events == "ra");                 // asked first, added second
+    CHECK(engine.passive && book.owner == 11u);   // it added the passive: it owns it
+
+    FakeEngine held;                              // already passive (a `hold`, a `flee`, an owner's `+passive`)
+    held.passive = true;
+    P::PassiveBook hbook;
+    P::ApplyComePassive(held, &hbook, 12u, 0u);
+    CHECK(held.events == "ra");
+    CHECK(hbook.owner == 0u);                     // the owner keeps that passive; the come claims nothing
+
+    FakeEngine bare;                              // no order record: the passive is still added, just never managed
+    P::ApplyComePassive(bare, nullptr, 13u, 0u);
+    CHECK(bare.events == "ra" && bare.passive);
+}
+
 static void TestLedgeSlotIsRefused()
 {
     P::PlanResult const base = P::PlanPlace(P::Shape::Circle, P::Gap::Normal,
@@ -1039,6 +1134,8 @@ int main()
     TestWhisperFollowEndsTheHold();
     TestWalkBackPassiveOwner();
     TestExecutedWalkBackPassiveOwner();
+    TestLateWalkBackIsNotPassive();
+    TestComePassiveReadsBeforeAdding();
     TestLedgeSlotIsRefused();
     TestLiquidSlotIsNudged();
     TestNudgeGoesInward();
