@@ -5,8 +5,11 @@
 #include "compat/botpch_forever.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <tuple>
+#include <typeinfo>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -23,8 +26,9 @@
 #include "TbBotMgr.h"
 #include "compat/TbCompat_Unit.h"
 #include "host/TbHostGuildOrders.h"
-#include "PlayerbotAIStorage.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/TravelMgr.h"
+#include "PlayerbotAIStorage.h"
 
 namespace tbhost
 {
@@ -187,6 +191,146 @@ TortoiseBots::world::BotFacts Facts(Player* bot, ShareMobsConfig const& config)
     facts.mapInstanceable = map && map->Instanceable();
     return facts;
 }
+
+// The one gate: the switch on and this bot a pool bot still playing free (not owned, not mastered, no open guild order, not
+// in a party with a real player, on an open-world map).
+bool Applies(Player* bot, ShareMobsConfig const& config)
+{
+    return bot && TortoiseBots::world::ShareMobsApplies(Facts(bot, config));
+}
+
+// One bot's give-up book (host/TbHostShareMobs.h: GiveUpBook), by guid low, dropped at logout (ForgetBot).
+std::unordered_map<std::uint64_t, TortoiseBots::world::GiveUpBook>& Books()
+{
+    static std::unordered_map<std::uint64_t, TortoiseBots::world::GiveUpBook> books;
+    return books;
+}
+
+// Monotonic milliseconds for the book's expiry: never a wall-clock jump and no 49-day wrap (the reason it is not the tick's
+// own ms counter).
+std::uint64_t NowMs()
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// The objective row id (QuestObjective::ID: the key Player::IsQuestObjectiveComplete and the book use) of the destination's
+// storage slot. 0 when the quest or the slot is unknown - nothing is booked then, so a bad id can never block anything.
+std::uint32_t ObjectiveRowId(std::uint32_t questId, std::uint8_t index)
+{
+    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+    if (!quest)
+        return 0;
+    for (QuestObjective const& objective : quest->GetObjectives())
+        if (objective.StorageIndex == int8(index))
+            return objective.ID;
+    return 0;
+}
+
+// Does this character have that quest open and that objective still unfinished? A worker at a quest spot is someone the
+// objective still needs; a player (or bot) already done with it is not one, so he never takes a seat from a bot.
+bool NeedsObjective(Player* who, std::uint32_t questId, std::uint32_t objectiveId)
+{
+    for (std::uint16_t slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        if (who->GetQuestSlotQuestId(slot) == questId)
+            return !who->IsQuestObjectiveComplete(questId, objectiveId);
+    return false;
+}
+
+// A held Grind target (TRAVEL or WORK) whose point is inside the near ring of a real player: the bot leaves the spot. A
+// target further off is left alone - the pick rule keeps fresh picks out of the far ring, and an already working bot does not
+// walk away from a wide camp because the player crossed its edge.
+void ExpireHeldTarget(Player* bot, ai::TravelTarget* target, ShareMobsConfig const& config)
+{
+    if (!target || !target->IsActive())
+        return;
+    ai::TravelStatus const status = target->GetStatus();
+    if (status != ai::TravelStatus::TRAVEL_STATUS_TRAVEL && status != ai::TravelStatus::TRAVEL_STATUS_WORK)
+        return;
+    ai::TravelDestination* destination = target->GetDestination();
+    ai::WorldPosition* point = target->getPosition();
+    if (!destination || !point || destination->GetPurpose() != ai::TravelDestinationPurpose::Grind)
+        return;
+    if (!Tables().count(point->GetMapId()))
+        return;
+    if (TortoiseBots::world::SpotWorkedByPlayer(config, Tables().at(point->GetMapId()).rows, point->GetMapId(),
+            bot->GetInstanceId(), point->GetX(), point->GetY(), point->GetZ(), config.nearYd))
+        target->SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);
+}
+
+// A pool bot WORKING a quest objective site where more workers than QuestSpotCap still need that objective gives it up: the
+// target expires and the (quest, objective) is booked for GiveUpSeconds, so IsActive answers false and the bot picks another.
+// The order is the spec's - real players, then companions (a bot with a real master, or an owner's alt), then pool bots, each
+// by guid - so no shared counter decides who stays.
+void CheckQuestSpotCap(Player* bot, ai::TravelTarget* target, ShareMobsConfig const& config)
+{
+    if (!target || !target->IsActive() || target->GetStatus() != ai::TravelStatus::TRAVEL_STATUS_WORK)
+        return;
+    ai::TravelDestination* destination = target->GetDestination();
+    ai::WorldPosition* point = target->getPosition();
+    if (!destination || !point || typeid(*destination) != typeid(ai::QuestObjectiveTravelDestination))
+        return;
+    auto* objectiveDestination = static_cast<ai::QuestObjectiveTravelDestination*>(destination);
+    std::uint32_t const questId = objectiveDestination->GetQuestId();
+    std::uint32_t const objectiveId = ObjectiveRowId(questId, objectiveDestination->GetObjective());
+    if (!objectiveId)
+        return;
+
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    std::uint32_t const instanceId = bot->GetInstanceId();
+    std::vector<TortoiseBots::world::Worker> workers;
+    for (auto const& entry : ObjectAccessor::GetPlayers())
+    {
+        Player* who = entry.second;
+        if (!who || !who->IsInWorld() || who->GetMapId() != point->GetMapId() || who->GetInstanceId() != instanceId)
+            continue;
+        if (who->GetDistance(point->GetX(), point->GetY(), point->GetZ()) > config.farYd)
+            continue;
+        if (!NeedsObjective(who, questId, objectiveId))
+            continue;
+
+        TortoiseBots::world::WorkerRank rank = TortoiseBots::world::WorkerRank::PoolBot;
+        if (who->GetSession() && HasNetworkTransportCompat(who->GetSession()) && !manager.IsKnownBot(who->GetGUID()))
+            rank = TortoiseBots::world::WorkerRank::RealPlayer;
+        else if (manager.IsOwnedBot(who->GetGUID()))
+            rank = TortoiseBots::world::WorkerRank::Companion;
+        else if (PlayerbotAI* whoAi = PlayerbotAIStorage::Instance().GetAI(who))
+            if (whoAi->HasRealPlayerMaster())
+                rank = TortoiseBots::world::WorkerRank::Companion;
+        workers.push_back(TortoiseBots::world::Worker{ rank, who->GetGUID().GetCounter() });
+    }
+
+    if (!TortoiseBots::world::PastQuestSpotCap(workers, config.questSpotCap, bot->GetGUID().GetCounter()))
+        return;
+    target->SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);
+    Books()[bot->GetGUID().GetCounter()].GiveUp(questId, objectiveId, NowMs(), config.giveUpSeconds);
+}
+
+// Once a second, for every pool bot still playing free: leave the Grind spot a real player stands in, and give up the quest
+// objective site it came to past the cap.
+void TickHeldTargets(ShareMobsConfig const& config)
+{
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    for (ObjectGuid const& guid : manager.BotGuids())
+    {
+        if (!manager.IsPoolBot(guid) || !manager.IsFreeBot(guid))
+            continue;
+        Player* bot = manager.FindBot(guid);
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+            continue;
+        if (!Applies(bot, config))
+            continue;
+        PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot);
+        if (!pai || !pai->GetAiObjectContext())
+            continue;
+        ai::Value<ai::TravelTarget*>* value = pai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target");
+        if (!value)
+            continue;
+        ai::TravelTarget* target = value->Get();
+        ExpireHeldTarget(bot, target, config);
+        CheckQuestSpotCap(bot, target, config);
+    }
+}
 } // namespace
 
 void Tick(std::uint32_t diff)
@@ -207,6 +351,58 @@ void Tick(std::uint32_t diff)
         return;
     g_elapsedMs = 0;
     Rebuild();
+    TickHeldTargets(CurrentConfig());
+}
+
+void DropSpots(Player* bot, ShareMobsTravelPoints& points)
+{
+    ShareMobsConfig const config = CurrentConfig();
+    if (!config.enabled || !Applies(bot, config))
+        return;
+    auto const found = Tables().find(bot->GetMapId());
+    if (found == Tables().end())
+        return;
+
+    std::uint32_t const instanceId = bot->GetInstanceId();
+    for (auto it = points.begin(); it != points.end();)
+    {
+        std::vector<ShareMobsTravelPoint>& list = it->second;
+        list.erase(std::remove_if(list.begin(), list.end(), [&](ShareMobsTravelPoint const& point)
+        {
+            ai::TravelDestination* destination = std::get<0>(point);
+            ai::WorldPosition* position = std::get<1>(point);
+            if (!destination || !position || destination->GetPurpose() != ai::TravelDestinationPurpose::Grind)
+                return false;
+            return TortoiseBots::world::SpotWorkedByPlayer(config, found->second.rows, position->GetMapId(),
+                instanceId, position->GetX(), position->GetY(), position->GetZ(), config.farYd);
+        }), list.end());
+        // The range goes with its last point, as in TravelMgr::DropCrowdedGrindPoints: an empty range would make the pick's
+        // "skip to a longer range" roll abandon it.
+        it = list.empty() ? points.erase(it) : std::next(it);
+    }
+}
+
+bool GivenUp(Player* bot, std::uint32_t questId, std::uint8_t objectiveIndex)
+{
+    if (!bot)
+        return false;
+    ShareMobsConfig const config = CurrentConfig();
+    if (!config.enabled)
+        return false;
+    auto const found = Books().find(bot->GetGUID().GetCounter());
+    if (found == Books().end())
+        return false;
+    std::uint32_t const objectiveId = ObjectiveRowId(questId, objectiveIndex);
+    if (!objectiveId || !found->second.IsGivenUp(questId, objectiveId, NowMs()))
+        return false;
+    // The book outlives a master binding mid-session: a bot that became somebody's, joined a party with a real player or left
+    // the open world is no longer a pool bot of the share, so its given-up objective is active again at once.
+    return Applies(bot, config);
+}
+
+void ForgetBot(std::uint64_t guidLow)
+{
+    Books().erase(guidLow);
 }
 
 MobVerdict Judge(Player* bot, Unit* unit)

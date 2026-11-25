@@ -51,6 +51,18 @@ inline bool PoolShareMobsSkipCompat(Player* /*bot*/, Unit* /*unit*/)
     return false;
 }
 
+// #24: no table and no book here, so a fresh Grind pick drops nothing and no objective is ever given up: the Turtle pick and
+// its quests stay exactly as they were.
+template <typename Points>
+inline void PoolShareMobsDropSpotsCompat(Player* /*bot*/, Points& /*points*/)
+{
+}
+
+inline bool PoolQuestObjectiveGivenUpCompat(Player* /*bot*/, uint32 /*questId*/, uint8 /*objectiveIndex*/)
+{
+    return false;
+}
+
 
 // ===============================================================================================================
 // GRAVEYARDS AND MAPS

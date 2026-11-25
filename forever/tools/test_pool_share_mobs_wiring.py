@@ -35,8 +35,10 @@ MGR = "forever/src/TbBotMgr.cpp"
 MGR_H = "forever/src/TbBotMgr.h"
 CONF = "forever/conf/tortoisebots.conf.dist"
 CMAKE = "CMakeLists.txt"
+TRAVEL = "ai/playerbot/TravelMgr.cpp"
+CHOOSE = "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp"
 
-FILES = (POLICY, HOST, HOST_H, COMPAT_F, COMPAT_T, GRIND, MGR, MGR_H, CONF, CMAKE)
+FILES = (POLICY, HOST, HOST_H, COMPAT_F, COMPAT_T, GRIND, MGR, MGR_H, CONF, CMAKE, TRAVEL, CHOOSE)
 
 # The five keys and the defaults the template documents and LoadConfig falls back to.
 KEYS = [
@@ -186,6 +188,97 @@ def check_generator_is_clean():
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
+# --- round 2: the Grind spot drop, the quest spot cap, the give-up book ---------------------------------------------------
+def check_spot_and_give_up_compat_pair(src):
+    forever = src[COMPAT_F]
+    turtle = src[COMPAT_T]
+
+    # Forever asks the host for both; the host owns the table, the bot gate and the book.
+    assert "inline void PoolShareMobsDropSpotsCompat(Player* bot, tbhost::sharemobs::ShareMobsTravelPoints& points)" in forever
+    drop = func(forever, "inline void PoolShareMobsDropSpotsCompat(")
+    assert "tbhost::sharemobs::DropSpots(bot, points);" in drop
+    assert "inline bool PoolQuestObjectiveGivenUpCompat(Player* bot, uint32 questId, uint8 objectiveIndex)" in forever
+    given = func(forever, "inline bool PoolQuestObjectiveGivenUpCompat(")
+    assert "return tbhost::sharemobs::GivenUp(bot, questId, objectiveIndex);" in given
+
+    # Turtle: no table and no book, so a pick drops nothing and no objective is ever given up.
+    turtle_drop = func(turtle, "inline void PoolShareMobsDropSpotsCompat(")
+    assert "tbhost::" not in turtle_drop and "DropSpots" not in turtle_drop.split("(", 1)[1], \
+        "the Turtle pick is untouched: nothing is dropped"
+    turtle_given = func(turtle, "inline bool PoolQuestObjectiveGivenUpCompat(")
+    assert "return false;" in turtle_given, "no objective is given up on Turtle"
+
+
+def check_drop_spots_after_crowded(src):
+    text = src[CHOOSE]
+    assert text.count("PoolShareMobsDropSpotsCompat(") == 1, "the drop happens on the one fresh-pick path"
+    crowded = text.index("sTravelMgr.DropCrowdedGrindPoints(scanList);")
+    call = text.index("PoolShareMobsDropSpotsCompat(bot, scanList);")
+    assert crowded < call, "the #24 drop comes after DropCrowdedGrindPoints"
+    assert call - crowded < 400, "on the same fresh pick, right after it"
+    assert '#include "playerbot/TbCompatW1.h"' in text
+
+
+def check_given_up_in_is_active(src):
+    text = src[TRAVEL]
+    body = func(text, "bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) const {")
+    assert "PoolQuestObjectiveGivenUpCompat(bot, GetQuestTemplate()->GetQuestId(), GetObjective())" in body, \
+        "the objective a pool bot gave up stays inactive"
+    given = body.index("PoolQuestObjectiveGivenUpCompat(")
+    assert body.index("if (!IsPossible(info))") < given, "asked only for a destination that is possible at all"
+    assert text.count("PoolQuestObjectiveGivenUpCompat(") == 1, "one place asks"
+    assert '#include "playerbot/TbCompatW1.h"' in text
+
+
+def check_tick_expires_and_caps(src):
+    host = src[HOST]
+    expiry = func(host, "void ExpireHeldTarget(")
+    assert "ai::TravelStatus::TRAVEL_STATUS_TRAVEL" in expiry and "ai::TravelStatus::TRAVEL_STATUS_WORK" in expiry, \
+        "a held TRAVEL or WORK Grind target is the one that expires"
+    assert "config.nearYd" in expiry, "the held target leaves a spot only when the player is in the near ring"
+    assert "SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);" in expiry
+
+    cap = func(host, "void CheckQuestSpotCap(")
+    assert "TortoiseBots::world::PastQuestSpotCap(workers, config.questSpotCap" in cap, "the cap's own config"
+    assert "GiveUp(questId, objectiveId, NowMs(), config.giveUpSeconds);" in cap, "the objective is booked for the key's time"
+    assert "SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);" in cap
+    assert "WorkerRank::RealPlayer" in cap and "WorkerRank::Companion" in cap and "WorkerRank::PoolBot" in cap
+
+    drop = func(host, "void DropSpots(Player* bot, ShareMobsTravelPoints& points)")
+    assert "config.farYd" in drop, "a fresh Grind pick drops the far ring, not the near one"
+    assert "IsGrindSpotCrowded" not in drop, "the crowding rule stays TravelMgr's"
+    assert "!Applies(bot, config)" in drop, "a companion's pick is its own"
+    assert "TortoiseBots::world::ShareMobsApplies(Facts(bot, config))" in host, "the gate is the policy's one gate"
+
+
+def check_cap_orders_workers(src):
+    body = func(src[POLICY], "inline bool PastQuestSpotCap(")
+    assert "SortWorkers(workers);" in body, "the order is the rule's own, never the input's"
+    spot = func(src[POLICY], "inline bool SpotWorkedByPlayer(")
+    assert "radiusYd" in spot, "the caller names the ring: the pick asks the far one, the held target the near one"
+
+
+def check_forget_bot(src):
+    host = src[HOST]
+    assert "void ForgetBot(std::uint64_t guidLow)" in src[HOST_H]
+    assert "Books().erase(guidLow);" in func(host, "void ForgetBot(")
+    mgr = src[MGR]
+    calls = mgr.count("tbhost::sharemobs::ForgetBot(")
+    assert calls == 2, "the book is dropped at logout like the other per-bot records"
+    first = mgr.index("tbhost::sharemobs::ForgetBot(")
+    second = mgr.index("tbhost::sharemobs::ForgetBot(", first + 1)
+    for at in (first, second):
+        before = mgr.rfind("tbhost::thievery::ForgetBot(", 0, at)
+        assert before != -1 and at - before < 200, "beside thievery::ForgetBot, the per-bot records' own place"
+
+
+def check_no_new_sql_file(src):
+    names = [p.name for p in (ROOT / "forever/sql").glob("*") if "share" in p.name.lower() or "pool_mob" in p.name.lower()]
+    assert not names, "the rule is memory only: no new forever/sql file"
+    host = strip_comments(src[HOST] + src[HOST_H])
+    assert "tortoise_bots_share" not in host
+
+
 class ShareMobsWiring(unittest.TestCase):
     def test_policy_is_core_free_and_complete(self):
         check_policy_is_core_free(sources())
@@ -213,6 +306,27 @@ class ShareMobsWiring(unittest.TestCase):
 
     def test_the_host_file_is_built_by_the_slice_only(self):
         check_cmake_globs_a_slice_only_host(sources())
+
+    def test_the_spot_drop_and_give_up_compat_pair(self):
+        check_spot_and_give_up_compat_pair(sources())
+
+    def test_a_fresh_grind_pick_drops_the_worked_spots(self):
+        check_drop_spots_after_crowded(sources())
+
+    def test_a_given_up_objective_is_inactive(self):
+        check_given_up_in_is_active(sources())
+
+    def test_the_tick_expires_and_caps(self):
+        check_tick_expires_and_caps(sources())
+
+    def test_the_cap_sorts_its_own_workers(self):
+        check_cap_orders_workers(sources())
+
+    def test_the_give_up_book_goes_with_the_bot_at_logout(self):
+        check_forget_bot(sources())
+
+    def test_no_new_sql_file(self):
+        check_no_new_sql_file(sources())
 
     def test_the_generator_is_still_clean(self):
         check_generator_is_clean()
@@ -292,6 +406,20 @@ class ShareMobsMutations(unittest.TestCase):
         }
         self.assertFails(check_conf, sources(overrides))
         self.assertFails(check_bot_mgr, sources(overrides))
+
+    def test_no_forget(self):
+        # A book that outlives its bot: the per-bot record is not dropped at logout.
+        overrides = {MGR: (ROOT / MGR).read_text().replace(
+            "        tbhost::thievery::ForgetBot(guid.GetCounter());\n        tbhost::sharemobs::ForgetBot(guid.GetCounter());\n",
+            "        tbhost::thievery::ForgetBot(guid.GetCounter());\n")}
+        self.assertFails(check_forget_bot, sources(overrides))
+
+    def test_cap_unsorted(self):
+        # The cap trusts the input order: the same site answers differently in another process.
+        overrides = {POLICY: (ROOT / POLICY).read_text().replace(
+            "    SortWorkers(workers);\n    for (std::size_t index = 0; index < workers.size(); ++index)",
+            "    for (std::size_t index = 0; index < workers.size(); ++index)")}
+        self.assertFails(check_cap_orders_workers, sources(overrides))
 
 
 if __name__ == "__main__":

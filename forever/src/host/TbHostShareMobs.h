@@ -12,23 +12,49 @@
 #include "ai/playerbot/policy/world/PoolShareMobsPolicy.h"
 
 #include <cstdint>
+#include <map>
+#include <tuple>
+#include <vector>
 
 class Player;
 class Unit;
+
+namespace ai
+{
+class TravelDestination;
+class WorldPosition;
+}
 
 namespace tbhost
 {
 namespace sharemobs
 {
 
+// TravelMgr's PartitionedTravelList (strategy/values/TravelValues.h): range -> (destination, point, distance). Named here from
+// forward declarations so the compat that the engine includes needs no engine header; the tuple holds pointers only.
+using ShareMobsTravelPoint = std::tuple<ai::TravelDestination*, ai::WorldPosition*, float>;
+using ShareMobsTravelPoints = std::map<std::uint32_t, std::vector<ShareMobsTravelPoint>>;
+
 // One pass of BotMgr::Update: rebuilds the real-player table when 1000 ms have gone by since the last rebuild (and clears it
-// at once while the switch is off, so the default costs one branch a tick). The first rebuild happens one second after the
-// switch is on, which is why the live test turns it on two minutes before the player arrives.
+// at once while the switch is off, so the default costs one branch a tick), then expires the Grind targets and gives up the
+// quest objectives of the pool bots that must step aside. The first rebuild happens one second after the switch is on, which
+// is why the live test turns it on two minutes before the player arrives.
 void Tick(std::uint32_t diff);
 
 // #24's mob rule for one candidate unit: None when the rule does not apply to this bot or this mob may be started,
 // NearPlayer / QuestNearPlayer when it must not be (any reason but self-defence, which the attackers loop answers earlier).
 TortoiseBots::world::MobVerdict Judge(Player* bot, Unit* unit);
+
+// A fresh Grind pick: the ranges a real player works are dropped, for a pool bot the rule applies to only (`points` is one
+// pick's own list, on the bot's map; the instance is the bot's). Called right after TravelMgr::DropCrowdedGrindPoints.
+void DropSpots(Player* bot, ShareMobsTravelPoints& points);
+
+// Whether the objective (the quest's storage slot `objectiveIndex`, 0-3) is booked as given up by this bot right now.
+// QuestObjectiveTravelDestination::IsActive answers false while it is, so the bot picks something else.
+bool GivenUp(Player* bot, std::uint32_t questId, std::uint8_t objectiveIndex);
+
+// The bot left the world: its give-up book goes with it (the guid is `ObjectGuid::GetCounter`).
+void ForgetBot(std::uint64_t guidLow);
 
 } // namespace sharemobs
 } // namespace tbhost

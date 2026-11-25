@@ -177,10 +177,12 @@ inline MobVerdict JudgeMob(ShareMobsConfig const& config, PlayerRow const& playe
     return MobVerdict::None;
 }
 
-// Is this Grind destination point a spot a real player is working? The host asks it for every Grind point after
-// TravelMgr::DropCrowdedGrindPoints, and for a held Grind target (TRAVEL or WORK) the tick expires.
+// Is this Grind destination point a spot a real player is working? `radiusYd` is the caller's ring: a fresh Grind pick asks
+// the far one (a spot the player stands 60 yd from is not picked), a held target is only expired inside the near one (a bot
+// that is already working a wide camp does not walk away because the player crossed its edge). The host asks it for every
+// Grind point after TravelMgr::DropCrowdedGrindPoints, and for a held Grind target (TRAVEL or WORK) the tick expires.
 inline bool SpotWorkedByPlayer(ShareMobsConfig const& config, std::vector<PlayerRow> const& players,
-    std::uint32_t mapId, std::uint32_t instanceId, float x, float y, float z)
+    std::uint32_t mapId, std::uint32_t instanceId, float x, float y, float z, float radiusYd)
 {
     if (!config.enabled)
         return false;
@@ -191,7 +193,7 @@ inline bool SpotWorkedByPlayer(ShareMobsConfig const& config, std::vector<Player
         float const dx = x - player.x;
         float const dy = y - player.y;
         float const dz = z - player.z;
-        if (std::sqrt(dx * dx + dy * dy + dz * dz) <= config.nearYd)
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) <= radiusYd)
             return true;
     }
     return false;

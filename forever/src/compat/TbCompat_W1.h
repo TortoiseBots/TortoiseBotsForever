@@ -68,6 +68,19 @@ inline bool PoolShareMobsSkipCompat(Player* bot, Unit* unit)
     return tbhost::sharemobs::Judge(bot, unit) != TortoiseBots::world::MobVerdict::None;
 }
 
+// #24: a fresh Grind pick drops the ranges a real player is working (asked right after TravelMgr::DropCrowdedGrindPoints), and
+// a pool bot past the quest spot cap keeps a given-up objective inactive for GiveUpSeconds. The host answers both and the bot
+// gate stays its own, so a companion's pick and its quests are untouched.
+inline void PoolShareMobsDropSpotsCompat(Player* bot, tbhost::sharemobs::ShareMobsTravelPoints& points)
+{
+    tbhost::sharemobs::DropSpots(bot, points);
+}
+
+inline bool PoolQuestObjectiveGivenUpCompat(Player* bot, uint32 questId, uint8 objectiveIndex)
+{
+    return tbhost::sharemobs::GivenUp(bot, questId, objectiveIndex);
+}
+
 
 // ===============================================================================================================
 // GRAVEYARDS AND MAPS (DeadValues.cpp, ReviveFromCorpseAction.cpp)

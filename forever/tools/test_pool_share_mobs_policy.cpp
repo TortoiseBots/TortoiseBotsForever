@@ -83,7 +83,7 @@ int main()
         CHECK(!w::ShareMobsApplies(facts));
         CHECK(w::JudgeMob(off, Player(1, 0.0f, 0.0f), 0, Mob(5.0f, 0.0f), false) == w::MobVerdict::None);
         std::vector<w::PlayerRow> rows{ Player(1, 0.0f, 0.0f) };
-        CHECK(!w::SpotWorkedByPlayer(off, rows, 0, 0, 0.0f, 0.0f, 0.0f));
+        CHECK(!w::SpotWorkedByPlayer(off, rows, 0, 0, 0.0f, 0.0f, 0.0f, off.farYd));
     }
 
     CHECK(w::ShareMobsApplies(PoolBot(config)));
@@ -198,15 +198,27 @@ int main()
     }
 
     // ---- the grind spot -------------------------------------------------------------------------------------------------
-    // SpotNearPlayerDropped: the camp the player stands in, and nothing else.
+    // SpotNearPlayerDropped: the camp the player works, and nothing else. A fresh Grind pick asks with the far ring.
     {
         std::vector<w::PlayerRow> rows{ questPlayer };
-        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 120.0f, 100.0f, 0.0f));
-        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 200.0f, 100.0f, 0.0f));
-        CHECK(!w::SpotWorkedByPlayer(config, rows, 1, 0, 120.0f, 100.0f, 0.0f));       // another map
-        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 3, 120.0f, 100.0f, 0.0f));       // another instance
+        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 120.0f, 100.0f, 0.0f, config.farYd));
+        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 140.0f, 100.0f, 0.0f, config.farYd));   // between the rings
+        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 160.0f, 100.0f, 0.0f, config.farYd));   // the far edge
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 160.5f, 100.0f, 0.0f, config.farYd));  // one yard past it
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 200.0f, 100.0f, 0.0f, config.farYd));
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 1, 0, 120.0f, 100.0f, 0.0f, config.farYd));  // another map
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 3, 120.0f, 100.0f, 0.0f, config.farYd));  // another instance
         std::vector<w::PlayerRow> none;
-        CHECK(!w::SpotWorkedByPlayer(config, none, 0, 0, 120.0f, 100.0f, 0.0f));
+        CHECK(!w::SpotWorkedByPlayer(config, none, 0, 0, 120.0f, 100.0f, 0.0f, config.farYd));
+    }
+
+    // HeldSpotNearPlayerExpires: a Grind target the bot already holds is left only when the player is in the near ring.
+    {
+        std::vector<w::PlayerRow> rows{ questPlayer };
+        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 110.0f, 100.0f, 0.0f, config.nearYd));
+        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 130.0f, 100.0f, 0.0f, config.nearYd));   // the near edge
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 140.0f, 100.0f, 0.0f, config.nearYd));  // dropped only, never expired
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 1, 0, 110.0f, 100.0f, 0.0f, config.nearYd));  // another map
     }
 
     // ---- the quest spot cap ---------------------------------------------------------------------------------------------

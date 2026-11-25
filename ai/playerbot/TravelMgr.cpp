@@ -27,6 +27,7 @@
 #include "playerbot/TbCompatW2.h"
 #include "playerbot/TbCompatW3.h"
 #include "playerbot/TbCompatWL4.h"
+#include "playerbot/TbCompatW1.h"
 #include "playerbot/TbCompatWL4n.h"
 #include "playerbot/policy/travel/TravelGraphPolicy.h"
 
@@ -473,6 +474,11 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
     AiObjectContext* context = ai->GetAiObjectContext();
 
     if (!IsPossible(info))
+        return false;
+
+    // #24: this pool bot came to the site past the quest spot cap and gave the objective up for GiveUpSeconds: no target
+    // there until the book runs out (only a pool bot of the share is ever booked, so every other bot answers false).
+    if (PoolQuestObjectiveGivenUpCompat(bot, GetQuestTemplate()->GetQuestId(), GetObjective()))
         return false;
 
     bool forceThisQuest = info.HasFocusQuest();
