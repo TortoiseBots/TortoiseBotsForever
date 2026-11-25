@@ -159,9 +159,9 @@ The commands below are GameMaster commands; a normal player does not start, paus
 
 ### Reading the decisions (`.tb run decisions`)
 
-This is the read path for the [decision capture](../server/decision-capture.md), the opt-in recorder of the run leader's ticks. It needs `AiPlayerbot.DecisionCapture.Enabled = 1` (default `0`, test servers only), and it reads a bot-led run: a player-led run (`lead=player`) is not captured. The command prints the newest decision rows of the run's **live** capture, oldest first: one header line, then one line per tick's decision.
+This is the read path for the [decision capture](../server/decision-capture.md), the opt-in recorder of the run leader's ticks. It needs `AiPlayerbot.DecisionCapture.Enabled = 1` (default `0`, test servers only), and it reads a bot-led run: a player-led run (`lead=player`) is not captured. The command prints the newest decision rows of the run's capture — its live window while the run goes on, or the kept window of a run that has just ended — oldest first: one header line, then one line per tick's decision.
 
-`.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` takes the leader's name or the run's id (the `run=` of `.tb run status all`), `since=` (a row's `seq`, the `next=` of an earlier reply: only newer rows are printed) and `limit=` (the rows this reply may hold, default `50`, clamped to `1..200`). The window is the newest 512 rows of the capture, about eight and a half minutes of ticks at one a second; a row that falls out of the window is only in the capture's files. A stopped run has no live capture here: its rows are in the folder.
+`.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` takes the leader's name or the run's id (the `run=` of `.tb run status all`), `since=` (a row's `seq`, the `next=` of an earlier reply: only newer rows are printed) and `limit=` (the rows this reply may hold, default `50`, clamped to `1..200`). The window is the newest 512 rows of the capture, about eight and a half minutes of ticks at one a second; a row that falls out of the window is only in the capture's files. A finished run keeps its newest rows readable for `AiPlayerbot.DecisionCapture.LastRunMinutes` (default `5`, `0` for none) after it ends, or until that leader starts the next run, whichever comes first; the header then says `ended=yes`. Past that window its rows are only in the folder.
 
 The reply is the usual `run-begin` / `run-end` report (see the reply grammar), with the rows between the markers. The header line is:
 
@@ -175,6 +175,7 @@ The reply is the usual `run-begin` / `run-end` report (see the reply grammar), w
 | `since` | The cursor this reply was asked for (`0`: from the oldest row kept). |
 | `next` | Pass this as `since=` next time. It is unchanged when no row was returned, so a cursor past the newest row is remembered, not reset. |
 | `more` | `yes` while a newer row waits past the last one printed. |
+| `ended` | `yes` when the rows are the kept window of a run that has ended; absent otherwise. |
 
 Each row is one `decision` line, **one line per decision, never split**, with the keys in this fixed order. This is the **stable interface** the Forever agent reads (`forever-agent decisions pull`); a new field is appended, an existing key keeps its meaning:
 
@@ -194,7 +195,7 @@ Each row is one `decision` line, **one line per decision, never split**, with th
 
 Values are percent-encoded like every other `.tb` reply (a space is `%20`), so a value with spaces stays one word. A free-text value (`order`, `note`, `say`) longer than 240 bytes is cut and the row carries `trunc=yes`: the full text is in the capture file. Every tick the capture saw has its row, even when the file has no record for it (a record the sink refused, a `stub` record over the size cap): the row is the decision, the record is the evidence, and `record=` tells the two apart. The one tick without a row is a repeat of `done`, which is not a new decision.
 
-The command refuses with the grammar's `error` line: `capture-off` (the capture is off; the message names `AiPlayerbot.DecisionCapture.Enabled`), `no-run` (no run or run id of that name), `no-capture` (the run has no live capture: a player-led run, or one that has stopped), and `bad-argument` (a `since=` or `limit=` that is not a number). It uses the same access check as the run's controlling commands: the console, a GameMaster, or the run's owner or observer.
+The command refuses with the grammar's `error` line: `capture-off` (the capture is off; the message names `AiPlayerbot.DecisionCapture.Enabled`), `no-run` (no run or run id of that name), `no-capture` (no rows to read: a player-led run, or the finished window is past its bound or was replaced by the leader's next run), and `bad-argument` (a `since=` or `limit=` that is not a number). It uses the same access check as the run's controlling commands: the console, a GameMaster, or the run's owner or observer.
 
 ### How it plays
 

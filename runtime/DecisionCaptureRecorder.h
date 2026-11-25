@@ -274,9 +274,16 @@ public:
 
     // Ticket #307: the read side's window of the newest decision rows (the
     // `.tb run decisions` command reads it; docs/server/decision-capture.md).
+    // Ticket #318 moves it out at End so the registry can keep a finished
+    // run's window readable after the recorder is gone.
     RowLog const& rows() const
     {
         return rows_;
+    }
+
+    RowLog TakeRows()
+    {
+        return std::move(rows_);
     }
 
     bool Stopped() const

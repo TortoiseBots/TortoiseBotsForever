@@ -171,6 +171,8 @@ DecisionCaptureSettings SmallSettings(std::string const& dir, std::uint32_t tota
     settings.totalMiB = totalMiB;
     settings.recordKiB = 512;
     settings.keyframeEvery = 60;
+    // The finished-run window has its own test; the rest stay idle after End.
+    settings.lastRunMinutes = 0;
     return settings;
 }
 
@@ -617,6 +619,92 @@ void TestSweepMeasuresOffWorldThread()
     registry.Shutdown();
 }
 
+// #318: a finished run's newest rows stay readable for a bounded time, so a
+// reader that asks a moment after the run ends still gets its last decisions.
+void TestFinishedWindow()
+{
+    std::string const dir = (Root() / "finished-window").string();
+    DecisionCaptureSettings settings = SmallSettings(dir, 1);
+    settings.lastRunMinutes = 5;
+    std::uint64_t now = kStart;
+    DecisionCaptureRegistry registry(settings, {}, [&now] { return now; });
+
+    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", now);
+    CHECK(!id.empty());
+    CHECK(!registry.Finished(1));
+    Run run;
+    Facts facts;
+    for (int i = 0; i < 3; ++i)
+    {
+        ++run.step;
+        now += kTickMs;
+        registry.BeforeTick(1, run, facts, 1000);
+        registry.AfterTick(1, run, "walk");
+    }
+    registry.End(1, "stopped");
+    CHECK(!registry.Active());
+
+    // The rows outlive the run for the window, under the same id, and say the
+    // run has ended; the last tick's decision is the newest row.
+    DecisionCapture::RowLog const* rows = registry.Rows(1);
+    CHECK(rows != nullptr);
+    CHECK(rows->Size() == 3);
+    CHECK(rows->Newest() == 3);
+    CHECK(registry.CaptureId(1) == id);
+    CHECK(registry.Finished(1));
+    // Another leader whose capture never ran has nothing.
+    CHECK(registry.Rows(2) == nullptr);
+    CHECK(!registry.Finished(2));
+    CHECK(registry.CaptureId(2).empty());
+
+    // Right up to the bound the window answers; a millisecond later it does not.
+    now += 5ull * 60ull * 1000ull - 1;
+    CHECK(registry.Rows(1) != nullptr);
+    CHECK(registry.Finished(1));
+    now += 1;
+    CHECK(registry.Rows(1) == nullptr);
+    CHECK(!registry.Finished(1));
+    CHECK(registry.CaptureId(1).empty());
+
+    // The next run of the same leader replaces a kept window at once.
+    std::string const second = registry.Begin(1, "Fionaa", "zul_gurub", now);
+    CHECK(!second.empty());
+    CHECK(!registry.Finished(1));
+    CHECK(registry.CaptureId(1) == second);
+    CHECK(registry.Rows(1) != nullptr);
+    CHECK(registry.Rows(1)->Empty());
+    registry.End(1, "stopped");
+    CHECK(registry.Finished(1));
+    CHECK(registry.CaptureId(1) == second);
+
+    for (int attempt = 0; attempt < 400 && registry.HasWork(); ++attempt)
+    {
+        // Cross the second window's bound, then let the writers flush.
+        if (attempt == 0)
+            now += 5ull * 60ull * 1000ull;
+        registry.Update();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(!registry.HasWork());
+    CHECK(registry.Rows(1) == nullptr);
+    registry.Shutdown();
+}
+
+// LastRunMinutes = 0 keeps no finished window: the rows leave with the capture.
+void TestFinishedWindowOff()
+{
+    std::string const dir = (Root() / "finished-window-off").string();
+    DecisionCaptureRegistry registry(SmallSettings(dir, 1));
+    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", kStart);
+    CHECK(!id.empty());
+    registry.End(1, "stopped");
+    CHECK(registry.Rows(1) == nullptr);
+    CHECK(!registry.Finished(1));
+    CHECK(registry.CaptureId(1).empty());
+    WaitRegistryIdle(registry);
+    registry.Shutdown();
+}
+
 void TestWriterFailureStatus()
 {
     std::string const dir = (Root() / "writer-failure").string();
@@ -993,6 +1081,8 @@ int main()
     TestRetentionKeepsForeignFolders();
     TestRetentionKeepsSymlinks();
     TestSweepMeasuresOffWorldThread();
+    TestFinishedWindow();
+    TestFinishedWindowOff();
     TestWriterFailureStatus();
     TestShutdownLeavesIncomplete();
     TestRotationOpenFailureMarksFailed();

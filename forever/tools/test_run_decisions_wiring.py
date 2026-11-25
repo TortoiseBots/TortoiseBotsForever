@@ -114,16 +114,36 @@ class RunDecisionsWiring(unittest.TestCase):
         self.assertIn("inline constexpr int kMaxRows = 200", rows)
         self.assertIn("inline constexpr int kDefaultRows = 50", rows)
 
+    def test_a_finished_run_keeps_its_rows_for_the_bounded_window(self):
+        body = decision_body()
+        # The header says the rows are the finished window's; the read path is
+        # the same rows and the same capture id.
+        self.assertIn("DecisionCaptureService::Instance().Finished(captureKey)", body)
+        self.assertIn('head.B("ended", true)', body)
+        capture = text("runtime/DecisionCapture.h")
+        self.assertIn("std::unordered_map<std::uint64_t, FinishedWindow> finished_", capture)
+        self.assertIn("window.rows = it->second.recorder->TakeRows()", capture)
+        self.assertIn("FinishedFor(commanderRaw)", capture)
+        # The leader's next run takes over at once; the bound is the key, and 0
+        # keeps no window at all.
+        self.assertIn("finished_.erase(commanderRaw)", capture)
+        self.assertIn("settings_.lastRunMinutes > 0", capture)
+        self.assertIn("60ull * 1000ull", capture)
+        self.assertIn("ClampLastRunMinutes", text("runtime/DecisionCaptureLimits.h"))
+        self.assertIn('"AiPlayerbot.DecisionCapture.LastRunMinutes", 5', text("ai/playerbot/PlayerbotAIConfig.cpp"))
+        self.assertIn("decisionCaptureLastRunMinutes", text("runtime/DecisionCapture.cpp"))
+
     def test_the_field_table_is_documented_as_the_stable_interface(self):
         page = text("docs/play/dungeon-run-leader.md")
         self.assertIn(".tb run decisions <leader|run> [since=<seq>] [limit=<n>]", page)
         self.assertIn("stable", page)
-        for key in ("seq", "t", "dt", "state", "phase", "step", "record", "order", "note", "say", "next", "more", "trunc"):
+        for key in ("seq", "t", "dt", "state", "phase", "step", "record", "order", "note", "say", "next", "more", "ended", "trunc"):
             self.assertRegex(page, r"`" + key + r"`", key)
         capture = text("docs/server/decision-capture.md")
         self.assertIn("`.tb run decisions`", capture)
         self.assertIn("trunc", capture)
         self.assertIn("512", capture)   # the window size the command reports over
+        self.assertIn("LastRunMinutes", capture)
 
 
 if __name__ == "__main__":

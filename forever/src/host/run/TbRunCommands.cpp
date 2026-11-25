@@ -291,7 +291,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         {
             std::string const& captureError = DecisionCaptureService::Instance().lastError();
             return Fail(handler, args, "run", "no-capture", captureError.empty()
-                ? std::string("this run has no live capture: a player-led run is not captured, and a stopped run's window leaves with its capture (the capture folder keeps its rows)")
+                ? std::string("this run has no decision rows to read: a player-led run is not captured, and a finished run's rows are kept for AiPlayerbot.DecisionCapture.LastRunMinutes after it ends (0 = not at all), until the leader's next run; the capture folder keeps them")
                 : "the capture could not start: " + captureError);
         }
         DecisionCapture::Page const page = DecisionCapture::Select(rows->Rows(), since, std::size_t(limit));
@@ -299,10 +299,14 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         reply.Begin();
         {
             // The one header line: which capture, how many rows, and the cursor.
+            // #318: `ended=yes` says the rows are the most recent finished
+            // run's window, not a live capture's.
             Rec head("decisions");
             head.N("run", int64(rec->runId)).S("lead", rec->leaderName).S("plan", rec->planName)
                 .S("capture", DecisionCaptureService::Instance().CaptureId(captureKey))
                 .N("count", int64(page.count)).N("since", int64(since)).N("next", int64(page.next)).B("more", page.more);
+            if (DecisionCaptureService::Instance().Finished(captureKey))
+                head.B("ended", true);
             reply.Line(head);
         }
         // One row per line, oldest first, the keys in one fixed order
