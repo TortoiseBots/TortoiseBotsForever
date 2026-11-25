@@ -23,6 +23,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 MOVES = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 TRIGGERS = (ROOT / "ai/playerbot/strategy/triggers/RangeTriggers.h").read_text()
 COMMANDS = (ROOT / "commands/Commander.cpp").read_text()
+PULL_ACTIONS = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
+PULL_HEADER = (ROOT / "ai/playerbot/strategy/actions/PullActions.h").read_text()
 WORLDPOS = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text()
 
 
@@ -531,8 +533,11 @@ class MagmaGuardWiringTest(unittest.TestCase):
 
     def test_healer_stand_path_is_calculated(self):
         # The healer stand's PathFinder was read without calculate(), so its end
-        # was (0, 0, 0) and every stand was rejected (found 2026-11-13).
-        f = body(COMMANDS, "bool HealerPullStand(Player* lead, Unit* target, Player* healer, float& ox, float& oy, float& oz)",
+        # was (0, 0, 0) and every stand was rejected (found 2026-11-13). Issue #313
+        # moved the point into ai::FindPullHealerStand (PullActions.cpp), shared by
+        # the run leader's chat pull and the command layer's party hold; both must
+        # still come through it, and the run's own pull no longer builds a stand.
+        f = body(PULL_ACTIONS, "bool ai::FindPullHealerStand(Player* lead, Unit* target, Player* healer, float& ox, float& oy, float& oz)",
                  "\n}\n")
         calc = at(f, "PathCalculateCompat(path, px, py, ground, false);")
         kind = at(f, "PathTypeCompat(path)")
@@ -540,6 +545,12 @@ class MagmaGuardWiringTest(unittest.TestCase):
         self.assertLess(calc, kind)
         self.assertLess(calc, end)
         self.assertEqual(f.count("PathCalculateCompat(path,"), 1)
+        chat = body(COMMANDS, "bool HealerPullStand(Player* lead, Unit* target, Player* healer, float& ox, float& oy, float& oz)",
+                 "\n}\n")
+        self.assertIn("return ai::FindPullHealerStand(lead, target, healer, ox, oy, oz);", chat)
+        self.assertNotIn("PathFinder", chat)
+        self.assertNotIn("HoldPullHealersBehindTheTank", PULL_ACTIONS)
+        self.assertNotIn("HoldPullHealersBehindTheTank", PULL_HEADER)
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
+#include "runtime/DungeonRunPolicy.h"     // #313: the pull healer's hold rule (PullHoldHealer, PullHoldHealerStillHeld)
 #include "slice/SliceHybridPolicy.h"
 #include "slice/SliceSpecPolicy.h"
 #include "slice/SliceDbStore.h"
@@ -340,9 +341,97 @@ void WriteStay(PlayerbotAI* ai, float x, float y, float z, uint32 map)
     positions["stay"] = stay;
 }
 
+// #313 (b): a run's own pull keeps each healer where it stands. The fault it removes is the healer FOLLOWING the tank in: at Ragefire Chasm leg 8
+// step 76 it stood 11.6 yd behind the tank when the pull went out and 5.2 yd behind it at the pack, then a neighbouring cultist it woke killed it
+// (the healer's six deaths were its solo walk back, not this pull). ai::PausePartyPullHold starts every member's pull window (heals only) and puts
+// the damage bots on the tank's anchor, but a healer gets no stay; this holds it on its OWN spot, the stand the review's truth allows, under the same
+// "pull hold" marker and window release. A healer farther than the pull healer's reach (kPullHealerMaxYd) or without sight of the tank is not held,
+// and one held is let go early by SuperviseRunPullHealer the moment either fails (a healer left farther away cannot heal from there).
+// AiPlayerbot.DungeonRunPullHoldHealer = 0: the old free healer.
+std::map<ObjectGuid, ObjectGuid>& RunPullHolds()
+{
+    static std::map<ObjectGuid, ObjectGuid> holds;   // healer -> the run's tank holding it
+    return holds;
+}
+
+bool TankInHealerSight(Player* tank, Player* healer)
+{
+    if (!tank || !healer || !tank->GetMap() || tank->GetMap() != healer->GetMap())
+        return false;
+    float const h = 2.0f;   // eye height, the stand checks' own line
+    return IsInLineOfSightCompat(tank->GetMap(), healer->GetPositionX(), healer->GetPositionY(), healer->GetPositionZ() + h,
+        tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ() + h);
+}
+
+void HoldRunPullHealers(Player* tank)
+{
+    if (!tank || !tank->IsInWorld() || !sPlayerbotAIConfig.dungeonRunPullHoldHealer)
+        return;
+    Group* group = tank->GetGroup();
+    if (!group)
+        return;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* healer = ObjectAccessor::FindPlayer(slot.guid);
+        if (!healer || healer == tank || !healer->IsAlive() || !healer->IsInWorld() || healer->GetMap() != tank->GetMap())
+            continue;
+        PlayerbotAI* healerAi = AiOf(healer);
+        if (!healerAi || !healerAi->GetAiObjectContext() || !PlayerbotAI::IsHeal(healer, true))
+            continue;
+        float const yd = ai::PlanDistance(tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ(),
+            healer->GetPositionX(), healer->GetPositionY(), healer->GetPositionZ());
+        DungeonRun::PullHoldSpot const spot = DungeonRun::PullHoldHealer(true, yd, TankInHealerSight(tank, healer),
+            healer->GetPositionX(), healer->GetPositionY(), healer->GetPositionZ());
+        if (!spot.held)
+            continue;
+        healerAi->SetMovementStrategy("stay");
+        ai::PositionMap& positions = healerAi->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+        ai::PositionEntry stay = positions["stay"];
+        stay.Set(spot.x, spot.y, spot.z, healer->GetMapId());
+        positions["stay"] = stay;
+        // An explicit order is a fresh stay walk, even to the same spot (StayWalkOrdered).
+        TortoiseBots::StayWalkOrdered(healerAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
+        // The marker the pull's end releases (PlayerbotAI::ReleasePullHold): the stay is the hold's, never the player's.
+        ai::PositionEntry hold = positions["pull hold"];
+        hold.Set(spot.x, spot.y, spot.z, healer->GetMapId());
+        positions["pull hold"] = hold;
+        RunPullHolds()[healer->GetGUID()] = tank->GetGUID();
+    }
+}
+
+// Every engine tick of a held healer: let it go the moment the tank leaves the pull healer's reach or its sight, so a healer never stands on an
+// anchor the fight has walked away from. The release is the window's own (EndPullWindow: the "pull hold", the wait-for-attack gates and the pet
+// stance all go back), the same one every pull member gets when its pull ends.
+void SuperviseRunPullHealer(Player* bot, PlayerbotAI* ai)
+{
+    auto const held = RunPullHolds().find(bot->GetGUID());
+    if (held == RunPullHolds().end())
+        return;
+    Player* tank = ObjectAccessor::FindPlayer(held->second);
+    bool keep = ai && ai->GetAiObjectContext() && ai->HasPullWindow() && bot->IsAlive() && tank && tank->IsInWorld() &&
+        tank->IsAlive() && tank->GetMap() == bot->GetMap() &&
+        ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()["pull hold"].isSet();
+    if (keep)
+    {
+        float const yd = ai::PlanDistance(tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ(),
+            bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        bool const sight = TankInHealerSight(tank, bot);
+        keep = DungeonRun::PullHoldHealerStillHeld(yd, sight);
+        if (!keep)
+            sLog.outString("TortoiseBots: the run's pull lets healer %s go (%.1f yd from tank %s, sight %s)", bot->GetName().c_str(), yd,
+                tank->GetName().c_str(), sight ? "yes" : "no");
+    }
+    if (!keep)
+    {
+        if (ai)
+            ai->EndPullWindow("healer-out-of-reach");
+        RunPullHolds().erase(held);
+    }
+}
+
 // O6: a run's pull hold anchors on the TANK's own spot. ai::PausePartyPullHold anchors on the tank's master (the bound commander), which may stand outside
 // the instance; the run's tank is its own anchor. Written for the same members and the same two entries the hold writes (every member that is neither
-// a tank nor a healer: PullActions.cpp:106-141), after the hold ran.
+// a tank nor a healer: PullActions.cpp:106-141), after the hold ran. The healers have their own hold instead (HoldRunPullHealers, #313).
 void AnchorPullHoldOnTank(Player* tank)
 {
     Group* group = tank ? tank->GetGroup() : nullptr;
@@ -553,7 +642,10 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         RelaxTankForPull(bot, ai, o.fromRun);
         ai::PausePartyPullHold(bot, delay, true, kPullApproachWindowSeconds);
         if (o.fromRun)
+        {
             AnchorPullHoldOnTank(bot);
+            HoldRunPullHealers(bot);
+        }
         return "ok";
     }
     if (o.verb == "endpull")
@@ -799,7 +891,10 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         RelaxTankForPull(bot, ai, o.fromRun);
         ai::PausePartyPullHold(bot, holdDelay, true, kPullApproachWindowSeconds);   // L2: the same lead-keyed hold as `pull`, from the order's seconds
         if (o.fromRun)
+        {
             AnchorPullHoldOnTank(bot);
+            HoldRunPullHealers(bot);
+        }
         return "ok";
     }
     if (o.verb == "focus")
@@ -949,6 +1044,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // M3 (D7): re-enforce the per-bot toggle settings every tick, so a ResetStrategies or a `co`/`nc` change of the same
     // strategy does not win over the host table.
     tactics::BeforeTick(bot, ai);
+
+    // #313 (b): a healer the run's pull holds on its own spot is let go the moment the tank leaves its reach or its sight.
+    SuperviseRunPullHealer(bot, ai);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
     // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:507-534)

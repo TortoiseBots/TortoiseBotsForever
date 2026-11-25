@@ -1139,6 +1139,9 @@ inline std::string Tick(DungeonRun::Run& r, State& pl, const DungeonRun::Facts& 
     }
     // The bots' distance for the gather is the player's (the run never gathers them on the tank).
     DungeonRun::Facts f = in;
+    // No route return in a player-led run: its walk would be dropped (the player leads the way), the gather held for it, and the member would follow
+    // the player while the stall clock ran out into a pause.
+    f.reviveRouteReturn = false;
     if (a.read)
         f.maxMemberYd = a.botsMaxYd;
     // The gate holds a step at its start: a pull, and an object or event step before its order (the event's own

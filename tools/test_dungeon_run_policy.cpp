@@ -19627,7 +19627,7 @@ static void TestLeadOffMapPauseResumesByItself()
     // Back past 5 s in a row: it goes on by itself, regrouping.
     CHECK(LeadBackWhilePaused(r, true, 4000));
     CHECK(r.state == State::Running && !r.leadOffMapPaused);
-    CHECK(r.note.find("the lead bot is back on the plan's map") != std::string::npos);
+    CHECK(r.note.find("the lead bot is back") != std::string::npos);
     CHECK(r.regroup);
     // A second off-map pause on the same step stays paused for good.
     PauseLeadOffMap(r, 36);
@@ -19658,6 +19658,389 @@ static void TestLeadOffMapPauseResumesByItself()
     // A running run is untouched.
     Run u = Start(&plan);
     CHECK(!LeadBackWhilePaused(u, true, 10000) && u.state == State::Running);
+}
+
+// #313 point 2, as reworked: which lead-bot states are the off-map pause (LeadCountsOffMap). The first #313 rule counted a dead lead bot as back
+// WHEREVER it stood, so a run paused for a living tank that left the instance resumed with the tank's corpse on map 1, its ghost at an overland
+// graveyard the run's own revive cannot reach. A dead lead bot is the death rules' only ON the plan's map.
+static void TestLeadCountsOffMapStates()
+{
+    std::uint32_t const plan = 389;
+    // Missing or not in the world: the run waits (a pause that clears when it is back).
+    CHECK(LeadCountsOffMap(false, false, false, false, 0, plan));
+    CHECK(LeadCountsOffMap(false, false, true, false, plan, plan));
+    CHECK(LeadCountsOffMap(true, false, true, false, plan, plan));
+    // Dead ON the plan's map: the run's own death rules, never this pause (a corpse at the spot, mid release/resurrection too).
+    CHECK(!LeadCountsOffMap(true, true, false, false, plan, plan));
+    CHECK(!LeadCountsOffMap(true, true, false, true, plan, plan));
+    // Dead AWAY from the plan's map: off the map, the pause holds (a ghost on the graveyard's map, mid-teleport or not).
+    CHECK(LeadCountsOffMap(true, true, false, false, 1, plan));
+    CHECK(LeadCountsOffMap(true, true, false, true, 1, plan));
+    // Alive and in place.
+    CHECK(!LeadCountsOffMap(true, true, true, false, plan, plan));
+    // Alive: off the plan's map, or mid-teleport, pauses.
+    CHECK(LeadCountsOffMap(true, true, true, false, 1, plan));
+    CHECK(LeadCountsOffMap(true, true, true, true, plan, plan));
+    CHECK(LeadCountsOffMap(true, true, true, true, 1, plan));
+    // A dead lead bot ON the plan's map counts as back: the pause ends and the regroup runs.
+    DungeonPlan resumePlan;
+    resumePlan.steps = {Step(PlanStepKind::Move, 9)};
+    Run r = Start(&resumePlan);
+    PauseLeadOffMap(r, plan);
+    CHECK(LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, plan, plan), 10000));
+    CHECK(r.state == State::Running && r.regroup);
+}
+
+// #313 point 2 (the rework): a run paused because its lead bot is ALIVE away from the plan's map stays paused when that lead bot dies away from it.
+// The first rule resumed here (a dead lead anywhere counted as back), which is the run chasing a corpse on another map.
+static void TestDeadLeadOffPlanMapStaysPaused()
+{
+    std::uint32_t const plan = 389;
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 9), Step(PlanStepKind::Move, 12)};
+    Run r = Start(&p);
+    PauseLeadOffMap(r, plan);
+    CHECK(r.state == State::Paused && r.leadOffMapPaused);
+    // Alive on map 1: not back, the pause holds.
+    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, true, false, 1, plan), 10000));
+    CHECK(r.state == State::Paused && r.leadOffMapPaused);
+    // Then DEAD on map 1: still no way back, and the run must not resume with the lead's corpse on another map.
+    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, 1, plan), 10000));
+    CHECK(!LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, 1, plan), 10000));
+    CHECK(r.state == State::Paused && r.leadOffMapPaused);
+    // Its ghost on the plan's map (a corpse run into the instance) is where the death rules take over: the pause ends.
+    CHECK(LeadBackWhilePaused(r, !LeadCountsOffMap(true, true, false, false, plan, plan), 10000));
+    CHECK(r.state == State::Running && r.regroup);
+}
+
+// #313 point 3 (b): the run's pull keeps a healer where it stands. The first #313 stand was measured from the tank's spot at order time (9 yd behind,
+// on the line from the pack), which left the healer 40+ yd from a fight the tank ran 33 yd to; the hold is the healer's own spot while the tank is
+// within the pull healer's reach and in its sight.
+static void TestPullHoldsHealerInPlace()
+{
+    // The live case: the healer 11.6 yd behind the tank, the tank 33 yd from the pack it is about to tag.
+    PullHoldSpot const spot = PullHoldHealer(true, 11.6f, true, -10.0f, 5.0f, 2.0f);
+    CHECK(spot.held);
+    CHECK(spot.x == -10.0f && spot.y == 5.0f && spot.z == 2.0f);   // its own spot, never the tank's and never 9 yd behind it
+    // The key off: the old free healer.
+    CHECK(!PullHoldHealer(false, 11.6f, true, -10.0f, 5.0f, 2.0f).held);
+    // Out of the pull healer's reach, or no sight of the tank: not held at all.
+    CHECK(!PullHoldHealer(true, 31.0f, true, -10.0f, 5.0f, 2.0f).held);
+    CHECK(!PullHoldHealer(true, 11.6f, false, -10.0f, 5.0f, 2.0f).held);
+}
+
+// #313 point 3 (b): a held healer is let go the moment the tank is farther than the reach or out of its sight (a healer left there cannot heal).
+static void TestPullHoldReleasesOutOfReach()
+{
+    CHECK(PullHoldHealerStillHeld(11.6f, true));
+    CHECK(PullHoldHealerStillHeld(kPullHealerMaxYd, true));    // at the reach: still held
+    CHECK(!PullHoldHealerStillHeld(31.0f, true));              // 31 yd: released
+    CHECK(!PullHoldHealerStillHeld(11.6f, false));             // no sight: released
+    CHECK(!PullHoldHealerStillHeld(31.0f, false));
+}
+
+// #313 point 4 (a): a member revived at the instance entrance walks the plan's own cleared points back, not a `follow` through the packs the party
+// never cleared. The live case: a Ragefire Chasm healer revived 400 yd behind at leg 8 step 76 was killed five times on the navmesh's shortest path.
+static void TestRevivedMemberWalksTheRoute()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Move, 20, 0, 0),
+        Step(PlanStepKind::Pull, 30, {11322}) };
+    Run r = Start(&p);
+    r.step = 3;                                  // at the pull, the party 30 yd up the cleared route
+    r.waitFor.insert("Healer");                  // seen dead since the party was last together, alive again at the entrance
+    Facts f = Party(30);
+    f.reviveRouteReturn = true;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 30.0f;                             // the lead bot at the pull
+    MemberFact healer = Mem("Healer", 430.0f);
+    healer.x = -400.0f;                          // the instance entrance, far behind every party point
+    f.members = {tanky, healer};
+    f.maxMemberYd = 430.0f;
+    // The first tick: the walk to the first cleared point, and never a follow.
+    std::string const first = Tick(r, f);
+    CHECK(first == "walk Healer 0.0 0.0 0.0");
+    CHECK(first.rfind("follow", 0) != 0);
+    // Arrived at the first point: on to the next one, one point per walk.
+    healer.x = 0.0f;
+    f.members[1] = healer;
+    CHECK(Tick(r, f, 1000) == "walk Healer 10.0 0.0 0.0");
+    // In between, the run waits on the route (the wait for the fallen starts the regroup) and sends NO gather, because a
+    // gather is a `follow` of the lead: the very order the route replaces.
+    CHECK(Tick(r, f, 1000).empty());
+    std::string const waiting = Tick(r, f, 1000);
+    CHECK(waiting.empty());
+    CHECK(r.note.find("walking the plan's way back") != std::string::npos);
+    // The last cleared point reached: the route is over and the regroup's gather may take it from here.
+    healer.x = 20.0f;
+    healer.yd = 10.0f;
+    f.members[1] = healer;
+    (void)Tick(r, f, 1000);
+    CHECK(r.routeReturn.find("Healer") == r.routeReturn.end());
+}
+
+// #313 point 4 (a): a route-returning member that makes no progress to its next point is stopped where it stands and the run pauses naming it.
+static void TestRouteReturnStallPauses()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Pull, 20, {11322}) };
+    Run r = Start(&p);
+    r.step = 2;
+    r.waitFor.insert("Healer");
+    Facts f = Party(20);
+    f.reviveRouteReturn = true;
+    f.routeReturnStallMs = 30000;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 20.0f;
+    MemberFact healer = Mem("Healer", 120.0f);
+    healer.x = -100.0f;
+    f.members = {tanky, healer};
+    f.maxMemberYd = 120.0f;
+    std::string order = Tick(r, f);              // the walk to the first point
+    CHECK(order.rfind("walk Healer ", 0) == 0);
+    // The member does not move: the same spot every tick, 10 s each. The 30 s budget runs out and the run pauses naming it.
+    order.clear();
+    for (int i = 0; i < 4 && r.state == State::Running; ++i)
+        order = Tick(r, f, 10000);
+    CHECK(r.state == State::Paused);
+    CHECK(order == "stay Healer");               // the member stops where it stands
+    CHECK(r.note.find("route return: Healer") != std::string::npos);
+    CHECK(r.note.find("no progress") != std::string::npos);
+}
+
+// #313 route return, item 2: a member resurrected where it fell, a normal resurrection's distance from the party (28 yd), is no route return:
+// it follows as before, and the run does not hold the gather for a point-by-point walk.
+static void TestRouteReturnIgnoresARezNearTheParty()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0), Step(PlanStepKind::Move, 200, 0, 0),
+        Step(PlanStepKind::Pull, 300, {11322}) };
+    Run r = Start(&p);
+    r.step = 3;
+    r.waitFor.insert("Healer");
+    Facts f = Party(300);
+    f.reviveRouteReturn = true;
+    f.routeReturnFarYd = 60.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 300.0f;
+    MemberFact healer = Mem("Healer", 28.0f);    // resurrected in place 28 yd from the party, 272 yd from the first point
+    healer.x = 272.0f;
+    f.members = {tanky, healer};
+    f.maxMemberYd = 28.0f;
+    for (int i = 0; i < 5; ++i)
+    {
+        std::string const order = Tick(r, f, 1000);
+        CHECK(order.rfind("walk Healer", 0) != 0);
+        CHECK(r.routeReturn.empty());
+        CHECK(r.note.find("route return") == std::string::npos);
+    }
+    CHECK(r.state == State::Running);
+}
+
+// #313 route return, item 2: far from the party the walk starts at the plan point NEAREST the member, never an earlier one (never backward), then goes
+// forward; the key's far distance is a setting. At the instance entrance (near the plan's first point) it starts too, even inside the far distance.
+static void TestRouteReturnStartsAtTheNearestPoint()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 100, 0, 0), Step(PlanStepKind::Move, 200, 0, 0),
+        Step(PlanStepKind::Move, 300, 0, 0), Step(PlanStepKind::Pull, 400, {11322}) };
+    {
+        Run r = Start(&p);
+        r.step = 4;
+        r.waitFor.insert("Healer");
+        Facts f = Party(400);
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 60.0f;
+        MemberFact tanky = Mem("Tanky", 0);
+        tanky.x = 400.0f;
+        MemberFact healer = Mem("Healer", 210.0f);   // revived 210 yd behind the party, 10 yd short of the third point
+        healer.x = 190.0f;
+        f.members = {tanky, healer};
+        f.maxMemberYd = 210.0f;
+        CHECK(Tick(r, f) == "walk Healer 200.0 0.0 0.0");      // the nearest point, not point 0
+        healer.x = 200.0f;
+        healer.yd = 200.0f;
+        f.members[1] = healer;
+        CHECK(Tick(r, f, 1000) == "walk Healer 300.0 0.0 0.0"); // then forward to the party's step
+    }
+    {
+        // A winding route: out east and back west. A member standing beside its last leg starts there, not at point 0 (a "next point is closer" walk
+        // from point 0 would stop at the first local minimum and send it 240 yd east first).
+        DungeonPlan w;
+        w.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 200, 0, 0), Step(PlanStepKind::Move, 200, 200, 0),
+            Step(PlanStepKind::Move, 0, 200, 0), Step(PlanStepKind::Move, 0, 100, 0), Step(PlanStepKind::Pull, 0, 300, 0) };
+        Run r = Start(&w);
+        r.step = 5;
+        r.waitFor.insert("Healer");
+        Facts f = Party(0);
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 60.0f;
+        MemberFact tanky = Mem("Tanky", 0);
+        tanky.x = 0.0f;
+        tanky.y = 300.0f;
+        MemberFact healer = Mem("Healer", 160.0f);
+        healer.x = 0.0f;
+        healer.y = 140.0f;                             // 40 yd from the last cleared point, 160 yd from the party
+        f.members = {tanky, healer};
+        f.maxMemberYd = 160.0f;
+        CHECK(Tick(r, f) == "walk Healer 0.0 100.0 0.0");
+    }
+    {
+        // At the entrance, 50 yd from the party (inside the far distance): the route still starts, at its first point.
+        Run r = Start(&p);
+        r.step = 2;
+        r.waitFor.insert("Healer");
+        Facts f = Party(100);
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 60.0f;
+        MemberFact tanky = Mem("Tanky", 0);
+        tanky.x = 100.0f;
+        MemberFact healer = Mem("Healer", 50.0f);
+        healer.x = 50.0f;                              // 50 yd from the party, 50 yd from point 0: no entrance there (point 0 is the entrance)
+        f.members = {tanky, healer};
+        f.maxMemberYd = 50.0f;
+        std::string const order = Tick(r, f);
+        CHECK(order.rfind("walk Healer", 0) != 0);     // not the entrance (50 yd from it), not far (50 yd): it follows
+        Run e = Start(&p);
+        e.step = 2;
+        e.waitFor.insert("Healer");
+        healer.x = -5.0f;                              // 5 yd from the plan's first point: the entrance
+        healer.yd = 105.0f;
+        f.members[1] = healer;
+        f.routeReturnFarYd = 500.0f;                   // far distance out of reach: only the entrance can start it
+        CHECK(Tick(e, f) == "walk Healer 0.0 0.0 0.0");
+    }
+}
+
+// #313 route return, item 3: the stall clock does not run while the walk is held for a party fight. A 45 s fight of the party with a member
+// waiting at a reached point is no "no progress"; free to move again, the budget counts from there.
+static void TestRouteReturnStallIgnoresAPartyFight()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Pull, 20, {11322}) };
+    Run r = Start(&p);
+    r.step = 2;
+    r.waitFor.insert("Healer");
+    Facts f = Party(20);
+    f.reviveRouteReturn = true;
+    f.routeReturnFarYd = 60.0f;
+    f.routeReturnStallMs = 30000;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 20.0f;
+    MemberFact healer = Mem("Healer", 120.0f);
+    healer.x = -100.0f;
+    f.members = {tanky, healer};
+    f.maxMemberYd = 120.0f;
+    CHECK(Tick(r, f).rfind("walk Healer ", 0) == 0);
+    // The party fights for 45 s while the member stands where it is: the walk is held, and the run does not pause.
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    for (int i = 0; i < 45; ++i)
+    {
+        (void)Tick(r, f, 1000);
+        CHECK(r.state == State::Running);
+    }
+    CHECK(r.note.find("no progress") == std::string::npos);
+    // The fight is over: the budget counts from here, 20 s of it is no stall and the walk goes out again.
+    f.anyInCombat = false;
+    f.leadInCombat = false;
+    std::string sent;
+    for (int i = 0; i < 20; ++i)
+    {
+        std::string const order = Tick(r, f, 1000);
+        if (order.rfind("walk Healer ", 0) == 0)
+            sent = order;
+        CHECK(r.state == State::Running);
+    }
+    CHECK(!sent.empty());
+    // Still no progress once free: the stall pause comes, after its budget.
+    for (int i = 0; i < 15 && r.state == State::Running; ++i)
+        (void)Tick(r, f, 1000);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("no progress") != std::string::npos);
+}
+
+// #313 x death loop pause (MemberDeathLoopTick): a member revived at the entrance that walks the route back is not a repeated death. Its walk
+// adds nothing to the step's count (one death counted, however long the walk), the run stays running, and a real second death on the way back
+// is counted once as the loop pause counts it (2 of 3: no pause yet).
+static void TestRouteReturnIsNoRepeatedDeath()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Move, 20, 0, 0),
+        Step(PlanStepKind::Pull, 30, {11322}) };
+    Run r = Start(&p);
+    r.step = 3;
+    Facts f = Party(30);
+    f.reviveRouteReturn = true;
+    f.routeReturnFarYd = 60.0f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 30.0f;
+    // The healer dies at the pull step: counted once.
+    f.alive = 4;
+    f.dead = 1;
+    f.deadNames = {"Healer"};
+    f.members = {tanky};
+    (void)Tick(r, f, 1000);
+    CHECK(r.stepDeaths["Healer"] == 1);
+    // Revived at the entrance (far behind the party): the route return walks it point by point.
+    MemberFact healer = Mem("Healer", 430.0f);
+    healer.x = -400.0f;
+    f.alive = 5;
+    f.dead = 0;
+    f.deadNames.clear();
+    f.members = {tanky, healer};
+    f.maxMemberYd = 430.0f;
+    bool walked = false;
+    for (int i = 0; i < 40 && r.state == State::Running; ++i)
+    {
+        std::string const order = Tick(r, f, 1000);
+        if (order.rfind("walk Healer ", 0) == 0)
+        {
+            walked = true;
+            float const x = std::stof(order.substr(order.find(' ', 5) + 1));
+            f.members[1].x = x;
+            f.members[1].yd = 30.0f - x;
+        }
+        CHECK(r.stepDeaths["Healer"] == 1);
+    }
+    CHECK(walked);
+    CHECK(r.state == State::Running);
+    // A real second death on the way back counts as one more, the loop pause's own rule; two of three does not pause.
+    f.alive = 4;
+    f.dead = 1;
+    f.deadNames = {"Healer"};
+    f.members = {tanky};
+    (void)Tick(r, f, 1000);
+    CHECK(r.stepDeaths["Healer"] == 2);
+    CHECK(r.state == State::Running);
+}
+
+// #313 route return, follow-up: the regroup waits on a walking member without skipping a member that is still dead (the revive goes out).
+static void TestRegroupRevivesWhileAMemberWalks()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Pull, 20, {11322}) };
+    Run r = Start(&p);
+    r.step = 2;
+    r.waitFor.insert("Healer");
+    r.waitFor.insert("Mage");
+    Facts f = Party(20);
+    f.reviveRouteReturn = true;
+    f.routeReturnFarYd = 60.0f;
+    f.alive = 4;
+    f.dead = 1;
+    f.deadNames = {"Mage"};
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 20.0f;
+    MemberFact healer = Mem("Healer", 120.0f);
+    healer.x = -100.0f;
+    f.members = {tanky, healer};
+    f.maxMemberYd = 120.0f;
+    bool revived = false;
+    for (int i = 0; i < 6; ++i)
+        revived = revived || Tick(r, f, 1000) == "revive party";
+    CHECK(!r.routeReturn.empty());   // the healer is still on its route meanwhile
+    CHECK(revived);
 }
 
 // O2 (owner decision 2026-10-26): the 5 min player-hold cap (kPlayerHoldCapMs)
@@ -38697,6 +39080,17 @@ int main()
     TestWalkBackResendBound();
     TestCeilingPauseResumesByItself();
     TestLeadOffMapPauseResumesByItself();
+    TestLeadCountsOffMapStates();
+    TestDeadLeadOffPlanMapStaysPaused();
+    TestPullHoldsHealerInPlace();
+    TestPullHoldReleasesOutOfReach();
+    TestRevivedMemberWalksTheRoute();
+    TestRouteReturnStallPauses();
+    TestRouteReturnIgnoresARezNearTheParty();
+    TestRouteReturnStartsAtTheNearestPoint();
+    TestRouteReturnStallIgnoresAPartyFight();
+    TestRegroupRevivesWhileAMemberWalks();
+    TestRouteReturnIsNoRepeatedDeath();
     TestPlayerHoldPauseResumesByItself();
     TestUnattackableOnlyFightIsNoFight();
     TestUnattackableUnitIsNeverPulledOrPickedUp();

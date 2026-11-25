@@ -92,6 +92,7 @@
 #include "../ai/playerbot/PullAggroEstimatePolicy.h"
 #include "../ai/playerbot/WorldPosition.h"
 #include "../ai/playerbot/strategy/actions/MovementActions.h"
+#include "../ai/playerbot/strategy/actions/PullActions.h"   // #313: the healer pull stand both pull paths share (HealerPullStand)
 #include "../runtime/policy/movement/TeleportLandingPolicy.h" // the feet probe an off-floor lead bot is read with
 #include "CreatureGroups.h"
 #include "Group/CreatureLinkingMgr.h"
@@ -2854,46 +2855,12 @@ Player* CommanderPullAnchor(CommanderOrder const& order)
     return order.lead;
 }
 
-// The run leader's healer stand for a pull (DungeonRun::kHealerBackYd behind
-// the lead bot's spot, on the line from the pull target through it): a point
-// on the ground near the lead bot's floor, in sight of the lead bot, with a
-// navmesh path for the healer. Half the distance when that fails; false when
-// none fits (the healer holds the lead bot's own spot).
+// The run leader's healer stand for a pull (issue #313): DungeonRun::kHealerBackYd behind the lead bot's spot, on the line from the pull target through it.
+// The point itself (ground, the lead bot's sight, a navmesh path for the healer, half the distance, else false for the lead bot's own spot) is
+// ai::FindPullHealerStand (PullActions.cpp), shared with the run's own pull hold so the two paths cannot drift apart.
 bool HealerPullStand(Player* lead, Unit* target, Player* healer, float& ox, float& oy, float& oz)
 {
-    if (!lead || !target || !healer || !lead->IsInWorld() || healer->GetMap() != lead->GetMap())
-        return false;
-    Map* map = lead->GetMap();
-    float const leadX = lead->GetPositionX(), leadY = lead->GetPositionY(), leadZ = lead->GetPositionZ();
-    float const backs[] = {TortoiseBots::DungeonRun::kHealerBackYd, TortoiseBots::DungeonRun::kHealerBackYd * 0.5f};
-    for (float back : backs)
-    {
-        float px = 0.0f, py = 0.0f;
-        if (!TortoiseBots::DungeonRun::HealerBackPoint(leadX, leadY, target->GetPositionX(), target->GetPositionY(),
-                back, px, py) || !MaNGOS::IsValidMapCoord(px, py, leadZ))
-            return false;
-        float const ground = GetHeightCompat(map, px, py, leadZ + 3.0f);
-        if (ground <= INVALID_HEIGHT || std::fabs(ground - leadZ) > 3.0f)
-            continue;
-        if (!map->isInLineOfSight(leadX, leadY, leadZ + 2.0f, px, py, ground + 2.0f))
-            continue;
-        PathFinder path(healer);
-        ai::WorldPosition::ExcludeSteepSlopes(path);
-        // The route must be calculated before it is read: a fresh PathFinder's
-        // end is (0, 0, 0), so the distance check below rejected EVERY stand
-        // and the healer never took its pull spot (found 2026-11-13).
-        PathCalculateCompat(path, px, py, ground, false);
-        if (PathTypeCompat(path) & PATHFIND_NOPATH)
-            continue;
-        Vector3 const end = PathActualEndCompat(path);
-        if (ai::PlanDistance(end.x, end.y, end.z, px, py, ground) > 3.0f)
-            continue;
-        ox = px;
-        oy = py;
-        oz = ground;
-        return true;
-    }
-    return false;
+    return ai::FindPullHealerStand(lead, target, healer, ox, oy, oz);
 }
 
 // The bound group as a BotCommandContext for the shared pull/CC executors.
