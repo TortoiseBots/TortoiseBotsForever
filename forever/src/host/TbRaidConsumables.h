@@ -3,7 +3,7 @@
 // resolve on this server, the mode of one bot and the two ways to pay for a buff:
 //   mode 1 (items)  the item already in the bot's bags (BagItemFor hands its id to round 2's UseItemIdAction);
 //   mode 2 (free)   a triggered cast of a checked index row's spell (ApplyFree, by category; a weapon row casts on the
-//                   main-hand item).
+//                   main-hand item, and only on the weapon family the table names).
 // Nothing here buys, mails, crafts or creates an item, and forever/ code queries no database: the rows come from the
 // compiled table, the facts from the core's stores and the bot manager.
 //
@@ -39,8 +39,10 @@ bool Enabled();
 
 // Builds the index of the rows that resolve on this server: the item exists in the item mirror (< 25000, a classic id, or
 // one of the listed custom ids), the item lists that spell, and the spell leaves that aura (a weapon row instead carries
-// the temporary-enchant effect). A row that fails is logged and dropped, never guessed at. Safe to call again; answers
-// nothing until the spell mirror is ready (a lazy build then). The table's not-covered lines are logged here too.
+// the temporary-enchant effect, whose enchant id is kept: that id, and no other, is what "the stone is on the weapon"
+// means). A row that fails, or a weapon row with an unknown or missing family, is logged and dropped, never guessed at. Safe
+// to call again; answers nothing until the spell mirror is ready (a lazy build then). The table's not-covered lines are
+// logged here too.
 void BuildIndex();
 
 // The mode this bot gets now: Off when the key is 0 (or the character is not a bot), else the pure policy's EffectiveMode
@@ -59,14 +61,15 @@ bool RoleOf(Player* bot, ai::raidcons::Role& role);
 std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category);
 
 // Mode 2: a triggered cast of one checked index row's spell, chosen for the bot's own role and the category asked for (a
-// weapon row casts on the main-hand item). The generated table is never accepted at this boundary: a row the startup
-// check dropped is not in the index and cannot be cast. False when the mode is not Free for this bot, the map or the
-// bot's state refuses (dead, in combat), the category is held already, the index has no row for the role and category at
-// the bot's level, or the core refused the cast.
+// weapon row casts on the main-hand item, and only when that weapon is of the family the row names). The generated table is
+// never accepted at this boundary: a row the startup check dropped is not in the index and cannot be cast. False when the
+// mode is not Free for this bot, the map or the bot's state refuses (dead, in combat), the category is not due (already
+// held, or a flask or elixir covers it), the index has no row for the role and category at the bot's level on a weapon the
+// row fits, or the core refused the cast.
 bool ApplyFree(Player* bot, ai::raidcons::Category category);
 
 // Whether the category is held now: one of its rows' auras is on the bot (`auraId` names it), or, for `weapon`, the main
-// hand carries a temporary enchantment (`auraId` 0).
+// hand carries one of the table's own weapon enchantments (`auraId` 0; a rogue poison or a shaman imbue does not count).
 bool Held(Player* bot, ai::raidcons::Category category, std::uint32_t& auraId);
 
 // The categories due on this bot, as the table's words (flask, battle, guardian, food, weapon, scroll), in that order:

@@ -10,8 +10,9 @@ The two combat tables (issue #48 round 1) become forever/src/host/data/TbSchoolD
 Inputs (owned by the data collaborator, never this script):
   forever/data/combat/school-nukes.csv      class,spec,school,spell_name,order   the caster specs' nukes
   forever/data/combat/creature-schools.csv  entry,name,immune_mask,vuln_mask,source  the extra statements, header-only
-  forever/data/raid/consumables.csv         role,category,item_id,spell_id,aura_id,min_level,note  one raid consumable,
-                                            then a role,category,reason section for the slots the table leaves uncovered
+  forever/data/raid/consumables.csv         role,category,item_id,spell_id,aura_id,min_level,weapon,note  one raid
+                                            consumable, then a role,category,reason section for the slots the table leaves
+                                            uncovered
 
 Every row is validated, and a bad one stops the run with `file:line N: <why>` instead of being dropped: a silent drop would
 turn a typo into "this spec never switches". The checks are the rules the host relies on — a known class and school, one
@@ -23,9 +24,12 @@ The sets and the names are C++ constants the host compares against its own: the 
 the school order is SpellEntry::School's, both spelled the same as forever/src/host/TbSchool.cpp reads them. The consumable
 roles and categories are the two enums of ai/playerbot/policy/raid/RaidConsumablePolicy.h, spelled as the CSV spells them; a
 `role,item_id` pair may appear once (a row is one item in one role's category) and a weapon row carries aura 0 because its
-effect is the main hand's temporary enchantment, not a buff. The consumable table's second section declares the role/category
-slots it has no item for; every role must resolve a food and a weapon slot with a row or a declaration, so the `.tb state`
-read-out can name an uncovered slot instead of calling the role ready.
+effect is the main hand's temporary enchantment, not a buff, plus the weapon family the enchantment goes on (`weapon`: edged,
+blunt or any; empty on every other category). The consumable table's second section declares the role/category slots it has
+no item for; every role must resolve a food slot, a weapon slot and the elixir slot with a row or a declaration, so the
+`.tb state` read-out can name an uncovered slot instead of calling the role ready. The elixir slot is a flask row, or both
+elixir rows (a held flask fills both slots), and a leg a role has no row for must be declared: a role with a single battle
+elixir row and no declaration would read ready while the documented loadout is not met.
 """
 import argparse
 import difflib
@@ -64,12 +68,18 @@ CONSUMABLES_OUTPUT = ROOT / "forever/src/host/data/TbConsumableData.gen.h"
 ROLES = ("tank", "melee", "ranged", "caster", "healer")
 CATEGORIES = ("flask", "battle", "guardian", "food", "weapon", "scroll")
 
-CONSUMABLE_COLUMNS = ("role", "category", "item_id", "spell_id", "aura_id", "min_level", "note")
+CONSUMABLE_COLUMNS = ("role", "category", "item_id", "spell_id", "aura_id", "min_level", "weapon", "note")
 NOT_COVERED_COLUMNS = ("role", "category", "reason")
 
-# The per-role slots the documented policy promises (a food buff and a weapon stone or oil): the table must resolve each one
-# for every role, or declare it uncovered, so the read-out never calls a materially incomplete loadout ready.
-PER_ROLE_SLOTS = ("food", "weapon")
+# A weapon row's main-hand family: a sharpening stone goes on a blade, a weightstone on a blunt weapon, an oil on any weapon.
+# The other categories carry no family (an empty cell), because their effect is an aura on the bot, not an item enchantment.
+WEAPON_FAMILIES = ("edged", "blunt", "any")
+
+# The loadout the policy promises per role: a food buff and a weapon stone or oil, on top of the elixir slot (a flask, or a
+# battle and a guardian elixir). The table must resolve each one for every role, or declare it uncovered, so the read-out
+# never calls a materially incomplete loadout ready.
+PROMISED_SLOTS = ("food", "weapon")
+ELIXIR_CATEGORIES = ("battle", "guardian")
 
 
 class RowError(Exception):
@@ -93,11 +103,11 @@ class CreatureRow:
 
 
 class ConsumableRow:
-    __slots__ = ("role", "category", "item", "spell", "aura", "minLevel", "note", "line")
+    __slots__ = ("role", "category", "item", "spell", "aura", "minLevel", "weapon", "note", "line")
 
-    def __init__(self, role, category, item, spell, aura, minLevel, note, line):
+    def __init__(self, role, category, item, spell, aura, minLevel, weapon, note, line):
         self.role, self.category, self.item, self.spell = role, category, item, spell
-        self.aura, self.minLevel, self.note, self.line = aura, minLevel, note, line
+        self.aura, self.minLevel, self.weapon, self.note, self.line = aura, minLevel, weapon, note, line
 
 
 class NotCoveredRow:
@@ -317,13 +327,13 @@ def sections(text, path, headers):
 
 
 def parse_consumables(text, path="consumables.csv"):
-    """The raid-consumable rows, validated: ids, roles, categories, levels and one row per role and item."""
+    """The raid-consumable rows, validated: ids, roles, categories, levels, the weapon family and one row per role and item."""
     parsed = []
     for number, cells in sections(text, path, (CONSUMABLE_COLUMNS, NOT_COVERED_COLUMNS))[CONSUMABLE_COLUMNS]:
         if len(cells) != len(CONSUMABLE_COLUMNS):
             raise RowError("%s:line %d: %d columns, expected %d (%s)" %
                            (path, number, len(cells), len(CONSUMABLE_COLUMNS), ",".join(CONSUMABLE_COLUMNS)))
-        role, category, item, spell, aura, level, note = cells
+        role, category, item, spell, aura, level, weapon, note = cells
         if role not in ROLES:
             raise RowError("%s:line %d: unknown role '%s' (one of %s)" % (path, number, role, ", ".join(ROLES)))
         if category not in CATEGORIES:
@@ -333,10 +343,17 @@ def parse_consumables(text, path="consumables.csv"):
         spell = number_cell(path, number, "spell_id", spell, low=1)
         aura = number_cell(path, number, "aura_id", aura, low=0)
         level = number_cell(path, number, "min_level", level, low=1, high=60)
+        if category == "weapon":
+            if weapon not in WEAPON_FAMILIES:
+                raise RowError("%s:line %d: unknown weapon family '%s' on a weapon row (one of %s)" %
+                               (path, number, weapon, ", ".join(WEAPON_FAMILIES)))
+        elif weapon:
+            raise RowError("%s:line %d: weapon family '%s' on a %s row (only a weapon row carries one)" %
+                           (path, number, weapon, category))
         if not note:
             raise RowError("%s:line %d: empty note" % (path, number))
         literal_cell(path, number, "note", note)
-        parsed.append(ConsumableRow(role, category, item, spell, aura, level, note, number))
+        parsed.append(ConsumableRow(role, category, item, spell, aura, level, weapon, note, number))
 
     if not parsed:
         raise RowError("%s: no rows (the table would never fire)" % path)
@@ -376,7 +393,12 @@ def parse_not_covered(text, path="consumables.csv"):
 
 
 def check_coverage(consumable_rows, not_covered_rows, path="consumables.csv"):
-    """The per-role matrix: every role promises a food and a weapon slot, each resolved by a row or declared uncovered.
+    """The per-role matrix: every role promises a food buff, a weapon stone or oil and the elixir slot, each resolved by a
+    row or declared uncovered.
+
+    The elixir slot is one promise with two shapes: a flask row fills both elixir slots, so a role with a flask row needs no
+    battle or guardian row; without one, the table must give the role both elixir rows, and a leg it has no row for must be
+    declared. A role with neither shape and no declaration would read as ready while missing half its elixir slot.
 
     A pair is one or the other, never both, so the read-out cannot call a slot covered and uncovered at once.
     """
@@ -387,10 +409,18 @@ def check_coverage(consumable_rows, not_covered_rows, path="consumables.csv"):
             raise RowError("%s:line %d: %s/%s is declared not covered but the table has a row for it" %
                            (path, row.line, row.role, row.category))
     for role in ROLES:
-        for slot in PER_ROLE_SLOTS:
+        for slot in PROMISED_SLOTS:
             if (role, slot) not in covered and (role, slot) not in declared:
                 raise RowError("%s: %s has no %s row and no not-covered line; the read-out would call the slot ready" %
                                (path, role, slot))
+        if (role, "flask") in covered:
+            continue
+        if all((role, elixir) in covered for elixir in ELIXIR_CATEGORIES):
+            continue
+        for elixir in ELIXIR_CATEGORIES:
+            if (role, elixir) not in covered and (role, elixir) not in declared:
+                raise RowError("%s: %s has no flask row, no %s row and no not-covered line; a bot with only the other "
+                               "elixir would read ready" % (path, role, elixir))
 
 
 def number_cell(path, number, column, text, low, high=0xFFFFFFFF):
@@ -418,7 +448,8 @@ def render_consumables(consumable_rows, not_covered_rows):
     out.append("{")
     out.append("// A raid consumable of one role and category, with the item, spell and aura that apply it (issue #22).")
     out.append("// `aura` is the buff the spell leaves on the bot (the food rows' 15-minute Well Fed); 0 on a weapon row,")
-    out.append("// whose effect is the main hand's temporary enchantment. The host keeps a row only when the item exists,")
+    out.append("// whose effect is the main hand's temporary enchantment and whose `weapon` names the family it goes on.")
+    out.append("// The host keeps a row only when the item exists,")
     out.append("// it lists that spell and the spell leaves that aura (host/TbRaidConsumables.cpp: BuildIndex).")
     out.append("namespace raidcons")
     out.append("{")
@@ -430,13 +461,14 @@ def render_consumables(consumable_rows, not_covered_rows):
     out.append("    std::uint32_t spell;     // spell_id")
     out.append("    std::uint32_t aura;      // aura_id")
     out.append("    std::uint8_t minLevel;   // min_level")
+    out.append("    char const* weapon;      // weapon: a weapon row's main-hand family (edged/blunt/any), else empty")
     out.append("    char const* note;        // note")
     out.append("};")
     out.append("")
     out.append("inline constexpr ConsumableRow kConsumables[] = {")
     for row in consumable_rows:
-        out.append('    { "%s", "%s", %du, %du, %du, %d, "%s" },' %
-                   (row.role, row.category, row.item, row.spell, row.aura, row.minLevel, row.note))
+        out.append('    { "%s", "%s", %du, %du, %du, %d, "%s", "%s" },' %
+                   (row.role, row.category, row.item, row.spell, row.aura, row.minLevel, row.weapon, row.note))
     out.append("};")
     out.append("inline constexpr std::size_t kConsumableCount = sizeof(kConsumables) / sizeof(kConsumables[0]);")
     out.append("")

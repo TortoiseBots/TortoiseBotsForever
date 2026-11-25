@@ -41,26 +41,31 @@ CONSUMABLES = ROOT / "forever/data/raid/consumables.csv"
 CONSUMABLES_OUT = ROOT / "forever/src/host/data/TbConsumableData.gen.h"
 
 HEADER = "class,spec,school,spell_name,order\n"
-CONSUMABLE_HEADER = "role,category,item_id,spell_id,aura_id,min_level,note\n"
+CONSUMABLE_HEADER = "role,category,item_id,spell_id,aura_id,min_level,weapon,note\n"
 NOT_COVERED_HEADER = "role,category,reason\n"
 
-# The fifteen seeds: role, category, item, spell, aura, level.
+# The twenty seeds: role, category, item, spell, aura, level, weapon family.
 SEEDS = [
-    ("tank", "flask", 13510, 17626, 17626, 50),
-    ("caster", "flask", 13512, 17628, 17628, 50),
-    ("healer", "flask", 13511, 17627, 17627, 50),
-    ("melee", "battle", 13452, 17538, 17538, 46),
-    ("ranged", "battle", 13452, 17538, 17538, 46),
-    ("melee", "battle", 9206, 11405, 11405, 48),
-    ("tank", "guardian", 13445, 11348, 11348, 43),
-    ("healer", "guardian", 20007, 24363, 24363, 40),
-    ("melee", "food", 20452, 1248401, 1248422, 45),
-    ("ranged", "food", 18254, 1248396, 1248421, 35),
-    ("caster", "food", 13931, 1249513, 1249520, 35),
-    ("melee", "weapon", 18262, 22756, 0, 50),
-    ("melee", "weapon", 12404, 16138, 0, 35),
-    ("caster", "weapon", 20749, 25122, 0, 45),
-    ("healer", "weapon", 20748, 25123, 0, 45),
+    ("tank", "flask", 13510, 17626, 17626, 50, ""),
+    ("melee", "flask", 13510, 17626, 17626, 50, ""),
+    ("ranged", "flask", 13510, 17626, 17626, 50, ""),
+    ("caster", "flask", 13512, 17628, 17628, 50, ""),
+    ("healer", "flask", 13511, 17627, 17627, 50, ""),
+    ("melee", "battle", 13452, 17538, 17538, 46, ""),
+    ("ranged", "battle", 13452, 17538, 17538, 46, ""),
+    ("melee", "battle", 9206, 11405, 11405, 48, ""),
+    ("caster", "battle", 13454, 17539, 17539, 47, ""),
+    ("tank", "guardian", 13445, 11348, 11348, 43, ""),
+    ("melee", "guardian", 13445, 11348, 11348, 43, ""),
+    ("ranged", "guardian", 13445, 11348, 11348, 43, ""),
+    ("healer", "guardian", 20007, 24363, 24363, 40, ""),
+    ("melee", "food", 20452, 1248401, 1248422, 45, ""),
+    ("ranged", "food", 18254, 1248396, 1248421, 35, ""),
+    ("caster", "food", 13931, 1249513, 1249520, 35, ""),
+    ("melee", "weapon", 18262, 22756, 0, 50, "edged"),
+    ("melee", "weapon", 12404, 16138, 0, 35, "edged"),
+    ("caster", "weapon", 20749, 25122, 0, 45, "any"),
+    ("healer", "weapon", 20748, 25123, 0, 45, "any"),
 ]
 
 
@@ -83,7 +88,7 @@ def not_covered(text):
 def consumable_row(**cells):
     """One consumable CSV row with the cells named, the rest taken from a valid melee battle row."""
     base = {"role": "melee", "category": "battle", "item_id": "13452", "spell_id": "17538", "aura_id": "17538",
-            "min_level": "46", "note": "Elixir of the Mongoose"}
+            "min_level": "46", "weapon": "", "note": "Elixir of the Mongoose"}
     base.update({key: str(value) for key, value in cells.items()})
     return ",".join(base[column] for column in gen.CONSUMABLE_COLUMNS) + "\n"
 
@@ -143,17 +148,26 @@ class ShippedData(unittest.TestCase):
 
 
 class ShippedConsumables(unittest.TestCase):
-    def test_the_fifteen_seeds(self):
-        got = [(row.role, row.category, row.item, row.spell, row.aura, row.minLevel) for row in consumables(
+    def test_the_twenty_seeds(self):
+        got = [(row.role, row.category, row.item, row.spell, row.aura, row.minLevel, row.weapon) for row in consumables(
             CONSUMABLES.read_text())]
         self.assertEqual(got, SEEDS)
 
-    def test_weapon_rows_have_no_aura(self):
+    def test_weapon_rows_have_no_aura_and_a_family(self):
         for row in consumables(CONSUMABLES.read_text()):
             if row.category == "weapon":
                 self.assertEqual(row.aura, 0, row.note)
+                self.assertIn(row.weapon, gen.WEAPON_FAMILIES, row.note)
             else:
                 self.assertNotEqual(row.aura, 0, row.note)
+                self.assertEqual(row.weapon, "", row.note)
+
+    def test_the_stone_is_edged_and_the_oils_go_on_any_weapon(self):
+        families = {(row.role, row.category, row.item): row.weapon for row in consumables(CONSUMABLES.read_text())}
+        self.assertEqual(families[("melee", "weapon", 18262)], "edged")
+        self.assertEqual(families[("melee", "weapon", 12404)], "edged")
+        self.assertEqual(families[("caster", "weapon", 20749)], "any")
+        self.assertEqual(families[("healer", "weapon", 20748)], "any")
 
     def test_every_role_and_category_it_uses_is_known(self):
         for row in consumables(CONSUMABLES.read_text()):
@@ -164,28 +178,52 @@ class ShippedConsumables(unittest.TestCase):
         text = CONSUMABLES_OUT.read_text()
         self.assertIn("GENERATED FILE: do not edit", text)
         self.assertIn("Written by forever/tools/gen_data_tables.py", text)
-        self.assertIn('{ "tank", "flask", 13510u, 17626u, 17626u, 50, "Flask of the Titans" }', text)
+        self.assertIn('{ "tank", "flask", 13510u, 17626u, 17626u, 50, "", "Flask of the Titans" }', text)
+        self.assertIn('{ "melee", "weapon", 18262u, 22756u, 0u, 50, "edged", ', text)
         self.assertIn("kConsumableCount = sizeof(kConsumables) / sizeof(kConsumables[0])", text)
 
 
 class ShippedCoverage(unittest.TestCase):
-    """The per-role matrix: a food and a weapon slot resolved by a row or declared uncovered, never silently ready."""
+    """The per-role matrix: food, weapon and the elixir slot resolved by a row or declared uncovered, never silently ready."""
 
     def test_every_role_resolves_food_and_weapon(self):
         text = CONSUMABLES.read_text()
         rows = {(row.role, row.category) for row in consumables(text)}
         declared = {(row.role, row.category) for row in not_covered(text)}
         for role in gen.ROLES:
-            for slot in gen.PER_ROLE_SLOTS:
+            for slot in gen.PROMISED_SLOTS:
                 self.assertTrue((role, slot) in rows or (role, slot) in declared,
                                 "%s has no %s row and no not-covered line" % (role, slot))
                 self.assertFalse((role, slot) in rows and (role, slot) in declared,
                                  "%s/%s is both a row and a not-covered line" % (role, slot))
 
+    def test_every_role_resolves_the_elixir_slot(self):
+        # A flask row fills both elixir slots; without one the role needs both elixir rows, and a leg the table cannot
+        # fill is declared. A role holding only its battle elixir must never read ready.
+        text = CONSUMABLES.read_text()
+        rows = {(row.role, row.category) for row in consumables(text)}
+        declared = {(row.role, row.category) for row in not_covered(text)}
+        for role in gen.ROLES:
+            if (role, "flask") in rows:
+                continue
+            missing = [elixir for elixir in gen.ELIXIR_CATEGORIES if (role, elixir) not in rows]
+            for elixir in missing:
+                self.assertIn((role, elixir), declared,
+                              "%s has neither a flask row nor a %s row nor a not-covered line" % (role, elixir))
+
+    def test_the_elixir_pair_the_table_ships(self):
+        rows = {(row.role, row.category) for row in consumables(CONSUMABLES.read_text())}
+        for role in gen.ROLES:
+            self.assertIn((role, "flask"), rows, role)
+        for role in ("melee", "ranged"):
+            self.assertIn((role, "battle"), rows, role)
+            self.assertIn((role, "guardian"), rows, role)
+
     def test_the_declarations_are_the_gaps_the_table_cannot_fill(self):
         declared = {(row.role, row.category): row.reason for row in not_covered(CONSUMABLES.read_text())}
-        self.assertEqual(set(declared), {("tank", "food"), ("tank", "weapon"), ("ranged", "weapon"),
-                                         ("healer", "food")})
+        self.assertEqual(set(declared), {("tank", "battle"), ("tank", "food"), ("tank", "weapon"),
+                                         ("caster", "guardian"), ("ranged", "weapon"),
+                                         ("healer", "battle"), ("healer", "food")})
         for reason in declared.values():
             self.assertTrue(reason.strip())
 
@@ -196,9 +234,29 @@ class ShippedCoverage(unittest.TestCase):
             gen.check_coverage(rows, [], str(CONSUMABLES))
         self.assertIn("tank has no food row and no not-covered line", str(caught.exception))
 
+    def test_the_generator_refuses_an_elixir_slot_without_a_flask_or_the_pair(self):
+        # Only the battle row and no declaration: a bot holding it would read ready while the guardian elixir is missing.
+        text = CONSUMABLES.read_text()
+        rows = [row for row in consumables(text)
+                if (row.role, row.category) not in {("melee", "flask"), ("melee", "guardian")}]
+        declared = [row for row in not_covered(text) if (row.role, row.category) != ("melee", "guardian")]
+        with self.assertRaises(gen.RowError) as caught:
+            gen.check_coverage(rows, declared, str(CONSUMABLES))
+        self.assertIn("melee has no flask row, no guardian row and no not-covered line", str(caught.exception))
+
+    def test_a_declared_elixir_leg_resolves_the_slot(self):
+        # The table cannot fill the guardian leg: declaring it is the honest resolution (`.tb state` names it), and the
+        # declaration is enough for the matrix; only a role with neither shape and no line is refused.
+        text = CONSUMABLES.read_text()
+        rows = [row for row in consumables(text)
+                if (row.role, row.category) not in {("ranged", "flask"), ("ranged", "guardian")}]
+        declared = not_covered(text)
+        declared.append(gen.NotCoveredRow("ranged", "guardian", "the table seeds no ranged guardian elixir", 1))
+        gen.check_coverage(rows, declared, str(CONSUMABLES))
+
     def test_header_carries_the_declarations(self):
         text = CONSUMABLES_OUT.read_text()
-        self.assertIn("std::array<NotCoveredRow, 4> kNotCovered", text)
+        self.assertIn("std::array<NotCoveredRow, 7> kNotCovered", text)
         self.assertIn('{ "ranged", "weapon", "a bow or gun takes no temporary weapon enchantment" }', text)
         self.assertIn("kNotCoveredCount = kNotCovered.size()", text)
 
@@ -240,7 +298,19 @@ class BadConsumableRows(unittest.TestCase):
         self.assertRefused(CONSUMABLE_HEADER + consumable_row(note=""), "empty note")
 
     def test_short_row(self):
-        self.assertRefused(CONSUMABLE_HEADER + "melee,battle,13452,17538,17538,46\n", "6 columns, expected 7")
+        self.assertRefused(CONSUMABLE_HEADER + "melee,battle,13452,17538,17538,46\n", "6 columns, expected 8")
+
+    def test_unknown_weapon_family(self):
+        self.assertRefused(CONSUMABLE_HEADER + consumable_row(category="weapon", aura_id="0", weapon="sharp"),
+                           "unknown weapon family 'sharp'")
+
+    def test_weapon_row_without_a_family(self):
+        self.assertRefused(CONSUMABLE_HEADER + consumable_row(category="weapon", aura_id="0", weapon=""),
+                           "unknown weapon family ''")
+
+    def test_weapon_family_on_a_non_weapon_row(self):
+        self.assertRefused(CONSUMABLE_HEADER + consumable_row(weapon="edged"),
+                           "weapon family 'edged' on a battle row")
 
     def test_wrong_header(self):
         with self.assertRaises(gen.RowError) as caught:

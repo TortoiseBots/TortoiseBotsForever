@@ -67,11 +67,13 @@ struct Row
     std::uint32_t spell = 0;
     std::uint32_t aura = 0;
     std::uint8_t minLevel = 0;
+    ai::raidcons::WeaponFamily weapon = ai::raidcons::WeaponFamily::Any;
     char const* note = "";
 };
 
 std::vector<Row> rows;
 std::vector<ai::raidcons::RowView> indexViews;   // `rows` as the pure rules ask for them, rebuilt when the index is
+std::vector<std::uint32_t> weaponEnchants;       // the weapon rows' enchant ids: what counts as the slot being held
 bool indexBuilt = false;
 bool unbuiltLogged = false;   // the "store is not ready" line once per process (`.tb state` asks six times a bot)
 
@@ -98,15 +100,16 @@ bool AuraOfSpell(SpellEntry const& spell, std::uint32_t aura)
     return false;
 }
 
-// A weapon row's effect: the temporary enchantment of the main-hand item (sharpen stones and the oils). The core names two
-// spell effects for it (SharedDefines.h: the classic 1.60 one and the older one).
-bool TemporaryEnchantSpell(SpellEntry const& spell)
+// A weapon row's effect: the temporary enchantment of the main-hand item (sharpen stones and the oils), and the enchant id
+// it leaves there (the spell effect's misc value). The core names two spell effects for it (SharedDefines.h: the classic
+// 1.60 one and the older one); 0 means the spell is not such an effect.
+std::uint32_t TemporaryEnchantId(SpellEntry const& spell)
 {
     for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
         if (spell.Effect[effect] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY ||
             spell.Effect[effect] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY_2)
-            return true;
-    return false;
+            return static_cast<std::uint32_t>(spell.EffectMiscValue[effect]);
+    return 0;
 }
 
 void EnsureIndex()
@@ -120,10 +123,30 @@ Item* MainHandOf(Player* bot)
     return bot ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : nullptr;
 }
 
-bool HasWeaponEnchant(Player* bot)
+// The main hand's temporary enchantment when it is one of the table's own weapon rows (a stone or an oil), else 0: a rogue
+// poison or a shaman imbue sits in the same slot and is not this feature's.
+std::uint32_t TableWeaponEnchant(Player* bot)
 {
     Item* const mainHand = MainHandOf(bot);
-    return mainHand && mainHand->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) != 0;
+    if (!mainHand)
+        return 0;
+    std::uint32_t const enchant = mainHand->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+    if (enchant == 0)
+        return 0;
+    EnsureIndex();
+    return ai::raidcons::WeaponEnchantHeld(enchant, weaponEnchants.data(), weaponEnchants.size()) ? enchant : 0;
+}
+
+// Whether the main hand's weapon can take the row's enchantment (the table's `weapon` family). False without a weapon there.
+bool MainHandFits(Player* bot, ai::raidcons::WeaponFamily family)
+{
+    Item* const mainHand = MainHandOf(bot);
+    if (!mainHand)
+        return false;
+    ItemTemplate const* const proto = mainHand->GetTemplate();
+    if (!proto || proto->GetClass() != ITEM_CLASS_WEAPON)
+        return false;
+    return ai::raidcons::WeaponFits(family, proto->GetSubClass());
 }
 
 // A player's bot — an owned alt, a hire, anything bound to a real player — rather than a pool bot or a server-run free
@@ -159,6 +182,7 @@ void BuildIndex()
 {
     rows.clear();
     indexViews.clear();
+    weaponEnchants.clear();
     indexBuilt = false;
     // The rows are checked against the item and spell mirrors, which answer nothing until their stores are ready. Leave the
     // index unbuilt then and let the first answer try again (a world that starts with the module off must not cache an
@@ -212,9 +236,36 @@ void BuildIndex()
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: spell {} is not in the spell store", uint32(source.item), source.note, uint32(source.spell));
             continue;
         }
-        if (source.aura != 0 ? !AuraOfSpell(*spell, source.aura) : !TemporaryEnchantSpell(*spell))
+        ai::raidcons::WeaponFamily weapon = ai::raidcons::WeaponFamily::Any;
+        std::uint32_t enchant = 0;
+        if (source.aura != 0)
         {
-            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: spell {} leaves no aura {} and no temporary enchantment", uint32(source.item), source.note, uint32(source.spell), uint32(source.aura));
+            if (!AuraOfSpell(*spell, source.aura))
+            {
+                LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: spell {} leaves no aura {}", uint32(source.item), source.note, uint32(source.spell), uint32(source.aura));
+                continue;
+            }
+        }
+        else
+        {
+            enchant = TemporaryEnchantId(*spell);
+            if (enchant == 0)
+            {
+                LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: spell {} carries no temporary weapon enchantment", uint32(source.item), source.note, uint32(source.spell));
+                continue;
+            }
+        }
+        if (category == Category::Weapon)
+        {
+            if (!ai::raidcons::WeaponFamilyFromWord(source.weapon, weapon))
+            {
+                LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: unknown weapon family '{}'", uint32(source.item), source.note, source.weapon);
+                continue;
+            }
+        }
+        else if (source.weapon[0] != '\0')
+        {
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: a weapon family on a {} row", uint32(source.item), source.note, ai::raidcons::CategoryWord(category));
             continue;
         }
         Row row;
@@ -224,8 +275,11 @@ void BuildIndex()
         row.spell = source.spell;
         row.aura = source.aura;
         row.minLevel = source.minLevel;
+        row.weapon = weapon;
         row.note = source.note;
         rows.push_back(row);
+        if (category == Category::Weapon)
+            weaponEnchants.push_back(enchant);
     }
     indexViews.reserve(rows.size());
     for (Row const& row : rows)
@@ -237,6 +291,7 @@ void BuildIndex()
         view.spell = row.spell;
         view.aura = row.aura;
         view.minLevel = row.minLevel;
+        view.weapon = row.weapon;
         indexViews.push_back(view);
     }
     indexBuilt = true;
@@ -344,9 +399,16 @@ std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)
         return 0;
     EnsureIndex();
     for (Row const& row : rows)
-        if (row.role == role && row.category == category && bot->GetLevel() >= row.minLevel &&
-            bot->GetItemCount(row.item, false) > 0)
-            return row.item;
+    {
+        if (row.role != role || row.category != category || bot->GetLevel() < row.minLevel ||
+            bot->GetItemCount(row.item, false) == 0)
+            continue;
+        // A stone or an oil only goes on the weapon family the table names: a sharpening stone on a mace would be the wrong
+        // buff, and the core would let it through.
+        if (category == Category::Weapon && !MainHandFits(bot, row.weapon))
+            continue;
+        return row.item;
+    }
     return 0;
 }
 
@@ -354,21 +416,31 @@ bool ApplyFree(Player* bot, ai::raidcons::Category category)
 {
     if (!Enabled() || !bot)
         return false;
-    if (ModeFor(bot) != Mode::Free)
-        return false;
-    if (!MapAllows(bot) || !bot->IsAlive() || bot->IsInCombat())
+    if (!ai::raidcons::FreeCastStateOk(ModeFor(bot), MapAllows(bot), bot->IsAlive(), bot->IsInCombat()))
         return false;
     Role role = Role::Count;
     if (!RoleOf(bot, role))
         return false;
 
-    // The cast row comes from the checked index: the bot's own role, the category asked for, at or below its level, and a
-    // category that is not held already. A generated row the startup check dropped is not in the index and can never be
-    // cast, and the spell and aura cast here are the indexed row's, never a caller's.
+    // The cast row comes from the checked index: the bot's own role, the category asked for, at or below its level, a
+    // category that is due (a held flask keeps a battle elixir away and a held elixir keeps the flask away) and, for a
+    // weapon row, a main hand the enchantment goes on. A generated row the startup check dropped is not in the index and can
+    // never be cast, and the spell cast here is the indexed row's, never a caller's.
     EnsureIndex();
-    std::uint32_t heldAura = 0;
-    ai::raidcons::RowView const* row = ai::raidcons::FreeCastRow(role, category, bot->GetLevel(),
-        Held(bot, category, heldAura), indexViews.data(), indexViews.size());
+    std::vector<std::uint32_t> heldAuras;
+    for (Row const& row : rows)
+        if (row.aura != 0 && bot->HasAura(row.aura))
+            heldAuras.push_back(row.aura);
+    bool const weaponHeld = TableWeaponEnchant(bot) != 0;
+    ai::raidcons::MainHand mainHand;
+    if (Item* const equipped = category == Category::Weapon ? MainHandOf(bot) : nullptr)
+    {
+        ItemTemplate const* const proto = equipped->GetTemplate();
+        mainHand.weapon = proto && proto->GetClass() == ITEM_CLASS_WEAPON;
+        mainHand.subClass = proto ? proto->GetSubClass() : 0;
+    }
+    ai::raidcons::RowView const* row = ai::raidcons::DueFreeCastRow(role, category, bot->GetLevel(), heldAuras,
+        weaponHeld, mainHand, indexViews.data(), indexViews.size());
     if (!row)
         return false;
 
@@ -395,9 +467,10 @@ bool Held(Player* bot, ai::raidcons::Category category, std::uint32_t& auraId)
     if (!bot)
         return false;
     if (category == Category::Weapon)
-        return HasWeaponEnchant(bot);
+        return TableWeaponEnchant(bot) != 0;
     // The compiled table, not the checked index: a bot's auras are a fact even while the feature is off (the index needs
-    // the spell mirror, which a module that starts off leaves down, and `.tb state` still says what the bot carries).
+    // the spell mirror, which a module that starts off leaves down, and `.tb state` still says what the bot carries). The
+    // weapon slot is the exception: which enchantments count is the table's own answer, so it needs the checked index.
     for (std::size_t i = 0; i < tbdata::raidcons::kConsumableCount; ++i)
     {
         tbdata::raidcons::ConsumableRow const& source = tbdata::raidcons::kConsumables[i];
@@ -430,7 +503,7 @@ std::vector<std::string> MissingCategories(Player* bot)
         if (row.aura != 0 && bot->HasAura(row.aura))
             heldAuras.push_back(row.aura);
 
-    for (std::uint8_t id : ai::raidcons::DueCategories(role, heldAuras, HasWeaponEnchant(bot), bot->GetLevel(), indexViews.data(), indexViews.size()))
+    for (std::uint8_t id : ai::raidcons::DueCategories(role, heldAuras, TableWeaponEnchant(bot) != 0, bot->GetLevel(), indexViews.data(), indexViews.size()))
         missing.push_back(ai::raidcons::CategoryWord(static_cast<Category>(id)));
     return missing;
 }
