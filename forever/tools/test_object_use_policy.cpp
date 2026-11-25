@@ -307,6 +307,39 @@ static void NameMatchCaseAndEntry()
     CHECK(!ou::NameMatches("Blackrock Altar", 175706, ""));
 }
 
+static void OrderWordsAddressOneBot()
+{
+    using Kind = ou::VerbWord::Kind;
+    CHECK(ou::ParseVerbWord(false, "follow", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(false, "  STAY ", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(false, "attack", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(false, "flee", "Bot1").kind == Kind::None);
+    CHECK(ou::ParseVerbWord(false, "followers", "Bot1").kind == Kind::None);
+
+    CHECK(ou::ParseVerbWord(true, "Bot1 follow", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(true, "bot1 stay", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(true, "all attack", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(true, "follow", "Bot1").kind == Kind::None);       // a bare party order is a broadcast, not ours
+    CHECK(ou::ParseVerbWord(true, "Bot2 follow", "Bot1").kind == Kind::None);
+    CHECK(ou::ParseVerbWord(false, "Bot1 follow", "Bot1").kind == Kind::None); // a whisper carries the bare verb
+}
+
+static void RitualAndSoulstoneWords()
+{
+    using Kind = ou::VerbWord::Kind;
+    ou::VerbWord ritual = ou::ParseVerbWord(false, "ritual Bob", "Bot1");
+    CHECK(ritual.kind == Kind::Ritual && ritual.arg == "Bob");
+    CHECK(ou::ParseVerbWord(false, " RITUAL   bob  ", "Bot1").arg == "bob");
+    CHECK(ou::ParseVerbWord(false, "ritual", "Bot1").kind == Kind::None);
+
+    ou::VerbWord bare = ou::ParseVerbWord(false, "soulstone", "Bot1");
+    CHECK(bare.kind == Kind::Soulstone && bare.arg.empty());
+    ou::VerbWord named = ou::ParseVerbWord(false, "Soulstone Bob", "Bot1");
+    CHECK(named.kind == Kind::Soulstone && named.arg == "Bob");
+    CHECK(ou::ParseVerbWord(false, "soulstones", "Bot1").kind == Kind::None);
+    CHECK(ou::ParseVerbWord(false, "use altar", "Bot1").kind == Kind::None);
+}
+
 static void RitualRefusalOrder()
 {
     ou::RitualFacts facts;
@@ -420,6 +453,8 @@ int main()
     NamedUseHoldsUntilFollow();
     BarePartyUseNotClaimed();
     NameMatchCaseAndEntry();
+    OrderWordsAddressOneBot();
+    RitualAndSoulstoneWords();
     RitualRefusalOrder();
     SoulstoneBareTargetsSender();
 

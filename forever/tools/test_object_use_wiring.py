@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
-"""Wiring pins for issue #14 round 1: the ritual fill (a real player's multi-user object, joined by the player's own bots).
+"""Wiring pins for issue #14: the ritual fill (round 1) and its chat words (round 2, `use`, `ritual`, `soulstone`).
 
 The core calls cannot run without a server, so these pin the shape of the live side; the decisions themselves are tested
-standalone by forever/tools/test_object_use_policy.cpp. Each assertion fails on the code before the fill:
-  1 the service is a `host/TbHost*.cpp`, which CMake compiles only with TORTOISEBOTS_SLICE1 (the option-OFF build has no file)
-  2 the packet hook, the world tick and the logout forget all call the service under the slice guard
-  3 the decisions come from host/TbObjectUsePure.h (MissingUsers, PickFillers, JudgeHold) and the header is core-free
+standalone by forever/tools/test_object_use_policy.cpp. Each assertion fails on the code before the change:
+  1 the services are `host/TbHost*.cpp`, which CMake compiles only with TORTOISEBOTS_SLICE1 (the option-OFF build has no file)
+  2 the packet hook, the world tick, the logout forget and the chat claim all call the service under the slice guard
+  3 the decisions come from host/TbObjectUsePure.h (MissingUsers, PickFillers, JudgeHold, ParseObjectWord, ParseVerbWord,
+    JudgeRitual, JudgeSoulstone) and the header is core-free
   4 the engine hold is taken BEFORE the use packet is sent, and it is released on every path
   5 the use goes through the typed packet (run::tasks::SendGameObjectUse), never GameObject::Use
   6 the pick re-checks chatin::StillAuthorized and the hold re-checks it every second
   7 a bot in combat is released (the JudgeHold facts carry the bot's own combat state)
   8 a bot's own use never starts a fill (the hook drops bots, the drain drops them again)
   9 no database query and no core file is touched
- 10 the four config keys are in the template, the service reads its three, and `.tb feature` lists them
+ 10 the four config keys are in the template, the services read theirs, and `.tb feature` lists them
  11 the off switch records no click and drops what was already queued (nothing is replayed on the next switch-on)
  12 a target nobody holds keeps its `used` record while the object still fills (once per object per bot)
+ 13 the chat claim runs in Resolve before the inbox push (and in `.tb hear`), and a bare party `use` stays the engine's
+ 14 `ritual` is master/commander only and fills the group/self and map-entry facts before JudgeRitual
+ 15 `soulstone` uses PickSoulstoneItem and the core's CastItemUseSpell; a named-use hold ends on an explicit order
+ 16 the chat words are off with `TortoiseBots.ObjectUse.Commands = 0`
 
-OBJECT_USE_MUTATE=1 runs the fill mutations against mutated text and expects each check to fail.
+OBJECT_USE_MUTATE=1 runs the mutations against mutated text and expects each check to fail.
 """
 import os
 import pathlib
@@ -27,9 +32,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = ROOT / "forever/src"
 SERVICE_PATH = SRC / "host/TbHostRitualFill.cpp"
 HEADER_PATH = SRC / "host/TbHostRitualFill.h"
+USE_PATH = SRC / "host/TbHostObjectUse.cpp"
+USE_HEADER_PATH = SRC / "host/TbHostObjectUse.h"
 PURE_PATH = SRC / "host/TbObjectUsePure.h"
 SCRIPTS_PATH = SRC / "TbScripts.cpp"
 MGR_PATH = SRC / "TbBotMgr.cpp"
+ORDERS_PATH = SRC / "host/TbOrders.cpp"
+CHAT_PATH = SRC / "host/chat/TbChatIn.cpp"
 ADDON_PATH = SRC / "host/TbAddonInfo.cpp"
 CONF_PATH = ROOT / "forever/conf/tortoisebots.conf.dist"
 CMAKE_PATH = ROOT / "CMakeLists.txt"
@@ -65,9 +74,13 @@ def sources(overrides=None):
     return {
         "service": read(SERVICE_PATH, overrides, "service"),
         "header": read(HEADER_PATH, overrides, "header"),
+        "use": read(USE_PATH, overrides, "use"),
+        "use_header": read(USE_HEADER_PATH, overrides, "use_header"),
         "pure": read(PURE_PATH, overrides, "pure"),
         "scripts": read(SCRIPTS_PATH, overrides, "scripts"),
         "mgr": read(MGR_PATH, overrides, "mgr"),
+        "orders": read(ORDERS_PATH, overrides, "orders"),
+        "chat": read(CHAT_PATH, overrides, "chat"),
         "addon": read(ADDON_PATH, overrides, "addon"),
         "conf": read(CONF_PATH, overrides, "conf"),
         "cmake": read(CMAKE_PATH, overrides, "cmake"),
@@ -152,7 +165,7 @@ def check_bot_use_ignored(src):
 
 
 def check_no_sql(src):
-    for text in (src["service"], src["header"]):
+    for text in (src["service"], src["header"], src["use"], src["use_header"]):
         stripped = strip_comments(text)
         for forbidden in ("Database", "Query", "SELECT "):
             assert forbidden not in stripped, f"no direct database query ({forbidden})"
@@ -204,7 +217,86 @@ def check_no_engine_key(src):
     # The fill is host-driven: no strategy, action, trigger or value was added, and no slice list changed.
     for name in ("SLICE-W4.txt",):
         assert "TbHostRitualFill" not in (ROOT / "forever" / name).read_text()
+        assert "TbHostObjectUse" not in (ROOT / "forever" / name).read_text()
     assert "AiObjectContext" not in strip_comments(src["service"])
+    use = strip_comments(src["use"])
+    for forbidden in ("creators[", "RegisterStrategy", "RegisterTrigger", "RegisterAction"):
+        assert forbidden not in use, f"the chat words add no engine key ({forbidden})"
+
+
+# ---- round 2: the chat words ----
+
+def check_chat_slice_only(src):
+    assert USE_PATH.exists() and USE_PATH.name.startswith("TbHost") and USE_PATH.parent.name == "host"
+    chat = src["chat"]
+    assert guarded(chat, '#include "host/TbHostObjectUse.h"'), "the chat hook includes the service under the slice guard"
+    for call in ("tbhost::objuse::HandleChat(receiver, sender, false, line.text)",
+                 "tbhost::objuse::HandleChat(member, sender, true, line.text)",
+                 "tbhost::objuse::HandleChat(bot, sender, kind != KindWhisper, text)"):
+        assert guarded(chat, call), f"the claim must be slice-guarded: {call}"
+
+
+def check_claim_before_inbox(src):
+    chat = src["chat"]
+    whisper = chat.find("tbhost::objuse::HandleChat(receiver, sender, false, line.text)")
+    assert 0 < whisper < chat.find("Consider(receiver, sender, line.kind"), "a whisper is claimed before the inbox push"
+    party = chat.find("tbhost::objuse::HandleChat(member, sender, true, line.text)")
+    assert 0 < party < chat.find("Consider(member, sender, line.kind"), "a party/raid line is claimed before the inbox push"
+    hear = chat.find("tbhost::objuse::HandleChat(bot, sender, kind != KindWhisper, text)")
+    assert 0 < hear < chat.find("Consider(bot, sender, kind, LANG_UNIVERSAL"), "`.tb hear` runs the same claim"
+
+
+def check_chat_decisions(src):
+    use = strip_comments(src["use"])
+    assert '#include "host/TbObjectUsePure.h"' in use
+    for call in ("ou::ParseVerbWord(", "ou::ParseObjectWord(", "ou::NameMatches(", "ou::JudgeRitual(",
+                 "ou::JudgeSoulstone(", "ou::kObjectUseYd"):
+        assert call in use, call
+    assert "chatin::StillAuthorized(" in use, "`use` is authorized like any whispered command"
+
+
+def check_bare_party_use(src):
+    use = strip_comments(src["use"])
+    assert "ou::ParseObjectWord(party, text, bot->GetName())" in use, "the party word is matched for this bot only"
+    assert "if (!word.claimed)" in use, "an unclaimed word is left to the engine (bare party `use` is its item use)"
+
+
+def check_ritual_owner(src):
+    use = strip_comments(src["use"])
+    for needle in ("ou::JudgeRitual(", "facts.authorized", "facts.targetInGroup", "facts.targetIsSelf",
+                   "facts.sameMapWithin40", "facts.canEnter", "Map::PlayerCannotEnter("):
+        assert needle in use, needle
+    assert "TortoiseBots::BotMgr::Instance().MasterOf(" in use and "cmd::IsCommandedBy(" in use, \
+        "ritual is master or commander only"
+    assert "CastSpell(target, spellId" in use, "the core cast is used"
+    assert '"summoning "' in use and '" more needed"' in use
+
+
+def check_soulstone(src):
+    use = strip_comments(src["use"])
+    assert "PickSoulstoneItem(" in use
+    assert "CastItemUseSpell(" in use
+    assert '"soulstone on "' in use
+
+
+def check_named_use(src):
+    use = strip_comments(src["use"])
+    service = strip_comments(src["service"])
+    header = strip_comments(src["header"])
+    for call in ("ritualfill::HoldNamed(", "ritualfill::HasRoomForUser(", "ritualfill::ReleaseNamed("):
+        assert call in use, call
+    assert '"has all its users"' in use and '"no \'"' in use and "within 30 yards of me" in use
+    assert "bool HoldNamed(" in header and "bool HasRoomForUser(" in header and "bool ReleaseNamed(" in header
+    assert "hold.named = true;" in service or "second.named = true;" in service
+    orders = strip_comments(src["orders"])
+    assert "tbhost::ritualfill::ReleaseNamed(bot)" in orders, "`.bot follow|stay|attack` ends a named-use hold"
+
+
+def check_use_config(src):
+    use = strip_comments(src["use"])
+    assert 'sConfigMgr->GetBoolDefault("TortoiseBots.ObjectUse.Commands", true' in use, \
+        "the chat words are read on use"
+    assert "TortoiseBots.ObjectUse.Commands = 1" in src["conf"]
 
 
 class Wiring(unittest.TestCase):
@@ -246,6 +338,30 @@ class Wiring(unittest.TestCase):
 
     def test_no_engine_key(self):
         check_no_engine_key(sources())
+
+    def test_chat_slice_only(self):
+        check_chat_slice_only(sources())
+
+    def test_claim_before_inbox(self):
+        check_claim_before_inbox(sources())
+
+    def test_chat_decisions(self):
+        check_chat_decisions(sources())
+
+    def test_bare_party_use(self):
+        check_bare_party_use(sources())
+
+    def test_ritual_owner(self):
+        check_ritual_owner(sources())
+
+    def test_soulstone(self):
+        check_soulstone(sources())
+
+    def test_named_use(self):
+        check_named_use(sources())
+
+    def test_use_config(self):
+        check_use_config(sources())
 
 
 @unittest.skipUnless(os.environ.get("OBJECT_USE_MUTATE") == "1", "mutations are run on purpose: OBJECT_USE_MUTATE=1")
@@ -306,6 +422,16 @@ class Mutations(unittest.TestCase):
                     "        {\n            ++it;\n            continue;\n        }\n",
                     "")
         self.assertFails(check_target_memory)
+
+    def test_claims_bare_party_use(self):
+        self.mutate("use", "    if (!word.claimed)\n        return false;",
+                    "    if (false)\n        return false;")
+        self.assertFails(check_bare_party_use)
+
+    def test_ritual_owner_check_dropped(self):
+        self.mutate("use", "    facts.targetInGroup = target && target != bot && bot->GetGroup() && bot->GetGroup()->IsMember(target->GetGUID());\n", "")
+        self.mutate("use", "    facts.targetIsSelf = target && target == bot;\n", "")
+        self.assertFails(check_ritual_owner)
 
 
 if __name__ == "__main__":
