@@ -47,7 +47,7 @@ Feature const kFeatures[] = {
     { "player-commands", "TortoiseBots.Player.Commands", true, 1, "Player .bot commands" },
     { "addon-hint", "TortoiseBots.Player.AddonHint", true, 0, "Add-on hint for new players" },
     { "max-bots", "TortoiseBots.Player.MaxBots", false, 4, "Bots per player" },
-    { "ritual-fill", "TortoiseBots.RitualFill.Enable", true, 1, "Bots fill multi-user objects" },
+    { "ritual-fill", "TortoiseBots.RitualFill.Enable", true, 0, "Bots fill multi-user objects" },
     { "ritual-fill-range", "TortoiseBots.RitualFill.Range", false, 30, "Fill range (yd)" },
     { "ritual-fill-hold", "TortoiseBots.RitualFill.HoldSeconds", false, 120, "Fill hold (s)" },
     { "object-use", "TortoiseBots.ObjectUse.Commands", true, 0, "use/ritual/soulstone" },

@@ -36,6 +36,9 @@ inline constexpr float kObjectUseYd = 30.0f;
 // How long a target with no bot held keeps its per-object `used` record (the HoldSeconds ceiling): a bot released by timeout is
 // not picked again for the same object while it still fills, and a permanent altar does not remember bots forever.
 inline constexpr std::uint64_t kTargetMemoryMs = 600000ull;
+// The packet hook runs on the world thread's queue: a burst of uses (an add-on clicking a chest, a lag spike) must not grow it
+// without bound between two ticks. At most this many uses wait for the next tick; the oldest is dropped first.
+inline constexpr std::size_t kClickQueueCap = 256;
 
 // -------------------------------------------------------------------------------------------------------------------------------
 // The click queue
@@ -45,6 +48,7 @@ template <typename Click>
 struct ClickQueue
 {
     bool enabled = true;
+    std::size_t cap = kClickQueueCap;
     std::vector<Click> items;
 
     void SetEnabled(bool on)
@@ -58,6 +62,10 @@ struct ClickQueue
     {
         if (!enabled)
             return false;
+        if (cap == 0)
+            return false;
+        if (items.size() >= cap)
+            items.erase(items.begin());          // the oldest use is the one whose fill target is stale longest
         items.push_back(std::move(click));
         return true;
     }
@@ -193,6 +201,14 @@ struct HoldFacts
     bool ownerHere = true;           // ... still in the bot's group, on the object's map
     bool ownerWasHere = true;        // the state the hold began in: only a change ends it (a master may ask from afar)
 };
+
+// The range a hold begins with, and the distance its first step is judged against: a named hold is bounded by `kObjectUseYd`
+// (the distance the object was found within), the automatic fill by its own setting. A hold that began with no distance would
+// release itself "out-of-range" on its first step, so a named hold's range is a real one.
+inline float HoldRangeYd(bool named, float fillRange)
+{
+    return named ? kObjectUseYd : fillRange;
+}
 
 struct HoldVerdict
 {
@@ -355,11 +371,13 @@ inline bool NameMatches(std::string_view name, std::uint32_t entry, std::string_
 }
 
 // The other verbs a bot obeys in chat (round 2), read the way ParseObjectWord reads `use`:
-//   whisper  `follow|stay|attack`                 an order that ends a named-use hold
+//   whisper  `follow|stay|attack`                 an order that ends a hold
 //   whisper  `ritual <name>`                      a warlock casts Ritual of Summoning on a group member
 //   whisper  `soulstone [name]`                   a warlock stones a group member; bare = the sender's target, else the sender
 //   party    `<BotName> follow|stay|attack` / `all follow|stay|attack`   the order, addressed to one bot / every bot
-// A bare party order or verb is not ours: the party line is a broadcast, and the engine's own command list reads it.
+//   party    bare `follow|stay|attack`            the broadcast order: the engine reads it, and this bot reads it too (it ends
+//                                                 its owner's hold; the line still goes to the engine)
+// A bare party `ritual` or `soulstone` is not ours: the party line is a broadcast, and those words are asked of one bot.
 struct VerbWord
 {
     enum class Kind
@@ -373,6 +391,11 @@ struct VerbWord
     std::string arg;        // the name after `ritual` / `soulstone`; empty when the word carries none
 };
 
+inline bool IsOrderVerb(std::string_view verb)
+{
+    return EqualsNoCase(verb, "follow") || EqualsNoCase(verb, "stay") || EqualsNoCase(verb, "attack");
+}
+
 inline VerbWord ParseVerbWord(bool party, std::string_view text, std::string_view botName)
 {
     VerbWord out;
@@ -382,7 +405,7 @@ inline VerbWord ParseVerbWord(bool party, std::string_view text, std::string_vie
 
     auto classify = [&out](std::string_view verb, std::string_view args) -> bool
     {
-        if (EqualsNoCase(verb, "follow") || EqualsNoCase(verb, "stay") || EqualsNoCase(verb, "attack"))
+        if (IsOrderVerb(verb))
         {
             out.kind = VerbWord::Kind::Order;
             return true;
@@ -412,14 +435,31 @@ inline VerbWord ParseVerbWord(bool party, std::string_view text, std::string_vie
         classify(first, afterFirst);
         return out;
     }
-    if (!EqualsNoCase(first, "all") && !EqualsNoCase(first, botName))
-        return out;
-    std::string_view const verb = afterFirst.substr(0, afterFirst.find(' '));
-    classify(verb, afterFirst.substr(verb.size()));
+    if (EqualsNoCase(first, "all") || EqualsNoCase(first, botName))
+    {
+        std::string_view const verb = afterFirst.substr(0, afterFirst.find(' '));
+        classify(verb, afterFirst.substr(verb.size()));
+    }
+    else if (IsOrderVerb(first))
+        classify(first, afterFirst);
     // A party or raid line carries the orders only: `ritual` and `soulstone` are asked of one bot by whisper.
     if (out.kind == VerbWord::Kind::Ritual || out.kind == VerbWord::Kind::Soulstone)
         out = VerbWord();
     return out;
+}
+
+// Which holds the fill's off switch releases: the fill's own, never one a chat word started (that one belongs to
+// TortoiseBots.ObjectUse.Commands and is stepped either way).
+inline bool ReleasedWhenFillOff(bool named)
+{
+    return !named;
+}
+
+// Whether an order word in chat ends this bot's hold: only when the sender owns the bot. The line itself always goes on to the
+// engine (an order a non-owner sends may still be its business), but a non-owner never ends someone else's hold.
+inline bool OrderReleasesHold(bool orderWord, bool owner)
+{
+    return orderWord && owner;
 }
 
 // -------------------------------------------------------------------------------------------------------------------------------
@@ -428,6 +468,7 @@ inline VerbWord ParseVerbWord(bool party, std::string_view text, std::string_vie
 struct RitualFacts
 {
     bool authorized = false;     // the bot's master or its commander binding (ritualfill::OwnedBy)
+    bool inRun = false;          // a dungeon run drives the bot (run::BotInRunningRun): the run owns its next move
     bool warlock = false;
     bool known = false;          // the engine value `spell id` names "ritual of summoning"
     bool inCombat = false;
@@ -452,6 +493,8 @@ inline RitualVerdict JudgeRitual(RitualFacts const& facts)
 {
     if (!facts.authorized)
         return { false, "not-yours", 0 };
+    if (facts.inRun)
+        return { false, "in-run", 0 };
     if (!facts.warlock)
         return { false, "not-warlock", 0 };
     if (!facts.known)
@@ -475,6 +518,7 @@ inline RitualVerdict JudgeRitual(RitualFacts const& facts)
 struct SoulstoneFacts
 {
     bool authorized = false;
+    bool inRun = false;          // a dungeon run drives the bot (run::BotInRunningRun)
     bool warlock = false;
     bool hasStone = false;       // PickSoulstoneItem found a rank in the bags (runtime/policy/class/WarlockSoulstonePolicy.h:76)
     bool inCombat = false;
@@ -495,6 +539,8 @@ inline SoulstoneVerdict JudgeSoulstone(SoulstoneFacts const& facts)
 {
     if (!facts.authorized)
         return { false, "not-yours" };
+    if (facts.inRun)
+        return { false, "in-run" };
     if (!facts.warlock)
         return { false, "not-warlock" };
     if (!facts.hasStone)

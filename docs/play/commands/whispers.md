@@ -204,15 +204,24 @@ One handled request per player per 20 seconds; a repeat inside that window is an
 
 The module answers these words itself, before the bot's AI command list, once a server turns them on with `TortoiseBots.ObjectUse.Commands = 1`. The key is off by default (`0`); while it is `0` the words fall through to the bot's own list (its `use <item>` included), as before. Whisper `use`, `ritual` and `soulstone`; party and raid chat carry `use` and the movement orders only. The sender must be the bot's master or its commander, the same rule `ritual` and `soulstone` state below.
 
+Two settings decide what happens, and they are independent:
+
+| Setting | Default | What it turns on |
+| :--- | :--- | :--- |
+| `TortoiseBots.ObjectUse.Commands` | `0` | The words themselves, and the holds they start: `use` walks one bot to the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill is off. |
+| `TortoiseBots.RitualFill.Enable` | `0` | The automatic fill: your bots join any multi-user object you use, without a word. Its holds are released when it is switched off; a hold a word started is not. |
+
+A bot's owner saying `follow`, `stay` or `attack` to it — by whisper or in party chat, and `.bot follow`/`stay`/`attack` too — always frees it, whichever hold it is in and whichever setting is on.
+
 ### Filling an object you use
 
 When you use an object that wants several people at once — the Altar of Archaedas and the Altar of the Keepers in Uldaman, a Ritual of Summoning portal, the scripted Blackrock Altar in UBRS — your own bots in your group within 30 yards of the object walk to it, use it once and stand still. Another player's bots are never taken, even in the same party. Only the missing users are sent; damage dealers go first and your tanks and healers last. Each bot whispers `using <object name>` when it is sent.
 
-A bot lets go when the object is done, gone or out of range, the summoner stops channeling, the bot fights, dies or changes map, you leave the group or the map or log out, or the hold runs out. The scripted Blackrock Altar never counts its users in the game core, so the module counts the real players still standing at it plus the bots it sent.
+A filled bot lets go when the object is done, gone or no longer ready, the bot is out of the fill's range, the summoner stops channeling, the bot fights, dies or changes map, you leave the group or the map or log out, you are no longer the bot's owner, or the hold runs out. The scripted Blackrock Altar never counts its users in the game core, so the module counts the real players still standing at it plus the bots it sent. A hold that `use` or `ritual` started ends on the same list, and also when you order the bot `follow`, `stay` or `attack`.
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
-| `TortoiseBots.RitualFill.Enable` | `1` | The fill itself. `0` reads no other key and records no use. |
+| `TortoiseBots.RitualFill.Enable` | `0` | The fill itself, off by default. `0` records no use, picks no bot and reads no fill key. |
 | `TortoiseBots.RitualFill.Range` | `30` | How far from the object a bot may be picked, in yards (1-100). |
 | `TortoiseBots.RitualFill.HoldSeconds` | `120` | The longest any hold lasts, the fill's and `use`'s alike, in seconds (1-600). |
 
@@ -221,9 +230,10 @@ A bot lets go when the object is done, gone or out of range, the summoner stops 
 `/w <Bot> use altar` sends one bot to the nearest object within 30 yards of the bot whose name contains the word (case does not matter) or whose entry is the number (`use 175706`). In party or raid chat, address the bot (`<BotName> use altar`) or every bot (`all use altar`); a bare party `use altar` stays the bot's own item use, as before.
 
 - `not-yours` is the answer to anyone who is neither the bot's master nor its commander, a party member included.
+- `in-run` is the answer while a dungeon run drives the bot: the run owns its next move, so it is not held.
 - An object that already has all its users answers `the <object> has all its users`.
 - No object within 30 yards answers `no '<word>' within 30 yards of me`, unless the bot carries an item of that name: then the line is the bot's own `use <item>` word.
-- The bot walks there, uses it once and stands still until you say `follow`, `stay` or `attack` to it, the object is done, gone or out of range, it fights, dies or changes map, you leave the group or the map or log out, or the hold runs out. `busy` means it is already held for another object or by a commander order.
+- The bot walks there, uses it once and stands still until an order frees it — you say `follow`, `stay` or `attack` to it by whisper or in party chat, or send it a `.bot follow`/`stay`/`attack` (the hold ends once the order is queued) — or until the object is done, gone or no longer ready, it drifts more than 30 yards from the object, it fights, dies or changes map, you leave the group or the map or log out, you are no longer its owner, or the hold runs out. `busy` means it is already held for another object or by a commander order.
 
 Only the bot's master or its commander may ask.
 
@@ -234,6 +244,7 @@ A warlock bot channels Ritual of Summoning on a group member. Only the bot's mas
 | Answer | When |
 | :--- | :--- |
 | `not-yours` | You are neither its master nor its commander. |
+| `in-run` | A dungeon run drives the bot, so it is not held for the summon. |
 | `not-warlock` | The bot is not a warlock. |
 | `not-known` | It does not know Ritual of Summoning yet. |
 | `in-combat` | It is in combat. |
@@ -242,7 +253,7 @@ A warlock bot channels Ritual of Summoning on a group member. Only the bot's mas
 | `already-here` | The target is on the bot's map within 40 yards. |
 | `cannot-enter` | The game would not let the target into the bot's map. |
 
-On a successful cast the bot answers `summoning <Name>: <n> more needed`, and the fill above sends your own bots in the group to click the portal. The game still checks the shard, the level and the cast itself; a cast the game refuses answers `failed <number>` with its cast result code.
+On a successful cast the bot answers `summoning <Name>: <n> more needed`. With the fill on, the fill above sends your own bots in the group to click the portal. With the fill off, the word itself does: once the cast has produced the portal, your bots in the group that are alive, out of combat, not held and not in a dungeon run are held there, damage dealers first and tanks and healers last, until the summon is complete. So `ritual` works with either setting, alone; `follow` in party chat still frees a bot it holds. The game still checks the shard, the level and the cast itself; a cast the game refuses answers `failed <number>` with its cast result code.
 
 ### `soulstone [name]`
 
@@ -251,6 +262,7 @@ A warlock bot uses its best soulstone on a group member; bare (`soulstone`) it s
 | Answer | When |
 | :--- | :--- |
 | `not-yours` | You are neither its master nor its commander. |
+| `in-run` | A dungeon run drives the bot. |
 | `not-warlock` | The bot is not a warlock. |
 | `no-stone` | It carries no soulstone. |
 | `in-combat` | It is in combat. |

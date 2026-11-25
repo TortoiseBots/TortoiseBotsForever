@@ -38,6 +38,7 @@
 
 #include "TbBotMgr.h"
 #include "host/chat/TbChatIn.h"
+#include "host/run/TbRunHooks.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "runtime/policy/class/WarlockSoulstonePolicy.h"
 #include "playerbot/PlayerbotAI.h"
@@ -168,6 +169,11 @@ bool HandleUse(Player* bot, Player* sender, bool party, ou::UseWord const& word)
         Tell(bot, sender, "not-yours");            // a group member is not the bot's owner
         return true;                               // and the engine never sees the line
     }
+    if (TortoiseBots::run::BotInRunningRun(bot))
+    {
+        Tell(bot, sender, "in-run");               // the run drives this bot's next move, a hold would freeze it
+        return true;
+    }
     GameObject* go = FindNearestObject(bot, word.what);
     if (!go)
     {
@@ -199,6 +205,7 @@ bool HandleRitual(Player* bot, Player* sender, std::string const& name)
 {
     ou::RitualFacts facts;
     facts.authorized = ritualfill::OwnedBy(bot, sender);
+    facts.inRun = TortoiseBots::run::BotInRunningRun(bot);
     facts.warlock = bot->GetClass() == CLASS_WARLOCK;
 
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
@@ -242,6 +249,9 @@ bool HandleRitual(Player* bot, Player* sender, std::string const& name)
         return true;
     }
     Tell(bot, sender, "summoning " + std::string(target->GetName()) + ": " + std::to_string(verdict.more) + " more needed");
+    // With the fill off nobody joins the portal by itself: the word itself holds your bots there once the cast is done.
+    if (!ritualfill::FillEnabled())
+        ritualfill::WantRitualFill(bot, sender);
     return true;
 }
 
@@ -250,6 +260,7 @@ bool HandleSoulstone(Player* bot, Player* sender, std::string const& name)
 {
     ou::SoulstoneFacts facts;
     facts.authorized = ritualfill::OwnedBy(bot, sender);
+    facts.inRun = TortoiseBots::run::BotInRunningRun(bot);
     facts.warlock = bot->GetClass() == CLASS_WARLOCK;
 
     Item* item = nullptr;
@@ -302,19 +313,22 @@ bool HandleSoulstone(Player* bot, Player* sender, std::string const& name)
 
 bool HandleChat(Player* bot, Player* sender, bool party, std::string const& text)
 {
-    if (!bot || !sender || bot == sender || !Enabled())
+    if (!bot || !sender || bot == sender)
         return false;
     if (TortoiseBots::BotMgr::Instance().IsBot(sender->GetGUID()))
         return false;
 
-    // An explicit order ends a named-use hold; the line itself still reaches the engine, which runs the order.
+    // An explicit order from the bot's owner ends its hold, named or the fill's (a bare party order included). Holds exist under
+    // both settings, so this runs before the commands switch; the line itself still reaches the engine, which runs the order.
     ou::VerbWord const verb = ou::ParseVerbWord(party, text, bot->GetName());
     if (verb.kind == ou::VerbWord::Kind::Order)
     {
-        if (TortoiseBots::chatin::StillAuthorized(bot, sender))
-            ritualfill::ReleaseNamed(bot);
+        if (ou::OrderReleasesHold(true, ritualfill::OwnedBy(bot, sender)))
+            ritualfill::ReleaseForOrder(bot);
         return false;
     }
+    if (!Enabled())
+        return false;
 
     if (verb.kind == ou::VerbWord::Kind::Ritual)
         return HandleRitual(bot, sender, verb.arg);

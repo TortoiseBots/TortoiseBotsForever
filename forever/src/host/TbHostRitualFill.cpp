@@ -8,7 +8,8 @@
 //     (Ritual of Summoning); its owner must keep the channel or every use is refused (GameObject.cpp:3169-3170);
 //   * the holds: each held bot walks, uses the object once and stands still. Every second it is re-judged (TbObjectUsePure.h
 //     JudgeHold) against the object, the channel, its own state, its owner and HoldSeconds. Only the starter's own bots are
-//     ever held, and no hold outlives its owner's presence or the setting.
+//     ever held, and no hold outlives its owner's presence. The fill's switch ends the fill's holds and targets; a hold a chat
+//     word started is the commands setting's and is stepped here under either switch.
 #include "host/TbHostRitualFill.h"
 
 #include "host/TbObjectUsePure.h"
@@ -67,7 +68,7 @@ std::uint64_t NowMs()
 
 bool Enabled()
 {
-    return sConfigMgr->GetBoolDefault("TortoiseBots.RitualFill.Enable", true, true);
+    return sConfigMgr->GetBoolDefault("TortoiseBots.RitualFill.Enable", false, true);
 }
 
 float FillRangeYd()
@@ -216,15 +217,41 @@ void ReleaseHold(std::map<ObjectGuid, Hold>::iterator it, char const* code)
     Holds().erase(it);
 }
 
-void ReleaseAll(char const* code)
+// Releases every automatic hold and forgets every target: the fill's own state, never a hold a chat word started (that one
+// lives under TortoiseBots.ObjectUse.Commands and outlives this sweep).
+void ReleaseAutomatic(char const* code)
 {
-    while (!Holds().empty())
-        ReleaseHold(Holds().begin(), code);
+    for (auto it = Holds().begin(); it != Holds().end();)
+    {
+        if (TortoiseBots::objuse::ReleasedWhenFillOff(it->second.named))
+            ReleaseHold(it++, code);
+        else
+            ++it;
+    }
     Targets().clear();
 }
 
-// World thread: the clicks the hook queued since the last tick become (or refresh) a fill target. A bot's own use, a dead object
-// and anything that is not a type-18 ritual are dropped here.
+// Whether a click can ever join anyone: the clicker owns a bot, or a bot stands in its group. A use by anyone else stays out of
+// the queue's world, so a crowded capital does not fill the target map with objects no bot will be sent to.
+bool PlayerHasBots(Player* player)
+{
+    if (!player)
+        return false;
+    if (Group* group = player->GetGroup())
+        for (GroupReference const& reference : group->GetMembers())
+        {
+            Player* member = reference.GetSource();
+            if (member && TortoiseBots::BotMgr::Instance().IsBot(member->GetGUID()))
+                return true;
+        }
+    for (ObjectGuid const& guid : TortoiseBots::BotMgr::Instance().BotGuids())
+        if (TortoiseBots::BotMgr::Instance().MasterOf(guid) == player->GetGUID())
+            return true;
+    return false;
+}
+
+// World thread: the clicks the hook queued since the last tick become (or refresh) a fill target. A bot's own use, a clicker
+// with no bots, a dead object and anything that is not a type-18 ritual are dropped here.
 void DrainClicks()
 {
     std::vector<Click> clicks;
@@ -235,7 +262,7 @@ void DrainClicks()
     for (Click const& click : clicks)
     {
         Player* player = FindPlayer(click.player);
-        if (!player || TortoiseBots::BotMgr::Instance().IsBot(player->GetGUID()))
+        if (!player || TortoiseBots::BotMgr::Instance().IsBot(player->GetGUID()) || !PlayerHasBots(player))
             continue;
         GameObject* go = FindObject(player, player->GetMapId(), click.go);
         if (!go || !go->isSpawned() || go->GetGoType() != GAMEOBJECT_TYPE_RITUAL || !go->GetGOInfo())
@@ -491,6 +518,69 @@ void PruneTargets(std::uint64_t now)
     }
 }
 
+// `ritual <name>` asked while the fill is off: the cast takes time, so the portal does not exist yet when the word is
+// answered. The ask waits here for the caster's channel and the object it creates, then holds the initiator's bots as named
+// holds (the fill's own are gone with its switch).
+struct WantedRitual
+{
+    ObjectGuid caster;
+    ObjectGuid initiator;
+    std::uint64_t askedMs = 0;
+};
+
+std::map<ObjectGuid, WantedRitual>& Wanted()
+{
+    static std::map<ObjectGuid, WantedRitual> wanted;
+    return wanted;
+}
+
+void HoldWantedRituals()
+{
+    std::uint64_t const now = NowMs();
+    for (auto it = Wanted().begin(); it != Wanted().end();)
+    {
+        Player* caster = FindPlayer(it->second.caster);
+        Player* initiator = FindPlayer(it->second.initiator);
+        if (!caster || !initiator || now - it->second.askedMs > 120000ull)
+        {
+            it = Wanted().erase(it);
+            continue;
+        }
+        Spell* channel = caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        GameObject* go = channel && channel->GetSpellInfo() ? caster->GetGameObject(channel->GetSpellInfo()->Id) : nullptr;
+        if (!go || !go->isSpawned() || go->GetGoType() != GAMEOBJECT_TYPE_RITUAL || !go->GetGOInfo()
+            || go->GetOwnerGUID() != caster->GetGUID())
+        {
+            ++it;                                  // the cast is not finished yet
+            continue;
+        }
+
+        std::uint32_t const casters = go->GetGOInfo()->ritual.casters;
+        Target probe;
+        probe.go = go->GetGUID();
+        probe.mapId = caster->GetMapId();
+        probe.initiator = initiator->GetGUID();
+        probe.owner = caster->GetGUID();           // the caster channels, it never walks to its own portal
+        probe.owned = true;
+        probe.casters = casters;
+        PickList list = casters >= 2 ? BuildPickList(initiator, go, probe) : PickList();
+
+        TortoiseBots::objuse::FillFacts facts;
+        facts.ownedRitual = true;
+        facts.ownerChanneling = true;
+        facts.casters = casters;
+        facts.uniqueUses = go->GetUniqueUseCount();
+        std::uint32_t const missing = TortoiseBots::objuse::MissingUsers(facts);
+        for (std::uint64_t key : TortoiseBots::objuse::PickFillers(list.candidates, missing, TortoiseBots::objuse::kObjectUseYd))
+        {
+            auto found = list.players.find(key);
+            if (found != list.players.end() && found->second)
+                HoldNamed(found->second, go, initiator, casters);
+        }
+        it = Wanted().erase(it);
+    }
+}
+
 // World thread: re-judge every held bot and take its next step (walk, use once, stand still).
 void StepHolds()
 {
@@ -572,6 +662,7 @@ void TickOnce()
     ScanOwnedRituals();
     for (auto const& entry : Targets())
         FillTarget(entry.second, now);
+    HoldWantedRituals();
     StepHolds();
     PruneTargets(now);
 }
@@ -595,8 +686,23 @@ bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t cas
 
     bool const owned = go->GetGoType() == GAMEOBJECT_TYPE_RITUAL && !go->GetOwnerGUID().IsEmpty();
     AssignHold(bot, go, initiator, true, owned, owned ? go->GetOwnerGUID() : ObjectGuid::Empty, casters,
-        TortoiseBots::objuse::kObjectUseYd, NowMs());
+        TortoiseBots::objuse::HoldRangeYd(true, TortoiseBots::objuse::kObjectUseYd), NowMs());
     return true;
+}
+
+bool FillEnabled()
+{
+    return Enabled();
+}
+
+void WantRitualFill(Player* caster, Player* initiator)
+{
+    if (!caster || !initiator)
+        return;
+    WantedRitual& wanted = Wanted()[caster->GetGUID()];
+    wanted.caster = caster->GetGUID();
+    wanted.initiator = initiator->GetGUID();
+    wanted.askedMs = NowMs();
 }
 
 bool OwnedBy(Player* bot, Player* player)
@@ -607,13 +713,17 @@ bool OwnedBy(Player* bot, Player* player)
         || TortoiseBots::cmd::IsCommandedBy(player, bot);
 }
 
-bool ReleaseNamed(Player* bot)
+bool ReleaseForOrder(Player* bot)
 {
     if (!bot)
         return false;
     auto it = Holds().find(bot->GetGUID());
-    if (it == Holds().end() || !it->second.named)
+    if (it == Holds().end())
         return false;
+    // The order outranks the fill: the bot is not picked again for this object while the target lives, or the fill would hold
+    // it again on the next tick and the order would never run.
+    if (auto target = Targets().find(it->second.go); target != Targets().end())
+        target->second.used.insert(bot->GetGUID());
     ReleaseHold(it, "ordered");
     return true;
 }
@@ -703,7 +813,12 @@ void Tick(std::uint32_t diffMs)
     }
     if (!enabled)
     {
-        ReleaseAll("disabled");
+        // The fill is off, the chat words may still be on: its own holds and targets go, a `use`/`ritual` hold stays and is
+        // stepped here like any other second.
+        ReleaseAutomatic("disabled");
+        HoldWantedRituals();
+        StepHolds();
+        PruneTargets(NowMs());
         return;
     }
     TickOnce();

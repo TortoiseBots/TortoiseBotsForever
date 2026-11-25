@@ -771,19 +771,25 @@ default (`TortoiseBots.ObjectUse.Commands = 0`); set it to `1` and the claim ans
 line is judged as any other. Only the bot's master or its commander may ask; anyone else is answered `not-yours` and the line
 never reaches the engine.
 
-The object words, for a console test:
+The object words, for a console test (they work with `TortoiseBots.RitualFill.Enable = 0`; `use` and `ritual` then hold the
+bots the word names or picks, and the fill's switch releases only the holds the fill made):
 - `use <name or entry>`: one bot walks to the nearest matching object within 30 yards (a type-18 object with all its users answers
   `the <object> has all its users`; no match answers `no '<word>' within 30 yards of me` unless the bot carries an item of that name).
-  In party or raid chat the line is `<BotName> use ...` or `all use ...`; a bare party `use` is the engine's item use.
+  In party or raid chat the line is `<BotName> use ...` or `all use ...`; a bare party `use` is the engine's item use. A bot in a
+  running dungeon run is refused `in-run`.
 - `ritual <name>`: a warlock bot casts Ritual of Summoning on a group member (master or commander only); answers `summoning <Name>:
-  <n> more needed`, or one of `not-yours`, `not-warlock`, `not-known`, `in-combat`, `battleground`, `no-target`, `already-here`,
-  `cannot-enter`, `failed <n>`.
+  <n> more needed`, or one of `not-yours`, `in-run`, `not-warlock`, `not-known`, `in-combat`, `battleground`, `no-target`,
+  `already-here`, `cannot-enter`, `failed <n>`. With the fill off the word itself holds the group bots at the portal once the cast
+  has created it.
 - `soulstone [name]`: a warlock bot uses its best soulstone (bare: the sender's target, else the sender); answers `soulstone on
-  <Name>`, or one of `not-yours`, `not-warlock`, `no-stone`, `in-combat`, `no-target`, `dead`, `not-grouped`, `out-of-range`,
-  `on-cooldown`.
+  <Name>`, or one of `not-yours`, `in-run`, `not-warlock`, `no-stone`, `in-combat`, `no-target`, `dead`, `not-grouped`,
+  `out-of-range`, `on-cooldown`.
 
-A bot sent to an object for `use` stands there until an order (`follow`, `stay` or `attack`, by chat or `.bot`) or until it fights,
-dies or changes map. `.bot follow|stay|attack` ends that hold before the order is queued.
+A bot held at an object stands there until the hold's exit: the object is done, gone or no longer ready, it drifts out of the
+hold's range, the summoner stops channeling, it fights, dies or changes map, its owner leaves the group or the map or logs out,
+its owner is no longer its master or commander, or `HoldSeconds` runs out. A `use` hold (and the fill's) also ends when the owner
+orders it `follow`, `stay` or `attack` — by whisper, by a bare party order, by `<Bot> order` or by `.bot follow|stay|attack`. The
+order is queued first and the hold released after it, so a refused order never frees the bot and a queued one always runs.
 
 Real output:
 ```

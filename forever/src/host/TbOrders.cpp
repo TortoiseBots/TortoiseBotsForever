@@ -1434,9 +1434,10 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     Player* commander = CommanderOf(bot);
     order.owner = (commander && !spec.fromRun) ? commander->GetGUID() : bot->GetGUID();
     bool const queued = Enqueue(bot, std::move(order), code, detail, seq);
-    // #14: an explicit movement order ends a named-use hold; a held bot's engine is idle, so the order would otherwise never run.
+    // #14: an explicit movement order ends the bot's hold (a `use` hold or the fill's); a held bot's engine is idle, so the
+    // order would otherwise never run. Released after the order is queued, so a refused order never frees the bot.
     if (queued && (spec.verb == "follow" || spec.verb == "stay" || spec.verb == "attack"))
-        tbhost::ritualfill::ReleaseNamed(bot);
+        tbhost::ritualfill::ReleaseForOrder(bot);
     return queued;
 }
 
