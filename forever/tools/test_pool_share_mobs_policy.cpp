@@ -144,6 +144,9 @@ int main()
     // ---- the mob rule ---------------------------------------------------------------------------------------------------
     // A quest player at the camp corner: entry 6 is a kobold, item 12345 is the candle.
     w::PlayerRow questPlayer = Player(1000, 100.0f, 100.0f);
+    // He is fighting at the camp and has been for the minimum time: the near ring answers NearPlayer for any mob.
+    questPlayer.inCombat = true;
+    questPlayer.workMs = w::ShareMobsWorkMinMs;
     questPlayer.monsterEntries = { 6, 299, 400 };
     questPlayer.itemIds = { 12345 };
     CHECK(questPlayer.needsMonster(6));
@@ -339,6 +342,145 @@ int main()
         CHECK(clampedCrossed.farYd == 40.0f);
         w::ShareMobsConfig const inRange = w::ClampShareMobsConfig(config);
         CHECK(inRange.nearYd == 30.0f && inRange.farYd == 60.0f && inRange.questSpotCap == 3 && inRange.giveUpSeconds == 600);
+    }
+
+    // ---- working evidence: standing near is not working ----------------------------------------------------------------
+    // Idle player next to the mob, no fight, no quest: the bot may start the fight and pick the spot.
+    {
+        w::PlayerRow idler = Player(2000, 100.0f, 100.0f);
+        CHECK(!w::PlayerWorkingCamp(idler));
+        CHECK(w::JudgeMob(config, idler, 0, Mob(105.0f, 100.0f, 1), false) == w::MobVerdict::None);
+        std::vector<w::PlayerRow> rows{ idler };
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 105.0f, 100.0f, 0.0f, config.nearYd));
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 105.0f, 100.0f, 0.0f, config.farYd));
+    }
+    // A player running through the camp is in a fight for a moment: shorter than the minimum is not work.
+    {
+        w::PlayerRow passing = Player(2001, 100.0f, 100.0f);
+        passing.inCombat = true;
+        passing.workMs = w::ShareMobsWorkMinMs - 1;
+        CHECK(!w::PlayerWorkingCamp(passing));
+        CHECK(w::JudgeMob(config, passing, 0, Mob(105.0f, 100.0f, 1), false) == w::MobVerdict::None);
+        std::vector<w::PlayerRow> rows{ passing };
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 105.0f, 100.0f, 0.0f, config.nearYd));
+        CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 105.0f, 100.0f, 0.0f, config.farYd));
+    }
+    // A player who has been grinding the camp for the minimum time: the bot steps aside from the mob and leaves the spot.
+    {
+        w::PlayerRow grinder = Player(2002, 100.0f, 100.0f);
+        grinder.inCombat = true;
+        grinder.workMs = w::ShareMobsWorkMinMs;
+        CHECK(w::PlayerWorkingCamp(grinder));
+        CHECK(w::JudgeMob(config, grinder, 0, Mob(105.0f, 100.0f, 1), false) == w::MobVerdict::NearPlayer);
+        std::vector<w::PlayerRow> rows{ grinder };
+        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 105.0f, 100.0f, 0.0f, config.nearYd));
+        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 150.0f, 100.0f, 0.0f, config.farYd));
+    }
+    // A tagged mob is that player's work before the minimum time has passed; it is nobody else's.
+    {
+        w::MobPoint tagged = Mob(105.0f, 100.0f, 1);
+        tagged.taggedBy = 2003;
+        w::PlayerRow tagger = Player(2003, 100.0f, 100.0f);
+        CHECK(w::JudgeMob(config, tagger, 0, tagged, false) == w::MobVerdict::NearPlayer);
+        w::PlayerRow stranger = Player(2004, 100.0f, 100.0f);
+        CHECK(w::JudgeMob(config, stranger, 0, tagged, false) == w::MobVerdict::None);
+    }
+    // Holding the quest still protects its mob between the rings, even while the player is not fighting.
+    {
+        w::PlayerRow idleHolder = Player(2005, 100.0f, 100.0f);
+        idleHolder.monsterEntries = { 299 };
+        CHECK(w::JudgeMob(config, idleHolder, 0, Mob(150.0f, 100.0f, 299), false) == w::MobVerdict::QuestNearPlayer);
+        CHECK(w::JudgeMob(config, idleHolder, 0, Mob(105.0f, 100.0f, 299), false) == w::MobVerdict::NearPlayer);
+    }
+
+    // ---- anti-thrash: one yield per bot per cooldown, and only with somewhere else to go -------------------------------
+    {
+        std::uint64_t const t0 = 5'000'000;
+        w::SpotYieldFacts facts;
+        facts.worked = true;
+        facts.alternative = true;
+        facts.lastYieldMs = 0;
+        CHECK(w::ShouldLeaveGrindSpot(config, facts, t0));
+        facts.lastYieldMs = t0;
+        CHECK(!w::ShouldLeaveGrindSpot(config, facts, t0 + w::ShareMobsYieldCooldownMs - 1));
+        CHECK(w::ShouldLeaveGrindSpot(config, facts, t0 + w::ShareMobsYieldCooldownMs));
+        // No other spot: the bot stays where it is.
+        facts.lastYieldMs = 0;
+        facts.alternative = false;
+        CHECK(!w::ShouldLeaveGrindSpot(config, facts, t0));
+        // Nobody working this spot: nothing to leave for.
+        facts.alternative = true;
+        facts.worked = false;
+        CHECK(!w::ShouldLeaveGrindSpot(config, facts, t0));
+        w::ShareMobsConfig off = config;
+        off.enabled = false;
+        facts.worked = true;
+        CHECK(!w::ShouldLeaveGrindSpot(off, facts, t0));
+    }
+
+    // ---- bounded work: a spatial index answers the cap, never every online player --------------------------------------
+    {
+        // Two thousand players, one per 500-yd cell; three share the cell next to the query point.
+        w::PlayerCellIndex index;
+        std::uint32_t row = 0;
+        for (int cx = 0; cx < 40; ++cx)
+            for (int cy = 0; cy < 50; ++cy)
+                index.Add(0, 0, float(cx) * 500.0f + 10.0f, float(cy) * 500.0f + 10.0f, 0.0f, row++);
+        for (int i = 0; i < 3; ++i)
+            index.Add(0, 0, 10.0f, 10.0f, 0.0f, row++);
+        CHECK(index.Size() == 2003);
+
+        std::vector<std::uint32_t> found;
+        std::size_t const examined = index.Collect(0, 0, 10.0f, 10.0f, 0.0f, 60.0f, found);
+        CHECK(found.size() == 4);                     // the cell's own player plus the three
+        CHECK(examined <= 16);                         // a 3x3 cell ring, never the 2,003 rows
+        CHECK(examined < 2003);
+        CHECK(!index.Collect(0, 1, 10.0f, 10.0f, 0.0f, 60.0f, found) && found.empty()); // another instance: nothing
+
+        // Six thousand more players far away: the query cost does not grow with the online count.
+        for (int i = 0; i < 6000; ++i)
+            index.Add(0, 0, 20000.0f + float(i % 100) * 500.0f, 20000.0f + float(i / 100) * 500.0f, 0.0f, row++);
+        std::size_t const examinedMore = index.Collect(0, 0, 10.0f, 10.0f, 0.0f, 60.0f, found);
+        CHECK(examinedMore == examined);
+    }
+
+    // ---- bounded sweeps: what one tick visits, and the rest carried to the next ---------------------------------------
+    {
+        std::size_t cursor = 0;
+        std::size_t visited = 0;
+        std::uint32_t ticks = 0;
+        for (;;)
+        {
+            w::SweepWindow const window = w::NextSweep(cursor, 500, w::ShareMobsBotsPerTick);
+            CHECK(window.count <= w::ShareMobsBotsPerTick);
+            visited += window.count;
+            cursor = window.next;
+            ++ticks;
+            if (window.passEnds)
+                break;
+            CHECK(ticks <= 500);
+        }
+        CHECK(ticks == 8);
+        CHECK(visited == 500);
+
+        w::SweepWindow const none = w::NextSweep(0, 0, w::ShareMobsBotsPerTick);
+        CHECK(none.count == 0 && none.passEnds && none.next == 0);
+
+        cursor = 0;
+        visited = 0;
+        ticks = 0;
+        for (;;)
+        {
+            w::SweepWindow const window = w::NextSweep(cursor, 2000, w::ShareMobsPlayersPerTick);
+            CHECK(window.count <= w::ShareMobsPlayersPerTick);
+            visited += window.count;
+            cursor = window.next;
+            ++ticks;
+            if (window.passEnds)
+                break;
+        }
+        CHECK(ticks == 8);
+        CHECK(visited == 2000);
     }
 
     if (g_fail)
