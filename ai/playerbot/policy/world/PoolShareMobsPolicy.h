@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -50,6 +51,13 @@ constexpr std::uint32_t ShareMobsWorkMinMs = 3000;
 constexpr std::uint32_t ShareMobsWorkGraceMs = 10000;
 // A bot that stepped aside once is not made to step aside again before this, however many players cross its camp.
 constexpr std::uint32_t ShareMobsYieldCooldownMs = 30000;
+// Where a fight counts as the camp's work: the player stays within this many yards (or NearYd when that is tighter) of the spot
+// where the clock started. A fight that moves faster than a few yards a second - a mob dragged along a road, a mounted pull -
+// leaves it within seconds and never reaches the minimum, so it is not work on any camp it passes.
+constexpr float ShareMobsWorkAnchorYd = 15.0f;
+// A fresh Grind pick's spot drop looks at this many spawn points at most; the rest of the list is kept (a held target is still
+// expired by the tick if its player is working it).
+constexpr std::uint32_t ShareMobsDropPointsPerPick = 1024;
 // Edge of one spatial-index cell; the row lookup walks the cells the query ring touches only.
 constexpr std::uint32_t ShareMobsCellYd = 100;
 // What one tick visits: pool bots asked about their held target, players whose row is rebuilt, and the "is there another
@@ -95,6 +103,60 @@ constexpr bool ShareMobsApplies(BotFacts const& facts)
         !facts.openGuildOrder && !facts.groupHasRealPlayer && !facts.mapInstanceable;
 }
 
+// The one place the work evidence is decided. Sampled for one player with where he is and whether he is fighting; the answer
+// is how long he has been fighting at this spot, 0 when he is not working it. A fight starts the clock and anchors it at the
+// spot; blows within ShareMobsWorkGraceMs of the last one keep it going (a drink between pulls), so the answer stays up through
+// the grace; a longer gap, another map or instance, or leaving the anchor by more than ShareMobsWorkAnchorYd (NearYd when
+// that is tighter) ends it, and the next blow starts a fresh clock where he now stands. The grace itself is never counted as
+// fighting: a scuffle of one second followed by standing around stays under the minimum.
+class WorkClock
+{
+public:
+    std::uint32_t Sample(std::uint64_t nowMs, bool inCombat, std::uint32_t mapId, std::uint32_t instanceId, float x, float y,
+        float z, float nearYd)
+    {
+        if (_started)
+        {
+            bool const expired = nowMs - _lastCombatMs > ShareMobsWorkGraceMs;
+            float const dx = x - _x;
+            float const dy = y - _y;
+            float const dz = z - _z;
+            float const radius = std::min(nearYd, ShareMobsWorkAnchorYd);
+            bool const moved = mapId != _mapId || instanceId != _instanceId ||
+                std::sqrt(dx * dx + dy * dy + dz * dz) > radius;
+            if (expired || moved)
+                _started = false;
+        }
+        if (inCombat)
+        {
+            if (!_started)
+            {
+                _started = true;
+                _sinceMs = nowMs;
+                _mapId = mapId;
+                _instanceId = instanceId;
+                _x = x;
+                _y = y;
+                _z = z;
+            }
+            _lastCombatMs = nowMs;
+        }
+        if (!_started)
+            return 0;
+        return static_cast<std::uint32_t>(std::min<std::uint64_t>(_lastCombatMs - _sinceMs, 0xffffffffu));
+    }
+
+private:
+    bool _started = false;
+    std::uint64_t _sinceMs = 0;
+    std::uint64_t _lastCombatMs = 0;
+    std::uint32_t _mapId = 0;
+    std::uint32_t _instanceId = 0;
+    float _x = 0.0f;
+    float _y = 0.0f;
+    float _z = 0.0f;
+};
+
 // One real player of the table: the position and instance the mob rule measures from, the party (a bot of his own party is
 // never told to step aside from him), and what his open quests still need - the creature entries of his incomplete MONSTER
 // objectives and the item ids of his incomplete ITEM objectives, both sorted and unique for a binary search.
@@ -107,8 +169,8 @@ struct PlayerRow
     float y = 0.0f;
     float z = 0.0f;
     std::uint64_t groupGuid = 0; // group guid low, 0 = not in a party
-    bool inCombat = false;       // fighting something right now
-    std::uint32_t workMs = 0;    // how long he has continuously been fighting (or within the grace after a fight)
+    bool inCombat = false;       // fighting something right now (informational: the work clock below decides)
+    std::uint32_t workMs = 0;    // WorkClock::Sample: the length of the fight at this spot, 0 once it is over or has moved on
     std::vector<std::uint32_t> monsterEntries;
     std::vector<std::uint32_t> itemIds;
 
@@ -122,9 +184,10 @@ struct PlayerRow
         return std::binary_search(itemIds.begin(), itemIds.end(), itemId);
     }
 
-    // A player standing near is not a player working: only continuous fighting for the named minimum counts. A player who
-    // crossed the camp in a fight is under the minimum and is not working it either.
-    bool workingCamp() const { return inCombat && workMs >= ShareMobsWorkMinMs; }
+    // A player standing near is not a player working: only fighting at this spot for the named minimum counts, and the clock
+    // (WorkClock) keeps it alive through the grace after a fight, so a drink between pulls is still work. A player who crossed
+    // the camp in a fight is under the minimum and is not working it either.
+    bool workingCamp() const { return workMs >= ShareMobsWorkMinMs; }
 };
 
 // What one of the player's quest objectives asks the world for: a kill (`Monster`), a dropped item (`Item`), or something
@@ -255,6 +318,40 @@ inline bool ShouldLeaveGrindSpot(ShareMobsConfig const& config, SpotYieldFacts c
         return false;
     return facts.lastYieldMs == 0 || nowMs >= facts.lastYieldMs + ShareMobsYieldCooldownMs;
 }
+
+// Each bot's last step aside, by guid low (0 = never). Leave() is the one place that both asks ShouldLeaveGrindSpot and records
+// the stamp that starts the cooldown, so a bot is never moved twice inside ShareMobsYieldCooldownMs; WouldLeave() asks without
+// stamping (the host asks it before it pays for the probe of another spot).
+class YieldLedger
+{
+public:
+    std::uint64_t Last(std::uint64_t guidLow) const
+    {
+        auto const found = _last.find(guidLow);
+        return found == _last.end() ? 0 : found->second;
+    }
+
+    bool WouldLeave(ShareMobsConfig const& config, std::uint64_t guidLow, SpotYieldFacts facts, std::uint64_t nowMs) const
+    {
+        facts.lastYieldMs = Last(guidLow);
+        return ShouldLeaveGrindSpot(config, facts, nowMs);
+    }
+
+    bool Leave(ShareMobsConfig const& config, std::uint64_t guidLow, SpotYieldFacts facts, std::uint64_t nowMs)
+    {
+        if (!WouldLeave(config, guidLow, facts, nowMs))
+            return false;
+        _last[guidLow] = std::max<std::uint64_t>(nowMs, 1);
+        return true;
+    }
+
+    void Forget(std::uint64_t guidLow) { _last.erase(guidLow); }
+    void Clear() { _last.clear(); }
+    std::size_t Size() const { return _last.size(); }
+
+private:
+    std::unordered_map<std::uint64_t, std::uint64_t> _last;
+};
 
 // Who is working a quest objective site. The rank is the spec's precedence: a real player with that objective still open, a
 // companion (a bot with a real master, or an owner's alt), then a pool bot. Ties are broken by guid, so the order is the same

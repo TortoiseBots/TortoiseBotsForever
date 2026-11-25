@@ -405,7 +405,7 @@ int main()
 
         // Every sample of the drink: not in combat, and the camp is still his. Judge, the spot drop and the held-spot ring all
         // see a working player, so no fresh pick chooses the camp while he drinks.
-        for (int second = 0; second < 10; ++second, now += 1000)
+        for (int second = 0; second < 9; ++second, now += 1000)
         {
             work = clock.Sample(now, false, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
             w::PlayerRow drinker = Player(3000, 100.0f, 100.0f);
@@ -416,7 +416,7 @@ int main()
             std::vector<w::PlayerRow> rows{ drinker };
             CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 140.0f, 100.0f, 0.0f, config.farYd));
         }
-        // He pulls again at the end of the drink: the same clock goes on, it did not restart.
+        // He pulls again ten seconds after the last blow (the grace is ten): the same clock goes on, it did not restart.
         work = clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
         CHECK(work >= 15000);
     }
