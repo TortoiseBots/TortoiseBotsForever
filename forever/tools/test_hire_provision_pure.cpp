@@ -221,6 +221,17 @@ int main()
         }
     }
 
+    // 8. The mustering login: FindBot has no player until the bot reaches the world, so a live session is what says
+    // the login started; only a missing session or the bound ends the hire.
+    {
+        CHECK(DecideLoginWait(true, true, false) == LoginWait::InWorld);
+        CHECK(DecideLoginWait(true, true, true) == LoginWait::InWorld);
+        CHECK(DecideLoginWait(false, true, false) == LoginWait::Loading);
+        CHECK(DecideLoginWait(false, true, true) == LoginWait::TimedOut);
+        CHECK(DecideLoginWait(false, false, false) == LoginWait::Failed);
+        CHECK(DecideLoginWait(false, false, true) == LoginWait::Failed);
+    }
+
     if (failures)
     {
         std::printf("%d check(s) failed\n", failures);

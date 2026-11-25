@@ -16,14 +16,21 @@
 -- 1000070-1000071 are the world-buff kill-credit creatures (never spawned, invisible display); the hire-contract
 -- credits 1000080+ belong to the tier package and are not here.
 --
+-- A viewer's npcflags do not carry GOSSIP|QUESTGIVER while the creature has neither a runtime gossip menu nor one
+-- assigned in creature_template_gossip, so every recruiter gets menu id = its entry and the greeting text behind it
+-- (the AI builds the real menu and its OnGossipHello answers first; these rows only keep the flags visible).
+--
 -- Idempotent: every row this file owns is deleted first: entries 1000000-1000054 and 1000070-1000071, spawn
--- guids 4000000-4000054, npc_text 1000000-1000054 and 1000100-1000154.
+-- guids 4000000-4000054, npc_text 1000000-1000054 and 1000100-1000154, gossip_menu and creature_template_gossip
+-- 1000000-1000054.
 
 DELETE FROM `creature` WHERE `guid` BETWEEN 4000000 AND 4000054 OR `id` BETWEEN 1000000 AND 1000054 OR `id` BETWEEN 1000070 AND 1000071;
 DELETE FROM `creature_template_model` WHERE `CreatureID` BETWEEN 1000000 AND 1000054 OR `CreatureID` BETWEEN 1000070 AND 1000071;
 DELETE FROM `creature_classic_level` WHERE `entry` BETWEEN 1000000 AND 1000054 OR `entry` BETWEEN 1000070 AND 1000071;
 DELETE FROM `creature_template` WHERE `entry` BETWEEN 1000000 AND 1000054 OR `entry` BETWEEN 1000070 AND 1000071;
 DELETE FROM `npc_text` WHERE `ID` BETWEEN 1000000 AND 1000054 OR `ID` BETWEEN 1000100 AND 1000154;
+DELETE FROM `gossip_menu` WHERE `MenuID` BETWEEN 1000000 AND 1000054;
+DELETE FROM `creature_template_gossip` WHERE `CreatureID` BETWEEN 1000000 AND 1000054;
 
 -- 55 recruiters, then the two invisible world-buff credit creatures. Health/mana/armor/damage come from the
 -- core's classic stat tables; the recruiters' level is fixed at 30 by creature_classic_level below, like the TB
@@ -377,3 +384,120 @@ INSERT INTO `npc_text` (`ID`, `Probability0`, `BroadcastTextID0`) VALUES
 (1000152, 1, 1000152),
 (1000153, 1, 1000153),
 (1000154, 1, 1000154);
+
+-- The greeting menu and its text: one row per recruiter, menu id = entry pointing at the default greeting npc_text
+-- (entry; the AI picks entry+100 itself when HireAllowPvP is on). Without the gossip_menu row the core rejects the
+-- creature_template_gossip row at load, and without either the viewer-dependent flags strip GOSSIP|QUESTGIVER.
+INSERT INTO `gossip_menu` (`MenuID`, `TextID`, `VerifiedBuild`) VALUES
+(1000000, 1000000, 0),
+(1000001, 1000001, 0),
+(1000002, 1000002, 0),
+(1000003, 1000003, 0),
+(1000004, 1000004, 0),
+(1000005, 1000005, 0),
+(1000006, 1000006, 0),
+(1000007, 1000007, 0),
+(1000008, 1000008, 0),
+(1000009, 1000009, 0),
+(1000010, 1000010, 0),
+(1000011, 1000011, 0),
+(1000012, 1000012, 0),
+(1000013, 1000013, 0),
+(1000014, 1000014, 0),
+(1000015, 1000015, 0),
+(1000016, 1000016, 0),
+(1000017, 1000017, 0),
+(1000018, 1000018, 0),
+(1000019, 1000019, 0),
+(1000020, 1000020, 0),
+(1000021, 1000021, 0),
+(1000022, 1000022, 0),
+(1000023, 1000023, 0),
+(1000024, 1000024, 0),
+(1000025, 1000025, 0),
+(1000026, 1000026, 0),
+(1000027, 1000027, 0),
+(1000028, 1000028, 0),
+(1000029, 1000029, 0),
+(1000030, 1000030, 0),
+(1000031, 1000031, 0),
+(1000032, 1000032, 0),
+(1000033, 1000033, 0),
+(1000034, 1000034, 0),
+(1000035, 1000035, 0),
+(1000036, 1000036, 0),
+(1000037, 1000037, 0),
+(1000038, 1000038, 0),
+(1000039, 1000039, 0),
+(1000040, 1000040, 0),
+(1000041, 1000041, 0),
+(1000042, 1000042, 0),
+(1000043, 1000043, 0),
+(1000044, 1000044, 0),
+(1000045, 1000045, 0),
+(1000046, 1000046, 0),
+(1000047, 1000047, 0),
+(1000048, 1000048, 0),
+(1000049, 1000049, 0),
+(1000050, 1000050, 0),
+(1000051, 1000051, 0),
+(1000052, 1000052, 0),
+(1000053, 1000053, 0),
+(1000054, 1000054, 0);
+
+INSERT INTO `creature_template_gossip` (`CreatureID`, `MenuID`, `VerifiedBuild`) VALUES
+(1000000, 1000000, 0),
+(1000001, 1000001, 0),
+(1000002, 1000002, 0),
+(1000003, 1000003, 0),
+(1000004, 1000004, 0),
+(1000005, 1000005, 0),
+(1000006, 1000006, 0),
+(1000007, 1000007, 0),
+(1000008, 1000008, 0),
+(1000009, 1000009, 0),
+(1000010, 1000010, 0),
+(1000011, 1000011, 0),
+(1000012, 1000012, 0),
+(1000013, 1000013, 0),
+(1000014, 1000014, 0),
+(1000015, 1000015, 0),
+(1000016, 1000016, 0),
+(1000017, 1000017, 0),
+(1000018, 1000018, 0),
+(1000019, 1000019, 0),
+(1000020, 1000020, 0),
+(1000021, 1000021, 0),
+(1000022, 1000022, 0),
+(1000023, 1000023, 0),
+(1000024, 1000024, 0),
+(1000025, 1000025, 0),
+(1000026, 1000026, 0),
+(1000027, 1000027, 0),
+(1000028, 1000028, 0),
+(1000029, 1000029, 0),
+(1000030, 1000030, 0),
+(1000031, 1000031, 0),
+(1000032, 1000032, 0),
+(1000033, 1000033, 0),
+(1000034, 1000034, 0),
+(1000035, 1000035, 0),
+(1000036, 1000036, 0),
+(1000037, 1000037, 0),
+(1000038, 1000038, 0),
+(1000039, 1000039, 0),
+(1000040, 1000040, 0),
+(1000041, 1000041, 0),
+(1000042, 1000042, 0),
+(1000043, 1000043, 0),
+(1000044, 1000044, 0),
+(1000045, 1000045, 0),
+(1000046, 1000046, 0),
+(1000047, 1000047, 0),
+(1000048, 1000048, 0),
+(1000049, 1000049, 0),
+(1000050, 1000050, 0),
+(1000051, 1000051, 0),
+(1000052, 1000052, 0),
+(1000053, 1000053, 0),
+(1000054, 1000054, 0);

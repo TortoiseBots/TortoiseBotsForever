@@ -210,6 +210,10 @@ void AddGossipLine(Player* player, std::string const& text, uint32 sender, uint3
         false, 0, "", std::nullopt, std::nullopt, sender, action);
 }
 
+// The contracts page's "< Back" row (sender 512): action 0 is the recruiter's front page. The page's own rows carry
+// this sender as their action and refresh the contracts page instead.
+constexpr uint32 kContractsActionRoot = 0;
+
 // Only this branch's quest list, so the contracts page and the world-buff page never show each other's quests.
 void FilterContractQuests(Player* player, Creature* recruiter)
 {
@@ -284,6 +288,10 @@ void ShowContractsMenuImpl(Player* player, Creature* recruiter)
         if (++shown >= 28)
             break;
     }
+    if (!shown)
+        AddGossipLine(player, "No contract in progress. Take one from this recruiter's quests.",
+            kSenderContractsFirst + 2, kSenderContractsFirst + 2);
+    AddGossipLine(player, "< Back", kSenderContractsFirst + 2, kContractsActionRoot);
     FilterContractQuests(player, recruiter);
     player->PlayerTalkClass->SendGossipMenu(recruiter->GetEntry(), recruiter->GetGUID());
 }
@@ -606,7 +614,10 @@ bool OnContractsSelect(Player* player, Creature* recruiter, uint32 sender, uint3
     }
     if (sender == kSenderContractsFirst + 2)
     {
-        ShowContractsMenu(player, recruiter);
+        if (action == kContractsActionRoot)
+            recruiter->AI()->OnGossipHello(player);
+        else
+            ShowContractsMenu(player, recruiter);
         return true;
     }
     return false;

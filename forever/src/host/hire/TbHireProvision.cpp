@@ -322,19 +322,19 @@ bool StepCreate(Pending& pending)
 bool StepLogin(Pending& pending)
 {
     Player* bot = BotMgr::Instance().FindBot(pending.botGuid);
-    if (!bot)
+    switch (DecideLoginWait(bot != nullptr, BotMgr::Instance().IsBot(pending.botGuid),
+        time(nullptr) - pending.started > kPendingTimeoutSec))
     {
-        Abort(pending, "its login did not start");
-        return true;
-    }
-    if (!bot->IsInWorld())
-    {
-        if (time(nullptr) - pending.started > kPendingTimeoutSec)
-        {
+        case LoginWait::Failed:
+            Abort(pending, "its login did not start");
+            return true;
+        case LoginWait::TimedOut:
             Abort(pending, "its login did not finish in time");
             return true;
-        }
-        return false;
+        case LoginWait::Loading:
+            return false;
+        case LoginWait::InWorld:
+            break;
     }
     if (!pending.provisioned)
     {

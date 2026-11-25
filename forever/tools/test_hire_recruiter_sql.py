@@ -8,6 +8,9 @@ checks that the rows still belong together, so this file does:
   * every spawn's entry has a template, a display and a level row;
   * every template's greeting npc_text (entry and entry+100) exists and its
     broadcast_text row is in the hotfixes file;
+  * every recruiter has the gossip_menu + creature_template_gossip rows that keep
+    its GOSSIP|QUESTGIVER npcflags visible to a player (menu id = entry, text =
+    the default greeting npc_text);
   * every id stays in the recruiter range (1000000-1000069 for spawnable
     recruiters; 1000070-1000099 are the credit-only creatures of P4/P5), every
     spawn guid in 4000000+, and every column list matches its rows;
@@ -91,6 +94,8 @@ class RecruiterSql(unittest.TestCase):
         cls.levels = cls.w["creature_classic_level"]
         cls.spawns = cls.w["creature"]
         cls.npc_text = cls.w["npc_text"]
+        cls.gossip_menu = cls.w["gossip_menu"]
+        cls.template_gossip = cls.w["creature_template_gossip"]
         cls.broadcast = cls.h["broadcast_text"]
 
     def test_every_insert_row_matches_its_column_list(self):
@@ -106,6 +111,8 @@ class RecruiterSql(unittest.TestCase):
         self.assertEqual(len(self.levels[1]), 55)
         self.assertEqual(len(self.spawns[1]), 55, "world: 55 spawns (one per Forever inn)")
         self.assertEqual(len(self.npc_text[1]), 110, "world: greeting + HireAllowPvP variant per recruiter")
+        self.assertEqual(len(self.gossip_menu[1]), 55, "world: one greeting menu per recruiter")
+        self.assertEqual(len(self.template_gossip[1]), 55, "world: one assigned menu per recruiter")
         self.assertEqual(len(self.broadcast[1]), 110, "hotfixes: greeting + variant per recruiter")
 
     def test_ids_are_in_range_and_unique(self):
@@ -161,6 +168,26 @@ class RecruiterSql(unittest.TestCase):
             self.assertEqual(to_int(row[3]), 0, "broadcast_text %s is not English" % row[0])
             self.assertEqual(to_int(row[4]), 0, "broadcast_text %s is not a custom (VerifiedBuild 0) row" % row[0])
 
+    def test_every_recruiter_has_the_gossip_menu_that_keeps_its_flag(self):
+        spawnable = self.spawnable_entries()
+        texts = {to_int(r[0]) for r in self.npc_text[1]}
+        menu_ids = {}
+        for row in self.gossip_menu[1]:
+            menu_id, text_id = to_int(row[0]), to_int(row[1])
+            self.assertNotIn(menu_id, menu_ids, "duplicate gossip_menu id %d" % menu_id)
+            menu_ids[menu_id] = text_id
+        self.assertEqual(set(menu_ids), spawnable, "gossip_menu rows do not match the spawned recruiters")
+        for menu_id, text_id in menu_ids.items():
+            self.assertEqual(text_id, menu_id, "gossip_menu %d shows text %d, not its greeting" % (menu_id, text_id))
+            self.assertIn(text_id, texts, "gossip_menu %d has no npc_text" % menu_id)
+        assigned = [to_int(r[0]) for r in self.template_gossip[1]]
+        self.assertEqual(len(assigned), len(set(assigned)), "a recruiter has two gossip menus")
+        self.assertEqual(set(assigned), spawnable,
+                         "creature_template_gossip rows do not match the spawned recruiters")
+        for row in self.template_gossip[1]:
+            self.assertIn(to_int(row[1]), menu_ids,
+                          "recruiter %s points at a menu that is not in gossip_menu" % row[0])
+
     def test_deletes_cover_every_inserted_id(self):
         # Each insert's ids must fall inside a delete range of the same table in the same file. The parsed
         # ranges keep the two files independent: the hotfix file only deletes broadcast_text.
@@ -183,7 +210,8 @@ class RecruiterSql(unittest.TestCase):
         world_deletes = deleted_ranges(self.world)
         hotfix_deletes = deleted_ranges(self.hotfix)
         for table, index in (("creature_template", 0), ("creature_template_model", 0),
-                             ("creature_classic_level", 0), ("creature", 0)):
+                             ("creature_classic_level", 0), ("creature", 0),
+                             ("gossip_menu", 0), ("creature_template_gossip", 0)):
             ids = insert_ids(self.w, table, index)
             spans = world_deletes.get(table, [])
             for value in ids:
@@ -197,7 +225,8 @@ class RecruiterSql(unittest.TestCase):
                 self.assertTrue(any(lo <= value <= hi for lo, hi in spans),
                                 "%s id %d is inserted but not deleted (ranges %s)" % (table, value, spans))
         # A delete that reaches into the credit-only ids would wipe another package's rows.
-        for table in ("creature_template", "creature_template_model", "creature_classic_level", "creature"):
+        for table in ("creature_template", "creature_template_model", "creature_classic_level", "creature",
+                      "gossip_menu", "creature_template_gossip"):
             for lo, hi in world_deletes.get(table, []):
                 if lo >= SPAWN_GUID_FIRST:
                     continue    # the spawn guid range, not an entry range

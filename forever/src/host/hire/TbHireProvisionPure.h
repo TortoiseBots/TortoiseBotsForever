@@ -1,5 +1,5 @@
-// The decisions of a hire without the core: the gate order, the fee and refund choice, and the
-// `.bot hire` token grammar. The live half (TbHireProvision.cpp) gathers the facts, maps a HireVerdict
+// The decisions of a hire without the core: the gate order, the fee and refund choice, the mustering login wait,
+// and the `.bot hire` token grammar. The live half (TbHireProvision.cpp) gathers the facts, maps a HireVerdict
 // onto hire::Status and does the work. Unit-tested by forever/tools/test_hire_provision_pure.cpp.
 #pragma once
 
@@ -183,6 +183,26 @@ enum class HireRollback
 inline HireRollback DecideHireRollback(bool ledgerClaimed)
 {
     return ledgerClaimed ? HireRollback::RefundAndDismiss : HireRollback::RefundAndDeleteUnclaimed;
+}
+
+// The login step of a claimed hire. BotMgr::FindBot only answers for a bot already in the world, so a null player
+// is not "the login did not start": a pool login can spend several ticks loading. The live session (BotMgr::IsBot)
+// is what tells a login still on its way from one that never started or already ended.
+enum class LoginWait
+{
+    InWorld,    // the player object exists and is in the world: provision it
+    Loading,    // the session exists, the player is not in the world yet: wait
+    Failed,     // no session: the login did not start, or it ended without entering the world
+    TimedOut    // still loading past the bound: undo the hire
+};
+
+inline LoginWait DecideLoginWait(bool playerInWorld, bool sessionExists, bool timedOut)
+{
+    if (playerInWorld)
+        return LoginWait::InWorld;
+    if (!sessionExists)
+        return LoginWait::Failed;
+    return timedOut ? LoginWait::TimedOut : LoginWait::Loading;
 }
 
 // ---- `.bot hire <class> [race] [gender] [role|spec] [tier] [level=<n>]` ----
