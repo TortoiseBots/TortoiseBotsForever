@@ -375,5 +375,13 @@ inline void InterruptDropPushes(std::string const& orderVerb, uint32_t pendingSe
     if (pendingSeq)
         out.push_back({ pendingSeq, DroppedInterruptResult(orderVerb == "interrupt") });
 }
+
+// ---- a follow/assist member: the `.tb order` party rule, game-free ----
+// The named character must exist, be in the world, be a member of the bot's own party, and not be the bot itself. `memberOf` (TbLuaBots.cpp)
+// resolves the three world facts and asks this, so the rule is tested without a world.
+inline bool MemberEligible(bool found, bool inWorld, bool inGroup, bool self)
+{
+    return found && inWorld && inGroup && !self;
+}
 }  // namespace luabots
 }  // namespace TortoiseBots

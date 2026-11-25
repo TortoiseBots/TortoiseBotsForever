@@ -368,6 +368,18 @@ static void TestInterruptTickets()
     CHECK(outcome(ring, 31) == "fail:superseded");
 }
 
+// The member a follow/assist names: the `.tb order` rule, asked with the facts the provider resolves (found, in the world, in the bot's
+// party, the bot itself). Dropping any one check makes the rule accept a character a bot must not follow or assist.
+static void TestMemberRule()
+{
+    CHECK(lb::MemberEligible(true, true, true, false));
+    CHECK(!lb::MemberEligible(false, false, false, false));   // no such character
+    CHECK(!lb::MemberEligible(true, false, true, false));     // offline or out of the world
+    CHECK(!lb::MemberEligible(true, true, false, false));     // another player's character, another party
+    CHECK(!lb::MemberEligible(true, true, true, true));       // the bot itself
+    CHECK(!lb::MemberEligible(false, true, true, false));     // a guid that resolves to nobody is never in a group
+}
+
 int main()
 {
     TestVerbTable();
@@ -378,6 +390,7 @@ int main()
     TestStartStep();
     TestRunStateOps();
     TestInterruptTickets();
+    TestMemberRule();
     TestOutcomeText();
     TestTicketWalk();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

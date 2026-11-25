@@ -1115,6 +1115,16 @@ bool OrderOutcome(uint32 seq, std::string& result)
     return Outcomes().Find(seq, result);
 }
 
+uint32 ReserveOrderSeq()
+{
+    return ++SeqCounter();
+}
+
+void PublishOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, std::string const& result)
+{
+    PushOrderOutcome(bot, seq, verb, result);
+}
+
 void ForgetBotRecords(Player* bot)
 {
     if (!bot)
@@ -1297,7 +1307,8 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
     };
     std::string const& verb = spec.verb;
     if (verb == "follow")
-        return need("follow chat shortcut");
+        // `.tb order follow <member>` needs both actions (its needAction[1]); a bare follow needs only the shortcut.
+        return need("follow chat shortcut") && (spec.arg.empty() || need("follow target"));
     if (verb == "stay")
         return need("stay chat shortcut");
     if (verb == "endpull")

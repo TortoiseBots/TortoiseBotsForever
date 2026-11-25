@@ -55,22 +55,45 @@ static void TestBounded()
         ring.Push(seq, "ok");
     CHECK(ring.Size() == h3::OrderOutcomeRing::kCapacity);
     std::string word;
-    CHECK(ring.Find(1, word));
+    CHECK(ring.Find(1, word) && word == "ok");
+    CHECK(ring.Evicted() == 0);
 
-    // One more order: the oldest seq goes, the newest is there.
+    // One more order: the oldest seq goes, and its ticket ends at once with a terminal word instead of the engine's `lost` timeout.
     ring.Push(h3::OrderOutcomeRing::kCapacity + 1, "ok");
     CHECK(ring.Size() == h3::OrderOutcomeRing::kCapacity);
-    CHECK(!ring.Find(1, word));
+    CHECK(ring.Evicted() == 1);
+    CHECK(ring.Find(1, word) && word == h3::OrderOutcomeRing::kEvictedResult);
     CHECK(ring.Find(h3::OrderOutcomeRing::kCapacity + 1, word) && word == "ok");
 
     // Updating a seq already in the ring never evicts anything.
     ring.Push(h3::OrderOutcomeRing::kCapacity + 1, "fail:cancelled");
     CHECK(ring.Size() == h3::OrderOutcomeRing::kCapacity);
+    CHECK(ring.Evicted() == 1);
     CHECK(ring.Find(h3::OrderOutcomeRing::kCapacity + 1, word) && word == "fail:cancelled");
+
+    // A seq the ring never held is still unknown (a synchronous verb, or a number from another source).
+    CHECK(!ring.Find(h3::OrderOutcomeRing::kCapacity + 2, word));
 
     ring.Clear();
     CHECK(ring.Size() == 0);
+    CHECK(ring.Evicted() == 0);
     CHECK(!ring.Find(h3::OrderOutcomeRing::kCapacity, word));
+}
+
+static void TestEvictedMemoryStaysBounded()
+{
+    h3::OrderOutcomeRing ring;
+    uint32_t seq = 0;
+    uint32_t const total = h3::OrderOutcomeRing::kCapacity + h3::OrderOutcomeRing::kEvictedCapacity + 10;
+    for (seq = 1; seq <= total; ++seq)
+        ring.Push(seq, "ok");
+    CHECK(ring.Size() == h3::OrderOutcomeRing::kCapacity);
+    CHECK(ring.Evicted() == h3::OrderOutcomeRing::kEvictedCapacity);
+    std::string word;
+    // The oldest evicted seq has fallen out of the evicted memory too: it is unknown again, never a word the ring never had.
+    CHECK(!ring.Find(1, word));
+    CHECK(ring.Find(h3::OrderOutcomeRing::kCapacity + 1, word) && word == h3::OrderOutcomeRing::kEvictedResult);
+    CHECK(ring.Find(total, word) && word == "ok");
 }
 
 int main()
@@ -78,6 +101,7 @@ int main()
     TestPushAndFind();
     TestSeqZeroIsNeverStored();
     TestBounded();
+    TestEvictedMemoryStaysBounded();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

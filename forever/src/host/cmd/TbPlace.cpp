@@ -200,6 +200,18 @@ bool ReadBinding(ObjectGuid commander, Binding& binding)
     return true;
 }
 
+// The refusal and its reply in one call: the chat line is the console's, and `refusal` (when a caller asked for one) carries the same words
+// to a caller with no chat (the ForeverLua provider's verdict).
+bool FailRefusal(ChatHandler* handler, h3::Words const& args, Refusal* refusal, std::string_view code, std::string_view detail = {})
+{
+    if (refusal)
+    {
+        refusal->code.assign(code);
+        refusal->detail.assign(detail);
+    }
+    return h3::Fail(handler, args, "cmd", code, detail);
+}
+
 // The same control check `.tb cmd` makes (foreign bot, another player's party): the chat form and the deferred
 // minimap-ping completion run it too, so a whispered `place` cannot do what `.tb cmd place` would refuse. Only the binding's lead refuses the
 // whole command; a member owned by another commander or led by another player is refused on its own row (PickBots), as round 1 specified.
@@ -646,12 +658,12 @@ std::vector<BotFacts> FactsOf(Picked const& picked, AnchorFacts const& anchor)
 
 // The reply of one shape placement. `anchorName` is the word the caller typed (`here`, `target`, `cursor`, `tank`, `at`).
 bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command,
-    AnchorFacts const& anchor, std::string const& anchorName, ObjectGuid anchorBot = ObjectGuid())
+    AnchorFacts const& anchor, std::string const& anchorName, ObjectGuid anchorBot = ObjectGuid(), Refusal* refusal = nullptr)
 {
     Picked picked;
     std::string code, detail;
     if (!PickBots(commander, binding, command.who, "place", picked, code, detail))
-        return h3::Fail(handler, args, "cmd", code, detail);
+        return FailRefusal(handler, args, refusal, code, detail);
     // The anchor tank is never in the shape: it holds its own mob and its own hold row (if any) is untouched. The plan excludes it,
     // so a name that matches the tank is satisfied by the tank and never a `bad-target`.
     std::string tankName;
@@ -663,7 +675,7 @@ bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Bi
     PlanResult const plan = PlanPlace(command.shape, command.gapSpec, anchor, facts, command.who,
         WorldProbe(commander, picked.bots, anchor.z), tankName);
     if (!plan.ok)
-        return h3::Fail(handler, args, "cmd", plan.code, plan.detail);
+        return FailRefusal(handler, args, refusal, plan.code, plan.detail);
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
@@ -705,12 +717,13 @@ bool RunPlace(ChatHandler* handler, h3::Words const& args, Player* commander, Bi
 }
 
 // `place follow [who...]`: the selected bots go back to following and their slot is released.
-bool RunPlaceFollow(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, std::vector<WhoToken> const& who)
+bool RunPlaceFollow(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, std::vector<WhoToken> const& who,
+    Refusal* refusal)
 {
     Picked picked;
     std::string code, detail;
     if (!PickBots(commander, binding, who, "place", picked, code, detail))
-        return h3::Fail(handler, args, "cmd", code, detail);
+        return FailRefusal(handler, args, refusal, code, detail);
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
@@ -757,10 +770,11 @@ bool RunPlaceFollow(ChatHandler* handler, h3::Words const& args, Player* command
 }
 
 // `place <shape> ...`: resolve the anchor and (cursor) park the request for the player's ping.
-bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command)
+bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command,
+    Refusal* refusal)
 {
     if (command.kind == CommandKind::PlaceFollow)
-        return RunPlaceFollow(handler, args, commander, binding, command.who);
+        return RunPlaceFollow(handler, args, commander, binding, command.who, refusal);
     if (command.anchor == Anchor::Cursor)
     {
         // The slots cannot be known before the ping: park the request and answer `pending=yes`; the packet hook (or the timeout) answers again.
@@ -797,32 +811,33 @@ bool HandlePlace(ChatHandler* handler, h3::Words const& args, Player* commander,
     ObjectGuid anchorBot;
     std::string code, detail;
     if (!ResolveAnchor(commander, binding, command, false, {}, facts, anchorBot, code, detail))
-        return h3::Fail(handler, args, "cmd", code, detail);
-    return RunPlace(handler, args, commander, binding, command, facts, AnchorWord(command.anchor), anchorBot);
+        return FailRefusal(handler, args, refusal, code, detail);
+    return RunPlace(handler, args, commander, binding, command, facts, AnchorWord(command.anchor), anchorBot, refusal);
 }
 
 // `fallback` / `fall back` / `back`: every bot drops its target, runs to the chosen point (stored rally, the commander, or a typed point) and forms
 // up there. A bot whose own slot fails still disengages (PlanFallback).
-bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command)
+bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command,
+    Refusal* refusal)
 {
     AnchorFacts facts;
     ObjectGuid anchorBot;
     std::string code, detail;
     if (!ResolveAnchor(commander, binding, command, false, {}, facts, anchorBot, code, detail))
-        return h3::Fail(handler, args, "cmd", code, detail);
+        return FailRefusal(handler, args, refusal, code, detail);
 
     RallyState const* storedRally = StoredRallyFor(Memory(), commander->GetGUID().GetCounter(), facts.map, facts.instance);
 
     Vec2 point{ facts.player.x, facts.player.y };
     float pointZ = facts.z;
     if (command.fallbackTo == FallbackTo::At && !JudgeTypedPoint(commander, command, point, pointZ, code, detail))
-        return h3::Fail(handler, args, "cmd", code, detail);
+        return FailRefusal(handler, args, refusal, code, detail);
     Vec2 const storedPoint = storedRally ? Vec2{ storedRally->x, storedRally->y } : Vec2{ facts.player.x, facts.player.y };
     float const storedZ = storedRally ? storedRally->z : facts.z;
     FallbackChoice const choice = ChooseFallback(command.fallbackTo, storedRally != nullptr, storedPoint, storedZ,
         facts.player, facts.z, point, pointZ);
     if (!choice.ok)
-        return h3::Fail(handler, args, "cmd", choice.code, choice.detail);
+        return FailRefusal(handler, args, refusal, choice.code, choice.detail);
     Vec2 const centre = choice.centre;
     float const z = choice.z;
     bool const frontStored = choice.frontStored;
@@ -831,7 +846,7 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
 
     Picked picked;
     if (!PickBots(commander, binding, {}, "fallback", picked, code, detail))
-        return h3::Fail(handler, args, "cmd", code, detail);
+        return FailRefusal(handler, args, refusal, code, detail);
 
     GapSpec gap;
     gap.preset = kFallbackGap;
@@ -840,7 +855,7 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
     PlanResult const plan = PlanFallback(gap, centre, facts.player, facts.playerFront, frontStored, z, commander->GetPositionZ(),
         factsOfBots, WorldProbe(commander, picked.bots, z));
     if (!plan.ok)
-        return h3::Fail(handler, args, "cmd", plan.code, plan.detail);
+        return FailRefusal(handler, args, refusal, plan.code, plan.detail);
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
@@ -869,13 +884,14 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
 }
 
 // `rally` (read-back), `rally here`, `rally clear` and `rally at:<x>,<y>[,<z>]`: the fall-back point is memory only; nothing moves.
-bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command)
+bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Command const& command,
+    Refusal* refusal)
 {
     AnchorFacts facts;
     ObjectGuid anchorBot;
     std::string code, detail;
     if (!ResolveAnchor(commander, binding, command, false, {}, facts, anchorBot, code, detail))
-        return h3::Fail(handler, args, "cmd", code, detail);
+        return FailRefusal(handler, args, refusal, code, detail);
     uint32 const key = commander->GetGUID().GetCounter();
     auto it = Memory().rallies.find(key);
     bool const stored = it != Memory().rallies.end() && it->second.set;
@@ -920,7 +936,7 @@ bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander,
             return JudgeTypedPoint(commander, command, point, z, atCode, atDetail);
         });
     if (!decision.ok)
-        return h3::Fail(handler, args, "cmd", decision.code, decision.detail);
+        return FailRefusal(handler, args, refusal, decision.code, decision.detail);
     Memory().rallies[key] = decision.value;
     RallyState const& rally = decision.value;
     NoteOrder(binding, command.rallyWord == RallyWord::At ? "rally at" : "rally here", "rally point set");
@@ -938,12 +954,12 @@ bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander,
 }
 
 // `resume`: end a fall back and put the bots that formed up back on follow. A place hold is not touched (that is `place follow` / `follow`).
-bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding)
+bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Refusal* refusal)
 {
     uint32 const key = commander->GetGUID().GetCounter();
     auto it = Memory().holds.find(key);
     if (it == Memory().holds.end() || !it->second.fallback || it->second.rows.empty())
-        return h3::Fail(handler, args, "cmd", "no-fallback", "the bots are not holding a fall back (the command never formed one, or an order already ended it)");
+        return FailRefusal(handler, args, refusal, "no-fallback", "the bots are not holding a fall back (the command never formed one, or an order already ended it)");
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
@@ -1046,47 +1062,52 @@ h3::Words WordsOf(PendingRequest const& pending)
 }
 }
 
-bool Handle(ChatHandler* handler, h3::Words const& args)
+bool Handle(ChatHandler* handler, h3::Words const& args, Refusal* refusal)
 {
     if (args.w.empty() || !IsPlaceVerbWord(args.w[0]))
         return false;
     if (args.badToken)
-        return h3::Fail(handler, args, "cmd", "bad-token", "a token starts with # and holds 1-32 characters of [A-Za-z0-9_.:-]");
+        return FailRefusal(handler, args, refusal, "bad-token", "a token starts with # and holds 1-32 characters of [A-Za-z0-9_.:-]");
 
     Player* commander = h3::SenderPlayer(handler);
     if (!commander)
-        return h3::Fail(handler, args, "cmd", "needs-player-sender",
+        return FailRefusal(handler, args, refusal, "needs-player-sender",
             "place, rally and fall back address the caller's own bots; run them from a player character");
     // Any later command from this commander ends a pending cursor request: its token gets `cancelled`, and nothing else may place on the old ping.
     CancelPending(commander->GetGUID(), handler);
 
     Command const command = ParseCommand(args.w);
     if (!command.code.empty())
-        return h3::Fail(handler, args, "cmd", command.code, command.detail);
+        return FailRefusal(handler, args, refusal, command.code, command.detail);
+    // A script has no minimap ping, so a cursor placement would sit in the pending table and the script's ticket would read DONE for a
+    // placement that has not happened. Refuse the anchor and name the forms that complete at once.
+    if (refusal && command.anchor == Anchor::Cursor)
+        return FailRefusal(handler, args, refusal, "cursor-needs-ping",
+            "the cursor anchor waits for the commander's minimap ping, which a script cannot send: use here, target, tank or at:<x>,<y>[,<z>]");
 
     Binding binding;
     if (!ReadBinding(commander->GetGUID(), binding))
-        return h3::Fail(handler, args, "cmd", "not-bound", "you have no bound bots (`.tb master <bot|party> <commander>`)");
+        return FailRefusal(handler, args, refusal, "not-bound", "you have no bound bots (`.tb master <bot|party> <commander>`)");
     {
         std::string accessCode, accessDetail;
         if (!CheckAccess(handler, binding, accessCode, accessDetail))
-            return h3::Fail(handler, args, "cmd", accessCode, accessDetail);
+            return FailRefusal(handler, args, refusal, accessCode, accessDetail);
     }
 
     switch (command.kind)
     {
         case CommandKind::Place:
         case CommandKind::PlaceFollow:
-            return HandlePlace(handler, args, commander, binding, command);
+            return HandlePlace(handler, args, commander, binding, command, refusal);
         case CommandKind::RallyShow:
         case CommandKind::RallyHere:
         case CommandKind::RallyClear:
         case CommandKind::RallyAt:
-            return HandleRally(handler, args, commander, binding, command);
+            return HandleRally(handler, args, commander, binding, command, refusal);
         case CommandKind::Fallback:
-            return HandleFallback(handler, args, commander, binding, command);
+            return HandleFallback(handler, args, commander, binding, command, refusal);
         case CommandKind::Resume:
-            return HandleResume(handler, args, commander, binding);
+            return HandleResume(handler, args, commander, binding, refusal);
         case CommandKind::None:
             break;
     }
@@ -1124,7 +1145,7 @@ bool IsPlaceText(std::string const& text)
     return ChatWordsAreCommand(args.w);
 }
 
-bool HandleChat(Player* sender, std::string const& text, Group* group)
+bool HandleChat(Player* sender, std::string const& text, Group* group, Refusal* refusal)
 {
     if (!sender || !sender->GetSession() || !IsPlaceText(text))
         return false;
@@ -1145,7 +1166,7 @@ bool HandleChat(Player* sender, std::string const& text, Group* group)
     }
     h3::Words const args = h3::Split(text);
     ChatHandler handler(sender->GetSession());
-    return Handle(&handler, args);
+    return Handle(&handler, args, refusal);
 }
 
 void OnPacket(WorldSession* session, WorldPacket& packet)

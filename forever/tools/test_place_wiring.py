@@ -381,7 +381,7 @@ class Wiring(unittest.TestCase):
 
     def test_chat_form(self):
         host = strip_comments(self.place)
-        self.assertIn("bool HandleChat(Player* sender, std::string const& text, Group* group)", host)
+        self.assertIn("bool HandleChat(Player* sender, std::string const& text, Group* group, Refusal* refusal)", host)
         self.assertIn("bool IsPlaceText(std::string const& text)", host)
         self.assertIn("ChatWordsAreCommand(", host)
         self.assertIn("cmd::ResolveBinding(sender->GetGUID()", host)

@@ -335,13 +335,46 @@ void syncVerdict(fl::OrderVerdict& verdict)
     verdict.seq = 0;   // a synchronous verb ran inside submit(): ORDER_GIVEN/DONE follow at once
 }
 
+// A stop that came in a fight has NOT happened: the run ends it when the fight does. Its ticket must stay GIVEN until then, so it gets a
+// sequence from the queue's counter and the sweep below publishes the terminal word when the run is really over (or the record is gone).
+struct PendingStop
+{
+    ObjectGuid leader;
+    uint32 seq;
+};
+std::vector<PendingStop> g_pendingStops;   // world thread only
+
+void pendingStopVerdict(fl::OrderVerdict& verdict, ObjectGuid const& leader)
+{
+    uint32 const seq = h3::ReserveOrderSeq();
+    g_pendingStops.push_back(PendingStop{leader, seq});
+    verdict.accepted = true;
+    verdict.seq = int64_t(seq);
+}
+
+// One pass over the stops that waited: a run that ended (or whose record a new start or a logout removed) answers `ok`; the others stay open.
+void sweepPendingStops()
+{
+    for (auto it = g_pendingStops.begin(); it != g_pendingStops.end();)
+    {
+        run::RunRec* rec = run::Find(it->leader);
+        if (rec && !run::Ended(*rec))
+        {
+            ++it;
+            continue;
+        }
+        h3::PublishOrderOutcome(it->leader, it->seq, "stoprun", "ok");
+        it = g_pendingStops.erase(it);
+    }
+}
+
 // The bot a verb acts on: a bot of the world now (the script's handle may be a tick old; a relogged or gone bot is not one).
 Player* botOf(fl::Guid const& guid)
 {
     return guid.hi == 0 && guid.lo == 0 ? nullptr : BotMgr::Instance().SnapshotBot(coreGuid(guid));
 }
 
-// The member a follow/assist names: in the world now, another member of the bot's party (the `.tb order` rule).
+// The member a follow/assist names: in the world now, another member of the bot's party (the `.tb order` rule, luabots::MemberEligible).
 Player* memberOf(Player* bot, ObjectGuid const& guid, std::string& detail)
 {
     Player* member = ObjectAccessor::FindPlayer(guid);
@@ -349,7 +382,7 @@ Player* memberOf(Player* bot, ObjectGuid const& guid, std::string& detail)
     if (member)
         if (Group* group = bot->GetGroup())
             inGroup = group->IsMember(member->GetGUID());
-    if (!member || !member->IsInWorld() || !inGroup || member == bot)
+    if (!luabots::MemberEligible(member != nullptr, member && member->IsInWorld(), inGroup, member == bot))
     {
         detail = (member ? std::string(member->GetName()) : std::string(h3::GuidText(guid))) + " is not another member of the bot's party";
         return nullptr;
@@ -521,7 +554,9 @@ void submitCrowdControlClear(fl::OrderRequest const& order, fl::OrderVerdict& ve
     syncVerdict(verdict);
 }
 
-// `place::HandleChat`: the chat form of `.tb cmd place|rally|fallback`, for the player's bots; the replies go to that player.
+// `place::HandleChat`: the chat form of `.tb cmd place|rally|fallback`, for the player's bots; the replies go to that player. The console's own
+// refusal travels back (a script reads `code`/`detail` from the verdict, not from the player's chat), and a script cannot use the `cursor` anchor:
+// it completes on the player's minimap ping, so the order would answer DONE before anything was placed.
 void submitPlace(fl::OrderRequest const& order, luabots::OrderPlan const& plan, fl::OrderVerdict& verdict)
 {
     ObjectGuid guid;
@@ -530,8 +565,14 @@ void submitPlace(fl::OrderRequest const& order, luabots::OrderPlan const& plan, 
     Player* player = ObjectAccessor::FindPlayer(guid);
     if (!player || !player->IsInWorld())
         return refuseVerdict(verdict, "bad-argument", "the player is not in the world");
-    if (!place::HandleChat(player, plan.arg, nullptr))
-        return refuseVerdict(verdict, "bad-argument", "the words are not a place command for that player's bots");
+    place::Refusal refused;
+    if (!place::HandleChat(player, plan.arg, nullptr, &refused))
+    {
+        // Text that is not a place command is answered false with no code; the parse and world refusals carry the console's own words.
+        if (refused.code.empty())
+            return refuseVerdict(verdict, "bad-argument", "the words are not a place command for that player's bots");
+        return refuseVerdict(verdict, refused.code, refused.detail);
+    }
     syncVerdict(verdict);
 }
 
@@ -563,6 +604,9 @@ void submitRunStop(fl::OrderRequest const& order, fl::OrderVerdict& verdict)
     run::StopOutcome const stopped = run::StopRun(*rec, GameTime::GetGameTimeMS(), luabots::ScriptStopReason(order.arg));
     if (!stopped.code.empty())
         return refuseVerdict(verdict, stopped.code, stopped.detail);
+    // A stop asked in a fight waits for the fight; the ticket stays GIVEN until the run has really stopped.
+    if (stopped.pending)
+        return pendingStopVerdict(verdict, rec->leader);
     syncVerdict(verdict);
 }
 
@@ -686,6 +730,7 @@ public:
     // where BeforeEngineTick writes the order's result (queued, the run's word, a pending interrupt's retry, the run's cancel).
     void outcomes(std::vector<uint32_t> const& seqs, std::vector<std::string>& results) override
     {
+        sweepPendingStops();
         results.reserve(results.size() + seqs.size());
         for (uint32_t seq : seqs)
         {

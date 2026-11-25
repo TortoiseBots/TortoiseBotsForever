@@ -49,11 +49,13 @@ class RunParity(unittest.TestCase):
     def test_console_control_verbs_call_the_shared_preflight(self):
         tail = RUN_CMDS[RUN_CMDS.index("// ---- the verbs that name an existing run ----"):]
         self.assertIn("PreflightRunControl(handler, rec", tail)
-        self.assertNotIn("CheckRunObserverAccess(", tail)
         for token in ('if (verb == "stop")', "PauseRun(*rec, nowMs)", "ResumeRun(*rec, nowMs)"):
             self.assertIn(token, tail)
         # The one preflight runs before every control verb's action.
         self.assertLess(tail.index("PreflightRunControl(handler, rec"), tail.index('if (verb == "stop")'))
+        # The read-only `decisions` verb keeps its own access check; the verbs that change the run must not carry a copy of the guard.
+        control = tail[tail.index("// One preflight for every verb that changes an existing run"):]
+        self.assertNotIn("CheckRunObserverAccess(", control)
 
     def test_provider_run_verbs_call_the_shared_preflight(self):
         start = body_of(LUA, "void submitRunStart(fl::OrderRequest const& order")

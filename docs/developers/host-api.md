@@ -129,6 +129,27 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 
 A host service is engine-facing code. It may include legacy headers and read `Player`/`Unit` state on the world thread; it must not keep a `Player` pointer across ticks.
 
+### The Lua bot API provider
+
+`host/TbLuaBots.cpp` is the module side of the ForeverLua bot API. It is compiled only when the engine and `BUILD_FOREVER_LUA` are both present, registers one provider for the server's lifetime, and answers nothing while `TortoiseBots.Enable = 0`; a shutdown holds it unavailable even if a later config load turns the module back on.
+
+It gives scripts two things:
+
+- A per-tick snapshot of the bots in the world (owner, group, role, spec, master, commander, last order, run) and the run ring's step/stop events.
+- Orders. Every verb reaches the same module entry point the `.tb` command uses, so a script gets the console's checks, refusals and behaviour rather than a copy. A script has the server console's authority, not a player's: the checks that ask who is calling pass, and every check about the world still applies.
+
+Order rules a script can see:
+
+| Rule | What happens |
+| :--- | :--- |
+| Ticket lifetime | A queued order answers a sequence number and ends once with `ok` or `fail:<code>`. A synchronous verb (crowd control, place, the run verbs) answers at once, unless the run stop has to wait for a fight: that ticket stays open until the run has really stopped. |
+| Run stop in a fight | The verdict is accepted and the ticket ends `ok` only when the run ends (or its record is gone); it never reads done while the run is still going. |
+| Place | The player's own refusal code travels back in the verdict. The `cursor` anchor is refused with `cursor-needs-ping`, because it completes on the commander's minimap ping and a script cannot send one; the replies still go to the commander's chat. |
+| Follow / assist member | The named character must be in the world, another member of the bot's own party, and not the bot itself. A follow of a named member also needs the `follow target` action at hand-off, the same as `.tb order`. |
+| Outcome store | The newest word of at most 4096 orders is kept. Past that, the oldest order ends `fail:evicted` immediately instead of timing out as `lost`. |
+
+The provider reads no database and keeps no `Player` pointer across ticks; `snapshot`, `submit`, `outcomes` and `takeRunEvents` run on the world thread.
+
 ## 8. Data and compat mirrors
 
 The legacy engine reads item and spell data through public fields (`proto->Class`, `spellInfo->Effect[i]`). ForeverCore's `ItemTemplate` and `SpellInfo` expose them differently, so the module keeps two mirrors:

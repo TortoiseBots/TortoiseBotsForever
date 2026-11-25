@@ -52,8 +52,17 @@ void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit);
 // TBF-B2 (SPEC-forever-lua-bot-api.md section 7, item 4): the newest result word of an order by its sequence number, from the bounded
 // per-order outcome ring TbOrders.cpp writes at every site that sets an order's result (`queued`, `ok`, `fail:<code>`,
 // `pending:interrupt`, `fail:cancelled`). False when the ring holds no entry for it (0 = a synchronous verb has no sequence; a seq
-// older than the ring's 4096 orders was dropped). The ForeverLua provider's outcomes() answers from it; world thread only.
+// older than the ring's 4096 orders was dropped, and its ticket reads `fail:evicted` instead). The ForeverLua provider's outcomes()
+// answers from it; world thread only.
 bool OrderOutcome(uint32 seq, std::string& result);
+
+// TBF-B2: a number from the queue's own counter for an order that answers in more than one step without being queued (a run stop that waits
+// for the fight to end keeps its ticket open under it). A later PublishOrderOutcome gives it its terminal word; world thread only.
+uint32 ReserveOrderSeq();
+
+// TBF-B2: the terminal word of a sequence ReserveOrderSeq handed out, written to the same bounded ring OrderOutcome reads (and to the bot's
+// transition ring when it still has one, exactly as a queued order's result is). World thread only.
+void PublishOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, std::string const& result);
 
 // TBF-B1 (review finding 7): the bot's per-bot order state goes with it at logout: the order record and its transition ring, and the
 // accept and role-check wait clocks (the three maps the review found growing with every bot guid). Before the record goes, every sequence
