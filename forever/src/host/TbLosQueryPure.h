@@ -100,6 +100,11 @@ bool ParseSide(std::string_view word, Side& out);
 // may carry one (a position with a unit side sits on that unit's map; either way nothing is guessed).
 QueryResult ParseQuery(std::vector<std::string> const& words);
 
+// A non-GM player's `.tb los` line, claimed before the core's command lookup (the module's `.bot` path:
+// PlayerScript::OnCommand runs before the lookup and the RBAC check). True only for `tb` followed by `los`, each a whole
+// word and in any case, so every other `.tb` command keeps its command-table permission; `tail` is the text after `los`.
+bool ClaimsPlayerLos(std::string_view text, std::string_view& tail);
+
 // Five queries a second per caller: a bucket of five tokens, one token back every 200 ms, no burst above five. A clock
 // that stands still or goes backwards refills nothing.
 class RateBucket
@@ -343,6 +348,37 @@ inline QueryResult ParseQuery(std::vector<std::string> const& words)
         result.query.mapId = static_cast<std::uint32_t>(id);
     }
     return result;
+}
+
+inline bool ClaimsPlayerLos(std::string_view text, std::string_view& tail)
+{
+    tail = {};
+    std::size_t first = 0;
+    while (first < text.size() && std::isspace(static_cast<unsigned char>(text[first])))
+        ++first;
+    std::string_view word = text.substr(first);
+    if (word.size() < 2)
+        return false;
+    for (std::size_t i = 0; i < 2; ++i)
+        if (std::tolower(static_cast<unsigned char>(word[i])) != "tb"[i])
+            return false;
+    if (word.size() > 2 && !std::isspace(static_cast<unsigned char>(word[2])))
+        return false;
+    word.remove_prefix(2);
+    while (!word.empty() && std::isspace(static_cast<unsigned char>(word.front())))
+        word.remove_prefix(1);
+    if (word.size() < 3)
+        return false;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (std::tolower(static_cast<unsigned char>(word[i])) != "los"[i])
+            return false;
+    if (word.size() > 3 && !std::isspace(static_cast<unsigned char>(word[3])))
+        return false;
+    word.remove_prefix(3);
+    while (!word.empty() && std::isspace(static_cast<unsigned char>(word.front())))
+        word.remove_prefix(1);
+    tail = word;
+    return true;
 }
 
 inline bool RateBucket::Take(std::uint64_t nowMs)

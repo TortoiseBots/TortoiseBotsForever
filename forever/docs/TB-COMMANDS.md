@@ -1312,11 +1312,15 @@ applied; `dist=` is there so the caller can compare with its own sight distance.
 
 ### Who may ask
 
-The console and a GameMaster (security level 2 and up) always. Anyone else only for a unit of their own — their own
-character, or a host bot in a run or party they lead or observe, through the shared `.tb run` checks
-(`CheckRunObserverAccess` / `CheckPartyLeadAccess`) — and never for another player's character: that side answers
-`no-access`, so the command cannot be used to probe players. A creature is nobody's, and two positions name no unit at all,
-so a non-GM caller needs at least one unit of its own in the query.
+The console and a GameMaster (security level 2 and up) always, through the command table at the GameMaster permission.
+A player below GameMaster types the same `.tb los` line: the module claims it before the core looks the command up (the
+`.bot` entry's path, a player-script chat hook that runs before the permission check), so a normal account needs no
+permission of its own, and the line reaches this same handler. Every other `.tb` command stays GameMaster-only.
+
+Below GameMaster the answer is only for a unit of the caller's own — its own character, or a host bot in a run or party it
+leads or observes, through the shared `.tb run` checks (`CheckRunObserverAccess` / `CheckPartyLeadAccess`) — and never for
+another player's character: that side answers `no-access`, so the command cannot be used to probe players. A creature is
+nobody's, and two positions name no unit at all, so a non-GM caller needs at least one unit of its own in the query.
 
 A caller below GameMaster cannot tell an online foreign character from a name that resolved to nothing: both answer the
 same `no-access`, and a `no-access` answer shows only the words it typed — `a=`, `b=` as typed, and `map=`,

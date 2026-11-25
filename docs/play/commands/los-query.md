@@ -2,7 +2,7 @@
 id: play-commands-los-query
 title: Line of Sight Query
 category: play
-summary: The GameMaster command that asks the server whether two units can see each other, with the distance, for planning pull stands and diagnosing sight problems.
+summary: The command, open to every player, that asks the server whether two units can see each other, with the distance, for planning pull stands and diagnosing sight problems.
 tags: [commands, diagnostics, line-of-sight]
 relates_to:
   - play-commands
@@ -17,11 +17,11 @@ navmesh ray, which can disagree with the server in both directions — a mob sli
 case — so this command answers with the server's own line-of-sight test: the same test a bot makes before it accepts an
 attack target. It changes nothing: no movement, no target change, no combat state.
 
-It is a GameMaster and console command. A player who is not a GameMaster may use it only on a unit of their own: their
-own character, or a bot in a run or party they lead or observe. It never answers about another player's character, so it
-cannot be used to look at players — and it does not even say whether such a character is online: for a caller below
-GameMaster, another player's character and a name that does not exist get the same `no-access` answer, which shows only the
-words that were typed and no map or world state.
+Any player can type it, and the console and a GameMaster can always use it. A player who is not a GameMaster may use it
+only on a unit of their own: their own character, or a bot in a run or party they lead or observe. It never answers about
+another player's character, so it cannot be used to look at players — and it does not even say whether such a character is
+online: for a caller below GameMaster, another player's character and a name that does not exist get the same `no-access`
+answer, which shows only the words that were typed and no map or world state.
 
 ## Usage
 

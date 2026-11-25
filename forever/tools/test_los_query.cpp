@@ -54,6 +54,26 @@ int main()
         assert(s.kind == SideKind::Name);
         assert(s.word == "mTaNk");
     }
+    // ---- a player's `.tb los` line: claimed before the command table, and only that verb ----
+    {
+        std::string_view tail;
+        assert(ClaimsPlayerLos("tb los Mtank target", tail));
+        assert(tail == "Mtank target");
+        assert(ClaimsPlayerLos("tb los", tail));
+        assert(tail.empty());
+        assert(ClaimsPlayerLos("  TB   LOS   a b", tail));
+        assert(tail == "a b");
+        assert(ClaimsPlayerLos("tb los\t a b", tail));
+        assert(tail == "a b");
+        // Every other `.tb` verb (and a lookalike word) stays with the command table.
+        assert(!ClaimsPlayerLos("tb status", tail));
+        assert(!ClaimsPlayerLos("tb losx a b", tail));
+        assert(!ClaimsPlayerLos("tblos a b", tail));
+        assert(!ClaimsPlayerLos("bot los a b", tail));
+        assert(!ClaimsPlayerLos("tb", tail));
+        assert(!ClaimsPlayerLos("tb lo", tail));
+        assert(!ClaimsPlayerLos("", tail));
+    }
     // ---- `target`: the caller's selection, in either case ----
     {
         Side const s = ParseOk("target");

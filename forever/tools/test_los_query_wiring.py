@@ -72,6 +72,36 @@ def check_registration(scripts):
     assert row in scripts, "the `.tb los` row is missing from the command table"
 
 
+def check_player_route(cpp, hdr, pure, scripts):
+    # A player's `.tb los` is claimed before the core's command lookup (the `.bot` path: PlayerScript::OnCommand runs
+    # before the RBAC check), so a normal account reaches the same handler without a permission of its own. A GameMaster
+    # is not claimed: the command table answers exactly as before.
+    assert "bool ClaimsPlayerLos(std::string_view text, std::string_view& tail);" in pure, \
+        "the pure header does not declare the player's claim"
+    assert "void AddScripts();" in hdr, "TbLosQuery.h does not declare the player hook's registration"
+    assert "TortoiseBots::losq::AddScripts();" in scripts, "TbScripts.cpp does not register the player's `.tb los` hook"
+    body = function_body(cpp, r"bool OnCommand\(Player\* player, std::string_view command\) override")
+    assert "GetSecurity() >= SEC_GAMEMASTER" in body, "a GameMaster must keep the command table's path"
+    assert "ClaimsPlayerLos(command, tail)" in body, "the player's line must be claimed by the los rule"
+    assert "ChatHandler handler(player->GetSession());" in body, "the player's line needs the caller's handler"
+    assert "HandleLos(&handler, args);" in body, "the player's line must go through the existing handler"
+    assert "return HandleLos(" not in body, "a claimed line must be consumed even when the handler answers a refusal"
+    assert re.search(r"HandleLos\(&handler, args\);\s*return true;", body), \
+        "a claimed `.tb los` line must be consumed, so the GM-only command table cannot run after the answer"
+
+
+def check_only_los_is_player_level(scripts):
+    # The player's route is the hook, not a permission swap: every `.tb` row keeps the permission it had (`create` is the
+    # one an account already holds, because it makes characters). A new player-level row for another verb fails here.
+    table = scripts[scripts.index("static ChatCommandTable tbTable"):]
+    table = table[:table.index("static ChatCommandTable commandTable")]
+    rows = re.findall(r'\{\s*"([a-z]+)"\s*,\s*[^,]+,\s*rbac::(RBAC_PERM_[A-Z_]+)', table)
+    assert rows, "the `.tb` command table was not found"
+    for verb, permission in rows:
+        assert permission in ("RBAC_PERM_COMMAND_GM", "RBAC_PERM_COMMAND_ACCOUNT_CREATE"), \
+            f"`.tb {verb}` left the GM-only table ({permission})"
+
+
 def check_off_build(cpp):
     assert 'bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail args) { return h3::NotBuilt(handler, args, "los"); }' in cpp, \
         "the option-OFF build must answer engine-not-built"
@@ -192,6 +222,12 @@ def run_unit(pure_text):
 class Wiring(unittest.TestCase):
     def test_the_command_is_registered(self):
         check_registration(read(SCRIPTS))
+
+    def test_a_player_reaches_los_without_the_gm_row(self):
+        check_player_route(read(CPP), read(HDR), read(PURE), read(SCRIPTS))
+
+    def test_only_los_has_a_player_path(self):
+        check_only_los_is_player_level(read(SCRIPTS))
 
     def test_the_header_names_the_handler(self):
         assert "bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail args);" in read(HDR)

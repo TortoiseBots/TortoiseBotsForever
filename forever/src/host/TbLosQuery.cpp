@@ -7,11 +7,56 @@
 
 #include "Chat.h"
 #include "Player.h"
+#include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "WorldSession.h"
 
 #include <chrono>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
+
+namespace TortoiseBots
+{
+namespace losq
+{
+namespace
+{
+// A non-GM player's `.tb los` arrives before the core's command lookup: the core calls PlayerScript::OnCommand with the
+// text after the leading '.' (the `.bot` entry's path) and only then checks the command table's permission, so a normal
+// account reaches the handler without a permission of its own. A GameMaster (and the console) is not claimed here: the
+// command table answers exactly as before. The handler's own access rule still decides what a player may read.
+class tortoisebots_los_player : public PlayerScript
+{
+public:
+    tortoisebots_los_player() : PlayerScript("tortoisebots_los_player") { }
+
+    bool OnCommand(Player* player, std::string_view command) override
+    {
+        if (!player || !player->GetSession() || player->GetSession()->GetSecurity() >= SEC_GAMEMASTER)
+            return false;
+        std::string_view tail;
+        if (!ClaimsPlayerLos(command, tail))
+            return false;
+        ChatHandler handler(player->GetSession());
+        Trinity::ChatCommands::Tail args;
+        args = tail;
+        // A claimed line belongs to this handler, refusals included: HandleLos has already answered (a bad token, or the
+        // option-OFF build's engine-not-built). Returning its result would let ParseCommands fall through and say the line
+        // as chat after that answer.
+        HandleLos(&handler, args);
+        return true;
+    }
+};
+}
+
+void AddScripts()
+{
+    new tortoisebots_los_player();
+}
+}
+}
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
