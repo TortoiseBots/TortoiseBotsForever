@@ -20,6 +20,15 @@ still does what the spec decided:
     one FlagCharacter call and `reset` becomes the only way to see it again);
   * the SQL file's CREATE equals the code's CREATE (mutation: edit one only);
   * the conf defaults equal the code fallbacks (mutation: change one only);
+  * the feature ships off: the template, the code fallback and the addon Info
+    row all say 0 (mutation: turn one on and an upgrade enables the hint);
+  * an elevated account leaves a settled entry without a line or a row
+    (mutation: drop the DropStaff branch and a GM is nagged);
+  * one tick writes its rows in one statement (mutation: one INSERT per
+    character, as the first version did);
+  * the live half, compiled against the fakes in addon_hint_fakes/, keeps the
+    seen-check, the decision and the send under the one seenMutex (the copy
+    that unlocks before SendSysMessage makes the live test fail);
   * the call sites sit inside the slice guard (mutation: build the OFF slice
     against a header its sources do not compile);
   * no module query bypasses the characters-DB guard.
@@ -28,7 +37,9 @@ Run:
   python3 forever/tools/test_addon_hint_wiring.py
 """
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -173,7 +184,7 @@ def check_seen_leaves_pending():
     if start < 0 or end < 0:
         raise AssertionError("Tick lost its seen sweep")
     sweep = body[start:end]
-    for pin in ("FlagCharacter(key);", "s.pending.erase(key);"):
+    for pin in ("FlagCharacter(s, batch, key);", "s.pending.erase(key);"):
         if pin not in sweep:
             raise AssertionError(f"a seen character must leave the pending set at once (missing `{pin}`)")
 
@@ -187,6 +198,28 @@ def check_row_on_both_paths():
         raise AssertionError(f"expected FlagCharacter twice (seen and send), found {host.count('FlagCharacter(') - 1}")
     if "HintStep::Send" not in host:
         raise AssertionError("the send branch never reads Decide's Send step")
+    # One statement per tick: FlagCharacter only queues the key, FlushFlags builds the VALUES list and issues it.
+    flag = body_after(host, "void FlagCharacter(State& s")
+    flag = flag[:flag.find("\nvoid FlushFlags(")]
+    if "CharacterExecuteGuardedCompat(" in flag or "INSERT" in flag:
+        raise AssertionError("FlagCharacter writes its own row; it must queue for the tick's one statement")
+    flush = body_after(host, "void FlushFlags(")
+    flush = flush[:flush.find("\nPlayer* ConnectedPlayer(")]
+    if flush.count("CharacterExecuteGuardedCompat(") != 1:
+        raise AssertionError("each tick must issue exactly one characters-store statement for its rows")
+    if "VALUES " not in flush or 'sql += ", "' not in flush:
+        raise AssertionError("FlushFlags does not build one multi-row VALUES list")
+
+
+def check_staff_skip():
+    host = strip_comments(read(HOST / "TbHostAddonHint.cpp"))
+    pure = strip_comments(read(HOST / "TbHostAddonHintPure.h"))
+    if "session->GetSecurity() > SEC_PLAYER" not in host:
+        raise AssertionError("the live half must treat every session above SEC_PLAYER as staff")
+    if "HintStep::DropStaff" not in host:
+        raise AssertionError("the live half never reads Decide's DropStaff step")
+    if "HintStep::DropStaff" not in pure:
+        raise AssertionError("the pure rule lost its staff step")
 
 
 def check_sql_matches_create():
@@ -219,17 +252,20 @@ def check_conf_defaults():
     conf = read(CONF)
     host = read(HOST / "TbHostAddonHint.cpp")
     pins = {
-        "TortoiseBots.Player.AddonHint": "1",
+        "TortoiseBots.Player.AddonHint": "0",
         "TortoiseBots.Player.AddonHintDelay": "45",
         "TortoiseBots.Player.AddonHintUrl": '"https://github.com/TortoiseBots/TortoiseBotsForeverManager/releases"',
     }
     for key, value in pins.items():
         if not re.search(rf"^{re.escape(key)}\s*=\s*{re.escape(value)}$", conf, re.M):
             raise AssertionError(f"{CONF.name} lost `{key} = {value}`")
+    block = re.search(r"#\s+TortoiseBots\.Player\.AddonHint\n(.*?)\n\n", conf, re.S)
+    if not block or not re.search(r"Default:\s+0\b", block.group(1)):
+        raise AssertionError(f"{CONF.name} does not state the off default for TortoiseBots.Player.AddonHint (Default: 0)")
     for pin in ('kKeyEnabled = "TortoiseBots.Player.AddonHint"',
                 'kKeyDelay = "TortoiseBots.Player.AddonHintDelay"',
                 'kKeyUrl = "TortoiseBots.Player.AddonHintUrl"',
-                "GetBoolDefault(kKeyEnabled, true)",
+                "GetBoolDefault(kKeyEnabled, false)",
                 "GetIntDefault(kKeyDelay, kDefaultDelaySeconds)",
                 "GetStringDefault(kKeyUrl, kDefaultUrl)",
                 "kDefaultDelaySeconds = 45",
@@ -240,8 +276,8 @@ def check_conf_defaults():
 
 def check_feature_row_and_command():
     info = strip_comments(read(HOST / "TbAddonInfo.cpp"))
-    if not re.search(r'\{\s*"addon-hint",\s*"TortoiseBots\.Player\.AddonHint",\s*true,\s*1,\s*"Add-on hint for new players"\s*\}', info):
-        raise AssertionError("TbAddonInfo.cpp lost the addon-hint feature row")
+    if not re.search(r'\{\s*"addon-hint",\s*"TortoiseBots\.Player\.AddonHint",\s*true,\s*0,\s*"Add-on hint for new players"\s*\}', info):
+        raise AssertionError("TbAddonInfo.cpp lost the addon-hint feature row, or it is not off by default")
     scripts = strip_comments(read(SRC / "TbScripts.cpp"))
     if not re.search(r'\{\s*"addonhint",\s*HandleAddonHint,\s*rbac::RBAC_PERM_COMMAND_GM,\s*Console::Yes\s*\}', scripts):
         raise AssertionError("TbScripts.cpp lost the `.tb addonhint` GM command row")
@@ -271,6 +307,64 @@ def check_no_raw_db():
         raise AssertionError(f"direct database calls outside the guards: {extra}")
 
 
+def compile_and_run(sources, binary, include_dirs):
+    command = ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-pthread"]
+    for directory in include_dirs:
+        command += ["-I", str(directory)]
+    command += [str(source) for source in sources] + ["-o", str(binary)]
+    built = subprocess.run(command, capture_output=True, text=True, timeout=180)
+    if built.returncode != 0:
+        raise AssertionError("compile failed:\n" + built.stdout + built.stderr)
+    return subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
+
+
+def check_behavioural_tests():
+    # The pure rule and the live half, both compiled and run. The live half is
+    # the real TbHostAddonHint.cpp against addon_hint_fakes/, so these checks
+    # are behaviour, not source text.
+    import shutil
+    if shutil.which("g++") is None:
+        print("test_addon_hint_wiring: no g++, behavioural tests skipped")
+        return
+    build = Path(tempfile.mkdtemp(prefix="addon-hint-wiring-"))
+
+    ran = compile_and_run([ROOT / "forever/tools/test_addon_hint_pure.cpp"],
+                          build / "test_addon_hint_pure", [ROOT, ROOT / "forever" / "src"])
+    if ran.returncode != 0 or "all checks passed" not in ran.stdout:
+        raise AssertionError("the pure add-on hint test failed:\n" + ran.stdout + ran.stderr)
+
+    live_includes = [ROOT / "forever" / "tools" / "addon_hint_fakes", ROOT / "forever" / "src", ROOT]
+    live_sources = [ROOT / "forever" / "tools" / "test_addon_hint_live.cpp", HOST / "TbHostAddonHint.cpp"]
+    ran = compile_and_run(live_sources, build / "test_addon_hint_live", live_includes)
+    if ran.returncode != 0 or "all checks passed" not in ran.stdout:
+        raise AssertionError("the live add-on hint test failed:\n" + ran.stdout + ran.stderr)
+
+    # The mutation the live test exists for: keep the same token order but
+    # release seenMutex before SendSysMessage. The worker's NoteAddonSeen then
+    # returns while the send is running, and the live test fails.
+    source = read(HOST / "TbHostAddonHint.cpp")
+    guard = ("            std::lock_guard<std::mutex> lock(s.seenMutex);\n"
+             "            bool const seenNow = s.seen.erase(key) != 0;")
+    if guard not in source:
+        raise AssertionError("cannot find the seenMutex block to mutate")
+    mutated = source.replace(guard, guard.replace("std::lock_guard", "std::unique_lock"))
+    send = ("                std::string const text = pure::HintText(g_url);\n"
+            "                ChatHandler(player->GetSession()).SendSysMessage(text);")
+    if send not in mutated:
+        raise AssertionError("cannot find the send to mutate")
+    mutated = mutated.replace(send, send.replace(
+        "ChatHandler(player->GetSession()).SendSysMessage(text);",
+        "lock.unlock();\n                ChatHandler(player->GetSession()).SendSysMessage(text);"))
+    mutated_source = build / "TbHostAddonHint_mutated.cpp"
+    mutated_source.write_text(mutated)
+    ran = compile_and_run([ROOT / "forever" / "tools" / "test_addon_hint_live.cpp", mutated_source],
+                          build / "test_addon_hint_live_mutated", live_includes)
+    if ran.returncode == 0:
+        raise AssertionError("the live test did not catch a seenMutex released before the send")
+    if "FAIL line" not in ran.stdout:
+        raise AssertionError("the mutated live test failed for another reason:\n" + ran.stdout + ran.stderr)
+
+
 def main():
     check_pure_core_free()
     check_slice_guards()
@@ -281,10 +375,12 @@ def main():
     check_decision_under_seen_lock()
     check_seen_leaves_pending()
     check_row_on_both_paths()
+    check_staff_skip()
     check_sql_matches_create()
     check_conf_defaults()
     check_feature_row_and_command()
     check_no_raw_db()
+    check_behavioural_tests()
     print("test_addon_hint_wiring: pins hold")
 
 

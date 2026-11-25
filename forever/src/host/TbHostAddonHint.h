@@ -12,8 +12,10 @@
 // that lands after it comes from a character already told. ForeverCore
 // dispatches the addon opcode as PROCESS_THREADUNSAFE (world thread), so today
 // both run there; the mutex keeps the rule if the core moves that handler.
-// Every other entry point runs on the world thread. A missing table degrades
-// to once per server run (one warning), never to a repeat in a session.
+// Every other entry point runs on the world thread; the rows that one tick
+// settles go to the characters store in one statement. A session above
+// SEC_PLAYER is dropped without a line or a row. A missing table degrades to
+// once per server run (one warning), never to a repeat in a session.
 #pragma once
 
 #include "ChatCommand.h"

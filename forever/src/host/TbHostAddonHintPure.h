@@ -34,6 +34,7 @@ enum class HintStep
 {
     Wait,       // stay pending
     DropSeen,   // the add-on answered: never hint this character
+    DropStaff,  // an elevated account: no unasked line, and no row either
     Send        // the delay passed and nothing came: send the hint
 };
 
@@ -45,12 +46,18 @@ inline constexpr int32_t kMaxDelaySeconds = 300;
 inline constexpr uint32_t kMaxHintsPerTick = 20;
 
 // The step for one pending entry. `seenThisSession` wins over everything
-// (a character with the add-on is never told), then a character already
-// flagged in the store waits forever, then the wrap-safe elapsed time decides.
-inline HintStep Decide(bool alreadyFlagged, bool seenThisSession, uint32_t loginMs, uint32_t nowMs, uint32_t delayMs)
+// (a character with the add-on is never told), then an elevated account has
+// its entry dropped unanswered, then a character already flagged in the store
+// waits forever, then the wrap-safe elapsed time decides. `staff` cannot be
+// inferred here: the caller reads it from the session's security, above the
+// normal player level.
+inline HintStep Decide(bool alreadyFlagged, bool seenThisSession, uint32_t loginMs, uint32_t nowMs, uint32_t delayMs,
+    bool staff = false)
 {
     if (seenThisSession)
         return HintStep::DropSeen;
+    if (staff)
+        return HintStep::DropStaff;
     if (alreadyFlagged)
         return HintStep::Wait;
     if (static_cast<uint32_t>(nowMs - loginMs) >= delayMs)

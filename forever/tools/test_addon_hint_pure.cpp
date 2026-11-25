@@ -27,6 +27,16 @@ int main()
         CHECK(Decide(false, true, 0, 44, 45000) == HintStep::DropSeen);
         CHECK(Decide(true, true, 0, 45000, 45000) == HintStep::DropSeen);
     }
+    // 2b. An elevated account without the add-on gets nothing, even when the
+    //     delay has passed; a normal player at the same clock is told.
+    {
+        CHECK(Decide(false, false, 0, 45000, 45000, true) == HintStep::DropStaff);
+        CHECK(Decide(false, false, 0, 0xFFFFFFFFu, 45000, true) == HintStep::DropStaff);
+        CHECK(Decide(true, false, 0, 45000, 45000, true) == HintStep::DropStaff);
+        CHECK(Decide(false, false, 0, 44999, 45000, true) != HintStep::Send);
+        CHECK(Decide(false, false, 0, 45000, 45000, false) == HintStep::Send);
+        CHECK(Decide(false, false, 0, 0, 45000, false) == HintStep::Wait);
+    }
     // 3. The delay itself: one millisecond short is Wait, at it is Send.
     {
         CHECK(Decide(false, false, 1000, 1000 + 44999, 45000) == HintStep::Wait);

@@ -1092,16 +1092,16 @@ Get it at <TortoiseBots.Player.AddonHintUrl> (shown once).
   cannot answer this: it is true for a session that registered no prefix at all.
 * The line goes out `TortoiseBots.Player.AddonHintDelay` seconds after login (default 45, clamped
   10..300), at most 20 per world tick, as a system message. Bots and the console never see it;
-  GameMasters do.
+  GameMasters and every higher security level are skipped.
 * "Once" is per character and lives in the characters database: the table
   `tortoise_bots_player_flag` (`characters/2026_11_24_10_tb_player_flag.sql`), row `flag='addon-hint'`.
   The row is written when the hint is sent AND on the first TBM message of a character without it
-  (a player who later removes the add-on is not told again). A missing table logs one warning and
-  degrades to once per server run.
-* Config (`tortoisebots.conf.dist`, Player section): `TortoiseBots.Player.AddonHint` (1 = on, the
-  default), `TortoiseBots.Player.AddonHintDelay` (45), `TortoiseBots.Player.AddonHintUrl` (the
-  TortoiseBotsForeverManager releases page by default; empty drops the "Get it at ..." clause).
-  Only the engine build (`TORTOISEBOTS_SLICE1`) has it.
+  (a player who later removes the add-on is not told again). All rows due in one world tick are
+  written in one statement. A missing table logs one warning and degrades to once per server run.
+* Config (`tortoisebots.conf.dist`, Player section): `TortoiseBots.Player.AddonHint` (0 = off, the
+  default; set 1 to enable), `TortoiseBots.Player.AddonHintDelay` (45),
+  `TortoiseBots.Player.AddonHintUrl` (the TortoiseBotsForeverManager releases page by default; empty
+  drops the "Get it at ..." clause). Only the engine build (`TORTOISEBOTS_SLICE1`) has it.
 
 `.tb addonhint status|reset <character>` (GM, console yes):
 

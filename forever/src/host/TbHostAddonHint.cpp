@@ -92,18 +92,31 @@ void EnsureSchema(State& s, bool create)
     }
 }
 
-// "Told, or seen with the add-on": one guarded INSERT IGNORE, and the set
-// remembers it for the run whether or not the table answered.
-void FlagCharacter(uint64_t key)
+// "Told, or seen with the add-on": the set remembers it for the run whether
+// or not the table answered, and the rows for one world tick go out in one
+// statement (FlushFlags) instead of one round trip per character.
+void FlagCharacter(State& s, std::vector<uint64_t>& batch, uint64_t key)
 {
-    State& s = Store();
     if (!key || !s.flagged.insert(key).second)
         return;
-    if (!s.available)
+    if (s.available)
+        batch.push_back(key);
+}
+
+void FlushFlags(std::vector<uint64_t> const& batch)
+{
+    if (batch.empty())
         return;
-    std::string const sql = "INSERT IGNORE INTO `tortoise_bots_player_flag` (`guid`, `flag`, `set_at`) VALUES ("
-        + std::to_string(key) + ", '" + kFlag + "', "
-        + std::to_string(static_cast<uint32_t>(std::time(nullptr))) + ")";
+    std::string sql = "INSERT IGNORE INTO `tortoise_bots_player_flag` (`guid`, `flag`, `set_at`) VALUES ";
+    std::string const setAt = std::to_string(static_cast<uint32_t>(std::time(nullptr)));
+    bool first = true;
+    for (uint64_t const key : batch)
+    {
+        if (!first)
+            sql += ", ";
+        sql += "(" + std::to_string(key) + ", '" + kFlag + "', " + setAt + ")";
+        first = false;
+    }
     CharacterExecuteGuardedCompat(sql);
 }
 
@@ -112,6 +125,15 @@ Player* ConnectedPlayer(uint64_t key)
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(key);
     Player* const player = ObjectAccessor::FindConnectedPlayer(guid);
     return player && player->GetSession() ? player : nullptr;
+}
+
+// Above the normal player level: moderators and everyone above them (this
+// core documents `> SEC_PLAYER` as the elevated-account test and uses it for
+// bot command authorization). No unasked line goes to a staff session.
+bool IsStaff(Player* player)
+{
+    WorldSession* const session = player ? player->GetSession() : nullptr;
+    return session && session->GetSecurity() > SEC_PLAYER;
 }
 
 bool StoredFlag(State& s, uint64_t key)
@@ -133,7 +155,7 @@ void Refuse(ChatHandler* handler, std::string const& text)
 
 void LoadConfig()
 {
-    g_enabled = sConfigMgr->GetBoolDefault(kKeyEnabled, true);
+    g_enabled = sConfigMgr->GetBoolDefault(kKeyEnabled, false);
     g_delayMs = pure::ClampDelaySeconds(sConfigMgr->GetIntDefault(kKeyDelay, kDefaultDelaySeconds)) * 1000;
     g_url = sConfigMgr->GetStringDefault(kKeyUrl, kDefaultUrl);
 }
@@ -213,10 +235,11 @@ void Tick(uint32_t nowMs)
 
     // A TBM message is the add-on: flag the character even when no hint was
     // pending (a client that loses the add-on later is not nagged). The entry
-    // is settled with it.
+    // is settled with it. The rows go to the store once, after the loop.
+    std::vector<uint64_t> batch;
     for (uint64_t const key : seen)
     {
-        FlagCharacter(key);
+        FlagCharacter(s, batch, key);
         s.pending.erase(key);
     }
 
@@ -231,6 +254,7 @@ void Tick(uint32_t nowMs)
             continue;
         }
         bool settled = false;
+        bool flag = false;
         {
             // The observation is taken and the line sent under the one lock
             // NoteAddonSeen takes: a TBM message that arrives before the
@@ -240,16 +264,23 @@ void Tick(uint32_t nowMs)
             // deadlock.
             std::lock_guard<std::mutex> lock(s.seenMutex);
             bool const seenNow = s.seen.erase(key) != 0;
-            pure::HintStep const step = pure::Decide(s.flagged.count(key) != 0, seenNow, it->second, nowMs, g_delayMs);
-            if (step == pure::HintStep::DropSeen)
+            pure::HintStep const step = pure::Decide(s.flagged.count(key) != 0, seenNow, it->second, nowMs, g_delayMs,
+                IsStaff(player));
+            if (step == pure::HintStep::DropStaff)
             {
                 settled = true;
+            }
+            else if (step == pure::HintStep::DropSeen)
+            {
+                settled = true;
+                flag = true;
             }
             else if (step == pure::HintStep::Send && sent < pure::kMaxHintsPerTick)
             {
                 std::string const text = pure::HintText(g_url);
                 ChatHandler(player->GetSession()).SendSysMessage(text);
                 settled = true;
+                flag = true;
                 ++sent;
             }
         }
@@ -258,9 +289,12 @@ void Tick(uint32_t nowMs)
             ++it;
             continue;
         }
-        FlagCharacter(key);
+        if (flag)
+            FlagCharacter(s, batch, key);
         it = s.pending.erase(it);
     }
+
+    FlushFlags(batch);
 }
 
 void Forget(ObjectGuid guid)

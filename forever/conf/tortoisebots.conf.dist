@@ -736,11 +736,13 @@ TortoiseBots.ObjectUse.Commands = 1
 #                     TortoiseBotsForeverManager add-on, when no TBM addon message arrived from that
 #                     client this session. The "once" lives in the characters database
 #                     (tortoise_bots_player_flag); `.tb addonhint reset <character>` clears it so the
-#                     line can be seen again. 0 = off. Only the engine build has it.
-#        Default:     1
+#                     line can be seen again. GameMasters and higher security levels never get it.
+#                     0 = off. Only the engine build has it.
+#                     Off by default: a server turns this on by setting it to 1.
+#        Default:     0
 #
 
-TortoiseBots.Player.AddonHint = 1
+TortoiseBots.Player.AddonHint = 0
 
 #
 #    TortoiseBots.Player.AddonHintDelay
