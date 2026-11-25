@@ -160,12 +160,18 @@ def check_weapon_item_uses_the_main_hand_target(src):
     assert "return category == Category::Weapon ? BagUseTarget::EquippedWeapon : BagUseTarget::Self;" in policy
     assert "struct BagUse" in policy
     assert "inline bool WeaponRowFits(WeaponFamily family, MainHand const& mainHand)" in policy
+    assert "inline RowView const* BagRow(" in policy
+    # The row rule needs the held item and, for a weapon row, the main hand's family.
+    row_rule = func(policy, "inline RowView const* BagRow(")
+    assert "!held(row.item)" in row_rule
+    assert "if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))" in row_rule
 
     host = code_only(src[HOST])
     body = func(host, "ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)")
-    # The weapon row's target is the equipped main hand, and only when the row fits it.
+    # The weapon row's target is the equipped main hand, chosen through the same row rule as the free cast.
     assert "ai::raidcons::BagUseTargetOf(category)" in body
-    assert "ai::raidcons::WeaponRowFits(row.weapon, mainHand)" in body
+    assert "ai::raidcons::BagRow(role, category, bot->GetLevel()" in body
+    assert "MainHandFacts(equipped)" in body
     assert "use.target = equipped;" in body
     assert "return use;" in body
     # The item-only answer stays the same rule, so no caller can select an item with no target.
@@ -245,8 +251,8 @@ def check_group_gate(src):
 
 def check_owned_items_only(src):
     body = func(code_only(src[HOST]), "ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)")
-    assert "bot->GetItemCount(row.item, false) == 0" in body
-    assert "ai::raidcons::WeaponRowFits(row.weapon, mainHand)" in body
+    assert "bot->GetItemCount(item, false) != 0" in body
+    assert "ai::raidcons::BagRow(role, category, bot->GetLevel()" in body
 
 
 def check_compat_twin_is_inert(src):
@@ -351,8 +357,8 @@ MUTATIONS = (
      "if (bg)\n        return false;",
      "if (false)\n        return false;"),
     ("any-bag-item", "owned-items", HOST,
-     "bot->GetItemCount(row.item, false) == 0",
-     "false"),
+     "bot->GetItemCount(item, false) != 0",
+     "true"),
     ("no-group-gate", "group-gate", COMPAT_F,
      "if (!TortoiseBots::raidcons::GroupHasRealPlayer(bot))",
      "if (false)"),
@@ -365,9 +371,9 @@ MUTATIONS = (
     ("weapon-no-target", "weapon-target", HOST,
      "use.target = equipped;",
      "use.target = nullptr;"),
-    ("weapon-family-ignored", "weapon-target", HOST,
-     "ai::raidcons::WeaponRowFits(row.weapon, mainHand)",
-     "true"),
+    ("weapon-family-ignored", "weapon-target", POLICY,
+     "if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))",
+     "if (false)"),
     ("no-refused-cooldown", "refused-cooldown", ACTION_CPP,
      "RetryRefused(selectedCategory, selectedItem)",
      "no_retry_getter(selectedCategory, selectedItem)"),

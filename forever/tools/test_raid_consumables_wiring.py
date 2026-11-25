@@ -151,14 +151,14 @@ def check_weapon_slot_is_the_tables_own_enchant(src):
 
 def check_weapon_family_gates_both_modes(src):
     bag = func(src[HOST], "ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)")
-    assert "ai::raidcons::WeaponRowFits(row.weapon, mainHand)" in bag
-    fits = func(src[HOST], "bool MainHandFits(Player* bot, ai::raidcons::WeaponFamily family)")
-    assert "ai::raidcons::WeaponRowFits(family, MainHandFacts(MainHandItem(bot)))" in fits
+    assert "ai::raidcons::BagRow(role, category, bot->GetLevel()" in bag
+    assert "MainHandFacts(equipped)" in bag
     apply = func(src[HOST], "bool ApplyFree(Player* bot, ai::raidcons::Category category)")
     assert "ai::raidcons::MainHand const mainHand = MainHandFacts(equipped);" in apply
     policy = src[POLICY]
     assert "return mainHand.weapon && WeaponFits(family, mainHand.subClass);" in policy
-    assert "if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))" in policy
+    row_rule = func(policy, "inline RowView const* BagRow(")
+    assert "if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))" in row_rule
 
 
 def check_state_read_out_names_the_uncovered_slots(src):
@@ -288,8 +288,8 @@ MUTATIONS = (
      "return TableWeaponEnchant(bot) != 0;",
      "return MainHandItem(bot) && MainHandItem(bot)->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) != 0;"),
     ("host-bag-ignores-family", "weapon-family", HOST,
-     "if (!ai::raidcons::WeaponRowFits(row.weapon, mainHand))",
-     "if (false)"),
+     "ai::raidcons::BagRow(role, category, bot->GetLevel(),\n        MainHandFacts(equipped), indexViews.data(), indexViews.size(), held);",
+     "ai::raidcons::RowView const* row = nullptr;\n        (void)held;"),
     ("policy-no-family", "weapon-family", POLICY,
      "if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))",
      "if (category == Category::Weapon && !mainHand.weapon)"),

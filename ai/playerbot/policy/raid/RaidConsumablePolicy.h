@@ -28,7 +28,8 @@
 // Tests: forever/tools/test_raid_consumable_policy.cpp (OffDoesNothing, BattlegroundNever, DungeonNeedsKey,
 // OwnedFreeNeedsOptIn, FlaskCoversBothElixirs, MinLevelRespected, WeaponDueWithoutEnchant, InvalidModeStaysOff,
 // FreeCastUsesTheIndex, FreeCastStaysOffInCombat, FreeCastNeverWipesHeldFlaskOrElixir, WeaponFamilyFits, HeldWeaponEnchant,
-// WeaponRowTargetsTheMainHand, RefusedUseDoesNotLoop, NotCoveredPerRole).
+// WeaponRowTargetsTheMainHand, BagRowPicksTheHeldRowAndRefusesAnUnfitWeapon, RefusedUseDoesNotLoop,
+// NotCoveredPerRole).
 #pragma once
 
 #include <cstddef>
@@ -199,6 +200,26 @@ struct RowView
     std::uint8_t minLevel = 0;
     WeaponFamily weapon = WeaponFamily::Any;
 };
+
+// Mode 1's row: the first row of the bot's own role and the category asked for, at or below its level, whose item the bags
+// hold (`held` answers the bag count), taken from the checked index. A weapon row must also fit the main hand
+// (WeaponRowFits): an unfit weapon refuses it, so the use always has the weapon it needs as its target. nullptr when no
+// row matches.
+template <class HoldsItem>
+inline RowView const* BagRow(Role role, Category category, std::uint32_t level, MainHand const& mainHand,
+    RowView const* rows, std::size_t count, HoldsItem&& held)
+{
+    for (std::size_t i = 0; rows && i < count; ++i)
+    {
+        RowView const& row = rows[i];
+        if (row.role != role || row.category != category || level < row.minLevel || !held(row.item))
+            continue;
+        if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))
+            continue;
+        return &row;
+    }
+    return nullptr;
+}
 
 // The words the CSV, the generated table and the read-outs share (lower-case, the CSV spelling).
 inline char const* CategoryWord(Category category)

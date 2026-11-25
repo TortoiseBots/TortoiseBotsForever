@@ -149,13 +149,6 @@ std::uint32_t TableWeaponEnchant(Player* bot)
     return ai::raidcons::WeaponEnchantHeld(enchant, weaponEnchants.data(), weaponEnchants.size()) ? enchant : 0;
 }
 
-// Whether the main hand's weapon can take the row's enchantment (the table's `weapon` family). False without a weapon there
-// and for every family the weapon is not of.
-bool MainHandFits(Player* bot, ai::raidcons::WeaponFamily family)
-{
-    return ai::raidcons::WeaponRowFits(family, MainHandFacts(MainHandItem(bot)));
-}
-
 // A player's bot — an owned alt, a hire, anything bound to a real player — rather than a pool bot or a server-run free
 // bot. The master is the binding (`.bot add`, a hire); a bot with neither a master nor free mode fails closed as owned,
 // so a test login never gets something for free that an owner would pay for.
@@ -425,30 +418,17 @@ ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)
         return use;
     EnsureIndex();
     bool const weaponUse = ai::raidcons::BagUseTargetOf(category) == ai::raidcons::BagUseTarget::EquippedWeapon;
-    Item* equipped = nullptr;
-    ai::raidcons::MainHand mainHand;
-    if (weaponUse)
-    {
-        equipped = MainHandItem(bot);
-        mainHand = MainHandFacts(equipped);
-    }
-    for (Row const& row : rows)
-    {
-        if (row.role != role || row.category != category || bot->GetLevel() < row.minLevel ||
-            bot->GetItemCount(row.item, false) == 0)
-            continue;
-        if (weaponUse)
-        {
-            // A stone or an oil only goes on the weapon family the table names: a sharpening stone on a mace would be the
-            // wrong buff, and the core would let it through. It is used ON that weapon, so the main hand is the use's item
-            // target; an unfit weapon refuses the row rather than leaving the use with no target.
-            if (!ai::raidcons::WeaponRowFits(row.weapon, mainHand))
-                continue;
-            use.target = equipped;
-        }
-        use.item = row.item;
+    Item* const equipped = weaponUse ? MainHandItem(bot) : nullptr;
+    auto held = [bot](std::uint32_t item) { return bot->GetItemCount(item, false) != 0; };
+    ai::raidcons::RowView const* const row = ai::raidcons::BagRow(role, category, bot->GetLevel(),
+        MainHandFacts(equipped), indexViews.data(), indexViews.size(), held);
+    if (!row)
         return use;
-    }
+    use.item = row->item;
+    // A weapon row is used ON the weapon: the main hand is the item target the core needs, so an unfit weapon was already
+    // refused above rather than leaving the use with no target.
+    if (weaponUse)
+        use.target = equipped;
     return use;
 }
 

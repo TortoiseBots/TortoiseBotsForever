@@ -355,6 +355,36 @@ int main()
         CHECK(rc::WeaponRowFits(rc::WeaponFamily::Any, Hand(kMace)));
     }
 
+    // BagRowPicksTheHeldRowAndRefusesAnUnfitWeapon: mode 1's row is the first of the bot's role and category whose item the
+    // bags hold, at or below its level; a weapon row needs the main hand's family, so a stone on a mace (or on nothing) is
+    // refused rather than used with no weapon target. A non-weapon category ignores the main hand.
+    {
+        std::vector<rc::RowView> const rows = TankRows();
+        auto noneHeld = [](std::uint32_t) { return false; };
+        auto stoneHeld = [](std::uint32_t item) { return item == 12404u; };   // Dense Sharpening Stone, the tank row
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(kSword), rows.data(), rows.size(), stoneHeld) != nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(kMace), rows.data(), rows.size(), stoneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(0), rows.data(), rows.size(), stoneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(kSword), rows.data(), rows.size(), noneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 34, Hand(kSword), rows.data(), rows.size(), stoneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(kSword), nullptr, 0, stoneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Melee, rc::Category::Weapon, 60, Hand(kSword), rows.data(), rows.size(), stoneHeld) == nullptr);
+
+        auto flaskHeld = [](std::uint32_t item) { return item == 13510u; };
+        rc::RowView const* const flask = rc::BagRow(rc::Role::Tank, rc::Category::Flask, 60, Hand(0), rows.data(), rows.size(), flaskHeld);
+        CHECK(flask != nullptr);
+        CHECK_EQ(flask ? flask->item : 0, 13510u);
+        // The first held row wins inside one role and category (the table's row order is the mode-1 priority).
+        std::vector<rc::RowView> const meleeRows = {
+            Row(rc::Role::Melee, rc::Category::Weapon, 18262, 22756, 0, 50, rc::WeaponFamily::Edged),
+            Row(rc::Role::Melee, rc::Category::Weapon, 12404, 16138, 0, 35, rc::WeaponFamily::Edged),
+        };
+        auto bothHeld = [](std::uint32_t item) { return item == 18262u || item == 12404u; };
+        rc::RowView const* const first = rc::BagRow(rc::Role::Melee, rc::Category::Weapon, 60, Hand(kSword), meleeRows.data(), meleeRows.size(), bothHeld);
+        CHECK(first != nullptr);
+        CHECK_EQ(first ? first->item : 0, 18262u);
+    }
+
     // RefusedUseDoesNotLoop: a refused use is held on one named cooldown instead of being retried on every three-second
     // trigger. The first attempt is ready, a refusal blocks the wait, and the wait's end frees it again.
     {
