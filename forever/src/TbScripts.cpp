@@ -17,6 +17,7 @@
 #include "host/cmd/TbCmdTrace.h"
 #include "host/run/TbPlanCommands.h"
 #include "host/run/TbRunCommands.h"
+#include "host/hire/TbHireWorldBuffs.h"
 #include "host/TbPet.h"
 #include "host/TbAddonAi.h"
 #include "compat/TbItemPrototype.h"
@@ -2040,6 +2041,7 @@ void AddSC_tortoisebots()
     TortoiseBots::cmd::combat::RegisterScripts();   // P5: the damage, heal, death and cast hooks of the fight monitor
     TortoiseBots::bg::RegisterScripts();            // BG1: the battleground queue join, invite and port-failed hooks (inert while off)
     TortoiseBots::lfg::RegisterScripts();           // #160: the dungeon-finder fill tick (inert while off)
+    TortoiseBots::hire::worldbuffs::AddScripts();   // world-buff aura/kill credit and the raid-entry rule (engine build only)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
     TortoiseBots::luabots::Register();              // B1: the ForeverLua bot API provider (host/TbLuaBots.cpp); once, never unregistered
 #endif
