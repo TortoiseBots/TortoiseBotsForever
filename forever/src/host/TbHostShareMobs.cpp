@@ -251,9 +251,10 @@ void ExpireHeldTarget(Player* bot, ai::TravelTarget* target, ShareMobsConfig con
     ai::WorldPosition* point = target->getPosition();
     if (!destination || !point || destination->GetPurpose() != ai::TravelDestinationPurpose::Grind)
         return;
-    if (!Tables().count(point->GetMapId()))
+    auto const found = Tables().find(point->GetMapId());
+    if (found == Tables().end())
         return;
-    if (TortoiseBots::world::SpotWorkedByPlayer(config, Tables().at(point->GetMapId()).rows, point->GetMapId(),
+    if (TortoiseBots::world::SpotWorkedByPlayer(config, found->second.rows, point->GetMapId(),
             bot->GetInstanceId(), point->GetX(), point->GetY(), point->GetZ(), config.nearYd))
         target->SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);
 }
