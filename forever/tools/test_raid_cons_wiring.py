@@ -197,9 +197,12 @@ def check_owned_items_only(src):
 
 
 def check_compat_twin_is_inert(src):
+    # The Turtle build has no Define.h on its include path (a bare core include there is a fatal error), so the twin must
+    # stand on the standard library alone: this round's first Turtle build stopped on exactly that.
+    assert '#include "Define.h"' not in src[COMPAT_T]
     assert "inline std::vector<int> RaidConsDueCompat(Player*)" in src[COMPAT_T]
     assert "return {};" in func(src[COMPAT_T], "inline std::vector<int> RaidConsDueCompat(Player*)")
-    for name in ("inline int RaidConsModeForCompat(Player*)", "inline uint32 RaidConsBagItemForCompat(Player*, int)",
+    for name in ("inline int RaidConsModeForCompat(Player*)", "RaidConsBagItemForCompat(Player*, int)",
                  "inline bool RaidConsApplyFreeCompat(Player*, int)"):
         assert name in src[COMPAT_T]
 
@@ -291,6 +294,9 @@ MUTATIONS = (
     ("no-group-gate", "group-gate", COMPAT_F,
      "if (!TortoiseBots::raidcons::GroupHasRealPlayer(bot))",
      "if (false)"),
+    ("twin-core-header", "twin", COMPAT_T,
+     "#include <cstdint>",
+     '#include "Define.h"'),
     ("no-cast-guard", "state-gates", ACTION_CPP,
      "bot->IsNonMeleeSpellCasted(",
      "false && ("),
