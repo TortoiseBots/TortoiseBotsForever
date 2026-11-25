@@ -21,6 +21,7 @@
 #include "Chat.h"
 #include "Config.h"
 #include "DB2Stores.h"
+#include "DBCEnums.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -28,6 +29,8 @@
 #include "SharedDefines.h"
 #include "TraitMgr.h"
 #include "TraitPacketsCommon.h"
+
+#include "compat/TbSpellEntry.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "PlayerbotAIStorage.h"
@@ -56,6 +59,7 @@ struct ClassTalentCache
     std::unordered_map<uint32, ResolvedNode> talentToNode; // Talent.db2 ID -> TraitNode/Entry
     std::unordered_map<int32, uint32> nodeToTalent; // TraitNodeID -> Talent.db2 ID
     std::unordered_map<uint32, ResolvedNode> nodeById; // TraitNodeID -> node, for build steps that name a node
+    std::unordered_map<int32, uint32> nodeSpell; // TraitNodeID -> the node entry's rank-1 spell, for a talent Talent.db2 has no row for
     std::vector<FallbackNode> fallbackNodes;
 };
 
@@ -90,7 +94,11 @@ ClassTalentCache const& CacheForClass(uint8 classId)
             {
                 ResolvedNode rn{ e.TraitNodeID, e.TraitNodeEntryID, e.MaxRanks };
                 if (def->SpellID)
+                {
                     spellToNode.emplace(def->SpellID, rn);
+                    if (built.nodeSpell.find(e.TraitNodeID) == built.nodeSpell.end())
+                        built.nodeSpell.emplace(e.TraitNodeID, uint32(def->SpellID));
+                }
                 if (def->VisibleSpellID)
                     spellToNode.emplace(def->VisibleSpellID, rn);
                 if (def->OverridesSpellID)
@@ -374,6 +382,75 @@ SyncReport ApplyTalents(Player* bot, char const* why, bool ignoreConfigFlag)
 }
 
 } // namespace
+
+std::vector<SpentTalent> ReadSpentTalents(Player* bot)
+{
+    std::vector<SpentTalent> rows;
+    if (!bot)
+        return rows;
+    int32 const activeConfigId = *bot->m_activePlayerData->ActiveCombatTraitConfigID;
+    UF::TraitConfig const* stored = activeConfigId ? bot->GetTraitConfig(activeConfigId) : nullptr;
+    if (!stored)
+        return rows;
+
+    // The stored config is the update-field form; the packet form is the one with the readable entry list (as ApplyTalents does).
+    WorldPackets::Traits::TraitConfig config(*stored);
+    ClassTalentCache const& cache = CacheForClass(bot->GetClass());
+    rows.reserve(config.Entries.size());
+    for (WorldPackets::Traits::TraitEntry const& entry : config.Entries)
+    {
+        if (entry.Rank <= 0)
+            continue;
+
+        SpentTalent row;
+        row.node = uint32(entry.TraitNodeID);
+        row.rank = uint32(entry.Rank);
+        auto tab = cache.nodeTab.find(entry.TraitNodeID);
+        if (tab != cache.nodeTab.end())
+            row.tab = tab->second;
+        auto node = cache.nodeById.find(entry.TraitNodeID);
+        if (node != cache.nodeById.end())
+            row.maxRank = uint32(std::max(0, node->second.maxRanks));
+
+        auto talent = cache.nodeToTalent.find(entry.TraitNodeID);
+        if (talent != cache.nodeToTalent.end())
+        {
+            row.id = talent->second;
+            if (TalentEntry const* tal = sTalentStore.LookupEntry(row.id))
+            {
+                row.spellId = tal->SpellID;
+                if (!row.spellId)
+                    for (uint32 rankSpell : tal->SpellRank)
+                        if (rankSpell)
+                        {
+                            row.spellId = rankSpell;
+                            break;
+                        }
+            }
+        }
+        else
+        {
+            // A Forever-only talent: no Talent.db2 row, so its trait node id and the node entry's own spell are the identity.
+            row.id = row.node;
+            auto spell = cache.nodeSpell.find(entry.TraitNodeID);
+            if (spell != cache.nodeSpell.end())
+                row.spellId = spell->second;
+        }
+
+        if (row.spellId)
+            if (SpellEntry const* spell = tbcompat::SpellProto(row.spellId))
+                row.name = spell->SpellName[LOCALE_enUS];
+        rows.push_back(std::move(row));
+    }
+
+    std::sort(rows.begin(), rows.end(), [](SpentTalent const& a, SpentTalent const& b)
+    {
+        if (a.tab != b.tab)
+            return a.tab < b.tab;
+        return a.node < b.node;
+    });
+    return rows;
+}
 
 void LoadConfig()
 {

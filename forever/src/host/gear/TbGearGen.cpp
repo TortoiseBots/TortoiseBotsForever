@@ -19,6 +19,7 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 } // namespace
 
 #include "compat/botpch_forever.h"
+#include "host/gear/TbGearOrigin.h"
 #include "host/gear/TbGearSourceTier.h"
 #include "host/TbSpecEnchant.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -244,6 +245,17 @@ std::vector<GearAuditEntry> AuditGearIndex(uint32 level)
     return out;
 }
 
+// The pieces the module itself put on the bot. They are the only origin the snapshot read-out can name (`source=spawn`);
+// a piece a later top-up left in place keeps its record, and a replaced slot compares false and answers `unknown`.
+static void NoteSpawnKit(Player* target, GearSetOutcome const& outcome)
+{
+    for (GearSlotResult const& slot : outcome.slots)
+        if (slot.status == "equipped")
+            if (Item* worn = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot.slot))
+                origin::NoteKitPiece(target->GetGUID().GetCounter(), slot.slot, slot.itemId,
+                    worn->GetGUID().GetCounter());
+}
+
 GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMask)
 {
     GearSetOutcome outcome;
@@ -410,6 +422,7 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
         outcome.slots.push_back(res);
     }
 
+    NoteSpawnKit(target, outcome);
     return outcome;
 }
 
@@ -638,6 +651,7 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
         outcome.slots.push_back(res);
     }
 
+    NoteSpawnKit(target, outcome);
     return outcome;
 }
 
