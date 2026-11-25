@@ -38,7 +38,8 @@ Each side is one word:
 - a position `x,y,z`, for example `-601.25,-4250.5,38.9`, on the other side's map.
 
 Two positions have no unit to borrow a map from, so a position-to-position query needs `map=<id>`. With a unit side the
-unit's own map is used, and `map=` is refused.
+unit's own map is used, and `map=` is refused. A position-to-position query is answered on the copy of that map the
+server has loaded first (the continent, or a dungeon's first loaded instance); it cannot pick another copy of a dungeon.
 
 ## The answer
 
@@ -49,11 +50,15 @@ los a=<name|guid|x,y,z> b=<...> map=<id> los=<0|1> dist=<yards, one decimal> sam
 ```
 
 - `los=1` means the server's line of sight is clear.
-- `dist=` is the horizontal distance in yards with one decimal: between units the same number the bots compare against
-  their sight distance (the game subtracts both bodies' reach), between two positions the centre-to-centre distance.
-- `same_map=` and `in_world=` say whether both sides are on one map and in the world at all.
-- `reason=` appears only when the query was refused: `bad-argument`, `unknown-unit`, `not-in-world`, `different-maps`,
-  `no-access` or `rate`. A refused query still prints the same line, so tools read one shape either way.
+- `dist=` is the horizontal distance in yards with one decimal, and height is never added: between two units the game
+  subtracts both bodies' reach, between a unit and a position it subtracts only the unit's reach, and between two positions
+  it is the plain centre-to-centre distance.
+- `same_map=` is `1` only when both sides are on the same map **and in the same instance of it**: two bots in two copies
+  of one dungeon answer `same_map=0` and are refused with `different-maps`. `in_world=` says whether both sides are in
+  the world at all.
+- `reason=` appears only when the query was refused: `bad-argument`, `unknown-unit`, `not-in-world`, `different-maps`
+  (a different map, or a different instance of the same map), `no-access` or `rate`. A refused query still prints the same
+  line, so tools read one shape either way.
 
 This line is a **stable interface**: the format, the key names and their order do not change without a note here. The
 agent's plan scout records true sight with it; other tools may parse it too.
@@ -68,8 +73,9 @@ The line of sight is the server's own test for an attack target: the ray leaves 
 apply the attack rules about distance, friendliness or immunities — it answers geometry, and the distance is printed so you
 can judge reach yourself.
 
-At most five queries a second per caller are answered; the sixth answers `reason=rate`. That is per caller, so it never
-affects anyone else.
+At most five queries a second per caller are answered; the sixth answers `reason=rate`. A caller is a character, and the
+console and SOAP have no character, so every tool call is one caller: console and SOAP queries together get five a second.
+That bucket is per caller, so it never affects anyone else.
 
 The full command table, with every key and refusal, is `forever/docs/TB-COMMANDS.md` (section 24).
 

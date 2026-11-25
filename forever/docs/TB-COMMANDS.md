@@ -1203,7 +1203,9 @@ Each side is one word:
 | a position | `-601.25,-4250.5,38.9` | three numbers `x,y,z` on the other side's map |
 
 Two positions are on no side's map, so a position-position query needs `map=<id>` (1-65535: the loaded copy of that map,
-instance 0 or else the lowest instance id). `map=` with a unit side is refused: the unit's own map is the one queried.
+instance 0 or else the lowest instance id; the answer comes from that copy, so a position-position query cannot name
+another instance). `map=` with a unit side is refused: the unit's own map and instance are the ones queried, and a
+position side borrows them.
 
 ### The answer
 
@@ -1218,10 +1220,10 @@ los a=<name|guid|x,y,z> b=<...> map=<id> los=<0|1> dist=<yards, one decimal> sam
 | `a`, `b` | the side as resolved: a unit's name, a guid's 32 hex digits when it did not resolve, the word as typed for an unresolved name or `target`, `x,y,z` with two decimals for a position |
 | `map` | side a's map id (a position-position query: the `map=` word); empty when no side was placed |
 | `los` | `1` when the server's line of sight between the two is clear, else `0` (also `0` on a refusal) |
-| `dist` | the horizontal distance in yards, one decimal: between units the number the bots' attack gate compares (`GetDistance2d`, both combat reaches subtracted), between two positions the plain centre-to-centre distance; empty on a refusal before both sides were placed |
-| `same_map` | `1`/`0` when both maps are known, empty otherwise |
+| `dist` | the horizontal distance in yards, one decimal, with height never added: between units the number the bots' attack gate compares (`GetDistance2d`, both combat reaches subtracted), between a unit and a position only the unit's combat reach subtracted, between two positions the plain centre-to-centre distance; empty on a refusal before both sides were placed |
+| `same_map` | `1` only when both sides are on one map AND in the same instance of it; `0` for two copies of one dungeon; empty otherwise |
 | `in_world` | `1` when both sides are in the world (a position: its map is loaded), else `0`; empty when a side was not resolved |
-| `reason` | present only on a refusal: `bad-argument`, `unknown-unit` (GameMaster and console only), `not-in-world`, `different-maps`, `no-access` or `rate`; on `no-access` the world keys are empty and only the typed words show |
+| `reason` | present only on a refusal: `bad-argument`, `unknown-unit` (GameMaster and console only), `not-in-world`, `different-maps` (a different map, or two instances of the same map), `no-access` or `rate`; on `no-access` the world keys are empty and only the typed words show |
 
 The caller's `#token` is the last word, as everywhere else. A refusal does not print `error`: the `los` line is the answer,
 so a tool reads the same record either way.
@@ -1265,5 +1267,6 @@ same `no-access`, and a `no-access` answer shows only the words it typed — `a=
 `same_map=`, `in_world=` empty — never a resolved name, a map id or a world state. So the command is no presence, map or
 guid oracle. A GameMaster and the console keep the precise `unknown-unit`.
 
-Rate: five queries a second per caller (a five-token bucket, one token back every 200 ms). The sixth answers
+Rate: five queries a second per caller (a five-token bucket, one token back every 200 ms). A caller is a character; the
+console and SOAP have none, so every tool call shares one bucket and together they get five a second. The sixth answers
 `reason=rate`; a refused query still costs its token, so a spammer cannot mint answers faster than five a second.
