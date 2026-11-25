@@ -130,6 +130,25 @@ bound bots (a human who groups bots) are BG1's; AB nodes and flag objectives are
 `the battleground bind of <bot> to <human> was released: ... (bg-commander-left)` follows within a second. A commander moved to the other side
 (`other-team`) and a bot that left are refused the same way; the bind must never authorise an order out of the match.
 
+## Re-read (#321 review): a commander between maps, an offline pointer, the cost
+
+The battleground authorisation asks both sides for `IsInWorld()`. That cannot refuse a legitimate command: a teleport that stays in the
+match is the near path (`IsInWorld() && GetMapId() == target && same instance`, Player.cpp:1374) and never leaves the world. A far teleport
+removes the player from its map at once (Player.cpp:1527) and, when the target map differs, runs `LeaveBattleground` first
+(Player.cpp:1470), which clears the match id and the team (Battleground.cpp:1062-1064): the load that follows is the leave the bind is meant
+to end, and the 1 Hz check reads the cleared facts. While such a load lasts the check returns false (the denial #315 wants), and it returns
+true again on the next command once the player is back in the world in a match - nothing latches, and no legitimate same-match load exists to
+be lost. A logout is the same false from the same tick (`RunBgCheck(leaving)` passes the leaving side as null, so a logged-out player is
+never dereferenced).
+
+Offline pointers: `IsCommandedBy` refuses a null commander or bot before any read; the battleground branch reads only the two guids,
+`IsInWorld()`, `GetBattlegroundId()` and `GetBGTeam()` on players the caller already holds. The maintenance pass maps its two lookups to
+null, and `FindBg`/`DropBg` work on the stored guid counters, never a Player.
+
+Cost: no database query, no world scan, no session lookup. `L::FindBg` walks the in-memory bg book (one small entry per bg-bound bot),
+`h3::CommanderGuid` is a map lookup plus `BotMgr::MasterOf` (the bot table), and the three getters read `m_bgData`. The 1 Hz pass reads
+one fact set per bg-bound bot; a snapshot that asks `IsCommandedBy` per bot adds the same two in-memory lookups per bot.
+
 ## Risks
 
 - The `battleground` strategy has no triggers yet and a free bot has no `grind` (the grind kit would send it after mobs and travel targets):

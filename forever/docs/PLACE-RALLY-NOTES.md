@@ -692,8 +692,7 @@ back, the walk back that runs (new `row.seq`, unchanged owner and `last`), and t
 once and settles the row; a `flee` or `hold` after the executed walk back owns the passive and the row's release drops nothing; a bot the
 owner already held passive never gets a record (its walk back included). Wiring (`test_place_wiring.py`): the release asks
 `TakeOwnerPassive`, the `come` claims through `RanComePassiveOwner`, the runner notes through `NoteRanPassive`, and `passive_book_pin` pins the
-three bodies. Mutation mode adds "the walk back's come takes the passive over" and "the fall back drops passive whatever set it" (17 of 17
-caught).
+three bodies. Mutation mode adds "the walk back's come takes the passive over" and "the fall back drops passive whatever set it" (18 of 18 caught).
 
 Fail-before: with `RanComePassiveOwner` returning the new number for a carried `come`, `TestExecutedWalkBackPassiveOwner` fails five checks
 (owner, last, the release and its one-shot behaviour) while the no-walk-back and never-run cases pass.
