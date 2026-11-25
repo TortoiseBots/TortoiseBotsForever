@@ -538,6 +538,24 @@ void AnUnloadedBossIsNotADeadBoss()
         assert(!state.Due(facts));                  // ten minutes outside and the set is still on
     }
 
+    // A delay of 0 is "as soon as the reason is gone", and an unloaded boss is not gone: the set stays.
+    {
+        ai::ReleaseState fresh;
+        ai::ReleaseFacts zero;
+        zero.mapId = 249;
+        zero.instanceId = 3;
+        zero.enabled = true;
+        zero.eligible = true;
+        zero.alive = true;
+        zero.holding = true;
+        zero.releaseSeconds = 0;
+        zero.armedBossUnloaded = true;
+        zero.listedBossAlive = true;
+        zero.bossWithinReleaseRange = false;
+        zero.now = 900;
+        assert(!fresh.Due(zero));
+    }
+
     // The boss's spawn is recorded dead (or it loads again as a corpse): the clock starts on the tick that sees it,
     // and the delay means what the setting says from there.
     facts.armedBossUnloaded = false;
