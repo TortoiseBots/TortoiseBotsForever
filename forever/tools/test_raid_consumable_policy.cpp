@@ -16,6 +16,10 @@
 
 namespace rc = ai::raidcons;
 
+// BagUse names the core's Item through a forward declaration in the policy header: defining the same global type here
+// proves the field points at it (a namespace-scoped Item would not accept this assignment).
+class Item {};
+
 static int g_checks = 0, g_fail = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_fail; std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 #define CHECK_EQ(a, b) do { ++g_checks; auto va = (a); auto vb = (b); if (!(va == vb)) { ++g_fail; std::printf("FAIL %s:%d: %s == %s (%lld vs %lld)\n", __FILE__, __LINE__, #a, #b, (long long)va, (long long)vb); } } while (0)
@@ -336,6 +340,10 @@ int main()
     // player's client sends, and only when that weapon is of the family the row names. Every other category is a use on
     // the bot itself.
     {
+        rc::BagUse use;
+        Item weapon;
+        use.target = &weapon;
+        CHECK(use.item == 0 && use.target == &weapon);
         CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Weapon)), static_cast<int>(rc::BagUseTarget::EquippedWeapon));
         CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Flask)), static_cast<int>(rc::BagUseTarget::Self));
         CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Battle)), static_cast<int>(rc::BagUseTarget::Self));

@@ -37,6 +37,10 @@
 #include <string_view>
 #include <vector>
 
+// The equipped item a mode-1 weapon use goes on. Only the type is named here (a pointer), never included: this header
+// stays core-free.
+class Item;
+
 namespace ai
 {
 namespace raidcons
@@ -167,8 +171,7 @@ inline bool WeaponRowFits(WeaponFamily family, MainHand const& mainHand)
 
 // One mode-1 answer as the host hands it to the brain: the bag item of a due category and the equipped item its use goes
 // on (a weapon row: the main hand; every other category: nothing). `target` is the item target a player's client sends
-// for a use on an equipped item, and the Item type is only named, never included: this header stays core-free.
-class Item;
+// for a use on an equipped item.
 struct BagUse
 {
     std::uint32_t item = 0;
