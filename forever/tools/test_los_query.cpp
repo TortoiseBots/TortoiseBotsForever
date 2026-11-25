@@ -239,6 +239,29 @@ int main()
         assert(Decide({ghost, unit, true}) == Reason::NotInWorld);
         assert(Decide({posNoMap, pos, true}) == Reason::NotInWorld);
         assert(Decide({unit, unitOtherMap, true}) == Reason::DifferentMaps);
+        // The instance too: two copies of one dungeon are not one place, even though the map id is equal.
+        SideState const instance1{false, true, true, true, 389, true, 1};
+        SideState const instance2{false, true, true, true, 389, true, 2};
+        assert(Decide({instance1, instance1, true}) == Reason::None);
+        assert(Decide({instance1, instance2, true}) == Reason::DifferentMaps);
+        assert(Decide({instance2, instance1, true}) == Reason::DifferentMaps);
+        // A position with a unit side inherits that unit's map and instance: no refusal against the same unit instance.
+        SideState const posInstance1{true, true, true, true, 389, true, 1};
+        SideState const posInstance2{true, true, true, true, 389, true, 2};
+        assert(Decide({posInstance1, instance1, true}) == Reason::None);
+        assert(Decide({instance1, posInstance1, true}) == Reason::None);
+        // A position-position query is answered on one loaded copy: two positions in different copies cannot be mixed.
+        assert(Decide({posInstance1, posInstance2, true}) == Reason::DifferentMaps);
+        // The same instance number on another map is still another place.
+        SideState const otherMapInstance1{false, true, true, true, 390, true, 1};
+        assert(Decide({instance1, otherMapInstance1, true}) == Reason::DifferentMaps);
+        assert(SamePlace(instance1, instance1));
+        assert(SamePlace(posInstance1, instance1));
+        assert(!SamePlace(instance1, instance2));
+        assert(!SamePlace(posInstance1, posInstance2));
+        assert(!SamePlace(instance1, otherMapInstance1));
+        // An instance that is not known never invents a difference.
+        assert(SamePlace(unit, instance1));
         // Authorization before world state, so a foreign player learns nothing of a guid it may not read.
         assert(Decide({ghost, unit, false}) == Reason::NoAccess);
         assert(Decide({missing, unit, false}) == Reason::UnknownUnit);
@@ -270,6 +293,13 @@ int main()
         assert(FormatDist(0.0f) == "0.0");
         assert(FormatDist(12.34f) == "12.3");
         assert(FormatDist(-1.0f) == "");
+    }
+    {
+        // The position-position `dist`: horizontal only, so a height difference is never added to it.
+        assert(Near(HorizontalDistance({0.0f, 0.0f, 0.0f}, {3.0f, 4.0f, 0.0f}), 5.0f));
+        assert(Near(HorizontalDistance({1.0f, 2.0f, 5.0f}, {1.0f, 2.0f, -90.0f}), 0.0f));
+        assert(FormatDist(HorizontalDistance({0.0f, 0.0f, 0.0f}, {3.0f, 4.0f, 100.0f})) == "5.0");
+        assert(FormatDist(HorizontalDistance({-601.25f, -4250.5f, 38.9f}, {-601.25f, -4246.5f, 3.0f})) == "4.0");
     }
     {
         // A position side is shown as its coordinates; a unit side as its name or its guid text.

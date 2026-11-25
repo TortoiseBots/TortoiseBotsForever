@@ -123,6 +123,8 @@ private:
 // One side of the access rule, after resolution: whether it is a unit at all, whether that unit is a player character,
 // whether it is a host bot, whether it is the caller's own character, and whether the shared `.tb run` check
 // (CheckRunObserverAccess / CheckPartyLeadAccess) allows this caller to read that bot.
+// The observer check logs an INFO line for a GameMaster, so a GameMaster caller skips it (the access rule answers `true`
+// for a GameMaster anyway) and a polling tool cannot flood the log.
 struct AccessSide
 {
     bool isUnit = false;
@@ -144,10 +146,17 @@ struct SideState
     bool inWorld = false;       // the unit is in the world; the map id of a position is loaded
     bool mapKnown = false;
     std::uint32_t mapId = 0;
+    bool instanceKnown = false; // the copy of that map: a unit's own, or a position's (its unit side's, or the loaded copy's)
+    std::uint32_t instanceId = 0;
 };
 
-// The query's facts: the decision order is resolution, authorization, world state, maps, so a caller that may not read
-// a unit never learns anything about it. `Rate` is decided before this, by the caller's bucket.
+// One place: the same map and, when both instances are known, the same instance of it. Two copies of one dungeon are not
+// one place even though their map id is equal, so every "same map" question (the refusal and the `same_map` field) asks
+// this one function.
+bool SamePlace(SideState const& a, SideState const& b);
+
+// The query's facts: the decision order is resolution, authorization, world state, maps (instances included), so a caller
+// that may not read a unit never learns anything about it. `Rate` is decided before this, by the caller's bucket.
 struct Facts
 {
     SideState a;
@@ -167,6 +176,15 @@ bool AnswerHidesWorld(Reason reason);
 // unit as its name; an unresolved guid as its 32 hex digits; a name or `target` it could not resolve as typed.
 std::string FormatCoord(Vec3 const& pos);
 std::string FormatGuid(std::uint64_t high, std::uint64_t low);
+// The horizontal (x/y) distance between two points, in yards. Height is ignored: `dist` is what a reach comparison uses,
+// so a difference in z is never added to it (a position-position answer is the plain centre-to-centre distance).
+inline float HorizontalDistance(Vec3 const& a, Vec3 const& b)
+{
+    float const dx = b.x - a.x;
+    float const dy = b.y - a.y;
+    return std::sqrt(dx * dx + dy * dy);
+}
+
 // "" for a distance that was not measured (a refusal before both sides were placed).
 std::string FormatDist(float yards);
 std::string DisplaySide(Side const& side, std::string const& resolvedName);
@@ -379,6 +397,13 @@ inline bool AccessAllowed(bool senderIsGm, std::vector<AccessSide> const& sides)
     return granted;
 }
 
+inline bool SamePlace(SideState const& a, SideState const& b)
+{
+    if (!a.mapKnown || !b.mapKnown || a.mapId != b.mapId)
+        return false;
+    return !a.instanceKnown || !b.instanceKnown || a.instanceId == b.instanceId;
+}
+
 inline Reason Decide(Facts const& facts)
 {
     if (!facts.a.found || !facts.b.found)
@@ -387,7 +412,7 @@ inline Reason Decide(Facts const& facts)
         return Reason::NoAccess;
     if (!facts.a.inWorld || !facts.b.inWorld)
         return Reason::NotInWorld;
-    if (facts.a.mapKnown && facts.b.mapKnown && facts.a.mapId != facts.b.mapId)
+    if (facts.a.mapKnown && facts.b.mapKnown && !SamePlace(facts.a, facts.b))
         return Reason::DifferentMaps;
     return Reason::None;
 }

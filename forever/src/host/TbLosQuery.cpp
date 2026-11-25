@@ -9,7 +9,6 @@
 #include "Player.h"
 
 #include <chrono>
-#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -118,12 +117,15 @@ bool Resolve(Side const& side, Player* sender, Unit* other, Resolved& out)
     out.state.inWorld = unit->IsInWorld();
     out.state.mapKnown = true;
     out.state.mapId = unit->GetMapId();
+    out.state.instanceKnown = true;
+    out.state.instanceId = unit->GetInstanceId();
     out.display = unit->GetName();
     return true;
 }
 
 // The loaded copy of a map: the lowest loaded instance (0 for a continent; a dungeon at its first instance id). A
-// position-position query cannot name an instance - a unit side can, and then the unit's own map is the one queried.
+// position-position query cannot name an instance, so it is answered on this copy; a position with a unit side inherits
+// that unit's own instance instead.
 Map* FindLoadedMap(std::uint32_t mapId)
 {
     return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));
@@ -183,9 +185,7 @@ void SendAnswer(ChatHandler* handler, Words const& args, Resolved const& a, Reso
             if (Map* map = FindLoadedMap(a.state.mapId))
                 los = IsInLineOfSightCompat(map, a.side->pos.x, a.side->pos.y, a.side->pos.z,
                                             b.side->pos.x, b.side->pos.y, b.side->pos.z, true);
-            float const dx = b.side->pos.x - a.side->pos.x;
-            float const dy = b.side->pos.y - a.side->pos.y;
-            distance = FormatDist(std::sqrt(dx * dx + dy * dy));
+            distance = FormatDist(HorizontalDistance(a.side->pos, b.side->pos));
         }
     }
 
@@ -206,7 +206,7 @@ void SendAnswer(ChatHandler* handler, Words const& args, Resolved const& a, Reso
     rec.N("los", los ? 1 : 0);
     rec.S("dist", distance);
     if (a.state.mapKnown && b.state.mapKnown && !hideWorld)
-        rec.N("same_map", a.state.mapId == b.state.mapId ? 1 : 0);
+        rec.N("same_map", SamePlace(a.state, b.state) ? 1 : 0);
     else
         rec.S("same_map", "");
     if (a.state.found && b.state.found && !hideWorld)
@@ -277,17 +277,8 @@ bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (!okA && okB && b.unit)
             Resolve(query.a, sender, b.unit, a);
 
-        // Positions sit on the other side's map, or on `map=` (a position-position query: ParseQuery required it).
-        if (a.state.isPosition && b.state.mapKnown)
-        {
-            a.state.mapKnown = true;
-            a.state.mapId = b.state.mapId;
-        }
-        if (b.state.isPosition && a.state.mapKnown)
-        {
-            b.state.mapKnown = true;
-            b.state.mapId = a.state.mapId;
-        }
+        // Positions sit on the other side's map and in its instance, or on `map=` (a position-position query: ParseQuery
+        // required it, and that map's first loaded copy is the one answered on).
         if (query.hasMap)
         {
             // ParseQuery only lets `map=` through for two positions, so both sides take it.
@@ -296,14 +287,46 @@ bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             a.state.mapId = query.mapId;
             b.state.mapId = query.mapId;
         }
-        // A position's world state is its map being loaded.
-        if (a.state.isPosition)
-            a.state.inWorld = FindLoadedMap(a.state.mapId) != nullptr;
-        if (b.state.isPosition)
-            b.state.inWorld = FindLoadedMap(b.state.mapId) != nullptr;
+        else
+        {
+            if (a.state.isPosition && b.state.mapKnown)
+            {
+                a.state.mapKnown = true;
+                a.state.mapId = b.state.mapId;
+                a.state.instanceKnown = b.state.instanceKnown;
+                a.state.instanceId = b.state.instanceId;
+            }
+            if (b.state.isPosition && a.state.mapKnown)
+            {
+                b.state.mapKnown = true;
+                b.state.mapId = a.state.mapId;
+                b.state.instanceKnown = a.state.instanceKnown;
+                b.state.instanceId = a.state.instanceId;
+            }
+        }
+        // A position's world state is its map being loaded; a position with no instance of its own takes the loaded copy's.
+        auto placePosition = [](Resolved& side)
+        {
+            if (!side.state.isPosition)
+                return;
+            Map* map = FindLoadedMap(side.state.mapId);
+            side.state.inWorld = map != nullptr;
+            if (map && !side.state.instanceKnown)
+            {
+                side.state.instanceKnown = true;
+                side.state.instanceId = map->GetInstanceId();
+            }
+        };
+        placePosition(a);
+        placePosition(b);
 
-        FillAccess(a, handler, sender);
-        FillAccess(b, handler, sender);
+        // A GameMaster passes the access rule on everything, and the observer check logs an INFO line for a GM reading a
+        // foreign bot: skipping it keeps a polling tool from flooding the log.
+        if (!isGm)
+        {
+            FillAccess(a, handler, sender);
+            FillAccess(b, handler, sender);
+        }
         Facts const facts{ a.state, b.state, AccessAllowed(isGm, { a.access, b.access }) };
         // `SeenByCaller`: below GameMaster, a foreign character and a name that resolved to nothing answer one code.
         reason = SeenByCaller(isGm, Decide(facts));

@@ -114,6 +114,31 @@ def check_rate(cpp):
     assert "IsHostBot(player)" in cpp
 
 
+def check_instance_order(cpp):
+    # A resolved unit carries its own instance; a position inherits its unit side's map and instance; a position-position
+    # query takes the loaded copy's (FindLoadedMap is the first instance). The answer and the refusal both ask SamePlace.
+    assert "out.state.instanceId = unit->GetInstanceId();" in cpp, "a resolved unit must carry its instance id"
+    assert "a.state.instanceId = b.state.instanceId;" in cpp, "a position must inherit its unit side's instance"
+    assert "b.state.instanceId = a.state.instanceId;" in cpp, "a position must inherit its unit side's instance"
+    assert "return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));" in cpp, \
+        "a position-position query is answered on the map's first loaded instance"
+    assert "side.state.instanceId = map->GetInstanceId();" in cpp, "a position takes the loaded copy's instance"
+    assert 'rec.N("same_map", SamePlace(a.state, b.state) ? 1 : 0);' in cpp, \
+        "same_map must be SamePlace, not the map id alone"
+
+
+def check_position_path(cpp):
+    # The position-position distance is horizontal only, so a height difference never enters it.
+    assert "distance = FormatDist(HorizontalDistance(a.side->pos, b.side->pos));" in cpp, \
+        "the position-position distance must be the shared horizontal distance"
+
+
+def check_gm_skips_access(cpp):
+    # A GM passes AccessAllowed anyway, and the observer check logs INFO for a GM: a GM caller must not run FillAccess.
+    assert "if (!isGm)\n        {\n            FillAccess(a, handler, sender);\n            FillAccess(b, handler, sender);\n        }" in cpp, \
+        "a GameMaster caller must skip the observer checks (and their INFO log line)"
+
+
 def check_no_oracle(cpp):
     # A caller below GameMaster must not tell a foreign character from a name that resolved to nothing, and a no-access
     # answer must carry no resolved name, map, same_map or in_world.
@@ -190,6 +215,15 @@ class Wiring(unittest.TestCase):
     def test_the_caller_bucket_gates_the_query(self):
         check_rate(read(CPP))
 
+    def test_the_instance_is_part_of_the_place(self):
+        check_instance_order(read(CPP))
+
+    def test_the_position_distance_is_horizontal(self):
+        check_position_path(read(CPP))
+
+    def test_a_gm_skips_the_observer_checks(self):
+        check_gm_skips_access(read(CPP))
+
     def test_the_docs(self):
         check_docs(read(TB_DOC), PLAY_DOC, read(PLAY_INDEX))
 
@@ -215,6 +249,16 @@ PURE_MUTANTS = [
      "    return reason;", "oracle"),
     ("answer-leaks", "inline bool AnswerHidesWorld(Reason reason) { return reason == Reason::NoAccess; }",
      "inline bool AnswerHidesWorld(Reason reason) { return false; }", "oracle"),
+    # The instance is part of the place: two copies of one dungeon differ, and a same-id instance on another map still is
+    # another map; a position's distance never adds its height difference.
+    ("instance-ignored", "    return !a.instanceKnown || !b.instanceKnown || a.instanceId == b.instanceId;",
+     "    return true;", "instance"),
+    ("map-id-dropped", "    if (!a.mapKnown || !b.mapKnown || a.mapId != b.mapId)\n        return false;",
+     "    if (!a.mapKnown || !b.mapKnown)\n        return false;", "instance"),
+    ("position-distance-with-z",
+     "    float const dx = b.x - a.x;\n    float const dy = b.y - a.y;\n    return std::sqrt(dx * dx + dy * dy);",
+     "    float const dx = b.x - a.x;\n    float const dy = b.y - a.y;\n    float const dz = b.z - a.z;\n"
+     "    return std::sqrt(dx * dx + dy * dy + dz * dz);", "distance"),
 ]
 
 
@@ -245,6 +289,11 @@ def run_mutations():
         ("order-swapped", '    rec.N("los", los ? 1 : 0);\n    rec.S("dist", distance);',
          '    rec.S("dist", distance);\n    rec.N("los", los ? 1 : 0);', check_one_line),
         ("hidden-map-leaks", "if (a.state.mapKnown && !hideWorld)", "if (a.state.mapKnown)", check_no_oracle),
+        ("instance-dropped", "out.state.instanceId = unit->GetInstanceId();", "out.state.instanceId = 0;",
+         check_instance_order),
+        ("first-instance-guessed", "return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));",
+         "return sMapMgr.FindMap(mapId, 0);", check_instance_order),
+        ("gm-log-flood", "if (!isGm)\n        {", "if (true)\n        {", check_gm_skips_access),
     ]
     for name, original, mutant, check in cpp_mutants:
         if cpp.count(original) != 1:
