@@ -51,6 +51,33 @@ namespace ai
         }
     }
 
+    // The kit spec name of the engine's cached talent spec value (PlayerTalentSpec): UpdateTalentSpec builds that value as
+    // (class * 3 - 2) + tab, so the tab is the difference. "" when the value is not a tab of this class (invalid, or a slot
+    // past the third) and for a class with no rows.
+    inline char const* SpecNameOfTalentSpec(int classId, int talentSpec)
+    {
+        int const tab = talentSpec - (classId * 3 - 2);
+        if (tab < 0 || tab >= 3)
+            return "";
+        return SpecNameOf(classId, tab);
+    }
+
+    // Case-insensitive equality of two spell names: the table spells a row `Fireball`, the rotation's action `fireball`. An
+    // empty or null side never matches, so a spec without that row never claims a spell.
+    inline bool SameSpellName(char const* a, char const* b)
+    {
+        if (!a || !b || !*a || !*b)
+            return false;
+        for (; *a && *b; ++a, ++b)
+        {
+            char const left = (*a >= 'A' && *a <= 'Z') ? char(*a - 'A' + 'a') : *a;
+            char const right = (*b >= 'A' && *b <= 'Z') ? char(*b - 'A' + 'a') : *b;
+            if (left != right)
+                return false;
+        }
+        return *a == *b;
+    }
+
     inline char const* SchoolWord(int school)
     {
         switch (school)

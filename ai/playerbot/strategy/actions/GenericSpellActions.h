@@ -96,6 +96,25 @@ namespace ai
         std::string GetReachActionName() override { return ""; }
     };
 
+    // Issue #48: the nuke the spell-school switch picked for the current target, cast as that fallback's own spell (its
+    // range, cooldown and reach) so the rule needs no row per school. The action's name stays "school nuke" - the word the
+    // live action log shows - while the spell underneath is re-read from the host on every check. With
+    // TortoiseBots.SpellSchool.Enable at 0 (the default) there is never a pick, so the row does nothing.
+    class CastSchoolNukeAction : public CastSpellAction
+    {
+    public:
+        CastSchoolNukeAction(PlayerbotAI* ai) : CastSpellAction(ai, "school nuke") {}
+
+        virtual bool isPossible() override;
+        virtual bool isUseful() override;
+        virtual bool Execute(Event& event) override;
+
+    private:
+        // Point the action at the spell the switch picks for the current target; false when there is no pick, the bot has
+        // not trained the fallback, or the host is not built in.
+        bool Refresh();
+    };
+
 	//---------------------------------------------------------------------------------------------------------------------
 	class CastAuraSpellAction : public CastSpellAction
 	{

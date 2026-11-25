@@ -37,6 +37,8 @@
 #include "playerbot/AvoidAoePolicy.h"
 #include "../../../../runtime/CcOrderFamily.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
+#include "playerbot/SchoolSwitchCast.h"
+
 
 #include <regex>
 
@@ -2172,4 +2174,14 @@ bool DangerousEliteNearTrigger::IsActive()
     Creature* elite = dynamic_cast<Creature*>(AI_VALUE(Unit*, "dangerous elite"));
     return elite && elite->GetDefaultMovementType() != IDLE_MOTION_TYPE &&
         bot->IsWithinDist(elite, ai::ROAMING_ELITE_AVOID_YD);
+}
+
+bool SchoolSwitchTrigger::IsActive()
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || target == bot || !target->IsAlive())
+        return false;
+    // The seam answers "" while the switch is off, for a spec with no rows and for an untrained fallback, so this costs a
+    // cached value read rather than an aura scan unless the switch has something to say (ai/playerbot/SchoolSwitchCast.h).
+    return !SchoolSwitchPick(ai, target).empty();
 }

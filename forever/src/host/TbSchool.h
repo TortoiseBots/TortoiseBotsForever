@@ -13,8 +13,9 @@
 // to any bot. TortoiseBots.SpellSchool.VulnerableMinPct (default 10) is the gain the switch needs. Both are read by
 // LoadConfig from the world's OnConfigLoad list.
 //
-// Threading: world thread only (OnConfigLoad, OnWorldInitialized, the `.tb school` console/GM command). The index is an
-// immutable shared_ptr swapped under a mutex, so a future reader on a map thread sees a whole index or none.
+// Threading: OnConfigLoad and OnWorldInitialized are world-thread, and so is the `.tb school` console/GM command; PickSpellName
+// is read by the bot rotation on a map thread. The index is an immutable shared_ptr swapped under a mutex, so a map-thread
+// reader sees a whole index or none, and the target it reads is on that thread's own map.
 #pragma once
 
 #include "ai/playerbot/policy/combat/SpellSchoolChoicePolicy.h"   // the repository root is on the include path in both builds
@@ -66,5 +67,26 @@ ai::SchoolState StateOf(Unit const* target);
 // The school to cast instead of the spec's main one against this target, or ai::kSchoolStay. kSchoolStay too while the switch
 // is off, with no target, or for a spec without rows.
 int PickFor(SpecSchools const& spec, Unit const* target);
+
+// The spell name the switch would cast instead of the spec's main-school nuke against `target`, or "" (the switch is off, the
+// bot's spec has no rows, no row of the picked school survived BuildIndex, the rule says stay, or `target` is null).
+//
+// `talentSpec` is the bot's cached talent spec value (the engine's `talent spec`: PlayerbotAI::GetTalentSpec), not a fresh
+// talent scan: the bot's rotation calls this every tick, and only the value UpdateTalentSpec maintains belongs there. The name
+// is the row's own (`school-nukes.csv`), which the engine resolves to the bot's best rank of it; nothing is guessed from the
+// name here. Map-thread readers are expected: the index is immutable behind a shared_ptr and the answer reads only `target`
+// on its own map.
+std::string PickSpellName(Player const* bot, Unit const* target, int talentSpec);
+
+// True when the switch reads the target as immune to the bot's spec main school (the template row, an aura immunity or the data
+// row): the main-school nuke could not land, so its action steps aside whatever the rule picked (an immune cast is wasted even
+// when the fallback is on cooldown). False while the switch is off, for a spec with no rows and on a target that takes the main
+// school. Reads the target like PickSpellName and shares its memo.
+bool MainSchoolImmune(Player const* bot, Unit const* target, int talentSpec);
+
+// True when `spellName` is the spec's main-school nuke: the `school-nukes.csv` row with order 0 (the spell the cast replaces).
+// Case-insensitive, because the table spells a row `Fireball` and the rotation's action `fireball`. No aura is read here, so the
+// rotation may ask it of every cast action; "" and a spec with no rows answer false.
+bool IsMainNuke(Player const* bot, char const* spellName, int talentSpec);
 }
 }

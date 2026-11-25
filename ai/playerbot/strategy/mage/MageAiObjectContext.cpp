@@ -154,6 +154,8 @@ namespace ai
         public:
             TriggerFactoryInternal()
             {
+                // Issue #48: the spell-school switch (the class base kit adds the row).
+                creators["school switch"] = [](PlayerbotAI* ai) { return new SchoolSwitchTrigger(ai); };
                 creators["fireball"] = [](PlayerbotAI* ai) { return new FireballTrigger(ai); };
                 creators["frostbolt"] = [](PlayerbotAI* ai) { return new FrostboltTrigger(ai); };
                 creators["fire blast"] = [](PlayerbotAI* ai) { return new FireBlastTrigger(ai); };
@@ -213,6 +215,7 @@ namespace ai
         public:
             AiObjectContextInternal()
             {
+                creators["school nuke"] = [](PlayerbotAI* ai) { return new CastSchoolNukeAction(ai); };
                 creators["arcane power"] = [](PlayerbotAI* ai) { return new CastArcanePowerAction(ai); };
                 creators["presence of mind"] = [](PlayerbotAI* ai) { return new CastPresenceOfMindAction(ai); };
                 creators["frostbolt"] = [](PlayerbotAI* ai) { return new CastFrostboltAction(ai); };

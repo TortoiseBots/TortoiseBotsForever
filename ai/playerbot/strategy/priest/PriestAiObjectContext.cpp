@@ -169,6 +169,8 @@ namespace ai
         public:
             TriggerFactoryInternal()
             {
+                // Issue #48: the spell-school switch (the class base kit adds the row).
+                creators["school switch"] = [](PlayerbotAI* ai) { return new SchoolSwitchTrigger(ai); };
                 creators["devouring plague"] = [](PlayerbotAI* ai) { return new DevouringPlagueTrigger(ai); };
                 creators["shadow word: pain"] = [](PlayerbotAI* ai) { return new PowerWordPainTrigger(ai); };
                 creators["shadow word: pain on attacker"] = [](PlayerbotAI* ai) { return new PowerWordPainOnAttackerTrigger(ai); };
@@ -238,6 +240,7 @@ namespace ai
         public:
             AiObjectContextInternal()
             {
+                creators["school nuke"] = [](PlayerbotAI* ai) { return new CastSchoolNukeAction(ai); };
                 creators["power infusion"] = [](PlayerbotAI* ai) { return new CastPowerInfusionAction(ai); };
                 creators["inner focus"] = [](PlayerbotAI* ai) { return new CastInnerFocusAction(ai); };
                 creators["ascendance"] = [](PlayerbotAI* ai) { return new CastAscendanceAction(ai); };

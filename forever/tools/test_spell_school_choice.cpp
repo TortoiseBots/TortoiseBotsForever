@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <string>
 
 namespace P = ai;
 
@@ -139,6 +140,47 @@ void PointsGainOnAScaledMainSchool()
     CHECK(P::PickSchool(state, warlock, Shadow, 10) == Fire);
 }
 
+void SpecOfTheCachedTalentSpecValue()
+{
+    // The engine caches the bot's spec as PlayerTalentSpec ((class * 3 - 2) + tab, PlayerbotAI::UpdateTalentSpec). The cast's
+    // trigger and action get that cached value, not the talent scan, so the slot must map back to the kit's tab.
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 22)) == "arcane");      // mage arcane
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 23)) == "fire");        // mage fire
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 24)) == "frost");       // mage frost
+    CHECK(std::string(P::SpecNameOfTalentSpec(9, 25)) == "affliction");  // warlock affliction
+    CHECK(std::string(P::SpecNameOfTalentSpec(9, 27)) == "destruction");
+    CHECK(std::string(P::SpecNameOfTalentSpec(5, 15)) == "shadow");      // priest shadow
+    CHECK(std::string(P::SpecNameOfTalentSpec(11, 31)) == "balance");    // druid balance
+    CHECK(std::string(P::SpecNameOfTalentSpec(7, 19)) == "elemental");   // shaman elemental
+
+    // Not a spec value of this class: invalid, a slot past the third tab, and a value below the class's first slot.
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 0)).empty());
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 25)).empty());
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 21)).empty());
+
+    // A class with no rows has no spec name, however valid its slot.
+    CHECK(std::string(P::SpecNameOfTalentSpec(1, 1)).empty());   // warrior arms
+    CHECK(std::string(P::SpecNameOfTalentSpec(4, 10)).empty());  // rogue assassination
+}
+
+void SpellNamesMatchLikeTheCsvAndTheAction()
+{
+    // The suppression compares the table's row name with the action's spell name, written in the other case.
+    CHECK(P::SameSpellName("Fireball", "fireball"));
+    CHECK(P::SameSpellName("frostbolt", "Frostbolt"));
+    CHECK(P::SameSpellName("Smite", "smite"));
+    CHECK(P::SameSpellName("Mind Blast", "mind blast"));
+    CHECK(!P::SameSpellName("Fireball", "Frostbolt"));
+    CHECK(!P::SameSpellName("Fireball", "Fireballs"));
+    CHECK(!P::SameSpellName("Fireball", "firebal"));
+
+    // No row means no claim: a null or empty side never matches.
+    CHECK(!P::SameSpellName("", ""));
+    CHECK(!P::SameSpellName("", "fireball"));
+    CHECK(!P::SameSpellName("fireball", ""));
+    CHECK(!P::SameSpellName(nullptr, "fireball"));
+}
+
 void GainIsTheMainSchoolsPercentPlusMin()
 {
     // Warlock: shadow main at 100, Searing Pain (fire) at 150. A 60 point minimum refuses the row, a 50 point one takes it
@@ -170,6 +212,8 @@ int main()
     ImmuneCandidatesAreSkipped();
     PointsGainOnAScaledMainSchool();
     GainIsTheMainSchoolsPercentPlusMin();
+    SpecOfTheCachedTalentSpecValue();
+    SpellNamesMatchLikeTheCsvAndTheAction();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

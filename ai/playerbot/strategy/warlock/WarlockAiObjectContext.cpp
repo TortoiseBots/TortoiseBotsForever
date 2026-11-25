@@ -193,6 +193,8 @@ namespace ai
         public:
             TriggerFactoryInternal()
             {
+                // Issue #48: the spell-school switch (the class base kit adds the row).
+                creators["school switch"] = [](PlayerbotAI* ai) { return new SchoolSwitchTrigger(ai); };
                 creators["shadow trance"] = [](PlayerbotAI* ai) { return new ShadowTranceTrigger(ai); };
                 creators["wand blocks nuke"] = [](PlayerbotAI* ai) { return new WarlockWandBlocksNukeTrigger(ai); };
                 // Seduction is the succubus's cast, so the warlock's wand GCD never holds it.
@@ -293,6 +295,7 @@ namespace ai
         public:
             AiObjectContextInternal()
             {
+                creators["school nuke"] = [](PlayerbotAI* ai) { return new CastSchoolNukeAction(ai); };
                 creators["demon armor"] = [](PlayerbotAI* ai) { return new CastDemonArmorAction(ai); };
                 creators["unending breath"] = [](PlayerbotAI* ai) { return new CastUnendingBreathAction(ai); };
                 creators["unending breath on party"] = [](PlayerbotAI* ai) { return new CastUnendingBreathOnPartyAction(ai); };

@@ -10,6 +10,10 @@
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/TargetFacingPolicy.h"
+#include "playerbot/SchoolSwitchCast.h"
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+#include "host/TbSchool.h"
+#endif
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/values/LastSpellCastValue.h"
 #include "strategy/values/PositionValue.h"
@@ -2287,4 +2291,42 @@ uint32 PlayerbotAI::GetBuffedCount(Player* player, std::string spellname)
         }
     }
     return bcount;
+}
+
+namespace ai
+{
+std::string SchoolSwitchPick(PlayerbotAI* ai, Unit* target)
+{
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    if (!ai || !target)
+        return {};
+    Player* bot = ai->GetBot();
+    // The cached talent spec value, not GetPlayerSpecTab: this runs on a bot tick and the talent scan is a store walk.
+    std::string const spell = TortoiseBots::school::PickSpellName(bot, target, int(ai->GetTalentSpec()));
+    // A fallback the bot has not trained is no switch: the row would only queue a cast the core must refuse, every tick.
+    if (spell.empty() || !ai->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get())
+        return {};
+    return spell;
+#else
+    (void)ai;
+    (void)target;
+    return {};
+#endif
+}
+
+bool SchoolSwitchReplaces(PlayerbotAI* ai, Unit* target, std::string const& spellName)
+{
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    if (!ai || !target || spellName.empty())
+        return false;
+    if (!TortoiseBots::school::IsMainNuke(ai->GetBot(), spellName.c_str(), int(ai->GetTalentSpec())))
+        return false;
+    return TortoiseBots::school::MainSchoolImmune(ai->GetBot(), target, int(ai->GetTalentSpec()));
+#else
+    (void)ai;
+    (void)target;
+    (void)spellName;
+    return false;
+#endif
+}
 }

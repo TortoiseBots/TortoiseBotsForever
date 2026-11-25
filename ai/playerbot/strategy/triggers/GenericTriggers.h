@@ -119,6 +119,19 @@ namespace ai
             return AI_VALUE(Unit*, "attacker of non-tank target") != NULL;
         }
     };
+
+    // Issue #48: the spell-school switch wants another school's nuke for the current target. Fires when the host's pick
+    // (forever/src/host/TbSchool.cpp: the template's immunity, the core's damage-taken auras and the data table) names a
+    // fallback the bot has trained; a spec with no rows (every healer and melee spec) and the switch off never fire. The
+    // cast itself is "school nuke" (GenericSpellActions), so the picked spell keeps its own range, cooldown and reach.
+    class SchoolSwitchTrigger : public Trigger
+    {
+    public:
+        SchoolSwitchTrigger(PlayerbotAI* ai) : Trigger(ai, "school switch") {}
+
+        virtual bool IsActive() override;
+    };
+
     // Loose-add emergency for the tank AoE taunts (Challenging Shout/Roar):
     // fires only while 3+ mobs inside the 10 yd shout radius are hitting
     // non-tank group members (one Taunt fixes one or two). The pure count

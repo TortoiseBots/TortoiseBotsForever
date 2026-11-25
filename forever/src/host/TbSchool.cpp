@@ -1,5 +1,6 @@
-// #48 round 1: the runtime of the spell-school switch; see TbSchool.h. Core and compat only, so both builds (slice ON and OFF)
-// compile it: nothing here needs the bot engine.
+// #48: the runtime of the spell-school switch; see TbSchool.h. Core and compat only, so both builds (slice ON and OFF) compile
+// it: nothing here needs the bot engine. Round 1 answers the read-out (`.tb school`); round 2 hands the engine the spell name to
+// cast, and the engine's own name resolution turns it into the bot's best rank.
 #include "host/TbSchool.h"
 
 #include "host/data/TbSchoolData.gen.h"
@@ -10,6 +11,7 @@
 
 #include "Config.h"
 #include "Log.h"
+#include "Timer.h"
 #include "Player.h"
 #include "Unit.h"
 
@@ -31,6 +33,7 @@ struct SpecEntry
 {
     SpecSchools schools;
     std::uint32_t spellId[ai::kSchoolCount] = {};   // the resolved id of the spec's spell of each school, 0 = none
+    char const* spellName[ai::kSchoolCount] = {};   // the row's own name of that spell (the cast resolves the bot's rank)
 };
 
 struct Index
@@ -59,6 +62,98 @@ void Publish(std::shared_ptr<Index const> index)
     g_index = std::move(index);
 }
 
+// One bot's last answer. The rotation asks several times in one tick (the trigger, the main nuke's step-aside and the cast) and
+// each reading walks the target's auras for all seven schools; a short lifetime bounds that to one reading per interval per bot.
+// An aura that changes the answer (a scripted immunity) is seen within it.
+constexpr std::uint32_t kPickCacheMs = 250;
+
+// What the switch sees for one bot and one target: the spell to cast instead of the main nuke ("" = stay) and whether the target
+// is immune to the main school (the cast could not land, whatever the rule picked).
+struct PickAnswer
+{
+    std::string spell;
+    bool mainImmune = false;
+};
+
+struct PickCacheEntry
+{
+    std::uint32_t target = 0;
+    int talentSpec = 0;
+    std::uint32_t atMs = 0;
+    PickAnswer answer;
+};
+
+std::mutex g_pickMutex;
+std::map<std::uint32_t, PickCacheEntry> g_picks;   // bot guid counter -> its last answer
+
+void ClearPicks()
+{
+    std::lock_guard<std::mutex> lock(g_pickMutex);
+    g_picks.clear();
+}
+
+// The answer the public readers hand out, computed once per bot: the caller stores it (see CachedPick).
+PickAnswer ComputePick(Player const* bot, Unit const* target, int talentSpec)
+{
+    PickAnswer answer;
+    if (!Enabled() || !bot || !target)
+        return answer;
+    char const* const spec = ai::SpecNameOfTalentSpec(bot->GetClass(), talentSpec);
+    if (!spec || !*spec)
+        return answer;
+    std::shared_ptr<Index const> const index = CurrentIndex();
+    if (!index)
+        return answer;
+    auto const itr = index->specs.find({ bot->GetClass(), spec });
+    if (itr == index->specs.end())
+        return answer;
+    SpecEntry const& entry = itr->second;
+    // A spec whose main row was skipped (or that has no rows) has no baseline for the gain test: no pick, as in PickFor.
+    if (entry.schools.mainSchool < 0 || entry.schools.knownMask == 0)
+        return answer;
+    ai::SchoolState const state = StateOf(target);
+    answer.mainImmune = (state.immuneMask & (1u << entry.schools.mainSchool)) != 0;
+    int const pick = ai::PickSchool(state, entry.schools.knownMask, entry.schools.mainSchool, MinGainPct());
+    if (pick != ai::kSchoolStay && entry.spellName[pick])
+        answer.spell = entry.spellName[pick];
+    return answer;
+}
+
+PickAnswer CachedPick(Player const* bot, Unit const* target, int talentSpec)
+{
+    PickAnswer answer;
+    if (!Enabled() || !bot || !target)
+        return answer;
+    std::uint32_t const botKey = bot->GetGUID().GetCounter();
+    std::uint32_t const targetKey = target->GetGUID().GetCounter();
+    std::uint32_t const now = getMSTime();
+
+    {
+        std::lock_guard<std::mutex> lock(g_pickMutex);
+        auto const itr = g_picks.find(botKey);
+        if (itr != g_picks.end() && itr->second.target == targetKey && itr->second.talentSpec == talentSpec &&
+            now - itr->second.atMs < kPickCacheMs)
+            return itr->second.answer;
+    }
+
+    // Computed outside the lock: the reading walks the target's auras and no other bot's pick waits on it.
+    answer = ComputePick(bot, target, talentSpec);
+
+    {
+        std::lock_guard<std::mutex> lock(g_pickMutex);
+        if (g_picks.size() > 2048)   // a long uptime with bots coming and going: drop what already expired
+            for (auto itr = g_picks.begin(); itr != g_picks.end();)
+            {
+                if (now - itr->second.atMs >= kPickCacheMs)
+                    itr = g_picks.erase(itr);
+                else
+                    ++itr;
+            }
+        g_picks[botKey] = PickCacheEntry{ targetKey, talentSpec, now, answer };
+    }
+    return answer;
+}
+
 bool SchoolBit(int school, std::uint8_t& mask)
 {
     if (school < 0 || school >= ai::kSchoolCount)
@@ -75,6 +170,7 @@ void LoadConfig()
     // percent is meaningless, and the value is added to a taken percent kept in an int16).
     g_minGainPct.store(std::clamp<int>(int(sConfigMgr->GetIntDefault("TortoiseBots.SpellSchool.VulnerableMinPct", 10)), 0, 1000),
         std::memory_order_release);
+    ClearPicks();
 }
 
 bool Enabled()
@@ -122,6 +218,7 @@ void BuildIndex()
         if (row.order == 0)
             spec.schools.mainSchool = row.school;
         spec.spellId[row.school] = spellId;
+        spec.spellName[row.school] = row.spell;
     }
 
     // A spec whose main row was skipped has no baseline for the gain test: no pick, as if the spec had no rows.
@@ -140,6 +237,7 @@ void BuildIndex()
     std::uint32_t const resolved = index->resolved;
     std::uint32_t const skipped = index->skipped;
     Publish(std::move(index));
+    ClearPicks();   // the names of the previous index must not outlive it
 
     if (resolve)
         TC_LOG_INFO("tortoisebots", "TortoiseBots: spell-school switch: {} specs, {} creature rows, {} rows resolved, {} skipped (gain {} %, switch {})",
@@ -214,6 +312,32 @@ int PickFor(SpecSchools const& spec, Unit const* target)
     if (!Enabled() || !target || spec.mainSchool < 0 || spec.knownMask == 0)
         return ai::kSchoolStay;
     return ai::PickSchool(StateOf(target), spec.knownMask, spec.mainSchool, MinGainPct());
+}
+
+std::string PickSpellName(Player const* bot, Unit const* target, int talentSpec)
+{
+    return CachedPick(bot, target, talentSpec).spell;
+}
+
+bool MainSchoolImmune(Player const* bot, Unit const* target, int talentSpec)
+{
+    return CachedPick(bot, target, talentSpec).mainImmune;
+}
+
+bool IsMainNuke(Player const* bot, char const* spellName, int talentSpec)
+{
+    if (!Enabled() || !bot || !spellName || !*spellName)
+        return false;
+    char const* const spec = ai::SpecNameOfTalentSpec(bot->GetClass(), talentSpec);
+    if (!spec || !*spec)
+        return false;
+    std::shared_ptr<Index const> const index = CurrentIndex();
+    if (!index)
+        return false;
+    auto const itr = index->specs.find({ bot->GetClass(), spec });
+    if (itr == index->specs.end() || itr->second.schools.mainSchool < 0)
+        return false;
+    return ai::SameSpellName(itr->second.spellName[itr->second.schools.mainSchool], spellName);
 }
 }
 }

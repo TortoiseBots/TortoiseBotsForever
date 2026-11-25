@@ -217,6 +217,8 @@ namespace ai
         public:
             TriggerFactoryInternal()
             {
+                // Issue #48: the spell-school switch (the class base kit adds the row).
+                creators["school switch"] = [](PlayerbotAI* ai) { return new SchoolSwitchTrigger(ai); };
                 creators["hurricane channel check"] = [](PlayerbotAI* ai) { return new HurricaneChannelCheckTrigger(ai); };
                 creators["balance mana depleted"] = [](PlayerbotAI* ai) { return new BalanceManaTrigger(ai, BalanceManaTrigger::ENTER_MELEE); };
                 creators["balance mana recovered"] = [](PlayerbotAI* ai) { return new BalanceManaTrigger(ai, BalanceManaTrigger::RETURN_RANGED); };
@@ -291,6 +293,7 @@ namespace ai
         public:
             AiObjectContextInternal()
             {
+                creators["school nuke"] = [](PlayerbotAI* ai) { return new CastSchoolNukeAction(ai); };
                 creators["feral charge - bear"] = [](PlayerbotAI* ai) { return new CastFeralChargeBearAction(ai); };
                 creators["swipe (bear)"] = [](PlayerbotAI* ai) { return new CastSwipeBearAction(ai); };
                 creators["faerie fire (feral)"] = [](PlayerbotAI* ai) { return new CastFaerieFireFeralAction(ai); };

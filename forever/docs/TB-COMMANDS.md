@@ -1231,11 +1231,11 @@ TortoiseBots: LFG fill: released Mtank (player left)
 tank, healer, dps, dps`, `TortoiseBots: lfg: waiting for Stratholme (39) as dps; need ...; filled ...`,
 `TortoiseBots: lfg: left; released 2 bot(s)`, and a refusal as `TortoiseBots: lfg: refused <code>: <text>`.
 
-## Spell-school switch read-out (#48 round 1)
+## Spell-school switch read-out (#48)
 
 ### `.tb school <bot|party [leader]> [#token]`
 READ ONLY: what the school switch sees of one bot and its current target (the unit it is fighting, else the one it selected).
-The switch itself is round 2; this round only answers the question, so a live test can prove the reads before anything casts.
+It answers the question the bot's own rotation asks; with the key on, the cast below acts on the same answer.
 `school-begin`, one `school` line per bot, `school-end`.
 
 | Key | Meaning |
@@ -1260,6 +1260,27 @@ Config keys (`forever/conf/tortoisebots.conf.dist`): `TortoiseBots.SpellSchool.E
 switches, and no spell name is looked up) and `TortoiseBots.SpellSchool.VulnerableMinPct` (default `10`; how many percentage
 points above the main school's taken percent a fallback school must take before a caster leaves its main school; `0` to
 `1000`).
+
+### The cast (#48)
+
+With `TortoiseBots.SpellSchool.Enable = 1` every caster class's base kit (`ai/playerbot/strategy/<class>/<Class>Strategy.cpp`:
+mage, warlock, priest, druid, shaman) adds one row, `school nuke`, at `ACTION_NORMAL + 4` (above the kits' own filler nukes).
+Its trigger, `school switch`, asks the same read-out question: is the target immune to the spec's main school, or does a
+fallback the spec knows take at least `VulnerableMinPct` percentage points more? It casts the table's spell for the picked
+school (`school-nukes.csv`: the spec's row for that school), at the bot's best rank of it and with that spell's own range,
+reach and cooldown, because the pick becomes the cast's spell rather than a second spell row. The row outranks every kit's
+spam filler (the default combat action and the `ACTION_NORMAL + 1..2` filler rows), so on a gain-only pick the picked school is
+the filler the bot casts; rows above it (burst cooldowns, procs, heals, dispels, interrupts, crowd control) keep their priority.
+When the switch reads the target as immune to the spec's main school, the main-school nuke steps aside: that cast could not land,
+and the fallback is the only damage (this covers an aura or data-row immunity the rotation's own template-mask gate cannot see).
+A gain-only pick does not suppress the main nuke, so a fallback on cooldown or short of mana never leaves the bot idle. Nothing
+else in the rotation changes: an untrained fallback, a row the boot log skipped (for example a name the spell store disagrees
+with), a spec with no rows (every healer and melee spec) and the key at `0` all leave the bot exactly as it was.
+
+To watch it live, the observability combat log's `spell_go` for the bot carries the fallback's own spell name (`Frostbolt`
+from a fire mage against the Death Talon frost vulnerability, `Fireball` from a frost mage against a frost-immune Water
+Elemental), and the bot action log's `spell=` fields name the same id; `.tb school` keeps showing the school the same tick's
+pick names.
 
 ## 24. Issue #308: the server line of sight, `.tb los <a> <b> [map=<id>]`
 

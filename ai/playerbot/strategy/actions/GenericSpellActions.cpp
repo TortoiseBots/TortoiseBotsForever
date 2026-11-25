@@ -24,6 +24,7 @@
 #include "playerbot/MountDismountPolicy.h"
 #include "Database/DBCStores.h"
 #include "BotActionLog.h"
+#include "playerbot/SchoolSwitchCast.h"
 
 #include <algorithm>
 #include <map>
@@ -420,6 +421,13 @@ bool CastSpellAction::isUseful()
                     info->EffectImplicitTargetA, MAX_EFFECT_INDEX, info->IsPositiveSpell()))
                 return false;
     }
+
+    // Issue #48: when the switch reads the target as immune to this spell's school and this is the spec's main-school nuke (the
+    // table's order-0 row), the action steps aside: the cast could not land, and the "school nuke" row has the picked fallback.
+    // A gain-only switch does not come here, so the main nuke stays available when the fallback cannot take the tick (the
+    // fallback row outranks this one, so it is tried first anyway).
+    if (SchoolSwitchReplaces(ai, spellTarget, spellName))
+        return false;
 
     // A creature's template can be immune to a whole spell school
     // (school_immune_mask), not just to mechanics. A non-positive spell of
@@ -1438,4 +1446,37 @@ bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
     }
 
     return false;
+}
+
+bool CastSchoolNukeAction::Refresh()
+{
+    Unit* target = GetTarget();
+    if (!target || target == bot)
+        return false;
+    // "" while the switch is off, the spec has no rows, the rule says stay, or the fallback is untrained; the host memoises the
+    // reading, so the trigger's answer this tick is reused here.
+    std::string const spell = SchoolSwitchPick(ai, target);
+    if (spell.empty())
+        return false;
+    if (spell != GetSpellName())
+        SetSpellName(spell);
+    return GetSpellID() != 0;
+}
+
+bool CastSchoolNukeAction::isUseful()
+{
+    // The base checks keep running, on the picked spell: the target's school immunity, the CC-splash and skip-spell gates,
+    // the power and cast-in-progress checks, and the reach prerequisite (built from the picked name, so its range is the
+    // fallback's own).
+    return Refresh() && CastSpellAction::isUseful();
+}
+
+bool CastSchoolNukeAction::isPossible()
+{
+    return Refresh() && CastSpellAction::isPossible();
+}
+
+bool CastSchoolNukeAction::Execute(Event& event)
+{
+    return Refresh() && CastSpellAction::Execute(event);
 }
