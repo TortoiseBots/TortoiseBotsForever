@@ -36,36 +36,82 @@ namespace sharemobs
 {
 namespace
 {
+using TortoiseBots::world::BotFacts;
 using TortoiseBots::world::MobPoint;
 using TortoiseBots::world::MobVerdict;
 using TortoiseBots::world::PlayerRow;
 using TortoiseBots::world::ShareMobsConfig;
+using TortoiseBots::world::Worker;
+using TortoiseBots::world::WorkerRank;
 
-constexpr std::uint32_t RebuildIntervalMs = 1000;
+constexpr std::uint32_t TickIntervalMs = 1000;
 
-// One map's real players. `guids` runs parallel to `rows`: the Player to ask about a quest drop when a loot question comes up
-// (resolved then, never held: a player who logs out mid-second must not leave a stale pointer in the table).
-struct MapTable
+// One sampled player (real player or bot). The row is the rule's own view; the rest is for the cap's rank and objective lookup,
+// so a query never walks a quest log on the world thread. `seenThisPass` prunes players who left during a sweep.
+struct RowSlot
 {
-    std::vector<PlayerRow> rows;
-    std::vector<ObjectGuid> guids;
+    PlayerRow row;
+    ObjectGuid guid;
+    bool realPlayer = false;
+    bool indexed = false;
+    bool seenThisPass = false;
+    WorkerRank rank = WorkerRank::PoolBot;
+    std::vector<std::uint32_t> objectiveIds;   // QuestObjective::ID of every incomplete objective, sorted
 };
 
-std::unordered_map<std::uint32_t, MapTable>& Tables()
+// Continuous work tracking per player: a fight, or the grace after it, keeps `sinceMs` alive, so a player drinking between
+// pulls is still working the camp while one who ran through is not.
+struct WorkState
 {
-    static std::unordered_map<std::uint32_t, MapTable> tables;
-    return tables;
+    std::uint64_t lastCombatMs = 0;
+    std::uint64_t sinceMs = 0;
+};
+
+std::unordered_map<std::uint64_t, RowSlot>& Rows()
+{
+    static std::unordered_map<std::uint64_t, RowSlot> rows;
+    return rows;
 }
 
-// (player raw guid -> loot id -> does this mob's loot hold a quest drop for that player), cleared with the table. The answer is
-// a fact of the loot template and the player's open quests, so one answer lasts for a rebuild.
+std::unordered_map<std::uint64_t, WorkState>& WorkStates()
+{
+    static std::unordered_map<std::uint64_t, WorkState> states;
+    return states;
+}
+
+// The spatial index every lookup goes through: a query touches the cells its ring crosses, not the online population.
+TortoiseBots::world::PlayerCellIndex& Cells()
+{
+    static TortoiseBots::world::PlayerCellIndex cells;
+    return cells;
+}
+
+// Per-bot anti-thrash clock: the last time the tick made this bot step aside.
+std::unordered_map<std::uint64_t, std::uint64_t>& LastYield()
+{
+    static std::unordered_map<std::uint64_t, std::uint64_t> yields;
+    return yields;
+}
+
+// The guids of the pass being sampled, refreshed at the start of each pass.
+std::vector<ObjectGuid>& Snapshot()
+{
+    static std::vector<ObjectGuid> snapshot;
+    return snapshot;
+}
+
+// (player raw guid -> loot id -> does this mob's loot hold a quest drop for that player), cleared with the pass. The answer is
+// a fact of the loot template and the player's open quests, so one answer lasts for a pass.
 std::unordered_map<std::uint64_t, std::unordered_map<std::uint32_t, bool>>& LootMemo()
 {
     static std::unordered_map<std::uint64_t, std::unordered_map<std::uint32_t, bool>> memo;
     return memo;
 }
 
+std::size_t g_sampleCursor = 0;
+std::size_t g_botCursor = 0;
 std::uint32_t g_elapsedMs = 0;
+std::uint32_t g_yieldProbes = 0;
 
 ShareMobsConfig CurrentConfig()
 {
@@ -94,6 +140,8 @@ bool GroupedWithRealPlayer(Player* bot)
 // own completion answer.
 void CollectQuestNeeds(Player* player, PlayerRow& row)
 {
+    row.monsterEntries.clear();
+    row.itemIds.clear();
     for (std::uint16_t slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         std::uint32_t const questId = player->GetQuestSlotQuestId(slot);
@@ -122,61 +170,60 @@ void CollectQuestNeeds(Player* player, PlayerRow& row)
     tidy(row.itemIds);
 }
 
-void Rebuild()
+// Every incomplete objective row id of the player's open quests, sorted: the quest-spot cap asks whether this player still
+// needs the objective at the point, and a sorted id list answers it without a quest-log walk per bot.
+void CollectObjectiveIds(Player* player, std::vector<std::uint32_t>& ids)
 {
-    Tables().clear();
-    LootMemo().clear();
-
-    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
-    for (auto const& entry : ObjectAccessor::GetPlayers())
+    ids.clear();
+    for (std::uint16_t slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
-        Player* player = entry.second;
-        if (!player || !player->IsInWorld() || !player->GetSession())
+        std::uint32_t const questId = player->GetQuestSlotQuestId(slot);
+        if (!questId)
             continue;
-        if (!HasNetworkTransportCompat(player->GetSession()))
+        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        if (!quest)
             continue;
-        if (manager.IsKnownBot(player->GetGUID()))
-            continue;
-        Map* map = player->GetMap();
-        if (!map || map->Instanceable())
-            continue;
-
-        PlayerRow row;
-        row.guid = player->GetGUID().GetCounter();
-        row.mapId = player->GetMapId();
-        row.instanceId = player->GetInstanceId();
-        row.x = player->GetPositionX();
-        row.y = player->GetPositionY();
-        row.z = player->GetPositionZ();
-        row.groupGuid = player->GetGroup() ? player->GetGroup()->GetGUID().GetCounter() : 0;
-        CollectQuestNeeds(player, row);
-
-        MapTable& table = Tables()[row.mapId];
-        table.guids.push_back(player->GetGUID());
-        table.rows.push_back(std::move(row));
+        for (QuestObjective const& objective : quest->GetObjectives())
+            if (!player->IsQuestObjectiveComplete(questId, objective.ID))
+                ids.push_back(objective.ID);
     }
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
 }
 
-// Does this mob's loot hold a quest drop for the row's player? Asked only inside the far ring (and only when the player's
-// MONSTER list does not already name the entry), answered once per row per loot id per rebuild.
-bool LootNeeded(PlayerRow const& row, ObjectGuid const& playerGuid, std::uint32_t lootId)
+// Monotonic milliseconds for the book's expiry: never a wall-clock jump and no 49-day wrap (the reason it is not the tick's
+// own ms counter).
+std::uint64_t NowMs()
 {
-    if (!lootId)
-        return false;
-    auto& memo = LootMemo()[row.guid];
-    auto const found = memo.find(lootId);
-    if (found != memo.end())
-        return found->second;
-    bool needed = false;
-    if (Player* player = ObjectAccessor::FindPlayer(playerGuid))
-        needed = LootTemplates_Creature.HaveQuestLootForPlayer(lootId, player);
-    memo.emplace(lootId, needed);
-    return needed;
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-TortoiseBots::world::BotFacts Facts(Player* bot, ShareMobsConfig const& config)
+// How long this player has continuously been fighting, or been within the grace after a fight. A fight starts the clock; a
+// gap longer than ShareMobsWorkGraceMs clears it.
+std::uint32_t WorkMs(std::uint64_t guidLow, bool inCombat, std::uint64_t now)
 {
-    TortoiseBots::world::BotFacts facts;
+    WorkState& state = WorkStates()[guidLow];
+    if (inCombat)
+    {
+        if (!state.lastCombatMs || now - state.lastCombatMs > TortoiseBots::world::ShareMobsWorkGraceMs)
+            state.sinceMs = now;
+        state.lastCombatMs = now;
+    }
+    else if (state.lastCombatMs && now - state.lastCombatMs > TortoiseBots::world::ShareMobsWorkGraceMs)
+        state.sinceMs = 0;
+
+    if (!state.sinceMs || !state.lastCombatMs || now - state.lastCombatMs > TortoiseBots::world::ShareMobsWorkGraceMs)
+        return 0;
+    std::uint64_t const span = now - state.sinceMs;
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(span, 0xffffffffu));
+}
+
+// The one gate: the switch on and this bot a pool bot still playing free (not owned, not mastered, no open guild order, not
+// in a party with a real player, on an open-world map).
+BotFacts Facts(Player* bot, ShareMobsConfig const& config)
+{
+    BotFacts facts;
     facts.switchOn = config.enabled;
     TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
     ObjectGuid const guid = bot->GetGUID();
@@ -192,8 +239,6 @@ TortoiseBots::world::BotFacts Facts(Player* bot, ShareMobsConfig const& config)
     return facts;
 }
 
-// The one gate: the switch on and this bot a pool bot still playing free (not owned, not mastered, no open guild order, not
-// in a party with a real player, on an open-world map).
 bool Applies(Player* bot, ShareMobsConfig const& config)
 {
     return bot && TortoiseBots::world::ShareMobsApplies(Facts(bot, config));
@@ -204,14 +249,6 @@ std::unordered_map<std::uint64_t, TortoiseBots::world::GiveUpBook>& Books()
 {
     static std::unordered_map<std::uint64_t, TortoiseBots::world::GiveUpBook> books;
     return books;
-}
-
-// Monotonic milliseconds for the book's expiry: never a wall-clock jump and no 49-day wrap (the reason it is not the tick's
-// own ms counter).
-std::uint64_t NowMs()
-{
-    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
 // The objective row id (QuestObjective::ID: the key Player::IsQuestObjectiveComplete and the book use) of the destination's
@@ -227,19 +264,179 @@ std::uint32_t ObjectiveRowId(std::uint32_t questId, std::uint8_t index)
     return 0;
 }
 
-// Does this character have that quest open and that objective still unfinished? A worker at a quest spot is someone the
-// objective still needs; a player (or bot) already done with it is not one, so he never takes a seat from a bot.
-bool NeedsObjective(Player* who, std::uint32_t questId, std::uint32_t objectiveId)
+void DropRow(std::uint64_t guidLow)
 {
-    for (std::uint16_t slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
-        if (who->GetQuestSlotQuestId(slot) == questId)
-            return !who->IsQuestObjectiveComplete(questId, objectiveId);
+    auto const found = Rows().find(guidLow);
+    if (found != Rows().end())
+    {
+        if (found->second.indexed)
+            Cells().Remove(found->second.row.mapId, found->second.row.instanceId, found->second.row.x,
+                found->second.row.y, guidLow);
+        Rows().erase(found);
+    }
+    WorkStates().erase(guidLow);
+    LastYield().erase(guidLow);
+    LootMemo().erase(guidLow);
+}
+
+// One player's row, refreshed in place. The old index entry goes before the position changes, so a query never sees the row
+// twice or in the wrong cell.
+void UpdateRow(Player* player, std::uint64_t now)
+{
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    ObjectGuid const guid = player->GetGUID();
+    std::uint64_t const guidLow = guid.GetCounter();
+    RowSlot& slot = Rows()[guidLow];
+    if (slot.indexed)
+        Cells().Remove(slot.row.mapId, slot.row.instanceId, slot.row.x, slot.row.y, guidLow);
+
+    PlayerRow& row = slot.row;
+    slot.guid = guid;
+    slot.seenThisPass = true;
+    slot.realPlayer = player->GetSession() && HasNetworkTransportCompat(player->GetSession()) &&
+        !manager.IsKnownBot(guid);
+
+    row.guid = guidLow;
+    row.mapId = player->GetMapId();
+    row.instanceId = player->GetInstanceId();
+    row.x = player->GetPositionX();
+    row.y = player->GetPositionY();
+    row.z = player->GetPositionZ();
+    row.groupGuid = player->GetGroup() ? player->GetGroup()->GetGUID().GetCounter() : 0;
+    row.inCombat = player->IsInCombat();
+    row.workMs = WorkMs(guidLow, row.inCombat, now);
+    if (slot.realPlayer)
+        CollectQuestNeeds(player, row);
+    CollectObjectiveIds(player, slot.objectiveIds);
+
+    if (slot.realPlayer)
+        slot.rank = WorkerRank::RealPlayer;
+    else if (manager.IsOwnedBot(guid))
+        slot.rank = WorkerRank::Companion;
+    else
+    {
+        slot.rank = WorkerRank::PoolBot;
+        if (PlayerbotAI* whoAi = PlayerbotAIStorage::Instance().GetAI(player))
+            if (whoAi->HasRealPlayerMaster())
+                slot.rank = WorkerRank::Companion;
+    }
+
+    Cells().Add(row.mapId, row.instanceId, row.x, row.y, row.z, guidLow);
+    slot.indexed = true;
+}
+
+// The sampled pass: the guid list is refreshed at its start, then each tick rebuilds at most ShareMobsPlayersPerTick rows.
+// Players not reached this tick keep the row they last had (a position stale by at most one pass), and players the pass never
+// saw are dropped with its end.
+void SamplePlayers()
+{
+    std::vector<ObjectGuid>& snapshot = Snapshot();
+    if (!g_sampleCursor)
+    {
+        snapshot.clear();
+        for (auto const& entry : ObjectAccessor::GetPlayers())
+        {
+            Player* player = entry.second;
+            if (player && player->IsInWorld())
+                snapshot.push_back(player->GetGUID());
+        }
+        for (auto& slot : Rows())
+            slot.second.seenThisPass = false;
+    }
+
+    std::uint64_t const now = NowMs();
+    TortoiseBots::world::SweepWindow const window = TortoiseBots::world::NextSweep(g_sampleCursor, snapshot.size(),
+        TortoiseBots::world::ShareMobsPlayersPerTick);
+    for (std::size_t index = window.begin; index < window.begin + window.count; ++index)
+    {
+        ObjectGuid const guid = snapshot[index];
+        Player* player = ObjectAccessor::FindPlayer(guid);
+        if (!player || !player->IsInWorld())
+        {
+            DropRow(guid.GetCounter());
+            continue;
+        }
+        UpdateRow(player, now);
+    }
+    g_sampleCursor = window.next;
+
+    if (!window.passEnds)
+        return;
+    for (auto it = Rows().begin(); it != Rows().end();)
+    {
+        if (it->second.seenThisPass)
+        {
+            ++it;
+            continue;
+        }
+        if (it->second.indexed)
+            Cells().Remove(it->second.row.mapId, it->second.row.instanceId, it->second.row.x, it->second.row.y, it->first);
+        WorkStates().erase(it->first);
+        LastYield().erase(it->first);
+        it = Rows().erase(it);
+    }
+    // Answers outlive a tick but not a pass: a quest turned in mid-pass is re-read at the next one.
+    LootMemo().clear();
+}
+
+// Does this mob's loot hold a quest drop for the row's player? Asked only inside the far ring (and only when the player's
+// MONSTER list does not already name the entry), answered once per row per loot id per pass.
+bool LootNeeded(PlayerRow const& row, ObjectGuid const& playerGuid, std::uint32_t lootId)
+{
+    if (!lootId)
+        return false;
+    auto& memo = LootMemo()[row.guid];
+    auto const found = memo.find(lootId);
+    if (found != memo.end())
+        return found->second;
+    bool needed = false;
+    if (Player* player = ObjectAccessor::FindPlayer(playerGuid))
+        needed = LootTemplates_Creature.HaveQuestLootForPlayer(lootId, player);
+    memo.emplace(lootId, needed);
+    return needed;
+}
+
+bool SpotWorkedAt(ShareMobsConfig const& config, std::uint32_t mapId, std::uint32_t instanceId, float x, float y, float z,
+    float radiusYd)
+{
+    std::vector<std::uint32_t> nearby;
+    Cells().Collect(mapId, instanceId, x, y, z, radiusYd, nearby);
+    for (std::uint32_t guidLow : nearby)
+    {
+        auto const found = Rows().find(guidLow);
+        if (found == Rows().end() || !found->second.realPlayer)
+            continue;
+        if (TortoiseBots::world::SpotWorked(config, found->second.row, mapId, instanceId, x, y, z, radiusYd))
+            return true;
+    }
     return false;
 }
 
-// A held Grind target (TRAVEL or WORK) whose point is inside the near ring of a real player: the bot leaves the spot. A
-// target further off is left alone - the pick rule keeps fresh picks out of the far ring, and an already working bot does not
-// walk away from a wide camp because the player crossed its edge.
+// Is there another spawn point of this Grind destination that no working player has? The points are the destination's own
+// (TravelDestination::GetPoints), looked at only for a bot about to step aside and only up to the named probe cap; the first
+// free one answers yes, and a destination with nothing free keeps its bot where it is.
+bool HasFreeSpot(Player* bot, ai::TravelDestination* destination, ShareMobsConfig const& config)
+{
+    if (!destination)
+        return false;
+    std::vector<ai::WorldPosition*> const points = destination->GetPoints();
+    std::uint32_t examined = 0;
+    for (ai::WorldPosition* point : points)
+    {
+        if (!point)
+            continue;
+        if (++examined > TortoiseBots::world::ShareMobsAltPointsPerProbe)
+            break;
+        if (!SpotWorkedAt(config, point->GetMapId(), bot->GetInstanceId(), point->getX(), point->getY(), point->getZ(),
+                config.farYd))
+            return true;
+    }
+    return false;
+}
+
+// A held Grind target (TRAVEL or WORK) whose point a working player has inside the near ring: the bot leaves the spot, once
+// per cooldown and only when another spawn point is free. A target further off is left alone - the pick rule keeps fresh
+// picks out of the far ring, and an already working bot does not walk away from a wide camp because a player crossed its edge.
 void ExpireHeldTarget(Player* bot, ai::TravelTarget* target, ShareMobsConfig const& config)
 {
     if (!target || !target->IsActive())
@@ -251,18 +448,35 @@ void ExpireHeldTarget(Player* bot, ai::TravelTarget* target, ShareMobsConfig con
     ai::WorldPosition* point = target->getPosition();
     if (!destination || !point || destination->GetPurpose() != ai::TravelDestinationPurpose::Grind)
         return;
-    auto const found = Tables().find(point->GetMapId());
-    if (found == Tables().end())
+    if (!SpotWorkedAt(config, point->GetMapId(), bot->GetInstanceId(), point->GetX(), point->GetY(), point->GetZ(),
+            config.nearYd))
         return;
-    if (TortoiseBots::world::SpotWorkedByPlayer(config, found->second.rows, point->GetMapId(),
-            bot->GetInstanceId(), point->GetX(), point->GetY(), point->GetZ(), config.nearYd))
-        target->SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);
+
+    std::uint64_t const guidLow = bot->GetGUID().GetCounter();
+    std::uint64_t const now = NowMs();
+    TortoiseBots::world::SpotYieldFacts facts;
+    facts.worked = true;
+    facts.alternative = true;   // the cooldown is the first question; the probe answers the real one below
+    facts.lastYieldMs = LastYield()[guidLow];
+    if (!TortoiseBots::world::ShouldLeaveGrindSpot(config, facts, now))
+        return;
+    // The alternative costs a walk over the destination's points: a few probes a tick, the rest waits for the next tick.
+    if (g_yieldProbes >= TortoiseBots::world::ShareMobsYieldProbesPerTick)
+        return;
+    ++g_yieldProbes;
+    facts.alternative = HasFreeSpot(bot, destination, config);
+    if (!TortoiseBots::world::ShouldLeaveGrindSpot(config, facts, now))
+        return;
+
+    target->SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);
+    LastYield()[guidLow] = now;
 }
 
 // A pool bot WORKING a quest objective site where more workers than QuestSpotCap still need that objective gives it up: the
 // target expires and the (quest, objective) is booked for GiveUpSeconds, so IsActive answers false and the bot picks another.
-// The order is the spec's - real players, then companions (a bot with a real master, or an owner's alt), then pool bots, each
-// by guid - so no shared counter decides who stays.
+// The workers come from the spatial index around the point - never a walk over the online players. The order is the spec's -
+// real players, then companions (a bot with a real master, or an owner's alt), then pool bots, each by guid - so no shared
+// counter decides who stays.
 void CheckQuestSpotCap(Player* bot, ai::TravelTarget* target, ShareMobsConfig const& config)
 {
     if (!target || !target->IsActive() || target->GetStatus() != ai::TravelStatus::TRAVEL_STATUS_WORK)
@@ -277,28 +491,19 @@ void CheckQuestSpotCap(Player* bot, ai::TravelTarget* target, ShareMobsConfig co
     if (!objectiveId)
         return;
 
-    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
-    std::uint32_t const instanceId = bot->GetInstanceId();
-    std::vector<TortoiseBots::world::Worker> workers;
-    for (auto const& entry : ObjectAccessor::GetPlayers())
+    std::vector<std::uint32_t> nearby;
+    Cells().Collect(point->GetMapId(), bot->GetInstanceId(), point->GetX(), point->GetY(), point->GetZ(), config.farYd,
+        nearby);
+    std::vector<Worker> workers;
+    workers.reserve(nearby.size());
+    for (std::uint32_t guidLow : nearby)
     {
-        Player* who = entry.second;
-        if (!who || !who->IsInWorld() || who->GetMapId() != point->GetMapId() || who->GetInstanceId() != instanceId)
+        auto const found = Rows().find(guidLow);
+        if (found == Rows().end())
             continue;
-        if (who->GetDistance(point->GetX(), point->GetY(), point->GetZ()) > config.farYd)
+        if (!std::binary_search(found->second.objectiveIds.begin(), found->second.objectiveIds.end(), objectiveId))
             continue;
-        if (!NeedsObjective(who, questId, objectiveId))
-            continue;
-
-        TortoiseBots::world::WorkerRank rank = TortoiseBots::world::WorkerRank::PoolBot;
-        if (who->GetSession() && HasNetworkTransportCompat(who->GetSession()) && !manager.IsKnownBot(who->GetGUID()))
-            rank = TortoiseBots::world::WorkerRank::RealPlayer;
-        else if (manager.IsOwnedBot(who->GetGUID()))
-            rank = TortoiseBots::world::WorkerRank::Companion;
-        else if (PlayerbotAI* whoAi = PlayerbotAIStorage::Instance().GetAI(who))
-            if (whoAi->HasRealPlayerMaster())
-                rank = TortoiseBots::world::WorkerRank::Companion;
-        workers.push_back(TortoiseBots::world::Worker{ rank, who->GetGUID().GetCounter() });
+        workers.push_back(Worker{ found->second.rank, guidLow });
     }
 
     if (!TortoiseBots::world::PastQuestSpotCap(workers, config.questSpotCap, bot->GetGUID().GetCounter()))
@@ -307,13 +512,20 @@ void CheckQuestSpotCap(Player* bot, ai::TravelTarget* target, ShareMobsConfig co
     Books()[bot->GetGUID().GetCounter()].GiveUp(questId, objectiveId, NowMs(), config.giveUpSeconds);
 }
 
-// Once a second, for every pool bot still playing free: leave the Grind spot a real player stands in, and give up the quest
-// objective site it came to past the cap.
+// Once a second, for the pool bots of this tick's slice: leave the Grind spot a working player has, and give up the quest
+// objective site it came to past the cap. The slice is ShareMobsBotsPerTick bots; the rest come next tick.
 void TickHeldTargets(ShareMobsConfig const& config)
 {
     TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
-    for (ObjectGuid const& guid : manager.BotGuids())
+    std::vector<ObjectGuid> const guids = manager.BotGuids();
+    TortoiseBots::world::SweepWindow const window = TortoiseBots::world::NextSweep(g_botCursor, guids.size(),
+        TortoiseBots::world::ShareMobsBotsPerTick);
+    g_botCursor = window.next;
+    g_yieldProbes = 0;
+
+    for (std::size_t index = window.begin; index < window.begin + window.count; ++index)
     {
+        ObjectGuid const guid = guids[index];
         if (!manager.IsPoolBot(guid) || !manager.IsFreeBot(guid))
             continue;
         Player* bot = manager.FindBot(guid);
@@ -332,36 +544,44 @@ void TickHeldTargets(ShareMobsConfig const& config)
         CheckQuestSpotCap(bot, target, config);
     }
 }
+
+void ClearTables()
+{
+    Rows().clear();
+    WorkStates().clear();
+    LastYield().clear();
+    Cells().Clear();
+    LootMemo().clear();
+    Snapshot().clear();
+    g_sampleCursor = 0;
+    g_botCursor = 0;
+    g_yieldProbes = 0;
+}
 } // namespace
 
 void Tick(std::uint32_t diff)
 {
-    if (!CurrentConfig().enabled)
+    ShareMobsConfig const config = CurrentConfig();
+    if (!config.enabled)
     {
-        if (!Tables().empty() || !LootMemo().empty())
-        {
-            Tables().clear();
-            LootMemo().clear();
-        }
+        if (!Rows().empty() || Cells().Size())
+            ClearTables();
         g_elapsedMs = 0;
         return;
     }
 
     g_elapsedMs += diff;
-    if (g_elapsedMs < RebuildIntervalMs)
+    if (g_elapsedMs < TickIntervalMs)
         return;
     g_elapsedMs = 0;
-    Rebuild();
-    TickHeldTargets(CurrentConfig());
+    SamplePlayers();
+    TickHeldTargets(config);
 }
 
 void DropSpots(Player* bot, ShareMobsTravelPoints& points)
 {
     ShareMobsConfig const config = CurrentConfig();
     if (!config.enabled || !Applies(bot, config))
-        return;
-    auto const found = Tables().find(bot->GetMapId());
-    if (found == Tables().end())
         return;
 
     std::uint32_t const instanceId = bot->GetInstanceId();
@@ -374,8 +594,8 @@ void DropSpots(Player* bot, ShareMobsTravelPoints& points)
             ai::WorldPosition* position = std::get<1>(point);
             if (!destination || !position || destination->GetPurpose() != ai::TravelDestinationPurpose::Grind)
                 return false;
-            return TortoiseBots::world::SpotWorkedByPlayer(config, found->second.rows, position->GetMapId(),
-                instanceId, position->GetX(), position->GetY(), position->GetZ(), config.farYd);
+            return SpotWorkedAt(config, position->GetMapId(), instanceId, position->GetX(), position->GetY(),
+                position->GetZ(), config.farYd);
         }), list.end());
         // The range goes with its last point, as in TravelMgr::DropCrowdedGrindPoints: an empty range would make the pick's
         // "skip to a longer range" roll abandon it.
@@ -404,6 +624,7 @@ bool GivenUp(Player* bot, std::uint32_t questId, std::uint8_t objectiveIndex)
 void ForgetBot(std::uint64_t guidLow)
 {
     Books().erase(guidLow);
+    LastYield().erase(guidLow);
 }
 
 MobVerdict Judge(Player* bot, Unit* unit)
@@ -422,10 +643,6 @@ MobVerdict Judge(Player* bot, Unit* unit)
     if (!manager.IsPoolBot(guid) || !manager.IsFreeBot(guid))
         return MobVerdict::None;
 
-    auto const found = Tables().find(bot->GetMapId());
-    if (found == Tables().end())
-        return MobVerdict::None;
-
     Creature* creature = unit->ToCreature();
     if (!creature)
         return MobVerdict::None;
@@ -441,14 +658,20 @@ MobVerdict Judge(Player* bot, Unit* unit)
     std::uint64_t const botGroupGuid = bot->GetGroup() ? bot->GetGroup()->GetGUID().GetCounter() : 0;
     std::uint32_t const lootId = creature->GetLootId();
 
-    MapTable const& table = found->second;
+    // Only the real players near this mob come back from the index: the query cost is bounded by what stands around it, not
+    // by how many are online.
+    std::vector<std::uint32_t> nearby;
+    Cells().Collect(mob.mapId, mob.instanceId, mob.x, mob.y, mob.z, config.farYd, nearby);
     // Every other fact (owner, master, guild order, party, map) is a group walk and a guild-order lookup: it is read once per
     // bot per pass, and only when a real player is actually in range of this mob.
     bool haveFacts = false;
-    TortoiseBots::world::BotFacts facts;
-    for (std::size_t index = 0; index < table.rows.size(); ++index)
+    BotFacts facts;
+    for (std::uint32_t playerGuidLow : nearby)
     {
-        PlayerRow const& row = table.rows[index];
+        auto const found = Rows().find(playerGuidLow);
+        if (found == Rows().end() || !found->second.realPlayer)
+            continue;
+        PlayerRow const& row = found->second.row;
         float const distance = TortoiseBots::world::ShareMobsDistanceYd(row, mob);
         if (distance > config.farYd)
             continue;
@@ -459,9 +682,15 @@ MobVerdict Judge(Player* bot, Unit* unit)
             if (!TortoiseBots::world::ShareMobsApplies(facts))
                 return MobVerdict::None;
         }
+        // The mob this player has tagged is his even before the work clock says so. The core's own tapped answer names the
+        // player, so no guid is guessed.
+        Player* who = distance <= config.nearYd ? ObjectAccessor::FindPlayer(found->second.guid) : nullptr;
+        MobPoint rowMob = mob;
+        if (who && CreatureIsTappedByCompat(creature, who))
+            rowMob.taggedBy = row.guid;
         bool const lootNeeded = distance > config.nearYd && !row.needsMonster(mob.entry) &&
-            LootNeeded(row, table.guids[index], lootId);
-        MobVerdict const verdict = TortoiseBots::world::JudgeMob(config, row, botGroupGuid, mob, lootNeeded);
+            LootNeeded(row, found->second.guid, lootId);
+        MobVerdict const verdict = TortoiseBots::world::JudgeMob(config, row, botGroupGuid, rowMob, lootNeeded);
         if (verdict != MobVerdict::None)
             return verdict;
     }

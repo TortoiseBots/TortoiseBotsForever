@@ -348,7 +348,7 @@ int main()
     // Idle player next to the mob, no fight, no quest: the bot may start the fight and pick the spot.
     {
         w::PlayerRow idler = Player(2000, 100.0f, 100.0f);
-        CHECK(!w::PlayerWorkingCamp(idler));
+        CHECK(!idler.workingCamp());
         CHECK(w::JudgeMob(config, idler, 0, Mob(105.0f, 100.0f, 1), false) == w::MobVerdict::None);
         std::vector<w::PlayerRow> rows{ idler };
         CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 105.0f, 100.0f, 0.0f, config.nearYd));
@@ -359,7 +359,7 @@ int main()
         w::PlayerRow passing = Player(2001, 100.0f, 100.0f);
         passing.inCombat = true;
         passing.workMs = w::ShareMobsWorkMinMs - 1;
-        CHECK(!w::PlayerWorkingCamp(passing));
+        CHECK(!passing.workingCamp());
         CHECK(w::JudgeMob(config, passing, 0, Mob(105.0f, 100.0f, 1), false) == w::MobVerdict::None);
         std::vector<w::PlayerRow> rows{ passing };
         CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, 105.0f, 100.0f, 0.0f, config.nearYd));
@@ -370,7 +370,7 @@ int main()
         w::PlayerRow grinder = Player(2002, 100.0f, 100.0f);
         grinder.inCombat = true;
         grinder.workMs = w::ShareMobsWorkMinMs;
-        CHECK(w::PlayerWorkingCamp(grinder));
+        CHECK(grinder.workingCamp());
         CHECK(w::JudgeMob(config, grinder, 0, Mob(105.0f, 100.0f, 1), false) == w::MobVerdict::NearPlayer);
         std::vector<w::PlayerRow> rows{ grinder };
         CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 105.0f, 100.0f, 0.0f, config.nearYd));
@@ -479,7 +479,7 @@ int main()
             if (window.passEnds)
                 break;
         }
-        CHECK(ticks == 8);
+        CHECK(ticks == 4);
         CHECK(visited == 2000);
     }
 

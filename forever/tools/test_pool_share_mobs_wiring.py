@@ -84,7 +84,7 @@ def check_policy_is_core_free(src):
     for symbol in (
         "struct ShareMobsConfig", "ClampShareMobsConfig", "struct BotFacts", "ShareMobsApplies", "struct PlayerRow",
         "MobVerdict", "SpotWorkedByPlayer", "struct Worker", "PastQuestSpotCap", "class GiveUpBook", "void GiveUp(",
-        "IsGivenUp(",
+        "IsGivenUp(", "PlayerCellIndex", "NextSweep", "SpotYieldFacts", "ShouldLeaveGrindSpot", "ShareMobsWorkMinMs",
     ):
         assert symbol in policy, symbol
     # The row must answer its quest lists by binary search (sorted, unique is the host's promise).
@@ -242,7 +242,10 @@ def check_tick_expires_and_caps(src):
     assert "TortoiseBots::world::PastQuestSpotCap(workers, config.questSpotCap" in cap, "the cap's own config"
     assert "GiveUp(questId, objectiveId, NowMs(), config.giveUpSeconds);" in cap, "the objective is booked for the key's time"
     assert "SetStatus(ai::TravelStatus::TRAVEL_STATUS_EXPIRED);" in cap
-    assert "WorkerRank::RealPlayer" in cap and "WorkerRank::Companion" in cap and "WorkerRank::PoolBot" in cap
+    assert "found->second.rank" in cap, "the cap uses the rank the pass recorded"
+    row = func(host, "void UpdateRow(")
+    assert "WorkerRank::RealPlayer" in row and "WorkerRank::Companion" in row and "WorkerRank::PoolBot" in row, \
+        "the cap's rank order is the spec's"
 
     drop = func(host, "void DropSpots(Player* bot, ShareMobsTravelPoints& points)")
     assert "config.farYd" in drop, "a fresh Grind pick drops the far ring, not the near one"
@@ -251,10 +254,59 @@ def check_tick_expires_and_caps(src):
     assert "TortoiseBots::world::ShareMobsApplies(Facts(bot, config))" in host, "the gate is the policy's one gate"
 
 
+def check_bounded_work(src):
+    # The once-a-second pass samples at most ShareMobsPlayersPerTick players and asks at most ShareMobsBotsPerTick bots; the
+    # cursors carry the rest. A lookup walks the spatial index, never the online player table.
+    host = src[HOST]
+    sample = func(host, "void SamplePlayers(")
+    assert "TortoiseBots::world::NextSweep(" in sample and "ShareMobsPlayersPerTick" in sample
+    assert "g_sampleCursor = window.next;" in sample, "the pass continues next tick"
+    tick = func(host, "void TickHeldTargets(")
+    assert "TortoiseBots::world::NextSweep(" in tick and "ShareMobsBotsPerTick" in tick
+    assert "g_botCursor = window.next;" in tick, "the bot slice continues next tick"
+    cap = func(host, "void CheckQuestSpotCap(")
+    assert "Cells().Collect(" in cap, "the cap reads the index around the point"
+    assert "ObjectAccessor::GetPlayers()" not in cap, "never a walk over the online players per bot"
+    judge = func(host, "MobVerdict Judge(")
+    assert "Cells().Collect(" in judge and "ObjectAccessor::GetPlayers()" not in judge
+    expiry = func(host, "void ExpireHeldTarget(")
+    assert "ShareMobsYieldProbesPerTick" in expiry, "the alternative probes are bounded too"
+    policy = src[POLICY]
+    assert "class PlayerCellIndex" in policy and "struct SweepWindow" in policy and "inline SweepWindow NextSweep(" in policy
+
+
+def check_work_evidence(src):
+    # Proximity is not work: the near ring and the spot drop ask for evidence that lasts the named minimum.
+    policy = src[POLICY]
+    assert "bool workingCamp() const { return inCombat && workMs >= ShareMobsWorkMinMs; }" in policy
+    spot = func(policy, "inline bool SpotWorked(")
+    assert "workingCamp()" in spot, "standing or riding through never moves a bot"
+    judge = func(policy, "inline MobVerdict JudgeMob(")
+    assert "player.workingCamp()" in judge, "the mob rule asks for the same evidence"
+    assert "mob.taggedBy == player.guid" in judge, "a tagged mob is its player's before the clock says so"
+    host = src[HOST]
+    row = func(host, "void UpdateRow(")
+    assert "player->IsInCombat()" in row and "WorkMs(" in row, "the host feeds the evidence"
+    assert "CreatureIsTappedByCompat(" in host, "the core says who has the mob tagged"
+
+
+def check_yield_gate(src):
+    host = src[HOST]
+    expiry = func(host, "void ExpireHeldTarget(")
+    assert "TortoiseBots::world::ShouldLeaveGrindSpot(" in expiry
+    assert "HasFreeSpot(" in expiry, "nowhere else to go means the bot stays"
+    policy = src[POLICY]
+    gate = func(policy, "inline bool ShouldLeaveGrindSpot(")
+    assert "facts.worked" in gate and "facts.alternative" in gate
+    assert "facts.lastYieldMs + ShareMobsYieldCooldownMs" in gate, "one yield per cooldown, whatever the player does"
+    assert "void ForgetBot(" in host and "LastYield().erase(guidLow);" in func(host, "void ForgetBot(")
+
+
+
 def check_cap_orders_workers(src):
     body = func(src[POLICY], "inline bool PastQuestSpotCap(")
     assert "SortWorkers(workers);" in body, "the order is the rule's own, never the input's"
-    spot = func(src[POLICY], "inline bool SpotWorkedByPlayer(")
+    spot = func(src[POLICY], "inline bool SpotWorked(")
     assert "radiusYd" in spot, "the caller names the ring: the pick asks the far one, the held target the near one"
 
 
@@ -324,6 +376,15 @@ class ShareMobsWiring(unittest.TestCase):
 
     def test_the_give_up_book_goes_with_the_bot_at_logout(self):
         check_forget_bot(sources())
+
+    def test_players_and_bots_are_swept_in_bounded_slices(self):
+        check_bounded_work(sources())
+
+    def test_only_working_players_move_bots(self):
+        check_work_evidence(sources())
+
+    def test_a_yield_costs_a_cooldown_and_needs_another_spot(self):
+        check_yield_gate(sources())
 
     def test_no_new_sql_file(self):
         check_no_new_sql_file(sources())

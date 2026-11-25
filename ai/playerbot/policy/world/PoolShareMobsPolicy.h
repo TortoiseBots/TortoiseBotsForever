@@ -16,6 +16,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -41,6 +43,22 @@ constexpr std::uint32_t ShareMobsCapMin = 1;
 constexpr std::uint32_t ShareMobsCapMax = 10;
 constexpr std::uint32_t ShareMobsGiveUpMinSeconds = 60;
 constexpr std::uint32_t ShareMobsGiveUpMaxSeconds = 3600;
+
+// The named bounds of the once-a-second pass. A player counts as working a camp only after this much continuous fighting
+// (or fighting within the grace after it, so a drink between pulls is still work): a player who runs through is not working.
+constexpr std::uint32_t ShareMobsWorkMinMs = 3000;
+constexpr std::uint32_t ShareMobsWorkGraceMs = 10000;
+// A bot that stepped aside once is not made to step aside again before this, however many players cross its camp.
+constexpr std::uint32_t ShareMobsYieldCooldownMs = 30000;
+// Edge of one spatial-index cell; the row lookup walks the cells the query ring touches only.
+constexpr std::uint32_t ShareMobsCellYd = 100;
+// What one tick visits: pool bots asked about their held target, players whose row is rebuilt, and the "is there another
+// spot" probes. The rest of each list is carried to the next tick by the rotating cursors.
+constexpr std::uint32_t ShareMobsBotsPerTick = 64;
+constexpr std::uint32_t ShareMobsPlayersPerTick = 512;
+constexpr std::uint32_t ShareMobsYieldProbesPerTick = 4;
+// Spawn points looked at when asking whether a Grind destination has a spot outside every working player's ring.
+constexpr std::uint32_t ShareMobsAltPointsPerProbe = 256;
 
 // The config the host runs with: every key clamped to its range. The far ring can never be tighter than the near one (a config
 // that asks for that reads as far = near), and the near radius is clamped first so that bound holds.
@@ -89,6 +107,8 @@ struct PlayerRow
     float y = 0.0f;
     float z = 0.0f;
     std::uint64_t groupGuid = 0; // group guid low, 0 = not in a party
+    bool inCombat = false;       // fighting something right now
+    std::uint32_t workMs = 0;    // how long he has continuously been fighting (or within the grace after a fight)
     std::vector<std::uint32_t> monsterEntries;
     std::vector<std::uint32_t> itemIds;
 
@@ -101,6 +121,10 @@ struct PlayerRow
     {
         return std::binary_search(itemIds.begin(), itemIds.end(), itemId);
     }
+
+    // A player standing near is not a player working: only continuous fighting for the named minimum counts. A player who
+    // crossed the camp in a fight is under the minimum and is not working it either.
+    bool workingCamp() const { return inCombat && workMs >= ShareMobsWorkMinMs; }
 };
 
 // What one of the player's quest objectives asks the world for: a kill (`Monster`), a dropped item (`Item`), or something
@@ -127,6 +151,7 @@ inline void AddQuestObjective(PlayerRow& row, QuestNeedKind kind, std::uint32_t 
 }
 
 // A candidate mob as the rule sees it. `entry` is the creature entry (`Creature::GetEntry`), the key of the player's MONSTER list.
+// `taggedBy` is the guid low of the player who has the mob tagged (`Unit::GetLootRecipient`), 0 when nobody does.
 struct MobPoint
 {
     std::uint32_t mapId = 0;
@@ -135,6 +160,7 @@ struct MobPoint
     float y = 0.0f;
     float z = 0.0f;
     std::uint32_t entry = 0;
+    std::uint64_t taggedBy = 0;
 };
 
 enum class MobVerdict : std::uint8_t
@@ -154,8 +180,9 @@ inline float ShareMobsDistanceYd(PlayerRow const& player, MobPoint const& mob)
 
 // One candidate mob against one real player. `lootNeeded` is the core's answer to "does this mob's loot hold a quest drop for
 // that player" (LootTemplate::HasQuestDropForPlayer), asked by the host only inside the far ring and memoised per row per
-// rebuild. A mob inside the near ring is skipped whatever its entry; between the two rings only a mob the player's open quests
-// name (or whose loot they need) is. A same-party real player never makes the bot step aside, and another map or instance is a
+// sweep. A mob inside the near ring is skipped when the player has it tagged, is working the camp (PlayerRow::workingCamp),
+// or holds the quest it serves - proximity alone is not work; between the two rings only a mob the player's open quests name
+// (or whose loot they need) is. A same-party real player never makes the bot step aside, and another map or instance is a
 // different world.
 inline MobVerdict JudgeMob(ShareMobsConfig const& config, PlayerRow const& player, std::uint64_t botGroupGuid,
     MobPoint const& mob, bool lootNeeded)
@@ -168,35 +195,65 @@ inline MobVerdict JudgeMob(ShareMobsConfig const& config, PlayerRow const& playe
         return MobVerdict::None;
 
     float const distance = ShareMobsDistanceYd(player, mob);
-    if (distance <= config.nearYd)
-        return MobVerdict::NearPlayer;
+    bool const questNeed = player.needsMonster(mob.entry) || lootNeeded;
     if (distance > config.farYd)
         return MobVerdict::None;
-    if (player.needsMonster(mob.entry) || lootNeeded)
-        return MobVerdict::QuestNearPlayer;
-    return MobVerdict::None;
+    if (distance <= config.nearYd)
+    {
+        // Standing next to the mob is not work: the player must have it tagged, be fighting here for the minimum time, or
+        // hold the quest it serves. A player who merely runs through is none of those and moves the bot nowhere.
+        if (mob.taggedBy == player.guid || player.workingCamp() || questNeed)
+            return MobVerdict::NearPlayer;
+        return MobVerdict::None;
+    }
+    return questNeed ? MobVerdict::QuestNearPlayer : MobVerdict::None;
 }
 
-// Is this Grind destination point a spot a real player is working? `radiusYd` is the caller's ring: a fresh Grind pick asks
-// the far one (a spot the player stands 60 yd from is not picked), a held target is only expired inside the near one (a bot
-// that is already working a wide camp does not walk away because the player crossed its edge). The host asks it for every
-// Grind point after TravelMgr::DropCrowdedGrindPoints, and for a held Grind target (TRAVEL or WORK) the tick expires.
+// Is this Grind point a spot this real player is working? `radiusYd` is the caller's ring: a fresh Grind pick asks the far
+// one (a spot the player works from 60 yd away is not picked), a held target is only expired inside the near one (a bot that
+// is already working a wide camp does not walk away because the player crossed its edge). Only a player who is working the
+// camp counts: standing there, riding through, or a scuffle shorter than ShareMobsWorkMinMs is not work.
+inline bool SpotWorked(ShareMobsConfig const& config, PlayerRow const& player, std::uint32_t mapId,
+    std::uint32_t instanceId, float x, float y, float z, float radiusYd)
+{
+    if (!config.enabled || !player.workingCamp())
+        return false;
+    if (player.mapId != mapId || player.instanceId != instanceId)
+        return false;
+    float const dx = x - player.x;
+    float const dy = y - player.y;
+    float const dz = z - player.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz) <= radiusYd;
+}
+
+// The same question over a row list, for the host's tests and small tables. The host asks SpotWorked for the rows the spatial
+// index returned around one point instead.
 inline bool SpotWorkedByPlayer(ShareMobsConfig const& config, std::vector<PlayerRow> const& players,
     std::uint32_t mapId, std::uint32_t instanceId, float x, float y, float z, float radiusYd)
 {
-    if (!config.enabled)
-        return false;
     for (PlayerRow const& player : players)
-    {
-        if (player.mapId != mapId || player.instanceId != instanceId)
-            continue;
-        float const dx = x - player.x;
-        float const dy = y - player.y;
-        float const dz = z - player.z;
-        if (std::sqrt(dx * dx + dy * dy + dz * dz) <= radiusYd)
+        if (SpotWorked(config, player, mapId, instanceId, x, y, z, radiusYd))
             return true;
-    }
     return false;
+}
+
+// The facts a held-Grind-target expiry needs. `alternative` is the host's answer to "is there another spot of this
+// destination outside every working player's ring"; `lastYieldMs` is this bot's previous yield (0 = never).
+struct SpotYieldFacts
+{
+    bool worked = false;
+    bool alternative = false;
+    std::uint64_t lastYieldMs = 0;
+};
+
+// Leave the spot only when a working player has it, there is somewhere else to go, and this bot has not just been moved:
+// one yield per ShareMobsYieldCooldownMs, so a player cannot bounce a bot between two camps faster than that. Without an
+// alternative the bot stays where it is instead of idling.
+inline bool ShouldLeaveGrindSpot(ShareMobsConfig const& config, SpotYieldFacts const& facts, std::uint64_t nowMs)
+{
+    if (!config.enabled || !facts.worked || !facts.alternative)
+        return false;
+    return facts.lastYieldMs == 0 || nowMs >= facts.lastYieldMs + ShareMobsYieldCooldownMs;
 }
 
 // Who is working a quest objective site. The rank is the spec's precedence: a real player with that objective still open, a
@@ -275,6 +332,132 @@ public:
 
 private:
     std::vector<GiveUpEntry> _entries;
+};
+
+// One tick's slice of a list: `count` items starting at `begin`, the cursor to start from next tick, and whether this slice
+// reached the end (the next slice starts the next pass). The host walks bots and player samples with it so one tick never
+// touches the whole list; the rest is carried to the next tick. A list that fits in one tick still finishes in one tick.
+struct SweepWindow
+{
+    std::size_t begin = 0;
+    std::size_t count = 0;
+    std::size_t next = 0;
+    bool passEnds = true;
+};
+
+inline SweepWindow NextSweep(std::size_t cursor, std::size_t size, std::uint32_t perTick)
+{
+    SweepWindow window;
+    if (!size || !perTick)
+        return window;
+    window.begin = cursor % size;
+    window.count = std::min<std::size_t>(perTick, size - window.begin);
+    window.next = (window.begin + window.count) % size;
+    window.passEnds = window.begin + window.count >= size;
+    return window;
+}
+
+// A row of the spatial index: the caller's id (the host's guid low) and the position it was added at, so a query filters the
+// exact distance of what it finds in the ring of cells.
+struct CellEntry
+{
+    std::uint32_t row = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+
+// Real players (and, for the quest-spot cap, the bots ranked against them) bucketed by map, instance and ShareMobsCellYd
+// square. A query walks only the cells its ring touches and returns their ids plus how many entries it looked at, so the per
+// bot cost is bounded by the players near the point, never by how many are online. The host fills and updates it one sampled
+// player at a time on the world thread; no lock is taken.
+class PlayerCellIndex
+{
+public:
+    void Clear()
+    {
+        _cells.clear();
+        _size = 0;
+    }
+
+    void Add(std::uint32_t mapId, std::uint32_t instanceId, float x, float y, float z, std::uint32_t row)
+    {
+        _cells[MapKey(mapId, instanceId)][CellKey(x, y)].push_back(CellEntry{ row, x, y, z });
+        ++_size;
+    }
+
+    void Remove(std::uint32_t mapId, std::uint32_t instanceId, float x, float y, std::uint32_t row)
+    {
+        auto mapIt = _cells.find(MapKey(mapId, instanceId));
+        if (mapIt == _cells.end())
+            return;
+        auto cellIt = mapIt->second.find(CellKey(x, y));
+        if (cellIt == mapIt->second.end())
+            return;
+        std::vector<CellEntry>& entries = cellIt->second;
+        for (auto it = entries.begin(); it != entries.end(); ++it)
+        {
+            if (it->row == row)
+            {
+                entries.erase(it);
+                --_size;
+                return;
+            }
+        }
+    }
+
+    // The ids within `radiusYd` of the point on the same map and instance; returns how many bucket entries were examined.
+    std::size_t Collect(std::uint32_t mapId, std::uint32_t instanceId, float x, float y, float z, float radiusYd,
+        std::vector<std::uint32_t>& out) const
+    {
+        out.clear();
+        std::size_t examined = 0;
+        auto mapIt = _cells.find(MapKey(mapId, instanceId));
+        if (mapIt == _cells.end() || radiusYd < 0.0f)
+            return examined;
+        std::int32_t const ring = static_cast<std::int32_t>(std::ceil(radiusYd / float(ShareMobsCellYd)));
+        std::int32_t const cellX = CellCoord(x);
+        std::int32_t const cellY = CellCoord(y);
+        float const radiusSq = radiusYd * radiusYd;
+        for (std::int32_t dx = -ring; dx <= ring; ++dx)
+            for (std::int32_t dy = -ring; dy <= ring; ++dy)
+            {
+                auto cellIt = mapIt->second.find({ cellX + dx, cellY + dy });
+                if (cellIt == mapIt->second.end())
+                    continue;
+                for (CellEntry const& entry : cellIt->second)
+                {
+                    ++examined;
+                    float const ex = entry.x - x;
+                    float const ey = entry.y - y;
+                    float const ez = entry.z - z;
+                    if (ex * ex + ey * ey + ez * ez <= radiusSq)
+                        out.push_back(entry.row);
+                }
+            }
+        return examined;
+    }
+
+    std::size_t Size() const { return _size; }
+
+private:
+    static std::uint64_t MapKey(std::uint32_t mapId, std::uint32_t instanceId)
+    {
+        return (std::uint64_t(instanceId) << 32) | mapId;
+    }
+
+    static std::int32_t CellCoord(float value)
+    {
+        return static_cast<std::int32_t>(std::floor(value / float(ShareMobsCellYd)));
+    }
+
+    static std::pair<std::int32_t, std::int32_t> CellKey(float x, float y)
+    {
+        return { CellCoord(x), CellCoord(y) };
+    }
+
+    std::map<std::uint64_t, std::map<std::pair<std::int32_t, std::int32_t>, std::vector<CellEntry>>> _cells;
+    std::size_t _size = 0;
 };
 
 } // namespace world

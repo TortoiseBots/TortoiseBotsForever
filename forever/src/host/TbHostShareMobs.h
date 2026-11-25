@@ -35,14 +35,19 @@ namespace sharemobs
 using ShareMobsTravelPoint = std::tuple<ai::TravelDestination*, ai::WorldPosition*, float>;
 using ShareMobsTravelPoints = std::map<std::uint32_t, std::vector<ShareMobsTravelPoint>>;
 
-// One pass of BotMgr::Update: rebuilds the real-player table when 1000 ms have gone by since the last rebuild (and clears it
-// at once while the switch is off, so the default costs one branch a tick), then expires the Grind targets and gives up the
-// quest objectives of the pool bots that must step aside. The first rebuild happens one second after the switch is on, which
-// is why the live test turns it on two minutes before the player arrives.
+// One pass of BotMgr::Update, every 1000 ms: it rebuilds the sampled row of at most ShareMobsPlayersPerTick online players
+// (the pass continues on the next tick and drops the players it never saw at its end), then expires the Grind targets and
+// gives up the quest objectives of at most ShareMobsBotsPerTick pool bots (also carried over). Every lookup goes through a
+// spatial index of ShareMobsCellYd squares, so a mob or a quest site sees the players around it, never the online population.
+// A player only counts as working a camp after ShareMobsWorkMinMs of fighting, and a bot that stepped aside waits
+// ShareMobsYieldCooldownMs and only leaves when another spawn point is free. While the switch is off the tables are cleared at
+// once and the default costs one branch a tick. The first pass takes a few ticks to fill; the live test turns the switch on two
+// minutes before the player arrives.
 void Tick(std::uint32_t diff);
 
 // #24's mob rule for one candidate unit: None when the rule does not apply to this bot or this mob may be started,
 // NearPlayer / QuestNearPlayer when it must not be (any reason but self-defence, which the attackers loop answers earlier).
+// Proximity is not enough: inside the near ring the player must have the mob tagged, be working the camp, or hold the quest.
 TortoiseBots::world::MobVerdict Judge(Player* bot, Unit* unit);
 
 // A fresh Grind pick: the ranges a real player works are dropped, for a pool bot the rule applies to only (`points` is one

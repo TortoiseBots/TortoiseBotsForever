@@ -281,8 +281,8 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.Professions` | `0` | Free bots gather herb and ore within 150 yards in their zone. |
 | `TortoiseBots.World.Fishing` | `1` | Free bots fish near where they stand, one session an hour, at most five casts in five minutes. |
 | `TortoiseBots.World.GroupQuests` | `1` | Free bots with the same group quest form a party nearby and disband when done. |
-| `TortoiseBots.World.PoolShareMobs` | `0` | Pool bots keep out of the camps and quest mobs of real players: no new fight next to a player, no quest mob he needs, no grind spot he works, and a cap on bots at one quest spot. Off by default (see below). |
-| `TortoiseBots.World.PoolShareMobs.NearYd` | `30` | The ring a real player stands in: inside it a pool bot opens no new fight and leaves a grind spot it holds (5-100 yards). |
+| `TortoiseBots.World.PoolShareMobs` | `0` | Pool bots keep out of the camps and quest mobs of real players who are actually working them: no new fight next to a working player, no quest mob he needs, no grind spot he works, and a cap on bots at one quest spot. Off by default (see below). |
+| `TortoiseBots.World.PoolShareMobs.NearYd` | `30` | The ring a working real player stands in: inside it a pool bot opens no new fight and leaves a grind spot it holds (5-100 yards). |
 | `TortoiseBots.World.PoolShareMobs.FarYd` | `60` | The wider ring: inside it a pool bot leaves the mobs that player's open quests still need, and picks no grind spot he works (never tighter than `NearYd`, at most 150). |
 | `TortoiseBots.World.PoolShareMobs.QuestSpotCap` | `3` | How many workers one quest objective site feeds before a pool bot past the cap gives that objective up (1-10). |
 | `TortoiseBots.World.PoolShareMobs.GiveUpSeconds` | `600` | How long a pool bot that lost a quest spot to the cap leaves that objective alone (60-3600 seconds). |
@@ -306,10 +306,13 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 
 While it is on, a pool bot — a scheduled pool character with no owner, no master and no open guild order, never an owned alt, a hire or a bot grouped with a player — looks at the real players around it once a second:
 
-- it opens no new fight on a mob within `NearYd` (30 yards) of a player it is not grouped with, whatever that mob's faction;
-- between `NearYd` and `FarYd` (60 yards) it also leaves a mob that player's open quests still need — a creature an incomplete kill objective names, or one whose loot holds a quest item he still needs;
-- it picks no grind spot within `FarYd` of such a player, and leaves a spot it already holds once the player comes within `NearYd`;
+- a player counts as working a camp only when he is really there for it: he has the mob tagged, he has been fighting there for at least three seconds (or was fighting there within the last ten, so drinking between pulls still counts), or his open quests need the mob. Standing nearby, riding through, or a fight shorter than that is not work and moves no bot;
+- it opens no new fight on a mob within `NearYd` (30 yards) of a working player it is not grouped with, whatever that mob's faction;
+- between `NearYd` and `FarYd` (60 yards) it also leaves a mob that player's open quests still need — a creature an incomplete kill objective names, or one whose loot holds a quest item he still needs — even while he is not fighting yet;
+- it picks no grind spot within `FarYd` of such a working player, and leaves a spot it already holds once the player comes within `NearYd`; a bot that leaves a spot waits 30 seconds before it can be moved again, and it only leaves when another spawn point of that grind destination is free — otherwise it stays rather than idling;
 - at a quest objective site the first `QuestSpotCap` (3) workers keep going — real players first, then companions (a bot with a real master, or an owner's alt), then pool bots, each by character id — and a pool bot that comes past the cap gives that objective up for `GiveUpSeconds` (600) and travels elsewhere.
+
+The work is bounded per server tick: at most 512 online players have their row refreshed and at most 64 pool bots are asked about a held target each second, with the rest carried over, and every lookup reads a small map grid around the camp instead of the whole player list. On a server with a normal population the whole list is covered every second, as before.
 
 This is never self-defence: a mob already fighting the bot or its group is answered as before. Dungeons, raids, battlegrounds and arenas are never affected, and neither are quest givers, turn-ins, gathering nodes or a bot walking through a camp (it still fights what attacks it).
 
