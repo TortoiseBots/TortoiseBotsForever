@@ -140,6 +140,9 @@ if(TORTOISEBOTS_SLICE1)
 
   target_sources(tortoisebots PRIVATE ${TB_SLICE_LEGACY} ${TB_SLICE_NEW})
 
+  # The hire fee is the one TortoiseBots formula (runtime/HireCost.h): core-free, so it needs no preinclude.
+  target_sources(tortoisebots PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/HireCost.cpp)
+
   # The run trace and the why trace: the shared Turtle runtime sources (docs/server/run-trace.md, docs/server/
   # why-trace.md); the host glue is forever/src/host/cmd/TbCmdTrace.cpp. They read the engine and the core, so they get
   # the legacy files' preinclude.
