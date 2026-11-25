@@ -33,12 +33,6 @@ inline bool ResistGearRestoreCompat(Player* bot, char const* why)
     return TortoiseBots::resistgear::Restore(bot, why);
 }
 
-// The school a boss entry asks for (2 fire, 3 nature, 4 frost, 5 shadow, ...); 0 when the boss is not on the list.
-inline int ResistGearSchoolForCompat(uint32 entry)
-{
-    return TortoiseBots::resistgear::SchoolFor(entry);
-}
-
 // Whether the feature is on (the brain's rows are given to a bot only while it is, and every trigger asks it again).
 inline bool ResistGearEnabledCompat()
 {

@@ -84,7 +84,7 @@ struct Hold
 {
     int school = 0;
     uint32 bossEntry = 0;     // the listed boss the set was armed for (the store's `boss_entry`, the release's subject)
-    uint32 bossSpawnId = 0;   // that boss's spawn on the map it went on for (memory only: the respawn record's key)
+    uint64 bossSpawnId = 0;   // that boss's spawn on the map it went on for (memory only: the respawn record's key)
     std::vector<HeldPiece> pieces;
     uint32 attempts = 0;      // restore passes that left pieces behind (the first are fast, then one a minute)
     uint64 nextRetryMs = 0;   // the world clock when the tick may try again
@@ -806,7 +806,7 @@ bool Apply(Player* bot, int school, uint32 bossEntry)
 
     // The boss the set goes on for: the arming row names its entry, and the loaded spawn of that entry is what the
     // release can later ask for a respawn time once the grid is gone.
-    uint32 bossSpawnId = 0;
+    uint64 bossSpawnId = 0;
     if (Map* map = bot->GetMap())
     {
         ListedBossCache& cache = *CacheFor(map);

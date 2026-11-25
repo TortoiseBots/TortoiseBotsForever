@@ -31,11 +31,6 @@ inline bool ResistGearReleasingCompat(Player*)
     return false;
 }
 
-inline int ResistGearSchoolForCompat(uint32)
-{
-    return 0;
-}
-
 inline bool ResistGearEnabledCompat()
 {
     return false;

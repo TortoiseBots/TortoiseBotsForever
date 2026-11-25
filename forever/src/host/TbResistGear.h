@@ -27,14 +27,15 @@ namespace resistgear
 void LoadConfig();
 bool Enabled();
 uint32 Range();            // yd: how near a listed boss the swap is armed (SPEC-20 round 2 uses it)
-uint32 ReleaseSeconds();   // s: how long after the last listed boss left the range the set comes off (round 2)
+uint32 ReleaseSeconds();   // s: how long after its reason was first seen gone the set comes off
 
 // The characters store (tortoise_bots_resist_hold, read and written through the schema guard): what a bot is holding
-// survives a crash or a restart. Each row carries the hold's state (HELD, or RELEASING when a restore was in flight)
-// and the boss entry the set went on for, so a restart knows both what is meant to be on and which boss it belongs to. LoadAtStartup asks once whether the table exists; with the
-// feature off that is all it does (no CREATE, no read, no warning) unless the table is there, in which case its rows are
-// read once into a snapshot. A login takes its hold from that snapshot (never a query) and restores it. Both are
-// harmless when the store is absent: the hold is then memory-only and one warning says so.
+// survives a crash or a restart. Each row carries the hold's state (HELD, or RELEASING when a restore was in flight) and
+// the boss entry the set went on for, so a restart knows both what is meant to be on and which boss it belongs to.
+// LoadAtStartup asks once whether the table exists; with the feature off that is all it does (no CREATE, no read, no
+// warning) unless the table is there, in which case its rows are read once into a snapshot. A login takes its hold from
+// that snapshot (never a query) and restores it. Both are harmless when the store is absent: the hold is then memory-only
+// and one warning says so.
 void LoadAtStartup();
 void RecoverLogin(Player* bot);
 

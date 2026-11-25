@@ -5,7 +5,9 @@
 // wipe that keeps it), a full bag that outlasts the fast retries, switching the feature off while the bot cannot put its
 // pieces back, an own piece parked in the bank, a store with the feature off, and a logout that hands its hold to the
 // next login. Round 2 (#314): the tick puts the set back when the bot left the group, sits in a bot-only group or left
-// the raid map, and a hold table of the old shape says so once.
+// the raid map, and a hold table of the old shape says so once. Round 3: the two-school run (fire on, fire off and shadow
+// on at the shadow boss, no flapping between them), the armed boss whose grid the core dropped (unknown is alive; a
+// recorded respawn releases), the nearest-listed-boss walk, the held school's boss facts, and a cast deferring the swap.
 //
 //   g++ -std=c++17 -O1 -Wall -Wextra -DTB_RESIST_GEAR_TEST -I forever/tools/resist_gear_host_fakes -I forever/src -I .
 //       forever/tools/resist_gear_host_check.cpp forever/src/host/TbResistGear.cpp -o /tmp/resist_gear_host_check
@@ -59,9 +61,33 @@ std::vector<std::unique_ptr<ItemTemplate>> g_templates;
 uint32 const kFireNeckEntry = 5001;   // a fire-resist neck (40 fire resistance)
 uint32 const kShadowNeckEntry = 5002; // a shadow-resist neck (40 shadow resistance)
 uint32 const kJunkEntry = 5099;       // an item with no resistance: it only takes a bag row
-uint32 const kFireBossEntry = 10184u;   // Onyxia, the table's fire row most cases arm for
-uint32 const kShadowBossEntry = 12259u; // Gehennas, the table's shadow row
-uint32 const kOtherFireBossEntry = 11982u;   // Magmadar, a second fire boss for the two-school run
+// The data table's own rows: the cases name bosses, never numbers, so a table change cannot leave them testing a boss
+// that no longer exists.
+uint32 BossEntry(char const* name)
+{
+    for (size_t i = 0; i < tbdata::resist::kResistRowCount; ++i)
+        if (std::string(tbdata::resist::kBossResist[i].name) == name)
+            return tbdata::resist::kBossResist[i].entry;
+    return 0;
+}
+
+int BossSchool(uint32 entry)
+{
+    for (size_t i = 0; i < tbdata::resist::kResistRowCount; ++i)
+        if (tbdata::resist::kBossResist[i].entry == entry)
+            return int(tbdata::resist::kBossResist[i].school);
+    return 0;
+}
+
+uint32 const kFireBossEntry = BossEntry("Onyxia");
+uint32 const kShadowBossEntry = BossEntry("Gehennas");
+uint32 const kOtherFireBossEntry = BossEntry("Magmadar");
+
+// The fire set, armed for the table's fire boss: the shape most cases use.
+bool ArmFire(Player* bot)
+{
+    return R::Apply(bot, BossSchool(kFireBossEntry), kFireBossEntry);
+}
 
 void Reset()
 {
@@ -263,7 +289,7 @@ void BaselineSwapAndRestore()
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
 
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(R::Holding(bot));
     CHECK(!R::Releasing(bot));          // a fresh set is HELD: nothing asked for a restore
     CHECK(R::HeldCount(bot) == 1);
@@ -289,7 +315,7 @@ void MissingStoreRefusesTheSwap()
     Item* resist = ResistNeck(bot, 23);
 
     CharacterDatabase.availableColumns = 0;
-    CHECK(!R::Apply(bot, 2, kFireBossEntry));
+    CHECK(!ArmFire(bot));
     CHECK(!R::Holding(bot));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == nullptr);
     CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
@@ -299,7 +325,7 @@ void MissingStoreRefusesTheSwap()
     // The migration was applied and the config reloaded: the one more probe sees it.
     CharacterDatabase.availableColumns = 7;
     Enable(1);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == resist);
     CHECK(CharacterDatabase.rows.size() == 1);
     CHECK(R::Restore(bot, "release"));
@@ -315,7 +341,7 @@ void RefusedWriteBlocksTheSwap()
     Item* resist = ResistNeck(bot, 23);
 
     CharacterDatabase.failWrites = true;
-    CHECK(!R::Apply(bot, 2, kFireBossEntry));
+    CHECK(!ArmFire(bot));
     CHECK(!R::Holding(bot));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == nullptr);
     CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
@@ -325,7 +351,7 @@ void RefusedWriteBlocksTheSwap()
     CHECK(CharacterDatabase.selects >= 1);   // ...and read back, which is how the drop was noticed
 
     CharacterDatabase.failWrites = false;
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(R::HeldCount(bot) == 1);
 }
 
@@ -340,7 +366,7 @@ void BagSpaceFreesAfterTheRetriesRanOut()
     for (uint8 slot = 24; slot < 39; ++slot)
         Junk(bot, slot);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == resist);
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 23) == nullptr);   // the swap freed its bag row
 
@@ -378,7 +404,7 @@ void DisableKeepsAnUnrestorableHold()
     Player* bot = MakeBot(501, "Fighting");
     JoinGroup(bot);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
 
     bot->SetInCombat(true);
     Enable(0);
@@ -397,7 +423,7 @@ void DisableKeepsAnUnrestorableHold()
     Player* dead = MakeBot(502, "Dead");
     JoinGroup(dead);
     Item* deadResist = ResistNeck(dead, 23);
-    CHECK(R::Apply(dead, 2, kFireBossEntry));
+    CHECK(ArmFire(dead));
 
     dead->SetAlive(false);
     Enable(0);
@@ -425,7 +451,7 @@ void TheTickLeavesAFreshSetAlone()
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
 
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(R::Holding(bot));
     CHECK(CharacterDatabase.rows.size() == 1);
     CHECK(!CharacterDatabase.rows[0].releasing);   // the durable record says HELD
@@ -468,7 +494,7 @@ void ABankPieceKeepsTheHold()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
 
     // The bot's own neck goes to the bank: a position outside the bags (the backpack and the four worn bags).
     bot->Remove(own);
@@ -555,7 +581,7 @@ void ALogoutHandsTheHoldToTheNextLogin()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
 
     // The logout pass cannot put the piece back (its own neck is in the bank), so the hold is handed to the next login.
     bot->Remove(own);
@@ -592,7 +618,7 @@ void LeavingTheGroupPutsTheSetBack()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(CharacterDatabase.rows.size() == 1);
 
     bot->SetGroup(nullptr);
@@ -619,13 +645,13 @@ void ABotOnlyGroupPutsTheSetBack()
     Item* resist = ResistNeck(bot, 23);
 
     // Nothing to arm for: Apply already refuses a group without a real player.
-    CHECK(!R::Apply(bot, 2, kFireBossEntry));
+    CHECK(!ArmFire(bot));
     CHECK(!R::Holding(bot));
 
     // And a set that was on when the real player left goes back on the next tick.
     bot->SetGroup(&g_group);
     JoinGroup(bot);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(R::Holding(bot));
     bot->SetGroup(&botsOnly);
     Tick(10);
@@ -646,7 +672,7 @@ void LeavingTheRaidMapPutsTheSetBack()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(CharacterDatabase.rows.size() == 1);
 
     bot->SetMap(&openWorld);
@@ -680,7 +706,7 @@ void TheBossFactsFollowTheHeldSchool()
     NewCreature(kShadowBossEntry, 55.0f, 0.0f);
     Tick(1);
 
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     held = R::HeldBossFactsFor(bot, 60, 80);
     CHECK(held.alive);
     CHECK(held.withinReleaseRange);
@@ -718,7 +744,7 @@ void TheNearestListedBossWins()
     NewCreature(kShadowBossEntry, 20.0f, 0.0f);    // shadow at 20 yd
     Tick(1);
     R::BossInRange const near = R::NearestListedBossWithin(bot, 60);
-    CHECK(near.school == 5);
+    CHECK(near.school == BossSchool(kShadowBossEntry));
     CHECK(near.entry == kShadowBossEntry);
 
     bot->SetPosition(200.0f, 0.0f, 0.0f);
@@ -740,12 +766,12 @@ void ACastDefersTheSwap()
     NewCreature(kFireBossEntry, 40.0f, 0.0f);
 
     bot->SetCasting(true);
-    CHECK(!R::Apply(bot, 2, kFireBossEntry));
+    CHECK(!ArmFire(bot));
     CHECK(!R::Holding(bot));
     CHECK(bot->GetItemByGuid(resist->GetGUID()) != nullptr);
 
     bot->SetCasting(false);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(R::Holding(bot));
 }
 
@@ -773,7 +799,7 @@ void TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss()
     bot->SetPosition(20.0f, 0.0f, 0.0f);
     Tick(1);
     CHECK(BrainStep(bot, state, arms, releases) == 1);
-    CHECK(R::HeldSchool(bot) == 2);                // fire
+    CHECK(R::HeldSchool(bot) == BossSchool(kFireBossEntry));
     CHECK(arms == 1);
 
     // The pull goes wrong: the bot dies with the set on and the boss dies too. The ghost waits at the entrance.
@@ -799,7 +825,7 @@ void TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss()
     CHECK(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, 1) == own);    // the bot's own neck is back
     Tick(1);
     CHECK(BrainStep(bot, state, arms, releases) == 1);
-    CHECK(R::HeldSchool(bot) == 5);                // shadow
+    CHECK(R::HeldSchool(bot) == BossSchool(kShadowBossEntry));
     CHECK(arms == 2);
     CHECK(releases == 1);
 
@@ -818,7 +844,7 @@ void TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss()
     }
     CHECK(arms == 2);
     CHECK(releases == 1);
-    CHECK(R::HeldSchool(bot) == 5);
+    CHECK(R::HeldSchool(bot) == BossSchool(kShadowBossEntry));
 
     // Both fire bosses die and Gehennas too: with every listed boss of the map gone the set comes off after the delay.
     magmadar->SetAlive(false);
@@ -848,7 +874,7 @@ void AnUnloadedBossKeepsTheSet()
     int arms = 0;
     int releases = 0;
     Tick(1);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));       // the boss is loaded, so the hold learns its spawn
+    CHECK(ArmFire(bot));       // the boss is loaded, so the hold learns its spawn
     CHECK(R::Holding(bot));
 
     // Five minutes of no player near Onyxia: the core drops the grid.
@@ -883,7 +909,7 @@ void ADeathWithTheSetOnIsRemembered()
     Item* own = NewItem(5000, NeckTemplate());
     bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
     Item* resist = ResistNeck(bot, 23);
-    CHECK(R::Apply(bot, 2, kFireBossEntry));
+    CHECK(ArmFire(bot));
     CHECK(!R::Wiped(bot));
 
     bot->SetAlive(false);

@@ -3,7 +3,6 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TbCompatResist.h"
 #include "playerbot/policy/raid/ResistArmPolicy.h"
-#include "playerbot/strategy/generic/ResistGearStrategy.h"
 
 using namespace ai;
 

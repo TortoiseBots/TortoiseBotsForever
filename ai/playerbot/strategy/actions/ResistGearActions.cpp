@@ -1,7 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "ResistGearActions.h"
 #include "playerbot/TbCompatResist.h"
-#include "playerbot/strategy/generic/ResistGearStrategy.h"
 
 using namespace ai;
 

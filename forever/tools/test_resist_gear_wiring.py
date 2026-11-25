@@ -525,7 +525,7 @@ class ResistGearWiring(unittest.TestCase):
     def test_compat_trio(self):
         forever = read(RESIST_COMPAT)
         for helper in ("ResistGearHoldingCompat", "ResistGearApplyCompat", "ResistGearRestoreCompat",
-                       "ResistGearReleasingCompat", "ResistGearSchoolForCompat", "ResistGearEnabledCompat",
+                       "ResistGearReleasingCompat", "ResistGearEnabledCompat",
                        "ResistGearEligibleCompat", "ResistGearRangeCompat", "ResistGearReleaseSecondsCompat",
                        "ResistGearListedBossWithinCompat", "ResistGearHeldBossFactsCompat", "ResistGearNowSecondsCompat",
                        "ResistGearWipedCompat", "ResistGearClearWipedCompat"):
@@ -534,7 +534,7 @@ class ResistGearWiring(unittest.TestCase):
         self.assertIn('#include "cmangos-compat-resist.h"', read(RESIST_DISPATCH))
         turtle = read(TURTLE_TWIN)
         self.assertEqual(turtle.count("return false;"), 7)   # every boolean helper is a no-op on the Turtle core
-        self.assertEqual(turtle.count("return 0;"), 4)       # school, range, release delay and the world clock
+        self.assertEqual(turtle.count("return 0;"), 3)       # range, release delay and the world clock
 
     def test_data_table_is_current_and_seeded(self):
         proc = subprocess.run([sys.executable, str(ROOT / "forever/tools/gen_data_tables.py"), "--check"],
