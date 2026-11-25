@@ -1,7 +1,10 @@
 # forever/sql: database rows the module ships
 
 `world/` holds world-database rows; `characters/` holds the module's characters-database tables (the same delivery rules, applied to the characters
-database: copy the folder and add its own `updates_include` row, or run the file by hand).
+database: copy the folder and add its own `updates_include` row, or run the file by hand). `hotfixes/` holds rows for the separate hotfixes database
+(Forever keeps `broadcast_text` there, not in `world`): copy it to `<SourceDirectory>/sql/tortoisebots/hotfixes/` and add
+`('$/sql/tortoisebots/hotfixes', 'RELEASED')` to the **hotfixes** database's `updates_include` (the existing rows are `$/sql/custom/hotfixes` and
+`$/sql/updates/hotfixes`), or run the file by hand against `hotfixes`.
 
 The core's auto-updater (`DBUpdater<WorldDatabase>::Update`, DBUpdater.cpp:304) reads the directories listed in the world database's `updates_include` table (UpdateFetcher.cpp:98-118: `$` = the configured `SourceDirectory`,
 a directory that does not exist is skipped with a warning, :107-114), takes every `.sql` file in them, recursively (:61-73, the `.sql` test at :73), and applies the files in FILE NAME order (names must be unique across all included directories, :80-88; a file is recorded in `updates` by its name and hash and applied again when its hash changes, :326-332; the fork runs each file over its own connection and checks a marker, DBUpdater.cpp:421-). The module's files are therefore delivered by ONE data row, no core change:
@@ -32,6 +35,8 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_11_20_20_tortoisebots_weightscales.sql` | the spec weight scales for item scoring (`ai_playerbot_weightscales`, `ai_playerbot_weightscale_data`), the final state of the ten Turtle weightscale migrations; read once at start | 29 scales, 223 weights |
 | `world/2026_11_23_00_tortoisebots_travelnodes.sql` | the three travel-node tables `ai_playerbot_travelnode`, `_link`, `_path` (TB's schema), empty: the module builds and saves the graph on the first start from this server's own data (`AiPlayerbot.GenerateTravelNodes`, default on); the module also creates these tables itself when generation is on | 0 (tables only) |
 | `world/2026_11_24_00_tortoisebots_zonelevels.sql` | the zone-level cache `ai_playerbot_zone_level` (TB's schema) with the vanilla areas whose id names the same area in this server's own AreaTable; ids the source data gives another name, that this AreaTable does not know, or that belong to non-vanilla content are left out; read once at start by `TravelMgr::LoadAreaLevels` (`AiPlayerbot` boot, after `Loading area levels.`) | 1 table, 1,054 rows |
+| `world/2026_11_25_01_tortoisebots_hire_recruiters.sql` | the `<Mercenary Hire>` recruiter NPCs (TBF #298, package P3): 55 `creature_template` rows (44 inns TortoiseBots already covered, at TB's display and entry, plus the 11 Forever-only inns), one `creature_template_model` and `creature_classic_level` (level 30) row each, 55 `creature` spawns 2.5 yd to the innkeeper's left with `zoneId`/`areaId` filled, and the `npc_text` greetings (entry = recruiter id, entry+100 for `AiPlayerbot.HireAllowPvP`); `ScriptName` selects the CreatureAI `host/hire/TbHireRecruiter.cpp` registers; ids 1000000-1000054, spawn guids 4000000+, pinned by `forever/tools/test_hire_recruiter_sql.py` | 55 templates, 55 models, 55 levels, 55 spawns, 110 npc_text |
+| `hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql` | the recruiters' greeting texts (`broadcast_text`, the hotfixes database): one row per `npc_text` above, male and female text identical, custom rows (`VerifiedBuild = 0`) | 110 broadcast_text |
 
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`~/forever-run`, containers `forever-db`)
@@ -42,4 +47,4 @@ docker exec -i forever-db mysql -utrinity -p"$(cat ~/forever-run/.db_pass)" worl
 
 (Run on the build VM, from the module folder. The user `trinity` and the password in `~/forever-run/.db_pass` are the ones `~/forever-run/setup.sh` writes into `WorldDatabaseInfo` (`forever-db;3306;trinity;<password>;world`): use the file, never type or print the password. The command above names the Ragefire Chasm plan; any file of the table goes the same way.)
 Then restart the worldserver where the table is read at start (the trainer table, the plan loader) and check the rows (`.tb plan ragefire_chasm check <bot>`, `.tb train <bot>`).
-Every file names the database in its statements (`world`.`...`), so it can also be piped into any client already connected to the server's MySQL.
+No file here names its database (no `` `world`. `` prefix): the updater connects to the database of the folder it reads, and a file can be piped into a client already connected to the server's MySQL.
