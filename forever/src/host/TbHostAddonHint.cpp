@@ -70,7 +70,7 @@ State& Store()
     return s;
 }
 
-bool g_enabled = true;
+bool g_enabled = false;
 uint32_t g_delayMs = static_cast<uint32_t>(kDefaultDelaySeconds) * 1000;
 std::string g_url = kDefaultUrl;
 

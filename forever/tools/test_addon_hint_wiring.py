@@ -263,6 +263,7 @@ def check_conf_defaults():
     if not block or not re.search(r"Default:\s+0\b", block.group(1)):
         raise AssertionError(f"{CONF.name} does not state the off default for TortoiseBots.Player.AddonHint (Default: 0)")
     for pin in ('kKeyEnabled = "TortoiseBots.Player.AddonHint"',
+                "bool g_enabled = false",
                 'kKeyDelay = "TortoiseBots.Player.AddonHintDelay"',
                 'kKeyUrl = "TortoiseBots.Player.AddonHintUrl"',
                 "GetBoolDefault(kKeyEnabled, false)",
