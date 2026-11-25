@@ -69,6 +69,25 @@ inline bool MayCommand(bool bindingStands, bool releasePending, bool boundToComm
     return bindingStands && !releasePending && boundToCommander && inLeadGroup;
 }
 
+// A battleground bind's authorisation (BG2 live row 5): the same question for a bot that stands in a match, read from its own live facts. The
+// 1 Hz check (CheckBg) ends a stale row, but it runs between two ticks at most: an authorisation that only read the stored member would keep
+// commanding after the commander left the match (or was moved out of it) until the next tick. The check itself therefore requires both in the
+// world, both in the instance the bind was made in, and both still on one team - the very facts the bind was allowed on (TbMasterBindPure.h
+// IsBgBind). A leave, a transfer or a logout denies at once; the maintenance pass does the release.
+struct BgCommandFacts
+{
+    bool botOnline = false;             // the bot is in the world
+    bool commanderOnline = false;       // the commander is in the world
+    bool botInInstance = false;         // the bot's live GetBattlegroundId() is the bind's instance
+    bool commanderInInstance = false;   // the commander's live GetBattlegroundId() is the bind's instance
+    bool sameTeam = false;              // their live GetBGTeam() are equal
+};
+
+inline bool MayCommandBg(bool boundToCommander, BgCommandFacts const& facts)
+{
+    return boundToCommander && facts.botOnline && facts.commanderOnline && facts.botInInstance && facts.commanderInInstance && facts.sameTeam;
+}
+
 // ---- the row text (one line per field group, no escaping: guids and numbers only) ----
 
 inline std::string EncodeMembers(std::vector<uint64_t> const& members)

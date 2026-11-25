@@ -1065,11 +1065,19 @@ bool IsCommandedBy(Player* commander, Player* bot)
     if (!commander || !bot)
         return false;
     State const& s = Get();
-    // A bg member is commanded while h3 binds it to this commander and it is still inside the match it was bound in (no record, no lead party).
+    // A bg member is commanded while h3 binds it to this commander and BOTH still stand in the instance the bind was made in, on its team (no
+    // record, no lead party). The clean-up runs once a second; a commander who left between two ticks is refused here, at once (#315).
     if (L::BgMember const* member = L::FindBg(s.bg, bot->GetGUID().GetCounter()))
         if (member->commander == commander->GetGUID().GetCounter())
-            return L::MayCommand(true, false, h3::CommanderGuid(bot->GetGUID()) == commander->GetGUID(),
-                member->instance && bot->GetBattlegroundId() == member->instance);
+        {
+            L::BgCommandFacts facts;
+            facts.botOnline = bot->IsInWorld();
+            facts.commanderOnline = commander->IsInWorld();
+            facts.botInInstance = member->instance && bot->GetBattlegroundId() == member->instance;
+            facts.commanderInInstance = member->instance && commander->GetBattlegroundId() == member->instance;
+            facts.sameTeam = bot->GetBGTeam() == commander->GetBGTeam();
+            return L::MayCommandBg(h3::CommanderGuid(bot->GetGUID()) == commander->GetGUID(), facts);
+        }
     auto const it = s.metas.find(commander->GetGUID());
     bool const stands = it != s.metas.end() && it->second.restored;
     // The record is only half the answer: h3's table must bind this very bot to this very commander too (review fix: a party member commanded by

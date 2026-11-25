@@ -37,7 +37,7 @@ The commander commands bind a group of bots to one commander. The commander usua
 - Addresses: one bot by name; `party <leader>` for every host bot in that character's party, with that character as the binding's lead; `party` alone for the bots already bound to you, else the one commander's bots, else the one bot-led party.
 - `none` releases the bots; they go back to following their own masters.
 - Binding does not move anyone and does not change the group.
-- A binding ends by itself when the party it was made on stops being that party: the lead leaves the world or the party, the group leadership changes, another player joins a binding whose commander is outside the party, the party becomes a raid or grows past five, the lead lies dead past the dead grace, the commander leaves an in-party binding, or the commander is away past the master grace.
+- A binding ends by itself when the party it was made on stops being that party: the lead leaves the world or the party, the group leadership changes, another player joins a binding whose commander is outside the party, the party becomes a raid or grows past five, the lead lies dead past the dead grace, the commander leaves an in-party binding, or the commander is away past the master grace. Inside a battleground the binding is that match's own: it ends when either side leaves the instance (or logs out) or the two are no longer on one team, and orders are refused from the moment that happens, not one maintenance pass later.
 - Bindings are kept in memory only unless `TortoiseBots.Commander.KeepBindings = 1` (default `0`), so a restart drops them.
 
 ## Reading a Binding

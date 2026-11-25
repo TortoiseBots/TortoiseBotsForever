@@ -86,9 +86,12 @@ kind per bot at the moment it binds (`master_bind::IsBgBind`: both in the same i
   gone from the instance or none was recorded; `disabled` when the module is off. A member h3 now gives to someone else is dropped, not released;
 - `ReleaseReachesParty`: only a normal in-party record's release runs the party rule. A bg release (`ReleaseBgMember`) never touches a group, so
   the raid's leader stands; the log line is `the battleground bind of <bot> to <commander> was released: ... (<code>)`;
-- a bg member is commanded (`IsCommandedBy`) while h3 binds it to that commander and it is inside the instance it was bound in.
+- a bg member is commanded (`IsCommandedBy`) while h3 binds it to that commander AND both are still in the world, in the instance the bind was
+  made in and on one team (`life::MayCommandBg`, #315). The stored member alone was one maintenance tick behind a leave or a transfer: an order
+  sent in that gap was accepted. The 1 Hz `CheckBg` still ends the row (the log line and the release above); the authorisation just refuses at once.
 
-Tested in `forever/tools/cmd_binding_life_check.cpp` (`TestKindPerBot`: the review's cases a-f plus kind moves, hand-overs and the off switch).
+Tested in `forever/tools/cmd_binding_life_check.cpp` (`TestKindPerBot`: the review's cases a-f plus kind moves, hand-overs and the off switch;
+`TestBgCommandGate`: #315's leave between two ticks, a logout, a transfer and the bot's own leave).
 `test_bg2_wiring.py`'s check 14 pins the path (per-bot kind in the handler -> `NoteMaster` reads `kinds[i]` and the handler's instance -> the book
 -> the record from normal bots only -> `RunBgCheck` in the tick and at logout -> the bg release reaches no group), with a mutation for each.
 
@@ -121,6 +124,11 @@ WSG match, 10v10 with pool bots and one human at level 19 (`LIVE-QUEUE.md`): the
 does not wander off to grind, a killed bot releases and is back on the next wave (BG1) and fights again, nothing in the log repeats
 "reset strategies" for a bot in the match, and `.tb state` of a bound bot shows it taking its human's target. Open: the human's own queue and
 bound bots (a human who groups bots) are BG1's; AB nodes and flag objectives are BG3/BG4, so bots only fight what they meet.
+
+#315's own check, in the same match: `.tb master <pool bot> <human>` inside the instance, an order accepted; the human leaves the battleground
+(`/afk` out or the match ends) and the SAME `.tb cmd` order sent immediately is refused before the next second's log line, then the log line
+`the battleground bind of <bot> to <human> was released: ... (bg-commander-left)` follows within a second. A commander moved to the other side
+(`other-team`) and a bot that left are refused the same way; the bind must never authorise an order out of the match.
 
 ## Risks
 

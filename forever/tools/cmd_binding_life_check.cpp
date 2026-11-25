@@ -500,6 +500,39 @@ void TestMayCommand()
     CHECK(!L::MayCommand(true, false, true, false));
 }
 
+void TestBgCommandGate()
+{
+    // A bg member bound to this commander, both in the record's instance, both online, one team: commands may use it.
+    L::BgCommandFacts here;
+    here.botOnline = here.commanderOnline = here.botInInstance = here.commanderInInstance = here.sameTeam = true;
+    CHECK(L::MayCommandBg(true, here));
+    // h3 no longer binds the bot to this commander.
+    CHECK(!L::MayCommandBg(false, here));
+
+    // THE LEAVE BETWEEN TWO MAINTENANCE TICKS (#315): the commander left the match (or logged out, or was moved to the other side) and the 1 Hz
+    // CheckBg has not run yet - the stored member still names him, so an authorisation that read only the member (and h3's row) answered true.
+    {
+        L::BgCommandFacts left = here;
+        left.commanderInInstance = false;
+        CHECK(!L::MayCommandBg(true, left));
+        L::BgCommandFacts offline = here;
+        offline.commanderOnline = false;
+        CHECK(!L::MayCommandBg(true, offline));
+        L::BgCommandFacts transferred = here;
+        transferred.sameTeam = false;
+        CHECK(!L::MayCommandBg(true, transferred));
+    }
+    // The bot's own leave counts the same way, and so does its logout.
+    {
+        L::BgCommandFacts botLeft = here;
+        botLeft.botInInstance = false;
+        CHECK(!L::MayCommandBg(true, botLeft));
+        L::BgCommandFacts botOffline = here;
+        botOffline.botOnline = false;
+        CHECK(!L::MayCommandBg(true, botOffline));
+    }
+}
+
 void TestPickLead()
 {
     // A named host bot this commander commands is the lead the command asked for.
@@ -647,6 +680,7 @@ int main()
     TestKindPerBot();
     TestDeferredRelease();
     TestMayCommand();
+    TestBgCommandGate();
     TestPickLead();
     TestDepartedFollowers();
     TestRestore();
