@@ -29,8 +29,16 @@ public:
 
     using CreatureBySpawnIdContainer = std::unordered_multimap<uint64, Creature*>;
 
-    CreatureBySpawnIdContainer& GetCreatureBySpawnIdStore() { return _creatures; }
-    CreatureBySpawnIdContainer const& GetCreatureBySpawnIdStore() const { return _creatures; }
+    CreatureBySpawnIdContainer& GetCreatureBySpawnIdStore()
+    {
+        ++storeWalks;
+        return _creatures;
+    }
+    CreatureBySpawnIdContainer const& GetCreatureBySpawnIdStore() const
+    {
+        ++storeWalks;
+        return _creatures;
+    }
 
     Creature* GetCreature(ObjectGuid const& guid) const
     {
@@ -42,6 +50,8 @@ public:
 
     // The check's own helper: a creature enters the world (a spawn id, as the core keys it).
     void AddCreature(uint64 spawnId, Creature* creature) { _creatures.emplace(spawnId, creature); }
+
+    mutable int storeWalks = 0;   // how many times a caller walked the store (the check's re-walk count)
 
     // The check's between-scenario reset.
     void ClearCreatures()

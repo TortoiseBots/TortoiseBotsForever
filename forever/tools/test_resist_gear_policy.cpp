@@ -578,6 +578,30 @@ void TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone()
     assert(state.Due(facts));
 }
 
+// L2: a new instance of the same raid is a new map. The set does not belong to it, so it comes off at once, whatever
+// the delay says.
+void ANewInstanceIsANewMap()
+{
+    ai::ReleaseState state;
+    ai::ReleaseFacts facts;
+    facts.mapId = 249;                              // Onyxia's Lair
+    facts.instanceId = 11;
+    facts.enabled = true;
+    facts.eligible = true;
+    facts.alive = true;
+    facts.holding = true;
+    facts.releaseSeconds = 15;
+    facts.listedBossAlive = true;
+    facts.bossWithinReleaseRange = true;
+    facts.now = 700;
+    assert(!state.Due(facts));
+
+    facts.instanceId = 12;                          // reset into a fresh run of the same raid
+    facts.bossWithinReleaseRange = false;
+    facts.now += 1;
+    assert(state.Due(facts));
+}
+
 // The trigger's other half: the wipe flag is cleared when the bot is back inside the release range, not merely when a
 // boss of its school is alive somewhere on the map (clearing it early would let the graveyard run take the set off).
 void TheWipeFlagClearsOnlyBackAtTheFight()
@@ -631,6 +655,7 @@ int main()
     AnUnloadedBossIsNotADeadBoss();
     TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone();
     TheWipeFlagClearsOnlyBackAtTheFight();
-    std::cout << "PASS: test_resist_gear_policy (23 cases)" << std::endl;
+    ANewInstanceIsANewMap();
+    std::cout << "PASS: test_resist_gear_policy (24 cases)" << std::endl;
     return 0;
 }

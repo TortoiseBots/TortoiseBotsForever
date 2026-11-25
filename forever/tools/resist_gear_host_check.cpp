@@ -53,6 +53,7 @@ FakeConfigMgr g_config;
 Map g_raid(true);
 Group g_group;
 
+std::vector<std::unique_ptr<Map>> g_maps;
 std::vector<std::unique_ptr<Player>> g_players;
 std::vector<std::unique_ptr<Creature>> g_creatures;
 std::vector<std::unique_ptr<Item>> g_items;
@@ -103,6 +104,7 @@ void Reset()
     TortoiseBots::BotMgr::Bots().clear();
     R::ResetForTest();
     g_players.clear();
+    g_maps.clear();
     g_creatures.clear();
     g_items.clear();
     g_templates.clear();
@@ -147,13 +149,18 @@ Item* ShadowNeck(Player* bot, uint8 slot)
     return item;
 }
 
-// A creature in the world of the raid map: a boss entry from the table, or an ordinary one (5099). Its spawn id is
+// A creature in the world of a raid map: a boss entry from the table, or an ordinary one (5099). Its spawn id is
 // 8000 + its index, the key the map's respawn record uses.
-Creature* NewCreature(uint32 entry, float x, float y, float z = 0.0f)
+Creature* NewCreatureOn(Map* map, uint32 entry, float x, float y, float z = 0.0f)
 {
     g_creatures.push_back(std::make_unique<Creature>(uint64(7000 + g_creatures.size()), entry, x, y, z));
-    g_raid.AddCreature(uint64(8000 + g_creatures.size()), g_creatures.back().get());
+    map->AddCreature(uint64(8000 + g_creatures.size()), g_creatures.back().get());
     return g_creatures.back().get();
+}
+
+Creature* NewCreature(uint32 entry, float x, float y, float z = 0.0f)
+{
+    return NewCreatureOn(&g_raid, entry, x, y, z);
 }
 
 // The grid unloaded: the creature is no longer in the map's store (the core keeps only the respawn record then).
@@ -184,11 +191,11 @@ Item* Junk(Player* bot, uint8 slot)
 }
 
 // A grouped host bot (a real player in the group, on a raid map): the shape `Apply` arms for.
-Player* MakeBot(uint64 key, char const* name = "Bot")
+Player* MakeBot(uint64 key, char const* name = "Bot", Map* map = nullptr)
 {
     g_players.push_back(std::make_unique<Player>(key, name));
     Player* bot = g_players.back().get();
-    bot->SetMap(&g_raid);
+    bot->SetMap(map ? map : &g_raid);
     bot->SetGroup(&g_group);
     ConnectedPlayers()[key] = bot;
     TortoiseBots::BotMgr::Bots().insert(key);
@@ -856,6 +863,76 @@ void TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss()
     CHECK(!R::Holding(bot));
 }
 
+// L3: the boss-fact walk is kept per map and instance, with a named least-recently-used bound. Sixteen raids asking in
+// the same second walk their maps once and reuse the walk all second; a seventeenth evicts the least recently used, and
+// only that map is walked again. A four-entry table (the round-2 size) would re-walk twelve of them on the second ask.
+void ManyRaidsKeepTheirOwnWalk()
+{
+    Reset();
+    Enable(1);
+    SeedSpellMirror();
+
+    std::vector<Map*> maps;
+    std::vector<Player*> bots;
+    int const raids = 16;
+    for (int i = 0; i < raids; ++i)
+    {
+        g_maps.push_back(std::make_unique<Map>(true, uint32(409 + i), uint32(i + 1)));
+        Map* map = g_maps.back().get();
+        maps.push_back(map);
+        NewCreatureOn(map, kFireBossEntry, 20.0f, 0.0f);
+        Player* bot = MakeBot(uint64(2000 + i), "Raider", map);
+        JoinGroup(bot);
+        ResistNeck(bot, 23);
+        CHECK(ArmFire(bot));
+        bots.push_back(bot);
+    }
+
+    // The next second: every raid asks once, then every raid asks again. Sixteen walks, then none.
+    Tick(1);                                       // the walks done while arming are a second old now
+    for (Map* map : maps)
+        map->storeWalks = 0;
+    for (Player* bot : bots)
+        (void)R::HeldBossFactsFor(bot, 60, 80);
+    int walks = 0;
+    for (Map* map : maps)
+        walks += map->storeWalks;
+    CHECK(walks == raids);
+
+    for (Map* map : maps)
+        map->storeWalks = 0;
+    for (Player* bot : bots)
+        (void)R::HeldBossFactsFor(bot, 60, 80);
+    walks = 0;
+    for (Map* map : maps)
+        walks += map->storeWalks;
+    CHECK(walks == 0);                             // a cache hit, not a map walk per call
+
+    // A seventeenth raid in the same second evicts the least recently used one (the first). Asking it again walks that
+    // map once; the sixteen others still answer from their walk.
+    g_maps.push_back(std::make_unique<Map>(true, 425u, 17u));
+    Map* extra = g_maps.back().get();
+    NewCreatureOn(extra, kShadowBossEntry, 20.0f, 0.0f);
+    Player* extraBot = MakeBot(2100, "Seventeenth", extra);
+    JoinGroup(extraBot);
+    ShadowNeck(extraBot, 23);
+    CHECK(R::Apply(extraBot, BossSchool(kShadowBossEntry), kShadowBossEntry));
+    maps.push_back(extra);
+    bots.push_back(extraBot);
+
+    for (Map* map : maps)
+        map->storeWalks = 0;
+    (void)R::HeldBossFactsFor(extraBot, 60, 80);   // the newest raid: it is the one just walked by Apply
+    (void)R::HeldBossFactsFor(bots[0], 60, 80);    // the least recently used: evicted, so one walk
+    (void)R::HeldBossFactsFor(bots[1], 60, 80);    // still cached: no walk
+    CHECK(maps[0]->storeWalks == 1);
+    CHECK(maps[1]->storeWalks == 0);
+    CHECK(extra->storeWalks == 0);
+
+    for (int i = 2; i < raids; ++i)
+        CHECK(maps[size_t(i)]->storeWalks == 0);
+}
+
 // M2: the core drops an empty grid while the whole raid waits outside, so the armed boss is not loaded. Unknown is
 // alive: the set stays. A recorded respawn (the boss died in this instance) is the answer that lets it come off.
 void AnUnloadedBossKeepsTheSet()
@@ -994,6 +1071,7 @@ int main()
     ACastDefersTheSwap();
     TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss();
     AnUnloadedBossKeepsTheSet();
+    ManyRaidsKeepTheirOwnWalk();
     ADeathWithTheSetOnIsRemembered();
     AnOldTableShapeIsLoggedOnce();
 
