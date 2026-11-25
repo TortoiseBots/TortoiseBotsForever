@@ -9,6 +9,8 @@
 
 #include "Define.h"
 
+#include <vector>
+
 class Player;
 
 inline int RaidConsModeForCompat(Player*)
@@ -24,4 +26,11 @@ inline uint32 RaidConsBagItemForCompat(Player*, int)
 inline bool RaidConsApplyFreeCompat(Player*, int)
 {
     return false;
+}
+
+// The categories due on this bot now (issue #22 round 2): none, the Turtle core has no host module, so the brain's trigger
+// never fires and its action is never possible there.
+inline std::vector<int> RaidConsDueCompat(Player*)
+{
+    return {};
 }

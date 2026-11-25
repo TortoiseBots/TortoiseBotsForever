@@ -5,8 +5,8 @@
 // TbConsumableData.gen.h, turns its rows into RowView and asks these functions: the mode (ModeFromInt), the map gate, the
 // mode for one bot, the categories due (no aura of the category on the bot), the state gate of a free cast
 // (FreeCastStateOk), the checked row a free cast may use (DueFreeCastRow) and the slots the table declares uncovered per
-// role (NotCoveredCategories). What the brain then does with a due category — cast the item in the bags (mode 1) or an
-// indexed row's spell (mode 2) — is round 2.
+// role (NotCoveredCategories). Round 2's brain (strategy/generic/RaidConsumablesStrategy.cpp, its trigger and action) asks
+// the host for the due categories and then casts the item in the bags (mode 1) or an indexed row's spell (mode 2).
 //
 // Roles are the five `BotConsumableRole`s of the bot brain (ai/playerbot/strategy/actions/UseConsumableAction.h:18-25),
 // minus the core: melee, ranged, caster, healer, tank, in the CSV's words. Categories are the exclusivity groups of the

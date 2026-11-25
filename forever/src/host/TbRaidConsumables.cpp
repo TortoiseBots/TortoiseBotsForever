@@ -13,6 +13,8 @@
 #endif
 
 #include "Config.h"
+#include "Group.h"
+#include "GroupReference.h"
 #include "Item.h"
 #include "Log.h"
 #include "Map.h"
@@ -329,6 +331,24 @@ bool MapAllows(Player* bot)
     if (!map)
         return false;
     return ai::raidcons::MapAllowed(ModeFor(bot), map->IsRaid(), map->IsDungeon(), map->IsBattleground(), config.dungeons);
+}
+
+bool GroupHasRealPlayer(Player* bot)
+{
+    if (!bot)
+        return false;
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (GroupReference const& reference : group->GetMembers())
+    {
+        Player* const member = reference.GetSource();
+        if (!member || member == bot)
+            continue;
+        if (!BotMgr::Instance().IsBot(member->GetGUID()))
+            return true;
+    }
+    return false;
 }
 
 bool RoleOf(Player* bot, ai::raidcons::Role& role)

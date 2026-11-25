@@ -9,6 +9,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "host/TbRaidConsumables.h"
 
@@ -34,4 +36,22 @@ inline bool RaidConsApplyFreeCompat(Player* bot, int category)
     if (category < 0 || category >= static_cast<int>(ai::raidcons::Category::Count))
         return false;
     return TortoiseBots::raidcons::ApplyFree(bot, static_cast<ai::raidcons::Category>(category));
+}
+
+// The categories due on this bot now, as the policy's Category numbers, in the table's order (the host's MissingCategories:
+// feature on, the map gate, alive, out of combat, a role, the row's level and no aura of the category held), and only in a
+// group that holds a real player: a raid of bots alone is not the ticket (host GroupHasRealPlayer). The brain's trigger and
+// action ask this; the `.tb state` read-outs keep their round-1 answer and do not consult the group.
+inline std::vector<int> RaidConsDueCompat(Player* bot)
+{
+    std::vector<int> due;
+    if (!TortoiseBots::raidcons::GroupHasRealPlayer(bot))
+        return due;
+    for (std::string const& word : TortoiseBots::raidcons::MissingCategories(bot))
+    {
+        ai::raidcons::Category category = ai::raidcons::Category::Count;
+        if (ai::raidcons::CategoryFromWord(word, category))
+            due.push_back(static_cast<int>(category));
+    }
+    return due;
 }

@@ -913,8 +913,9 @@ TortoiseBots.AutoFood = 1
 #                     forever/data/raid/consumables.csv (forever/tools/gen_data_tables.py writes the header). A value
 #                     outside 0, 1 and 2 is a config error: it is logged at load and the feature stays off. A slot a role
 #                     has no item for is declared uncovered in the table (an elixir leg, a food buff, a weapon stone or
-#                     oil), and `.tb state` prints it as consnotcovered= instead of calling the role ready. The brain wiring
-#                     is round 2: this round ships the table, the rules and the `.tb state` keys.
+#                     oil), and `.tb state` prints it as consnotcovered= instead of calling the role ready. With 1 or 2 the
+#                     bot brain keeps the buffs up itself: out of combat, never mid-cast, at or above the row's level, only in
+#                     a group that holds a real player, and at most one consumable per three seconds per bot.
 #        Default:     0
 #
 #    TortoiseBots.RaidConsumables.Dungeons

@@ -143,7 +143,7 @@ def check_factory_adds_it_behind_the_key(src):
 
 def check_action_item_mode(src):
     code = code_only(src[ACTION_CPP])
-    assert "int const mode = RaidConsModeForCompat(bot);" in code
+    assert "ai::raidcons::ModeFromInt(RaidConsModeForCompat(bot), mode)" in code
     assert "RaidConsBagItemForCompat(bot, " in code
     assert "UseItemIdAction::Execute(event)" in code
     for word in ("StoreNewItem", "AddItem(", "StoreItem", "CreateItem", "MailDraft", "SellItem", "DestroyItem"):
