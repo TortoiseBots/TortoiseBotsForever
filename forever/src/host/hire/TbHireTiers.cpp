@@ -32,6 +32,9 @@
 #include "ScriptMgr.h"
 #include "TbBotMgr.h"
 #include "WorldSession.h"
+
+#include "compat/botpch_forever.h"
+
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "PlayerbotAIStorage.h"
@@ -51,6 +54,14 @@ namespace hire
 {
 namespace
 {
+
+// Straight to the core logger: the compat shim above replaces the legacy `sLog` the TC_LOG_ macros expand, so they do
+// not compile in a file that includes it.
+template <typename... Args>
+void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> message, Args&&... args)
+{
+    Log::instance()->OutMessage(logger, level, message, std::forward<Args>(args)...);
+}
 
 // ---- tier sets ----
 
@@ -180,7 +191,7 @@ uint32 GuidLow(Player* player)
 uint8 CounterHave(Player* player, UnlockCounter const& counter)
 {
     uint32 const questId = QuestForTier(counter.tier);
-    Quest const* quest = questId ? sObjectMgr->GetQuestTemplate(questId) : nullptr;
+    Quest const* quest = questId ? sObjectMgr.GetQuestTemplate(questId) : nullptr;
     if (!quest)
         return 0;
     for (QuestObjective const& objective : quest->GetObjectives())
@@ -465,9 +476,9 @@ void LoadAtStartup()
         g_gearRows.swap(rows);
     }
     if (count == 0)
-        TC_LOG_INFO("tortoisebots", "TortoiseBots: no hire gear sets loaded; every hire keeps its levelled kit");
+        LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: no hire gear sets loaded; every hire keeps its levelled kit");
     else
-        TC_LOG_INFO("tortoisebots", "TortoiseBots: loaded {} hire gear rows", count);
+        LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: loaded {} hire gear rows", count);
 }
 
 void RegisterScripts()
@@ -542,7 +553,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex)
         }
         if (oldItem && oldItem->GetEntry() == row.itemId)
             continue;
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(row.itemId);
+        ItemTemplate const* proto = sObjectMgr.GetItemTemplate(row.itemId);
         if (!proto)
             continue;
         if (slot == EQUIPMENT_SLOT_MAINHAND && proto->GetInventoryType() == INVTYPE_2HWEAPON)

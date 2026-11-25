@@ -28,6 +28,7 @@
 #include "WorldSession.h"
 
 #include "compat/botpch_forever.h"
+#include "playerbot/WorldPosition.h"
 #include "playerbot/ChatHelper.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -65,7 +66,7 @@ void CloseWithHint(Player* player, std::string const& hint)
 {
     player->PlayerTalkClass->SendCloseGossip();
     if (!hint.empty())
-        ChatHandler(player).PSendSysMessage("%s", hint.c_str());
+        ChatHandler(player->GetSession()).PSendSysMessage("%s", hint.c_str());
 }
 
 bool IsBotPlayer(Player* player)
@@ -264,7 +265,7 @@ void BuyWorldBuff(Player* player, Creature* creature, uint32 confirmAction)
         return;
     }
     player->PlayerTalkClass->SendCloseGossip();
-    ChatHandler(player).PSendSysMessage("The recruiter's criers raise the blessing over your company.");
+    ChatHandler(player->GetSession()).PSendSysMessage("The recruiter's criers raise the blessing over your company.");
 }
 } // namespace
 
@@ -421,7 +422,7 @@ void ApplyUnlockFees()
         for (bool horde : { false, true })
         {
             uint32 const questId = UnlockQuestFor(purchase, horde);
-            if (Quest* quest = const_cast<Quest*>(sObjectMgr->GetQuestTemplate(questId)))
+            if (Quest* quest = const_cast<Quest*>(sObjectMgr.GetQuestTemplate(questId)))
                 quest->SetClassicMoney(-static_cast<int32>(fee), 0);
         }
     }

@@ -532,7 +532,7 @@ relates_to:
 | `AiPlayerbot.HirePartyMult2` | `1.66` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp` |
 | `AiPlayerbot.HirePartyMult3` | `2.66` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp` |
 | `AiPlayerbot.HirePartyMult4` | `4.66` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp` |
-| `AiPlayerbot.HireRaidFlatCostCopper` | `10000` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
+| `AiPlayerbot.HireRaidFlatCostCopper` | `10000` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp` |
 | `AiPlayerbot.HireDisconnectGracePeriod` | `300` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireConfig.cpp` |
 | `AiPlayerbot.HireRaidSpread` | `TortoiseBots::kHireRaidSpreadDefault` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.HireRaidPresets` | `TortoiseBots::kHireRaidPresetsDefault` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |

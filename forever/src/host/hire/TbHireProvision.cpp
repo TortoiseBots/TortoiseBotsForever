@@ -18,7 +18,7 @@
 #include "host/TbTalents.h"
 
 #include "runtime/HireLifecycle.h"
-#include "runtime/HirePvpPolicy.h"
+#include "runtime/policy/hire/HirePvpPolicy.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "runtime/BotNameService.h"
 
@@ -47,6 +47,7 @@
 #include <cstdint>
 #include <ctime>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -55,6 +56,14 @@ namespace hire
 {
 namespace
 {
+
+// Straight to the core logger: the compat shim above replaces the legacy `sLog` the TC_LOG_ macros expand, so they do
+// not compile in a file that includes it.
+template <typename... Args>
+void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> message, Args&&... args)
+{
+    Log::instance()->OutMessage(logger, level, message, std::forward<Args>(args)...);
+}
 
 // How long a mustering hire may take before it is undone. Creation and login both run on the world
 // tick; two minutes covers a slow character commit and a busy login queue without pinning a slot.
@@ -94,7 +103,7 @@ HireFeeConfig FeeConfig()
     config.cost.mult2 = sPlayerbotAIConfig.hirePartyMult2;
     config.cost.mult3 = sPlayerbotAIConfig.hirePartyMult3;
     config.cost.mult4 = sPlayerbotAIConfig.hirePartyMult4;
-    config.cost.raidFlatCopper = sPlayerbotAIConfig.hireRaidFlatCopper;
+    config.cost.raidFlatCopper = sPlayerbotAIConfig.hireRaidFlatCostCopper;
     for (uint8_t tier = 0; tier <= kHireGearTierMax; ++tier)
         config.tierMult[tier] = sPlayerbotAIConfig.hireGearTierCostMult[tier];
     return config;
@@ -157,7 +166,7 @@ std::string RoleWord(uint8_t role)
 bool CrossFactionHireEnabled()
 {
     return sPlayerbotAIConfig.hireCrossFactionNeutralInns &&
-        sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
+        sWorld.getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
 }
 
 void Notify(ObjectGuid master, std::string const& text)
@@ -174,7 +183,7 @@ void DeleteUnclaimed(ObjectGuid guid, uint32_t accountId)
     if (guid.IsEmpty() || !accountId)
         return;
     Player::DeleteFromDB(guid, accountId, true, true);
-    TC_LOG_INFO("tortoisebots", "hire: unclaimed companion {} on account {} removed", guid.ToString(), accountId);
+    LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: unclaimed companion {} on account {} removed", guid.ToString(), accountId);
 }
 
 void Refund(Pending const& pending)
@@ -199,7 +208,7 @@ void Refund(Pending const& pending)
 // the three guards), or delete the unclaimed character directly; refund once.
 void Abort(Pending& pending, std::string const& why)
 {
-    TC_LOG_INFO("tortoisebots", "hire: {} of {} aborted: {}", pending.name,
+    LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: {} of {} aborted: {}", pending.name,
         pending.master.ToString(), why);
     if (DecideHireRollback(pending.claimed) == HireRollback::RefundAndDismiss)
         HireLifecycle::Instance().DismissForRefund(pending.botGuid, "the hire could not be provisioned");
@@ -229,7 +238,7 @@ void Provision(Player* bot, Pending const& pending)
     std::string const specArg = GearSpecWord(bot->GetClass(), pending.specTab, pending.role);
     gear::SetGearForTarget(bot, specArg, pending.level, -1);
     if (pending.gearTier > 0 && !EquipTierSet(bot, pending.gearTier, pending.specIndex))
-        TC_LOG_INFO("tortoisebots", "hire: no tier {} set for {} ({}); the levelled kit stays",
+        LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: no tier {} set for {} ({}); the levelled kit stays",
             pending.gearTier, bot->GetName(), specArg.empty() ? "auto" : specArg);
     bot->SaveToDB();
 }
@@ -256,7 +265,7 @@ bool StepCreate(Pending& pending)
     if (guid.IsEmpty())
     {
         // The character commit failed: nothing was charged yet.
-        TC_LOG_ERROR("tortoisebots", "hire: the character {} was never created on account {}",
+        LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: the character {} was never created on account {}",
             pending.name, pending.characterAccountId);
         Notify(pending.master, "Your companion could not be created. No gold was taken.");
         return true;
@@ -264,7 +273,7 @@ bool StepCreate(Pending& pending)
     uint32_t const accountId = sCharacterCache->GetCharacterAccountIdByGuid(guid);
     if (accountId != pending.characterAccountId)
     {
-        TC_LOG_ERROR("tortoisebots", "hire: {} exists on account {} instead of the hire account {}; not touched",
+        LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: {} exists on account {} instead of the hire account {}; not touched",
             pending.name, accountId, pending.characterAccountId);
         Notify(pending.master, "Your companion could not be created. No gold was taken.");
         return true;
@@ -359,7 +368,7 @@ bool Step(Pending& pending)
     {
         if (time(nullptr) - pending.started > kPendingTimeoutSec)
         {
-            TC_LOG_ERROR("tortoisebots", "hire: the character {} did not commit in time; nothing was charged", pending.name);
+            LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: the character {} did not commit in time; nothing was charged", pending.name);
             return true;
         }
         return false;
@@ -418,7 +427,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
         outcome.message = "Choose a class, race, and gender first.";
         return outcome;
     }
-    if (!sObjectMgr->GetPlayerInfo(selection.race, classId))
+    if (!sObjectMgr.GetPlayerInfo(selection.race, classId))
     {
         outcome.status = Status::InvalidChoice;
         outcome.message = "That race cannot be that class.";
@@ -514,7 +523,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     {
         outcome.status = Status::Failed;
         outcome.message = "No mercenary account is available right now. Try again shortly.";
-        TC_LOG_ERROR("tortoisebots", "hire: no hire account for {} ({}): {}", hirer->GetName(),
+        LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: no hire account for {} ({}): {}", hirer->GetName(),
             hirer->GetGUID().ToString(), accountError.empty() ? "no reason given" : accountError);
         return outcome;
     }
@@ -535,7 +544,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     {
         outcome.status = Status::Failed;
         outcome.message = "No mercenary of that kind is available right now. Try again shortly.";
-        TC_LOG_ERROR("tortoisebots", "hire: character creation for {} failed: {}", hirer->GetName(), createError);
+        LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: character creation for {} failed: {}", hirer->GetName(), createError);
         return outcome;
     }
 
