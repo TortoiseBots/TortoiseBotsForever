@@ -144,10 +144,60 @@ def check_factory_adds_it_behind_the_key(src):
 def check_action_item_mode(src):
     code = code_only(src[ACTION_CPP])
     assert "ai::raidcons::ModeFromInt(RaidConsModeForCompat(bot), mode)" in code
-    assert "RaidConsBagItemForCompat(bot, " in code
-    assert "UseItemIdAction::Execute(event)" in code
+    assert "RaidConsBagUseForCompat(bot, " in code
     for word in ("StoreNewItem", "AddItem(", "StoreItem", "CreateItem", "MailDraft", "SellItem", "DestroyItem"):
         assert word not in code, "%s must never %s" % (ACTION_CPP, word)
+
+
+def check_weapon_item_uses_the_main_hand_target(src):
+    # Mode 1 must hand the equipped main hand to the item use: the core refuses a weapon enchant with no item target
+    # (Spell::CheckCast, SPELL_FAILED_ITEM_NOT_FOUND) and the bag item would be tried again every three seconds.
+    policy = code_only(src[POLICY])
+    assert "enum class BagUseTarget" in policy
+    assert "inline BagUseTarget BagUseTargetOf(Category category)" in policy
+    assert "return category == Category::Weapon ? BagUseTarget::EquippedWeapon : BagUseTarget::Self;" in policy
+    assert "struct BagUse" in policy
+    assert "inline bool WeaponRowFits(WeaponFamily family, MainHand const& mainHand)" in policy
+
+    host = code_only(src[HOST])
+    body = func(host, "ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)")
+    # The weapon row's target is the equipped main hand, and only when the row fits it.
+    assert "ai::raidcons::BagUseTargetOf(category)" in body
+    assert "ai::raidcons::WeaponRowFits(row.weapon, mainHand)" in body
+    assert "use.target = equipped;" in body
+    assert "return use;" in body
+    # The item-only answer stays the same rule, so no caller can select an item with no target.
+    assert "return BagUseFor(bot, category).item;" in func(host, "std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category)")
+
+    compat = code_only(src[COMPAT_F])
+    assert "inline RaidConsBagUseCompat RaidConsBagUseForCompat(Player* bot, int category)" in compat
+    assert "TortoiseBots::raidcons::BagUseFor(" in compat
+    assert "inline RaidConsBagUseCompat RaidConsBagUseForCompat(Player*, int)" in code_only(src[COMPAT_T])
+
+    action = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Execute(Event& event)")
+    # The target travels with the item, and the item use is the one that takes an item target.
+    assert "RaidConsBagUseCompat use = RaidConsBagUseForCompat(" not in action  # picked once, in Pick()
+    assert "UseItem(event.GetOwner(), selectedItem, selectedTarget)" in action
+    pick = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Pick()")
+    assert "RaidConsBagUseCompat use = RaidConsBagUseForCompat(bot, category)" in pick
+    assert "selectedTarget = use.target;" in pick
+
+
+def check_refused_use_waits_on_one_cooldown(src):
+    policy = code_only(src[POLICY])
+    assert 'inline constexpr char const* kRefusedUseRetryKey = "raid consumable retry cd ";' in policy
+    assert "inline constexpr std::uint32_t kRefusedUseRetryMs = " in policy
+    assert "struct RefusedUseRetry" in policy
+    assert "bool Ready(std::uint32_t now) const" in policy
+    assert "void Refused(std::uint32_t now)" in policy
+
+    action = code_only(src[ACTION_CPP])
+    assert "ai::raidcons::kRefusedUseRetryKey" in action
+    pick = func(action, "bool RaidConsumableAction::Pick()")
+    assert "RetryReady(" in pick, "Pick must skip a category whose refused use is still held"
+    execute = func(action, "bool RaidConsumableAction::Execute(Event& event)")
+    assert "RetryRefused(" in execute, "a refused use must start the named cooldown"
+    assert 'GetValue<int32>("manual int"' in action
 
 
 def check_action_free_mode_is_the_bots_own(src):
@@ -222,6 +272,8 @@ CHECKS = {
     "bounded": check_trigger_is_bounded,
     "factory": check_factory_adds_it_behind_the_key,
     "item-mode": check_action_item_mode,
+    "weapon-target": check_weapon_item_uses_the_main_hand_target,
+    "refused-cooldown": check_refused_use_waits_on_one_cooldown,
     "owned-free": check_action_free_mode_is_the_bots_own,
     "state-gates": check_state_gates,
     "map-gate": check_map_gate,
@@ -257,6 +309,12 @@ class RaidConsumablesWiring(unittest.TestCase):
 
     def test_mode_1_uses_the_bag_item_and_creates_nothing(self):
         check_action_item_mode(self.src)
+
+    def test_mode_1_weapon_rows_target_the_equipped_main_hand(self):
+        check_weapon_item_uses_the_main_hand_target(self.src)
+
+    def test_a_refused_use_waits_on_one_named_cooldown(self):
+        check_refused_use_waits_on_one_cooldown(self.src)
 
     def test_mode_2_is_the_bots_own_mode_and_owned_bots_need_the_opt_in(self):
         check_action_free_mode_is_the_bots_own(self.src)
@@ -300,6 +358,15 @@ MUTATIONS = (
     ("no-cast-guard", "state-gates", ACTION_CPP,
      "bot->IsNonMeleeSpellCasted(",
      "false && ("),
+    ("weapon-no-target", "weapon-target", HOST,
+     "use.target = equipped;",
+     "use.target = nullptr;"),
+    ("weapon-family-ignored", "weapon-target", HOST,
+     "ai::raidcons::WeaponRowFits(row.weapon, mainHand)",
+     "true"),
+    ("no-refused-cooldown", "refused-cooldown", ACTION_CPP,
+     "RetryRefused(",
+     "no_retry_getter("),
 )
 
 

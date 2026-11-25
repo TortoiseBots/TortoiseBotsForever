@@ -332,6 +332,43 @@ int main()
         CHECK(std::string_view(rc::WeaponFamilyWord(rc::WeaponFamily::Blunt)) == "blunt");
     }
 
+    // WeaponRowTargetsTheMainHand: mode 1 uses a weapon row's bag item on the equipped main hand, the item target a
+    // player's client sends, and only when that weapon is of the family the row names. Every other category is a use on
+    // the bot itself.
+    {
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Weapon)), static_cast<int>(rc::BagUseTarget::EquippedWeapon));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Flask)), static_cast<int>(rc::BagUseTarget::Self));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Battle)), static_cast<int>(rc::BagUseTarget::Self));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Guardian)), static_cast<int>(rc::BagUseTarget::Self));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Food)), static_cast<int>(rc::BagUseTarget::Self));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Scroll)), static_cast<int>(rc::BagUseTarget::Self));
+
+        // The stone row's own family decides whether it may go on this weapon: a sword takes the edged stone, a mace
+        // refuses it, and an empty main hand refuses it too.
+        CHECK(rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(kSword)));
+        CHECK(rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(15)));   // dagger
+        CHECK(!rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(kMace)));
+        CHECK(!rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(kStaff)));
+        CHECK(!rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(0)));
+        CHECK(rc::WeaponRowFits(rc::WeaponFamily::Blunt, Hand(kMace)));
+        CHECK(!rc::WeaponRowFits(rc::WeaponFamily::Blunt, Hand(kSword)));
+        CHECK(rc::WeaponRowFits(rc::WeaponFamily::Any, Hand(kMace)));
+    }
+
+    // RefusedUseDoesNotLoop: a refused use is held on one named cooldown instead of being retried on every three-second
+    // trigger. The first attempt is ready, a refusal blocks the wait, and the wait's end frees it again.
+    {
+        CHECK(std::string_view(rc::kRefusedUseRetryKey) == "raid consumable retry cd ");
+        CHECK(rc::kRefusedUseRetryMs >= 3000u);
+        rc::RefusedUseRetry retry;
+        CHECK(retry.Ready(1000u));
+        retry.Refused(1000u);
+        CHECK(!retry.Ready(1001u));
+        CHECK(!retry.Ready(1000u + rc::kRefusedUseRetryMs - 1u));
+        CHECK(retry.Ready(1000u + rc::kRefusedUseRetryMs));
+        CHECK(retry.Ready(1000u + rc::kRefusedUseRetryMs + 5000u));
+    }
+
     // HeldWeaponEnchant: only the table's own enchant ids count. A rogue poison or a shaman imbue is a temporary enchantment
     // too, but not the sharpening stone or the oil.
     {
