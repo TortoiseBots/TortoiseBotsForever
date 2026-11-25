@@ -393,6 +393,180 @@ int main()
         CHECK(w::JudgeMob(config, idleHolder, 0, Mob(105.0f, 100.0f, 299), false) == w::MobVerdict::NearPlayer);
     }
 
+    // ---- M1: a drink between pulls is still work -----------------------------------------------------------------------
+    // The clock is sampled once a second, as the host does: five seconds of pulling, a ten second drink, then pulling again.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        std::uint32_t work = 0;
+        for (int second = 0; second < 6; ++second, now += 1000)
+            work = clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(work >= w::ShareMobsWorkMinMs);
+
+        // Every sample of the drink: not in combat, and the camp is still his. Judge, the spot drop and the held-spot ring all
+        // see a working player, so no fresh pick chooses the camp while he drinks.
+        for (int second = 0; second < 10; ++second, now += 1000)
+        {
+            work = clock.Sample(now, false, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+            w::PlayerRow drinker = Player(3000, 100.0f, 100.0f);
+            drinker.inCombat = false;
+            drinker.workMs = work;
+            CHECK(drinker.workingCamp());
+            CHECK(w::JudgeMob(config, drinker, 0, Mob(105.0f, 100.0f, 1), false) == w::MobVerdict::NearPlayer);
+            std::vector<w::PlayerRow> rows{ drinker };
+            CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 140.0f, 100.0f, 0.0f, config.farYd));
+        }
+        // He pulls again at the end of the drink: the same clock goes on, it did not restart.
+        work = clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(work >= 15000);
+    }
+    // A drink longer than the grace ends the work; the camp is free again.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        std::uint32_t work = 0;
+        for (int second = 0; second < 6; ++second, now += 1000)
+            work = clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(work >= w::ShareMobsWorkMinMs);
+        now += w::ShareMobsWorkGraceMs + 1000;
+        work = clock.Sample(now, false, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(work == 0);
+        w::PlayerRow gone = Player(3001, 100.0f, 100.0f);
+        gone.workMs = work;
+        CHECK(!gone.workingCamp());
+        CHECK(w::JudgeMob(config, gone, 0, Mob(105.0f, 100.0f, 1), false) == w::MobVerdict::None);
+        // Fighting again starts a fresh clock: three seconds of it are needed before the camp is his again.
+        work = clock.Sample(now + 1000, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(work < w::ShareMobsWorkMinMs);
+    }
+    // A scuffle of one second followed by standing around is not work: the grace keeps real work, it does not make work.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        now += 1000;
+        clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        std::uint32_t work = 0;
+        for (int second = 0; second < 8; ++second)
+        {
+            now += 1000;
+            work = clock.Sample(now, false, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+            CHECK(work < w::ShareMobsWorkMinMs);
+        }
+    }
+
+    // ---- M2: a fight that moves is not work on any camp ---------------------------------------------------------------
+    // Three camps 100 yd apart along a road; the player drags a mob past them at 8 yd/s, fighting the whole way.
+    {
+        float const camps[3] = { 200.0f, 300.0f, 400.0f };
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        float x = 150.0f;
+        bool anyWorking = false;
+        for (int second = 0; second < 40; ++second, now += 1000, x += 8.0f)
+        {
+            std::uint32_t const work = clock.Sample(now, true, 0, 0, x, 100.0f, 0.0f, config.nearYd);
+            w::PlayerRow runner = Player(3100, x, 100.0f);
+            runner.inCombat = true;
+            runner.workMs = work;
+            for (float camp : camps)
+            {
+                if (runner.workingCamp())
+                    anyWorking = true;
+                CHECK(w::JudgeMob(config, runner, 0, Mob(camp, 100.0f, 1), false) == w::MobVerdict::None);
+                std::vector<w::PlayerRow> rows{ runner };
+                CHECK(!w::SpotWorkedByPlayer(config, rows, 0, 0, camp, 100.0f, 0.0f, config.nearYd));
+                w::SpotYieldFacts facts;
+                facts.worked = w::SpotWorkedByPlayer(config, rows, 0, 0, camp, 100.0f, 0.0f, config.nearYd);
+                facts.alternative = true;
+                CHECK(!w::ShouldLeaveGrindSpot(config, facts, now));
+            }
+        }
+        CHECK(!anyWorking);
+        // A mounted player at 14 yd/s: the same.
+        w::WorkClock fast;
+        float fx = 0.0f;
+        std::uint64_t fastNow = 100'000;
+        for (int second = 0; second < 30; ++second, fastNow += 1000, fx += 14.0f)
+            CHECK(fast.Sample(fastNow, true, 0, 0, fx, 0.0f, 0.0f, config.nearYd) < w::ShareMobsWorkMinMs);
+    }
+    // The same player standing and fighting AT a camp for the minimum time does move its bots.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        std::uint32_t work = 0;
+        float x = 300.0f;
+        for (int second = 0; second < 4; ++second, now += 1000, x += 2.0f)   // a few yards of sidestepping: still the camp
+            work = clock.Sample(now, true, 0, 0, x, 100.0f, 0.0f, config.nearYd);
+        w::PlayerRow grinder = Player(3101, x, 100.0f);
+        grinder.inCombat = true;
+        grinder.workMs = work;
+        CHECK(grinder.workingCamp());
+        CHECK(w::JudgeMob(config, grinder, 0, Mob(305.0f, 100.0f, 1), false) == w::MobVerdict::NearPlayer);
+        std::vector<w::PlayerRow> rows{ grinder };
+        CHECK(w::SpotWorkedByPlayer(config, rows, 0, 0, 310.0f, 100.0f, 0.0f, config.nearYd));
+    }
+    // A fight that leaves the map or the instance restarts the clock.
+    {
+        w::WorkClock clock;
+        std::uint64_t now = 100'000;
+        for (int second = 0; second < 6; ++second, now += 1000)
+            clock.Sample(now, true, 0, 0, 100.0f, 100.0f, 0.0f, config.nearYd);
+        CHECK(clock.Sample(now, true, 1, 0, 100.0f, 100.0f, 0.0f, config.nearYd) < w::ShareMobsWorkMinMs);
+    }
+
+    // ---- the yield stamp: one step aside per cooldown, recorded by the ledger ------------------------------------------
+    {
+        std::uint64_t const t0 = 7'000'000;
+        w::YieldLedger ledger;
+        w::SpotYieldFacts facts;
+        facts.worked = true;
+        facts.alternative = true;
+        CHECK(ledger.Last(42) == 0);
+        CHECK(ledger.Leave(config, 42, facts, t0));                                      // the first step aside is allowed
+        CHECK(ledger.Last(42) == t0);                                                    // ... and stamped
+        CHECK(!ledger.Leave(config, 42, facts, t0 + 1000));                              // the second one a second later is not
+        CHECK(!ledger.Leave(config, 42, facts, t0 + w::ShareMobsYieldCooldownMs - 1));
+        CHECK(ledger.Leave(config, 42, facts, t0 + w::ShareMobsYieldCooldownMs));        // after the cooldown, again
+        CHECK(ledger.Leave(config, 43, facts, t0 + 1000));                               // another bot has its own clock
+        // A refusal (no other spot) leaves no stamp: the bot may leave as soon as one is free.
+        w::SpotYieldFacts stuck = facts;
+        stuck.alternative = false;
+        CHECK(!ledger.Leave(config, 44, stuck, t0));
+        CHECK(ledger.Last(44) == 0);
+        CHECK(ledger.Leave(config, 44, facts, t0 + 1));
+        // The would-leave question never stamps.
+        CHECK(ledger.WouldLeave(config, 45, facts, t0));
+        CHECK(ledger.Last(45) == 0);
+        ledger.Forget(42);
+        CHECK(ledger.Last(42) == 0);
+        ledger.Clear();
+        CHECK(ledger.Size() == 0);
+    }
+
+    // ---- a run group walking in the open world is never a pool bot of the share ------------------------------------
+    // The run tooling binds each bot to its commander (a master wins: the bot stops being free) and groups it with him.
+    {
+        w::BotFacts runBot = PoolBot(config);
+        runBot.freeBot = false;
+        runBot.hasRealPlayerMaster = true;
+        runBot.groupHasRealPlayer = true;
+        CHECK(!w::ShareMobsApplies(runBot));
+        // Each fact alone is enough.
+        w::BotFacts masterOnly = PoolBot(config);
+        masterOnly.hasRealPlayerMaster = true;
+        CHECK(!w::ShareMobsApplies(masterOnly));
+        w::BotFacts boundOnly = PoolBot(config);
+        boundOnly.freeBot = false;
+        CHECK(!w::ShareMobsApplies(boundOnly));
+        w::BotFacts groupedOnly = PoolBot(config);
+        groupedOnly.groupHasRealPlayer = true;
+        CHECK(!w::ShareMobsApplies(groupedOnly));
+    }
+
+    // ---- bounded pick: the spot drop looks at a named number of points ----------------------------------------------
+    CHECK(w::ShareMobsDropPointsPerPick > 0 && w::ShareMobsDropPointsPerPick <= 4096);
+
     // ---- anti-thrash: one yield per bot per cooldown, and only with somewhere else to go -------------------------------
     {
         std::uint64_t const t0 = 5'000'000;
