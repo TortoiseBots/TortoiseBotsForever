@@ -58,6 +58,14 @@ char const* SourceWord(bool fromSpawnKit);
 // three trees.
 std::string TabWord(std::int32_t tab);
 
+// What a talent row's `id` names: a Talent.db2 id (`talent`), or the trait node id of a talent that table has no row for
+// (`node`). The two id spaces are separate and can collide, so the row never leaves the reader to guess.
+char const* KindWord(bool fromTalentTable);
+
+// Where a bot header's `spec` came from: the bot's own pick (`bot`), or the class's fallback spec (`class`) when it has
+// none of its own.
+char const* SpecSourceWord(bool ownPick);
+
 // ---- definitions ----
 
 inline bool ParseWordNumber(std::string_view text, std::uint32_t min, std::uint32_t max, std::uint32_t& out)
@@ -141,6 +149,16 @@ inline char const* SourceWord(bool fromSpawnKit)
 inline std::string TabWord(std::int32_t tab)
 {
     return tab < 0 ? std::string() : std::to_string(tab);
+}
+
+inline char const* KindWord(bool fromTalentTable)
+{
+    return fromTalentTable ? "talent" : "node";
+}
+
+inline char const* SpecSourceWord(bool ownPick)
+{
+    return ownPick ? "bot" : "class";
 }
 } // namespace snap
 } // namespace TortoiseBots

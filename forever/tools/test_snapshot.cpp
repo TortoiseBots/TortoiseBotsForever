@@ -160,6 +160,16 @@ int main()
         assert(TabWord(2) == "2");
         assert(TabWord(-1).empty());
     }
+    {
+        // The kind says which id space `id` came from: the two spaces share the number, so they must not be confused.
+        assert(std::string(KindWord(true)) == "talent");
+        assert(std::string(KindWord(false)) == "node");
+    }
+    {
+        // A bot with no spec of its own reports the class fallback, and says so instead of passing it off as its pick.
+        assert(std::string(SpecSourceWord(true)) == "bot");
+        assert(std::string(SpecSourceWord(false)) == "class");
+    }
 
     std::cout << "test_snapshot: OK" << std::endl;
     return 0;

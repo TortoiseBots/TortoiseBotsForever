@@ -32,6 +32,7 @@ HOST = ROOT / "forever" / "src" / "host"
 PURE = HOST / "TbSnapshotPure.h"
 HDR = HOST / "TbSnapshot.h"
 CPP = HOST / "TbSnapshot.cpp"
+TALENTS = HOST / "TbTalents.cpp"
 ORIGIN = HOST / "gear" / "TbGearOrigin.h"
 SCRIPTS = ROOT / "forever" / "src" / "TbScripts.cpp"
 OFF = HOST / "TbH3Off.cpp"
@@ -73,17 +74,39 @@ def check_access(cpp):
         "the address must be resolved with requireControl, so another player's character is refused"
 
 
-def check_read_only(cpp):
-    for forbidden in ("UpdateTraitConfig", "SetEnchantment", "ApplyEnchantment", "EquipItem", "EquipNewItem",
-                      "StoreNewItem", "DestroyItem", "SwapItem", "SpendTalent", "ResetTrait", "Sync(bot"):
-        assert forbidden not in cpp, f"the snapshot must not change a bot: found {forbidden}"
+def check_read_only(cpp, talents=None, pure=None, origin=None):
+    # Every module file the snapshot reads through: a write to the bot or its config must not appear in any of them.
+    # TbTalents.cpp is the one that also holds the writer (Sync), so its check is the reader's body alone.
+    forbidden = ("UpdateTraitConfig", "SetEnchantment", "ApplyEnchantment", "EquipItem", "EquipNewItem",
+                 "StoreNewItem", "DestroyItem", "SwapItem", "SpendTalent", "ResetTrait", "Sync(bot")
+    for name in forbidden:
+        assert name not in cpp, f"the snapshot must not change a bot: found {name}"
+    if talents is not None:
+        start = "std::vector<SpentTalent> ReadSpentTalents(Player* bot)"
+        body = talents[talents.index(start):talents.index("\nvoid LoadConfig()")]
+        for name in forbidden:
+            assert name not in body, f"the talent reader must stay read-only: found {name}"
+    for text, label in ((pure, "TbSnapshotPure.h"), (origin, "TbGearOrigin.h")):
+        if text is None:
+            continue
+        for name in forbidden:
+            assert name not in text, f"{label}, which the snapshot reads through, must stay read-only: found {name}"
 
 
 def check_reads(cpp):
     assert "talents::ReadSpentTalents(bot)" in cpp, "talents must come from the read-only trait-config reader"
     assert "bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot)" in cpp, "worn items are the bot's equipment slots"
+    # The item's own facts, never the template mirror: a bonus list or a random suffix changes every one of them at once,
+    # and a template read would answer the base values as if they described this item.
+    for read in ("item->GetItemLevel(bot)", "item->GetRequiredLevel()", "item->GetQuality()",
+                 "item->GetItemStatType(i)", "item->GetItemStatValue(i, bot)"):
+        assert read in cpp, f"the item row must read {read} from the item instance"
+    assert "tbcompat::ItemProto" not in cpp, "the item template mirror is the base template, not this item instance"
     assert "item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)" in cpp, "the item line must carry the permanent enchant id"
-    assert "tbcompat::ItemProto(item->GetEntry())" in cpp, "item level, required level, quality and stats come from the item template"
+    assert "item->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)" in cpp, "the item line must carry the temporary enchant id"
+    assert "item->GetItemRandomBonusListId()" in cpp, "the item line must carry the random bonus-list id"
+    assert "SpecSourceWord(" in cpp and "spec_src" in cpp, "a fallback spec must be marked as one"
+    assert "KindWord(" in cpp, "the talent row must say which id space its `id` came from"
     assert "gear::origin::IsKitPiece(" in cpp, "the source word must come from the spawn-kit ledger"
     assert "item->GetGUID().GetCounter()" in cpp, "the source word must name the item instance, not only its entry"
     assert "SourceWord(" in cpp and "StatPairs(" in cpp and "TabWord(" in cpp, \
@@ -111,13 +134,15 @@ def block_keys(source, start, end):
 
 def check_key_order(cpp):
     head = block_keys(cpp, 'Rec head("bot");', 'reply.Line(head);')
-    assert head == ["name", "class", "spec", "level", "talents", "items"], f"the bot-header key order changed: {head}"
+    assert head == ["name", "class", "spec", "spec_src", "level", "talents", "items"], \
+        f"the bot-header key order changed: {head}"
 
     talent = block_keys(cpp, 'Rec rec("talent");', 'reply.Line(rec);')
-    assert talent == ["bot", "id", "spell", "rank", "max", "tab", "name"], f"the talent key order changed: {talent}"
+    assert talent == ["bot", "id", "kind", "spell", "rank", "max", "tab", "name"], \
+        f"the talent key order changed: {talent}"
 
     item = block_keys(cpp, 'Rec rec("item");', 'reply.Line(rec);')
-    assert item == ["bot", "slot", "item", "ilvl", "req", "quality", "enchant", "stats", "source"], \
+    assert item == ["bot", "slot", "item", "ilvl", "req", "quality", "enchant", "temp", "bonus", "stats", "source"], \
         f"the item key order changed: {item}"
 
     end = block_keys(cpp, 'Rec end("snapshot");', 'reply.End(end);')
@@ -133,12 +158,12 @@ def check_origin(origin):
 
 def check_docs(tb_doc, play_doc, play_index, admin):
     assert ".tb snapshot" in tb_doc, "forever/docs/TB-COMMANDS.md does not document .tb snapshot"
-    for token in ("snapshot-begin", "snapshot-end", "bot name=", "talent bot=", "item bot=", "source=",
-                  "limit=", "page=", "more="):
+    for token in ("snapshot-begin", "snapshot-end", "bot name=", "spec_src=", "talent bot=", "kind=", "item bot=",
+                  "temp=", "bonus=", "source=", "limit=", "page=", "more="):
         assert token in tb_doc, f"TB-COMMANDS.md is missing {token}"
     assert play_doc.is_file(), "docs/play/commands/bot-snapshot.md is missing"
     text = read(play_doc)
-    for token in (".tb snapshot", "talent", "enchant", "source=", "limit="):
+    for token in (".tb snapshot", "talent", "enchant", "spec_src=", "kind=", "temp=", "bonus=", "source=", "limit="):
         assert token in text, f"bot-snapshot.md is missing {token}"
     assert ".tb snapshot" in play_index, "the commands index does not name .tb snapshot"
     assert ".tb snapshot" in admin, "the admin-commands table does not name .tb snapshot"
@@ -174,7 +199,7 @@ class Wiring(unittest.TestCase):
         check_access(read(CPP))
 
     def test_the_snapshot_changes_nothing(self):
-        check_read_only(read(CPP))
+        check_read_only(read(CPP), read(TALENTS), read(PURE), read(ORIGIN))
 
     def test_it_reads_the_trait_config_and_the_worn_slots(self):
         check_reads(read(CPP))
@@ -203,6 +228,8 @@ PURE_MUTANTS = [
     ("zero-stats-kept", "        if (value != 0)", "        if (true)"),
     ("unknown-as-spawn", 'return fromSpawnKit ? "spawn" : "unknown";', 'return "spawn";'),
     ("tab-sentinel", "return tab < 0 ? std::string() : std::to_string(tab);", "return std::to_string(tab);"),
+    ("kind-word", 'return fromTalentTable ? "talent" : "node";', 'return "talent";'),
+    ("spec-source", 'return ownPick ? "bot" : "class";', 'return "bot";'),
 ]
 
 
@@ -229,8 +256,12 @@ def run_mutations():
         ("access-open", "h3::ResolveAddress(args, pos, h3::SenderPlayer(handler), leaderFollows, false, true)",
          "h3::ResolveAddress(args, pos, h3::SenderPlayer(handler), leaderFollows, false, false)", check_access),
         ("writes", "talents::ReadSpentTalents(bot)", "talents::Sync(bot, \"snapshot\")", check_reads),
-        ("order-swapped", 'N("ilvl", proto ? proto->ItemLevel : 0)\n                .N("req", proto ? proto->RequiredLevel : 0)',
-         'N("req", proto ? proto->RequiredLevel : 0)\n                .N("ilvl", proto ? proto->ItemLevel : 0)', check_key_order),
+        ("order-swapped", 'N("ilvl", item->GetItemLevel(bot))\n                .N("req", item->GetRequiredLevel())',
+         'N("req", item->GetRequiredLevel())\n                .N("ilvl", item->GetItemLevel(bot))', check_key_order),
+        # The item read that looked complete while describing the base template.
+        ("template-ilvl", 'N("ilvl", item->GetItemLevel(bot))', 'N("ilvl", proto ? proto->ItemLevel : 0)', check_reads),
+        ("template-stats", "int32(std::lround(item->GetItemStatValue(i, bot)))",
+         "int32(item->GetTemplate()->GetStatPercentEditor(i))", check_reads),
         ("unpaged", "Slice(who.bots.size(), paging)", "Page{0, who.bots.size(), false}", check_paging),
     ]
     for name, original, mutant, check in cpp_mutants:
@@ -248,6 +279,25 @@ def run_mutations():
             print(f"MUTATION CAUGHT: {name}")
             continue
         survivors.append(name)
+
+    # The read-only denylist also covers the talent reader's own body, so a write slipped into it is caught.
+    talents = read(TALENTS)
+    anchor = "    WorldPackets::Traits::TraitConfig config(*stored);"
+    if talents.count(anchor) != 1:
+        print("ERROR: talent-reader-writes: anchor not found", file=sys.stderr)
+        return 1
+    try:
+        check_read_only(cpp, talents, pure, origin)
+    except AssertionError as error:
+        print(f"ERROR: the unmutated talent reader fails the read-only check: {error}", file=sys.stderr)
+        return 1
+    mutated = talents.replace(anchor, "    talents::Sync(bot, \"snapshot\");\n" + anchor, 1)
+    try:
+        check_read_only(cpp, mutated, pure, origin)
+    except AssertionError:
+        print("MUTATION CAUGHT: talent-reader-writes")
+    else:
+        survivors.append("talent-reader-writes")
 
     # The ledger is what makes `source=spawn` honest: a replaced piece must answer false again.
     mutation = origin.replace("return piece != bot->second.end() && piece->second.itemId == itemId &&\n"

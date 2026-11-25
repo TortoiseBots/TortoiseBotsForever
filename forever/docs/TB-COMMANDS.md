@@ -1368,9 +1368,14 @@ The reply is `snapshot-begin #token`, then for each bot of the page one header, 
 
 | Line | Keys, in this order |
 |---|---|
-| `bot` | `name` `class` (lower-case class word, as `.tb state`) `spec` (the weightscale spec name, as `.tb state`) `level` `talents` (spent talents listed) `items` (worn items listed) |
-| `talent` | `bot` `id` (the Talent.db2 id, or the trait node id for a talent that table has no row for) `spell` (the rank-1 spell id) `rank` (points spent) `max` (the talent's maximum rank) `tab` (0-2 for the class's three trees, empty when the node is in none) `name` (the rank-1 spell's name, empty when the core does not load it) |
-| `item` | `bot` `slot` (0-18) `item` (item id) `ilvl` `req` (required level) `quality` `enchant` (the permanent enchant's id, `0` when none) `stats` (`<ItemStatType>:<value>` pairs, the item's own order, zero rows dropped) `source` (`spawn` or `unknown`) |
+| `bot` | `name` `class` (lower-case class word, as `.tb state`) `spec` (the weightscale spec name, as `.tb state`) `spec_src` (`bot` when the bot picked that spec, `class` when it has none of its own and the class fallback answers) `level` `talents` (spent talents listed) `items` (worn items listed) |
+| `talent` | `bot` `id` (the Talent.db2 id, or the trait node id for a talent that table has no row for) `kind` (`talent` when `id` is a Talent.db2 id, `node` when it is a trait node id) `spell` (the rank-1 spell id) `rank` (points spent) `max` (the talent's maximum rank) `tab` (0-2 for the class's three trees, empty when the node is in none) `name` (the rank-1 spell's name, empty when the core does not load it) |
+| `item` | `bot` `slot` (0-18) `item` (item id) `ilvl` `req` (required level) `quality` `enchant` (the permanent enchant's id, `0` when none) `temp` (the temporary enchant's id — an oil or a poison — `0` when none) `bonus` (the random bonus-list id the item was rolled from, `0` when none) `stats` (`<ItemStatType>:<value>` pairs, the item's own order, zero rows dropped) `source` (`spawn` or `unknown`) |
+
+`ilvl`, `req`, `quality` and `stats` are the worn item's own values, as the client shows them, not its base template's: an
+item with a random suffix ("of the Bear") or a bonus list reports the stats, level and quality that item actually has.
+`kind` separates the two id spaces a talent row can print — a Talent.db2 id and a trait node id can carry the same number.
+`spec_src=class` says the spec name is the class fallback, not a pick the bot made.
 
 `stats` is the world database's own stat numbering (`3` agility, `4` strength, `5` intellect, `6` spirit, `7` stamina,
 `41` healing, `42` spell damage, `45` spell power, and so on): a tool maps it with its own table, and the module adds no
@@ -1388,11 +1393,11 @@ shows it, and a page past the end is an empty page, not an error. Example:
 
 ```
 snapshot-begin #b1
-bot name=Mtank class=warrior spec=arms level=19 talents=3 items=4
-talent bot=Mtank id=127 spell=772 rank=3 max=3 tab=0 name=Improved%20Rend
-talent bot=Mtank id=130 spell=16462 rank=1 max=5 tab=0 name=Deflection
-item bot=Mtank slot=0 item=1029 ilvl=30 req=0 quality=2 enchant=0 stats=5:5;7:6 source=spawn
-item bot=Mtank slot=4 item=6502 ilvl=25 req=20 quality=2 enchant=0 stats=3:2;7:3 source=unknown
+bot name=Mtank class=warrior spec=arms spec_src=bot level=19 talents=3 items=4
+talent bot=Mtank id=127 kind=talent spell=772 rank=3 max=3 tab=0 name=Improved%20Rend
+talent bot=Mtank id=130 kind=talent spell=16462 rank=1 max=5 tab=0 name=Deflection
+item bot=Mtank slot=0 item=1029 ilvl=30 req=0 quality=2 enchant=0 temp=0 bonus=0 stats=5:5;7:6 source=spawn
+item bot=Mtank slot=4 item=6502 ilvl=25 req=20 quality=2 enchant=0 temp=0 bonus=0 stats=3:2;7:3 source=unknown
 snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no target=Mtank #b1
 ```
 

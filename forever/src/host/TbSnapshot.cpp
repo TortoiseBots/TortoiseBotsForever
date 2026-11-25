@@ -1,5 +1,5 @@
 // `.tb snapshot` (#323): see host/TbSnapshot.h for the command and its reply, host/TbSnapshotPure.h for the paging rules
-// and the source word. This file reads the bot's trait config and its worn items; it writes nothing.
+// and the source word. This file reads the bot's trait config and its worn item instances; it writes nothing.
 #include "host/TbSnapshot.h"
 #include "host/TbH3.h"
 #include "host/TbSnapshotPure.h"
@@ -8,6 +8,7 @@
 
 #include "compat/botpch_forever.h"
 
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,7 +18,6 @@
 #include "Player.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
-#include "compat/TbItemPrototype.h"
 #include "playerbot/RandomItemMgr.h"
 
 namespace TortoiseBots
@@ -33,13 +33,20 @@ char const* ClassWord(uint8 classId)
     return classId < sizeof(names) / sizeof(names[0]) ? names[classId] : "unknown";
 }
 
-// The spec name `.tb state` shows: the bot's own pick, else the class's fallback.
-std::string SpecWord(Player* bot)
+// The spec name `.tb state` shows: the bot's own pick, else the class's fallback, which `spec_src=` owns up to.
+struct Spec
+{
+    std::string name;
+    char const* src;
+};
+
+Spec ReadSpec(Player* bot)
 {
     uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
-    if (!specId)
+    bool const ownPick = specId != 0;
+    if (!ownPick)
         specId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
-    return sRandomItemMgr.GetSpecName(specId);
+    return { sRandomItemMgr.GetSpecName(specId), SpecSourceWord(ownPick) };
 }
 } // namespace
 
@@ -76,15 +83,18 @@ bool HandleSnapshot(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 ++items;
 
         h3::Rec head("bot");
-        head.S("name", bot->GetName()).S("class", ClassWord(bot->GetClass())).S("spec", SpecWord(bot))
+        Spec const spec = ReadSpec(bot);
+        head.S("name", bot->GetName()).S("class", ClassWord(bot->GetClass())).S("spec", spec.name)
+            .S("spec_src", spec.src)
             .N("level", bot->GetLevel()).N("talents", spent.size()).N("items", items);
         reply.Line(head);
 
         for (talents::SpentTalent const& talent : spent)
         {
             h3::Rec rec("talent");
-            rec.S("bot", bot->GetName()).N("id", talent.id).N("spell", talent.spellId).N("rank", talent.rank)
-                .N("max", talent.maxRank).S("tab", TabWord(talent.tab)).S("name", talent.name);
+            rec.S("bot", bot->GetName()).N("id", talent.id).S("kind", KindWord(talent.fromTalentTable))
+                .N("spell", talent.spellId).N("rank", talent.rank).N("max", talent.maxRank)
+                .S("tab", TabWord(talent.tab)).S("name", talent.name);
             reply.Line(rec);
         }
 
@@ -93,19 +103,26 @@ bool HandleSnapshot(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
             if (!item)
                 continue;
-            ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
 
+            // The item instance, not its template: a bonus list or a random suffix changes the level, the required level,
+            // the quality and every stat the client shows, and only the instance knows them.
             std::vector<std::pair<uint32, int32>> stats;
-            if (proto)
-                for (uint32 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
-                    stats.emplace_back(proto->ItemStat[i].ItemStatType, proto->ItemStat[i].ItemStatValue);
+            for (uint32 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+            {
+                int32 const type = item->GetItemStatType(i);
+                if (type < 0)
+                    continue;
+                stats.emplace_back(uint32(type), int32(std::lround(item->GetItemStatValue(i, bot))));
+            }
 
             h3::Rec rec("item");
             rec.S("bot", bot->GetName()).N("slot", slot).N("item", item->GetEntry())
-                .N("ilvl", proto ? proto->ItemLevel : 0)
-                .N("req", proto ? proto->RequiredLevel : 0)
-                .N("quality", proto ? proto->Quality : 0)
+                .N("ilvl", item->GetItemLevel(bot))
+                .N("req", item->GetRequiredLevel())
+                .N("quality", item->GetQuality())
                 .N("enchant", item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT))
+                .N("temp", item->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+                .N("bonus", item->GetItemRandomBonusListId())
                 .LP("stats", StatPairs(stats))
                 .S("source", SourceWord(gear::origin::IsKitPiece(bot->GetGUID().GetCounter(), slot, item->GetEntry(),
                     item->GetGUID().GetCounter())));

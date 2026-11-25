@@ -42,6 +42,8 @@ struct SpentTalent
     uint32_t maxRank = 0;
     int32_t tab = -1;
     uint32_t node = 0;
+    // `id` is a Talent.db2 id when true, else the trait node id: two id spaces, so a read-out must say which it printed.
+    bool fromTalentTable = false;
     std::string name;
 };
 

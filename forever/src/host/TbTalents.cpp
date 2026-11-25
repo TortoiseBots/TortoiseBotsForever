@@ -416,6 +416,7 @@ std::vector<SpentTalent> ReadSpentTalents(Player* bot)
         if (talent != cache.nodeToTalent.end())
         {
             row.id = talent->second;
+            row.fromTalentTable = true;
             if (TalentEntry const* tal = sTalentStore.LookupEntry(row.id))
             {
                 row.spellId = tal->SpellID;
