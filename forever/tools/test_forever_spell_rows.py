@@ -9,6 +9,7 @@ import csv
 import io
 import os
 import re
+import subprocess
 import sys
 import unittest
 
@@ -213,6 +214,12 @@ class ForeverSpellRowsTest(unittest.TestCase):
             name = strip_target(action)
             self.assertIn(name, rows, 'no %s line in forever-rotation-spells.csv' % name)
             self.assertTrue(rows[name]['spell_id'].strip(), 'no spell id for %s' % name)
+
+    def test_generator_help(self):
+        path = os.path.join(ROOT, 'forever', 'tools', 'gen_forever_rotation_spells.py')
+        result = subprocess.run([sys.executable, path, '--help'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('gen_forever_rotation_spells.py <dbc dir> <in list> <out csv>', result.stdout)
 
     def test_name_check_rejects_unknown(self):
         sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))

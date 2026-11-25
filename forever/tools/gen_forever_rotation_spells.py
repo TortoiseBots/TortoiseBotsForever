@@ -147,8 +147,12 @@ def generate(dbc_dir, in_list, out_csv):
 
 
 def main(argv):
+    if len(argv) == 2 and argv[1] in ('-h', '--help'):
+        print(__doc__.strip())
+        return 0
     if len(argv) != 4:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
+        print('pass --help for the columns and the live-name rule', file=sys.stderr)
         return 2
     return generate(argv[1], argv[2], argv[3])
 
