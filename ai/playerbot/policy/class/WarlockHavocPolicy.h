@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 // Pure decision rule for the Destruction talent Bane of Havoc (1225228): a
 // curse that copies a share of every hit the warlock lands on other targets
 // onto the havoc target. It is worth a global cooldown only when a second
@@ -34,6 +37,36 @@ namespace ai
     constexpr int HAVOC_MIN_ATTACKERS = 2;
     constexpr int HAVOC_PRIMARY_MIN_HEALTH_PCT = 30;
     constexpr int HAVOC_CANDIDATE_MIN_HEALTH_PCT = 40;
+
+    // One secondary attacker as the target pick sees it.
+    struct HavocCandidate
+    {
+        std::uint64_t guid = 0;
+        int health = 0;
+        bool ccBlocked = false;
+        bool hasOwnBane = false;
+    };
+
+    // The attacker Bane of Havoc should go on: the healthiest eligible one
+    // (ties by lowest GUID, so two checks of one pull agree), or -1 when none
+    // is eligible. Ineligible picks are skipped, not selected and then
+    // rejected, so a cursed or crowd-controlled top pick never hides a legal
+    // second target.
+    inline int PickHavocCandidate(std::vector<HavocCandidate> const& candidates)
+    {
+        int best = -1;
+        for (int i = 0; i < int(candidates.size()); ++i)
+        {
+            HavocCandidate const& candidate = candidates[size_t(i)];
+            if (candidate.ccBlocked || candidate.hasOwnBane)
+                continue;
+            if (best < 0 || candidate.health > candidates[size_t(best)].health ||
+                (candidate.health == candidates[size_t(best)].health &&
+                 candidate.guid < candidates[size_t(best)].guid))
+                best = i;
+        }
+        return best;
+    }
 
     inline bool ShouldCastBaneOfHavoc(HavocInputs const& inputs)
     {

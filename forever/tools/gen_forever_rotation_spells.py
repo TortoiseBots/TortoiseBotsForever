@@ -83,6 +83,18 @@ def ability_rows(dbc_dir):
     return rows
 
 
+def live_id_proven(spell_name, spell_id, names):
+    """True when a live line is consistent with the client name table.
+
+    The `live` marker covers a name the client's SkillLineAbility table does not
+    teach (talent/rune-learned) or does not carry at all (hotfix-only). When the
+    client does name the spell, the id on the line must be one of that name's ids:
+    a mistyped or unrelated id would otherwise bless a wrong spell.
+    """
+    ids = names.get(spell_name.lower())
+    return not ids or spell_id in ids
+
+
 def resolve_spell(spell_name, skill_lines, names, abilities):
     """(spell id, skill line, acquire method) for a name on the class's lines, or None.
 
@@ -119,6 +131,10 @@ def generate(dbc_dir, in_list, out_csv):
                 failed.append('%s: a live line needs a spell id' % action)
                 continue
             spell_id = int(row['spell_id'])
+            if not live_id_proven(spell_name, spell_id, names):
+                failed.append('%s: live id %d is not "%s" in the client name table'
+                              % (action, spell_id, spell_name))
+                continue
             skill_line = ''
             acquire = ''
             name_source = NAME_SOURCE_LIVE

@@ -215,6 +215,16 @@ class ForeverSpellRowsTest(unittest.TestCase):
             self.assertIn(name, rows, 'no %s line in forever-rotation-spells.csv' % name)
             self.assertTrue(rows[name]['spell_id'].strip(), 'no spell id for %s' % name)
 
+    def test_live_id_must_match_the_client_name(self):
+        sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))
+        import gen_forever_rotation_spells as gen
+        names = {'mutilate': [1329]}
+        self.assertTrue(gen.live_id_proven('mutilate', 1329, names))
+        self.assertFalse(gen.live_id_proven('mutilate', 1328, names),
+                         'a live line must not carry an id whose client name is another spell')
+        self.assertTrue(gen.live_id_proven('lava burst', 21158, {}),
+                        'a name the client table does not carry is the hotfix-only case')
+
     def test_generator_help(self):
         path = os.path.join(ROOT, 'forever', 'tools', 'gen_forever_rotation_spells.py')
         result = subprocess.run([sys.executable, path, '--help'], capture_output=True, text=True)

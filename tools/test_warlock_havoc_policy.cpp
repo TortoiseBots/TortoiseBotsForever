@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -85,6 +86,38 @@ void all_good()
     std::cout << "  [PASS] a second healthy mob and no Bane -> cast\n";
 }
 
+// The candidate pick skips ineligible attackers instead of stopping at the
+// healthiest one: a cursed or crowd-controlled top pick must not hide a legal
+// second target for the rest of the fight.
+void pick_skips_cc_and_cursed()
+{
+    std::vector<HavocCandidate> candidates(3);
+    candidates[0].guid = 1;
+    candidates[0].health = 100;
+    candidates[0].ccBlocked = true;
+    candidates[1].guid = 2;
+    candidates[1].health = 90;
+    candidates[1].hasOwnBane = true;
+    candidates[2].guid = 3;
+    candidates[2].health = 80;
+    CHECK(PickHavocCandidate(candidates) == 2);
+
+    candidates[0].ccBlocked = false;
+    candidates[1].ccBlocked = false;
+    candidates[1].hasOwnBane = false;
+    CHECK(PickHavocCandidate(candidates) == 0);
+
+    // Equal health: the lowest GUID wins, so the pick is stable between checks.
+    candidates[2].health = 100;
+    candidates[2].guid = 0;
+    CHECK(PickHavocCandidate(candidates) == 2);
+
+    for (size_t i = 0; i < candidates.size(); ++i)
+        candidates[i].ccBlocked = true;
+    CHECK(PickHavocCandidate(candidates) == -1);
+    std::cout << "  [PASS] the candidate pick skips CC and own-cursed attackers\n";
+}
+
 // The 30% / 40% lines are inclusive.
 void boundaries_inclusive()
 {
@@ -108,6 +141,7 @@ int main()
     candidate_has_own_curse();
     all_good();
     boundaries_inclusive();
+    pick_skips_cc_and_cursed();
     std::cout << "All TortoiseBots warlock Bane of Havoc policy tests passed.\n";
     return 0;
 }

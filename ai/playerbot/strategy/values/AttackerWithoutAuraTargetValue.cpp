@@ -5,6 +5,7 @@
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/warlock/WarlockSpreadTargeting.h"
+#include "playerbot/policy/class/WarlockHavocPolicy.h"
 
 using namespace ai;
 
@@ -30,7 +31,8 @@ Unit* BaneOfHavocTargetValue::Calculate()
     std::list<ObjectGuid> attackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
     Unit* target = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
 
-    Unit* best = NULL;
+    std::vector<HavocCandidate> candidates;
+    std::vector<Unit*> units;
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
     {
         Unit* unit = ai->GetUnit(*i);
@@ -38,14 +40,19 @@ Unit* BaneOfHavocTargetValue::Calculate()
             continue;
         if (bot->GetDistance(unit) > ai->GetRange("spell"))
             continue;
-        if (DotTargetBlockedByCc(ai, unit))
-            continue;
 
-        if (!best || unit->GetHealth() > best->GetHealth() ||
-            (unit->GetHealth() == best->GetHealth() && unit->GetObjectGuid() < best->GetObjectGuid()))
-            best = unit;
+        HavocCandidate candidate;
+        candidate.guid = unit->GetObjectGuid().GetRawValue();
+        candidate.health = int(unit->GetHealth());
+        candidate.ccBlocked = DotTargetBlockedByCc(ai, unit);
+        candidate.hasOwnBane = ai->HasAura("curse of agony", unit, false, true) ||
+                               ai->HasAura("curse of doom", unit, false, true);
+        candidates.push_back(candidate);
+        units.push_back(unit);
     }
-    return best;
+
+    int const best = PickHavocCandidate(candidates);
+    return best >= 0 ? units[size_t(best)] : NULL;
 }
 
 Unit* AttackerWithoutAuraTargetValue::Calculate()
