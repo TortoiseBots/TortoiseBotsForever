@@ -124,3 +124,19 @@ bool PatchwerkShieldSlamTrigger::IsActive()
     Unit* target = AI_VALUE(Unit*, "current target");
     return PatchwerkThreatTank(ai, target) && ai->CanCastSpell("shield slam", target);
 }
+
+bool VictoryRushTrigger::IsActive()
+{
+    // The usable window a killing blow opens for Victory Rush: the spell itself
+    // refuses the cast without this aura, so the id is its readiness signal.
+    uint32 const VICTORY_RUSH_WINDOW = 402975;
+
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    if (!target || !bot->CanReachWithMeleeAutoAttack(target))
+        return false;
+
+    return ai->HasAura(VICTORY_RUSH_WINDOW, bot);
+}
