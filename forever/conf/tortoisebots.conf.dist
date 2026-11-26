@@ -70,10 +70,12 @@ TortoiseBots.Slice.EngineByDefault = 0
 
 #
 #    TortoiseBots.Raid.Enable
-#        Description: Bots may be in raids. A host join (`.tb login <bot>` with a master, `.tb group`, `.tb party`) that would be the
-#                     sixth member turns the party into a raid first, and a raid takes bots up to 40 members. `.tb layout <leader>`
-#                     then puts the raid into the raid layout (subgroups, main tank, off-tanks, tank healers). 0: the host keeps the
-#                     5-man party and refuses a raid.
+#        Description: Bots may be in raids. A host join (`.tb login <bot>` with a master, `.tb group`, `.tb party`, and
+#                     `.bot add` when TortoiseBots.Player.MaxBots is above 4) that would be the sixth member turns the party
+#                     into a raid first, and a raid takes bots up to 40 members. A party inside a five-player instance is never
+#                     converted (a raid group gets no credit for that instance's quests). `.tb layout <leader>` then puts the raid into
+#                     the raid layout (subgroups, main tank, off-tanks, tank healers). 0: the host keeps the 5-man party and
+#                     refuses a raid.
 #        Default:     0
 #
 
@@ -870,7 +872,10 @@ TortoiseBots.Player.Commands = 1
 #
 #    TortoiseBots.Player.MaxBots
 #        Description: How many of a player's own characters (on the player's Battle.net account) `.bot add` may put in the
-#                     world at once, under the one-session-per-account rule. 0 to 4. Only the engine build has it.
+#                     world at once, under the one-session-per-account rule. 0 to 39 (39 = the player and 39 of their bots, a
+#                     full 40-player raid); a value above 39 is clamped to 39, with one line at startup. Above 4, the bot that
+#                     would be the sixth member turns the party into a raid when TortoiseBots.Raid.Enable = 1 and nobody in the
+#                     party is inside a five-player instance. Only the engine build has it.
 #        Default:     4
 #
 

@@ -23,13 +23,15 @@ enum class JoinStep : uint8_t { Add, ConvertThenAdd, Refuse };
 struct JoinPlan
 {
     JoinStep step = JoinStep::Refuse;
-    std::string code;   // the refusal: raids-off, party-full, raid-full
+    std::string code;   // the refusal: raids-off, party-full, raid-full, party-in-instance
 };
 
 // One more member for a group that holds `members` now (pending logins counted by the caller). With raids off the
 // host keeps the 5-man party it always had and refuses a raid; with them on a full party becomes a raid first (the
-// core's Group::ConvertToRaid) and a raid takes members up to 40.
-inline JoinPlan PlanJoin(bool raidsOn, bool isRaid, uint32_t members)
+// core's Group::ConvertToRaid) and a raid takes members up to 40. A full party inside a five-player instance is never
+// converted (`partyInInstance`): the core gives a raid group no credit for a non-raid quest, so the dungeon's quests
+// would silently stop for the whole party.
+inline JoinPlan PlanJoin(bool raidsOn, bool isRaid, uint32_t members, bool partyInInstance = false)
 {
     JoinPlan plan;
     if (isRaid)
@@ -44,10 +46,12 @@ inline JoinPlan PlanJoin(bool raidsOn, bool isRaid, uint32_t members)
     }
     if (members < kPartySize)
         plan.step = JoinStep::Add;
-    else if (raidsOn)
-        plan.step = JoinStep::ConvertThenAdd;
-    else
+    else if (!raidsOn)
         plan.code = "party-full";
+    else if (partyInInstance)
+        plan.code = "party-in-instance";
+    else
+        plan.step = JoinStep::ConvertThenAdd;
     return plan;
 }
 

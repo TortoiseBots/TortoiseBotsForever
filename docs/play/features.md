@@ -33,7 +33,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
 | Log one of your own characters in as a bot; it joins your party | Yes | `TortoiseBots.Player.Commands = 1` | [`.bot add`](commands/roster-and-hiring.md#logging-in-and-out) |
-| Up to four of your characters online as bots at once | Yes | `TortoiseBots.Player.MaxBots = 4` | [Roster](commands/roster-and-hiring.md) |
+| Four of your characters online as bots at once by default (up to 39 configured) | Yes | `TortoiseBots.Player.MaxBots = 4` | [Roster](commands/roster-and-hiring.md) |
 | `.bot logout` logs one out | Always | — | [Roster](commands/roster-and-hiring.md) |
 | `.bot who` lists the bots you may order; a GM may add `all` | Always | — | [Inspecting](commands/bot-panel.md) |
 | `.bot stats [bot]` gives one line about the fleet or one bot | Always | — | [Inspecting](commands/bot-panel.md) |

@@ -28,6 +28,7 @@
 #include "Define.h"
 #include "GitRevision.h"
 #include "Group.h"
+#include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -460,7 +461,10 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
             Refuse(player, "add", code.c_str(), "that character is not yours");
         return true;
     }
-    std::string const error = BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true);
+    // A cap above the party's four may fill a raid (the raid feature still gates it): the fifth owned bot converts the party
+    // instead of being refused, and the host caps the raid at 40 members.
+    bool const allowRaid = OwnedLoginMayRaid(s_maxBots, BotMgr::Instance().RaidsEnabled());
+    std::string const error = BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true, false, allowRaid);
     if (!error.empty())
     {
         Refuse(player, "add", "login-refused", error);
@@ -977,7 +981,10 @@ Verdict CallerVerdict(Player* requester, Player* bot, Tier tier)
 void LoadConfig()
 {
     s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
-    s_maxBots = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4), 0, 4));
+    std::int32_t const configuredMaxBots = sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4);
+    s_maxBots = MaxBotsCap(configuredMaxBots);
+    if (configuredMaxBots > 39)
+        TC_LOG_WARN("server.loading", "TortoiseBots: TortoiseBots.Player.MaxBots is {}; clamped to 39 (0..39)", configuredMaxBots);
     // The legacy key, with the legacy read's own default and cap (PlayerbotAIConfig.cpp:1156-1158): one key, one meaning.
     s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300), 0, 3600));
 }
