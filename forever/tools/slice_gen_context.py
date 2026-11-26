@@ -302,7 +302,11 @@ CLASS_EXTRAS_KEYS = {
     "strategy": "",
     "action": "tame, use lightwell, reach party member for totem",
     "trigger": "dispel enrage",
-    "value": "warlock spread attacker my aura, warlock spread attacker, warlock spread attacker manual",
+    # `bane of havoc target` is read by the Forever Havoc trigger and action (WarlockTriggers.cpp,
+    # WarlockActions.h); the full build registers it alone in ValueContext.h, so without this line the slice
+    # answered a null second target and the row never fired live.
+    "value": "warlock spread attacker my aura, warlock spread attacker, warlock spread attacker manual, "
+             "bane of havoc target",
 }
 # Piece c-store (TBF #133): the persisted "manual saved string" AI value. TB keeps every class choice (totem/blessing/choice keys) as a
 # qualified "manual saved string" value persisted by sPlayerbotDbStore into characters.ai_playerbot_db_store; the slice left it

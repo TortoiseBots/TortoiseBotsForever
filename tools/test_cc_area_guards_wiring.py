@@ -136,12 +136,16 @@ class DotTargetWiring(unittest.TestCase):
 
     def test_the_dot_rows_call_the_policy(self):
         fn = body(DOT_TARGET, "Unit* AttackerWithoutAuraTargetValue::Calculate()")
-        self.assertIn("sPlayerbotAIConfig.dungeonRunAutoCc", fn)
-        self.assertIn("ccGuard.IsCcMarkedUnit(unit)", fn)
-        self.assertIn("ccGuard.IsCrowdControlledUnit(unit)", fn)
+        self.assertIn("DotTargetBlockedByCc(ai, unit)", fn)
+        # The rule itself lives in the shared helper (the Bane of Havoc target
+        # pick uses it too), so the DoT rows and that pick cannot drift apart.
+        rule = body(DOT_TARGET, "bool DotTargetBlockedByCc(PlayerbotAI* botAi, Unit* unit)")
+        self.assertIn("sPlayerbotAIConfig.dungeonRunAutoCc", rule)
+        self.assertIn("ccGuard.IsCcMarkedUnit(unit)", rule)
+        self.assertIn("ccGuard.IsCrowdControlledUnit(unit)", rule)
         self.assertIn(
             "CcDotTargetAllowed(sPlayerbotAIConfig.dungeonRunAutoCc, ccGuard.IsHeldCcMark(unit), ccMarkOrControlled)",
-            fn)
+            rule)
         # The two reads behind the policy are the guard's own mark and CC tests.
         marked = body(TARGET_VALUE, "bool CcGuard::IsCcMarkedUnit(")
         self.assertIn("IsCcMark(unit)", marked)

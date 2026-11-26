@@ -67,24 +67,25 @@ Mage	Arcane	Arcane Blast	available	forever/data/waterys/talent-builds.csv (node 
 Mage	Arcane	Arcane Wrath	in preset	forever/data/waterys/talent-builds.csv (node 113627)	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp	talent-only: ranks have no trainer or chain row; 6 s cooldown nuke
 Mage	Arcane	Missile Barrage (proc)	in preset	forever/data/waterys/talent-builds.csv (node 105809)	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp	proc aura 400589 spent on Arcane Missiles
 Mage	Frost	Ice Lance	available	forever/data/waterys/talent-builds.csv (node 105767)	ai/playerbot/strategy/mage/FrostMageStrategy.cpp	frozen target or Fingers of Frost aura 400669; 8 s cooldown
-Mage	Arcane	Arcane Barrage	not in preset	none	none	client spell 400610; chainless, no trainer row and no preset point, so no bot learns it
-Mage	Fire	Heating Up (Pyroblast cast-time proc)	in preset	forever/data/waterys/talent-builds.csv (node 105786)	none	proc aura 400625; the Hot Streak row below still reads the Turtle proc ids
+Mage	Arcane	Arcane Barrage	not in preset	forever/data/waterys/forever-rotation-spells.csv	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:60	trait-taught (acquire 3) and not in the current Arcane preset: the row is dormant until the preset takes it
+Mage	Fire	Heating Up (Pyroblast cast-time proc)	in preset	forever/data/waterys/forever-rotation-spells.csv	ai/playerbot/strategy/mage/FireMageStrategy.cpp:60	proc aura 400625 (CumulativeAura 3, 20 s); Pyroblast fires at the aura's last stack or with a partial stack in the last 3 s, Fire and Arcane presets
 Mage	Arcane	Arcane Power, Presence of Mind	in preset	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:267-271	burst cooldowns
 Mage	Fire	Combustion, Pyroblast, Blast Wave	in preset	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/mage/FireMageStrategy.cpp:52-325	Fire kit
 Mage	Frost	Cold Snap, Ice Block, Ice Barrier	in preset	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/mage/FrostMageStrategy.cpp:206-256	Frost kit
 Mage	all	Evocation	available	forever/data/waterys/class-review/mage.md:127	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:105	mana recovery
 Mage	Arcane	Arcane Rupture	not on Forever	forever/tools/test_forever_spell_rows.py:13	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp	row compiled out for the Forever build
 Mage	Frost	Icicles	not on Forever	forever/tools/test_forever_spell_rows.py:13	ai/playerbot/strategy/mage/FrostMageStrategy.cpp	row compiled out for the Forever build
-Mage	Fire	Hot Streak	not on Forever	ai/playerbot/strategy/mage/MageTriggers.cpp:154	ai/playerbot/strategy/mage/FireMageStrategy.cpp:51	proc auras 51930/51931 are absent from the client
+Mage	Fire	Hot Streak	not on Forever	ai/playerbot/strategy/mage/MageTriggers.cpp:154	ai/playerbot/strategy/mage/FireMageStrategy.cpp:54	proc auras 51930/51931 are absent from the client; the Heating Up row replaces it
 Warlock	Destruction	Incinerate	available	forever/data/waterys/talent-builds.csv (node 105874)	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp	Forever destruction filler; Shadow Bolt stays the fallback
+Warlock	all	Curse of Doom	available	forever/data/waterys/forever-rotation-spells.in.csv	ai/playerbot/strategy/warlock/GenericWarlockStrategy.cpp:166-167	Forever names the spell Bane of Doom (603); the name mirror in forever/src/compat/TbSpellEntry.cpp:802 gives it back the Classic name the action asks for
 Warlock	Affliction	Wrack	in preset	forever/data/waterys/talent-builds.csv (node 105909)	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp	talent-only (single rank, no trainer row); channel speeds up our DoTs
-Warlock	Destruction	Bane of Havoc	in preset	forever/data/waterys/talent-builds.csv (node 105876)	none	active curse on a second target; no row (single-target play gets nothing from it)
+Warlock	Destruction	Bane of Havoc	in preset	forever/data/waterys/talent-builds.csv (node 105876)	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:38	second-target curse: cast only on a 2+ pull, never on a crowd-controlled or already-cursed mob
 Warlock	Demonology	Soul Link, Demonic Sacrifice, Fel Domination	in preset	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/warlock/DemonologyWarlockStrategy.cpp:56-254	demon kit
 Warlock	Destruction	Conflagrate, Shadowburn, Rain of Fire	available	forever/data/waterys/class-review/warlock.md:22-30	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:21	Destruction kit
 Warlock	all	Imp, Voidwalker, Succubus, Felhunter	available	forever/data/waterys/class-review/warlock.md:22-30	ai/playerbot/strategy/warlock/WarlockAiObjectContext.cpp	all four summon spells exist
-Warlock	Affliction	Dark Pact	not on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:147	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp:29	no client SpellName entry; the row cannot resolve
-Warlock	Affliction	Dark Harvest	not on Forever	forever/data/waterys/class-review/warlock.md:34	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp	no Forever spell by this name
-Warlock	Demonology	Power Overwhelming	not on Forever	forever/data/waterys/class-review/warlock.md:34	ai/playerbot/strategy/warlock/DemonologyWarlockStrategy.cpp	no Forever spell by this name
+Warlock	Affliction	Dark Pact	not on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:147	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp:31	no client SpellName entry; the row is compiled out for the Forever build
+Warlock	Affliction	Dark Harvest	not on Forever	forever/data/waterys/class-review/warlock.md:34	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp:38	no Forever spell by this name; both the row and its channel check are compiled out
+Warlock	Demonology	Power Overwhelming	not on Forever	forever/data/waterys/class-review/warlock.md:34	ai/playerbot/strategy/warlock/DemonologyWarlockStrategy.cpp:47	no Forever spell by this name; the row is compiled out for the Forever build
 Druid	Restoration	Swiftmend, Nature's Swiftness, Tranquility	available	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:49-234	heal kit
 Druid	Restoration	Wild Growth	in preset	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp	instant group heal-over-time on 2+ hurt members
 Druid	Balance	Moonkin Form, Hurricane, Insect Swarm	available	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:120-296	caster kit

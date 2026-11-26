@@ -1,0 +1,19 @@
+class,action,spell_name,name_source,spell_id
+mage,arcane blast,Arcane Blast,live,10833
+mage,arcane wrath,Arcane Wrath,live,1280471
+mage,arcane barrage,Arcane Barrage,SpellName.db2 70959,
+mage,ice lance,Ice Lance,SpellName.db2 70959,
+mage,arcane missiles,Arcane Missiles,SpellName.db2 70959,
+mage,pyroblast,Pyroblast,SpellName.db2 70959,
+warlock,incinerate,Incinerate,live,19396
+warlock,bane of havoc,Bane of Havoc,SpellName.db2 70959,
+warlock,wrack,Wrack,SpellName.db2 70959,
+priest,penance on party,Penance,SpellName.db2 70959,
+priest,prayer of mending on tank,Prayer of Mending,live,41637
+priest,renew on tank,Renew,SpellName.db2 70959,
+druid,primal bite,Primal Bite,SpellName.db2 70959,
+druid,lacerate,Lacerate,live,5422
+druid,wild growth,Wild Growth,SpellName.db2 70959,
+shaman,riptide on party,Riptide,live,22419
+rogue,mutilate,Mutilate,live,1329
+rogue,death mark,Death Mark,SpellName.db2 70959,
