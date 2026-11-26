@@ -172,9 +172,8 @@ class StandIns(unittest.TestCase):
 
 
 class Pair(unittest.TestCase):
-    def test_the_new_helpers_exist_on_both_cores(self):
+    def test_the_new_helpers_exist(self):
         core = read(WL4_F)
-        turtle = read(WL4_T)
         for name in ("GuildBankerGossipWL4", "SpellFocusIdWL4", "QuestStatusRewardedWL4",
                      "QuestStatusIncompleteWL4", "QuestStatusCompleteWL4", "QuestObjectiveSlotCountWL4",
                      "QuestReqCreatureOrGOIdWL4", "QuestReqCreatureOrGOCountWL4", "QuestObjectiveCountersWL4",
@@ -182,7 +181,6 @@ class Pair(unittest.TestCase):
                      "MoveSplineTimeElapsedWL4", "LiftSetTransportWL4", "LiftTransportGuidWL4",
                      "LiftClearTransportWL4"):
             self.assertIn(name, core, "ForeverCore side lacks " + name)
-            self.assertIn(name, turtle, "Turtle side lacks " + name)
 
 
 class FreeKitAndConfig(unittest.TestCase):

@@ -11,7 +11,6 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 F_HEADER = (ROOT / "forever/src/compat/TbCompat_W6.h").read_text()
-T_HEADER = (ROOT / "ai/cmangos-compat-w6.h").read_text()
 EQUIP = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
 ITEM_USAGE = (ROOT / "ai/playerbot/strategy/values/ItemUsageValue.cpp").read_text()
 S9_HEADER = (ROOT / "forever/src/compat/TbCompat_S9.h").read_text()
@@ -57,21 +56,14 @@ def check_tb_commanded_gate(equip_src, f_header_src, pure_src, bridge_src):
 
 
 class E6Wiring(unittest.TestCase):
-    def test_both_headers_define_the_same_helpers(self):
-        self.assertEqual(names(F_HEADER), names(T_HEADER))
+    def test_header_defines_the_helpers(self):
         self.assertLessEqual(
             {"AutoEquipCompat", "CanUseItemForEquipCompat", "MayAutoEquipUpgradesCompat"},
             names(F_HEADER),
         )
 
-    def test_the_shims_include_both_headers(self):
+    def test_the_shim_includes_the_header(self):
         self.assertIn('#include "TbCompat_W6.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
-        self.assertIn('#include "cmangos-compat-w6.h"', (ROOT / "ai/cmangos-compat-shim.h").read_text())
-
-    def test_turtle_bodies_are_original_expressions(self):
-        self.assertIn("HandleAutoEquipItemOpcode(packet)", body(T_HEADER, "AutoEquipCompat"))
-        self.assertIn("return bot->CanUseItem(proto);", body(T_HEADER, "CanUseItemForEquipCompat"))
-        self.assertIn("return true;", body(T_HEADER, "MayAutoEquipUpgradesCompat"))
 
     def test_forever_auto_equip_uses_typed_packet(self):
         fn = body(F_HEADER, "AutoEquipCompat")

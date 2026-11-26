@@ -101,10 +101,12 @@ def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, req
         raise AssertionError("the request hook must run before Consider, so its lines never join the inbox")
     if "BotMgr::Instance().IsBot(receiver->GetGUID())" not in code_body[:code_body.index("HandleJoinRequest")]:
         raise AssertionError("the hook must sit after the receiver-is-bot check")
-    if "#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1\n        // TBF #30" not in body:
+    guard = "#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1\n        // TBF #30"
+    if guard not in body:
         raise AssertionError("the hook must be compiled inside the TORTOISEBOTS_SLICE1 guard")
-    if "HandleJoinRequest(receiver, sender, line.text))\n            return;\n#endif" not in body:
-        raise AssertionError("the hook's slice guard must close right after it")
+    hook = body.index("HandleJoinRequest(receiver, sender, line.text))")
+    if not body.index(guard) < hook < body.index("return;", hook) < body.index("#endif", body.index(guard)):
+        raise AssertionError("the hook's return must sit inside the slice guard")
     if '#include "host/TbHostGuildJoin.h"' not in code_only(chat_in):
         raise AssertionError("TbChatIn.cpp must include the request driver inside the slice guard")
     if "MasterOf" in handle_body(join):

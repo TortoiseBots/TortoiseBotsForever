@@ -58,9 +58,9 @@ LISTSPELLS = read("ai/playerbot/strategy/actions/ListSpellsAction.cpp")
 HELP = read("ai/playerbot/strategy/actions/HelpAction.cpp")
 HELP_H = read("ai/playerbot/strategy/actions/HelpAction.h")
 COMPAT_F = read("forever/src/compat/TbCompat_CH.h")
-COMPAT_T = read("ai/cmangos-compat-ch.h")
+COMPAT_T = ""
 COMPAT_F_UNPORTED = read("forever/src/compat/TbCompat_Unported.h")
-COMPAT_T_UNPORTED = read("ai/cmangos-compat-unported.h")
+COMPAT_T_UNPORTED = ""
 WRAPPER_CH = read("ai/playerbot/TbCompatCH.h")
 RTI = read("ai/playerbot/strategy/actions/RtiAction.cpp")
 ITEMVISITORS = read("ai/playerbot/strategy/ItemVisitors.h")
@@ -267,7 +267,7 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
         raise AssertionError("HelpAction must list the commands through ChatCommandKeys(ai)")
     for helper in ("SetTargetIconCompat", "RestXPCompat", "ItemRepairCostCompat", "SkillLineAbilityMinCompat",
                    "SkillLineAbilityMaxCompat", "ChatCommandKeys"):
-        for name, src in (("TbCompat_CH.h", compat_f), ("ai/cmangos-compat-ch.h", compat_t)):
+        for name, src in (("TbCompat_CH.h", compat_f),):
             if helper + "(" not in code_only(src):
                 raise AssertionError(name + " lacks " + helper)
     for helper in ("SetTargetIconCompat", "RestXPCompat", "ItemRepairCostCompat", "SkillLineAbilityMinCompat",
@@ -288,11 +288,9 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
         raise AssertionError("RtiAction still names the ForeverCore-only GetGUID()")
 
     # ---- the slot filter: the hint is the caller's slot (ListSpells), and the first-slot form is the S9 helper (ItemVisitors) ----
-    for name, src in (("TbCompat_Unported.h", compat_f_unported), ("ai/cmangos-compat-unported.h", compat_t_unported)):
+    for name, src in (("TbCompat_Unported.h", compat_f_unported),):
         if "ItemProtoFitsSlotCompat(" not in code_only(src):
             raise AssertionError(name + " lacks ItemProtoFitsSlotCompat")
-    if "bot->FindEquipSlot(proto, slot, true) == slot" not in code_only(compat_t_unported):
-        raise AssertionError("the Turtle slot helper must pass the caller's slot as the hint")
     if "slot == EquipSlotOfProtoCompat(bot, proto)" not in code_only(itemvisitors):
         raise AssertionError("ItemVisitors must compare its slot with the first eligible slot")
     if "ItemProtoFitsSlotCompat(" in code_only(itemvisitors):
@@ -438,16 +436,11 @@ class ChatInWiring(unittest.TestCase):
             (21, LISTSPELLS.replace("SkillLineAbilitySkillCompat(skillLine) != skill", "skillLine->skillId != skill")),
             # the full chat context back in HelpAction
             (22, HELP.replace('#include "playerbot/TbCompatCH.h"', '#include "ChatActionContext.h"')),
-            # the compat helper gone from the Turtle side
-            (25, COMPAT_T.replace("inline uint32 RestXPCompat(Player const* player)", "inline uint32 RestXPCompatX(Player const* player)")),
-            # the mark back to the ForeverCore spelling (the Turtle tree has no GetGUID())
+            # the mark back to the ForeverCore spelling
             (27, RTI.replace("bot->getObjectGuid());", "bot->GetGUID());")),
             # the listing back to the slot-hint helper (a ring's first slot answers for its second one)
             (28, ITEMVISITORS.replace("slot == EquipSlotOfProtoCompat(bot, proto)",
                                       "ItemProtoFitsSlotCompat(bot, proto, slot)")),
-            # the slot hint dropped again: the first eligible slot answers for every slot
-            (30, COMPAT_T_UNPORTED.replace("return bot->FindEquipSlot(proto, slot, true) == slot;",
-                                           "return bot->FindEquipSlot(proto, NULL_SLOT, true) == slot;")),
             # the first-slot helper gone from the Forever side (ItemVisitors would not compile there)
             (29, COMPAT_F_UNPORTED.replace("ItemProtoFitsSlotCompat(Player* /*bot*/, ItemPrototype const* /*proto*/, uint32 /*slot*/)",
                                            "ItemProtoFitsSlotCompatX(Player* /*bot*/, ItemPrototype const* /*proto*/, uint32 /*slot*/)")),

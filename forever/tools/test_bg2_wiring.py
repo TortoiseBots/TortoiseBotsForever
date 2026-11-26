@@ -42,7 +42,6 @@ FILES = {
     "bgstrategy": "ai/playerbot/strategy/generic/BattlegroundStrategy.cpp",
     "enemyh": "ai/playerbot/strategy/values/EnemyPlayerValue.h",
     "forever_pair": "forever/src/compat/TbCompat_BG.h",
-    "turtle_pair": "ai/cmangos-compat-bg.h",
     "wrapper": "ai/playerbot/TbCompatBg.h",
     "policy": "ai/playerbot/policy/bg/BgTargetPolicy.h",
     "limits": "ai/playerbot/policy/bg/BgLimits.h",
@@ -82,19 +81,15 @@ def check_slice_list(src):
 
 
 def check_pair(src):
-    forever, turtle, wrapper = src["forever_pair"], src["turtle_pair"], src["wrapper"]
+    forever, wrapper = src["forever_pair"], src["wrapper"]
     for name in PAIR_NAMES:
         assert name in forever, f"TbCompat_BG.h lacks {name}"
-        assert name in turtle, f"cmangos-compat-bg.h lacks {name}"
     assert "inline constexpr bool kBgTargetPolicyCompat = true;" in forever, "ForeverCore ranks targets through the policy"
-    assert "inline constexpr bool kBgTargetPolicyCompat = false;" in turtle, "the Turtle build keeps its own pick"
-    assert "#define TB_BG_BATTLEMASTER_PATH 0" in forever and "#define TB_BG_BATTLEMASTER_PATH 1" in turtle
-    assert '__has_include("TbCompat_BG.h")' in wrapper and '#include "cmangos-compat-bg.h"' in wrapper
-    assert "BattleGroundWS" in turtle and "BattleGroundWS" not in forever, "the cmangos battleground class stays on its side of the pair"
-    assert "kWsgCarrierAuraWarsong" in forever and "GetBgMap()->GetPlayer" in turtle
-    # The enemy-player sight range is the open-world PvP seek port's helper on both cores (TbCompatPvP.h / cmangos-compat-pvp.h): one rule,
-    # not a second BgMaxAttackDistanceCompat beside it.
-    assert "BgMaxAttackDistanceCompat" not in forever and "BgMaxAttackDistanceCompat" not in turtle
+    assert "#define TB_BG_BATTLEMASTER_PATH 0" in forever
+    assert '#include "TbCompat_BG.h"' in wrapper
+    assert "BattleGroundWS" not in forever, "no cmangos battleground class in ForeverCore"
+    assert "kWsgCarrierAuraWarsong" in forever
+    assert "BgMaxAttackDistanceCompat" not in forever
 
 
 def check_legacy_files_clean(src):

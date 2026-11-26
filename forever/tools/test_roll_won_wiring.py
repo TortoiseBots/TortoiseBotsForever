@@ -20,7 +20,6 @@ CTX = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 STRATEGY = (ROOT / "ai/playerbot/strategy/generic/WorldPacketHandlerStrategy.cpp").read_text()
 ACTION = (ROOT / "ai/playerbot/strategy/actions/LootRollAction.cpp").read_text()
-TEMPLATE = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
 FOREVER_CONF = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 
@@ -72,9 +71,7 @@ class RollWonWiring(unittest.TestCase):
         for i in range(len(writes) - 1):
             self.assertLess(event.index(writes[i]), event.index(writes[i + 1]))
 
-    def test_tb_defaults_run(self):
-        self.assertIn("AiPlayerbot.AutoEquipUpgradeLoot = 1", TEMPLATE)
-        self.assertIn("# Default: 1 (enabled)", TEMPLATE)
+    def test_defaults_run(self):
         self.assertIn("AiPlayerbot.AutoEquipUpgradeLoot = 1", FOREVER_CONF)
         self.assertIn('config.GetBoolDefault("AiPlayerbot.AutoEquipUpgradeLoot", true)', CONFIG)
 

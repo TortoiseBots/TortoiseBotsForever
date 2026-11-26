@@ -21,8 +21,6 @@ FEATURES = read("ai/playerbot/UnportedFeatures.h")
 UNPORTED = read("forever/docs/UNPORTED.md")
 F_UNPORTED = read("forever/src/compat/TbCompat_Unported.h")
 F_S3 = read("forever/src/compat/TbCompat_S3.h")
-T_UNPORTED = read("ai/cmangos-compat-unported.h")
-T_S3 = read("ai/cmangos-compat-s3.h")
 PLAYERBOT_AI = read("ai/playerbot/PlayerbotAI.cpp")
 
 PORTED = ("InstanceBind", "AuraHolders", "SpeedCheat", "DebugVisuals")
@@ -35,8 +33,6 @@ def check_rows(features, unported):
             raise AssertionError("UnportedFeatures.h still lists " + name)
         if "Feature::" + name in F_UNPORTED + F_S3:
             raise AssertionError("a ForeverCore helper still counts Feature::" + name)
-        if "Feature::" + name in T_UNPORTED:
-            raise AssertionError("the Turtle twin still names Feature::" + name)
     if features.count("    X(") != 52:
         raise AssertionError("the boot line is not 52 features")
     for row in UNPORTED_ROWS:
@@ -59,34 +55,26 @@ def check_instance(text):
         raise AssertionError("CanEnterAreaCompat checks the bot's own map")
 
 
-def check_aura(f_unported, t_unported, ai):
+def check_aura(f_unported, ai):
     for needle in ("tbcompat::SpellCore(spellInfo)", "effect.IsAreaAuraEffect()", "SPELL_EFFECT_PERSISTENT_AREA_AURA",
                    "effMask |= 1u << effect.EffectIndex;", "unit->AddAura(core, effMask, unit)"):
         if needle not in f_unported:
             raise AssertionError("ApplyDebugAuraCompat misses " + needle)
-    for needle in ("CreateSpellAuraHolder(spellInfo, unit, unit, unit)", "holder->AddAura(aur, SpellEffectIndex(i))",
-                   "unit->AddSpellAuraHolder(holder)"):
-        if needle not in t_unported:
-            raise AssertionError("the Turtle ApplyDebugAuraCompat misses " + needle)
     if "return ApplyDebugAuraCompat(unit, spellInfo);" not in ai:
         raise AssertionError("PlayerbotAI::AddAura does not use the helper")
     if "UnportedBlockResultCompat(tbcompat::Feature::AuraHolders" in ai:
         raise AssertionError("PlayerbotAI::AddAura still runs the unported block")
 
 
-def check_speed(f_unported, t_unported):
+def check_speed(f_unported):
     for move in ("MOVE_WALK", "MOVE_RUN", "MOVE_SWIM"):
         if "bot->SetSpeedRate(%s, 10.0f);" % move not in f_unported:
             raise AssertionError("SpeedCheatCompat misses " + move)
-    if "bot->UpdateSpeed(MOVE_RUN, true, 10);" not in t_unported:
-        raise AssertionError("the Turtle speed cheat changed")
 
 
-def check_visual(f_s3, t_s3):
+def check_visual(f_s3):
     if "unit->SendPlaySpellVisualKit(kitId, 0, 0);" not in f_s3:
         raise AssertionError("DebugSpellVisualCompat does not send the kit")
-    if "unit->SendPlaySpellVisual(kitId);" not in t_s3:
-        raise AssertionError("the Turtle debug visual changed")
 
 
 class InstanceDebugWiringTest(unittest.TestCase):
@@ -97,13 +85,13 @@ class InstanceDebugWiringTest(unittest.TestCase):
         check_instance(F_UNPORTED)
 
     def test_aura(self):
-        check_aura(F_UNPORTED, T_UNPORTED, PLAYERBOT_AI)
+        check_aura(F_UNPORTED, PLAYERBOT_AI)
 
     def test_speed(self):
-        check_speed(F_UNPORTED, T_UNPORTED)
+        check_speed(F_UNPORTED)
 
     def test_visual(self):
-        check_visual(F_S3, T_S3)
+        check_visual(F_S3)
 
     def test_mutations_fail(self):
         mutations = {
@@ -112,10 +100,10 @@ class InstanceDebugWiringTest(unittest.TestCase):
             "feature counted again": lambda: check_instance(F_UNPORTED + "\ntbcompat::Unported(tbcompat::Feature::InstanceBind);\n"),
             "no capacity check": lambda: check_instance(F_UNPORTED.replace("instance->GetPlayersCountExceptGMs() >= instance->GetMaxPlayers()", "false")),
             "no lock check": lambda: check_instance(F_UNPORTED.replace("sInstanceLockMgr.CanJoinInstanceLock(", "0 && CanJoinInstanceLock(")),
-            "no aura mask": lambda: check_aura(F_UNPORTED.replace("effMask |= 1u << effect.EffectIndex;", ""), T_UNPORTED, PLAYERBOT_AI),
-            "unported block back": lambda: check_aura(F_UNPORTED, T_UNPORTED, PLAYERBOT_AI + "\nUnportedBlockResultCompat(tbcompat::Feature::AuraHolders, false, [&](auto* unit) -> bool\n"),
-            "cheat not forced": lambda: check_speed(F_UNPORTED.replace("bot->SetSpeedRate(MOVE_RUN, 10.0f);", ""), T_UNPORTED),
-            "nothing drawn": lambda: check_visual(F_S3.replace("unit->SendPlaySpellVisualKit(kitId, 0, 0);", ""), T_S3),
+            "no aura mask": lambda: check_aura(F_UNPORTED.replace("effMask |= 1u << effect.EffectIndex;", ""), PLAYERBOT_AI),
+            "unported block back": lambda: check_aura(F_UNPORTED, PLAYERBOT_AI + "\nUnportedBlockResultCompat(tbcompat::Feature::AuraHolders, false, [&](auto* unit) -> bool\n"),
+            "cheat not forced": lambda: check_speed(F_UNPORTED.replace("bot->SetSpeedRate(MOVE_RUN, 10.0f);", "")),
+            "nothing drawn": lambda: check_visual(F_S3.replace("unit->SendPlaySpellVisualKit(kitId, 0, 0);", "")),
         }
         for name, mutate in mutations.items():
             with self.assertRaises(AssertionError, msg=name):

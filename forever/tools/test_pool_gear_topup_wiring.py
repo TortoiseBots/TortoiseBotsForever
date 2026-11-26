@@ -16,7 +16,6 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ACTION = (ROOT / "ai/playerbot/strategy/actions/PoolGearTopUpAction.cpp").read_text()
 POLICY = (ROOT / "runtime/PoolGearTopUpPolicy.h").read_text()
-TURTLE = (ROOT / "ai/cmangos-compat-poolgear.h").read_text()
 FOREVER = (ROOT / "forever/src/compat/TbCompat_PoolGear.h").read_text()
 SELECTOR = (ROOT / "ai/playerbot/TbCompatPoolGear.h").read_text()
 HOST = (ROOT / "forever/src/host/TbHostPoolGear.cpp").read_text()
@@ -89,15 +88,8 @@ class PoolGearTopUpWiring(unittest.TestCase):
         self.assertIn("TortoiseBots::PoolGearTopUpEligible", ACTION)
         self.assertIn("TortoiseBots::PoolGearTopUpDue", ACTION)
 
-    def test_selector_and_both_cores(self):
-        self.assertIn('#if __has_include("TbCompat_PoolGear.h")', SELECTOR)
-        self.assertIn('#include "cmangos-compat-poolgear.h"', SELECTOR)
-        # Turtle keeps the action's original calls.
-        self.assertIn("sRandomBotFacade.IsRandomBot(bot)", TURTLE)
-        self.assertIn("factory.TopUpPoolGear()", TURTLE)
-        self.assertIn("kPoolGearTopUpLevelValue", TURTLE)
-        self.assertIn("HireLifecycle::Instance().IsHired", TURTLE)
-        self.assertIn("ClaimLifecycle::Instance().IsClaimed", TURTLE)
+    def test_selector_and_forever(self):
+        self.assertIn('#include "TbCompat_PoolGear.h"', SELECTOR)
         # Forever: the host's pool flag, never the legacy facade's random-bot answer.
         self.assertIn("tbs_poolgear::IsPoolBot(bot)", FOREVER)
         self.assertIn("tbs_poolgear::TopUp(bot, level)", FOREVER)

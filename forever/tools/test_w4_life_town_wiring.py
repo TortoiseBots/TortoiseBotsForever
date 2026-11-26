@@ -55,22 +55,15 @@ class SliceMembership(unittest.TestCase):
 
 
 class Pair(unittest.TestCase):
-    def test_the_vendor_helpers_exist_on_both_cores(self):
+    def test_the_vendor_helpers_exist(self):
         core = read(W2_F)
-        turtle = read(W2_T)
         for name in HELPERS:
             self.assertIn(name, core, "ForeverCore side lacks " + name)
-            self.assertIn(name, turtle, "Turtle side lacks " + name)
 
     def test_forever_answers_no_vendor_template_list(self):
         core = read(W2_F)
         self.assertRegex(core, r"inline uint32 VendorTemplateIdCompat\(CreatureInfo const\*\)\s*\{\s*return 0;")
         self.assertRegex(core, r"inline VendorItemData const\* VendorTemplateItemsCompat\(uint32\)\s*\{\s*return nullptr;")
-
-    def test_turtle_reads_the_core_template_rows(self):
-        turtle = read(W2_T)
-        self.assertIn("cInfo->vendor_id", turtle)
-        self.assertIn("GetNpcVendorTemplateItemList", turtle)
 
 
 class VendorValues(unittest.TestCase):

@@ -46,11 +46,9 @@ class TestW8AhWiring(unittest.TestCase):
         for key in ('"ah"', '"ah bid"', '"ah cancel"'):
             self.assertIn(key, ctx, f"missing {key} in SliceAiObjectContext.cpp")
 
-    def test_compat_pair_and_auction_item_count(self):
+    def test_compat_and_auction_item_count(self):
         f_hdr = read("forever/src/compat/TbCompat_WL8.h")
-        t_hdr = read("ai/cmangos-compat-wl8.h")
         self.assertIn("AuctioneerIfCanInteractCompat", f_hdr)
-        self.assertIn("AuctioneerIfCanInteractCompat", t_hdr)
         s9 = read("forever/src/compat/TbCompat_S9.h")
         self.assertIn("GetAItem", s9)
         self.assertNotIn("return 0; }", s9.split("AuctionItemCountCompat")[1].split("\n")[0])

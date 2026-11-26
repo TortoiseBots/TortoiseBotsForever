@@ -72,14 +72,6 @@ class TotemWiring(unittest.TestCase):
     def test_no_pjerra_edits(self):
         check_no_pjerra_edits(PLAYER_CMD, ORDERS)
 
-    def test_pure_grammar_matches_tb(self):
-        tb = (ROOT / "commands/Totem.cpp").read_text()
-        m = re.search(r"Usage: \.bot totem ([^\"]+)", tb)
-        self.assertTrue(m, "TB Totem.cpp must keep its usage string")
-        for word in ("<earth|fire|water|air>", "| set ", "| mode ", "| drop", "| status"):
-            self.assertIn(word, m.group(1))
-            self.assertIn(word, PURE)
-
 
 if __name__ == "__main__":
     unittest.main()

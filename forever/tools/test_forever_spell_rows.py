@@ -9,7 +9,6 @@ import re
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-GUARD = '#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER'
 ROWS = {
     'ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp': ['master strike'],
     'ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp': ['master strike'],
@@ -62,23 +61,6 @@ def read(rel):
         return f.read()
 
 
-def guarded(text, action):
-    """True when every NextAction("<action>") sits between the Forever guard and its #endif."""
-    depth_forever = False
-    found = False
-    for line in text.splitlines():
-        s = line.strip()
-        if s == GUARD:
-            depth_forever = True
-        elif s == '#endif' and depth_forever:
-            depth_forever = False
-        elif 'NextAction("%s"' % action in line:
-            found = True
-            if not depth_forever:
-                return False
-    return found
-
-
 def has_row(text, trigger, action):
     """A TriggerNode for trigger whose NextAction array contains the action."""
     pattern = r'"%s"\s*,\s*NextAction::array\([^;]*?"%s"' % (re.escape(trigger), re.escape(action))
@@ -86,25 +68,12 @@ def has_row(text, trigger, action):
 
 
 class ForeverSpellRowsTest(unittest.TestCase):
-    def test_turtle_only_rows_are_guarded(self):
+    def test_turtle_only_rows_are_absent(self):
         for rel, actions in ROWS.items():
             text = read(rel)
             for action in actions:
-                self.assertTrue(guarded(text, action), '%s: "%s" row is not behind the Forever guard' % (rel, action))
-
-    def test_guard_detects_an_unguarded_row(self):
-        text = 'triggers.push_back(new TriggerNode("x", NextAction::array(0, new NextAction("envenom", 1), NULL)));'
-        self.assertFalse(guarded(text, 'envenom'))
-
-    def test_forever_rows_are_not_guarded(self):
-        for rel, actions in FOREVER_ROWS.items():
-            text = read(rel)
-            for action in actions:
-                self.assertFalse(guarded(text, action), '%s: "%s" row is hidden from the Forever build' % (rel, action))
-        for rel, rows in FOREVER_TRIGGER_ROWS.items():
-            text = read(rel)
-            for _, action in rows:
-                self.assertFalse(guarded(text, action), '%s: "%s" row is hidden from the Forever build' % (rel, action))
+                self.assertNotIn('NextAction("%s"' % action, text,
+                                 '%s: Turtle-only "%s" row must not be present' % (rel, action))
 
     def test_forever_rows_exist(self):
         for rel, actions in FOREVER_ROWS.items():

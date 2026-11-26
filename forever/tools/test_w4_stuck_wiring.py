@@ -18,9 +18,7 @@ STUCK_H = (ROOT / "ai/playerbot/strategy/triggers/StuckTriggers.h").read_text()
 STUCK_CPP = (ROOT / "ai/playerbot/strategy/triggers/StuckTriggers.cpp").read_text()
 RELEASE = (ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h").read_text()
 COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-w1.h").read_text()
 D4_F = (ROOT / "forever/src/compat/TbCompat_D4.h").read_text()
-D4_T = (ROOT / "ai/cmangos-compat-d4.h").read_text()
 GEN = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
 SLICE_KEYS_PY = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 LIST = (ROOT / "forever/SLICE-W4.txt").read_text().splitlines()
@@ -112,22 +110,16 @@ class StuckTriggerPort(unittest.TestCase):
 
 
 class CompatPair(unittest.TestCase):
-    def test_homebind_area_comes_from_each_cores_own_field(self):
+    def test_homebind_area_comes_from_core_field(self):
         self.assertIn("inline uint32 HomeBindAreaIdCompat(Player* bot)\n{\n    return bot ? bot->m_homebindAreaId : 0;\n}",
                       COMPAT_F)
-        self.assertIn("inline uint32 HomeBindAreaIdCompat(Player* bot)\n{\n    return bot ? bot->GetHomeBindAreaId() : 0;\n}",
-                      COMPAT_T)
 
-    def test_duel_start_comes_from_each_cores_own_field(self):
+    def test_duel_start_comes_from_core_field(self):
         self.assertIn("bot->duel ? bot->duel->StartTime : 0", COMPAT_F)
-        self.assertIn("bot->m_duel ? bot->m_duel->startTime : 0", COMPAT_T)
 
-    def test_the_homebind_teleport_carries_the_cooldown_flag_on_both_sides(self):
+    def test_the_homebind_teleport_carries_the_cooldown_flag(self):
         self.assertIn("inline bool TeleportToHomebindCompat(Player* bot, bool /*hearthCooldown*/ = true)",
                       D4_F)
-        self.assertIn("inline bool TeleportToHomebindCompat(Player* bot, bool hearthCooldown = true)",
-                      D4_T)
-        self.assertIn("bot->TeleportToHomebind(0, hearthCooldown);", D4_T)
 
 
 if __name__ == "__main__":

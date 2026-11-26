@@ -139,8 +139,7 @@ class TargetRules(unittest.TestCase):
         self.assertIn("if (!target->IsPvP())", text)
         self.assertIn('WorldPvpLevelGapOdds(gap)', text)
 
-    def test_the_challenge_rule_stays_on_the_turtle_side(self):
-        self.assertIn("HasChallenge(CHALLENGE_HARDCORE)", read(TURTLE_COMPAT))
+    def test_forever_has_no_challenge_modes(self):
         self.assertIn("HasPvpChallengeModeCompat", read(FOREVER_COMPAT))
         forever = read(FOREVER_COMPAT)
         self.assertIn("return false;", forever)  # no challenge modes on this core
