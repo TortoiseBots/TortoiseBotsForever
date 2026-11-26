@@ -33,10 +33,10 @@ def check_caps(gear_src):
     fn = gear_src[start:end]
     for needle in (
         "TortoiseBots::GearQualityFloor(level, false)",   # TB quality floor of the incremental seed band
-        "TortoiseBots::GearItemLevelCap(level,",          # owner's pool cap: level + above-level allowance...
-        "sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel",
+        "PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel",   # gear of the bot's own level
         "sPlayerbotAIConfig.randomGearMaxLevel",          # ...never above AiPlayerbot.RandomGearMaxLevel
-        "c.quality < minQuality || c.itemLevel > maxItemLevel",
+        "PoolWindowWidenedMin(curMin, ai::LevelBracketForLevel(level).minItemLevel)",
+        "c.quality < minQuality || c.itemLevel < curMin || c.itemLevel > win.maxIlvl",
         "ai::FilterCandidatesForSlot(",
         "ai::TargetMaxQualityForLevel(level)",
         "target->CanEquipNewItem(",
@@ -102,7 +102,7 @@ class PoolGearTopUpWiring(unittest.TestCase):
         self.assertIn("return itemLevel + kPoolGearOutdatedItemLevelGap <= botLevel;", POLICY)
 
     def test_caps_mutation_fails(self):
-        mutated = GEAR_GEN.replace("c.quality < minQuality || c.itemLevel > maxItemLevel", "false")
+        mutated = GEAR_GEN.replace("c.quality < minQuality || c.itemLevel < curMin || c.itemLevel > win.maxIlvl", "false")
         with self.assertRaises(AssertionError):
             check_caps(mutated)
         mutated_host = HOST.replace("TortoiseBots::PoolGearTopUpSlot(", "PoolGearTopUpSlotRemoved(")
@@ -116,6 +116,6 @@ class PoolGearTopUpWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
-        check_caps(GEAR_GEN.replace("c.quality < minQuality || c.itemLevel > maxItemLevel", "false"))
+        check_caps(GEAR_GEN.replace("c.quality < minQuality || c.itemLevel < curMin || c.itemLevel > win.maxIlvl", "false"))
         sys.exit(0)
     unittest.main()

@@ -77,7 +77,7 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("HireLifecycle::Instance().SetGearTier(", self.provision)
         self.assertIn("HireLifecycle::Instance().MarkGrouped(", self.provision)
         self.assertIn("HighestUnlockedTier(hirer)", self.provision)
-        self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex)", self.provision)
+        self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)", self.provision)
 
 
 if __name__ == "__main__":

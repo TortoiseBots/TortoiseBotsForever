@@ -10,6 +10,7 @@
 #include "host/TbHostTaxi.h"
 #include "host/TbHostTown.h"
 #include "host/gear/TbGearGen.h"
+#include "host/gear/TbGearPoolPure.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTransport.h"
 #include "host/TbHostAuction.h"
@@ -1027,6 +1028,22 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 rec.Csv("res", { proto->HolyRes, proto->FireRes, proto->NatureRes, proto->FrostRes, proto->ShadowRes, proto->ArcaneRes });
                 reply.Line(rec);
             }
+            // The shared equipment metric of #26: the mean item level of the worn pieces, one record per bot.
+            std::array<uint16, EQUIPMENT_SLOT_END> ilvls{};
+            size_t worn = 0;
+            for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            {
+                if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
+                    continue;
+                Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                ItemPrototype const* proto = item ? tbcompat::ItemProto(item->GetEntry()) : nullptr;
+                if (proto)
+                    ilvls[worn++] = static_cast<uint16>(proto->ItemLevel);
+            }
+            Rec avg("gear");
+            avg.S("bot", bot->GetName()).S("verb", "avg").N("level", bot->GetLevel())
+               .N("avg_ilvl10", TortoiseBots::gear::MeanItemLevelX10(ilvls.data(), worn)).N("slots", worn);
+            reply.Line(avg);
         }
         Rec end("gear");
         end.N("bots", who.bots.size()).P("target", LabelParts(who.label));

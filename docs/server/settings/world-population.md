@@ -227,8 +227,12 @@ Item-level ceiling for generated gear.
 **Default:** `100` · **Values:** item level · **Restart:** needed
 
 ### `AiPlayerbot.RandomGearMaxItemLevelAboveLevel`
-How far above the bot's own level a generated item may sit.
+How far above the bot's own level a generated item may sit at level 60.
 **Default:** `1` · **Values:** levels · **Restart:** needed
+
+Below level 60 the one-time spawn kit and the level-up top-up target item level `level-3 .. level+5` (on Forever an item's required level is about its item level minus five, so this is gear of the bot's own level), and a slot with nothing in that band widens four item levels at a time down to its bracket floor. This key therefore governs level 60 only, and `AiPlayerbot.RandomGearMaxLevel` still caps every level.
+
+Two pool rules keep the generated kit realistic: a quest-only reward whose quest is more than two levels above the bot is out, and seasonal or holiday quests (and holiday items) are not a source at all.
 
 ### `AiPlayerbot.RandomGearBlacklist`
 Item ids that never enter a generated outfit.

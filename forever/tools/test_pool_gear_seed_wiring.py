@@ -50,13 +50,14 @@ def check_seed_caps(seed_src):
         "TortoiseBots::SeedChooseUpgradedSlots(upgradedEligible,",
         "TortoiseBots::SeedCandidatePickCount(scores)",
         "TortoiseBots::SeedFallbackQuality(plan.baseQuality)",
-        "TortoiseBots::GearItemLevelCap(level,",
-        "sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel",
+        "PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel",
         "sPlayerbotAIConfig.randomGearMaxLevel",
+        "win.maxIlvl",
+        "PoolWindowWidenedMin(curMin, ai::LevelBracketForLevel(level).minItemLevel)",
         "ai::FilterCandidatesForSlot(",
-        "SourceGateAllows(c.itemId)",
+        "SourceGateAllowsAtLevel(c.itemId, level)",
         "GearBlacklistBlocks(sPlayerbotAIConfig.randomGearBlacklist, c.itemId)",
-        "c.quality < plan.baseQuality || c.itemLevel > maxItemLevel",
+        "c.quality < qualityFloor || c.itemLevel < minIlvl || c.itemLevel > win.maxIlvl",
         "if (slot == EQUIPMENT_SLOT_MAINHAND)\n                    mainHandIsTwoHanded = twoHander;",
         "target->CanEquipNewItem(",
         "target->EquipNewItem(",
@@ -121,7 +122,7 @@ class SpawnGearWiring(unittest.TestCase):
         self.assertIn("GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg);", GEAR_GEN_H)
 
     def test_quality_mix_bands(self):
-        for line in ("CheckBand(5, 1, 0, 1);", "CheckBand(10, 1, 1, 2);", "CheckBand(15, 1, 2, 3);",
+        for line in ("CheckBand(5, 1, 0, 1);", "CheckBand(10, 1, 3, 5);", "CheckBand(15, 1, 5, 8);",
                      "CheckBand(20, 2, 0, 2);", "CheckBand(30, 2, 3, 5);", "CheckBand(50, 2, 6, 9);"):
             self.assertIn(line, (ROOT / "tools/test_gear_seed_mix_policy.cpp").read_text())
         self.assertIn("inline constexpr std::uint32_t kSpawnSeedMinLevel = 5;", MIX)
@@ -142,13 +143,13 @@ class SpawnGearWiring(unittest.TestCase):
 
     def test_same_band_and_gate_on_the_other_generators(self):
         topup = body(GEAR_GEN, "GearSetOutcome TopUpGearForTarget(", "\nGearSetOutcome SeedGearForTarget(")
-        self.assertIn("SourceGateAllows(c.itemId)", topup)
+        self.assertIn("SourceGateAllowsAtLevel(c.itemId, level)", topup)
         # A 1H replacing a 2H clears the main-hand flag, so the off hand is offered again.
         self.assertIn("if (slot == EQUIPMENT_SLOT_MAINHAND)\n                    mainHandIsTwoHanded = twoHander;",
                       topup)
-        self.assertIn("SourceGateAllows(c.itemId)",
+        self.assertIn("SourceGateAllowsAtLevel(",
                       body(GEAR_GEN, "GearSetOutcome SetGearForTarget(", "\n}\n"))
-        self.assertIn("gear::SourceGateAllows(c.itemId)", AUTOGEAR)
+        self.assertIn("gear::SourceGateAllowsAtLevel(c.itemId, level)", AUTOGEAR)
 
     def test_start_level_defaults(self):
         # Forever's code fallback is the guarded constant; the generated config ships 1.
@@ -184,6 +185,6 @@ class SpawnGearWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
-        check_seed_caps(GEAR_GEN.replace("SourceGateAllows(c.itemId)", "true"))
+        check_seed_caps(GEAR_GEN.replace("SourceGateAllowsAtLevel(c.itemId, level)", "true"))
         sys.exit(0)
     unittest.main()

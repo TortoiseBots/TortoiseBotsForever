@@ -57,6 +57,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | A fee scaled by level and party size, waived for staff | Yes | `AiPlayerbot.HireBaseCostCopper`, `HireFreeMinSecurity` | [Hiring settings](../server/settings/hiring.md) |
 | Companions stay out of battlegrounds | Yes | `AiPlayerbot.HireAllowPvP = 0` | [Hiring settings](../server/settings/hiring.md) |
 | Dismissing a companion deletes its character | Always | — | [Roster](commands/roster-and-hiring.md#hiring-a-companion) |
+| Companions of one class and spec get different but equally strong gear; `.bot regear` re-rolls it | No | `AiPlayerbot.VariedCompanionGear = 0` | [Gearing](commands/roster-and-hiring.md#gearing) |
 
 ## Party Controls
 
