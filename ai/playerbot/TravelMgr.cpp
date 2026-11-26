@@ -258,7 +258,7 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
 
         if (GetRelation() == 0 && !forceThisQuest && destAreaLevel > 0 &&
             destAreaLevel + GRIND_LEVEL_UNDER < (int32)info.GetLevel() &&
-            !point->HasAreaFlag(AREA_FLAG_CAPITAL))
+            !point->HasAreaFlag(AreaFlags::LinkedChat))
             return false;
 
         if (info.GetLevel() <= 5 && point->distance(info.getPosition()) > 1500.0f)
@@ -335,7 +335,7 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
 
     if (GetEntry() > 0)
     {
-        return !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot);
+        return !GuidPosition(HighGuid::Creature, GetEntry()).IsHostileTo(bot);
     }
 
     return true;
@@ -491,7 +491,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
         CreatureTemplate const* cInfo = GetCreatureTemplate();
 
         if (!skipKillableCheck && CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()) &&
-            !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot))
+            !GuidPosition(HighGuid::Creature, GetEntry()).IsHostileTo(bot))
         {
             skipKillableCheck = true;
         }
@@ -619,7 +619,7 @@ bool RpgTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         {
             uint32 destZoneId = area ? (AreaZoneIdOrSelfWL4(area)) : 0;
             AreaTableEntry const* destZone = destZoneId ? sAreaTableStore.LookupEntry(destZoneId) : nullptr;
-            if (!destZone || !AreaHasFlagsCompat(destZone, AREA_FLAG_CAPITAL))
+            if (!destZone || !AreaHasFlagsCompat(destZone, AreaFlags::LinkedChat))
                 return false;
         }
 
@@ -664,7 +664,7 @@ bool RpgTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) c
         }
     }
 
-    return !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot);
+    return !GuidPosition(HighGuid::Creature, GetEntry()).IsHostileTo(bot);
 }
 
 std::string RpgTravelDestination::GetTitle() const
@@ -900,7 +900,7 @@ bool GrindTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info)
     // (core IsTargetable), elites/rares. All data-only (creature template +
     // faction DBC), safe on the world thread.
     GuidPosition botPos(bot);
-    GuidPosition preyPos(HIGHGUID_UNIT, GetEntry());
+    GuidPosition preyPos(HighGuid::Creature, GetEntry());
     CreatureTemplate const* preyInfo = GetCreatureTemplate();
     bool noReputation = true;
     if (preyInfo)
@@ -978,7 +978,7 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
     if (!IsPossible(info))
         return false;
 
-    if (!GuidPosition(bot).IsHostileTo(GuidPosition(HIGHGUID_UNIT, GetEntry()), bot->GetInstanceId()))
+    if (!GuidPosition(bot).IsHostileTo(GuidPosition(HighGuid::Creature, GetEntry()), bot->GetInstanceId()))
         return false;
 
     WorldPosition botPos(bot);

@@ -63,49 +63,7 @@ namespace MaNGOS
 // ---------------------------------------------------------------------------------------------------------------
 // 3. MEMBER NAMES
 // ---------------------------------------------------------------------------------------------------------------
-// (Pure member-name and call-shape macros removed; call sites use native ForeverCore names.)
-
-// TempSummonType: the same values under ForeverCore's TEMPSUMMON_ names (ObjectDefines.h:60-72).
-#define TEMPSPAWN_CORPSE_DESPAWN TEMPSUMMON_CORPSE_DESPAWN                         // despawn right on death
-#define TEMPSPAWN_CORPSE_TIMED_DESPAWN TEMPSUMMON_CORPSE_TIMED_DESPAWN             // despawn a while after death
-#define TEMPSPAWN_DEAD_DESPAWN TEMPSUMMON_DEAD_DESPAWN                             // despawn when the corpse goes
-#define TEMPSPAWN_MANUAL_DESPAWN TEMPSUMMON_MANUAL_DESPAWN                         // despawn on UnSummon()
-#define TEMPSPAWN_TIMED_DESPAWN TEMPSUMMON_TIMED_DESPAWN                           // despawn after the given time
-#define TEMPSPAWN_TIMED_OR_CORPSE_DESPAWN TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN       // ...or on death
-#define TEMPSPAWN_TIMED_OR_DEAD_DESPAWN TEMPSUMMON_TIMED_OR_DEAD_DESPAWN           // ...or when it disappears
-
-// AreaTable flags: the same DBC bits, named by ForeverCore's AreaFlags enum. Values are the client's.
-#define AREA_FLAG_CAPITAL AreaFlags::LinkedChat              // 0x00000100, the capital-city bit
-#define AREA_FLAG_CITY AreaFlags::LinkedChatSpecialArea      // 0x00000200
-#define AREA_FLAG_SLAVE_CAPITAL AreaFlags::AllowTradeChannel // 0x00000008
-
-// cmangos's sSpellMgr.GetSpellEntry(spellId) returned the single spell_entry record; the bot brain wants that record's old
-// fields, so the call sites read GetSpellEntryCompat(spellId) (section 4), which exists on both cores.
-
-// Spell attribute bits the bot tests, under cmangos's names. Both cores number the Attr0..Attr4 words the same way (the
-// client's bit order; e.g. 0x40 passive, 0x10000000 not in combat), so each name is the bit the bot has always tested,
-// written as the ForeverCore constant that holds it. Two names are misnomers on both cores and stay the same test:
-// USES_RANGED_SLOT is bit 0x10 (Is Ability), and EX2_TAME_BEAST is bit 0x10000 (the core calls it No Active Pets, the
-// classic client data uses it for Tame Beast). See SHIM-R3-NOTES.md.
-#define SPELL_ATTR_RANGED                      SPELL_ATTR0_USES_RANGED_SLOT
-#define SPELL_ATTR_USES_RANGED_SLOT            SPELL_ATTR0_IS_ABILITY
-// The two "next swing" words, by the bit each name carries on the Turtle core (SpellDefines.h:726 SPELL_ATTR_ON_NEXT_SWING_1
-// = 0x4, :734 SPELL_ATTR_ON_NEXT_SWING_2 = 0x400; its cmangos aliases name _1 ON_NEXT_SWING and _2 NO_DAMAGE,
-// ai/cmangos-compat-shim.h:994-999). ForeverCore numbers the same two bits in the opposite order (SharedDefines.h:440
-// ON_NEXT_SWING_NO_DAMAGE = 0x4, :448 ON_NEXT_SWING = 0x400), so the two aliases cross over.
-#define SPELL_ATTR_ON_NEXT_SWING_1             SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE
-#define SPELL_ATTR_ON_NEXT_SWING_2             SPELL_ATTR0_ON_NEXT_SWING
-#define SPELL_ATTR_ON_NEXT_SWING               SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE
-#define SPELL_ATTR_ON_NEXT_SWING_NO_DAMAGE     SPELL_ATTR0_ON_NEXT_SWING
-#define SPELL_ATTR_TRADESPELL                  SPELL_ATTR0_IS_TRADESKILL
-#define SPELL_ATTR_OUTDOORS_ONLY               SPELL_ATTR0_ONLY_OUTDOORS
-#define SPELL_ATTR_NOT_SHAPESHIFT              SPELL_ATTR0_NOT_SHAPESHIFTED
-#define SPELL_ATTR_CASTABLE_WHILE_MOUNTED      SPELL_ATTR0_ALLOW_WHILE_MOUNTED
-#define SPELL_ATTR_CANT_USED_IN_COMBAT         SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL
-#define SPELL_ATTR_CANT_CANCEL                 SPELL_ATTR0_NO_AURA_CANCEL
-#define SPELL_ATTR_EX_DISPEL_AURAS_ON_IMMUNITY SPELL_ATTR1_IMMUNITY_PURGES_EFFECT
-#define SPELL_ATTR_EX2_IGNORE_LOS              SPELL_ATTR2_IGNORE_LINE_OF_SIGHT
-#define SPELL_ATTR_EX2_TAME_BEAST              SPELL_ATTR2_NO_ACTIVE_PETS
+// (Pure member-name, call-shape, and constant-rename macros removed; call sites use native ForeverCore names.)
 
 // Interrupt flag bits: the classic client's numbers, which is what the core's InterruptFlags/ChannelInterruptFlags columns
 // carry (ForeverCore labels the same bits differently: 0x4 is Stun there, 0x8 Combat). SpellInterrupts.db2 column.
@@ -117,14 +75,6 @@ namespace MaNGOS
 
 // Aura interrupt flag the bot tests: 0x00040000, "standing up", the classic bit (ForeverCore: SpellAuraInterruptFlags::Standing).
 #define AURA_INTERRUPT_FLAG_NOT_SEATED 0x00040000
-
-// The target flags: the same numbers on both cores; ForeverCore has no name for the self flag because it is 0 (TARGET_FLAG_NONE),
-// and calls the classic "opening a lock" flag TARGET_FLAG_GAMEOBJECT_ITEM (0x4000).
-#define TARGET_FLAG_SELF TARGET_FLAG_NONE
-#define TARGET_FLAG_LOCKED TARGET_FLAG_GAMEOBJECT_ITEM
-#ifndef TARGET_FLAG_UNK1
-#define TARGET_FLAG_UNK1 TARGET_FLAG_GAMEOBJECT_ITEM
-#endif
 
 // SpellRange ids the bot compares a spell's range index with (the client's SpellRange.dbc ids on both cores).
 #define SPELL_RANGE_IDX_SELF_ONLY 1
@@ -141,54 +91,6 @@ namespace MaNGOS
 // real headers are in front of every file here, so the guard is set and the stand-ins stay out.
 #define MANGOS_OBJECT_GUID_H 1
 #define MANGOS_OBJECTACCESSOR_H 1
-
-// ---- constants ----
-// Guid type tags. ForeverCore's HighGuid has its own numbering, so these are the tags themselves, not numbers: every
-// bot use compares them with ObjectGuid::GetHigh(), which returns HighGuid.
-#define HIGHGUID_CORPSE HighGuid::Corpse                  // corpse guid tag
-#define HIGHGUID_DYNAMICOBJECT HighGuid::DynamicObject    // dynamic object guid tag
-#define HIGHGUID_GAMEOBJECT HighGuid::GameObject          // game object guid tag
-#define HIGHGUID_ITEM HighGuid::Item                      // item guid tag
-#define HIGHGUID_PET HighGuid::Pet                        // pet guid tag
-#define HIGHGUID_PLAYER HighGuid::Player                  // player guid tag
-#define HIGHGUID_UNIT HighGuid::Creature                  // creature guid tag
-
-// Item classes and subclasses: the same client values, ForeverCore spells "miscellaneous" out.
-#define ITEM_CLASS_MISC ITEM_CLASS_MISCELLANEOUS                    // 15
-#define ITEM_SUBCLASS_ARMOR_MISC ITEM_SUBCLASS_ARMOR_MISCELLANEOUS  // 0
-#define ITEM_SUBCLASS_FOOD ITEM_SUBCLASS_FOOD_DRINK                 // 5
-#define ITEM_SUBCLASS_WEAPON_FIST ITEM_SUBCLASS_WEAPON_FIST_WEAPON  // 13
-#define ITEM_SUBCLASS_WEAPON_MISC ITEM_SUBCLASS_WEAPON_MISCELLANEOUS // 14
-
-// Unit flag: cmangos's NOT_SELECTABLE is ForeverCore's UNINTERACTIBLE, both 0x02000000.
-#define UNIT_FLAG_NOT_SELECTABLE UNIT_FLAG_UNINTERACTIBLE
-
-// Race: the same race id 5.
-#define RACE_UNDEAD RACE_UNDEAD_PLAYER
-
-// Sizes: the nine classic locales. (MAX_ITEM_PROTO_SPELLS and MAX_ITEM_PROTO_DAMAGES are the mirror's array sizes,
-// defined in TbItemPrototype.h: 5 slots in both cores.)
-#define MAX_LOCALE OLD_TOTAL_LOCALES
-
-// Config keys: ForeverCore's enum drops the type token from cmangos's name (same key, same value type).
-#define CONFIG_BOOL_ADDON_CHANNEL CONFIG_ADDON_CHANNEL
-#define CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_AUCTION CONFIG_ALLOW_TWO_SIDE_INTERACTION_AUCTION
-#define CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_GROUP CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP
-#define CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_GUILD CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD
-#define CONFIG_BOOL_INSTANCE_IGNORE_LEVEL CONFIG_INSTANCE_IGNORE_LEVEL
-#define CONFIG_BOOL_INSTANCE_IGNORE_RAID CONFIG_INSTANCE_IGNORE_RAID
-#define CONFIG_FLOAT_CREATURE_FAMILY_ASSISTANCE_RADIUS CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS
-#define CONFIG_FLOAT_LISTEN_RANGE_YELL CONFIG_LISTEN_RANGE_YELL
-#define CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF
-#define CONFIG_UINT32_CHARACTERS_PER_ACCOUNT CONFIG_CHARACTERS_PER_ACCOUNT
-#define CONFIG_UINT32_CHARACTERS_PER_REALM CONFIG_CHARACTERS_PER_REALM
-#define CONFIG_UINT32_MAX_PLAYER_LEVEL CONFIG_MAX_PLAYER_LEVEL
-#define CONFIG_UINT32_MIN_PETITION_SIGNS CONFIG_MIN_PETITION_SIGNS
-#define CONFIG_UINT32_SKILL_CHANCE_GREEN CONFIG_SKILL_CHANCE_GREEN
-#define CONFIG_UINT32_SKILL_CHANCE_GREY CONFIG_SKILL_CHANCE_GREY
-#define CONFIG_UINT32_SKILL_CHANCE_ORANGE CONFIG_SKILL_CHANCE_ORANGE
-#define CONFIG_UINT32_SKILL_CHANCE_YELLOW CONFIG_SKILL_CHANCE_YELLOW
-#define CONFIG_UINT32_SKILL_GAIN_CRAFTING CONFIG_SKILL_GAIN_CRAFTING
 
 // ---- spells: the old free functions over the mirror (TbSpellEntry.h) ----
 // cmangos had these as free functions over a SpellEntry; the mirror answers each by asking the core (its SpellInfo), never by

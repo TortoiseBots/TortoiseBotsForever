@@ -289,10 +289,6 @@ inline std::string MapNameOrEmptyCompat(MapEntry const* map)
     return name ? name : "";
 }
 
-// Guid type tag of a map object transport (a boat or zeppelin, a `Transport`). T HIGHGUID_MO_TRANSPORT, F HighGuid::Transport (ObjectGuid.h:
-// `IsMOTransport()` is that tag). T's HIGHGUID_TRANSPORT (a game object based transport) has no ForeverCore tag and is NOT defined.
-#define HIGHGUID_MO_TRANSPORT HighGuid::Transport
-
 // ---- Spawn data -----------------------------------------------------------------------------------------------
 // Creature and game object spawn records by their database id, and the walk over all of them. T ObjectMgr::DoCreatureData /
 // DoGOData stop when the worker answers true (ObjectMgr.h:1116-1122); the pair type is the shim's (key = spawn id).

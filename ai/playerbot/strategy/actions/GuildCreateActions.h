@@ -48,7 +48,7 @@ namespace ai
                 !AI_VALUE2(uint32, "item count", chat->formatQItem(5863)))
                 return false;
             if (ai::GuildPetitionReadyToTurnIn(AI_VALUE(uint8, "petition signs"),
-                WorldU32ConfigW2(CONFIG_UINT32_MIN_PETITION_SIGNS)))
+                WorldU32ConfigW2(CONFIG_MIN_PETITION_SIGNS)))
                 return false;
             TortoiseBots::BotActivity activity = TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter());
             return activity == TortoiseBots::BotActivity::Idle || activity == TortoiseBots::BotActivity::Grinding ||

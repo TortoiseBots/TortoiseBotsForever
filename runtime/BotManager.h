@@ -13,7 +13,7 @@
 #include "WorldThreadQueue.h"
 #ifndef MANGOS_OBJECT_GUID_H
 // Lens/build fallback — core header not on analyzer include path.
-enum { HIGHGUID_PLAYER = 0 };
+enum { HighGuid::Player = 0 };
 class ObjectGuid {
 public:
     ObjectGuid() {}

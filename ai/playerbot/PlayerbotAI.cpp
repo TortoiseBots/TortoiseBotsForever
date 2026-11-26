@@ -811,7 +811,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     {
         uint32 botLevel = bot->GetLevel();
         uint32 masterLevel = master->GetLevel();
-        uint32 maxLevel = WorldIntConfigCompat(CONFIG_UINT32_MAX_PLAYER_LEVEL);
+        uint32 maxLevel = WorldIntConfigCompat(CONFIG_MAX_PLAYER_LEVEL);
 
         if (botLevel < masterLevel && botLevel < maxLevel)
         {
@@ -4434,7 +4434,7 @@ Unit* PlayerbotAI::GetUnit(std::pair<ObjectGuid::LowType const, CreatureData> co
 
     return UnportedBlockResultCompat(tbcompat::Feature::SpawnGuid, static_cast<Unit*>(nullptr), [&](auto const* creatureDataPair) -> Unit*
     {
-        ObjectGuid guid(HIGHGUID_UNIT, creatureDataPair->second.creature_id[0], creatureDataPair->first);
+        ObjectGuid guid(HighGuid::Creature, creatureDataPair->second.creature_id[0], creatureDataPair->first);
 
         if (!guid)
             return NULL;
@@ -4492,7 +4492,7 @@ GameObject* PlayerbotAI::GetGameObject(std::pair<ObjectGuid::LowType const, Game
 
     return UnportedBlockResultCompat(tbcompat::Feature::SpawnGuid, static_cast<GameObject*>(nullptr), [&](auto const* gameObjectDataPair) -> GameObject*
     {
-        ObjectGuid guid(HIGHGUID_GAMEOBJECT, gameObjectDataPair->second.id, gameObjectDataPair->first);
+        ObjectGuid guid(HighGuid::GameObject, gameObjectDataPair->second.id, gameObjectDataPair->first);
 
         if (!guid)
             return NULL;
@@ -4565,7 +4565,7 @@ bool PlayerbotAI::IsInCapitalCity()
     {
         return false;
     }
-    return AreaHasFlagsCompat(current_area, AREA_FLAG_CAPITAL);
+    return AreaHasFlagsCompat(current_area, AreaFlags::LinkedChat);
 }
 
 void PlayerbotAI::DurabilityLoss(Item* item, double percent)

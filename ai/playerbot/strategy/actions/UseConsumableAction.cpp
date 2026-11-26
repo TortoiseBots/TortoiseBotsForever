@@ -338,7 +338,7 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         return false;
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_FOOD ||
+    if (proto->SubClass == ITEM_SUBCLASS_FOOD_DRINK ||
         proto->SubClass == ITEM_SUBCLASS_CONSUMABLE ||
         proto->SubClass == ITEM_SUBCLASS_CONSUMABLE_OTHER)
     {

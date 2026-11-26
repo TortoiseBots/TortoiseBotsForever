@@ -92,7 +92,7 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
 {
     switch (guid.GetHigh())
     {
-    case HIGHGUID_PLAYER:
+    case HighGuid::Player:
     {
         Player* player = ObjectAccessor::FindPlayer(guid);
         if (player)
@@ -102,7 +102,7 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         }
         break;
     }
-    case HIGHGUID_GAMEOBJECT:
+    case HighGuid::GameObject:
     {
         std::pair<ObjectGuid::LowType const, GameObjectData> const* gpair = GameObjectDataPairOfCounterCompat(guid.GetCounter());
         if (gpair)
@@ -112,7 +112,7 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         }
         break;
     }
-    case HIGHGUID_UNIT:
+    case HighGuid::Creature:
     {
         setMapId(mapId);
         setX(1); //Pretend to know so map can be loaded.
@@ -135,11 +135,11 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         break;
     }
     case HIGHGUID_TRANSPORT:
-    case HIGHGUID_MO_TRANSPORT:
-    case HIGHGUID_ITEM:
-    case HIGHGUID_PET:
-    case HIGHGUID_DYNAMICOBJECT:
-    case HIGHGUID_CORPSE:
+    case HighGuid::Transport:
+    case HighGuid::Item:
+    case HighGuid::Pet:
+    case HighGuid::DynamicObject:
+    case HighGuid::Corpse:
         set(WorldPosition());
         return;
     }

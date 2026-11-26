@@ -106,7 +106,7 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
             TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID())) &&
         !QuestAllowableClassesCompat(quest) &&
         QuestLevelCompat(quest) > 0 &&
-        bot->GetLevel() > QuestLevelForPlayerCompat(bot, quest) + (uint32)WorldI32ConfigW2(CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF) + 1)
+        bot->GetLevel() > QuestLevelForPlayerCompat(bot, quest) + (uint32)WorldI32ConfigW2(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF) + 1)
     {
         if (!AI_VALUE2(bool, "need quest reward", (int32)quest->GetQuestId()) && !IsFixedRewardUpgrade(context, quest))
             return false;

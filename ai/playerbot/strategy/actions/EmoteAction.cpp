@@ -882,7 +882,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_HUMAN:
         case RACE_DWARF:
         case RACE_NIGHTELF:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TROLL:
         {
             return 2;
@@ -911,7 +911,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         {
         case RACE_HUMAN:
         case RACE_DWARF:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TROLL:
         {
             return 2;
@@ -942,7 +942,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_HUMAN:
         case RACE_NIGHTELF:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         {
@@ -979,7 +979,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
             return 4;
         }
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         {
@@ -998,7 +998,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_HUMAN:
         case RACE_NIGHTELF:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         {
@@ -1037,7 +1037,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             return 2;
         }
@@ -1051,7 +1051,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         {
             return 2;
@@ -1071,7 +1071,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         {
             return 2;
@@ -1092,7 +1092,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_HUMAN:
         case RACE_DWARF:
         case RACE_NIGHTELF:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         case RACE_GNOME:
@@ -1115,7 +1115,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_DWARF:
         case RACE_NIGHTELF:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         case RACE_TROLL:
         {
@@ -1134,7 +1134,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_HUMAN:
         case RACE_NIGHTELF:
         case RACE_GNOME:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         {
             return 3;
@@ -1167,7 +1167,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TAUREN:
         {
             return 3;
@@ -1182,7 +1182,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         case RACE_NIGHTELF:
         case RACE_GNOME:
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         case RACE_TROLL:
         {
             return 3;
@@ -1213,7 +1213,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         {
             return 3;
         }
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             if (Gender == GENDER_MALE)
                 return 2;
@@ -1240,7 +1240,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
             return 4;
         }
         case RACE_GNOME:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             if (Gender == GENDER_MALE)
                 return 3;
@@ -1279,7 +1279,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
             return 5;
         }
         case RACE_ORC:
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             return 6;
         }
@@ -1329,7 +1329,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
                 return 5;
             return 4;
         }
-        case RACE_UNDEAD:
+        case RACE_UNDEAD_PLAYER:
         {
             if (Gender == GENDER_MALE)
                 return 4;

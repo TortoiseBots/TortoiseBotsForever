@@ -232,7 +232,7 @@ static void PreferCapitalMailboxes(PartitionedTravelList& list, Team team)
     auto outsideCapital = [team](TravelPoint const& point)
     {
         WorldPosition* position = std::get<WorldPosition*>(point);
-        return !position || !position->HasAreaFlag(AREA_FLAG_CAPITAL) || position->IsEnemyHomeZoneFor(team);
+        return !position || !position->HasAreaFlag(AreaFlags::LinkedChat) || position->IsEnemyHomeZoneFor(team);
     };
     bool capital = false;
     for (auto& [partition, points] : list)
@@ -1642,7 +1642,7 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
                     // vendors/trainers/AH/bank run through other purposes.
                     if (destination->GetPurpose() == TravelDestinationPurpose::Grind &&
                         !ai->HasRealPlayerMaster() && sRandomBotFacade.IsFreeBot(bot) &&
-                        position->HasAreaFlag(AREA_FLAG_CAPITAL))
+                        position->HasAreaFlag(AreaFlags::LinkedChat))
                     {
                         ai->TellDebug(requester, "Skipping " + destination->GetTitle() + " - capital grind spot", "debug travel");
                         ++rejects["capital"];
@@ -2232,7 +2232,7 @@ bool RequestTravelTargetAction::Execute(Event& event)
         AreaTableEntry const* botArea = WorldPosition(bot).GetArea();
         uint32 botZoneId = botArea ? (AreaZoneIdCompat(botArea) ? AreaZoneIdCompat(botArea) : AreaIdWL4(botArea)) : 0;
         outgrownExcludeZone = ZoneMigrationExcludeZone(botZoneId,
-            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL));
+            WorldPosition(bot).HasAreaFlag(AreaFlags::LinkedChat));
     }
 
     // A vendor errand searches the way the named trainer request does - without
@@ -2277,7 +2277,7 @@ bool RequestTravelTargetAction::Execute(Event& event)
     // source here is "should leave outgrown zone", never "val::...".
     if (event.getSource() == "should leave outgrown zone")
     {
-        std::string reason = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) ? "capital" : "outgrown";
+        std::string reason = WorldPosition(bot).HasAreaFlag(AreaFlags::LinkedChat) ? "capital" : "outgrown";
         sPlayerbotAIConfig.logEvent(ai, "LeaveOutgrownZone", WorldPosition(bot).GetAreaName(true, true), reason);
     }
 
@@ -2635,7 +2635,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                                 if (!IsGuildBankerDestination(dest))
                                     return true;
                                 WorldPosition* position = std::get<WorldPosition*>(point);
-                                if (!position || !position->HasAreaFlag(AREA_FLAG_CAPITAL))
+                                if (!position || !position->HasAreaFlag(AreaFlags::LinkedChat))
                                     return true;
                                 if (position->IsEnemyHomeZoneFor(team))
                                     return true;
@@ -2671,7 +2671,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                             if (!dest->GetCreatureTemplate() || !IsGuildBankerDestination(dest))
                                 return true;
                             WorldPosition* position = std::get<WorldPosition*>(point);
-                            if (!position || !position->HasAreaFlag(AREA_FLAG_CAPITAL) ||
+                            if (!position || !position->HasAreaFlag(AreaFlags::LinkedChat) ||
                                 position->IsEnemyHomeZoneFor(team))
                                 return true;
                             FactionTemplateEntry const* bankerFaction =

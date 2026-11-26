@@ -231,7 +231,7 @@ namespace ai
         bool isDungeon() { return getMapEntry()->IsDungeon(); }
         bool IsDungeon() { return isDungeon(); }
         // Penqle's AreaEntry uses Flags (capital F); cmangos uses flags.
-        bool isCity() { return AreaHasFlagsCompat(GetArea(), AREA_FLAG_CITY | AREA_FLAG_SLAVE_CAPITAL); }
+        bool isCity() { return AreaHasFlagsCompat(GetArea(), AreaFlags::LinkedChatSpecialArea | AreaFlags::AllowTradeChannel); }
         float getVisibilityDistance() { return VisibilityDistanceCompat(getMap(0), isOverworld()); }
 
         bool IsInStaticLineOfSight(WorldPosition pos, float heightMod = 0.5f) const;
@@ -336,7 +336,7 @@ namespace ai
         int32 getAreaLevel() const;
         int32 GetAreaLevel() const { return getAreaLevel(); }
 
-        bool HasAreaFlag(const AreaFlags flag = AREA_FLAG_CAPITAL) const;
+        bool HasAreaFlag(const AreaFlags flag = AreaFlags::LinkedChat) const;
         bool HasFaction(const Team team) const;
 
         std::vector<WorldPosition> fromPointsArray(const std::vector<G3D::Vector3>& path) const;

@@ -721,7 +721,7 @@ bool ShouldAHSellValue::Calculate()
         if (bot->GetMoney() && (costs * 100) / bot->GetMoney() <= 1) //Would repairing this item use more than 1% of our current gold?
             continue;
 
-        if (!WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) && //We are not in a city so not easy to repair now.
+        if (!WorldPosition(bot).HasAreaFlag(AreaFlags::LinkedChat) && //We are not in a city so not easy to repair now.
             bot->GetMoney() && (costs * 100) / bot->GetMoney() <= 10) //Would repairing this item use more than 10% of our current gold?
             continue;
 

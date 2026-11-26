@@ -296,7 +296,7 @@ WandCastBlockers WandBlocksCastTrigger::CastBlockers(std::string const& spell, U
         blockers.wrongForm = spellInfo->GetErrorAtShapeshiftedCast(bot->GetShapeshiftForm()) != SPELL_CAST_OK;
 
     // Spell::CheckCast line-of-sight check, for a target other than the caster.
-    if (target && target != bot && !(spellInfo->AttributesEx2 & SPELL_ATTR_EX2_IGNORE_LOS))
+    if (target && target != bot && !(spellInfo->AttributesEx2 & SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
         blockers.noLineOfSight = !sServerFacade.IsWithinLOSInMap(bot, target);
 
     return blockers;

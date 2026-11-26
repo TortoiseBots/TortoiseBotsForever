@@ -2469,7 +2469,7 @@ void TravelNodeMap::generateStartNodes()
     startNames[RACE_ORC] = "Orc and Troll";
     startNames[RACE_DWARF] = "Dwarf and Gnome";
     startNames[RACE_NIGHTELF] = "Night Elf";
-    startNames[RACE_UNDEAD] = "Undead";
+    startNames[RACE_UNDEAD_PLAYER] = "Undead";
     startNames[RACE_TAUREN] = "Tauren";
     startNames[RACE_GNOME] = "Dwarf and Gnome";
     startNames[RACE_TROLL] = "Orc and Troll";

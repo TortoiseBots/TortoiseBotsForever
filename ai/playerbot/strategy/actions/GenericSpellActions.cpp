@@ -388,7 +388,7 @@ bool CastSpellAction::isUseful()
         {
             if (SpellEntry const* mountInfo = sServerFacade.LookupSpellInfo(spellId))
             {
-                if (!(mountInfo->Attributes & SPELL_ATTR_CASTABLE_WHILE_MOUNTED) && !MountValue::IsMountSpell(spellId))
+                if (!(mountInfo->Attributes & SPELL_ATTR0_ALLOW_WHILE_MOUNTED) && !MountValue::IsMountSpell(spellId))
                     return false;
             }
             else if (spellId)

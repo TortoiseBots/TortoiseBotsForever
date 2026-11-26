@@ -796,7 +796,7 @@ bool AttackersValue::IgnoreTarget(Unit* target, Player* playerToCheckAgainst)
         bool capital = zone == 1637 || zone == 1519 || zone == 1537 || zone == 1657 || zone == 1497 || zone == 1638;
         if (!capital)
             if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(zone))
-                capital = AreaHasFlagsCompat(area, AREA_FLAG_CAPITAL);
+                capital = AreaHasFlagsCompat(area, AreaFlags::LinkedChat);
         if (capital)
             return true;
         // Hostile-town guard: target stands among guards hostile to this bot's team

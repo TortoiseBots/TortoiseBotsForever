@@ -364,7 +364,7 @@ bool PlayerbotAI::GetSpellRange(std::string name, float* maxRange, float* minRan
                     spellMaxRange = SpellRangeMax(spellRangeEntry);
                 }
 
-                if (spellInfo->Attributes & SPELL_ATTR_USES_RANGED_SLOT)
+                if (spellInfo->Attributes & SPELL_ATTR0_IS_ABILITY)
                 {
                     if (Item* rangedWeapon = bot->GetWeaponForAttack(RANGED_ATTACK))
                     {
@@ -610,7 +610,7 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
     // ignoreMount (reach probes) are not affected; loot/gather and commanded
     // casts dismount first, so the mounted check lets them through.
     if (!ignoreMount && bot->IsMounted() &&
-        !(spellInfo->Attributes & SPELL_ATTR_CASTABLE_WHILE_MOUNTED) &&
+        !(spellInfo->Attributes & SPELL_ATTR0_ALLOW_WHILE_MOUNTED) &&
         !MountValue::IsMountSpell(spellid) && aiObjectContext &&
         !ai::MountedTravelCastAllowed(bot->IsInCombat(),
             aiObjectContext->GetValue<bool>("travel target traveling")->Get()))

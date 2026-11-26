@@ -267,7 +267,7 @@ ItemUsage ItemUsageValue::Calculate()
         {
             bool lowBagSpace = AI_VALUE(uint8, "bag space") > 50;
 
-            if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC || proto->Class == ITEM_CLASS_REAGENT)
+            if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISCELLANEOUS || proto->Class == ITEM_CLASS_REAGENT)
                 needItem =!ai->HasCheat(BotCheatMask::item) && IsItemNeededForUsefullCraft(proto, lowBagSpace);
             else if (proto->Class == ITEM_CLASS_RECIPE)
             {
@@ -417,7 +417,7 @@ ItemUsage ItemUsageValue::Calculate()
     // hand scored one as a fill-the-slot weapon and announced "Equipping ...".
     // The copy a bot needs was already kept above and quest items are handled
     // below; none of them is gear.
-    const bool miscWeapon = proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_MISC;
+    const bool miscWeapon = proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_MISCELLANEOUS;
     ItemUsage equip = miscWeapon ? ItemUsage::ITEM_USAGE_NONE : QueryItemUsageForEquip(itemQualifier, bot);
     if (equip != ItemUsage::ITEM_USAGE_NONE)
         return equip;
@@ -1417,7 +1417,7 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
     switch (proto->Class)
     {
     case ITEM_CLASS_TRADE_GOODS:
-    case ITEM_CLASS_MISC:
+    case ITEM_CLASS_MISCELLANEOUS:
     case ITEM_CLASS_REAGENT:
     {
         if (ai->HasSkill(SKILL_TAILORING) && IsItemUsedBySkill(proto, SKILL_TAILORING))
@@ -1639,7 +1639,7 @@ bool ItemUsageValue::IsHpFoodOrDrink(ItemPrototype const* proto)
 {
     if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE
         && (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD
+            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK
             || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
     {
         for (auto spell : proto->Spells)
@@ -1658,7 +1658,7 @@ bool ItemUsageValue::IsManaFoodOrDrink(ItemPrototype const* proto)
 {
     if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE
         && (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD
+            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK
             || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
     {
         for (auto spell : proto->Spells)
@@ -2092,7 +2092,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
         if (proto->Class == ItemClass::ITEM_CLASS_ARMOR)
         {
             //shirts are nice to AH (or other cosmetics something?), also avoid something super cheap like starter boots
-            if (proto->SubClass == ItemSubclassArmor::ITEM_SUBCLASS_ARMOR_MISC && GetItemBaseValue(proto) > 10)
+            if (proto->SubClass == ItemSubclassArmor::ITEM_SUBCLASS_ARMOR_MISCELLANEOUS && GetItemBaseValue(proto) > 10)
             {
                 return true;
             }
@@ -2122,7 +2122,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
             }
 
             //food & drinks
-            if ((proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD))
+            if ((proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK))
             {
 
                 return !IsItemSoldByAnyVendor(proto);
@@ -2403,7 +2403,7 @@ bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
     // a warrior without the dagger skill gains nothing from a future dagger.
     if (uint32 skill = proto->GetProficiencySkill())
     {
-        if (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_FIST)
+        if (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_FIST_WEAPON)
             skill = SKILL_FIST_WEAPONS;
         if (!bot->GetSkillValue(skill))
             return false;

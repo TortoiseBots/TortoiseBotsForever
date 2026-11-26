@@ -26,7 +26,7 @@
 #include "playerbot/TravelMgr.h"
 
 // The "opening object/lock" spell target flag in this core; the shim's old 0x100 was TARGET_FLAG_UNIT_UNK.
-static_assert(TARGET_FLAG_LOCKED == 0x4000, "TARGET_FLAG_LOCKED must be the core's lock-opening flag (0x4000)");
+static_assert(TARGET_FLAG_GAMEOBJECT_ITEM == 0x4000, "TARGET_FLAG_LOCKED must be the core's lock-opening flag (0x4000)");
 
 using namespace ai;
 
@@ -122,7 +122,7 @@ bool BotUseItemSpell::OpenLockCheck()
 bool IsFoodOrDrink(const ItemPrototype* proto, uint32 spellCategory)
 {
     return proto->Class == ITEM_CLASS_CONSUMABLE &&
-           (proto->SubClass == ITEM_SUBCLASS_FOOD || proto->SubClass == ITEM_SUBCLASS_CONSUMABLE) &&
+           (proto->SubClass == ITEM_SUBCLASS_FOOD_DRINK || proto->SubClass == ITEM_SUBCLASS_CONSUMABLE) &&
            proto->Spells[0].SpellCategory == spellCategory;
 }
 

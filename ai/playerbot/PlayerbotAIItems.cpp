@@ -460,7 +460,7 @@ void PlayerbotAI::InventoryTellItems(Player* player, std::map<uint32, int> itemM
             case ITEM_CLASS_KEY:
                 TellPlayer(player, "--- keys ---");
                 break;
-            case ITEM_CLASS_MISC:
+            case ITEM_CLASS_MISCELLANEOUS:
                 TellPlayer(player, "--- other ---");
                 break;
             }
@@ -861,7 +861,7 @@ Item* PlayerbotAI::FindBandage() const
 
          if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
             continue;
-         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD)
+         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD_DRINK)
             return pItem;
       }
    }
@@ -880,7 +880,7 @@ Item* PlayerbotAI::FindBandage() const
                if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
                   continue;
 
-               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD)
+               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD_DRINK)
                   return pItem;
             }
          }
@@ -994,7 +994,7 @@ Item* PlayerbotAI::FindOilFor(Item* weapon) const
 //  on self
 void PlayerbotAI::ImbueItem(Item* item)
 {
-   ImbueItem(item, TARGET_FLAG_SELF, ObjectGuid());
+   ImbueItem(item, TARGET_FLAG_NONE, ObjectGuid());
 }
 
 //  item on unit

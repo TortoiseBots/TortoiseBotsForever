@@ -56,7 +56,7 @@ std::pair<ObjectGuid::LowType const, CreatureData> const* BgMasterValue::Nearest
 
     for (auto& bmPair : bmPairs)
     {
-        ObjectGuid bmGuid(HIGHGUID_UNIT, bmPair->second.creature_id[0], bmPair->first);
+        ObjectGuid bmGuid(HighGuid::Creature, bmPair->second.creature_id[0], bmPair->first);
 
         if (!bmPair)
             continue;

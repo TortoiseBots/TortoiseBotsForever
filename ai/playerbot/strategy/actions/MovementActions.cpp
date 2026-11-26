@@ -419,7 +419,7 @@ void MovementAction::CreateWp(Player* wpOwner, float x, float y, float z, float 
     //if(!important)
     //    delay *= 0.25;
 
-    Creature* wpCreature = SummonCreatureCompat(wpOwner, entry, x, y, z - 1, o, TEMPSPAWN_TIMED_DESPAWN, delay);
+    Creature* wpCreature = SummonCreatureCompat(wpOwner, entry, x, y, z - 1, o, TEMPSUMMON_TIMED_DESPAWN, delay);
     if (!wpCreature)
         return;
 
@@ -682,7 +682,7 @@ bool MovementAction::MoveOnTransport(PlayerbotAI* ai, Transport* transport, bool
         {
             for (auto& p : path)
             {
-                Creature* wpCreature = SummonCreatureCompat(bot, 2334, p.getX(), p.getY(), p.getZ(), 0, TEMPSPAWN_TIMED_DESPAWN, 10000.0f);
+                Creature* wpCreature = SummonCreatureCompat(bot, 2334, p.getX(), p.getY(), p.getZ(), 0, TEMPSUMMON_TIMED_DESPAWN, 10000.0f);
                 if (!wpCreature)
                     continue;
 
@@ -2097,7 +2097,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     {
         for (auto& p : movePath.GetPath())
         {
-            Creature* wpCreature = SummonCreatureCompat(bot, 2334, p.point.getX(), p.point.getY(), p.point.getZ(), 0, TEMPSPAWN_TIMED_DESPAWN, 10000.0f);
+            Creature* wpCreature = SummonCreatureCompat(bot, 2334, p.point.getX(), p.point.getY(), p.point.getZ(), 0, TEMPSUMMON_TIMED_DESPAWN, 10000.0f);
             if (!wpCreature)
                 continue;
             ai->AddAura(wpCreature, 246);
@@ -4591,12 +4591,12 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
         {
             for (auto& pathPoint : movePath)
             {
-                SummonCreatureCompat(bot, 1, pathPoint.getX(), pathPoint.getY(), pathPoint.getZ(), 0.0f, TEMPSPAWN_TIMED_DESPAWN, 5000.0f);
+                SummonCreatureCompat(bot, 1, pathPoint.getX(), pathPoint.getY(), pathPoint.getZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, 5000.0f);
             }
 
             for (auto& hazards : collidingHazards)
             {
-                SummonCreatureCompat(bot, 15631, hazards.getX(), hazards.getY(), hazards.getZ(), 0.0f, TEMPSPAWN_TIMED_DESPAWN, 5000.0f);
+                SummonCreatureCompat(bot, 15631, hazards.getX(), hazards.getY(), hazards.getZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, 5000.0f);
             }
         }
 
@@ -4792,7 +4792,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
         // with a permanent burning aura (Fire Shield II 184) does not — its
         // school-damage pulse keeps the invisible-emitter-only rule, or
         // melee would step out forever and never fight it.
-        bool const selectable = !HasUnitFlagCompat(unit, UNIT_FLAG_NOT_SELECTABLE);
+        bool const selectable = !HasUnitFlagCompat(unit, UNIT_FLAG_UNINTERACTIBLE);
         bool hazardFound = false;
         ForEachAuraOfTypeCompat(unit, SPELL_AURA_PERIODIC_TRIGGER_SPELL, [&](AuraOfTypeCompat const& aura)
         {
@@ -5768,7 +5768,7 @@ bool JumpAction::Execute(ai::Event &event)
 
                 if (showLanding)
                 {
-                    Creature* wpCreature = SummonCreatureCompat(bot, 2334, jumpPoint.getX(), jumpPoint.getY(), jumpPoint.getZ() - 1, bot->GetOrientation(), TEMPSPAWN_TIMED_DESPAWN, 3000);
+                    Creature* wpCreature = SummonCreatureCompat(bot, 2334, jumpPoint.getX(), jumpPoint.getY(), jumpPoint.getZ() - 1, bot->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, 3000);
                     if (wpCreature)
                         PlayerbotAI::AddAura(wpCreature, 246);
 
@@ -5791,7 +5791,7 @@ bool JumpAction::Execute(ai::Event &event)
 
                 if (showLanding)
                 {
-                    Creature* wpCreature = SummonCreatureCompat(bot, 2334, possibleLanding.getX(), possibleLanding.getY(), possibleLanding.getZ() - 1, bot->GetOrientation(), TEMPSPAWN_TIMED_DESPAWN, 3000);
+                    Creature* wpCreature = SummonCreatureCompat(bot, 2334, possibleLanding.getX(), possibleLanding.getY(), possibleLanding.getZ() - 1, bot->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, 3000);
                     if (wpCreature)
                         PlayerbotAI::AddAura(wpCreature, 246);
 
@@ -5847,7 +5847,7 @@ bool JumpAction::Execute(ai::Event &event)
         // only show landing
         if (showLanding || ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
         {
-            Creature* wpCreature = SummonCreatureCompat(bot, 2334, jumpLanding.getX(), jumpLanding.getY(), jumpLanding.getZ() - 1, bot->GetOrientation(), TEMPSPAWN_TIMED_DESPAWN, 3000);
+            Creature* wpCreature = SummonCreatureCompat(bot, 2334, jumpLanding.getX(), jumpLanding.getY(), jumpLanding.getZ() - 1, bot->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, 3000);
             if (wpCreature)
                 PlayerbotAI::AddAura(wpCreature, 246);
             if (showLanding)
@@ -6492,7 +6492,7 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(const WorldPosition& sr
     {
         if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
         {
-            SummonCreatureCompat(jumper, VISUAL_WAYPOINT, src.getX(), src.getY(), src.getZ(), 0, TEMPSPAWN_TIMED_DESPAWN, 10000);
+            SummonCreatureCompat(jumper, VISUAL_WAYPOINT, src.getX(), src.getY(), src.getZ(), 0, TEMPSUMMON_TIMED_DESPAWN, 10000);
         }
         requiredSpeed = jumper->GetSpeed(MOVE_WALK);
         return src;
@@ -6504,7 +6504,7 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(const WorldPosition& sr
         {
             if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
             {
-                SummonCreatureCompat(jumper, VISUAL_WAYPOINT, src.getX(), src.getY(), src.getZ(), 0, TEMPSPAWN_TIMED_DESPAWN, 10000);
+                SummonCreatureCompat(jumper, VISUAL_WAYPOINT, src.getX(), src.getY(), src.getZ(), 0, TEMPSUMMON_TIMED_DESPAWN, 10000);
             }
             requiredSpeed = jumper->GetSpeedRate(MOVE_RUN) * sPlayerbotAIConfig.jumpHSpeed;
             return src;
@@ -6558,7 +6558,7 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(const WorldPosition& sr
 
             if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
             {
-                SummonCreatureCompat(jumper, VISUAL_WAYPOINT, gx, gy, gz, 0, TEMPSPAWN_TIMED_DESPAWN, 10000);
+                SummonCreatureCompat(jumper, VISUAL_WAYPOINT, gx, gy, gz, 0, TEMPSUMMON_TIMED_DESPAWN, 10000);
             }
             ++successes;
             if (successes >= 10)
@@ -6571,7 +6571,7 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(const WorldPosition& sr
         WorldPosition closest = src.closestSq(jumpPoints);
         if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
         {
-            Creature* wpCreature = SummonCreatureCompat(bot, 15631, closest.getX(), closest.getY(), closest.getZ(), closest.getO(), TEMPSPAWN_TIMED_DESPAWN, 2000.0f);
+            Creature* wpCreature = SummonCreatureCompat(bot, 15631, closest.getX(), closest.getY(), closest.getZ(), closest.getO(), TEMPSUMMON_TIMED_DESPAWN, 2000.0f);
             if (wpCreature)
                 wpCreature->SetObjectScale(0.2f);
         }

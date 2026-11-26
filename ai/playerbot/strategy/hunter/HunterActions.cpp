@@ -62,7 +62,7 @@ bool ai::HunterSteadyShotFitsAutoShotWindow(PlayerbotAI* playerbotAi, uint32 spe
         return false;
 
     uint32 castTime = GetSpellCastTime(spellInfo, bot);
-    if ((spellInfo->Attributes & SPELL_ATTR_RANGED) && castTime >= kRangedCastExtraMs)
+    if ((spellInfo->Attributes & SPELL_ATTR0_USES_RANGED_SLOT) && castTime >= kRangedCastExtraMs)
         castTime = uint32((castTime - kRangedCastExtraMs) * bot->m_modAttackSpeedPct[RANGED_ATTACK]) + kRangedCastExtraMs;
 
     return timer > castTime + kAutoShotWindupMs + kResumeMarginMs;

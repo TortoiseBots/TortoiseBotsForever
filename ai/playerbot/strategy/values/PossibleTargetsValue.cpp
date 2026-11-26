@@ -165,7 +165,7 @@ bool PossibleTriggersValue::AcceptUnit(Unit* unit)
     // mob with a permanent burning aura (Fire Shield II 184 on Scarlet
     // Conjuror 4297) must stay fightable: school damage still lists
     // invisible emitters only, weapon spins list anyone.
-    bool const selectable = !HasUnitFlagCompat(unit, UNIT_FLAG_NOT_SELECTABLE);
+    bool const selectable = !HasUnitFlagCompat(unit, UNIT_FLAG_UNINTERACTIBLE);
     bool spinning = false;
     ForEachAuraOfTypeCompat(unit, SPELL_AURA_PERIODIC_TRIGGER_SPELL, [&](AuraOfTypeCompat const& aura)
     {

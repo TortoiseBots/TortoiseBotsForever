@@ -684,10 +684,10 @@ void ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
     if (!sTravelMgr.TryGetValidatedAreaLevel(destZoneId, destAreaLevel) || destAreaLevel <= 0)
         return;
     AreaTableEntry const* destZone = sAreaTableStore.LookupEntry(destZoneId);
-    bool const destZoneIsCapital = AreaHasFlagsCompat(destZone, AREA_FLAG_CAPITAL);
+    bool const destZoneIsCapital = AreaHasFlagsCompat(destZone, AreaFlags::LinkedChat);
     uint32 const botLevel = bot->GetLevel();
     // Bot's own tile is always resident (the bot stands on it): no vmap load.
-    bool const botInCapital = botLocation.HasAreaFlag(AREA_FLAG_CAPITAL);
+    bool const botInCapital = botLocation.HasAreaFlag(AreaFlags::LinkedChat);
     if (!ai::FlightTransportDestinationUsable(botLevel, botInCapital, destAreaLevel, destZoneIsCapital))
         return;
 

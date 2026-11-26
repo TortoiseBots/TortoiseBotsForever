@@ -575,7 +575,7 @@ void FillMobState(Unit* unit, CT::MobInfo& mob)
         if (effect)
             immuneMasks.push_back(effect->GetMiscValue());
     uint32 const immuneMask = CT::FoldImmuneSchools(immuneMasks);
-    mob.flags = CT::UnitFlags(unit->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE),
+    mob.flags = CT::UnitFlags(unit->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE),
         unit->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE_2 | UNIT_FLAG_IMMUNE_TO_PC) || CT::ImmuneToAllSchools(immuneMask),
         unit->IsHovering() || unit->IsFlying(), unit->GetStandState() == UNIT_STAND_STATE_DEAD, creature && creature->IsInEvadeMode());
 }

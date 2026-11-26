@@ -49,7 +49,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
 
         if (PlayerbotAIStorage::Instance().GetAI(bot)->IsOpposing(from))
         {
-            if (WorldBoolConfigCompat(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_GROUP))
+            if (WorldBoolConfigCompat(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP))
                 return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL;
             if (reason) *reason = DenyReason::PLAYERBOT_DENY_OPPOSING;
             return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_DENY_ALL;
@@ -68,7 +68,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
         {
             uint32 botGS = PlayerbotAIStorage::Instance().GetAI(bot)->GetEquipGearScore(bot, false, false);
             uint32 fromGS = PlayerbotAIStorage::Instance().GetAI(bot)->GetEquipGearScore(from, false, false);
-            if (botGS && bot->GetLevel() > 15 && botGS > fromGS && (100 * (botGS - fromGS) / botGS) >= 12 * WorldIntConfigCompat(CONFIG_UINT32_MAX_PLAYER_LEVEL) / from->GetLevel())
+            if (botGS && bot->GetLevel() > 15 && botGS > fromGS && (100 * (botGS - fromGS) / botGS) >= 12 * WorldIntConfigCompat(CONFIG_MAX_PLAYER_LEVEL) / from->GetLevel())
             {
                 if (reason) *reason = DenyReason::PLAYERBOT_DENY_GEARSCORE;
                 return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_TALK;
@@ -180,7 +180,7 @@ bool PlayerbotSecurity::CheckLevelFor(PlayerbotSecurityLevel level, bool silent,
                 int botGS = (int)PlayerbotAIStorage::Instance().GetAI(bot)->GetEquipGearScore(bot, false, false);
                 int fromGS = (int)PlayerbotAIStorage::Instance().GetAI(bot)->GetEquipGearScore(from, false, false);
                 int diff = (100 * (botGS - fromGS) / botGS);
-                int req = 12 * WorldIntConfigCompat(CONFIG_UINT32_MAX_PLAYER_LEVEL) / from->GetLevel();
+                int req = 12 * WorldIntConfigCompat(CONFIG_MAX_PLAYER_LEVEL) / from->GetLevel();
                 out << "Your gearscore is too low: |cffff0000" << fromGS << "|cffffffff/|cff00ff00" << botGS << " |cffff0000" << diff << "%|cffffffff/|cff00ff00" << req << "%";
             }
             break;
