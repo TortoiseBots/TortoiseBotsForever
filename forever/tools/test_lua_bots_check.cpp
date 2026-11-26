@@ -5,6 +5,7 @@
 #include "forever/src/host/TbLuaBotsPure.h"
 
 #include <cstdio>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -321,7 +322,7 @@ static void TestRunCursor()
     // the same and its seqs restart below the old ones (finding 3: the same-tick restart used to keep the old start clock).
     CHECK(cursor.Admit(leader, 2, 1));
     CHECK(cursor.Seen(leader, 2) == 1);
-    CHECK(cursor.Seen(leader, 1) == 0);   // the old record's cursor is gone with the key
+    CHECK(cursor.Seen(leader, 1) == 5);   // the old record's cursor stays until the prune
     CHECK(cursor.Admit(leader, 2, 2));
 
     // A second leader keeps its own cursor.
@@ -333,11 +334,147 @@ static void TestRunCursor()
     cursor.Prune({{leader, 2}, {other, 1}});
     CHECK(cursor.Seen(leader, 2) == 2);
     CHECK(cursor.Seen(other, 1) == 1);
+    CHECK(cursor.Seen(leader, 1) == 0);   // the replaced record's cursor goes with its key
     cursor.Prune({{other, 1}});
     CHECK(cursor.Seen(leader, 2) == 0 && cursor.Seen(other, 1) == 1);
 
     cursor.Clear();
     CHECK(cursor.Seen(other, 1) == 0);
+}
+
+// Issue #317: a shutdown's last run events are handed over by a take after the provider went unavailable, while a
+// config-disabled provider still discards (its stream must never grow). The take mode is the one rule both sides read.
+static void TestShutdownWithEventsQueued()
+{
+    CHECK(lb::TakeMode(false, true) == lb::RunTake::Walk);
+    CHECK(lb::TakeMode(false, false) == lb::RunTake::Discard);
+    CHECK(lb::TakeMode(true, false) == lb::RunTake::Walk);
+    CHECK(lb::KeepFlushed(false, true));
+    CHECK(lb::KeepFlushed(true, false));
+    CHECK(!lb::KeepFlushed(false, false));
+
+    lb::HandleRow const first{G(1, 11), 1, 7};
+    lb::HandleRow const second{G(1, 12), 1, 7};
+    lb::RunEventStream stream;
+    CHECK(stream.Push(lb::RunKindDone, first, "brd", 3, -1, "done") == 1);
+    CHECK(stream.Push(lb::RunKindStop, second, "brd", 2, -1, "leader left") == 2);
+    std::vector<lb::RunEventRow> out;
+    stream.Take(out);
+    CHECK(out.size() == 2);
+    CHECK(out[0].kind == lb::RunKindDone && out[0].seq == 1 && out[0].leader.guid == first.guid && out[0].lost == 0);
+    CHECK(out[1].kind == lb::RunKindStop && out[1].seq == 2 && out[1].leader.guid == second.guid && out[1].why == "leader left");
+    CHECK(stream.Pending() == 0);
+    out.clear();
+    stream.Take(out);
+    CHECK(out.empty());
+}
+
+// Issue #317: past the cap the oldest rows go, and the next take starts with ONE Lost row whose count and seq say exactly
+// where the gap ends, then the survivors: never a silent plausible tail. Memory stays at the cap.
+static void TestRunEventStreamOverflow()
+{
+    CHECK(lb::kMaxPendingRunEvents == 4096);
+    size_t const cap = lb::kMaxPendingRunEvents;
+    lb::HandleRow const leader{G(1, 11), 1, 7};
+    lb::RunEventStream stream;
+
+    for (size_t i = 0; i < 10; ++i)
+        stream.Push(lb::RunKindStep, leader, "brd", int32_t(i), -1, std::string());
+    std::vector<lb::RunEventRow> out;
+    stream.Take(out);
+    CHECK(out.size() == 10 && out.back().seq == 10);
+
+    for (size_t i = 10; i < 10 + cap + 50; ++i)
+        CHECK(stream.Push(lb::RunKindStep, leader, "brd", int32_t(i), -1, std::string()) == i + 1);
+    CHECK(stream.Pending() == cap);
+    CHECK(stream.Dropped() == 50);
+    CHECK(stream.LastSeq() == 10 + cap + 50);
+
+    out.clear();
+    stream.Take(out);
+    CHECK(out.size() == cap + 1);
+    CHECK(out[0].kind == lb::RunKindLost);
+    CHECK(out[0].lost == 50);
+    CHECK(out[0].seq == 60);                        // the last dropped row: rows 11..60 are gone
+    CHECK(out[0].leader.empty() && out[0].plan.empty() && out[0].step == -1 && out[0].leg == -1 && out[0].why.empty());
+    CHECK(out[1].kind == lb::RunKindStep && out[1].seq == 61);
+    CHECK(out.back().seq == 10 + cap + 50);
+    size_t lostRows = 0;
+    for (lb::RunEventRow const& row : out)
+        if (row.kind == lb::RunKindLost)
+            ++lostRows;
+    CHECK(lostRows == 1);
+    CHECK(stream.Pending() == 0 && stream.Dropped() == 0);
+    out.clear();
+    stream.Take(out);
+    CHECK(out.empty());
+
+    // A second stall counts again and its numbers continue: no replay of a seq the consumer already had.
+    for (size_t i = 0; i < cap + 3; ++i)
+        stream.Push(lb::RunKindStep, leader, "brd", int32_t(i), -1, std::string());
+    out.clear();
+    stream.Take(out);
+    CHECK(out.size() == cap + 1 && out[0].kind == lb::RunKindLost && out[0].lost == 3);
+    CHECK(out[0].seq == 10 + cap + 50 + 3);
+    CHECK(out[1].seq == out[0].seq + 1);
+}
+
+// Issue #317: Clear() empties the rows but not the stream's sequence: a consumer that reconnects sees a gap, never numbers
+// it already had.
+static void TestStreamClearKeepsSeq()
+{
+    lb::RunEventStream stream;
+    lb::HandleRow const leader{G(1, 11), 1, 7};
+    CHECK(stream.Push(lb::RunKindStep, leader, "brd", 1, -1, std::string()) == 1);
+    CHECK(stream.Push(lb::RunKindStep, leader, "brd", 2, -1, std::string()) == 2);
+    CHECK(stream.Push(lb::RunKindStep, leader, "brd", 3, -1, std::string()) == 3);
+    stream.Clear();
+    CHECK(stream.Pending() == 0 && stream.Dropped() == 0);
+    CHECK(stream.Push(lb::RunKindStep, leader, "brd", 4, -1, std::string()) == 4);
+    CHECK(stream.LastSeq() == 4);
+}
+
+// Issue #317: one tick over R runs costs O(R log R) cursor comparisons, not O(R^2). Counted in the pure header (no wall
+// time): a vector searched per admit and a prune that compares every cursor with every live run shows R^2 here.
+static void TestRunCursorKeyedCost()
+{
+    auto tickComparisons = [](size_t runs) -> uint64_t {
+        lb::RunCursor cursor;
+        std::set<lb::RunKey> live;
+        for (size_t i = 0; i < runs; ++i)
+        {
+            lb::GuidHalves const leader = G(1, 1000 + i);
+            live.insert(lb::RunKey{leader, 1});
+            cursor.Admit(leader, 1, 1);
+        }
+        uint64_t const before = cursor.Comparisons();
+        for (size_t i = 0; i < runs; ++i)
+        {
+            lb::GuidHalves const leader = G(1, 1000 + i);
+            if (cursor.Seen(leader, 1) == 2)
+                continue;
+            cursor.Admit(leader, 1, 2);
+        }
+        cursor.Prune(live);
+        return cursor.Comparisons() - before;
+    };
+
+    uint64_t const small = tickComparisons(500);
+    uint64_t const large = tickComparisons(1000);   // above the largest fleet this runs
+    CHECK(large > 0 && small > 0);
+    CHECK(large <= small * 3);                      // twice the runs at most a log factor more
+    CHECK(large <= 1000 * 64);                      // never a run-by-run scan inside one tick
+
+    // The keys are (leader, runId): a replaced run has its own cursor, and the prune drops exactly what is gone.
+    lb::RunCursor keyed;
+    lb::GuidHalves const leader = G(1, 11);
+    keyed.Admit(leader, 1, 7);
+    keyed.Admit(leader, 2, 1);
+    CHECK(keyed.Seen(leader, 1) == 7 && keyed.Seen(leader, 2) == 1 && keyed.Size() == 2);
+    keyed.Prune({lb::RunKey{leader, 2}});
+    CHECK(keyed.Seen(leader, 1) == 0 && keyed.Seen(leader, 2) == 1 && keyed.Size() == 1);
+    keyed.Clear();
+    CHECK(keyed.Size() == 0);
 }
 
 int main()
@@ -354,6 +491,10 @@ int main()
     TestMasterIsNotCommander();
     TestRunKinds();
     TestRunCursor();
+    TestShutdownWithEventsQueued();
+    TestRunEventStreamOverflow();
+    TestStreamClearKeepsSeq();
+    TestRunCursorKeyedCost();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

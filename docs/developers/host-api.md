@@ -139,6 +139,8 @@ It gives scripts two things:
 - A per-tick snapshot of the bots in the world (owner, group, role, spec, master, commander, last order, run) and the run ring's step/stop events.
 - Orders. Every verb reaches the same module entry point the `.tb` command uses, so a script gets the console's checks, refusals and behaviour rather than a copy. A script has the server console's authority, not a player's: the checks that ask who is calling pass, and every check about the world still applies.
 
+Run events wait in a bounded stream of 4096 rows. If the engine does not take them in time, the oldest rows are dropped and the next take starts with one `RUN_LOST` event that carries how many were dropped; a shutdown still hands over what it holds with one last take after the provider turned unavailable, and a disabled module keeps nothing.
+
 Order rules a script can see:
 
 | Rule | What happens |

@@ -380,14 +380,15 @@ inline SnapshotRows BuildSnapshot(std::vector<BotFacts> const& bots, std::vector
     return out;
 }
 
-// ---- the run ring (events 8/9): the run table's events are not consumed (`.tb run events` keeps them), so the provider
-// remembers, per run, the newest seq it has taken and reports only what is newer. Kinds the API does not name are skipped
-// but their seq still advances the cursor. ----
+// ---- the run ring (events 8/9, plus the stream's Lost marker): the run table's events are not consumed (`.tb run events`
+// keeps them), so the provider remembers, per run, the newest seq it has taken and reports only what is newer. Kinds the
+// API does not name are skipped but their seq still advances the cursor. ----
 enum : int
 {
     RunKindStep = 0,   // RUN_STEP
     RunKindDone = 1,   // RUN_STOPPED with `done`
     RunKindStop = 2,   // RUN_STOPPED with `stopped`
+    RunKindLost = 3,   // RUN_LOST: rows were dropped before this one (never a ring kind)
     RunKindSkip = -1
 };
 
@@ -402,6 +403,10 @@ inline int RunKind(std::string const& kind)
     return RunKindSkip;
 }
 
+// One event the provider hands the engine. `seq` is the stream's own number (1, 2, 3 ... in delivery order), so a consumer
+// can tell that rows are missing even when the survivors still look plausible. A Lost row carries in `lost` how many rows
+// were dropped before it; its own `seq` is the last dropped row's, so with `L` the last seq the consumer saw, exactly
+// `lost == seq - L` rows are gone and the survivors follow from `seq + 1`.
 struct RunEventRow
 {
     int kind = RunKindSkip;
@@ -410,84 +415,211 @@ struct RunEventRow
     int32_t step = -1;
     int32_t leg = -1;
     std::string why;
+    uint64_t seq = 0;   // the stream's number for this row (0: never pushed)
+    uint32_t lost = 0;  // the rows dropped before this one (RunKindLost rows only)
 };
 
-// One cursor per run. A run is identified by its leader and the record's monotonic `runId` (RunRec::runId): a stop and a restart in
-// the same tick create a new record with a new id, so its events are new whatever the world clock says (the start clock is cached per
-// tick, so the old start clock test could not tell the runs apart). `seq` is the newest event taken for that record.
+// Whether a take hands the rows out or throws them away: a config-disabled provider keeps nothing, while a shut-down one
+// keeps and hands out what it still holds (the engine's final take after available() turned false).
+enum class RunTake
+{
+    Walk,
+    Discard
+};
+inline RunTake TakeMode(bool available, bool shutdown) { return (available || shutdown) ? RunTake::Walk : RunTake::Discard; }
+// The same rule for a removed record's unread rows: a config-disabled provider keeps nothing.
+inline bool KeepFlushed(bool available, bool shutdown) { return available || shutdown; }
+
+// The most rows the provider holds for a consumer that has not taken them yet (a reload, a stalled engine). Past it the
+// OLDEST rows go and one Lost row records how many: the loss is never silent. Named here so the cap and its test live
+// together; the .cpp never grows past it.
+constexpr size_t kMaxPendingRunEvents = 4096;
+
+// The provider's hand-out queue: the rows takeRunEvents returns, oldest first. World thread only. Push appends (assigning
+// the next stream seq), Take moves everything out (preceded by one Lost row when rows were dropped since the last take).
+// The queue knows nothing about availability: the caller decides when to read, and a shutdown keeps its rows for one last
+// take.
+class RunEventStream
+{
+public:
+    // Appends one row; returns its stream seq. Past kMaxPendingRunEvents the oldest row is dropped and counted, so the
+    // memory stays bounded and the loss is never silent.
+    uint64_t Push(int kind, HandleRow const& leader, std::string plan, int32_t step = -1, int32_t leg = -1, std::string why = {})
+    {
+        if (_size == _ring.size())
+        {
+            if (_ring.size() < kMaxPendingRunEvents)
+                Grow();
+            else
+            {
+                // Full at the cap: the oldest row goes and its number is remembered, so the Lost row can say where the loss
+                // ends. The counter saturates: a consumer that stalls for ever is told the cap, not a wrapped small number.
+                if (_dropped < UINT32_MAX)
+                    ++_dropped;
+                _lostSeq = _ring[_head].seq;
+                _ring[_head] = RunEventRow{};
+                _head = (_head + 1) % _ring.size();
+                --_size;
+            }
+        }
+        RunEventRow& row = _ring[(_head + _size) % _ring.size()];
+        row.kind = kind;
+        row.leader = leader;
+        row.plan = std::move(plan);
+        row.step = step;
+        row.leg = leg;
+        row.why = std::move(why);
+        row.seq = ++_lastSeq;
+        row.lost = 0;
+        ++_size;
+        return row.seq;
+    }
+
+    // Moves every pending row into `out`, oldest first. When rows were lost since the last take, ONE Lost row goes first
+    // (kind RunKindLost, lost = how many, seq = the last lost row's), so a consumer that stalled sees exactly one marker
+    // and the sequence gap it describes. Never re-delivers a row.
+    void Take(std::vector<RunEventRow>& out)
+    {
+        if (_dropped)
+        {
+            RunEventRow& lost = out.emplace_back();
+            lost.kind = RunKindLost;
+            lost.lost = _dropped;
+            lost.seq = _lostSeq;
+            _dropped = 0;
+            _lostSeq = 0;
+        }
+        size_t const count = _size;
+        out.reserve(out.size() + count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            RunEventRow& row = _ring[(_head + i) % SlotCount()];
+            out.push_back(std::move(row));
+        }
+        _head = 0;
+        _size = 0;
+    }
+
+    size_t Pending() const { return _size; }
+    uint32_t Dropped() const { return _dropped; }   // since the last take
+    uint64_t LastSeq() const { return _lastSeq; }   // the seq the next pushed row gets
+
+    // Empties the rows (a take for a config-disabled provider) but keeps the sequence: a consumer that comes back sees a
+    // gap, never numbers it already had.
+    void Clear()
+    {
+        _ring.clear();
+        _head = 0;
+        _size = 0;
+        _dropped = 0;
+        _lostSeq = 0;
+    }
+
+private:
+    size_t SlotCount() const { return _ring.size(); }   // 0 until the first push
+
+    // More slots (at most the cap): the live rows move to the front of the bigger ring, oldest first.
+    void Grow()
+    {
+        size_t capacity = _ring.empty() ? 64 : _ring.size() * 2;
+        if (capacity > kMaxPendingRunEvents)
+            capacity = kMaxPendingRunEvents;
+        std::vector<RunEventRow> grown;
+        grown.reserve(capacity);
+        for (size_t i = 0; i < _size; ++i)
+            grown.push_back(std::move(_ring[(_head + i) % _ring.size()]));
+        grown.resize(capacity);
+        _ring = std::move(grown);
+        _head = 0;
+    }
+
+    // A ring of at most kMaxPendingRunEvents slots: the oldest row sits at _head, _size rows are live. `seq` keeps going over
+    // a Clear() (a consumer that reconnects sees a gap, never a replay of numbers it already had).
+    std::vector<RunEventRow> _ring;
+    size_t _head = 0;
+    size_t _size = 0;
+    uint64_t _lastSeq = 0;
+    uint32_t _dropped = 0;
+    uint64_t _lostSeq = 0;
+};
+
+// A run's identity in the cursor table: its leader and the record's monotonic `runId` (RunRec::runId).
+struct RunKey
+{
+    GuidHalves leader;
+    uint32_t runId = 0;
+};
+inline bool operator==(RunKey const& a, RunKey const& b) { return a.leader == b.leader && a.runId == b.runId; }
+inline bool operator<(RunKey const& a, RunKey const& b)
+{
+    return a.leader < b.leader || (!(b.leader < a.leader) && a.runId < b.runId);
+}
+
+// One cursor per run, keyed by (leader, runId). A run is identified by its leader and the record's monotonic `runId`: a stop
+// and a restart in the same tick create a new record with a new id, so its events are new whatever the world clock says. The
+// cursors used to be a vector searched linearly for every ring entry, and Prune compared every cursor with every live
+// record: O(R^2) per tick with R runs. A map makes Admit/Seen O(log R) each and one Prune O(R log R) over the live set. The
+// table counts the key comparisons it does, so a test can prove the per-tick cost is linear-ish in the run count without
+// measuring wall time.
 class RunCursor
 {
 public:
+    // Counts the table's key comparisons into the owning cursor (no effect on the lookups).
+    struct KeyLess
+    {
+        uint64_t* comparisons = nullptr;
+        bool operator()(RunKey const& a, RunKey const& b) const
+        {
+            if (comparisons)
+                ++*comparisons;
+            return a < b;
+        }
+    };
+
+    RunCursor() : _seen(KeyLess{&_comparisons}) {}
+    RunCursor(RunCursor const&) = delete;   // the comparator points at this cursor's counter
+    RunCursor& operator=(RunCursor const&) = delete;
+
     // True when this ring entry is new for its run, and advances the cursor past it (whether or not the caller reports its kind).
     // Call once per ring entry, in ring order.
     bool Admit(GuidHalves const& leader, uint32_t runId, uint32_t eventSeq)
     {
-        Row* row = Find(leader);
-        if (!row)
-        {
-            _rows.push_back(Row{leader, runId, 0});
-            row = &_rows.back();
-        }
-        else if (row->runId != runId)
-        {
-            row->runId = runId;
-            row->seq = 0;
-        }
-        if (eventSeq <= row->seq)
+        auto it = _seen.find(RunKey{leader, runId});
+        if (it == _seen.end())
+            it = _seen.emplace(RunKey{leader, runId}, uint32_t(0)).first;
+        if (eventSeq <= it->second)
             return false;
-        row->seq = eventSeq;
+        it->second = eventSeq;
         return true;
     }
 
-    // Drops the cursors of runs that are no longer in the table. A key is (leader, runId): a replaced run's cursor goes with it.
-    void Prune(std::vector<std::pair<GuidHalves, uint32_t>> const& live)
+    // Drops the cursors of runs that are no longer in the table. The live keys are a set, so one prune is O(R log R): a
+    // replaced run's cursor goes with its key, and a cursor whose record is gone is not kept for ever.
+    void Prune(std::set<RunKey> const& live)
     {
-        for (auto it = _rows.begin(); it != _rows.end();)
+        for (auto it = _seen.begin(); it != _seen.end();)
         {
-            bool keep = false;
-            for (auto const& key : live)
-                if (key.first == it->leader && key.second == it->runId)
-                {
-                    keep = true;
-                    break;
-                }
-            it = keep ? it + 1 : _rows.erase(it);
+            if (live.count(it->first))
+                ++it;
+            else
+                it = _seen.erase(it);
         }
     }
 
     // The newest seq taken for that record (0 when the cursor has none for it).
     uint32_t Seen(GuidHalves const& leader, uint32_t runId) const
     {
-        Row const* row = Find(leader);
-        return row && row->runId == runId ? row->seq : 0;
+        auto const it = _seen.find(RunKey{leader, runId});
+        return it == _seen.end() ? 0 : it->second;
     }
 
-    void Clear() { _rows.clear(); }
+    uint64_t Comparisons() const { return _comparisons; }   // the key comparisons done so far (test)
+    size_t Size() const { return _seen.size(); }
+    void Clear() { _seen.clear(); }
 
 private:
-    struct Row
-    {
-        GuidHalves leader;
-        uint32_t runId = 0;
-        uint32_t seq = 0;
-    };
-
-    Row* Find(GuidHalves const& leader)
-    {
-        for (Row& row : _rows)
-            if (row.leader == leader)
-                return &row;
-        return nullptr;
-    }
-    Row const* Find(GuidHalves const& leader) const
-    {
-        for (Row const& row : _rows)
-            if (row.leader == leader)
-                return &row;
-        return nullptr;
-    }
-
-    std::vector<Row> _rows;
+    uint64_t _comparisons = 0;
+    std::map<RunKey, uint32_t, KeyLess> _seen;
 };
 }  // namespace luabots
 }  // namespace TortoiseBots
