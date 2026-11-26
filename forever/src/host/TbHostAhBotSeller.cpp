@@ -24,6 +24,11 @@
 #include <unordered_map>
 #include <utility>
 
+// The prelude's sLog is its printf proxy, which TC_LOG_*'s `Log* logInstance = sLog;` cannot take; put the core's
+// logger back for this file's own lines.
+#undef sLog
+#define sLog Log::instance()
+
 namespace tbhost
 {
 namespace ahbot
@@ -92,7 +97,7 @@ void DeleteInChunks(char const* statement, std::vector<std::uint32_t> const& ids
     for (std::size_t offset = 0; offset < ids.size(); offset += kMailDeleteChunk)
     {
         std::size_t const end = std::min(offset + kMailDeleteChunk, ids.size());
-        CharacterExecuteGuardedCompat(Trinity::StringFormat(statement, JoinIds(ids, offset, end)));
+        CharacterExecuteGuardedCompat(Trinity::StringFormat(fmt::runtime(statement), JoinIds(ids, offset, end)));
     }
 }
 
@@ -104,7 +109,7 @@ std::vector<std::uint8_t> ClassesForRace(std::uint8_t race)
     };
     std::vector<std::uint8_t> classes;
     for (std::uint8_t cls : kClasses)
-        if (sObjectMgr->GetPlayerInfo(race, cls))
+        if (sObjectMgr.GetPlayerInfo(race, cls))
             classes.push_back(cls);
     return classes;
 }
@@ -203,7 +208,7 @@ bool Seller::CreateCharacter(bool alliance, std::string& name)
         return false;
     }
 
-    std::string const error = BotMgr::Instance().CreateCharacter(m_accountId, name, race, cls, gender);
+    std::string const error = TortoiseBots::BotMgr::Instance().CreateCharacter(m_accountId, name, race, cls, gender);
     if (!error.empty())
     {
         LogOnce("create-failed", Trinity::StringFormat(

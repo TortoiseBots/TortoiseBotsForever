@@ -448,7 +448,9 @@ public:
             TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, and never in a tick with a login
         TortoiseBots::pool::lineage::Update(diff);    // #299: the lineages' level bands and one alt a minute at most
         TortoiseBots::bg::Update(diff);           // BG1: the queue fill, the invitations, the leaves and the spirit healer
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::ahbot::Update(diff);              // #304: the offline auction-house seller (inert while off or while the core AHBot is on)
+#endif
         TortoiseBots::Dashboard::Update(diff);
         TortoiseBots::resistgear::Update(diff);   // #20: recover a stored hold, retry an unfinished restore (1 s sweep, backoff)
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());

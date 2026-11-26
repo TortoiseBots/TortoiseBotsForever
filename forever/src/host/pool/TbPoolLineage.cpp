@@ -42,6 +42,11 @@
 #include "World.h"
 #include "playerbot/PlayerbotAIConfig.h"
 
+// The prelude's sLog is its printf proxy, which TC_LOG_*'s `Log* logInstance = sLog;` cannot take; put the core's
+// logger back for this file's own lines.
+#undef sLog
+#define sLog Log::instance()
+
 namespace TortoiseBots
 {
 namespace pool
@@ -284,7 +289,7 @@ void JoinPendingGuilds()
             guildId = sCharacterCache->GetCharacterGuildIdByGuid(parentGuid);
         if (!guildId)
             continue;
-        Guild* guild = sGuildMgr->GetGuildById(guildId);
+        Guild* guild = sGuildMgr.GetGuildById(guildId);
         if (!guild || guild->GetMembersCount() >= sPlayerbotAIConfig.guildMaxBotLimit)
             continue;
         bool botGuild = true;

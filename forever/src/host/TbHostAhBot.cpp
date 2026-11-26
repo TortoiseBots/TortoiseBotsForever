@@ -37,6 +37,11 @@
 #include <unordered_set>
 #include <vector>
 
+// The prelude's sLog is its printf proxy, which TC_LOG_*'s `Log* logInstance = sLog;` cannot take; put the core's
+// logger back for this file's own lines.
+#undef sLog
+#define sLog Log::instance()
+
 namespace tbhost
 {
 namespace ahbot
@@ -95,7 +100,7 @@ State& Get()
 
 std::vector<std::uint32_t> EnabledHouseIds()
 {
-    return EnabledHouses(sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_AUCTION));
+    return EnabledHouses(sWorld.getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_AUCTION));
 }
 
 void HouseTargets(std::uint32_t houseId, std::uint32_t& outMin, std::uint32_t& outMax)
@@ -219,7 +224,7 @@ bool ListOne(std::uint32_t houseId, AuctionHouseObject* house, ItemTemplate cons
     std::uint32_t const minutes = std::max<std::uint32_t>(1, etime / 60);
 
     AuctionPosting posting;
-    posting.Id = sObjectMgr->GenerateAuctionID();
+    posting.Id = sObjectMgr.GenerateAuctionID();
     posting.Items.push_back(item);
     posting.Owner = owner;
     posting.OwnerAccount = ObjectGuid::Create<HighGuid::WowAccount>(Seller::Instance().AccountId());
@@ -271,7 +276,7 @@ bool StepSellOne(State& state, CharacterDatabaseTransaction trans)
             state.pendingSell.clear();
             return false;
         }
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+        ItemTemplate const* proto = sObjectMgr.GetItemTemplate(itemId);
         if (!proto)
             continue;
 
@@ -469,7 +474,7 @@ std::uint32_t CountHouseListings(std::uint32_t houseId)
 
 bool Enabled()
 {
-    if (!BotMgr::Instance().Enabled())
+    if (!TortoiseBots::BotMgr::Instance().Enabled())
         return false;
     if (!TortoiseBots::engine::ConfigReady())
         return false;
@@ -530,7 +535,7 @@ void Update(std::uint32_t diff)
 
 std::string Reload()
 {
-    if (!BotMgr::Instance().Enabled())
+    if (!TortoiseBots::BotMgr::Instance().Enabled())
         return "TortoiseBots.Enable is 0";
     std::string const configError = TortoiseBots::engine::EnsureConfig();
     if (!configError.empty())

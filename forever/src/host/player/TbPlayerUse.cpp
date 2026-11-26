@@ -3,6 +3,7 @@
 // use packet, the loot window and the lock judgement are the object task engine's.
 #include "host/player/TbPlayerUse.h"
 #include "host/player/TbPlayerOps.h"
+#include "host/player/TbPlayerOpsPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 

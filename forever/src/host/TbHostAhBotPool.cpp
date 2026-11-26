@@ -20,6 +20,11 @@
 #include <unordered_map>
 #include <unordered_set>
 
+// The prelude's sLog is its printf proxy, which TC_LOG_*'s `Log* logInstance = sLog;` cannot take; put the core's
+// logger back for this file's own lines.
+#undef sLog
+#define sLog Log::instance()
+
 namespace tbhost
 {
 namespace ahbot
@@ -105,7 +110,7 @@ void CollectVendorItems(std::unordered_set<uint32_t>& items, std::unordered_set<
 
 void CollectQuestRewards(std::unordered_set<uint32_t>& items)
 {
-    for (auto const& pair : sObjectMgr->GetQuestTemplates())
+    for (auto const& pair : sObjectMgr.GetQuestTemplates())
     {
         Quest const* quest = pair.second.get();
         if (!quest)
@@ -129,7 +134,7 @@ void CollectCraftedItems(std::unordered_set<uint32_t>& items, std::unordered_set
         if (!skillLine || (skillLine->CategoryID != SKILL_CATEGORY_PROFESSION && skillLine->CategoryID != SKILL_CATEGORY_SECONDARY))
             continue;
 
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(ability->Spell, DIFFICULTY_NONE);
+        SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(ability->Spell, DIFFICULTY_NONE);
         if (!spellInfo)
             continue;
 
@@ -193,7 +198,7 @@ void ItemPool::Load()
     ai::AhBotParseItemValuePairs(multipliedItemIds, sPlayerbotAIConfig.ahBotListMultipliedItemIds);
 
     ai::AhBotItemPoolTable nextTable;
-    for (auto const& entry : sObjectMgr->GetItemTemplateStore())
+    for (auto const& entry : sObjectMgr.GetItemTemplateStore())
     {
         ItemTemplate const* proto = &entry.second;
         uint32_t const itemId = proto->GetId();
