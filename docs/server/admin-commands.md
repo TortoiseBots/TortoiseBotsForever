@@ -46,7 +46,7 @@ The pool owns its own accounts (`TBPOOL0001` ...) and characters. See [Managing 
 
 ## The auction-house seller
 
-The offline seller stocks the neutral, alliance and horde auction houses on its own account. It is on by default (`AiPlayerbot.AhBot.Enabled = 1`); see [Economy & auction house settings](settings/economy.md#aiplayerbotahbotenabled).
+The offline seller stocks the neutral, alliance and horde auction houses on its own account. It is on by default (`AiPlayerbot.AhBot.Enabled = 1`); see [Economy & auction house settings](settings/economy.md#aiplayerbotahbotenabled). A GameMaster can also use the player-facing `.bot ah ...` (alias `.bot ahbot`) with the same four verbs.
 
 | Command | What it does |
 | :--- | :--- |
