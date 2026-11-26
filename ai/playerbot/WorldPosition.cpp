@@ -366,7 +366,7 @@ WorldPosition::WorldPosition(const std::vector<WorldPosition*>& list, const Worl
     else if (conType == WP_RANDOM)
         set(*list[urand(0, size - 1)]);
     else if (conType == WP_CENTROID)
-        set(std::accumulate(list.begin(), list.end(), WorldLocation(list[0]->GetMapId(), 0, 0, 0, 0), [size](WorldLocation i, WorldPosition* j) {i.x += j->getX() / size; i.y += j->getY() / size; i.z += j->getZ() / size; i.o += j->getO() / size; return i; }));
+        set(std::accumulate(list.begin(), list.end(), WorldPosition(list[0]->GetMapId(), 0, 0, 0, 0), [size](WorldPosition i, WorldPosition* j) {i.x += j->getX() / size; i.y += j->getY() / size; i.z += j->getZ() / size; i.o += j->getO() / size; return i; }));
     else if (conType == WP_MEAN_CENTROID)
     {
         WorldPosition pos = WorldPosition(list, WP_CENTROID);
@@ -384,7 +384,7 @@ WorldPosition::WorldPosition(const std::vector<WorldPosition>& list, const World
     else if (conType == WP_RANDOM)
         set(list[urand(0, size - 1)]);
     else if (conType == WP_CENTROID)
-        set(std::accumulate(list.begin(), list.end(), WorldLocation(list[0].GetMapId(), 0, 0, 0, 0), [size](WorldLocation i, WorldPosition j) {i.x += j.getX() / size; i.y += j.getY() / size; i.z += j.getZ() / size; i.o += j.getO() / size; return i; }));
+        set(std::accumulate(list.begin(), list.end(), WorldPosition(list[0].GetMapId(), 0, 0, 0, 0), [size](WorldPosition i, WorldPosition j) {i.x += j.getX() / size; i.y += j.getY() / size; i.z += j.getZ() / size; i.o += j.getO() / size; return i; }));
     else if (conType == WP_MEAN_CENTROID)
     {
         WorldPosition pos = WorldPosition(list, WP_CENTROID);
@@ -732,7 +732,7 @@ void WorldPosition::EnsureHostileTownIndex()
                 uint32 entry = dataPair.second.id;
                 if (!entry)
                     return false;
-                WorldLocation const spawnLocation = SpawnLocation(dataPair.second);
+                WorldPosition const spawnLocation = SpawnLocation(dataPair.second);
                 uint32 mapId = spawnLocation.mapId;
                 // Open world only: battleground/dungeon sentries (e.g. AV map 30
                 // bunkers) are objectives, not towns — indexing them would make
@@ -850,7 +850,7 @@ void WorldPosition::EnsurePointDangerIndex()
                 uint32 entry = dataPair.second.id;
                 if (!entry)
                     return false;
-                WorldLocation const spawnLocation = SpawnLocation(dataPair.second);
+                WorldPosition const spawnLocation = SpawnLocation(dataPair.second);
                 uint32 mapId = spawnLocation.mapId;
                 if (mapId != 0 && mapId != 1)
                     return false;
@@ -2012,7 +2012,7 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
 bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 {
-    WorldLocation const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
+    WorldPosition const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
     if (!entry || dataPair.second.id == entry)
         if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
         {
@@ -2024,7 +2024,7 @@ bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, Crea
 
 bool FindPointGameObjectData::operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
 {
-    WorldLocation const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
+    WorldPosition const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
     if (!entry || dataPair.second.id == entry)
         if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
         {

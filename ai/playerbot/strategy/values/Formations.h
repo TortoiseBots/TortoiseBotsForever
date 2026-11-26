@@ -29,13 +29,13 @@ namespace ai
 
     public:
         virtual std::string GetTargetName() { return ""; }
-        virtual WorldLocation GetLocation() { return NullLocation; }
+        virtual WorldPosition GetLocation() { return NullLocation; }
         virtual float GetAngle();
         virtual float GetOffset();
         virtual float getOffset() { return GetOffset(); }
         virtual float GetMaxDistance();
-        static WorldLocation NullLocation;
-		static bool IsNullLocation(WorldLocation const& loc);
+        static WorldPosition NullLocation;
+		static bool IsNullLocation(WorldPosition const& loc);
         // Per object, not per name: .bot formation replaces the object on every
         // set, even with the same name, so the station trigger keys on this.
         unsigned int GetSerial() const { return serial; }
@@ -55,7 +55,7 @@ namespace ai
     {
     public:
         FollowFormation(PlayerbotAI* ai, std::string name) : Formation(ai, name) {}
-        virtual WorldLocation GetLocation();
+        virtual WorldPosition GetLocation();
     };
 
     class MoveFormation : public Formation
@@ -64,16 +64,16 @@ namespace ai
         MoveFormation(PlayerbotAI* ai, std::string name) : Formation(ai, name) {}
 
     protected:
-        WorldLocation MoveLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range);
-        WorldLocation MoveSingleLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range);
+        WorldPosition MoveLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range);
+        WorldPosition MoveSingleLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range);
     };
 
     class MoveAheadFormation : public MoveFormation
     {
     public:
         MoveAheadFormation(PlayerbotAI* ai, std::string name) : MoveFormation(ai, name) {}
-        virtual WorldLocation GetLocation() override;
-        virtual WorldLocation GetLocationInternal() { return NullLocation; }
+        virtual WorldPosition GetLocation() override;
+        virtual WorldPosition GetLocationInternal() { return NullLocation; }
     };
 
     class FormationValue : public ManualSetValue<Formation*>
@@ -103,9 +103,9 @@ namespace ai
         virtual WorldPosition Calculate() override {
             Formation* formation = AI_VALUE(Formation*, "formation");
 
-            WorldLocation loc = formation->GetLocation();
+            WorldPosition loc = formation->GetLocation();
             if (Formation::IsNullLocation(loc) || loc.mapId == -1)
-                return WorldLocation();
+                return WorldPosition();
 
             return loc;
         }

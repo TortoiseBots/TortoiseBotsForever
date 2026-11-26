@@ -90,7 +90,7 @@ def check_jump(movement, playerbot_ai, features, unported):
             raise AssertionError("DoJump still runs through the unported block wrapper")
     if "X(JumpFall" in features or "| jump, fall and knockback |" in unported:
         raise AssertionError("the ported jump/fall feature still has a row")
-    if "MoveJump(EVENT_JUMP, TbCorePosition(landing), hSpeed" not in movement:
+    if "MoveJump(EVENT_JUMP, landing.ToPosition(), hSpeed" not in movement:
         raise AssertionError("DoJump does not launch a core jump spline")
     dojump = function_body(movement, "bool JumpAction::DoJump(")
     if "MoveJump(EVENT_JUMP" not in dojump:
@@ -132,7 +132,7 @@ def mutation_proofs():
     charges = COMPAT.replace("effect->LegacySlotIndex == index", "effect->ID == index")
     charges_counted = COMPAT.replace("return item->GetSpellCharges(effect);",
                                      "tbcompat::Unported(tbcompat::Feature::SpellData); return 0;")
-    jump_packets = MOVEMENT.replace("MoveJump(EVENT_JUMP, TbCorePosition(landing), hSpeed, {}, {}, {}, false, true)",
+    jump_packets = MOVEMENT.replace("MoveJump(EVENT_JUMP, landing.ToPosition(), hSpeed, {}, {}, {}, false, true)",
                                     "bot->Relocate(landing.getX(), landing.getY(), landing.getZ())")
     landing_packet = PLAYERBOT_AI.replace("SetFallInformationCompat(bot, 0.0f);",
                                           "MSG_MOVE_FALL_LAND; SetFallInformationCompat(bot, 0.0f);")

@@ -5,13 +5,13 @@
 
 namespace ai
 {
-    class AoePositionValue : public CalculatedValue<WorldLocation>
+    class AoePositionValue : public CalculatedValue<WorldPosition>
 	{
 	public:
-        AoePositionValue(PlayerbotAI* ai) : CalculatedValue<WorldLocation>(ai, "aoe position") {}
+        AoePositionValue(PlayerbotAI* ai) : CalculatedValue<WorldPosition>(ai, "aoe position") {}
 
 	public:
-        virtual WorldLocation Calculate();
+        virtual WorldPosition Calculate();
     };
 
     class AoeCountValue : public CalculatedValue<uint8>

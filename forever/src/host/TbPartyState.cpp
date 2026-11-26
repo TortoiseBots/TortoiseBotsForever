@@ -329,7 +329,7 @@ Rec StateRec(Player* bot, Readiness& ready)
         // The body (not yet released) lies where the bot is; a released ghost has a corpse, which may be on another map.
         if (bot->HasCorpse())
         {
-            auto const& corpse = bot->GetCorpseLocation();   // (WorldLocation is a legacy alias in this file: take the core type by auto)
+            WorldLocation const& corpse = bot->GetCorpseLocation();
             rec.Coord("corpse", corpse.GetPositionX(), corpse.GetPositionY(), corpse.GetPositionZ()).N("corpsemap", corpse.GetMapId());
         }
         else

@@ -65,7 +65,7 @@ namespace ai
             else if (qualifier == "current target")
             {
                 Stance* stance = AI_VALUE(Stance*, "stance");
-                WorldLocation loc = stance->GetLocation();
+                WorldPosition loc = stance->GetLocation();
                 return sServerFacade.GetDistance2d(ai->GetBot(), loc.x, loc.y);
             }
             else
@@ -74,9 +74,9 @@ namespace ai
                 if (target && target == GetMaster() && target != bot)
                 {
                     Formation* formation = AI_VALUE(Formation*, "formation");
-                    WorldLocation loc = formation->GetLocation();
+                    WorldPosition loc = formation->GetLocation();
                     if (Formation::IsNullLocation(loc))
-                        loc = WorldLocation(target->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), target->GetOrientation());
+                        loc = WorldPosition(target->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), target->GetOrientation());
 
                     return sServerFacade.GetDistance2d(ai->GetBot(), loc.x, loc.y);
                 }

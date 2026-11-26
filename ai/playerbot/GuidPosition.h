@@ -110,8 +110,7 @@ namespace ai
 
         virtual std::string print();
 
-        // GuidPosition diamond-inherits ObjectGuid::IsEmpty AND WorldLocation::IsEmpty.
-        // Bot intent here is to check the ObjectGuid is empty (not the WorldLocation), so qualify explicitly.
+        // Bot intent here is to check the ObjectGuid is empty (not the WorldPosition), so qualify explicitly.
         operator bool() const { return getX() != 0 || getY() != 0 || getZ() != 0 || !ObjectGuid::IsEmpty(); }
         bool operator!() const { return getX() == 0 && getY() == 0 && getZ() == 0 && ObjectGuid::IsEmpty(); }
         bool operator== (ObjectGuid const& guid) const { return static_cast<ObjectGuid const&>(*this) == guid; }

@@ -1,8 +1,8 @@
 // ForeverCore side of the both-core helpers and names of slice 1, round R4C (engine core, config, log, positions).
 // Owned by package R4C: no other package edits this file. Turtle side: ai/cmangos-compat-r4c.h. Out-of-line parts: TbCompat_C.cpp.
 //
-// Included from forever-compat-shim.h after the R3 files and before TbCompat_Position.h, so `WorldLocation` still means the
-// core's class in here. Same names and signatures as the Turtle file; there each one forwards to the call the bot always made.
+// Included from forever-compat-shim.h after the R3 files, so `WorldLocation` still means the core's class in here.
+// Same names and signatures as the Turtle file; there each one forwards to the call the bot always made.
 // T = the Turtle core (~/playerbots-references/penqle-tortoise-wow-modsys/src), F = the pinned ForeverCore (~/ForeverCore/src).
 #pragma once
 

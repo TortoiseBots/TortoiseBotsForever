@@ -19,7 +19,7 @@ Unit* Stance::GetTarget()
     return NULL;
 }
 
-WorldLocation Stance::GetLocation()
+WorldPosition Stance::GetLocation()
 {
     Unit* target = GetTarget();
     if (!target)
@@ -28,7 +28,7 @@ WorldLocation Stance::GetLocation()
     return GetLocationInternal();
 }
 
-WorldLocation Stance::GetNearLocation(float angle, float distance)
+WorldPosition Stance::GetNearLocation(float angle, float distance)
 {
     Unit* target = GetTarget();
 
@@ -37,12 +37,12 @@ WorldLocation Stance::GetNearLocation(float angle, float distance)
          z = target->GetPositionZ();
 
     if (bot->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
-        return WorldLocation(bot->GetMapId(), x, y, z);
+        return WorldPosition(bot->GetMapId(), x, y, z);
 
     return Formation::NullLocation;
 }
 
-WorldLocation MoveStance::GetLocationInternal()
+WorldPosition MoveStance::GetLocationInternal()
 {
     Unit* target = GetTarget();
     float distance = std::max(sPlayerbotAIConfig.meleeDistance, target->GetBoundingRadius());
@@ -232,7 +232,7 @@ bool SetStanceAction::Execute(Event& event)
 
     if (stance == "show")
     {
-        WorldLocation loc = value->Get()->GetLocation();
+        WorldPosition loc = value->Get()->GetLocation();
         if (!Formation::IsNullLocation(loc))
             ai->Ping(loc.x, loc.y);
 

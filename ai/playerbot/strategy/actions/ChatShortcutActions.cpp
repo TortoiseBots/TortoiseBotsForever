@@ -95,7 +95,7 @@ bool FollowChatShortcutAction::Execute(Event& event)
 
     if (sServerFacade.IsInCombat(bot))
     {
-        WorldLocation loc = formation->GetLocation();
+        WorldPosition loc = formation->GetLocation();
         if (Formation::IsNullLocation(loc) || loc.mapId == -1)
             return false;
 
