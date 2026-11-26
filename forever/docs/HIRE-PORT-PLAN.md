@@ -15,7 +15,8 @@ Owner decisions (2026-11-25):
 
 Contract: `forever/src/host/hire/TbHire.h` (functions per package) and `runtime/HireLifecycle.h` (the ledger API the engine
 already calls). Forever code lives in `forever/src/host/hire/`, Forever SQL in `forever/sql/{world,characters}/`. TB files under
-`runtime/`, `host/`, `commands/` are the Turtle build: change them only if Turtle still builds, prefer not to.
+`runtime/`, `host/`, `commands/` came with the copy of TB's code and are mostly not compiled into the Forever module; prefer
+not to change them.
 
 Ids (forever/data/waterys/id-ranges.md): recruiters 1000000-1000099, credit creatures 1000070-1000099, quests 100000+,
 npc_text/broadcast_text 95000-95167 (broadcast_text is in the hotfixes DB on Forever). Spawn guids 4000000+.
