@@ -76,6 +76,13 @@ inline bool SameOrigin(Origin const& cast, Origin const& now)
     return cast.group == now.group && cast.mapId == now.mapId && cast.instanceId == now.instanceId;
 }
 
+// A queued cast names only the map instance it was made on: a map-thread hook must not read the group. The world
+// thread resolves the group and pins the announcement to the origin it finds there.
+inline bool SameInstance(std::uint32_t castMapId, std::int32_t castInstanceId, Origin const& now)
+{
+    return castMapId == now.mapId && castInstanceId == now.instanceId;
+}
+
 struct Limits
 {
     std::int64_t botGapMs = 8000;
@@ -210,13 +217,6 @@ inline std::string IconToken(int slot)
 inline bool IsWipe(std::uint32_t membersOnMap, std::uint32_t deadOnMap)
 {
     return membersOnMap > 0 && deadOnMap >= membersOnMap;
-}
-
-// The core runs the death hook before it marks the victim dead, so the unit whose death is being handled still
-// reports alive; counting it is what makes the last death of a wipe register.
-inline bool CountsAsDeadOnMap(bool memberAlive, bool memberIsDying)
-{
-    return !memberAlive || memberIsDying;
 }
 
 } // namespace pure

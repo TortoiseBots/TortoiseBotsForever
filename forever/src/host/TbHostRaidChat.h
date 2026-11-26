@@ -5,7 +5,7 @@
 //
 // Compiled in the slice build only (the TbHost* filter in CMakeLists.txt): the calls are class AI, so the
 // registration and the config load sit under TORTOISEBOTS_SLICE1. World thread only, except the two hooks the
-// core fires on a map thread: those queue a plain event and the world tick sends it.
+// core fires on a map thread: those queue plain numbers (never a group) and the world tick resolves and sends.
 
 #include <cstdint>
 #include <string>
@@ -16,7 +16,8 @@ namespace raidchat
 {
 
 // Reads the eight TortoiseBots.RaidChat.* keys, resolves the bomb spell ids on this core, and drops the state when
-// the switch is off. Called from the world config load, so `.reload config` applies it.
+// the switch is off. Called on the config load (so `.reload config` applies it) and again at world start, when the
+// core's spell store holds the ids the first, earlier load could not resolve.
 void LoadConfig();
 
 // The world tick, the bot cast hook and the unit death hook. Called once, from AddSC_tortoisebots.

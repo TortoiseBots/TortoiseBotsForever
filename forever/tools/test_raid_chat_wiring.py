@@ -11,10 +11,12 @@ The core calls cannot run without a server, so these pin them in the source:
   6 the line is sent as raid or party chat, and the file never whispers, says, yells or opens a channel
   7 the new files include no compat header and no database read
   8 the bomb ids come from ai::kRaidBombSpellIds, never a copied literal
-  9 AddScripts() and LoadConfig() sit under the slice switch in TbScripts.cpp, and `.tb raidchat status` is registered
+  9 AddScripts() sits under the slice switch in TbScripts.cpp, LoadConfig() runs on the config load and again at
+    world start after the spell store is ready, and `.tb raidchat status` is registered
  10 a player's `.bot raidchat off|on|status` opt-out is answered
- 11 the wipe check counts the unit being killed as dead (the core marks it dead after the hook)
- 12 a queued crowd-control cast is pinned to the group and instance it was cast in
+ 11 neither map-thread hook names a group or a member: both queue numbers and the world tick resolves them
+ 12 a queued crowd-control cast is pinned to the instance it was cast in, and its announcement to the group the
+    world tick finds there
  13 a line is sent only to the audience: real, in the world, not opted out, in this group
  14 group deduplication keys a bomb by its carrier
 
@@ -184,28 +186,55 @@ class TestRaidChatWiring(unittest.TestCase):
 
     def test_scripts_wire_under_the_slice_switch(self):
         lines = read(SCRIPTS).splitlines()
-        for call in ("TortoiseBots::raidchat::LoadConfig();", "TortoiseBots::raidchat::AddScripts();"):
-            hits = [index for index, line in enumerate(lines) if call in line]
-            self.assertEqual(len(hits), 1, f"{call} must be wired once")
+        loads = [index for index, line in enumerate(lines) if "TortoiseBots::raidchat::LoadConfig();" in line]
+        self.assertEqual(len(loads), 2,
+                         "LoadConfig() must run on the config load and again at world start")
+        added = [index for index, line in enumerate(lines) if "TortoiseBots::raidchat::AddScripts();" in line]
+        self.assertEqual(len(added), 1, "AddScripts() must be wired once")
+        for index in loads + added:
             guard = ""
-            for index in range(hits[0], -1, -1):
-                if lines[index].lstrip().startswith("#if"):
-                    guard = lines[index]
+            for before in range(index, -1, -1):
+                if lines[before].lstrip().startswith("#if"):
+                    guard = lines[before]
                     break
-            self.assertIn("TORTOISEBOTS_SLICE1", guard, f"{call} must sit under the slice switch")
+            self.assertIn("TORTOISEBOTS_SLICE1", guard, f"line {index + 1} must sit under the slice switch")
         table = read(SCRIPTS)
         self.assertRegex(table, r'\{\s*"raidchat",', "`.tb raidchat status` is not in the command table")
 
-    def test_wipe_counts_the_dying_member_as_dead(self):
-        body = hook_body("OnUnitDeath")
-        self.assertIn("pure::CountsAsDeadOnMap(member->IsAlive(), member->GetGUID() == victim->GetGUID())", body,
-                      "the wipe test must count the unit whose death hook is running as dead")
+    def test_cold_start_resolves_the_bomb_ids(self):
+        lines = read(SCRIPTS).splitlines()
+        ready = [index for index, line in enumerate(lines) if "tbcompat::MarkSpellStoreReady();" in line]
+        self.assertEqual(len(ready), 1, "the spell store's ready marker is missing")
+        world = next((index for index, line in enumerate(lines) if "void OnWorldInitialized() override" in line), None)
+        self.assertIsNotNone(world, "TbScripts.cpp has no OnWorldInitialized")
+        world_loads = [index for index in range(world, len(lines)) if "TortoiseBots::raidchat::LoadConfig();" in lines[index]]
+        self.assertEqual(len(world_loads), 1, "the world start must read the raid chat config again")
+        self.assertGreater(world_loads[0], ready[0],
+                           "the world-start load must follow the spell store's ready marker, or the bomb ids miss")
 
-    def test_cc_cast_stays_in_its_origin(self):
-        self.assertIn("OriginOf(group, map)", hook_body("OnSpellCast"),
-                      "the queued cast must record its group and map instance")
-        self.assertGreaterEqual(read(HOST_CPP).count("pure::SameOrigin"), 2,
-                                "the drained cast and its track must both be checked against their origin")
+    def test_map_thread_hooks_never_read_a_group(self):
+        for hook in ("OnSpellCast", "OnUnitDeath"):
+            body = hook_body(hook)
+            for forbidden in ("GetGroup()", "GetMembers()", "EligibleGroup", "FirstBotOnMap", "AudienceMember",
+                              "WipeOnMap"):
+                self.assertNotIn(forbidden, body, f"{hook} runs on a map thread and must not read the group")
+        self.assertIn("QueueCall(", hook_body("OnUnitDeath"),
+                      "the death hook must queue the event for the world tick")
+        self.assertIn("s_pendingCc.push_back", hook_body("OnSpellCast"),
+                      "the cast hook must queue the event for the world tick")
+        drain = function_body("DrainPending")
+        self.assertIn("EligibleGroup(group, localeReceiver)", drain, "the world tick resolves the audience")
+        self.assertIn("WipeOnMap(", drain, "the wipe count belongs to the world tick")
+        self.assertIn("FirstBotOnMap(", drain, "the speaker is picked on the world thread")
+
+    def test_cc_cast_stays_in_its_instance(self):
+        body = hook_body("OnSpellCast")
+        self.assertIn("map->GetId()", body, "the queued cast must record its map")
+        self.assertIn("map->GetInstanceId()", body, "the queued cast must record its instance")
+        self.assertIn("pure::SameInstance(cast.mapId, cast.instanceId, origin)", function_body("DrainPending"),
+                      "the drained cast must be checked against the instance it was cast in")
+        self.assertIn("pure::SameOrigin(track.origin, origin)", function_body("WriteCcTracks"),
+                      "the track and its announcement must both be checked against their origin")
 
     def test_line_goes_only_to_the_audience(self):
         self.assertIn("player->GetGroup() == group", function_body("AudienceMember"),

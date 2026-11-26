@@ -60,36 +60,18 @@ static void TwoBombCarriersAreTwoWarnings()
     CHECK(pure::Check(botC, group, pure::Event::Bomb, 111, 2000, l, 101) == pure::Verdict::Dedup);
 }
 
-// The core runs OnUnitDeath before it marks the victim dead, so the unit whose death is being handled still reads
-// alive; the last death of a wipe only registers when that unit counts as dead.
-static void DyingMemberCountsAsDeadOnMap()
-{
-    CHECK(!pure::CountsAsDeadOnMap(true, false));
-    CHECK(pure::CountsAsDeadOnMap(false, false));
-    CHECK(pure::CountsAsDeadOnMap(true, true));
-    CHECK(pure::CountsAsDeadOnMap(false, true));
-}
-
-static void TheLastDeathCompletesTheWipe()
-{
-    bool const alive[5] = {false, false, false, false, true};
-    bool const dying[5] = {false, false, false, false, true};
-    std::uint32_t dead = 0;
-    for (int index = 0; index < 5; ++index)
-        if (pure::CountsAsDeadOnMap(alive[index], dying[index]))
-            ++dead;
-    CHECK(pure::IsWipe(5, dead));
-}
-
-// A queued crowd-control cast only announces in the group and instance where it was cast: a bot that changed group
-// or instance would otherwise warn players who never saw the cast.
-static void CrowdControlStaysInItsGroupAndInstance()
+// A queued crowd-control cast only announces in the instance where it was cast: a bot that changed instance would
+// otherwise warn players who never saw the cast. The drain pins the announcement to the group it finds there.
+static void CrowdControlStaysInItsInstance()
 {
     pure::Origin const cast{7, 33, 12};
     CHECK(pure::SameOrigin(cast, pure::Origin{7, 33, 12}));
     CHECK(!pure::SameOrigin(cast, pure::Origin{8, 33, 12}));
     CHECK(!pure::SameOrigin(cast, pure::Origin{7, 34, 12}));
     CHECK(!pure::SameOrigin(cast, pure::Origin{7, 33, 13}));
+    CHECK(pure::SameInstance(33, 12, cast));
+    CHECK(!pure::SameInstance(34, 12, cast));
+    CHECK(!pure::SameInstance(33, 13, cast));
 }
 
 // A line reaches a member of the delivery audience only: in the world, a real player, not opted out, and still in
@@ -248,9 +230,7 @@ int main()
     SecondBombCallInsideBotGapIsDropped();
     BombBypassesGroupGap();
     TwoBombCarriersAreTwoWarnings();
-    DyingMemberCountsAsDeadOnMap();
-    TheLastDeathCompletesTheWipe();
-    CrowdControlStaysInItsGroupAndInstance();
+    CrowdControlStaysInItsInstance();
     OnlyAnAudienceMemberCanEnableTheCalls();
     GroupCapHoldsSixLinesAMinute();
     SameEventAndSubjectFromAnotherBotIsDeduped();

@@ -389,6 +389,11 @@ public:
         tbcompat::InitSpellTable();
         // The spell-school tables (#48): the names resolve in the spell mirror, which is ready just above.
         TortoiseBots::school::BuildIndex();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The bomb ids resolve against the core's spell store, which is loaded by now. The cold start's config load
+        // ran before it, so this second read is what makes the calls work without a `.reload config`.
+        TortoiseBots::raidchat::LoadConfig();
+#endif
         // #22: the raid-consumable table, every row checked against the item and spell mirrors now that they answer.
         TortoiseBots::raidcons::LoadConfig();
         TortoiseBots::raidcons::BuildIndex();
