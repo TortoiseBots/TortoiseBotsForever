@@ -292,7 +292,14 @@ int main()
         assert(AccessAllowed(false, {OwnBotInRun(), Creature(true, true, true)}));
         assert(AccessAllowed(false, {Creature(true, true, true), OwnBotInRun()}));
         assert(AccessAllowed(false, {OwnCharacter(), Position(true)}));
-        assert(AccessAllowed(false, {OwnBotInRun(), OwnCharacter()}));
+        // Exactly one side must be a unit of the caller's. Two own units (own character and own bot, or two own bots)
+        // leave no other side for the range, map and visibility checks, so a query between them is refused in every
+        // ordering: a bot across the map is not readable just because its owner is the caller.
+        assert(!AccessAllowed(false, {OwnCharacter(), OwnBotInRun()}));
+        assert(!AccessAllowed(false, {OwnBotInRun(), OwnCharacter()}));
+        assert(!AccessAllowed(false, {OwnBotInRun(), OwnBotInRun()}));
+        assert(!AccessAllowed(false, {OwnCharacter(), OwnCharacter()}));
+        assert(AccessAllowed(true, {OwnBotInRun(), OwnCharacter()}));        // a GameMaster still passes
         assert(!AccessAllowed(false, {Position(true), Position(true)}));      // no unit to be allowed on
         assert(!AccessAllowed(false, {Creature(true, true, true), Position(true)}));
         assert(!AccessAllowed(false, {ForeignPlayer(), OwnBotInRun()}));      // another player's character
@@ -401,6 +408,19 @@ int main()
         assert(Near(HorizontalDistance({1.0f, 2.0f, 5.0f}, {1.0f, 2.0f, -90.0f}), 0.0f));
         assert(FormatDist(HorizontalDistance({0.0f, 0.0f, 0.0f}, {3.0f, 4.0f, 100.0f})) == "5.0");
         assert(FormatDist(HorizontalDistance({-601.25f, -4250.5f, 38.9f}, {-601.25f, -4246.5f, 3.0f})) == "4.0");
+    }
+    {
+        // The access range is measured in three dimensions: a position at the own unit's x/y but far above or below is
+        // outside it, and so is a diagonal inside the horizontal limit but outside the straight line.
+        assert(WithinPlayerLosRange({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 99.0f}));
+        assert(!WithinPlayerLosRange({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 150.0f}));
+        assert(!WithinPlayerLosRange({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -150.0f}));
+        assert(WithinPlayerLosRange({0.0f, 0.0f, 0.0f}, {100.0f, 0.0f, 0.0f}));
+        assert(!WithinPlayerLosRange({0.0f, 0.0f, 0.0f}, {101.0f, 0.0f, 0.0f}));
+        // 60/80 is 100 yd horizontally, but with 100 yd of height the straight line is 141 yd.
+        assert(!WithinPlayerLosRange({0.0f, 0.0f, 0.0f}, {60.0f, 80.0f, 100.0f}));
+        assert(Near(Distance3d({1.0f, 2.0f, 3.0f}, {1.0f, 2.0f, 3.0f}), 0.0f));
+        assert(Near(Distance3d({0.0f, 0.0f, 0.0f}, {2.0f, 3.0f, 6.0f}), 7.0f));
     }
     {
         // A position side is shown as its coordinates; a unit side as its name or its guid text.

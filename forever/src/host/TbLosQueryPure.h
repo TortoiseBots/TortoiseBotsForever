@@ -28,8 +28,9 @@ constexpr unsigned kMaxNameLength = 24;
 // The map bound of a `map=<id>` word: no map of this core is above 65535, and map 0 does not exist.
 constexpr std::uint32_t kMaxMapId = 65535;
 
-// How far (horizontal yards) the other side may be from the caller's own unit below GameMaster. It is the range a player
-// can already see and act at, so a run's pull stand is inside it, while a continent-wide creature or position probe is not.
+// How far (yards, in three dimensions) the other side may be from the caller's own unit below GameMaster. It is the range
+// a player can already see and act at, so a run's pull stand is inside it, while a continent-wide creature or position
+// probe is not. Height counts: a point above or below the own unit is not readable from its x/y alone.
 inline constexpr float kPlayerLosMaxYd = 100.0f;
 
 // Why a query was refused. The code is the `reason=` word of the answer and a stable interface for tools.
@@ -156,9 +157,10 @@ inline bool IsOwnSide(AccessSide const& side)
     return side.isUnit && (side.isOwnCharacter || (side.isHostBot && side.botAccessAllowed));
 }
 
-// Console and GameMaster always. Anyone else needs one unit of their own - their character, or a host bot in a run or
-// party they lead or observe - and the other side must be a nearby, visible (a creature) unowned thing on that unit's map
-// and instance; another player's character is always refused, so the command cannot probe players.
+// Console and GameMaster always. Anyone else needs exactly one unit of their own - their character, or a host bot in a run
+// or party they lead or observe - and the other side must be a nearby, visible (a creature) unowned thing on that unit's
+// map and instance; another player's character is always refused, so the command cannot probe players. Two own units are
+// refused: neither would be the other side the limits apply to.
 bool AccessAllowed(bool senderIsGm, std::vector<AccessSide> const& sides);
 
 // What a side turned out to be once resolved.
@@ -206,6 +208,22 @@ inline float HorizontalDistance(Vec3 const& a, Vec3 const& b)
     float const dx = b.x - a.x;
     float const dy = b.y - a.y;
     return std::sqrt(dx * dx + dy * dy);
+}
+
+// The straight-line distance between two points, in yards, height included. The access range asks this, not
+// HorizontalDistance: a probe at the own unit's x/y but far above or below is not nearby.
+inline float Distance3d(Vec3 const& a, Vec3 const& b)
+{
+    float const dx = b.x - a.x;
+    float const dy = b.y - a.y;
+    float const dz = b.z - a.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// The other side is inside the non-GM range of the caller's own unit.
+inline bool WithinPlayerLosRange(Vec3 const& own, Vec3 const& other)
+{
+    return Distance3d(own, other) <= kPlayerLosMaxYd;
 }
 
 // "" for a distance that was not measured (a refusal before both sides were placed).
@@ -434,11 +452,14 @@ inline bool AccessAllowed(bool senderIsGm, std::vector<AccessSide> const& sides)
 {
     if (senderIsGm)
         return true;
-    bool granted = false;
+    // Exactly one side must be the caller's own unit. With two own units there is no other side to check, so a query
+    // between them (the caller's character and a bot of theirs, or two of their bots) would skip the range, map and
+    // visibility rules entirely and read a unit across the map.
+    std::size_t ownSides = 0;
     for (AccessSide const& side : sides)
         if (IsOwnSide(side))
-            granted = true;
-    if (!granted)
+            ++ownSides;
+    if (ownSides != 1)
         return false;
     for (AccessSide const& side : sides)
     {

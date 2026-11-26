@@ -149,8 +149,10 @@ def check_limited_access(cpp, pure):
     assert "if (side.isUnit && !side.seenByOwn)" in pure, "a creature the own unit cannot see must be refused"
     body = function_body(cpp, r"void FillLimitedAccess\(Resolved& other, Resolved const& own\)\s*\{")
     assert "SamePlace(other.state, own.state)" in body, "the other side must be on the own side's map and instance"
-    assert "GetDistance2d" in body, "the other side's distance must be measured"
-    assert "kPlayerLosMaxYd" in body, "the distance must use the named non-GM range"
+    assert "WithinPlayerLosRange" in body, \
+        "the other side's distance must be measured in three dimensions (a vertical-only probe must not pass)"
+    assert "GetDistance2d" not in body, "the 100 yd limit must not be 2D: a vertical-only probe would pass"
+    assert "kPlayerLosMaxYd" in pure, "the distance must use the named non-GM range"
     assert "IsControlledByPlayer()" in body, "a pet, totem, guardian or charm of a player must be recognised"
     assert "own.unit->CanSeeOrDetect(other.unit)" in body, \
         "a creature must be visible to the own unit (phase and stealth included)"

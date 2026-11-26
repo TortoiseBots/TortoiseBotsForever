@@ -1317,18 +1317,20 @@ A player below GameMaster types the same `.tb los` line: the module claims it be
 `.bot` entry's path, a player-script chat hook that runs before the permission check), so a normal account needs no
 permission of its own, and the line reaches this same handler. Every other `.tb` command stays GameMaster-only.
 
-Below GameMaster the answer is only for a unit of the caller's own — its own character, or a host bot in a run or party it
-leads or observes, through the shared `.tb run` checks (`CheckRunObserverAccess` / `CheckPartyLeadAccess`) — and never for
-another player's character: that side answers `no-access`, so the command cannot be used to probe players. The other side
-must also be one of:
+Below GameMaster the answer is only for exactly one unit of the caller's own — its own character, or a host bot in a run
+or party it leads or observes, through the shared `.tb run` checks (`CheckRunObserverAccess` / `CheckPartyLeadAccess`) —
+and never for another player's character: that side answers `no-access`, so the command cannot be used to probe players.
+Two own units (the caller's character and one of its bots, or two of its bots) are refused too: neither side is the
+"other side" the limits below apply to, so a bot across the map is not readable just because its owner asks. The other
+side must also be one of:
 
 - a creature that no player owns (a pet, totem, guardian or charm of any player, a host bot's included, is refused) or a
   position;
-- within 100 yards horizontally of the caller's own unit, on that unit's map and instance;
+- within 100 yards of the caller's own unit in a straight line, height included, on that unit's map and instance;
 - for a creature, visible to the caller's own unit through the core's own seer check, so stealth, invisibility and another
   phase hide it.
 
-A creature is nobody's, and two positions name no unit at all, so a non-GM caller needs at least one unit of its own in
+A creature is nobody's, and two positions name no unit at all, so a non-GM caller needs exactly one unit of its own in
 the query; a position outside the 100 yards answers `no-access` too. Every one of these refusals is the same hidden
 `no-access` — the answer never says which rule refused.
 

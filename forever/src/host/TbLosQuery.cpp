@@ -197,11 +197,11 @@ void FillAccess(Resolved& resolved, ChatHandler* handler, Player* sender)
     }
 }
 
-// The other side's half of the rule: the caller's own unit's map and instance, within kPlayerLosMaxYd, and for a creature
-// visible to that unit. CanSeeOrDetect is the core's own seer check (ForeverCore src/server/game/Entities/Object/Object.cpp:
-// 857): phase (CanNeverSee), stealth and invisibility (CanDetect), private objects and spawn tracking. A pet, totem,
-// guardian or charm of any player (a host bot included) is a player's position by proxy and is refused outright
-// (IsControlledByPlayer, Unit.h:1253).
+// The other side's half of the rule: the caller's own unit's map and instance, within kPlayerLosMaxYd in three
+// dimensions, and for a creature visible to that unit. CanSeeOrDetect is the core's own seer check (ForeverCore
+// src/server/game/Entities/Object/Object.cpp: 857): phase (CanNeverSee), stealth and invisibility (CanDetect), private
+// objects and spawn tracking. A pet, totem, guardian or charm of any player (a host bot included) is a player's position
+// by proxy and is refused outright (IsControlledByPlayer, Unit.h:1253).
 void FillLimitedAccess(Resolved& other, Resolved const& own)
 {
     if (!own.unit || !other.state.found)
@@ -209,10 +209,11 @@ void FillLimitedAccess(Resolved& other, Resolved const& own)
     if (!SamePlace(other.state, own.state))
         return;
     other.access.samePlaceAsOwn = true;
-    float const distance = other.state.isPosition
-        ? own.unit->GetDistance2d(other.side->pos.x, other.side->pos.y)
-        : own.unit->GetDistance2d(other.unit);
-    other.access.withinOwnRange = distance <= kPlayerLosMaxYd;
+    Vec3 const ownPos{ own.unit->GetPositionX(), own.unit->GetPositionY(), own.unit->GetPositionZ() };
+    Vec3 const otherPos = other.state.isPosition
+        ? other.side->pos
+        : Vec3{ other.unit->GetPositionX(), other.unit->GetPositionY(), other.unit->GetPositionZ() };
+    other.access.withinOwnRange = WithinPlayerLosRange(ownPos, otherPos);
     if (other.access.isUnit && !other.access.isPlayerCharacter)
     {
         other.access.isPlayerOwnedCreature = other.unit->IsControlledByPlayer();
