@@ -58,7 +58,13 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `come` / `hold` / `comestay` | Walks the bots to your spot and sets them to stay. |
 | `follow` / `stay` | Formation follow, or stay in place. |
 | `focus skull` | Marks your target (or the existing Skull) and orders focused damage. |
+| `cc <mark> [bot]` | Puts a crowd-control mark on your target (or on the unit the same raid icon already holds): the named bot, your selected bot, or the party bot whose crowd control fits the target takes it. |
 | `cc clear [bot]` | Clears a bot's crowd-control mark. |
+| `aoe [on\|off\|status]` | The area-spell toggle (`off` sets the "no aoe" veto). A bare word flips it. |
+| `loot [on\|off\|status]` | The corpse-looting toggle. A bare word flips it. |
+| `auto cc [on\|off\|status]` | The smart auto-CC toggle (off by default). A bare word flips it. |
+| `sap [on\|off] [bot]` | A rogue's pre-pull Sap toggle (on by default; `off` sets "no sap"). Rogue bots only. |
+| `corpse run` | Sends the dead scoped bots' spirits back to their corpses. |
 | `release` | Releases dead bots' spirits. |
 | `repair` / `sell` | Repairs, or sells grey junk, at a nearby vendor. |
 | `learn` | Trains at a nearby trainer. |
@@ -82,7 +88,7 @@ The server advertises one token per intent in its list (`action:<intent>`), plus
 - The `family` word pins the spell family (`polymorph`, `seduce`, `fear` and so on); without it the bot keeps its usual choice.
 - `allow`/`deny`/`list` store per-class permissions for the bot.
 
-There is no group-wide "assign a mark to the best bot" order on Forever; the commander path is `.tb cmd cc <mark> <guid> [bot|family] [family]`.
+A player assigns a party mark with the addon's `action cc <mark> [bot]` (or `.tb cmd cc <mark> <guid> [bot] [family]` from the commander surface): the bot must be in your party, because the mark is the party's raid icon. Without a named or selected bot the best-suited party bot is picked from the run's crowd-control table, and its family is pinned. A bot with no party refuses `no-party`; there is no mark without a unit.
 
 ## Combat and Movement Orders for a Commander
 
@@ -146,6 +152,6 @@ Changes the bot's combat (`co`) or non-combat (`nc`) strategy set; `reset` resto
 
 ## Not on ForeverCore Yet
 
-These Turtle actions are absent here: `.bot action ...`; the other single-bot chat commands (`.bot guard`, `.bot free`, `.bot ready`, `.bot interrupt`, `.bot pullback`, `.bot formation`, `.bot strategy`, `.bot loot`, `.bot repair`, `.bot sell`, `.bot rest`, `.bot downtime`, `.bot use`); per-bot focus marks; ready checks; trade from an order; the `raid ...` intents; auto-CC and Sap from an addon action; and the `use-object` button. Some remain reachable in another form: crowd control through `.tb cc` / `.tb cmd cc`, toggles through `.tb cmd aoe|autocc|sap` and `.bot behavior`, and object use through `.tb cmd open`.
+These Turtle actions are absent here: `.bot action ...`; the other single-bot chat commands (`.bot guard`, `.bot free`, `.bot ready`, `.bot interrupt`, `.bot pullback`, `.bot formation`, `.bot strategy`, `.bot loot`, `.bot repair`, `.bot sell`, `.bot rest`, `.bot downtime`, `.bot use`); per-bot focus marks; ready checks (the ready-check answer needs the unported group and party packets); trade from an order; the `raid ...` intents; and the `use-object` button. Some remain reachable in another form: crowd control through the addon's `action cc` and `.tb cc` / `.tb cmd cc`, the toggles through the addon's `action aoe|loot|auto cc|sap`, `.tb cmd` and `.bot behavior`, and object use through `.tb cmd open`.
 
 The addon's Free button (the `free` order) is accepted by the parser but currently refused by the server as `unknown-verb`.

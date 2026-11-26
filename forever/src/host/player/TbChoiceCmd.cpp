@@ -26,6 +26,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "host/TbTactics.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
 #include "playerbot/PlayerbotAI.h"
@@ -68,6 +69,15 @@ BotState StateOf(ToggleState state)
         case ToggleState::Reaction: return BotState::BOT_STATE_REACTION;
         default:                    return BotState::BOT_STATE_NON_COMBAT;
     }
+}
+
+// loot/aoe/autocc also live in the tactical order table (TbTactics.h), which the engine re-enforces every tick: a direct
+// ChangeStrategy would be undone on the bot's next tick, so those three go through the same apply the order surfaces use.
+// Empty for every other key, which keeps its direct ChangeStrategy.
+std::string TacticsToggleVerb(Toggle const& toggle)
+{
+    std::string const key = toggle.key;
+    return (key == "loot" || key == "aoe" || key == "autocc") ? key : std::string();
 }
 
 // A stored manual value ("manual saved string"), the way the strategy glue reads it. Empty without an engine.
@@ -609,7 +619,26 @@ bool HandleBehavior(Player* player, player::Caller const& caller, player::OwnerS
             ++refused;
             continue;
         }
-        botAi->ChangeStrategy(ToggleChange(enable, *toggle), StateOf(toggle->state));
+        std::string const tacticsVerb = TacticsToggleVerb(*toggle);
+        std::string writeCode, writeDetail;
+        bool wrote = false;
+        if (tacticsVerb.empty())
+        {
+            botAi->ChangeStrategy(ToggleChange(enable, *toggle), StateOf(toggle->state));
+            wrote = true;
+        }
+        else
+        {
+            bool state = false;
+            wrote = tactics::ApplyToggle(target.bot, tacticsVerb,
+                enable ? tactics::ToggleOp::On : tactics::ToggleOp::Off, state, writeCode, writeDetail);
+        }
+        if (!wrote)
+        {
+            RefuseBot(player, verb, target.bot, writeCode.empty() ? "failed" : writeCode.c_str(), writeDetail);
+            ++refused;
+            continue;
+        }
         bool const holds = IsToggleOn(botAi->HasStrategy(toggle->strategy, StateOf(toggle->state)), *toggle);
         if (holds != enable)
         {
