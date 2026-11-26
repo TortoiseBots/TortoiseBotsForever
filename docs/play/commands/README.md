@@ -49,7 +49,8 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot logout <bot>` (also `remove`) | Logs your bot out; on a hired companion it dismisses the hire and deletes its character. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot alts` | What your alts did while they played on their own (`AiPlayerbot.AltBots`). | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot hire <class> [race] [male/female] [tank/healer/dps\|spec] [tier] [level=<n>]` | Hires a companion at the recruiter; works anywhere only with `AiPlayerbot.HireAnywhere`. | [Roster and Hiring](roster-and-hiring.md) |
-| `.bot summon <bot>` | Brings the bot to your side; its master only, with a per-bot wait. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot summon <bot>` | Brings the bot to your side; its master only (or the player who hired it), with a per-bot wait, and not in a battleground. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot revive <bot\|all> [here]` | Raises a dead bot of yours, or every dead bot of yours, with full health and mana; `here` brings it to you too. | [Roster and Hiring](roster-and-hiring.md#revive) |
 | `.bot follow <bot> [member]` | The bot follows you, the named member or your target. | [Party Actions](party-actions.md) |
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
 | `.bot attack <bot>` | The bot attacks your selected target. | [Party Actions](party-actions.md) |
@@ -81,9 +82,10 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 ### Ownership and tiers
 
 - **Your bots** are the characters on your Battle.net account; a GameMaster may name any bot. Ownership is read fresh on every command, so a moved game account stops being yours at once.
-- **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `logout`/`remove`, `summon`, `maintenance`, `autogear`, `trade`, ...) needs the owner or a GM.
+- **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `logout`/`remove`, `summon`, `revive`, `maintenance`, `autogear`, `trade`, ...) needs the owner or a GM; `summon` and `revive` also accept the recorded hirer of a hired companion.
 - **A running dungeon run refuses every bot verb, GMs included.** Pause or stop the run instead.
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns the player `.bot` verbs off; `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
+- `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s); `TortoiseBots.Player.ReviveTestMode = 1` is for test servers and lifts the alive, combat and wait rules for a non-GM caller.
 
 ## GameMaster commands (`.tb`)
 

@@ -150,6 +150,73 @@ int main()
         CHECK(p::Decide(GameMaster, plain, p::Tier::Tactical) == p::Verdict::InRun);
     }
 
+    // THE FAILING CASE: a hired companion's Battle.net account is none of the caller's (it lives on a hire account), so the owner
+    // rule refuses its hirer; the hirer recorded by the hire is the one extra way in. `Decide` itself stays as it is (other verbs
+    // keep their behaviour); `DecideOwnerOrHirer` is the widened check `.bot summon` and `.bot revive` use.
+    // case: hire_hirer_may_summon_and_revive
+    {
+        p::Caller hirer{false, 42, 100};
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.account = 0;                 // the hire account is not the caller's Battle.net account
+        hire.master = 100;                // its bloodpact master is the hirer
+        hire.hirer = 100;
+        CHECK(p::Decide(hirer, hire, p::Tier::Owner) == p::Verdict::NotYours);
+        CHECK(p::DecideOwnerOrHirer(hirer, hire) == p::Verdict::Allowed);
+    }
+
+    // Another player is not the hire's hirer, and a hire in a running dungeon run refuses even its hirer.
+    // case: hire_other_player_refused
+    {
+        p::Caller other{false, 42, 200};
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.master = 100;
+        hire.hirer = 100;
+        CHECK(p::DecideOwnerOrHirer(other, hire) == p::Verdict::NotYours);
+        CHECK(std::string_view(p::CodeOf(p::DecideOwnerOrHirer(other, hire))) == "not-yours");
+    }
+
+    // case: hire_in_run_refused_even_for_hirer
+    {
+        p::Caller hirer{false, 42, 100};
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.master = 100;
+        hire.hirer = 100;
+        hire.inRun = true;
+        CHECK(p::DecideOwnerOrHirer(hirer, hire) == p::Verdict::InRun);
+    }
+
+    // case: gm_allowed_any_hire
+    {
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.hirer = 555;
+        CHECK(p::DecideOwnerOrHirer(GameMaster, hire) == p::Verdict::Allowed);
+        CHECK(p::DecideOwnerOrHirer(GameMaster, p::BotFacts{}) == p::Verdict::NotABot);
+    }
+
+    // The zero guid is no owner: a caller without a guid never matches a bot without a recorded hirer.
+    // case: hirer_zero_never_matches
+    {
+        p::Caller zeroCaller{false, 42, 0};
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.hirer = 0;
+        CHECK(p::DecideOwnerOrHirer(zeroCaller, hire) == p::Verdict::NotYours);
+        p::Caller realCaller{false, 42, 100};
+        CHECK(p::DecideOwnerOrHirer(realCaller, hire) == p::Verdict::NotYours);
+    }
+
+    // `revive` is an owner-tier word: it moves a bot's life, so a master or commander may not use it.
+    // case: revive_is_owner_tier
+    {
+        CHECK(p::TierOf("revive") == p::Tier::Owner);
+        CHECK(p::TierOf("REVIVE") == p::Tier::Owner);
+        CHECK(p::TierOf("Revive") == p::Tier::Owner);
+    }
+
     // Unknown verbs are owner tier (fail closed); help needs no bot, and the tactical/owner words are pinned.
     // case: unknown_verb_is_owner_tier
     {
@@ -158,7 +225,7 @@ int main()
         CHECK(p::TierOf("help") == p::Tier::None);
         for (char const* verb : { "follow", "stay", "attack", "flee", "who", "roster", "list", "stats" })
             CHECK(p::TierOf(verb) == p::Tier::Tactical);
-        for (char const* verb : { "add", "logout", "remove", "summon" })
+        for (char const* verb : { "add", "logout", "remove", "summon", "revive" })
             CHECK(p::TierOf(verb) == p::Tier::Owner);
         CHECK(p::TierOf("HELP") == p::Tier::None);
         CHECK(p::TierOf("Logout") == p::Tier::Owner);

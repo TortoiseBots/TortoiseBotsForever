@@ -100,7 +100,7 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 | Entry | Path | Rules |
 | :--- | :--- | :--- |
 | `.tb …` | `forever/src/TbScripts.cpp` command table, handlers in `forever/src/host` | GM permission by default; the console may use most rows. `.tb create` needs the account-creation permission; `.tb pool prune` needs the GM permission and `confirm` for the destructive half. |
-| `.bot …` | `host/player/TbPlayerCmd.cpp` | Player words (help/version/features, who/roster/list, add, logout/remove, follow/stay/attack/flee, summon, stats, maintenance, choice/service/totem/blessing/behavior, autogear, lfg). Inline on the world thread. |
+| `.bot …` | `host/player/TbPlayerCmd.cpp` | Player words (help/version/features, who/roster/list, add, logout/remove, follow/stay/attack/flee, summon, revive, stats, maintenance, choice/service/totem/blessing/behavior, autogear, lfg). Inline on the world thread. |
 | TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`; bounded queue; a separate world `OnUpdate` drain; Send/Ack/Err answers. |
 | Bot chat | `host/chat/TbChatIn.cpp` | `PlayerScript::OnChat` copies the line; the engine's `chat` strategy turns registered words into triggers/actions. |
 

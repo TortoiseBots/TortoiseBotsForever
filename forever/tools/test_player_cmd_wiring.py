@@ -386,12 +386,12 @@ class Wiring(unittest.TestCase):
     def test_summon_owner_tier_master_rule_and_flight_refusal(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         summon = function_body(cmd, self.SUMMON)
-        self.assertIn("Decide(caller, facts, Tier::Owner)", summon)          # the run refusal is Decide's, for GMs too
+        self.assertIn("DecideOwnerOrHirer(caller, facts)", summon)           # the run refusal is Decide's, for GMs too
         self.assertIn('"not-master"', summon)                               # D-8: only the master, unless GM
         self.assertIn('"on-cooldown"', summon)
         self.assertIn("IsInFlight()", summon)                               # D-8: never from a taxi
         self.assertIn('"in-flight"', summon)
-        self.assertLess(summon.index("Decide(caller, facts, Tier::Owner)"), summon.index("SummonCooldownLeft("))
+        self.assertLess(summon.index("DecideOwnerOrHirer(caller, facts)"), summon.index("SummonCooldownLeft("))
         self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec)", summon)   # no revive for players
 
     def test_summon_clock_is_64_bit_monotonic(self):
@@ -461,8 +461,8 @@ MUTANTS = [
     ("account-zero-allowed",
      "caller.account != 0 && bot.account != 0 && caller.account == bot.account", "caller.account == bot.account"),
     ("logout-tactical",
-     '    if (word == "add" || word == "logout" || word == "remove" || word == "summon")\n        return Tier::Owner;',
-     '    if (word == "logout")\n        return Tier::Tactical;\n    if (word == "add" || word == "remove" || word == "summon")\n        return Tier::Owner;'),
+     '    if (word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "revive")\n        return Tier::Owner;',
+     '    if (word == "logout")\n        return Tier::Tactical;\n    if (word == "add" || word == "remove" || word == "summon" || word == "revive")\n        return Tier::Owner;'),
     ("leader-bot-counted",
      " && !bot.leaderIsBot", ""),
     ("claim-prefix",

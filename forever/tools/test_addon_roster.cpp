@@ -136,12 +136,12 @@ int main()
     // case: verbs_stream
     {
         std::vector<std::string> const verbs = { "action", "action:attack", "action:follow", "add", "alts",
-            "autogear", "features", "list", "logout", "maintenance", "remove", "roster", "run", "run:here",
+            "autogear", "features", "list", "logout", "maintenance", "remove", "revive", "roster", "run", "run:here",
             "run:list", "run:status", "summon", "who" };
         std::vector<std::string> chunks = roster::VerbsChunks(verbs);
         CHECK(chunks.size() == 1);
         CHECK(chunks.front() == "TBM:VERBS|action,action:attack,action:follow,add,alts,autogear,features,list,"
-            "logout,maintenance,remove,roster,run,run:here,run:list,run:status,summon,who");
+            "logout,maintenance,remove,revive,roster,run,run:here,run:list,run:status,summon,who");
         // The live forty-token list spans several lines, each within the cap,
         // and the chunks rejoin to the full list with no token split.
         std::vector<std::string> many;

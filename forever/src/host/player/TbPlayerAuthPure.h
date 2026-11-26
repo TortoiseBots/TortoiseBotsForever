@@ -61,7 +61,7 @@ inline Tier TierOf(std::string_view verb)
     if (word == "follow" || word == "stay" || word == "attack" || word == "flee" || word == "who" || word == "roster" ||
         word == "list" || word == "stats")
         return Tier::Tactical;
-    if (word == "add" || word == "logout" || word == "remove" || word == "summon")
+    if (word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "revive")
         return Tier::Owner;
     return Tier::Owner;
 }
@@ -86,6 +86,7 @@ struct BotFacts
     std::uint64_t groupLeader = 0;
     bool leaderIsBot = false;
     bool inRun = false;
+    std::uint64_t hirer = 0;   // the recorded hirer of a hired companion (HireLifecycle::GetMaster), 0 = not a hire
 };
 
 enum class Verdict
@@ -119,6 +120,17 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
             return Verdict::Allowed;
     }
     return Verdict::NotYours;
+}
+
+// A hired companion lives on a hire account, not on its hirer's Battle.net account, so `Decide` alone answers `not-yours` to the
+// player who hired it. This is the owner rule plus that one recorded way in; `Decide` itself is unchanged, so every other verb
+// keeps its behaviour until a ticket widens it. A guid of 0 is still never an owner, and the run refusal stays first.
+inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
+{
+    Verdict const verdict = Decide(caller, bot, Tier::Owner);
+    if (verdict == Verdict::NotYours && bot.hirer != 0 && bot.hirer == caller.guid)
+        return Verdict::Allowed;
+    return verdict;
 }
 
 // The owner tier of the chat words (R5 fix, ADR 0005: ownership is the Battle.net account). The legacy whisper gate

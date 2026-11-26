@@ -26,14 +26,35 @@ int main()
     // Exactly the verbs the player layer answers ride natively; everything else stays unsupported (f-chan).
     // case: registered_verbs_are_the_player_layer_verbs
     {
-        for (char const* verb : {"add", "logout", "remove", "summon", "stats", "who", "maintenance", "autogear", "hire",
-                                 "formation", "strategy", "downtime"})
+        for (char const* verb : {"add", "logout", "remove", "summon", "revive", "stats", "who", "maintenance", "autogear",
+                                 "hire", "formation", "strategy", "downtime"})
             CHECK(v::IsPassthroughVerb(verb));
         for (char const* verb : {"roster", "list", "alts", "action", "invite", "uninvite", "role",
                                  "command", "cc", "run", "features", "config", "help",
                                  "follow", "stay", "attack", "flee"})
             CHECK(!v::IsPassthroughVerb(verb));
-        CHECK(v::PassthroughVerbs().size() == 12);
+        CHECK(v::PassthroughVerbs().size() == 13);
+    }
+
+    // A revive of one bot acks that bot; the `all` aggregate line acks the party and counts the bots it raised, and the
+    // per-bot row lines after it are data, not a second verdict.
+    // case: revive_ack_scope_and_count
+    {
+        v::Outcome const one = v::Summarize("revive", {"TortoiseBots: revive Foo: ok raised with full health and mana"});
+        CHECK(one.answered && one.ok);
+        CHECK(one.scope == "bot:Foo");
+        CHECK(one.count == 1);
+        CHECK(one.detail == "raised with full health and mana");
+        v::Outcome const many = v::Summarize("revive", {"TortoiseBots: revive: ok 3 raised, 1 refused",
+                                                       "TortoiseBots: revive-row A: ok raised"});
+        CHECK(many.answered && many.ok);
+        CHECK(many.scope == "party");
+        CHECK(many.count == 3);
+        CHECK(many.detail == "3 raised, 1 refused");
+        v::Outcome const refused = v::Summarize("revive", {"TortoiseBots: revive: refused on-cooldown: that bot was raised moments ago; try again in 30 s"});
+        CHECK(refused.answered && !refused.ok);
+        CHECK(refused.code == "on-cooldown");
+        CHECK(refused.message == "that bot was raised moments ago; try again in 30 s");
     }
 
     // `remove` is the alias: the player layer prints `logout` lines, the intent stays the sent word.
