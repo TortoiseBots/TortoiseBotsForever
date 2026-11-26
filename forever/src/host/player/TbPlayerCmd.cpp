@@ -1062,7 +1062,7 @@ std::uint64_t GotoStampOf(std::uint64_t guid)
 }
 }
 
-// `.bot goto <bot>` (issue #31): the caller travels to one of its own bots. Source and destination are the reverse of `.bot summon`,
+// `.bot goto <bot>`: the caller travels to one of its own bots. Source and destination are the reverse of `.bot summon`,
 // so every map, instance, party and core entry rule stays TeleportBotNextTo's. Who may go to which bot, the switch, the caller's
 // own state, the battleground rule, the wait and the fee are the pure rule's (TbPlayerGotoPure.h).
 bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)

@@ -1175,7 +1175,7 @@ bool PlayerbotAIConfig::Initialize()
     ownedBotSummonCooldown = static_cast<uint32>(config.GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300));
     if (ownedBotSummonCooldown > 3600)
         ownedBotSummonCooldown = 3600;
-    // Issue #31: `.bot goto <bot>`, off by default (a free teleport on some servers); the per-character wait in seconds
+    // `.bot goto <bot>`, off by default (a free teleport on some servers); the per-character wait in seconds
     // (0 = none, capped like the summon wait) and the fee in copper (0 = free).
     playerGotoOwnBot = config.GetBoolDefault("AiPlayerbot.PlayerGotoOwnBot", false);
     playerGotoOwnBotCooldown = static_cast<uint32>(std::clamp<int32>(

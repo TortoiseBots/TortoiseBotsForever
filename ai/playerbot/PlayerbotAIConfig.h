@@ -702,7 +702,7 @@ public:
     // minutes). An uninvite/invite cycle inside the window is refused, so it
     // cannot be macroed into a free in-combat rez/repair.
     uint32 ownedBotSummonCooldown = 300;
-    // `.bot goto <bot>` (issue #31): off by default; the wait between two trips of the same character in seconds (0 = none)
+    // `.bot goto <bot>`: off by default; the wait between two trips of the same character in seconds (0 = none)
     // and the fee in copper (0 = free).
     bool playerGotoOwnBot = false;
     uint32 playerGotoOwnBotCooldown = 0;

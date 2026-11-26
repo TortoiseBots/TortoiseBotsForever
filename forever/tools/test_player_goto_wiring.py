@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pins and mutations for `.bot goto <bot>` (issue #31).
+"""Wiring pins and mutations for `.bot goto <bot>`.
 
 The core calls cannot run without a server, so these tests pin where the handler stands, that it borrows the one teleport path and
 the `.bot summon` ownership rule, which keys it reads and what the player is told; the decision order itself is reached through
