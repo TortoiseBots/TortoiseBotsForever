@@ -28,6 +28,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - Opens with *Hunter's Mark* and *Auto Shot*. With a living tank in the group the mark goes only on the mob the tank is fighting.
 - *Auto Shot* needs a bow, gun or crossbow in the ranged slot and matching arrows or bullets in the bags. Bots keep a level-fitting ammo stack topped up on login, on level-up and while playing, and a hunter below level 5 whose ranged slot is empty gets the starter bow back. A hunter with no ranged weapon logs one line on login and fights in melee until it gets one.
 - Fires *Aimed Shot* (Marksmanship, once trained, within range) or *Arcane Shot* on cooldown.
+- On Forever, a Beast Mastery hunter casts *Summon Hawk* on cooldown: a dive-bomb at range that shares *Arcane Shot*'s cooldown, so it takes that slot and never fires into a mob under the party's crowd control. A Marksmanship hunter adds *Sniper Shot* at the same priority as *Aimed Shot*, firing it while *Aimed Shot* is cooling down; both rows exist only in the Forever build.
 - Uses *Steady Shot* as a filler when it is trained.
 - Uses *Multi-Shot* only when the splash around the target catches a second fighting enemy, and never into a crowd-controlled mob standing beside it.
 - Channels *Volley* against grouped mobs, cancelling the channel if fewer than 2 mobs remain in the area or a mob under the party's crowd control stands in it.
@@ -36,11 +37,12 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - Replaces Serpent Sting with *Viper Sting* when the hunter's mana is below 50% and the target has mana (10% or more); a `.bot choice <bot> sting ...` order overrides this gate.
 - [`.bot choice <bot> sting <serpent|scorpid|viper|auto>`](../play/commands/bot-panel.md#bot-choice) orders one sting per hunter: it goes on any target without a sting, and the automatic Serpent and Viper rows stand down while it is set.
 - Beast Mastery activates *Bestial Wrath* on cooldown. *Rapid Fire* fires for all specs on cooldown.
-- Switches between *Aspect of the Hawk* for damage and *Aspect of the Viper* when low on mana. [`.bot choice`](../play/commands/bot-panel.md#bot-choice) orders one aspect per hunter instead; the Hawk upkeep and the low-mana Viper switch both stand down.
+- Switches between *Aspect of the Hawk* for damage and *Aspect of the Viper* when low on mana (Turtle build; on ForeverCore the low-mana switch row is compiled out, see [Custom abilities](#custom-abilities)). [`.bot choice`](../play/commands/bot-panel.md#bot-choice) orders one aspect per hunter instead; the Hawk upkeep and the low-mana Viper switch both stand down.
 - Threat handling (Feign Death, Disengage, multi-mob kiting): see [Threat drops](#threat-drops).
 
 ### Survival (Melee / Ranged Hybrid)
 - Fights at range with the full shot kit and weaves melee strikes when enemies close in.
+- On Forever, the Survival hunter casts *Strider Kick* whenever a mob is in melee reach; the row exists only in the Forever build.
 - Uses *Raptor Strike* and *Mongoose Bite* on cooldown without requiring a dodge proc.
 
 ### Dead-Zone & Melee Weaving
@@ -71,7 +73,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 ## Custom abilities
 
 - **Aspect of the Beast:** manual only (`.bot choice aspect beast`); on ForeverCore the class-line autotrain teaches it (13161).
-- **Aspect of the Viper:** a hunter aspect that trades damage for mana regeneration; the bot switches to it when mana is low and back to *Aspect of the Hawk* once mana recovers. On ForeverCore the client's Viper (415423) is on the Beast Mastery line but no trainer row, preset or class-line pass grants it, so the switch stays idle there.
+- **Aspect of the Viper:** a hunter aspect that trades damage for mana regeneration; the bot switches to it when mana is low and back to *Aspect of the Hawk* once mana recovers. The low-mana switch row exists only in the Turtle build: on ForeverCore the client's Viper (415423) is on the Beast Mastery line but no trainer row, preset or class-line pass grants it, so the row is compiled out there.
 - **Aspect of the Wolf:** Not on ForeverCore yet.
 - **Lacerate:** the client's Lacerate on ForeverCore is a pet ability (Survival-line ranks); the hunter's own `lacerate` action has no trigger, so the bot never casts it itself.
 
