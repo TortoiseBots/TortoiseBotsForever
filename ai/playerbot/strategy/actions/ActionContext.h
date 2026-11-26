@@ -16,6 +16,7 @@
 #include "FollowActions.h"
 #include "ChangeStrategyAction.h"
 #include "ChooseTargetActions.h"
+#include "ResistGearActions.h"
 #include "PositionAction.h"
 #include "AttackAction.h"
 #include "CheckMailAction.h"
@@ -235,6 +236,8 @@ namespace ai
             creators["auto talents"] = [](PlayerbotAI* ai) { return new AutoSetTalentsAction(ai); };
 			creators["auto learn spell"] = [](PlayerbotAI* ai) { return new AutoLearnSpellAction(ai); };
             creators["pool gear top up"] = [](PlayerbotAI* ai) { return new PoolGearTopUpAction(ai); };
+            creators["resist gear on"] = [](PlayerbotAI* ai) { return new ResistGearOnAction(ai); };
+            creators["resist gear off"] = [](PlayerbotAI* ai) { return new ResistGearOffAction(ai); };
             creators["pool money top up"] = [](PlayerbotAI* ai) { return new PoolMoneyTopUpAction(ai); };
             creators["auto share quest"] = [](PlayerbotAI* ai) { return new AutoShareQuestAction(ai); };
             creators["xp gain"] = [](PlayerbotAI* ai) { return new XpGainAction(ai); };

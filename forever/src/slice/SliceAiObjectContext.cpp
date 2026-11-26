@@ -65,6 +65,7 @@
 #include "playerbot/strategy/actions/ReleaseSpiritAction.h"
 #include "playerbot/strategy/actions/RepairAllAction.h"
 #include "playerbot/strategy/actions/ResetAiAction.h"
+#include "playerbot/strategy/actions/ResistGearActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
 #include "playerbot/strategy/actions/RpgAction.h"
 #include "playerbot/strategy/actions/RpgSubActions.h"
@@ -132,6 +133,7 @@
 #include "playerbot/strategy/generic/RaidConsumablesStrategy.h"
 #include "playerbot/strategy/generic/RangedCombatStrategy.h"
 #include "playerbot/strategy/generic/ReactionStrategy.h"
+#include "playerbot/strategy/generic/ResistGearStrategy.h"
 #include "playerbot/strategy/generic/RpgStrategy.h"
 #include "playerbot/strategy/generic/RunawayStrategy.h"
 #include "playerbot/strategy/generic/StayStrategy.h"
@@ -152,6 +154,7 @@
 #include "playerbot/strategy/triggers/PvpTriggers.h"
 #include "playerbot/strategy/triggers/RaidConsumableTrigger.h"
 #include "playerbot/strategy/triggers/RangeTriggers.h"
+#include "playerbot/strategy/triggers/ResistGearTriggers.h"
 #include "playerbot/strategy/triggers/RpgTriggers.h"
 #include "playerbot/strategy/triggers/RtiTriggers.h"
 #include "playerbot/strategy/triggers/StuckTriggers.h"
@@ -258,7 +261,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (76 of its keys)
+    // the registry of StrategyContext (77 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -334,6 +337,7 @@ namespace slice
             creators["rpg maintenance"] = [](PlayerbotAI* ai) { return new RpgMaintenanceStrategy(ai); };
             creators["emote"] = [](PlayerbotAI* ai) { return new EmoteStrategy(ai); };
             creators["duel"] = [](PlayerbotAI* ai) { return new DuelStrategy(ai); };
+            creators["resist gear"] = [](PlayerbotAI* ai) { return new ResistGearStrategy(ai); };
             creators["pvp"] = [](PlayerbotAI* ai) { return new AttackEnemyPlayersStrategy(ai); };
             creators["world pvp"] = [](PlayerbotAI* ai) { return new WorldPvpStrategy(ai); };
             creators["battleground"] = [](PlayerbotAI* ai) { return new BattlegroundStrategy(ai); };
@@ -382,7 +386,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (140 of its keys)
+    // the registry of ActionContext (142 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -519,6 +523,8 @@ namespace slice
             creators["emote"] = [](PlayerbotAI* ai) { return new EmoteAction(ai); };
             creators["mount anim"] = [](PlayerbotAI* ai) { return new MountAnimAction(ai); };
             creators["attack duel opponent"] = [](PlayerbotAI* ai) { return new AttackDuelOpponentAction(ai); };
+            creators["resist gear on"] = [](PlayerbotAI* ai) { return new ResistGearOnAction(ai); };
+            creators["resist gear off"] = [](PlayerbotAI* ai) { return new ResistGearOffAction(ai); };
             creators["attack enemy player"] = [](PlayerbotAI* ai) { return new AttackEnemyPlayerAction(ai); };
             creators["enable boss tactics strategy"] = [](PlayerbotAI* ai) { return new BossTacticsEnableStrategyAction(ai); };
             creators["disable boss tactics strategy"] = [](PlayerbotAI* ai) { return new BossTacticsDisableStrategyAction(ai); };
@@ -633,7 +639,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (168 of its keys)
+    // the registry of TriggerContext (170 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -798,6 +804,8 @@ namespace slice
             creators["quest log nearly full"] = [](PlayerbotAI* ai) { return new QuestLogNearlyFullTrigger(ai); };
             creators["new player nearby"] = [](PlayerbotAI* ai) { return new NewPlayerNearbyTrigger(ai); };
             creators["no attackers"] = [](PlayerbotAI* ai) { return new NoAttackersTrigger(ai); };
+            creators["resist gear due"] = [](PlayerbotAI* ai) { return new ResistGearDueTrigger(ai); };
+            creators["resist gear release"] = [](PlayerbotAI* ai) { return new ResistGearReleaseTrigger(ai); };
             creators["enemy player near"] = [](PlayerbotAI* ai) { return new EnemyPlayerNear(ai); };
             creators["enter boss tactics"] = [](PlayerbotAI* ai) { return new BossTacticsEnterTrigger(ai); };
             creators["leave boss tactics"] = [](PlayerbotAI* ai) { return new BossTacticsLeaveTrigger(ai); };
@@ -1193,7 +1201,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 88, kActions = 224, kTriggers = 249, kValues = 274;
+    constexpr unsigned kStrategies = 89, kActions = 226, kTriggers = 251, kValues = 274;
 }
 }
 
