@@ -603,10 +603,6 @@ bool RpgUseTrigger::IsActive()
     case GAMEOBJECT_TYPE_RITUAL:              // 18
     // The auction-house and lottery-kiosk types are Turtle's: the Forever client has no such object, so no bot can meet
     // one (the same two rows of the list answer nothing there).
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    case GAMEOBJECT_TYPE_DO_NOT_USE:
-    case GAMEOBJECT_TYPE_DO_NOT_USE_2:
-#endif
     case GAMEOBJECT_TYPE_SPELLCASTER:                   // 22
     case GAMEOBJECT_TYPE_MEETINGSTONE:                  // 23
     case GAMEOBJECT_TYPE_FLAGSTAND:                     // 24

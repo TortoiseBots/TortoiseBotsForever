@@ -74,7 +74,6 @@ class TestCombatItemsWiring(unittest.TestCase):
             self.assertIn(sym, cast)
         # The family-wide refusal gate is gone: every family is decided per item in CastItemSpellCompat.
         self.assertNotIn("ItemUseUnportedCompat", i2)
-        self.assertNotIn("ItemUseUnportedCompat", read("ai/cmangos-compat-s2i.h"))
         self.assertNotIn("ItemUseUnportedCompat", read("ai/playerbot/strategy/actions/UseItemAction.cpp"))
 
     def test_potion_family_casts_through_core(self):

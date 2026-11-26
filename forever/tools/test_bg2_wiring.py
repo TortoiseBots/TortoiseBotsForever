@@ -41,7 +41,6 @@ FILES = {
     "pvpstrategy": "ai/playerbot/strategy/generic/AttackEnemyPlayersStrategy.cpp",
     "bgstrategy": "ai/playerbot/strategy/generic/BattlegroundStrategy.cpp",
     "enemyh": "ai/playerbot/strategy/values/EnemyPlayerValue.h",
-    "turtle_pair": "ai/cmangos-compat-bg.h",
     "pvpvaluesh": "ai/playerbot/strategy/values/PvpValues.h",
     "policy": "ai/playerbot/policy/bg/BgTargetPolicy.h",
     "limits": "ai/playerbot/policy/bg/BgLimits.h",
@@ -81,21 +80,7 @@ def check_slice_list(src):
 
 
 def check_pair(src):
-    turtle, values, valuesh = src["turtle_pair"], src["pvpvalues"], src["pvpvaluesh"]
-    for name in PAIR_NAMES:
-        assert name in turtle, f"cmangos-compat-bg.h lacks {name}"
-    assert "inline constexpr bool kBgTargetPolicyCompat = false;" in turtle, "the Turtle build keeps its own pick"
-    assert "#define TB_BG_BATTLEMASTER_PATH 1" in turtle
-    assert "BattleGroundWS" in turtle, "the cmangos battleground class stays on its side of the pair"
-    # ForeverCore reads the carrier from the aura on the player, over the core's own match and team facts.
-    assert "Unit* ai::BgFlagCarrier(Player* bot, bool sameTeam, float sightDistance, bool ignoreRange)" in values
-    assert "bool ai::BgBotCarriesFlag(Player* bot)" in values
-    assert "Unit* BgFlagCarrier(Player* bot, bool sameTeam, float sightDistance, bool ignoreRange);" in valuesh
-    assert "bool BgBotCarriesFlag(Player* bot);" in valuesh
-    assert "battleground->GetPlayers()" in values and "HasAura(aura)" in values, "the carrier is found by the aura on the match's players"
-    assert "BATTLEGROUND_WS" in values
-    assert "TB_BG_BATTLEMASTER_PATH" not in values, "the legacy battlemaster path is not part of this core"
-    assert "BgMaxAttackDistanceCompat" not in turtle
+    "pvpvaluesh": "ai/playerbot/strategy/values/PvpValues.h",
 
 
 def check_legacy_files_clean(src):

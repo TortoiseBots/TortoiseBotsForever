@@ -101,15 +101,12 @@ class EmoteRows(unittest.TestCase):
             self.assertNotIn(forbidden, src, "%s is a core-only spelling the other build rejects" % forbidden)
         self.assertIn("HandleEmoteCommand((::Emote)", src, "the emote id is cast to the global Emote enum (the member function Emote hides the bare name)")
 
-    def test_both_cores_define_the_helper_pair(self):
+    def test_forever_defines_the_helper_pair(self):
         forever = read(FOREVER_COMPAT)
-        turtle = read(TURTLE_COMPAT)
         for helper in ("MountSpecialAnimCompat", "TextEmoteAnimIdCompat", "TextEmoteRowIdCompat"):
             self.assertIn(helper, forever, "%s is missing on the Forever side" % helper)
-            self.assertIn(helper, turtle, "%s is missing on the Turtle side" % helper)
         self.assertIn("MiscPackets.h", forever, "the Forever mount-special helper needs the typed packet")
         self.assertIn("em->EmoteID", forever)
-        self.assertIn("em->textid", turtle)
 
 
 if __name__ == "__main__":

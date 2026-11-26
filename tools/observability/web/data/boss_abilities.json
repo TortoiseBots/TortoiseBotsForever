@@ -41806,7 +41806,7 @@
       "text": "everyone but the tank leaves her front and tail cones and works the flanks (with AiPlayerbot.RaidReactions)",
       "source": [
         "ai/playerbot/ReactionRowsPolicy.h",
-        "ai/playerbot/strategy/triggers/DungeonTriggers.cpp"
+        "ai/playerbot/strategy/triggers/DungeonTriggers.h"
       ]
     },
     {
@@ -41822,7 +41822,7 @@
       "text": "everyone but the tank leaves her front and tail cones and works the flanks (with AiPlayerbot.RaidReactions)",
       "source": [
         "ai/playerbot/ReactionRowsPolicy.h",
-        "ai/playerbot/strategy/triggers/DungeonTriggers.cpp"
+        "ai/playerbot/strategy/triggers/DungeonTriggers.h"
       ]
     },
     {
@@ -41838,7 +41838,7 @@
       "text": "everyone but the tank leaves her front and tail cones and works the flanks (with AiPlayerbot.RaidReactions)",
       "source": [
         "ai/playerbot/ReactionRowsPolicy.h",
-        "ai/playerbot/strategy/triggers/DungeonTriggers.cpp"
+        "ai/playerbot/strategy/triggers/DungeonTriggers.h"
       ]
     },
     {
@@ -41853,24 +41853,8 @@
       "name": "boss protection potion",
       "text": "Greater Fire Protection Potion while she is an attacker",
       "source": [
-        "ai/playerbot/strategy/generic/OnyxiasLairDungeonStrategies.cpp",
+        "ai/playerbot/strategy/actions/ActionContext.h",
         "ai/playerbot/ProtectionPotionPolicy.h"
-      ]
-    },
-    {
-      "map": "onyxia",
-      "boss": 10184,
-      "key": "18392",
-      "spell": 18392,
-      "add": 0,
-      "flag": "",
-      "need": "avoid",
-      "level": "partly",
-      "name": "onyxia airborne",
-      "text": "the raid spreads while she flies, so Fireball's splash hits one bot",
-      "source": [
-        "ai/playerbot/strategy/generic/OnyxiasLairDungeonStrategies.cpp",
-        "ai/playerbot/strategy/triggers/OnyxiasLairDungeonTriggers.cpp"
       ]
     },
     {
@@ -41885,7 +41869,7 @@
       "name": "boss protection potion",
       "text": "Greater Fire Protection Potion while she is an attacker",
       "source": [
-        "ai/playerbot/strategy/generic/OnyxiasLairDungeonStrategies.cpp",
+        "ai/playerbot/strategy/actions/ActionContext.h",
         "ai/playerbot/ProtectionPotionPolicy.h"
       ]
     },
@@ -41901,7 +41885,7 @@
       "name": "boss protection potion",
       "text": "Greater Nature Protection Potion while she is an attacker",
       "source": [
-        "ai/playerbot/strategy/generic/ClassicRaidDungeonStrategies.cpp",
+        "ai/playerbot/strategy/actions/ActionContext.h",
         "ai/playerbot/ProtectionPotionPolicy.h"
       ]
     },
@@ -41964,7 +41948,6 @@
       "name": "dragon flank",
       "text": "the tank holds the head away and everyone else works the flanks (with AiPlayerbot.RaidReactions)",
       "source": [
-        "ai/playerbot/strategy/generic/EmeraldSanctumDungeonStrategies.cpp",
         "ai/playerbot/ReactionRowsPolicy.h",
         "ai/playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
       ]
@@ -41981,7 +41964,6 @@
       "name": "solnius adds",
       "text": "the raid switches to the portal adds when one is in reach",
       "source": [
-        "ai/playerbot/strategy/generic/EmeraldSanctumDungeonStrategies.cpp",
         "ai/playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
       ]
     },
@@ -41997,7 +41979,6 @@
       "name": "solnius adds",
       "text": "the raid switches to the portal adds when one is in reach",
       "source": [
-        "ai/playerbot/strategy/generic/EmeraldSanctumDungeonStrategies.cpp",
         "ai/playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
       ]
     },
@@ -42013,7 +41994,6 @@
       "name": "solnius adds",
       "text": "the raid switches to the portal adds when one is in reach",
       "source": [
-        "ai/playerbot/strategy/generic/EmeraldSanctumDungeonStrategies.cpp",
         "ai/playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
       ]
     },
@@ -42029,7 +42009,6 @@
       "name": "solnius adds",
       "text": "the raid switches to the portal adds when one is in reach",
       "source": [
-        "ai/playerbot/strategy/generic/EmeraldSanctumDungeonStrategies.cpp",
         "ai/playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
       ]
     }

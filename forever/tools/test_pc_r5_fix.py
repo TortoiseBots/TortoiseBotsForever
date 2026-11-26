@@ -252,15 +252,6 @@ class R5OwnerGate(unittest.TestCase):
     def test_chat_owner_gate_uses_the_battlenet_check(self):
         check_owner_gate(self.player_ai, self.compat_f, self.player_cmd)
 
-    def test_turtle_side_keeps_the_game_account_rule(self):
-        # Turtle has no Battle.net account: its helper is the old comparison, moved out of PlayerbotAI.cpp.
-        t = chk.strip_comments(read_or_empty(OWNER_COMPAT_T))
-        self.assertRegex(t, r"AccountIdOfCharacterCompat\s*\(.*\)\s*==\s*senderAccount")
-        sw = read_or_empty(OWNER_COMPAT_SWITCH)
-        self.assertIn('__has_include("TbCompat_Owner.h")', sw)
-        self.assertIn('#include "cmangos-compat-owner.h"', sw)
-        self.assertIn('#include "playerbot/TbCompatOwner.h"', self.player_ai)
-
     def test_gate_mutations_turn_it_red(self):
         mutations = [
             # the pre-fix line is back: game accounts compared again

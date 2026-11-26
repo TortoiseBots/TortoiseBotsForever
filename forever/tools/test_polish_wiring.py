@@ -43,7 +43,6 @@ def check_all(overrides=None):
 
     cfg_h = read("ai/playerbot/PlayerbotAIConfig.h")
     cfg = read("ai/playerbot/PlayerbotAIConfig.cpp")
-    conf_in = read("ai/playerbot/aiplayerbot.conf.dist.in")
     conf = read("forever/conf/aiplayerbot.conf.dist")
     doc = read("docs/server/settings/world-population.md")
     for key in (
@@ -57,7 +56,6 @@ def check_all(overrides=None):
 
     assert "bool huntRares = true;" in cfg_h, "PlayerbotAIConfig.h huntRares default must be true"
     assert 'GetBoolDefault("AiPlayerbot.HuntRares", true)' in cfg, "PlayerbotAIConfig.cpp HuntRares default must be true"
-    assert "AiPlayerbot.HuntRares = 1" in conf_in, "aiplayerbot.conf.dist.in HuntRares default must be 1"
     assert "AiPlayerbot.HuntRares = 1" in conf, "forever/conf/aiplayerbot.conf.dist HuntRares default must be 1"
     hunt = doc[doc.index("### `AiPlayerbot.HuntRares`"):]
     assert "**Default:** `1`" in hunt.split("\n### ", 1)[0], "world-population.md HuntRares default must be 1"

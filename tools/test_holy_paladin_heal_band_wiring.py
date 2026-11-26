@@ -170,7 +170,7 @@ class HolyPaladinHealBandWiringTest(unittest.TestCase):
 
     def test_config_keys_present(self):
         source = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
-        template = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
+        template = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
         generated = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
         for key in ("AiPlayerbot.HolyPaladinMeleeWeave",
                     "AiPlayerbot.ProtPaladinDungeonWisdom"):

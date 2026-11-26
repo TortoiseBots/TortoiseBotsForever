@@ -8,10 +8,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 class TargetFlagLockedTest(unittest.TestCase):
     def test_shim_maps_locked_to_the_core_lock_flag(self):
-        shim = (ROOT / "ai/cmangos-compat-shim.h").read_text()
+        shim = (ROOT / "forever/src/compat/forever-compat-shim.h").read_text()
         match = re.search(r"#define\s+TARGET_FLAG_LOCKED\s+(\S+)", shim)
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), "TARGET_FLAG_UNK1")
+        self.assertEqual(match.group(1), "TARGET_FLAG_GAMEOBJECT_ITEM")
 
     def test_use_item_action_asserts_the_value(self):
         text = (ROOT / "ai/playerbot/strategy/actions/UseItemAction.cpp").read_text()

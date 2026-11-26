@@ -138,9 +138,7 @@ class TargetRules(unittest.TestCase):
         self.assertIn("if (!target->IsPvP())", text)
         self.assertIn('WorldPvpLevelGapOdds(gap)', text)
 
-    def test_the_challenge_rule_stays_on_the_turtle_side(self):
-        self.assertIn("HasChallenge(CHALLENGE_HARDCORE)", read(TURTLE_COMPAT))
-        # ForeverCore has no challenge modes, so no player carries one and the seek test has no such refusal.
+    def test_forever_has_no_challenge_modes(self):
         self.assertNotIn("HasPvpChallengeMode", read(SEEK))
 
 

@@ -85,19 +85,10 @@ class SliceMembership(unittest.TestCase):
 
 
 class Pair(unittest.TestCase):
-    def test_the_helpers_exist_on_both_cores(self):
+    def test_the_helpers_exist(self):
         core = read(QUEST_F)
-        turtle = read(QUEST_T)
         for name in HELPERS:
             self.assertIn(name, core, "ForeverCore side lacks " + name)
-            self.assertIn(name, turtle, "Turtle side lacks " + name)
-
-    def test_the_signatures_are_identical(self):
-        core = read(QUEST_F)
-        turtle = read(QUEST_T)
-        for name in HELPERS:
-            self.assertEqual(signature(core, name), signature(turtle, name),
-                             name + " differs between the two cores")
 
 
 # The body reads the core's own quest facts: the log row's Status, the objective rows and the configured log size.

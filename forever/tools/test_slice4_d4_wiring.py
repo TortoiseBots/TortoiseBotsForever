@@ -13,7 +13,6 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 F_HEADER = (ROOT / "forever/src/compat/TbCompat_D4.h").read_text()
-T_HEADER = (ROOT / "ai/cmangos-compat-d4.h").read_text()
 RELEASE = (ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h").read_text()
 ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptResurrectAction.h").read_text()
 TO_RES = (ROOT / "ai/playerbot/strategy/values/PartyMemberToResurrect.cpp").read_text()
@@ -41,40 +40,11 @@ def body(text, name):
 
 
 class D4Wiring(unittest.TestCase):
-    def test_both_headers_define_the_same_helpers(self):
-        self.assertEqual(names(F_HEADER), names(T_HEADER))
+    def test_header_defines_the_helpers(self):
         self.assertGreaterEqual(len(names(F_HEADER)), 13)
 
-    def test_the_shim_lists_include_both_headers(self):
+    def test_the_shim_includes_the_header(self):
         self.assertIn('#include "TbCompat_D4.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
-        self.assertIn('#include "cmangos-compat-d4.h"', (ROOT / "ai/cmangos-compat-shim.h").read_text())
-
-    def test_turtle_bodies_are_the_original_expressions(self):
-        self.assertIn("WorldPacket packet(CMSG_REPOP_REQUEST);", T_HEADER)
-        self.assertIn("packet << uint8(0);", body(T_HEADER, "RepopRequestCompat"))
-        self.assertIn("HandleRepopRequestOpcode(packet);", T_HEADER)
-        self.assertIn("return true;", body(T_HEADER, "RepopRequestCompat"))
-        self.assertIn("bot->CastSpell(bot, 2584, TRIGGERED_OLD_TRIGGERED);", T_HEADER)
-        self.assertIn("player->IsRessurectRequested()", T_HEADER)
-        self.assertIn("p.rpos(0);", T_HEADER)
-        self.assertIn("p >> guid;", T_HEADER)
-        self.assertIn("group->RemoveMember(guid, 0)", T_HEADER)
-        self.assertIn("sObjectMgr.GetClosestGraveYard(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetTeam())", T_HEADER)
-        self.assertIn("bot->GetRace() == RACE_GOBLIN || bot->GetRace() == RACE_HIGH_ELF", T_HEADER)
-        self.assertIn("bot->TeleportToHomebind(0, hearthCooldown);", T_HEADER)
-        self.assertIn("bot->GetUInt32Value(PLAYER_SELF_RES_SPELL)", T_HEADER)
-        self.assertIn("bot->GetSession()->HandleSelfResOpcode(packet);", T_HEADER)
-
-    def test_turtle_accepts_everybody_and_answers_true(self):
-        offer = body(T_HEADER, "ResurrectOffererAcceptableCompat")
-        self.assertIn("return true;", offer)
-        acc = body(T_HEADER, "AcceptResurrectCompat")
-        self.assertIn("packet << offerer;", acc)
-        self.assertIn("packet << uint8(1);", acc)               # accept
-        self.assertIn("HandleResurrectResponseOpcode(packet);", acc)
-        self.assertIn("return true;", acc)
-        dec = body(T_HEADER, "DeclineResurrectCompat")
-        self.assertIn("packet << uint8(0);", dec)
 
     def test_forever_polarity_is_the_typed_packets(self):
         acc = body(F_HEADER, "AcceptResurrectCompat")
@@ -108,8 +78,7 @@ class D4Wiring(unittest.TestCase):
         self.assertIn("SelfResSpells.FindIndex(spellId) < 0", res)
         self.assertLess(res.index("continue;"), res.index("SelfRes packet"))       # an unknown id is skipped, not sent
 
-    def test_a_dungeon_release_waits_for_an_entrance_on_forever_only(self):
-        self.assertIn("return true;", body(T_HEADER, "InstanceEntranceKnownCompat"))
+    def test_a_dungeon_release_waits_for_an_entrance(self):
         fn = body(F_HEADER, "InstanceEntranceKnownCompat")
         self.assertIn("map->IsDungeon()", fn)
         self.assertIn("script->GetEntranceLocation()", fn)

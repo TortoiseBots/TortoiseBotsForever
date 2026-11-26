@@ -24,7 +24,6 @@ REVIVE = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").rea
 DEAD = (ROOT / "ai/playerbot/strategy/values/DeadValues.cpp").read_text()
 GRIND = (ROOT / "ai/playerbot/strategy/values/GrindTargetValue.cpp").read_text()
 COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-w1.h").read_text()
 HOSTBOTS = (ROOT / "forever/src/host/TbHostBotManager.cpp").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 CTX = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
@@ -81,7 +80,7 @@ class FreeHost(unittest.TestCase):
         self.assertIn("RequireOwnedBot(handler, guid)", free)
         self.assertIn("std::string const error = BotMgr::Instance().SetFree(guid, word == \"on\");", free)
         self.assertLess(free.index("RequireOwnedBot(handler, guid)"), free.index("BotMgr::Instance().SetFree(guid"))
-        self.assertIn("BotMgr::Instance().Login(guid, master, free)", func(SCRIPTS, "static bool HandleLogin("))
+        self.assertIn("BotMgr::Instance().Login(guid, master, free, false, false, false, true)", func(SCRIPTS, "static bool HandleLogin("))
         self.assertIn("BotMgr::Instance().IsFreeBot(ObjectGuid::Create<HighGuid::Player>(guid))", HOSTBOTS)
 
     def test_the_free_kit_is_the_class_spec_plus_the_world(self):
@@ -148,7 +147,6 @@ class GrindAndState(unittest.TestCase):
         self.assertIn("VisitUnfriendlyUnitsCompat(", GRIND)
         self.assertIn("CreatureRankCompat(creature)", GRIND)
         self.assertIn("inline bool IsHonorOrXPTargetCompat(Player* bot, Unit* unit)", COMPAT_F)
-        self.assertIn("inline bool IsHonorOrXPTargetCompat(Player* bot, Unit* unit)", COMPAT_T)
 
     def test_dead_values_read_the_graveyard_through_the_pair(self):
         self.assertNotIn("sMapStorage", DEAD)
@@ -211,7 +209,7 @@ class FreeAndCommanded(unittest.TestCase):
 
         group_with = func(MGR_CPP, "std::string BotMgr::GroupWith(")
         self.assertIn("BindMaster(itr->second, masterGuid);", group_with)
-        self.assertLess(group_with.index("JoinParty(bot, master)"), group_with.index("BindMaster("))   # a refused group changes nothing
+        self.assertLess(group_with.index("JoinParty(bot, master, allowRaid)"), group_with.index("BindMaster("))   # a refused group changes nothing
         set_master = func(MGR_CPP, "bool BotMgr::SetMaster(")
         self.assertIn("BindMaster(itr->second, master);", set_master)
         login = func(MGR_CPP, "std::string BotMgr::Login(")
@@ -265,11 +263,9 @@ class FreeGrindTargets(unittest.TestCase):
                      "KillLowersReputationCompat(", "CreatureHasLootRecipientCompat(", "CreatureIsTappedByCompat(",
                      "GetCharmerOrOwnerPlayerOrPlayerItself()"):
             self.assertIn(read, facts)
-        self.assertEqual(facts.count("UnitHasNpcFlagW1Compat("), 5)   # the two cores spell the field differently
+        self.assertEqual(facts.count("UnitHasNpcFlagW1Compat("), 5)
         self.assertIn("inline bool UnitHasNpcFlagW1Compat(Unit* unit, uint32 flag)", COMPAT_F)
-        self.assertIn("inline bool UnitHasNpcFlagW1Compat(Unit* unit, uint32 flag)", COMPAT_T)
         self.assertIn("unit->HasNpcFlag(static_cast<NPCFlags>(flag))", COMPAT_F)
-        self.assertIn("unit->HasFlag(UNIT_NPC_FLAGS, flag)", COMPAT_T)
         # And only for a free bot: a commanded bot keeps its player's own rules. ForeverCore only - the gate itself (the Turtle side
         # answers false) is pinned in tools/test_free_grind_target_wiring.py.
         grind = func(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(")

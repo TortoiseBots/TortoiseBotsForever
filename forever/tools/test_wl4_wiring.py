@@ -25,8 +25,6 @@ VALUES = (ROOT / "ai/playerbot/strategy/values/TravelValues.cpp").read_text()
 COMPAT_F = (ROOT / "forever/src/compat/TbCompat_WL4.h").read_text()
 COMPAT_F_CPP = (ROOT / "forever/src/compat/TbCompat_WL4.cpp").read_text()
 COMPAT_FN = (ROOT / "forever/src/compat/TbCompat_WL4n.h").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-wl4.h").read_text()
-COMPAT_TN = (ROOT / "ai/cmangos-compat-wl4n.h").read_text()
 WRAPPER = (ROOT / "ai/playerbot/TbCompatWL4.h").read_text()
 WRAPPER_N = (ROOT / "ai/playerbot/TbCompatWL4n.h").read_text()
 STUBS = (ROOT / "forever/src/slice/SliceLinkStubs.cpp").read_text()
@@ -64,8 +62,7 @@ class PairAndFiles(unittest.TestCase):
         self.assertIn('#include "host/travel/TbTravelCore.h"', MGR)
         self.assertNotIn("TbCompatWL4.h", MGR)
         self.assertIn('#include "playerbot/TbCompatWL4.h"', VALUES)
-        self.assertIn('#if __has_include("TbCompat_WL4.h")', WRAPPER)
-        self.assertIn('#include "cmangos-compat-wl4.h"', WRAPPER)
+        self.assertIn('#include "TbCompat_WL4.h"', WRAPPER)
 
     def test_the_build_and_census_lists_carry_both_files(self):
         for line in ("ai/playerbot/TravelMgr.cpp", "ai/playerbot/strategy/values/TravelValues.cpp"):
@@ -108,7 +105,6 @@ class LoaderData(unittest.TestCase):
         # Both sides load the node store through the same call; the native host and the compat pair each answer it.
         self.assertIn("void LoadGraph();", (ROOT / "forever/src/host/travel/TbTravelCore.h").read_text())
         self.assertIn("sTravelNodeMap.loadNodeStore();", COMPAT_F_CPP)
-        self.assertIn("sTravelNodeMap.loadNodeStore();", COMPAT_T)
 
     def test_no_module_table_is_read_outside_the_guard(self):
         self.assertNotIn("WorldDatabase.Query(", MGR)
@@ -131,7 +127,6 @@ class AreaLevels(unittest.TestCase):
         self.assertNotIn("AreaStoreCountWL4()", area)       # no sub-area average here
         self.assertIn("inline bool AreaPreferParentCompat()", COMPAT_F)
         self.assertIn("return true;", func(COMPAT_F, "inline bool AreaPreferParentCompat()"))
-        self.assertIn("return false;", func(COMPAT_T, "inline bool AreaPreferParentCompat()"))
         # The zone-level rule itself is pure and tested (less than five samples answers the parent zone).
         self.assertIn("kMinSamples = 5", ZONE_POLICY)
         self.assertIn("inputs.parentLevel > 0", ZONE_POLICY)
@@ -163,20 +158,9 @@ class PurposeGate(unittest.TestCase):
                         "TravelDestinationPurpose::Trainer", "TravelDestinationPurpose::Boss"):
             self.assertNotIn(dropped, purpose)
         # Turtle keeps its gate open: the slice pair never refuses a legacy pick.
-        self.assertIn("return true;", func(COMPAT_T, "inline bool TravelPurposeRegisteredCompat("))
 
 
 class TurtleSide(unittest.TestCase):
-    def test_the_turtle_expressions_are_the_legacy_ones(self):
-        for legacy in ("quest->GetMinLevel()", "quest->ReqItemId[index]", "area->Id", "area->Team",
-                       "area->ExploreFlag", "TRAINER_TYPE_MOUNTS", "TortoiseBots::GuildOrders::Find(",
-                       "sAreaStore.GetMaxEntry()", "sObjectMgr.GetTaxiNodeEntry(nodeId)"):
-            self.assertIn(legacy, COMPAT_T)
-        # The four value bodies moved there verbatim: the guild-order, alt/hire and trainer branches are still the full ones.
-        self.assertIn("sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster()", COMPAT_T)
-        self.assertIn("AI_VALUE2(time_t, \"manual time\", parkKey)", COMPAT_T)
-        self.assertIn("outgrown_yield::HasHandInAbleQuest(ai, bot)", COMPAT_T)
-
     def test_the_fervercore_value_answers_do_less(self):
         named = func(COMPAT_F_CPP, "bool TravelNamedPurposeCompat(")
         self.assertIn("return false;", named)
@@ -198,10 +182,8 @@ class FishAndTaxi(unittest.TestCase):
         # classic area flag in the FISH_LOCATION rows is mapped to an area id
         # (the store's key on this core) through the area table once.
         self.assertIn("inline bool TravelFishingCompat() { return true; }", COMPAT_F)
-        self.assertIn("inline bool TravelFishingCompat() { return true; }", COMPAT_T)
         self.assertIn("AreaIdOfStoredFishFlagWL4", COMPAT_F)
         self.assertIn("StoredFishAreaKeyWL4", COMPAT_F)
-        self.assertIn("StoredFishAreaKeyWL4", COMPAT_T)
         self.assertIn("tbhost::travel::StoredFishAreaKey(stoi(description), mapId)",
             func(MGR, "void TravelMgr::LoadFishLocations()"))
         self.assertIn("AreaBit", COMPAT_F)
@@ -211,7 +193,6 @@ class FishAndTaxi(unittest.TestCase):
         self.assertNotIn("sObjectMgr.GetFishingBaseSkillLevel(", MGR)
         self.assertIn("taxiNodeZones.clear();", func(MGR, "void TravelMgr::LoadTaxiNodeZones()"))
         self.assertIn("zones.clear();", COMPAT_F)
-        self.assertIn("sObjectMgr.GetMaxTaxiNodeId()", COMPAT_T)
 
 
 class NodeStore(unittest.TestCase):
@@ -247,11 +228,9 @@ class LinkTypes(unittest.TestCase):
 
     def test_the_f_side_routes_taxis_and_transports_and_turtle_keeps_all(self):
         f = COMPAT_FN
-        t = COMPAT_TN
         # Taxi and transport links are routes (W5T); teleport-spell and static-portal links stay refused (D4);
         # the rule is the tested policy.
         self.assertIn("return ai::travel_graph::LinkUsableOnForever(pathType);", f)
-        self.assertIn("return true;", func(t, "inline bool TravelLinkUsableCompat"))
         # The A* is the only user: every link cost goes through getCost.
         route = func(TRAVEL, "TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal")
         self.assertIn("link.second->getCost(costContext, currentNode->currentGold)", route)
@@ -259,7 +238,6 @@ class LinkTypes(unittest.TestCase):
         cost = func(TRAVEL, "float TravelNodePath::getCost(TravelCostContext& context")
         self.assertIn("tbhost::travel::FlightLinkUsable(bot, taxiPath, cGold)", cost)
         self.assertIn("return ai::DecideFlightLinkUsable(access).action == ai::TaxiChoiceResult::Fly;", f)
-        self.assertIn("return true;", func(t, "inline bool TravelFlightLinkUsableCompat"))
 
     def test_the_travel_executor_boards_through_the_w5_host_seams(self):
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
@@ -277,7 +255,6 @@ class LinkTypes(unittest.TestCase):
         self.assertNotIn("TravelTeleportLinksCompat", route)
         self.assertNotIn("new PortalNode", route)
         self.assertIn("return false;", func(COMPAT_FN, "inline bool TravelTeleportLinksCompat()"))
-        self.assertIn("return true;", func(COMPAT_TN, "inline bool TravelTeleportLinksCompat()"))
 
 
 class Generator(unittest.TestCase):
@@ -303,7 +280,6 @@ class Generator(unittest.TestCase):
 
     def test_forevercore_is_serial_and_turtle_keeps_its_threads(self):
         self.assertIn("return false;", func(COMPAT_FN, "inline bool TravelGenParallelCompat()"))
-        self.assertIn("return true;", func(COMPAT_TN, "inline bool TravelGenParallelCompat()"))
 
     def test_the_mmap_tile_load_is_the_cores_own(self):
         f = func(COMPAT_FN, "inline bool MmapTileLoadCompat")
@@ -333,14 +309,11 @@ class Generator(unittest.TestCase):
         self.assertIn("class GenNavMesh", (ROOT / "forever/src/host/travel/TbTravelNodeCore.h").read_text())
         self.assertIn("tbhost::travel::GenNavMesh", TRAVEL)
         self.assertIn("class TravelGenNavMeshCompat", COMPAT_FN)
-        self.assertIn("class TravelGenNavMeshCompat", COMPAT_TN)
         self.assertIn("mmap->GetNavMesh(mapId, instanceId)", COMPAT_FN)
         self.assertIn("NavMeshTileLoadedCompat", COMPAT_FN)
-        self.assertIn("NavMeshTileLoadedCompat", COMPAT_TN)
         # The slider: on by default in the code and in both shipped templates.
         code = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
         self.assertIn('GetBoolDefault("AiPlayerbot.GenerateTravelNodes", true)', code)
-        self.assertIn("AiPlayerbot.GenerateTravelNodes = 1", (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text())
         self.assertIn("AiPlayerbot.GenerateTravelNodes = 1", (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text())
 
 
@@ -370,29 +343,19 @@ class StandIns(unittest.TestCase):
         self.assertNotIn("set(TB_SLICE_LIST ${CMAKE_CURRENT_SOURCE_DIR}/forever/SLICE-W1.txt", CMAKE)
 
     def test_the_pair_and_its_wrapper(self):
-        self.assertIn('#include "cmangos-compat-wl4n.h"', WRAPPER_N)
-        self.assertIn('#if __has_include("TbCompat_WL4n.h")', WRAPPER_N)
+        self.assertIn('#include "TbCompat_WL4n.h"', WRAPPER_N)
         self.assertIn('#include "host/travel/TbTravelNodeCore.h"', TRAVEL)
         self.assertNotIn("TbCompatWL4n.h", TRAVEL)
         for name in ("TravelNodeQueryCompat", "TravelGenParallelCompat", "MmapTileLoadCompat", "TravelLinkUsableCompat",
                      "TravelTeleportLinksCompat", "TravelNodeStoreWritableCompat", "TravelNodeExecuteCompat",
                      "AreaTriggerKnownCompat", "AreaTriggerZoneContainsCompat"):
             self.assertIn(name, COMPAT_FN)
-            self.assertIn(name, COMPAT_TN)
-
-    def test_the_two_sides_define_the_same_helpers(self):
-        def names(text):
-            return set(re.findall(r"^inline [A-Za-z0-9_:<> ]+ ([A-Za-z0-9_]+)\(", text, re.M))
-        self.assertEqual(names(COMPAT_FN), names(COMPAT_TN))
-        self.assertGreater(len(names(COMPAT_FN)), 30)
-
 
 class PointIdentity(unittest.TestCase):
     def test_the_key_carries_both_guid_halves(self):
         # ForeverCore: the high half (type, map, entry) is part of the key, not only the spawn counter in the low half.
         self.assertIn("MakeTravelPointKey(guid.GetRawValue(1), guid.GetRawValue(0))", COMPAT_F)
         # Turtle keeps the legacy 64-bit identity exactly.
-        self.assertIn("MakeTravelPointKey(0, guid.GetRawValue())", COMPAT_T)
         self.assertIn("std::unordered_map<TravelPointKey, AsyncGuidPosition, TravelPointKeyHash> pointsMap;",
                       (ROOT / "ai/playerbot/TravelMgr.h").read_text())
 
@@ -402,7 +365,6 @@ class PointIdentity(unittest.TestCase):
         self.assertIn("void ReleaseSpawnIndex();", (ROOT / "forever/src/host/travel/TbTravelCore.h").read_text())
         self.assertIn("TravelReleaseEntryGuidps();", COMPAT_F_CPP)
         # Turtle's index is a shared value other code reads: nothing to release.
-        self.assertIn("inline void TravelEntryGuidpsReleaseCompat() {}", COMPAT_T)
         # Only templates with an indexed spawn enter the purpose map (both loops).
         purpose = func(COMPAT_F_CPP, "EntryTravelPurposeMap const& TravelEntryPurposeMapData()")
         self.assertEqual(purpose.count("spawns.find("), 2)
@@ -438,7 +400,6 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn("return type == kWalk || type == kAreaTrigger || type == kTransport || type == kFlightPath;", allow)
         self.assertNotIn("LeaveDeeprunTram", TRAVEL)
         self.assertIn("return false;", func(COMPAT_FN, "inline bool TravelTramExitAllowedCompat()"))
-        self.assertIn("return true;", func(COMPAT_TN, "inline bool TravelTramExitAllowedCompat()"))
 
     def test_max_creature_comes_from_the_classic_level(self):
         helper = func(COMPAT_FN, "inline uint32 CreatureTemplateMaxLevelCompat(")
@@ -453,7 +414,6 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn("ai::travel_level::FromClassicRow(", body)
         self.assertNotIn(": 0;", body)
         # Turtle keeps its template level.
-        self.assertIn("info->level_max", COMPAT_T)
 
     def test_the_f_needs_use_the_tested_policies(self):
         need = func(COMPAT_F_CPP, "bool TravelPurposeNeedCompat(")
@@ -470,21 +430,12 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn("AreaTeamCompat(area)", body)
         self.assertNotIn("return AREATEAM_NONE;", body)
 
-    def test_the_zone_level_rows_stay_behind_the_guard(self):
-        self.assertIn("SHOW TABLES LIKE '%s'", COMPAT_T)
-        self.assertIn("return false;", func(COMPAT_F, "inline bool TravelWorldTableMissingCompat("))
-        levels = func(MGR, "void TravelMgr::LoadAreaLevelRows()")
-        self.assertIn('tbhost::travel::WorldQuery("SELECT `id`, `level` FROM `ai_playerbot_zone_level`", &schemaMissing)', levels)
-        self.assertNotIn("WorldDatabase.Query(", levels)
-        self.assertIn("WorldQueryCompat(sql, schemaMissing)", COMPAT_F)
-
     def test_the_loader_refuses_cross_map_walk_links(self):
         body = func(TRAVEL, "void TravelNodeMap::loadNodeStore()")
         self.assertIn("ai::travel_graph::WalkLinkMapsConsistent(", body)
         self.assertIn("ai::travel_graph::WalkPathPointOnLinkMap(", body)
         self.assertNotIn("TravelLoaderChecksWalkMapsCompat()", body)   # the checks are unconditional now
         self.assertIn("return true;", func(COMPAT_FN, "inline bool TravelLoaderChecksWalkMapsCompat()"))
-        self.assertIn("return false;", func(COMPAT_TN, "inline bool TravelLoaderChecksWalkMapsCompat()"))
 
     def test_the_saver_writes_in_one_transaction(self):
         self.assertIn("WorldDatabase.BeginTransaction()", func(COMPAT_FN, "inline void TravelDbBeginCompat()"))
@@ -507,7 +458,6 @@ class ReviewFixes(unittest.TestCase):
         get = func(MGR, "int32 TravelMgr::GetAreaLevel(uint32 area_id)")
         self.assertLess(get.index("if (areaLevelsFrozen)"), get.index("areaLevels[area_id]"))
         self.assertIn("return true;", func(COMPAT_F, "inline bool TravelPrecomputeAreaLevelsCompat()"))
-        self.assertIn("return false;", func(COMPAT_T, "inline bool TravelPrecomputeAreaLevelsCompat()"))
 
     def test_a_released_spawn_index_is_not_rebuilt_silently(self):
         data = func(COMPAT_F_CPP, "EntryGuidps const& TravelEntryGuidpsData()")

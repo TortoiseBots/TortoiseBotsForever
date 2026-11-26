@@ -29,7 +29,6 @@ POLICY = "ai/playerbot/policy/world/PoolShareMobsPolicy.h"
 HOST = "forever/src/host/TbHostShareMobs.cpp"
 HOST_H = "forever/src/host/TbHostShareMobs.h"
 COMPAT_F = "forever/src/compat/TbCompat_W1.h"
-COMPAT_T = "ai/cmangos-compat-w1.h"
 GRIND = "ai/playerbot/strategy/values/GrindTargetValue.cpp"
 MGR = "forever/src/TbBotMgr.cpp"
 MGR_H = "forever/src/TbBotMgr.h"
@@ -38,7 +37,7 @@ CMAKE = "CMakeLists.txt"
 TRAVEL = "ai/playerbot/TravelMgr.cpp"
 CHOOSE = "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp"
 
-FILES = (POLICY, HOST, HOST_H, COMPAT_F, COMPAT_T, GRIND, MGR, MGR_H, CONF, CMAKE, TRAVEL, CHOOSE)
+FILES = (POLICY, HOST, HOST_H, COMPAT_F, GRIND, MGR, MGR_H, CONF, CMAKE, TRAVEL, CHOOSE)
 
 # The five keys and the defaults the template documents and LoadConfig falls back to.
 KEYS = [
@@ -93,11 +92,8 @@ def check_policy_is_core_free(src):
 
 def check_compat_pair(src):
     forever = src[COMPAT_F]
-    turtle = src[COMPAT_T]
     assert "inline bool PoolShareMobsSkipCompat(Player* bot, Unit* unit)" in forever
     assert "tbhost::sharemobs::Judge(bot, unit)" in forever
-    body = func(turtle, "inline bool PoolShareMobsSkipCompat(")
-    assert "return false;" in body, "the Turtle pick is untouched: the compat answers false there"
 
 
 def grind_regions(src):
@@ -191,7 +187,6 @@ def check_generator_is_clean():
 # --- round 2: the Grind spot drop, the quest spot cap, the give-up book ---------------------------------------------------
 def check_spot_and_give_up_compat_pair(src):
     forever = src[COMPAT_F]
-    turtle = src[COMPAT_T]
 
     # Forever asks the host for both; the host owns the table, the bot gate and the book.
     assert "inline void PoolShareMobsDropSpotsCompat(Player* bot, tbhost::sharemobs::ShareMobsTravelPoints& points)" in forever
@@ -200,14 +195,6 @@ def check_spot_and_give_up_compat_pair(src):
     assert "inline bool PoolQuestObjectiveGivenUpCompat(Player* bot, uint32 questId, uint8 objectiveIndex)" in forever
     given = func(forever, "inline bool PoolQuestObjectiveGivenUpCompat(")
     assert "return tbhost::sharemobs::GivenUp(bot, questId, objectiveIndex);" in given
-
-    # Turtle: no table and no book, so a pick drops nothing and no objective is ever given up.
-    turtle_drop = func(turtle, "inline void PoolShareMobsDropSpotsCompat(")
-    assert "tbhost::" not in turtle_drop and "DropSpots" not in turtle_drop.split("(", 1)[1], \
-        "the Turtle pick is untouched: nothing is dropped"
-    turtle_given = func(turtle, "inline bool PoolQuestObjectiveGivenUpCompat(")
-    assert "return false;" in turtle_given, "no objective is given up on Turtle"
-
 
 def check_drop_spots_after_crowded(src):
     text = src[CHOOSE]
@@ -460,12 +447,6 @@ class ShareMobsMutations(unittest.TestCase):
             '    std::list<ObjectGuid> attackers = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();\n'
             '    if (PoolShareMobsSkipCompat(bot, unit)) continue;')}
         self.assertFails(check_grind_calls, sources(overrides))
-
-    def test_turtle_compat_true(self):
-        overrides = {COMPAT_T: (ROOT / COMPAT_T).read_text().replace(
-            "inline bool PoolShareMobsSkipCompat(Player* /*bot*/, Unit* /*unit*/)\n{\n    return false;",
-            "inline bool PoolShareMobsSkipCompat(Player* /*bot*/, Unit* /*unit*/)\n{\n    return true;")}
-        self.assertFails(check_compat_pair, sources(overrides))
 
     def test_completed_objective_kept(self):
         # The host stops asking the core and passes `false`: a finished objective stays in the row and bots step aside.

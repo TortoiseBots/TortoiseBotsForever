@@ -19,10 +19,8 @@ POLICY = (ROOT / "runtime/GearEffectiveLevelPolicy.h").read_text()
 USAGE = (ROOT / "ai/playerbot/strategy/values/ItemUsageValue.cpp").read_text()
 SLICE = (ROOT / "forever/SLICE-W4.txt").read_text()
 SELECTOR = (ROOT / "ai/playerbot/TbCompatPoolGear.h").read_text()
-TURTLE = (ROOT / "ai/cmangos-compat-poolgear.h").read_text()
 FOREVER = (ROOT / "forever/src/compat/TbCompat_PoolGear.h").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
-TEMPLATE = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
 CONF = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 KEYS_DOC = (ROOT / "docs/server/config-keys.md").read_text()
 SETTINGS_DOC = (ROOT / "docs/server/settings/world-population.md").read_text()
@@ -84,8 +82,6 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
     def test_pool_identity_is_the_both_core_helper(self):
         self.assertIn("IsPoolBotCompat(Player* bot)", SELECTOR)
         self.assertIn("return PoolGearTopUpIsPoolBotCompat(bot);", SELECTOR)
-        # Turtle: the legacy random-bot facade. Forever: the host's scheduler flag.
-        self.assertIn("sRandomBotFacade.IsRandomBot(bot)", TURTLE)
         self.assertIn("tbs_poolgear::IsPoolBot(bot)", FOREVER)
 
     def test_policy_is_the_shared_clamped_rule(self):
@@ -118,7 +114,6 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
         self.assertIn(
             'autoEquipUpgradeRespectsRequiredLevel = config.GetBoolDefault("AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel", true);',
             CONFIG_CPP)
-        self.assertIn("AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel = 1", TEMPLATE)
         self.assertIn("AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel = 1", CONF)
         self.assertIn(
             "| `AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `ai/playerbot/strategy/values/ItemUsageValue.cpp` |",

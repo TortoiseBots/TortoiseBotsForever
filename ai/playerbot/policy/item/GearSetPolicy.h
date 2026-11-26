@@ -50,11 +50,7 @@ inline bool IsItemInGearBand(uint32_t itemId)
         return false;
     if (itemId < kClassicItemMaxId)
         return true;
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     return itemId >= kForeverItemBandMinId && itemId < kForeverItemBandMaxId;
-#else
-    return false;
-#endif
 }
 
 // Trap / missing / spell-not-item IDs < 25000 from forever/data/waterys/forever-item-traps.csv
@@ -350,14 +346,9 @@ inline bool CandidateFitsSlotPolicy(GearItemCandidate const& c,
         return false;
 
     GearLevelBracket const bracket = LevelBracketForLevel(level);
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     // Many Forever rows store RequiredLevel 0; the effective level is derived from the item level instead.
     if (TortoiseBots::GearEffectiveRequiredLevel(c.requiredLevel, c.itemLevel) > bracket.maxRequiredLevel)
         return false;
-#else
-    if (c.requiredLevel > bracket.maxRequiredLevel)
-        return false;
-#endif
     if (c.itemLevel < bracket.minItemLevel || c.itemLevel > bracket.maxItemLevel)
         return false;
 

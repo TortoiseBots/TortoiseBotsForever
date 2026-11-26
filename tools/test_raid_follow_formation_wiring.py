@@ -21,7 +21,7 @@ CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 PLAYERBOT_AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 PLAYERBOT_AI_H = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
 CONFIG_H = (ROOT / "ai/playerbot/PlayerbotAIConfig.h").read_text()
-TEMPLATE = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
+TEMPLATE = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 SETTINGS = (ROOT / "docs/server/settings/party.md").read_text()
 
 
@@ -104,10 +104,10 @@ class RaidFollowFormationWiringTest(unittest.TestCase):
     def test_config_key(self):
         self.assertIn('config.GetBoolDefault("AiPlayerbot.RaidFollowWedge", false)', CONFIG_CPP)
         self.assertIn("bool raidFollowWedge;", CONFIG_H)
-        self.assertIn("#AiPlayerbot.RaidFollowWedge = 0", TEMPLATE)
+        self.assertIn("AiPlayerbot.RaidFollowWedge = 0", TEMPLATE)
         self.assertIn("AiPlayerbot.RaidFollowWedge", SETTINGS)
         self.assertIn('config.GetFloatDefault("AiPlayerbot.RaidFollowDistance", 4.0f)', CONFIG_CPP)
-        self.assertIn("#AiPlayerbot.RaidFollowDistance = 4.0", TEMPLATE)
+        self.assertIn("AiPlayerbot.RaidFollowDistance = 4.0", TEMPLATE)
 
 
 if __name__ == "__main__":

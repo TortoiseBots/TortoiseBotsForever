@@ -12,7 +12,6 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 F_HEADER = (ROOT / "forever/src/compat/TbCompat_Quest.h").read_text()
 QUEST_HELPERS = (ROOT / "forever/src/host/TbQuestHelpers.h").read_text()
-T_HEADER = (ROOT / "ai/cmangos-compat-quest.h").read_text()
 ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptQuestAction.cpp").read_text()
 TALK = (ROOT / "ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp").read_text()
 QUEST_ACT = (ROOT / "ai/playerbot/strategy/actions/QuestAction.cpp").read_text()
@@ -41,8 +40,7 @@ def check_no_gm_quest_shortcut(host_src, accept_src):
 
 
 class W3QuestsWiring(unittest.TestCase):
-    def test_both_headers_define_the_same_helpers(self):
-        self.assertEqual(names(F_HEADER), names(T_HEADER))
+    def test_header_defines_the_helpers(self):
         self.assertLessEqual(
             {
                 "QuestTitleCompat",
@@ -57,9 +55,8 @@ class W3QuestsWiring(unittest.TestCase):
             names(F_HEADER),
         )
 
-    def test_the_shims_include_both_headers(self):
+    def test_the_shim_includes_the_header(self):
         self.assertIn('#include "TbCompat_Quest.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
-        self.assertIn('#include "cmangos-compat-quest.h"', (ROOT / "ai/cmangos-compat-shim.h").read_text())
 
     def test_vanilla_filter_and_no_gm_shortcuts(self):
         check_no_gm_quest_shortcut(HOST_QUEST, ACCEPT)

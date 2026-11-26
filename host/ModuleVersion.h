@@ -12,21 +12,11 @@
 #define TORTOISEBOTS_BUILD_VERSION "dev"
 #endif
 
-// Core revision the module is compiled into, probed by TortoiseBots.cmake with
-// a safe.directory override. The core's own CMake detection uses a plain
-// `git rev-parse`, which silently fails in the containerised dev builder (the
-// root-owned bind mount trips git's dubious-ownership guard) and bakes in the
-// "unknown"/epoch fallback. Empty define (out-of-tree build, git missing)
-// keeps the core's compiled values from <revision.h>.
-#ifndef TORTOISEBOTS_CORE_REVISION
-#define TORTOISEBOTS_CORE_REVISION ""
-#endif
-#ifndef TORTOISEBOTS_CORE_DATE
-#define TORTOISEBOTS_CORE_DATE ""
-#endif
-
+// Core revision the module is compiled into. The core's own compiled values
+// from <revision.h> are always the source; ForeverCore's revision.h is
+// GitRevision.h, a class rather than macros.
 #include <revision.h>
-#ifndef REVISION_HASH      // ForeverCore's revision.h is GitRevision.h, a class rather than the Turtle macros
+#ifndef REVISION_HASH
 #include "GitRevision.h"
 #define REVISION_HASH GitRevision::GetHash()
 #define REVISION_DATE GitRevision::GetDate()
@@ -53,18 +43,15 @@ inline std::string BuildVersion()
     return raw;
 }
 
-// Revision/date of the core the module runs inside. Prefer the values this
-// build probed from the core checkout; fall back to what the core compiled in.
+// Revision/date of the core the module runs inside.
 inline std::string CoreRevision()
 {
-    std::string raw = StripQuotes(TORTOISEBOTS_CORE_REVISION);
-    return raw.empty() ? std::string(REVISION_HASH) : raw;
+    return std::string(REVISION_HASH);
 }
 
 inline std::string CoreRevisionDate()
 {
-    std::string raw = StripQuotes(TORTOISEBOTS_CORE_DATE);
-    return raw.empty() ? std::string(REVISION_DATE) : raw;
+    return std::string(REVISION_DATE);
 }
 
 // Author credit and canonical source shown at startup, on login and by

@@ -227,7 +227,7 @@ class Wiring(unittest.TestCase):
 
     def test_login_owned_skips_account_rule_only_for_owner(self):
         mgr = read(SRC / "TbBotMgr.cpp")
-        login = function_body(mgr, r"std::string BotMgr::Login\(ObjectGuid characterGuid, ObjectGuid master, bool free, bool pool, bool owned, bool engine\)")
+        login = function_body(mgr, r"std::string BotMgr::Login\(ObjectGuid characterGuid, ObjectGuid master, bool free, bool pool, bool owned, bool engine, bool allowRaid\)")
         self.assertIn("if (AccountHasBot(accountId))", login)
         # The owner (the master) must be in the world now, with a Battle.net account; fail closed otherwise.
         self.assertIn("ObjectAccessor::FindPlayer(master)", login)

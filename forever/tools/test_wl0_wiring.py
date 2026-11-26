@@ -29,7 +29,6 @@ REGISTRY_POLICY = (ROOT / "ai/playerbot/policy/world/PoolRegistryPolicy.h").read
 REGISTRY_POLICY_TEST = (ROOT / "forever/tools/test_pool_registry_policy.cpp").read_text()
 MAPCAP_POLICY = (ROOT / "ai/playerbot/policy/world/FreeMapCapPolicy.h").read_text()
 COMPAT_F = (ROOT / "forever/src/host/pool/TbPoolDb.h").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-wl0.h").read_text()
 CHAR_STORE = (ROOT / "forever/src/host/TbCharStore.h").read_text()
 WL0_BRIDGE = (ROOT / "forever/src/compat/TbCompat_WL0.h").read_text()
 WRAPPER = (ROOT / "ai/playerbot/TbCompatWL0.h").read_text()
@@ -379,21 +378,11 @@ class Compat(unittest.TestCase):
     def test_both_sides_of_the_name_check_and_the_wrapper(self):
         self.assertIn("inline bool CheckPlayerNameCompat(std::string const& name)", WL0_BRIDGE)
         self.assertIn("ObjectMgr::CheckPlayerName(name, LOCALE_enUS, true) == CHAR_NAME_SUCCESS", COMPAT_F)
-        # Turtle keeps the call it always made.
-        self.assertIn("ObjectMgr::CheckPlayerName(name, true) == CHAR_NAME_SUCCESS", COMPAT_T)
-        self.assertIn('__has_include("TbCompat_WL0.h")', WRAPPER)
         self.assertIn('#include "TbCompat_WL0.h"', WRAPPER)
-        self.assertIn('#include "cmangos-compat-wl0.h"', WRAPPER)
         # The name service calls the pair, not the core's signature.
         self.assertIn("CheckPlayerNameCompat(name)", NAMES)
         self.assertNotIn("ObjectMgr::CheckPlayerName(name, true)", NAMES)
         self.assertIn('#include "playerbot/TbCompatWL0.h"', NAMES)
-
-    def test_unused_turtle_pool_helpers_do_less(self):
-        body = func(COMPAT_T, "inline std::unique_ptr<QueryResult> PoolCharacterQueryCompat(")
-        self.assertIn("*schemaMissing = true", body)
-        self.assertIn("return std::unique_ptr<QueryResult>();", body)
-        self.assertIn("inline void PoolCharacterExecuteCompat(std::string const& /*sql*/) {}", COMPAT_T)
 
 
 class Wiring(unittest.TestCase):

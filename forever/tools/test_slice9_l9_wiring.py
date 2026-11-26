@@ -15,7 +15,6 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 F_HEADER = (ROOT / "forever/src/compat/TbCompat_S9.h").read_text()
-T_HEADER = (ROOT / "ai/cmangos-compat-s9.h").read_text()
 ROLL = (ROOT / "ai/playerbot/strategy/actions/LootRollAction.cpp").read_text()
 LOOT = (ROOT / "ai/playerbot/strategy/actions/LootAction.cpp").read_text()
 TRIGGER = (ROOT / "ai/playerbot/strategy/triggers/WorldPacketTrigger.h").read_text()
@@ -46,30 +45,15 @@ def body(text, name):
 
 
 class L9Wiring(unittest.TestCase):
-    def test_both_headers_define_the_same_helpers(self):
-        self.assertEqual(names(F_HEADER), names(T_HEADER))
+    def test_header_defines_the_helpers(self):
         self.assertGreaterEqual(len(names(F_HEADER)), 20)
 
-    def test_the_shims_include_both_headers(self):
+    def test_the_shim_includes_the_header(self):
         self.assertIn('#include "TbCompat_S9.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
-        self.assertIn('#include "cmangos-compat-s9.h"', (ROOT / "ai/cmangos-compat-shim.h").read_text())
-
-    def test_turtle_bodies_are_the_original_expressions(self):
-        self.assertIn("group->CountRollVote(bot, lootGuid, slot, vote)", body(T_HEADER, "RollVoteCompat"))
-        self.assertIn("loot->LootItemInSlot(slot, bot->GetGUIDLow())", body(T_HEADER, "LootItemOfSlotCompat"))
-        self.assertIn("member->IsWithinLootXPDist(target)", body(T_HEADER, "MemberInLootRangeCompat"))
-        self.assertIn("creature->GetGroupLootTimer()", body(T_HEADER, "GroupLootTimerCompat"))
-        self.assertIn("WorldPacket data(MSG_RANDOM_ROLL);", body(T_HEADER, "RandomRollCompat"))
-        self.assertIn("return false;", body(T_HEADER, "LootBagFloorCompat"))
-        self.assertIn("sAuctionMgr.GetAItem(auction.itemGuidLow)", body(T_HEADER, "AuctionItemCountCompat"))
-        self.assertIn("getQuestStatusMap()[quest->GetQuestId()]", body(T_HEADER, "QuestIncompleteCompat"))
-        self.assertIn("using BotRollVote = RollVote;", T_HEADER)
-        self.assertIn("FindEquipSlot(proto, NULL_SLOT, true)", body(T_HEADER, "EquipSlotOfProtoCompat"))
 
     def test_honest_votes_on_forevercore(self):
         # no forcing helper anywhere: TB's need/greed/pass reaches the wire
         self.assertNotIn("GreedOnlyVoteCompat", F_HEADER)
-        self.assertNotIn("GreedOnlyVoteCompat", T_HEADER)
         self.assertNotIn("GreedOnlyVoteCompat", ROLL)
         # the one sink: RollOnItemInSlot normalises the vote, then votes through the host seam
         sink = ROLL[ROLL.index("bool RollAction::RollOnItemInSlot("):]

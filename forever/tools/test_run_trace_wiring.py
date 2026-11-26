@@ -66,13 +66,7 @@ class RunTraceWiring(unittest.TestCase):
         self.assertIn("PlayerOfGuidKeyCompat(", text("runtime/RunTrace.cpp"))
         self.assertIn("PlayerOfGuidKeyCompat(", text("runtime/WhyTrace.cpp"))
 
-    def test_both_cores_have_the_trace_helpers(self):
-        # ForeverCore reads the cooldown, the threat list, the chat line and the ground aura natively (nothing left in
-        # forever/src/compat for the trace); the Turtle twin still answers the shared runtime sources.
-        turtle = text("ai/cmangos-compat-trace.h")
-        for name in ("SpellCooldownDelaySecondsCompat", "ForEachThreatListEntryCompat",
-                     "TraceSendSysMessageCompat", "HarmfulGroundAuraCompat"):
-            self.assertIn(name, turtle, name)
+    def test_forever_has_native_trace_helpers(self):
         for rel in ("runtime/RunTrace.cpp", "runtime/WhyTrace.cpp"):
             self.assertNotIn("TbCompatTrace.h", text(rel), rel)
             self.assertNotIn("HarmfulGroundAuraCompat(", text(rel), rel)

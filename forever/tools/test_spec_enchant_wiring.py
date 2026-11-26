@@ -54,16 +54,6 @@ class TestSpecEnchantWiring(unittest.TestCase):
         self.assertIn(os.path.basename(SQL), readme)
         self.assertIn("`ai_playerbot_spec_enchant`", readme)
 
-    def test_turtle_side_is_untouched(self):
-        for rel in ("ai/playerbot/RandomItemMgr.h", "ai/playerbot/RandomItemMgr.cpp", "runtime/HireProvisionService.cpp"):
-            text = read(rel)
-            self.assertNotIn("SpecEnchant", text, rel)
-            self.assertNotIn("spec_enchant", text, rel)
-        for name in os.listdir(os.path.join(ROOT, "data", "sql", "world")):
-            if name.endswith(".sql"):
-                self.assertNotIn("ai_playerbot_spec_enchant", read("data/sql/world/" + name),
-                    "the Turtle world folder is not where the Forever table belongs")
-
     def test_startup_loads_the_table(self):
         text = startup_text()
         self.assertIn('#include "host/TbSpecEnchant.h"', text)

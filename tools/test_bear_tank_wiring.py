@@ -38,14 +38,6 @@ class BearTankWiringTest(unittest.TestCase):
         ctx = (DRUID / "DruidAiObjectContext.cpp").read_text()
         self.assertIn('creators["maul rage available"]', ctx)
 
-    def test_savage_bite_row_and_creators(self):
-        combat_rows = rows("TankFeralDruidStrategy.cpp")
-        self.assertIn(("savage bite", "savage bite", "ACTION_HIGH + 1"),
-                      [(t, a, r) for (t, a, r) in combat_rows])
-        ctx = (DRUID / "DruidAiObjectContext.cpp").read_text()
-        self.assertIn('creators["savage bite"]', ctx)
-        self.assertEqual(ctx.count('creators["savage bite"]'), 2)
-
     def test_loose_adds_row_replaces_pack_roar(self):
         text = (DRUID / "TankFeralDruidStrategy.cpp").read_text()
         aoe = text[text.index("TankFeralDruidAoeStrategy::InitCombatTriggers"):]

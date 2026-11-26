@@ -102,7 +102,7 @@ class Wiring(unittest.TestCase):
         holders = [p for p in candidates
                    if p.is_file() and p.suffix in (".h", ".cpp") and "FROM `ai_combat_aura_watch`" in p.read_text(errors="ignore")]
         rel = {str(p.relative_to(ROOT)) for p in holders}
-        self.assertEqual(rel, {"runtime/CombatMonitorService.cpp", "ai/cmangos-compat-c5.h"},
+        self.assertEqual(rel, {"runtime/CombatMonitorService.cpp"},
                          f"the watch table is read through the schema guard only: {sorted(rel)}")
 
     def test_the_gate_and_the_costs(self):

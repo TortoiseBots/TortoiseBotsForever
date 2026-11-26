@@ -543,10 +543,6 @@ class ResistGearWiring(unittest.TestCase):
             self.assertIn(helper, forever)
         self.assertIn("facts.mapChanged = held.mapChanged;", forever)   # the hold's map reaches the release facts
         self.assertIn('#include "TbCompat_Resist.h"', read(RESIST_DISPATCH))
-        self.assertIn('#include "cmangos-compat-resist.h"', read(RESIST_DISPATCH))
-        turtle = read(TURTLE_TWIN)
-        self.assertEqual(turtle.count("return false;"), 7)   # every boolean helper is a no-op on the Turtle core
-        self.assertEqual(turtle.count("return 0;"), 3)       # range, release delay and the world clock
 
     def test_data_table_is_current_and_seeded(self):
         proc = subprocess.run([sys.executable, str(ROOT / "forever/tools/gen_data_tables.py"), "--check"],
