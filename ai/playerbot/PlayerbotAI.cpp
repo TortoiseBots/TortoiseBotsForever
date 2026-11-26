@@ -13,6 +13,7 @@
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "../../runtime/CommandedGroupQuery.h"
 #include <stdarg.h>
@@ -374,8 +375,8 @@ static bool HasSeatedAura(Player* bot)
     for (auto const& applied : bot->GetAppliedAuras())
     {
         Aura* aura = applied.second ? applied.second->GetBase() : nullptr;
-        SpellEntry const* spell = aura ? GetSpellEntryCompat(aura->GetSpellInfo()) : nullptr;
-        if (spell && (spell->AuraInterruptFlags & uint32(SpellAuraInterruptFlags::Standing)))
+        SpellInfo const* spell = aura ? aura->GetSpellInfo() : nullptr;
+        if (spell && (spell->AuraInterruptFlags.AsUnderlyingType() & uint32(SpellAuraInterruptFlags::Standing)))
             return true;
     }
 
@@ -389,14 +390,14 @@ bool PlayerbotAI::HasSeatedMeal(bool drink) const
     for (auto const& applied : bot->GetAppliedAuras())
     {
         Aura* aura = applied.second ? applied.second->GetBase() : nullptr;
-        SpellEntry const* spell = aura ? GetSpellEntryCompat(aura->GetSpellInfo()) : nullptr;
-        if (!spell || !(spell->AuraInterruptFlags & uint32(SpellAuraInterruptFlags::Standing)))
+        SpellInfo const* spell = aura ? aura->GetSpellInfo() : nullptr;
+        if (!spell || !(spell->AuraInterruptFlags.AsUnderlyingType() & uint32(SpellAuraInterruptFlags::Standing)))
             continue;
-        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        for (size_t i = 0; i < std::min<size_t>(MAX_EFFECT_INDEX, spell->GetEffects().size()); ++i)
         {
-            uint32 const aura = spell->EffectApplyAuraName[i];
-            if (drink ? (aura == SPELL_AURA_OBS_MOD_POWER || aura == SPELL_AURA_MOD_POWER_REGEN) :
-                (aura == SPELL_AURA_OBS_MOD_HEALTH || aura == SPELL_AURA_MOD_REGEN))
+            uint32 const auraName = spell->GetEffects()[i].ApplyAuraName;
+            if (drink ? (auraName == SPELL_AURA_OBS_MOD_POWER || auraName == SPELL_AURA_MOD_POWER_REGEN) :
+                (auraName == SPELL_AURA_OBS_MOD_HEALTH || auraName == SPELL_AURA_MOD_REGEN))
                 return true;
         }
     }
@@ -533,7 +534,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         if (!inCombat)
         {
             if (Spell* channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
-                if (GetSpellEntryCompat(channel->m_spellInfo) && std::string(GetSpellEntryCompat(channel->m_spellInfo)->SpellName[0]).find("Fishing") == 0)
+                if (channel->m_spellInfo && std::string(TbSpellHelpers::SpellName(channel->m_spellInfo)).find("Fishing") == 0)
                 {
                     ai::LogCastCancel(this, "fishing", CURRENT_CHANNELED_SPELL);
                     bot->InterruptSpell(CURRENT_CHANNELED_SPELL);
@@ -870,7 +871,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 bot->AttackStop();
             for (uint32 slot : {uint32(CURRENT_GENERIC_SPELL), uint32(CURRENT_CHANNELED_SPELL), uint32(CURRENT_AUTOREPEAT_SPELL), uint32(CURRENT_MELEE_SPELL)})
                 if (Spell* spell = bot->GetCurrentSpell(CurrentSpellTypes(slot)))
-                    if (PatchwerkOpeningBlocksSpell(this, GetSpellEntryCompat(spell->m_spellInfo)->Id,
+                    if (spell->m_spellInfo && PatchwerkOpeningBlocksSpell(this, spell->m_spellInfo->Id,
                         aiObjectContext->GetValue<Unit*>("current target")->Get()))
                     {
                         ai::LogCastCancel(this, "patchwerk_opening", CurrentSpellTypes(slot));
@@ -1000,13 +1001,14 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 // The reaction cast guard's heal read (ReactionCastGuardPolicy.h): the spell heals outright (Flash Heal, Holy
 // Light, Regrowth's direct part) or over time (Renew, a Regrowth's bloom), by its effects. The bot role read
 // (IsHealSpell) also carries class-icon shortcuts and the max-health heal; the guard wants the heal itself.
-static bool ReactionCastIsHeal(const SpellEntry* entry)
+static bool ReactionCastIsHeal(SpellInfo const* entry)
 {
     if (!entry)
         return false;
-    for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
+    for (size_t i = 0; i < std::min<size_t>(MAX_EFFECT_INDEX, entry->GetEffects().size()); ++i)
     {
-        if (entry->Effect[i] == SPELL_EFFECT_HEAL || entry->EffectApplyAuraName[i] == SPELL_AURA_PERIODIC_HEAL)
+        SpellEffectInfo const& eff = entry->GetEffects()[i];
+        if (eff.Effect == SPELL_EFFECT_HEAL || eff.ApplyAuraName == SPELL_AURA_PERIODIC_HEAL)
             return true;
     }
     return false;
@@ -1046,9 +1048,9 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
                     cast.remainingMs = spell->GetTimer();
                     // A channel counts its duration down, while GetCastTime() holds the pre-channel cast time
                     // (usually 0); a cast bar counts its cast time down.
-                    cast.totalMs = cast.state == SPELL_STATE_CHANNELING && GetSpellEntryCompat(spell->m_spellInfo)
-                        ? GetSpellEntryCompat(spell->m_spellInfo)->CalculateDuration(bot) : spell->GetCastTime();
-                    cast.isHeal = ReactionCastIsHeal(GetSpellEntryCompat(spell->m_spellInfo));
+                    cast.totalMs = cast.state == SPELL_STATE_CHANNELING && spell->m_spellInfo
+                        ? spell->m_spellInfo->CalcDuration(bot) : spell->GetCastTime();
+                    cast.isHeal = ReactionCastIsHeal(spell->m_spellInfo);
                 }
             }
 
@@ -3169,7 +3171,7 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
     lastSpell.id = 0;
 }
 
-void PlayerbotAI::NoteSpellGlobalCooldown(SpellEntry const* spellInfo)
+void PlayerbotAI::NoteSpellGlobalCooldown(SpellInfo const* spellInfo)
 {
     // Mirrors Spell::TriggerGlobalCooldown for category 133
     // (SPELLCATEGORY_GLOBAL): a 1.0-1.5 s GCD scales with cast speed and
@@ -3196,7 +3198,7 @@ int32 PlayerbotAI::CalculateGlobalCooldown(uint32 spellid)
         return 0;
 
     int32 globalCooldown = 0;
-    SpellEntry const* spellEntry = GetSpellEntryCompat(spellid);
+    SpellInfo const* spellEntry = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
     if (spellEntry)
     {
         globalCooldown = spellEntry->StartRecoveryTime;
@@ -5514,17 +5516,7 @@ bool PlayerbotAI::AddAura(Unit* unit, uint32 spellId)
         return false;
     // number or [name] Shift-click form |color|Hspell:spell_id|h[name]|h|r or Htalent form
 
-    SpellEntry const* spellInfo = GetSpellEntryCompat(spellId);
-    if (!spellInfo)
-        return false;
-
-    if (!IsSpellAppliesAura(spellInfo, (1 << EFFECT_INDEX_0) | (1 << EFFECT_INDEX_1) | (1 << EFFECT_INDEX_2)) &&
-        !IsSpellHaveEffect(spellInfo, SPELL_EFFECT_PERSISTENT_AREA_AURA))
-    {
-        return false;
-    }
-
-    SpellInfo const* core = tbcompat::SpellCore(spellInfo);
+    SpellInfo const* core = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!core)
         return false;
 
@@ -5536,6 +5528,9 @@ bool PlayerbotAI::AddAura(Unit* unit, uint32 spellId)
         if (effect.IsAreaAuraEffect() || effect.Effect == SPELL_EFFECT_APPLY_AURA || effect.Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA)
             effMask |= 1u << effect.EffectIndex;
     }
+
+    if (!effMask)
+        return false;
 
     return unit->AddAura(core, effMask, unit) != nullptr;
 }

@@ -8,6 +8,7 @@
 #include "policy/gear/SpecArmorPolicy.h"
 #include "policy/gear/FeralSpecPolicy.h"
 #include "policy/item/ClassicItemStatPolicy.h"
+#include "host/TbSpellHelpers.h"
 
 void RandomItemMgr::InitWeightLinks()
 {
@@ -748,7 +749,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             continue;
 
         // check if it is valid spell
-        SpellEntry const* spellproto = GetSpellEntryCompat(spellData.SpellId);
+        SpellInfo const* spellproto = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
         if (!spellproto)
             continue;
 
@@ -759,38 +760,41 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         uint32 effectAuraHealStatWeight = 0;
         uint32 effectAuraDamageStatWeight = 0;
 
-        for (uint8 j = 0; j < MAX_EFFECT_INDEX; ++j)
+        for (size_t j = 0; j < std::min<size_t>(MAX_EFFECT_INDEX, spellproto->GetEffects().size()); ++j)
         {
-            if ((spellproto->Effect[j] == SPELL_EFFECT_APPLY_AURA) &&
-                (spellproto->EffectBasePoints[j] >= 0))
+            SpellEffectInfo const& eff = spellproto->GetEffects()[j];
+            int32 const basePoints = TbSpellHelpers::EffectBasePoints(spellproto, uint32(j));
+            if ((eff.Effect == SPELL_EFFECT_APPLY_AURA) &&
+                (basePoints >= 0))
             {
+                int32 const simpleVal = basePoints + 1;
                 // spell damage
                 // SPELL_AURA_MOD_DAMAGE_DONE
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_DAMAGE_DONE)
                 {
-                    spellDamage = spellproto->EffectBasePoints[j] + 1;
+                    spellDamage = simpleVal;
                     isSpellDamageItem = true;
                     // generic spell damage
-                    if (spellproto->EffectMiscValue[j] == SPELL_SCHOOL_MASK_MAGIC)
+                    if (eff.MiscValue == SPELL_SCHOOL_MASK_MAGIC)
                     {
                         effectAuraDamageStatWeight += CalculateSingleStatWeight(playerclass, spec, "splpwr", spellDamage);
                     }
                     else
                     {
                         uint32 specialDamage = 0;
-                        if ((spellproto->EffectMiscValue[j] & SPELL_SCHOOL_MASK_ARCANE) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_ARCANE) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "arcsplpwr", spellDamage);
 
-                        if ((spellproto->EffectMiscValue[j] & SPELL_SCHOOL_MASK_FROST) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_FROST) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "frosplpwr", spellDamage);
 
-                        if ((spellproto->EffectMiscValue[j] & SPELL_SCHOOL_MASK_FIRE) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_FIRE) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "firsplpwr", spellDamage);
 
-                        if ((spellproto->EffectMiscValue[j] & SPELL_SCHOOL_MASK_SHADOW) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_SHADOW) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "shasplpwr", spellDamage);
 
-                        if ((spellproto->EffectMiscValue[j] & SPELL_SCHOOL_MASK_NATURE) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_NATURE) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "natsplpwr", spellDamage);
 
                         effectAuraDamageStatWeight += specialDamage;
@@ -798,55 +802,55 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 }
                 // spell healing
                 // SPELL_AURA_MOD_HEALING_DONE
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_HEALING_DONE)
                 {
                     isHealingItem = true;
-                    spellHealing = spellproto->EffectBasePoints[j] + 1;
-                    effectAuraHealStatWeight += CalculateSingleStatWeight(playerclass, spec, "splheal", spellproto->EffectBasePoints[j] + 1);
+                    spellHealing = simpleVal;
+                    effectAuraHealStatWeight += CalculateSingleStatWeight(playerclass, spec, "splheal", simpleVal);
                 }
 
                 // Vanilla spell hit rating
                 // SPELL_AURA_MOD_SPELL_HIT_CHANCE
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_HIT_CHANCE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_HIT_CHANCE)
                 {
                     isCasterItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellhitrtng", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellhitrtng", simpleVal);
                 }
 
                 // Vanilla spell crit rating
                 // SPELL_AURA_MOD_SPELL_CRIT_CHANCE, SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE || spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE)
                 {
                     isCasterItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", simpleVal);
                 }
 
                 // spell penetration
                 // SPELL_AURA_MOD_TARGET_RESISTANCE
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_TARGET_RESISTANCE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_TARGET_RESISTANCE)
                 {
                     // check if magic type
-                    if (spellproto->EffectMiscValue[j] == SPELL_SCHOOL_MASK_SPELL)
-                        effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellpenrtng", abs(spellproto->EffectBasePoints[j] + 1));
+                    if (eff.MiscValue == SPELL_SCHOOL_MASK_SPELL)
+                        effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellpenrtng", abs(simpleVal));
                 }
 
                 // check attack power
-                if (!hasAP && spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER)
+                if (!hasAP && eff.ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER)
                 {
                     hasAP = true;
                     isAttackItem = true;
-                    std::string SpellName = spellproto->SpellName[0];
+                    std::string SpellName = TbSpellHelpers::SpellName(spellproto);
                     if (SpellName.find("Attack Power - Feral") != std::string::npos)
                         isFeral = true;
                     if (!isWhitelist && isFeral && (playerclass != CLASS_DRUID && playerclass != CLASS_WARRIOR && playerclass != CLASS_PALADIN && proto->IsWeapon()))
                         return 0;
 
-                    effectAuraApStatWeight += CalculateSingleStatWeight(playerclass, spec, isFeral ? "feratkpwr" : "atkpwr", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraApStatWeight += CalculateSingleStatWeight(playerclass, spec, isFeral ? "feratkpwr" : "atkpwr", simpleVal);
                 }
 
                 // check ranged ap
                 // SPELL_AURA_MOD_RANGED_ATTACK_POWER
-                if (!hasAP && spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_RANGED_ATTACK_POWER)
+                if (!hasAP && eff.ApplyAuraName == SPELL_AURA_MOD_RANGED_ATTACK_POWER)
                 {
                     // filter non ranged classes
                     if (playerclass == CLASS_SHAMAN || (!proto->IsRangedWeapon() && playerclass != CLASS_HUNTER))
@@ -854,78 +858,78 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
                     hasAP = true;
                     isAttackItem = true;
-                    effectAuraApStatWeight += CalculateSingleStatWeight(playerclass, spec, "atkpwr", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraApStatWeight += CalculateSingleStatWeight(playerclass, spec, "atkpwr", simpleVal);
                 }
 
                 // check block
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SHIELD_BLOCKVALUE_PCT)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SHIELD_BLOCKVALUE_PCT)
                 {
                     isTankItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "block", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "block", simpleVal);
                 }
 
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_PARRY_PERCENT)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_PARRY_PERCENT)
                 {
                     isTankItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "parryrtng", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "parryrtng", simpleVal);
                 }
 
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_DODGE_PERCENT)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_DODGE_PERCENT)
                 {
                     isTankItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "dodgertng", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "dodgertng", simpleVal);
                 }
 
                 // block chance
                 // SPELL_AURA_MOD_BLOCK_PERCENT
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_BLOCK_PERCENT)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_BLOCK_PERCENT)
                 {
                     isTankItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "blockrtng", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "blockrtng", simpleVal);
                 }
 
                 // armor penetration
                 // SPELL_AURA_MOD_TARGET_RESISTANCE
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_TARGET_RESISTANCE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_TARGET_RESISTANCE)
                 {
                     // check if physical type
-                    if (spellproto->EffectMiscValue[j] == SPELL_SCHOOL_MASK_NORMAL)
-                        effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "armorpenrtng", abs(spellproto->EffectBasePoints[j] + 1));
+                    if (eff.MiscValue == SPELL_SCHOOL_MASK_NORMAL)
+                        effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "armorpenrtng", abs(simpleVal));
                 }
 
                 // Vanilla hit rating
                 // SPELL_AURA_MOD_HIT_CHANCE
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_HIT_CHANCE)
                 {
                     isAttackItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "hitrtng", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "hitrtng", simpleVal);
                 }
 
                 // Vanilla crit rating
                 // SPELL_AURA_MOD_HIT_CHANCE
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PCT)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_CRIT_PCT)
                 {
                     isAttackItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", simpleVal);
                 }
 
                 //check defense SPELL_AURA_MOD_SKILL
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SKILL)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SKILL)
                 {
-                    if (spellproto->EffectMiscValue[j] == SKILL_DEFENSE)
+                    if (eff.MiscValue == SKILL_DEFENSE)
                     {
                         isTankItem = true;
-                        effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "defrtng", spellproto->EffectBasePoints[j] + 1);
+                        effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "defrtng", simpleVal);
                     }
                 }
 
 
                 // mana regen
                 // SPELL_AURA_MOD_POWER_REGEN
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN)
                 {
                     isCasterItem = true;
-                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "manargn", spellproto->EffectBasePoints[j] + 1);
+                    effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "manargn", simpleVal);
                 }
             }
         }
@@ -937,7 +941,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         {
             if (spellData.SpellCooldown != 0)
             {
-                int32 spellDuration = GetSpellDuration(spellproto);
+                int32 spellDuration = spellproto->GetDuration();
                 coverage = static_cast<float>(spellDuration) / spellData.SpellCooldown;
             }
             else
@@ -948,7 +952,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         else if (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC)
         {
             float averageItemDelay = 2.43f;
-            coverage = (static_cast<float>(spellproto->procChance) / 100) * (static_cast<float>(GetSpellDuration(spellproto)) / averageItemDelay);
+            coverage = (static_cast<float>(spellproto->ProcChance) / 100) * (static_cast<float>(spellproto->GetDuration()) / averageItemDelay);
 
             if (coverage > 0.9f)
                 coverage = 0.9f;
@@ -1110,20 +1114,22 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
             if (!pEnchant->EffectArg[s])
                 continue;
 
-            SpellEntry const* spellInfo = GetSpellEntryCompat(pEnchant->EffectArg[s]);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(pEnchant->EffectArg[s], DIFFICULTY_NONE);
 
             if (!spellInfo)
                 continue;
 
-            for (uint32 j = 0; j < MAX_EFFECT_INDEX; ++j)
+            for (size_t j = 0; j < std::min<size_t>(MAX_EFFECT_INDEX, spellInfo->GetEffects().size()); ++j)
             {
-                if (spellInfo->Effect[j] != SPELL_EFFECT_APPLY_AURA)
+                SpellEffectInfo const& eff = spellInfo->GetEffects()[j];
+                if (eff.Effect != SPELL_EFFECT_APPLY_AURA)
                     continue;
 
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_STAT)
+                int32 const effVal = TbSpellHelpers::EffectSimpleValue(spellInfo, uint32(j));
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_STAT)
                 {
-                    uint32 stat = spellInfo->EffectMiscValue[j];
-                    uint32 value = spellInfo->EffectBasePoints[j] + 1;
+                    uint32 stat = eff.MiscValue;
+                    uint32 value = effVal;
 
                     if (!value)
                         continue;
@@ -1135,30 +1141,30 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
                 }
                 // spell damage
                 // SPELL_AURA_MOD_DAMAGE_DONE
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_DAMAGE_DONE)
                 {
-                    uint32 spellDamage = spellInfo->EffectBasePoints[j] + 1;
+                    uint32 spellDamage = effVal;
                     // generic spell damage
-                    if (spellInfo->EffectMiscValue[j] == SPELL_SCHOOL_MASK_MAGIC)
+                    if (eff.MiscValue == SPELL_SCHOOL_MASK_MAGIC)
                     {
                         weight += CalculateSingleStatWeight(playerclass, spec, "splpwr", spellDamage);
                     }
                     else
                     {
                         uint32 specialDamage = 0;
-                        if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_ARCANE) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_ARCANE) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "arcsplpwr", spellDamage);
 
-                        if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_FROST) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_FROST) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "frosplpwr", spellDamage);
 
-                        if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_FIRE) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_FIRE) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "firsplpwr", spellDamage);
 
-                        if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_SHADOW) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_SHADOW) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "shasplpwr", spellDamage);
 
-                        if ((spellInfo->EffectMiscValue[j] & SPELL_SCHOOL_MASK_NATURE) != 0)
+                        if ((eff.MiscValue & SPELL_SCHOOL_MASK_NATURE) != 0)
                             specialDamage += CalculateSingleStatWeight(playerclass, spec, "natsplpwr", spellDamage);
 
                         weight += specialDamage;
@@ -1166,21 +1172,21 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
                 }
                 // spell healing
                 // SPELL_AURA_MOD_HEALING_DONE
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_HEALING_DONE)
                 {
-                    weight += CalculateSingleStatWeight(playerclass, spec, "splheal", spellInfo->EffectBasePoints[j] + 1);
+                    weight += CalculateSingleStatWeight(playerclass, spec, "splheal", effVal);
                 }
                 // Flat health/mana from chest/mana enchants: stamina and
                 // intellect are the closest weight scales (aura 34/35 is a
                 // flat pool, not a percent — the +1 mirrors the other
                 // branches' EffectBasePoints+1 convention).
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_INCREASE_HEALTH)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_INCREASE_HEALTH)
                 {
-                    weight += CalculateSingleStatWeight(playerclass, spec, "sta", spellInfo->EffectBasePoints[j] + 1);
+                    weight += CalculateSingleStatWeight(playerclass, spec, "sta", effVal);
                 }
-                if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_INCREASE_ENERGY)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_INCREASE_ENERGY)
                 {
-                    weight += CalculateSingleStatWeight(playerclass, spec, "int", spellInfo->EffectBasePoints[j] + 1);
+                    weight += CalculateSingleStatWeight(playerclass, spec, "int", effVal);
                 }
             }
             break;

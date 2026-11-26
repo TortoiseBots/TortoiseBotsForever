@@ -146,8 +146,8 @@ bool ServerFacade::IsSpellReady(Player* bot, uint32 spell, uint32 itemId)
     }
     if (!category)
     {
-        if (const SpellEntry* spellInfo = GetSpellEntryCompat(spell))
-            category = spellInfo->Category;
+        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spell, DIFFICULTY_NONE))
+            category = spellInfo->GetCategory();
     }
     return !category || bot->GetSpellHistory()->GetRemainingCategoryCooldown(category) <= SpellHistory::Duration::zero();
 #endif

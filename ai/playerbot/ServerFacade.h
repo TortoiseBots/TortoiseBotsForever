@@ -203,15 +203,8 @@ class ServerFacade
             if (!go->GetOwnerGUID().IsEmpty())
                 return false;
 
-            SpellEntry const* spellInfo = LookupSpellInfo(goInfo->trap.spell);
-            if (!spellInfo)
-                return false;
-
-            for (uint32 effect : spellInfo->Effect)
-                if (effect == SPELL_EFFECT_ENVIRONMENTAL_DAMAGE)
-                    return true;
-
-            return false;
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(goInfo->trap.spell, DIFFICULTY_NONE);
+            return spellInfo && spellInfo->HasEffect(SPELL_EFFECT_ENVIRONMENTAL_DAMAGE);
         }
 
         SpellRangeEntry const* LookupSpellRangeEntry(uint32 rangeIndex)

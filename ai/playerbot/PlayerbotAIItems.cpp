@@ -1037,15 +1037,11 @@ void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
        return;
 #endif
 
-#ifdef MANGOS
-   SpellEntry const* spellInfo = sSpellStore.LookupEntry(spellid);
-#else
-   SpellEntry const* spellInfo = GetSpellEntryCompat(spellid);
-#endif
-   if (!spellInfo)
+   SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
+   if (!spellInfo || spellInfo->GetEffects().empty())
       return;
 
-   uint32 enchantid = spellInfo->EffectMiscValue[0];
+   uint32 enchantid = spellInfo->GetEffects()[0].MiscValue;
    if (!enchantid)
    {
       sLog.outError("%u: Invalid enchantid %s %s" , enchantid , " report to devs", bot->GetName().c_str());

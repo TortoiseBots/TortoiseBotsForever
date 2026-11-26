@@ -57,9 +57,9 @@ namespace ai
         static bool parseItemClass(const std::string& text, uint32* itemClass, uint32* itemSubClass);
         static uint32 parseSlot(const std::string& text);
 
+        static std::string formatSpell(SpellInfo const *sInfo);
         static std::string formatSpell(SpellEntry const *sInfo);
-        // Both cores fetch a spell through GetSpellEntryCompat (the Turtle core's own record, ForeverCore's mirror).
-        static std::string formatSpell(uint32 spellId) {SpellEntry const* spellInfo = GetSpellEntryCompat(spellId); if (!spellInfo) return ""; return formatSpell(spellInfo);};
+        static std::string formatSpell(uint32 spellId) {SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE); if (!spellInfo) return ""; return formatSpell(spellInfo);};
         uint32 parseSpell(std::string& text);
 
         static std::string formatGameobject(const GameObject* go);
