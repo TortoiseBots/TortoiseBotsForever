@@ -159,13 +159,16 @@ def check_provider(cpp_src):
     # TBF-B1 third review finding 2: the snapshot takes one unread order transition per tick, then the record's newest word.
     if "if (!h3::PollOrderEvent(guid, order))" not in cpp_src:
         raise AssertionError("the order the snapshot reports must come from the transition ring")
-    # TBF-B1 third review finding 3: an ended run whose events are all read is not walked again; a removed record is flushed first.
-    if "run::Ended(*rec) && _cursor.Seen(halves(rec->leader), rec->runId) == rec->eventSeq" not in cpp_src:
-        raise AssertionError("an ended, fully read run must not be walked every tick")
-    if "void Flush(run::RunRec const& rec)" not in cpp_src or "        Take(rec, _pending);" not in cpp_src:
-        raise AssertionError("the flush listener must take a removed record's unread events")
-    if "kMaxPendingFlush" not in cpp_src:
-        raise AssertionError("the flushed-events buffer must stay bounded")
+    # Issue #317: a record whose newest event is already read costs one keyed lookup, ended or not; a removed record's unread
+    # rows go to the bounded stream only while the provider may keep rows.
+    if "if (_cursor.Seen(key.leader, key.runId) == rec->eventSeq)" not in cpp_src:
+        raise AssertionError("a record whose newest event is already read must not be walked")
+    if "void Flush(run::RunRec const& rec)" not in cpp_src or \
+            "if (!KeepFlushed(available(), g_shutdown.load(std::memory_order_relaxed)))" not in cpp_src or \
+            "        PushRecord(rec);" not in cpp_src:
+        raise AssertionError("the flush listener must keep a removed record's unread rows only while the stream may")
+    if "RunEventStream _stream;" not in cpp_src or "kMaxPendingFlush" in cpp_src or re.search(r"\b_pending\b", cpp_src):
+        raise AssertionError("the provider must hold one bounded RunEventStream, not an unbounded pending list")
     # Final check of TBF-B1 (PR 264): the level/talent hooks can fire on a map worker (MapUpdate.Threads > 1), so Invalidate only
     # queues the guid under a mutex and the world thread's snapshot applies the queue; it never touches g_specRole itself.
     if "std::mutex g_invalidMutex;" not in cpp_src or "g_invalid.insert(halves(bot));" not in cpp_src or \
@@ -199,12 +202,40 @@ def check_provider(cpp_src):
     for field in ("guid", "isBot", "alive", "inWorld"):
         if f"info.{field} = " not in members:
             raise AssertionError(f"GroupMemberInfo.{field} is not copied")
-    events = cpp_src[cpp_src.index("void takeRunEvents"):cpp_src.index("private:\n    RunCursor")]
-    for field in ("kind", "leader", "plan", "step", "leg", "why"):
-        if f"info.{field} = " not in events:
+    events = cpp_src[cpp_src.index("void toEngine(RunEventRow const& in"):cpp_src.index("void toEngine(GroupRow const& in")]
+    for field in ("kind", "leader", "plan", "step", "leg", "why", "lost"):
+        if f"out.{field} = " not in events:
             raise AssertionError(f"RunEventInfo.{field} is not copied")
-    if "RunKind(event.kind)" not in events:
-        raise AssertionError("takeRunEvents must filter the ring by kind")
+
+
+def check_run_stream(pure_src, cpp_src):
+    """Issue #317: the bounded run stream, its take mode and the shutdown's final take."""
+    if "static_assert(fl::kBotApiVersion == 2" not in cpp_src:
+        raise AssertionError("the provider must assert the engine's bot interface version 2")
+    if "RunKindLost == static_cast<int>(fl::RunEventKind::Lost)" not in cpp_src:
+        raise AssertionError("RunKindLost must be asserted against the engine's Lost kind")
+    for token in ("enum class RunTake", "constexpr size_t kMaxPendingRunEvents = 4096;",
+                  "inline RunTake TakeMode(bool available, bool shutdown) { return (available || shutdown) ? RunTake::Walk : RunTake::Discard; }",
+                  "inline bool KeepFlushed(bool available, bool shutdown) { return available || shutdown; }",
+                  "class RunEventStream"):
+        if token not in pure_src:
+            raise AssertionError(f"the run stream lost {token}")
+    take = cpp_src[cpp_src.index("void takeRunEvents"):cpp_src.index("private:\n    // Pushes the record")]
+    if "TakeMode(available(), g_shutdown.load(std::memory_order_relaxed)) == RunTake::Discard" not in take:
+        raise AssertionError("takeRunEvents must decide from availability and the shutdown flag")
+    if "        _stream.Clear();" not in take:
+        raise AssertionError("a discarded take must clear the stream")
+    if "_cursor.Prune(live);" not in take:
+        raise AssertionError("takeRunEvents must prune the cursor table once per take")
+    if "for (RunEventRow const& row : rows)\n            toEngine(row, out.emplace_back());" not in take:
+        raise AssertionError("takeRunEvents must map every taken row, the Lost row included")
+    if "_pending" in take:
+        raise AssertionError("takeRunEvents must not keep a pending list")
+    shutdown = cpp_src[cpp_src.index("void Shutdown()"):]
+    if "Provider().Pending()" not in shutdown:
+        raise AssertionError("Shutdown() must log the run events still held")
+    if shutdown.index("g_shutdown.store(true") > shutdown.index("g_available.store(false"):
+        raise AssertionError("Shutdown() must store g_shutdown before g_available")
 
 
 def body_of(src, signature):
@@ -524,6 +555,9 @@ class LuaBotsWiring(unittest.TestCase):
     def test_provider_mapping(self):
         check_provider(CPP)
 
+    def test_run_stream(self):
+        check_run_stream(PURE, CPP)
+
     def test_pure_header_is_game_free(self):
         check_pure_purity(PURE, RING_H)
 
@@ -655,6 +689,12 @@ if __name__ == "__main__":
                 "result = kEvictedResult;", "return false;"))),
             ("b2-no-reserve", lambda: check_b2_orders_api(
                 ORDERS.replace("return ++SeqCounter();", "return 0;"), ORDERS_API, RUN_H, RUN_COMMANDS)),
+            ("take-discards-after-shutdown", lambda: check_run_stream(PURE.replace(
+                "(available || shutdown) ? RunTake::Walk : RunTake::Discard",
+                "(!available && shutdown) ? RunTake::Discard : RunTake::Walk"), CPP)),
+            ("lost-row-dropped", lambda: check_run_stream(PURE, CPP.replace(
+                "for (RunEventRow const& row : rows)\n            toEngine(row, out.emplace_back());",
+                "for (RunEventRow const& row : rows)\n            if (row.kind != RunKindLost)\n                toEngine(row, out.emplace_back());"))),
         ]
         failed = False
         for name, mutate in mutations:

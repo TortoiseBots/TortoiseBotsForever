@@ -11,8 +11,9 @@
 // AddSC_tortoisebots, static lifetime, never unregistered; available() follows TortoiseBots.Enable (set at every config load)
 // and answers false for good after TBF's OnShutdown, once the bots have been logged out.
 //
-// Threading: available() is read from map threads, so it is one atomic word the world thread writes (no game read).
-// snapshot()/takeRunEvents() run on the world thread only (ForeverLua's WorldScript::OnUpdate).
+// Threading: available() and g_shutdown are read from map threads, so they are atomic words the world thread writes (no
+// game read). snapshot(), takeRunEvents(), Flush() and the run stream/cursor they own run on the world thread only
+// (ForeverLua's WorldScript::OnUpdate, and the world loop's OnShutdown on the main thread).
 #include "host/TbLuaBots.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
@@ -59,7 +60,7 @@ namespace
 {
 // Static assert: the engine's interface the module was written against (BotProvider.h says the provider checks the
 // version once at register time; both come from one tree, so a mismatch is a build mistake).
-static_assert(fl::kBotApiVersion == 1, "ForeverLua bot API version changed: TbLuaBots.cpp must be updated");
+static_assert(fl::kBotApiVersion == 2, "ForeverLua bot API version changed: TbLuaBots.cpp must be updated");
 static_assert(static_cast<uint8_t>(OrderWord::None) == static_cast<uint8_t>(fl::OrderState::None) &&
                   static_cast<uint8_t>(OrderWord::Pending) == static_cast<uint8_t>(fl::OrderState::Pending) &&
                   static_cast<uint8_t>(OrderWord::Done) == static_cast<uint8_t>(fl::OrderState::Done) &&
@@ -67,7 +68,8 @@ static_assert(static_cast<uint8_t>(OrderWord::None) == static_cast<uint8_t>(fl::
               "OrderWord and fl::OrderState must name the same states in the same order");
 static_assert(RunKindStep == static_cast<int>(fl::RunEventKind::Step) &&
                   RunKindDone == static_cast<int>(fl::RunEventKind::Done) &&
-                  RunKindStop == static_cast<int>(fl::RunEventKind::Stop),
+                  RunKindStop == static_cast<int>(fl::RunEventKind::Stop) &&
+                  RunKindLost == static_cast<int>(fl::RunEventKind::Lost),
               "RunKind and fl::RunEventKind must name the same kinds in the same order");
 
 std::atomic<bool> g_available{false};
@@ -81,7 +83,6 @@ SpecRoleCache g_specRole;
 // Bounded by the number of distinct bot guids, and only filled while the API is available.
 std::mutex g_invalidMutex;
 std::set<GuidHalves> g_invalid;
-constexpr size_t kMaxPendingFlush = 4096;   // the flushed run events no reader has taken yet
 
 GuidHalves halves(ObjectGuid const& guid)
 {
@@ -166,6 +167,17 @@ void toEngine(BotRow const& in, fl::BotInfo& out)
     out.hasRun = in.hasRun;
     if (in.hasRun)
         toEngine(in.run, out.run);
+}
+
+void toEngine(RunEventRow const& in, fl::RunEventInfo& out)
+{
+    out.kind = static_cast<fl::RunEventKind>(in.kind);   // Step/Done/Stop/Lost
+    out.leader = toHandle(in.leader, fl::ObjKind::Player);
+    out.plan = in.plan;
+    out.step = in.step;
+    out.leg = in.leg;
+    out.why = in.why;
+    out.lost = in.lost;
 }
 
 void toEngine(GroupRow const& in, fl::GroupInfo& out)
@@ -685,32 +697,35 @@ public:
 
     void takeRunEvents(std::vector<fl::RunEventInfo>& out) override
     {
-        if (!available())
+        // A config-disabled provider keeps nothing; a shut-down one walks once more, because the engine asks for what it
+        // still holds after available() turned false (the world is exiting and no tick follows).
+        if (TakeMode(available(), g_shutdown.load(std::memory_order_relaxed)) == RunTake::Discard)
         {
-            _pending.clear();   // no reader can take them: the buffer never grows while the API is off
+            _stream.Clear();
             return;
         }
-        // Finding 3: events flushed from a record that was removed before this tick (a stop and a restart in the same tick, a
-        // logout) go out first; a stop can never be lost to a restart.
-        for (fl::RunEventInfo& info : _pending)
-            out.push_back(std::move(info));
-        _pending.clear();
-        // The run table's ring is the user's (`.tb run events`), so it is read, not drained: the cursor holds the newest
-        // seq taken per record (leader + RunRec::runId). Every tick walks the rings, whether a listener exists or not (the
-        // engine drops what nobody listens for), so the cursors always catch up.
-        std::vector<std::pair<GuidHalves, uint32_t>> live;
+        // The run table's ring is the user's (`.tb run events`), so it is read, not drained: the cursor holds the newest seq
+        // taken per record (leader + RunRec::runId). Every tick walks the rings, whether a listener exists or not (the engine
+        // drops what nobody listens for), so the cursors always catch up. A record whose newest event is already read costs
+        // one keyed lookup, ended or not. Rows flushed from a removed record (a stop and a restart in the same tick, a logout)
+        // are already in the stream, so they go out first and a stop can never be lost to a restart.
+        std::set<RunKey> live;
         std::vector<run::RunRec*> const records = run::All();
-        live.reserve(records.size());
         for (run::RunRec* rec : records)
         {
-            live.emplace_back(halves(rec->leader), rec->runId);
-            // Finding 7: an ended run whose events are all read is not walked again (its ring holds up to 1024 entries and
-            // nothing new can arrive): the per-tick cost falls back to one entry per live run.
-            if (run::Ended(*rec) && _cursor.Seen(halves(rec->leader), rec->runId) == rec->eventSeq)
+            RunKey const key{halves(rec->leader), rec->runId};
+            live.insert(key);
+            if (_cursor.Seen(key.leader, key.runId) == rec->eventSeq)
                 continue;
-            Take(*rec, out);
+            PushRecord(*rec);
         }
         _cursor.Prune(live);
+
+        std::vector<RunEventRow> rows;
+        _stream.Take(rows);
+        out.reserve(out.size() + rows.size());
+        for (RunEventRow const& row : rows)
+            toEngine(row, out.emplace_back());
     }
 
     // B2: one verdict per request, in call order (the engine matches them by ticket). The routes live above; the verdict of a
@@ -741,9 +756,10 @@ public:
     }
 
 private:
-    // Takes the record's ring entries the cursor has not seen, in ring order. Skipped kinds still advance the cursor (the
-    // engine does not need them, and a later pass must not re-read them).
-    void Take(run::RunRec const& rec, std::vector<fl::RunEventInfo>& out)
+    // Pushes the record's ring entries the cursor has not seen, in ring order, onto the stream (which numbers them and
+    // bounds itself). Skipped kinds still advance the cursor (the engine does not need them, and a later pass must not
+    // re-read them).
+    void PushRecord(run::RunRec const& rec)
     {
         GuidHalves const leader = halves(rec.leader);
         HandleRow leaderAt;
@@ -760,32 +776,26 @@ private:
                 leaderAt = playerAt(rec.leader);
                 haveLeader = true;
             }
-            fl::RunEventInfo info;
-            info.kind = static_cast<fl::RunEventKind>(kind);
-            info.leader = toHandle(leaderAt, fl::ObjKind::Player);
-            info.plan = rec.planName;
-            info.step = event.step;
-            info.leg = event.leg;
-            info.why = event.why;
-            out.push_back(std::move(info));
+            _stream.Push(kind, leaderAt, rec.planName, event.step, event.leg, event.why);
         }
     }
 
 public:
-    // Finding 3: the record is about to be removed (run::Remove calls the flush listener first). Its unread events are taken
-    // now, while the record is whole, and handed out by the next takeRunEvents: nothing of the replaced run is lost.
+    // The record is about to be removed (run::Remove calls the flush listener first). Its unread events are taken now,
+    // while the record is whole, and handed out by the next takeRunEvents: nothing of the replaced or logged-out run is
+    // lost. A config-disabled provider keeps nothing; the stream bounds itself and reports what it dropped.
     void Flush(run::RunRec const& rec)
     {
-        if (!available())
-            return;   // takeRunEvents drops what nobody can read while the API is off, so nothing is kept for it
-        Take(rec, _pending);
-        if (_pending.size() > kMaxPendingFlush)   // a reader that stopped ticking cannot make the buffer grow for good
-            _pending.erase(_pending.begin(), _pending.begin() + static_cast<std::ptrdiff_t>(_pending.size() - kMaxPendingFlush));
+        if (!KeepFlushed(available(), g_shutdown.load(std::memory_order_relaxed)))
+            return;
+        PushRecord(rec);
     }
+
+    size_t Pending() const { return _stream.Pending(); }   // the rows still waiting for a take (the shutdown log line)
 
 private:
     RunCursor _cursor;
-    std::vector<fl::RunEventInfo> _pending;   // events of a removed record, until the next takeRunEvents (world thread only)
+    RunEventStream _stream;   // the rows the engine has not taken yet (world thread only)
 };
 
 // The one provider (static lifetime, like the engine's registration: never unregistered, so it must outlive the world).
@@ -826,6 +836,7 @@ void SetEnabled(bool enabled)
 
 void Shutdown()
 {
+    sLog.outString("TortoiseBots: Lua provider shutdown, %zu run events held for the engine's final take", Provider().Pending());
     g_shutdown.store(true, std::memory_order_relaxed);
     g_available.store(false, std::memory_order_release);
 }
