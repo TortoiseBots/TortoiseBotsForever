@@ -1,6 +1,7 @@
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildPure.h"
+#include "host/TbHostGuildRequestPure.h"
 #include "host/pool/TbPoolRegistry.h"
 
 #include "AccountMgr.h"
@@ -39,6 +40,12 @@ bool SetFail(std::string* out, char const* reason)
     if (out)
         *out = reason;
     return false;
+}
+
+tbhost::guildjoin::PoolAccountCache& PoolVerdicts()
+{
+    static tbhost::guildjoin::PoolAccountCache verdicts;
+    return verdicts;
 }
 } // namespace
 
@@ -175,8 +182,13 @@ bool IsPoolCharacter(ObjectGuid const& guid)
         return false;
     if (TortoiseBots::pool::AccountRegistered(accountId))
         return true;
+    bool cached = false;
+    if (PoolVerdicts().Find(accountId, cached))
+        return cached;
     std::string accountName;
-    return AccountMgr::GetName(accountId, accountName) && TortoiseBots::world::IsPoolAccountName(accountName);
+    bool const verdict = AccountMgr::GetName(accountId, accountName) && TortoiseBots::world::IsPoolAccountName(accountName);
+    PoolVerdicts().Store(accountId, verdict);
+    return verdict;
 }
 
 InviteOutcome InviteByName(Player* inviter, std::string const& targetName, std::string* failReason)
@@ -199,18 +211,20 @@ InviteOutcome InviteByName(Player* inviter, std::string const& targetName, std::
     // Guild::HandleInviteMember answers the inviter for each of these and sends nothing at all for an ignore, so the
     // seam checks the same conditions in the same order and returns which one would have fired.
     Player* invitee = ObjectAccessor::FindPlayerByName(name);
-    if (!invitee)
-        return fail(InviteOutcome::TargetNotFound);
-    if (invitee->GetSocial()->HasIgnore(inviter->GetGUID(), inviter->GetSession()->GetAccountGUID()))
-        return fail(InviteOutcome::TargetIgnoring);
-    if (!sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD) && invitee->GetTeam() != inviter->GetTeam())
-        return fail(InviteOutcome::WrongFaction);
-    if (invitee->GetGuildId())
-        return fail(InviteOutcome::TargetInGuild);
-    if (invitee->GetGuildIdInvited())
-        return fail(InviteOutcome::TargetAlreadyInvited);
-    if (!HasAnyRankRight(inviter->GetGuildId(), inviter->GetGUID(), GR_RIGHT_INVITE))
-        return fail(InviteOutcome::NoInviteRight);
+    InvitePrecheckFacts precheck;
+    precheck.targetFound = invitee != nullptr;
+    if (invitee)
+    {
+        precheck.targetIgnoring = invitee->GetSocial()->HasIgnore(inviter->GetGUID(), inviter->GetSession()->GetAccountGUID());
+        precheck.sameTeam = invitee->GetTeam() == inviter->GetTeam();
+        precheck.twoSideGuilds = sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD);
+        precheck.targetInGuild = invitee->GetGuildId() != 0;
+        precheck.targetInvited = invitee->GetGuildIdInvited() != 0;
+        precheck.inviterHasRight = HasAnyRankRight(inviter->GetGuildId(), inviter->GetGUID(), GR_RIGHT_INVITE);
+    }
+    InviteOutcome const precheckOutcome = ClassifyInvitePrecheck(precheck);
+    if (precheckOutcome != InviteOutcome::Ok)
+        return fail(precheckOutcome);
 
     WorldPackets::Guild::GuildInviteByName packet{ WorldPacket(CMSG_GUILD_INVITE_BY_NAME) };
     packet.Name = name;

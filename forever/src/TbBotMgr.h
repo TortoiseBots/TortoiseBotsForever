@@ -11,6 +11,7 @@
 #include "ai/playerbot/policy/death/GhostRescuePolicy.h"   // W1: when a ghost may be rescued (core-free)
 #include "ai/playerbot/policy/world/FreeMapCapPolicy.h"     // F-population: the per-map free-bot cap (core-free)
 #include "ai/playerbot/policy/world/PoolShareMobsPolicy.h"  // #24: pool bots leave camps to real players (core-free)
+#include <cstdint>
 #include <map>
 #include <set>
 #include <unordered_set>
@@ -40,6 +41,7 @@ public:
     bool GuildFormingEnabled() const { return _guildFormingEnabled; }
     // TBF #30: answer a guildless player's whisper asking a bot-run guild for an invite (see host/TbHostGuildRequestPure.h).
     bool GuildAcceptPlayersEnabled() const { return _guildAcceptPlayers; }
+    std::uint32_t GuildAcceptPlayersMinLevel() const { return _guildAcceptMinLevel; }
 
     // Empty string = started. Otherwise the reason it was refused. An empty master with `free` = a masterless bot that grinds,
     // loots and corpse-runs on its own (W1); without `free` it stands where it is. `pool` marks a login the pool scheduler
@@ -386,6 +388,7 @@ private:
     bool _guildsEnabled = false;
     bool _guildFormingEnabled = false;
     bool _guildAcceptPlayers = false;
+    std::uint32_t _guildAcceptMinLevel = 10;
     bool _groupQuestsEnabled = false;
     bool _professionsEnabled = false;
     bool _fishingEnabled = false;

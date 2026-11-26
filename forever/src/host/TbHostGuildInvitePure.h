@@ -52,5 +52,34 @@ inline char const* InviteOutcomeCode(InviteOutcome outcome)
     return "core-refused";
 }
 
+struct InvitePrecheckFacts
+{
+    bool targetFound = false;
+    bool targetIgnoring = false;
+    bool sameTeam = true;
+    bool twoSideGuilds = false;
+    bool targetInGuild = false;
+    bool targetInvited = false;
+    bool inviterHasRight = false;
+};
+
+// Matches the check order of Guild::HandleInviteMember (found, ignore, side, in guild, invited, rank right).
+inline InviteOutcome ClassifyInvitePrecheck(InvitePrecheckFacts const& f)
+{
+    if (!f.targetFound)
+        return InviteOutcome::TargetNotFound;
+    if (f.targetIgnoring)
+        return InviteOutcome::TargetIgnoring;
+    if (!f.sameTeam && !f.twoSideGuilds)
+        return InviteOutcome::WrongFaction;
+    if (f.targetInGuild)
+        return InviteOutcome::TargetInGuild;
+    if (f.targetInvited)
+        return InviteOutcome::TargetAlreadyInvited;
+    if (!f.inviterHasRight)
+        return InviteOutcome::NoInviteRight;
+    return InviteOutcome::Ok;
+}
+
 } // namespace guild
 } // namespace tbhost
