@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -29,6 +30,8 @@ ROWS = {
     'ai/playerbot/strategy/paladin/TankPaladinStrategy.cpp': ['hand of reckoning'],
     'ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp': ['dark pact', 'dark harvest'],
     'ai/playerbot/strategy/warlock/DemonologyWarlockStrategy.cpp': ['power overwhelming'],
+    'ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp': ['tree form'],
+    'ai/playerbot/strategy/hunter/HunterStrategy.cpp': ['aspect of the viper'],
 }
 
 # Forever-only rows (a Turtle bot simply does not know the spell): actions whose rows must exist and stay unguarded.
@@ -39,7 +42,14 @@ FOREVER_ROWS = {
     'ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp': ['wrack'],
     'ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp': ['primal bite', 'lacerate'],
     'ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp': ['wild growth'],
+    'ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp': ['shifting power'],
     'ai/playerbot/strategy/shaman/RestorationShamanStrategy.cpp': ['riptide on party'],
+    'ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp': ['victory rush'],
+    'ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp': ['victory rush'],
+    'ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp': ['victory rush'],
+    'ai/playerbot/strategy/hunter/BeastMasteryHunterStrategy.cpp': ['summon hawk'],
+    'ai/playerbot/strategy/hunter/MarksmanshipHunterStrategy.cpp': ['sniper shot'],
+    'ai/playerbot/strategy/hunter/SurvivalHunterStrategy.cpp': ['strider kick'],
 }
 
 # Forever actives the class line teaches (no talent needed): trigger -> action.
@@ -62,10 +72,12 @@ FOREVER_TRIGGER_ROWS = {
 
 # The action contexts that must register the Forever-only actions, so a row can fire.
 FOREVER_ACTIONS = {
-    'ai/playerbot/strategy/druid/DruidAiObjectContext.cpp': ['primal bite', 'lacerate', 'wild growth'],
+    'ai/playerbot/strategy/druid/DruidAiObjectContext.cpp': ['primal bite', 'lacerate', 'wild growth', 'shifting power'],
     'ai/playerbot/strategy/shaman/ShamanAiObjectContext.cpp': ['riptide', 'riptide on party'],
     'ai/playerbot/strategy/mage/MageAiObjectContext.cpp': ['arcane barrage'],
     'ai/playerbot/strategy/warlock/WarlockAiObjectContext.cpp': ['bane of havoc'],
+    'ai/playerbot/strategy/warrior/WarriorAiObjectContext.cpp': ['victory rush'],
+    'ai/playerbot/strategy/hunter/HunterAiObjectContext.cpp': ['summon hawk', 'sniper shot', 'strider kick'],
 }
 
 # Rows this issue adds: they must sit inside the Forever-only guard, so the Turtle build's rotation is unchanged.
@@ -73,6 +85,13 @@ FOREVER_ONLY_TRIGGERS = {
     'ai/playerbot/strategy/mage/FireMageStrategy.cpp': ['heating up'],
     'ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp': ['arcane barrage', 'heating up'],
     'ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp': ['bane of havoc'],
+    'ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp': ['victory rush'],
+    'ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp': ['victory rush'],
+    'ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp': ['victory rush'],
+    'ai/playerbot/strategy/hunter/BeastMasteryHunterStrategy.cpp': ['summon hawk'],
+    'ai/playerbot/strategy/hunter/MarksmanshipHunterStrategy.cpp': ['sniper shot'],
+    'ai/playerbot/strategy/hunter/SurvivalHunterStrategy.cpp': ['strider kick'],
+    'ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp': ['shifting power'],
 }
 
 
@@ -267,12 +286,44 @@ class ForeverSpellRowsTest(unittest.TestCase):
     def test_live_id_must_match_the_client_name(self):
         sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))
         import gen_forever_rotation_spells as gen
-        names = {'mutilate': [1329]}
+        names = {'mutilate': [1329], 'frostbolt': [1328]}
         self.assertTrue(gen.live_id_proven('mutilate', 1329, names))
-        self.assertFalse(gen.live_id_proven('mutilate', 1328, names),
+        self.assertFalse(gen.live_id_proven('mutilate', 1328, names, {1328}),
                          'a live line must not carry an id whose client name is another spell')
-        self.assertTrue(gen.live_id_proven('lava burst', 21158, {}),
-                        'a name the client table does not carry is the hotfix-only case')
+        self.assertTrue(gen.live_id_proven('lava burst', 21158, {}, {21158}),
+                        'a name the client name table does not carry is the hotfix-only case')
+
+    def test_live_id_must_be_carried_by_another_client_table(self):
+        # The client names "Sniper Shot" 1985 but the Forever id (1310687) has no SpellName row at all; its
+        # Spell.db2 row is the proof. An id no client table carries is a typo, not a hotfix.
+        sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))
+        import gen_forever_rotation_spells as gen
+        names = {'sniper shot': [1985], 'mutilate': [1329]}
+        self.assertTrue(gen.live_id_proven('sniper shot', 1310687, names, {1310687}))
+        self.assertFalse(gen.live_id_proven('sniper shot', 1310687, names),
+                         'an unnamed id must be carried by another client table')
+        self.assertFalse(gen.live_id_proven('sniper shot', 9999999, names, {1310687}),
+                         'a made-up id no client table carries must fail')
+        self.assertFalse(gen.live_id_proven('sniper shot', 1329, names, {1310687}),
+                         'a live line must not borrow a named spell id for another name')
+
+    def test_generator_rejects_a_made_up_live_id(self):
+        # The end-to-end rule, not just the helper: a live line whose id no client table carries stops the run.
+        dbc = os.path.expanduser('~/forever-client/out-70959/dbc/enUS')
+        if not os.path.isdir(dbc):
+            self.skipTest('the client tables are not on this machine')
+        path = os.path.join(ROOT, 'forever', 'tools', 'gen_forever_rotation_spells.py')
+        with tempfile.TemporaryDirectory() as tmp:
+            in_list = os.path.join(tmp, 'in.csv')
+            out_csv = os.path.join(tmp, 'out.csv')
+            with open(in_list, 'w', encoding='utf-8', newline='') as handle:
+                handle.write('class,action,spell_name,name_source,spell_id\n'
+                             'hunter,sniper shot,Sniper Shot,live,9999999\n')
+            result = subprocess.run([sys.executable, path, dbc, in_list, out_csv],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('live id 9999999', result.stderr)
+            self.assertFalse(os.path.exists(out_csv), 'a failed run must not write the proof')
 
     def test_every_forever_guarded_row_has_a_proof_line(self):
         # The dicts above are the declared inventory; this is the other
@@ -352,6 +403,34 @@ class ForeverTriggerGatesTest(unittest.TestCase):
         self.assertIn('ai->GetAura(spellId, target, true)', fn)
         self.assertIn('int32 const duration', fn)
         self.assertIn('duration > 0 ? uint32(duration) : 0u', fn)
+
+    def test_victory_rush_reads_the_window_aura(self):
+        fn = function(read('ai/playerbot/strategy/warrior/WarriorTriggers.cpp'), 'bool VictoryRushTrigger::IsActive()')
+        self.assertIn('402975', fn)
+        self.assertIn('SpellCanBeCastedTrigger::IsActive()', fn)
+        self.assertIn('CanReachWithMeleeAutoAttack', fn)
+
+    def test_shifting_power_checks_energy_and_cat_form(self):
+        fn = function(read('ai/playerbot/strategy/druid/DruidTriggers.cpp'), 'bool ShiftingPowerTrigger::IsActive()')
+        self.assertIn('SpellCanBeCastedTrigger::IsActive()', fn)
+        self.assertIn('cat form', fn)
+        self.assertIn('energy', fn)
+        self.assertIn('lowMana', fn)
+
+    def test_summon_hawk_never_breaks_crowd_control(self):
+        fn = function(read('ai/playerbot/strategy/hunter/HunterTriggers.cpp'), 'bool SummonHawkTrigger::IsActive()')
+        self.assertIn('SpellCanBeCastedTrigger::IsActive()', fn)
+        self.assertIn('HoldsBreakableCc', fn)
+
+    def test_sniper_shot_keeps_the_mana_floor(self):
+        fn = function(read('ai/playerbot/strategy/hunter/HunterTriggers.cpp'), 'bool SniperShotTrigger::IsActive()')
+        self.assertIn('SpellCanBeCastedTrigger::IsActive()', fn)
+        self.assertIn('lowMana', fn)
+
+    def test_strider_kick_only_in_melee(self):
+        fn = function(read('ai/playerbot/strategy/hunter/HunterTriggers.cpp'), 'bool StriderKickTrigger::IsActive()')
+        self.assertIn('SpellCanBeCastedTrigger::IsActive()', fn)
+        self.assertIn('CanReachWithMeleeAutoAttack', fn)
 
 
 if __name__ == '__main__':

@@ -109,6 +109,15 @@ namespace ai
             return ai->HasAura("battle stance", bot) && SpellCanBeCastedTrigger::IsActive();
         }
     };
+    // Victory Rush (402927, class-line taught): free damage and a self heal, but
+    // only inside the window a killing blow opens (aura 402975). The window is
+    // the spell's own usable state, so it is read by id rather than by name.
+    class VictoryRushTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        VictoryRushTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "victory rush") {}
+        bool IsActive() override;
+    };
     class MockingBlowTauntTrigger : public LoseAggroTrigger
     {
     public:

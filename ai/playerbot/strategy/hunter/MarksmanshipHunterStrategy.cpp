@@ -9,6 +9,15 @@ using namespace ai;
 void MarksmanshipHunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     HunterStrategy::InitCombatTriggers(triggers);
+
+    // Forever's MM shot: above Aimed Shot (NORMAL+2) because Aimed has no
+    // cooldown on this data, so a shared band always loses the tie to the row
+    // pushed first. The shot's own 15 s cooldown leaves Aimed the rest.
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    triggers.push_back(new TriggerNode(
+        "sniper shot",
+        NextAction::array(0, new NextAction("sniper shot", ACTION_NORMAL + 3), NULL)));
+#endif
 }
 
 void MarksmanshipHunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

@@ -199,6 +199,9 @@ namespace ai
     // Forever's Arms strike (talent node, 20 s cooldown, 15 rage): a plain
     // weapon-damage hit that the core refuses outside Battle Stance.
     MELEE_ACTION(CastSpearingStrikeAction, "spearing strike");
+    // Forever's kill-window strike: the trigger reads the 402975 aura, the row
+    // is a plain melee spender with the melee reach step.
+    MELEE_ACTION(CastVictoryRushAction, "victory rush");
     // The second taunt: never at a subject the taunt gate refuses (a Shade of Jin'do, a taunt-immune boss). Stands down at cast time when the mob is already on another tank (TauntHeldTargetPolicy.h).
     class CastMockingBlowAction : public CastMeleeSpellAction
     {

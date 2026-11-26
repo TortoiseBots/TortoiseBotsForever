@@ -165,6 +165,14 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "melee light aoe",
         NextAction::array(0, new NextAction("thunder clap", ACTION_HIGH + 7), NULL)));
 
+    // Forever's kill-window strike: threat plus a heal for free inside 402975,
+    // below Shield Block/Revenge so the tank kit keeps the shared band.
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    triggers.push_back(new TriggerNode(
+        "victory rush",
+        NextAction::array(0, new NextAction("victory rush", ACTION_HIGH + 1), NULL)));
+#endif
+
     triggers.push_back(new TriggerNode(
         "revenge",
         NextAction::array(0, new NextAction("revenge", ACTION_HIGH + 3), NULL)));
@@ -401,7 +409,7 @@ void ProtectionWarriorBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
 
     triggers.push_back(new TriggerNode(
         "feared",
-        NextAction::array(0, new NextAction("berserker rage", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("berserker rage fear", ACTION_INTERRUPT), NULL)));
 }
 
 void ProtectionWarriorBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
