@@ -368,7 +368,7 @@ uint32 OpenLootAction::GetOpeningSpell(LootObject& lootObject, GameObject* go)
 		if (spellId == MINING || spellId == HERB_GATHERING)
 			continue;
 
-		const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+		SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 		if (!pSpellInfo)
 			continue;
 
@@ -376,27 +376,31 @@ uint32 OpenLootAction::GetOpeningSpell(LootObject& lootObject, GameObject* go)
             return spellId;
     }
 
-    for (uint32 spellId = 0; spellId < sServerFacade.GetSpellInfoRows(); spellId++)
+    uint32 foundSpellId = 0;
+    sSpellMgr->ForEachSpellInfo([&](SpellInfo const* pSpellInfo)
     {
-        if (spellId == MINING || spellId == HERB_GATHERING)
-            continue;
+        if (foundSpellId || !pSpellInfo || pSpellInfo->Difficulty != DIFFICULTY_NONE)
+            return;
 
-		const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-		if (!pSpellInfo)
-            continue;
+        if (pSpellInfo->Id == MINING || pSpellInfo->Id == HERB_GATHERING)
+            return;
 
         if (CanOpenLock(lootObject, pSpellInfo, go))
-            return spellId;
-    }
+            foundSpellId = pSpellInfo->Id;
+    });
+    if (foundSpellId)
+        return foundSpellId;
 
     return sPlayerbotAIConfig.openGoSpell;
 }
 
-bool OpenLootAction::CanOpenLock(LootObject& lootObject, const SpellEntry* pSpellInfo, GameObject* go)
+bool OpenLootAction::CanOpenLock(LootObject& lootObject, SpellInfo const* pSpellInfo, GameObject* go)
 {
-    for (int effIndex = 0; effIndex <= EFFECT_INDEX_2; effIndex++)
+    auto const& effects = pSpellInfo->GetEffects();
+    size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, effects.size());
+    for (size_t effIndex = 0; effIndex < effectCount; effIndex++)
     {
-        if (pSpellInfo->Effect[effIndex] != SPELL_EFFECT_OPEN_LOCK && pSpellInfo->Effect[effIndex] != SPELL_EFFECT_SKINNING)
+        if (effects[effIndex].Effect != SPELL_EFFECT_OPEN_LOCK && effects[effIndex].Effect != SPELL_EFFECT_SKINNING)
             return false;
 
         uint32 lockId = go->GetGOInfo()->GetLockId();
@@ -419,7 +423,7 @@ bool OpenLootAction::CanOpenLock(LootObject& lootObject, const SpellEntry* pSpel
             */
             case LOCK_KEY_SKILL:
                 {
-                    if(uint32(pSpellInfo->EffectMiscValue[effIndex]) != lockInfo->Index[j])
+                    if(uint32(effects[effIndex].MiscValue) != lockInfo->Index[j])
                         continue;
 
                     uint32 skillId = SkillByLockType(LockType(lockInfo->Index[j]));

@@ -443,7 +443,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
             continue;
         }
 
-        const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
         if (!spellInfo)
         {
             continue;
@@ -452,7 +452,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         if (FankrissBlocksAoe(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr))
             continue;
 
-        if (IsNonCombatSpell(spellInfo) && bot->IsInCombat())
+        if (spellInfo->HasAttribute(SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL) && bot->IsInCombat())
         {
             continue;
         }
@@ -685,8 +685,8 @@ bool UseAction::HasItemCooldown(uint32 itemId) const
                 // The core also gates the cast on the spell's own category
                 // (healthstone, mana gem and Dark Rune share one), which an
                 // item-free use starts instead of the item's.
-                SpellEntry const* spellInfo = GetSpellEntryCompat(proto->Spells[i].SpellId);
-                if (spellInfo && spellInfo->Category && bot->GetSpellHistory()->GetRemainingCategoryCooldown(spellInfo->Category) > SpellHistory::Duration::zero())
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(proto->Spells[i].SpellId, DIFFICULTY_NONE);
+                if (spellInfo && spellInfo->GetCategory() && bot->GetSpellHistory()->GetRemainingCategoryCooldown(spellInfo->GetCategory()) > SpellHistory::Duration::zero())
                     return true;
             }
         }
@@ -798,7 +798,7 @@ bool UseItemIdAction::isPossible()
         if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             continue;
 
-        SpellEntry const* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
         if (!spellInfo)
         {
             continue;
@@ -1121,7 +1121,7 @@ bool UseRandomQuestItemAction::Execute(Event& event)
         uint32 spellId = proto->Spells[0].SpellId;
         if (spellId)
         {
-            SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
             std::list<ObjectGuid> npcs = AI_VALUE(std::list<ObjectGuid>, ("nearest npcs"));
             for (auto& npc : npcs)

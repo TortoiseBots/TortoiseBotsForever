@@ -20,7 +20,7 @@ namespace ai
 
     private:
         bool UseTrinket(Player* requester, Item* item);
-        TrinketEffectClass ClassifyTrinketSpell(SpellEntry const* spellInfo);
+        TrinketEffectClass ClassifyTrinketSpell(SpellInfo const* spellInfo);
 
         // Donor per-item + per-category cooldown memory (server ms).
         std::map<std::pair<uint32, uint32>, uint32> itemCooldownExpiries;

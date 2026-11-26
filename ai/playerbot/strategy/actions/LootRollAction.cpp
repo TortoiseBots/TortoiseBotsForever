@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
 #include "../../policy/loot/LootHistoryPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
@@ -91,17 +92,20 @@ namespace
                    (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC))))
                 continue;
 
-            SpellEntry const* spellproto = GetSpellEntryCompat(spellData.SpellId);
+            SpellInfo const* spellproto = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
             if (!spellproto)
                 continue;
 
-            for (uint8 j = 0; j < MAX_EFFECT_INDEX; ++j)
+            auto const& effects = spellproto->GetEffects();
+            size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, effects.size());
+            for (size_t j = 0; j < effectCount; ++j)
             {
-                if (spellproto->Effect[j] != SPELL_EFFECT_APPLY_AURA || spellproto->EffectBasePoints[j] < 0)
+                int32 const basePoints = TbSpellHelpers::EffectBasePoints(spellproto, j);
+                if (effects[j].Effect != SPELL_EFFECT_APPLY_AURA || basePoints < 0)
                     continue;
 
-                uint32 points = spellproto->EffectBasePoints[j] + 1;
-                uint32 auraName = spellproto->EffectApplyAuraName[j];
+                uint32 points = uint32(basePoints + 1);
+                uint32 auraName = effects[j].ApplyAuraName;
 
                 if (auraName == SPELL_AURA_MOD_DAMAGE_DONE ||
                     auraName == SPELL_AURA_MOD_HEALING_DONE ||

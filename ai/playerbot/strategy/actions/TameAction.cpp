@@ -14,7 +14,6 @@
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "ServerFacade.h"
-#include "SpellEntry.h"
 #include "SpellDefines.h"
 #include "WorldSession.h"
 

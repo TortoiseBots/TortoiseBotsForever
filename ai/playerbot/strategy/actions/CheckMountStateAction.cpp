@@ -4,6 +4,7 @@
 #include "playerbot/policy/travel/MountBreakEvenPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "CheckMountStateAction.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
@@ -448,8 +449,8 @@ float CheckMountStateAction::MountBreakEvenDistance() const
     // report 0 ms (usable on the move) and mount for any trip. Only when
     // the DBC entry is missing do we fall back to 3000 ms.
     float castSec = 3.0f;
-    if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(bestSpell))
-        castSec = GetSpellCastTime(spellInfo, bot) / 1000.0f;
+    if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(bestSpell, DIFFICULTY_NONE))
+        castSec = spellInfo->CalcCastTime() / 1000.0f;
     // breakEven = runSpeed * castTime / (mountBonus), where mountBonus is
     // the fractional gain (speed % / 100). Base run is 7 y/s in 1.12.
     return ai::MountBreakEvenDistance(7.0f, castSec, bestSpeed, sPlayerbotAIConfig.mountBreakEvenFactor);
@@ -614,7 +615,7 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
             uint32 castDuration;
             if (ai->CastSpell(mount.GetSpellId(), bot, nullptr, true, &castDuration))
             {
-                sPlayerbotAIConfig.logEvent(ai, "CheckMountStateAction", sServerFacade.LookupSpellInfo(mount.GetSpellId())->SpellName[0], std::to_string(mountSpeed));
+                sPlayerbotAIConfig.logEvent(ai, "CheckMountStateAction", TbSpellHelpers::SpellName(sSpellMgr->GetSpellInfo(mount.GetSpellId(), DIFFICULTY_NONE)), std::to_string(mountSpeed));
                 SetDuration(castDuration);
                 didMount = true;
             }

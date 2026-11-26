@@ -3151,7 +3151,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             return false;
 
         uint32 craftSpellId = ai::FindCraftSpellFor(bot, order.itemId);
-        const SpellEntry* pSpellInfo = craftSpellId ? sServerFacade.LookupSpellInfo(craftSpellId) : nullptr;
+        SpellInfo const* pSpellInfo = craftSpellId ? sSpellMgr->GetSpellInfo(craftSpellId, DIFFICULTY_NONE) : nullptr;
         if (!pSpellInfo || !pSpellInfo->RequiresSpellFocus)
             return false;
 

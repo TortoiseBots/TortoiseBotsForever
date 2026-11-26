@@ -1010,7 +1010,7 @@ bool MovementAction::HandleSpecialMovement(TravelPath& path)
         // progress instead of declining the leg, which made the travel step walk on
         // and interrupt it every few seconds (live: bots re-hearthing every ~13 s).
         Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (currentSpell && GetSpellEntryCompat(currentSpell->m_spellInfo)->Id == nextPoint.entry)
+        if (currentSpell && currentSpell->m_spellInfo->Id == nextPoint.entry)
             return true;
 
         bool canCastNow = !bot->IsFlying() || WorldPosition(bot).currentHeight() < 10.0f;
@@ -4467,27 +4467,30 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
                 break;
             if (!effect || effect->GetEffIndex() >= MAX_EFFECT_INDEX)
                 continue;
-            SpellEntry const* spellProto = GetSpellEntryCompat(effect->GetSpellInfo());
-            if (!spellProto)
+            SpellInfo const* spellProto = effect->GetSpellInfo();
+            if (!spellProto || effect->GetEffIndex() >= spellProto->GetEffects().size())
                 continue;
-            SpellEntry const* triggerProto = sServerFacade.LookupSpellInfo(
-                spellProto->EffectTriggerSpell[effect->GetEffIndex()]);
+            SpellInfo const* triggerProto = sSpellMgr->GetSpellInfo(
+                spellProto->GetEffects()[effect->GetEffIndex()].TriggerSpell, DIFFICULTY_NONE);
             if (!triggerProto)
                 continue;
-            for (int i = 0; i < MAX_EFFECT_INDEX; ++i)
+            auto const& triggerEffects = triggerProto->GetEffects();
+            size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, triggerEffects.size());
+            for (size_t i = 0; i < effectCount; ++i)
             {
+                SpellEffectInfo const& triggerEff = triggerEffects[i];
                 // School damage lists invisible emitters only; self-centred
                 // weapon-damage spins (Herod's Whirlwind 8989 -> 15578) list
                 // anyone. The radius gate and the range test below are
                 // unchanged.
                 // A periodic tick that lays a ground cloud (effect 27) at an
                 // invisible emitter's feet marks the cloud's circle too.
-                if (!TriggerSpellMarksSpinHazard((int)triggerProto->Effect[i],
-                    (int)triggerProto->EffectImplicitTargetA[i], (int)triggerProto->EffectImplicitTargetB[i], selectable) &&
-                    !TriggerSpellMarksGroundHazard((int)triggerProto->Effect[i],
-                    triggerProto->IsPositiveEffect(SpellEffectIndex(i)), selectable))
+                if (!TriggerSpellMarksSpinHazard((int)triggerEff.Effect,
+                    (int)triggerEff.TargetA.GetTarget(), (int)triggerEff.TargetB.GetTarget(), selectable) &&
+                    !TriggerSpellMarksGroundHazard((int)triggerEff.Effect,
+                    triggerProto->IsPositiveEffect(uint8(i)), selectable))
                     continue;
-                SpellRadiusEntry const* radiusEntry = sSpellRadiusStore.LookupEntry(triggerProto->EffectRadiusIndex[i]);
+                SpellRadiusEntry const* radiusEntry = triggerEff.TargetARadiusEntry;
                 float radius = radiusEntry ? radiusEntry->Radius : 0.0f;
                 if (!IsAvoidableAoeRadius(radius))
                     continue;

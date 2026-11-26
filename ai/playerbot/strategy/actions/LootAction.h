@@ -22,7 +22,7 @@ namespace ai
         bool DoLoot(LootObject& lootObject);
         uint32 GetOpeningSpell(LootObject& lootObject);
         uint32 GetOpeningSpell(LootObject& lootObject, GameObject* go);
-        bool CanOpenLock(LootObject& lootObject, const SpellEntry* pSpellInfo, GameObject* go);
+        bool CanOpenLock(LootObject& lootObject, SpellInfo const* pSpellInfo, GameObject* go);
         bool CanOpenLock(uint32 skillId, uint32 reqSkillValue);
         // DoLoot stopped a still-moving bot instead of casting: no open attempt was made.
         bool stoppedForCast = false;
