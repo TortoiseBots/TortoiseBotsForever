@@ -1,4 +1,5 @@
 #pragma once
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
 
@@ -318,8 +319,8 @@ namespace ai
         const bool cheat = ai->HasCheat(BotCheatMask::item);
         for (const uint32 itemId : itemIds)
         {
-            const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
-            if (proto && (bot->GetLevel() >= proto->RequiredLevel))
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+            if (proto && (bot->GetLevel() >= tbhost::GetItemRequiredLevel(proto)))
             {
                 if (cheat || bot->HasItemCount(itemId, 1))
                     return true;

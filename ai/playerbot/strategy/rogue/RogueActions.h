@@ -1,5 +1,6 @@
 #pragma once
 #include "Player.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/CastCancelLog.h"
 #include "../../../runtime/policy/class/RogueSapApproachPolicy.h"
@@ -580,14 +581,15 @@ namespace ai
             for (const uint32 itemId : poisonItemIds)
             {
                 // Check if bot can use the poison
-                const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
-                if (proto && (bot->GetLevel() >= proto->RequiredLevel) && (poisonLevel < proto->RequiredLevel))
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+                uint32 const requiredLevel = tbhost::GetItemRequiredLevel(proto);
+                if (proto && (bot->GetLevel() >= requiredLevel) && (poisonLevel < requiredLevel))
                 {
                     // Check if the bot has the poison in the bag
                     if (ai->HasCheat(BotCheatMask::item) || bot->HasItemCount(itemId, 1))
                     {
                         poisonItemId = itemId;
-                        poisonLevel = proto->RequiredLevel;
+                        poisonLevel = requiredLevel;
                     }
                 }
             }
@@ -625,8 +627,8 @@ namespace ai
             // Check if poison item is in bag
             for (const uint32 itemId : poisonItemIds)
             {
-                const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
-                if (proto && (bot->GetLevel() >= proto->RequiredLevel))
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+                if (proto && (bot->GetLevel() >= tbhost::GetItemRequiredLevel(proto)))
                 {
                     if (ai->HasCheat(BotCheatMask::item) || bot->HasItemCount(itemId, 1))
                     {

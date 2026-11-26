@@ -97,11 +97,11 @@ namespace
 // The spell a ranged weapon fires. Built from the item, not from the strategy:
 // GetSpellName() calls back into GetPullActionName(), so asking it from inside
 // the ranged-weapon checks would recurse.
-std::string ShootSpellOf(const ItemPrototype* proto)
+std::string ShootSpellOf(ItemTemplate const* proto)
 {
     if (proto)
     {
-        switch (proto->SubClass)
+        switch (proto->GetSubClass())
         {
             case ITEM_SUBCLASS_WEAPON_GUN: return "shoot gun";
             case ITEM_SUBCLASS_WEAPON_BOW: return "shoot bow";
@@ -120,13 +120,13 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
     if (!rangedWeapon)
         return PullRangedBlocker::NoWeapon;
 
-    const ItemPrototype* proto = GetItemProtoCompat(rangedWeapon);
+    ItemTemplate const* proto = rangedWeapon->GetTemplate();
     if (proto)
     {
         // Untrained weapon skill: the shoot cast would fail CanCastSpell
         // forever, so body-pull instead of aborting the request.
         bool trained = true;
-        switch (proto->SubClass)
+        switch (proto->GetSubClass())
         {
             case ITEM_SUBCLASS_WEAPON_BOW: trained = ai->HasSkill(SKILL_BOWS); break;
             case ITEM_SUBCLASS_WEAPON_GUN: trained = ai->HasSkill(SKILL_GUNS); break;
@@ -146,7 +146,7 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
         if (!ai->HasSpell(ShootSpellOf(proto)))
             return PullRangedBlocker::NoSpell;
 
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_THROWN && proto->SubClass != ITEM_SUBCLASS_WEAPON_WAND)
+        if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND)
         {
             if (AmmoItemIdCompat(ai->GetBot()) == 0)
             {
@@ -223,10 +223,10 @@ std::string PullStrategy::GetSpellName() const
         const Item* equippedWeapon = ai->GetBot()->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
         if (equippedWeapon)
         {
-            const ItemPrototype* itemPrototype = GetItemProtoCompat(equippedWeapon);
+            ItemTemplate const* itemPrototype = equippedWeapon->GetTemplate();
             if (itemPrototype)
             {
-                switch (itemPrototype->SubClass)
+                switch (itemPrototype->GetSubClass())
                 {
                     case ITEM_SUBCLASS_WEAPON_GUN:
                     {
@@ -544,7 +544,7 @@ void PullStrategy::DecideOpening(Unit* target)
     if (spell == "shoot")
     {
         const Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-        spell = ShootSpellOf(weapon ? GetItemProtoCompat(weapon) : nullptr);
+        spell = ShootSpellOf(weapon ? weapon->GetTemplate() : nullptr);
     }
     float maxRange = 0.0f;
     if (!spell.empty() && ai->GetSpellRange(spell, &maxRange))

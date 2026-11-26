@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "host/TbGuidKey.h"
 #include "host/TbItemCast.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/TbUnitFacts.h"
 #include "playerbot/CastCancelLog.h"
 #include "FankrissFocusActions.h"
@@ -263,11 +264,11 @@ bool CastSpellAction::Execute(Event& event)
                 continue;
 
             uint32 itemId = pSpellInfo->EffectItemType[0];
-            ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
             if (!proto)
                 continue;
 
-            if (bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+            if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
                 continue;
 
             if (pSpellInfo->Id > castId)
@@ -1163,8 +1164,8 @@ void CastShootAction::UpdateWeaponInfo()
 
             needsAmmo = true;
 
-            const ItemPrototype* itemPrototype = GetItemProtoCompat(equippedWeapon);
-            switch (itemPrototype->SubClass)
+            ItemTemplate const* itemPrototype = equippedWeapon->GetTemplate();
+            switch (itemPrototype->GetSubClass())
             {
                 case ITEM_SUBCLASS_WEAPON_GUN:
                 {
@@ -1205,7 +1206,7 @@ void CastShootAction::UpdateWeaponInfo()
             {
                 SetSpellName(spellName);
                 rangedWeapon = equippedWeapon;
-                weaponDelay = itemPrototype->Delay + sPlayerbotAIConfig.globalCoolDown;
+                weaponDelay = itemPrototype->GetDelay() + sPlayerbotAIConfig.globalCoolDown;
             }
         }
 
@@ -1328,14 +1329,15 @@ bool CastItemTargetAction::IsTargetValid(Unit* target)
         if (itemAuraCheck)
         {
             const uint32 itemId = GetItemId();
-            const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
             if (proto)
             {
-                for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                for (ItemEffectEntry const* effect : proto->Effects)
                 {
-                    if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+                    if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE || effect->TriggerType == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
                     {
-                        if (proto->Spells[i].SpellId > 0 && ai->HasAura(proto->Spells[i].SpellId, target))
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (spellId > 0 && ai->HasAura(spellId, target))
                         {
                             return false;
                         }
@@ -1356,18 +1358,18 @@ bool CastItemTargetAction::IsTargetValid(Unit* target)
 
 bool CastItemTargetAction::isUseful()
 {
-    const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
     if (proto)
     {
         std::set<uint32>& skipSpells = AI_VALUE(std::set<uint32>&, "skip spells list");
         if (!skipSpells.empty())
         {
-            for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            for (ItemEffectEntry const* effect : proto->Effects)
             {
-                const _Spell& spellData = proto->Spells[i];
-                if (spellData.SpellId)
+                uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                if (spellId)
                 {
-                    if (skipSpells.find(spellData.SpellId) != skipSpells.end())
+                    if (skipSpells.find(spellId) != skipSpells.end())
                     {
                         return false;
                     }
@@ -1387,7 +1389,7 @@ bool CastItemTargetAction::isPossible()
     if (!itemId)
         return false;
 
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
     if (!proto)
         return false;
@@ -1400,19 +1402,19 @@ bool CastItemTargetAction::isPossible()
 
     uint32 spellCount = 0;
 
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        _Spell const& spellData = proto->Spells[i];
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
 
         // no spell
-        if (!spellData.SpellId)
+        if (!spellId)
             continue;
 
         // wrong triggering type
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             continue;
 
-        SpellEntry const* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+        SpellEntry const* spellInfo = GetSpellEntryCompat(spellId);
         if (!spellInfo)
         {
             continue;
@@ -1428,7 +1430,7 @@ bool CastItemTargetAction::Execute(Event& event)
 {
     uint32 itemId = GetItemId();
     Unit* target = GetTarget();
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
     if (!proto)
         return false;
@@ -1450,25 +1452,25 @@ bool CastItemTargetAction::Execute(Event& event)
 
 bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
 {
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
     if (!proto)
         return false;
 
-    uint32 spellId = 0;
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE)
         {
             continue;
         }
 
-        if (proto->Spells[i].SpellId > 0)
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+        if (spellId > 0)
         {
-            if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId))
+            if (!sServerFacade.IsSpellReady(bot, spellId))
                 return true;
 
-            if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId, itemId))
+            if (!sServerFacade.IsSpellReady(bot, spellId, itemId))
                 return true;
         }
     }

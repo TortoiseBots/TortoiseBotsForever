@@ -25,7 +25,7 @@ bool ai::HunterHasLoadedRangedWeapon(PlayerbotAI* playerbotAi)
     if (!ranged)
         return false;
 
-    if (GetItemProtoCompat(ranged)->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
+    if (ranged->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)
         return true;
 
     return HunterHasRangedAmmo(playerbotAi);
@@ -185,7 +185,7 @@ bool HunterEquipAmmoAction::Execute(Event& event)
     uint32 ammoClass = ITEM_CLASS_PROJECTILE;
     uint32 subClass = 0;
 
-    switch (GetItemProtoCompat(ranged)->SubClass)
+    switch (ranged->GetTemplate()->GetSubClass())
     {
     case ITEM_SUBCLASS_WEAPON_GUN:
         subClass = ITEM_SUBCLASS_BULLET;
@@ -201,16 +201,16 @@ bool HunterEquipAmmoAction::Execute(Event& event)
     }
 
     uint32 currentAmmoId = bot->GetAmmoId();
-    const ItemPrototype* bestAmmoProto = nullptr;
+    ItemTemplate const* bestAmmoProto = nullptr;
     auto checkAmmo = [&](Item* item)
     {
         if (!item)
             return;
-        const ItemPrototype* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item->GetTemplate();
         if (!proto)
             return;
-        if (proto->Class == ammoClass && proto->SubClass == subClass)
-            if (!bestAmmoProto || proto->ItemLevel > bestAmmoProto->ItemLevel)
+        if (proto->GetClass() == ammoClass && proto->GetSubClass() == subClass)
+            if (!bestAmmoProto || proto->GetBaseItemLevel() > bestAmmoProto->GetBaseItemLevel())
                 bestAmmoProto = proto;
     };
 
@@ -231,8 +231,8 @@ bool HunterEquipAmmoAction::Execute(Event& event)
 
     // Equip best ammo if not already equipped. SetAmmo refreshes the ranged damage and refuses a stack the
     // bot does not hold or cannot use (false: nothing changed).
-    if (bestAmmoProto && currentAmmoId != bestAmmoProto->ItemId)
-        return bot->SetAmmo(bestAmmoProto->ItemId);
+    if (bestAmmoProto && currentAmmoId != bestAmmoProto->GetId())
+        return bot->SetAmmo(bestAmmoProto->GetId());
 
     return false;
 }
