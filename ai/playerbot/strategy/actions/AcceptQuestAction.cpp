@@ -8,14 +8,14 @@
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatW3.h"
+#include "host/TbQuestHelpers.h"
 using namespace ai;
 
 static bool IsFixedRewardUpgrade(AiObjectContext* context, Quest const* quest)
 {
     for (uint8 i = 0; i < quest->GetRewItemsCount(); ++i)
     {
-        ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", QuestRewItemIdsW3(quest)[i]);
+        ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", (quest)->RewardItemId[i]);
         if (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP)
             return true;
     }
@@ -41,7 +41,7 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
     // scaling content, never blocked; owned/hired bots follow the player.
     // Donor mod-playerbots IsQuestCapableDoing (NewRpgBaseAction.cpp:573)
     // refuses +3 at any level; the pool uses +1 below 10.
-    if (!ai::QuestTakerTripFits((int)QuestLevelCompat(quest), false, bot->GetLevel(),
+    if (!ai::QuestTakerTripFits((int)(quest)->GetClassicQuestLevel(), false, bot->GetLevel(),
         sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster()))
         return false;
 
@@ -51,12 +51,12 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
     // log pass deletes. Grouped-and-able bots (can fight boss) keep them;
     // owned/hired bots follow the player. Donor mod-playerbots
     // IsQuestCapableDoing, same +3 / type / suggested numbers.
-    if (!QuestIsVanillaEligibleCompat(quest))
+    if (!tbhost::quest::IsVanillaEligible(quest))
         return false;
 
     if (sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
-        !ai::QuestAcceptSoloCapable((int)QuestLevelCompat(quest), bot->GetLevel(),
-            QuestTypeCompat(quest), quest->GetSuggestedPlayers(),
+        !ai::QuestAcceptSoloCapable((int)(quest)->GetClassicQuestLevel(), bot->GetLevel(),
+            (quest ? (quest)->GetQuestInfoID() : 0u), quest->GetSuggestedPlayers(),
             AI_VALUE(bool, "can fight boss")))
         return false;
 
@@ -64,10 +64,10 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
     // war-effort item turn-ins never for upkeep bots (same predicate the
     // clean action drops with, so accept and drop cannot drift).
     {
-        bool hasItemObjective = QuestHasItemObjectiveCompat(quest);
+        bool hasItemObjective = tbhost::quest::HasItemObjective(quest);
         bool upkeepBot = sPlayerbotAIConfig.botQuestLogUpkeep &&
             !ai->HasActivePlayerMaster() && sRandomBotFacade.IsRandomBot(bot);
-        if (ai::ShouldRefuseQuestAtAccept(quest->GetQuestId(), !QuestIsActiveCompat(quest),
+        if (ai::ShouldRefuseQuestAtAccept(quest->GetQuestId(), !(quest != nullptr),
             quest->GetZoneOrSort(), hasItemObjective, upkeepBot))
             return false;
     }
@@ -104,9 +104,9 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
         !ai->HasActivePlayerMaster() &&
         (sRandomBotFacade.IsRandomBot(bot) ||
             TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID())) &&
-        !QuestAllowableClassesCompat(quest) &&
-        QuestLevelCompat(quest) > 0 &&
-        bot->GetLevel() > QuestLevelForPlayerCompat(bot, quest) + (uint32)WorldI32ConfigW2(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF) + 1)
+        !(quest ? (quest)->GetAllowableClasses() : 0u) &&
+        (quest)->GetClassicQuestLevel() > 0 &&
+        bot->GetLevel() > tbhost::quest::LevelForPlayer(bot, quest) + (uint32)int32(sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF)) + 1)
     {
         if (!AI_VALUE2(bool, "need quest reward", (int32)quest->GetQuestId()) && !IsFixedRewardUpgrade(context, quest))
             return false;
@@ -118,7 +118,7 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
     {
         uint32 held = 0;
         for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
-            if (GetQuestSlotIdCompat(bot, slot))
+            if (((bot) && (slot) < MAX_QUEST_LOG_SIZE ? (bot)->GetQuestSlotQuestId(slot) : 0))
                 ++held;
         if (!TortoiseBots::AltBotMayAcceptQuest(held))
             return false;
@@ -138,14 +138,14 @@ bool AcceptAllQuestsAction::OffersAcceptableQuest(PlayerbotAI* ai, Player* bot, 
     bot->PrepareQuestMenu(questGiver->GetGUID());
     QuestMenu& menu = bot->PlayerTalkClass->GetQuestMenu();
 
-    for (uint32 i = 0; i < QuestMenuCountCompat(menu); ++i)
+    for (uint32 i = 0; i < (menu).GetMenuItemCount(); ++i)
     {
         QuestMenuItem const& item = menu.GetItem(i);
 
-        if (!QuestMenuItemIsAvailableCompat(item)) //Only what the bot could take now.
+        if (!((item).QuestIcon == 2)) //Only what the bot could take now.
             continue;
 
-        Quest const* quest = sObjectMgr->GetQuestTemplate(QuestMenuItemIdCompat(item));
+        Quest const* quest = sObjectMgr->GetQuestTemplate((item).QuestId);
 
         if (quest && WouldAcceptQuest(ai, bot, quest, questGiver))
             return true;
@@ -194,7 +194,7 @@ bool AcceptQuestAction::Execute(Event& event)
         for (std::list<ObjectGuid>::iterator i = npcs.begin(); i != npcs.end(); i++)
         {
             Unit* unit = ai->GetUnit(*i);
-            if (unit && quest && ObjectHasQuestCompat(unit, quest))
+            if (unit && quest && ((unit) && (unit)->hasQuest(quest)))
             {
                 guid = unit->GetGUID();
                 break;
@@ -206,7 +206,7 @@ bool AcceptQuestAction::Execute(Event& event)
         for (std::list<ObjectGuid>::iterator i = gos.begin(); i != gos.end(); i++)
         {
             GameObject* go = ai->GetGameObject(*i);
-            if (go && quest && ObjectHasQuestCompat(go, quest))
+            if (go && quest && ((go) && (go)->hasQuest(quest)))
             {
                 guid = go->GetGUID();
                 break;
@@ -233,13 +233,13 @@ bool AcceptQuestAction::Execute(Event& event)
 
     // Raw-id path (master packet, explicit quest link): no menu walk ran
     // WouldAcceptQuest, so the banned-quest filter runs here too.
-    if (ai::IsBannedQuest(quest, !QuestIsActiveCompat(qInfo)) || !QuestIsVanillaEligibleCompat(qInfo))
+    if (ai::IsBannedQuest(quest, !(qInfo != nullptr)) || !tbhost::quest::IsVanillaEligible(qInfo))
         return false;
 
     hasAccept |= AcceptQuest(requester, qInfo, guid);
 
     if (hasAccept)
-        sPlayerbotAIConfig.logEvent(ai, "AcceptQuestAction", QuestTitleW3(qInfo), std::to_string(qInfo->GetQuestId()));
+        sPlayerbotAIConfig.logEvent(ai, "AcceptQuestAction", (qInfo)->GetLogTitle(), std::to_string(qInfo->GetQuestId()));
 
     return hasAccept;
 }
@@ -260,16 +260,16 @@ bool AcceptQuestShareAction::Execute(Event& event)
     p >> quest;
     Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
 
-    if (!qInfo || !PlayerSharingQuestCompat(bot))
+    if (!qInfo || !((bot) && !(bot)->GetPlayerSharingQuest().IsEmpty()))
         return false;
 
     // Shared from a party member: banned quests are refused even when the
     // share popup fires.
-    if (ai::IsBannedQuest(qInfo->GetQuestId(), !QuestIsActiveCompat(qInfo)) || !QuestIsVanillaEligibleCompat(qInfo))
+    if (ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr)) || !tbhost::quest::IsVanillaEligible(qInfo))
         return false;
 
     quest = qInfo->GetQuestId();
-    if (!AcceptQuestShareDirectCompat(bot, requester, quest, qInfo))
+    if (!tbhost::quest::AcceptShareDirect(bot, requester, quest, qInfo))
     {
         ai->TellError(requester, BOT_TEXT("quest_cant_take"));
         return false;
@@ -277,7 +277,7 @@ bool AcceptQuestShareAction::Execute(Event& event)
 
     // Issue #872: remember quests the autonomous alt took itself.
     TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, quest);
-    sPlayerbotAIConfig.logEvent(ai, "AcceptQuestShareAction", QuestTitleW3(qInfo), std::to_string(qInfo->GetQuestId()));
+    sPlayerbotAIConfig.logEvent(ai, "AcceptQuestShareAction", (qInfo)->GetLogTitle(), std::to_string(qInfo->GetQuestId()));
     ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     return true;
 }
@@ -299,7 +299,7 @@ bool ConfirmQuestAction::Execute(Event& event)
 
     // Party-confirm popup for PARTY_ACCEPT quests: banned quests are never
     // taken even when the popup fires.
-    if (ai::IsBannedQuest(qInfo->GetQuestId(), !QuestIsActiveCompat(qInfo)))
+    if (ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr)))
         return false;
 
     quest = qInfo->GetQuestId();
@@ -349,7 +349,7 @@ bool QuestDetailsAction::Execute(Event& event)
 
     // Gossip/quest-details path (single-entry menu auto-shows details):
     // banned quests are never taken here either.
-    if (ai::IsBannedQuest(qInfo->GetQuestId(), !QuestIsActiveCompat(qInfo)))
+    if (ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr)))
         return false;
 
     quest = qInfo->GetQuestId();
@@ -370,7 +370,7 @@ bool QuestDetailsAction::Execute(Event& event)
         // invisible in bot_events.csv (the emote-time hello makes the core send
         // the details page for a single-entry quest menu). Log it under the same
         // name QuestAction::AcceptQuest uses so the quest ledger counts it.
-        sPlayerbotAIConfig.logEvent(ai, "AcceptQuestAction", QuestTitleW3(qInfo), std::to_string(qInfo->GetQuestId()));
+        sPlayerbotAIConfig.logEvent(ai, "AcceptQuestAction", (qInfo)->GetLogTitle(), std::to_string(qInfo->GetQuestId()));
 
         if (bot->CanCompleteQuest(quest))
             bot->CompleteQuest(quest);

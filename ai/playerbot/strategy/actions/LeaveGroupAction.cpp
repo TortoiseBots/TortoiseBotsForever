@@ -6,7 +6,7 @@
 #include "../../../../runtime/BotActivityLease.h"
 #include "../../../../runtime/HireLifecycle.h"
 #include "LeaveGroupAction.h"
-#include "playerbot/TbCompatPC5.h"
+#include "PartyPackets.h"
 
 namespace ai
 {
@@ -33,7 +33,9 @@ namespace ai
             if (group)
                 sPlayerbotAIConfig.logEvent(ai, "LeaveGroupAction", group->GetLeaderName(), std::to_string(group->GetMembersCount()-1));
 
-            BotLeaveGroupCompat(bot);
+            WorldPacket raw(CMSG_LEAVE_GROUP);
+            WorldPackets::Party::LeaveGroup packet(std::move(raw));
+            bot->GetSession()->HandleLeaveGroupOpcode(packet);
             if (ai->HasRealPlayerMaster() && ai->GetMaster()->GetGUID() != player->GetGUID())
                 ai->TellPlayer(player, "I left my group");
         }
@@ -42,7 +44,7 @@ namespace ai
         {
             if (!TortoiseBots::BotManager::Instance().ClearBotMaster(bot->GetGUID()))
                 sLog.outError("TortoiseBots: failed to clear durable master for %s after leaving group",
-                    CStrCompat(bot->GetName()));
+                    (bot->GetName()).c_str());
             // LFT fill role is spent once the dungeon group is gone: drop it
             // so the next ResetStrategies falls back to the talent spec.
             ai->SetForcedRole(0);

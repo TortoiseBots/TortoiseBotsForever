@@ -20,21 +20,7 @@ inline uint32 RandomPropertyEnchantIdCompat(uint32, uint8) { return 0; }
 
 
 // equip
-#include "host/TbCommandedEquipPure.h"
-#include "ItemPackets.h"
-#include "runtime/CommandedGroupQuery.h"
-
-// Auto-equip an item from a bag slot through the core's typed CMSG_AUTOEQUIP_ITEM handler.
-inline void AutoEquipCompat(Player* bot, uint8 bagIndex, uint8 slot)
-{
-    if (!bot || !bot->GetSession() || !bot->IsInWorld())
-        return;
-    WorldPackets::Item::AutoEquipItem packet{ WorldPacket(CMSG_AUTO_EQUIP_ITEM) };
-    packet.PackSlot = bagIndex;
-    packet.Slot = slot;
-    packet.Inv.Items.push_back({ bagIndex, slot });
-    bot->GetSession()->HandleAutoEquipItemOpcode(packet);
-}
+#include "host/TbCommandedEquipHost.h"
 
 // On ForeverCore, Player::CanUseItem(ItemTemplate const*) skips weapon skills and armor proficiency
 // (those are only in Player::CanUseItem(Item const*)). Check ItemTemplate::GetSkill() as well so
@@ -56,40 +42,12 @@ inline InventoryResult CanUseItemForEquipCompat(Player const* bot, ItemPrototype
     return EQUIP_ERR_OK;
 }
 
-namespace tbs_w6
+inline void AutoEquipCompat(Player* bot, uint8 bagIndex, uint8 slot)
 {
-inline bool& ExplicitEquipOrderFlag()
-{
-    static bool active = false;
-    return active;
+    tbhost::equip::AutoEquip(bot, bagIndex, slot);
 }
 
-struct ScopedExplicitEquipOrder
-{
-    bool prev;
-    ScopedExplicitEquipOrder() : prev(ExplicitEquipOrderFlag()) { ExplicitEquipOrderFlag() = true; }
-    ~ScopedExplicitEquipOrder() { ExplicitEquipOrderFlag() = prev; }
-    ScopedExplicitEquipOrder(ScopedExplicitEquipOrder const&) = delete;
-    ScopedExplicitEquipOrder& operator=(ScopedExplicitEquipOrder const&) = delete;
-};
-}
-
-// TB rule: commanded bots self-equip iff AiPlayerbot.ClaimedBotSelfEquip
-// (default 1); the explicit `.tb gear upgrade` order always runs.
-// The switch is read in host/TbCommandedEquip.cpp (PlayerbotAIConfig.h needs
-// PlayerbotAI declared first, so the compat header cannot include it).
-namespace tbs_w6
-{
-bool CommandedBotSelfEquipEnabled();
-}
-// #20: a bot wearing a resist set the resist-gear host put on must not be "upgraded" back out of it mid-hold (the
-// swap is not a gear choice the bot made; the set comes off through `Restore`, which owns the hold).
 inline bool MayAutoEquipUpgradesCompat(Player* bot)
 {
-    if (!bot)
-        return false;
-    return TortoiseBots::commandedequip::MayCommandedBotAutoEquip(
-        TortoiseBots::BotCommands::IsInCommandedGroup(bot),
-        tbs_w6::CommandedBotSelfEquipEnabled(),
-        tbs_w6::ExplicitEquipOrderFlag()) && !ResistGearHoldingCompat(bot);
+    return tbhost::equip::MayAutoEquipUpgrades(bot);
 }

@@ -227,7 +227,7 @@ bool DebugAction::HandleStuck(Event& event, Player* requester, const std::string
     posOut << "Pos: " << botPos.getX() << "," << botPos.getY() << "," << botPos.getZ() << " (" << botPos.GetAreaName() << ")";
     ai->TellPlayer(requester, posOut.str());
 
-    bool isMoving = IsMovingCompat(bot);
+    bool isMoving = (bot && bot->isMoving());
     ai->TellPlayer(requester, std::string("IsMoving: ") + (isMoving ? "yes" : "no"));
 
     bool isMounted = bot->IsMounted();
@@ -415,7 +415,7 @@ bool DebugAction::HandleCombat(Event& event, Player* requester, const std::strin
 {
     ai->TellPlayer(requester, "=== Combat State Diagnostic ===");
 
-    bool unitFlagInCombat = HasUnitFlagCompat(bot, UNIT_FLAG_IN_COMBAT);
+    bool unitFlagInCombat = (bot)->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_IN_COMBAT));
     ai->TellPlayer(requester, std::string("UNIT_FLAG_IN_COMBAT: ") + (unitFlagInCombat ? "SET" : "clear"));
 
     bool isInCombat = bot->IsInCombat();

@@ -76,7 +76,7 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
 
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
-        Player* player = GetPlayerCompat(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
 
         if (!player)
             continue;
@@ -92,7 +92,7 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
 
         for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
         {
-            uint32 questId = GetQuestSlotIdCompat(player, slot);
+            uint32 questId = ((player) && (slot) < MAX_QUEST_LOG_SIZE ? (player)->GetQuestSlotQuestId(slot) : 0);
             if (!questId)
                 continue;
 

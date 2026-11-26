@@ -145,8 +145,8 @@ def check_factory_adds_it_behind_the_key(src):
 
 def check_action_item_mode(src):
     code = code_only(src[ACTION_CPP])
-    assert "ai::raidcons::ModeFromInt(RaidConsModeForCompat(bot), mode)" in code
-    assert "RaidConsBagUseForCompat(bot, " in code
+    assert "ai::raidcons::ModeFromInt(static_cast<int>(TortoiseBots::raidcons::ModeFor(bot)), mode)" in code
+    assert "tbhost::raidcons::BagUseFor(bot, " in code
     for word in ("StoreNewItem", "AddItem(", "StoreItem", "CreateItem", "MailDraft", "SellItem", "DestroyItem"):
         assert word not in code, "%s must never %s" % (ACTION_CPP, word)
 
@@ -185,7 +185,7 @@ def check_weapon_item_uses_the_main_hand_target(src):
     assert "RaidConsBagItemForCompat" not in code_only(src[ACTION_CPP])
     assert "UseItem(event.GetOwner(), selectedItem, selectedTarget)" in action
     pick = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Pick()")
-    assert "RaidConsBagUseForCompat(bot, category)" in pick
+    assert "tbhost::raidcons::BagUseFor(bot, category)" in pick
     assert "selectedTarget = use.target;" in pick
 
 
@@ -210,8 +210,8 @@ def check_refused_use_waits_on_one_cooldown(src):
 
 def check_action_free_mode_is_the_bots_own(src):
     code = code_only(src[ACTION_CPP])
-    assert "ai::raidcons::ModeFromInt(RaidConsModeForCompat(bot), mode)" in code
-    free = code.index("RaidConsApplyFreeCompat(bot, ")
+    assert "ai::raidcons::ModeFromInt(static_cast<int>(TortoiseBots::raidcons::ModeFor(bot)), mode)" in code
+    free = code.index("tbhost::raidcons::ApplyFree(bot, ")
     assert code.rindex("if (mode == ai::raidcons::Mode::Free)", 0, free) >= 0
     # The free cast is gated by the bot's own mode, never by the configured one: an owned bot without the opt-in is in
     # items mode and its bags pay.

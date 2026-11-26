@@ -22,8 +22,6 @@
 #include <iomanip>
 #include <typeindex>
 #include "Maps/MoveMap.h"
-#include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatW3.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -65,7 +63,7 @@ bool DebugAction::HandleArea(Event& event, Player* requester, const std::string&
     AreaTableEntry const* area = point.GetArea();
     std::ostringstream out;
     out << point.GetAreaName(true, false);
-    uint32 const team = AreaTeamCompat(area);
+    uint32 const team = area->FactionGroupMask;
     out << "," << team << " (" << (team != FACTION_GROUP_MASK_ALLIANCE ? (team != FACTION_GROUP_MASK_HORDE ? "neutral" : "horde") : "alliance") << ")";
     ai->TellPlayerNoFacing(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
     return true;
@@ -81,7 +79,7 @@ bool DebugAction::HandleGrid(Event& event, Player* requester, const std::string&
 {
     WorldPosition botPos = bot;
     Map* botMap = botPos.GetMap(bot->GetInstanceId());
-    std::string loaded = botMap && MapIsLoadedCompat(botMap, botPos.getX(), botPos.getY()) ? "loaded" : "unloaded";
+    std::string loaded = botMap && botMap->IsGridLoaded(botPos.getX(), botPos.getY()) ? "loaded" : "unloaded";
 
     std::ostringstream out;
 
@@ -175,8 +173,8 @@ bool DebugAction::HandleLogoutTime(Event& event, Player* requester, const std::s
 bool DebugAction::HandleLevel(Event& event, Player* requester, const std::string& text)
 {
     uint32 level = bot->GetLevel();
-    uint32 nextLevelXp = PlayerNextLevelXPCompat(bot);
-    uint32 xp = PlayerXPCompat(bot);
+    uint32 nextLevelXp = bot->GetXPForNextLevel();
+    uint32 xp = bot->GetXP();
     float flevel = ai->GetLevelFloat();
 
     std::ostringstream out;
@@ -619,24 +617,25 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
 
     guidP.printWKT(out);
 
-    out << "[a:" << AreaNameCompat(guidP.GetArea());
+    out << "[a:" << guidP.GetArea()->AreaName[LOCALE_enUS];
 
     if (guidP.GetArea() && guidP.GetAreaLevel())
         out << " level: " << guidP.GetAreaLevel();
-    if (AreaZoneIdCompat(guidP.GetArea()) && sAreaTableStore.LookupEntry(AreaZoneIdCompat(guidP.GetArea())))
+    if (guidP.GetArea()->ParentAreaID && sAreaTableStore.LookupEntry(guidP.GetArea()->ParentAreaID))
     {
-        out << " z:" << AreaNameCompat(sAreaTableStore.LookupEntry(AreaZoneIdCompat(guidP.GetArea())));
-        if (sTravelMgr.GetAreaLevel(AreaZoneIdCompat(guidP.GetArea())))
-            out << " level: " << sTravelMgr.GetAreaLevel(AreaZoneIdCompat(guidP.GetArea()));
+        out << " z:" << sAreaTableStore.LookupEntry(guidP.GetArea()->ParentAreaID)->AreaName[LOCALE_enUS];
+        if (sTravelMgr.GetAreaLevel(guidP.GetArea()->ParentAreaID))
+            out << " level: " << sTravelMgr.GetAreaLevel(guidP.GetArea()->ParentAreaID);
     }
 
     out << "] ";
 
-    uint16 topPoolId = PoolOfSpawnCompat(true, guidP.GetCounter());
-    uint16 event_id = uint16(GameEventOfSpawnCompat(topPoolId, true, false, guidP.GetCounter()));
+    // ForeverCore has no spawn pools and no event-owner query: a creature or object shows neither.
+    uint16 topPoolId = 0;
+    uint16 event_id = 0;
 
     if (event_id)
-        out << " event:" << event_id << (GameEventActiveCompat(event_id) ? " active" : " inactive");
+        out << " event:" << event_id << (sGameEventMgr->IsActiveEvent(event_id) ? " active" : " inactive");
 
     if (topPoolId)
         out << " pool:" << topPoolId;
@@ -682,7 +681,7 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
 
 
     std::ostringstream out2;
-    FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(GetFactionTemplateIdCompat(requester));
+    FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(requester->GetFaction());
     FactionTemplateEntry const* objectFaction = nullptr;
     if(guidP.GetCreatureTemplate() && guidP.GetCreatureTemplate()->faction)
         objectFaction = sFactionTemplateStore.LookupEntry(guidP.GetCreatureTemplate()->faction);
@@ -761,8 +760,12 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
 
     std::ostringstream out2;
 
-    FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(GetFactionTemplateIdCompat(requester));
-    uint32 const goFaction = GameObjectFactionCompat(guidP.GetGameObjectTemplate());
+    FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(requester->GetFaction());
+    uint32 const goFaction = ([&]() -> uint32
+    {
+        GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(guidP.GetGameObjectTemplate()->entry);
+        return addon ? addon->Faction : 0;
+    })();
     FactionTemplateEntry const* objectFaction = sFactionTemplateStore.LookupEntry(goFaction);
     FactionTemplateEntry const* humanFaction = sFactionTemplateStore.LookupEntry(1);
     FactionTemplateEntry const* orcFaction = sFactionTemplateStore.LookupEntry(2);

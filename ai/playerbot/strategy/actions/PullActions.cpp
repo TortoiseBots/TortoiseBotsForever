@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "runtime/CommandedGroupQuery.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/AttackersValue.h"
@@ -491,7 +492,7 @@ bool PullAction::Execute(Event& event)
                 // restamped could only end by its own clock, and a lead-keyed one never counts as landed). Bots without a pull window are skipped.
                 // N3 (package N): only where the helper says (ForeverCore: a commanded party); on Turtle it is always false, so a Turtle body pull is
                 // exactly what it was.
-                if (BodyPullRestampCompat(bot))
+                if (TortoiseBots::BotCommands::IsInCommandedGroup(bot))
                     RestampPullParty(bot, 0, false, !strategy->IsCommandPullback());
                 return true;
             }

@@ -35,9 +35,9 @@ void ResetAiAction::ResetStrategies()
 
 void ResetAiAction::ResetValues()
 {
-    uint64 guid = DbStoreBotGuidCompat(ai->GetBot());
+    uint64 guid = ai->GetBot()->GetGUID().GetCounter();
 
-    auto results = QueryGuardCompat(DbStoreQueryValuesCompat(guid));
+    auto results = DbStoreQueryValuesCompat(guid);
     if (results)
     {
         std::list<std::string> values;
@@ -113,11 +113,11 @@ bool ListAiAction::Execute(Event& event)
 {
    if (Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster())
    {
-      uint64 guid = DbStoreBotGuidCompat(ai->GetBot());
+      uint64 guid = ai->GetBot()->GetGUID().GetCounter();
 
       ai->TellError(requester, "### PRESETS AVAILABLE ###");
 
-      auto results = QueryGuardCompat(DbStoreQueryPresetsCompat(guid));
+      auto results = DbStoreQueryPresetsCompat(guid);
       if (results)
       {
          std::list<std::string> values;

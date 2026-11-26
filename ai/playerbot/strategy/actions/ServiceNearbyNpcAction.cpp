@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "host/TbGuidKey.h"
 #include "ServiceNearbyNpcAction.h"
 #include "SellAction.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
@@ -48,7 +49,7 @@ bool ServiceNearbyNpcAction::Execute(Event& event)
 
         AiObjectContext* context = ai->GetAiObjectContext();
         NearbyServiceFailParks parks = AI_VALUE(NearbyServiceFailParks, "nearby service fail parks");
-        parks.RecordFail(GuidKeyCompat(target), NearbyServiceRankOf(NearbyServiceKind::Approach), time(0));
+        parks.RecordFail(tbhost::GuidKey(target), NearbyServiceRankOf(NearbyServiceKind::Approach), time(0));
         SET_AI_VALUE(NearbyServiceFailParks, "nearby service fail parks", parks);
         RESET_AI_VALUE(GuidPosition, "nearby service target");
         RESET_AI_VALUE(bool, "should service nearby npc");
@@ -87,7 +88,7 @@ bool ServiceNearbyNpcAction::TryVerb(Event& event, GuidPosition target, NearbySe
 {
     AiObjectContext* context = ai->GetAiObjectContext();
     NearbyServiceFailParks parks = AI_VALUE(NearbyServiceFailParks, "nearby service fail parks");
-    uint64_t const npcGuid = GuidKeyCompat(target);
+    uint64_t const npcGuid = tbhost::GuidKey(target);
     int const verbId = NearbyServiceRankOf(kind);
     time_t const now = time(0);
 

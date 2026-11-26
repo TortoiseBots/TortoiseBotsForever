@@ -39,7 +39,7 @@ bool TellAttackersAction::Execute(Event& event)
     }
 
     ai->TellPlayer(requester, "--- Threat ---");
-    ForEachThreatenerThreatCompat(bot, [&](Unit* unit, float threat)
+    tbhost::ForEachThreatener(bot, [&](Unit* unit, float threat)
     {
         std::ostringstream out; out << unit->GetName() << " (" << threat << ")";
         ai->TellPlayer(requester, out);
@@ -64,7 +64,7 @@ bool TellPossibleAttackTargetsAction::Execute(Event& event)
     }
 
     ai->TellPlayer(requester, "--- Threat ---");
-    ForEachThreatenerThreatCompat(bot, [&](Unit* unit, float threat)
+    tbhost::ForEachThreatener(bot, [&](Unit* unit, float threat)
     {
         std::ostringstream out; out << unit->GetName() << " (" << threat << ")";
         ai->TellPlayer(requester, out);

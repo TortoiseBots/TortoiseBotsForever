@@ -4,6 +4,7 @@
 // Same guid, same key, in this process only. NOT reversible: nothing may rebuild an ObjectGuid from it.
 #pragma once
 
+#include "Define.h"
 #include "ObjectGuid.h"
 
 #include <functional>
@@ -34,5 +35,13 @@ inline ObjectGuid FromNumbers(HighGuid hi, uint32 entry, uint32 counter)
             return ObjectGuidFactory::CreateWorldObject(hi, 0, 0, 0, 0, entry, counter);
     }
 }
+}
+}
+
+namespace tbhost
+{
+inline uint64 GuidKey(ObjectGuid const& guid)
+{
+    return TortoiseBots::guid::Key(guid);
 }
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/PlayerbotAI.h"
+#include "host/TbGameObjectUse.h"
 #include "GenericSpellActions.h"
 #include "ReachTargetActions.h"
 #include "ChooseTargetActions.h"
@@ -99,7 +100,7 @@ namespace ai
             {
                 if (bot->IsWithinDistInMap(go, INTERACTION_DISTANCE, false))
                 {
-                    return UseGameObjectCompat(bot, go);
+                    return tbhost::UseGameObject(bot, go);
                 }
                 else
                 {

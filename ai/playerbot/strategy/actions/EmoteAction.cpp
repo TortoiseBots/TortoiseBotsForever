@@ -6,7 +6,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TbCompatW1.h"
-#include "playerbot/TbCompatW2.h"
+#include "host/TbTextEmote.h"
 using namespace ai;
 
 std::map<std::string, uint32> EmoteActionBase::emotes;
@@ -118,7 +118,7 @@ bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)type, bot->GetRace(), bot->GetGender()) - 1);
         ObjectGuid const selection = bot->GetTarget();
-        PlayTextEmoteCompat(bot, type, variant, (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
+        tbhost::chat::SendTextEmote(bot, type, (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
     }
     else
         bot->HandleEmoteCommand((::Emote)type);
@@ -579,7 +579,7 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
     if (textEmote)
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)textEmote, bot->GetRace(), bot->GetGender()) - 1);
-        PlayTextEmoteCompat(bot, textEmote, variant, (source && urand(0, 1)) ? source->GetGUID() : ObjectGuid());
+        tbhost::chat::SendTextEmote(bot, textEmote, (source && urand(0, 1)) ? source->GetGUID() : ObjectGuid());
     }
     else
     {
@@ -617,7 +617,7 @@ bool EmoteAction::Execute(Event& event)
 
         isTarget = nam.find(bot->GetName()) != std::string::npos;
 
-        pSource = GetPlayerCompat(source);
+        pSource = ObjectAccessor::FindPlayer(source);
 
         bool allowEmote = true;
 
@@ -636,7 +636,7 @@ bool EmoteAction::Execute(Event& event)
         if (allowEmote && pSource && (pSource->GetGUID() != bot->GetGUID()) &&
             !TortoiseBots::BotManager::Instance().IsBot(pSource->GetGUID()))
         {
-            sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_TEXT_EMOTE %d from player #%d <%s>", uint32(bot->GetGUID().GetCounter()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), text_emote, uint32(pSource->GetGUID().GetCounter()), CStrCompat(pSource->GetName()));
+            sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_TEXT_EMOTE %d from player #%d <%s>", uint32(bot->GetGUID().GetCounter()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()).c_str(), text_emote, uint32(pSource->GetGUID().GetCounter()), (pSource->GetName()).c_str());
             emote = text_emote;
         }
     }
@@ -649,7 +649,7 @@ bool EmoteAction::Execute(Event& event)
         p.rpos(0);
         p >> emoteId >> source;
 
-        pSource = GetPlayerCompat(source);
+        pSource = ObjectAccessor::FindPlayer(source);
         // A pool bot emoting is not something to react to: with hundreds of
         // bots close together that is a permanent emote conversation nobody
         // reads. Real players still get a reaction.
@@ -658,7 +658,7 @@ bool EmoteAction::Execute(Event& event)
         {
             if ((pSource->GetGUID() != bot->GetGUID()) && (pSource->GetTarget() == bot->GetGUID() || (urand(0, 1) && sServerFacade.isInFront(pSource, bot, 10.0f, M_PI_F))))
             {
-                sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_EMOTE %d from player #%d <%s>", uint32(bot->GetGUID().GetCounter()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), emoteId, uint32(pSource->GetGUID().GetCounter()), CStrCompat(pSource->GetName()));
+                sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_EMOTE %d from player #%d <%s>", uint32(bot->GetGUID().GetCounter()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()).c_str(), emoteId, uint32(pSource->GetGUID().GetCounter()), (pSource->GetName()).c_str());
                 std::vector<uint32> types;
                 for (int32 i = sEmotesTextStore.GetNumRows(); i >= 0; --i)
                 {
@@ -666,21 +666,21 @@ bool EmoteAction::Execute(Event& event)
                     if (!em)
                         continue;
 
-                    if (TextEmoteAnimIdCompat(em) == EMOTE_ONESHOT_TALK)
+                    if ((em)->EmoteID == EMOTE_ONESHOT_TALK)
                         continue;
 
-                    if (TextEmoteAnimIdCompat(em) == EMOTE_ONESHOT_QUESTION)
+                    if ((em)->EmoteID == EMOTE_ONESHOT_QUESTION)
                         continue;
 
-                    if(TextEmoteAnimIdCompat(em) == EMOTE_ONESHOT_EXCLAMATION)
+                    if((em)->EmoteID == EMOTE_ONESHOT_EXCLAMATION)
                         continue;
 
-                    if (TextEmoteAnimIdCompat(em) == EMOTE_ONESHOT_EAT)
+                    if ((em)->EmoteID == EMOTE_ONESHOT_EAT)
                         continue;
 
-                    if (TextEmoteAnimIdCompat(em) == emoteId)
+                    if ((em)->EmoteID == emoteId)
                     {
-                        types.push_back(TextEmoteRowIdCompat(em));
+                        types.push_back((em)->ID);
                     }
                 }
                 if (types.size())
@@ -742,7 +742,7 @@ bool EmoteAction::Execute(Event& event)
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)textEmotes[param], bot->GetRace(), bot->GetGender()) - 1);
         ObjectGuid const selection = bot->GetTarget();
-        PlayTextEmoteCompat(bot, textEmotes[param], variant, (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
+        tbhost::chat::SendTextEmote(bot, textEmotes[param], (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
 
         if (emotes.find(param) != emotes.end())
             bot->HandleEmoteCommand((::Emote)emotes[param]);
@@ -810,7 +810,7 @@ bool TalkAction::Execute(Event& event)
         //return Emote(target, GetRandomEmote(target, true), true);
         uint32 emote = GetRandomEmote(target, true);
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)emote, bot->GetRace(), bot->GetGender()) - 1);
-        PlayTextEmoteCompat(bot, emote, variant, (target && urand(0, 1)) ? target->GetGUID() : ObjectGuid());
+        tbhost::chat::SendTextEmote(bot, emote, (target && urand(0, 1)) ? target->GetGUID() : ObjectGuid());
         return true;
     }
 
@@ -840,7 +840,7 @@ uint32 TalkAction::GetRandomEmote(Unit* unit, bool textEmote)
             types.push_back(TEXT_EMOTE_TALK);
             types.push_back(TEXT_EMOTE_TALKEX);
             types.push_back(TEXT_EMOTE_TALKQ);
-            if (unit && (UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_TRAINER) || UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_QUESTGIVER)))
+            if (unit && (((unit) && (unit)->HasNpcFlag(static_cast<NPCFlags>(UNIT_NPC_FLAG_TRAINER))) || ((unit) && (unit)->HasNpcFlag(static_cast<NPCFlags>(UNIT_NPC_FLAG_QUESTGIVER)))))
             {
                 types.push_back(TEXT_EMOTE_SALUTE);
             }
@@ -865,7 +865,7 @@ uint32 TalkAction::GetRandomEmote(Unit* unit, bool textEmote)
         types.push_back(EMOTE_ONESHOT_TALK);
         types.push_back(EMOTE_ONESHOT_EXCLAMATION);
         types.push_back(EMOTE_ONESHOT_QUESTION);
-        if (unit && (UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_TRAINER) || UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_QUESTGIVER)))
+        if (unit && (((unit) && (unit)->HasNpcFlag(static_cast<NPCFlags>(UNIT_NPC_FLAG_TRAINER))) || ((unit) && (unit)->HasNpcFlag(static_cast<NPCFlags>(UNIT_NPC_FLAG_QUESTGIVER)))))
         {
             types.push_back(EMOTE_ONESHOT_SALUTE);
         }
@@ -1347,7 +1347,8 @@ bool MountAnimAction::isUseful()
 
 bool MountAnimAction::Execute(Event& event)
 {
-    MountSpecialAnimCompat(bot);
+    WorldPackets::Misc::MountSpecial packet{ WorldPacket(CMSG_MOUNT_SPECIAL_ANIM) };
+    bot->GetSession()->HandleMountSpecialAnimOpcode(packet);
 
     return true;
 }

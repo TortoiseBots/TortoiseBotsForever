@@ -660,7 +660,7 @@ namespace ai
             float spellRange;
             if (!ai->GetSpellRange(GetSpellName(), &spellRange))
                 return true;
-            return CcCastInReach(bot->GetDistance(target), spellRange, IsWithinLOSInMapCompat(bot, target, true));
+            return CcCastInReach(bot->GetDistance(target), spellRange, (bot)->IsWithinLOSInMap(target, true ? LINEOFSIGHT_ALL_CHECKS : LINEOFSIGHT_CHECK_VMAP));
         }
 
     private:

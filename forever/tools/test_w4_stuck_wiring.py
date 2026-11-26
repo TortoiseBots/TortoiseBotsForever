@@ -82,18 +82,19 @@ class UnstuckActionPort(unittest.TestCase):
                      "m_movementInfo.RemoveMovementFlag", '#include "runtime/BotManager.h"'):
             self.assertNotIn(gone, UNSTUCK, gone)
 
-    def test_every_core_read_goes_through_the_pair(self):
-        self.assertIn('#include "playerbot/TbCompatW1.h"', UNSTUCK)
-        for used in ("ClosestGraveyardCompat(bot,", "SafeLocMapIdCompat(grave)", "SafeLocXCompat(grave)",
-                     "HomeBindLocationCompat(bot)", "HomeBindAreaIdCompat(bot)",
-                     "TeleportToHomebindCompat(bot, false)", "SendStrandedLowbieHomeCompat(bot)",
-                     "RemoveOnTransportFlagCompat(bot)"):
+    def test_every_core_read_goes_to_the_core(self):
+        for used in ("sObjectMgr->GetClosestGraveyard(WorldLocation(bot->GetMapId()", "grave->Loc.GetMapId()",
+                     "grave->Loc.GetPositionX()", "grave->Loc.GetPositionY()", "grave->Loc.GetPositionZ()",
+                     "bot->m_homebind", "bot->m_homebindAreaId", "bot->TeleportTo(bot->m_homebind)"):
             self.assertIn(used, UNSTUCK, used)
 
-    def test_the_rescue_keeps_the_hearth_cooldown_on_turtle(self):
-        # The last resort is a rescue, not a hearth: the Turtle side must receive false, unlike RepopAction's default.
-        self.assertIn("TeleportToHomebindCompat(bot, false)", UNSTUCK)
-        self.assertNotIn("TeleportToHomebindCompat(bot)", UNSTUCK.replace("TeleportToHomebindCompat(bot, false)", ""))
+    def test_the_rescue_does_not_hearth(self):
+        # The last resort is a rescue, not a hearth: it teleports to the homebind position itself, never through the
+        # hearthstone spell (no hearth cooldown, no hearth cast).
+        homebind = UNSTUCK[UNSTUCK.index("// A rescue, not a hearth"):]
+        self.assertIn("bot->TeleportTo(bot->m_homebind)", homebind)
+        self.assertNotIn("HEARTHSTONE", UNSTUCK)
+        self.assertNotIn("CastSpell(bot, 8690", UNSTUCK)
 
     def test_repop_sends_the_lowbie_home_through_the_pair(self):
         # The lowbie-home relocation is a W1 service ForeverCore never ran: the engine no longer asks for it.

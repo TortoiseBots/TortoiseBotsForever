@@ -8,7 +8,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/MountValues.h"
-#include "playerbot/TbCompatRIDE.h"
+#include "Battleground.h"
 #include "playerbot/TravelMgr.h"
 
 using namespace ai;
@@ -320,7 +320,7 @@ bool CheckMountStateAction::isUseful()
     if (!bot->IsInWorld())
         return false;
 
-    bool isOutdoor = IsOutdoorsCompat(bot);
+    bool isOutdoor = (bot)->IsOutdoors();
     if (!isOutdoor)
         return false;
 
@@ -351,11 +351,12 @@ bool CheckMountStateAction::isUseful()
     // Only mount if BG starts in less than 30 sec
     if (bot->InBattleground())
     {
-        if (BattlegroundMountStartBlockedCompat(bot))
+        if (Battleground* bg = bot->GetBattleground())
+        if (bg->GetStatus() == STATUS_WAIT_JOIN && bg->GetStartDelayTime() > BG_START_DELAY_30S)
             return false;
     }
 
-    if (!MapAllowsMountsCompat(bot) && bot->GetMapId() != 531)
+    if (!!(bot)->IsMountRestrictedHere(false) && bot->GetMapId() != 531)
         return false;
 
     if (AI_VALUE(std::vector<MountValue>, "mount list").empty())
@@ -387,7 +388,7 @@ bool CheckMountStateAction::CanMountInBg() const
     // Turtle keeps the WS flag-stand rule; ForeverCore refuses the battleground
     // branch (the client flag objects are not its objects). Both answer LESS,
     // never more, than the legacy check.
-    return CanMountInBattlegroundCompat(bot);
+    return false;
 }
 
 float CheckMountStateAction::GetAttackDistance() const
@@ -428,7 +429,7 @@ float CheckMountStateAction::MountBreakEvenDistance() const
     {
         if (!mount.IsValidLocation(bot))
             continue;
-        if (mount.IsItem() && !FindItemByEntryCompat(bot, mount.GetItemProto()->ItemId))
+        if (mount.IsItem() && !(bot ? (bot)->GetItemByEntry(mount.GetItemProto()->ItemId, ItemSearchLocation::Inventory) : nullptr))
             continue;
         if (!mount.IsItem() && !ai->HasSpell(mount.GetSpellId()))
             continue;
@@ -560,7 +561,7 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
             continue;
         }
 
-        if (mount.IsItem() && !FindItemByEntryCompat(bot, mount.GetItemProto()->ItemId))
+        if (mount.IsItem() && !(bot ? (bot)->GetItemByEntry(mount.GetItemProto()->ItemId, ItemSearchLocation::Inventory) : nullptr))
         {
             if (DebugMount())
                 ai->TellPlayerNoFacing(requester, "Bot does not have this mount.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);

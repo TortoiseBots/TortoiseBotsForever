@@ -3,9 +3,13 @@
 #include "QueryItemUsageAction.h"
 #include "LootAction.h"
 #include "GenericActions.h"
+#include "host/TbLootHelpers.h"
 
 namespace ai
 {
+    // The vote the bot's loot-roll code carries: the core's own RollType (pass, need, greed).
+    using BotRollVote = RollType;
+
     // Frees bag room for a guild order's loot by destroying grey or white
     // junk, the same picks as for a won roll. False when nothing may go.
     bool MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);

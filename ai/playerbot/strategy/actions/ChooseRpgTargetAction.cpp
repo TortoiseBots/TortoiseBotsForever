@@ -26,7 +26,7 @@ bool ChooseRpgTargetAction::HasSameTarget(ObjectGuid guid, uint32 max, std::list
 
     for (auto& i : nearGuids)
     {
-        Player* player = GetPlayerCompat(i);
+        Player* player = ObjectAccessor::FindPlayer(i);
 
         if (!player)
             continue;
@@ -134,7 +134,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     for (auto& target : targets)
         targetList.push_back(target.first);
 
-    ShuffleCompat(targetList.begin(), targetList.end());
+    Trinity::Containers::RandomShuffle(targetList.begin(), targetList.end());
 
     //Only check up to 50 targets. Selfbots and bots with a real master can check more.
     uint16 checked = 0, sametarget = 0, maxCheck = 50;

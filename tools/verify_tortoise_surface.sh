@@ -148,8 +148,10 @@ if rg -n 'NONE_PERMISSION' ai/playerbot/strategy/values/LootValues.cpp; then
     fail "loot status still asks the core for its intentionally empty NONE_PERMISSION view"
 fi
 
-grep -q 'CheckCast(true)' ai/playerbot/strategy/actions/UseItemAction.cpp \
-    || fail "item casts are not using the native core pre-cast contract"
+grep -q 'CastItemUseSpell' forever/src/host/TbItemCast.h \
+    || fail "item casts do not go through the core's own item cast (Player::CastItemUseSpell, which validates before it starts)"
+grep -q 'tbhost::itemcast::CastItemSpell(' ai/playerbot/strategy/actions/UseItemAction.cpp \
+    || fail "UseItemAction no longer casts through the host's item-cast helper"
 
 grep -q 'GetMotionMaster()->GetCurrent' ai/playerbot/ServerFacade.cpp ai/cmangos-compat-r4c.h \
     || fail "chase inspection fell back to a non-native victim/default path"

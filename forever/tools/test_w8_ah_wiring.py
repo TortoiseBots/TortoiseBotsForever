@@ -29,8 +29,8 @@ def check_stackable_and_host_wiring(sell_policy, host_src, ah_action):
                      "HandleAuctionRemoveItem", "BuildListOwnedItems", "UNIT_NPC_FLAG_2_NONE"):
         if required not in host_src:
             raise AssertionError(f"TbHostAuction.cpp missing {required}")
-    if "TbCompatWL8.h" not in ah_action or "AhPostFromDecisionCompat" not in ah_action:
-        raise AssertionError("AhAction.cpp must route through TbCompatWL8.h / tbhost::ah")
+    if "host/TbAhHelpers.h" not in ah_action or "tbhost::ah::PostFromDecision" not in ah_action:
+        raise AssertionError("AhAction.cpp must route through host/TbAhHelpers.h / tbhost::ah")
 
 
 class TestW8AhWiring(unittest.TestCase):
