@@ -325,8 +325,7 @@ bool StepExpireRemoval(State& state, CharacterDatabaseTransaction trans)
         for (Item* item : removed.mapped().Items)
         {
             item->FSetState(ITEM_REMOVED);
-            item->SaveToDB(trans);
-            delete item;
+            item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
         }
         DropFromSnapshot(state, houseId, itemId, true);
         ++state.expired;
@@ -409,8 +408,7 @@ bool RemoveRetiredListings(State& state, CharacterDatabaseTransaction trans)
             for (Item* item : removed.mapped().Items)
             {
                 item->FSetState(ITEM_REMOVED);
-                item->SaveToDB(trans);
-                delete item;
+                item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
             }
             DropFromSnapshot(state, houseId, itemId, true);
             ++state.retiredRemoved;
@@ -590,8 +588,7 @@ std::uint32_t Empty()
             for (Item* item : removedNode.mapped().Items)
             {
                 item->FSetState(ITEM_REMOVED);
-                item->SaveToDB(trans);
-                delete item;
+                item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
             }
             ++removed;
         }
