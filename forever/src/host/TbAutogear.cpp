@@ -772,11 +772,12 @@ bool HandleBotRegear(Player* caller, bool callerGm, player::OwnerScope const& sc
         uint32 bagsFull = 0;
         if (hired)
         {
+            // A contract set covers every gear slot and replaces each piece in place, so a refused piece never costs
+            // the worn one. Only a hire without a tier is re-kitted from the generated gear.
             gear::VarietyContext const variety{ true, salt, true, true };
-            gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);
             uint8 const tier = HireLifecycle::Instance().GearTier(bot->GetGUID());
-            if (tier > 0)
-                hire::EquipTierSet(bot, tier, -1, variety);
+            if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety))
+                gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);
         }
         else
         {

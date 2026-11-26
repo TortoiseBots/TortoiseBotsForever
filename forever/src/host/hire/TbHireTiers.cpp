@@ -726,13 +726,15 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
         // alternative cannot cost the bot its off hand.
         auto equipOne = [&](uint32 id, ItemTemplate const* idProto, bool mayClearOffhand) -> bool
         {
+            uint16 dest = 0;
+            // Check the new main hand first: the core reserves bag space for the worn off hand here, so a refusal must
+            // not have cleared it.
+            if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
+                return false;
             if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
                 idProto->GetInventoryType() == INVTYPE_2HWEAPON)
                 if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
                     bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);
-            uint16 dest = 0;
-            if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
-                return false;
             if (oldItem)
             {
                 bot->DestroyItem(oldItem->GetBagSlot(), oldItem->GetSlot(), true);

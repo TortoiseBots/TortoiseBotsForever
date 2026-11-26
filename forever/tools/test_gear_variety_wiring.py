@@ -186,6 +186,28 @@ def check_tier_canonical_spec(src):
             raise AssertionError("EquipTierSet missing: %s" % needle)
 
 
+def check_regear_contract_hire(src):
+    regear = body(src, "bool HandleBotRegear(", "\nvoid AddScripts()")
+    for needle in (
+        "uint8 const tier = HireLifecycle::Instance().GearTier(bot->GetGUID());",
+        "if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety))",
+        'gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);',
+    ):
+        if needle not in regear:
+            raise AssertionError("HandleBotRegear missing: %s" % needle)
+    if regear.index("hire::EquipTierSet(") > regear.index('gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety)'):
+        raise AssertionError("a contract hire must redraw the set in place, not replace the kit first")
+
+
+def check_tier_main_hand_before_offhand(src):
+    equip = body(src, "bool EquipTierSet(", "std::string TierName(")
+    fn = body(equip, "auto equipOne = [&]", "};")
+    check_at = fn.find("bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr)")
+    clear_at = fn.find("DestroyItem(offhand->GetBagSlot()")
+    if check_at < 0 or clear_at < 0 or clear_at < check_at:
+        raise AssertionError("equipOne must check the main hand before clearing the off hand")
+
+
 def check_equip_replaces_after_check(src):
     fn = body(src, "bool EquipCandidateInSlot(", "\n} // namespace")
     check_at = fn.find("target->CanEquipNewItem(slot, dest, itemId, true)")
@@ -233,6 +255,12 @@ class GearVarietyWiring(unittest.TestCase):
     def test_a_replaced_piece_is_checked_before_it_is_destroyed(self):
         check_equip_replaces_after_check(GEARGEN)
 
+    def test_a_hire_regear_redraws_the_contract_set(self):
+        check_regear_contract_hire(AUTOGEAR)
+
+    def test_a_two_hand_pick_checks_before_it_clears_the_off_hand(self):
+        check_tier_main_hand_before_offhand(TIERS)
+
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
@@ -255,6 +283,32 @@ if __name__ == "__main__":
             ("tier canonical spec", check_tier_canonical_spec,
              (TIERS.replace("ai::CandidateFitsSlotPolicy(*cand, classId, canonicalSpec,",
                             "ai::CandidateFitsSlotPolicy(*cand, classId, key,"),)),
+            ("hire regear order", check_regear_contract_hire,
+             (AUTOGEAR.replace("if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety))", "if (tier == 0)"),)),
+            ("hire regear kit first", check_regear_contract_hire,
+             (AUTOGEAR.replace("""            if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety))
+                gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);""",
+                 """            gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);
+            if (tier > 0)
+                hire::EquipTierSet(bot, tier, -1, variety);"""),)),
+            ("tier off-hand cleared first", check_tier_main_hand_before_offhand,
+             (TIERS.replace(
+                 """            uint16 dest = 0;
+            // Check the new main hand first: the core reserves bag space for the worn off hand here, so a refusal must
+            // not have cleared it.
+            if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
+                return false;
+            if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
+                idProto->GetInventoryType() == INVTYPE_2HWEAPON)
+                if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+                    bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);""",
+                 """            if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
+                idProto->GetInventoryType() == INVTYPE_2HWEAPON)
+                if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+                    bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);
+            uint16 dest = 0;
+            if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
+                return false;"""),)),
             ("destroy before check", check_equip_replaces_after_check,
              (GEARGEN.replace(
                  "    if (existing && destroyReplaced)\n    {\n        if (target->CanEquipNewItem(slot, dest, itemId, true) != EQUIP_ERR_OK)\n        {\n            outStatus = \"refused\";\n            outCode = \"core-refused\";\n            return false;\n        }\n        target->DestroyItem(existing->GetBagSlot(), existing->GetSlot(), true);\n        existing = nullptr;\n    }",
