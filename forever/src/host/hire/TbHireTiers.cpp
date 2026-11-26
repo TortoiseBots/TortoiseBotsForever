@@ -649,7 +649,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
                 alternatives.push_back(*cand);
             }
             for (ai::GearItemCandidate& cand : alternatives)
-                if (ItemPrototype const* altProto = tbcompat::ItemProto(cand.itemId))
+                if (ItemTemplate const* altProto = sObjectMgr->GetItemTemplate(cand.itemId))
                 {
                     ItemSpecType itSpec;
                     cand.score = sRandomItemMgr.CalculateStatWeight(classId, static_cast<uint8>(specId), altProto, itSpec);
@@ -669,7 +669,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
                 continue;
 
             ItemSpecType tableSpec;
-            ItemPrototype const* tableProto = tbcompat::ItemProto(row.itemId);
+            ItemTemplate const* tableProto = sObjectMgr->GetItemTemplate(row.itemId);
             tierBase = { row.itemId,
                 (tableProto ? sRandomItemMgr.CalculateStatWeight(classId, static_cast<uint8>(specId), tableProto, tableSpec) : 0u),
                 static_cast<uint16>(proto->GetBaseItemLevel()), static_cast<uint8>(proto->GetQuality()),
