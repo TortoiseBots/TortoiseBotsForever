@@ -23,21 +23,51 @@ void Queue::Push(ActionBasket *action)
         std::string const name = action->getAction()->getName();
         bool const switchOn = SchoolSwitchOn();
         std::string_view const entry = QueueEntry(name, switchOn);
-        for (std::list<ActionBasket*>::iterator iter = actions.begin(); iter != actions.end(); iter++)
+
+        // One basket per entry, also right after a reload flipped the switch: the same spell then sits under both "<spell>
+        // filler" and "<spell>", and the extra basket would let the cast be tried twice a tick for its lifetime. The later
+        // basket folds into the first with the same rule the merge below applies (the higher-relevance request owns the node).
+        ActionBasket* basket = nullptr;
+        for (std::list<ActionBasket*>::iterator iter = actions.begin(); iter != actions.end();)
         {
-            ActionBasket* basket = *iter;
-            std::string const basketName = basket->getAction()->getName();
-            if (entry != QueueEntry(basketName, switchOn))
+            ActionBasket* queued = *iter;
+            if (entry != QueueEntry(queued->getAction()->getName(), switchOn))
             {
+                ++iter;
                 continue;
             }
+            if (!basket)
+            {
+                basket = queued;
+                ++iter;
+                continue;
+            }
+            iter = actions.erase(iter);
+            if (basket->getRelevance() < queued->getRelevance())
+            {
+                basket->setRelevance(queued->getRelevance());
+                basket->setEvent(queued->getEvent());
+                if (basket->getAction()->getName() != queued->getAction()->getName())
+                {
+                    delete basket->getAction();
+                    basket->setAction(queued->getAction());
+                    basket->setSkipPrerequisites(queued->isSkipPrerequisites());
+                    queued->setAction(nullptr);
+                }
+            }
+            delete queued->getAction();
+            delete queued;
+        }
+
+        if (basket)
+        {
             if (basket->getRelevance() < action->getRelevance())
             {
                 basket->setRelevance(action->getRelevance());
                 basket->setEvent(action->getEvent());
                 // The higher-relevance request is the entry's, as if it had been pushed first (dev kept one node, the same
                 // action either way). A leftover filler basket must not run its switch where the plain row asked this tick.
-                if (name != basketName)
+                if (name != basket->getAction()->getName())
                 {
                     delete basket->getAction();
                     basket->setAction(action->getAction());

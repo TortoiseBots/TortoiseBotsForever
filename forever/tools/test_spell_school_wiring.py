@@ -336,15 +336,15 @@ def check_filler_keeps_its_turn(s):
         "with the switch on a filler row keeps its own entry"
     assert "bool const switchOn = SchoolSwitchOn();" in body, "Push asks the seam once"
     assert "std::string_view const entry = QueueEntry(name, switchOn);" in body, "Push compares queue entries, not row names"
-    assert "if (entry != QueueEntry(basketName, switchOn))" in body, \
+    assert "if (entry != QueueEntry(queued->getAction()->getName(), switchOn))" in body, \
         "one basket per spell while the switch is off: \"shadow bolt filler\" merges into the queued \"shadow bolt\""
     assert "basket->setAction(action->getAction());" in body, \
         "when the higher-relevance request is the plain row, its action is the one the entry runs"
     assert "TORTOISEBOTS_CORE_FOREVER" not in body, \
         "the queue asks the seam: the key at 0 and the Turtle build keep dev's one-entry queue"
     assert body.count("actions.push_back(action);") == 1, "only the entry that was not merged is queued"
-    assert body.index("if (entry != QueueEntry(basketName, switchOn))") < body.index("actions.push_back(action);"), \
-        "the merge happens before the push"
+    assert body.index("std::string_view const entry = QueueEntry(name, switchOn);") < body.index("actions.push_back(action);"), \
+        "the entry is resolved before the push"
 
     # The seam answer is the host's own key, and it is inert where the host is not built in.
     assert "bool SchoolSwitchOn();" in s["seam_h"], "the seam declares the switch state the queue asks"
@@ -362,6 +362,56 @@ def check_filler_keeps_its_turn(s):
         "the mage page must state that only a frost-immune target lets the frost mage's filler switch school"
     assert "the Fireball row cannot land" in s["class_mage"], \
         "the mage page must state the fire mage casts the fallback while its Fireball row cannot land"
+
+
+def check_one_basket_after_a_switch_reload(s):
+    # The switch decides the entry, so a reload that flips the key leaves the same spell under two baskets: "<spell> filler"
+    # from the on state and "<spell>" now. Push folds the later basket into the first before merging a request (the merge's own
+    # higher-relevance rule), so one entry holds one basket again and the cast cannot be tried twice a tick while the stale
+    # basket lives (Queue::RemoveExpired would drop it after its lifetime; the fold makes it immediate).
+    body = function_body(s["queue"], "void Queue::Push(")
+    assert "iter = actions.erase(iter);" in body, "a second basket for the entry is removed by the fold"
+    assert "delete queued->getAction();" in body and "delete queued;" in body, \
+        "the folded basket's node and basket are freed (never leaked)"
+    assert "queued->setAction(nullptr);" in body, \
+        "the node the fold takes over is not freed twice"
+    assert body.index("iter = actions.erase(iter);") < body.index("actions.push_back(action);"), \
+        "the fold runs before the request is queued"
+
+    def push(baskets, name, rel, fold):
+        entry = name.replace(" filler", "")
+        if fold:
+            owner, keep = None, []
+            for basket in baskets:
+                if basket[0].replace(" filler", "") != entry:
+                    keep.append(basket)
+                    continue
+                if owner is None:
+                    owner = basket
+                    keep.append(basket)
+                    continue
+                if owner[1] < basket[1]:
+                    owner[0], owner[1] = basket[0], basket[1]
+                # the folded basket is dropped
+            baskets[:] = keep
+        for basket in baskets:
+            if basket[0].replace(" filler", "") == entry:
+                basket[1] = max(basket[1], rel)
+                return
+        baskets.append([name, rel])
+
+    # The on state's two entries (the merged queue after a fight), then a reload to off and one tick that pushes both rows.
+    folded = [["fireball", 11.0], ["fireball filler", -199.0]]
+    push(folded, "fireball", 11.0, True)
+    push(folded, "fireball filler", -199.0, True)
+    assert len(folded) == 1, "one entry keeps one basket after the switch is turned off"
+
+    # The model without the fold is the queue this check exists for: both pushes stop at the first matching basket and the
+    # stale filler basket stays behind.
+    stale = [["fireball", 11.0], ["fireball filler", -199.0]]
+    push(stale, "fireball", 11.0, False)
+    push(stale, "fireball filler", -199.0, False)
+    assert len(stale) == 2, "the fold is what removes the second basket"
 
 
 def check_docs_describe_the_cast(s):
@@ -424,12 +474,14 @@ MUTATIONS = {
                         'new NextAction("fireball", ACTION_IDLE)'),
     "engine_node": ("engine", "new ActionNode(*plain, name)", "new ActionNode(name)"),
     # The filler row's own queue entry: two baskets let it retry a plain row's failed cast after every other row.
-    "queue_merge_off": ("queue", "if (entry != QueueEntry(basketName, switchOn))", "if (entry != basketName)"),
+    "queue_merge_off": ("queue", "if (entry != QueueEntry(queued->getAction()->getName(), switchOn))",
+                        "if (entry != queued->getAction()->getName())"),
     "queue_node_kept": ("queue", "basket->setAction(action->getAction());", ""),
     "queue_entry_key": ("policy", "inline std::string_view QueueEntry(std::string_view name, bool switchOn)",
                         "inline std::string_view QueueEntryX(std::string_view name, bool switchOn)"),
     "queue_switch_ignored": ("queue", "std::string_view const entry = QueueEntry(name, switchOn);",
                              "std::string_view const entry = QueueEntry(name, false);"),
+    "queue_fold_dropped": ("queue", "            iter = actions.erase(iter);\n", ""),
     "seam_switch_inert": ("seam_cpp", "return TortoiseBots::school::Enabled();", "return false;"),
     "docs_filler_turn": ("docs", "keeps a queue turn of its own", "shares its queue turn with the plain row"),
     "docs_frost_limit": ("docs", "takes them all", "there is no limit"),
@@ -464,6 +516,7 @@ CHECKS = {
     "queue_node_kept": check_filler_keeps_its_turn,
     "queue_entry_key": check_filler_keeps_its_turn,
     "queue_switch_ignored": check_filler_keeps_its_turn,
+    "queue_fold_dropped": check_one_basket_after_a_switch_reload,
     "seam_switch_inert": check_filler_keeps_its_turn,
     "docs_filler_turn": check_filler_keeps_its_turn,
     "docs_frost_limit": check_filler_keeps_its_turn,
@@ -495,6 +548,9 @@ class SpellSchoolWiring(unittest.TestCase):
 
     def test_filler_keeps_its_turn(self):
         check_filler_keeps_its_turn(sources())
+
+    def test_one_basket_after_a_switch_reload(self):
+        check_one_basket_after_a_switch_reload(sources())
 
     def test_action_keeps_the_base_gates(self):
         check_action_keeps_the_base_gates(sources())
