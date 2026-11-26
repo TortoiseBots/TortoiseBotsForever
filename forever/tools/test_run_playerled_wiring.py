@@ -41,7 +41,7 @@ class BotLedUntouched(unittest.TestCase):
 
     def test_default_start_word_changes_nothing(self):
         self.assertIn("leadWord == playerled::LeadWord::Player ? StartPlayerLedRun(", CMDS)
-        self.assertIn(": StartRun(leader, plan, nowMs, fromStep)", CMDS)
+        self.assertIn(": StartRun(leader, check.plan, nowMs, check.fromStep)", CMDS)
 
 
 class PlayerLedTick(unittest.TestCase):

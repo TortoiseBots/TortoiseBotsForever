@@ -14,6 +14,7 @@
 #include "generic/QuestStrategies.h"
 #include "generic/LootNonCombatStrategy.h"
 #include "generic/DuelStrategy.h"
+#include "generic/RaidConsumablesStrategy.h"
 #include "generic/KiteStrategy.h"
 #include "generic/FleeStrategy.h"
 #include "generic/FollowMasterStrategy.h"
@@ -108,6 +109,7 @@ namespace ai
             creators["start duel"] = [](PlayerbotAI* ai) { return new StartDuelStrategy(ai); };
             creators["kite"] = [](PlayerbotAI* ai) { return new KiteStrategy(ai); };
             creators["potions"] = [](PlayerbotAI* ai) { return new UsePotionsStrategy(ai); };
+            creators["raid consumables"] = [](PlayerbotAI* ai) { return new RaidConsumablesStrategy(ai); };
             creators["cast time"] = [](PlayerbotAI* ai) { return new CastTimeStrategy(ai); };
             creators["threat"] = [](PlayerbotAI* ai) { return new ThreatStrategy(ai); };
             creators["focus"] = [](PlayerbotAI* ai) { return new FocusStrategy(ai); };

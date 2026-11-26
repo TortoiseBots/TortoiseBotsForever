@@ -5,8 +5,10 @@
 // TbConsumableData.gen.h, turns its rows into RowView and asks these functions: the mode (ModeFromInt), the map gate, the
 // mode for one bot, the categories due (no aura of the category on the bot), the state gate of a free cast
 // (FreeCastStateOk), the checked row a free cast may use (DueFreeCastRow) and the slots the table declares uncovered per
-// role (NotCoveredCategories). What the brain then does with a due category — cast the item in the bags (mode 1) or an
-// indexed row's spell (mode 2) — is round 2.
+// role (NotCoveredCategories). Round 2's brain (strategy/generic/RaidConsumablesStrategy.cpp, its trigger and action) asks
+// the host for the due categories and then uses the item in the bags (mode 1) or casts an indexed row's spell (mode 2). A
+// weapon row's bag item is a temporary enchantment and is used ON the equipped main hand (BagUseTargetOf, WeaponRowFits),
+// never cast at nothing; a refused use waits on one named cooldown (RefusedUseRetry) instead of repeating every trigger.
 //
 // Roles are the five `BotConsumableRole`s of the bot brain (ai/playerbot/strategy/actions/UseConsumableAction.h:18-25),
 // minus the core: melee, ranged, caster, healer, tank, in the CSV's words. Categories are the exclusivity groups of the
@@ -26,6 +28,7 @@
 // Tests: forever/tools/test_raid_consumable_policy.cpp (OffDoesNothing, BattlegroundNever, DungeonNeedsKey,
 // OwnedFreeNeedsOptIn, FlaskCoversBothElixirs, MinLevelRespected, WeaponDueWithoutEnchant, InvalidModeStaysOff,
 // FreeCastUsesTheIndex, FreeCastStaysOffInCombat, FreeCastNeverWipesHeldFlaskOrElixir, WeaponFamilyFits, HeldWeaponEnchant,
+// WeaponRowTargetsTheMainHand, BagRowPicksTheHeldRowAndRefusesAnUnfitWeapon, RefusedUseDoesNotLoop,
 // NotCoveredPerRole).
 #pragma once
 
@@ -33,6 +36,10 @@
 #include <cstdint>
 #include <string_view>
 #include <vector>
+
+// The equipped item a mode-1 weapon use goes on. Only the type is named here (a pointer), never included: this header
+// stays core-free.
+class Item;
 
 namespace ai
 {
@@ -89,6 +96,20 @@ enum class WeaponFamily : std::uint8_t
 
 inline constexpr std::size_t kWeaponFamilyCount = static_cast<std::size_t>(WeaponFamily::Count);
 
+// Mode 1: what the bag item of a category is used on. A weapon row's item is a temporary weapon enchantment, and the core
+// needs the equipped weapon as the cast's item target — exactly the item target a player's client sends for such a use;
+// cast with no target it is refused (SPELL_FAILED_ITEM_NOT_FOUND). Every other category is a use on the bot itself.
+enum class BagUseTarget : std::uint8_t
+{
+    Self = 0,
+    EquippedWeapon = 1,
+};
+
+inline BagUseTarget BagUseTargetOf(Category category)
+{
+    return category == Category::Weapon ? BagUseTarget::EquippedWeapon : BagUseTarget::Self;
+}
+
 inline char const* WeaponFamilyWord(WeaponFamily family)
 {
     switch (family)
@@ -140,6 +161,23 @@ struct MainHand
     std::uint32_t subClass = 0;
 };
 
+// Whether a weapon row may go on this main hand: a weapon there, of the family the row names. Both modes test the same
+// fact — mode 1 picks the bag item with it and hands the weapon as the use's target, mode 2 picks the cast row with it —
+// so an unfit weapon is refused before anything is cast.
+inline bool WeaponRowFits(WeaponFamily family, MainHand const& mainHand)
+{
+    return mainHand.weapon && WeaponFits(family, mainHand.subClass);
+}
+
+// One mode-1 answer as the host hands it to the brain: the bag item of a due category and the equipped item its use goes
+// on (a weapon row: the main hand; every other category: nothing). `target` is the item target a player's client sends
+// for a use on an equipped item.
+struct BagUse
+{
+    std::uint32_t item = 0;
+    Item* target = nullptr;
+};
+
 // Whether the main hand's temporary enchantment is one of the table's own weapon rows' (their spells' enchant ids, gathered
 // by the host from the checked index). A rogue poison or a shaman imbue is a temporary enchantment too and never counts.
 inline bool WeaponEnchantHeld(std::uint32_t mainHandEnchant, std::uint32_t const* tableEnchants, std::size_t count)
@@ -165,6 +203,26 @@ struct RowView
     std::uint8_t minLevel = 0;
     WeaponFamily weapon = WeaponFamily::Any;
 };
+
+// Mode 1's row: the first row of the bot's own role and the category asked for, at or below its level, whose item the bags
+// hold (`held` answers the bag count), taken from the checked index. A weapon row must also fit the main hand
+// (WeaponRowFits): an unfit weapon refuses it, so the use always has the weapon it needs as its target. nullptr when no
+// row matches.
+template <class HoldsItem>
+inline RowView const* BagRow(Role role, Category category, std::uint32_t level, MainHand const& mainHand,
+    RowView const* rows, std::size_t count, HoldsItem&& held)
+{
+    for (std::size_t i = 0; rows && i < count; ++i)
+    {
+        RowView const& row = rows[i];
+        if (row.role != role || row.category != category || level < row.minLevel || !held(row.item))
+            continue;
+        if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))
+            continue;
+        return &row;
+    }
+    return nullptr;
+}
 
 // The words the CSV, the generated table and the read-outs share (lower-case, the CSV spelling).
 inline char const* CategoryWord(Category category)
@@ -336,11 +394,28 @@ inline bool FreeCastStateOk(Mode mode, bool mapAllowed, bool alive, bool inComba
     return mode == Mode::Free && mapAllowed && alive && !inCombat;
 }
 
+// How long a refused use waits before it is tried again (ms), and the name the brain's one cooldown per used thing is
+// kept under: the trigger fires every three seconds, so a core refusal (a weapon the spell will not go on, a spell that
+// will not start) would otherwise be attempted on every tick for as long as the category stays due. The key is the prefix
+// plus the item id (mode 1) or the category word (mode 2).
+inline constexpr std::uint32_t kRefusedUseRetryMs = 30000;
+inline constexpr char const* kRefusedUseRetryKey = "raid consumable retry cd ";
+
+// The named retry cooldown of one refused use: ready on the first attempt, then held until the wait has passed. Pure, so
+// the action's gate is tested without a core.
+struct RefusedUseRetry
+{
+    std::uint32_t readyAt = 0;
+
+    bool Ready(std::uint32_t now) const { return readyAt == 0 || std::int32_t(readyAt - now) <= 0; }
+    void Refused(std::uint32_t now) { readyAt = now + kRefusedUseRetryMs; }
+};
+
 // The row a free cast (mode 2) may use: the first row of the bot's own role and the category asked for, at or below its
 // level, taken from the checked index only — never the generated table, whose dropped rows are not in it. A category that is
 // not due is refused (DueCategories): a held flask keeps a battle elixir away and a held elixir keeps the flask away, so a
-// free cast can never wipe the other slot. A weapon row must also go on the main hand's weapon family (WeaponFits); with no
-// weapon there, or none of the family, there is no row. nullptr when the index has no such row.
+// free cast can never wipe the other slot. A weapon row must also go on the main hand's weapon family (WeaponRowFits); with
+// no weapon there, or none of the family, there is no row. nullptr when the index has no such row.
 inline RowView const* DueFreeCastRow(Role role, Category category, std::uint32_t level,
     std::vector<std::uint32_t> const& heldAuras, bool tableWeaponEnchant, MainHand const& mainHand,
     RowView const* rows, std::size_t count)
@@ -359,7 +434,7 @@ inline RowView const* DueFreeCastRow(Role role, Category category, std::uint32_t
         RowView const& row = rows[i];
         if (row.role != role || row.category != category || level < row.minLevel)
             continue;
-        if (category == Category::Weapon && (!mainHand.weapon || !WeaponFits(row.weapon, mainHand.subClass)))
+        if (category == Category::Weapon && !WeaponRowFits(row.weapon, mainHand))
             continue;
         return &row;
     }

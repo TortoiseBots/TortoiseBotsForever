@@ -41,8 +41,18 @@ std::string Run(Player* bot, PlayerbotAI* ai, std::string const& verb, std::stri
 // and `result` the order's result now (pending:interrupt while it still tries, else ok or fail:<code>, see kInterruptWindowMs).
 bool PollPendingInterrupt(Player* bot, PlayerbotAI* ai, uint32& seq, std::string& result);
 
-// Any other order of the bot ends its pending interrupt (the commander changed its mind).
-void CancelPendingInterrupt(Player* bot);
+// Any other order of the bot ends its pending interrupt (the commander changed its mind). The pending sequence is returned (0 = none was
+// pending), so the caller can end that sequence's ticket with its own terminal word instead of leaving it `pending` for the engine's `lost`.
+uint32 CancelPendingInterrupt(Player* bot);
+
+// The sequence of the bot's pending interrupt (0 = none): a newer interrupt order reads it before its own Run replaces the pending one, so the
+// replaced sequence's ticket ends `fail:superseded`.
+uint32 PendingInterruptSeq(Player* bot);
+
+// The same two by guid: a bot whose Player is leaving the world still has a pending interrupt in the host's table, and its ticket
+// must end with the logout's word (TbOrders.cpp's ForgetBotRecords).
+uint32 CancelPendingInterrupt(ObjectGuid const& bot);
+uint32 PendingInterruptSeq(ObjectGuid const& bot);
 
 // The interrupt executor among `bots` (already the party order, or just the named bot): the first with a castable interrupt action.
 // `action` is the action name the queued order runs; when none is found `reasons` is one `name:reason` per probed bot (dead, other-map,

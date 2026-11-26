@@ -58,6 +58,10 @@ bool IsReagentForItem(uint32_t craftedItemId, uint32_t reagentItemId);
 bool AdvanceFreeGatherTimer(uint64_t botGuidCounter, uint32_t diffMs);
 void ClearFreeGatherTimer(uint64_t botGuidCounter);
 void ClearBotErrands(ObjectGuid const& botGuid);
+// The order ticket this bot's gather/craft errand still owes at logout: `orderSeq` is the order that started it (0 = none) and
+// `result` its own finished word when the errand ended before the record was cleared (empty while it is still running, so the
+// caller ends it `fail:logged-out`). Read before ClearBotErrands, which erases the state.
+bool OrderErrandAtLogout(ObjectGuid const& botGuid, uint32_t& orderSeq, std::string& result);
 void TickFreeGather(Player* bot);
 
 } // namespace prof

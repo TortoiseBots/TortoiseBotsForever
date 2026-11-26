@@ -12,6 +12,7 @@
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlayerLed.h"
 #include "host/run/TbRunPlayerLedPure.h"
@@ -1407,6 +1408,61 @@ void Update(uint32 diffMs)
         totals.totalUs += us;
         totals.maxUs = std::max(totals.maxUs, us);
     }
+}
+
+StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
+                              DungeonRun::StartFrom from, std::string const& fromValue)
+{
+    StartPreflight out;
+    auto const refuse = [&out](char const* code, std::string detail)
+    {
+        out.code = code;
+        out.detail = std::move(detail);
+        return out;
+    };
+    // The console's FindOnline: the leader must be in the world now (`lead=player` still resolves the same player).
+    if (!leader || !leader->IsInWorld())
+        return refuse("not-bot", leaderLabel + " is not in the world");
+    // N5: a host bot, or the sender's own character; the console and a script have no character, so only host bots qualify.
+    if (!h3::IsHostBot(leader) || !h3::MayLeadBots(handler, leader->GetGUID()))
+        return refuse("not-bot", leaderLabel + " is not a host bot: a run is led by a bot");
+    // proof-1 A: a GM observer may start a run the ownership guard refuses; the party-lead rule stands for everyone else. With no
+    // sender (console, script) the player-only rules pass, exactly as they do for the console.
+    {
+        std::string code, detail;
+        if (!h3::CheckRunObserverAccess(handler, leader, code, detail) && !h3::CheckPartyLeadAccess(handler, leader, code, detail))
+            return refuse(code.c_str(), detail);
+        if (Group* group = leader->GetGroup())
+        {
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            {
+                Player* m = ObjectAccessor::FindPlayer(slot.guid);
+                if (m && m->IsInWorld() && h3::IsHostBot(m) && !h3::CheckRunObserverAccess(handler, m, code, detail))
+                    return refuse(code.c_str(), detail);
+            }
+        }
+    }
+    ai::DungeonPlanTable& table = ai::GetDungeonPlans();
+    if (!table.Sealed())
+        return refuse("not-loaded", "the dungeon plans are not loaded (the plan loader has not run, or the module is off)");
+    ai::DungeonPlan const* plan = FindPlan(table, planName);
+    if (!plan)
+        return refuse("no-plan", planName + " is not a loaded dungeon plan (.tb plan list)");
+    if (from != DungeonRun::StartFrom::Beginning && facts::ResolvePlacedStart(*plan, from, fromValue, out.fromStep) != DungeonRun::FromResult::Ok)
+        return refuse("no-step", fromValue + " is not a step or leg of " + plan->name + " (.tb plan " + plan->name + " check)");
+    out.plan = plan;
+    return out;
+}
+
+bool PreflightRunControl(ChatHandler* handler, RunRec* rec, std::string const& leaderLabel, std::string& code, std::string& detail)
+{
+    if (!rec)
+    {
+        code = "no-run";
+        detail = leaderLabel + " has no run (.tb run start " + leaderLabel + " <plan>; .tb run status all)";
+        return false;
+    }
+    return h3::CheckRunObserverAccess(handler, rec->leader, code, detail);
 }
 
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep)

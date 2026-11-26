@@ -16,6 +16,10 @@
 
 namespace rc = ai::raidcons;
 
+// BagUse names the core's Item through a forward declaration in the policy header: defining the same global type here
+// proves the field points at it (a namespace-scoped Item would not accept this assignment).
+class Item {};
+
 static int g_checks = 0, g_fail = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_fail; std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 #define CHECK_EQ(a, b) do { ++g_checks; auto va = (a); auto vb = (b); if (!(va == vb)) { ++g_fail; std::printf("FAIL %s:%d: %s == %s (%lld vs %lld)\n", __FILE__, __LINE__, #a, #b, (long long)va, (long long)vb); } } while (0)
@@ -330,6 +334,77 @@ int main()
         CHECK_EQ(static_cast<int>(family), static_cast<int>(rc::WeaponFamily::Any));
         CHECK(!rc::WeaponFamilyFromWord("sharp", family));
         CHECK(std::string_view(rc::WeaponFamilyWord(rc::WeaponFamily::Blunt)) == "blunt");
+    }
+
+    // WeaponRowTargetsTheMainHand: mode 1 uses a weapon row's bag item on the equipped main hand, the item target a
+    // player's client sends, and only when that weapon is of the family the row names. Every other category is a use on
+    // the bot itself.
+    {
+        rc::BagUse use;
+        Item weapon;
+        use.target = &weapon;
+        CHECK(use.item == 0 && use.target == &weapon);
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Weapon)), static_cast<int>(rc::BagUseTarget::EquippedWeapon));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Flask)), static_cast<int>(rc::BagUseTarget::Self));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Battle)), static_cast<int>(rc::BagUseTarget::Self));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Guardian)), static_cast<int>(rc::BagUseTarget::Self));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Food)), static_cast<int>(rc::BagUseTarget::Self));
+        CHECK_EQ(static_cast<int>(rc::BagUseTargetOf(rc::Category::Scroll)), static_cast<int>(rc::BagUseTarget::Self));
+
+        // The stone row's own family decides whether it may go on this weapon: a sword takes the edged stone, a mace
+        // refuses it, and an empty main hand refuses it too.
+        CHECK(rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(kSword)));
+        CHECK(rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(15)));   // dagger
+        CHECK(!rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(kMace)));
+        CHECK(!rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(kStaff)));
+        CHECK(!rc::WeaponRowFits(rc::WeaponFamily::Edged, Hand(0)));
+        CHECK(rc::WeaponRowFits(rc::WeaponFamily::Blunt, Hand(kMace)));
+        CHECK(!rc::WeaponRowFits(rc::WeaponFamily::Blunt, Hand(kSword)));
+        CHECK(rc::WeaponRowFits(rc::WeaponFamily::Any, Hand(kMace)));
+    }
+
+    // BagRowPicksTheHeldRowAndRefusesAnUnfitWeapon: mode 1's row is the first of the bot's role and category whose item the
+    // bags hold, at or below its level; a weapon row needs the main hand's family, so a stone on a mace (or on nothing) is
+    // refused rather than used with no weapon target. A non-weapon category ignores the main hand.
+    {
+        std::vector<rc::RowView> const rows = TankRows();
+        auto noneHeld = [](std::uint32_t) { return false; };
+        auto stoneHeld = [](std::uint32_t item) { return item == 12404u; };   // Dense Sharpening Stone, the tank row
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(kSword), rows.data(), rows.size(), stoneHeld) != nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(kMace), rows.data(), rows.size(), stoneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(0), rows.data(), rows.size(), stoneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(kSword), rows.data(), rows.size(), noneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 34, Hand(kSword), rows.data(), rows.size(), stoneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Tank, rc::Category::Weapon, 60, Hand(kSword), nullptr, 0, stoneHeld) == nullptr);
+        CHECK(rc::BagRow(rc::Role::Melee, rc::Category::Weapon, 60, Hand(kSword), rows.data(), rows.size(), stoneHeld) == nullptr);
+
+        auto flaskHeld = [](std::uint32_t item) { return item == 13510u; };
+        rc::RowView const* const flask = rc::BagRow(rc::Role::Tank, rc::Category::Flask, 60, Hand(0), rows.data(), rows.size(), flaskHeld);
+        CHECK(flask != nullptr);
+        CHECK_EQ(flask ? flask->item : 0, 13510u);
+        // The first held row wins inside one role and category (the table's row order is the mode-1 priority).
+        std::vector<rc::RowView> const meleeRows = {
+            Row(rc::Role::Melee, rc::Category::Weapon, 18262, 22756, 0, 50, rc::WeaponFamily::Edged),
+            Row(rc::Role::Melee, rc::Category::Weapon, 12404, 16138, 0, 35, rc::WeaponFamily::Edged),
+        };
+        auto bothHeld = [](std::uint32_t item) { return item == 18262u || item == 12404u; };
+        rc::RowView const* const first = rc::BagRow(rc::Role::Melee, rc::Category::Weapon, 60, Hand(kSword), meleeRows.data(), meleeRows.size(), bothHeld);
+        CHECK(first != nullptr);
+        CHECK_EQ(first ? first->item : 0, 18262u);
+    }
+
+    // RefusedUseDoesNotLoop: a refused use is held on one named cooldown instead of being retried on every three-second
+    // trigger. The first attempt is ready, a refusal blocks the wait, and the wait's end frees it again.
+    {
+        CHECK(std::string_view(rc::kRefusedUseRetryKey) == "raid consumable retry cd ");
+        CHECK(rc::kRefusedUseRetryMs >= 3000u);
+        rc::RefusedUseRetry retry;
+        CHECK(retry.Ready(1000u));
+        retry.Refused(1000u);
+        CHECK(!retry.Ready(1001u));
+        CHECK(!retry.Ready(1000u + rc::kRefusedUseRetryMs - 1u));
+        CHECK(retry.Ready(1000u + rc::kRefusedUseRetryMs));
+        CHECK(retry.Ready(1000u + rc::kRefusedUseRetryMs + 5000u));
     }
 
     // HeldWeaponEnchant: only the table's own enchant ids count. A rogue poison or a shaman imbue is a temporary enchantment

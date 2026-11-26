@@ -608,6 +608,19 @@ bool HoldsMovement(Player const* bot)
     return it != RideStates().end() && ai::RideHoldsMovement(it->second.active, it->second.arrived);
 }
 
+bool OrderErrandAtLogout(ObjectGuid const& botGuid, uint32_t& orderSeq, std::string& result)
+{
+    orderSeq = 0;
+    result.clear();
+    auto const it = RideStates().find(botGuid);
+    if (it == RideStates().end() || it->second.orderSeq == 0)
+        return false;
+    orderSeq = it->second.orderSeq;
+    if (!it->second.active)
+        result = it->second.outcome;
+    return true;
+}
+
 bool IsOnBoard(Player const* bot)
 {
     return bot && bot->GetTransport() != nullptr;

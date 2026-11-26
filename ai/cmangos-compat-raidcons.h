@@ -1,4 +1,4 @@
-// Turtle side of the both-core helpers for the raid consumables (issue #22 round 1). ForeverCore side:
+// Turtle side of the both-core helpers for the raid consumables (issue #22 rounds 1-2). ForeverCore side:
 // forever/src/compat/TbCompat_RaidCons.h (the host module host/TbRaidConsumables.cpp).
 //
 // The feature needs that host module, which the Turtle core does not build, so every helper is the inert answer here: no
@@ -7,7 +7,10 @@
 // (ai/playerbot/policy/raid/RaidConsumablePolicy.h), the same on both cores.
 #pragma once
 
-#include "Define.h"
+#include <cstdint>
+#include <vector>
+
+#include "playerbot/policy/raid/RaidConsumablePolicy.h"
 
 class Player;
 
@@ -16,12 +19,20 @@ inline int RaidConsModeForCompat(Player*)
     return 0;
 }
 
-inline uint32 RaidConsBagItemForCompat(Player*, int)
+// Mode 1's answer on this core: no item and no target (the feature has no host module here).
+inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player*, int)
 {
-    return 0;
+    return {};
 }
 
 inline bool RaidConsApplyFreeCompat(Player*, int)
 {
     return false;
+}
+
+// The categories due on this bot now (issue #22 round 2): none, the Turtle core has no host module, so the brain's trigger
+// never fires and its action is never possible there.
+inline std::vector<int> RaidConsDueCompat(Player*)
+{
+    return {};
 }

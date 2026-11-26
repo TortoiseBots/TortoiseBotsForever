@@ -35,6 +35,7 @@
 #include "ServiceNearbyNpcAction.h"
 #include "OutfitAction.h"
 #include "RandomBotUpdateAction.h"
+#include "RaidConsumableAction.h"
 #include "RemoveAuraAction.h"
 #include "RpgAction.h"
 #include "RpgCampAction.h"
@@ -297,6 +298,7 @@ namespace ai
             creators["boss protection potion"] = [](PlayerbotAI* ai) { return new UseBossProtectionPotionAction(ai); };
             creators["free action potion"] = [](PlayerbotAI* ai) { return new UseFreeActionPotionAction(ai); };
             creators["use consumable"] = [](PlayerbotAI* ai) { return new UseConsumableAction(ai); };
+            creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
             creators["anti-venom"] = [](PlayerbotAI* ai) { return new UseAntiVenomAction(ai); };
 
             // BG Tactics

@@ -59,6 +59,7 @@
 #include "playerbot/strategy/actions/PositionAction.h"
 #include "playerbot/strategy/actions/PullActions.h"
 #include "playerbot/strategy/actions/QuestRewardActions.h"
+#include "playerbot/strategy/actions/RaidConsumableAction.h"
 #include "playerbot/strategy/actions/RangeAction.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/actions/ReleaseSpiritAction.h"
@@ -128,6 +129,7 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/generic/QuestStrategies.h"
 #include "playerbot/strategy/generic/RacialsStrategy.h"
+#include "playerbot/strategy/generic/RaidConsumablesStrategy.h"
 #include "playerbot/strategy/generic/RangedCombatStrategy.h"
 #include "playerbot/strategy/generic/ReactionStrategy.h"
 #include "playerbot/strategy/generic/RpgStrategy.h"
@@ -148,6 +150,7 @@
 #include "playerbot/strategy/triggers/LootTriggers.h"
 #include "playerbot/strategy/triggers/PullTriggers.h"
 #include "playerbot/strategy/triggers/PvpTriggers.h"
+#include "playerbot/strategy/triggers/RaidConsumableTrigger.h"
 #include "playerbot/strategy/triggers/RangeTriggers.h"
 #include "playerbot/strategy/triggers/RpgTriggers.h"
 #include "playerbot/strategy/triggers/RtiTriggers.h"
@@ -255,7 +258,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (75 of its keys)
+    // the registry of StrategyContext (76 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -336,6 +339,7 @@ namespace slice
             creators["battleground"] = [](PlayerbotAI* ai) { return new BattlegroundStrategy(ai); };
             creators["dungeon"] = [](PlayerbotAI* ai) { return new DungeonStrategy(ai); };
             creators["boss tactics"] = [](PlayerbotAI* ai) { return new BossTacticsStrategy(ai); };
+            creators["raid consumables"] = [](PlayerbotAI* ai) { return new RaidConsumablesStrategy(ai); };
         }
     };
 
@@ -378,7 +382,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (139 of its keys)
+    // the registry of ActionContext (140 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -523,6 +527,7 @@ namespace slice
             creators["boss tactics step behind"] = [](PlayerbotAI* ai) { return new BossTacticsStepBehindAction(ai); };
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastAction(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandAction(ai); };
+            creators["raid consumable"] = [](PlayerbotAI* ai) { return new RaidConsumableAction(ai); };
         }
     };
 
@@ -628,7 +633,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (167 of its keys)
+    // the registry of TriggerContext (168 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -801,6 +806,7 @@ namespace slice
             creators["boss tactics front"] = [](PlayerbotAI* ai) { return new BossTacticsFrontTrigger(ai); };
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastTrigger(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandTrigger(ai); };
+            creators["raid consumable due"] = [](PlayerbotAI* ai) { return new RaidConsumableDueTrigger(ai); };
         }
     };
 
@@ -1187,7 +1193,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 87, kActions = 223, kTriggers = 248, kValues = 274;
+    constexpr unsigned kStrategies = 88, kActions = 224, kTriggers = 249, kValues = 274;
 }
 }
 

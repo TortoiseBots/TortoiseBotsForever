@@ -1,7 +1,8 @@
 // Raid consumables for bots (issue #22 round 1, SPEC-TortoiseBotsForever-22.md). Host side: it owns the table
 // (forever/data/raid/consumables.csv through the generated TbConsumableData.gen.h), the checked index of the rows that
 // resolve on this server, the mode of one bot and the two ways to pay for a buff:
-//   mode 1 (items)  the item already in the bot's bags (BagItemFor hands its id to round 2's UseItemIdAction);
+//   mode 1 (items)  the item already in the bot's bags, and the equipped main hand a weapon row's use goes on (BagUseFor
+//                   hands both to the brain: the core refuses a weapon enchant with no item target);
 //   mode 2 (free)   a triggered cast of a checked index row's spell (ApplyFree, by category; a weapon row casts on the
 //                   main-hand item, and only on the weapon family the table names).
 // Nothing here buys, mails, crafts or creates an item, and forever/ code queries no database: the rows come from the
@@ -53,12 +54,19 @@ ai::raidcons::Mode ModeFor(Player* bot);
 // raid map, or a dungeon with the key, never a battleground; plus mode not Off.
 bool MapAllows(Player* bot);
 
+// Whether the bot's group holds a real player (a character the bot manager does not own): round 2's brain gate — the bot
+// brain only buffs a group a player is actually in, so a raid of bots alone keeps its bags shut. The read-outs do not
+// consult it (MissingCategories names what the table says is due on the map); the engine's due list does.
+bool GroupHasRealPlayer(Player* bot);
+
 // The bot's role, mapped from its class and spec the way the brain's UseConsumableAction::GetBotRole does it. False
 // without the engine (no role to answer).
 bool RoleOf(Player* bot, ai::raidcons::Role& role);
 
-// Mode 1: the item of that category already in the bot's bags, by the table's order (0 = none). Never creates an item.
-std::uint32_t BagItemFor(Player* bot, ai::raidcons::Category category);
+// Mode 1: the item of that category already in the bot's bags (0 when none), by the table's order, and the equipped item
+// its use goes on: a weapon row's item is used ON the main hand, whose weapon must be of the family the row names (an unfit
+// weapon answers no item, so nothing is cast at nothing); every other category answers no target. Never creates an item.
+ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category);
 
 // Mode 2: a triggered cast of one checked index row's spell, chosen for the bot's own role and the category asked for (a
 // weapon row casts on the main-hand item, and only when that weapon is of the family the row names). The generated table is

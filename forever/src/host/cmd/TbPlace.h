@@ -33,14 +33,24 @@ namespace TortoiseBots
 {
 namespace place
 {
+// The refusal a place command would answer, for a caller that has no chat to read it from (the ForeverLua provider's verdict): the same
+// `code`/`detail` words the `error` line carries.
+struct Refusal
+{
+    std::string code;
+    std::string detail;
+};
+
 // `.tb cmd place|rally|fallback|fall back|back|resume ...`: `args.w[0]` is the verb, the echo token is kept for the reply. False when the words are not
-// one of these verbs (the caller then goes on to the lifted order judge).
-bool Handle(ChatHandler* handler, h3::Words const& args);
+// one of these verbs (the caller then goes on to the lifted order judge). `refusal`, when given, receives a refusal's code and detail; a script
+// caller (a non-null `refusal`) also cannot use the `cursor` anchor: it completes on the commander's minimap ping, which a script never sends.
+bool Handle(ChatHandler* handler, h3::Words const& args, Refusal* refusal = nullptr);
 
 // The chat form of the same words (a whisper to one of the commander's bots, or party/raid chat of a group that holds them). `text` is the chat text as
 // typed; the reply lines go to the sender's session. `group` is the channel of a party/raid line (null for a whisper): the line is only an order when
 // that channel holds at least one of the commander's bots. False when the text is not a place command (or the channel does not hold the bots).
-bool HandleChat(Player* sender, std::string const& text, Group* group = nullptr);
+// `refusal` behaves as in Handle.
+bool HandleChat(Player* sender, std::string const& text, Group* group = nullptr, Refusal* refusal = nullptr);
 
 // True when `text` starts with one of the place words (the chat hooks ask this before touching anything). Cheap: no world access.
 bool IsPlaceText(std::string const& text);

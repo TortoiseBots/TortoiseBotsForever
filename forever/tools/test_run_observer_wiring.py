@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Wiring pins for proof-1 Part A (forever/docs/PROOF-1-NOTES.md). The narrow GM-observer exemption for `.tb run start|pause|resume|stop`:
-the run commands ask CheckRunObserverAccess for the leader and every member, and no other command file may use it.
+one shared preflight (TbRun.cpp's `PreflightStart` / `PreflightRunControl`) asks CheckRunObserverAccess for the leader and every member,
+and no other file may use it. The Lua provider reaches the same preflight with no handler, so a script gets the console's rule.
 
 Run: python3 -m unittest forever/tools/test_run_observer_wiring.py
 """
@@ -16,33 +17,39 @@ def text(rel):
 
 
 class RunObserverWiring(unittest.TestCase):
-    def test_start_uses_the_observer_guard(self):
-        cmds = text("forever/src/host/run/TbRunCommands.cpp")
-        start = cmds[cmds.index('if (verb == "start")'):]
-        start = start[:start.index("// ---- status all ----")]
+    def test_start_preflight_uses_the_observer_guard(self):
+        run = text("forever/src/host/run/TbRun.cpp")
+        start = run[run.index("StartPreflight PreflightStart("):run.index("bool PreflightRunControl(")]
         self.assertIn("h3::CheckRunObserverAccess(handler, leader, code, detail)", start)
         self.assertIn("h3::CheckRunObserverAccess(handler, m, code, detail)", start)
+        self.assertIn("h3::CheckPartyLeadAccess(handler, leader, code, detail)", start)
 
-    def test_stop_uses_the_observer_guard(self):
-        cmds = text("forever/src/host/run/TbRunCommands.cpp")
-        stop = cmds[cmds.index('if (verb == "stop")'):]
-        stop = stop[:stop.index("// ---- pause/resume ----")] if "// ---- pause/resume ----" in stop else stop
-        self.assertIn("h3::CheckRunObserverAccess(handler, rec->leader, code, detail)", stop)
+    def test_control_preflight_uses_the_observer_guard(self):
+        run = text("forever/src/host/run/TbRun.cpp")
+        control = run[run.index("bool PreflightRunControl("):run.index("StartOutcome StartRun(")]
+        self.assertIn("h3::CheckRunObserverAccess(handler, rec->leader, code, detail)", control)
+        self.assertIn('"no-run"', control)
 
-    def test_pause_and_resume_use_the_observer_guard(self):
-        cmds = text("forever/src/host/run/TbRunCommands.cpp")
-        # the guard block right before pause/resume (the last one in the handler)
-        before = cmds[:cmds.index("StateOutcome const changed =")]
-        block = before[before.rindex("std::string code, detail;"):]
-        self.assertIn("h3::CheckRunObserverAccess(handler, rec->leader, code, detail)", block)
-
-    def test_no_other_command_file_uses_it(self):
+    def test_the_commands_carry_no_copy_of_the_guard(self):
+        # The `.tb run` handler parses and replies; the checks live in the one preflight both callers use.
+        self.assertNotIn("CheckRunObserverAccess", text("forever/src/host/run/TbRunCommands.cpp"))
         for path in (FOREVER / "src/host/cmd").rglob("*"):
             if path.is_file() and path.suffix in (".cpp", ".h"):
                 self.assertNotIn("CheckRunObserverAccess", path.read_text(), msg=str(path.relative_to(ROOT)))
-        # the `.tb run` callers: start (leader + members), stop, pause/resume, and since #307 the read-only `decisions`
+    def test_the_commands_carry_no_copy_of_the_guard(self):
+        # The `.tb run` handler parses and replies; the checks live in the one preflight both callers use.
+        # The read-only `decisions` verb (#307) keeps its own check, so this pin allows exactly that one.
         cmds = text("forever/src/host/run/TbRunCommands.cpp")
-        self.assertEqual(cmds.count("CheckRunObserverAccess"), 5)
+        self.assertIn("PreflightStart(handler, leader, leaderName", cmds)
+        self.assertIn("PreflightRunControl(handler, rec, leaderName, code, detail)", cmds)
+        self.assertEqual(cmds.count("CheckRunObserverAccess"), 1)
+        decisions = cmds[cmds.index('if (verb == "decisions")'):cmds.index('if (verb == "status")')]
+        self.assertIn("h3::CheckRunObserverAccess(handler, rec->leader, code, detail)", decisions)
+        for path in (FOREVER / "src/host/cmd").rglob("*"):
+            if path.is_file() and path.suffix in (".cpp", ".h"):
+                self.assertNotIn("CheckRunObserverAccess", path.read_text(), msg=str(path.relative_to(ROOT)))
+        run = text("forever/src/host/run/TbRun.cpp")
+        self.assertEqual(run.count("CheckRunObserverAccess"), 3)   # start leader, start members, control
 
     def test_guard_rule(self):
         pure = text("forever/src/host/TbGuardPure.h")
