@@ -106,22 +106,22 @@ class FreeHost(unittest.TestCase):
 
 class OneTeleport(unittest.TestCase):
     def test_the_rescue_is_the_only_teleport_of_the_corpse_run(self):
-        # Every TeleportTo of the corpse run and the spirit-healer leg sits behind the W1 gate (false on ForeverCore); the one
-        # teleport left is the host rescue, through the core's own repop.
-        self.assertGreaterEqual(REVIVE.count("CorpseRunTeleportsEnabledCompat()"), REVIVE.count("->TeleportTo("))
-        self.assertIn("CorpseRunCrossMapEnabledCompat()", REVIVE)
-        self.assertEqual(REVIVE.count("CorpseRunCrossMapEnabledCompat()"), 2)   # the scan cut and the cross-map return
+        # Every legacy teleport of the corpse run and the spirit-healer leg is gone: the one teleport left is the host rescue,
+        # through the core's own repop.
+        self.assertNotIn("->TeleportTo(", REVIVE)
+        self.assertNotIn("CorpseRunTeleportsEnabledCompat", REVIVE)
+        self.assertNotIn("CorpseRunCrossMapEnabledCompat", REVIVE)
+        self.assertIn("the host's rescue is the only way out", REVIVE)
         self.assertIn("return false;", COMPAT_F.split("inline bool CorpseRunTeleportsEnabledCompat()")[1])
 
     def test_the_spirit_healer_revives_through_the_core_handler(self):
         self.assertEqual(COMPAT_F.count("HandleSpiritHealerActivate("), 1)
         self.assertEqual(COMPAT_F.count("HandleReclaimCorpse("), 1)
-        self.assertEqual(REVIVE.count("HandleReclaimCorpseOpcode("), 0)
-        self.assertNotIn("HandleSpiritHealerActivate(", REVIVE)
-        self.assertIn("ActivateSpiritHealerCompat(bot, ", REVIVE)
-        # F splits before the Turtle direct revive: the legacy block stays for the Turtle core only.
-        self.assertIn("if (SpiritHealerCoreHandlerCompat())", REVIVE)
-        self.assertIn("return false;", COMPAT_T.split("inline bool SpiritHealerCoreHandlerCompat()")[1][:80])
+        # The engine now calls the core's handlers itself: one spirit-healer activation and one reclaim, no direct revive.
+        self.assertEqual(REVIVE.count("HandleSpiritHealerActivate("), 1)
+        self.assertEqual(REVIVE.count("HandleReclaimCorpse("), 1)
+        self.assertNotIn("SpiritHealerCoreHandlerCompat", REVIVE)
+        self.assertNotIn("ResurrectPlayer(", REVIVE)
 
     def test_the_rescue_waits_for_the_policy_and_fires_once_per_death(self):
         rescue = func(MGR_CPP, "void BotMgr::GhostRescue(")

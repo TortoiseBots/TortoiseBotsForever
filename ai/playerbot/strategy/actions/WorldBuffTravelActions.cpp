@@ -3,7 +3,7 @@
 #include "WorldBuffTravelActions.h"
 #include "ChooseTravelTargetAction.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatW2.h"
+#include "ObjectAccessor.h"
 
 
 using namespace ai;
@@ -84,12 +84,12 @@ static const GameObjectData* FindClosestSongflowerSpawn(Player* bot)
             if (!IsSongflowerEntry(data.id))
                 return false;
 
-            if (SpawnMapIdW2(data) != mapId)
+            if (data.mapId != mapId)
                 return false;
 
-            float dx = SpawnXW2(data) - x;
-            float dy = SpawnYW2(data) - y;
-            float dz = SpawnZW2(data) - z;
+            float dx = data.spawnPoint.GetPositionX() - x;
+            float dy = data.spawnPoint.GetPositionY() - y;
+            float dz = data.spawnPoint.GetPositionZ() - z;
             float distSq = dx * dx + dy * dy + dz * dz;
 
             if (distSq < bestDistSq)
@@ -280,7 +280,7 @@ bool WorldBuffTravelApplyAction::TrySummonFarAwayMembers(WorldBuffTravelStep ste
         if (itr->guid == bot->getObjectGuid())
             continue;
 
-        Player* member = GetPlayerCompat(itr->guid);
+        Player* member = ObjectAccessor::FindPlayer(itr->guid);
         if (!member)
         {
             ++pendingCount;
@@ -539,7 +539,7 @@ bool WorldBuffTravelSetTargetAction::Execute(Event& event)
             }
 
             ai->TellPlayer(GetMaster(), "Regrouping at Dire Maul North for portal...");
-            return MoveTo(SpawnMapIdW2(*goData), SpawnXW2(*goData), SpawnYW2(*goData), SpawnZW2(*goData));
+            return MoveTo(goData->mapId, goData->spawnPoint.GetPositionX(), goData->spawnPoint.GetPositionY(), goData->spawnPoint.GetPositionZ());
         }
 
         // PORTAL_HOME: regroup at the nearest Songflower
@@ -558,7 +558,7 @@ bool WorldBuffTravelSetTargetAction::Execute(Event& event)
 
             const char* portalName = GetHomePortalKeyword(bot);
             ai->TellPlayer(GetMaster(), std::string("Regrouping at Songflower waiting for Portal: ") + portalName + "...");
-            return MoveTo(SpawnMapIdW2(*goData), SpawnXW2(*goData), SpawnYW2(*goData), SpawnZW2(*goData));
+            return MoveTo(goData->mapId, goData->spawnPoint.GetPositionX(), goData->spawnPoint.GetPositionY(), goData->spawnPoint.GetPositionZ());
         }
 
         return false;
@@ -581,7 +581,7 @@ bool WorldBuffTravelSetTargetAction::Execute(Event& event)
         }
 
         ai->TellPlayer(GetMaster(), "Traveling to Dire Maul North for world buffs");
-        return MoveTo(SpawnMapIdW2(*goData), SpawnXW2(*goData), SpawnYW2(*goData), SpawnZW2(*goData));
+        return MoveTo(goData->mapId, goData->spawnPoint.GetPositionX(), goData->spawnPoint.GetPositionY(), goData->spawnPoint.GetPositionZ());
     }
 
     if (step == WorldBuffTravelStep::STEP_SONGFLOWER)
@@ -594,7 +594,7 @@ bool WorldBuffTravelSetTargetAction::Execute(Event& event)
         }
 
         ai->TellPlayer(GetMaster(), "Traveling to nearest Songflower for world buffs");
-        return MoveTo(SpawnMapIdW2(*goData), SpawnXW2(*goData), SpawnYW2(*goData), SpawnZW2(*goData));
+        return MoveTo(goData->mapId, goData->spawnPoint.GetPositionX(), goData->spawnPoint.GetPositionY(), goData->spawnPoint.GetPositionZ());
     }
 
     if (step == WorldBuffTravelStep::STEP_FORGOTTEN_COAST && horde)
@@ -615,12 +615,12 @@ bool WorldBuffTravelSetTargetAction::Execute(Event& event)
                 if (data.id != GO_BONFIRE_FERALAS)
                     return false;
 
-                if (SpawnMapIdW2(data) != mapId)
+                if (data.mapId != mapId)
                     return false;
 
-                float dx = SpawnXW2(data) - x;
-                float dy = SpawnYW2(data) - y;
-                float dz = SpawnZW2(data) - z;
+                float dx = data.spawnPoint.GetPositionX() - x;
+                float dy = data.spawnPoint.GetPositionY() - y;
+                float dz = data.spawnPoint.GetPositionZ() - z;
                 float distSq = dx * dx + dy * dy + dz * dz;
 
                 if (distSq < bestDistSq)
@@ -643,7 +643,7 @@ bool WorldBuffTravelSetTargetAction::Execute(Event& event)
         }
 
         ai->TellPlayer(GetMaster(), "Traveling to the Dire Maul in Feralas");
-        return MoveTo(SpawnMapIdW2(*finder.best), SpawnXW2(*finder.best), SpawnYW2(*finder.best), SpawnZW2(*finder.best));
+        return MoveTo(finder.best->mapId, finder.best->spawnPoint.GetPositionX(), finder.best->spawnPoint.GetPositionY(), finder.best->spawnPoint.GetPositionZ());
     }
 
     if (step == WorldBuffTravelStep::STEP_FELWOOD)
@@ -665,7 +665,7 @@ bool WorldBuffTravelSetTargetAction::Execute(Event& event)
 
             const char* portalName = horde ? "Orgrimmar" : "Darnassus";
             ai->TellPlayer(GetMaster(), std::string("Regrouping at Dire Maul North before portal to ") + portalName + "...");
-            return MoveTo(SpawnMapIdW2(*goData), SpawnXW2(*goData), SpawnYW2(*goData), SpawnZW2(*goData));
+            return MoveTo(goData->mapId, goData->spawnPoint.GetPositionX(), goData->spawnPoint.GetPositionY(), goData->spawnPoint.GetPositionZ());
         }
     }
 

@@ -24,11 +24,10 @@
 #include "runtime/GuildOrderGiveUpPolicy.h"
 #include "ObjectAccessor.h"
 #include "Formulas.h"
-#include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatW3.h"
-#include "playerbot/TbCompatWL4.h"
-#include "playerbot/TbCompatW1.h"
-#include "playerbot/TbCompatWL4n.h"
+#include "DB2Stores.h"
+#include "Globals/ObjectMgr.h"
+#include "host/TbHostShareMobs.h"
+#include "host/travel/TbTravelCore.h"
 #include "playerbot/policy/travel/TravelGraphPolicy.h"
 
 using namespace ai;
@@ -37,13 +36,43 @@ using namespace MaNGOS;
 // Penqle's Singleton<> requires an explicit instantiation in a .cpp file.
 INSTANTIATE_SINGLETON_1(ai::TravelMgr);
 
+namespace
+{
+    // The zone a sub-area belongs to, or the area's own id when it is already a zone.
+    uint32 AreaZoneOrSelf(AreaTableEntry const* area)
+    {
+        return area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
+    }
+
+    // The object id and count of an item objective slot; 0 when the slot holds no item objective.
+    uint32 QuestObjectiveItemId(Quest const* quest, uint32 index)
+    {
+        if (!quest)
+            return 0;
+        QuestObjectives const& objectives = quest->GetObjectives();
+        if (index >= objectives.size() || objectives[index].Type != QUEST_OBJECTIVE_ITEM)
+            return 0;
+        return uint32(std::max(0, objectives[index].ObjectID));
+    }
+
+    uint32 QuestObjectiveItemCount(Quest const* quest, uint32 index)
+    {
+        if (!quest)
+            return 0;
+        QuestObjectives const& objectives = quest->GetObjectives();
+        if (index >= objectives.size() || objectives[index].Type != QUEST_OBJECTIVE_ITEM)
+            return 0;
+        return uint32(std::max(0, objectives[index].Amount));
+    }
+}
+
 PlayerTravelInfo::PlayerTravelInfo(Player* player)
 {
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(player);
     AiObjectContext* context = ai->GetAiObjectContext();
 
     position = player;
-    homebind = WorldPosition(PlayerHomeBindWL4(player));
+    homebind = WorldPosition(player->m_homebind);
 
     team = player->GetTeam();
     level = player->GetLevel();
@@ -55,10 +84,10 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
     currentSkill[SKILL_FISHING] = player->GetSkillValue(SKILL_FISHING);
     currentSkill[SKILL_SKINNING] = player->GetSkillValue(SKILL_SKINNING);
 
-    skillMax[SKILL_MINING] = PlayerSkillMaxWL4(player, SKILL_MINING);
-    skillMax[SKILL_HERBALISM] = PlayerSkillMaxWL4(player, SKILL_HERBALISM);
-    skillMax[SKILL_FISHING] = PlayerSkillMaxWL4(player, SKILL_FISHING);
-    skillMax[SKILL_SKINNING] = PlayerSkillMaxWL4(player, SKILL_SKINNING);
+    skillMax[SKILL_MINING] = player->GetPureMaxSkillValue(SKILL_MINING);
+    skillMax[SKILL_HERBALISM] = player->GetPureMaxSkillValue(SKILL_HERBALISM);
+    skillMax[SKILL_FISHING] = player->GetPureMaxSkillValue(SKILL_FISHING);
+    skillMax[SKILL_SKINNING] = player->GetPureMaxSkillValue(SKILL_SKINNING);
 
     money = player->GetMoney();
 
@@ -163,7 +192,7 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
 
     if (GetRelation() == 0)
     {
-        if (!forceThisQuest && (int32)QuestLevelCompat(quest) >= (int32)info.GetLevel() + (int32)5)
+        if (!forceThisQuest && (int32)quest->GetClassicQuestLevel() >= (int32)info.GetLevel() + (int32)5)
             return false;
 
         // No trip back for a grey quest: the same XP grey rule the grind and
@@ -172,8 +201,8 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
         // mobs are grey too, so the walk only parks the bot among no-XP mobs.
         // QuestLevel 0 is scaling (GetQuestLevelForPlayer falls back to bot
         // level): never grey. Scoped to givers; hand-ins always pay out.
-        if (!forceThisQuest && QuestLevelCompat(quest) > 0 &&
-            (int32)QuestLevelCompat(quest) <= (int32)MaNGOS::XP::GetGrayLevel(info.GetLevel()))
+        if (!forceThisQuest && quest->GetClassicQuestLevel() > 0 &&
+            (int32)quest->GetClassicQuestLevel() <= (int32)MaNGOS::XP::GetGrayLevel(info.GetLevel()))
             return false;
 
         // MaxLevel 0 is "no upper bound" in this core, not "level 0": the take
@@ -187,13 +216,9 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
         // quest searches came back with an empty list, although 15-42 giver
         // (npc, quest) pairs whose quest-level window a sampled level 1-4 bot fits
         // sit within 1500 yd of it.
-        if ((int32)info.GetLevel() < QuestMinLevelWL4(quest) ||
+        if ((int32)info.GetLevel() < quest->GetClassicMinLevel() ||
             (quest->GetMaxLevel() && (int32)info.GetLevel() > quest->GetMaxLevel()))
             return false;
-
-        if (OnMap(info.getPosition())) //CanTakeQuest will check required conditions which will fail on a different map.
-            if (QuestHasRequiredConditionWL4(quest))    //So we skip this quest for now.
-                return false;
 
         if (!info.HasFocusQuest())
         {
@@ -208,15 +233,15 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
                     return false;
             }
 
-            //Do not try to pick up dungeon/elite quests in instances without a group.
-            if ((QuestIsEliteWL4(quest) || QuestIsDungeonWL4(quest)) && !info.GetBoolValue("can fight boss"))
+            //Do not try to pick up dungeon quests in instances without a group.
+            if (quest && quest->GetQuestTag() && *quest->GetQuestTag() == QuestTagType::Dungeon && !info.GetBoolValue("can fight boss"))
                 return false;
         }
     }
     else
     {
-        //Do not try to hand-in dungeon/elite quests in instances without a group.
-        if ((QuestIsEliteWL4(quest) || QuestIsDungeonWL4(quest)) && !info.GetBoolValue("can fight boss"))
+        //Do not try to hand-in dungeon quests in instances without a group.
+        if (quest && quest->GetQuestTag() && *quest->GetQuestTag() == QuestTagType::Dungeon && !info.GetBoolValue("can fight boss"))
         {
             if (IsOverWorld(info.getPosition()))
                 return false;
@@ -234,8 +259,8 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
         {
             AreaTableEntry const* takerArea = takerPoint->GetArea();
             AreaTableEntry const* botArea = info.getPosition().GetArea();
-            bool const takerElsewhere = takerArea && botArea && AreaIdWL4(takerArea) != AreaIdWL4(botArea);
-            if (!ai::QuestTakerTripFits((int)QuestLevelCompat(quest),
+            bool const takerElsewhere = takerArea && botArea && takerArea->ID != botArea->ID;
+            if (!ai::QuestTakerTripFits((int)quest->GetClassicQuestLevel(),
                 takerElsewhere, info.GetLevel(), info.IsMasterlessRandom()))
                 return false;
         }
@@ -290,8 +315,8 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
         // offers any quest; this quest itself may sit behind an unfinished
         // chain (Virulence 60113 behind 367) and never show in the menu.
         if (Quest const* quest = sObjectMgr->GetQuestTemplate(GetQuestId()))
-            if (!bot->SatisfyQuestPreviousQuest(quest, false) || !PlayerSatisfyQuestPrevChainWL4(bot, quest) ||
-                bot->GetLevel() < QuestMinLevelWL4(quest))
+            if (!bot->SatisfyQuestPreviousQuest(quest, false) || !bot->SatisfyQuestDependentPreviousQuests(quest, false) ||
+                bot->GetLevel() < quest->GetClassicMinLevel())
                 return false;
 
         std::string const backoffKey = ai::QuestGiverBackoffKey(GetEntry(), GetQuestId());
@@ -302,7 +327,7 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
 
     if (GetRelation() == 0)
     {
-        if (!MapIsContinentWL4(bot->GetMap()) && (GetClosestPoint(bot)->GetMapId() != bot->GetMapId())) //This gives issues for bot->CanTakeQuest so stop here.
+        if (bot->GetMap() && bot->GetMap()->Instanceable() && (GetClosestPoint(bot)->GetMapId() != bot->GetMapId())) //This gives issues for bot->CanTakeQuest so stop here.
             return false;
 
         if (forceThisQuest)
@@ -377,14 +402,19 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 
     if (!forceThisQuest)
     {
-        if ((int32)QuestLevelCompat(GetQuestTemplate()) > (int32)info.GetLevel() + (int32)1)
+        if ((int32)GetQuestTemplate()->GetClassicQuestLevel() > (int32)info.GetLevel() + (int32)1)
             return false;
 
-        if (!skipShouldGrindCheck && QuestLevelCompat(GetQuestTemplate()) + 5 > (int)info.GetLevel() && !info.GetBoolValue("can fight equal"))
+        if (!skipShouldGrindCheck && GetQuestTemplate()->GetClassicQuestLevel() + 5 > (int)info.GetLevel() && !info.GetBoolValue("can fight equal"))
             return false;
     }
 
-    if (info.IsInRaid() != QuestIsRaidWL4(GetQuestTemplate()))
+    Quest const* const objectiveQuest = GetQuestTemplate();
+    bool const objectiveDungeon = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Dungeon;
+    bool const objectiveRaid = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Raid;
+    bool const objectivePvp = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Pvp;
+
+    if (info.IsInRaid() != objectiveRaid)
         return false;
 
 
@@ -396,10 +426,10 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 
         CreatureTemplate const* cInfo = GetCreatureTemplate();
 
-        if (CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()))
+        if ((cInfo ? uint32(cInfo->npcflag) : 0) & UNIT_NPC_FLAG_VENDOR && QuestObjectiveItemId(objectiveQuest, GetObjective()))
         {
-            ItemPrototype const* proto = GetItemProtoByIdCompat(QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()));
-            if (QuestReqItemCountWL4(GetQuestTemplate(), GetObjective()) * proto->BuyPrice > info.GetMoney()) //Need more money.
+            ItemPrototype const* proto = GetItemProtoByIdCompat(QuestObjectiveItemId(objectiveQuest, GetObjective()));
+            if (QuestObjectiveItemCount(objectiveQuest, GetObjective()) * proto->BuyPrice > info.GetMoney()) //Need more money.
                 return false;
 
             skipKillableCheck = true;
@@ -415,16 +445,16 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
             // parks the purpose instead. Vendors are exempt (buying needs no
             // fight); owned/hired bots keep today's behaviour. Matches the donor
             // mod-playerbots shape (its +4 mob check) at the pool's +1 number.
-            if (cInfo && !ai::QuestObjectiveLevelFits((int)CreatureLevelMaxWL4(GetEntry()), info.GetLevel(),
+            if (cInfo && !ai::QuestObjectiveLevelFits((int)tbhost::travel::CreatureMaxLevel(GetEntry()), info.GetLevel(),
                 info.IsMasterlessRandom(),
-                (CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR) != 0))
+                (uint32(cInfo->npcflag) & UNIT_NPC_FLAG_VENDOR) != 0))
                 return false;
 
-            if (cInfo && (int)CreatureLevelMaxWL4(GetEntry()) - (int)info.GetLevel() > 4)
+            if (cInfo && (int)tbhost::travel::CreatureMaxLevel(GetEntry()) - (int)info.GetLevel() > 4)
                 return false;
 
-            //Do not try to hand-in dungeon/elite quests in instances without a group.
-            if (CreatureRankWL4(cInfo) > CREATURE_ELITE_NORMAL)
+            //Do not try to hand-in dungeon quests in instances without a group.
+            if (cInfo && uint32(cInfo->Classification) > CREATURE_ELITE_NORMAL)
             {
                 if (!IsOverWorld(info.getPosition()) && info.getPosition().GetMapId() != 609 && !info.GetBoolValue("can fight boss"))
                     return false;
@@ -436,18 +466,15 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 
     if (!forceThisQuest)
     {
-        if (!skipKillableCheck && QuestIsEliteWL4(GetQuestTemplate()) && !info.GetBoolValue("can fight elite"))
-            return false;
-
-        //Do not try to do dungeon/elite quests in instances without a group.
-        if ((QuestIsEliteWL4(GetQuestTemplate()) || QuestIsDungeonWL4(GetQuestTemplate()) || QuestIsRaidWL4(GetQuestTemplate())) && !info.GetBoolValue("can fight boss"))
+        //Do not try to do dungeon quests in instances without a group.
+        if ((objectiveDungeon || objectiveRaid) && !info.GetBoolValue("can fight boss"))
         {
             if (!IsOverWorld(info.getPosition()))
                 return false;
         }
 
         //Do not try to do pvp quests in bg's (no way to travel there).
-        if (QuestIsPvpWL4(GetQuestTemplate()))
+        if (objectivePvp)
         {
             if (!IsOverWorld(info.getPosition()))
                 return false;
@@ -478,7 +505,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
 
     // #24: this pool bot came to the site past the quest spot cap and gave the objective up for GiveUpSeconds: no target
     // there until the book runs out (only a pool bot of the share is ever booked, so every other bot answers false).
-    if (PoolQuestObjectiveGivenUpCompat(bot, GetQuestTemplate()->GetQuestId(), GetObjective()))
+    if (tbhost::sharemobs::GivenUp(bot, GetQuestTemplate()->GetQuestId(), GetObjective()))
         return false;
 
     bool forceThisQuest = info.HasFocusQuest();
@@ -490,7 +517,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
 
         CreatureTemplate const* cInfo = GetCreatureTemplate();
 
-        if (!skipKillableCheck && CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()) &&
+        if (!skipKillableCheck && (cInfo ? uint32(cInfo->npcflag) : 0) & UNIT_NPC_FLAG_VENDOR && QuestObjectiveItemId(GetQuestTemplate(), GetObjective()) &&
             !GuidPosition(HighGuid::Creature, GetEntry()).IsHostileTo(bot))
         {
             skipKillableCheck = true;
@@ -527,8 +554,8 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
 std::string QuestObjectiveTravelDestination::GetTitle() const {
     std::ostringstream out;
 
-    if (QuestReqItemCountWL4(GetQuestTemplate(), GetObjective()) > 0)
-        out << "loot " << ChatHelper::formatItem(GetItemProtoByIdCompat(QuestReqItemIdWL4(GetQuestTemplate(), GetObjective())), 0, 0) << " from";
+    if (QuestObjectiveItemCount(GetQuestTemplate(), GetObjective()) > 0)
+        out << "loot " << ChatHelper::formatItem(GetItemProtoByIdCompat(QuestObjectiveItemId(GetQuestTemplate(), GetObjective())), 0, 0) << " from";
     else if (GetEntry() > 0)
         out << "kill";
     else
@@ -589,9 +616,9 @@ bool RpgTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (point)
     {
         AreaTableEntry const* area = point->GetArea();
-        uint32 zoneId = area ? (AreaZoneIdCompat(area) ? AreaZoneIdCompat(area) : AreaIdWL4(area)) : 0;
+        uint32 zoneId = area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
         if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
-            (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(AreaIdWL4(area)))))
+            (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
             return false;
 
         int32 destAreaLevel = point->GetAreaLevel();
@@ -617,9 +644,9 @@ bool RpgTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         if (!orderMailbox && info.IsMasterlessRandom() && sPlayerbotAIConfig.leaveOutgrownZones &&
             destAreaLevel > 0 && destAreaLevel + 10 < (int32)info.GetLevel())
         {
-            uint32 destZoneId = area ? (AreaZoneIdOrSelfWL4(area)) : 0;
+            uint32 destZoneId = area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
             AreaTableEntry const* destZone = destZoneId ? sAreaTableStore.LookupEntry(destZoneId) : nullptr;
-            if (!destZone || !AreaHasFlagsCompat(destZone, AreaFlags::LinkedChat))
+            if (!destZone || (destZone->Flags[0] & uint32(AreaFlags::LinkedChat)) == 0)
                 return false;
         }
 
@@ -715,7 +742,7 @@ std::string RpgTravelDestination::GetTitle() const
 
 AreaTableEntry const* ZoneTravelDestination::GetArea() const
 {
-    return AreaDbEntryWL4(GetEntry());
+    return sAreaTableStore.LookupEntry(GetEntry());
 }
 
 bool ExploreTravelDestination::IsPossible(const PlayerTravelInfo& info) const
@@ -724,22 +751,22 @@ bool ExploreTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (!area)
         return false;
 
-    uint32 zoneId = AreaZoneIdOrSelfWL4(area);
+    uint32 zoneId = area->ParentAreaID ? area->ParentAreaID : area->ID;
     if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
-        (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(AreaIdWL4(area)))))
+        (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
         return false;
 
-    if (GetLevel() && (uint32)GetLevel() > info.GetLevel() && info.GetLevel() < DefaultMaxLevelWL4())
+    if (GetLevel() && (uint32)GetLevel() > info.GetLevel() && info.GetLevel() < uint32(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)))
         return false;
 
     if (info.IsMasterlessRandom())
     {
         // Enemy home zone, same rule as WorldPosition::isEnemyHomeZoneFor:
         // sub-areas usually carry no team and inherit their zone's.
-        uint32 areaTeam = AreaTeamWL4(area);
-        if (areaTeam == AREATEAM_NONE && AreaZoneIdCompat(area))
-            if (AreaTableEntry const* zone = AreaDbEntryWL4(AreaZoneIdCompat(area)))
-                areaTeam = AreaTeamWL4(zone);
+        uint32 areaTeam = uint32(area->FactionGroupMask);
+        if (areaTeam == AREATEAM_NONE && area->ParentAreaID)
+            if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(area->ParentAreaID))
+                areaTeam = uint32(zone->FactionGroupMask);
         Team const botTeam = info.GetTeam();
         if ((areaTeam == AREATEAM_ALLY && botTeam == HORDE) || (areaTeam == AREATEAM_HORDE && botTeam == ALLIANCE))
             return false;
@@ -755,7 +782,7 @@ bool ExploreTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& inf
 
     AreaTableEntry const* area = GetArea();
 
-    return !AreaExploredWL4(bot, area);
+    return area && area->AreaBit >= 0 && !bot->HasExploredZone(area->ID);
 }
 
 bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
@@ -769,7 +796,7 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         CreatureTemplate const* orderInfo = GetCreatureTemplate();
         if (!orderInfo)
             return false;
-        if (CreatureRankWL4(orderInfo) > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
+        if (int32(orderInfo->Classification) > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
             return false;
         return ai::GuildOrderEntryUsableFor(info.GetOrderItem(), GetEntry(), info.GetLevel(),
             uint32_t(info.GetTeam()), info.GetOrderZone(), info.GetCurrentSkill(SKILL_SKINNING),
@@ -803,7 +830,7 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     bool const beginner = botLevel <= 4;
     GrindLevelBand const band = GetGrindLevelBand((uint32)botLevel, info.GetUint8Value("durability"), info.IsMasterlessRandom());
 
-    if (!GrindLevelFits(band, (int32)CreatureLevelMaxWL4(GetEntry()))) //level 5: [3,6] where it used to be [3,3]
+    if (!GrindLevelFits(band, (int32)tbhost::travel::CreatureMaxLevel(GetEntry()))) //level 5: [3,6] where it used to be [3,3]
         return false;
 
     // Autonomous bots hunt coinless wildlife (wolves, boars, spiders, scorpids)
@@ -811,10 +838,11 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     // and skins, and they are the open-field hunt that keeps bots out of the
     // humanoid camps. Critters (zero XP) are never worth the walk. Owned bots keep
     // the old copper-only rule, with the beginner allowance they always had.
-    if (!GrindPreyAllowed((int32)CreatureGoldMinWL4(GetEntry()), cInfo->type == CREATURE_TYPE_CRITTER, info.IsMasterlessRandom(), beginner))
+    CreatureDifficulty const* goldInfo = cInfo ? cInfo->GetDifficulty(DIFFICULTY_NONE) : nullptr;
+    if (!GrindPreyAllowed((int32)(goldInfo ? goldInfo->GoldMin : 0), cInfo->type == CREATURE_TYPE_CRITTER, info.IsMasterlessRandom(), beginner))
         return false;
 
-    if (CreatureRankWL4(cInfo) > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
+    if (cInfo && int32(cInfo->Classification) > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
         return false;
 
     // Don't send a bot to a grind creature located in a zone far above its level
@@ -822,9 +850,9 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (point)
     {
         AreaTableEntry const* area = point->GetArea();
-        uint32 zoneId = area ? (AreaZoneIdOrSelfWL4(area)) : 0;
+        uint32 zoneId = area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
         if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
-            (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(AreaIdWL4(area)))))
+            (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
             return false;
 
         // Autonomous bots take the measured ceiling (GrindSpotPolicy.h): the first
@@ -910,17 +938,17 @@ bool GrindTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info)
         // PlayerbotAI.h). Missing rows fail open: a template or faction the
         // core never loaded cannot carry a reputation list, so the core AT_WAR
         // check in IsValidAttackTarget cannot refuse it either.
-        if (FactionTemplateEntry const* preyTemplate = FactionTemplateWL4(preyInfo->faction))
-            if (FactionEntry const* preyFaction = FactionWL4(FactionOfTemplateWL4(preyTemplate)))
-                noReputation = !FactionCanHaveReputationWL4(preyFaction);
+        if (FactionTemplateEntry const* preyTemplate = sFactionTemplateStore.LookupEntry(preyInfo->faction))
+            if (FactionEntry const* preyFaction = sFactionStore.LookupEntry(uint32(preyTemplate->Faction)))
+                noReputation = !preyFaction->CanHaveReputation();
     }
     return GrindHostilityAllowed(botPos.IsHostileTo(preyPos, bot->GetInstanceId()),
         botPos.IsFriendlyTo(preyPos, bot->GetInstanceId()),
-        CreatureNpcFlagsWL4(preyInfo),
-        CreaturePaysXpWL4(preyInfo),
+        preyInfo ? uint32(preyInfo->npcflag) : 0,
+        preyInfo && preyInfo->ModExperience != 0.0f,
         noReputation,
         preyInfo ? preyInfo->unit_flags : 0,
-        preyInfo ? CreatureRankWL4(preyInfo) : 0);
+        preyInfo ? int32(preyInfo->Classification) : 0);
 }
 
 std::string GrindTravelDestination::GetTitle() const
@@ -939,7 +967,7 @@ bool BossTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (!info.GetBoolValue("can fight boss"))
         return false;
 
-    if ((int32)CreatureLevelMaxWL4(GetEntry()) > info.GetLevel() + 3)
+    if ((int32)tbhost::travel::CreatureMaxLevel(GetEntry()) > info.GetLevel() + 3)
         return false;
 
     const MapEntry* mapEntry = ClosetMapEntry(info.getPosition());
@@ -1082,7 +1110,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     {
         skillId = SKILL_FISHING;
 
-        int32 reqSkillValue = FishingBaseSkillWL4(GetEntry());
+        int32 reqSkillValue = tbhost::travel::FishingBaseSkill(GetEntry());
 
         if (!reqSkillValue) //no fishable zone or area should be 0
             return false;
@@ -1097,8 +1125,9 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         if (!cInfo)
             return false;
 
-        skillId = GetRequiredLootSkillCompat(cInfo);
-        uint32 targetLevel = uint32(CreatureLevelMaxWL4(GetEntry()));
+        CreatureDifficulty const* lootDifficulty = cInfo->GetDifficulty(DIFFICULTY_NONE);
+        skillId = lootDifficulty ? uint32(lootDifficulty->GetRequiredLootSkill()) : uint32(SKILL_NONE);
+        uint32 targetLevel = uint32(tbhost::travel::CreatureMaxLevel(GetEntry()));
         reqSkillValue = targetLevel < 10 ? 1 : targetLevel < 20 ? (targetLevel - 10) * 10 : targetLevel * 5;
     }
     else
@@ -1158,7 +1187,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
                 GetPurpose() == TravelDestinationPurpose::GatherHerbalism))
         {
             AreaTableEntry const* area = point->GetArea();
-            uint32 zoneId = area ? (AreaZoneIdOrSelfWL4(area)) : 0;
+            uint32 zoneId = area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
             if (zoneId)
             {
                 int32 pointZoneLevel = 0;
@@ -1338,7 +1367,7 @@ void TravelTarget::SetStatus(TravelStatus status) {
 static bool GatherNodeAtPoint(PlayerbotAI* ai, WorldPosition const& point)
 {
     AiObjectContext* context = ai->GetAiObjectContext();
-    EntryTravelPurposeMap const& purposes = TravelEntryPurposeMapCompat();
+    EntryTravelPurposeMap const& purposes = tbhost::travel::PurposeMap();
     uint32 const gatherMask = (uint32)TravelDestinationPurpose::GatherMining | (uint32)TravelDestinationPurpose::GatherHerbalism;
     float const radiusSq = ai::kEmptyGatherSpotRadiusYd * ai::kEmptyGatherSpotRadiusYd;
 
@@ -1449,7 +1478,7 @@ namespace
             return false;
 
         return !GrindLevelFits(GetGrindLevelBand((uint32)info.GetLevel(), info.GetUint8Value("durability"), info.IsMasterlessRandom()),
-            (int32)CreatureLevelMaxWL4(grind->GetEntry()));
+            (int32)tbhost::travel::CreatureMaxLevel(grind->GetEntry()));
     }
 }
 
@@ -1722,8 +1751,8 @@ TravelState TravelTarget::GetTravelState() {
 
 void TravelMgr::Clear()
 {
-    for (Player* player : TravelPlayersCompat())
-        TravelMgr::SetNullTravelTarget(player);
+    for (auto const& entry : ObjectAccessor::GetPlayers())
+        TravelMgr::SetNullTravelTarget(entry.second);
     for (auto& [purpose, entries] : destinationMap)
         for (auto& [id, dests] : entries)
             for (auto& dest : dests)
@@ -1754,76 +1783,22 @@ int32 TravelMgr::GetAreaLevel(uint32 area_id)
         return -2;
     }
 
-    int32 level = 0;
-    uint32 cnt = 0;
-
-    // ForeverCore resolves the parent zone before the DBC level and has no sub-area average: the average reads area levels
-    // that are themselves unknown, and the parent zone is the generated zone level's own fallback (W4 rule 2.3).
-    if (AreaPreferParentCompat())
-    {
-        if (AreaZoneIdCompat(area))
-        {
-            areaLevels[area_id] = 0; //Set a temporary value so it wont be counted.
-            int32 const parentLevel = GetAreaLevel(AreaZoneIdCompat(area));
-            if (parentLevel > 0)
-            {
-                areaLevels[area_id] = parentLevel;
-                return parentLevel;
-            }
-        }
-
-        int32 const explorationLevel = AreaLevelCompat(area) > 0 ? AreaLevelCompat(area) : -1;
-        areaLevels[area_id] = explorationLevel;
-        return explorationLevel;
-    }
-
-    //Get exploration level
-    if (AreaLevelCompat(area))
-    {
-        areaLevels[area_id] = AreaLevelCompat(area);
-        return AreaLevelCompat(area);
-    }
-
-    //Get sub-area's
-    for (uint32 i = 0; i < AreaStoreCountWL4(); i++)
-    {
-        AreaTableEntry const* subArea = AreaStoreLookupWL4(i);
-
-        if (!subArea || AreaZoneIdCompat(subArea) != AreaIdWL4(area))
-            continue;
-
-        int32 subLevel = GetAreaLevel(AreaIdWL4(subArea));
-
-        if (!subLevel)
-            continue;
-
-        level += subLevel;
-
-        cnt++;
-    }
-
-    if (cnt)
-    {
-        areaLevels[area_id] = std::max(uint32(1), level / cnt);
-        return areaLevels[area_id];
-    }
-
-    // No creature-spawn average here: GetArea() per spawn loaded the terrain
-    // under every creature in the world on the world thread (8-24 s freezes,
-    // issue #684). Areas the DBC leaves at 0 are covered by the shipped
-    // ai_playerbot_zone_level rows; anything newer falls back to its zone.
-    //Use parent zone value.
-    if (AreaZoneIdCompat(area))
+    // The parent zone is the generated zone level's own fallback; the DBC exploration level is the second answer. No sub-area
+    // average: it reads area levels that are themselves unknown.
+    if (area->ParentAreaID)
     {
         areaLevels[area_id] = 0; //Set a temporary value so it wont be counted.
-        level = GetAreaLevel(AreaZoneIdCompat(area));
-        areaLevels[area_id] = level;
-        return areaLevels[area_id];
+        int32 const parentLevel = GetAreaLevel(area->ParentAreaID);
+        if (parentLevel > 0)
+        {
+            areaLevels[area_id] = parentLevel;
+            return parentLevel;
+        }
     }
 
-    areaLevels[area_id] = -1;
-
-    return areaLevels[area_id];
+    int32 const explorationLevel = area->ExplorationLevel > 0 ? area->ExplorationLevel : -1;
+    areaLevels[area_id] = explorationLevel;
+    return explorationLevel;
 }
 
 bool TravelMgr::TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const
@@ -1837,26 +1812,26 @@ bool TravelMgr::TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const
     AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId);
     if (!area)
         return false;
-    if (AreaZoneIdCompat(area))
+    if (area->ParentAreaID)
     {
-        auto pit = areaLevels.find(AreaZoneIdCompat(area));
+        auto pit = areaLevels.find(area->ParentAreaID);
         if (pit != areaLevels.end() && pit->second > 0)
         {
             outLevel = pit->second;
             return true;
         }
     }
-    if (AreaLevelCompat(area) > 0)
+    if (area->ExplorationLevel > 0)
     {
-        outLevel = AreaLevelCompat(area);
+        outLevel = area->ExplorationLevel;
         return true;
     }
-    if (AreaZoneIdCompat(area))
+    if (area->ParentAreaID)
     {
-        if (AreaTableEntry const* parent = sAreaTableStore.LookupEntry(AreaZoneIdCompat(area)))
-            if (AreaLevelCompat(parent) > 0)
+        if (AreaTableEntry const* parent = sAreaTableStore.LookupEntry(area->ParentAreaID))
+            if (parent->ExplorationLevel > 0)
             {
-                outLevel = AreaLevelCompat(parent);
+                outLevel = parent->ExplorationLevel;
                 return true;
             }
     }
@@ -1865,10 +1840,8 @@ bool TravelMgr::TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const
 
 void TravelMgr::LoadTaxiNodeZones()
 {
-    // One pass over the DBC taxi-node table at startup, while the world is still loading: each node's zone id is resolved
-    // from loaded terrain and cached, so travel ticks never load a tile on the world thread (no flight through an unknown
-    // zone). ForeverCore builds no cache: taxi legs are refused until W5 (the pair answers an empty cache).
-    TravelLoadTaxiZonesCompat(taxiNodeZones);
+    // Taxi legs are refused: no cache is built.
+    taxiNodeZones.clear();
 }
 
 uint32 TravelMgr::GetTaxiNodeZoneId(uint32 taxiNodeId) const
@@ -1888,14 +1861,15 @@ void TravelMgr::LoadAreaLevels()
 
 void TravelMgr::FreezeAreaLevels()
 {
-    // Turtle keeps its lazy cache; ForeverCore fills every area now, on the loading thread, and never writes the map again.
-    if (!TravelPrecomputeAreaLevelsCompat() || areaLevelsFrozen)
+    // The cache is filled for every area now, on the loading thread, and never written again (bot ticks read it from the
+    // parallel map threads).
+    if (areaLevelsFrozen)
         return;
 
     uint32 filled = 0;
-    for (uint32 areaId = 0; areaId < AreaStoreCountWL4(); ++areaId)
+    for (uint32 areaId = 0; areaId < sAreaTableStore.GetNumRows(); ++areaId)
     {
-        if (!AreaStoreLookupWL4(areaId))
+        if (!sAreaTableStore.LookupEntry(areaId))
             continue;
 
         GetAreaLevel(areaId);
@@ -1917,14 +1891,8 @@ void TravelMgr::LoadAreaLevelRows()
     // AreaTable AreaLevel / parent fallback, so an empty ai_playerbot_zone_level
     // on a stock install does not make EnableRandomTeleports permanently no-op
     // while still avoiding creature scans and DB writes.
-    if (TravelWorldTableMissingCompat("ai_playerbot_zone_level"))
-    {
-        sLog.outErrorDb("TortoiseBots: ai_playerbot_zone_level is missing; using uncached area levels");
-        return;
-    }
-
     bool schemaMissing = false;
-    auto result = TravelWorldQueryCompat("SELECT `id`, `level` FROM `ai_playerbot_zone_level`", &schemaMissing);
+    auto result = tbhost::travel::WorldQuery("SELECT `id`, `level` FROM `ai_playerbot_zone_level`", &schemaMissing);
     if (!result)
     {
         if (schemaMissing)
@@ -1953,16 +1921,13 @@ void TravelMgr::LoadQuestTravelTable()
     // Clearing store (for reloading case)
     Clear();
 
-    sLog.outString("Loading trainable spells.");
-    TravelWarmSharedValuesCompat();
-
     sLog.outString("Loading object locations.");
 
-    EntryGuidps const& guidpMap = TravelEntryGuidpsCompat();
+    EntryGuidps const& guidpMap = tbhost::travel::SpawnIndex();
 
     sLog.outString("Finding possible travel destinations.");
 
-    EntryQuestRelationMap const& eMap = TravelQuestRelationMapCompat();
+    EntryQuestRelationMap const& eMap = tbhost::travel::QuestRelations();
 
     sLog.outString("Creating travel destinations.");
 
@@ -2003,11 +1968,11 @@ void TravelMgr::LoadQuestTravelTable()
             {
                 for (auto const& guidP : guidpMap.at(entry))
                 {
-                    pointsMap.insert(std::make_pair(GuidKeyWL4(guidP), guidP));
+                    pointsMap.insert(std::make_pair(MakeTravelPointKey(guidP.GetRawValue(1), guidP.GetRawValue(0)), guidP));
 
                     for (auto tLoc : locs)
                     {
-                        tLoc->AddPoint(&pointsMap.at(GuidKeyWL4(guidP)));
+                        tLoc->AddPoint(&pointsMap.at(MakeTravelPointKey(guidP.GetRawValue(1), guidP.GetRawValue(0))));
                     }
                 }
             }
@@ -2016,7 +1981,7 @@ void TravelMgr::LoadQuestTravelTable()
 
     sLog.outString("Loading all travel locations.");
 
-    for (auto const& [entry, purpose] : TravelEntryPurposeMapCompat())
+    for (auto const& [entry, purpose] : tbhost::travel::PurposeMap())
     {
         std::vector<TravelDestination*> dests;
 
@@ -2060,48 +2025,21 @@ void TravelMgr::LoadQuestTravelTable()
 
         for (auto& guidP : guidpMap.at(entry))
         {
-            pointsMap.insert(std::make_pair(GuidKeyWL4(guidP), guidP));
+            pointsMap.insert(std::make_pair(MakeTravelPointKey(guidP.GetRawValue(1), guidP.GetRawValue(0)), guidP));
 
             for (auto tLoc : dests)
             {
-                tLoc->AddPoint(&pointsMap.at(GuidKeyWL4(guidP)));
+                tLoc->AddPoint(&pointsMap.at(MakeTravelPointKey(guidP.GetRawValue(1), guidP.GetRawValue(0))));
             }
         }
     }
 
     sLog.outString("Loading Explore locations.");
 
-    //Explore points
-    for (auto& creatureDataPair : TravelExploreSpawnsCompat())
-    {
-        ExploreTravelDestination* loc;
-
-        AsyncGuidPosition point(creatureDataPair);
-
-        if (!point.isValid())
-            continue;
-
-        AreaTableEntry const* area = point.GetArea();
-
-        if (!area)
-            continue;
-
-        if (!AreaDiscoverableWL4(area))
-            continue;
-
-        point.FetchArea();
-
-        pointsMap.insert_or_assign(GuidKeyWL4(point), point);
-
-        loc = AddDestination<ExploreTravelDestination>(AreaIdWL4(area), TravelDestinationPurpose::Explore);
-        loc->AddPoint(&pointsMap.at(GuidKeyWL4(point)));
-    }
-
     GetPopulatedGrids();
 
-    // The destinations hold their own copies of the points they use: the boot spawn index is no longer needed (ForeverCore
-    // frees it here; Turtle's index is a shared value other code reads, so its release is a no-op).
-    TravelEntryGuidpsReleaseCompat();
+    // The destinations hold their own copies of the points they use: the boot spawn index is no longer needed.
+    tbhost::travel::ReleaseSpawnIndex();
     sLog.outString(">> travel destinations keep %u spawn points.", uint32(pointsMap.size()));
 
     //Analyse log files
@@ -2112,15 +2050,11 @@ void TravelMgr::LoadQuestTravelTable()
 
     sLog.outString("Opening log files (previous run retained as .1).");
 
-    // Start fresh per-run logs; openLog preserves the previous run.
-    TravelOpenRunLogsCompat();
-
     sLog.outString("Loading travel nodes.");
 
-    TravelGraphLoadCompat();
+    tbhost::travel::LoadGraph();
 
-    if (TravelFishingCompat())
-        LoadFishLocations();
+    LoadFishLocations();
 
     //Creature/gos/zone export.
     if (sPlayerbotAIConfig.hasLog("creatures.csv"))
@@ -2130,24 +2064,24 @@ void TravelMgr::LoadQuestTravelTable()
         for (auto& creaturePair : WorldPosition().GetCreaturesNear())
         {
             CreatureData const cData = creaturePair->second;
-            CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(SpawnCreatureEntryWL4(cData));
+            CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(cData.id);
 
             if (!cInfo)
                 continue;
 
-            WorldPosition point = WorldPosition(SpawnMapIdW2(cData), SpawnXW2(cData), SpawnYW2(cData), SpawnZW2(cData), SpawnOW2(cData));
+            WorldPosition point = WorldPosition(cData.mapId, cData.spawnPoint.GetPositionX(), cData.spawnPoint.GetPositionY(), cData.spawnPoint.GetPositionZ(), cData.spawnPoint.GetOrientation());
 
-            std::string name = CreatureNameCompat(cInfo);
+            std::string name = cInfo->Name;
             name.erase(remove(name.begin(), name.end(), ','), name.end());
             name.erase(remove(name.begin(), name.end(), '\"'), name.end());
 
             std::ostringstream out;
             out << name << ",";
             point.printWKT(out);
-            out << CreatureLevelMaxWL4(SpawnCreatureEntryWL4(cData)) << ",";
-            out << CreatureRankWL4(cInfo) << ",";
+            out << tbhost::travel::CreatureMaxLevel(cData.id) << ",";
+            out << int32(cInfo->Classification) << ",";
             out << cInfo->faction << ",";
-            out << CreatureNpcFlagsWL4(cInfo) << ",";
+            out << uint32(cInfo->npcflag) << ",";
             out << point.GetAreaName() << ",";
             out << std::fixed;
 
@@ -2602,12 +2536,12 @@ void TravelMgr::LoadQuestTravelTable()
         for (auto& gameObjectPair : WorldPosition().GetGameObjectsNear())
         {
             GameObjectData const gData = gameObjectPair->second;
-            auto data = sGOStorage.LookupEntry<GameObjectTemplate>(gData.id);
+            GameObjectTemplate const* data = sObjectMgr->GetGameObjectTemplate(gData.id);
 
             if (!data)
                 continue;
 
-            WorldPosition point = WorldPosition(SpawnMapIdW2(gData), SpawnXW2(gData), SpawnYW2(gData), SpawnZW2(gData), SpawnOW2(gData));
+            WorldPosition point = WorldPosition(gData.mapId, gData.spawnPoint.GetPositionX(), gData.spawnPoint.GetPositionY(), gData.spawnPoint.GetPositionZ(), gData.spawnPoint.GetOrientation());
 
             std::string name = data->name;
             name.erase(remove(name.begin(), name.end(), ','), name.end());
@@ -2721,7 +2655,6 @@ void TravelMgr::LoadQuestTravelTable()
         }
     }
 
-    TravelTerrainTrimCompat();
 }
 
 void TravelMgr::GetPopulatedGrids()
@@ -2737,7 +2670,7 @@ void TravelMgr::GetPopulatedGrids()
         if (!sMapStore.LookupEntry(i))
             continue;
 
-        uint32 mapId = MapEntryIdWL4(sMapStore.LookupEntry(i));
+        uint32 mapId = sMapStore.LookupEntry(i)->ID;
 
         GetPopulatedGrids(mapId);
     }
@@ -2745,7 +2678,7 @@ void TravelMgr::GetPopulatedGrids()
 
 void TravelMgr::GetPopulatedGrids(uint32 mapId)
 {
-    EntryGuidps const& guidpMap = TravelEntryGuidpsCompat();
+    EntryGuidps const& guidpMap = tbhost::travel::SpawnIndex();
 
     for (auto const& [entry, guidPs] : guidpMap)
     {
@@ -2773,14 +2706,11 @@ bool TravelMgr::IsUnreachablePointRefused(WorldPosition const& pos) const
 
 uint32 TravelMgr::GetFishZone(const AsyncGuidPosition& pos) const
 {
-    return FishingZoneOfWL4(pos);
+    return tbhost::travel::FishingZoneOf(pos);
 }
 
 void TravelMgr::LoadFishLocations()
 {
-    if (!TravelFishingCompat())
-        return;
-
     sLog.outString("Loading Fish locations.");
 
     fishPoints.clear();
@@ -2788,7 +2718,7 @@ void TravelMgr::LoadFishLocations()
     fishSpotsByZone.clear();
     destinationMap[TravelDestinationPurpose::GatherFishing].clear();
 
-    auto result = TravelWorldQueryCompat("SELECT `name`, `map_id`, `position_x`, `position_y`, `position_z`, `orientation`, `description` FROM `ai_playerbot_named_location` WHERE `name` LIKE 'FISH_LOCATION%'");
+    auto result = tbhost::travel::WorldQuery("SELECT `name`, `map_id`, `position_x`, `position_y`, `position_z`, `orientation`, `description` FROM `ai_playerbot_named_location` WHERE `name` LIKE 'FISH_LOCATION%'");
 
     if (!result || !result->GetRowCount())
     {
@@ -2812,17 +2742,17 @@ void TravelMgr::LoadFishLocations()
 
         Field* fields = result->Fetch();
 
-        std::string name = FieldTextW3(fields[0]);
+        std::string name = fields[0].GetString();
         uint32 mapId = fields[1].GetUInt16();
-        float positionX = FieldDoubleAsFloatW3(fields[2]);
-        float positionY = FieldDoubleAsFloatW3(fields[3]);
-        float positionZ = FieldDoubleAsFloatW3(fields[4]);
-        float orientation = FieldDoubleAsFloatW3(fields[5]);
-        std::string description = FieldTextW3(fields[6]);
+        float positionX = float(fields[2].GetDouble());
+        float positionY = float(fields[3].GetDouble());
+        float positionZ = float(fields[4].GetDouble());
+        float orientation = float(fields[5].GetDouble());
+        std::string description = fields[6].GetString();
 
         AsyncGuidPosition* point = &fishPoints.emplace_back(GuidPosition(0, WorldPosition(mapId, positionX, positionY, positionZ, orientation)));
 
-        int32 areaFlag = StoredFishAreaKeyWL4(stoi(description), mapId);
+        int32 areaFlag = tbhost::travel::StoredFishAreaKey(stoi(description), mapId);
         point->setAreaFlag(areaFlag);
         uint32 zone = GetFishZone(*point);
 
@@ -2854,9 +2784,6 @@ void TravelMgr::GetFishLocations(uint32 mapId)
 
 void TravelMgr::SaveFishLocations()
 {
-    if (!TravelFishingCompat())
-        return;
-
     sLog.outString("Saving Fish locations.");
 
     //Save fishpoints sorted by mapId, areaFlag, X, Y.
@@ -2865,8 +2792,6 @@ void TravelMgr::SaveFishLocations()
         if (i.GetAreaFlag() != j.GetAreaFlag()) return i.GetAreaFlag() > j.GetAreaFlag();
         if (i.getX() != j.getX()) return i.getX() > j.getX();
         return i.getY() > j.getY(); });
-
-    TravelBeginTransactionCompat();
 
     BarGoLink bar(fishPoints.size());
 
@@ -2884,8 +2809,6 @@ void TravelMgr::SaveFishLocations()
         bar.step();
         count++;
     }
-
-    TravelCommitTransactionCompat();
 }
 
 WorldPosition* TravelMgr::GetFishSpot(WorldPosition start, bool onlyNearestGrid)
@@ -2946,7 +2869,7 @@ bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, fl
         if (!pointZone)
             continue;
 
-        int32 const required = FishingBaseSkillWL4(pointZone);
+        int32 const required = tbhost::travel::FishingBaseSkill(pointZone);
         if (required > 0 && uint32(required) > maxZoneSkill)
             continue;
 
@@ -3065,8 +2988,8 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     AreaTableEntry const* posArea = position.GetArea();
     if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones && posArea)
     {
-        uint32 posZoneId = AreaZoneIdOrSelfWL4(posArea);
-        if (PlayerbotAIConfig::IsIsolatedCustomZone(posZoneId) || PlayerbotAIConfig::IsIsolatedCustomZone(AreaIdWL4(posArea)))
+        uint32 posZoneId = AreaZoneOrSelf(posArea);
+        if (PlayerbotAIConfig::IsIsolatedCustomZone(posZoneId) || PlayerbotAIConfig::IsIsolatedCustomZone(posArea->ID))
             return false;
     }
 
@@ -3079,7 +3002,7 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
         (uint32)TravelDestinationPurpose::GatherFishing |
         (uint32)TravelDestinationPurpose::Explore;
     if ((purposeFlag & levellingPurposes) && posArea &&
-        ai::IsNoLevellingZone(AreaZoneIdOrSelfWL4(posArea)))
+        ai::IsNoLevellingZone(AreaZoneOrSelf(posArea)))
         return false;
 
     // A beginner vendor trip is the one RPG errand a level 1-4 bot may make (see
@@ -3133,8 +3056,8 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     if (beginnerGrind || beginnerQuest)
     {
         AreaTableEntry const* botArea = info.getPosition().GetArea();
-        uint32 const botZoneId = botArea ? AreaZoneIdOrSelfWL4(botArea) : 0;
-        uint32 const pointZoneId = posArea ? (AreaZoneIdOrSelfWL4(posArea)) : 0;
+        uint32 const botZoneId = AreaZoneOrSelf(botArea);
+        uint32 const pointZoneId = AreaZoneOrSelf(posArea);
         WorldPosition const& home = info.GetHomebind();
         bool const homeOnSameMap = home.GetMapId() == position.GetMapId();
         if (!ai::BeginnerValleyLeashAllows(true, botZoneId, pointZoneId, homeOnSameMap,
@@ -3222,7 +3145,7 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
         // capital-idle leaves pass 0 and skip this entirely.
         if (excludeZoneId)
         {
-            uint32 pointZoneId = posArea ? (AreaZoneIdOrSelfWL4(posArea)) : 0;
+            uint32 pointZoneId = AreaZoneOrSelf(posArea);
             if (pointZoneId == excludeZoneId)
                 return false;
         }
@@ -3231,7 +3154,7 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
         TortoiseBots::GuildOrders::OutgrownFloorApplies(info.IsOrderMode()) &&
         info.IsMasterlessRandom() && info.GetLevel() > 10)
     {
-        uint32 pointZoneId = posArea ? (AreaZoneIdOrSelfWL4(posArea)) : 0;
+        uint32 pointZoneId = AreaZoneOrSelf(posArea);
         if (pointZoneId)
         {
             int32 pointZoneLevel = 0;
@@ -3417,7 +3340,7 @@ PartitionedTravelList TravelMgr::GetOrderZonePartitions(const WorldPosition& cen
             if (found != bestByBand.end() && distance >= std::get<2>(found->second))
                 continue;
             AreaTableEntry const* area = position->GetArea();
-            uint32 pointZoneId = area ? (AreaZoneIdOrSelfWL4(area)) : 0;
+            uint32 pointZoneId = AreaZoneOrSelf(area);
             if (pointZoneId != zoneId)
                 continue;
             if (!IsLocationLevelValid(*position, info, purposeFlag))
@@ -3603,7 +3526,7 @@ void TravelMgr::LoadMapTransfers()
             // A link the A* refuses (taxi and transport legs, teleports on ForeverCore) is no way to get to the other map: with a
             // transfer for it MapTransDistance would call a cross-continent goal reachable and the bot would re-pick it on
             // every pick (ai/playerbot/policy/travel/TravelGraphPolicy.h).
-            if (!ai::travel_graph::MapTransferWanted(TravelLinkUsableCompat(uint8(path->getPathType())),
+            if (!ai::travel_graph::MapTransferWanted(ai::travel_graph::LinkUsableOnForever(uint8(path->getPathType())),
                 startNode->getPosition()->GetMapId(), endNode->getPosition()->GetMapId()))
                 continue;
 

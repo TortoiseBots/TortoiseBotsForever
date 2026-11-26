@@ -11,7 +11,28 @@
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
+#include "Maps/Map.h"
+#include "Phasing/PhasingHandler.h"
 using namespace ai;
+
+namespace
+{
+    // The map's own height with the retry of a vmap miss at the full search distance.
+    float FollowGroundHeight(Map* map, float x, float y, float z)
+    {
+        PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+        float height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, DEFAULT_HEIGHT_SEARCH);
+        if (height <= INVALID_HEIGHT)
+            height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, 10000.0f);
+        return height;
+    }
+
+    bool FollowLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2)
+    {
+        return map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), x1, y1, z1, x2, y2, z2,
+            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    }
+}
 
 bool FollowAction::Execute(Event& event)
 {
@@ -308,12 +329,12 @@ bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved)
     ai::OpenFollowStep step = ai::DungeonFollowStepToward(bot->GetPositionX(), bot->GetPositionY(),
         followTarget->GetPositionX(), followTarget->GetPositionY());
     float const h = 2.0f;
-    bool const seesLeader = IsInLineOfSightCompat(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h,
+    bool const seesLeader = FollowLineOfSight(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h,
         followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ() + h);
     if (!ai::DungeonFollowStepAllowed(horizontal, dz, seesLeader))
         return false;
 
-    float groundZ = GetHeightCompat(map, step.x, step.y, followTarget->GetPositionZ() + 0.5f);
+    float groundZ = FollowGroundHeight(map, step.x, step.y, followTarget->GetPositionZ() + 0.5f);
     if (!MaNGOS::IsValidMapCoord(step.x, step.y, groundZ) ||
         !ai::DungeonFollowStepGroundNearLeader(groundZ, followTarget->GetPositionZ()))
         return false;
@@ -331,7 +352,7 @@ bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved)
         float const t = (float)i / (float)samples;
         float const sx = bot->GetPositionX() + sdx * t;
         float const sy = bot->GetPositionY() + sdy * t;
-        float const sampleZ = GetHeightCompat(map, sx, sy, ai::DungeonFollowStepLineZ(botZ, groundZ, t) + 0.5f);
+        float const sampleZ = FollowGroundHeight(map, sx, sy, ai::DungeonFollowStepLineZ(botZ, groundZ, t) + 0.5f);
         if (!MaNGOS::IsValidMapCoord(sx, sy, sampleZ) ||
             !ai::DungeonFollowStepSampleOk(true, sampleZ, ai::DungeonFollowStepLineZ(botZ, groundZ, t)))
             return false;
@@ -412,7 +433,7 @@ bool FollowAction::RescueStalledOpenFollow(Unit* followTarget, bool& moved)
 
     Map* map = bot->GetMap();
     float const h = 2.0f; // both ends raised, as in `.bot cmd move ... direct`
-    bool const seesLeader = map && IsInLineOfSightCompat(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h,
+    bool const seesLeader = map && FollowLineOfSight(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h,
         followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ() + h);
     if (!ai::OpenFollowStepAllowed(horizontal, dz, seesLeader))
         return true; // stalled but no step fits: hold the rescue, keep watching
@@ -423,7 +444,8 @@ bool FollowAction::RescueStalledOpenFollow(Unit* followTarget, bool& moved)
     // step either (it answered the same way the follow did); the short
     // sighted same-floor step stays a straight walk by design.
     float const startDist = bot->GetDistance(followTarget);
-    MovePointCompat(*bot->GetMotionMaster(), bot->GetMapId(), step.x, step.y, bot->GetPositionZ(), MOVE_RUN_MODE);
+    bot->GetMotionMaster()->MovePoint(bot->GetMapId(), step.x, step.y, bot->GetPositionZ(), false, {}, {},
+        MovementWalkRunSpeedSelectionMode::ForceRun);
     WaitForReach(bot->GetDistance(step.x, step.y, bot->GetPositionZ()));
     moved = true;
     openFollowStallWatch.Walked(nowMs, true);
@@ -552,7 +574,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
 bool FollowAction::CanDeadFollow(Unit* target)
 {
     //Move to corpse when dead and player is alive or not a ghost.
-    if (!sServerFacade.IsAlive(bot) && (sServerFacade.IsAlive(target) || !HasPlayerFlagCompat(target, PLAYER_FLAGS_GHOST)))
+    if (!sServerFacade.IsAlive(bot) && (sServerFacade.IsAlive(target) || !target->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
     {
         return false;
     }
@@ -565,7 +587,7 @@ bool StopFollowAction::isUseful()
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
         return false;
 
-    if (sServerFacade.GetChaseTarget(bot) && !sServerFacade.GetChaseTarget(bot)->IsPlayer() && IsMovingCompat(sServerFacade.GetChaseTarget(bot)))
+    if (sServerFacade.GetChaseTarget(bot) && !sServerFacade.GetChaseTarget(bot)->IsPlayer() && sServerFacade.GetChaseTarget(bot)->isMoving())
         return false;
 
     return true;

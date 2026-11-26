@@ -6,6 +6,9 @@
 #include "MovementActions.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "Maps/Map.h"
+#include "Phasing/PhasingHandler.h"
+#include "TbSpellEntry.h"
 #include "playerbot/PullStartPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/NamedObjectContext.h"
@@ -125,7 +128,7 @@ namespace ai
                 if (range > ATTACK_DISTANCE && !RequiresAttackableTarget())
                 {
                     float const stopDist = bot->GetDistance(target);
-                    if (RangedApproachInPosition(stopDist, range, IsWithinLOSInMapCompat(bot, target, true)))
+                    if (RangedApproachInPosition(stopDist, range, bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)))
                     {
                         if (!bot->IsStopped())
                             ai->StopMoving();
@@ -136,7 +139,7 @@ namespace ai
                 // Ignore movement if too far
                 const float distanceToTarget = bot->GetDistance(target);
                 float chaseDist = range;
-                const bool inLos = IsWithinLOSInMapCompat(bot, target, true);
+                const bool inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                 const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
 
                 // Stand-still clock: counts time in which neither the bot nor its target made
@@ -190,10 +193,10 @@ namespace ai
                     Creature* creature = static_cast<Creature*>(target);
                     if (ai::ShouldNotChaseEvader(creature->IsInEvadeMode()))
                     {
-                        float homeX, homeY, homeZ, homeO;
-                        GetRespawnCoordCompat(creature, homeX, homeY, homeZ, &homeO);
-                        float combatStartX, combatStartY, combatStartZ;
-                        CombatStartPositionCompat(creature, combatStartX, combatStartY, combatStartZ);
+                        Position const respawn = creature->GetRespawnPosition(nullptr);
+                        float homeX = respawn.GetPositionX(), homeY = respawn.GetPositionY(), homeZ = respawn.GetPositionZ(), homeO = respawn.GetOrientation();
+                        Position const& startHome = creature->GetHomePosition();
+                        float combatStartX = startHome.GetPositionX(), combatStartY = startHome.GetPositionY(), combatStartZ = startHome.GetPositionZ();
                         ai::EvadeChaseState state;
                         state.evading = true;
                         state.unreachable = creature->CanNotReachTarget();
@@ -446,7 +449,7 @@ namespace ai
             if (MoveIntoRangeAlongPath(target, distance))
                 return true;
 
-            return ChaseTo(target, distance, GetAngleCompat(bot, target));
+            return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
         }
 
         // Inside a dungeon the core's chase generator refuses a destination
@@ -486,7 +489,7 @@ namespace ai
             // Out of sight the chase would walk to the target's own spot and
             // no tick stops it on the way (casts are refused while moving),
             // so the path point below is picked without sight as well.
-            bool const startInSight = IsWithinLOSInMapCompat(bot, target, true);
+            bool const startInSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
 
             if (!ai->CanMove() || !ai->IsSafe(target))
                 return false;
@@ -529,8 +532,8 @@ namespace ai
             float const targetHeight = target->GetCollisionHeight();
             auto const seesTarget = [map, &goal, botHeight, targetHeight](ApproachPoint const& point)
             {
-                return IsInLineOfSightCompat(map, point.x, point.y, point.z + botHeight,
-                    goal.x, goal.y, goal.z + targetHeight, true);
+                return map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), point.x, point.y, point.z + botHeight,
+                    goal.x, goal.y, goal.z + targetHeight, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
             };
 
             float const stop = distance;
@@ -648,7 +651,10 @@ namespace ai
             float const targetX = target->GetPositionX();
             float const targetY = target->GetPositionY();
             float const targetZ = target->GetPositionZ();
-            float const groundZ = GetHeightCompat(map, targetX, targetY, targetZ, true);
+            PhaseShift const& hoverPhase = PhasingHandler::GetEmptyPhaseShift();
+            float groundZ = map->GetHeight(hoverPhase, targetX, targetY, targetZ + 2.0f, true);
+            if (groundZ <= INVALID_HEIGHT)
+                groundZ = map->GetHeight(hoverPhase, targetX, targetY, targetZ + 2.0f, true, 10000.0f);
             bool const groundValid = groundZ > INVALID_HEIGHT + 1.0f;
 
             if (!HoverReachApplies(true, map->IsDungeon(), hostile, distance, ATTACK_DISTANCE, groundValid, targetZ, groundZ))
@@ -708,8 +714,8 @@ namespace ai
             float const targetHeight = target->GetCollisionHeight();
             auto const seesTarget = [map, &goal, botHeight, targetHeight](ApproachPoint const& point)
             {
-                return IsInLineOfSightCompat(map, point.x, point.y, point.z + botHeight,
-                    goal.x, goal.y, goal.z + targetHeight, true);
+                return map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), point.x, point.y, point.z + botHeight,
+                    goal.x, goal.y, goal.z + targetHeight, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
             };
 
             float const targetReach = target->GetCombatReach();
@@ -781,7 +787,13 @@ namespace ai
                 SpellEntry const* spell = sServerFacade.LookupSpellInfo(
                     AI_VALUE2(uint32, "spell id", spellName));
                 if (spell && spell->rangeIndex == SPELL_RANGE_IDX_COMBAT)
-                    return MeleeSpellReachCompat(bot, spell, target);
+                {
+                    SpellInfo const* info = tbcompat::SpellCore(spell);
+                    if (!info)
+                        return false;
+                    SpellRange const spellRange = Spell::CalcMinMaxRange(bot, target, false, info, false);
+                    return bot->GetExactDistSq(target) <= spellRange.Max * spellRange.Max;
+                }
             }
             if (range <= 0.0f && RequiresAttackableTarget())
                 return bot->IsWithinMeleeRange(target);
@@ -839,7 +851,7 @@ namespace ai
                         }
 
                         // Force move if not in los
-                        if (IsWithinLOSInMapCompat(bot, target, true))
+                        if (bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                         {
                             // A ranged reach stands at the stop band inside
                             // the range envelope, not at the rim or the
@@ -946,7 +958,7 @@ namespace ai
         bool isUseful() override
         {
             Unit* target = GetTarget();
-            if (target && bot->IsWithinMeleeRange(target) && IsWithinLOSInMapCompat(bot, target, true))
+            if (target && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
             return ReachTargetAction::isUseful();
@@ -997,7 +1009,10 @@ namespace ai
         float const x = target->GetPositionX();
         float const y = target->GetPositionY();
         float const z = target->GetPositionZ();
-        float const floor = GetHeightCompat(target->GetMap(), x, y, z, true);
+        PhaseShift const& floorPhase = PhasingHandler::GetEmptyPhaseShift();
+        float floor = target->GetMap()->GetHeight(floorPhase, x, y, z + 2.0f, true);
+        if (floor <= INVALID_HEIGHT)
+            floor = target->GetMap()->GetHeight(floorPhase, x, y, z + 2.0f, true, 10000.0f);
         if (floor <= INVALID_HEIGHT || !PullTargetAirborne(true, z, floor))
             return false;
         groundZ = floor;
@@ -1074,10 +1089,10 @@ namespace ai
                     MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(), groundZ,
                         false, false, false, false, "move_reach"))
                     return true;
-                return ChaseTo(target, distance, GetAngleCompat(bot, target));
+                return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
             }
 
-            bool const inLos = IsWithinLOSInMapCompat(bot, target, true);
+            bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
 
             // Already inside the pull's own shooting range with line of sight:
             // the shot is ready, do not reposition. The reach action's range is

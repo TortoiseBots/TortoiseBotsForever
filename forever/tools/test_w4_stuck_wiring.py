@@ -96,8 +96,9 @@ class UnstuckActionPort(unittest.TestCase):
         self.assertNotIn("TeleportToHomebindCompat(bot)", UNSTUCK.replace("TeleportToHomebindCompat(bot, false)", ""))
 
     def test_repop_sends_the_lowbie_home_through_the_pair(self):
-        self.assertIn("SendStrandedLowbieHomeCompat(bot);", RELEASE)
-        self.assertNotIn("TortoiseBots::BotManager::Instance().SendStrandedLowbieHome(bot);", RELEASE)
+        # The lowbie-home relocation is a W1 service ForeverCore never ran: the engine no longer asks for it.
+        self.assertNotIn("SendStrandedLowbieHomeCompat(bot);", RELEASE)
+        self.assertNotIn("SendStrandedLowbieHome(bot);", RELEASE)
 
 
 class StuckTriggerPort(unittest.TestCase):

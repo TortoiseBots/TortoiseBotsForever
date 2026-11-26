@@ -8,6 +8,7 @@
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/ServerFacade.h"
+#include "DB2Stores.h"
 #include "Movement/spline/MoveSpline.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
 
@@ -19,7 +20,7 @@ void TellPosition(PlayerbotAI* ai, Player* requester, std::string name, ai::Posi
     if (pos.isSet())
     {
         float x = pos.x, y = pos.y;
-        Map2ZoneCoordinatesCompat(x, y, ZoneIdCompat(ai->GetBot()));
+        sDB2Manager.Map2ZoneCoordinates(ai->GetBot()->GetZoneId(), x, y);
         out << " is set to " << x << "," << y;
     }
     else
@@ -168,7 +169,7 @@ bool SetReturnPositionAction::Execute(Event& event)
              z = bot->GetPositionZ();
         bot->UpdateAllowedPositionZ(x, y, z);
 
-        if (!IsWithinLOSCompat(bot, x, y, z, true))
+        if (!bot->IsWithinLOS(x, y, z, LINEOFSIGHT_ALL_CHECKS))
             return false;
 
         randomPos.Set(x, y, z, bot->GetMapId());
