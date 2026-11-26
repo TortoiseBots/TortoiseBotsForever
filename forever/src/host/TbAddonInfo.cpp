@@ -7,6 +7,7 @@
 #include "TbBotMgr.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "host/TbCc.h"
+#include "host/TbHostAltBots.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/run/TbRun.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -109,6 +110,9 @@ void HandleFeatures(Player* requester, std::string_view args)
         // The hire switches live in the engine's own config file (AiPlayerbot.*), which sConfigMgr does not read: the
         // hire piece answers their live values so the Info window never shows a stale default.
         for (std::string const& line : hire::FeatureLines())
+            addon::Send(requester, line);
+        // Same file: the two alt-bot switches.
+        for (std::string const& line : tbhost::altbots::FeatureLines())
             addon::Send(requester, line);
 #endif
         return;
@@ -254,8 +258,8 @@ void AppendCcAssign(Player* requester)
 {
     // TB's roster trailer shape: BEGIN, one row per party bot holding a
     // crowd-control mark, END. TBF reads the mark from the bot's own order
-    // values (host/TbCc.h); the M4 party-wide pick (open PR #208) writes the
-    // same values, so it shows up here with no change.
+    // values (host/TbCc.h); the party-wide pick (`action cc`, `.tb cmd cc`)
+    // writes the same values, so it shows up here with no change.
     std::vector<std::pair<std::string, std::string>> rows;
     Group* group = requester ? requester->GetGroup() : nullptr;
     if (group)

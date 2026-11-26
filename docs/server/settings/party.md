@@ -36,6 +36,8 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 | [`AiPlayerbot.RollBadItemsWithPlayer`](#aiplayerbotrollbaditemswithplayer) | `0` | Lets bots need-roll filler equipment instead of greeding it. |
 | [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Completes your copy of a quest when your bot turns it in. |
 | [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Completes a bot's quest when you turn it in. |
+| [`AiPlayerbot.AltBots`](#aiplayerbotaltbots) | `0` | Lets one of your own alts keep playing when it leaves your party. |
+| [`AiPlayerbot.AltBotsLogoutWithOwner`](#aiplayerbotaltbotslogoutwithowner) | `0` | Logs your alts that play on their own out when you log out. |
 
 ## Owned bots
 
@@ -243,11 +245,38 @@ When the master has a quest complete and the bot's copy is still incomplete or f
 
 </details>
 
+## Alt-bots
+
+### `AiPlayerbot.AltBots`
+Lets one of your own alts keep playing when it leaves your party.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+It only applies to a character you logged in with `.bot add`: when it is kicked from your party, or the party breaks up, it drops your follow order and plays on its own with the free-bot kit (quests, grind, travel, food, loot, rolls). A GameMaster's `.tb ungroup` counts as leaving too. When the switch is off (the default) a kicked alt stays your companion, as before.
+
+The character stays yours: its gear and bags are kept, it spends gold only on trainer spells, repairs and flight paths (never mounts, bags or respecs), never spends talent points, never uses the auction house, mail or guild bank, leaves its guild and PvP flag alone, abandons only quests it took itself while playing, and keeps 10 quest-log slots free for you. Strangers may give it combat orders; only your account may change anything else. While an alt plays it takes one random-bot pool slot (`TortoiseBots.Pool.TargetOnline`).
+
+The session ends with a summary on `.bot logout`, on `.bot add` (it becomes your companion again without a relog) or when you log in on the character yourself. Everything is in memory: alts do not come back after a server restart.
+
+</details>
+
+### `AiPlayerbot.AltBotsLogoutWithOwner`
+Logs your alts that play on their own out when you log out.
+**Default:** `0` · **Values:** `0` they keep playing, `1` they log out with you · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+With `0`, an alt keeps playing after your logout until you `.bot remove` it or the server restarts. Your next login prints one away line per alt (level, gold, quests, deaths, equipped upgrades, zone); `.bot alts` shows the same lines at any time. With `1`, each alt logs out at your logout, with its end-of-session summary in the server log.
+
+</details>
+
 ## Not in this build
 
 These settings from the Turtle WoW version have no effect in the ForeverCore build:
 
-- **Autonomous alts** (`AltBots`, `AltBotsLogoutWithOwner`): the autonomous-alt service is not part of this build, so these two keys change nothing.
 - **Automatic summon on group invite** (`OwnedBotSummonWhenGroup`, `OwnedBotSummonAllowInCombat`, `OwnedBotSummonAllowMasterDead`, `OwnedBotSummonAllowBotDead`, `OwnedBotSummonRevive`, `OwnedBotSummonRepair`): use `.bot summon <bot>` instead.
 - **Innkeeper summoning** (`SummonAtInnkeepersEnabled`) and the free non-GM instant summon (`NonGmFreeSummon`): `.bot summon` has its own ownership checks.
 - **Cheat flags** (`BotCheats`, `RndBotCheats`): bots play by normal game rules here; none of the cheat keywords is applied.

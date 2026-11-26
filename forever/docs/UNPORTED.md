@@ -53,7 +53,7 @@ of what is missing is [Known limitations](../../docs/play/known-limitations.md).
 | random item tables | RandomItemMgr food picks, reagent and vendor tables; gear generation is handled by W6b TbGearGen + GearSetPolicy |
 | bot texts and help | PlayerbotTextMgr and PlayerbotHelpMgr (ai_playerbot_texts, help topics); the engine text lookups return empty string (bot chatter stays disabled); module whispers use `tbtext::Whisper` and `forever/src/host/TbTextCatalog.h` when `TortoiseBots.Texts.Localize = 1` |
 | talent spec tables | TalentSpec and ClassSpecs, the premade talent specs and their checks; no spec is read (R6B) |
-| pool and hire services | the random-bot pool tables (RandomBotFacade caches, RandomBotAccountRegistry, AhBotSellerAccount), HireLifecycle, ClaimLifecycle, BotGearService (pinned cap), AltBotService (autonomous alts), the activity leases and the guild order store (TortoiseBots::GuildOrders); answers: not a pool bot, not hired, not claimed, no pinned cap, not autonomous, no order (R6B) |
+| pool and hire services | the random-bot pool tables (RandomBotFacade caches, RandomBotAccountRegistry, AhBotSellerAccount), HireLifecycle, ClaimLifecycle, BotGearService (pinned cap), the activity leases and the guild order store (TortoiseBots::GuildOrders); answers: not a pool bot, not hired, not claimed, no pinned cap, no order (R6B) |
 | bot factory (ammo, pets) | PlayerbotFactory ammo and hunter pet set-up and pet training; nothing is created (R6B) |
 | chat filter chain | CompositeChatFilter, the filters that rewrite a command line before the bot reads it; the line is used as it comes (R6B) |
 | camp spots table | CampMgr, the table of camp spots (ai_playerbot_camp) and the active camp list; empty (R6B) |

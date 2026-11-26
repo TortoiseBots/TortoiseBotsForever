@@ -18,9 +18,11 @@
 
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
+#include "host/TbHostAltBots.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/world/PoolSchedulePolicy.h"
+#include "runtime/AltBotPolicy.h"
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
 // core's `sLog`, so the lines below log through Log::instance() as TbCompat_W2.h does.
@@ -324,6 +326,9 @@ bool Pass(State& s)
     world::PoolPassInput in;
     in.bots = &states;
     in.settings = s.settings;
+    // Each alt playing on its own takes one pool slot (TB F37); an alt whose displaced bot is still logged out does not count
+    // twice, and the scheduler's own trim covers the rest of the pass.
+    in.settings.targetOnline = PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::PoolSlotCount());
     in.nowMs = now;
     in.stopping = s.stopping;
     in.shuttingDown = sWorld.IsShuttingDown();   // a pending shutdown plans no logins; the logouts still run
@@ -426,6 +431,22 @@ void LoadConfig()
     ApplyLadderConfig(s);
     s.nextLadderBandLogMs = 0;
     s.nextLadderPassLogMs = 0;
+}
+
+LadderSettings LadderConfig()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    LadderSettings out;
+    out.targetOnline = s.settings.targetOnline;
+    out.maxLevel = s.settings.maxLevel;
+    out.bandSize = s.settings.levelLadderBandSize;
+    out.maxLevelSharePct = s.settings.levelLadderMaxLevelSharePct;
+    out.levelLadder = s.settings.levelLadder;
+    out.sessionMinMs = s.settings.sessionMinMs;
+    out.sessionMaxMs = s.settings.sessionMaxMs;
+    return out;
 }
 
 bool Update(std::uint32_t diff)

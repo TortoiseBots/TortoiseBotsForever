@@ -25,8 +25,9 @@ constexpr unsigned kEngageDefaultSeconds = 4;
 // The verbs the tactical branch of `.tb order` / `.tb cmd` handles. Case matters (both callers lower the word).
 inline bool IsTacticalVerb(std::string const& verb)
 {
-    return verb == "stop" || verb == "flee" || verb == "guard" || verb == "stance" || verb == "engage" || verb == "rebuff" ||
-        verb == "interrupt" || verb == "aoe" || verb == "autocc" || verb == "sap" || verb == "loot" || verb == "corpserun";
+    return verb == "stop" || verb == "flee" || verb == "guard" || verb == "freemove" || verb == "stance" || verb == "engage" ||
+        verb == "rebuff" || verb == "interrupt" || verb == "aoe" || verb == "autocc" || verb == "sap" || verb == "loot" ||
+        verb == "corpserun";
 }
 
 // The toggle verbs (`aoe|autocc|sap|loot`) and the corpse run, normalised: `auto cc` is the two-word form of `autocc`, and

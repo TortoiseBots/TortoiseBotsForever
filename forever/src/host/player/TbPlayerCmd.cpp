@@ -5,12 +5,14 @@
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerOps.h"
 #include "host/player/TbUpkeep.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbHostAltBots.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/TbHostQuestOffer.h"
@@ -35,6 +37,7 @@
 #include "Util.h"
 #include "WorldSession.h"
 #include "host/TbAddonInfo.h"
+#include "host/TbHostAhBot.h"
 #include "host/TbText.h"
 #include "host/TbTextPure.h"
 #include "host/TbOrdersApi.h"
@@ -229,11 +232,24 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot help - this list");
     Say(player, "TortoiseBots: help: .bot who [all] - the bots you may order, one line each");
     if (caller.gm)
+    {
         Say(player, "TortoiseBots: help: .bot who all - every bot in the world (GameMasters)");
+        Say(player, "TortoiseBots: help: .bot ah status|reload|empty|update - the auction-house seller (GameMasters)");
+    }
     Say(player, "TortoiseBots: help: .bot follow <bot> [member] - follow a member or your target");
     Say(player, "TortoiseBots: help: .bot stay <bot> - stand where it is");
     Say(player, "TortoiseBots: help: .bot attack <bot> - attack your selected target");
     Say(player, "TortoiseBots: help: .bot flee <bot> - run from the fight");
+    Say(player, "TortoiseBots: help: .bot action <intent> - TB's party orders (attack, pull, stance, engage, sell, repair, rest, use, trade, ...)");
+    Say(player, "TortoiseBots: help: .bot guard <bot> - hold the spot it stands on");
+    Say(player, "TortoiseBots: help: .bot free <bot> - let it move on its own");
+    Say(player, "TortoiseBots: help: .bot interrupt <bot> - it interrupts your selected caster");
+    Say(player, "TortoiseBots: help: .bot pullback - the tank opens from range and returns to you");
+    Say(player, "TortoiseBots: help: .bot repair | .bot sell | .bot rest (also drink, eat) - the camp chores at a nearby vendor");
+    Say(player, "TortoiseBots: help: .bot formation [bot] <default|melee|queue|chaos|circle|line|shield|arrow|near|far> - party formation");
+    Say(player, "TortoiseBots: help: .bot strategy <+/-/~>name[,name...] [@tank|@heal|@dps|@melee|@ranged|bot] | reset - the bot's strategies");
+    Say(player, "TortoiseBots: help: .bot use [bot] - the nearest usable object is used for you");
+    Say(player, "TortoiseBots: help: .bot trade [bot] - open a trade window with the bot");
     Say(player, "TortoiseBots: help: .bot stats - your bot fleet in one line");
     Say(player, "TortoiseBots: help: .bot stats <bot> - its level, class, health, mana, money, zone and movement");
     Say(player, "TortoiseBots: help: .bot version - module version and credits");
@@ -242,8 +258,9 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot language auto|en|status - bot whispers in your client's language or in English (until the server restarts)");
     Say(player, "TortoiseBots: help: .bot summon <bot> - bring it to your side (its master only; a short per-bot wait)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
-    Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party)");
+    Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
     Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
+    Say(player, "TortoiseBots: help: .bot alts - your alts playing on their own, and what they did since your last logout");
     Say(player, "TortoiseBots: help: .bot maintenance <bot> - refresh your bot's kit and repair (when enabled)");
     Say(player, "TortoiseBots: help: .bot totem <bot|party> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | mode <auto|prepull|manual> | status - a shaman's totems, until logout");
     Say(player, "TortoiseBots: help: .bot behavior <bot|party> <loot|aoe|autocc|savemana|boost|threat|potions|mimic|spread|hold|noblink|offheal|offdps> <on|off> | status - behaviour toggles, until logout");
@@ -408,7 +425,9 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
         return true;
     }
     ObjectGuid const guid = entry->Guid;
-    if (ObjectAccessor::FindConnectedPlayer(guid))
+    Player* online = ObjectAccessor::FindConnectedPlayer(guid);
+    bool const takeBack = online && BotMgr::Instance().IsBot(guid) && tbhost::altbots::IsAutonomous(guid);
+    if (online && !takeBack)
     {
         Refuse(player, "add", "already-online", "that character is already in the world");
         return true;
@@ -416,6 +435,18 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
     if (Group* group = player->GetGroup(); group && group->GetLeaderGUID() != player->GetGUID())
     {
         Refuse(player, "add", "not-leader", "you are in a group led by someone else");
+        return true;
+    }
+    if (takeBack)
+    {
+        // An owned alt playing on its own comes back as a companion without a relog (TB TakeBack).
+        std::string const error = tbhost::altbots::TakeBack(player, online, caller.gm);
+        if (!error.empty())
+        {
+            Refuse(player, "add", "takeback-refused", error);
+            return true;
+        }
+        Say(player, "TortoiseBots: add " + entry->Name + ": ok taken back into your party");
         return true;
     }
     std::uint32_t const gameAccount = entry->AccountId;
@@ -436,6 +467,21 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
         return true;
     }
     Say(player, "TortoiseBots: add " + entry->Name + ": ok queued for login; it joins your party");
+    return true;
+}
+
+bool HandleAlts(Player* player)
+{
+    if (!player || !player->GetSession())
+        return true;
+    auto const lines = tbhost::altbots::AwayLines(player->GetSession()->GetBattlenetAccountId());
+    if (lines.empty())
+    {
+        Say(player, "TortoiseBots: alts: no alt of yours is playing on its own.");
+        return true;
+    }
+    for (auto const& line : lines)
+        Say(player, line.second);
     return true;
 }
 
@@ -834,6 +880,62 @@ bool HandleStats(Player* player, Caller const& caller, OwnerScope const& scope, 
     return true;
 }
 
+// `.bot ah <status|reload|empty|update>` (alias `ahbot`): TB's player-facing form of the auction-house
+// seller. TB gates it on a GameMaster session (IsBotAdministrator); on ForeverCore the gate is the command
+// permission the `.tb` table asks for, the same one every other GM row uses.
+bool HandleAhBot(Player* player, Caller const& caller, std::string_view tail)
+{
+    if (!caller.gm)
+    {
+        Refuse(player, "ah", "not-admin", "only GameMasters may manage the AH bot");
+        return true;
+    }
+    std::string const action = Lower(FirstWord(tail));
+    if (action.empty() || action == "help")
+    {
+        Say(player, "TortoiseBots: ah: .bot ah status - the seller's characters, houses and counters");
+        Say(player, "TortoiseBots: ah: .bot ah reload - re-read AiPlayerbot.AhBot.*, the item pool and prices");
+        Say(player, "TortoiseBots: ah: .bot ah empty - remove every seller listing (a bidder is refunded)");
+        Say(player, "TortoiseBots: ah: .bot ah update - run the expiry sweep and one sell cycle now");
+        return true;
+    }
+    if (action == "status")
+    {
+        Say(player, "TortoiseBots: " + tbhost::ahbot::Status());
+        return true;
+    }
+    if (action == "reload")
+    {
+        std::string const error = tbhost::ahbot::Reload();
+        if (!error.empty())
+        {
+            Refuse(player, "ah", "reload-failed", error);
+            return true;
+        }
+        Say(player, "TortoiseBots: ah: reloaded the seller configuration, item pool and prices");
+        return true;
+    }
+    if (action == "empty")
+    {
+        std::uint32_t const removed = tbhost::ahbot::Empty();
+        Say(player, "TortoiseBots: ah: removed " + std::to_string(removed) + " seller listing(s)");
+        return true;
+    }
+    if (action == "update")
+    {
+        if (!tbhost::ahbot::Enabled())
+        {
+            Say(player, "TortoiseBots: ah: the seller is off (AiPlayerbot.AhBot.Enabled = 0 or the engine is not configured)");
+            return true;
+        }
+        tbhost::ahbot::ForceUpdate();
+        Say(player, "TortoiseBots: ah: cycle triggered");
+        return true;
+    }
+    Refuse(player, "ah", "unknown-verb", "try .bot ah help");
+    return true;
+}
+
 // Fills the pure rule's facts from the live objects: the bot table for the guid and the master, the character cache's game
 // account checked against the caller's Battle.net account, the commander binding, the bot's party and the run gate.
 // `account` is the bot's Battle.net account when it is the caller's, else 0 ("not the caller's": never an owner match).
@@ -857,6 +959,19 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
     }
     facts.inRun = run::BotInRunningRun(bot);
     return facts;
+}
+
+Verdict CallerVerdict(Player* requester, Player* bot, Tier tier)
+{
+    WorldSession* session = requester ? requester->GetSession() : nullptr;
+    if (!session)
+        return Verdict::NotYours;
+    OwnerScope const scope = ScopeOf(requester);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return Decide(caller, FactsOf(requester, bot, scope), tier);
 }
 
 void LoadConfig()
@@ -909,8 +1024,25 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleAdd(player, caller, scope, AfterFirstWord(rest));
     if (verb == "logout" || verb == "remove")
         return HandleLogout(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "alts")
+        return HandleAlts(player);
     if (verb == "follow" || verb == "stay" || verb == "attack" || verb == "flee")
         return HandleOrderVerb(player, caller, scope, verb, AfterFirstWord(rest));
+    if (verb == "action")
+        return playerops::HandleAction(player, AfterFirstWord(rest));
+    if (verb == "guard" || verb == "free" || verb == "interrupt" || verb == "pullback" || verb == "repair" ||
+        verb == "sell" || verb == "rest" || verb == "drink" || verb == "eat")
+        return playerops::HandleOrder(player, verb, AfterFirstWord(rest));
+    if (verb == "formation")
+        return playerops::HandleFormation(player, AfterFirstWord(rest));
+    if (verb == "strategy")
+        return playerops::HandleStrategy(player, AfterFirstWord(rest));
+    if (verb == "use")
+        return playerops::HandleUse(player, AfterFirstWord(rest));
+    if (verb == "trade")
+        return playerops::HandleTrade(player, AfterFirstWord(rest));
+    if (verb == "downtime")
+        return playerops::HandleDowntime(player, AfterFirstWord(rest));
     if (verb == "maintenance")
         return HandleMaintenance(player, caller, scope, AfterFirstWord(rest));
     if (verb == "totem")
@@ -929,6 +1061,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleSummon(player, caller, scope, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "ah" || verb == "ahbot")
+        return HandleAhBot(player, caller, AfterFirstWord(rest));
     if (verb == "hire")
         return HandleHire(player, AfterFirstWord(rest));
     if (verb == "lfg")
@@ -982,6 +1116,7 @@ namespace player
 void LoadConfig() { }
 void AddScripts() { }
 bool Dispatch(Player*, std::string_view) { return false; }
+Verdict CallerVerdict(Player*, Player*, Tier) { return Verdict::NotYours; }
 bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
 void SetReplySink(std::vector<std::string>*) { }
 bool CaptureReply(std::string const&) { return false; }

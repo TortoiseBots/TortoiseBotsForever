@@ -146,19 +146,30 @@ static void TestClassify()
     CHECK(act::Classify("hold") == K::ComeAt);
     CHECK(act::Classify("come") == K::ComeAt);
     CHECK(act::Classify("comestay") == K::ComeAt);
-    CHECK(act::Classify("use") == K::Unsupported);
-    CHECK(act::Classify("trade") == K::Unsupported);
+    CHECK(act::Classify("use") == K::UseObject);
+    CHECK(act::Classify("trade") == K::TradeWindow);
     CHECK(act::Classify("ready") == K::Unsupported);
-    CHECK(act::Classify("corpse run") == K::Unsupported);
-    CHECK(act::Classify("cc moon") == K::Unsupported);
-    CHECK(act::Classify("cc moon Bob") == K::Unsupported);
-    CHECK(act::Classify("aoe") == K::Unsupported);
-    CHECK(act::Classify("auto cc") == K::Unsupported);
-    CHECK(act::Classify("sap") == K::Unsupported);
-    CHECK(act::Classify("loot") == K::Unsupported);
+    CHECK(act::Classify("corpse run") == K::Order);
+    CHECK(act::Classify("cc moon") == K::CcMark);
+    CHECK(act::Classify("cc moon Bob") == K::CcMark);
+    CHECK(act::Classify("cc skull") == K::CcMark);
+    CHECK(act::Classify("aoe") == K::Toggle);
+    CHECK(act::Classify("auto cc") == K::Toggle);
+    CHECK(act::Classify("sap") == K::Toggle);
+    CHECK(act::Classify("loot") == K::Toggle);
     CHECK(act::Classify("raid status") == K::Unsupported);
-    CHECK(!act::WhyUnsupported("cc moon").empty());
-    CHECK(!act::WhyUnsupported("aoe").empty());
+    CHECK(act::WhyUnsupported("ready").find("MSG_RAID_READY_CHECK") != std::string::npos);
+    CHECK(!act::WhyUnsupported("raid status").empty());
+}
+
+static void TestMarkIndex()
+{
+    CHECK(act::RaidMarkIndex("star") == 0);
+    CHECK(act::RaidMarkIndex("moon") == 4);
+    CHECK(act::RaidMarkIndex("skull") == 7);
+    CHECK(act::RaidMarkIndex("clear") == -1);
+    CHECK(act::RaidMarkIndex("") == -1);
+    CHECK(act::IsRaidTargetMark("cross") && !act::IsRaidTargetMark("none"));
 }
 
 static void TestOrderMap()
@@ -171,9 +182,12 @@ static void TestOrderMap()
     CHECK(act::MapToOrder("comestay", "").verb == "come");
     CHECK(act::MapToOrder("end pull", "").verb == "endpull");
     CHECK(act::MapToOrder("focus skull", "").verb == "focus");
+    CHECK(act::MapToOrder("corpse run", "").verb == "corpserun");
     CHECK(act::MapToOrder("stance", "turnback").arg == "turnback");
     CHECK(act::MapToOrder("pull", "5 ranged").verb == "pull");
     CHECK(act::MapToOrder("pull", "5 ranged").arg == "5 ranged");
+    // `free` is TB's free-move shortcut; h3 `free` is the whole kit reset on `.tb order` and stays its own verb.
+    CHECK(act::MapToOrder("free", "").verb == "freemove");
 }
 
 static void TestSupport()
@@ -187,8 +201,16 @@ static void TestSupport()
     CHECK(act::IsSupported("cc clear"));
     CHECK(act::IsSupported("cc clear Bob"));
     CHECK(act::IsSupported("focus skull"));
-    CHECK(!act::IsSupported("cc moon"));
-    CHECK(!act::IsSupported("aoe"));
+    CHECK(act::IsSupported("cc moon"));
+    CHECK(act::IsSupported("cc moon Bob"));
+    CHECK(act::IsSupported("corpse run"));
+    CHECK(act::IsSupported("aoe"));
+    CHECK(act::IsSupported("loot"));
+    CHECK(act::IsSupported("auto cc"));
+    CHECK(act::IsSupported("sap"));
+    CHECK(!act::IsSupported("ready"));
+    CHECK(act::IsSupported("use"));
+    CHECK(act::IsSupported("trade"));
     CHECK(!act::IsSupported("raid status"));
     CHECK(!act::IsSupported("strategy +grind"));
     CHECK(act::AdvertiseToken("follow") == "action:follow");
@@ -211,6 +233,7 @@ int main()
     TestParseRaidUse();
     TestScope();
     TestClassify();
+    TestMarkIndex();
     TestOrderMap();
     TestSupport();
     if (g_fail == 0)

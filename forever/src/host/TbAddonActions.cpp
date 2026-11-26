@@ -3,21 +3,26 @@
 // target when it is an owned bot, else the owned party) and ACK/ERR lines,
 // routed to the TBF implementations: h3::QueueOrder for the movement, combat
 // and upkeep orders, tactics::PickInterruptBot + queue for interrupt,
-// h8::ClearCcOrder for cc clear. Permission is the player tier Tactical per
-// target bot (host/player/TbPlayerAuthPure.h); the queue, not this verb,
-// decides what each bot does on its tick.
+// h8::ClearCcOrder for cc clear, h8::ApplyCcOrder + tactics::PickCcPlayer for
+// a cc mark, and tactics::ApplyToggle/ReadToggle for the behaviour toggles.
+// Permission is the player tier Tactical per target bot
+// (host/player/TbPlayerAuthPure.h); the queue, not this verb, decides what
+// each bot does on its tick.
 #include "host/TbAddonActions.h"
 #include "host/TbAddonActionsPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/TbAddonChannel.h"
+#include "host/TbAddonPure.h"
+#include "host/TbAddonTrade.h"
 #include "host/TbCc.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbTactics.h"
 #include "host/TbTacticsPure.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerUse.h"
 #include "host/run/TbRunHooks.h"
 #include "TbBotMgr.h"
 
@@ -99,6 +104,33 @@ std::string LowerName(std::string_view name)
     return out;
 }
 
+// The player-chat form of the same answers (`.bot action <intent>`, and the single-verb `.bot guard <bot>`
+// forms that share this executor): while a sink is set the line the addon would have been whispered goes
+// there instead, so one executor answers both surfaces with the same intent, scope and refusal. World
+// thread only (the addon drain and chat opcodes both run there).
+std::vector<std::string>* g_replyLines = nullptr;
+
+void ReplyAck(Player* requester, std::string_view intent, std::string_view scope, uint32 count, std::string_view detail)
+{
+    if (g_replyLines)
+    {
+        g_replyLines->push_back(addon::pure::AckLine(intent, scope, count, detail));
+        return;
+    }
+    addon::Ack(requester, intent, scope, count, detail);
+}
+
+void ReplyErr(Player* requester, std::string_view intent, std::string_view code, std::string_view message)
+{
+    if (g_replyLines)
+    {
+        g_replyLines->push_back(addon::pure::ErrLine(intent, code.empty() ? "rejected" : code,
+            message.empty() ? "request rejected" : message));
+        return;
+    }
+    addon::Err(requester, intent, code, message);
+}
+
 // TB's enemy target (BotCommandContext.cpp BuildContext): the selection when
 // it is not the requester and not a module bot.
 Unit* EnemyTarget(Player* requester)
@@ -111,6 +143,21 @@ Unit* EnemyTarget(Player* requester)
     return selected;
 }
 
+// TB's ResolveOwnedBot: one live owned bot by name at the Tactical tier. Null when no bot of that name may be ordered.
+Player* FindTacticalBot(Player* requester, player::Caller const& caller, std::uint32_t bnet, std::string_view name)
+{
+    std::string const wanted = LowerName(name);
+    for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
+    {
+        Player* bot = ObjectAccessor::FindPlayer(guid);
+        if (!bot || LowerName(bot->GetName()) != wanted)
+            continue;
+        if (TacticalAllowed(caller, bnet, requester, bot))
+            return bot;
+    }
+    return nullptr;
+}
+
 // A dismissal ("cc clear"/"cc clear <Bot>"): one owned bot, or the whole
 // owned scope, loses its mark through the same call as `.tb cc <bot> clear`.
 // TB's dismissal semantics (commands/Action.cpp:1165-1213).
@@ -120,21 +167,10 @@ void HandleCcClear(Player* requester, player::Caller const& caller, std::uint32_
     std::vector<Player*> clearScope;
     if (intent.size() > 9)
     {
-        std::string const wanted = LowerName(intent.substr(9));
-        Player* named = nullptr;
-        for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
-        {
-            Player* bot = ObjectAccessor::FindPlayer(guid);
-            if (!bot || LowerName(bot->GetName()) != wanted)
-                continue;
-            if (!TacticalAllowed(caller, bnet, requester, bot))
-                continue;
-            named = bot;
-            break;
-        }
+        Player* named = FindTacticalBot(requester, caller, bnet, intent.substr(9));
         if (!named)
         {
-            addon::Err(requester, intent, "no-bot", "Unknown or uncontrollable bot name for cc clear.");
+            ReplyErr(requester, intent, "no-bot", "Unknown or uncontrollable bot name for cc clear.");
             return;
         }
         clearScope.push_back(named);
@@ -156,33 +192,190 @@ void HandleCcClear(Player* requester, player::Caller const& caller, std::uint32_
     }
     if (!cleared)
     {
-        addon::Err(requester, intent, "no-target", "Select an owned bot or have owned party bots to clear CC marks.");
+        ReplyErr(requester, intent, "no-target", "Select an owned bot or have owned party bots to clear CC marks.");
         return;
     }
-    addon::Ack(requester, intent,
+    ReplyAck(requester, intent,
         single && cleared == 1 ? ScopeName(true, clearedName) : "party", cleared, clearedName);
+}
+
+// TB's action toggles (`aoe|loot|auto cc [on|off|status]`, `sap [on|off] [bot]`): the state every scoped bot reads back goes out in the
+// ACK's detail, as TB's aoeState did. The change goes through the host table tactics::ApplyToggle writes, the same one `.tb order` and
+// `.tb cmd` write and BeforeTick re-enforces, so it survives the bot's next tick.
+void HandleToggle(Player* requester, player::Caller const& caller, std::uint32_t bnet,
+    std::string const& intent, std::string const& option, std::vector<Player*> const& scope,
+    bool single, bool hadCandidates)
+{
+    std::string const verb = intent == "auto cc" ? "autocc" : intent;
+    std::string mode = option;
+    std::string named;
+    if (intent == "sap")
+    {
+        std::size_t const space = option.find(' ');
+        mode = space == std::string::npos ? option : option.substr(0, space);
+        named = space == std::string::npos ? std::string() : Trim(option.substr(space + 1));
+        if (mode == "toggle")
+            mode.clear();
+    }
+    bool ok = false;
+    tactics::ToggleOp const op = tactics::ParseToggle(mode, ok);
+    if (!ok)
+    {
+        ReplyErr(requester, intent, "invalid", "aoe|loot|auto cc [on|off|status], sap [on|off] [bot]");
+        return;
+    }
+
+    std::vector<Player*> targets;
+    if (!named.empty())
+    {
+        Player* bot = FindTacticalBot(requester, caller, bnet, named);
+        if (!bot)
+        {
+            ReplyErr(requester, intent, "no-bot", "Unknown or uncontrollable bot name for " + intent + ".");
+            return;
+        }
+        targets.push_back(bot);
+        single = true;
+    }
+    else
+        targets = scope;
+    if (targets.empty())
+    {
+        ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
+            hadCandidates ? "you may not order those bots" : "No live owned party bots are controllable.");
+        return;
+    }
+
+    std::vector<bool> states;
+    uint32 eligible = 0;
+    std::string firstCode;
+    std::string firstDetail;
+    for (Player* bot : targets)
+    {
+        if (intent == "sap" && bot->GetClass() != CLASS_ROGUE)
+            continue;
+        ++eligible;
+        bool state = false;
+        std::string code, detail;
+        bool const done = op == tactics::ToggleOp::Status
+            ? tactics::ReadToggle(bot, verb, state)
+            : tactics::ApplyToggle(bot, verb, op, state, code, detail);
+        if (!done)
+        {
+            if (firstDetail.empty())
+            {
+                firstCode = code.empty() ? "no-engine" : code;
+                firstDetail = detail.empty() ? "No scoped bot accepted the toggle." : detail;
+            }
+            continue;
+        }
+        states.push_back(state);
+    }
+    if (intent == "sap" && !eligible)
+    {
+        ReplyErr(requester, intent, "no-rogue", "No rogue bot in scope: name, select or group a rogue bot.");
+        return;
+    }
+    if (states.empty())
+    {
+        ReplyErr(requester, intent, firstCode.empty() ? "failed" : firstCode,
+            firstDetail.empty() ? "No scoped bot accepted the toggle." : firstDetail);
+        return;
+    }
+    ReplyAck(requester, intent, ScopeName(single && targets.size() == 1, targets.front()->GetName()),
+        static_cast<uint32>(states.size()), tactics::AggregateState(states));
+}
+
+// TB's `cc <mark> [bot]` (RunCcOrder): the mark goes on the requester's enemy target, or on the unit the party's same raid icon already
+// holds. A named or selected bot takes it; otherwise tactics::PickCcPlayer picks the party bot whose crowd control fits the unit.
+// h8::ApplyCcOrder moves the icon, writes `rti cc`/`run cc family`, reads them back and starts the cast (`.tb cc`'s own call).
+void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t bnet,
+    std::string const& intent, std::vector<Player*> const& scope, Player* selectedBot, bool hadCandidates)
+{
+    std::size_t const space = intent.find(' ', 3);
+    std::string const mark = Lower(intent.substr(3, space == std::string::npos ? std::string::npos : space - 3));
+    std::string const botToken = space == std::string::npos ? std::string() : Trim(intent.substr(space + 1));
+
+    Unit* unit = EnemyTarget(requester);
+    if (!unit)
+    {
+        int const index = RaidMarkIndex(mark);
+        if (Group* group = requester->GetGroup(); group && index >= 0)
+        {
+            ObjectGuid const marked = group->GetTargetIcon(static_cast<uint8>(index));
+            if (!marked.IsEmpty())
+                unit = ObjectAccessor::GetUnit(*requester, marked);
+        }
+    }
+    if (!unit)
+    {
+        ReplyErr(requester, intent, "no-target",
+            "Select a live enemy target, or put that raid icon on one first: the crowd-control mark needs a unit.");
+        return;
+    }
+
+    Player* bot = nullptr;
+    std::string family;
+    if (!botToken.empty())
+    {
+        bot = FindTacticalBot(requester, caller, bnet, botToken);
+        if (!bot)
+        {
+            ReplyErr(requester, intent, "no-bot", "Unknown or uncontrollable bot name for cc assignment.");
+            return;
+        }
+    }
+    else if (selectedBot)
+        bot = selectedBot;
+    else if (scope.empty())
+    {
+        ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
+            hadCandidates ? "you may not order those bots" : "No live owned party bots are controllable.");
+        return;
+    }
+    else
+    {
+        std::string reasons;
+        bot = tactics::PickCcPlayer(scope, unit, std::string(), requester, family, reasons);
+        if (!bot)
+        {
+            ReplyErr(requester, intent, "no-cc",
+                reasons.empty() ? "No owned bot can crowd-control that target." : reasons);
+            return;
+        }
+    }
+
+    std::string code, detail;
+    if (!h8::ApplyCcOrder(requester, bot, mark, unit->GetGUID(), family, code, &detail))
+    {
+        ReplyErr(requester, intent, code.empty() ? "failed" : code,
+            detail.empty() ? "The crowd-control mark did not take." : detail);
+        return;
+    }
+    ReplyAck(requester, intent, ScopeName(!botToken.empty() || selectedBot == bot, bot->GetName()), 1, bot->GetName());
 }
 
 // One queued order per scope bot (`.tb order`'s verbs through h3::QueueOrder);
 // interrupt picks its single bot first (tactics::PickInterruptBot, as `.tb
-// order interrupt` does).
-void HandleActionVerb(Player* requester, std::string_view args)
+// order interrupt` does). `botName` is the single-verb `.bot` form's bot
+// (`.bot guard Shadow`): that one bot replaces TB's target/party scope.
+void RunActionVerb(Player* requester, std::string_view args, std::string const& botName)
 {
     ParsedAction const parsed = ParseAction(args);
     if (!parsed.ok)
     {
-        addon::Err(requester, InvalidIntentName(args), "invalid", Usage());
+        ReplyErr(requester, InvalidIntentName(args), "invalid", Usage());
         return;
     }
     std::string const& intent = parsed.intent;
     if (!IsSupported(intent))
     {
-        addon::Err(requester, intent, "unsupported", WhyUnsupported(intent));
+        ReplyErr(requester, intent, "unsupported", WhyUnsupported(intent));
         return;
     }
     if (!requester || !requester->IsInWorld() || !requester->IsAlive() || requester->IsBeingTeleported())
     {
-        addon::Err(requester, intent, "requester", "Requester must be alive, in world, and not teleporting.");
+        ReplyErr(requester, intent, "requester", "Requester must be alive, in world, and not teleporting.");
         return;
     }
     std::uint32_t const bnet = ActionBnet(requester);
@@ -191,8 +384,49 @@ void HandleActionVerb(Player* requester, std::string_view args)
     caller.account = bnet;
     caller.guid = requester->GetGUID().GetCounter();
 
+    // The object and trade intents act at once (TB's ExecuteUseOrder and the trade driver), so they answer
+    // before any scope is built; the use intent's own option is the bot name.
+    if (Classify(intent) == ExecKind::UseObject)
+    {
+        std::string code, detail, usedBy, objectName;
+        if (!useorder::Start(requester, parsed.option, code, detail, usedBy, objectName))
+        {
+            ReplyErr(requester, intent, code, detail);
+            return;
+        }
+        ReplyAck(requester, intent, ScopeName(true, usedBy), 1, objectName);
+        return;
+    }
+    if (Classify(intent) == ExecKind::TradeWindow)
+    {
+        std::string code, detail, tradedWith;
+        if (!trade::Request(requester, nullptr, code, detail, tradedWith))
+        {
+            ReplyErr(requester, intent, code, detail);
+            return;
+        }
+        ReplyAck(requester, intent, ScopeName(true, tradedWith), 1, "open");
+        return;
+    }
+
     Player* selectedBot = nullptr;
-    if (Unit* selected = requester->GetSelectedUnit())
+    if (!botName.empty())
+    {
+        selectedBot = ObjectAccessor::FindPlayerByName(botName);
+        if (!selectedBot || !BotMgr::Instance().IsBot(selectedBot->GetGUID()))
+        {
+            ReplyErr(requester, intent, "no-bot", "Unknown or uncontrollable bot name.");
+            return;
+        }
+        player::Verdict const verdict = player::Decide(caller, FactsFor(requester, selectedBot, bnet), player::Tier::Tactical);
+        if (verdict != player::Verdict::Allowed)
+        {
+            ReplyErr(requester, intent, player::CodeOf(verdict),
+                verdict == player::Verdict::InRun ? "The bot is in a running dungeon run." : "You may not order that bot.");
+            return;
+        }
+    }
+    else if (Unit* selected = requester->GetSelectedUnit())
         if (Player* bot = selected->ToPlayer())
             if (bot->IsAlive() && TacticalAllowed(caller, bnet, requester, bot))
                 selectedBot = bot;
@@ -232,18 +466,33 @@ void HandleActionVerb(Player* requester, std::string_view args)
     {
         if (intent.size() <= 9 && !single && scope.empty())
         {
-            addon::Err(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
+            ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
                 hadCandidates ? "you may not order those bots" : "No live owned party bots are controllable.");
             return;
         }
         HandleCcClear(requester, caller, bnet, intent, scope, single);
         return;
     }
+    if (Classify(intent) == ExecKind::CcMark)
+    {
+        HandleCcMark(requester, caller, bnet, intent, scope, selectedBot, hadCandidates);
+        return;
+    }
+    if (Classify(intent) == ExecKind::Toggle)
+    {
+        if (!tactics::Enabled())
+        {
+            ReplyErr(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");
+            return;
+        }
+        HandleToggle(requester, caller, bnet, intent, parsed.option, scope, single, hadCandidates);
+        return;
+    }
 
     OrderMap const order = MapToOrder(intent, parsed.option);
     if (tactics::IsTacticalVerb(order.verb) && !tactics::Enabled())
     {
-        addon::Err(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");
+        ReplyErr(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");
         return;
     }
 
@@ -263,17 +512,17 @@ void HandleActionVerb(Player* requester, std::string_view args)
     }
     if (needsEnemy && !enemy)
     {
-        addon::Err(requester, intent, "no-target", "Select a live non-bot target first.");
+        ReplyErr(requester, intent, "no-target", "Select a live non-bot target first.");
         return;
     }
     if (needsEnemy && !enemy->IsAlive())
     {
-        addon::Err(requester, intent, "dead-target", "Your target is dead. Select a live enemy first.");
+        ReplyErr(requester, intent, "dead-target", "Your target is dead. Select a live enemy first.");
         return;
     }
     if (intent == "interrupt" && !enemy->IsNonMeleeSpellCast(true))
     {
-        addon::Err(requester, intent, "not-casting", "The target finished casting before the interrupt could start.");
+        ReplyErr(requester, intent, "not-casting", "The target finished casting before the interrupt could start.");
         return;
     }
 
@@ -283,7 +532,7 @@ void HandleActionVerb(Player* requester, std::string_view args)
         Player* picked = tactics::PickInterruptBot(scope, enemy, action, reasons);
         if (!picked)
         {
-            addon::Err(requester, intent, "no-interrupt", "No owned bot has a ready interrupt for this target.");
+            ReplyErr(requester, intent, "no-interrupt", "No owned bot has a ready interrupt for this target.");
             return;
         }
         h3::OrderSpec spec;
@@ -294,16 +543,16 @@ void HandleActionVerb(Player* requester, std::string_view args)
         uint32 seq = 0;
         if (!h3::QueueOrder(picked, spec, code, detail, seq))
         {
-            addon::Err(requester, intent, code.empty() ? "failed" : code, detail);
+            ReplyErr(requester, intent, code.empty() ? "failed" : code, detail);
             return;
         }
-        addon::Ack(requester, intent, ScopeName(selectedBot == picked, picked->GetName()), 1, picked->GetName());
+        ReplyAck(requester, intent, ScopeName(selectedBot == picked, picked->GetName()), 1, picked->GetName());
         return;
     }
 
     if (scope.empty())
     {
-        addon::Err(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
+        ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
             hadCandidates ? "you may not order those bots" : "No live owned party bots are controllable.");
         return;
     }
@@ -338,22 +587,50 @@ void HandleActionVerb(Player* requester, std::string_view args)
     }
     if (!queued)
     {
-        addon::Err(requester, intent, firstCode,
+        ReplyErr(requester, intent, firstCode,
             firstDetail.empty() ? "No scoped bot accepted the mature action." : firstDetail);
         return;
     }
-    addon::Ack(requester, intent, ScopeName(single && scope.size() == 1, scope.front()->GetName()), queued,
+    ReplyAck(requester, intent, ScopeName(single && scope.size() == 1, scope.front()->GetName()), queued,
         intent == "stance" ? parsed.option : "");
+}
+
+// The addon's own entry: TB's scope rule.
+void HandleActionVerb(Player* requester, std::string_view args)
+{
+    RunActionVerb(requester, args, std::string());
+}
+
+// A bare `free` from an addon build that predates the party panel: the free-move order over the scope.
+void HandleFreeVerb(Player* requester, std::string_view /*args*/)
+{
+    RunActionVerb(requester, "free", std::string());
 }
 } // namespace
 } // namespace action
 } // namespace TortoiseBots
 
+void TortoiseBots::action::RunForPlayer(Player* requester, std::string_view args, std::string const& botName,
+    std::vector<std::string>& lines)
+{
+    std::vector<std::string>* const before = g_replyLines;
+    g_replyLines = &lines;
+    RunActionVerb(requester, args, botName);
+    g_replyLines = before;
+}
+
 void TortoiseBots::action::RegisterAddonVerbsActions()
 {
     addon::RegisterVerb("action", HandleActionVerb);
+    // The Free button of addon builds before the party panel sent it as a bare verb (the current one sends
+    // `action free`); both are the free-move order now.
+    addon::RegisterVerb("free", &HandleFreeVerb);
     for (std::string const& intent : SupportedIntents())
         addon::Advertise(AdvertiseToken(intent));
+    // `cc <mark>` carries a mark word, so its token is spelled per mark: skull stays out (it is the kill mark, never a crowd-control
+    // mark, and ApplyCcOrder refuses it).
+    for (char const* mark : { "star", "circle", "diamond", "triangle", "moon", "square", "cross" })
+        addon::Advertise(AdvertiseToken(std::string("cc ") + mark));
     // The buttons these intents light in the addon (Core.lua PullIntent, the
     // Flee and engage buttons in UI.lua): each token names a gated send the
     // verbs above answer.
@@ -365,6 +642,10 @@ void TortoiseBots::action::RegisterAddonVerbsActions()
 #else // no engine: the verb is unknown and the channel answers it so
 
 void TortoiseBots::action::RegisterAddonVerbsActions()
+{
+}
+
+void TortoiseBots::action::RunForPlayer(Player*, std::string_view, std::string const&, std::vector<std::string>&)
 {
 }
 

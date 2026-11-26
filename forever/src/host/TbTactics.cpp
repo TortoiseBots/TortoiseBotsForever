@@ -119,6 +119,62 @@ bool ToggleStatusFault(Player* bot, std::string const& verb, std::string& code, 
     return false;
 }
 
+bool ApplyToggle(Player* bot, std::string const& verb, ToggleOp op, bool& state, std::string& code, std::string& detail)
+{
+    code.clear();
+    detail.clear();
+    if (verb != "aoe" && verb != "autocc" && verb != "sap" && verb != "loot")
+    {
+        code = "bad-argument";
+        detail = verb + " [on|off|status]";
+        return false;
+    }
+    if (op == ToggleOp::Status)
+    {
+        code = "bad-argument";
+        detail = "status is a read, not a change";
+        return false;
+    }
+    if (verb == "sap" && (!bot || bot->GetClass() != CLASS_ROGUE))
+    {
+        code = "no-rogue";
+        detail = "only a rogue has a Sap to toggle";
+        return false;
+    }
+    bool current = false;
+    if (!ReadToggle(bot, verb, current))
+    {
+        code = "no-engine";
+        detail = "the bot has no running engine (`.tb engine <bot> on`)";
+        return false;
+    }
+    PlayerbotAI* ai = AiOf(bot);
+    ToggleSettings& t = Toggles()[bot->GetGUID()];
+    bool const wanted = ToggleWanted(op, current);
+    if (verb == "aoe")
+        t.aoe = wanted;
+    else if (verb == "autocc")
+        t.autocc = wanted;
+    else if (verb == "sap")
+        t.sap = wanted;
+    else
+    {
+        t.lootSet = true;
+        t.loot = wanted;
+    }
+    BeforeTick(bot, ai);
+    // The answer is what the strategy holds now, not what was asked for: a strategy this build does not register does not take.
+    bool now = false;
+    if (!ReadToggle(bot, verb, now) || now != wanted)
+    {
+        code = "failed";
+        detail = "the engine does not hold " + verb + " as asked";
+        return false;
+    }
+    state = now;
+    return true;
+}
+
 void BeforeTick(Player* bot, PlayerbotAI* ai)
 {
     if (!bot || !ai || !ai->GetAiObjectContext())
@@ -233,6 +289,18 @@ bool Preflight(Player* bot, h3::OrderSpec const& spec, std::string& code, std::s
         {
             code = "strategy-not-registered:guard";
             detail = "the `guard` strategy is not registered in this build";
+            return false;
+        }
+        return true;
+    }
+    if (verb == "freemove")
+    {
+        if (!need("free chat shortcut"))
+            return false;
+        if (!ai->GetAiObjectContext()->GetStrategy("free"))
+        {
+            code = "strategy-not-registered:free";
+            detail = "the `free` strategy is not registered in this build";
             return false;
         }
         return true;
@@ -608,6 +676,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, std::string const& verb, std::stri
     }
     if (verb == "guard")
         return act("guard chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:guard";
+    if (verb == "freemove")
+        return act("free chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:free";
     if (verb == "stance")
     {
         std::string word;
@@ -657,32 +727,17 @@ std::string Run(Player* bot, PlayerbotAI* ai, std::string const& verb, std::stri
             PendingInterrupts()[bot->GetGUID()] = pending;
         return result;
     }
-    // M3 toggles: the queued Run writes the host table entry (D7) and changes the strategy at once; BeforeTick re-enforces it.
+    // M3 toggles: the host table entry (D7) and the strategy change now; BeforeTick re-enforces it.
     if (verb == "aoe" || verb == "autocc" || verb == "sap" || verb == "loot")
     {
         bool ok = false;
         ToggleOp const op = ParseToggle(arg, ok);
         if (!ok)
             return "fail:bad-argument";
-        if (verb == "sap" && bot->GetClass() != CLASS_ROGUE)
-            return "fail:no-rogue";
-        bool current = false;
-        if (!ReadToggle(bot, verb, current))
-            return "fail:no-engine";
-        ToggleSettings& t = Toggles()[bot->GetGUID()];
-        bool const wanted = ToggleWanted(op, current);
-        if (verb == "aoe")
-            t.aoe = wanted;
-        else if (verb == "autocc")
-            t.autocc = wanted;
-        else if (verb == "sap")
-            t.sap = wanted;
-        else
-        {
-            t.lootSet = true;
-            t.loot = wanted;
-        }
-        BeforeTick(bot, ai);
+        bool state = false;
+        std::string code, detail;
+        if (!ApplyToggle(bot, verb, op, state, code, detail))
+            return "fail:" + (code.empty() ? std::string("failed") : code);
         return "ok";
     }
     // M3 corpse run: a body is the release verb with its gates (`no-entrance`, checked in Preflight), then the W1 dead engine
@@ -792,6 +847,14 @@ Player* PickCcPlayer(std::vector<Player*> const&, Unit*, std::string const&, Pla
 bool ReadToggle(Player*, std::string const&, bool& on)
 {
     on = false;
+    return false;
+}
+
+bool ApplyToggle(Player*, std::string const&, ToggleOp, bool& state, std::string& code, std::string& detail)
+{
+    state = false;
+    code = "engine-not-built";
+    detail = "the engine is not built in";
     return false;
 }
 

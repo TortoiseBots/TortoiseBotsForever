@@ -83,11 +83,11 @@ inline bool PoolRowCountCompat(char const* table, std::uint64_t& count)
     return true;
 }
 
-// The table a write names: `INSERT INTO `table``, `UPDATE `table``, `DELETE FROM `table`` or `CREATE TABLE IF NOT EXISTS
-// `table``, nothing else. False for any other form (do less).
+// The table a write names: `INSERT INTO `table``, `UPDATE `table``, `DELETE FROM `table``, `CREATE TABLE IF NOT EXISTS
+// `table`` or `ALTER TABLE `table``, nothing else. False for any other form (do less).
 inline bool PoolWriteTableCompat(std::string const& text, std::string& table)
 {
-    char const* const writes[] = { "INSERT INTO `", "UPDATE `", "DELETE FROM `", "CREATE TABLE IF NOT EXISTS `" };
+    char const* const writes[] = { "INSERT INTO `", "UPDATE `", "DELETE FROM `", "CREATE TABLE IF NOT EXISTS `", "ALTER TABLE `" };
     for (char const* prefix : writes)
     {
         std::string const head(prefix);

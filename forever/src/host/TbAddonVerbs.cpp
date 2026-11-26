@@ -56,6 +56,9 @@ void HandleWho(Player* requester, std::string_view args) { RunVerb("who", reques
 void HandleMaintenance(Player* requester, std::string_view args) { RunVerb("maintenance", requester, args); }
 void HandleAutogear(Player* requester, std::string_view args) { RunVerb("autogear", requester, args); }
 void HandleHire(Player* requester, std::string_view args) { RunVerb("hire", requester, args); }
+void HandleFormation(Player* requester, std::string_view args) { RunVerb("formation", requester, args); }
+void HandleStrategy(Player* requester, std::string_view args) { RunVerb("strategy", requester, args); }
+void HandleDowntime(Player* requester, std::string_view args) { RunVerb("downtime", requester, args); }
 
 } // namespace
 
@@ -70,6 +73,9 @@ void RegisterAddonVerbsPassthrough()
     addon::RegisterVerb("maintenance", &HandleMaintenance);
     addon::RegisterVerb("autogear", &HandleAutogear);
     addon::RegisterVerb("hire", &HandleHire);
+    addon::RegisterVerb("formation", &HandleFormation);
+    addon::RegisterVerb("strategy", &HandleStrategy);
+    addon::RegisterVerb("downtime", &HandleDowntime);
 }
 
 } // namespace addonverbs
