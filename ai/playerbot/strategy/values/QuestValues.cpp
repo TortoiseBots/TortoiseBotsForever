@@ -41,7 +41,7 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 	// entry of a spawn point (TravelMgr's destination build, FindQuestObjectData), so an entry without a spawn can never
 	// change an answer, and the cores expose the relation tables whole only per entry.
 	std::unordered_set<uint32> creatureEntries;
-	auto collectCreatureEntries = [&creatureEntries](CreatureDataPair const& dataPair)
+	auto collectCreatureEntries = [&creatureEntries](std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 	{
 		creatureEntries.insert(SpawnCreatureEntryWL4(dataPair.second));
 		return false;
@@ -51,7 +51,7 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 		addRelations(int32(entry));
 
 	std::unordered_set<uint32> gameObjectEntries;
-	auto collectGameObjectEntries = [&gameObjectEntries](GameObjectDataPair const& dataPair)
+	auto collectGameObjectEntries = [&gameObjectEntries](std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
 	{
 		gameObjectEntries.insert(dataPair.second.id);
 		return false;
@@ -122,7 +122,7 @@ void FindQuestObjectData::GetObjectiveEntries()
 }
 
 //Data worker. Checks for a specific creature what quest they are needed for and puts them in the proper place in the quest map.
-bool FindQuestObjectData::operator()(CreatureDataPair const& dataPair)
+bool FindQuestObjectData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 {
 	uint32 entry = SpawnCreatureEntryWL4(dataPair.second);
 
@@ -135,7 +135,7 @@ bool FindQuestObjectData::operator()(CreatureDataPair const& dataPair)
 }
 
 //GameObject data worker. Checks for a specific gameObject what quest they are needed for and puts them in the proper place in the quest map.
-bool FindQuestObjectData::operator()(GameObjectDataPair const& dataPair)
+bool FindQuestObjectData::operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
 {
 	int32 entry = dataPair.second.id * -1;
 
@@ -221,7 +221,7 @@ std::list<GuidPosition> ActiveQuestGiversValue::Calculate()
 
 		for (auto& guidp : guidPs)
 		{
-			CreatureInfo const* creatureInfo = guidp.GetCreatureTemplate();
+			CreatureTemplate const* creatureInfo = guidp.GetCreatureTemplate();
 
 			if (creatureInfo)
 			{
@@ -273,7 +273,7 @@ std::list<GuidPosition> ActiveQuestTakersValue::Calculate()
 		{
 			if (entry > 0)
 			{
-				CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
+				CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(entry);
 
 				if (info)
 				{

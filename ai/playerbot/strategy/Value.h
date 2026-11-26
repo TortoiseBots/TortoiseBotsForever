@@ -294,36 +294,36 @@ namespace ai
         ObjectGuid m_guid;
     };
 
-    class CDPairCalculatedValue : public CalculatedValue<CreatureDataPair const*>
+    class CDPairCalculatedValue : public CalculatedValue<std::pair<ObjectGuid::LowType const, CreatureData> const*>
     {
     public:
         CDPairCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) :
-            CalculatedValue<CreatureDataPair const*>(ai, name, checkInterval) { this->lastCheckTime = this->PrimedCheckTime(); }
+            CalculatedValue<std::pair<ObjectGuid::LowType const, CreatureData> const*>(ai, name, checkInterval) { this->lastCheckTime = this->PrimedCheckTime(); }
 
         virtual std::string Format() override
         {
-            CreatureDataPair const* creatureDataPair = this->Calculate();
+            std::pair<ObjectGuid::LowType const, CreatureData> const* creatureDataPair = this->Calculate();
             // cmangos has CreatureData::id; Penqle has creature_id[] array.
             // CreatureInfo's display name is `name` (lowercase) in Penqle, `Name` in cmangos.
             // GetCreatureTemplate is non-static in Penqle's ObjectMgr; access via singleton.
-            CreatureInfo const* bmTemplate = sObjectMgr.GetCreatureTemplate(CreatureEntryOfCompat(creatureDataPair->second));
+            CreatureTemplate const* bmTemplate = sObjectMgr.GetCreatureTemplate(CreatureEntryOfCompat(creatureDataPair->second));
             return creatureDataPair ? CreatureNameCompat(bmTemplate).c_str() : "<none>";
         }
     };
 
-    class CDPairListCalculatedValue : public CalculatedValue<std::list<CreatureDataPair const*>>
+    class CDPairListCalculatedValue : public CalculatedValue<std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*>>
     {
     public:
         CDPairListCalculatedValue(PlayerbotAI* ai, std::string name = "value", int checkInterval = 1) :
-            CalculatedValue<std::list<CreatureDataPair const*>>(ai, name, checkInterval) { this->lastCheckTime = this->PrimedCheckTime(); }
+            CalculatedValue<std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*>>(ai, name, checkInterval) { this->lastCheckTime = this->PrimedCheckTime(); }
 
         virtual std::string Format() override
         {
             std::ostringstream out; out << "{";
-            std::list<CreatureDataPair const*> cdPairs = this->Calculate();
-            for (std::list<CreatureDataPair const*>::iterator i = cdPairs.begin(); i != cdPairs.end(); ++i)
+            std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*> cdPairs = this->Calculate();
+            for (std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*>::iterator i = cdPairs.begin(); i != cdPairs.end(); ++i)
             {
-                CreatureDataPair const* cdPair = *i;
+                std::pair<ObjectGuid::LowType const, CreatureData> const* cdPair = *i;
                 out << cdPair->first << ",";
             }
             out << "}";

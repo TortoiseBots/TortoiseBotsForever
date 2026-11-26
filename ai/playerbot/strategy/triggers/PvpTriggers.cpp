@@ -13,7 +13,7 @@ bool PlayerHasNoFlag::IsActive()
 #ifdef MANGOS
     if (ai->GetBot()->InBattleGround())
     {
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattleGroundTypeId::BATTLEGROUND_WS)
+        if (ai->GetBot()->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
         {
             BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleGround();
             if (!(bg->GetFlagState(bg->getOtherTeam(bot->GetTeam())) == BG_WS_FLAG_STATE_ON_PLAYER))
@@ -64,7 +64,7 @@ bool BgObjectiveFarTrigger::IsActive()
     if (AI_VALUE2(uint32, "current mount speed", "self target"))
         return false;
 
-    BattleGround* bg = bot->GetBattleGround();
+    Battleground* bg = bot->GetBattleGround();
     if (!bg || bg->GetStatus() != STATUS_IN_PROGRESS)
         return false;
 
@@ -114,7 +114,7 @@ bool PlayerIsInBattlegroundWithoutFlag::IsActive()
 #ifdef MANGOS
     if (ai->GetBot()->InBattleGround())
     {
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattleGroundTypeId::BATTLEGROUND_WS)
+        if (ai->GetBot()->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
         {
             BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleGround();
             if (!(bg->GetFlagState(bg->getOtherTeam(bot->GetTeam())) == BG_WS_FLAG_STATE_ON_PLAYER))
@@ -135,7 +135,7 @@ bool PlayerHasFlag::IsActive()
     ai::PositionEntry pos = context->GetValue<ai::PositionMap&>("position")->Get()["bg objective"];
     if (bot->InBattleGround())
     {
-        if (bot->GetBattleGroundTypeId() == BattleGroundTypeId::BATTLEGROUND_WS)
+        if (bot->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
         {
             if (pos.isSet() && sServerFacade.getDistance2d(bot, pos.x, pos.y) < 10.0f)
                 return false;
@@ -152,7 +152,7 @@ bool TeamHasFlag::IsActive()
 #ifdef MANGOS
     if (ai->GetBot()->InBattleGround())
     {
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattleGroundTypeId::BATTLEGROUND_WS)
+        if (ai->GetBot()->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
         {
             BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleGround();
 
@@ -174,7 +174,7 @@ bool EnemyTeamHasFlag::IsActive()
 {
     if (ai->GetBot()->InBattleGround())
     {
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattleGroundTypeId::BATTLEGROUND_WS)
+        if (ai->GetBot()->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
             return BgFlagCarrierCompat(bot, false, sPlayerbotAIConfig.sightDistance, true) != nullptr;
         return false;
     }

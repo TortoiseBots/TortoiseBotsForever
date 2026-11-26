@@ -123,7 +123,7 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
         return state;
 
     Creature* creature = dynamic_cast<Creature*>(target);
-    CreatureInfo const* info = creature ? creature->GetCreatureInfo() : nullptr;
+    CreatureTemplate const* info = creature ? creature->GetCreatureInfo() : nullptr;
     bool const eliteOrBoss = info && (CreatureRankCompat(creature) == CREATURE_ELITE_ELITE || CreatureRankCompat(creature) == CREATURE_ELITE_RAREELITE ||
         CreatureRankCompat(creature) == CREATURE_ELITE_WORLDBOSS);
     bool const inInstance = bot->GetMap() && bot->GetMap()->IsDungeon();

@@ -232,7 +232,7 @@ static bool RouteEntersLiquidHazard(Player* bot, const WorldPosition& startPos, 
     ai::MagmaPathCut const cut = ai::CutPathBeforeMagma(start, route, [terrain, mapId, withSlime, &hazard](ai::MagmaPoint const& m)
     {
         GridMapLiquidData liquid{};
-        GridMapLiquidStatus const status = LiquidStatusCompat(terrain, m.x, m.y, m.z + 0.01f, MAP_ALL_LIQUIDS, &liquid);
+        ZLiquidStatus const status = LiquidStatusCompat(terrain, m.x, m.y, m.z + 0.01f, MAP_ALL_LIQUIDS, &liquid);
         if (status == LIQUID_MAP_NO_WATER)
             return false;
         ai::LiquidHazard const at = ai::ClassifyLiquidHazard(liquid.type_flags, static_cast<uint32>(status), withSlime);
@@ -351,12 +351,12 @@ static bool SlotGoesIntoMagma(Player* bot, const WorldPosition& slot, WorldPosit
         MagmaSeenOnMap(bot->GetMapId()));
     if (!routeCheck)
         return false;
-    PathFinder path(bot);
+    PathGenerator path(bot);
     PathCalculateCompat(path, slot.getX(), slot.getY(), slot.getZ(), false);
     std::vector<WorldPosition> points;
     Movement::PointsArray const& meshPoints = PathPointsCompat(path);
     points.reserve(meshPoints.size());
-    for (Vector3 const& p : meshPoints)
+    for (G3D::Vector3 const& p : meshPoints)
         points.push_back(WorldPosition(slot.GetMapId(), p.x, p.y, p.z));
     if (points.size() < 2)
         return false;
@@ -373,12 +373,12 @@ static bool SlotGoesIntoMagma(Player* bot, const WorldPosition& slot, WorldPosit
 // dispatched to `out` plans its own route.
 static bool DryNavmeshPoint(Player* bot, float x, float y, float zRef, WorldPosition& out)
 {
-    PathFinder path(bot);
+    PathGenerator path(bot);
     PathCalculateCompat(path, x, y, zRef, false);
     Movement::PointsArray const& points = PathPointsCompat(path);
     if (points.size() < 2)
         return false;
-    Vector3 const& end = points.back();
+    G3D::Vector3 const& end = points.back();
     ai::MagmaMoveProbe const move = ai::MagmaAtMoveZ(bot, end.x, end.y, end.z);
     if (!move.navmeshDry)
         return false;
@@ -618,7 +618,7 @@ bool MovementAction::UseTaxi(PlayerbotAI* ai, uint32 entry, bool needNpc)
     }, ai, sTaxiPathStore);
 }
 
-bool MovementAction::MoveOnTransport(PlayerbotAI* ai, GenericTransport* transport, bool doTeleport)
+bool MovementAction::MoveOnTransport(PlayerbotAI* ai, Transport* transport, bool doTeleport)
 {
     return UnportedBlockResultCompat(tbcompat::Feature::TransportBoarding, false, [&](auto* ai, auto* transport) -> bool
     {
@@ -776,7 +776,7 @@ bool MovementAction::UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition d
 
         if (transport)
         {
-            GameObjectInfo const* data = sGOStorage.LookupEntry<GameObjectInfo>(transport->GetEntry());
+            GameObjectTemplate const* data = sGOStorage.LookupEntry<GameObjectTemplate>(transport->GetEntry());
             std::string transportName = transport->GetName();
             if (transportName.empty())
                 transportName = data->name;
@@ -810,7 +810,7 @@ bool MovementAction::UseTransport(PlayerbotAI* ai, uint32 entry, WorldPosition d
             transport = trans;
             minDist = distance;
 
-            GameObjectInfo const* data = sGOStorage.LookupEntry<GameObjectInfo>(transport->GetEntry());
+            GameObjectTemplate const* data = sGOStorage.LookupEntry<GameObjectTemplate>(transport->GetEntry());
             transportName = transport->GetName();
             if (transportName.empty())
                 transportName = data->name;
@@ -1007,7 +1007,7 @@ bool MovementAction::WaitForTransport()
     if (!lastMove.lastTransportEntry)
         return false;
 
-    GenericTransport* transport = TransportOfCompat(bot);
+    Transport* transport = TransportOfCompat(bot);
 
     if (!transport || transport->GetEntry() != lastMove.lastTransportEntry || lastMove.lastPath.GetPath().front().type != PathNodeType::NODE_TRANSPORT || lastMove.lastPath.GetPath().front().entry != lastMove.lastTransportEntry)
     {
@@ -1433,7 +1433,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
 
     for (auto& p : pointPath)
     {
-        if (GenericTransport* botTransport = TransportOfCompat(bot))
+        if (Transport* botTransport = TransportOfCompat(bot))
             PassengerPositionCompat(botTransport, p.x, p.y, p.z);
         float const navmeshZ = p.z;
         bot->UpdateAllowedPositionZ(p.x, p.y, p.z);
@@ -1562,7 +1562,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
                 }
             }
         }
-        if (GenericTransport* botTransport = TransportOfCompat(bot))
+        if (Transport* botTransport = TransportOfCompat(bot))
             SplinePointToTransportCompat(botTransport, p.x, p.y, p.z);
     }
 
@@ -1578,7 +1578,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     MoveSplineInitCompat init(*bot, "DispatchMovement");
     init.MovebyPath(pointPath);
     init.SetWalk(moveMode == FORCED_MOVEMENT_WALK);
-    if (GenericTransport* botTransport = TransportOfCompat(bot))
+    if (Transport* botTransport = TransportOfCompat(bot))
         SplineSetTransportCompat(init, botTransport);
     init.Launch();
     // The spline keeps walking server-side; wake the next turn a margin
@@ -1673,11 +1673,11 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     if (f.excluded || !(f.endFromBot > ai::kSwimNoProgressYd) || f.routeEndFromBot > ai::kSwimNoProgressYd)
         return SwimHandoffResult::NotTaken;
 
-    PathFinder path(bot);
+    PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
     PathCalculateCompat(path, endPos.getX(), endPos.getY(), endPos.getZ(), false);
     f.coreType = static_cast<uint32>(PathTypeCompat(path));
-    Vector3 const coreEnd = PathActualEndCompat(path);
+    G3D::Vector3 const coreEnd = PathActualEndCompat(path);
     Map* const map = bot->GetMap();
     bool const isShortcut0x11 = f.coreType == (ai::kPathTypeNormal | ai::kPathTypeNotUsingPath);
     f.coreLineHitsModel = isShortcut0x11
@@ -2752,7 +2752,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                 moveToPos.setZ(waterLevel);
                 if (waterLevel > -200000.0f && waterLevel > bottom)
                 {
-                    PathFinder pathfinder(bot);
+                    PathGenerator pathfinder(bot);
                     WorldPosition::ExcludeSteepSlopes(pathfinder);
                     //Use standard pathfinder to find a route.
                     WorldPosition prevPoint = botPos;
@@ -3522,8 +3522,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // Calculate the chase position
     const WorldPosition botPosition(bot);
     const WorldPosition targetPosition(obj);
-    const Vector3 botPoint = botPosition.GetVector3();
-    const Vector3 targetPoint = targetPosition.GetVector3();
+    const G3D::Vector3 botPoint = botPosition.GetVector3();
+    const G3D::Vector3 targetPoint = targetPosition.GetVector3();
 
     const float distanceToTarget = botPosition.distance(targetPosition);
 
@@ -3551,8 +3551,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (HoldChaseOutOfMagma(obj, distance, angle))
         return true;
 
-    const Vector3 directionToTarget = (targetPoint - botPoint).directionOrZero();
-    Vector3 endPoint = botPoint + (directionToTarget * std::min(distance, distanceToTarget));
+    const G3D::Vector3 directionToTarget = (targetPoint - botPoint).directionOrZero();
+    G3D::Vector3 endPoint = botPoint + (directionToTarget * std::min(distance, distanceToTarget));
     WorldPosition endPosition(obj->GetMapId(), endPoint.x, endPoint.y, endPoint.z);
     endPosition.setZ(endPosition.GetHeight());
     if (anchored)
@@ -3563,7 +3563,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         if (anchored && !ClampMoveToBossAnchor(ai, bot, endX, endY, endZ))
             return false;
         endPosition = WorldPosition(obj->GetMapId(), endX, endY, endZ);
-        endPoint = Vector3(endX, endY, endZ);
+        endPoint = G3D::Vector3(endX, endY, endZ);
     }
 
     // Check if the end position is inside a hazard
@@ -3571,7 +3571,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (IsHazardNearPosition(endPosition, &hazardPosition))
     {
         // Try to generate a nearby position outside the hazard
-        const Vector3 hazardPoint = hazardPosition.first.GetVector3();
+        const G3D::Vector3 hazardPoint = hazardPosition.first.GetVector3();
         const float hazardRangeOffset = hazardPosition.second * 1.5f;
 
         if (anchored)
@@ -3579,8 +3579,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             // A live boss anchor: both dodges, left then right, are clamped onto the circle and must clear the hazard,
             // stand on the platform floor and pass the hazard and navigation checks; the first that passes is taken,
             // and with neither the chase is held this tick.
-            const Vector3 left = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, true).GetVector3();
-            const Vector3 right = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, false).GetVector3();
+            const G3D::Vector3 left = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, true).GetVector3();
+            const G3D::Vector3 right = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, false).GetVector3();
             const float dodgeXs[2] = {left.x, right.x};
             const float dodgeYs[2] = {left.y, right.y};
             float dodgeX = 0.0f;
@@ -3607,7 +3607,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         {
             // The original dodge, unchanged without an anchor.
             // Generate point translated to the left
-            Vector3 possibleEndPoint = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, true).GetVector3();
+            G3D::Vector3 possibleEndPoint = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, true).GetVector3();
 
             // Check if point is valid
             WorldPosition possibleEndPosition(bot->GetMapId(), possibleEndPoint.x, possibleEndPoint.y, possibleEndPoint.z);
@@ -3657,7 +3657,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             std::vector<G3D::Vector3> pointsArray = WorldPosition().toPointsArray(path);
             MoveSplineInitCompat init(*bot, "ChaseTo");
             init.MovebyPath(pointsArray);
-            if (GenericTransport* botTransport = TransportOfCompat(bot))
+            if (Transport* botTransport = TransportOfCompat(bot))
                 SplineSetTransportCompat(init, botTransport);
             init.Launch();
             sLog.outDetail("[BOT CHASE] %s -> %s: dist=%.1f target=%.1f pts=%u wait=%.2f (MovePath)",
@@ -3800,10 +3800,10 @@ void MovementAction::WaitForReach(const Movement::PointsArray& path)
     float distance = 0.0f;
     if(!path.empty())
     {
-        const Vector3* previousPoint = &path[0];
+        const G3D::Vector3* previousPoint = &path[0];
         for (auto it = path.begin() + 1; it != path.end(); ++it)
         {
-            const Vector3& pathPoint = (*it);
+            const G3D::Vector3& pathPoint = (*it);
             distance += (*previousPoint - pathPoint).length();
             previousPoint = &pathPoint;
         }
@@ -4319,7 +4319,7 @@ bool MovementAction::StepDownOffLedge(Unit* target)
     goal.y = target->GetPositionY();
     goal.z = target->GetPositionZ();
 
-    PathFinder path(bot);
+    PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
     PathCalculateCompat(path, goal.x, goal.y, goal.z, false);
     bool const incomplete = (PathTypeCompat(path) & PATHFIND_INCOMPLETE) != 0;
@@ -4373,9 +4373,9 @@ bool MovementAction::StepDownOffLedge(Unit* target)
     };
     auto const pathFromLanding = [this, &goal](LedgePoint const& point)
     {
-        PathFinder probe(bot);
+        PathGenerator probe(bot);
         WorldPosition::ExcludeSteepSlopes(probe);
-        PathCalculateCompat(probe, Vector3(point.x, point.y, point.z), Vector3(goal.x, goal.y, goal.z), false);
+        PathCalculateCompat(probe, G3D::Vector3(point.x, point.y, point.z), G3D::Vector3(goal.x, goal.y, goal.z), false);
         LedgePathProbe result;
         result.normal = PathTypeCompat(probe) == PATHFIND_NORMAL;
         Movement::PointsArray const& steps = PathPointsCompat(probe);
@@ -4741,7 +4741,7 @@ bool AvoidAoeAction::AvoidDamagingTrap(float& outRadius, WorldPosition& outCente
         GameObject* go = ai->GetGameObject(guid);
         if (!go || !go->IsInWorld())
             continue;
-        GameObjectInfo const* goInfo = go->GetGOInfo();
+        GameObjectTemplate const* goInfo = go->GetGOInfo();
         if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
             continue;
         // The trap spell's own circle when it is an AoE at the source, the

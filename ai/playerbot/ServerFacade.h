@@ -196,7 +196,7 @@ class ServerFacade
             if (!go)
                 return false;
 
-            GameObjectInfo const* goInfo = go->GetGOInfo();
+            GameObjectTemplate const* goInfo = go->GetGOInfo();
             if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
                 return false;
 
@@ -265,13 +265,13 @@ class ServerFacade
         float GetChaseAngle(Unit* target);
         float GetChaseOffset(Unit* target);
 
-        BattleGroundTypeId BgTemplateId(BattleGroundQueueTypeId queueTypeId)
+        BattlegroundTypeId BgTemplateId(BattlegroundQueueTypeId queueTypeId)
         {
-            return UnportedBlockResultCompat(tbcompat::Feature::BattlegroundQueue, BattleGroundTypeId(),
+            return UnportedBlockResultCompat(tbcompat::Feature::BattlegroundQueue, BattlegroundTypeId(),
                 [](auto& mgr, auto queueType) { return mgr.BGTemplateId(queueType); }, sBattleGroundMgr, queueTypeId);
         }
 
-        BattleGroundTypeId BGTemplateId(BattleGroundQueueTypeId queueTypeId)
+        BattlegroundTypeId BGTemplateId(BattlegroundQueueTypeId queueTypeId)
         {
             return BgTemplateId(queueTypeId);
         }

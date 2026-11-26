@@ -589,7 +589,7 @@ void RunTraceService::RefreshContext()
     {
         RunTrace::BossProgress boss;
         boss.entry = entry;
-        CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
+        CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(entry);
         boss.name = info && !CreatureNameCompat(info).empty() ? CreatureNameCompat(info)
                                                               : "Boss " + std::to_string(entry);
         bosses.push_back(std::move(boss));

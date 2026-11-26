@@ -492,9 +492,9 @@ public:
     Creature* GetCreature(ObjectGuid guid) const;
     Creature* GetAnyTypeCreature(ObjectGuid guid) const;
     Unit* GetUnit(ObjectGuid guid);
-    static Unit* GetUnit(CreatureDataPair const* creatureDataPair);
+    static Unit* GetUnit(std::pair<ObjectGuid::LowType const, CreatureData> const* creatureDataPair);
     GameObject* GetGameObject(ObjectGuid guid);
-    static GameObject* GetGameObject(GameObjectDataPair const* gameObjectDataPair);
+    static GameObject* GetGameObject(std::pair<ObjectGuid::LowType const, GameObjectData> const* gameObjectDataPair);
     WorldObject* GetWorldObject(ObjectGuid guid);
     std::vector<Player*> GetPlayersInGroup();
     void DropQuest(uint32 questId);
@@ -654,8 +654,8 @@ public:
     std::vector<Item*> GetInventoryItems();
     uint32 GetInventoryItemsCountWithId(uint32 itemId);
     bool HasItemInInventory(uint32 itemId);
-    bool HasNotFullStacksInBagsForLootItems(LootItemList const& questLootItemList);
-    bool HasQuestItemsInLootList(LootItemList const& questLootItemList);
+    bool HasNotFullStacksInBagsForLootItems(std::vector<LootItem> const& questLootItemList);
+    bool HasQuestItemsInLootList(std::vector<LootItem> const& questLootItemList);
     bool HasQuestItemsInWOLootList(WorldObject* wo);
     bool CanLootSomethingFromWO(WorldObject* wo);
 private:

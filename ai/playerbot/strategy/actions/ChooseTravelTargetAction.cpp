@@ -54,7 +54,7 @@ namespace
 {
     bool IsGuildBankerDestination(EntryTravelDestination* dest)
     {
-        CreatureInfo const* info = dest ? dest->GetCreatureInfo() : nullptr;
+        CreatureTemplate const* info = dest ? dest->GetCreatureInfo() : nullptr;
         if (!info)
             return false;
         switch (dest->GetEntry())
@@ -84,7 +84,7 @@ namespace
             std::vector<int32> found = { 62008, 62009, 62010, 62011, 62012, 80917, 80918 };
             for (uint32 entry = 0; entry < sCreatureStorage.GetMaxEntry(); ++entry)
             {
-                CreatureInfo const* info = sCreatureStorage.LookupEntry<CreatureInfo>(entry);
+                CreatureTemplate const* info = sCreatureStorage.LookupEntry<CreatureTemplate>(entry);
                 if (!info || std::find(found.begin(), found.end(), int32(entry)) != found.end())
                     continue;
                 if (GuildBankerGossipWL4(info))
@@ -102,7 +102,7 @@ namespace
             std::vector<int32> found;
             for (uint32 entry = 0; entry < sCreatureStorage.GetMaxEntry(); ++entry)
             {
-                CreatureInfo const* info = sCreatureStorage.LookupEntry<CreatureInfo>(entry);
+                CreatureTemplate const* info = sCreatureStorage.LookupEntry<CreatureTemplate>(entry);
                 if (info && (info->npc_flags & UNIT_NPC_FLAG_AUCTIONEER))
                     found.push_back(int32(entry));
             }
@@ -3154,7 +3154,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         std::vector<int32> focusEntries;
         for (uint32 entry = 0; entry < sGOStorage.GetMaxEntry(); ++entry)
         {
-            GameObjectInfo const* goInfo = sObjectMgr.GetGameObjectInfo(entry);
+            GameObjectTemplate const* goInfo = sObjectMgr.GetGameObjectInfo(entry);
             if (goInfo && SpellFocusIdWL4(goInfo) == focusId)
                 focusEntries.push_back(-(int32)entry);
         }

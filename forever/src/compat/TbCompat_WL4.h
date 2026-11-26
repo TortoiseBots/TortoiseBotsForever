@@ -150,13 +150,13 @@ inline int32 CreatureLevelMaxWL4(uint32 entry)
 
 // The template's rank as the legacy numbers: 0 normal, 1 elite, 2 rare elite, 3 world boss, 4 rare. ForeverCore's
 // CreatureClassifications enum uses the same numbers for the first five values.
-inline int32 CreatureRankWL4(CreatureInfo const* info)
+inline int32 CreatureRankWL4(CreatureTemplate const* info)
 {
     return info ? int32(info->Classification) : 0;
 }
 
 // The template's NPC flags (Turtle `npc_flags`, ForeverCore `npcflag`).
-inline uint32 CreatureNpcFlagsWL4(CreatureInfo const* info)
+inline uint32 CreatureNpcFlagsWL4(CreatureTemplate const* info)
 {
     return info ? uint32(info->npcflag) : 0;
 }
@@ -170,7 +170,7 @@ inline uint32 CreatureGoldMinWL4(uint32 entry)
 }
 
 // Does killing it pay experience at all (Turtle `xp_multiplier != 0`, ForeverCore the template's ModExperience).
-inline bool CreaturePaysXpWL4(CreatureInfo const* info)
+inline bool CreaturePaysXpWL4(CreatureTemplate const* info)
 {
     return info && info->ModExperience != 0.0f;
 }
@@ -324,7 +324,7 @@ namespace ai
 {
 // The creature spawns the explore destinations are built from. ForeverCore: none - the explore purpose is not in the
 // reduced set (its points need an explored-area bit this core tracks per area id, and the spawn pair has no guid here).
-inline std::vector<CreatureDataPair const*> TravelExploreSpawnsCompat()
+inline std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> TravelExploreSpawnsCompat()
 {
     return {};
 }
@@ -515,7 +515,7 @@ inline void TravelCommitTransactionCompat() {}
 
 // A creature whose gossip offers the guild bank (Turtle gossip_menu_id plus option_id/npc_option_npcflag; ForeverCore
 // a list of menu ids and an option kind).
-inline bool GuildBankerGossipWL4(CreatureInfo const* info)
+inline bool GuildBankerGossipWL4(CreatureTemplate const* info)
 {
     if (!info)
         return false;
@@ -541,7 +541,7 @@ inline bool GuildBankerGossipWL4(CreatureInfo const* info)
 }
 
 // The spell focus a game object serves (Turtle spellFocus.focusId, ForeverCore spellFocus.spellFocusType).
-inline uint32 SpellFocusIdWL4(GameObjectInfo const* info)
+inline uint32 SpellFocusIdWL4(GameObjectTemplate const* info)
 {
     return info && info->type == GAMEOBJECT_TYPE_SPELL_FOCUS ? info->spellFocus.spellFocusType : 0;
 }

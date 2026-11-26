@@ -229,7 +229,7 @@ bool PlayerbotAI::HasItemInInventory(uint32 itemId)
 /*
 * @return true if has stacks which are not full for these items
 */
-bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(LootItemList const& lootItemList)
+bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(std::vector<LootItem> const& lootItemList)
 {
     for (auto lootItem : lootItemList)
     {
@@ -275,9 +275,9 @@ static Loot* LootForWorldObject(WorldObject* wo)
     return nullptr;
 }
 
-static LootItemList LootItemsForWorldObject(WorldObject* wo)
+static std::vector<LootItem> LootItemsForWorldObject(WorldObject* wo)
 {
-    LootItemList result;
+    std::vector<LootItem> result;
     if (Loot* loot = LootForWorldObject(wo))
         for (LootItem const& item : loot->items)
             result.push_back(item);
@@ -289,7 +289,7 @@ bool PlayerbotAI::HasQuestItemsInWOLootList(WorldObject* wo)
     return HasQuestItemsInLootList(LootItemsForWorldObject(wo));
 }
 
-bool PlayerbotAI::HasQuestItemsInLootList(LootItemList const& lootItemList)
+bool PlayerbotAI::HasQuestItemsInLootList(std::vector<LootItem> const& lootItemList)
 {
     for (LootItem const& item : lootItemList)
         if (bot->HasQuestForItem(item.itemid)) return true;

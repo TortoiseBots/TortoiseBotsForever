@@ -61,9 +61,9 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
     {
         bool const fromBot = SapDist(from, here) < 0.01f;
         float const fromZ = fromBot ? botZ : SapGroundZ(map, from.x, from.y, targetZ);
-        PathFinder path(bot);
+        PathGenerator path(bot);
         WorldPosition::ExcludeSteepSlopes(path);
-        PathCalculateCompat(path, Vector3(from.x, from.y, fromZ), Vector3(to.x, to.y, SapGroundZ(map, to.x, to.y, targetZ)), false);
+        PathCalculateCompat(path, G3D::Vector3(from.x, from.y, fromZ), G3D::Vector3(to.x, to.y, SapGroundZ(map, to.x, to.y, targetZ)), false);
         if (PathTypeCompat(path) & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE))
             return false;
         for (auto const& p : PathPointsCompat(path))

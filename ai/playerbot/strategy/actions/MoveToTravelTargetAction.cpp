@@ -121,7 +121,7 @@ static Creature* StuckHandInTaker(PlayerbotAI* ai, uint32 questId, int32 takerEn
 // nothing to say and the trip keeps its normal walk.
 static bool TakerUnwalkable(Player* bot, Creature* taker)
 {
-    PathFinder path(bot);
+    PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
     PathCalculateCompat(path, taker->GetPositionX(), taker->GetPositionY(), taker->GetPositionZ(), false);
 
@@ -132,7 +132,7 @@ static bool TakerUnwalkable(Player* bot, Creature* taker)
     if (type & PATHFIND_NOPATH)
         return true;
 
-    Vector3 const end = PathActualEndCompat(path);
+    G3D::Vector3 const end = PathActualEndCompat(path);
     return taker->GetDistance(end.x, end.y, end.z) > INTERACTION_DISTANCE;
 }
 
@@ -264,7 +264,7 @@ bool MoveToTravelTargetAction::CheckServiceArrival(TravelTarget* target, std::st
 
     if (entry > 0)
     {
-        CreatureInfo const* info = sObjectMgr.GetCreatureTemplate((uint32)entry);
+        CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate((uint32)entry);
         uint32 const flags = info ? info->npc_flags : 0;
         float const arrival = ServiceTripArrivalRadius(flags);
         if (bot->FindNearestCreature((uint32)entry, arrival))
@@ -1318,7 +1318,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
                 pathTag = "crossmap";
             else
             {
-                PathFinder probe(bot);
+                PathGenerator probe(bot);
                 WorldPosition::ExcludeSteepSlopes(probe);
                 PathCalculateCompat(probe, location.getX(), location.getY(), location.getZ(), false);
                 pathTag = TravelMoveFailPathTag((uint32_t)PathTypeCompat(probe));

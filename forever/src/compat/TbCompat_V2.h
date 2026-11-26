@@ -445,10 +445,9 @@ inline Access const* ReferenceLootTemplateCompat(uint32 referenceId)
 // Quest relation tables: ObjectMgr::Get*Quest*Relations are public on ForeverCore.
 // QuestObjectMgr in QuestValues.h is only used by QuestValues.cpp (not in slice); keep empty map macros for its header.
 // ---------------------------------------------------------------------------------------------------------------------
-using QuestRelationsMap = QuestRelations;
-inline QuestRelationsMap& QuestRelationsMapCompat()
+inline QuestRelations& QuestRelationsMapCompat()
 {
-    static QuestRelationsMap none;
+    static QuestRelations none;
     return none;
 }
 #define m_CreatureQuestRelations QuestRelationsMapCompat()

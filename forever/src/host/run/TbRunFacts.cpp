@@ -215,7 +215,7 @@ fx::PathObs QueryPath(Ctx& c, Player* who, float x, float y, float z)
     if (!who || !InWorldPlayer(who))
         return out;
     ++c.R().pathQueries;
-    PathFinder path(who);
+    PathGenerator path(who);
     PathCalculateCompat(path, x, y, z, false);
     uint32 const type = PathTypeCompat(path);
     out.valid = true;

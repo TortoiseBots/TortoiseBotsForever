@@ -375,7 +375,7 @@ inline bool QuestIsVanillaEligibleCompat(Quest const* quest)
     return ai::IsVanillaOrCustomQuest(questId, quest->GetExpansion(), hasGiver, hasEnder);
 }
 
-inline std::string GameObjectNameCompat(GameObjectInfo const* info) { return info ? info->name : std::string(); }
+inline std::string GameObjectNameCompat(GameObjectTemplate const* info) { return info ? info->name : std::string(); }
 
 inline bool PlayerSharingQuestCompat(Player* player)
 {

@@ -19,7 +19,7 @@ VendorMap* VendorMapValue::Calculate()
 
     for (uint32 entry = 0; entry < sCreatureStorage.GetMaxEntry(); entry++)
     {
-        CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
+        CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
 
         if (!cInfo)
             continue;
@@ -65,7 +65,7 @@ std::list<int32> ItemVendorListValue::Calculate()
 bool VendorHasUsefulItemValue::Calculate()
 {
     uint32 entry = std::stoi(this->GetQualifier());
-    CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
+    CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
 
     if (!cInfo)
         return false;

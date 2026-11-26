@@ -56,7 +56,7 @@ inline bool IsTameBeastSpellCompat(SpellEntry const* spell)
     return si && si->HasEffect(SPELL_EFFECT_TAMECREATURE);
 }
 
-inline std::string CreatureFamilyNameCompat(CreatureInfo const* info)
+inline std::string CreatureFamilyNameCompat(CreatureTemplate const* info)
 {
     CreatureFamilyEntry const* family = info ? sCreatureFamilyStore.LookupEntry(info->family) : nullptr;
     return (family && family->Name[LOCALE_enUS]) ? std::string(family->Name[LOCALE_enUS]) : std::string();

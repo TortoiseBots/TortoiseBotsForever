@@ -74,7 +74,7 @@ void TravelNodePath::calculateCost(bool distanceOnly)
                 for (auto& creaturePair : point.GetCreaturesNear(50)) //Agro radius + 5
                 {
                     CreatureData const cData = creaturePair->second;
-                    CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(SpawnEntryCompat(cData));
+                    CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(SpawnEntryCompat(cData));
 
                     if (cInfo)
                     {
@@ -212,7 +212,7 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
         {
             uint32 goEntry = getPathObject();
 
-            auto data = sGOStorage.LookupEntry<GameObjectInfo>(goEntry);
+            auto data = sGOStorage.LookupEntry<GameObjectTemplate>(goEntry);
 
             if (!data)
                 return -1;
@@ -2406,7 +2406,7 @@ void TravelNodeMap::generateNpcNodes()
     for (auto& creaturePair : WorldPosition().GetCreaturesNear())
     {
         GuidPosition guidP(creaturePair);
-        CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(guidP.GetEntry());
+        CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(guidP.GetEntry());
 
         if (!cInfo)
             continue;
@@ -2451,7 +2451,7 @@ void TravelNodeMap::generateNpcNodes()
         if (!guidP)
             continue;
 
-        CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(guidP.GetEntry());
+        CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(guidP.GetEntry());
 
         if (!cInfo)
             continue;
@@ -2580,7 +2580,7 @@ void TravelNodeMap::generatePortalNodes()
     {
         GuidPosition go(goData);
 
-        auto data = sGOStorage.LookupEntry<GameObjectInfo>(go.GetEntry());
+        auto data = sGOStorage.LookupEntry<GameObjectTemplate>(go.GetEntry());
 
         if (!data)
             continue;
@@ -2680,7 +2680,7 @@ void TravelNodeMap::generateTransportNodes()
 {
     for (uint32 entry = 1; entry <= sGOStorage.GetMaxEntry(); ++entry)
     {
-        auto data = sGOStorage.LookupEntry<GameObjectInfo>(entry);
+        auto data = sGOStorage.LookupEntry<GameObjectTemplate>(entry);
 
         if (data && (data->type == GAMEOBJECT_TYPE_TRANSPORT || data->type == GAMEOBJECT_TYPE_MO_TRANSPORT))
         {
@@ -4320,10 +4320,10 @@ TravelNodeMap::PathFindResult TravelNodeMap::testPathToLoop(const WorldPosition&
         return result;
     }
 
-    std::unique_ptr<PathFinder> strictFinder = std::make_unique<PathFinder>(bot);
+    std::unique_ptr<PathGenerator> strictFinder = std::make_unique<PathGenerator>(bot);
     WorldPosition::ExcludeSteepSlopes(*strictFinder);
-    std::unique_ptr<PathFinder> pathfinder = std::make_unique<PathFinder>(bot);
-    PointsArray points;
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
+    Movement::PointsArray points;
     PathType pathType;
     WorldPosition currentPos = startPos;
     fullPath = {currentPos};

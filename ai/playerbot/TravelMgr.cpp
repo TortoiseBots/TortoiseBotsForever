@@ -394,7 +394,7 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     if (GetEntry() > 0)
     {
 
-        CreatureInfo const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureInfo();
 
         if (CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()))
         {
@@ -488,7 +488,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
     if (GetEntry() > 0)
     {
 
-        CreatureInfo const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureInfo();
 
         if (!skipKillableCheck && CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()) &&
             !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot))
@@ -766,7 +766,7 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     // source, level + 3, skill, planned zone. Elite stays.
     if (TortoiseBots::GuildOrders::OrderModeSkipsGates(info.IsOrderMode(), GetEntry() > 0))
     {
-        CreatureInfo const* orderInfo = GetCreatureInfo();
+        CreatureTemplate const* orderInfo = GetCreatureInfo();
         if (!orderInfo)
             return false;
         if (CreatureRankWL4(orderInfo) > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
@@ -788,7 +788,7 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (info.GetBoolValue("vendor trip needed"))
         return false;
 
-    CreatureInfo const* cInfo = GetCreatureInfo();
+    CreatureTemplate const* cInfo = GetCreatureInfo();
 
 
     int32 botLevel = info.GetLevel();
@@ -901,7 +901,7 @@ bool GrindTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info)
     // faction DBC), safe on the world thread.
     GuidPosition botPos(bot);
     GuidPosition preyPos(HIGHGUID_UNIT, GetEntry());
-    CreatureInfo const* preyInfo = GetCreatureInfo();
+    CreatureTemplate const* preyInfo = GetCreatureInfo();
     bool noReputation = true;
     if (preyInfo)
     {
@@ -1018,7 +1018,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         // Anvils, forges and cooking fires need no skill: the recipe's own
         // focus id selects the entries, so only the level/distance gates
         // below apply.
-        GameObjectInfo const* goInfo = GetGoInfo();
+        GameObjectTemplate const* goInfo = GetGoInfo();
         if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
             return false;
 
@@ -1052,7 +1052,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
             skillValue = info.GetCurrentSkill(SKILL_FISHING);
             hasSkill = skillValue > 0;
         }
-        else if (GameObjectInfo const* goInfo = GetGoInfo())
+        else if (GameObjectTemplate const* goInfo = GetGoInfo())
         {
             if (LockEntry const* lockInfo = sLockStore.LookupEntry(goInfo->GetLockId()))
             {
@@ -1092,7 +1092,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     }
     else if (GetEntry() > 0)
     {
-        CreatureInfo const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureInfo();
 
         if (!cInfo)
             return false;
@@ -1103,7 +1103,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     }
     else
     {
-        GameObjectInfo const* goInfo = GetGoInfo();
+        GameObjectTemplate const* goInfo = GetGoInfo();
 
         if (!goInfo)
             return false;
@@ -2130,7 +2130,7 @@ void TravelMgr::LoadQuestTravelTable()
         for (auto& creaturePair : WorldPosition().GetCreaturesNear())
         {
             CreatureData const cData = creaturePair->second;
-            CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(SpawnCreatureEntryWL4(cData));
+            CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(SpawnCreatureEntryWL4(cData));
 
             if (!cInfo)
                 continue;
@@ -2602,7 +2602,7 @@ void TravelMgr::LoadQuestTravelTable()
         for (auto& gameObjectPair : WorldPosition().GetGameObjectsNear())
         {
             GameObjectData const gData = gameObjectPair->second;
-            auto data = sGOStorage.LookupEntry<GameObjectInfo>(gData.id);
+            auto data = sGOStorage.LookupEntry<GameObjectTemplate>(gData.id);
 
             if (!data)
                 continue;

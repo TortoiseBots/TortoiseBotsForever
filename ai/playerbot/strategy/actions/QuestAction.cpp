@@ -104,7 +104,7 @@ bool QuestAction::CompleteQuest(Player* player, uint32 entry)
         }
         else if (creature > 0)
         {
-            if (CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(creature))
+            if (CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(creature))
                 for (uint16 z = 0; z < creaturecount; ++z)
                 {
                     player->KilledMonster(cInfo, ObjectGuid());
@@ -337,7 +337,7 @@ bool QuestUpdateAddKillAction::Execute(Event& event)
     if (qInfo && (entry & 0x80000000))
     {
         entry &= 0x7FFFFFFF;
-        GameObjectInfo const* info = sObjectMgr.GetGameObjectInfo(entry);
+        GameObjectTemplate const* info = sObjectMgr.GetGameObjectInfo(entry);
         if (info)
         {
             ai->TellPlayer(requester, chat->formatQuestObjective(GameObjectNameCompat(info), available, required), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
@@ -345,7 +345,7 @@ bool QuestUpdateAddKillAction::Execute(Event& event)
     }
     else if (qInfo)
     {
-        CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
+        CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(entry);
         if (info)
         {
             ai->TellPlayer(requester, chat->formatQuestObjective(CreatureNameCompat(info), available, required), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);

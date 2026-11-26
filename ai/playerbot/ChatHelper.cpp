@@ -442,8 +442,8 @@ std::string ChatHelper::formatWorldobject(const WorldObject* wo)
 
 std::string ChatHelper::formatWorldEntry(int32 entry)
 {
-    CreatureInfo const* cInfo = NULL;
-    GameObjectInfo const* gInfo = NULL;
+    CreatureTemplate const* cInfo = NULL;
+    GameObjectTemplate const* gInfo = NULL;
 
     if (entry > 0)
         cInfo = sObjectMgr.GetCreatureTemplate(entry);

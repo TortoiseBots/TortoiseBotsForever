@@ -641,7 +641,7 @@ static void ReadRunnerWay(Unit* target, Player* bot, bool& complete, bool& cliff
     float tx = target->GetPositionX(), ty = target->GetPositionY(), tz = target->GetPositionZ();
     if (target->movespline->Initialized() && !target->movespline->Finalized())
     {
-        Vector3 const end = target->movespline->FinalDestination();
+        G3D::Vector3 const end = target->movespline->FinalDestination();
         if (end.z < tz)
         {
             tx = end.x;
@@ -649,7 +649,7 @@ static void ReadRunnerWay(Unit* target, Player* bot, bool& complete, bool& cliff
             tz = end.z;
         }
     }
-    PathFinder path(bot);
+    PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
     PathCalculateCompat(path, tx, ty, tz, false);
     complete = PathIsCompleteCompat(path);
@@ -659,7 +659,7 @@ static void ReadRunnerWay(Unit* target, Player* bot, bool& complete, bool& cliff
     front.y = bot->GetPositionY();
     front.z = bot->GetPositionZ();
     points.push_back(front);
-    for (Vector3 const& v : PathPointsCompat(path))
+    for (G3D::Vector3 const& v : PathPointsCompat(path))
     {
         ai::RunnerPathPoint point;
         point.x = v.x;

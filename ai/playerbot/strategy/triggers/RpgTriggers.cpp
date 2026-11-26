@@ -447,7 +447,7 @@ bool RpgQueueBGTrigger::IsActive()
     if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->getObjectGuid()))
         return false;
 
-    if (AI_VALUE(BattleGroundTypeId, "rpg bg type") == BATTLEGROUND_TYPE_NONE)
+    if (AI_VALUE(BattlegroundTypeId, "rpg bg type") == BATTLEGROUND_TYPE_NONE)
         return false;
 
     Action* action = context->GetAction("free bg join");
@@ -484,7 +484,7 @@ bool RpgUseTrigger::IsActive()
     if (!guidP.IsGameObject())
         return false;
 
-    GameObjectInfo const* goInfo = guidP.GetGameObjectInfo();
+    GameObjectTemplate const* goInfo = guidP.GetGameObjectInfo();
 
     switch (goInfo->type) {
     case GAMEOBJECT_TYPE_DOOR:                          // 0

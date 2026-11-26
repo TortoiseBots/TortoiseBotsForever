@@ -19,23 +19,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 // 1. TYPE NAMES
 // ---------------------------------------------------------------------------------------------------------------
-using BattleGroundTypeId = BattlegroundTypeId;   // the battleground id enum; AV/WS/AB are 1/2/3 in both cores
-using CellPair = CellCoord;                      // CoordPair<TOTAL_NUMBER_OF_CELLS_PER_MAP>, x_coord/y_coord fields
 // (`Config`, the per-file ini reader, is our own class: TbCompat_Config.h, included at the end of this file.)
-using CreatureInfo = CreatureTemplate;           // the creature template record
-using GameObjectInfo = GameObjectTemplate;       // the game object template record
-using GenericTransport = Transport;              // a ship/zeppelin the player can stand on
-using GridPair = GridCoord;                      // CoordPair<MAX_NUMBER_OF_GRIDS>, x_coord/y_coord fields
-using GuidVector = std::vector<ObjectGuid>;      // a list of guids
-using ObjectGuidSet = GuidSet;                   // a set of guids
-using Movement::PointsArray;                     // the polyline of a path (std::vector<Vector3> in both cores)
-using Movement::Vector3;                         // G3D::Vector3, the point type cmangos exposes unqualified
-
-// The value type of the spawn stores: cmangos iterates `CreatureDataPair`/`GameObjectDataPair`, ForeverCore's
-// GetAllCreatureData()/GetAllGameObjectData() hold the same pair keyed by the spawn id. The key is wider than
-// cmangos's 32-bit one: it is ObjectGuid::LowType, 64 bit, the spawn id of the guid-based data model.
-using CreatureDataPair = std::pair<ObjectGuid::LowType const, CreatureData>;
-using GameObjectDataPair = std::pair<ObjectGuid::LowType const, GameObjectData>;
 
 // SpellEntry is not an alias: the bot brain reads spell data as public fields (`spellInfo->Effect[i]`,
 // `pSpellInfo->EffectBasePoints[i]`), which SpellInfo keeps in effect rows and floats. It is our own struct with the old
@@ -67,10 +51,6 @@ namespace MaNGOS
     protected:
         Singleton() = default;
     };
-
-    // cmangos's names for the two coordinate computations; the formula and the result type are the core's.
-    inline GridCoord ComputeGridPair(float x, float y) { return Trinity::ComputeGridCoord(x, y); }
-    inline CellCoord ComputeCellPair(float x, float y) { return Trinity::ComputeCellCoord(x, y); }
 }
 #define INSTANTIATE_SINGLETON_1(TYPE)
 

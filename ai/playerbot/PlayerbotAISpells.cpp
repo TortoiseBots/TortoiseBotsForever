@@ -1892,7 +1892,7 @@ bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, u
         if (target->IsCreature())
         {
             Creature* const creature = static_cast<Creature*>(target);
-            CreatureInfo const* const info = creature->GetCreatureInfo();
+            CreatureTemplate const* const info = creature->GetCreatureInfo();
             stunImmunity.stunMechanicImmune = ai::StunMechanicImmune(CreatureMechanicImmuneMaskCompat(info));
             stunImmunity.boss = creature->IsWorldBoss() ||
                 CreatureRankCompat(creature) == CREATURE_ELITE_WORLDBOSS ||
@@ -2136,7 +2136,7 @@ bool PlayerbotAI::IsMiningNode(const GameObject* go)
 {
     if (go)
     {
-        const GameObjectInfo* goInfo = go->GetGOInfo();
+        const GameObjectTemplate* goInfo = go->GetGOInfo();
         if (goInfo)
         {
             const LockEntry* lockInfo = sLockStore.LookupEntry(goInfo->GetLockId());
@@ -2164,7 +2164,7 @@ bool PlayerbotAI::IsHerb(const GameObject* go)
 {
     if (go)
     {
-        const GameObjectInfo* goInfo = go->GetGOInfo();
+        const GameObjectTemplate* goInfo = go->GetGOInfo();
         if (goInfo)
         {
             const LockEntry* lockInfo = sLockStore.LookupEntry(goInfo->GetLockId());

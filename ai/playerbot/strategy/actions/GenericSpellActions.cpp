@@ -430,7 +430,7 @@ bool CastSpellAction::isUseful()
     {
         if (SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId))
         {
-            CreatureInfo const* creatureInfo = static_cast<Creature*>(spellTarget)->GetCreatureInfo();
+            CreatureTemplate const* creatureInfo = static_cast<Creature*>(spellTarget)->GetCreatureInfo();
             if (creatureInfo && !info->IsPositiveSpell() &&
                 TortoiseBots::SpellSchoolImmune(static_cast<uint32>(info->GetSpellSchoolMask()),
                     CreatureSchoolImmuneMaskCompat(creatureInfo)))

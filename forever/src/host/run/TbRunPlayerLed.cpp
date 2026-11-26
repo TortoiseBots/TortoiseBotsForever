@@ -145,7 +145,7 @@ PlayerLed::Anchor PlayerLedPick(RunRec& rec, Player* tank)
             return true;
         float x = 0.0f, y = 0.0f, z = 0.0f;
         PlayerLed::StepSpot(run, step, x, y, z);
-        PathFinder path(tank);
+        PathGenerator path(tank);
         PathCalculateCompat(path, x, y, z, false);
         uint32 const type = PathTypeCompat(path);
         G3D::Vector3 const end = PathActualEndCompat(path);

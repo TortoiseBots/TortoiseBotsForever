@@ -361,7 +361,7 @@ bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string
                 }
                 else if (creature > 0)
                 {
-                    if (CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(creature))
+                    if (CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(creature))
                         for (uint16 z = 0; z < creaturecount; ++z)
                             bot->KilledMonster(cInfo, ObjectGuid());
                 }

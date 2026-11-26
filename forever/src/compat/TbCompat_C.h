@@ -328,18 +328,18 @@ inline ObjectGuid GuidOfCreatureDataCompat(DataPair const* dataPair)
 // ---- Creature templates ---------------------------------------------------------------------------------------
 // Whether the template is a civilian. T `CreatureInfo::civilian`, F the extra flag the core itself reads in `Creature::IsCivilian`
 // (Creature.h:126, CREATURE_FLAG_EXTRA_CIVILIAN: "not aggro").
-inline bool CreatureIsCivilianCompat(CreatureInfo const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_CIVILIAN) != 0; }
+inline bool CreatureIsCivilianCompat(CreatureTemplate const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_CIVILIAN) != 0; }
 // Whether the template is a guard. T flags_extra bit 0x400 (CREATURE_FLAG_EXTRA_GUARD, Creature.h:62), F the extra flag of the same
 // name at 0x8000 (CreatureData.h:359): the number differs, the flag does not.
-inline bool CreatureIsGuardFlagCompat(CreatureInfo const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_GUARD) != 0; }
+inline bool CreatureIsGuardFlagCompat(CreatureTemplate const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_GUARD) != 0; }
 // Whether the template never aggroes by design: an invisible trigger (T INVISIBLE 0x80, F TRIGGER 0x80) or, on T only, a "no
 // target" spawn (T NO_TARGET 0x20000; F's 0x20000 is NO_CRIT and it has no flag for an untargetable creature).
-inline bool CreatureNeverAggrosCompat(CreatureInfo const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_TRIGGER) != 0; }
+inline bool CreatureNeverAggrosCompat(CreatureTemplate const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_TRIGGER) != 0; }
 // Whether the template is more than a normal creature (elite, rare elite, boss, rare). T `rank > CREATURE_ELITE_NORMAL`, F the
 // classification (SharedDefines.h:5181): Elite, RareElite, Obsolete (T's world boss, 3) and Rare count; Trivial and MinusMob (5, 6) are
 // below normal and do not. R4M: a template whose DIFFICULTY_NONE row carries the boss type flag counts too, which is the fact
 // `CreatureRankCompat` (V, common) calls a world boss on F, so "above normal" and "world boss" cannot disagree about one creature.
-inline bool CreatureIsAboveNormalCompat(CreatureInfo const* info)
+inline bool CreatureIsAboveNormalCompat(CreatureTemplate const* info)
 {
     switch (info->Classification)
     {
@@ -383,11 +383,11 @@ template <class Pair> inline void CoordIncYCompat(Pair& pair, uint32 value) { pa
 // ---- Transports -----------------------------------------------------------------------------------------------
 // The transport (boat, zeppelin, elevator object) a unit stands on. T `Unit::GetTransport()`, F returns the TransportBase of any
 // carrier (a vehicle too), so only a Transport counts.
-inline GenericTransport* TransportOfCompat(WorldObject const* object) { return dynamic_cast<GenericTransport*>(object->GetTransport()); }
+inline Transport* TransportOfCompat(WorldObject const* object) { return dynamic_cast<Transport*>(object->GetTransport()); }
 // Every transport on a map id, all of them or the ones of one entry. T walks the transport holder, F the transports of each loaded map.
-inline std::set<GenericTransport*> TransportsOnMapCompat(uint32 mapId, uint32 entry)
+inline std::set<Transport*> TransportsOnMapCompat(uint32 mapId, uint32 entry)
 {
-    std::set<GenericTransport*> transports;
+    std::set<Transport*> transports;
     sMapMgr.DoForAllMapsWithMapId(mapId, [&](Map* map)
     {
         for (Transport* transport : map->GetTransports())
@@ -399,7 +399,7 @@ inline std::set<GenericTransport*> TransportsOnMapCompat(uint32 mapId, uint32 en
 // Local offset to world position and back, for a passenger. T `Transport::CalculatePassengerPosition(x, y, z, &o)` turns a position
 // relative to the transport into a world one and `CalculatePassengerOffset` does the reverse (in place); F has the same pair as
 // `GetPositionWithOffset` / `GetPositionOffsetTo` (VehicleDefines.h:176-179), which return the result.
-inline void PassengerPositionCompat(GenericTransport* transport, float& x, float& y, float& z, float* o = nullptr)
+inline void PassengerPositionCompat(Transport* transport, float& x, float& y, float& z, float* o = nullptr)
 {
     Position const world = transport->GetPositionWithOffset(Position(x, y, z, o ? *o : 0.0f));
     x = world.GetPositionX();
@@ -408,7 +408,7 @@ inline void PassengerPositionCompat(GenericTransport* transport, float& x, float
     if (o)
         *o = world.GetOrientation();
 }
-inline void PassengerOffsetCompat(GenericTransport* transport, float& x, float& y, float& z, float* o = nullptr)
+inline void PassengerOffsetCompat(Transport* transport, float& x, float& y, float& z, float* o = nullptr)
 {
     Position const local = transport->GetPositionOffsetTo(Position(x, y, z, o ? *o : 0.0f));
     x = local.GetPositionX();

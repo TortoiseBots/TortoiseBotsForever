@@ -479,12 +479,12 @@ static void DescribeLootSource(PlayerbotAI* ai, ObjectGuid guid, uint32 gatherSk
         if (Creature* creature = ai->GetCreature(guid))
             name = creature->GetName();
         if (name.empty())
-            if (CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(guid.GetEntry()))
+            if (CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(guid.GetEntry()))
                 name = CreatureNameCompat(info);
         return;
     }
 
-    GameObjectInfo const* goInfo = nullptr;
+    GameObjectTemplate const* goInfo = nullptr;
     if (GameObject* go = ai->GetGameObject(guid))
         goInfo = go->GetGOInfo();
     if (!goInfo)

@@ -13,8 +13,7 @@
 
 #include "playerbot/policy/bg/BgIds.h"
 
-// The battleground class and the two Player members under their cmangos spellings (casing only).
-using BattleGround = Battleground;
+// The two Player members under their cmangos spellings (casing only).
 #define GetBattleGround GetBattleground
 #define GetBattleGroundTypeId GetBattlegroundTypeId
 

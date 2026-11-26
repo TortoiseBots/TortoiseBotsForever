@@ -142,7 +142,7 @@ float ai::DamagingTrapHazardRadius(GameObject* go)
 {
     if (!go)
         return 0.0f;
-    GameObjectInfo const* goInfo = go->GetGOInfo();
+    GameObjectTemplate const* goInfo = go->GetGOInfo();
     if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
         return 0.0f;
     float const trapRadius = (float)goInfo->trap.radius + go->GetCombatReach();
@@ -173,7 +173,7 @@ bool IsDamagingTrap(GameObject* go, Player* bot)
 {
     if (!go)
         return false;
-    GameObjectInfo const* goInfo = go->GetGOInfo();
+    GameObjectTemplate const* goInfo = go->GetGOInfo();
     if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
         return false;
     // Hunter/snare traps owned by a friendly stay; only ownerless (or

@@ -120,9 +120,6 @@ enum TbLegacyUnitState : uint32
 // bot tests (gossip, quest giver, trainer, vendor, ...) are the same low bits on both. No bot class has a member of this name.
 #define npc_flags npcflag
 
-// The list of loot items: T LootMgr.h:156 a vector of LootItem values.
-using LootItemList = std::vector<LootItem>;
-
 // cmangos's console progress bar. The Turtle shim has it as a class that does nothing (ai/cmangos-compat-shim.h:175-185,
 // there is no bar on that core either); same here.
 class BarGoLink

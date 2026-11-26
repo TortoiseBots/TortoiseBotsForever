@@ -222,15 +222,15 @@ namespace ai
 	public:
 		EntryTravelDestination(TravelDestinationPurpose purpose, int32 entry) : TravelDestination(), purpose(purpose), entry(entry) { if (entry > 0) creatureInfo = sObjectMgr.GetCreatureTemplate(entry); else goInfo = sObjectMgr.GetGameObjectInfo(-1 * entry); }
 		virtual int32 GetEntry() const override { return entry; }
-		virtual GameObjectInfo const* GetGoInfo() const { return goInfo; }
-		virtual CreatureInfo const* GetCreatureInfo() const { return creatureInfo; }
+		virtual GameObjectTemplate const* GetGoInfo() const { return goInfo; }
+		virtual CreatureTemplate const* GetCreatureInfo() const { return creatureInfo; }
 		virtual TravelDestinationPurpose GetPurpose() const override { return purpose; }
 		bool HasNpcFlag(uint32 flag) { if(GetCreatureInfo() && (GetCreatureInfo()->npc_flags & flag)) return true; return false; }
 
 		virtual std::string GetShortName() const override;
 	private:
-		CreatureInfo const* creatureInfo = nullptr;
-		GameObjectInfo const* goInfo = nullptr;
+		CreatureTemplate const* creatureInfo = nullptr;
+		GameObjectTemplate const* goInfo = nullptr;
 		int32 entry = 0;
 		TravelDestinationPurpose purpose = TravelDestinationPurpose::None;
 	};

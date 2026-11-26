@@ -57,7 +57,7 @@ TortoiseBots::world::FreeGrindFacts FreeGrindFactsOf(Unit* unit, Player* bot)
     }
     if (Creature* creature = dynamic_cast<Creature*>(unit))
     {
-        CreatureInfo const* info = creature->GetCreatureInfo();
+        CreatureTemplate const* info = creature->GetCreatureInfo();
         facts.guard = info && CreatureIsGuardFlagCompat(info);
         facts.civilian = info && CreatureIsCivilianCompat(info);
         facts.killLowersReputation = KillLowersReputationCompat(creature->GetEntry());

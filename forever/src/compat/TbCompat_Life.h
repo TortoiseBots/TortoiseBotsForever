@@ -153,7 +153,7 @@ inline bool RpgGossipMenuIdHasItems(uint32 menuId)
     return bounds.begin() != bounds.end();
 }
 
-inline bool RpgCreatureHasGossipMenuCompat(Creature* creature, CreatureInfo const* cInfo)
+inline bool RpgCreatureHasGossipMenuCompat(Creature* creature, CreatureTemplate const* cInfo)
 {
     if (!creature || !cInfo)
         return false;

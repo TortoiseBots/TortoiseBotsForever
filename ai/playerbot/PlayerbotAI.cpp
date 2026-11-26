@@ -1300,7 +1300,7 @@ bool PlayerbotAI::IsInRaid()
                 Creature* creature = GetCreature(attackerGuid);
                 if (creature)
                 {
-                    const CreatureInfo* creatureInfo = creature->GetCreatureInfo();
+                    const CreatureTemplate* creatureInfo = creature->GetCreatureInfo();
                     if (creatureInfo)
                     {
                         if (CreatureRankCompat(creature) == CREATURE_ELITE_WORLDBOSS)
@@ -4427,7 +4427,7 @@ Unit* PlayerbotAI::GetUnit(ObjectGuid guid)
     return sObjectAccessor.GetUnit(*bot, guid);
 }
 
-Unit* PlayerbotAI::GetUnit(CreatureDataPair const* creatureDataPair)
+Unit* PlayerbotAI::GetUnit(std::pair<ObjectGuid::LowType const, CreatureData> const* creatureDataPair)
 {
     if (!creatureDataPair)
         return NULL;
@@ -4485,7 +4485,7 @@ GameObject* PlayerbotAI::GetGameObject(ObjectGuid guid)
     return map->GetGameObject(guid);
 }
 
-GameObject* PlayerbotAI::GetGameObject(GameObjectDataPair const* gameObjectDataPair)
+GameObject* PlayerbotAI::GetGameObject(std::pair<ObjectGuid::LowType const, GameObjectData> const* gameObjectDataPair)
 {
     if (!gameObjectDataPair)
         return NULL;

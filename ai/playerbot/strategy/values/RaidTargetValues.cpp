@@ -49,7 +49,7 @@ Unit* BossTargetValue::Calculate()
         Creature* creature = dynamic_cast<Creature*>(unit);
         if (!creature)
             continue;
-        const CreatureInfo* info = creature->GetCreatureInfo();
+        const CreatureTemplate* info = creature->GetCreatureInfo();
         // Rank 3 = WORLDBOSS in Turtle's creature_template (verified for
         // every AQ20/Naxx boss; adds are rank 0/1).
         if (!info || CreatureRankCompat(creature) != CREATURE_ELITE_WORLDBOSS)

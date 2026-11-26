@@ -97,7 +97,7 @@ Creature* TameAction::FindTarget(std::string const& mode, std::string const& val
             if (!creature || !creature->GetCreatureInfo())
                 continue;
 
-            CreatureInfo const* info = creature->GetCreatureInfo();
+            CreatureTemplate const* info = creature->GetCreatureInfo();
             if (mode == "guid" && guid.GetCounter() != guidCounter)
                 continue;
             if (mode == "id" && creature->GetEntry() != entry)

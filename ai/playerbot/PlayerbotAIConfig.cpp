@@ -81,7 +81,7 @@ std::vector<std::string> ConfigAccess::GetValues(const std::string& name) const
                 continue;
             if (!seen.insert(key).second)
                 continue;
-            ACE_TString value;
+            std::string value;
             if (m_config.GetValueHelper(key.c_str(), value))
                 values.emplace_back(key);
         }
