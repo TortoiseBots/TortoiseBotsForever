@@ -7,7 +7,8 @@
 #include "Database/DatabaseEnv.h"
 #include "PlayerbotAI.h"
 
-#include "Movement/TargetedMovementGenerator.h"
+#include "ChaseMovementGenerator.h"
+#include "FollowMovementGenerator.h"
 
 ServerFacade::ServerFacade() {}
 ServerFacade::~ServerFacade() {}
@@ -65,7 +66,7 @@ void ServerFacade::SetFacingTo(Unit* unit, float angle, bool force)
     if (!force && !unit->IsStopped()) unit->SetFacingTo(angle);
     else
     {
-        SetOrientationAndSendCompat(unit, angle);
+        unit->SetFacingTo(angle, true);
     }
     //unit->m_movementInfo.RemoveMovementFlag(MovementFlags(MOVEFLAG_SPLINE_ENABLED | MOVEFLAG_FORWARD));
 }
@@ -148,7 +149,7 @@ bool ServerFacade::IsSpellReady(Player* bot, uint32 spell, uint32 itemId)
         if (const SpellEntry* spellInfo = GetSpellEntryCompat(spell))
             category = spellInfo->Category;
     }
-    return !category || !HasSpellCategoryCooldownCompat(bot, category);
+    return !category || bot->GetSpellHistory()->GetRemainingCategoryCooldown(category) <= SpellHistory::Duration::zero();
 #endif
 }
 
@@ -160,7 +161,7 @@ bool ServerFacade::IsUnderwater(Unit *unit)
     return unit->IsUnderWater();
 #endif
 #ifdef CMANGOS
-    return IsUnderwaterCompat(unit);
+    return unit->IsUnderWater();
 #endif
 }
 
@@ -181,7 +182,7 @@ float RelativeTargetAngle(Unit* unit, Unit* target)
     if (!unit || !target)
         return 0.0f;
 
-    float angle = GetAngleCompat(target, unit) - target->GetOrientation();
+    float angle = target->GetAbsoluteAngle(unit) - target->GetOrientation();
     while (angle > M_PI_F)
         angle -= 2.0f * M_PI_F;
     while (angle < -M_PI_F)
@@ -192,7 +193,22 @@ float RelativeTargetAngle(Unit* unit, Unit* target)
 
 Unit* ServerFacade::GetChaseTarget(Unit* target)
 {
-    return TargetedMovementTargetCompat(target);
+    if (!target || !target->GetMotionMaster())
+        return nullptr;
+
+    MovementGenerator const* generator = target->GetMotionMaster()->GetCurrentMovementGenerator();
+    if (!generator)
+        return nullptr;
+
+    switch (generator->GetMovementGeneratorType())
+    {
+        case CHASE_MOTION_TYPE:
+            return static_cast<ChaseMovementGenerator const*>(generator)->GetTarget();
+        case FOLLOW_MOTION_TYPE:
+            return static_cast<FollowMovementGenerator const*>(generator)->GetTarget();
+        default:
+            return nullptr;
+    }
 }
 
 float ServerFacade::GetChaseAngle(Unit* target)

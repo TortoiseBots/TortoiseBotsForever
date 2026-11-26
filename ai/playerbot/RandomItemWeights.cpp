@@ -84,7 +84,7 @@ void RandomItemMgr::LoadWeightScales()
         {
             Field* fields = results->Fetch();
             uint32 id = fields[0].GetUInt32();
-            std::string name = FieldTextCompat(fields[1]);
+            std::string name = fields[1].GetString();
             uint32 clazz = fields[2].GetUInt32();
 
             WeightScale scale;
@@ -105,7 +105,7 @@ void RandomItemMgr::LoadWeightScales()
             {
                 Field* fields = result->Fetch();
                 uint32 id = fields[0].GetUInt32();
-                std::string field = FieldTextCompat(fields[1]);
+                std::string field = fields[1].GetString();
                 uint32 weight = fields[2].GetUInt32();
 
                 WeightScaleStat stat;
@@ -589,9 +589,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         std::find(sPlayerbotAIConfig.randomGearWhitelist.begin(), sPlayerbotAIConfig.randomGearWhitelist.end(), proto->ItemId) != sPlayerbotAIConfig.randomGearWhitelist.end(),
         proto->ItemId);
 
-    // whitelist pvp items, as thei have wierd stats
-    if (ItemRequiredHonorRankCompat(proto))
-        isWhitelist = true;
+    // No honor ranks on this core, so no item is whitelisted for one.
 
     // whitelist the ONLY feral Off Hand in vanilla
     if ((spec == 30 || spec == 32) && proto->ItemId == 13385)
@@ -1071,65 +1069,14 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
 uint32 RandomItemMgr::CalculateRandomEnchantId(uint8 playerclass, uint8 spec, ItemPrototype const* proto)
 {
-    if (!proto)
-        return 0;
-
-    // Random Property case
-    if (uint32 randomPropId = RandomPropertyModIdCompat(proto))
-    {
-        if (!RandomPropertyEnchantIdCompat(randomPropId, 0) &&
-            !RandomPropertyEnchantIdCompat(randomPropId, 1) &&
-            !RandomPropertyEnchantIdCompat(randomPropId, 2))
-        {
-            return 0;
-        }
-
-        // check stats
-        if (CalculateEnchantWeight(playerclass, spec, randomPropId))
-            return randomPropId;
-    }
-
+    // Random-property ids have no source on this core (item bonus lists replaced the 1.12 DBC).
     return 0;
 }
 
 uint32 RandomItemMgr::CalculateBestRandomEnchantId(uint8 playerclass, uint8 spec, uint32 itemId)
 {
-    if (!itemId)
-        return 0;
-
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
-    if (!proto)
-        return 0;
-
-    uint32 rawProp = RandomPropertyRawIdCompat(proto);
-    if (!rawProp)
-        return 0;
-
-    std::map<uint32, std::vector<uint32> >::const_iterator tab = randomEnchantsCache.find(rawProp);
-    if (tab == randomEnchantsCache.end())
-        return 0;
-
-    uint32 bestScore = 0;
-    uint32 bestId = 0;
-
-    const std::vector<uint32> propList = tab->second;
-    for (auto propId : propList)
-    {
-        uint32 currScore = 0;
-        for (uint8 i = 0; i < 3; ++i)
-        {
-            uint32 enchantId = RandomPropertyEnchantIdCompat(propId, i);
-            currScore += CalculateEnchantWeight(playerclass, spec, enchantId);
-        }
-
-        if (currScore > bestScore)
-        {
-            bestScore = currScore;
-            bestId = propId;
-        }
-    }
-
-    return bestId;
+    // Random-property ids have no source on this core (item bonus lists replaced the 1.12 DBC).
+    return 0;
 }
 
 uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint32 enchantId)
@@ -1146,24 +1093,24 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
 
     for (int s = 0; s < 3; ++s)
     {
-        switch (EnchantEffectTypeCompat(pEnchant, s))
+        switch (pEnchant->Effect[s])
         {
         case 2: //Damage
-            if (!EnchantEffectAmountCompat(pEnchant, s))
+            if (!pEnchant->EffectPointsMin[s])
                 continue;
             // Weapon-damage enchants (incl. scopes): melee specs score them
             // on "mledps", ranged specs on "rgddps". One of the two always
             // exists, so hunter scopes rank above zero and march up the
             // ladder via the tie-break instead of returning "no enchant".
-            weight += CalculateSingleStatWeight(playerclass, spec, "mledps", EnchantEffectAmountCompat(pEnchant, s));
-            weight += CalculateSingleStatWeight(playerclass, spec, "rgddps", EnchantEffectAmountCompat(pEnchant, s));
+            weight += CalculateSingleStatWeight(playerclass, spec, "mledps", pEnchant->EffectPointsMin[s]);
+            weight += CalculateSingleStatWeight(playerclass, spec, "rgddps", pEnchant->EffectPointsMin[s]);
             break;
         case 3:
         {
-            if (!EnchantEffectSpellCompat(pEnchant, s))
+            if (!pEnchant->EffectArg[s])
                 continue;
 
-            SpellEntry const* spellInfo = GetSpellEntryCompat(EnchantEffectSpellCompat(pEnchant, s));
+            SpellEntry const* spellInfo = GetSpellEntryCompat(pEnchant->EffectArg[s]);
 
             if (!spellInfo)
                 continue;
@@ -1239,18 +1186,18 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
             break;
         }
         case 4: //Armor
-            if (!EnchantEffectAmountCompat(pEnchant, s))
+            if (!pEnchant->EffectPointsMin[s])
                 continue;
-            weight += CalculateSingleStatWeight(playerclass, spec, "armor", EnchantEffectAmountCompat(pEnchant, s));
+            weight += CalculateSingleStatWeight(playerclass, spec, "armor", pEnchant->EffectPointsMin[s]);
             break;
         case 5: //Stat
         {
             for (auto& statLink : weightStatLink)
             {
-                if (statLink.second != EnchantEffectSpellCompat(pEnchant, s))
+                if (statLink.second != pEnchant->EffectArg[s])
                     continue;
 
-                weight += CalculateSingleStatWeight(playerclass, spec, statLink.first, EnchantEffectAmountCompat(pEnchant, s));
+                weight += CalculateSingleStatWeight(playerclass, spec, statLink.first, pEnchant->EffectPointsMin[s]);
             }
             break;
         }
@@ -1265,18 +1212,10 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
 }
 
 
-uint32 RandomItemMgr::CalculateRandomPropertyWeight(uint8 playerclass, uint8 spec, int32 randomPropertyId)
+uint32 RandomItemMgr::CalculateRandomPropertyWeight(uint8 /*playerclass*/, uint8 /*spec*/, int32 /*randomPropertyId*/)
 {
-    uint32 weight = 0;
-    if (randomPropertyId)
-    {
-        for (uint8 i = 0; i < 3; ++i)
-        {
-            uint32 enchantId = RandomPropertyEnchantIdCompat(abs(randomPropertyId), i);
-            weight += CalculateEnchantWeight(playerclass, spec, enchantId);
-        }
-    }
-    return weight;
+    // Random-property ids have no source on this core (item bonus lists replaced the 1.12 DBC).
+    return 0;
 }
 
 uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier)

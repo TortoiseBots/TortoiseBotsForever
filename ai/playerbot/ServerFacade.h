@@ -11,6 +11,7 @@
 #include "Objects/GameObject.h"
 #endif
 #include "Battlegrounds/BattleGroundMgr.h"
+#include "TerrainMgr.h"
 #include "PlayerbotAIBase.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/WorldPosition.h"
@@ -95,8 +96,7 @@ class ServerFacade
 
         bool IsInRoots(Unit *unit)
         {
-            // The core's own answer: Unit::IsInRoots() on Turtle, Unit::HasRootAura() on ForeverCore (RootedCompat, R9).
-            return RootedCompat(unit);
+            return unit->HasRootAura();
         }
 
         bool IsCharmed(Unit *unit)
@@ -122,10 +122,10 @@ class ServerFacade
         bool isInFront(Unit *unit, WorldObject const* target, float distance,  float arc /*= M_PI_F*/)
         {
 #ifdef MANGOS
-            return unit && target && unit->IsWithinDistInMap(target, distance, false) && HasInArcCompat(unit, target, arc);
+            return unit && target && unit->IsWithinDistInMap(target, distance, false) && unit->HasInArc(arc, target);
 #endif
 #ifdef CMANGOS
-            return unit && target && unit->IsWithinDistInMap(target, distance, false) && HasInArcCompat(unit, target, arc);
+            return unit && target && unit->IsWithinDistInMap(target, distance, false) && unit->HasInArc(arc, target);
 #endif
         }
 
@@ -203,7 +203,7 @@ class ServerFacade
             if (!go->GetOwnerGUID().IsEmpty())
                 return false;
 
-            SpellEntry const* spellInfo = LookupSpellInfo(GameObjectTrapSpellIdCompat(goInfo));
+            SpellEntry const* spellInfo = LookupSpellInfo(goInfo->trap.spell);
             if (!spellInfo)
                 return false;
 
@@ -235,7 +235,7 @@ class ServerFacade
             return bot->IsWithinLOSInMap(wo);
 #endif
 #ifdef CMANGOS
-            return IsWithinLOSInMapCompat(bot, wo, true);
+            return bot->IsWithinLOSInMap(wo, LINEOFSIGHT_ALL_CHECKS);
 #endif
         }
 
@@ -250,7 +250,7 @@ class ServerFacade
         bool IsDistanceLessOrEqualThan(float dist1, float dist2);
 
         void SetFacingTo(Unit* unit, float angle, bool force = false);
-        void SetFacingTo(Unit* unit, WorldObject* wo, bool force = false) {SetFacingTo(unit, GetAngleCompat(unit, wo), force);}
+        void SetFacingTo(Unit* unit, WorldObject* wo, bool force = false) {SetFacingTo(unit, wo ? unit->GetAbsoluteAngle(wo) : 0.0f, force);}
 
         bool IsFriendlyTo(Unit* bot, Unit* to);
         bool IsFriendlyTo(WorldObject* bot, Unit* to);
@@ -265,10 +265,10 @@ class ServerFacade
         float GetChaseAngle(Unit* target);
         float GetChaseOffset(Unit* target);
 
-        BattlegroundTypeId BgTemplateId(BattlegroundQueueTypeId queueTypeId)
+        // A battleground queue id has no template id on this core (queue types are the modern core's).
+        BattlegroundTypeId BgTemplateId(BattlegroundQueueTypeId /*queueTypeId*/)
         {
-            return UnportedBlockResultCompat(tbcompat::Feature::BattlegroundQueue, BattlegroundTypeId(),
-                [](auto& mgr, auto queueType) { return mgr.BGTemplateId(queueType); }, *sBattlegroundMgr, queueTypeId);
+            return BattlegroundTypeId();
         }
 
         BattlegroundTypeId BGTemplateId(BattlegroundQueueTypeId queueTypeId)
@@ -278,7 +278,7 @@ class ServerFacade
 
         uint32 GetAreaId(WorldObject* wo)
         {
-            return GetAreaIdCompat(wo);
+            return TerrainMgr::Instance().GetAreaId(wo->GetPhaseShift(), wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ());
         }
 };
 

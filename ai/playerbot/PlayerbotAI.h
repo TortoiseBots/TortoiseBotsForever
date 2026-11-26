@@ -22,7 +22,6 @@
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/BotAreaTriggerPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
-#include "playerbot/TbCompatCL.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "../../runtime/BotManager.h"
 
@@ -68,12 +67,7 @@ public:
     explicit PlayerbotChatHandler(Player* pMasterPlayer) : ChatHandler(pMasterPlayer->GetSession()) {}
     void sysmessage(std::string str) { SendSysMessage(str.c_str()); }
     uint32 extractQuestId(std::string str);
-    uint32 extractSpellId(std::string str) { return ExtractSpellIdCompat(this, str); }
-    // The core's chat link extractors are protected; a helper outside the class reaches them as a friend, on either core.
-    template <class Handler>
-    friend std::uint32_t ExtractSpellIdCompat(Handler*, std::string);
-    template <class Handler>
-    friend std::uint32_t ExtractQuestIdCompat(Handler*, std::string);
+    uint32 extractSpellId(std::string str);
 };
 
 class ChannelAcces

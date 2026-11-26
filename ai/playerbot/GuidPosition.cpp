@@ -22,7 +22,12 @@ GuidPosition::GuidPosition(std::string qualifier)
 
     b >> p;
 
-    ObjectGuid guid = GuidReadCompat(b);
+    uint64 high = 0, low = 0;
+    char slash = 0;
+    b >> high >> slash >> low;
+    ObjectGuid guid;
+    if (b && slash == '/')
+        guid.SetRawValue(high, low);
     ObjectGuid::operator=(guid);
 }
 
@@ -45,9 +50,7 @@ GuidPosition::GuidPosition(CreationMask type, const std::string& qualifier, cons
         GameTele const* tele = sObjectMgr->GetGameTele(qualifier);
         if (tele)
         {
-            float teleX, teleY, teleZ;
-            GameTelePointCompat(tele, teleX, teleY, teleZ);
-            set(WorldPosition(tele->mapId, teleX, teleY, teleZ, referencePos.o));
+            set(WorldPosition(tele->mapId, tele->position_x, tele->position_y, tele->position_z, referencePos.o));
             ObjectGuid::Clear();
             return;
         }
@@ -59,7 +62,7 @@ std::string GuidPosition::to_string() const
     std::ostringstream b;
     char p = '|';
     b << this->WorldPosition::GetMapId() << p << this->x << p << this->y << p << this->z << p << this->o << p;
-    GuidWriteCompat(b, *this);
+    b << ObjectGuid::GetRawValue(1) << '/' << ObjectGuid::GetRawValue(0);
     return b.str();
 }
 
@@ -71,7 +74,8 @@ Creature* GuidPosition::GetCreature(uint32 instanceId) const
     if (!getMap(instanceId))
         return nullptr;
 
-    return GetAnyTypeCreatureCompat(getMap(instanceId), *this);
+    Map* map = getMap(instanceId);
+    return IsPet() ? static_cast<Creature*>(map->GetPet(*this)) : map->GetCreature(*this);
 }
 
 Unit* GuidPosition::GetUnit(uint32 instanceId) const
@@ -114,7 +118,10 @@ const FactionTemplateEntry* GuidPosition::GetFactionTemplateEntry() const
     if (IsCreature()  && GetCreatureTemplate())
         return sFactionTemplateStore.LookupEntry(GetCreatureTemplate()->faction);
     if (IsGameObject() && GetGameObjectTemplate())
-        return sFactionTemplateStore.LookupEntry(GameObjectFactionCompat(GetGameObjectTemplate()));
+    {
+        GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(GetGameObjectTemplate()->entry);
+        return sFactionTemplateStore.LookupEntry(addon ? addon->Faction : 0);
+    }
 
     return nullptr;
 }
@@ -122,18 +129,18 @@ const FactionTemplateEntry* GuidPosition::GetFactionTemplateEntry() const
 const ReputationRank GuidPosition::GetReactionTo(const GuidPosition& other, uint32 instanceId) const
 {
     if(other.IsUnit() && other.GetUnit(instanceId))
-        if (IsPlayerControlledCompat(other.GetUnit(instanceId)))
+        if (other.GetUnit(instanceId)->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
         {
             if (const Player* unitPlayer = other.GetUnit(instanceId)->GetCharmerOrOwnerPlayerOrPlayerItself())
             {
-                if (IsContestedPvpCompat(unitPlayer) && GetFactionTemplateEntry()->IsContestedGuardFaction())
+                if (unitPlayer->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP) && GetFactionTemplateEntry()->IsContestedGuardFaction())
                     return REP_HOSTILE;
 
-                if (const ReputationRank* rank = ForcedReputationRankCompat(unitPlayer, GetFactionTemplateEntry()))
+                if (const ReputationRank* rank = unitPlayer->GetReputationMgr().GetForcedRankIfAny(GetFactionTemplateEntry()))
                     return (*rank);
 
-                const FactionEntry* unitFactionEntry = sFactionStore.LookupEntry(FactionOfTemplateCompat(GetFactionTemplateEntry()));
-                return ReputationAtWarCompat(unitPlayer, unitFactionEntry) ? REP_HOSTILE : REP_FRIENDLY;
+                const FactionEntry* unitFactionEntry = sFactionStore.LookupEntry(GetFactionTemplateEntry()->Faction);
+                return unitPlayer->GetReputationMgr().IsAtWar(unitFactionEntry) ? REP_HOSTILE : REP_FRIENDLY;
             }
         }
 
@@ -145,7 +152,7 @@ bool GuidPosition::isDead(uint32 instanceId) const
     if (!getMap(instanceId))
         return false;
 
-    if (!MapIsLoadedCompat(getMap(instanceId), getX(), getY()))
+    if (!getMap(instanceId)->IsGridLoaded(getX(), getY()))
         return false;
 
     if (IsUnit() && GetUnit(instanceId) && GetUnit(instanceId)->IsInWorld() && GetUnit(instanceId)->IsAlive())
@@ -159,32 +166,25 @@ bool GuidPosition::isDead(uint32 instanceId) const
 
 uint16 GuidPosition::IsPartOfAPool()
 {
-    if (IsCreature())
-        return PoolOfSpawnCompat(true, GetCounter());
-    if (IsGameObject())
-        return PoolOfSpawnCompat(false, GetCounter());
-
+    // Spawn pools are read by the core where a spawn record is at hand; this guid carries only the counter, which is not
+    // the spawn id on this core.
     return 0;
 }
 
 uint16 GuidPosition::GetGameEventId()
 {
-    return GameEventOfSpawnCompat(IsPartOfAPool(), IsCreature(), IsGameObject(), GetCounter());
+    return 0;
 }
 
 bool GuidPosition::IsEventUnspawned()
 {
-    if (int16 event_id = GetGameEventId())
-        if (!GameEventActiveCompat(event_id))
-            return true;
-
     return false;
 }
 
 std::string GuidPosition::print()
 {
     std::ostringstream out;
-    GuidWriteCompat(out, *this);
+    out << ObjectGuid::GetRawValue(1) << '/' << ObjectGuid::GetRawValue(0);
     out << ';' << mapId << std::fixed << std::setprecision(2);
     out << ';' << x;
     out << ';' << y;

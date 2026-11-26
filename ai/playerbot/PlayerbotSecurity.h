@@ -40,7 +40,7 @@ class PlayerbotSecurity
     private:
         Player* const bot;
         uint32 account;
-        std::map<uint64, std::map<std::string, time_t> > whispers;
+        std::map<ObjectGuid, std::map<std::string, time_t> > whispers;
 };
 
 #endif

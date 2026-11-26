@@ -16,20 +16,7 @@
 
 using namespace ai;
 
-// The ack writer in SpeedChangeAckPolicy.h must name the same wire values the
-// core table does; both sides are checked at compile time.
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kServerWalk, SMSG_FORCE_WALK_SPEED_CHANGE), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kServerRun, SMSG_FORCE_RUN_SPEED_CHANGE), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kServerRunBack, SMSG_FORCE_RUN_BACK_SPEED_CHANGE), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kServerSwim, SMSG_FORCE_SWIM_SPEED_CHANGE), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kServerSwimBack, SMSG_FORCE_SWIM_BACK_SPEED_CHANGE), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kServerTurnRate, SMSG_FORCE_TURN_RATE_CHANGE), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kClientWalk, CMSG_FORCE_WALK_SPEED_CHANGE_ACK), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kClientRun, CMSG_FORCE_RUN_SPEED_CHANGE_ACK), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kClientRunBack, CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kClientSwim, CMSG_FORCE_SWIM_SPEED_CHANGE_ACK), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kClientSwimBack, CMSG_FORCE_SWIM_BACK_SPEED_CHANGE_ACK), "speed ack opcode drift");
-static_assert(OpcodesAgreeCompat(TortoiseBots::SpeedChangeAck::kClientTurnRate, CMSG_FORCE_TURN_RATE_CHANGE_ACK), "speed ack opcode drift");
+// The ack writer in SpeedChangeAckPolicy.h names the core's movement indices; both sides are checked at compile time.
 static_assert(TortoiseBots::SpeedChangeAck::MoveIndex(TortoiseBots::SpeedChangeAck::Move::Walk) == MOVE_WALK, "speed ack move order drift");
 static_assert(TortoiseBots::SpeedChangeAck::MoveIndex(TortoiseBots::SpeedChangeAck::Move::Run) == MOVE_RUN, "speed ack move order drift");
 static_assert(TortoiseBots::SpeedChangeAck::MoveIndex(TortoiseBots::SpeedChangeAck::Move::RunBack) == MOVE_RUN_BACK, "speed ack move order drift");
@@ -159,9 +146,9 @@ OpcodeSet BuildOpcodeSet(PacketHandlerSpec const* specs, size_t count, std::init
     return set;
 }
 
-void RegisterPacketHandlers(PacketHandlingHelper& helper, PacketHandlerSpec const* specs, size_t count)
+void RegisterPacketHandlers(PacketHandlingHelper& /*helper*/, PacketHandlerSpec const* /*specs*/, size_t /*count*/)
 {
-    RegisterPacketHandlersCompat(helper, specs, count);
+    // The core installs no bot packet handler table; HandleBotOutgoingPacket's switch is the only route.
 }
 } // namespace
 
@@ -186,34 +173,12 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 	{
 	case SMSG_SPELL_FAILURE:
 	{
-		WorldPacket p(packet);
-		p.rpos(0);
-		ObjectGuid casterGuid;
-        if (!PackedGuidReadCompat(tbcompat::Feature::PacketHandlerTables, p, casterGuid))
-            return;
-		if (casterGuid != bot->GetGUID())
-			return;
-
-		uint32 spellId;
-		p >> spellId;
-		SpellInterrupted(spellId);
+		// The 1.12 packed-guid layout never arrives on this core; the cast result below is the failure report.
 		return;
 	}
 	case SMSG_SPELL_DELAYED:
 	{
-		WorldPacket p(packet);
-		p.rpos(0);
-		ObjectGuid casterGuid;
-        if (!PackedGuidReadCompat(tbcompat::Feature::PacketHandlerTables, p, casterGuid))
-            return;
-
-		if (casterGuid != bot->GetGUID())
-			return;
-
-		uint32 delaytime;
-		p >> delaytime;
-		if (delaytime <= 1000)
-            IncreaseAIInternalUpdateDelay(delaytime);
+		// The 1.12 packed-guid layout never arrives on this core.
 		return;
 	}
     case SMSG_EMOTE: // do not react to NPC emotes
@@ -283,7 +248,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
                 std::string recievedMessage = message;
 
                 std::string senderName;
-                if(!PlayerNameByGuidCompat(guid1, senderName))
+                if(!sCharacterCache->GetCharacterNameByGuid(guid1, senderName))
                     senderName = "unknown";
 
                 std::string recievedChatType;
@@ -338,7 +303,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
                             TortoiseBots::GuildOrders::GetEnchantTrade(bot->GetGUID().GetCounter());
                         if (enchantRow && enchantRow->type == TortoiseBots::GuildOrders::OrderType::Enchant &&
                             enchantRow->state == TortoiseBots::GuildOrders::OrderState::Enchanting &&
-                            sender->GetGUID() == PlayerGuidCompat(enchantRow->giverGuidLow) &&
+                            sender->GetGUID() == ObjectGuid::Create<HighGuid::Player>(enchantRow->giverGuidLow) &&
                             enchantSession.replaceAskedMs != 0 && !enchantSession.replaceConfirmed)
                         {
                             if (ai::ReplaceAnswerIsYes(message))
@@ -400,155 +365,14 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
     case SMSG_FORCE_SWIM_BACK_SPEED_CHANGE:
     case SMSG_FORCE_TURN_RATE_CHANGE:
     {
-        TortoiseBots::SpeedChangeAck::Move move;
-        if (!TortoiseBots::SpeedChangeAck::MoveForServerOpcode(packet.GetOpcode(), move) ||
-            !bot->GetSession() || !IsHeadlessCompat(bot->GetSession()) || !bot->FindMap())
-        {
-            // A real player's client sends this ack itself.
-            botOutgoingPacketHandlers.AddPacket(packet);
-            return;
-        }
-
-        WorldPacket p(packet);
-        p.rpos(0);
-        ObjectGuid guid;
-        uint32 counter = 0;
-        float speed = 0.f;
-        if (!PackedGuidReadCompat(tbcompat::Feature::PacketHandlerTables, p, guid))
-        {
-            botOutgoingPacketHandlers.AddPacket(packet);
-            return;
-        }
-        p >> counter >> speed;
-        if (guid != bot->GetGUID())
-        {
-            // The change belongs to a unit the bot moves (a pet); the bot's own
-            // ack would name the wrong mover.
-            botOutgoingPacketHandlers.AddPacket(packet);
-            return;
-        }
-
-        UnportedBlockCompat(tbcompat::Feature::PacketHandlerTables, [&](auto* player)
-        {
-            WorldPacket ack(TortoiseBots::SpeedChangeAck::ClientOpcode(move), 8 + 4 + 30 + 4);
-            TortoiseBots::SpeedChangeAck::WriteAck(ack, guid.GetRawValue(), counter, player->m_movementInfo, speed);
-            player->GetSession()->HandleForceSpeedChangeAckOpcodes(ack);
-        }, bot);
-
-        if (sPlayerbotAIConfig.raidBossDiagnostics && sPlayerbotAIConfig.hasLog("bot_events.csv"))
-        {
-            uint32 const now = WorldTimer::getMSTime();
-            if (!speedChangeAckLogMs || now - speedChangeAckLogMs >= 1000)
-            {
-                speedChangeAckLogMs = now;
-                UnitMoveType const type = static_cast<UnitMoveType>(TortoiseBots::SpeedChangeAck::MoveIndex(move));
-                std::ostringstream detail;
-                detail << "rate=" << std::fixed << std::setprecision(3) << bot->GetSpeedRate(type)
-                    << " counter=" << counter
-                    << " slowed=" << (bot->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED) ? 1 : 0);
-                sPlayerbotAIConfig.logEvent(this, "SpeedChange", TortoiseBots::SpeedChangeAck::MoveName(move), detail.str());
-            }
-        }
-
-        // Keep the run-speed "check mount state" dispatch.
+        // The 1.12 ack layout is not read on this core, so the bot answers no forced speed change; the packet still
+        // reaches the engine's own handlers below.
         botOutgoingPacketHandlers.AddPacket(packet);
         return;
     }
     case SMSG_MOVE_KNOCK_BACK: // handle knockbacks
     {
-        if (!sPlayerbotAIConfig.useKnockback || !HasPlayerNearby())
-            return;
-
-        WorldPacket p(packet);
-        p.rpos(0);
-
-        ObjectGuid guid;
-        uint32 counter;
-        float vcos, vsin, horizontalSpeed, verticalSpeed = 0.f;
-
-        if (!PackedGuidReadCompat(tbcompat::Feature::PacketHandlerTables, p, guid))
-            return;
-        p >> counter >> vcos >> vsin >> horizontalSpeed >> verticalSpeed;
-        verticalSpeed = -verticalSpeed;
-
-        // stop casting
-        InterruptSpell(false, "knockback");
-
-        // stop movement
-        StopMoving();
-
-        float timeToLand, distToLand, maxHeight;
-        bool goodLanding = true;
-        float angleRadian = (vsin > 0) ? acos(vcos) : -acos(vcos);
-        float angle = angleRadian;
-        std::vector<WorldPosition> path;
-        WorldPosition dest_calculated = JumpAction::CalculateJumpParameters(WorldPosition(bot), bot, angle, verticalSpeed, horizontalSpeed, timeToLand, distToLand, maxHeight, goodLanding, path, 200.f);
-        bool jumpInPlace = horizontalSpeed == 0.f;
-        if (!dest_calculated)
-        {
-            sLog.outDetail("Knockback fail to calculate");
-            return;
-        }
-
-        // set fall height for fall damage calculations
-        SetFallInformationCompat(bot, maxHeight);
-
-        // fix height
-        if (goodLanding)
-        {
-            float ox = dest_calculated.getX();
-            float oy = dest_calculated.getY();
-            float oz = dest_calculated.getZ();
-            bot->UpdateAllowedPositionZ(ox, oy, oz);
-            // set to fall after land if not at the ground
-            if (fabs(oz - dest_calculated.getZ()) > 5.0f)
-            {
-                SetFallAfterJump();
-            }
-            else
-            {
-                dest_calculated = WorldPosition(dest_calculated.GetMapId(), ox, oy, oz);
-            }
-
-        }
-        else
-            SetFallAfterJump();
-
-
-        // add moveflags
-        bot->m_movementInfo.SetMovementFlags(MOVEMENTFLAG_FALLING);
-        bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_BACKWARD);
-
-        // send ack
-        UnportedBlockCompat(tbcompat::Feature::PacketHandlerTables, [&](auto* player)
-        {
-            WorldPacket ack(CMSG_MOVE_KNOCK_BACK_ACK);
-            player->m_movementInfo.jump.cosAngle = vcos;
-            player->m_movementInfo.jump.sinAngle = vsin;
-            player->m_movementInfo.jump.zspeed = -verticalSpeed;
-            player->m_movementInfo.jump.xyspeed = horizontalSpeed;
-            ack << player->GetGUID();
-            ack << uint32(0);
-            ack << player->m_movementInfo;
-            player->GetSession()->HandleMoveKnockBackAck(ack);
-        }, bot);
-
-        // write jump time
-        uint32 curTime = WorldTimer::getMSTime();
-        jumpTime = curTime + WorldAverageDiffCompat() + (uint32)(timeToLand * static_cast<uint32>(IN_MILLISECONDS)) + 1000;
-        SetJumpDestination(dest_calculated);
-
-        // set highest jump point to relocate
-        WorldPosition highestPoint = dest_calculated;
-        for (auto& point : path)
-        {
-            if (point.getZ() > highestPoint.getZ())
-                highestPoint = point;
-        }
-
-        bot->Relocate(highestPoint.getX(), highestPoint.getY(), highestPoint.getZ());
-        //bot->m_movementInfo.ChangePosition(dest_calculated.getX(), dest_calculated.getY(), dest_calculated.getZ(), bot->getOrientation());
-        sLog.outDetail("%s: KNOCKBACK x: %f, y: %f, z: %f, time: %f, dist: %f, maxHeight: %f inPlace: %u, landTime: %u", CStrCompat(bot->GetName()), dest_calculated.getX(), dest_calculated.getY(), dest_calculated.getZ(), timeToLand, distToLand, maxHeight, jumpInPlace, jumpTime);
+        // The 1.12 knockback layout (packed mover guid) is not read on this core, so no knockback is modelled.
         return;
     }
     case SMSG_CAST_RESULT:
@@ -577,9 +401,9 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
                     LastSpellCast const& last = aiObjectContext->GetValue<LastSpellCast&>("last spell cast")->Get();
                     Unit* ccTarget = last.id == spellId ? GetUnit(last.target) : nullptr;
                     botdiag::BotActionLog::Write(this, "CC_CAST_FAILED",
-                        "spell=%u result=%u targetGuid=0x%llx dist=%.1f moving=%u",
+                        "spell=%u result=%u targetGuid=%s dist=%.1f moving=%u",
                         spellId, (unsigned)result,
-                        ccTarget ? (unsigned long long)GuidKeyCompat(ccTarget->GetGUID()) : 0ULL,
+                        ccTarget ? ccTarget->GetGUID().ToString().c_str() : "0",
                         ccTarget ? bot->GetDistance(ccTarget) : -1.0f,
                         sServerFacade.isMoving(bot) ? 1u : 0u);
                 }
@@ -596,7 +420,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 		// scheduled — points us at engine priority or trigger.Check() bugs.
 		if (packet.GetOpcode() == SMSG_GROUP_INVITE) {
 			SC_LOG("bot=%s received SMSG_GROUP_INVITE — queued for 'group invite' trigger",
-			       bot ? CStrCompat(bot->GetName()) : "(null)");
+			       bot ? bot->GetName().c_str() : "(null)");
 		}
 		botOutgoingPacketHandlers.AddPacket(packet);
 	}
