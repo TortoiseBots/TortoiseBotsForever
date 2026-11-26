@@ -28,6 +28,11 @@ constexpr unsigned kMaxNameLength = 24;
 // The map bound of a `map=<id>` word: no map of this core is above 65535, and map 0 does not exist.
 constexpr std::uint32_t kMaxMapId = 65535;
 
+// How far (yards, in three dimensions) the other side may be from the caller's own unit below GameMaster. It is the range
+// a player can already see and act at, so a run's pull stand is inside it, while a continent-wide creature or position
+// probe is not. Height counts: a point above or below the own unit is not readable from its x/y alone.
+inline constexpr float kPlayerLosMaxYd = 100.0f;
+
 // Why a query was refused. The code is the `reason=` word of the answer and a stable interface for tools.
 enum class Reason
 {
@@ -100,6 +105,11 @@ bool ParseSide(std::string_view word, Side& out);
 // may carry one (a position with a unit side sits on that unit's map; either way nothing is guessed).
 QueryResult ParseQuery(std::vector<std::string> const& words);
 
+// A non-GM player's `.tb los` line, claimed before the core's command lookup (the module's `.bot` path:
+// PlayerScript::OnCommand runs before the lookup and the RBAC check). True only for `tb` followed by `los`, each a whole
+// word and in any case, so every other `.tb` command keeps its command-table permission; `tail` is the text after `los`.
+bool ClaimsPlayerLos(std::string_view text, std::string_view& tail);
+
 // Five queries a second per caller: a bucket of five tokens, one token back every 200 ms, no burst above five. A clock
 // that stands still or goes backwards refills nothing.
 class RateBucket
@@ -125,6 +135,9 @@ private:
 // (CheckRunObserverAccess / CheckPartyLeadAccess) allows this caller to read that bot.
 // The observer check logs an INFO line for a GameMaster, so a GameMaster caller skips it (the access rule answers `true`
 // for a GameMaster anyway) and a polling tool cannot flood the log.
+// Below GameMaster the other side is limited: a position or a creature that no player owns, on the caller's own map and
+// instance, within kPlayerLosMaxYd of its own unit, and (a creature) visible to it. The world fills those four flags; the
+// rule here only reads them.
 struct AccessSide
 {
     bool isUnit = false;
@@ -132,10 +145,22 @@ struct AccessSide
     bool isHostBot = false;
     bool isOwnCharacter = false;
     bool botAccessAllowed = false;
+    bool isPlayerOwnedCreature = false; // a pet, totem, guardian or charm of a player (a host bot included)
+    bool withinOwnRange = false;        // at most kPlayerLosMaxYd from the caller's own unit
+    bool samePlaceAsOwn = false;        // the own unit's map and instance
+    bool seenByOwn = false;             // a creature the own unit can see (phase, stealth and invisibility included)
 };
 
-// Console and GameMaster always. Anyone else needs one unit of their own - their character, or a host bot in a run or
-// party they lead or observe - and may never name another player's character, so the command cannot probe players.
+// The caller's own side of the query: its character, or a host bot the shared run/party check allows it to read.
+inline bool IsOwnSide(AccessSide const& side)
+{
+    return side.isUnit && (side.isOwnCharacter || (side.isHostBot && side.botAccessAllowed));
+}
+
+// Console and GameMaster always. Anyone else needs exactly one unit of their own - their character, or a host bot in a run
+// or party they lead or observe - and the other side must be a nearby, visible (a creature) unowned thing on that unit's
+// map and instance; another player's character is always refused, so the command cannot probe players. Two own units are
+// refused: neither would be the other side the limits apply to.
 bool AccessAllowed(bool senderIsGm, std::vector<AccessSide> const& sides);
 
 // What a side turned out to be once resolved.
@@ -183,6 +208,22 @@ inline float HorizontalDistance(Vec3 const& a, Vec3 const& b)
     float const dx = b.x - a.x;
     float const dy = b.y - a.y;
     return std::sqrt(dx * dx + dy * dy);
+}
+
+// The straight-line distance between two points, in yards, height included. The access range asks this, not
+// HorizontalDistance: a probe at the own unit's x/y but far above or below is not nearby.
+inline float Distance3d(Vec3 const& a, Vec3 const& b)
+{
+    float const dx = b.x - a.x;
+    float const dy = b.y - a.y;
+    float const dz = b.z - a.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// The other side is inside the non-GM range of the caller's own unit.
+inline bool WithinPlayerLosRange(Vec3 const& own, Vec3 const& other)
+{
+    return Distance3d(own, other) <= kPlayerLosMaxYd;
 }
 
 // "" for a distance that was not measured (a refusal before both sides were placed).
@@ -345,6 +386,37 @@ inline QueryResult ParseQuery(std::vector<std::string> const& words)
     return result;
 }
 
+inline bool ClaimsPlayerLos(std::string_view text, std::string_view& tail)
+{
+    tail = {};
+    std::size_t first = 0;
+    while (first < text.size() && std::isspace(static_cast<unsigned char>(text[first])))
+        ++first;
+    std::string_view word = text.substr(first);
+    if (word.size() < 2)
+        return false;
+    for (std::size_t i = 0; i < 2; ++i)
+        if (std::tolower(static_cast<unsigned char>(word[i])) != "tb"[i])
+            return false;
+    if (word.size() > 2 && !std::isspace(static_cast<unsigned char>(word[2])))
+        return false;
+    word.remove_prefix(2);
+    while (!word.empty() && std::isspace(static_cast<unsigned char>(word.front())))
+        word.remove_prefix(1);
+    if (word.size() < 3)
+        return false;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (std::tolower(static_cast<unsigned char>(word[i])) != "los"[i])
+            return false;
+    if (word.size() > 3 && !std::isspace(static_cast<unsigned char>(word[3])))
+        return false;
+    word.remove_prefix(3);
+    while (!word.empty() && std::isspace(static_cast<unsigned char>(word.front())))
+        word.remove_prefix(1);
+    tail = word;
+    return true;
+}
+
 inline bool RateBucket::Take(std::uint64_t nowMs)
 {
     if (!_started)
@@ -380,21 +452,32 @@ inline bool AccessAllowed(bool senderIsGm, std::vector<AccessSide> const& sides)
 {
     if (senderIsGm)
         return true;
-    bool granted = false;
+    // Exactly one side must be the caller's own unit. With two own units there is no other side to check, so a query
+    // between them (the caller's character and a bot of theirs, or two of their bots) would skip the range, map and
+    // visibility rules entirely and read a unit across the map.
+    std::size_t ownSides = 0;
+    for (AccessSide const& side : sides)
+        if (IsOwnSide(side))
+            ++ownSides;
+    if (ownSides != 1)
+        return false;
     for (AccessSide const& side : sides)
     {
-        if (!side.isUnit || !side.isPlayerCharacter)
-            continue;                               // a mob, or a position: neither is anybody's to read
-        if (side.isOwnCharacter)
-        {
-            granted = true;
+        if (IsOwnSide(side))
             continue;
-        }
-        if (!side.isHostBot || !side.botAccessAllowed)
-            return false;                           // another player's character, or a bot outside this caller's run or party
-        granted = true;
+        // Another player's character, or a bot outside this caller's run or party, is never readable.
+        if (side.isPlayerCharacter)
+            return false;
+        // A pet, totem, guardian or charm is a player's position by proxy: it is refused even when nearby and visible.
+        if (side.isUnit && side.isPlayerOwnedCreature)
+            return false;
+        // The other side must be near the caller's own unit, on its map and instance; a creature must also be seen by it.
+        if (!side.samePlaceAsOwn || !side.withinOwnRange)
+            return false;
+        if (side.isUnit && !side.seenByOwn)
+            return false;
     }
-    return granted;
+    return true;
 }
 
 inline bool SamePlace(SideState const& a, SideState const& b)

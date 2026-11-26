@@ -2,7 +2,7 @@
 id: play-commands-los-query
 title: Line of Sight Query
 category: play
-summary: The GameMaster command that asks the server whether two units can see each other, with the distance, for planning pull stands and diagnosing sight problems.
+summary: The command, open to every player, that asks the server whether two units can see each other, with the distance, for planning pull stands and diagnosing sight problems.
 tags: [commands, diagnostics, line-of-sight]
 relates_to:
   - play-commands
@@ -17,11 +17,17 @@ navmesh ray, which can disagree with the server in both directions — a mob sli
 case — so this command answers with the server's own line-of-sight test: the same test a bot makes before it accepts an
 attack target. It changes nothing: no movement, no target change, no combat state.
 
-It is a GameMaster and console command. A player who is not a GameMaster may use it only on a unit of their own: their
-own character, or a bot in a run or party they lead or observe. It never answers about another player's character, so it
-cannot be used to look at players — and it does not even say whether such a character is online: for a caller below
-GameMaster, another player's character and a name that does not exist get the same `no-access` answer, which shows only the
-words that were typed and no map or world state.
+Any player can type it, and the console and a GameMaster can always use it. A player who is not a GameMaster may use it
+only on a unit of their own: exactly one side must be their own character, or a bot in a run or party they lead or
+observe; a query between two of their own units (their character and their bot, or two of their bots) is refused, so a
+bot far away cannot be read just because its owner is the caller. The other side must also be something that player can
+already see and reach: a position or a creature no player owns, within 100 yards of their own unit in a straight line
+(height counts) on the same map and instance — and a creature must be visible to that unit, so stealth, invisibility and
+another phase hide it. A pet, totem, guardian or charm of any player is refused, and so is another player's character, so
+the command cannot be used to look at players or to sweep the map for creatures. It does not say whether another
+character is online, nor which of these rules refused: for a caller below GameMaster an online stranger, an unseen
+creature and a far one all get the same `no-access` answer, which shows only the words that were typed and no map or
+world state.
 
 ## Usage
 

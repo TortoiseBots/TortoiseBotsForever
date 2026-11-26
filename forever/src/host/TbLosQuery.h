@@ -25,9 +25,13 @@
 // NOT apply the attack gate's distance, friendliness or legality rules: it answers the geometry, and `dist=` lets the
 // caller compare with its own sight distance.
 //
-// Access: the console and a GameMaster always; anyone else only for a unit of its own (its character, or a host bot in a
-// run or party it leads or observes: the shared `.tb run` checks, CheckRunObserverAccess / CheckPartyLeadAccess) and
-// never for another player's character. A GameMaster caller skips those checks (they grant anyway, and they log an INFO
+// Access: the console and a GameMaster always, through the command table's permission; a player below GameMaster is
+// claimed before the core's lookup (the `.bot` entry's path: PlayerScript::OnCommand) and reaches the same handler. Below
+// GameMaster the answer is only for a unit of its own (its character, or a host bot in a run or party it leads or
+// observes: the shared `.tb run` checks, CheckRunObserverAccess / CheckPartyLeadAccess) and never for another player's
+// character. The other side must be a position or a creature no player owns, within kPlayerLosMaxYd (100 yd) of that own
+// unit on the same map and instance, and a creature must be visible to it (CanSeeOrDetect: phase, stealth, invisibility);
+// every refusal is the same `no-access`. A GameMaster caller skips those checks (they grant anyway, and they log an INFO
 // line), so a polling tool never floods the log. Rate: five queries a second per caller (host/TbLosQueryPure.h); console
 // and SOAP have no character, so all tool callers share one bucket.
 //
@@ -45,5 +49,8 @@ namespace TortoiseBots
 namespace losq
 {
 bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail args);   // `.tb los <a> <b> [map=<id>]` (see above)
+
+// PlayerScript::OnCommand: a non-GM player's `.tb los` is claimed before the command table's GM permission (host/TbLosQuery.cpp).
+void AddScripts();
 }
 }

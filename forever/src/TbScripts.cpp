@@ -2088,6 +2088,7 @@ void AddSC_tortoisebots()
     new tortoisebots_commands();
     TortoiseBots::chatin::AddScripts();     // S1-R2: PlayerScript::OnChat -> the bots' chat inboxes (host/chat/TbChatIn.cpp)
     TortoiseBots::player::AddScripts();     // R1: PlayerScript::OnCommand -> the players' `.bot` entry (host/player/TbPlayerCmd.cpp)
+    TortoiseBots::losq::AddScripts();       // PlayerScript::OnCommand -> a non-GM player's `.tb los` (host/TbLosQuery.cpp)
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
 #endif

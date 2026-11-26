@@ -7,11 +7,56 @@
 
 #include "Chat.h"
 #include "Player.h"
+#include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "WorldSession.h"
 
 #include <chrono>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
+
+namespace TortoiseBots
+{
+namespace losq
+{
+namespace
+{
+// A non-GM player's `.tb los` arrives before the core's command lookup: the core calls PlayerScript::OnCommand with the
+// text after the leading '.' (the `.bot` entry's path) and only then checks the command table's permission, so a normal
+// account reaches the handler without a permission of its own. A GameMaster (and the console) is not claimed here: the
+// command table answers exactly as before. The handler's own access rule still decides what a player may read.
+class tortoisebots_los_player : public PlayerScript
+{
+public:
+    tortoisebots_los_player() : PlayerScript("tortoisebots_los_player") { }
+
+    bool OnCommand(Player* player, std::string_view command) override
+    {
+        if (!player || !player->GetSession() || player->GetSession()->GetSecurity() >= SEC_GAMEMASTER)
+            return false;
+        std::string_view tail;
+        if (!ClaimsPlayerLos(command, tail))
+            return false;
+        ChatHandler handler(player->GetSession());
+        Trinity::ChatCommands::Tail args;
+        args = tail;
+        // A claimed line belongs to this handler, refusals included: HandleLos has already answered (a bad token, or the
+        // option-OFF build's engine-not-built). Returning its result would let ParseCommands fall through and say the line
+        // as chat after that answer.
+        HandleLos(&handler, args);
+        return true;
+    }
+};
+}
+
+void AddScripts()
+{
+    new tortoisebots_los_player();
+}
+}
+}
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -131,16 +176,16 @@ Map* FindLoadedMap(std::uint32_t mapId)
     return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));
 }
 
-// Who may read this side: the shared `.tb run` pair, exactly as `.tb run start` checks its leader. A creature is
-// nobody's unit (no gate), a position has no unit at all.
+// Who may read this side: the shared `.tb run` pair, exactly as `.tb run start` checks its leader. Every resolved unit is
+// marked as one; a player character (or host bot) adds the identity flags, a creature stays "somebody's unit".
 void FillAccess(Resolved& resolved, ChatHandler* handler, Player* sender)
 {
     if (!resolved.unit)
         return;
+    resolved.access.isUnit = true;
     Player* player = resolved.unit->ToPlayer();
     if (!player)
         return;
-    resolved.access.isUnit = true;
     resolved.access.isPlayerCharacter = true;
     resolved.access.isOwnCharacter = sender && player == sender;
     resolved.access.isHostBot = IsHostBot(player);
@@ -149,6 +194,31 @@ void FillAccess(Resolved& resolved, ChatHandler* handler, Player* sender)
         std::string code, detail;
         resolved.access.botAccessAllowed = CheckRunObserverAccess(handler, player, code, detail) ||
                                            CheckPartyLeadAccess(handler, player, code, detail);
+    }
+}
+
+// The other side's half of the rule: the caller's own unit's map and instance, within kPlayerLosMaxYd in three
+// dimensions, and for a creature visible to that unit. CanSeeOrDetect is the core's own seer check (ForeverCore
+// src/server/game/Entities/Object/Object.cpp: 857): phase (CanNeverSee), stealth and invisibility (CanDetect), private
+// objects and spawn tracking. A pet, totem, guardian or charm of any player (a host bot included) is a player's position
+// by proxy and is refused outright (IsControlledByPlayer, Unit.h:1253).
+void FillLimitedAccess(Resolved& other, Resolved const& own)
+{
+    if (!own.unit || !other.state.found)
+        return;
+    if (!SamePlace(other.state, own.state))
+        return;
+    other.access.samePlaceAsOwn = true;
+    Vec3 const ownPos{ own.unit->GetPositionX(), own.unit->GetPositionY(), own.unit->GetPositionZ() };
+    Vec3 const otherPos = other.state.isPosition
+        ? other.side->pos
+        : Vec3{ other.unit->GetPositionX(), other.unit->GetPositionY(), other.unit->GetPositionZ() };
+    other.access.withinOwnRange = WithinPlayerLosRange(ownPos, otherPos);
+    if (other.access.isUnit && !other.access.isPlayerCharacter)
+    {
+        other.access.isPlayerOwnedCreature = other.unit->IsControlledByPlayer();
+        if (!other.access.isPlayerOwnedCreature)
+            other.access.seenByOwn = own.unit->CanSeeOrDetect(other.unit);
     }
 }
 
@@ -326,6 +396,10 @@ bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         {
             FillAccess(a, handler, sender);
             FillAccess(b, handler, sender);
+            if (IsOwnSide(a.access) && !IsOwnSide(b.access))
+                FillLimitedAccess(b, a);
+            else if (IsOwnSide(b.access) && !IsOwnSide(a.access))
+                FillLimitedAccess(a, b);
         }
         Facts const facts{ a.state, b.state, AccessAllowed(isGm, { a.access, b.access }) };
         // `SeenByCaller`: below GameMaster, a foreign character and a name that resolved to nothing answer one code.

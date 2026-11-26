@@ -72,6 +72,36 @@ def check_registration(scripts):
     assert row in scripts, "the `.tb los` row is missing from the command table"
 
 
+def check_player_route(cpp, hdr, pure, scripts):
+    # A player's `.tb los` is claimed before the core's command lookup (the `.bot` path: PlayerScript::OnCommand runs
+    # before the RBAC check), so a normal account reaches the same handler without a permission of its own. A GameMaster
+    # is not claimed: the command table answers exactly as before.
+    assert "bool ClaimsPlayerLos(std::string_view text, std::string_view& tail);" in pure, \
+        "the pure header does not declare the player's claim"
+    assert "void AddScripts();" in hdr, "TbLosQuery.h does not declare the player hook's registration"
+    assert "TortoiseBots::losq::AddScripts();" in scripts, "TbScripts.cpp does not register the player's `.tb los` hook"
+    body = function_body(cpp, r"bool OnCommand\(Player\* player, std::string_view command\) override")
+    assert "GetSecurity() >= SEC_GAMEMASTER" in body, "a GameMaster must keep the command table's path"
+    assert "ClaimsPlayerLos(command, tail)" in body, "the player's line must be claimed by the los rule"
+    assert "ChatHandler handler(player->GetSession());" in body, "the player's line needs the caller's handler"
+    assert "HandleLos(&handler, args);" in body, "the player's line must go through the existing handler"
+    assert "return HandleLos(" not in body, "a claimed line must be consumed even when the handler answers a refusal"
+    assert re.search(r"HandleLos\(&handler, args\);\s*return true;", body), \
+        "a claimed `.tb los` line must be consumed, so the GM-only command table cannot run after the answer"
+
+
+def check_only_los_is_player_level(scripts):
+    # The player's route is the hook, not a permission swap: every `.tb` row keeps the permission it had (`create` is the
+    # one an account already holds, because it makes characters). A new player-level row for another verb fails here.
+    table = scripts[scripts.index("static ChatCommandTable tbTable"):]
+    table = table[:table.index("static ChatCommandTable commandTable")]
+    rows = re.findall(r'\{\s*"([a-z]+)"\s*,\s*[^,]+,\s*rbac::(RBAC_PERM_[A-Z_]+)', table)
+    assert rows, "the `.tb` command table was not found"
+    for verb, permission in rows:
+        assert permission in ("RBAC_PERM_COMMAND_GM", "RBAC_PERM_COMMAND_ACCOUNT_CREATE"), \
+            f"`.tb {verb}` left the GM-only table ({permission})"
+
+
 def check_off_build(cpp):
     assert 'bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail args) { return h3::NotBuilt(handler, args, "los"); }' in cpp, \
         "the option-OFF build must answer engine-not-built"
@@ -108,6 +138,26 @@ def check_access(cpp):
     assert "AccessAllowed(isGm, { a.access, b.access })" in cpp, "the access decision must be the pure rule"
 
 
+def check_limited_access(cpp, pure):
+    # Below GameMaster the other side is limited to a nearby, visible, unowned creature or a nearby position, all decided
+    # by the pure rule; the world answers the flags through the core's own visibility call.
+    assert "inline constexpr float kPlayerLosMaxYd = 100.0f;" in pure, "the non-GM sight range must be one named constant"
+    for flag in ("isPlayerOwnedCreature", "withinOwnRange", "samePlaceAsOwn", "seenByOwn"):
+        assert flag in pure, f"the access side is missing the {flag} input"
+    assert "if (side.isUnit && side.isPlayerOwnedCreature)" in pure, "a player-owned pet or totem must be refused"
+    assert "if (!side.samePlaceAsOwn || !side.withinOwnRange)" in pure, "the other side must be near and on the own map"
+    assert "if (side.isUnit && !side.seenByOwn)" in pure, "a creature the own unit cannot see must be refused"
+    body = function_body(cpp, r"void FillLimitedAccess\(Resolved& other, Resolved const& own\)\s*\{")
+    assert "SamePlace(other.state, own.state)" in body, "the other side must be on the own side's map and instance"
+    assert "WithinPlayerLosRange" in body, \
+        "the other side's distance must be measured in three dimensions (a vertical-only probe must not pass)"
+    assert "GetDistance2d" not in body, "the 100 yd limit must not be 2D: a vertical-only probe would pass"
+    assert "kPlayerLosMaxYd" in pure, "the distance must use the named non-GM range"
+    assert "IsControlledByPlayer()" in body, "a pet, totem, guardian or charm of a player must be recognised"
+    assert "own.unit->CanSeeOrDetect(other.unit)" in body, \
+        "a creature must be visible to the own unit (phase and stealth included)"
+
+
 def check_rate(cpp):
     assert "Buckets()[caller].Take(now)" in cpp, "the caller's bucket must gate the query"
     assert "it->second.Idle(now)" in cpp, "an idle caller's bucket must be dropped"
@@ -134,9 +184,16 @@ def check_position_path(cpp):
 
 
 def check_gm_skips_access(cpp):
-    # A GM passes AccessAllowed anyway, and the observer check logs INFO for a GM: a GM caller must not run FillAccess.
-    assert "if (!isGm)\n        {\n            FillAccess(a, handler, sender);\n            FillAccess(b, handler, sender);\n        }" in cpp, \
-        "a GameMaster caller must skip the observer checks (and their INFO log line)"
+    # A GM passes AccessAllowed anyway, and the observer check logs INFO for a GM: a GM caller must not run FillAccess or
+    # the world checks that go with it.
+    body = function_body(cpp, r"bool HandleLos\(ChatHandler\* handler, Trinity::ChatCommands::Tail tail\)\s*\{")
+    block = re.search(r"if \(!isGm\)\n\s*\{\n(.*?)\n\s*\}", body, re.S)
+    assert block, "a GameMaster caller must skip the observer checks (and their INFO log line)"
+    inner = block.group(1)
+    assert "FillAccess(a, handler, sender);" in inner and "FillAccess(b, handler, sender);" in inner, \
+        "the observer checks must stay inside the non-GM branch"
+    assert "FillLimitedAccess(b, a);" in inner and "FillLimitedAccess(a, b);" in inner, \
+        "the world limits must stay inside the non-GM branch"
 
 
 def check_no_oracle(cpp):
@@ -193,6 +250,12 @@ class Wiring(unittest.TestCase):
     def test_the_command_is_registered(self):
         check_registration(read(SCRIPTS))
 
+    def test_a_player_reaches_los_without_the_gm_row(self):
+        check_player_route(read(CPP), read(HDR), read(PURE), read(SCRIPTS))
+
+    def test_only_los_has_a_player_path(self):
+        check_only_los_is_player_level(read(SCRIPTS))
+
     def test_the_header_names_the_handler(self):
         assert "bool HandleLos(ChatHandler* handler, Trinity::ChatCommands::Tail args);" in read(HDR)
 
@@ -211,6 +274,9 @@ class Wiring(unittest.TestCase):
 
     def test_the_access_checks_are_the_run_checks(self):
         check_access(read(CPP))
+
+    def test_a_non_gm_only_reads_a_nearby_visible_unowned_other_side(self):
+        check_limited_access(read(CPP), read(PURE))
 
     def test_the_caller_bucket_gates_the_query(self):
         check_rate(read(CPP))
@@ -239,10 +305,10 @@ PURE_MUTANTS = [
     ("bigger-burst", "    static constexpr std::uint32_t kCapacity = 5;",
      "    static constexpr std::uint32_t kCapacity = 6;", "rate"),
     ("rate-wall", "    if (_tokens == 0)\n        return false;", "    if (_tokens == 1)\n        return false;", "rate"),
-    ("access-open", "        if (!side.isHostBot || !side.botAccessAllowed)\n            return false;",
+    ("access-open", "        if (side.isPlayerCharacter)\n            return false;",
      "        if (false)\n            return false;", "access"),
-    ("probing-allowed", "        if (!side.isHostBot || !side.botAccessAllowed)\n            return false;",
-     "        if (!side.botAccessAllowed)\n            return false;", "access"),
+    ("probing-allowed", "        if (side.isPlayerCharacter)\n            return false;",
+     "        if (side.isPlayerCharacter && !side.botAccessAllowed)\n            return false;", "access"),
     ("map-guessed", "    if (bothPositions && words.size() != 3)",
      "    if (false)", "map"),
     ("oracle-reopened", "    return !senderIsGm && reason == Reason::UnknownUnit ? Reason::NoAccess : reason;",
@@ -259,6 +325,15 @@ PURE_MUTANTS = [
      "    float const dx = b.x - a.x;\n    float const dy = b.y - a.y;\n    return std::sqrt(dx * dx + dy * dy);",
      "    float const dx = b.x - a.x;\n    float const dy = b.y - a.y;\n    float const dz = b.z - a.z;\n"
      "    return std::sqrt(dx * dx + dy * dy + dz * dz);", "distance"),
+    # Below GameMaster the other side is nearby, on the own map and instance, unowned and (a creature) seen.
+    ("range-ignored", "        if (!side.samePlaceAsOwn || !side.withinOwnRange)",
+     "        if (!side.samePlaceAsOwn)", "access"),
+    ("place-ignored", "        if (!side.samePlaceAsOwn || !side.withinOwnRange)",
+     "        if (!side.withinOwnRange)", "access"),
+    ("pet-allowed", "        if (side.isUnit && side.isPlayerOwnedCreature)",
+     "        if (false)", "access"),
+    ("visibility-ignored", "        if (side.isUnit && !side.seenByOwn)",
+     "        if (false)", "access"),
 ]
 
 
