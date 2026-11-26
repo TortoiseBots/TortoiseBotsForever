@@ -299,8 +299,6 @@ ai/playerbot/strategy/actions/QuestRewardActions.cpp
 forever/src/host/TbChatLinkCmd.cpp
 forever/src/host/TbChatLinkCmd.h
 forever/src/compat/TbChatLinkPure.h
-forever/src/compat/TbCompat_CL.h
-ai/playerbot/TbCompatCL.h
 ai/playerbot/ChatLinkScan.h
 # S1-R2 (chat commands in): the hook, the inbox, the pure filter and `.tb hear`; the chat strategy and its actions are in SLICE-W1.txt.
 # (The round also edits forever/src/slice/SliceAiFactory.cpp, which is the option-ON build's file: the ON gate covers it.)

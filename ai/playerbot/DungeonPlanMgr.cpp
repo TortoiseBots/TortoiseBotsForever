@@ -43,7 +43,7 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
         {
             Field* fields = result->Fetch();
             ++counts.planRows;
-            std::string const plan = FieldTextCompat(fields[0]);
+            std::string const plan = fields[0].GetString();
             if (!table.AddPlan(plan, fields[1].GetUInt32()))
             {
                 ++skippedPlans;
@@ -53,8 +53,8 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
             else
             {
                 std::string unitsError;
-                if (!table.SetUnits(plan, FieldTextCompat(fields[2]), FieldTextCompat(fields[3]), FieldTextCompat(fields[4]),
-                        FieldTextCompat(fields[5]), unitsError))
+                if (!table.SetUnits(plan, fields[2].GetString(), fields[3].GetString(), fields[4].GetString(),
+                        fields[5].GetString(), unitsError))
                 {
                     ++counts.badUnits;
                     counts.Note("ai_dungeon_plan '" + plan + "': " + unitsError);
@@ -70,8 +70,8 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
         {
             Field* fields = result->Fetch();
             ++counts.legRows;
-            std::string const plan = FieldTextCompat(fields[0]);
-            if (!table.AddLeg(plan, fields[1].GetUInt8(), FieldTextCompat(fields[2])))
+            std::string const plan = fields[0].GetString();
+            if (!table.AddLeg(plan, fields[1].GetUInt8(), fields[2].GetString()))
             {
                 // Skipped at startup as before (the plan runs without that leg's name); a reload refuses on it.
                 ++counts.skippedLegs;
@@ -92,11 +92,11 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
         {
             Field* fields = result->Fetch();
             ++counts.stepRows;
-            std::string const plan = FieldTextCompat(fields[0]);
+            std::string const plan = fields[0].GetString();
             PlanStep step;
             step.leg = fields[1].GetUInt8();
             step.seq = fields[2].GetUInt16();
-            ParsePlanStepRowKind(FieldTextCompat(fields[3]), step.kind, step.exactLaunch, step.openProof);
+            ParsePlanStepRowKind(fields[3].GetString(), step.kind, step.exactLaunch, step.openProof);
             step.entry = fields[4].GetUInt32();
             step.x = fields[5].GetFloat();
             step.y = fields[6].GetFloat();
@@ -106,16 +106,16 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
             step.param = fields[10].GetUInt32();
             step.flags = fields[11].GetUInt32();
             step.timeoutS = fields[12].GetUInt16();
-            step.label = FieldTextCompat(fields[14]);
-            PlanStepRefusal refusal = ParsePlanEntries(FieldTextCompat(fields[13]), step.entries)
+            step.label = fields[14].GetString();
+            PlanStepRefusal refusal = ParsePlanEntries(fields[13].GetString(), step.entries)
                 ? table.AddStep(plan, step) : PlanStepRefusal::BadEntries;
             if (refusal != PlanStepRefusal::None)
             {
                 ++skippedSteps;
                 counts.Note("ai_dungeon_step '" + plan + "' leg " + std::to_string(uint32(step.leg)) + " seq " +
-                    std::to_string(uint32(step.seq)) + " (" + FieldTextCompat(fields[3]) + "): " + PlanStepRefusalName(refusal));
+                    std::to_string(uint32(step.seq)) + " (" + fields[3].GetString() + "): " + PlanStepRefusalName(refusal));
                 sLog.outError("ai_dungeon_step: plan '%s' leg %u seq %u (%s) skipped (%s)", plan.c_str(),
-                    uint32(step.leg), uint32(step.seq), FieldTextCompat(fields[3]).c_str(), PlanStepRefusalName(refusal));
+                    uint32(step.leg), uint32(step.seq), fields[3].GetString().c_str(), PlanStepRefusalName(refusal));
             }
         } while (result->NextRow());
     }
@@ -130,15 +130,15 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
         {
             Field* fields = result->Fetch();
             ++counts.needRows;
-            std::string const plan = FieldTextCompat(fields[0]);
+            std::string const plan = fields[0].GetString();
             PlanLegNeed need;
             need.leg = fields[1].GetUInt8();
             need.item = fields[2].GetUInt32();
             need.mode = static_cast<LegNeedMode>(fields[3].GetUInt8());
             need.pick = fields[4].GetUInt16();
             need.object = fields[5].GetUInt32();
-            need.name = FieldTextCompat(fields[6]);
-            need.how = FieldTextCompat(fields[7]);
+            need.name = fields[6].GetString();
+            need.how = fields[7].GetString();
             PlanNeedRefusal refusal = table.AddLegNeed(plan, need);
             if (refusal != PlanNeedRefusal::None)
             {
@@ -279,8 +279,6 @@ PlanReloadReport ai::ReloadDungeonPlans(std::vector<DungeonPlan const*> const& i
     // (SetSeekFightReconciler), and CommitPlanReload calls it before the old tactics table is retired. A build with no boss tactics
     // registers none: there are no records to re-key, and the empty function is skipped (CommitPlanReload: `if (beforeInstall)`).
     SeekFightReconciler const reconcile = GetSeekFightReconciler();
-    if (!reconcile)
-        SeekReconcilerMissingCompat(); // the Turtle core always registers it (an error is logged there); ForeverCore has no boss tactics
     report.outcome = CommitPlanReload(DungeonPlanHolder(), std::move(next), counts, BossTacticsHolder(), std::move(nextTactics),
         skippedTactics, reads, inUse, reconcile ? std::function<void(const BossTacticTable&)>(reconcile) : std::function<void(const BossTacticTable&)>(),
         haveHost ? &extra : nullptr);

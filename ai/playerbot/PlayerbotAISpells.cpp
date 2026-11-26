@@ -1,7 +1,8 @@
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/playerbot.h"
-#include "playerbot/TbCompatK8.h"
 #include "PlayerbotAI.h"
+#include "host/TbGuidKey.h"
+#include "PetPackets.h"
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/GroupMembers.h"
@@ -54,11 +55,13 @@ SpellCastResult CheckSpellPower(SpellEntry const* spellInfo, Unit* caster, Item*
     if (spellInfo->powerType >= MAX_POWERS && spellInfo->powerType != POWER_HEALTH)
         return SPELL_CAST_OK;
 
-    uint32 const cost = SpellPowerCostCompat(spellInfo, caster);
+    SpellInfo const* info = tbcompat::SpellCore(spellInfo);
+    Optional<SpellPowerCost> cost = info->CalcPowerCost(Powers(spellInfo->powerType), false, caster, info->GetSchoolMask());
+    uint32 const costValue = cost ? uint32(cost->Amount) : 0u;
     if (spellInfo->powerType == POWER_HEALTH)
-        return caster->GetHealth() > cost ? SPELL_CAST_OK : SPELL_FAILED_CASTER_AURASTATE;
+        return caster->GetHealth() > costValue ? SPELL_CAST_OK : SPELL_FAILED_CASTER_AURASTATE;
 
-    return caster->GetPower(Powers(spellInfo->powerType)) < cost ? SPELL_FAILED_NO_POWER : SPELL_CAST_OK;
+    return caster->GetPower(Powers(spellInfo->powerType)) < costValue ? SPELL_FAILED_NO_POWER : SPELL_CAST_OK;
 }
 
 // The diminishing groups a stun lands in (SpellEntry::GetDiminishingReturnsGroup).
@@ -73,8 +76,27 @@ bool IsStunDiminishingGroup(DiminishingGroup group)
 // of the unit's few DR slots, cheap enough for this path.
 bool StunDiminished(Unit* target, SpellEntry const* stunSpell, bool triggered)
 {
-    DiminishingGroup const group = DiminishingGroupOfSpellCompat(stunSpell, triggered);
+    DiminishingGroup const group = tbcompat::SpellCore(stunSpell)->GetDiminishingReturnsGroupForSpell();
     return IsStunDiminishingGroup(group) && target->GetDiminishing(group) == DIMINISHING_LEVEL_IMMUNE;
+}
+
+// The core answers immunity from the caster (its immunity-ignoring auras, dispel rules); `castOnSelf` says the caster is the target.
+bool SpellImmune(Unit const* target, SpellEntry const* spell, bool castOnSelf, WorldObject const* caster)
+{
+    SpellInfo const* info = tbcompat::SpellCore(spell);
+    return target->IsImmunedToSpell(info, MAX_EFFECT_MASK, castOnSelf ? target : caster);
+}
+
+bool SpellEffectImmune(Unit const* target, SpellEntry const* spell, uint32 effectIndex, bool castOnSelf, WorldObject const* caster)
+{
+    SpellInfo const* info = tbcompat::SpellCore(spell);
+    if (!info || effectIndex >= info->GetEffects().size())
+        return false;
+    SpellEffectInfo const& effect = info->GetEffect(SpellEffIndex(effectIndex));
+    // The core refuses an interrupt on a mechanic-immune unit; the effect-immunity read alone does not know that.
+    if (effect.Effect == SPELL_EFFECT_INTERRUPT_CAST && (target->GetMechanicImmunityMask() & (uint64(1) << MECHANIC_INTERRUPT)))
+        return true;
+    return target->IsImmunedToSpellEffect(info, effect, castOnSelf ? target : caster);
 }
 } // namespace
 
@@ -90,7 +112,7 @@ bool IsRealAura(Player* bot, Aura const* aura, Unit* unit)
     if (stacks >= GetSpellEntryCompat(aura->GetSpellInfo())->StackAmount)
         return true;
 
-    if (aura->GetCaster() == bot || IsPositiveSpell(GetSpellEntryCompat(aura->GetSpellInfo())) || AuraIsAreaCompat(aura))
+    if (aura->GetCaster() == bot || IsPositiveSpell(GetSpellEntryCompat(aura->GetSpellInfo())) || aura->GetSpellInfo()->HasAreaAuraEffect())
         return true;
 
     return false;
@@ -122,14 +144,12 @@ bool PlayerbotAI::HasAura(std::string name, Unit* unit, bool maxStack, bool chec
         if (auraTypeId != TOTAL_AURAS && auraType != auraTypeId)
             continue;
 
-		AuraListCompat const& auras = AurasByTypeCompat(unit, (AuraType)auraType);
+		if (unit->GetAuraEffectsByType((AuraType)auraType).empty())
+			continue;
 
-        if (auras.empty())
-            continue;
-
-        for (AuraListCompat::const_iterator i = auras.begin(); i != auras.end(); i++)
+        for (AuraEffect const* effect : unit->GetAuraEffectsByType((AuraType)auraType))
         {
-            Aura* aura = *i;
+            Aura* aura = effect->GetBase();
             if (!aura)
                 continue;
 
@@ -147,17 +167,17 @@ bool PlayerbotAI::HasAura(std::string name, Unit* unit, bool maxStack, bool chec
 
 			if (IsRealAura(bot, aura, unit))
             {
-                if (hasMyAura && AuraHolderCompat(aura))
+                if (hasMyAura)
                 {
-                    if (AuraHolderCompat(aura)->GetCasterGUID() == bot->GetGUID())
+                    if (aura->GetCasterGUID() == bot->GetGUID())
                         return true;
                     else
                         continue;
                 }
 
-                if (checkIsOwner && AuraHolderCompat(aura))
+                if (checkIsOwner)
                 {
-                    if (AuraHolderCompat(aura)->GetCasterGUID() != bot->GetGUID())
+                    if (aura->GetCasterGUID() != bot->GetGUID())
                         continue;
                 }
 
@@ -169,7 +189,7 @@ bool PlayerbotAI::HasAura(std::string name, Unit* unit, bool maxStack, bool chec
                     if (maxStackAmount && aura->GetStackAmount() >= maxStackAmount)
                         auraAmount++;
 
-                    if (maxProcCharges && AuraHolderCompat(aura)->GetCharges() >= maxProcCharges)
+                    if (maxProcCharges && aura->GetCharges() >= maxProcCharges)
                         auraAmount++;
                 }
                 else
@@ -179,7 +199,7 @@ bool PlayerbotAI::HasAura(std::string name, Unit* unit, bool maxStack, bool chec
 
                 if (minDuration > 0)
                 {
-                    int32 auraDuration = AuraHolderCompat(aura)->GetDuration();
+                    int32 auraDuration = aura->GetDuration();
                     minDurationPassed = minDuration <= auraDuration;
                 }
 
@@ -210,12 +230,13 @@ Aura* PlayerbotAI::GetAura(uint32 spellId, Unit* unit, bool checkIsOwner)
     {
         for (uint32 effect = EFFECT_INDEX_0; effect <= EFFECT_INDEX_2; effect++)
         {
-            Aura* auraTmp = GetAuraCompat((Unit*)unit, spellId, effect);
+            AuraEffect* auraEffect = unit->GetAuraEffect(spellId, uint8(effect));
+            Aura* auraTmp = auraEffect ? auraEffect->GetBase() : nullptr;
             if (IsRealAura(bot, auraTmp, (Unit*)unit))
             {
                 if (checkIsOwner)
                 {
-                    if (AuraHolderCompat(auraTmp) && AuraHolderCompat(auraTmp)->GetCasterGUID() == bot->GetGUID())
+                    if (auraTmp && auraTmp->GetCasterGUID() == bot->GetGUID())
                     {
                         aura = auraTmp;
                         break;
@@ -251,14 +272,12 @@ Aura* PlayerbotAI::GetAura(std::string name, Unit* unit, bool checkIsOwner)
 
         for (uint32 auraType = SPELL_AURA_BIND_SIGHT; auraType < TOTAL_AURAS; auraType++)
         {
-            AuraListCompat const& auras = AurasByTypeCompat(unit, (AuraType)auraType);
-
-            if (auras.empty())
+            if (unit->GetAuraEffectsByType((AuraType)auraType).empty())
                 continue;
 
-            for (AuraListCompat::const_iterator i = auras.begin(); i != auras.end(); i++)
+            for (AuraEffect const* effect : unit->GetAuraEffectsByType((AuraType)auraType))
             {
-                Aura* aura = *i;
+                Aura* aura = effect->GetBase();
                 if (!aura)
                     continue;
 
@@ -276,9 +295,9 @@ Aura* PlayerbotAI::GetAura(std::string name, Unit* unit, bool checkIsOwner)
 
                 if (IsRealAura(bot, aura, unit))
                 {
-                    if (checkIsOwner && AuraHolderCompat(aura))
+                    if (checkIsOwner)
                     {
-                        if (AuraHolderCompat(aura)->GetCasterGUID() == bot->GetGUID())
+                        if (aura->GetCasterGUID() == bot->GetGUID())
                         {
                             return aura;
                         }
@@ -300,17 +319,15 @@ std::vector<Aura*> PlayerbotAI::GetAuras(Unit* unit, bool allAuras, bool positiv
     std::vector<Aura*> outAuras;
     for (uint32 auraType = SPELL_AURA_BIND_SIGHT; auraType < TOTAL_AURAS; auraType++)
     {
-        AuraListCompat const& auras = AurasByTypeCompat(unit, (AuraType)auraType);
-
-        if (auras.empty())
+        if (unit->GetAuraEffectsByType((AuraType)auraType).empty())
             continue;
 
-        for (AuraListCompat::const_iterator i = auras.begin(); i != auras.end(); i++)
+        for (AuraEffect const* effect : unit->GetAuraEffectsByType((AuraType)auraType))
         {
-            Aura* aura = *i;
+            Aura* aura = effect->GetBase();
             if (aura)
             {
-                if (allAuras || (positive && AuraIsPositiveCompat(aura)) || (!positive && !AuraIsPositiveCompat(aura)))
+                if (allAuras || (positive && aura->GetSpellInfo()->IsPositive()) || (!positive && !aura->GetSpellInfo()->IsPositive()))
                 {
                     outAuras.push_back(aura);
                 }
@@ -374,7 +391,8 @@ bool PlayerbotAI::GetSpellRange(std::string name, float* maxRange, float* minRan
 
                 if (Player* modOwner = bot->GetSpellModOwner())
                 {
-                    ApplySpellModRangeCompat(modOwner, spellInfo->Id, spellMaxRange);
+                    if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellInfo->Id, DIFFICULTY_NONE))
+                        modOwner->ApplySpellMod(info, SpellModOp::Range, spellMaxRange);
                 }
 
                 spellMaxRange += rangeMod;
@@ -629,7 +647,7 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
     // expression is spelled exactly as Spell::prepare() spells it: channeled
     // and auto-repeat spells are not "in progress" for this purpose.
     if (bot->IsNonMeleeSpellCast(false, true, true) ||
-        TortoiseBots::RemoteCommander::RitualHolds().Holds(GuidKeyCompat(bot->GetGUID())))
+        TortoiseBots::RemoteCommander::RitualHolds().Holds(TortoiseBots::GuidKey(bot->GetGUID())))
     {
         if (checkResult)
         {
@@ -736,8 +754,8 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
             // Damage spells skip the per-effect check below (mechanic/effect immunities do not stop damage),
             // but a school or damage immunity (fire elementals, Ice Block) makes the cast do nothing: report it
             // as not castable so the rotation falls through to the next row (e.g. Frostbolt).
-            if (IsImmuneToDamageCompat(target, spellInfo, bot) ||
-                IsImmuneToSpellCompat(target, spellInfo, bot == target, bot))
+            if (target->IsImmunedToDamage(bot, tbcompat::SpellCore(spellInfo)) ||
+                SpellImmune(target, spellInfo, bot == target, bot))
             {
                 if (checkResult)
                 {
@@ -751,7 +769,7 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
         {
             for (int32 i = EFFECT_INDEX_0; i <= EFFECT_INDEX_2; i++)
             {
-                bool immune = IsImmuneToSpellEffectCompat(target, spellInfo, (SpellEffectIndex)i, false, bot);
+                bool immune = SpellEffectImmune(target, spellInfo, (SpellEffectIndex)i, false, bot);
                 if (immune)
                 {
                     if (checkResult)
@@ -812,7 +830,7 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
         bool const fromBehindOnly = spellInfo->IsFromBehindOnlySpell();
         // Only the two facing rules read the arc; every other spell skips the angle math.
         bool const facingMatters = fromBehindOnly || spellInfo->Attributes == ai::kTargetMustFaceCasterAttributes;
-        bool const targetFacesCaster = facingMatters && HasInArcCompat(target, bot, M_PI_F);
+        bool const targetFacesCaster = facingMatters && target->HasInArc(M_PI_F, bot);
         if (facingMatters && ai::TargetFacingRefuses(spellInfo->Attributes, fromBehindOnly, targetFacesCaster))
         {
             if (checkResult)
@@ -826,12 +844,12 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
 
 	ObjectGuid oldSel = bot->GetTarget();
 	//bot->SetSelectionGuid(target->getObjectGuid());
-	Spell *spell = NewSpellCompat(bot, spellInfo, false);
+	Spell *spell = new Spell(bot, tbcompat::SpellCore(spellInfo), TRIGGERED_NONE);
 
-    SpellTargetsSetUnitCompat(spell->m_targets, target);
-    SpellSetCastItemCompat(spell, castItem);
-    SpellTargetsSetItemCompat(spell->m_targets, SpellTargetsGetItemCompat(spell->m_targets));
-    SpellTargetsSetItemCompat(spell->m_targets, spellItemTarget);
+    spell->m_targets.SetUnitTarget(target);
+    spell->m_CastItem = castItem;
+    spell->m_targets.SetItemTarget(spell->m_targets.GetItemTarget());
+    spell->m_targets.SetItemTarget(spellItemTarget);
 
     SpellCastResult result = spell->CheckCast(true);
     delete spell;
@@ -964,11 +982,11 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
 
     //ObjectGuid oldSel = bot->GetSelectionGuid();
     bot->SetSelection(goTarget->GetGUID());
-    Spell* spell = NewSpellCompat(bot, spellInfo, false);
+    Spell* spell = new Spell(bot, tbcompat::SpellCore(spellInfo), TRIGGERED_NONE);
 
-    SpellTargetsSetGOCompat(spell->m_targets, goTarget);
-    SpellSetCastItemCompat(spell, aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
-    SpellTargetsSetItemCompat(spell->m_targets, SpellTargetsGetItemCompat(spell->m_targets));
+    spell->m_targets.SetGOTarget(goTarget);
+    spell->m_CastItem = aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get();
+    spell->m_targets.SetItemTarget(spell->m_targets.GetItemTarget());
 
     SpellCastResult result = spell->CheckCast(true);
     delete spell;
@@ -1081,11 +1099,11 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
         }
     }
 
-    Spell* spell = NewSpellCompat(bot, spellInfo, false);
+    Spell* spell = new Spell(bot, tbcompat::SpellCore(spellInfo), TRIGGERED_NONE);
 
-    SpellTargetsSetDestinationCompat(spell->m_targets, x, y, z);
-    SpellSetCastItemCompat(spell, itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
-    SpellTargetsSetItemCompat(spell->m_targets, SpellTargetsGetItemCompat(spell->m_targets));
+    spell->m_targets.SetDst(x, y, z, 0.0f);
+    spell->m_CastItem = itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get();
+    spell->m_targets.SetItemTarget(spell->m_targets.GetItemTarget());
 
     SpellCastResult result = spell->CheckCast(true);
     delete spell;
@@ -1167,8 +1185,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
         SpellEntry const* fallbackSpellInfo = sServerFacade.LookupSpellInfo(spellId);
         if (fallbackSpellInfo && CheckSpellTargetAlignment(fallbackSpellInfo, bot) != SPELL_CAST_OK)
         {
-            sLog.outDetail("PlayerbotAI::CastSpell: %s target resolved to self for harmful spell %u - refusing to self-cast", CStrCompat(bot->GetName()), spellId);
-            botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=self-harmful-refused", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()));
+            sLog.outDetail("PlayerbotAI::CastSpell: %s target resolved to self for harmful spell %u - refusing to self-cast", bot->GetName().c_str(), spellId);
+            botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=self-harmful-refused", spellId, target->GetGUID().ToString().c_str());
             return false;
         }
     }
@@ -1177,7 +1195,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     // core resolves the type of a Cure cast at random, so the hold is judged again here, at the last gate.
     if (DispelCastBlocked(this, target, spellId))
     {
-        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=dispel-hold", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()));
+        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=dispel-hold", spellId, target->GetGUID().ToString().c_str());
         return false;
     }
 
@@ -1186,7 +1204,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     {
         // M1 trail: pet-owned ability leaves the unit-cast path here; the
         // pet overload owns the actual attempt/result from this point.
-        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=pet-redirect", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()));
+        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=pet-redirect", spellId, target->GetGUID().ToString().c_str());
         return CastPetSpell(spellId, target);
     }
 
@@ -1201,9 +1219,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     // plus the herb/ore/opening spells of the same path. Same expression as prepare(): a channeled
     // or auto-repeat spell does not count as "in progress".
     if (bot->IsNonMeleeSpellCast(false, true, true) ||
-        TortoiseBots::RemoteCommander::RitualHolds().Holds(GuidKeyCompat(bot->GetGUID())))
+        TortoiseBots::RemoteCommander::RitualHolds().Holds(TortoiseBots::GuidKey(bot->GetGUID())))
     {
-        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=cast-in-progress", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()));
+        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=cast-in-progress", spellId, target->GetGUID().ToString().c_str());
         NoteCastCheckFail(SPELL_FAILED_SPELL_IN_PROGRESS);
         return false;
     }
@@ -1215,7 +1233,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
 
     if (bot->IsFlying() || bot->IsInFlight())
     {
-        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=flying", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()));
+        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=flying", spellId, target->GetGUID().ToString().c_str());
         return false;
     }
 
@@ -1261,13 +1279,13 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
             *outSpellDuration = sPlayerbotAIConfig.globalCoolDown;
         }
 
-        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=stand-or-facing-delay stand=%u stopped=%u realMaster=%u motion=%u", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()),
+        botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=stand-or-facing-delay stand=%u stopped=%u realMaster=%u motion=%u", spellId, target->GetGUID().ToString().c_str(),
             (uint32)bot->GetStandState(), (uint32)bot->IsStopped(), (uint32)HasRealPlayerMaster(), (uint32)mm.GetCurrentMovementGeneratorType());
         return false;
     }
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-    Spell *spell = NewSpellCompat(bot, pSpellInfo, false);
+    Spell *spell = new Spell(bot, tbcompat::SpellCore(pSpellInfo), TRIGGERED_NONE);
 
     SpellCastTargets targets;
     if ((pSpellInfo->Targets & TARGET_FLAG_ITEM) || spellId == 1804)
@@ -1287,11 +1305,11 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
         // casts from bag items).
         if (!itemTarget && (pSpellInfo->Targets & TARGET_FLAG_ITEM))
         {
-            SpellTargetsSetItemCompat(targets, castItem);
+            targets.SetItemTarget(castItem);
             castItem = nullptr;
         }
-        SpellSetCastItemCompat(spell, castItem);
-        SpellTargetsSetItemCompat(targets, SpellTargetsGetItemCompat(spell->m_targets));
+        spell->m_CastItem = castItem;
+        targets.SetItemTarget(spell->m_targets.GetItemTarget());
 
         if (bot->GetTradeData())
         {
@@ -1304,17 +1322,17 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     {
         WorldLocation aoe = aiObjectContext->GetValue<WorldLocation>("aoe position")->Get();
         if (aoe.x != 0)
-            SpellTargetsSetDestinationCompat(targets, aoe.x, aoe.y, aoe.z);
+            targets.SetDst(aoe.x, aoe.y, aoe.z, 0.0f);
         else if (target && target->GetGUID() != bot->GetGUID())
-            SpellTargetsSetDestinationCompat(targets, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+            targets.SetDst(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f);
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
     {
-        SpellTargetsSetDestinationCompat(targets, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        targets.SetDst(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), 0.0f);
     }
     else
     {
-        SpellTargetsSetUnitCompat(targets, target);
+        targets.SetUnitTarget(target);
     }
 
     if (spellId == 1953) // simulate blink coordinates
@@ -1326,7 +1344,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
         float fz = bot->GetPositionZ();
 
         bot->UpdateAllowedPositionZ(fx, fy, fz);
-        SpellTargetsSetDestinationCompat(targets, fx, fy, fz);
+        targets.SetDst(fx, fy, fz, 0.0f);
     }
 
     if (pSpellInfo->Effect[0] == SPELL_EFFECT_OPEN_LOCK ||
@@ -1336,7 +1354,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
         GameObject* go = GetGameObject(loot.guid);
         if (go && sServerFacade.isSpawned(go))
         {
-            SpellTargetsSetGOCompat(targets, go);
+            targets.SetGOTarget(go);
             faceTo = go;
         }
         else
@@ -1344,7 +1362,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
             Unit* creature = GetUnit(loot.guid);
             if (creature)
             {
-                SpellTargetsSetUnitCompat(targets, creature);
+                targets.SetUnitTarget(creature);
                 faceTo = creature;
             }
         }
@@ -1360,7 +1378,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
         if (IsJumping() || bot->IsFalling())
         {
             spell->cancel();
-            botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=moving-jump-fall", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()));
+            botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=moving-jump-fall", spellId, target->GetGUID().ToString().c_str());
             NoteCastCheckFail(SPELL_FAILED_MOVING);
             return false;
         }
@@ -1376,13 +1394,23 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
             }
 
             spell->cancel();
-            botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=moving-no-master", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()));
+            botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=moving-no-master", spellId, target->GetGUID().ToString().c_str());
             NoteCastCheckFail(SPELL_FAILED_MOVING);
             return false;
         }
     }
 
-    ReleaseForeignSummonObjectsCompat(bot, pSpellInfo);
+    // A summon-object slot this bot does not own is stale: effect 104 is the only one that reaches slot 0.
+    if (pSpellInfo->HasEffect(SPELL_EFFECT_SUMMON_OBJECT_SLOT1))
+    {
+        ObjectGuid& slot = bot->m_ObjectSlot[0];
+        if (!slot.IsEmpty())
+        {
+            GameObject* obj = bot->GetMap()->GetGameObject(slot);
+            if (obj && obj->GetOwnerGUID() != bot->GetGUID())
+                slot.Clear();
+        }
+    }
 
     // M1 trail: attempt plus native preparation result. PREPARE ok means the
     // core accepted the cast, not that effects landed — no module-visible
@@ -1394,13 +1422,13 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     if (pSpellInfo->Effect[0] == SPELL_EFFECT_OPEN_LOCK ||
         pSpellInfo->Effect[0] == SPELL_EFFECT_SKINNING)
     {
-        if (!SpellTargetsGetItemCompat(spell->m_targets))
+        if (!spell->m_targets.GetItemTarget())
         {
             LootObject loot = *aiObjectContext->GetValue<LootObject>("loot target");
             if (!loot.IsLootPossible(bot))
             {
                 spell->cancel();
-                botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=0x%llx reason=loot-impossible", spellId, (unsigned long long)GuidKeyCompat(target->GetGUID()));
+                botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=loot-impossible", spellId, target->GetGUID().ToString().c_str());
                 //delete spell;
                 return false;
             }
@@ -1494,25 +1522,25 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
     }
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-    Spell* spell = NewSpellCompat(bot, pSpellInfo, false);
+    Spell* spell = new Spell(bot, tbcompat::SpellCore(pSpellInfo), TRIGGERED_NONE);
 
     SpellCastTargets targets;
     if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
     {
         WorldLocation aoe = aiObjectContext->GetValue<WorldLocation>("aoe position")->Get();
         if (aoe.x != 0)
-            SpellTargetsSetDestinationCompat(targets, aoe.x, aoe.y, aoe.z);
+            targets.SetDst(aoe.x, aoe.y, aoe.z, 0.0f);
         else if (goTarget && goTarget->GetGUID() != bot->GetGUID())
-            SpellTargetsSetDestinationCompat(targets, goTarget->GetPositionX(), goTarget->GetPositionY(), goTarget->GetPositionZ());
+            targets.SetDst(goTarget->GetPositionX(), goTarget->GetPositionY(), goTarget->GetPositionZ(), 0.0f);
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
     {
-        SpellTargetsSetDestinationCompat(targets, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        targets.SetDst(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), 0.0f);
     }
 
-    SpellTargetsSetGOCompat(targets, goTarget);
-    SpellSetCastItemCompat(spell, itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellId)->Get());
-    SpellTargetsSetItemCompat(targets, SpellTargetsGetItemCompat(spell->m_targets));
+    spell->m_targets.SetGOTarget(goTarget);
+    spell->m_CastItem = itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellId)->Get();
+    targets.SetItemTarget(spell->m_targets.GetItemTarget());
 
     if (goTarget->GetGoType() == GAMEOBJECT_TYPE_CHEST)
     {
@@ -1529,7 +1557,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
         float fz = bot->GetPositionZ();
 
         bot->UpdateAllowedPositionZ(fx, fy, fz);
-        SpellTargetsSetDestinationCompat(targets, fx, fy, fz);
+        targets.SetDst(fx, fy, fz, 0.0f);
     }
 
     // Fail the cast if the bot is moving and the spell is a casting/channeled spell.
@@ -1646,13 +1674,13 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     }
 
     const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-    Spell* spell = NewSpellCompat(bot, pSpellInfo, false);
+    Spell* spell = new Spell(bot, tbcompat::SpellCore(pSpellInfo), TRIGGERED_NONE);
 
     SpellCastTargets targets;
     if ((pSpellInfo->Targets & TARGET_FLAG_ITEM) || spellId == 1804)
     {
-        SpellSetCastItemCompat(spell, itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellId)->Get());
-        SpellTargetsSetItemCompat(targets, SpellTargetsGetItemCompat(spell->m_targets));
+        spell->m_CastItem = itemTarget ? itemTarget : aiObjectContext->GetValue<Item*>("item for spell", spellId)->Get();
+        targets.SetItemTarget(spell->m_targets.GetItemTarget());
 
         if (bot->GetTradeData())
         {
@@ -1664,11 +1692,11 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     else if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
     {
         WorldLocation aoe = aiObjectContext->GetValue<WorldLocation>("aoe position")->Get();
-        SpellTargetsSetDestinationCompat(targets, x, y, z);
+        targets.SetDst(x, y, z, 0.0f);
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
     {
-        SpellTargetsSetDestinationCompat(targets, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        targets.SetDst(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), 0.0f);
     }
     else
     {
@@ -1718,7 +1746,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     if (pSpellInfo->Effect[0] == SPELL_EFFECT_OPEN_LOCK ||
         pSpellInfo->Effect[0] == SPELL_EFFECT_SKINNING)
     {
-        if (!SpellTargetsGetItemCompat(spell->m_targets))
+        if (!spell->m_targets.GetItemTarget())
         {
             LootObject loot = *aiObjectContext->GetValue<LootObject>("loot target");
             if (!loot.IsLootPossible(bot))
@@ -1786,7 +1814,11 @@ bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 
         uint32 command = (flag << 24) | spellId;
 
-        HandlePetActionCompat(bot->GetSession(), pet->GetGUID(), command, target ? target->GetGUID() : ObjectGuid());
+        WorldPackets::Pet::PetAction packet{ WorldPacket(CMSG_PET_ACTION) };
+        packet.PetGUID = pet->GetGUID();
+        packet.Action = command;
+        packet.TargetGUID = target ? target->GetGUID() : ObjectGuid();
+        bot->GetSession()->HandlePetAction(packet);
         return true;
     }
 
@@ -1862,7 +1894,7 @@ bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, u
             return nullptr;
         out.spell = current;
         out.channeledSlot = channeledSlot;
-        out.state = InterruptSpellStateCompat(current);
+        out.state = current->getState() == SPELL_STATE_PREPARING ? 1 : current->getState() == SPELL_STATE_CHANNELING ? 2 : 0;
         out.castTime = current->GetCastTime();
         out.preventionType = GetSpellEntryCompat(current->m_spellInfo)->PreventionType;
         out.interruptFlags = GetSpellEntryCompat(current->m_spellInfo)->InterruptFlags;
@@ -1886,16 +1918,21 @@ bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, u
         // treated as unstunnable without the bit: they are the fights where a
         // wasted 60 s stun cooldown hurts most.
         ai::InterruptStunImmunity& stunImmunity = interrupt.stunImmunity;
-        stunImmunity.spellImmune = IsImmuneToSpellCompat(target, spellInfo, false, bot);
-        stunImmunity.alreadyStunned = !AurasByTypeCompat(target, SPELL_AURA_MOD_STUN).empty();
+        stunImmunity.spellImmune = SpellImmune(target, spellInfo, false, bot);
+        stunImmunity.alreadyStunned = !target->GetAuraEffectsByType(SPELL_AURA_MOD_STUN).empty();
         stunImmunity.stunDiminished = StunDiminished(target, spellInfo, false);
         if (target->IsCreature())
         {
             Creature* const creature = static_cast<Creature*>(target);
             CreatureTemplate const* const info = creature->GetCreatureTemplate();
-            stunImmunity.stunMechanicImmune = ai::StunMechanicImmune(CreatureMechanicImmuneMaskCompat(info));
+            CreatureImmunities const* const immunities = info ? SpellMgr::GetCreatureImmunities(info->CreatureImmunitiesId) : nullptr;
+            uint32 mechanicMask = 0;
+            if (immunities)
+                for (std::size_t mechanic = 1; mechanic < immunities->Mechanic.size() && mechanic <= 32; ++mechanic)
+                    if (immunities->Mechanic[mechanic])
+                        mechanicMask |= 1u << (mechanic - 1);
+            stunImmunity.stunMechanicImmune = ai::StunMechanicImmune(mechanicMask);
             stunImmunity.boss = creature->isWorldBoss() ||
-                CreatureRankCompat(creature) == CREATURE_ELITE_WORLDBOSS ||
                 ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry());
         }
     }
@@ -1903,7 +1940,7 @@ bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, u
     {
         interrupt.effect[i] = spellInfo->Effect[i];
         interrupt.effectAura[i] = spellInfo->EffectApplyAuraName[i];
-        interrupt.effectImmune[i] = IsImmuneToSpellEffectCompat(target, spellInfo, (SpellEffectIndex)i, true, bot);
+        interrupt.effectImmune[i] = SpellEffectImmune(target, spellInfo, (SpellEffectIndex)i, true, bot);
         // Intercept's stun is one level away: its charge triggers 20253, which
         // is the MOD_STUN aura. Follow the trigger once, and take the immunity
         // answer from the triggered spell's own spell and effect, so a
@@ -1911,14 +1948,14 @@ bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, u
         if (allowStun && spellInfo->Effect[i] == SPELL_EFFECT_TRIGGER_SPELL)
         {
             SpellEntry const* triggered = sServerFacade.LookupSpellInfo(spellInfo->EffectTriggerSpell[i]);
-            if (triggered && !IsImmuneToSpellCompat(target, triggered, false, bot) &&
+            if (triggered && !SpellImmune(target, triggered, false, bot) &&
                 !StunDiminished(target, triggered, true))
             {
                 for (int32 j = EFFECT_INDEX_0; j <= EFFECT_INDEX_2; ++j)
                 {
                     if (triggered->Effect[j] == SPELL_EFFECT_APPLY_AURA &&
                         triggered->EffectApplyAuraName[j] == SPELL_AURA_MOD_STUN &&
-                        !IsImmuneToSpellEffectCompat(target, triggered, (SpellEffectIndex)j, true, bot))
+                        !SpellEffectImmune(target, triggered, (SpellEffectIndex)j, true, bot))
                     {
                         interrupt.effectTriggeredStun[i] = true;
                         break;
@@ -2000,10 +2037,9 @@ bool PlayerbotAI::HasAuraToDispel(Unit* target, uint32 dispelType, const DispelO
     bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
 	for (uint32 type = SPELL_AURA_NONE; type < TOTAL_AURAS; ++type)
 	{
-		AuraListCompat const& auras = AurasByTypeCompat(target, (AuraType)type);
-		for (AuraListCompat::const_iterator itr = auras.begin(); itr != auras.end(); ++itr)
+		for (AuraEffect const* effect : target->GetAuraEffectsByType((AuraType)type))
 		{
-			const Aura* aura = *itr;
+			const Aura* aura = effect->GetBase();
 			const SpellEntry* entry = GetSpellEntryCompat(aura->GetSpellInfo());
 			uint32 spellId = entry->Id;
 
@@ -2100,13 +2136,7 @@ bool PlayerbotAI::canDispel(const SpellEntry* entry, uint32 dispelType, const Di
 
 bool PlayerbotAI::IsHealSpell(const SpellEntry* spell)
 {
-    // Holy Light/Flash of Light
-    if (spell->SpellFamilyName == SPELLFAMILY_PALADIN)
-    {
-        if (SpellIconIdIsCompat(spell, 70) ||
-            SpellIconIdIsCompat(spell, 242))
-            return true;
-    }
+    // The icon-id test for Holy Light/Flash of Light has no source on this core.
 
     for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
     {
@@ -2223,7 +2253,13 @@ bool PlayerbotAI::HasSpellItems(uint32 spellId, const Item* castItem) const
                         for (uint8 s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
                         {
                             // CastItem will be used up and does not count as reagent
-                            int32 charges = ItemSpellChargesCompat(castItem, s);
+                            int32 charges = 0;
+                            for (ItemEffectEntry const* effect : castItem->GetEffects())
+                                if (effect && effect->LegacySlotIndex == s)
+                                {
+                                    charges = castItem->GetSpellCharges(effect);
+                                    break;
+                                }
                             if (proto->Spells[s].SpellCharges < 0 && abs(charges) < 2)
                             {
                                 ++itemcount;

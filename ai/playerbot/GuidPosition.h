@@ -3,6 +3,22 @@
 
 namespace ai
 {
+    // A guid-shaped record of (kind, template entry, number): it names no live object.
+    inline ObjectGuid GuidFromNumbers(HighGuid hi, uint32 entry, uint32 counter)
+    {
+        if (!counter)
+            return ObjectGuid::Empty;
+        switch (hi)
+        {
+            case HighGuid::Player:
+                return ObjectGuid::Create<HighGuid::Player>(counter);
+            case HighGuid::Item:
+                return ObjectGuid::Create<HighGuid::Item>(counter);
+            default:
+                return ObjectGuidFactory::CreateWorldObject(hi, 0, 0, 0, 0, entry, counter);
+        }
+    }
+
     class GuidPosition : public ObjectGuid, public WorldPosition
     {
     public:
@@ -10,14 +26,14 @@ namespace ai
         GuidPosition(ObjectGuid guid, WorldPosition pos) : ObjectGuid(guid), WorldPosition(pos) {};
         GuidPosition(ObjectGuid guid, const uint32 mapId, const uint32 instanceId) : ObjectGuid(guid) { WorldPosition::set(guid, mapId, instanceId); if (getX() == 0 && getY() == 0 && getZ() == 0) ObjectGuid::Clear(); }
         GuidPosition(ObjectGuid guid, const WorldObject* wo) : ObjectGuid(guid), WorldPosition(wo) {}
-        GuidPosition(uint64 const& guid, WorldPosition const& pos) : ObjectGuid(GuidFromRawCompat(guid)), WorldPosition(pos) {};
-        //template<class T>
-        //GuidPosition(ObjectGuid guid, T) : ObjectGuid(guid) {WorldPosition::set(WorldPosition(T))};
-        // cmangos has CreatureData::id; Penqle has CreatureData::creature_id (array, MAX_CREATURE_IDS_PER_SPAWN entries). Use first.
-        GuidPosition(std::pair<ObjectGuid::LowType const, CreatureData> const* dataPair) : ObjectGuid(GuidOfCreatureDataCompat(dataPair)), WorldPosition(dataPair) {};
-        GuidPosition(std::pair<ObjectGuid::LowType const, GameObjectData> const* dataPair) : ObjectGuid(GuidOfGameObjectDataCompat(dataPair)), WorldPosition(dataPair) {};
+        // A legacy raw id has no 128-bit form; only 0 (the empty guid) is meaningful here.
+        GuidPosition(uint64 const& /*guid*/, WorldPosition const& pos) : ObjectGuid(), WorldPosition(pos) {};
+        GuidPosition(std::pair<ObjectGuid::LowType const, CreatureData> const* dataPair)
+            : ObjectGuid(dataPair ? ObjectGuid::Create<HighGuid::Creature>(uint16(dataPair->second.mapId), dataPair->second.id, dataPair->first) : ObjectGuid()), WorldPosition(dataPair) {};
+        // The game object form has no guid on this core: its spawn counter is not the guid counter.
+        GuidPosition(std::pair<ObjectGuid::LowType const, GameObjectData> const* dataPair) : ObjectGuid(), WorldPosition(dataPair) {};
         GuidPosition(const WorldObject* wo) : WorldPosition(wo) { ObjectGuid::operator=(wo->GetGUID()); };
-        GuidPosition(HighGuid hi, uint32 entry, uint32 counter = 1, WorldPosition pos = WorldPosition()) : ObjectGuid(GuidFromNumbersCompat(hi, entry, counter)), WorldPosition(pos) {};
+        GuidPosition(HighGuid hi, uint32 entry, uint32 counter = 1, WorldPosition pos = WorldPosition()) : ObjectGuid(GuidFromNumbers(hi, entry, counter)), WorldPosition(pos) {};
         GuidPosition(std::string qualifier);
 
         enum CreationMask
@@ -41,7 +57,30 @@ namespace ai
         GameObjectData const* GetGameObjectData() const { return IsGameObject() ? sObjectMgr->GetGameObjectData(GetCounter()) : nullptr; }
         GameObjectTemplate const* GetGameObjectTemplate() const { return IsGameObject() ? sObjectMgr->GetGameObjectTemplate(GetEntry()) : nullptr; };
 
-        WorldObject* GetWorldObject(uint32 m_instanceId) const { return getMap(m_instanceId) ? GetWorldObjectCompat(getMap(m_instanceId), *this) : nullptr; }
+        WorldObject* GetWorldObject(uint32 m_instanceId) const
+        {
+            Map* map = getMap(m_instanceId);
+            if (!map)
+                return nullptr;
+            switch (GetHigh())
+            {
+                case HighGuid::Creature:
+                case HighGuid::Vehicle:
+                    return map->GetCreature(*this);
+                case HighGuid::GameObject:
+                    return map->GetGameObject(*this);
+                case HighGuid::Pet:
+                    return map->GetPet(*this);
+                case HighGuid::DynamicObject:
+                    return map->GetDynamicObject(*this);
+                case HighGuid::Corpse:
+                    return map->GetCorpse(*this);
+                case HighGuid::Player:
+                    return ObjectAccessor::GetPlayer(map, *this);
+                default:
+                    return nullptr;
+            }
+        }
         Creature* GetCreature(uint32 instanceId) const;
         Unit* GetUnit(uint32 instanceId) const;
         GameObject* GetGameObject(uint32 instanceId) const;
@@ -82,8 +121,7 @@ namespace ai
 
     inline ByteBuffer& operator<<(ByteBuffer& b, GuidPosition& guidP)
     {
-        GuidPositionWriteCompat<WorldPosition>(b, guidP);
-
+        // The guid+position wire form is not ported: nothing is written.
         return b;
     }
 

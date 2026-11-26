@@ -2,6 +2,8 @@
 #define DT_POLYREF64 1
 
 #include "ObjectMgr.h"
+#include "DB2Stores.h"
+#include "TerrainMgr.h"
 #include "Spells/SpellMgr.h"
 #include "World.h"
 #include "Maps/PathFinder.h"
@@ -45,11 +47,10 @@ namespace ai
         WorldPosition(const WorldPosition& pos) : WorldLocation(pos) {}
         WorldPosition(const std::string str) {char p; std::stringstream  out(str); out >> mapId >> p >> x >> p >> y >> p >> z >> p >> o; }
         WorldPosition(const uint32 mapId, const float x, const float y, const float z = 0, float o = 0) : WorldLocation(mapId, x, y, z, o) {}
-        WorldPosition(const uint32 mapId, const Position& pos) : WorldLocation(LocationOfCompat(mapId, pos)) {}
+        WorldPosition(const uint32 mapId, const Position& pos) : WorldLocation(mapId, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation()) {}
         WorldPosition(const WorldObject* wo) { if (wo) { set(WorldLocation(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); } }
-        // Penqle EMBEDS WorldLocation as `position` member; cmangos has flat fields.
-        WorldPosition(const std::pair<ObjectGuid::LowType const, CreatureData>* cdPair) { if (cdPair) { set(LocationOfCompat(cdPair->second)); } }
-        WorldPosition(const std::pair<ObjectGuid::LowType const, GameObjectData>* cdPair) { if (cdPair) { set(LocationOfCompat(cdPair->second)); } }
+        WorldPosition(const std::pair<ObjectGuid::LowType const, CreatureData>* cdPair) { if (cdPair) { set(SpawnLocation(cdPair->second)); } }
+        WorldPosition(const std::pair<ObjectGuid::LowType const, GameObjectData>* cdPair) { if (cdPair) { set(SpawnLocation(cdPair->second)); } }
         WorldPosition(const uint32 mapId, const GuidPosition& guidP, uint32 instanceId);
         WorldPosition(const std::vector<WorldPosition*>& list, const WorldPositionConst conType);
         WorldPosition(const std::vector<WorldPosition>& list, const WorldPositionConst conType);
@@ -57,12 +58,19 @@ namespace ai
         WorldPosition(const uint32 mapId, const CellCoord cell) : WorldLocation(mapId, (int32(cell.x_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET, (int32(cell.y_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET, 0, 0) {}
         WorldPosition(const uint32 mapId, const mGridPair grid) : WorldLocation(mapId, (32 - grid.first)* SIZE_OF_GRIDS, (32 - grid.second)* SIZE_OF_GRIDS, 0, 0) {}
         // Penqle's SpellTargetPosition is a typedef for WorldLocation (cmangos has its own struct with target_X/Y/Z/mapId fields).
-        WorldPosition(const SpellTargetPosition* pos) : WorldLocation(LocationOfCompat(pos)) {}
-        WorldPosition(const TaxiNodesEntry* pos) : WorldLocation(LocationOfCompat(pos)) {}
-        // Penqle's WorldSafeLocsEntry has no o field; pass 0.
-        WorldPosition(const WorldSafeLocsEntry* pos) : WorldLocation(LocationOfCompat(pos)) {}
-        WorldPosition(const PlayerInfo* pos) : WorldLocation(LocationOfCompat(pos)) {}
+        WorldPosition(const SpellTargetPosition* pos) : WorldLocation(pos->GetMapId(), pos->GetPositionX(), pos->GetPositionY(), pos->GetPositionZ()) {}
+        WorldPosition(const TaxiNodesEntry* pos) : WorldLocation(pos->ContinentID, pos->Pos.X, pos->Pos.Y, pos->Pos.Z) {}
+        WorldPosition(const WorldSafeLocsEntry* pos) : WorldLocation(pos->Loc.GetMapId(), pos->Loc.GetPositionX(), pos->Loc.GetPositionY(), pos->Loc.GetPositionZ()) {}
+        WorldPosition(const PlayerInfo* pos) : WorldLocation(pos->createPosition.Loc) {}
         WorldPosition(const G3D::Vector3& pos, const uint32 mapId = 0, float o = 0) : WorldLocation(mapId, pos.x, pos.y, pos.z, o) {}
+
+        //A spawn record's map and point.
+        template <class Spawn>
+        static WorldLocation SpawnLocation(Spawn const& spawn)
+        {
+            return WorldLocation(spawn.mapId, spawn.spawnPoint.GetPositionX(), spawn.spawnPoint.GetPositionY(),
+                spawn.spawnPoint.GetPositionZ(), spawn.spawnPoint.GetOrientation());
+        }
 
         //Setters
         void set(const WorldLocation& pos) { mapId = pos.mapId; x = pos.x; y = pos.y; z = pos.z; o = pos.o; }
@@ -125,8 +133,8 @@ namespace ai
         bool IsOverworld() const { return isOverworld(); }
         bool isBg() const { return mapId == 27 || mapId == 30 || mapId == 489 || mapId == 529; }
         bool isInstance() const { return !isOverworld() || mapId == 609;}
-        bool isInWater() const { return getTerrain() ? TerrainIsInWaterCompat(getTerrain(), x, y, z) : false; };
-        bool isUnderWater() const { return getTerrain() ? TerrainIsUnderWaterCompat(getTerrain(), x, y, z) : false; };
+        bool isInWater() const { return getTerrain() ? TerrainInWater(getTerrain(), x, y, z) : false; };
+        bool isUnderWater() const { return getTerrain() ? TerrainUnderWater(getTerrain(), x, y, z) : false; };
         bool IsUnderWater() const { return isUnderWater(); }
         // In magma by the core's own rule (MagmaHazardPolicy.h); the overload
         // takes a terrain the caller already resolved (one lookup per route).
@@ -136,8 +144,8 @@ namespace ai
         bool isInSlime(const TerrainInfo* terrain) const;
         bool setAtWaterSurface();
         bool isUnderground() const;
-        float getWaterLevel() const { return getTerrain() ? TerrainWaterLevelCompat(getTerrain(), x, y, z) : -200000.0f; };
-        float getGroundLevel() const { float ground = 0.0f; TerrainWaterLevelCompat(getTerrain(), x, y, z, &ground); return ground; };
+        float getWaterLevel() const { return getTerrain() ? TerrainWaterOrGroundLevel(getTerrain(), x, y, z) : -200000.0f; };
+        float getGroundLevel() const { float ground = 0.0f; TerrainWaterOrGroundLevel(getTerrain(), x, y, z, &ground); return ground; };
 
         WorldPosition relPoint(const WorldPosition& center) const { return WorldPosition(mapId, x - center.x, y - center.y, z - center.z, o); }
         WorldPosition offset(const WorldPosition& center) const { return WorldPosition(mapId, x + center.x, y + center.y, z + center.z, o); }
@@ -219,35 +227,28 @@ namespace ai
         }
 
         //Map functions. Player independent.
-        // cmangos uses sMapStore (DBCStorage<MapEntry>);
-        // Penqle uses sMapStorage (SQLStorage) with templated LookupEntry.
-        const MapEntry* getMapEntry() const { return MapEntryCompat(mapId); }
+        const MapEntry* getMapEntry() const { return sMapStore.LookupEntry(mapId); }
         const MapEntry* GetMapEntry() const { return getMapEntry(); }
-        uint32 getFirstInstanceId() const { return FirstInstanceIdCompat(getMapId()); }
+        uint32 getFirstInstanceId() const { return FirstInstanceId(getMapId()); }
 
         Map* getMap(uint32 instanceId) const { if (!*this) return nullptr; loadMapAndVMap(instanceId); return sMapMgr->FindMap(mapId, instanceId ? instanceId : (getMapEntry()->Instanceable() ? getFirstInstanceId() : 0)); }
-        const TerrainInfo* getTerrain() const { return TerrainOfCompat(getMap(getFirstInstanceId()), getMapId()); }
+        const TerrainInfo* getTerrain() const { return TerrainOf(getMap(getFirstInstanceId()), getMapId()); }
         const TerrainInfo* GetTerrain() const { return getTerrain(); }
         bool isDungeon() { return getMapEntry()->IsDungeon(); }
         bool IsDungeon() { return isDungeon(); }
-        // Penqle's AreaEntry uses Flags (capital F); cmangos uses flags.
-        bool isCity() { return AreaHasFlagsCompat(GetArea(), AreaFlags::LinkedChatSpecialArea | AreaFlags::AllowTradeChannel); }
-        float getVisibilityDistance() { return VisibilityDistanceCompat(getMap(0), isOverworld()); }
+        bool isCity() { AreaTableEntry const* area = GetArea(); return area && (area->Flags[0] & uint32(AreaFlags::LinkedChatSpecialArea | AreaFlags::AllowTradeChannel)) != 0; }
+        float getVisibilityDistance() { return VisibilityDistance(getMap(0), isOverworld()); }
 
         bool IsInStaticLineOfSight(WorldPosition pos, float heightMod = 0.5f) const;
-        // Penqle uses lowercase isInLineOfSight (cmangos uppercase IsInLineOfSight).
-        bool IsInLineOfSight(WorldPosition pos, float heightMod = 0.5f) const { return mapId == pos.mapId && getMap(getFirstInstanceId()) && IsInLineOfSightCompat(getMap(getFirstInstanceId()), x, y, z + heightMod, pos.x, pos.y, pos.z + heightMod, true); }
-        // Penqle's equivalent of cmangos's GetHitPosition is GetLosHitPosition (signature: srcX,Y,Z, destX,Y,Z, modifyDist).
-        bool GetHitPosition(WorldPosition& pos) { return GetLosHitPositionCompat(getMap(getFirstInstanceId()), x, y, z, pos.x, pos.y, pos.z, 0.0f);};
+        bool IsInLineOfSight(WorldPosition pos, float heightMod = 0.5f) const { return mapId == pos.mapId && getMap(getFirstInstanceId()) && MapLineOfSight(getMap(getFirstInstanceId()), x, y, z + heightMod, pos.x, pos.y, pos.z + heightMod); }
+        bool GetHitPosition(WorldPosition& pos) { return MapLineOfSightHit(getMap(getFirstInstanceId()), x, y, z, pos.x, pos.y, pos.z); };
 
 
         bool isOutside() const { WorldPosition high(*this); high.setZ(z + 500.0f); return IsInLineOfSight(high); }
-        // Penqle's Map::GetHeight signature is (x, y, z, vmap=true, maxSearchDist=...).
-        // Bot's `swim` parameter doesn't map directly; pass `true` for vmap (most common bot use case is on-map height).
-        float getHeight(bool swim = false) const { return getMap(getFirstInstanceId()) ? GetHeightCompat(getMap(getFirstInstanceId()), x, y, z, true) : z; }
+        // The bot's `swim` parameter is not part of the core's height read; the bot walks on the map's vmap height.
+        float getHeight(bool swim = false) const { return getMap(getFirstInstanceId()) ? TerrainHeight(getMap(getFirstInstanceId()), x, y, z, DEFAULT_HEIGHT_SEARCH) : z; }
         float GetHeight(bool swim = false) const { return getHeight(swim); }
-        // Penqle has no GetHeightInRange method. Approximate with GetHeight (loses range-search behavior).
-        float GetHeightInRange(float maxSearchDist = 4.0f) const { return getMap(getFirstInstanceId()) ? GetHeightCompat(getMap(getFirstInstanceId()), x, y, z, true, maxSearchDist) : z; }
+        float GetHeightInRange(float maxSearchDist = 4.0f) const { return getMap(getFirstInstanceId()) ? TerrainHeight(getMap(getFirstInstanceId()), x, y, z, maxSearchDist) : z; }
 
         float currentHeight() const { return z - getHeight(); }
 
@@ -303,7 +304,7 @@ namespace ai
         bool isValid() const { return MaNGOS::IsValidMapCoord(x, y, z, o); };
         virtual uint16 getAreaFlag() const {
             loadVMap();
-            return isValid() && isVmapLoaded() ? AreaKeyAtCompat(getMapId(), x, y, z) : 0; };
+            return isValid() && isVmapLoaded() ? AreaKeyAt(getMapId(), x, y, z) : 0; };
         AreaTableEntry const* GetArea() const;
         uint16 GetAreaFlag() const { return getAreaFlag(); }
 
@@ -507,6 +508,18 @@ namespace ai
         static void EnsurePointDangerIndex();
         static std::once_flag s_pointDangerOnceFlag;
         static std::unordered_map<PointDangerCellKey, std::vector<PointDangerSpawn>, PointDangerCellKeyHash> s_pointDangerCells;
+    private:
+        //The core reads behind the position helpers. Bodies: WorldPosition.cpp.
+        static TerrainInfo const* TerrainOf(Map const* map, uint32 mapId);
+        static bool TerrainInWater(TerrainInfo const* terrain, float x, float y, float z);
+        static bool TerrainUnderWater(TerrainInfo const* terrain, float x, float y, float z);
+        static float TerrainWaterOrGroundLevel(TerrainInfo const* terrain, float x, float y, float z, float* ground = nullptr);
+        static float TerrainHeight(Map* map, float x, float y, float z, float maxSearchDist);
+        static bool MapLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2);
+        static bool MapLineOfSightHit(Map* map, float x1, float y1, float z1, float& x2, float& y2, float& z2);
+        static uint32 FirstInstanceId(uint32 mapId);
+        static float VisibilityDistance(Map const* map, bool overworld);
+        static uint16 AreaKeyAt(uint32 mapId, float x, float y, float z);
     };
     inline ByteBuffer& operator<<(ByteBuffer& b, WorldPosition& guidP)
     {
