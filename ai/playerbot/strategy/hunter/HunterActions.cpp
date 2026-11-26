@@ -31,12 +31,12 @@ bool ai::HunterHasLoadedRangedWeapon(PlayerbotAI* playerbotAi)
     return HunterHasRangedAmmo(playerbotAi);
 }
 
-// Core timing (Unit::_UpdateAutoRepeatSpell, SpellEntry::GetCastTime): the
+// Core timing (Unit::_UpdateAutoRepeatSpell, SpellInfo::CalcCastTime): the
 // ranged attack timer counts down the time to the next Auto Shot and keeps
 // running while a cast pauses the repeat; on resume the core raises it to
 // 500 ms if lower. The real cast is the base cast time scaled by ranged haste
-// plus a flat 500 ms that GetCastTime adds to every SPELL_ATTR_RANGED spell.
-// Without a Spell object GetCastTime adds the 500 but skips the haste, so the
+// plus a flat 500 ms that CalcCastTime adds to every SPELL_ATTR_RANGED spell.
+// Without a Spell object CalcCastTime adds the 500 but skips the haste, so the
 // haste is applied here. Unit::Update runs spell events before
 // _UpdateSpells, so the repeat resumes in the tick the cast ends; the margin
 // is one world tick (50 ms) of slack, not a latency guess.
@@ -58,11 +58,11 @@ bool ai::HunterSteadyShotFitsAutoShotWindow(PlayerbotAI* playerbotAi, uint32 spe
     if (timer <= kRangedCastExtraMs + kAutoShotWindupMs + kResumeMarginMs)
         return false;
 
-    SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return false;
 
-    uint32 castTime = GetSpellCastTime(spellInfo, bot);
+    uint32 castTime = spellInfo->CalcCastTime();
     if ((spellInfo->Attributes & SPELL_ATTR0_USES_RANGED_SLOT) && castTime >= kRangedCastExtraMs)
         castTime = uint32((castTime - kRangedCastExtraMs) * bot->m_modAttackSpeedPct[RANGED_ATTACK]) + kRangedCastExtraMs;
 

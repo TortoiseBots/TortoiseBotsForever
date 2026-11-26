@@ -1,11 +1,14 @@
 
 #include "playerbot/playerbot.h"
 #include "SpellIdValue.h"
+
+#include <algorithm>
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/SpellPickPolicy.h"
 #include "host/TbGridHelpers.h"
-#include "compat/TbSpellEntry.h"
+#include "host/TbSpellChains.h"
+#include "host/TbSpellHelpers.h"
 
 using namespace ai;
 
@@ -22,8 +25,8 @@ uint32 SpellIdValue::Calculate()
     uint32 extractedSpellId = handler.extractSpellId(namepart);
     if (extractedSpellId)
     {
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(extractedSpellId);
-        if (pSpellInfo) namepart = pSpellInfo->SpellName[0];
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(extractedSpellId, DIFFICULTY_NONE);
+        if (pSpellInfo) namepart = TbSpellHelpers::SpellName(pSpellInfo);
     }
 
     std::vector<uint32> ids = chat->SpellIds(namepart);
@@ -56,20 +59,21 @@ uint32 SpellIdValue::Calculate()
                 continue;
         }
 
-        if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled || IsPassiveSpell(spellId))
+        if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled)
             continue;
 
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-        if (!pSpellInfo)
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!pSpellInfo || pSpellInfo->IsPassive())
             continue;
 
-        if (pSpellInfo->Effect[0] == SPELL_EFFECT_LEARN_SPELL)
+        if (!pSpellInfo->GetEffects().empty() && pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_LEARN_SPELL)
             continue;
 
         bool useByItem = false;
-        for (int i = 0; i < 3; ++i)
+        for (size_t i = 0, n = std::min<size_t>(3, pSpellInfo->GetEffects().size()); i < n; ++i)
         {
-            if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM && itemIds.find(pSpellInfo->EffectItemType[i]) != itemIds.end())
+            SpellEffectInfo const& eff = pSpellInfo->GetEffects()[i];
+            if (eff.Effect == SPELL_EFFECT_CREATE_ITEM && itemIds.find(eff.ItemType) != itemIds.end())
             {
                 useByItem = true;
                 break;
@@ -78,9 +82,8 @@ uint32 SpellIdValue::Calculate()
 
         if (ids.empty())
         {
-            // Penqle's SpellName is std::string[8].
-            std::string const& spellName = pSpellInfo->SpellName[loc];
-            if (!useByItem && (tolower(spellName[0]) != firstSymbol || spellName.size() != spellLength || !Utf8FitTo(spellName.c_str(), wnamepart)))
+            std::string const spellName = TbSpellHelpers::SpellName(pSpellInfo, LocaleConstant(loc));
+            if (!useByItem && (spellName.empty() || tolower(spellName[0]) != firstSymbol || spellName.size() != spellLength || !Utf8FitTo(spellName.c_str(), wnamepart)))
                 continue;
         }
 
@@ -98,18 +101,17 @@ uint32 SpellIdValue::Calculate()
                     continue;
             }
 
-            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
             if (!pSpellInfo)
                 continue;
 
-            if (pSpellInfo->Effect[0] == SPELL_EFFECT_LEARN_SPELL)
+            if (!pSpellInfo->GetEffects().empty() && pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_LEARN_SPELL)
                 continue;
 
             if (ids.empty())
             {
-                // Penqle's SpellName is std::string[8].
-                std::string const& spellName = pSpellInfo->SpellName[loc];
-                if (tolower(spellName[0]) != firstSymbol || spellName.size() != spellLength || !Utf8FitTo(spellName.c_str(), wnamepart))
+                std::string const spellName = TbSpellHelpers::SpellName(pSpellInfo, LocaleConstant(loc));
+                if (spellName.empty() || tolower(spellName[0]) != firstSymbol || spellName.size() != spellLength || !Utf8FitTo(spellName.c_str(), wnamepart))
                     continue;
             }
 
@@ -132,11 +134,10 @@ uint32 SpellIdValue::Calculate()
         candidates.reserve(spellIds.size());
         for (std::set<uint32>::reverse_iterator itr = spellIds.rbegin(); itr != spellIds.rend(); ++itr)
         {
-            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(*itr);
-            if (!pSpellInfo)
+            if (!sSpellMgr->GetSpellInfo(*itr, DIFFICULTY_NONE))
                 continue;
 
-            candidates.push_back({ *itr, SpellRankNumber(pSpellInfo->Rank[0]) });
+            candidates.push_back({ *itr, TortoiseBots::spells::RankOf(*itr) });
         }
 
         return PickCastSpellId(candidates);
@@ -145,7 +146,7 @@ uint32 SpellIdValue::Calculate()
     for (std::set<uint32>::reverse_iterator i = spellIds.rbegin(); i != spellIds.rend(); ++i)
     {
         if (!highestSpellId) highestSpellId = *i;
-        if (tbcompat::SpellIsHigherRank(*i, highestSpellId)) highestSpellId = *i;
+        if (TortoiseBots::spells::IsHigherRank(*i, highestSpellId)) highestSpellId = *i;
         if (saveMana == rank) return *i;
         lowestSpellId = *i;
         rank++;

@@ -38,8 +38,8 @@ namespace ai
         // Rider speed once per call: one SKILL_RIDING lookup. 0/75/150 map to
         // level/2, 60, 100; anything else is 0 (core unmounts).
         static uint32 GetRiderMountSpeed(Player* bot);
-        // Core mount definition (SpellAuras.cpp ~3895:
-        // EffectApplyAuraName[0] == SPELL_AURA_MOUNTED). Static speed is never
+        // Core mount definition (SpellAuras.cpp ~3895: effect 0 carries
+        // SPELL_AURA_MOUNTED). Static speed is never
         // consulted, so 0-speed mounts (30174) still count.
         static bool IsMountSpell(uint32 spellId);
         static uint32 GetSpeed(uint32 spellId);

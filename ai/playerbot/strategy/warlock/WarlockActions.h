@@ -1,4 +1,7 @@
 #pragma once
+#include "host/TbSpellHelpers.h"
+
+#include <algorithm>
 
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
@@ -706,11 +709,11 @@ namespace ai
             uint32 type = target->GetCreatureType();
             if (type != CREATURE_TYPE_DEMON && type != CREATURE_TYPE_ELEMENTAL)
                 return false;
-            if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(GetSpellID()))
+            if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE))
             {
-                for (int32 i = EFFECT_INDEX_0; i <= EFFECT_INDEX_2; ++i)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
                 {
-                    if (IsImmuneToSpellEffectCompat(target, spellInfo, i, false, bot))
+                    if (TbSpellHelpers::IsImmuneToSpellEffect(target, spellInfo, uint32(i), false, bot))
                         return false;
                 }
             }

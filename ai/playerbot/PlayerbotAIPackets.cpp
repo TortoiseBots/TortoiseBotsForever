@@ -394,7 +394,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
             {
                 uint8 result;
                 p >> result;
-                SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
                 if (info && FindNonCcTargetStrategy::IsCcSpell(info))
                 {
                     // The cast's own target, from the start of this cast.

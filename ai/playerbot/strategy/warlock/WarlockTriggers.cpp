@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "WarlockTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
 #include "WarlockActions.h"
@@ -40,10 +41,10 @@ bool WarlockDotTargetAllowed(PlayerbotAI* ai, Unit* target, bool spread = false,
 uint32 WarlockShadowBoltCost(PlayerbotAI* ai)
 {
     uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", "shadow bolt")->Get();
-    SpellEntry const* spellInfo = spellId ? sServerFacade.LookupSpellInfo(spellId) : nullptr;
-    if (!spellInfo || spellInfo->powerType != POWER_MANA)
+    SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+    if (!spellInfo || TbSpellHelpers::PowerType(spellInfo) != POWER_MANA)
         return 0;
-    return SpellPowerCostCompat(spellInfo, ai->GetBot());
+    return TbSpellHelpers::PowerCost(spellInfo, ai->GetBot());
 }
 
 }
@@ -862,9 +863,9 @@ bool RainOfFireChannelCheckTrigger::IsActive()
 {
     if (Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
     {
-        if (GetSpellEntryCompat(spell->m_spellInfo))
+        if (spell->m_spellInfo)
         {
-            uint32 id = GetSpellEntryCompat(spell->m_spellInfo)->Id;
+            uint32 id = spell->m_spellInfo->Id;
             if (id == 5740 || id == 6219 || id == 11677 || id == 11678 || id == 27212)
             {
                 // A unit under our crowd control inside the rain breaks the
@@ -916,7 +917,7 @@ bool DarkHarvestChannelCheckTrigger::IsActive()
 {
     if (Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
     {
-        if (GetSpellEntryCompat(spell->m_spellInfo) && GetSpellEntryCompat(spell->m_spellInfo)->Id == 52550)
+        if (spell->m_spellInfo && spell->m_spellInfo->Id == 52550)
         {
             // A dying target refunds the cooldown: keep channeling it. Cancel
             // only when a LIVE target has lost every own DoT.

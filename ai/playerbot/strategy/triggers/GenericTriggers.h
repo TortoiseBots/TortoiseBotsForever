@@ -1558,8 +1558,8 @@ namespace ai
             bool wantsCure = false;
             for (auto const& itr : AppliedAuras(bot))
             {
-                SpellEntry const* spell = GetSpellEntryCompat(itr.second->GetSpellInfo());
-                if (IsPositiveSpell(spell->Id))
+                SpellInfo const* spell = itr.second->GetSpellInfo();
+                if (!spell || spell->IsPositive())
                     continue;
 
                 // Stoneform removes every disease and poison on the bot (its dispel immunity carries

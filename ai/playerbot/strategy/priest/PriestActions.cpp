@@ -16,13 +16,13 @@ bool ai::PriestShadowformHealGateOpen(PlayerbotAI* ai, std::string const& spell,
         return false;
 
     uint32 spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get();
-    SpellEntry const* spellInfo = spellId ? sServerFacade.LookupSpellInfo(spellId) : nullptr;
+    SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
     if (!spellInfo)
         return false;
 
     SpellCastResult result = SPELL_CAST_OK;
     bool const castable = ai->CanCastSpell(spell, target, 0, nullptr, true, false, false, &result);
-    SpellCastResult const formError = spellInfo->GetErrorAtShapeshiftedCast(bot->GetShapeshiftForm());
+    SpellCastResult const formError = spellInfo->CheckShapeshift(bot->GetShapeshiftForm());
     bool const formOnly = !castable && result == formError && formError != SPELL_CAST_OK;
     FormHealProbe const probe = ClassifyFormHealProbe(castable, formOnly);
 
@@ -33,7 +33,7 @@ bool ai::PriestShadowformHealGateOpen(PlayerbotAI* ai, std::string const& spell,
     if (ai->SpellGlobalCooldownRemainingMs() > 0)
         blocked = true;
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    if (autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo) && GetSpellEntryCompat(autoRepeat->m_spellInfo)->Category == WAND_SHOOT_CATEGORY &&
+    if (autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->GetCategory() == WAND_SHOOT_CATEGORY &&
         bot->getAttackTimer(RANGED_ATTACK) > 0)
         blocked = true;
 

@@ -6,6 +6,8 @@
 #include "../../runtime/GuildOrderStore.h"
 #include "../../runtime/GuildOrderDisenchantPolicy.h"
 
+#include <algorithm>
+
 char * strstri (const char* str1, const char* str2);
 
 namespace ai
@@ -362,16 +364,17 @@ namespace ai
             {
                 for (ItemEffectEntry const* effect : proto->Effects)
                 {
-                    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(tbhost::GetItemEffectSpellId(effect));
+                    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
                     if (!spellInfo)
                         continue;
 
-                    for (int i = 0 ; i < 3; i++)
+                    for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
                     {
+                        SpellEffectInfo const& eff = spellInfo->GetEffects()[i];
                         // Only self mana counts as energize (see BuildPotionCache).
-                        if (spellInfo->Effect[i] == effectId &&
+                        if (eff.Effect == effectId &&
                             (effectId != SPELL_EFFECT_ENERGIZE ||
-                             (spellInfo->EffectMiscValue[i] == POWER_MANA && spellInfo->EffectImplicitTargetA[i] == TARGET_UNIT_CASTER)))
+                             (eff.MiscValue == POWER_MANA && eff.TargetA.GetTarget() == TARGET_UNIT_CASTER)))
                             return !GuildOrderConsumesItem(bot, proto->GetId());
                     }
                 }
@@ -420,13 +423,13 @@ namespace ai
                 if (spellId == 26656)
                     return true;
 
-                const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(spellId);
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
                 if (!spellInfo)
                     return false;
 
-                for (int i = 0 ; i < 3; i++)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
                 {
-                    if (spellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOUNTED)
+                    if (spellInfo->GetEffects()[i].ApplyAuraName == SPELL_AURA_MOUNTED)
                         return true;
                 }
             }
@@ -449,12 +452,12 @@ namespace ai
             {
                 for (ItemEffectEntry const* effect : proto->Effects)
                 {
-                    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(tbhost::GetItemEffectSpellId(effect));
+                    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
                     if (!spellInfo)
                         return false;
 
-                    if (SpellSummonsCritterCompat(spellInfo))
-                        return true;
+                    // ForeverCore has no summon-critter effect, so no item is a pet item.
+                    tbcompat::Unported(tbcompat::Feature::Companions);
                 }
             }
             return false;

@@ -317,10 +317,10 @@ static bool IsEnemyHealer(Unit* enemy)
     }
 
     Spell* spell = enemy->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-    if (spell && PlayerbotAI::IsHealSpell(GetSpellEntryCompat(spell->m_spellInfo)))
+    if (spell && PlayerbotAI::IsHealSpell(spell->m_spellInfo))
         return true;
     spell = enemy->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-    return spell && PlayerbotAI::IsHealSpell(GetSpellEntryCompat(spell->m_spellInfo));
+    return spell && PlayerbotAI::IsHealSpell(spell->m_spellInfo);
 }
 
 // The battleground target order (policy/bg/BgTargetPolicy.h): the engine's own list of valid enemy players, ranked by the pure policy.

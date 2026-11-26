@@ -22,7 +22,6 @@
 #include "runtime/GearEffectiveLevelPolicy.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolGearTopUpPolicy.h"
-#include "compat/TbSpellEntry.h"
 #include "AuctionHouseMgr.h"
 #include "TbBotMgr.h"
 
@@ -157,15 +156,16 @@ bool ItemUsageValue::IsCraftingTool(uint32 itemId)
     static std::unordered_set<uint32> const tools = []()
     {
         std::unordered_set<uint32> ids;
-        for (uint32 spellId = 1; spellId < tbcompat::MaxSpellId(); ++spellId)
+        sSpellMgr->ForEachSpellInfo([&ids](SpellInfo const* spell)
         {
-            SpellEntry const* spell = GetSpellEntryCompat(spellId);
-            if (!spell || (!spell->HasEffect(SPELL_EFFECT_CREATE_ITEM) && !spell->HasEffect(SPELL_EFFECT_ENCHANT_ITEM)))
-                continue;
-            for (uint32 totem : spell->Totem)
-                if (totem)
-                    ids.insert(totem);
-        }
+            if (!spell || spell->Difficulty != DIFFICULTY_NONE)
+                return;
+            if (!spell->HasEffect(SPELL_EFFECT_CREATE_ITEM) && !spell->HasEffect(SPELL_EFFECT_ENCHANT_ITEM))
+                return;
+            for (int32 totem : spell->Totem)
+                if (totem > 0)
+                    ids.insert(uint32(totem));
+        });
         return ids;
     }();
     return tools.count(itemId) != 0;
@@ -1560,7 +1560,7 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemTemplate const* proto, bool
 
     for (uint32 spellId : spellIds)
     {
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
         if (!pSpellInfo)
             continue;
@@ -1570,7 +1570,7 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemTemplate const* proto, bool
 
         for (uint8 i = 0; i < MAX_SPELL_REAGENTS; i++)
         {
-            if (!pSpellInfo->ReagentCount[i] || !pSpellInfo->Reagent[i])
+            if (pSpellInfo->ReagentCount[i] <= 0 || pSpellInfo->Reagent[i] <= 0)
                 continue;
 
             if (pSpellInfo->Reagent[i] == proto->GetId())
@@ -1583,7 +1583,7 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemTemplate const* proto, bool
 
                 uint32 count = AI_VALUE2(uint32, "item count", reqProto ? reqProto->GetDefaultLocaleName() : "");
 
-                if (count < pSpellInfo->ReagentCount[i])
+                if (count < uint32(pSpellInfo->ReagentCount[i]))
                     hasOtherReagents = false;
             }
         }
@@ -1690,11 +1690,11 @@ std::vector<uint32> ItemUsageValue::SpellsUsingItem(uint32 itemId, Player* bot)
     {
         uint32 spellId = spell.first;
 
-        if (spell.second.state == PLAYERSPELL_REMOVED || spell.second.disabled || IsPassiveSpell(spellId))
+        if (spell.second.state == PLAYERSPELL_REMOVED || spell.second.disabled)
             continue;
 
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-        if (!pSpellInfo)
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!pSpellInfo || pSpellInfo->IsPassive())
             continue;
 
         for (uint8 i = 0; i < MAX_SPELL_REAGENTS; i++)
@@ -1753,11 +1753,11 @@ bool ItemUsageValue::IsHealingPotion(ItemTemplate const* proto)
     {
         for (ItemEffectEntry const* effect : proto->Effects)
         {
-            const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(tbhost::GetItemEffectSpellId(effect));
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
             if (spellInfo)
-                for (int i = 0; i < 3; i++)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
                 {
-                    if (spellInfo->Effect[i] == SPELL_EFFECT_HEAL)
+                    if (spellInfo->GetEffects()[i].Effect == SPELL_EFFECT_HEAL)
                         return true;
                 }
         }
@@ -1776,11 +1776,11 @@ bool ItemUsageValue::IsManaPotion(ItemTemplate const* proto)
     {
         for (ItemEffectEntry const* effect : proto->Effects)
         {
-            const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(tbhost::GetItemEffectSpellId(effect));
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
             if (spellInfo)
-                for (int i = 0; i < 3; i++)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
                 {
-                    if (spellInfo->Effect[i] == SPELL_EFFECT_ENERGIZE)
+                    if (spellInfo->GetEffects()[i].Effect == SPELL_EFFECT_ENERGIZE)
                         return true;
                 }
         }
@@ -1806,12 +1806,13 @@ bool ItemUsageValue::IsAntiVenom(ItemTemplate const* proto)
     {
         for (ItemEffectEntry const* effect : proto->Effects)
         {
-            const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(tbhost::GetItemEffectSpellId(effect));
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
             if (spellInfo)
             {
-                for (int i = 0; i < 3; i++)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
                 {
-                    if (spellInfo->Effect[i] == SPELL_EFFECT_DISPEL && spellInfo->EffectMiscValue[i] == DISPEL_POISON)
+                    SpellEffectInfo const& eff = spellInfo->GetEffects()[i];
+                    if (eff.Effect == SPELL_EFFECT_DISPEL && eff.MiscValue == DISPEL_POISON)
                         return true;
                 }
             }
@@ -1830,17 +1831,18 @@ uint32 ItemUsageValue::GetRecipeSpell(ItemTemplate const* proto)
     {
         if (uint32 spellId = tbhost::GetItemEffectSpellId(tbhost::GetItemEffectBySlot(proto, i)))
         {
-            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
             if (!pSpellInfo)
                 return 0;
 
-            for (int j = 0; j < 3; ++j)
+            for (size_t j = 0, n = std::min<size_t>(3, pSpellInfo->GetEffects().size()); j < n; ++j)
             {
-                if (pSpellInfo->Effect[j] == SPELL_EFFECT_LEARN_SPELL)
+                SpellEffectInfo const& eff = pSpellInfo->GetEffects()[j];
+                if (eff.Effect == SPELL_EFFECT_LEARN_SPELL)
                 {
-                    if (pSpellInfo->EffectTriggerSpell[j])
-                        return pSpellInfo->EffectTriggerSpell[j];
+                    if (eff.TriggerSpell)
+                        return eff.TriggerSpell;
                 }
             }
         }
@@ -1870,14 +1872,14 @@ void ItemUsageValue::PopulateProfessionReagentIds()
                 if (SkillLineAbilitySkill(skillLine) != skillInfo->ID)
                     continue;
 
-                SpellEntry const* spellInfo = GetSpellEntryCompat(SkillLineAbilitySpell(skillLine));
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SkillLineAbilitySpell(skillLine), DIFFICULTY_NONE);
                 if (spellInfo)
                 {
                     bool isReagentFor = false;
 
                     for (uint8 i = 0; i < MAX_SPELL_REAGENTS; i++)
                     {
-                        if (!spellInfo->ReagentCount[i] || !spellInfo->Reagent[i])
+                        if (spellInfo->ReagentCount[i] <= 0 || spellInfo->Reagent[i] <= 0)
                             continue;
 
                         m_reagentItemIdsForCraftingSkills[SkillLineAbilitySkill(skillLine)].insert(spellInfo->Reagent[i]);
@@ -1899,26 +1901,27 @@ void ItemUsageValue::PopulateReagentItemIdsForCraftableItemIds()
         if (!skillLine)
             continue;
 
-        SpellEntry const* spellInfo = GetSpellEntryCompat(SkillLineAbilitySpell(skillLine));
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SkillLineAbilitySpell(skillLine), DIFFICULTY_NONE);
         if (spellInfo)
         {
-            for (int i = 0; i < 3; ++i)
+            for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
             {
-                if (spellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM)
+                SpellEffectInfo const& eff = spellInfo->GetEffects()[i];
+                if (eff.Effect == SPELL_EFFECT_CREATE_ITEM)
                 {
-                    uint32 craftedItemId = spellInfo->EffectItemType[i];
+                    uint32 craftedItemId = eff.ItemType;
 
                     if (craftedItemId)
                     {
                         for (uint32 x = 0; x < MAX_SPELL_REAGENTS; ++x)
                         {
-                            if (spellInfo->Reagent[x] <= 0)
+                            if (spellInfo->Reagent[x] <= 0 || spellInfo->ReagentCount[x] <= 0)
                             {
                                 continue;
                             }
 
                             uint32 reagentItemId = spellInfo->Reagent[x];
-                            uint32 reagentsRequiredCount = spellInfo->ReagentCount[x];
+                            uint32 reagentsRequiredCount = uint32(spellInfo->ReagentCount[x]);
                             if (reagentItemId && sObjectMgr->GetItemTemplate(reagentItemId))
                             {
                                 m_craftingReagentItemIdsForCraftableItem[craftedItemId].push_back({ reagentItemId , reagentsRequiredCount });

@@ -655,7 +655,9 @@ bool RpgCraftTrigger::IsActive()
 
     for (uint32 spellId : spellIds)
     {
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!pSpellInfo)
+            continue;
 
         if (pSpellInfo->RequiresSpellFocus)
         {

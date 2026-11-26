@@ -56,7 +56,7 @@ namespace ai
         static bool IsCastingCcAt(Unit* caster, Unit* target);
         // The spell carries a crowd-control mechanic (polymorph, banish,
         // fear, sleep, knockout/sap, shackle) on the spell or an effect.
-        static bool IsCcSpell(SpellEntry const* info);
+        static bool IsCcSpell(SpellInfo const* info);
 
     protected:
         // Moon or a bot's assigned "rti cc" mark, crowd-controlled or not.

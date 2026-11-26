@@ -8,8 +8,10 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "Database/SQLStorages.h"
 #include "SharedDefines.h"
+#include "host/TbSpellHelpers.h"
 #include "playerbot/RandomBotFacade.h"
 #include "../../../runtime/PlayerbotAIStorage.h"
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -19,7 +21,7 @@ using namespace ai;
 
 uint32 MountValue::GetSpeed(uint32 spellId)
 {
-    const SpellEntry* const spellInfo = GetSpellEntryCompat(spellId);
+    SpellInfo const* const spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
     if (!spellInfo)
         return 0;
@@ -34,9 +36,9 @@ uint32 MountValue::GetSpeed(uint32 spellId)
     }
 
     bool isMount = false;
-    for (int i = 0; i < 3; i++)
+    for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
     {
-        if (spellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOUNTED)
+        if (spellInfo->GetEffects()[i].ApplyAuraName == SPELL_AURA_MOUNTED)
         {
             isMount = true;
             break;
@@ -51,11 +53,11 @@ uint32 MountValue::GetSpeed(uint32 spellId)
 
     if (isMount)
     {
-        for (int i = 0; i < 3; i++)
+        for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
         {
-            if (spellInfo->EffectApplyAuraName[i] == effect)
+            if (spellInfo->GetEffects()[i].ApplyAuraName == effect)
             {
-                return spellInfo->EffectBasePoints[i];
+                return TbSpellHelpers::EffectBasePoints(spellInfo, uint32(i));
             }
         }
     }
@@ -84,12 +86,12 @@ uint32 MountValue::GetRiderMountSpeed(Player* bot)
 
 uint32 MountValue::GetDynamicMountSpeed(uint32 spellId, uint32 riderSpeed)
 {
-    SpellEntry const* spellInfo = GetSpellEntryCompat(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return 0;
     // A mount spell with its own speed aura keeps it; the rest scale with SKILL_RIDING.
-    for (int i = 0; i < 3; ++i)
-        if (spellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED)
+    for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
+        if (spellInfo->GetEffects()[i].ApplyAuraName == SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED)
             return GetSpeed(spellId);
     return riderSpeed;
 }
@@ -100,13 +102,13 @@ bool MountValue::IsMountSpell(uint32 spellId)
     // their mount before riding (GetSpeed hardcodes their 39%).
     if (spellId == 783 || spellId == 2645)
         return true;
-    SpellEntry const* spellInfo = GetSpellEntryCompat(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return false;
     // Core definition (HandleAuraModIncreaseMountedSpeed ~3895): the mount
     // aura sits in effect 0. Static speed is never consulted, so 0-speed
     // mounts (30174 Swift Riding Turtle) still count.
-    if (spellInfo->EffectApplyAuraName[0] == SPELL_AURA_MOUNTED)
+    if (!spellInfo->GetEffects().empty() && spellInfo->GetEffects()[0].ApplyAuraName == SPELL_AURA_MOUNTED)
         return true;
     // Legacy fallback: mounts GetSpeed already recognised before the
     // aura-based check (Black Qiraji Battle Tank 26656, whose effect 0 is a
@@ -127,14 +129,14 @@ uint32 MountValue::GetSpeedFor(Player* bot, uint32 riderSpeed) const
 {
     if (!bot)
         return GetSpeed(spellId);
-    SpellEntry const* spellInfo = GetSpellEntryCompat(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return 0;
     // Hardcoded non-mount forms keep their static speeds (travel form,
     // ghost wolf, AQ mount above); only real mount-aura spells scale.
     bool isMountAura = false;
-    for (int i = 0; i < 3; i++)
-        if (spellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOUNTED)
+    for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
+        if (spellInfo->GetEffects()[i].ApplyAuraName == SPELL_AURA_MOUNTED)
             isMountAura = true;
     if (!isMountAura)
         return GetSpeed(spellId);
@@ -255,7 +257,7 @@ bool MountValue::IsAllowedFor(Player* bot) const
 
 bool MountValue::IsValidLocation(Player* bot)
 {
-    const SpellEntry* const spellInfo = GetSpellEntryCompat(spellId);
+    SpellInfo const* const spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
     if (!spellInfo)
         return false;
@@ -322,7 +324,7 @@ uint32 CurrentMountSpeedValue::Calculate()
             if (!aura)
                 continue;
 
-            SpellEntry const* auraSpell = GetSpellEntryCompat(aura->GetSpellInfo());
+            SpellInfo const* auraSpell = aura->GetSpellInfo();
             if (!auraSpell)
                 continue;
             // Only known mounts/forms report speed; any other buff sharing
@@ -353,17 +355,16 @@ std::vector<MountValue> FullMountListValue::Calculate()
         mounts.push_back(MountValue(&tpl));
     }
 
-    for (uint32 id = 0; id < sSpellTemplate.GetMaxEntry(); ++id)
+    sSpellMgr->ForEachSpellInfo([&mounts](SpellInfo const* spellInfo)
     {
-        SpellEntry const* spellInfo = GetSpellEntryCompat(id);
-        if (!spellInfo)
-            continue;
+        if (!spellInfo || spellInfo->Difficulty != DIFFICULTY_NONE)
+            return;
 
         if (!MountValue::IsMountSpell(spellInfo->Id))
-            continue;
+            return;
 
         mounts.push_back(MountValue(spellInfo->Id));
-    }
+    });
 
     return mounts;
 }
@@ -380,13 +381,16 @@ std::vector<MountValue> MountListValue::Calculate()
     }
 
     for (PlayerSpellMap::iterator itr = bot->GetSpellMap().begin(); itr != bot->GetSpellMap().end(); ++itr)
-        if (itr->second.state != PLAYERSPELL_REMOVED && !itr->second.disabled && !IsPassiveSpell(itr->first))
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first, DIFFICULTY_NONE);
+        if (itr->second.state != PLAYERSPELL_REMOVED && !itr->second.disabled && (!spellInfo || !spellInfo->IsPassive()))
             if (MountValue::IsMountSpell(itr->first))
             {
                 MountValue value(itr->first);
                 if (value.IsAllowedFor(bot))
                     mounts.push_back(value);
             }
+    }
 
     return mounts;
 }
