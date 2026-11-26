@@ -516,15 +516,9 @@ std::string RandomBotFacade::GetData(uint32, std::string) { NotePool(); return s
 bool RandomBotFacade::IsPinnedBot(uint32) { NotePool(); return false; }
 
 // =====================================================================================================================
-// W3 (quests): the alt-bot service and the random-bot value store are not ported, so the quest actions record nothing in
-// them: no quest is "taken by an alt" and a drop leaves no pool value behind.
+// W3 (quests): the random-bot value store is not ported, so the quest actions leave no pool value behind. The alt-bot
+// service is real since #299 (host/TbHostAltBots.cpp): AddTakenQuest/IsTakenQuest record the quests an autonomous alt took.
 // =====================================================================================================================
-#include "runtime/AltBotService.h"
-namespace TortoiseBots
-{
-void AltBotService::AddTakenQuest(Player*, uint32_t) { NotePool(); }
-bool AltBotService::IsTakenQuest(uint32_t, uint32_t) const { NotePool(); return false; }
-}
 void RandomBotFacade::SetValue(Player*, std::string, uint32, std::string, int32) { NotePool(); }
 
 // =====================================================================================================================

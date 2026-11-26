@@ -103,7 +103,7 @@ def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, req
         raise AssertionError("the hook must sit after the receiver-is-bot check")
     if "#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1\n        // TBF #30" not in body:
         raise AssertionError("the hook must be compiled inside the TORTOISEBOTS_SLICE1 guard")
-    if "HandleJoinRequest(receiver, sender, line.text))\n            return;\n#endif" not in body:
+    if "tbhost::objuse::HandleChat(receiver, sender, false, line.text))\n            return;\n#endif" not in body:
         raise AssertionError("the hook's slice guard must close right after it")
     if '#include "host/TbHostGuildJoin.h"' not in code_only(chat_in):
         raise AssertionError("TbChatIn.cpp must include the request driver inside the slice guard")
@@ -126,7 +126,7 @@ def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, req
 
     # ---- the inviter: a pool bot, never a player's owned alt, by the pure lowest-rank pick ----
     inviter = pick_inviter_body(join)
-    if "mgr.IsFreeBot(guid)" not in inviter:
+    if "mgr.IsFreePoolBot(guid)" not in inviter:
         raise AssertionError("PickInviter must take a pool bot still playing free")
     if re.search(r"IsBot\(guid\)", inviter):
         raise AssertionError("PickInviter must not use BotMgr::IsBot: that also matches a player's owned alt")
@@ -250,7 +250,7 @@ class GuildRequestWiring(unittest.TestCase):
             # the rate limit gone
             (3, JOIN.replace("RequestTimes().Admit(askerKey, nowMs)", "false")),
             # a player's owned alt can be the inviter again
-            (3, JOIN.replace("candidate.bot = mgr.IsFreeBot(guid);", "candidate.bot = mgr.IsBot(guid);")),
+            (3, JOIN.replace("candidate.bot = mgr.IsFreePoolBot(guid);", "candidate.bot = mgr.IsBot(guid);")),
             # the inviter no longer goes through the pure lowest-rank pick
             (3, JOIN.replace("PickInviterIndex(candidates)", "0")),
             # a refusal is answered as "no officer online" again

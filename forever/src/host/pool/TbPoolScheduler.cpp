@@ -18,9 +18,11 @@
 
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
+#include "host/TbHostAltBots.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/world/PoolSchedulePolicy.h"
+#include "runtime/AltBotPolicy.h"
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
 // core's `sLog`, so the lines below log through Log::instance() as TbCompat_W2.h does.
@@ -324,6 +326,8 @@ bool Pass(State& s)
     world::PoolPassInput in;
     in.bots = &states;
     in.settings = s.settings;
+    // Each alt playing on its own takes one pool slot (TB F37); the scheduler's own trim brings the count down on this pass.
+    in.settings.targetOnline = PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::ActiveCount());
     in.nowMs = now;
     in.stopping = s.stopping;
     in.shuttingDown = sWorld.IsShuttingDown();   // a pending shutdown plans no logins; the logouts still run
