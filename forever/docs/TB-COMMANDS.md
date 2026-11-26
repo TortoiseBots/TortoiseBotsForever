@@ -1485,4 +1485,9 @@ everywhere).
 - **Adding a translation:** edit the checked-in table `forever/src/host/TbTextCatalog.h` by hand (12 cells per row in
   `LocaleConstant` order, index 9 always `""`, same `{1}`..`{9}` placeholder set as `enUS`, at most 200 UTF-8 bytes per
   cell, no tabs or newlines, and a source comment on non-`enUS` cells). Run `forever/tools/test_text_pure.cpp` and
-  `forever/tools/test_text_wiring.py`. Engine `BOT_TEXT` chatter (`PlayerbotTextMgr`) stays stubbed and unported.
+  `forever/tools/test_text_wiring.py`.
+  Also run `forever/tools/test_text_catalog_cells.py` (placeholders, byte cap and command words per cell).
+- **Draft translations:** every non-`enUS` cell added after the first seed rows is a draft written without a native
+  speaker (ko, fr, de, zhCN, zhTW, es, esMX, ru, ptBR, itIT; the row comment says `draft`). Native speakers are asked to
+  check them: `.tb text <bot> <key> [args]` whispers a row in your client locale. Fix a cell by editing the row and
+  keep the comment until a native speaker has confirmed it. Engine `BOT_TEXT` chatter (`PlayerbotTextMgr`) stays stubbed and unported.
