@@ -79,6 +79,9 @@ ALLOWLIST = {
     "AiPlayerbot.SelfBotLevel":
         "default is enum BotSelfBotLevel::GM_ONLY = 1 (PlayerbotAIConfig.h), equal "
         "to the commented template example",
+    "AiPlayerbot.AhBot.Enabled":
+        "default is kAhBotEnabledDefault (PlayerbotAIConfig.cpp): false on Turtle for the shared "
+        "template's 0, true on ForeverCore where forever/tools/gen_aiplayerbot_conf.py ships 1",
     "AiPlayerbot.MaxRandomBotRandomizeTime":
         "default delegates to AiPlayerbot.MaxRandomRandomizeTime (PlayerbotAIConfig "
         "LoadUpdates), which itself defaults to 86400; the template documents both "
