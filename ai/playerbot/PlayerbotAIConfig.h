@@ -684,6 +684,10 @@ public:
     bool ownedBotAutogearEnabled = false;
     uint32 ownedBotAutogearQualityCap = 2;
     uint32 ownedBotAutogearIlvlCap = 0;
+    // `.bot regear` and the other varied-gear paths for companions of one class and spec, when the switch is on;
+    // the wait before the same bot may be re-geared again.
+    bool variedCompanionGear = false;
+    uint32 companionRegearCooldown = 300;
     // `.autogear` on real players: 0 = GM-only, 1 = every player may gear
     // only themselves. GMs are never restricted.
     bool playerAutogearForAll = false;

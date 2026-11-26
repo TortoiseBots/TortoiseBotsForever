@@ -236,8 +236,9 @@ void Provision(Player* bot, Pending const& pending)
     // points on it; this pass is the idempotent catch-up.
     talents::Sync(bot, "hire");
     std::string const specArg = GearSpecWord(bot->GetClass(), pending.specTab, pending.role);
-    gear::SetGearForTarget(bot, specArg, pending.level, -1);
-    if (pending.gearTier > 0 && !EquipTierSet(bot, pending.gearTier, pending.specIndex))
+    gear::VarietyContext const variety{ sPlayerbotAIConfig.variedCompanionGear, 0, false, false };
+    gear::SetGearForTarget(bot, specArg, pending.level, -1, variety);
+    if (pending.gearTier > 0 && !EquipTierSet(bot, pending.gearTier, pending.specIndex, variety))
         LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: no tier {} set for {} ({}); the levelled kit stays",
             pending.gearTier, bot->GetName(), specArg.empty() ? "auto" : specArg);
     bot->SaveToDB();

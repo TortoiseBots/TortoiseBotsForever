@@ -12,6 +12,12 @@ Research (item audit, exclusions, evidence): the lead's scratchpad `reports/p4-t
 * Tier sets, tiers 1-6 (0 = the levelled kit), at level 60, for the 28 recruiter spec keys of
   `runtime/HireSpecPolicy.h`. `EquipTierSet` replaces the slot's item, clears a slot for a row with item 0, drops the
   off hand for a 2H main hand, and leaves the levelled kit's item where the set has no row.
+* Varied tier sets (issue #26, `AiPlayerbot.VariedCompanionGear`): a slot may take another item of the same tier,
+  same slot kind (fingers together, trinkets together), this race or no race, scored like the levelled kit and within
+  three item levels and 95% of the table item's stat score. A table item that belongs to an item set is locked: the
+  slot stays on the table item, and another set's piece never comes in. A per-bot budget keeps the summed item level
+  within one average item level and the summed score within 4% of the unvaried set, and a core refusal falls back to
+  the table item.
 * `HighestUnlockedTier` = `AiPlayerbot.HireGearStartTier` or the highest rewarded contract (per character, or account
   wide with `AiPlayerbot.HireGearUnlockAccountWide`).
 * Contracts gossip page for capital recruiters at level 60: one line per open contract counter ("Zul'Gurub bosses

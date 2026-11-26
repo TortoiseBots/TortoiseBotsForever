@@ -541,6 +541,11 @@ AiPlayerbot.BotGearPresets = prebis=t1 ilvl=63;lkh=t2 ilvl=63;zg=t2 ilvl=63;aq20
 # ilvl 0 = no cap (clamped to 5 at load).
 #AiPlayerbot.OwnedBotAutogearQualityCap = 2
 #AiPlayerbot.OwnedBotAutogearIlvlCap = 0
+# Varied companion gear: companions of one class and spec get different pieces of the same strength, so five
+# rogues no longer wear five identical kits. Also enables `.bot regear`. Off by default.
+#AiPlayerbot.VariedCompanionGear = 0
+# Seconds before the same companion may be re-geared again (0 = no wait; GameMasters are exempt).
+#AiPlayerbot.CompanionRegearCooldown = 300
 # `.autogear` on real players: 0 = GM-only (a GM may gear any player), 1 =
 # every player may run .autogear on themselves only. Never affects bots.
 # The value below is the value that actually runs.

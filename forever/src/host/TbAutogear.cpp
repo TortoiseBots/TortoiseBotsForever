@@ -1,5 +1,6 @@
 #include "host/TbAutogear.h"
 #include "host/TbAutogearPure.h"
+#include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCmd.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -7,13 +8,18 @@
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/gear/TbGearGen.h"
+#include "host/gear/TbGearPoolPure.h"
 #include "host/gear/TbGearSourceTier.h"
+#include "host/gear/TbGearVarietyPure.h"
+#include "host/hire/TbHire.h"
 #include "host/run/TbRunHooks.h"
+#include "runtime/HireLifecycle.h"
 
 #include "Bag.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "DatabaseEnv.h"
+#include "GameTime.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
@@ -41,8 +47,13 @@ inline void LogPlayerAutogear(std::string const& line)
 #include "runtime/GearItemLevelCapPolicy.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <chrono>
+#include <cstddef>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace TortoiseBots
@@ -150,8 +161,10 @@ bool StoreOrMailReplacedItem(Player* target, Item* oldItem, bool allowMail, bool
     return true;
 }
 
-bool EquipUpgradeInSlot(Player* target, uint8 slot, uint32 itemId, bool allowMail, AutogearUpgrade& outUpgrade)
+bool EquipUpgradeInSlot(Player* target, uint8 slot, uint32 itemId, bool allowMail, AutogearUpgrade& outUpgrade,
+    bool& outBagsFull)
 {
+    outBagsFull = false;
     Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     if (existing && existing->GetEntry() == itemId)
         return false;
@@ -175,7 +188,10 @@ bool EquipUpgradeInSlot(Player* target, uint8 slot, uint32 itemId, bool allowMai
     uint32 const oldId = existing->GetEntry();
     bool mailed = false;
     if (!StoreOrMailReplacedItem(target, existing, allowMail, mailed))
+    {
+        outBagsFull = !allowMail;
         return false;
+    }
 
     uint16 emptyDest = 0;
     if (target->CanEquipNewItem(slot, emptyDest, itemId, false) != EQUIP_ERR_OK)
@@ -208,9 +224,13 @@ void RunAutogearPass(Player* target,
                      uint32 ilvlCap,
                      bool ammoAwareRanged,
                      bool allowMail,
-                     std::vector<AutogearUpgrade>& outUpgrades)
+                     std::vector<AutogearUpgrade>& outUpgrades,
+                     gear::VarietyContext const& variety = {},
+                     uint32* outBagsFull = nullptr)
 {
     outUpgrades.clear();
+    if (outBagsFull)
+        *outBagsFull = 0;
     gear::InitGearIndex();
 
     uint8 const playerClass = target->GetClass();
@@ -224,6 +244,7 @@ void RunAutogearPass(Player* target,
 
     bool mainHandIsTwoHanded = false;
     std::vector<uint32> alreadyPicked;
+    gear::VarietyBudget varietyBudget;
 
     for (uint8 slot : ai::GearSetSlotOrder())
     {
@@ -270,11 +291,48 @@ void RunAutogearPass(Player* target,
         }
         ai::SortCandidatesForSlot(candidates);
 
+        // Varied companion gear (issue #26): take a hashed pick from the pieces as good as the best one, then let the
+        // automatic (or regear) swap rule decide once. A "no" ends the slot: walking on to a better candidate would
+        // undo the variety.
+        std::vector<gear::VarietyItem> varietyItems;
+        uint32 varietyBestScore = 0;
+        if (variety.on && !candidates.empty())
+        {
+            varietyItems.reserve(candidates.size());
+            for (ai::GearItemCandidate const& c : candidates)
+            {
+                ItemPrototype const* proto = tbcompat::ItemProto(c.itemId);
+                varietyItems.push_back({ c.itemId, c.score, c.itemLevel, c.quality, proto && proto->ItemSet != 0 });
+            }
+            varietyBestScore = varietyItems[0].score;
+            std::vector<size_t> const set = gear::VarietyCandidateSet(varietyItems, gear::kVarietyIlvlBand,
+                gear::kVarietyScorePercent, false);
+            size_t const pick = gear::ChooseVaried(varietyItems, set, target->GetGUID().GetCounter(), slot,
+                variety.salt, varietyBudget);
+            if (pick > 0)
+                std::rotate(candidates.begin(), candidates.begin() + std::ptrdiff_t(pick),
+                    candidates.begin() + std::ptrdiff_t(pick + 1));
+        }
+
         bool const isRanged = (slot == EQUIPMENT_SLOT_RANGED);
+        bool const slotOccupied = existing != nullptr;
+        uint32 const wornEntry = existing ? existing->GetEntry() : 0;
         for (ai::GearItemCandidate const& cand : candidates)
         {
             RangedAmmoKind const candRanged = RangedKindOf(cand.itemClass, cand.subClass);
-            if (ammoAwareRanged)
+            if (variety.on)
+            {
+                // A bow or gun the bags cannot feed is skipped; it never ends the slot's search.
+                if (ammoAwareRanged && isRanged &&
+                    !OwnedBotAcceptRangedPick(currentRanged, currentScore, candRanged, cand.score, hasArrows, hasBullets))
+                    continue;
+                bool const want = variety.regear
+                    ? gear::RegearReplaces(slotOccupied, wornEntry, currentScore, varietyBestScore, cand.itemId)
+                    : gear::AutoPassSwap(slotOccupied, currentScore, cand.score);
+                if (!want)
+                    break;
+            }
+            else if (ammoAwareRanged)
             {
                 if (!ShouldEquipAutogearUpgrade(existing != nullptr, currentScore, cand.score, isRanged, currentRanged, candRanged, hasArrows, hasBullets))
                     continue;
@@ -286,12 +344,30 @@ void RunAutogearPass(Player* target,
             }
 
             AutogearUpgrade upgrade;
-            if (EquipUpgradeInSlot(target, slot, cand.itemId, allowMail, upgrade))
+            bool bagsFull = false;
+            if (EquipUpgradeInSlot(target, slot, cand.itemId, allowMail, upgrade, bagsFull))
             {
                 outUpgrades.push_back(upgrade);
                 alreadyPicked.push_back(cand.itemId);
                 if (slot == EQUIPMENT_SLOT_MAINHAND && cand.inventoryType == INVTYPE_2HWEAPON)
                     mainHandIsTwoHanded = true;
+                if (variety.on && !varietyItems.empty())
+                {
+                    gear::VarietyItem picked = varietyItems[0];
+                    for (gear::VarietyItem const& vi : varietyItems)
+                        if (vi.itemId == cand.itemId)
+                        {
+                            picked = vi;
+                            break;
+                        }
+                    gear::VarietyCommit(varietyBudget, varietyItems[0], picked);
+                }
+                break;
+            }
+            if (variety.on && bagsFull)
+            {
+                if (outBagsFull)
+                    ++*outBagsFull;
                 break;
             }
         }
@@ -556,10 +632,193 @@ bool HandleBotAutogear(Player* caller, bool callerGm, player::OwnerScope const& 
     std::string const canonicalSpec = ai::CanonicalSpecName(classId, sRandomItemMgr.GetSpecName(specId));
 
     std::vector<AutogearUpgrade> upgrades;
-    RunAutogearPass(bot, specId, canonicalSpec, parsed.quality, parsed.ilvlCap, true, false, upgrades);
+    RunAutogearPass(bot, specId, canonicalSpec, parsed.quality, parsed.ilvlCap, true, false, upgrades,
+        gear::VarietyContext{ sPlayerbotAIConfig.variedCompanionGear, 0, false, false });
 
     Say(caller, "Re-geared " + bot->GetName() + " within the configured caps.");
     WarnMissingRangedAmmo(caller, bot, true);
+    return true;
+}
+
+namespace
+{
+// `.bot regear` waits are per bot and in this process only, like the summon stamps: a chat opcode runs on the world
+// thread, and a restart forgetting the waits is right for a courtesy cooldown.
+std::unordered_map<uint64, uint64>& RegearStamps()
+{
+    static std::unordered_map<uint64, uint64> stamps;
+    return stamps;
+}
+
+uint64 RegearStampOf(uint64 guid)
+{
+    auto const it = RegearStamps().find(guid);
+    return it == RegearStamps().end() ? 0 : it->second;
+}
+
+// The worn kit's mean item level x10: the slots 0-17 except shirt and tabard, the shared metric of `.tb gear show`.
+uint32 KitAverageX10(Player* bot)
+{
+    std::array<uint16, EQUIPMENT_SLOT_END> ilvls{};
+    size_t worn = 0;
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
+            continue;
+        if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            if (ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry()))
+                ilvls[worn++] = static_cast<uint16>(proto->ItemLevel);
+    }
+    return gear::MeanItemLevelX10(ilvls.data(), worn);
+}
+
+std::string ItemLevelText(uint32 x10)
+{
+    return std::to_string(x10 / 10) + "." + std::to_string(x10 % 10);
+}
+
+std::string LowerWord(std::string text)
+{
+    for (char& c : text)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+} // namespace
+
+bool HandleBotRegear(Player* caller, bool callerGm, player::OwnerScope const& scope, std::string_view tail)
+{
+    if (!caller)
+        return false;
+    if (!sPlayerbotAIConfig.variedCompanionGear)
+    {
+        Say(caller, "Varied companion gear is off (AiPlayerbot.VariedCompanionGear = 0).");
+        return true;
+    }
+
+    std::vector<std::string> const tokens = SplitWords(tail);
+    if (tokens.size() != 1)
+    {
+        Say(caller, "Usage: .bot regear <online bot name|all>");
+        return true;
+    }
+
+    std::vector<Player*> bots;
+    if (LowerWord(tokens[0]) == "all")
+        bots = BotMgr::Instance().BotsOfMaster(caller->GetGUID());
+    else
+    {
+        std::string normalized = tokens[0];
+        CharacterCacheEntry const* entry = normalizePlayerName(normalized)
+            ? sCharacterCache->GetCharacterCacheByName(normalized) : nullptr;
+        Player* bot = entry ? ObjectAccessor::FindConnectedPlayer(entry->Guid) : nullptr;
+        if (!bot || !bot->IsInWorld() || !BotMgr::Instance().IsBot(bot->GetGUID()))
+        {
+            Say(caller, "'" + tokens[0] + "' is not an online bot.");
+            return true;
+        }
+        bots.push_back(bot);
+    }
+    if (bots.empty())
+    {
+        Say(caller, "You have no online bots to re-gear.");
+        return true;
+    }
+
+    uint64 const nowMs = static_cast<uint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+    uint32 const salt = static_cast<uint32>(GameTime::GetGameTime());
+
+    for (Player* bot : bots)
+    {
+        std::string reason;
+        bool const hired = HireLifecycle::Instance().IsHired(bot->GetGUID());
+        if (BotMgr::Instance().IsPoolBot(bot->GetGUID()))
+            reason = "pool bots keep progressing organically";
+        else if (!callerGm)
+        {
+            bool owns = hired && HireLifecycle::Instance().GetMaster(bot->GetGUID()) == caller->GetGUID();
+            if (!owns)
+            {
+                CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(bot->GetGUID());
+                owns = entry && player::OwnsGameAccount(scope, entry->AccountId);
+            }
+            if (!owns)
+                reason = "not yours";
+        }
+        if (reason.empty() && !hired && !sPlayerbotAIConfig.ownedBotAutogearEnabled)
+            reason = "owned-bot autogear is off (AiPlayerbot.OwnedBotAutogearEnabled = 0)";
+        if (reason.empty() && run::BotInRunningRun(bot))
+            reason = "in an active dungeon run";
+        if (reason.empty() && !bot->IsAlive())
+            reason = "dead";
+        if (reason.empty() && bot->IsInCombat())
+            reason = "in combat";
+        uint32 left = 0;
+        if (reason.empty() && player::SummonCooldownLeft(nowMs, RegearStampOf(bot->GetGUID().GetCounter()),
+                sPlayerbotAIConfig.companionRegearCooldown, callerGm, left))
+            reason = "on cooldown (" + std::to_string(left) + " s left)";
+        if (!reason.empty())
+        {
+            Say(caller, "Skipped " + bot->GetName() + ": " + reason + ".");
+            continue;
+        }
+
+        uint32 const beforeX10 = KitAverageX10(bot);
+        std::array<uint32, EQUIPMENT_SLOT_END> entriesBefore{};
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                entriesBefore[slot] = item->GetEntry();
+
+        uint32 bagsFull = 0;
+        if (hired)
+        {
+            gear::VarietyContext const variety{ true, salt, true, true };
+            gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);
+            uint8 const tier = HireLifecycle::Instance().GearTier(bot->GetGUID());
+            if (tier > 0)
+                hire::EquipTierSet(bot, tier, -1, variety);
+        }
+        else
+        {
+            uint8 const classId = bot->GetClass();
+            uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
+            if (!specId)
+                specId = sRandomItemMgr.GetFallbackSpecId(classId);
+            std::string const canonicalSpec = ai::CanonicalSpecName(classId, sRandomItemMgr.GetSpecName(specId));
+            std::vector<AutogearUpgrade> upgrades;
+            RunAutogearPass(bot, specId, canonicalSpec, sPlayerbotAIConfig.ownedBotAutogearQualityCap,
+                sPlayerbotAIConfig.ownedBotAutogearIlvlCap, true, false, upgrades,
+                gear::VarietyContext{ true, salt, true, false }, &bagsFull);
+        }
+
+        uint32 changed = 0;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            uint32 const entry = item ? item->GetEntry() : 0;
+            if (entry != entriesBefore[slot])
+                ++changed;
+        }
+
+        uint32 const afterX10 = KitAverageX10(bot);
+        if (changed > 0)
+            bot->SaveToDB();
+        if (!callerGm)
+            RegearStamps()[bot->GetGUID().GetCounter()] = nowMs;
+
+        std::string line = "Re-geared " + bot->GetName() + ": " + std::to_string(changed) +
+            " slot(s) changed, average item level " + ItemLevelText(afterX10) +
+            " (was " + ItemLevelText(beforeX10) + ").";
+        if (bagsFull > 0)
+            line += ", " + std::to_string(bagsFull) + " kept (bags full)";
+        Say(caller, line);
+
+        std::ostringstream logLine;
+        logLine << "RegearCompanion: caller=" << caller->GetName() << " bot=" << bot->GetName()
+                << " salt=" << salt << " changed=" << changed
+                << " avg_ilvl10=" << beforeX10 << "->" << afterX10;
+        LogPlayerAutogear(logLine.str());
+    }
     return true;
 }
 
@@ -579,6 +838,7 @@ namespace autogear
 {
 
 bool HandleBotAutogear(Player*, bool, player::OwnerScope const&, std::string_view) { return false; }
+bool HandleBotRegear(Player*, bool, player::OwnerScope const&, std::string_view) { return false; }
 void AddScripts() { }
 
 } // namespace autogear

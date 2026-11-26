@@ -22,17 +22,18 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 #include "host/gear/TbGearOrigin.h"
 #include "host/gear/TbGearPoolPure.h"
 #include "host/gear/TbGearSourceTier.h"
+#include "host/gear/TbGearVarietyPure.h"
 #include "host/TbSpecEnchant.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
-#include "runtime/GearItemLevelCapPolicy.h"
 #include "runtime/GearSeedMixPolicy.h"
 #include "runtime/GearSeedQualityPolicy.h"
 #include "runtime/policy/provision/GearBlacklistPolicy.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <unordered_map>
 
 namespace TortoiseBots
@@ -56,7 +57,8 @@ GearIndexState& Index()
     return s;
 }
 
-bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string& outStatus, std::string& outCode)
+bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string& outStatus, std::string& outCode,
+    bool destroyReplaced = false)
 {
     Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     if (existing && existing->GetEntry() == itemId)
@@ -64,6 +66,14 @@ bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string
         outStatus = "kept";
         outCode.clear();
         return true;
+    }
+
+    // A contract kit is replaced, not stowed (`.bot regear` on a hire): the caller has already checked that equipping
+    // passes with the worn piece in place, and the hire owns no loot.
+    if (existing && destroyReplaced)
+    {
+        target->DestroyItem(existing->GetBagSlot(), existing->GetSlot(), true);
+        existing = nullptr;
     }
 
     uint16 dest = 0;
@@ -683,7 +693,8 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
     return outcome;
 }
 
-GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint32 levelArg, int32 qualityArg)
+GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint32 levelArg, int32 qualityArg,
+    VarietyContext const& variety)
 {
     GearSetOutcome outcome;
     if (!target)
@@ -729,6 +740,9 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
 
     bool mainHandIsTwoHanded = false;
     std::vector<uint32> alreadyPicked;
+    VarietyBudget varietyBudget;
+    std::vector<uint16> varietyPickedIlvls;
+    std::vector<uint16> varietyBaseIlvls;
 
     for (uint8 slot : ai::GearSetSlotOrder())
     {
@@ -792,6 +806,51 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
             }
         }
 
+        // Varied companion gear (issue #26): after the list is final, take a hashed pick from the items that are as
+        // good as the best one. Everything else stays behind it as the fallback for a core refusal.
+        std::vector<VarietyItem> varietyItems;
+        uint32 varietyBestScore = 0;
+        size_t varietyPick = 0;
+        if (variety.on && !ranked.empty())
+        {
+            varietyItems.reserve(ranked.size());
+            for (ai::GearItemCandidate const& c : ranked)
+            {
+                ItemTemplate const* tpl = sObjectMgr.GetItemTemplate(c.itemId);
+                varietyItems.push_back({ c.itemId, c.score, c.itemLevel, c.quality, tpl && tpl->GetItemSet() != 0 });
+            }
+            varietyBestScore = varietyItems[0].score;
+            std::vector<size_t> const set = VarietyCandidateSet(varietyItems, kVarietyIlvlBand,
+                kVarietyScorePercent, false);
+            varietyPick = ChooseVaried(varietyItems, set, target->GetGUID().GetCounter(), slot, variety.salt,
+                varietyBudget);
+            if (varietyPick > 0)
+                std::rotate(ranked.begin(), ranked.begin() + std::ptrdiff_t(varietyPick),
+                    ranked.begin() + std::ptrdiff_t(varietyPick + 1));
+        }
+
+        if (variety.on && variety.regear && !varietyItems.empty())
+        {
+            Item* worn = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (worn)
+            {
+                uint32 wornScore = 0;
+                if (ItemPrototype const* proto = tbcompat::ItemProto(worn->GetEntry()))
+                {
+                    ItemSpecType itSpec;
+                    wornScore = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                }
+                if (!RegearReplaces(true, worn->GetEntry(), wornScore, varietyBestScore,
+                        varietyItems[varietyPick].itemId))
+                {
+                    res.itemId = worn->GetEntry();
+                    res.status = "kept";
+                    outcome.slots.push_back(res);
+                    continue;
+                }
+            }
+        }
+
         bool equippedSlot = false;
         std::string lastFailCode = "no-item";
         for (ai::GearItemCandidate const& cand : ranked)
@@ -801,7 +860,7 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                 continue;
 
             std::string status, code;
-            if (EquipCandidateInSlot(target, slot, cand.itemId, status, code))
+            if (EquipCandidateInSlot(target, slot, cand.itemId, status, code, variety.destroyReplaced))
             {
                 res.itemId = cand.itemId;
                 res.itemLevel = cand.itemLevel;
@@ -812,6 +871,19 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                 if (slot == 15 && cand.inventoryType == INVTYPE_2HWEAPON)
                     mainHandIsTwoHanded = true;
                 ++outcome.equipped;
+                if (variety.on && !varietyItems.empty())
+                {
+                    VarietyItem picked = varietyItems[0];
+                    for (VarietyItem const& vi : varietyItems)
+                        if (vi.itemId == cand.itemId)
+                        {
+                            picked = vi;
+                            break;
+                        }
+                    VarietyCommit(varietyBudget, varietyItems[0], picked);
+                    varietyPickedIlvls.push_back(picked.itemLevel);
+                    varietyBaseIlvls.push_back(varietyItems[0].itemLevel);
+                }
                 break;
             }
             if (code == "bags-full")
@@ -830,6 +902,12 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
             ++outcome.failed;
         }
         outcome.slots.push_back(res);
+    }
+
+    if (variety.on)
+    {
+        outcome.avgIlvlX10 = MeanItemLevelX10(varietyPickedIlvls.data(), varietyPickedIlvls.size());
+        outcome.baseAvgIlvlX10 = MeanItemLevelX10(varietyBaseIlvls.data(), varietyBaseIlvls.size());
     }
 
     return outcome;

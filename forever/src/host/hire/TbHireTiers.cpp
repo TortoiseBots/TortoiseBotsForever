@@ -35,8 +35,12 @@
 
 #include "compat/botpch_forever.h"
 
+#include "host/gear/TbGearVarietyPure.h"
+
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/RandomItemMgr.h"
+#include "playerbot/policy/item/GearSetPolicy.h"
 #include "PlayerbotAIStorage.h"
 
 #include <algorithm>
@@ -516,7 +520,24 @@ uint8 HighestUnlockedTier(Player* hirer)
     return HighestTierFromMask(start, mask);
 }
 
-bool EquipTierSet(Player* bot, uint8 tier, int specIndex)
+namespace
+{
+// Finger and trinket rows are two slots of one kind; every other slot stands alone.
+bool SameGearSlotKind(uint8 a, uint8 b)
+{
+    if (a == b)
+        return true;
+    if ((a == EQUIPMENT_SLOT_FINGER1 || a == EQUIPMENT_SLOT_FINGER2) &&
+        (b == EQUIPMENT_SLOT_FINGER1 || b == EQUIPMENT_SLOT_FINGER2))
+        return true;
+    if ((a == EQUIPMENT_SLOT_TRINKET1 || a == EQUIPMENT_SLOT_TRINKET2) &&
+        (b == EQUIPMENT_SLOT_TRINKET1 || b == EQUIPMENT_SLOT_TRINKET2))
+        return true;
+    return false;
+}
+} // namespace
+
+bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext const& variety)
 {
     if (!bot || !TierSetEligible(bot->GetLevel(), sPlayerbotAIConfig.hireGearTiersEnabled, tier))
         return false;
@@ -546,6 +567,26 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex)
         return false;
 
     std::vector<TierGearRow> const set = SetRows(classId, key, tier);
+
+    // Varied tier sets (issue #26): alternatives are the other rows of the same tier on a slot of the same kind, for
+    // this race or no race, scored like the levelled kit. A set piece keeps its set bonus; another set's piece never
+    // comes in.
+    std::vector<TierGearRow> allRows;
+    if (variety.on)
+    {
+        std::lock_guard<std::mutex> lock(g_gearMutex);
+        allRows = g_gearRows;
+    }
+    uint32 specId = variety.on ? sRandomItemMgr.GetPlayerSpecId(bot) : 0;
+    if (variety.on && !specId)
+        specId = sRandomItemMgr.GetFallbackSpecId(classId);
+    bool mainHandIsTwoHandedNow = false;
+    if (Item* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
+        if (ItemTemplate const* tpl = mainHand->GetTemplate())
+            mainHandIsTwoHandedNow = tpl->GetInventoryType() == INVTYPE_2HWEAPON;
+    gear::VarietyBudget tierBudget;
+    std::vector<uint32> placed;
+
     for (TierGearRow const& row : set)
     {
         uint8 const slot = row.slot;
@@ -560,19 +601,122 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex)
             continue;
         }
         if (oldItem && oldItem->GetEntry() == row.itemId)
+        {
+            placed.push_back(row.itemId);
             continue;
+        }
         ItemTemplate const* proto = sObjectMgr.GetItemTemplate(row.itemId);
         if (!proto)
             continue;
-        if (slot == EQUIPMENT_SLOT_MAINHAND && proto->GetInventoryType() == INVTYPE_2HWEAPON)
-            if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
-                bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);
-        uint16 dest = 0;
-        if (bot->CanEquipNewItem(slot, dest, row.itemId, oldItem != nullptr) != EQUIP_ERR_OK)
-            continue;
-        if (oldItem)
-            bot->DestroyItem(oldItem->GetBagSlot(), oldItem->GetSlot(), true);
-        bot->EquipNewItem(dest, row.itemId, ItemContext::NONE, true);
+
+        uint32 equipId = row.itemId;
+        gear::VarietyItem tierBase{};
+        gear::VarietyItem tierPick{};
+        bool havePick = false;
+        if (variety.on)
+        {
+            std::vector<ai::GearItemCandidate> alternatives;
+            for (TierGearRow const& alt : allRows)
+            {
+                if (alt.tier != row.tier || alt.itemId == 0 || alt.itemId == row.itemId)
+                    continue;
+                if (!SameGearSlotKind(alt.slot, slot))
+                    continue;
+                if (alt.race != 0 && alt.race != bot->GetRace())
+                    continue;
+                if (std::find(placed.begin(), placed.end(), alt.itemId) != placed.end())
+                    continue;
+                ai::GearItemCandidate const* cand = gear::FindCandidate(alt.itemId);
+                if (!cand)
+                    continue;
+                if (!ai::CandidateFitsSlotPolicy(*cand, classId, key, 60, slot, 4, bot->CanDualWield(),
+                        mainHandIsTwoHandedNow))
+                    continue;
+                if (cand->unique && bot->HasItemCount(alt.itemId, 1, true))
+                    continue;
+                alternatives.push_back(*cand);
+            }
+            for (ai::GearItemCandidate& cand : alternatives)
+                if (ItemPrototype const* altProto = tbcompat::ItemProto(cand.itemId))
+                {
+                    ItemSpecType itSpec;
+                    cand.score = sRandomItemMgr.CalculateStatWeight(classId, static_cast<uint8>(specId), altProto, itSpec);
+                }
+                else
+                    cand.score = 0;
+            ai::SortCandidatesForSlot(alternatives);
+
+            std::vector<gear::VarietyItem> items;
+            items.reserve(alternatives.size() + 1);
+            ItemSpecType tableSpec;
+            ItemPrototype const* tableProto = tbcompat::ItemProto(row.itemId);
+            items.push_back({ row.itemId,
+                (tableProto ? sRandomItemMgr.CalculateStatWeight(classId, static_cast<uint8>(specId), tableProto, tableSpec) : 0u),
+                static_cast<uint16>(proto->GetBaseItemLevel()), static_cast<uint8>(proto->GetQuality()),
+                proto->GetItemSet() != 0 });
+            tierBase = items[0];
+            for (ai::GearItemCandidate const& cand : alternatives)
+            {
+                ItemTemplate const* altProto = sObjectMgr.GetItemTemplate(cand.itemId);
+                items.push_back({ cand.itemId, cand.score, cand.itemLevel, cand.quality,
+                    altProto && altProto->GetItemSet() != 0 });
+            }
+
+            std::vector<size_t> const tierSet = gear::VarietyCandidateSet(items, gear::kTierVarietyIlvlBand,
+                gear::kTierVarietyScorePercent, true);
+            size_t const pick = gear::ChooseVaried(items, tierSet, bot->GetGUID().GetCounter(), slot, variety.salt,
+                tierBudget);
+            if (pick > 0)
+            {
+                equipId = items[pick].itemId;
+                tierPick = items[pick];
+                havePick = true;
+            }
+        }
+
+        ItemTemplate const* chosenProto = sObjectMgr.GetItemTemplate(equipId);
+        if (!chosenProto)
+        {
+            equipId = row.itemId;
+            chosenProto = proto;
+            havePick = false;
+        }
+
+        // The contract item keeps the old clear-the-off-hand behaviour; a varied alternative does not, so a refused
+        // alternative cannot cost the bot its off hand.
+        auto equipOne = [&](uint32 id, ItemTemplate const* idProto, bool mayClearOffhand) -> bool
+        {
+            if (mayClearOffhand && slot == EQUIPMENT_SLOT_MAINHAND &&
+                idProto->GetInventoryType() == INVTYPE_2HWEAPON)
+                if (Item* offhand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+                    bot->DestroyItem(offhand->GetBagSlot(), offhand->GetSlot(), true);
+            uint16 dest = 0;
+            if (bot->CanEquipNewItem(slot, dest, id, oldItem != nullptr) != EQUIP_ERR_OK)
+                return false;
+            if (oldItem)
+            {
+                bot->DestroyItem(oldItem->GetBagSlot(), oldItem->GetSlot(), true);
+                oldItem = nullptr;
+            }
+            bot->EquipNewItem(dest, id, ItemContext::NONE, true);
+            if (slot == EQUIPMENT_SLOT_MAINHAND)
+                mainHandIsTwoHandedNow = idProto->GetInventoryType() == INVTYPE_2HWEAPON;
+            return true;
+        };
+
+        if (!equipOne(equipId, chosenProto, !havePick))
+        {
+            if (equipId == row.itemId)
+                continue;
+            // A core refusal falls back to the table item, which is what the contract promises.
+            equipId = row.itemId;
+            havePick = false;
+            if (!equipOne(equipId, proto, true))
+                continue;
+        }
+        placed.push_back(equipId);
+        if (havePick)
+            gear::VarietyCommit(tierBudget, tierBase, tierPick);
     }
     return true;
 }
@@ -658,7 +802,7 @@ void LoadAtStartup() { }
 void RegisterScripts() { }
 float TierCostMultiplier(uint8) { return 1.0f; }
 uint8 HighestUnlockedTier(Player*) { return 0; }
-bool EquipTierSet(Player*, uint8, int) { return false; }
+bool EquipTierSet(Player*, uint8, int, gear::VarietyContext const&) { return false; }
 std::string TierName(uint8) { return std::string(); }
 bool ContractsVisible(Player*, Creature*) { return false; }
 void ShowContractsMenu(Player*, Creature*) { }

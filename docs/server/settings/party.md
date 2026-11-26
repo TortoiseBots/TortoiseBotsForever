@@ -31,6 +31,8 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 | [`AiPlayerbot.OwnedBotAutogearEnabled`](#aiplayerbotownedbotautogearenabled) | `0` | Enables `.bot autogear`. |
 | [`AiPlayerbot.OwnedBotAutogearQualityCap`](#aiplayerbotownedbotautogearqualitycap) | `2` | Highest item quality `.bot autogear` may give. |
 | [`AiPlayerbot.OwnedBotAutogearIlvlCap`](#aiplayerbotownedbotautogearilvlcap) | `0` | Highest item level `.bot autogear` may give. |
+| [`AiPlayerbot.VariedCompanionGear`](#aiplayerbotvariedcompaniongear) | `0` | Companions of one class and spec get different, equally strong gear; enables `.bot regear`. |
+| [`AiPlayerbot.CompanionRegearCooldown`](#aiplayerbotcompanionregearcooldown) | `300` | Seconds before the same companion may be re-geared again. |
 | [`AiPlayerbot.PlayerAutogearForAll`](#aiplayerbotplayerautogearforall) | `0` | Lets every player run `.autogear` on themselves instead of GMs only. |
 | [`AiPlayerbot.OwnedBotSummonCooldown`](#aiplayerbotownedbotsummoncooldown) | `300` | Seconds between two `.bot summon` uses for one bot. |
 | [`AiPlayerbot.RollBadItemsWithPlayer`](#aiplayerbotrollbaditemswithplayer) | `0` | Lets bots need-roll filler equipment instead of greeding it. |
@@ -176,6 +178,34 @@ Highest item level `.bot autogear` may give.
 <summary>How it works in detail</summary>
 
 Limits candidate items to this item level or lower. `0` leaves the character level and the quality cap as the only limits; an item level named in the command is clamped to this ceiling.
+
+</details>
+
+### `AiPlayerbot.VariedCompanionGear`
+Enables varied companion gear and `.bot regear`.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+When on, a hire of a class and spec gets a kit drawn from the pieces that are as good as the best one: same quality, within four item levels and 92% of the stat score for the levelled kit, three item levels and 95% for a contract tier set. A per-bot guard keeps the summed item level within one average item level and the summed score within 4% of the unvaried kit, so companions of one class are no longer identical and none is clearly weaker.
+
+- Applies to hire provisioning, `.bot autogear` and `.bot regear`; pool bots, real players' `.autogear` and the GameMaster `.tb gear set` stay deterministic.
+- `.bot autogear` only replaces a worn piece at +10% or better.
+- The picks are stable across restarts (a hash of the bot's character id), so an automatic pass does not flip a companion's kit back and forth.
+
+With this off every gear path behaves as before and `.bot regear` answers that varied companion gear is off.
+
+</details>
+
+### `AiPlayerbot.CompanionRegearCooldown`
+Seconds before the same companion may be re-geared again.
+**Default:** `300` · **Values:** seconds (`0` to `86400`; `0` no wait) · **Restart:** not needed (`.reload config` applies it)
+
+<details>
+<summary>How it works in detail</summary>
+
+`.bot regear` stamps the wait after a run that checked the kit, not on a refusal (dead, in combat, in a dungeon run, not yours). GameMasters are exempt. The wait is kept in memory and forgotten on a restart.
 
 </details>
 

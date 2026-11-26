@@ -30,6 +30,17 @@ struct GearAuditEntry
     uint32 candidates = 0;
 };
 
+// Varied companion gear (issue #26): a fresh hash draw per slot from the qualifying set. `salt` 0 gives the stable
+// picks a hire and `.bot autogear` rerun to; a fresh salt is `.bot regear`'s reroll. `regear` uses the replacement rule
+// (a worn piece better than the set's best stays), `destroyReplaced` destroys a contract kit instead of stowing it.
+struct VarietyContext
+{
+    bool on = false;
+    uint32 salt = 0;
+    bool regear = false;
+    bool destroyReplaced = false;
+};
+
 struct GearSetOutcome
 {
     bool ok = false;
@@ -40,6 +51,9 @@ struct GearSetOutcome
     uint8 maxQuality = 0;
     uint32 equipped = 0;
     uint32 failed = 0;
+    // The mean item level x10 of the slots the varied pass committed, and of the unvaried kit over the same slots.
+    uint32 avgIlvlX10 = 0;
+    uint32 baseAvgIlvlX10 = 0;
     std::vector<GearSlotResult> slots;
 };
 
@@ -48,7 +62,8 @@ uint32 GearIndexItemCount();
 std::vector<GearAuditEntry> AuditGearIndex(uint32 level);
 std::vector<ai::GearItemCandidate> const& SlotCandidates(uint8 slot);
 ai::GearItemCandidate const* FindCandidate(uint32 itemId);
-GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint32 levelArg, int32 qualityArg);
+GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint32 levelArg, int32 qualityArg,
+    VarietyContext const& variety = {});
 // One-time spawn kit for a fresh pool bot (level >= 5): the quality mix of runtime/GearSeedMixPolicy.h, the effective
 // required level, the pool item-level cap and the source gate. Replaces the core's starting outfit; refuses below 5.
 GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg);

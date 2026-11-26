@@ -25,6 +25,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot summon`](#summon) | master or GM | Brings a bot to your side. |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, bandages and ammo, repairs and saves. |
 | [`.bot autogear`](#gearing) | owner | Equips better gear up to a quality or item-level cap. |
+| [`.bot regear`](#gearing) | owner or GM | Re-rolls a companion's gear within the same strength. |
 | [`.autogear`](#gearing-a-player) | GM, or self | Gears a real player for a spec. |
 | [`.tb login`](#game-master-roster-commands) | GM | Logs a character in, with a master or as a free bot. |
 | [`.tb gear`](#gearing) | GM | Runs an upgrade pass or a generated gear set on bots. |
@@ -69,6 +70,7 @@ There is no away-summary store: the addon's `alts` request lists the free bots y
 - The hire is a new character on a hire account, levelled and geared on the world tick, then logged in and invited to your party. It is temporary: `.bot logout` / `.bot remove` on it ends the hire and deletes the character with no fee returned; leaving your party or entering a battleground also ends it (`AiPlayerbot.HireAllowPvP = 1` lifts the PvP rule).
 - `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) caps your live companions. The fee is `AiPlayerbot.HireBaseCostCopper` escalated by the party multipliers and scaled by level; it is charged only once the character exists, and a hire that fails later is undone with the fee returned. `AiPlayerbot.HireFreeMinSecurity` waives it for staff accounts.
 - Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `group-full`, `poor`, `tier-locked`, `failed`.
+- With `AiPlayerbot.VariedCompanionGear = 1`, companions of one class and spec get different but equally strong pieces: five rogues of one tier no longer wear five identical kits, and their average item levels stay within two item levels of each other.
 
 ## GameMaster Roster Commands
 
@@ -121,6 +123,21 @@ It tops up the class reagent table, First Aid bandages and hunter ammo, repairs 
 ```
 
 Dresses one of your own bots (or any bot, for a GameMaster) in better gear. Set `AiPlayerbot.OwnedBotAutogearEnabled = 1` first; off by default, and the answer says so. Pool bots, dead bots and bots inside a running dungeon run are refused. The option is a quality word (`poor`/`gray`, `white`, `green`, `blue`, `purple`, `legendary` and their synonyms) or an item-level number; the caps default to `AiPlayerbot.OwnedBotAutogearQualityCap` and `AiPlayerbot.OwnedBotAutogearIlvlCap`. Ranged weapons follow the ammo in the bot's bags; autogear hands out no ammo.
+
+### `.bot regear`
+
+```text
+.bot regear <CharacterName|all>
+```
+
+Re-rolls the gear of a companion you hired (or of an owned bot, with `AiPlayerbot.OwnedBotAutogearEnabled = 1`) with a fresh draw from the same-strength pieces. It needs `AiPlayerbot.VariedCompanionGear = 1`; with the switch off the answer says so and nothing changes.
+
+- Who: the hirer of a hire, the owner of an owned bot, or a GameMaster for any bot. Pool bots are refused and keep progressing organically.
+- Refused while the bot is dead, in combat, or inside an active dungeon run.
+- The wait is `AiPlayerbot.CompanionRegearCooldown` (default 300 s, `0` = no wait, capped at 86400); GameMasters are exempt and only a run that actually checked the kit counts against it.
+- A hire's contract kit is replaced and the old pieces are destroyed (they are the kit it was hired with, not loot). An owned bot's replaced pieces go to its bags; when the bags are full that slot keeps the worn piece and the reply says how many.
+- A worn piece that is better than anything the set offers stays on: only an obsolete piece is swapped. The average item level moves within one item level of the unvaried kit.
+- The reply names the changed slots and the old and new average item level, for example `Re-geared Alty: 4 slot(s) changed, average item level 61.2 (was 61.0).`
 
 ### `.autogear`
 
