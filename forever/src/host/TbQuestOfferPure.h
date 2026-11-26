@@ -8,6 +8,7 @@
 // The player sees: a pool bot of his faction, within +/-5 levels and 30 yd, that fights the same quest mob,
 // invites him and whispers "We're both after <creature>. Want to group up?". New behaviour is off by default.
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -46,6 +47,30 @@ inline constexpr int32_t kLevelWindow = 5;
 // Release when the player has been this far away for this long.
 inline constexpr float kFarDistanceYd = 200.0f;
 inline constexpr uint32_t kFarReleaseSec = 120;
+
+// TortoiseBots.World.QuestGroupOffer.*: the switch and the five numbers, defaulted to the spec's values. The host reads them
+// with sConfigMgr in BotMgr::LoadConfig, clamps them through ClampQuestOfferConfig, and keeps the switch OFF until the live
+// rows prove the feature.
+struct QuestOfferConfig
+{
+    bool enabled = false;
+    uint32_t rangeYd = kDefaultRangeYd;
+    uint32_t playerCooldownMin = kDefaultPlayerCooldownMin;
+    uint32_t botCooldownMin = kDefaultBotCooldownMin;
+    uint32_t inviteExpireSec = kDefaultInviteExpireSec;
+    uint32_t maxMinutes = kDefaultMaxMinutes;
+};
+
+// The config the host runs with: every number clamped to its documented range.
+inline QuestOfferConfig ClampQuestOfferConfig(QuestOfferConfig config)
+{
+    config.rangeYd = std::clamp(config.rangeYd, kMinRangeYd, kMaxRangeYd);
+    config.playerCooldownMin = std::clamp(config.playerCooldownMin, kMinPlayerCooldownMin, kMaxPlayerCooldownMin);
+    config.botCooldownMin = std::clamp(config.botCooldownMin, kMinBotCooldownMin, kMaxBotCooldownMin);
+    config.inviteExpireSec = std::clamp(config.inviteExpireSec, kMinInviteExpireSec, kMaxInviteExpireSec);
+    config.maxMinutes = std::clamp(config.maxMinutes, kMinMaxMinutes, kMaxMaxMinutes);
+    return config;
+}
 
 // The whisper and the line the bot says when it releases (SPEC player-visible text).
 inline constexpr char const* kReleaseLine = "Got what I needed, thanks!";

@@ -6,7 +6,7 @@
 // The spec's failing cases, in order: OwnedBotNeverOffers, InstanceMapRefused, PlayerInGroupRefused,
 // OtherFactionRefused, PlayerCooldownBlocksSecondBot, BotCooldownHolds, NearestBotWinsTieLowestGuid,
 // VictimMemoryLasts20s, ExpiredInviteRecorded, ReleaseOnPlayerLeft, ReleaseOnMapChange,
-// ReleaseAfterMaxMinutes. A mutation that lets an owned bot offer, accepts an instance map, counts the
+// ReleaseAfterMaxMinutes, ConfigDefaultsAndClamp. A mutation that lets an owned bot offer, accepts an instance map, counts the
 // cooldowns per bot instead of per player, ignores the 20 s victim window, or releases on the wrong
 // reason fails here.
 
@@ -327,6 +327,41 @@ static void ReleaseAfterMaxMinutes()
     CHECK(qo::ShouldRelease(facts) == qo::ReleaseReason::MaxMinutes);
 }
 
+static void ConfigDefaultsAndClamp()
+{
+    // The keys the host reads: the switch is off, each value is the documented default, and every range holds.
+    qo::QuestOfferConfig config;
+    CHECK(!config.enabled);
+    CHECK(config.rangeYd == 30);
+    CHECK(config.playerCooldownMin == 30);
+    CHECK(config.botCooldownMin == 10);
+    CHECK(config.inviteExpireSec == 60);
+    CHECK(config.maxMinutes == 30);
+
+    qo::QuestOfferConfig clamped = qo::ClampQuestOfferConfig(qo::QuestOfferConfig{ true, 1, 1, 0, 0, 1 });
+    CHECK(clamped.enabled);
+    CHECK(clamped.rangeYd == qo::kMinRangeYd);
+    CHECK(clamped.playerCooldownMin == qo::kMinPlayerCooldownMin);
+    CHECK(clamped.botCooldownMin == qo::kMinBotCooldownMin);
+    CHECK(clamped.inviteExpireSec == qo::kMinInviteExpireSec);
+    CHECK(clamped.maxMinutes == qo::kMinMaxMinutes);
+
+    clamped = qo::ClampQuestOfferConfig(qo::QuestOfferConfig{ true, 1000, 1000, 1000, 1000, 1000 });
+    CHECK(clamped.rangeYd == qo::kMaxRangeYd);
+    CHECK(clamped.playerCooldownMin == qo::kMaxPlayerCooldownMin);
+    CHECK(clamped.botCooldownMin == qo::kMaxBotCooldownMin);
+    CHECK(clamped.inviteExpireSec == qo::kMaxInviteExpireSec);
+    CHECK(clamped.maxMinutes == qo::kMaxMaxMinutes);
+
+    clamped = qo::ClampQuestOfferConfig(qo::QuestOfferConfig{ false, 45, 20, 5, 90, 60 });
+    CHECK(!clamped.enabled);
+    CHECK(clamped.rangeYd == 45);
+    CHECK(clamped.playerCooldownMin == 20);
+    CHECK(clamped.botCooldownMin == 5);
+    CHECK(clamped.inviteExpireSec == 90);
+    CHECK(clamped.maxMinutes == 60);
+}
+
 static void OfferText()
 {
     // The whisper the player sees, and the line the bot says when it leaves.
@@ -348,6 +383,7 @@ int main()
     ReleaseOnPlayerLeft();
     ReleaseOnMapChange();
     ReleaseAfterMaxMinutes();
+    ConfigDefaultsAndClamp();
     OfferText();
 
     if (g_fail)

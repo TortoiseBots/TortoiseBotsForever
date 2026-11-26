@@ -37,11 +37,12 @@ A pool bot passing a real player casts a class buff on them and keeps going, lik
 <a id="grouping--party-invites"></a>
 ## Grouping
 
-Bots do not invite players into groups, and they do not start roaming parties of their own. What they do:
+Bots do not roam in parties of their own, and a bot is never pulled into a group silently. What they do:
 
 | What happens | Details | Setting |
 | :--- | :--- | :--- |
 | **Quest parties** | Free bots standing near each other (within 120 yards, levels within five) that hold the same group or elite quest form a party of up to five, and disband it when the quest is done or after 15 minutes. Only bots join these parties. | `TortoiseBots.World.GroupQuests` (on) |
+| **An offer on your quest mob** | A pool bot fighting the same creature your open quest still needs sends you a party invite and one whisper: `We're both after <creature>. Want to group up?` The bot must be of your faction, within 30 yards and within five levels; you must be ungrouped, alive, not on a taxi, not DND and not ignoring it, and on a non-instance map. If you accept, the bot follows you and fights your targets. It leaves with `Got what I needed, thanks!` and returns to the pool when you leave the group or it no longer needs the creature, when you change map or enter an instance, after you have been over 200 yards away for two minutes, or after 30 minutes. A declined or ignored invite silences every bot's offer to you for 30 minutes. | `TortoiseBots.World.QuestGroupOffer` (off) |
 | **Food and water** | A mage in your party conjures food and water and trades it to members who have none (water only to mana users), when its mana is above the low-mana line. | Always on with the mage's buff kit |
 | **Your group orders** | In your party a bot follows and fights for you; see [Party actions](../play/commands/party-actions.md). | — |
 
