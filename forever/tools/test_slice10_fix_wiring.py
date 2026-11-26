@@ -92,20 +92,20 @@ class RunStartTankRole(unittest.TestCase):
 
     def test_bot_led_start_commits_the_role_before_the_check(self):
         body = region(self.run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
-        self.assertIn("PrepareRunTank(leader)", body)
-        self.assertLess(body.index("PrepareRunTank(leader)"), body.index("StartCheck("),
+        self.assertIn("CommitStartRoles(leader", body)
+        self.assertLess(body.index("CommitStartRoles(leader"), body.index("StartCheck("),
                         "the admission check reads the forced role first: commit it before")
         self.assertIn("LogRunTank(leader", body)
 
     def test_player_led_start_commits_the_role_before_the_check(self):
         body = self.run[self.run.index("StartOutcome StartPlayerLedRun("):]
-        self.assertIn("PrepareRunTank(tank)", body)
-        self.assertLess(body.index("PrepareRunTank(tank)"), body.index("PlayerLedStartCheck("),
+        self.assertIn("CommitStartRoles(tank", body)
+        self.assertLess(body.index("CommitStartRoles(tank"), body.index("PlayerLedStartCheck("),
                         "the admission check reads the forced role first: commit it before")
         self.assertIn("LogRunTank(tank", body)
 
     def test_only_classes_with_a_run_tank_are_ordered(self):
-        body = region(self.run, "bool PrepareRunTank(", "void LogRunTank(")
+        body = region(self.run, "CommitStartRoles(", "void LogRunTank(")
         self.assertIn("CanLeadRun", body)
         self.assertIn("SetBotRole", body)
         self.assertIn("BOT_ROLE_TANK", body)
@@ -114,19 +114,19 @@ class RunStartTankRole(unittest.TestCase):
 
     def test_bot_led_refusals_precede_the_role_commit(self):
         body = region(self.run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
-        prepare = body.index("PrepareRunTank(leader)")
+        prepare = body.index("CommitStartRoles(leader")
         for refusal in ('refuse("not-leader"', 'refuse("group-raid"', 'refuse("already-running"', 'refuse("wrong-map"',
                         'refuse("player-in-group"', 'refuse("bags"', 'refuse("not-commanded"', 'refuse("loot-method"', 'refuse("no-step"'):
             self.assertLess(body.index(refusal), prepare, refusal + " reads only the world: it goes before the role commit")
         # the one check that reads the committed role still refuses safely: it puts the old role back
-        self.assertIn("RestoreRunTank(leader, previousRole, tankRoleSet)", body)
+        self.assertIn('RestoreStartRoles(changes, "refusal")', body)
 
     def test_player_led_refusals_precede_the_role_commit(self):
         body = self.run[self.run.index("StartOutcome StartPlayerLedRun("):]
-        prepare = body.index("PrepareRunTank(tank)")
+        prepare = body.index("CommitStartRoles(tank")
         for refusal in ('refuse("already-running"', 'refuse("wrong-map"', 'refuse("bags"', 'refuse("loot-method"'):
             self.assertLess(body.index(refusal), prepare, refusal + " reads only the world: it goes before the role commit")
-        self.assertIn("RestoreRunTank(tank, previousRole, tankRoleSet)", body)
+        self.assertIn('RestoreStartRoles(changes, "refusal")', body)
 
 
 class StaleTankRole(unittest.TestCase):

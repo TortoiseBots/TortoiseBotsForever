@@ -132,8 +132,12 @@ struct RunRec
     size_t preStep = size_t(-1);                 // the step the next fields were read for (the tick that ends a step read them before it decided)
     int preObjState = -1;                        // wait_object: Facts::objectState (-1 not found)
     uint32 preClearNear = 0;                     // wait_clear: hostiles within the radius
-    bool preHasItem = false;                     // loot: the carrier, or a party bot, holds the step's item
+    bool preHasItem = false;                    // loot: the carrier, or a party bot, holds the step's item
     std::string preHolder;                       // ... the first bot that does
+
+    // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
+    struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; };
+    std::vector<RoleChange> roleChanges;
 };
 
 inline bool IsPlayerLed(RunRec const& rec) { return !rec.commander.IsEmpty(); }
