@@ -252,8 +252,8 @@ void AppendCcAssign(Player* requester)
 {
     // TB's roster trailer shape: BEGIN, one row per party bot holding a
     // crowd-control mark, END. TBF reads the mark from the bot's own order
-    // values (host/TbCc.h); the M4 party-wide pick (open PR #208) writes the
-    // same values, so it shows up here with no change.
+    // values (host/TbCc.h); the party-wide pick (`action cc`, `.tb cmd cc`)
+    // writes the same values, so it shows up here with no change.
     std::vector<std::pair<std::string, std::string>> rows;
     Group* group = requester ? requester->GetGroup() : nullptr;
     if (group)

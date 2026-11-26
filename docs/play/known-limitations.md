@@ -28,13 +28,13 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 | Autonomous alt-bots (an alt that leaves your group keeps playing) | Log it out with `.bot logout`; it does not start playing on its own. |
 | Claiming a pool bot into your guild as your own companion | A free bot can accept a guild invite, but it keeps its own life and is not yours to order with `.bot`. |
 | Boss and raid tactics (per-boss interrupts, positioning, add rules, Fankriss/Patchwerk roles) | Fight the encounter with your own calls. `AiPlayerbot.RaidReactions` is off and the boss-tactic tables are not loaded. |
+| Ready checks (`.bot action ready`, the addon's ready button) | The bot's readiness answer is the unported group/party packet family (`MSG_RAID_READY_CHECK`), so the order is refused. Check a bot's consumables and cooldowns with the addon's Raid panel instead. |
 | Turtle custom raids, dungeons, spells and races | None of that content exists on the Forever client. |
 | Travel destinations outside the reduced set (trainer, auction house, mailbox, boss, gathering node) | Bots travel for grind spots, towns, vendors, repairs and leaving an outgrown zone; walk or fly to the other NPCs yourself. |
 | Camp spots and Traveler's Tents | None. The camp tables are not loaded. |
 | The separate offline auction-house seller (`AiPlayerbot.AhBot.*`) | The organic bot market and its settings still exist. |
 | Pool lineages and adopting old bot accounts | The Forever pool creates its own characters and resets only its own rows. |
 | Alterac Valley, arenas and the random queue | Battleground fill covers Warsong Gulch and Arathi Basin only, and only when `TortoiseBots.Bg.Enable = 1`. |
-| Assigning a party crowd-control mark (`cc <mark>`) | `cc clear` works. A GameMaster can set one mark with `.tb cc`. |
 | Herbs and ore looted by the bot brain | The host gathers them when `TortoiseBots.World.Professions = 1` (off by default). |
 | Engines that use game objects through the old use packet, item casts without an owned item, and the old taxi/transport model | The host provides its own flight, ride, fishing, lockbox, profession errands and multi-user object use where it needs them. |
 

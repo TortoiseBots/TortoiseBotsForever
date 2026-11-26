@@ -50,7 +50,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 
 | Verb | What it does |
 | :--- | :--- |
-| `action <intent>` | The party-wide orders: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `focus skull`, `cc clear`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`. |
+| `action <intent>` | The party-wide orders: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe [on\|off\|status]`, `loot [on\|off\|status]`, `auto cc [on\|off\|status]`, `sap [on\|off] [bot]`, `corpse run`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`. `ready` is refused until the ready-check packets are ported. |
 | `roster` / `list` | The roster snapshot, the handshake trailer and the party's movement states. |
 | `who`, `stats`, `add`, `logout`, `remove`, `summon`, `maintenance`, `autogear`, `hire` | The same words as the `.bot` commands of those names (`hire` is the fast path and needs `AiPlayerbot.HireAnywhere`). |
 | `alts` | One line per owned bot playing on its own (free mode). |
