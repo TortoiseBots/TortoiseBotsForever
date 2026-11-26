@@ -174,6 +174,13 @@ inline std::uint32_t MaxBotsCap(std::int32_t configured)
     return static_cast<std::uint32_t>(std::clamp<std::int32_t>(configured, 0, 39));
 }
 
+// Whether `.bot add` may fill a raid: a configured cap above the party's four (five with the player) and the raid feature on.
+// The login path ANDs the answer with its own switch again; at a cap of four or less the party keeps the 5-man refusal.
+inline bool OwnedLoginMayRaid(std::uint32_t maxBots, bool raidsEnabled)
+{
+    return raidsEnabled && maxBots > 4;
+}
+
 // D-3/D-7: an owned login may skip the one-bot-per-account rule only for a character on the owner's Battle.net account and
 // only under the cap; a GM may log any character in. Both accounts are Battle.net ids. `code` is the reply word on
 // refusal ("" when allowed).

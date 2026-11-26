@@ -425,7 +425,10 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
             Refuse(player, "add", code.c_str(), "that character is not yours");
         return true;
     }
-    std::string const error = BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true);
+    // A cap above the party's four may fill a raid (the raid feature still gates it): the fifth owned bot converts the party
+    // instead of being refused, and the host caps the raid at 40 members.
+    bool const allowRaid = OwnedLoginMayRaid(s_maxBots, BotMgr::Instance().RaidsEnabled());
+    std::string const error = BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true, false, allowRaid);
     if (!error.empty())
     {
         Refuse(player, "add", "login-refused", error);

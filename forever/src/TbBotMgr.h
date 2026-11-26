@@ -48,8 +48,8 @@ public:
     // started (W0): a pool bot is always a free bot, and IsPoolBot answers for the scheduler. `engine` asks for the real brain
     // on a commanded bot that is neither free nor owned (a hire): on a server with TortoiseBots.Slice.EngineByDefault off, every
     // other commanded bot runs the follow-only spike.
-    // allowRaid: the join may make or fill a raid (TortoiseBots.Raid.Enable = 1): only the explicit `.tb login`, `.tb group` and `.tb party` pass
-    // it; every automatic join keeps the 5-man party.
+    // allowRaid: the join may make or fill a raid (TortoiseBots.Raid.Enable = 1): only the explicit `.tb login`, `.tb group`, `.tb party` and a
+    // `.bot add` under a cap above 4 pass it; every automatic join keeps the 5-man party.
     std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false, bool pool = false, bool owned = false,
         bool engine = false, bool allowRaid = false);
 
@@ -270,7 +270,7 @@ private:
         bool following = false;
         bool placed = false;         // moved next to the master after login
         bool wantParty = false;      // joins the master's party once both are in the world (Login with a master)
-        bool allowRaid = false;      // that join may make or fill a raid (`.tb login`, with TortoiseBots.Raid.Enable = 1)
+        bool allowRaid = false;      // that join may make or fill a raid (`.tb login`, `.bot add` above a 4 cap; TortoiseBots.Raid.Enable = 1)
         uint32 ownerLoadingMs = 0;   // how long the account's real session has been loading a character
         uint32 thinkMs = 0;
         uint32 lastTurnMs = 0;       // world time of this bot's last pass, so a budgeted bot gets the time since its last turn

@@ -238,6 +238,16 @@ int main()
         CHECK(code == "too-many");
     }
 
+    // A cap above the party's four lets `.bot add` fill a raid, and only with the raid feature on.
+    // case: owned_login_may_raid_above_a_party
+    {
+        CHECK(!p::OwnedLoginMayRaid(4, true));    // a party holds the player and four bots: no raid
+        CHECK(p::OwnedLoginMayRaid(5, true));
+        CHECK(p::OwnedLoginMayRaid(39, true));
+        CHECK(!p::OwnedLoginMayRaid(10, false));  // raids off: the cap alone does not convert
+        CHECK(!p::OwnedLoginMayRaid(0, true));
+    }
+
     // D-8: the summon cooldown, stamped only by a teleport that started, and GMs are exempt.
     // case: cooldown_left_and_gm_exempt
     {
