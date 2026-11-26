@@ -87,7 +87,7 @@ static void LogGhostMoveDiag(PlayerbotAI* ai, Player* bot, WorldPosition const& 
     // name,map,fromX,fromY,fromZ,targetX,targetY,targetZ,dist,movegenBefore,movegenAfter,started,result,distAfter,posUnchangedSec
     char row[320];
     snprintf(row, sizeof(row), "%s,%u,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%d,%d,%.1f,%u",
-        (bot->GetName()), target.GetMapId(), botBefore.getX(), botBefore.getY(), botBefore.getZ(),
+        (bot->GetName().c_str()), target.GetMapId(), botBefore.getX(), botBefore.getY(), botBefore.getZ(),
         target.getX(), target.getY(), target.getZ(), distBefore, movegenBefore, movegenAfter,
         started ? 1 : 0, moveResult ? 1 : 0, distAfter, posUnchangedSec);
     sPlayerbotAIConfig.log("ghost_moves.csv", row);
@@ -156,7 +156,7 @@ bool ReviveFromCorpseAction::Execute(Event& event)
     if (corpse->GetGhostTime() + bot->GetCorpseReclaimDelay(corpse->GetType() == CORPSE_RESURRECTABLE_PVP) > time(nullptr))
     {
         int64 wait = corpse->GetGhostTime() + bot->GetCorpseReclaimDelay(corpse->GetType() == CORPSE_RESURRECTABLE_PVP) - time(nullptr);
-        sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: reclaim delay not elapsed (%llds left)", (bot->GetName()), (long long)wait);
+        sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: reclaim delay not elapsed (%llds left)", (bot->GetName().c_str()), (long long)wait);
         return false;
     }
 
@@ -165,7 +165,7 @@ bool ReviveFromCorpseAction::Execute(Event& event)
         //Revive with master.
         if (bot != master && sServerFacade.UnitIsDead(master) && master->GetCorpse() && sServerFacade.IsDistanceLessThan(AI_VALUE2(float, "distance", "master target"), sPlayerbotAIConfig.farDistance))
         {
-            sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: master is dead & nearby, waiting to revive together", (bot->GetName()));
+            sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: master is dead & nearby, waiting to revive together", (bot->GetName().c_str()));
             return false;
         }
     }
@@ -180,7 +180,7 @@ bool ReviveFromCorpseAction::Execute(Event& event)
     if (!corpse->IsWithinDistInMap(bot, reclaimDist, true))
     {
         sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: corpse %.1f yd away, core needs within %d yd; walking closer",
-            (bot->GetName()), bot->GetDistance(corpse), CORPSE_RECLAIM_RADIUS);
+            (bot->GetName().c_str()), bot->GetDistance(corpse), CORPSE_RECLAIM_RADIUS);
         return false;
     }
 
@@ -205,12 +205,12 @@ bool ReviveFromCorpseAction::Execute(Event& event)
             }
             ai->safeReviveNoSafePoint_ = decision == TortoiseBots::SafeReviveDecision::SpiritHealer;
             sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: %u hostile(s) would aggro here, %s",
-                (bot->GetName()), aggro, safePointInReach ? "moving to a safe point" : "no safe point, spirit healer");
+                (bot->GetName().c_str()), aggro, safePointInReach ? "moving to a safe point" : "no safe point, spirit healer");
             return false;
         }
     }
 
-    sLog.outDetail("[BOT CORPSE] %s: revive from corpse - RECLAIMING corpse now", (bot->GetName()));
+    sLog.outDetail("[BOT CORPSE] %s: revive from corpse - RECLAIMING corpse now", (bot->GetName().c_str()));
 
     ai->StopMoving();
     bool reclaimed = false;
@@ -223,11 +223,11 @@ bool ReviveFromCorpseAction::Execute(Event& event)
     }
     if (!reclaimed)
     {
-        sLog.outDetail("[BOT CORPSE] %s: revive from corpse - RECLAIM DROPPED by core (still dead), retrying next tick", (bot->GetName()));
+        sLog.outDetail("[BOT CORPSE] %s: revive from corpse - RECLAIM DROPPED by core (still dead), retrying next tick", (bot->GetName().c_str()));
         return false;
     }
 
-    sLog.outDetail("Bot #%d %s:%d <%s> revives at body", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+    sLog.outDetail("Bot #%d %s:%d <%s> revives at body", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
     ai->safeReviveUnsafeSinceMs_ = 0;
     SET_AI_VALUE(bool, "corpse run", false);
     // Deliberately NOT resetting "death count" here. BestGraveyardValue only
@@ -252,7 +252,7 @@ bool FindCorpseAction::Execute(Event& event)
     Corpse* corpse = bot->GetCorpse();
     if (!corpse)
     {
-        sLog.outDetail("[BOT CORPSE] %s: find corpse - no corpse, abort", (bot->GetName()));
+        sLog.outDetail("[BOT CORPSE] %s: find corpse - no corpse, abort", (bot->GetName().c_str()));
         return false;
     }
 
@@ -286,7 +286,7 @@ bool FindCorpseAction::Execute(Event& event)
         {
             SET_AI_VALUE2(time_t, "manual time", "wait master logged", nowWait);
             sLog.outDetail("[BOT CORPSE] %s: find corpse - wait-for-master timed out after %llds, running to corpse anyway",
-                (bot->GetName()), (long long)deadTime);
+                (bot->GetName().c_str()), (long long)deadTime);
         }
     }
     if (master && !manualCorpseRun && !waitForMasterTimedOut && master->GetMapId() == bot->GetMapId() && !corpseInDungeon)
@@ -299,7 +299,7 @@ bool FindCorpseAction::Execute(Event& event)
         if (masterCanResurrect && botPos.GetMapId() == corpsePos.GetMapId() && !PlayerbotAIStorage::Instance().GetAI(master) && sServerFacade.IsDistanceLessThan(masterTargetDist, sPlayerbotAIConfig.farDistance))
         {
             sLog.outDetail("[BOT CORPSE] %s: find corpse - BLOCKED: real-player master within farDistance (dist=%.1f < %.1f). Waiting for master to resurrect. Say 'corpse run' to override.",
-                (bot->GetName()), masterTargetDist, sPlayerbotAIConfig.farDistance);
+                (bot->GetName().c_str()), masterTargetDist, sPlayerbotAIConfig.farDistance);
             return false;
         }
     }
@@ -309,7 +309,7 @@ bool FindCorpseAction::Execute(Event& event)
         // A corpse is never cross-map: the ghost stays where it is, and the host's rescue is the only way out of a body on
         // another map.
         sLog.outDetail("[BOT CORPSE] %s: find corpse - corpse on map %u, the bot on %u: a cross-map corpse is not walked",
-            (bot->GetName()), corpsePos.GetMapId(), botPos.GetMapId());
+            (bot->GetName().c_str()), corpsePos.GetMapId(), botPos.GetMapId());
         return false;
     }
     else
@@ -338,7 +338,7 @@ bool FindCorpseAction::Execute(Event& event)
         bool moveToMaster = master && master != bot && master->GetMapId() == corpsePos.GetMapId() && masterPos.fDist(corpsePos) < reclaimDist;
 
         sLog.outDetail("[BOT CORPSE] %s: find corpse - corpseDist=%.1f reclaimDist=%.1f reactDist=%.1f moveToMaster=%d deadTime=%llds",
-            (bot->GetName()), corpseDist, reclaimDist, sPlayerbotAIConfig.reactDistance, moveToMaster ? 1 : 0, (long long)deadTime);
+            (bot->GetName().c_str()), corpseDist, reclaimDist, sPlayerbotAIConfig.reactDistance, moveToMaster ? 1 : 0, (long long)deadTime);
 
         //Should we ressurect? If so, return false. Uses the core's own reclaim
         // predicate (39 yd 3D, same call the core enforces in MiscHandler) so the
@@ -356,7 +356,7 @@ bool FindCorpseAction::Execute(Event& event)
             {
                 if (botPos.fDist(masterPos) < sPlayerbotAIConfig.spellDistance)
                 {
-                    sLog.outDetail("[BOT CORPSE] %s: find corpse - within core reclaim range & near master, yielding to revive-from-corpse", (bot->GetName()));
+                    sLog.outDetail("[BOT CORPSE] %s: find corpse - within core reclaim range & near master, yielding to revive-from-corpse", (bot->GetName().c_str()));
                     return false;
                 }
                 // En route to the master but not yet in spell range: the master
@@ -381,13 +381,13 @@ bool FindCorpseAction::Execute(Event& event)
                 {
                     SET_AI_VALUE2(time_t, "manual time", "reclaim wait logged", nowWait);
                     sLog.outDetail("[BOT CORPSE] %s: find corpse - inside reclaim range, waiting out reclaim delay (%llds left)",
-                        (bot->GetName()), (long long)reclaimWait);
+                        (bot->GetName().c_str()), (long long)reclaimWait);
                 }
                 return true;
             }
             if (deadTime > 8 * MINUTE) //We have walked too long already.
             {
-                sLog.outDetail("[BOT CORPSE] %s: find corpse - within core reclaim range & deadTime>8min, yielding to revive-from-corpse", (bot->GetName()));
+                sLog.outDetail("[BOT CORPSE] %s: find corpse - within core reclaim range & deadTime>8min, yielding to revive-from-corpse", (bot->GetName().c_str()));
                 return false;
             }
             if (!moveToMaster)
@@ -396,7 +396,7 @@ bool FindCorpseAction::Execute(Event& event)
 
                 if (botPos.GetUnitsAggro(units, bot) == 0) //There are no mobs near.
                 {
-                    sLog.outDetail("[BOT CORPSE] %s: find corpse - within core reclaim range & no mobs near, yielding to revive-from-corpse", (bot->GetName()));
+                    sLog.outDetail("[BOT CORPSE] %s: find corpse - within core reclaim range & no mobs near, yielding to revive-from-corpse", (bot->GetName().c_str()));
                     return false;
                 }
             }
@@ -489,7 +489,7 @@ bool FindCorpseAction::Execute(Event& event)
             moved = true;
         if (moved)
         {
-            sLog.outDetail("[BOT CORPSE] %s: find corpse - already moving towards corpse", (bot->GetName()));
+            sLog.outDetail("[BOT CORPSE] %s: find corpse - already moving towards corpse", (bot->GetName().c_str()));
         }
         else
         {
@@ -507,7 +507,7 @@ bool FindCorpseAction::Execute(Event& event)
                 keepMovegen, (int32)POINT_MOTION_TYPE, WorldPosition(bot).distance(moveToPos)))
             {
                 sLog.outDetail("[BOT CORPSE] %s: find corpse - POINT spline still in flight, keeping it instead of re-dispatching",
-                    (bot->GetName()));
+                    (bot->GetName().c_str()));
                 return true;
             }
             // Ghost-movement triage: capture the motion stack before/after the
@@ -534,7 +534,7 @@ bool FindCorpseAction::Execute(Event& event)
                 SET_AI_VALUE2(time_t, "manual time", "find corpse moveto", nowMove);
             if (logMoveTo)
                 sLog.outDetail("[BOT CORPSE] %s: find corpse - MoveTo(%.1f,%.1f,%.1f) returned %s",
-                    (bot->GetName()), moveToPos.getX(), moveToPos.getY(), moveToPos.getZ(), moved ? "true" : "false");
+                    (bot->GetName().c_str()), moveToPos.getX(), moveToPos.getY(), moveToPos.getZ(), moved ? "true" : "false");
             // Throttled ghost-move CSV row (30 s key inside LogGhostMoveDiag):
             // the stall signature is MoveTo=true with a POINT generator that
             // never displaces the bot. A false return already falls through to
@@ -546,13 +546,13 @@ bool FindCorpseAction::Execute(Event& event)
             if (!moved && !ai->HasActivePlayerMaster()) //We could not move to coprse. Try spirithealer instead.
             {
                 if (logMoveTo)
-                    sLog.outDetail("[BOT CORPSE] %s: find corpse - MoveTo failed & no active player master, trying spirit healer", (bot->GetName()));
+                    sLog.outDetail("[BOT CORPSE] %s: find corpse - MoveTo failed & no active player master, trying spirit healer", (bot->GetName().c_str()));
                 moved = ai->DoSpecificAction("spirit healer", Event(), true);
             }
             else if (!moved)
             {
                 if (logMoveTo)
-                    sLog.outDetail("[BOT CORPSE] %s: find corpse - MoveTo failed but has active player master, NOT using spirit healer -> FAILED loop", (bot->GetName()));
+                    sLog.outDetail("[BOT CORPSE] %s: find corpse - MoveTo failed but has active player master, NOT using spirit healer -> FAILED loop", (bot->GetName().c_str()));
             }
         }
     }
@@ -607,7 +607,7 @@ bool SpiritHealerAction::Execute(Event& event)
             }
             if (healer && SpiritHealerInReach(bot, healer) && ActivateSpiritHealer(bot, healer))
             {
-                sLog.outDetail("Bot #%d <%s> is a ghost without a corpse, revived at a spirit healer", bot->GetGUID().GetCounter(), (bot->GetName()));
+                sLog.outDetail("Bot #%d <%s> is a ghost without a corpse, revived at a spirit healer", bot->GetGUID().GetCounter(), (bot->GetName().c_str()));
                 SET_AI_VALUE(bool, "corpse run", false);
                 SET_AI_VALUE2(int32, "manual int", "w1 ghost leg", 0);
                 TortoiseBots::BotMgr::Instance().NoteReviveKind(bot->GetGUID(), 1);
@@ -617,7 +617,7 @@ bool SpiritHealerAction::Execute(Event& event)
             if (healer)
                 return MoveTo(healer->GetMapId(), healer->GetPositionX(), healer->GetPositionY(), healer->GetPositionZ(),
                     false, false, false, false, "move_healer");
-            sLog.outDetail("Bot #%d <%s> is a ghost without a corpse and no spirit healer is near", bot->GetGUID().GetCounter(), (bot->GetName()));
+            sLog.outDetail("Bot #%d <%s> is a ghost without a corpse and no spirit healer is near", bot->GetGUID().GetCounter(), (bot->GetName().c_str()));
             return false;
         }
 
@@ -651,7 +651,7 @@ bool SpiritHealerAction::Execute(Event& event)
             grave = GuidPosition(0, corpseGrave);
         else
             sLog.outDetail("SpiritHealer: nearest graveyard for bot #%d <%s> corpse is off-map/far (map %u), trying best graveyard instead",
-                bot->GetGUID().GetCounter(), (bot->GetName()), corpseGrave->Loc.GetMapId());
+                bot->GetGUID().GetCounter(), (bot->GetName().c_str()), corpseGrave->Loc.GetMapId());
     }
 
     // "Best graveyard" runs the same unguarded core lookup (DeadValues.cpp),
@@ -665,7 +665,7 @@ bool SpiritHealerAction::Execute(Event& event)
             grave = bestGrave;
         else if (bestGrave)
             sLog.outDetail("SpiritHealer: best graveyard for bot #%d <%s> is off-map/far (map %u), evacuating instead",
-                bot->GetGUID().GetCounter(), (bot->GetName()), bestGrave.getMapId());
+                bot->GetGUID().GetCounter(), (bot->GetName().c_str()), bestGrave.getMapId());
     }
 
     //something went wrong
@@ -677,7 +677,7 @@ bool SpiritHealerAction::Execute(Event& event)
             bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
-            (bot->GetName())
+            (bot->GetName().c_str())
         );
         return false;
     }
@@ -701,13 +701,13 @@ bool SpiritHealerAction::Execute(Event& event)
 
         if (!foundSpiritHealer)
         {
-            sLog.outDetail("Bot #%d %s:%d <%s> can't find a spirit healer", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+            sLog.outDetail("Bot #%d %s:%d <%s> can't find a spirit healer", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
             ai->TellPlayerNoFacing(requester, "Cannot find any spirit healer nearby");
         }
 
         if (spiritHealer && SpiritHealerInReach(bot, spiritHealer) && ActivateSpiritHealer(bot, spiritHealer))
         {
-            sLog.outDetail("Bot #%d <%s> revives at spirit healer", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName()));
+            sLog.outDetail("Bot #%d <%s> revives at spirit healer", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
             SET_AI_VALUE(bool, "corpse run", false);
             SET_AI_VALUE2(int32, "manual int", "w1 ghost leg", 0);
             TortoiseBots::BotMgr::Instance().NoteReviveKind(bot->GetGUID(), 1);
@@ -734,7 +734,7 @@ bool SpiritHealerAction::Execute(Event& event)
         // A ghost cannot walk across maps (no transports): MoveTo would
         // fail every tick and strand the bot in ghost form. Evacuate.
         sLog.outDetail("SpiritHealer: graveyard for bot #%d <%s> is on map %u, evacuating instead of walking cross-map",
-            bot->GetGUID().GetCounter(), (bot->GetName()), grave.getMapId());
+            bot->GetGUID().GetCounter(), (bot->GetName().c_str()), grave.getMapId());
         return false;
     }
 

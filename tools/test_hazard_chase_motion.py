@@ -19,6 +19,7 @@ class HazardChaseMotionTest(unittest.TestCase):
         branch = source[start:end]
         harness = r'''
 #include <cassert>
+#include <string>
 #include <vector>
 using uint32 = unsigned;
 namespace G3D { struct Vector3 {}; }
@@ -42,7 +43,7 @@ struct Unit {
     MotionMaster motion;
     bool launchSucceeds = true, moving = false;
     Transport* GetTransport() { return nullptr; }
-    const char* GetName() const { return "fixture"; }
+    std::string GetName() const { return "fixture"; }
     bool IsStopped() const { return !moving; }
     float GetSpeed(int) const { return 7; }
 };
