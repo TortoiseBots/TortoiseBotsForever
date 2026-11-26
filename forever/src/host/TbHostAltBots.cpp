@@ -24,16 +24,22 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "Random.h"
 #include "SharedDefines.h"
 #include "Timer.h"
 #include "Transport.h"
+#include "World.h"
 #include "WorldSession.h"
 
 // The legacy prelude last, as TbAutogear does: the core headers above keep the core names, the two legacy headers below
 // need it (sLog, the compat names, and runtime/BotManager.h's analyzer fallback ObjectGuid is suppressed by its guard).
 #include "compat/botpch_forever.h"
 #include "runtime/BotManager.h"
+#include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/TravelMgr.h"
+#include "playerbot/strategy/values/TravelValues.h"
+#include "PlayerbotAIStorage.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -61,6 +67,8 @@ struct Session
     AltBotSessionCounters counters;
     AltBotAwayPoint awayBaseline;
     bool awayBaselineSet = false;
+    uint32 displacedPoolGuidLow = 0;   // the pool bot logged out for this alt (TB F37)
+    uint32 displacedPoolAccountId = 0;
     std::vector<uint32> takenQuests;
 };
 
@@ -184,15 +192,36 @@ std::string AwayZoneName(Player* bot)
     return name ? name : "";
 }
 
-// The engine's travel target would name questing/travelling/in town; the host sees the core state, so it names those it can.
+// One activity word: dead, fighting, questing (on a quest errand), travelling, in town, resting, else grinding.
 std::string AwayActivity(Player* bot)
 {
     if (!bot)
         return {};
     if (!bot->IsAlive())
         return TortoiseBots::AltBotAwayActivityWord(true, false, false, false, false, false);
+    bool const fighting = bot->IsInCombat();
     bool const resting = bot->HasPlayerFlag(PLAYER_FLAGS_RESTING) || bot->IsInFlight();
-    return TortoiseBots::AltBotAwayActivityWord(false, bot->IsInCombat(), false, false, false, resting);
+    bool questTravel = false;
+    bool anyTravel = false;
+    bool inTown = false;
+    if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot); ai && ai->GetAiObjectContext())
+    {
+        if (ai::Value<ai::TravelTarget*>* value = ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
+        {
+            ai::TravelTarget* target = value->Get();
+            if (target && target->IsActive() && target->GetDestination())
+            {
+                anyTravel = true;
+                uint32 const purpose = static_cast<uint32>(target->GetDestination()->GetPurpose());
+                uint32 const questBits = static_cast<uint32>(ai::TravelDestinationPurpose::QuestGiver) |
+                    static_cast<uint32>(ai::TravelDestinationPurpose::QuestAllObjective) |
+                    static_cast<uint32>(ai::TravelDestinationPurpose::QuestTaker);
+                questTravel = (purpose & questBits) != 0;
+            }
+        }
+        inTown = ai->IsInCapitalCity();
+    }
+    return TortoiseBots::AltBotAwayActivityWord(false, fighting, questTravel, anyTravel, inTown, resting);
 }
 
 // Location inputs for PickAltBotStartExit.
@@ -291,6 +320,63 @@ std::string SummaryLine(Player* bot, AltBotSessionCounters const& counters)
     return TortoiseBots::FormatAltBotSummary(bot->GetName(), counters);
 }
 
+// F37: an alt takes one pool bot's slot. Only a pool bot nobody is using can go: not grouped, not in combat, not in an
+// instance, no master. TB logs the chosen bot out at session start and re-adds it at the end; the pool scheduler sees both
+// through BotMgr, so its own count stays consistent.
+void DisplacePoolBot(Session& session, Player* alt)
+{
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    std::vector<TortoiseBots::PoolDisplaceCandidate> candidates;
+    std::vector<Player*> players;
+    for (ObjectGuid const& guid : manager.BotGuids())
+    {
+        if (guid == alt->GetGUID() || !manager.IsPoolBot(guid))
+            continue;
+        Player* bot = manager.FindBot(guid);
+        if (!bot || !bot->IsInWorld())
+            continue;
+        if (TortoiseBots::HireLifecycle::Instance().IsHired(guid))
+            continue;
+        TortoiseBots::PoolDisplaceCandidate candidate;
+        candidate.guidLow = guid.GetCounter();
+        candidate.level = bot->GetLevel();
+        candidate.grouped = bot->GetGroup() != nullptr;
+        candidate.inCombat = bot->IsInCombat();
+        candidate.inInstance = bot->GetMap() && bot->GetMap()->Instanceable();
+        candidate.hasMaster = !manager.MasterOf(guid).IsEmpty();
+        candidates.push_back(candidate);
+        players.push_back(bot);
+    }
+    uint32 const pick = TortoiseBots::PickPoolBotToDisplace(candidates, urand(0, UINT32_MAX - 1));
+    if (!pick)
+        return;
+    for (Player* bot : players)
+    {
+        if (bot->GetGUID().GetCounter() != pick)
+            continue;
+        session.displacedPoolGuidLow = pick;
+        session.displacedPoolAccountId = bot->GetSession() ? bot->GetSession()->GetAccountId() : 0;
+        manager.Logout(bot->GetGUID(), "an alt bot took its pool slot");
+        sLog.outString("TortoiseBots: alt-bot %s displaced pool bot %s", alt->GetName().c_str(), bot->GetName().c_str());
+        return;
+    }
+}
+
+// The slot comes back when the alt session ends. A failed login is not retried: the pool's own top-up refills it, as in TB.
+void RestoreDisplacedPoolBot(Session const& session)
+{
+    if (!session.displacedPoolGuidLow || sWorld.IsShuttingDown())
+        return;
+    ObjectGuid const guid = PlayerGuid(session.displacedPoolGuidLow);
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    if (manager.IsBot(guid) || ObjectAccessor::FindPlayer(guid))
+        return;
+    std::string const error = manager.Login(guid, ObjectGuid::Empty, true, true);
+    if (!error.empty())
+        sLog.outError("TortoiseBots: the alt-bot slot of pool bot %u (account %u) could not be restored: %s",
+            session.displacedPoolGuidLow, session.displacedPoolAccountId, error.c_str());
+}
+
 // Ends the session and records the summary. `bot` may be null when it is already gone.
 void End(uint32 guidLow, Player* bot, TortoiseBots::AltBotEnd why)
 {
@@ -304,7 +390,10 @@ void End(uint32 guidLow, Player* bot, TortoiseBots::AltBotEnd why)
         S().sessions.erase(it);
     }
     if (!bot)
+    {
+        RestoreDisplacedPoolBot(session);
         return;
+    }
     session.counters.endLevel = bot->GetLevel();
     session.counters.endMoney = uint32(bot->GetMoney());
     std::string const summary = SummaryLine(bot, session.counters);
@@ -317,6 +406,7 @@ void End(uint32 guidLow, Player* bot, TortoiseBots::AltBotEnd why)
     else if (Player* reader = OnlineOwner(session.ownerGuid))
         Tell(reader, summary);
     sLog.outString("TortoiseBots: alt-bot session ended (%u): %s", uint32(why), summary.c_str());
+    RestoreDisplacedPoolBot(session);
 }
 
 // The account bound the alt while it was a stranger's companion; the group is over, so it plays on its own again.
@@ -417,6 +507,7 @@ void TryStart(ObjectGuid guid, ObjectGuid queuedOwner)
     session.counters.startMoney = uint32(bot->GetMoney());
     session.awayBaseline = SnapshotAway(bot, session.counters);
     session.awayBaselineSet = true;
+    DisplacePoolBot(session, bot);
     {
         std::lock_guard<std::mutex> lock(S().mutex);
         S().sessions[guid.GetCounter()] = session;
@@ -503,6 +594,20 @@ uint32_t ActiveCount()
 {
     std::lock_guard<std::mutex> lock(S().mutex);
     return static_cast<uint32_t>(S().sessions.size());
+}
+
+uint32_t PoolSlotCount()
+{
+    std::lock_guard<std::mutex> lock(S().mutex);
+    uint32_t count = 0;
+    for (auto const& kv : S().sessions)
+    {
+        uint32 const displaced = kv.second.displacedPoolGuidLow;
+        if (displaced && TortoiseBots::BotMgr::Instance().IsBot(PlayerGuid(displaced)))
+            continue;
+        ++count;
+    }
+    return count;
 }
 
 uint32_t OwnerBnetOf(uint32_t guidLow)

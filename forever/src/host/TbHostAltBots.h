@@ -35,6 +35,9 @@ void QueueGroupDisband(Group* group);
 bool IsAutonomous(uint32_t guidLow);
 bool IsAutonomous(ObjectGuid guid);
 uint32_t ActiveCount();
+// Active alts that take a pool slot *beyond* a displaced bot still in the manager: the scheduler's target reduction uses this,
+// so the pass that sees the displaced bot leaving does not trim a second one, and once it is gone the alt counts.
+uint32_t PoolSlotCount();
 // The alt session's owner: the Battle.net account that logged it in as its alt (falls back to the character's own).
 uint32_t OwnerBnetOf(uint32_t guidLow);
 

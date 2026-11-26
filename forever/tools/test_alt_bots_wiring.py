@@ -150,7 +150,28 @@ class Protections(unittest.TestCase):
         self.assertEqual(SCRIPTS.count("TortoiseBots::talents::Sync(player,"), 2)
 
     def test_each_alt_takes_a_pool_slot(self):
-        self.assertIn("PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::ActiveCount())", POOL)
+        self.assertIn("PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::PoolSlotCount())", POOL)
+        start = body(ALT, "void TryStart(ObjectGuid guid, ObjectGuid queuedOwner)")
+        self.assertIn("DisplacePoolBot(session, bot);", start)
+        self.assertLess(start.index("DisplacePoolBot(session, bot);"), start.index("S().sessions[guid.GetCounter()] = session;"))
+
+    def test_the_displaced_pool_bot_is_chosen_and_restored(self):
+        displace = body(ALT, "void DisplacePoolBot(Session& session, Player* alt)")
+        self.assertIn("PickPoolBotToDisplace(candidates, urand(0, UINT32_MAX - 1))", displace)
+        self.assertIn("manager.IsPoolBot(guid)", displace)
+        self.assertIn("manager.Logout(", displace)
+        restore = body(ALT, "void RestoreDisplacedPoolBot(Session const& session)")
+        self.assertIn("manager.Login(guid, ObjectGuid::Empty, true, true)", restore)
+        self.assertIn("sWorld.IsShuttingDown()", restore)
+        end = body(ALT, "void End(uint32 guidLow, Player* bot, TortoiseBots::AltBotEnd why)")
+        self.assertIn("RestoreDisplacedPoolBot(session);", end)
+
+    def test_the_away_line_names_the_engine_activity(self):
+        activity = body(ALT, "std::string AwayActivity(Player* bot)")
+        self.assertIn('GetValue<ai::TravelTarget*>("travel target")', activity)
+        self.assertIn("TravelDestinationPurpose::QuestGiver", activity)
+        self.assertIn("ai->IsInCapitalCity()", activity)
+        self.assertIn("AltBotAwayActivityWord(false, fighting, questTravel, anyTravel, inTown, resting)", activity)
 
 
 class Config(unittest.TestCase):

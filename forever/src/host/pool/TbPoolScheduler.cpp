@@ -326,8 +326,9 @@ bool Pass(State& s)
     world::PoolPassInput in;
     in.bots = &states;
     in.settings = s.settings;
-    // Each alt playing on its own takes one pool slot (TB F37); the scheduler's own trim brings the count down on this pass.
-    in.settings.targetOnline = PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::ActiveCount());
+    // Each alt playing on its own takes one pool slot (TB F37); an alt whose displaced bot is still logged out does not count
+    // twice, and the scheduler's own trim covers the rest of the pass.
+    in.settings.targetOnline = PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::PoolSlotCount());
     in.nowMs = now;
     in.stopping = s.stopping;
     in.shuttingDown = sWorld.IsShuttingDown();   // a pending shutdown plans no logins; the logouts still run
