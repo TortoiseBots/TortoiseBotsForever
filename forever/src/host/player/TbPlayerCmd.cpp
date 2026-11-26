@@ -13,6 +13,7 @@
 #include "host/TbEngineBrain.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
+#include "host/TbHostQuestOffer.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 
@@ -235,6 +236,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot stats <bot> - its level, class, health, mana, money, zone and movement");
     Say(player, "TortoiseBots: help: .bot version - module version and credits");
     Say(player, "TortoiseBots: help: .bot features - the server's player-facing switches");
+    Say(player, "TortoiseBots: help: .bot offers on|off|status - bots on your quest target may offer you a group (off stops them, until the server restarts)");
     Say(player, "TortoiseBots: help: .bot summon <bot> - bring it to your side (its master only; a short per-bot wait)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
     Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party)");
@@ -694,6 +696,38 @@ bool HandleFeatures(Player* player)
     return true;
 }
 
+// #42: `.bot offers on|off|status`, the Battle.net account's opt-out from the pool's quest-group offers. The set lives in
+// the host service's RAM (kept across logouts and Stop) until the server restarts.
+bool HandleOffers(Player* player, std::string_view tail)
+{
+    WorldSession* session = player->GetSession();
+    std::uint32_t const bnet = session ? session->GetBattlenetAccountId() : 0;
+    if (!bnet)
+    {
+        Refuse(player, "offers", "no-account", "no Battle.net account on this session");
+        return true;
+    }
+    std::string const word = Lower(FirstWord(tail));
+    if (word == "off")
+    {
+        tbhost::quest_offer::SetOptOut(bnet, true);
+        Say(player, "TortoiseBots: offers: off (no bot will offer you a group until you type .bot offers on)");
+    }
+    else if (word == "on")
+    {
+        tbhost::quest_offer::SetOptOut(bnet, false);
+        Say(player, "TortoiseBots: offers: on");
+    }
+    else if (word.empty() || word == "status")
+    {
+        Say(player, "TortoiseBots: offers: " + std::string(tbhost::quest_offer::OptedOut(bnet) ? "off" : "on") +
+                        " feature=" + (BotMgr::Instance().GetQuestOfferConfig().enabled ? "on" : "off"));
+    }
+    else
+        Refuse(player, "offers", "usage", ".bot offers on|off|status");
+    return true;
+}
+
 // D-9: one line built from the bot's own objects on the world thread (no engine tick, no `stats` whisper onto another channel):
 // level, class, health %, mana %, money in g/s/c, the zone id and name, alive/dead, and the movement it was last told to keep.
 bool HandleStats(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
@@ -808,6 +842,9 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleVersion(player);
     if (verb == "features")
         return HandleFeatures(player);
+    // #42: the opt-out answers with player commands off (TortoiseBots.Player.Commands = 0): a player must be able to stop the offers.
+    if (verb == "offers")
+        return HandleOffers(player, AfterFirstWord(rest));
     if (!s_commands && !caller.gm)
     {
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
