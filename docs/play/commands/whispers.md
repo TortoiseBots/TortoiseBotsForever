@@ -182,7 +182,7 @@ On a server that turns `TortoiseBots.World.GuildAcceptPlayers` on, a guildless p
 
 The whole whisper must be one of `ginv`, `ginvite`, `guild inv`, `can i join`, `can i join your guild`, `can i join the guild`, `invite me`, `invite me to your guild`, `invite me to the guild` or `inv me to guild`. Case, extra spaces, and a trailing `?`, `!`, `.`, `please` or `pls` do not matter. The switch is `TortoiseBots.World.GuildAcceptPlayers` (off by default; a server turns it on by setting it to `1`), and it works only while `TortoiseBots.World.Guilds` is on (default `1`).
 
-The bot sends the core's normal guild invite: itself when it is a free bot whose rank may invite, otherwise the online free bot of the lowest rank in the guild (the leader first; a player's owned alt is never used). It answers with exactly one whisper:
+The bot sends the core's normal guild invite: itself when it is a free bot whose rank may invite, otherwise the online free bot of the lowest rank in the guild (the leader first; a player's owned alt is never used). It answers with exactly one whisper; the answers below are the English lines, and with `TortoiseBots.Texts.Localize` on each follows the player's client language like the other module whispers ([configuration](../../server/configuration.md)).
 
 | Answer | When |
 | :--- | :--- |

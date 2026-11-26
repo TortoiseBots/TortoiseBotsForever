@@ -104,8 +104,12 @@ def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, req
         raise AssertionError("the hook must sit after the receiver-is-bot check")
     if "#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1\n        // TBF #30" not in body:
         raise AssertionError("the hook must be compiled inside the TORTOISEBOTS_SLICE1 guard")
-    if "HandleJoinRequest(receiver, sender, line.text))\n            return;\n#endif" not in body:
-        raise AssertionError("the hook's slice guard must close right after it")
+    hook_at = body.index("HandleJoinRequest")
+    guard_at = body.rfind("#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1\n        // TBF #30")
+    endif_at = body.find("#endif", guard_at)
+    consider_at = body.index("Consider(receiver, sender, line.kind, line.lang, line.text, false);")
+    if guard_at < 0 or not (guard_at < hook_at < endif_at < consider_at):
+        raise AssertionError("the hook must be compiled inside the TORTOISEBOTS_SLICE1 guard")
     if '#include "host/TbHostGuildJoin.h"' not in code_only(chat_in):
         raise AssertionError("TbChatIn.cpp must include the request driver inside the slice guard")
     if "MasterOf" in handle_body(join):
@@ -229,8 +233,8 @@ class GuildRequestWiring(unittest.TestCase):
                 "        Consider(receiver, sender, line.kind, line.lang, line.text, false);\n" + HOOK + "\n        return;\n")),
             # the hook outside the slice guard (the turtle build would need the host file)
             (0, CHAT_IN.replace("#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1\n        // TBF #30", "// TBF #30")
-                  .replace("HandleJoinRequest(receiver, sender, line.text))\n            return;\n#endif",
-                           "HandleJoinRequest(receiver, sender, line.text))\n            return;")),
+                  .replace("            && tbhost::objuse::HandleChat(receiver, sender, false, line.text))\n            return;\n#endif",
+                           "            && tbhost::objuse::HandleChat(receiver, sender, false, line.text))\n            return;")),
             # the config key not read
             (1, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.GuildAcceptPlayers", false)',
                                'GetBoolDefault("TortoiseBots.World.GuildAcceptPlayersX", false)')),
