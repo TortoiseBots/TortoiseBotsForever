@@ -108,12 +108,12 @@ namespace ai
             if (!castCount)
                 return 0;
 
-            ItemPrototype const* proto = GetItemProtoCompat(item);
+            ItemTemplate const* proto = item->GetTemplate();
 
             //Upgrade current equiped item enchantment.
             if (item->GetBagSlot() == INVENTORY_SLOT_BAG_0)
             {
-                if (HAS_AI_VALUE2("force item usage", proto->ItemId))
+                if (HAS_AI_VALUE2("force item usage", proto->GetId()))
                     return 0;
 
                 uint32 currentEnchnatWeight = 0;
@@ -129,7 +129,7 @@ namespace ai
                     return 100;
             }
 
-            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", proto->ItemId);
+            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", proto->GetId());
 
             if (usage != ItemUsage::ITEM_USAGE_AH && usage != ItemUsage::ITEM_USAGE_BROKEN_AH && usage != ItemUsage::ITEM_USAGE_VENDOR && usage != ItemUsage::ITEM_USAGE_DISENCHANT && usage != ItemUsage::ITEM_USAGE_NONE)
                 return 0;

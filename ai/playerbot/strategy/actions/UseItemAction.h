@@ -1,4 +1,5 @@
 #pragma once
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/BandageSafetyPolicy.h"
 #include "playerbot/policy/combat/HealerItemPolicy.h"
@@ -73,18 +74,19 @@ namespace ai
             uint32 bestItemLevel = 0;
             for (Item* item : items)
             {
-                ItemPrototype const* proto = GetItemProtoCompat(item);
-                if (!proto || HasItemCooldown(proto->ItemId))
+                ItemTemplate const* proto = item->GetTemplate();
+                uint32 const requiredLevel = tbhost::GetItemRequiredLevel(proto);
+                if (!proto || HasItemCooldown(proto->GetId()))
                     continue;
-                if (!bestId || proto->RequiredLevel > bestReqLevel ||
-                    (proto->RequiredLevel == bestReqLevel && proto->ItemLevel > bestItemLevel))
+                if (!bestId || requiredLevel > bestReqLevel ||
+                    (requiredLevel == bestReqLevel && proto->GetBaseItemLevel() > bestItemLevel))
                 {
-                    bestId = proto->ItemId;
-                    bestReqLevel = proto->RequiredLevel;
-                    bestItemLevel = proto->ItemLevel;
+                    bestId = proto->GetId();
+                    bestReqLevel = requiredLevel;
+                    bestItemLevel = proto->GetBaseItemLevel();
                 }
             }
-            return bestId ? bestId : GetItemProtoCompat(items.front())->ItemId;
+            return bestId ? bestId : items.front()->GetTemplate()->GetId();
         }
     };
 
@@ -147,27 +149,25 @@ namespace ai
             else
             {
                 // Force potion cooldown to prevent spamming this action
-                const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
                 if (proto)
                 {
-                    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                    for (ItemEffectEntry const* effect : proto->Effects)
                     {
-                        _Spell const& spellData = proto->Spells[i];
-                        if (spellData.SpellId)
-                        {
-                            // wrong triggering type
-                            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-                            {
-                                continue;
-                            }
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (!spellId)
+                            continue;
 
-                            const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
-                            if (spellInfo)
-                            {
-                                bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
-                                AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
-                                break;
-                            }
+                        // wrong triggering type
+                        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+                            continue;
+
+                        const SpellEntry* spellInfo = GetSpellEntryCompat(spellId);
+                        if (spellInfo)
+                        {
+                            bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
+                            AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->GetId());
+                            break;
                         }
                     }
                 }
@@ -273,27 +273,25 @@ namespace ai
             else
             {
                 // Force potion cooldown to prevent spamming this action
-                const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
                 if (proto)
                 {
-                    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                    for (ItemEffectEntry const* effect : proto->Effects)
                     {
-                        _Spell const& spellData = proto->Spells[i];
-                        if (spellData.SpellId)
-                        {
-                            // wrong triggering type
-                            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-                            {
-                                continue;
-                            }
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (!spellId)
+                            continue;
 
-                            const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
-                            if (spellInfo)
-                            {
-                                bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
-                                AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
-                                break;
-                            }
+                        // wrong triggering type
+                        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+                            continue;
+
+                        const SpellEntry* spellInfo = GetSpellEntryCompat(spellId);
+                        if (spellInfo)
+                        {
+                            bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
+                            AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->GetId());
+                            break;
                         }
                     }
                 }

@@ -1,12 +1,8 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/policy/gear/TrinketUsePolicy.h"
 #include "UseTrinketAction.h"
-#ifndef TORTOISEBOTS_FOREVER
-#include "Objects/Item.h"
-#include "Objects/ItemPrototype.h"
-#include "Objects/Player.h"
-#endif
 
 using namespace ai;
 
@@ -88,8 +84,8 @@ TrinketEffectClass UseTrinketAction::ClassifyTrinketSpell(SpellEntry const* spel
 
 bool UseTrinketAction::UseTrinket(Player* requester, Item* item)
 {
-    const ItemPrototype* proto = GetItemProtoCompat(item);
-    if (proto->InventoryType != INVTYPE_TRINKET || !item->IsEquipped())
+    ItemTemplate const* proto = item->GetTemplate();
+    if (!proto || proto->GetInventoryType() != INVTYPE_TRINKET || !item->IsEquipped())
         return false;
     if (bot->CanUseItem(item) != EQUIP_ERR_OK || item->IsInTrade())
         return false;
@@ -98,14 +94,17 @@ bool UseTrinketAction::UseTrinket(Player* requester, Item* item)
     int32 itemCooldown = 0;
     uint32 itemCategory = 0;
     int32 itemCategoryCooldown = 0;
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE && proto->Spells[i].SpellId > 0)
+        if (!effect)
+            continue;
+        uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
+        if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE && effectSpellId > 0)
         {
-            spellId = proto->Spells[i].SpellId;
-            itemCooldown = proto->Spells[i].SpellCooldown;
-            itemCategory = proto->Spells[i].SpellCategory;
-            itemCategoryCooldown = proto->Spells[i].SpellCategoryCooldown;
+            spellId = effectSpellId;
+            itemCooldown = effect->CoolDownMSec;
+            itemCategory = tbhost::GetItemEffectCategory(effect);
+            itemCategoryCooldown = effect->CategoryCoolDownMSec;
             break;
         }
     }
