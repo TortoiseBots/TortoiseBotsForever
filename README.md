@@ -103,8 +103,8 @@ See [Install](docs/server/install.md) and [Configuration & Tuning](docs/server/c
 
 ### For developers
 
-- [`forever/docs/PORT-PLAN.md`](forever/docs/PORT-PLAN.md): how the port works (one repository, two cores, vertical
-  slices) and its rules.
+- [`forever/docs/PORT-PLAN.md`](forever/docs/PORT-PLAN.md): how the port works (a standalone ForeverCore module,
+  vertical slices) and its rules.
 - [`forever/docs/CENSUS.md`](forever/docs/CENSUS.md): the compile check of the bot brain on ForeverCore (the state
   today on top, then the history of the port).
 - [`forever/docs/UNPORTED.md`](forever/docs/UNPORTED.md): engine parts that still answer "not ported yet".
