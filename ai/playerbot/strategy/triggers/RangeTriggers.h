@@ -504,7 +504,7 @@ namespace ai
             Formation* formation = AI_VALUE(Formation*, "formation");
             if (!formation)
                 return false;
-            WorldLocation loc = formation->GetLocation();
+            WorldPosition loc = formation->GetLocation();
             if (Formation::IsNullLocation(loc) || loc.mapId == -1 || bot->GetMapId() != loc.mapId)
                 return false;
             // A slot whose CORE move point sinks is no station: a point over

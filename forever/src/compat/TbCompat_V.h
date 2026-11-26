@@ -200,7 +200,7 @@ inline ObjectGuid ComboTargetGuidCompat(Player const* player) { return player->G
 inline uint8 ComboPointsCompat(Player const* player) { return uint8(player->GetPower(POWER_COMBO_POINTS)); }
 
 // The player's home bind (map and point). T Player::GetHomeBindLocation, F Player.h:2821 m_homebind.
-inline decltype(auto) HomeBindLocationCompat(Player* player) { return (player->m_homebind); }
+inline WorldLocation const& HomeBindLocationCompat(Player* player) { return player->m_homebind; }
 
 // The distance between two objects as the bot meant by "combat distance" (T Object.h:890): the combat-reach form,
 // GetDistanceCompat with SizeFactor::CombatReach (TbCompat_Unit.h).

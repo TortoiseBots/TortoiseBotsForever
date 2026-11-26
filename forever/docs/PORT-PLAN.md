@@ -88,8 +88,8 @@ For the third kind, the differences between the cores are closed in this order, 
    headers. The source line changes once and then reads natively. The files that exist now:
    - `forever/src/compat/TbCompat_A.h`, `TbCompat_C.h/.cpp`, `TbCompat_P.h`, `TbCompat_V.h` (R4 packages): helpers
      for actions and triggers, the engine core and config, PlayerbotAI, and values.
-   - `TbCompat_Unit.h`, `TbCompat_Position.h`, `TbCompat_Config.h/.cpp`, `TbCompat_Names.h` (R3): unit, map and session
-     calls, the position type, the `Config` class, and name-level entries.
+   - `TbCompat_Unit.h`, `TbCompat_Config.h/.cpp`, `TbCompat_Names.h` (R3): unit, map and session
+     calls, the `Config` class, and name-level entries.
    - `TbCompat_Unported.h/.cpp` (R6A): the "not ported yet" helpers.
    - `host/TbItemTemplateHelpers.h`, `host/TbSpellHelpers.h` and `host/TbSpellChains.h`: the item facts, classic
      spell values and rank chains the core does not expose directly.

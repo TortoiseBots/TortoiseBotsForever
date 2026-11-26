@@ -686,7 +686,7 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
         }
         if (nextStep->point.sqDistance(bot) > INTERACTION_DISTANCE * INTERACTION_DISTANCE)
         {
-            bot->TeleportTo(nextStep->point);
+            bot->TeleportTo(nextStep->point.ToWorldLocation());
 
             return true;
         }
@@ -746,7 +746,7 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
 
         nextStep = path.begin();
 
-        bot->TeleportTo(nextStep->point);
+        bot->TeleportTo(nextStep->point.ToWorldLocation());
 
         return true;
     }
@@ -781,7 +781,7 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
     if (ai->HasPlayerNearby(nextStep->point, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL)))
         return true;
 
-    bot->TeleportTo(nextStep->point);
+    bot->TeleportTo(nextStep->point.ToWorldLocation());
 
     if (std::next(nextStep) == path.end())
     {
@@ -2259,7 +2259,7 @@ bool MovementAction::MoveTo(Unit* target, float distance, const char* castCancel
     if (sServerFacade.IsHostileTo(bot, target))
     {
         Stance* stance = AI_VALUE(Stance*, "stance");
-        WorldLocation loc = stance->GetLocation();
+        WorldPosition loc = stance->GetLocation();
         if (Formation::IsNullLocation(loc) || loc.mapId == -1)
         {
             //ai->TellError("Nowhere to move");
@@ -5372,7 +5372,7 @@ bool JumpAction::Execute(ai::Event &event)
             Formation* formation = AI_VALUE(Formation*, "formation");
             if (formation)
             {
-                WorldLocation loc = formation->GetLocation();
+                WorldPosition loc = formation->GetLocation();
                 if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
                 {
                     if (sServerFacade.GetDistance2d(bot, loc.x, loc.y) < ai->GetRange("follow") && fabs(src.getZ() - loc.z) < ai->GetRange("follow"))
@@ -5983,7 +5983,7 @@ bool JumpAction::DoJump(const WorldPosition &dest, const WorldPosition& highestP
     else
         // The core caps a flight at 50 yd/s. The jump's own speed is what makes the spline's flight time, and so its
         // arc, match the timeToLand the landing was computed for, so the cap must not apply.
-        bot->GetMotionMaster()->MoveJump(EVENT_JUMP, TbCorePosition(landing), hSpeed, {}, {}, {}, false, true);
+        bot->GetMotionMaster()->MoveJump(EVENT_JUMP, landing.ToPosition(), hSpeed, {}, {}, {}, false, true);
 
     if (ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
     {

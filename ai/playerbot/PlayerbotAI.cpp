@@ -2570,9 +2570,6 @@ void PlayerbotAI::HandleTeleportAck()
 	{
         bot->GetMotionMaster()->InterruptOnTeleport();
 
-       /* WorldLocation dest = bot->GetTeleportDest();
-        bot->Relocate(dest.x, dest.y, dest.z, dest.orientation);*/
-
 		WorldPackets::Movement::MoveTeleportAck ack{ WorldPacket(CMSG_MOVE_TELEPORT_ACK) };
 		ack.MoverGUID = bot->GetGUID();
 		bot->GetSession()->HandleMoveTeleportAck(ack);

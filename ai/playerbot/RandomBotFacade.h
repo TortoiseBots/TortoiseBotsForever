@@ -56,8 +56,8 @@ public:
     bool ProcessBot(Player* player);
     void ChangeStrategy(Player* player);
 
-    bool GetNamedLocation(std::string const& name, WorldLocation& location);
-    bool getNamedLocation(std::string const& name, WorldLocation& location)
+    bool GetNamedLocation(std::string const& name, ai::WorldPosition& location);
+    bool getNamedLocation(std::string const& name, ai::WorldPosition& location)
     {
         return GetNamedLocation(name, location);
     }

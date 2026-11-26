@@ -14,7 +14,7 @@
 
 using namespace ai;
 
-WorldLocation Formation::NullLocation = WorldLocation();
+WorldPosition Formation::NullLocation = WorldPosition();
 unsigned int Formation::lastSerial = 0;
 
 // Follow-spot ground safety (issue #217): a missed floor lookup must not drag
@@ -109,7 +109,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     return true;
 }
 
-bool IsSameLocation(WorldLocation const &a, WorldLocation const &b)
+bool IsSameLocation(WorldPosition const &a, WorldPosition const &b)
 {
 	return a.x == b.x && a.y == b.y && a.z == b.z && a.mapId == b.mapId;
 }
@@ -119,14 +119,14 @@ float Formation::GetMaxDistance()
     return ai->GetRange("follow");
 }
 
-bool Formation::IsNullLocation(WorldLocation const& loc)
+bool Formation::IsNullLocation(WorldPosition const& loc)
 {
 	return IsSameLocation(loc, Formation::NullLocation);
 }
 
 float Formation::GetAngle()
 {
-    WorldLocation loc = GetLocation();
+    WorldPosition loc = GetLocation();
     if (Formation::IsNullLocation(loc) || loc.mapId == -1)
         return 0.0f;
 
@@ -140,7 +140,7 @@ float Formation::GetAngle()
 
 float Formation::GetOffset()
 {
-    WorldLocation loc = GetLocation();
+    WorldPosition loc = GetLocation();
     if (Formation::IsNullLocation(loc) || loc.mapId == -1)
         return 0.0f;
 
@@ -151,7 +151,7 @@ float Formation::GetOffset()
     return distance;
 }
 
-WorldLocation FollowFormation::GetLocation()
+WorldPosition FollowFormation::GetLocation()
 {
     float range = ai->GetRange("follow");
 
@@ -168,16 +168,16 @@ WorldLocation FollowFormation::GetLocation()
             followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
         return Formation::NullLocation;
 
-    return WorldLocation(bot->GetMapId(), x, y, z);
+    return WorldPosition(bot->GetMapId(), x, y, z);
 }
 
-WorldLocation MoveAheadFormation::GetLocation()
+WorldPosition MoveAheadFormation::GetLocation()
 {
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
     if (!followTarget)
-        return WorldLocation();
+        return WorldPosition();
 
-    WorldLocation loc = GetLocationInternal();
+    WorldPosition loc = GetLocationInternal();
 
     return loc;
 
@@ -209,7 +209,7 @@ WorldLocation MoveAheadFormation::GetLocation()
 
     //z += CONTACT_DISTANCE;
     //bot->UpdateAllowedPositionZ(x, y, z);
-    return WorldLocation(master->GetMapId(), x, y, z);
+    return WorldPosition(master->GetMapId(), x, y, z);
     */
 }
 
@@ -237,11 +237,11 @@ namespace ai
     {
     public:
         NearFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "near") {}
-        virtual WorldLocation GetLocationInternal() override
+        virtual WorldPosition GetLocationInternal() override
         {
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
             if (!ai->IsSafe(followTarget))
-                return WorldLocation();
+                return WorldPosition();
 
             float range = ai->GetRange("follow") + followTarget->GetBoundingRadius();
             if (UsesRaidFollowWedge(ai))
@@ -260,9 +260,9 @@ namespace ai
 
             if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
                     followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
-                return WorldLocation();
+                return WorldPosition();
 
-            return WorldLocation(followTarget->GetMapId(), x, y, z);
+            return WorldPosition(followTarget->GetMapId(), x, y, z);
         }
 
         virtual float GetMaxDistance() override
@@ -284,11 +284,11 @@ namespace ai
     {
     public:
         ChaosFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "chaos"), lastChangeTime(0) {}
-        virtual WorldLocation GetLocationInternal() override
+        virtual WorldPosition GetLocationInternal() override
         {
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
             if (!ai->IsSafe(followTarget))
-                return WorldLocation();
+                return WorldPosition();
 
             float range = ai->GetRange("follow");
 			float angle = GetFollowAngle();
@@ -310,7 +310,7 @@ namespace ai
             {
                 if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
                         followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
-                    return WorldLocation();
+                    return WorldPosition();
             }
             else if (!bot->IsFlying())
             {
@@ -318,7 +318,7 @@ namespace ai
                 bot->UpdateAllowedPositionZ(x, y, z);
             }
 
-            return WorldLocation(followTarget->GetMapId(), x, y, z);
+            return WorldPosition(followTarget->GetMapId(), x, y, z);
         }
 
         virtual float GetMaxDistance() override { return ai->GetRange("follow") + dr; }
@@ -332,7 +332,7 @@ namespace ai
     {
     public:
         CircleFormation(PlayerbotAI* ai) : MoveFormation(ai, "circle") {}
-        virtual WorldLocation GetLocation() override
+        virtual WorldPosition GetLocation() override
         {
             float range = ai->GetRange("follow");
 
@@ -353,7 +353,7 @@ namespace ai
                     target->GetPositionY(), target->GetPositionZ(), x, y, z, true))
                 return Formation::NullLocation;
 
-            return WorldLocation(bot->GetMapId(), x, y, z);
+            return WorldPosition(bot->GetMapId(), x, y, z);
         }
     };
 
@@ -361,7 +361,7 @@ namespace ai
     {
     public:
         LineFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "line") {}
-        virtual WorldLocation GetLocationInternal() override
+        virtual WorldPosition GetLocationInternal() override
         {
             Group* group = bot->GetGroup();
             if (!group)
@@ -396,7 +396,7 @@ namespace ai
     {
     public:
         ShieldFormation(PlayerbotAI* ai) : MoveFormation(ai, "shield") {}
-        virtual WorldLocation GetLocation() override
+        virtual WorldPosition GetLocation() override
         {
             Group* group = bot->GetGroup();
             if (!group)
@@ -520,7 +520,7 @@ namespace ai
             posMap["follow"] = followPosition;
         }
 
-        virtual WorldLocation GetLocationInternal() override
+        virtual WorldPosition GetLocationInternal() override
         {
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
@@ -742,7 +742,7 @@ bool SetFormationAction::Execute(Event& event)
 
     if (formation == "show")
     {
-        WorldLocation loc = value->Get()->GetLocation();
+        WorldPosition loc = value->Get()->GetLocation();
         if (!Formation::IsNullLocation(loc))
             ai->Ping(loc.x, loc.y);
 
@@ -776,7 +776,7 @@ bool SetFormationAction::Execute(Event& event)
     return true;
 }
 
-WorldLocation MoveFormation::MoveLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range)
+WorldPosition MoveFormation::MoveLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range)
 {
     if (line.size() < 5)
     {
@@ -796,7 +796,7 @@ WorldLocation MoveFormation::MoveLine(std::vector<Player*> line, float diff, flo
             line.pop_back();
         }
 
-        WorldLocation loc = MoveSingleLine(singleLine, diff, x, y,cz, orientation, range);
+        WorldPosition loc = MoveSingleLine(singleLine, diff, x, y,cz, orientation, range);
         if (!Formation::IsNullLocation(loc))
             return loc;
     }
@@ -804,7 +804,7 @@ WorldLocation MoveFormation::MoveLine(std::vector<Player*> line, float diff, flo
     return Formation::NullLocation;
 }
 
-WorldLocation MoveFormation::MoveSingleLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range)
+WorldPosition MoveFormation::MoveSingleLine(std::vector<Player*> line, float diff, float cx, float cy, float cz, float orientation, float range)
 {
     float count = line.size();
     float angle = orientation - M_PI / 2.0f;
@@ -828,7 +828,7 @@ WorldLocation MoveFormation::MoveSingleLine(std::vector<Player*> line, float dif
             if (!FinalizeFollowSpot(bot, bot->GetMap(), cx, cy, cz, lx, ly, lz, true))
                 return Formation::NullLocation;
 
-            return WorldLocation(bot->GetMapId(), lx, ly, lz);
+            return WorldPosition(bot->GetMapId(), lx, ly, lz);
         }
 
         index++;

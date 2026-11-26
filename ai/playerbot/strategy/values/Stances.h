@@ -14,11 +14,11 @@ namespace ai
         virtual ~Stance() {}
     protected:
         virtual Unit* GetTarget();
-        virtual WorldLocation GetLocationInternal() = 0;
-        virtual WorldLocation GetNearLocation(float angle, float distance);
+        virtual WorldPosition GetLocationInternal() = 0;
+        virtual WorldPosition GetNearLocation(float angle, float distance);
 
     public:
-        virtual WorldLocation GetLocation() override;
+        virtual WorldPosition GetLocation() override;
         virtual std::string GetTargetName() override { return "current target"; }
         virtual float GetMaxDistance() override { return sPlayerbotAIConfig.contactDistance; }
     };
@@ -29,7 +29,7 @@ namespace ai
         MoveStance(PlayerbotAI* ai, std::string name) : Stance (ai, name) {}
 
     protected:
-        virtual WorldLocation GetLocationInternal() override;
+        virtual WorldPosition GetLocationInternal() override;
         virtual float GetAngle() = 0;
 
     public:

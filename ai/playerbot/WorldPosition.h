@@ -37,51 +37,61 @@ namespace ai
 
     typedef std::pair<int, int> mGridPair;
 
-    //Extension of WorldLocation with distance functions.
-    class WorldPosition : public WorldLocation
+    // The bot's position value: a map id, a point and the orientation as plain public fields.
+    // The core's WorldLocation keeps the point behind accessors and normalises the orientation
+    // on every write, so a bot position is its own type and converts explicitly.
+    class WorldPosition
     {
     public:
+        uint32 mapId = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        float o = 0.0f;
+
         //Constructors
-        WorldPosition() : WorldLocation(0,0,0,0,0) {}
-        WorldPosition(const WorldLocation& loc) : WorldLocation(loc) {}
-        WorldPosition(const WorldPosition& pos) : WorldLocation(pos) {}
+        WorldPosition() = default;
+        WorldPosition(const ::WorldLocation& loc) : mapId(loc.GetMapId()), x(loc.GetPositionX()), y(loc.GetPositionY()), z(loc.GetPositionZ()), o(loc.GetOrientation()) {}
         WorldPosition(const std::string str) {char p; std::stringstream  out(str); out >> mapId >> p >> x >> p >> y >> p >> z >> p >> o; }
-        WorldPosition(const uint32 mapId, const float x, const float y, const float z = 0, float o = 0) : WorldLocation(mapId, x, y, z, o) {}
-        WorldPosition(const uint32 mapId, const Position& pos) : WorldLocation(mapId, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation()) {}
-        WorldPosition(const WorldObject* wo) { if (wo) { set(WorldLocation(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); } }
+        WorldPosition(const uint32 mapId, const float x, const float y, const float z = 0, float o = 0) : mapId(mapId), x(x), y(y), z(z), o(o) {}
+        WorldPosition(const uint32 mapId, const Position& pos) : mapId(mapId), x(pos.GetPositionX()), y(pos.GetPositionY()), z(pos.GetPositionZ()), o(pos.GetOrientation()) {}
+        WorldPosition(const WorldObject* wo) { if (wo) { set(WorldPosition(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); } }
         WorldPosition(const std::pair<ObjectGuid::LowType const, CreatureData>* cdPair) { if (cdPair) { set(SpawnLocation(cdPair->second)); } }
         WorldPosition(const std::pair<ObjectGuid::LowType const, GameObjectData>* cdPair) { if (cdPair) { set(SpawnLocation(cdPair->second)); } }
         WorldPosition(const uint32 mapId, const GuidPosition& guidP, uint32 instanceId);
         WorldPosition(const std::vector<WorldPosition*>& list, const WorldPositionConst conType);
         WorldPosition(const std::vector<WorldPosition>& list, const WorldPositionConst conType);
-        WorldPosition(const uint32 mapId, const GridCoord grid) : WorldLocation(mapId, (int32(grid.x_coord) - CENTER_GRID_ID - 0.5)* SIZE_OF_GRIDS + CENTER_GRID_OFFSET, (int32(grid.y_coord) - CENTER_GRID_ID - 0.5)* SIZE_OF_GRIDS + CENTER_GRID_OFFSET, 0, 0) {}
-        WorldPosition(const uint32 mapId, const CellCoord cell) : WorldLocation(mapId, (int32(cell.x_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET, (int32(cell.y_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET, 0, 0) {}
-        WorldPosition(const uint32 mapId, const mGridPair grid) : WorldLocation(mapId, (32 - grid.first)* SIZE_OF_GRIDS, (32 - grid.second)* SIZE_OF_GRIDS, 0, 0) {}
-        // Penqle's SpellTargetPosition is a typedef for WorldLocation (cmangos has its own struct with target_X/Y/Z/mapId fields).
-        WorldPosition(const SpellTargetPosition* pos) : WorldLocation(pos->GetMapId(), pos->GetPositionX(), pos->GetPositionY(), pos->GetPositionZ()) {}
-        WorldPosition(const TaxiNodesEntry* pos) : WorldLocation(pos->ContinentID, pos->Pos.X, pos->Pos.Y, pos->Pos.Z) {}
-        WorldPosition(const WorldSafeLocsEntry* pos) : WorldLocation(pos->Loc.GetMapId(), pos->Loc.GetPositionX(), pos->Loc.GetPositionY(), pos->Loc.GetPositionZ()) {}
-        WorldPosition(const PlayerInfo* pos) : WorldLocation(pos->createPosition.Loc) {}
-        WorldPosition(const G3D::Vector3& pos, const uint32 mapId = 0, float o = 0) : WorldLocation(mapId, pos.x, pos.y, pos.z, o) {}
+        WorldPosition(const uint32 mapId, const GridCoord grid) : mapId(mapId), x((int32(grid.x_coord) - CENTER_GRID_ID - 0.5)* SIZE_OF_GRIDS + CENTER_GRID_OFFSET), y((int32(grid.y_coord) - CENTER_GRID_ID - 0.5)* SIZE_OF_GRIDS + CENTER_GRID_OFFSET) {}
+        WorldPosition(const uint32 mapId, const CellCoord cell) : mapId(mapId), x((int32(cell.x_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET), y((int32(cell.y_coord) - CENTER_GRID_CELL_ID - 0.5)* SIZE_OF_GRID_CELL + CENTER_GRID_CELL_OFFSET) {}
+        WorldPosition(const uint32 mapId, const mGridPair grid) : mapId(mapId), x((32 - grid.first)* SIZE_OF_GRIDS), y((32 - grid.second)* SIZE_OF_GRIDS) {}
+        // SpellTargetPosition is the core's WorldLocation (the orientation is not part of it).
+        WorldPosition(const SpellTargetPosition* pos) : mapId(pos->GetMapId()), x(pos->GetPositionX()), y(pos->GetPositionY()), z(pos->GetPositionZ()) {}
+        WorldPosition(const TaxiNodesEntry* pos) : mapId(pos->ContinentID), x(pos->Pos.X), y(pos->Pos.Y), z(pos->Pos.Z) {}
+        WorldPosition(const WorldSafeLocsEntry* pos) : mapId(pos->Loc.GetMapId()), x(pos->Loc.GetPositionX()), y(pos->Loc.GetPositionY()), z(pos->Loc.GetPositionZ()) {}
+        WorldPosition(const PlayerInfo* pos) : WorldPosition(pos->createPosition.Loc) {}
+        WorldPosition(const G3D::Vector3& pos, const uint32 mapId = 0, float o = 0) : mapId(mapId), x(pos.x), y(pos.y), z(pos.z), o(o) {}
 
         //A spawn record's map and point.
         template <class Spawn>
-        static WorldLocation SpawnLocation(Spawn const& spawn)
+        static WorldPosition SpawnLocation(Spawn const& spawn)
         {
-            return WorldLocation(spawn.mapId, spawn.spawnPoint.GetPositionX(), spawn.spawnPoint.GetPositionY(),
+            return WorldPosition(spawn.mapId, spawn.spawnPoint.GetPositionX(), spawn.spawnPoint.GetPositionY(),
                 spawn.spawnPoint.GetPositionZ(), spawn.spawnPoint.GetOrientation());
         }
 
         //Setters
-        void set(const WorldLocation& pos) { mapId = pos.mapId; x = pos.x; y = pos.y; z = pos.z; o = pos.o; }
         void set(const WorldPosition& pos) { mapId = pos.mapId; x = pos.x; y = pos.y; z = pos.z; o = pos.o; }
-        void set(const WorldObject* wo) { set(WorldLocation(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); }
+        void set(const WorldObject* wo) { set(WorldPosition(wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ(), wo->GetOrientation())); }
         void set(const ObjectGuid& guid, const uint32 mapId, const uint32 instanceId);
         void setMapId(const uint32 id) { this->mapId = id; }
         void setX(const float x) { this->x = x; }
         void setY(const float y) { this->y = y; }
         void setZ(const float z) { this->z = z; }
         void setO(const float o) {this->o = o;}
+
+        //To the core, for the calls that take its own location or point (TeleportTo, MoveJump).
+        WorldLocation ToWorldLocation() const { return WorldLocation(mapId, x, y, z, o); }
+        Position ToPosition() const { return Position(x, y, z, o); }
 
         //Operators
         operator bool() const { return  x != 0 || y != 0 || z != 0; }

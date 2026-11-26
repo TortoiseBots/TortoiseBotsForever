@@ -71,8 +71,8 @@ is exactly 2,504 again. No error family appeared or vanished from the top of the
 What the first run named most (distinct places): the cmangos singleton spelling (`MaNGOS::Singleton<>::Instance()`,
 `sObjectMgr.`), `Player` / `Item` / `Unit` members with other names (`GetObjectGuid`, `GetGUIDLow`, `GetProto`,
 `getPositionX`), `ItemPrototype` fields (`Class`, `SubClass`, `Quality`, `ItemId`), `SpellEntry` fields (`Effect[i]`),
-`WorldPosition`'s `x` / `y` / `z` / `mapId` (it derives from the core's `WorldLocation`, whose fields are named
-differently), update fields (`GetUInt32Value`), `WorldTimer`, `sLog.outString`.
+`WorldPosition`'s `x` / `y` / `z` / `mapId` (the bot read them as public fields of a struct of its own, which derived from the
+core's `WorldLocation`; there they are named differently), update fields (`GetUInt32Value`), `WorldTimer`, `sLog.outString`.
 
 Shim round 1 notes, the table of mapped names and the "cannot shim" groups: `SHIM-R1-NOTES.md`. Largest groups left:
 item template fields (1,168 places), then spell data, position members, database calls, update fields, `GetProto`.
