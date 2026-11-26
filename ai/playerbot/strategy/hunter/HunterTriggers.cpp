@@ -337,3 +337,38 @@ bool VolleyChannelCheckTrigger::IsActive()
     }
     return false;
 }
+
+bool SummonHawkTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    if (!target || PossibleAttackTargetsValue::HoldsBreakableCc(ai, target, bot))
+        return false;
+
+    // Range is checked here, unlike the base gate: the shot shares Arcane
+    // Shot's cooldown, so a shot it cannot land now must not take the slot.
+    return ai->CanCastSpell("summon hawk", target, 0, nullptr, false);
+}
+
+bool SniperShotTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    if (AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.lowMana)
+        return false;
+
+    Unit* target = GetTarget();
+    return target && ai->CanCastSpell("sniper shot", target, 0, nullptr, false);
+}
+
+bool StriderKickTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    return target && bot->CanReachWithMeleeAutoAttack(target);
+}

@@ -619,6 +619,34 @@ private:
         }
     };
 
+    // Forever's Beast Mastery dive-bomb: a shot that shares Arcane Shot's
+    // cooldown, so it only fires at a target it reaches now and never into
+    // damage-breakable crowd control (the shot would break the hold).
+    class SummonHawkTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SummonHawkTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "summon hawk") {}
+        bool IsActive() override;
+    };
+
+    // Forever's Marksmanship instant shot; the mana floor keeps it from
+    // starving the survival shots the marksman still has to fire.
+    class SniperShotTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SniperShotTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sniper shot") {}
+        bool IsActive() override;
+    };
+
+    // Forever's Survival melee kick: an in-melee button that would waste its
+    // cooldown on a walk-in, so it waits until the target is in reach.
+    class StriderKickTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        StriderKickTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "strider kick") {}
+        bool IsActive() override;
+    };
+
     class AimedShotTrigger : public Trigger
     {
     public:
