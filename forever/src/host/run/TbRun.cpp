@@ -1700,7 +1700,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
             return refuse("not-commanded", slot.name + " has no commander yet: bind the party first (.tb master party " + name + " <commander>)");
         others.push_back(member);
     }
-    // One live run per party (the rule StartPlayerLedRun already applies): a bot another run holds keeps that run's orders and its temporary role, so
+    // One live run per party (the rule the player-led start already applies): a bot another run holds keeps that run's orders and its temporary role, so
     // a second run over it would take both, and the role the first run set would never be put back. A run holds its leader, the bots it bound and the
     // bots whose role change its end still has to restore.
     {
