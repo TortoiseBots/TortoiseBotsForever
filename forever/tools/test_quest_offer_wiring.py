@@ -143,11 +143,21 @@ def check_host_service(src):
     # Only a pool bot that is still free is ever offered; the pure rule repeats it, the host never skips that filter.
     assert "manager.IsPoolBot(guid)" in host, "the scan is over pool bots"
     assert "manager.FindBot(" in host
-    # The offer uses the core's own invite shape and the spec's text.
+    # The offer uses the core's own invite shape and the spec's text, and its guards the pure facts do not cover.
     assert "new Group()" in host and "AddLeaderInvite(bot)" in host and "AddInvite(player)" in host
     assert "WorldPackets::Party::PartyInvite invite;" in host and "invite.Initialize(bot, 0, true);" in host
     assert "player->SendDirectMessage(invite.Write());" in host
+    assert "CONFIG_ALLOW_GM_GROUP" in host and "player->IsGameMaster()" in host, "the core's GM guard"
+    assert "CONFIG_PARTY_LEVEL_REQ" in host and "HasFriend(bot->GetGUID())" in host, "the core's level guard"
+    assert "CoreAllowsInvite(player, bot)" in host
     assert "OfferLine(creature->Name)" in host, "the whisper is the policy's line"
+    # The world pass is bounded and map-local: never every bot for every player.
+    assert "kMaxCandidateChecks" in host
+    assert "bots.find(player->GetMapId())" in host, "a player only walks its own map's bots"
+    scan = func(host, "void Scan(QuestOfferConfig const& config)")
+    assert "checks = kMaxCandidateChecks" in scan, "the pass has a hard budget"
+    assert "if (!checks)" in func(host, "bool TryOffer("), "the budget stops the candidate walk"
+    assert "g_offerCursor" in scan, "the offer pass rotates so nobody starves"
     # The accept: the player leads, the bot is bound as his buddy.
     assert "group->ChangeLeader(player->GetGUID());" in host
     assert "BindQuestBuddy(botGuid, player->GetGUID())" in host
@@ -317,6 +327,22 @@ class QuestOfferMutations(unittest.TestCase):
         overrides = {HOST: (ROOT / HOST).read_text().replace(
             "    std::uint64_t const nowSec = NowSec();\n",
             "    std::uint64_t const nowSec = NowSec();\n    WorldDatabase.Query(\"SELECT 1\");\n")}
+        self.assertFails(check_host_service, sources(overrides))
+
+    def test_core_guards_dropped(self):
+        overrides = {HOST: (ROOT / HOST).read_text().replace(
+            "    if (!CoreAllowsInvite(player, bot))\n        return false;\n", "")}
+        self.assertFails(check_host_service, sources(overrides))
+
+    def test_unbounded_scan(self):
+        overrides = {HOST: (ROOT / HOST).read_text().replace(
+            "std::uint32_t checks = kMaxCandidateChecks;", "std::uint32_t checks = 0xFFFFFFFFu;")}
+        self.assertFails(check_host_service, sources(overrides))
+
+    def test_scan_walks_every_map(self):
+        overrides = {HOST: (ROOT / HOST).read_text().replace(
+            "    auto const found = bots.find(player->GetMapId());\n    if (found == bots.end())\n        return false;\n",
+            "")}
         self.assertFails(check_host_service, sources(overrides))
 
     def test_owned_bots_considered(self):

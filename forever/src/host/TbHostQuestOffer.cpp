@@ -20,6 +20,7 @@
 #include "WorldSession.h"
 #include "compat/TbCompat_Unit.h"
 
+#include <cstddef>
 #include <ctime>
 #include <string>
 #include <unordered_map>
@@ -76,6 +77,20 @@ std::unordered_map<std::uint32_t, BotOfferRecord>& BotOffers()
 }
 
 std::uint32_t g_elapsedMs = 0;
+
+// One scan examines at most this many same-map pool-bot records across every player (a bounded world pass on a crowded
+// server) and starts its offer pass at the player after the last one it reached, so nobody is starved.
+inline constexpr std::uint32_t kMaxCandidateChecks = 4096;
+std::size_t g_offerCursor = 0;
+
+struct PoolBot
+{
+    ObjectGuid guid;
+    Player* player = nullptr;
+};
+
+// The pass's pool bots by map: a player never walks bots of another map.
+using BotsByMap = std::unordered_map<std::uint32_t, std::vector<PoolBot>>;
 
 ObjectGuid PlayerGuid(std::uint64_t low)
 {
@@ -189,6 +204,20 @@ BotFacts MakeBotFacts(Player* bot, Player* player, std::uint32_t entry, std::uin
     return facts;
 }
 
+// The core's own invite guards that the pure facts do not cover (HandlePartyInviteOpcode): a bot asks a GameMaster only
+// when CONFIG_ALLOW_GM_GROUP lets anyone, and asks a stranger only when it is at least CONFIG_PARTY_LEVEL_REQ (a friend is
+// always asked). Faction, ignore, groups, maps and instances are the pure rule's, and its same-faction rule is stricter
+// than CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP on purpose: this offer is the spec's, not a second invite switch.
+bool CoreAllowsInvite(Player* player, Player* bot)
+{
+    if (!sWorld->getBoolConfig(CONFIG_ALLOW_GM_GROUP) && !bot->IsGameMaster() && player->IsGameMaster())
+        return false;
+    if (bot->GetLevel() < sWorld->getIntConfig(CONFIG_PARTY_LEVEL_REQ) &&
+        !(player->GetSocial() && player->GetSocial()->HasFriend(bot->GetGUID())))
+        return false;
+    return true;
+}
+
 // The invite as HandlePartyInviteOpcode makes it, without the bot's packets: a group that is not created or saved until
 // the player accepts, the bot as its leader, and the invite packet plus the whisper to the player.
 bool SendOffer(Player* player, Player* bot, std::uint32_t entry)
@@ -197,6 +226,8 @@ bool SendOffer(Player* player, Player* bot, std::uint32_t entry)
     if (!creature || creature->Name.empty())
         return false;
     if (bot->GetGroup() || bot->GetGroupInvite())
+        return false;
+    if (!CoreAllowsInvite(player, bot))
         return false;
     Group* group = new Group();
     if (!group->AddLeaderInvite(bot))
@@ -348,8 +379,10 @@ void SuperviseBuddy(Player* player, std::uint64_t playerKey, Buddy& buddy, Quest
         bot->GetName(), player->GetName(), ReleaseReasonName(reason));
 }
 
-// The player passes every rule that does not depend on a bot, then the nearest eligible pool bot offers him.
-bool TryOffer(Player* player, PlayerMemory& memory, QuestOfferConfig const& config, std::uint64_t nowSec)
+// The player passes every rule that does not depend on a bot, then the nearest eligible pool bot offers him. `checks` is
+// the pass's remaining bot-record budget.
+bool TryOffer(Player* player, PlayerMemory& memory, QuestOfferConfig const& config, std::uint64_t nowSec,
+    BotsByMap const& bots, std::uint32_t& checks)
 {
     std::uint32_t const entry = memory.victim.entry;
     if (!VictimMemoryValid(memory.victim, entry, nowSec))
@@ -362,19 +395,24 @@ bool TryOffer(Player* player, PlayerMemory& memory, QuestOfferConfig const& conf
     if (!CooldownOk(nowSec, memory.offer.lastOfferSec, memory.offer.hasOffered, config.playerCooldownMin))
         return false;
 
+    auto const found = bots.find(player->GetMapId());
+    if (found == bots.end())
+        return false;
+
     BotMgr& manager = BotMgr::Instance();
     std::vector<BotFacts> candidates;
-    for (ObjectGuid const& guid : manager.BotGuids())
+    for (PoolBot const& known : found->second)
     {
-        if (!manager.IsPoolBot(guid))
-            continue;
-        Player* bot = manager.FindBot(guid);
-        if (!bot || bot->GetMapId() != player->GetMapId())
+        if (!checks)
+            break;
+        --checks;
+        Player* bot = known.player;
+        if (!bot)
             continue;
         double const distance = bot->GetDistance(player);
         if (distance < 0.0 || distance > double(config.rangeYd))
             continue;
-        std::uint32_t const botLow = std::uint32_t(guid.GetCounter());
+        std::uint32_t const botLow = std::uint32_t(known.guid.GetCounter());
         BotOfferRecord const& record = BotOffers()[botLow];
         if (!CooldownOk(nowSec, record.lastOfferSec, record.hasOffered, config.botCooldownMin))
             continue;
@@ -407,9 +445,10 @@ void Scan(QuestOfferConfig const& config)
 {
     BotMgr& manager = BotMgr::Instance();
     std::uint64_t const nowSec = NowSec();
-    std::uint32_t offers = 0;
     std::unordered_set<std::uint64_t> online;
+    std::vector<Player*> players;
 
+    // Every real player: its target memory, then the buddy or the standing invite it already has.
     for (auto const& entry : ObjectAccessor::GetPlayers())
     {
         Player* player = entry.second;
@@ -422,24 +461,43 @@ void Scan(QuestOfferConfig const& config)
 
         std::uint64_t const playerKey = player->GetGUID().GetCounter();
         online.insert(playerKey);
+        players.push_back(player);
         PlayerMemory& memory = Players()[playerKey];
         UpdateVictim(player, memory, nowSec);
 
         if (auto buddy = Buddies().find(playerKey); buddy != Buddies().end())
-        {
             SuperviseBuddy(player, playerKey, buddy->second, config, nowSec);
-            continue;
-        }
-        if (memory.offer.invite.active)
-        {
+        else if (memory.offer.invite.active)
             SuperviseInvite(player, playerKey, memory, config, nowSec);
+    }
+
+    // The pass's pool bots by map, once: a player never walks another map's bots, and the offer pass examines at most
+    // kMaxCandidateChecks records in total.
+    BotsByMap bots;
+    for (ObjectGuid const& guid : manager.BotGuids())
+    {
+        if (!manager.IsPoolBot(guid))
             continue;
-        }
-        if (offers >= kMaxOffersPerScan)
+        if (Player* bot = manager.FindBot(guid))
+            bots[bot->GetMapId()].push_back(PoolBot{ guid, bot });
+    }
+
+    std::uint32_t checks = kMaxCandidateChecks;
+    std::uint32_t offers = 0;
+    std::size_t const count = players.size();
+    std::size_t attempted = 0;
+    for (; attempted < count && offers < kMaxOffersPerScan && checks; ++attempted)
+    {
+        Player* player = players[(g_offerCursor + attempted) % count];
+        std::uint64_t const playerKey = player->GetGUID().GetCounter();
+        PlayerMemory& memory = Players()[playerKey];
+        if (Buddies().count(playerKey) || memory.offer.invite.active)
             continue;
-        if (TryOffer(player, memory, config, nowSec))
+        if (TryOffer(player, memory, config, nowSec, bots, checks))
             ++offers;
     }
+    if (count)
+        g_offerCursor = (g_offerCursor + attempted) % count;
 
     // A buddy whose player left the world: the bot goes back to the pool without a line.
     for (auto it = Buddies().begin(); it != Buddies().end();)
