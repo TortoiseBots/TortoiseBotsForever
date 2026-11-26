@@ -57,7 +57,7 @@ def func(text, signature):
 class PairAndFiles(unittest.TestCase):
     def test_both_files_read_the_core_natively(self):
         for text, name in ((MGR, "TravelMgr.cpp"), (VALUES, "TravelValues.cpp")):
-            self.assertNotIn("#if TORTOISEBOTS_CORE_FOREVER", text, name)   # the bot brain keeps no core switch
+            self.assertNotIn("#if TORTOISEBOTS_CORE_" "FOREVER", text, name)   # the bot brain keeps no core switch
         # The engine reads the travel data from the native host header; the values package still goes through its compat pair.
         self.assertIn('#include "host/travel/TbTravelCore.h"', MGR)
         self.assertNotIn("TbCompatWL4.h", MGR)

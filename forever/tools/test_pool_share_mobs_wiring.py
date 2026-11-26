@@ -105,11 +105,11 @@ def grind_regions(src):
 
 def check_grind_calls(src):
     attackers, possible = grind_regions(src)
-    assert "PoolShareMobsSkipCompat" not in attackers, "the attackers loop must never ask #24 (self-defence stays)"
-    assert possible.count("PoolShareMobsSkipCompat(bot, unit)") == 1, "the possible-targets loop asks once"
+    assert "tbhost::sharemobs::Judge" not in attackers, "the attackers loop must never ask #24 (self-defence stays)"
+    assert possible.count("tbhost::sharemobs::Judge(bot, unit)") == 1, "the possible-targets loop asks once"
     fallback = func(src[GRIND], "Unit* GrindTargetValue::FindIdleFallbackTarget(")
-    assert fallback.count("PoolShareMobsSkipCompat(bot, unit)") == 1, "the idle fallback asks once"
-    assert src[GRIND].count("PoolShareMobsSkipCompat(") == 2, "exactly the two NEW-pull places ask"
+    assert fallback.count("tbhost::sharemobs::Judge(bot, unit)") == 1, "the idle fallback asks once"
+    assert src[GRIND].count("tbhost::sharemobs::Judge(") == 2, "exactly the two NEW-pull places ask"
     assert "a real player works this area" in src[GRIND], "the grind log names the reason"
 
 
@@ -198,23 +198,23 @@ def check_spot_and_give_up_compat_pair(src):
 
 def check_drop_spots_after_crowded(src):
     text = src[CHOOSE]
-    assert text.count("PoolShareMobsDropSpotsCompat(") == 1, "the drop happens on the one fresh-pick path"
+    assert text.count("tbhost::sharemobs::DropSpots(") == 1, "the drop happens on the one fresh-pick path"
     crowded = text.index("sTravelMgr.DropCrowdedGrindPoints(scanList);")
-    call = text.index("PoolShareMobsDropSpotsCompat(bot, scanList);")
+    call = text.index("tbhost::sharemobs::DropSpots(bot, scanList);")
     assert crowded < call, "the #24 drop comes after DropCrowdedGrindPoints"
     assert call - crowded < 400, "on the same fresh pick, right after it"
-    assert '#include "playerbot/TbCompatW1.h"' in text
+    assert '#include "host/TbHostShareMobs.h"' in text
 
 
 def check_given_up_in_is_active(src):
     text = src[TRAVEL]
     body = func(text, "bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) const {")
-    assert "PoolQuestObjectiveGivenUpCompat(bot, GetQuestTemplate()->GetQuestId(), GetObjective())" in body, \
+    assert "tbhost::sharemobs::GivenUp(bot, GetQuestTemplate()->GetQuestId(), GetObjective())" in body, \
         "the objective a pool bot gave up stays inactive"
-    given = body.index("PoolQuestObjectiveGivenUpCompat(")
+    given = body.index("tbhost::sharemobs::GivenUp(")
     assert body.index("if (!IsPossible(info))") < given, "asked only for a destination that is possible at all"
-    assert text.count("PoolQuestObjectiveGivenUpCompat(") == 1, "one place asks"
-    assert '#include "playerbot/TbCompatW1.h"' in text
+    assert text.count("tbhost::sharemobs::GivenUp(") == 1, "one place asks"
+    assert '#include "host/TbHostShareMobs.h"' in text
 
 
 def check_tick_expires_and_caps(src):
@@ -445,7 +445,7 @@ class ShareMobsMutations(unittest.TestCase):
         overrides = {GRIND: (ROOT / GRIND).read_text().replace(
             '    std::list<ObjectGuid> attackers = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();',
             '    std::list<ObjectGuid> attackers = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();\n'
-            '    if (PoolShareMobsSkipCompat(bot, unit)) continue;')}
+            '    if (tbhost::sharemobs::Judge(bot, unit) != TortoiseBots::world::MobVerdict::None) continue;')}
         self.assertFails(check_grind_calls, sources(overrides))
 
     def test_completed_objective_kept(self):

@@ -141,9 +141,7 @@ def check_wiring(playerbot_ai_h, playerbot_ai_cpp, chathelper_cpp, pure_h, scrip
             raise AssertionError("SLICE-CH.txt still lists the removed header " + gone)
 
 
-CHATFILTER_CPP = read("ai/playerbot/ChatFilter.cpp")
-CHAT_ACTIONS = {rel: read(rel) for rel in ("ai/playerbot/strategy/actions/SendMailAction.cpp", "ai/playerbot/strategy/actions/TradeAction.cpp",
-                                          "ai/playerbot/strategy/actions/AhAction.cpp")}
+CHAT_ACTIONS = {rel: read(rel) for rel in ("ai/playerbot/strategy/actions/AhAction.cpp",)}
 NAMED_H = read("ai/playerbot/strategy/NamedObjectContext.h")
 
 

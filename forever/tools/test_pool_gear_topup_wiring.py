@@ -71,20 +71,19 @@ class PoolGearTopUpWiring(unittest.TestCase):
         self.assertIn('#include "playerbot/strategy/actions/PoolGearTopUpAction.h"', SLICE_CTX)
 
     def test_action_asks_the_compat_layer_not_the_facade(self):
-        self.assertIn('#include "playerbot/TbCompatPoolGear.h"', ACTION)
+        self.assertIn('#include "host/TbPoolGearHost.h"', ACTION)
         for helper in (
-            "PoolGearTopUpIsPoolBotCompat(bot)",
-            "PoolGearTopUpIsHiredCompat(bot)",
-            "PoolGearTopUpIsClaimedCompat(bot)",
-            "PoolGearTopUpLastLevelCompat(bot)",
-            "PoolGearTopUpMarkLevelCompat(bot, level)",
-            "PoolGearTopUpRunCompat(bot, level)",
+            "tbs_poolgear::IsPoolBot(bot)",
+            "tbs_poolgear::IsHired(bot)",
+            "tbs_poolgear::LastLevel(bot)",
+            "tbs_poolgear::MarkLevel(bot, level)",
+            "tbs_poolgear::TopUp(bot, level)",
         ):
             self.assertIn(helper, ACTION)
         self.assertNotIn("sRandomBotFacade", ACTION)
         self.assertNotIn("PlayerbotFactory", ACTION)
         # Mark first: one attempt per level even when no slot found a candidate.
-        self.assertLess(ACTION.index("PoolGearTopUpMarkLevelCompat"), ACTION.index("PoolGearTopUpRunCompat"))
+        self.assertLess(ACTION.index("tbs_poolgear::MarkLevel"), ACTION.index("tbs_poolgear::TopUp"))
         self.assertIn("TortoiseBots::PoolGearTopUpEligible", ACTION)
         self.assertIn("TortoiseBots::PoolGearTopUpDue", ACTION)
 

@@ -703,6 +703,7 @@ bool HandleFeatures(Player* player)
 // the host service's RAM (kept across logouts and Stop) until the server restarts.
 bool HandleOffers(Player* player, std::string_view tail)
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     WorldSession* session = player->GetSession();
     std::uint32_t const bnet = session ? session->GetBattlenetAccountId() : 0;
     if (!bnet)
@@ -729,6 +730,11 @@ bool HandleOffers(Player* player, std::string_view tail)
     else
         Refuse(player, "offers", "usage", ".bot offers on|off|status");
     return true;
+#else
+    (void)tail;
+    Refuse(player, "offers", "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)");
+    return true;
+#endif
 }
 
 bool HandleLanguage(Player* player, std::string_view tail)

@@ -94,9 +94,9 @@ class EmoteRows(unittest.TestCase):
 
     def test_the_action_reaches_the_core_only_through_the_compat_pair(self):
         src = read(ACTION)
-        self.assertEqual(src.count("PlayTextEmoteCompat("), 4, "every text-emote send goes through the helper")
-        self.assertEqual(src.count("MountSpecialAnimCompat(bot)"), 1, "the mount animation goes through the helper")
-        for forbidden in ("HandleTextEmoteOpcode", "HandleMountSpecialAnimOpcode",
+        self.assertEqual(src.count("tbhost::chat::SendTextEmote("), 4, "every text-emote send goes through the helper")
+        self.assertEqual(src.count("HandleMountSpecialAnimOpcode(packet)"), 1, "the mount animation goes through the opcode")
+        for forbidden in ("HandleTextEmoteOpcode",
                           "em->textid", "em->Id", "UNIT_NPC_FLAGS"):
             self.assertNotIn(forbidden, src, "%s is a core-only spelling the other build rejects" % forbidden)
         self.assertIn("HandleEmoteCommand((::Emote)", src, "the emote id is cast to the global Emote enum (the member function Emote hides the bare name)")

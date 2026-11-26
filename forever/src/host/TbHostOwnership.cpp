@@ -84,7 +84,12 @@ namespace
 // other readers of PlayerMaster are the guild gates, whose actions the slice does not register.
 bool HeldNoEntrance(Player* bot)
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     return bot && !bot->IsAlive() && TortoiseBots::h3::IsCommandedBot(bot) && !BotMgr::Instance().ReleaseHasEntrance(bot);
+#else
+    (void)bot;
+    return false;
+#endif
 }
 
 struct RegisterHold
@@ -95,6 +100,7 @@ struct RegisterHold
 
 BotActivity BotActivityLeaseManager::GetActivity(uint32_t guidLow) const
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
     // Issue #313 (c): a live run's member or leader holds the Dungeon lease even without a commander entry of its own (the run's
     // leader has none, and a member's can be missing for the second the engine repairs it). The abandoned-instance sweep reads
@@ -105,6 +111,10 @@ BotActivity BotActivityLeaseManager::GetActivity(uint32_t guidLow) const
     if (bot && !BotMgr::Instance().ReleaseHasEntrance(bot))
         return BotActivity::PlayerMaster;
     return BotActivity::Dungeon;
+#else
+    (void)guidLow;
+    return BotActivity::Idle;
+#endif
 }
 
 // ---- PlayerConvenience (behavior/PlayerConvenience.cpp) ----

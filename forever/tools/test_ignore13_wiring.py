@@ -57,13 +57,13 @@ def check_wiring(scripts, ignore_h, ignore_cpp, compat_f,
     # The engine honours the list: every target pick skips it, area spells and
     # the two swing-splash buffs spare it. Turtle behaviour is unchanged (the
     # twin answers false there).
-    if "IsIgnoredMobCompat(player, target->GetGUID())" not in isvalid:
+    if "TortoiseBots::i13::IsIgnored(player, target->GetGUID())" not in isvalid:
         raise AssertionError("PossibleAttackTargetsValue::IsValid must refuse ignored mobs")
-    if "IsIgnoredMobCompat(bot, unit->GetGUID())" not in rti:
+    if "TortoiseBots::i13::IsIgnored(bot, unit->GetGUID())" not in rti:
         raise AssertionError("RtiTargetValue::CalculateMark must skip ignored mobs")
-    if "IsIgnoredMobCompat(bot, guid)" not in dps:
+    if "TortoiseBots::i13::IsIgnored(bot, guid)" not in dps:
         raise AssertionError("DpsTargetValue runner finish must skip ignored mobs")
-    if "IsIgnoredMobCompat(bot, unit->GetGUID())" not in grind:
+    if "TortoiseBots::i13::IsIgnored(bot, unit->GetGUID())" not in grind:
         raise AssertionError("GrindTargetValue must skip ignored mobs")
     if "bool IgnoredMobNear(WorldObject* blastCenter, float blastRadius);" not in tval_h:
         raise AssertionError("TargetValue.h must declare CcGuard::IgnoredMobNear")
@@ -106,7 +106,7 @@ class IgnoreWiring(unittest.TestCase):
                          CC, ISVALID, RTI, DPS, GRIND, TVAL_H, TVAL_CPP, CAST, WARRIOR, ROGUE, DOCS, POLICY)
         with self.assertRaises(AssertionError):
             check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, SHIM_F, H3, ORDERS, CC,
-                         ISVALID.replace("IsIgnoredMobCompat(player, target->GetGUID())", "false"),
+                         ISVALID.replace("TortoiseBots::i13::IsIgnored(player, target->GetGUID())", "false"),
                          RTI, DPS, GRIND, TVAL_H, TVAL_CPP, CAST, WARRIOR, ROGUE, DOCS, POLICY)
         with self.assertRaises(AssertionError):
             check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, SHIM_F, H3, ORDERS, CC,

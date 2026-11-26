@@ -57,11 +57,11 @@ STATS = read("ai/playerbot/strategy/actions/StatsAction.cpp")
 LISTSPELLS = read("ai/playerbot/strategy/actions/ListSpellsAction.cpp")
 HELP = read("ai/playerbot/strategy/actions/HelpAction.cpp")
 HELP_H = read("ai/playerbot/strategy/actions/HelpAction.h")
-COMPAT_F = read("forever/src/compat/TbCompat_CH.h")
+COMPAT_F = ""
 COMPAT_T = ""
 COMPAT_F_UNPORTED = read("forever/src/compat/TbCompat_Unported.h")
 COMPAT_T_UNPORTED = ""
-WRAPPER_CH = read("ai/playerbot/TbCompatCH.h")
+WRAPPER_CH = ""
 RTI = read("ai/playerbot/strategy/actions/RtiAction.cpp")
 ITEMVISITORS = read("ai/playerbot/strategy/ItemVisitors.h")
 
@@ -249,31 +249,22 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
                  "ITEM_FIELD_DURABILITY", "GetUInt32Value", "quality_mod"):
         if gone in stats_code:
             raise AssertionError("StatsAction.cpp still names " + gone)
-    for used in ("RestXPCompat(bot)", "PlayerXPCompat(bot)", "PlayerNextLevelXPCompat(bot)", "ItemRepairCostCompat(item)",
-                 "ItemDurabilityCompat(item)", "ItemMaxDurabilityCompat(item)"):
+    for used in ("GetRestMgr().GetRestBonus(REST_TYPE_XP)", "GetXP()", "GetXPForNextLevel()", "CalculateDurabilityRepairCost(1.0f)",
+                 "m_itemData->Durability", "m_itemData->MaxDurability"):
         if used not in stats_code:
             raise AssertionError("StatsAction.cpp must read " + used)
     spells_code = code_only(listspells)
     for gone in ("skillLine->skillId", "skillLine->spellId", "skillLine->min_value", "skillLine->max_value", "FindEquipSlot("):
         if gone in spells_code:
             raise AssertionError("ListSpellsAction.cpp still names " + gone)
-    for used in ("SkillLineAbilitySkillCompat(", "SkillLineAbilitySpellCompat(", "SkillLineAbilityMinCompat(",
-                 "SkillLineAbilityMaxCompat(", "ItemProtoFitsSlotCompat("):
+    for used in ("skillLine->SkillLine", "skillLine->Spell", "skillLine->MinSkillLineRank",
+                 "skillLine->TrivialSkillLineRankHigh", "slot != EQUIPMENT_SLOT_END"):
         if used not in spells_code:
             raise AssertionError("ListSpellsAction.cpp must read " + used)
     if "ChatActionContext" in code_only(help) or "ChatActionContext" in code_only(help_h):
         raise AssertionError("HelpAction must not pull the full ChatActionContext header (it does not compile on the core)")
-    if "ChatCommandKeys(ai)" not in help:
-        raise AssertionError("HelpAction must list the commands through ChatCommandKeys(ai)")
-    for helper in ("SetTargetIconCompat", "RestXPCompat", "ItemRepairCostCompat", "SkillLineAbilityMinCompat",
-                   "SkillLineAbilityMaxCompat", "ChatCommandKeys"):
-        for name, src in (("TbCompat_CH.h", compat_f),):
-            if helper + "(" not in code_only(src):
-                raise AssertionError(name + " lacks " + helper)
-    for helper in ("SetTargetIconCompat", "RestXPCompat", "ItemRepairCostCompat", "SkillLineAbilityMinCompat",
-                   "SkillLineAbilityMaxCompat", "ChatCommandKeys"):
-        if helper + " (" not in wrapper_ch and helper + "(" not in code_only(compat_f):
-            raise AssertionError("the wrapper loses " + helper)
+    if "ChatCommandHandlerStrategy strategy(ai);" not in help:
+        raise AssertionError("HelpAction must list the commands through ChatCommandHandlerStrategy")
 
     # ---- the ownership comment: a raid is one group, so a real raid member may whisper any bot in it ----
     if "Not a raid member who is not in the group" in hook_cpp:
@@ -282,7 +273,7 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
         raise AssertionError("the ownership comment must say a real raid member may whisper any bot in the raid")
 
     # ---- the mark: both guids go through GetGUID() ----
-    if "SetTargetIconCompat(group, index, target->GetGUID(), bot->GetGUID());" not in code_only(rti):
+    if "SetTargetIcon(uint8(index), target->GetGUID(), bot->GetGUID());" not in code_only(rti):
         raise AssertionError("RtiAction must pass both guids through GetGUID()")
 
     # ---- the slot filter: the hint is the caller's slot (ListSpells), and the first-slot form is the S9 helper (ItemVisitors) ----
@@ -427,15 +418,15 @@ class ChatInWiring(unittest.TestCase):
             # the census list trimmed
             (17, read("forever/SLICE-CH.txt").replace("forever/src/host/chat/TbChatIn.cpp\n", "")),
             # a 1.12 update field back in StatsAction
-            (20, STATS.replace("uint32 curXP = PlayerXPCompat(bot);", "uint32 curXP = bot->GetUInt32Value(PLAYER_XP);")),
+            (20, STATS.replace("(bot)->GetXP()", "bot->GetUInt32Value(PLAYER_XP)")),
             # the repair estimate back inside StatsAction (the core's stores have other fields)
-            (20, STATS.replace("return ItemRepairCostCompat(item);", "return item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);")),
+            (20, STATS.replace("CalculateDurabilityRepairCost(1.0f)", "GetUInt32Value(ITEM_FIELD_MAXDURABILITY)")),
             # a 1.12 skill line field back
-            (21, LISTSPELLS.replace("SkillLineAbilitySkillCompat(skillLine) != skill", "skillLine->skillId != skill")),
+            (21, LISTSPELLS.replace("skillLine->SkillLine != skill", "skillLine->skillId != skill")),
             # the full chat context back in HelpAction
-            (22, HELP.replace('#include "playerbot/TbCompatCH.h"', '#include "ChatActionContext.h"')),
+            (22, HELP.replace('#include "playerbot/strategy/generic/ChatCommandHandlerStrategy.h"', '#include "ChatActionContext.h"')),
             # the mark drops the setter call
-            (27, RTI.replace("SetTargetIconCompat(group, index, target->GetGUID(), bot->GetGUID());", "")),
+            (27, RTI.replace("SetTargetIcon(uint8(index), target->GetGUID(), bot->GetGUID());", "")),
             # the listing back to the slot-hint helper (a ring's first slot answers for its second one)
             (28, ITEMVISITORS.replace("slot == EquipSlotOfProtoCompat(bot, proto)",
                                       "ItemProtoFitsSlotCompat(bot, proto, slot)")),

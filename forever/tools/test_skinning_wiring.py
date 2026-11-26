@@ -30,7 +30,7 @@ class TestSkinningWiring(unittest.TestCase):
         self.assertNotIn("if (creature->HasUnitFlag(UNIT_FLAG_SKINNABLE))\n        tbcompat::Unported", v2)
 
     def test_creature_cast_path_is_open(self):
-        i2 = read("forever/src/compat/TbCompat_I2.h")
+        i2 = read("forever/src/host/TbLootHelpers.h")
         if MUTATE:
             i2 = i2.replace("if (object->ToCreature())\n            return false;", "")
         self.assertIn("if (object->ToCreature())\n            return false;", i2)
@@ -39,16 +39,16 @@ class TestSkinningWiring(unittest.TestCase):
     def test_body_window_keeps_the_skin_target_queued(self):
         action = read("ai/playerbot/strategy/actions/LootAction.cpp")
         if MUTATE:
-            action = action.replace("CorpseSkinnableByCompat(bot, creature)", "false")
+            action = action.replace("tbhost::loot::SkinnableBy(bot, creature)", "false")
         self.assertIn("if ((itemsTaken || gold) && guid.IsCreature())", action)
-        self.assertIn("CorpseSkinnableByCompat(bot, creature)", action)
+        self.assertIn("tbhost::loot::SkinnableBy(bot, creature)", action)
         self.assertIn("lootStack->Add(guid);", action)
 
     def test_skin_window_is_announced(self):
-        s9 = read("forever/src/compat/TbCompat_S9.h")
+        s9 = read("forever/src/host/TbLootHelpers.h")
         if MUTATE:
-            s9 = s9.replace("owner.IsCreature() && loot->loot_type == LOOT_SKINNING", "false")
-        self.assertIn("owner.IsCreature() && loot->loot_type == LOOT_SKINNING", s9)
+            s9 = s9.replace("(owner.IsCreature() && loot->loot_type == LOOT_SKINNING)", "false")
+        self.assertIn("(owner.IsCreature() && loot->loot_type == LOOT_SKINNING)", s9)
         self.assertIn("owner.IsGameObject()", s9)
 
     def test_stand_in_is_gone_and_the_host_answers(self):

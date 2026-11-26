@@ -19,7 +19,6 @@ TRIGGERS = 'ai/playerbot/strategy/warlock/WarlockTriggers.cpp'
 VALUES = 'ai/playerbot/strategy/values/AttackerWithoutAuraTargetValue.cpp'
 POLICY = 'ai/playerbot/policy/class/WarlockHavocPolicy.h'
 PROOF = 'forever/data/waterys/forever-rotation-spells.csv'
-FOREVER_GUARD = '#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER'
 
 
 def read(rel):
@@ -32,34 +31,11 @@ def function(text, signature):
     return text[start:text.index("\n}\n", start)]
 
 
-def guard_parts(text):
-    """(inside the Forever guard's own branch, everything else).
-
-    An `#else` closes the branch: the Turtle code after it must stay out of
-    the inside text, so a check moved there fails the pin.
-    """
-    inside, outside = [], []
-    depth = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped == FOREVER_GUARD:
-            depth = True
-            continue
-        if depth and stripped in ('#else', '#endif'):
-            depth = False
-            continue
-        (inside if depth else outside).append(line)
-    return '\n'.join(inside), '\n'.join(outside)
-
-
 class HavocCurseSlotWiring(unittest.TestCase):
     def test_the_spread_counts_our_havoc_as_a_curse(self):
         fn = function(read(TRIGGERS), 'bool SpreadCurseOnAttacker(PlayerbotAI* ai, Unit* attacker)')
-        inside, outside = guard_parts(fn)
         # Own aura: another warlock's Bane does not occupy this bot's slot.
-        self.assertIn('HasAura(HAVOC_AURA_ID, attacker, true)', inside)
-        self.assertNotIn('HAVOC_AURA_ID', outside,
-                         'the Turtle build has no Bane of Havoc aura to read')
+        self.assertIn('HasAura(HAVOC_AURA_ID, attacker, true)', fn)
         # The trigger that starts the Agony spread asks that helper.
         body = function(read(TRIGGERS), 'bool NoCurseOnAttackerTrigger::IsActive()')
         self.assertIn('SpreadCurseOnAttacker(ai, attacker)', body)
@@ -68,12 +44,9 @@ class HavocCurseSlotWiring(unittest.TestCase):
 
     def test_the_agony_spread_pick_leaves_a_havoc_mob_alone(self):
         fn = function(read(VALUES), 'Unit* AttackerWithoutAuraTargetValue::Calculate()')
-        inside, outside = guard_parts(fn)
-        self.assertIn('HAVOC_AURA_ID', inside)
-        self.assertIn('"curse of agony"', inside,
+        self.assertIn('HAVOC_AURA_ID', fn)
+        self.assertIn('"curse of agony"', fn,
                       'only the Agony spread shares the Bane of Havoc slot')
-        self.assertNotIn('HAVOC_AURA_ID', outside,
-                         'the Turtle build has no Bane of Havoc aura to read')
 
     def test_the_aura_id_is_the_proven_one(self):
         match = re.search(r'HAVOC_AURA_ID\s*=\s*(\d+)', read(POLICY))

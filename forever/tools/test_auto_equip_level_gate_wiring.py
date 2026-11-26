@@ -94,7 +94,7 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
     def test_equip_usage_carries_the_pool_level_gate(self):
         # Quest-reward choice, loot roll and vendor buy all read this usage.
         self.assertIn("ai/playerbot/strategy/values/ItemUsageValue.cpp", SLICE)
-        self.assertIn('#include "playerbot/TbCompatPoolGear.h"', USAGE)
+        self.assertIn('#include "runtime/PoolGearTopUpPolicy.h"', USAGE)
         self.assertIn('#include "runtime/GearEffectiveLevelPolicy.h"', USAGE)
         self.assertIn('#include "runtime/PoolGearTopUpPolicy.h"', USAGE)
         start = USAGE.index("ItemUsage ItemUsageValue::QueryItemUsageForEquip(")
@@ -102,9 +102,8 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
         for needle in (
             "TortoiseBots::PoolGearTopUpEligible(",
             "sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel",
-            "IsPoolBotCompat(bot)",
-            "PoolGearTopUpIsHiredCompat(bot)",
-            "PoolGearTopUpIsClaimedCompat(bot)",
+            "TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID())",
+            "TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())",
             "ai->HasRealPlayerMaster()",
             "GearEffectiveRequiredLevel(itemProto->RequiredLevel, itemProto->ItemLevel) > bot->GetLevel()",
         ):

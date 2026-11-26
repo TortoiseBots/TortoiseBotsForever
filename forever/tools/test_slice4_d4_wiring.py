@@ -97,8 +97,8 @@ class D4Wiring(unittest.TestCase):
                 self.assertNotIn(spelling, text)
         self.assertIn("RepopRequest()", RELEASE)
         self.assertEqual(RELEASE.count("RepopRequest()"), 3)      # the two calls and the helper
-        self.assertIn("AcceptResurrectCompat(bot, guid)", ACCEPT)
-        self.assertIn("ResurrectOffererAcceptableCompat(ai, guid)", ACCEPT)
+        self.assertIn("AnswerResurrection(bot, offerer, true)", ACCEPT)
+        self.assertIn("MayTakeResurrection(ai, offerer)", ACCEPT)
 
     def test_release_fails_when_the_core_did_not_release(self):
         # a release the core ignored is not reported as one (ForeverCore answers false; Turtle's helper is always true)

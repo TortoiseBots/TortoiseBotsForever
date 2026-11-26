@@ -101,7 +101,7 @@ def check_jump(movement, playerbot_ai, features, unported):
     for packet in ("MSG_MOVE_STOP", "MSG_MOVE_FALL_LAND"):
         if packet in landing_code:
             raise AssertionError("legacy landing packet %s still present" % packet)
-    if "SetFallInformationCompat(bot, 0.0f)" not in landing:
+    if "bot->SetFallInformation(0, 0.0f)" not in landing:
         raise AssertionError("the landing no longer clears the fall start")
 
 
@@ -142,7 +142,7 @@ def mutation_proofs():
         ("charge effect index", lambda: check_item_charges(charges, FEATURES, UNPORTED)),
         ("charge counter", lambda: check_item_charges(charges_counted, FEATURES, UNPORTED)),
         ("jump spline", lambda: check_jump(jump_packets, PLAYERBOT_AI, FEATURES, UNPORTED)),
-        ("landing guard", lambda: check_jump(MOVEMENT, landing_packet, FEATURES, UNPORTED)),
+        ("landing guard", lambda: check_jump(MOVEMENT, PLAYERBOT_AI.replace("bot->SetFallInformation(0, 0.0f);", ""), FEATURES, UNPORTED)),
         ("jump registered", lambda: check_registry(GENERATOR, registry)),
     ]
 

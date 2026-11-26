@@ -363,13 +363,13 @@ def check_brain_wiring():
             raise AssertionError("%s does not wire %s -> %s" % (STRATEGY_CPP, trigger, action))
 
     triggers = code_only(read(TRIGGERS_CPP))
-    for needle in ("ai::MayArm(", "state.Due(", "ai::ReleaseRangeYd(", "ResistGearRangeCompat()",
-                   "ResistGearReleaseSecondsCompat()", "ResistGearHoldingCompat(", "ResistGearEligibleCompat(",
-                   "ResistGearReleasingCompat(", "ResistGearListedBossWithinCompat(", "ResistGearHeldBossFactsCompat(",
-                   "ResistGearNowSecondsCompat()", "ResistGearWipedCompat(", "facts.clearWiped"):
+    for needle in ("ai::MayArm(", "state.Due(", "ai::ReleaseRangeYd(", "TortoiseBots::resistgear::Range()",
+                   "TortoiseBots::resistgear::ReleaseSeconds()", "TortoiseBots::resistgear::Holding(", "TortoiseBots::resistgear::Eligible(",
+                   "TortoiseBots::resistgear::Releasing(", "TortoiseBots::resistgear::NearestListedBossWithin(", "TortoiseBots::resistgear::HeldBossFactsFor(",
+                   "TortoiseBots::resistgear::NowSeconds()", "TortoiseBots::resistgear::Wiped(", "facts.clearWiped"):
         if needle not in triggers:
             raise AssertionError("%s does not ask %s (the rules and the state machine must stay in the policy)" % (TRIGGERS_CPP, needle))
-    if not re.search(r"ResistGearHeldBossFactsCompat\(bot, ResistGearRangeCompat\(\),\s*ai::ReleaseRangeYd\(ResistGearRangeCompat\(\)\)\)", triggers):
+    if not re.search(r"HeldBossFactsFor\(bot, TortoiseBots::resistgear::Range\(\),\s*ai::ReleaseRangeYd\(TortoiseBots::resistgear::Range\(\)\)\)", triggers):
         raise AssertionError("the release asks its facts with the arming range, not the wider release range (a bot at the edge would flap)")
     if "if (facts.clearWiped)" not in triggers or "facts.bossWithinReleaseRange && facts.wiped" in triggers:
         raise AssertionError("the trigger clears the wipe flag on its own rule again; the state owns it")

@@ -99,9 +99,7 @@ for member in ("InitAmmo()", "InitPet(bool", "InitPetSpells()", "PetAutoTrainAll
 
 # ---- call sites ----
 SITES = {
-    "ai/playerbot/strategy/actions/GenericActions.cpp": "TbCompatP11.h",
     "ai/playerbot/PlayerbotAI.cpp": "TbCompatP11.h",
-    "ai/playerbot/strategy/values/StatsValues.cpp": "TbCompatP11.h",
     "ai/playerbot/strategy/actions/HunterRangedTelemetry.h": "TbCompatK11h.h",
     "ai/playerbot/strategy/actions/CombatActions.cpp": "TbCompatK11h.h",
 }

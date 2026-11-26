@@ -303,6 +303,7 @@ def check_no_raw_db():
     allowed = {"forever/src/compat/TbCompat_S5.h", "forever/src/host/TbCharStore.h",
                "forever/src/host/TbSqlNames.h",
                "forever/src/compat/TbCompat_Unported.h", "forever/src/compat/TbCompat_WL4n.h",
+               "forever/src/host/travel/TbTravelNodeCore.h",
                "forever/src/TbBotMgr.cpp"}
     extra = {k: v for k, v in found.items() if k not in allowed}
     if extra:

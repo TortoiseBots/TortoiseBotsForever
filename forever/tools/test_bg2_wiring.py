@@ -79,10 +79,6 @@ def check_slice_list(src):
     assert "forever/SLICE-W4.txt" in src["cmake"], "the build must read the list the BG2 files are in"
 
 
-def check_pair(src):
-    "pvpvaluesh": "ai/playerbot/strategy/values/PvpValues.h",
-
-
 def check_legacy_files_clean(src):
     for key in ("enemy", "pvptriggers"):
         # three old triggers sit in `#ifdef MANGOS` blocks, which no build of this tree defines: they are not compiled on either core
@@ -311,9 +307,6 @@ class Bg2Wiring(unittest.TestCase):
     def test_files_are_in_the_build_list(self):
         check_slice_list(sources())
 
-    def test_compat_pair(self):
-        check_pair(sources())
-
     def test_legacy_files_hold_no_cmangos_battleground(self):
         check_legacy_files_clean(sources())
 
@@ -373,16 +366,9 @@ class Bg2Mutations(unittest.TestCase):
     def test_list_mutation(self):
         self.assertFails(check_slice_list, self.mutate("w4", "ai/playerbot/strategy/values/PvpValues.cpp\n", ""))
 
-    def test_pair_mutation(self):
-        self.assertFails(check_pair, self.mutate("turtle_pair", "inline constexpr bool kBgTargetPolicyCompat = false;",
-                                                  "inline constexpr bool kBgTargetPolicyCompat = true;"))
-
     def test_legacy_internals_mutation(self):
         self.assertFails(check_legacy_files_clean, self.mutate("pvptriggers", "return BgBotCarriesFlag(bot);",
                                                                 "return bot->getObjectGuid() == ((BattleGroundWS*)bot->GetBattleGround())->GetAllianceFlagPickerGuid();"))
-
-    def test_carrier_aura_mutation(self):
-        self.assertFails(check_pair, self.mutate("pvpvalues", "if (!carrier || !carrier->HasAura(aura))", "if (!carrier)"))
 
     def test_policy_switch_mutation(self):
         self.assertFails(check_policy_wired, self.mutate("enemy", "return PickInBattleground(enemyPlayers);", "(void)0;"))

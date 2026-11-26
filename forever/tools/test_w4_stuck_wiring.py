@@ -104,10 +104,10 @@ class StuckTriggerPort(unittest.TestCase):
     def test_the_navmesh_probe_is_the_core_independent_one(self):
         for gone in ("MMAP::MMapFactory", "loadMap(", "cell.GridX()", "cell.GridY()", "#include <Maps/MoveMap.h>"):
             self.assertNotIn(gone, STUCK_H, gone)
-        self.assertIn("!NavMeshLoadedCompat(botPos.GetMapId(), bot->GetInstanceId())", STUCK_H)
+        self.assertIn("!MMAP::MMapManager::instance()->GetNavMesh(botPos.GetMapId(), bot->GetInstanceId())", STUCK_H)
 
     def test_both_stuck_triggers_read_the_duel_through_the_pair(self):
-        self.assertEqual(2, STUCK_H.count("time_t const duelStart = DuelStartTimeCompat(bot);"))
+        self.assertEqual(2, STUCK_H.count("time_t const duelStart = bot && bot->duel ? bot->duel->StartTime : 0;"))
         self.assertNotIn("bot->m_duel", STUCK_H)
 
 

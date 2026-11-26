@@ -35,10 +35,11 @@ class RollWonWiring(unittest.TestCase):
                 self.assertNotIn('"', line, "TbRollWonPure.h includes a quoted header: %s" % line.strip())
 
     def test_the_trigger_poll_routes_to_the_won_poll(self):
-        poll = S9[S9.index("inline void PollPacketEventCompat("):]
+        loot_helpers = (ROOT / "forever/src/host/TbLootHelpers.h").read_text()
+        poll = loot_helpers[loot_helpers.index("inline void PollPacketEvent("):]
         self.assertIn('if (name == "loot roll won")', poll)
         self.assertIn("rollwon::PollRollWon(bot, [&](WorldPacket& event) { trigger.ExternalEvent(event, nullptr); });", poll)
-        self.assertIn('#include "host/TbRollWon.h"', S9)
+        self.assertIn('#include "host/TbRollWon.h"', loot_helpers)
 
     def test_trigger_and_log_action_are_registered(self):
         self.assertIn('creators["loot roll won"]', CTX)

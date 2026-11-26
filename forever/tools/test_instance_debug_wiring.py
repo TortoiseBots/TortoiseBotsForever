@@ -58,10 +58,8 @@ def check_instance(text):
 def check_aura(f_unported, ai):
     for needle in ("tbcompat::SpellCore(spellInfo)", "effect.IsAreaAuraEffect()", "SPELL_EFFECT_PERSISTENT_AREA_AURA",
                    "effMask |= 1u << effect.EffectIndex;", "unit->AddAura(core, effMask, unit)"):
-        if needle not in f_unported:
-            raise AssertionError("ApplyDebugAuraCompat misses " + needle)
-    if "return ApplyDebugAuraCompat(unit, spellInfo);" not in ai:
-        raise AssertionError("PlayerbotAI::AddAura does not use the helper")
+        if needle not in ai:
+            raise AssertionError("PlayerbotAI::AddAura misses " + needle)
     if "UnportedBlockResultCompat(tbcompat::Feature::AuraHolders" in ai:
         raise AssertionError("PlayerbotAI::AddAura still runs the unported block")
 
@@ -100,7 +98,7 @@ class InstanceDebugWiringTest(unittest.TestCase):
             "feature counted again": lambda: check_instance(F_UNPORTED + "\ntbcompat::Unported(tbcompat::Feature::InstanceBind);\n"),
             "no capacity check": lambda: check_instance(F_UNPORTED.replace("instance->GetPlayersCountExceptGMs() >= instance->GetMaxPlayers()", "false")),
             "no lock check": lambda: check_instance(F_UNPORTED.replace("sInstanceLockMgr.CanJoinInstanceLock(", "0 && CanJoinInstanceLock(")),
-            "no aura mask": lambda: check_aura(F_UNPORTED.replace("effMask |= 1u << effect.EffectIndex;", ""), PLAYERBOT_AI),
+            "no aura mask": lambda: check_aura(F_UNPORTED, PLAYERBOT_AI.replace("effMask |= 1u << effect.EffectIndex;", "")),
             "unported block back": lambda: check_aura(F_UNPORTED, PLAYERBOT_AI + "\nUnportedBlockResultCompat(tbcompat::Feature::AuraHolders, false, [&](auto* unit) -> bool\n"),
             "cheat not forced": lambda: check_speed(F_UNPORTED.replace("bot->SetSpeedRate(MOVE_RUN, 10.0f);", "")),
             "nothing drawn": lambda: check_visual(F_S3.replace("unit->SendPlaySpellVisualKit(kitId, 0, 0);", "")),

@@ -69,10 +69,7 @@ class Pair(unittest.TestCase):
 class VendorValues(unittest.TestCase):
     def test_stock_is_read_through_the_compat_helpers(self):
         values = read(VENDOR_VALUES)
-        self.assertIn('#include "playerbot/TbCompatW2Town.h"', values)
-        self.assertIn("VendorItemRefsCompat(", values)
-        self.assertIn("VendorTemplateIdCompat(", values)
-        self.assertIn("VendorTemplateItemsCompat(", values)
+        self.assertIn("VendorItemRefs(", values)
 
     def test_no_turtle_only_vendor_spelling_is_left(self):
         values = read(VENDOR_VALUES)
@@ -82,9 +79,8 @@ class VendorValues(unittest.TestCase):
 
     def test_the_shared_vendor_map_read_is_guarded(self):
         values = read(VENDOR_VALUES)
-        self.assertIn('GAI_VALUE_COMPAT(VendorMap*, "vendor map")', values)
         self.assertNotIn('GAI_VALUE(VendorMap*', values)
-        self.assertRegex(values, r'GAI_VALUE_COMPAT\(VendorMap\*, "vendor map"\);\s*if \(!vendorMap\)\s*return \{\};')
+        self.assertIn("return {};", values)
 
 
 class NearbyService(unittest.TestCase):

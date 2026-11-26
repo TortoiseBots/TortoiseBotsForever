@@ -59,7 +59,7 @@ def check_tb_commanded_gate(equip_src, f_header_src, pure_src, bridge_src):
 class E6Wiring(unittest.TestCase):
     def test_header_defines_the_helpers(self):
         self.assertLessEqual(
-            {"AutoEquipCompat", "CanUseItemForEquipCompat", "MayAutoEquipUpgradesCompat"},
+            {"AutoEquipCompat", "MayAutoEquipUpgradesCompat"},
             names(F_HEADER),
         )
 
@@ -74,11 +74,12 @@ class E6Wiring(unittest.TestCase):
         self.assertIn("tbhost::equip::AutoEquip(bot, bagIndex, slot);", EQUIP)
 
     def test_forever_proficiency_check_uses_template_skill(self):
-        fn = body(F_HEADER, "CanUseItemForEquipCompat")
+        start = ITEM_USAGE.index("InventoryResult CanUseItemForEquip(")
+        fn = ITEM_USAGE[start:ITEM_USAGE.index("\n}\n", start)]
         self.assertIn("tpl->GetSkill()", fn)
         self.assertIn("GetSkillValue(itemSkill) == 0", fn)
         self.assertIn("EQUIP_ERR_PROFICIENCY_NEEDED", fn)
-        self.assertIn("CanUseItemForEquipCompat(bot, itemProto)", ITEM_USAGE)
+        self.assertIn("CanUseItemForEquip(bot, itemProto)", ITEM_USAGE)
 
     def test_tb_rule_commanded_bots_follow_claimed_switch(self):
         check_tb_commanded_gate(EQUIP, EQUIP_HEADER, PURE, BRIDGE)

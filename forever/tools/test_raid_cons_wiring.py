@@ -129,7 +129,8 @@ def check_trigger_is_bounded(src):
     trigger = code_only(src[TRIGGER_H])
     assert 'Trigger(ai, "raid consumable due", 3)' in trigger
     body = func(trigger, "bool IsActive() override")
-    assert "RaidConsDueCompat(bot)" in body
+    assert "RaidConsDue(bot)" in body
+    assert "TortoiseBots::raidcons::MissingCategories(bot)" in trigger
 
 
 def check_factory_adds_it_behind_the_key(src):

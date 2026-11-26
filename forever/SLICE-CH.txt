@@ -318,9 +318,6 @@ ai/playerbot/strategy/actions/RtiAction.cpp
 ai/playerbot/strategy/actions/RangeAction.cpp
 ai/playerbot/strategy/actions/SaveManaAction.cpp
 ai/playerbot/strategy/actions/TellLosAction.cpp
-# The both-core helpers this round's legacy files need (headers, listed for the record).
-forever/src/compat/TbCompat_CH.h
-ai/playerbot/TbCompatCH.h
 ai/playerbot/TravelMgr.cpp
 ai/playerbot/strategy/values/TravelValues.cpp
 ai/playerbot/strategy/actions/AhAction.cpp

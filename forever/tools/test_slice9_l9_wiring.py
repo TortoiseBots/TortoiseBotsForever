@@ -31,7 +31,7 @@ def names(text):
 
 
 def body(text, name):
-    i = re.search(r"inline[^;{]*\b%s\s*\(" % re.escape(name), text).start()
+    i = re.search(r"inline[^;{]*\b%s\s*\([^)]*\)\s*\{" % re.escape(name), text).start()
     j = text.index("{", i)
     depth = 0
     for k in range(j, len(text)):
@@ -90,8 +90,8 @@ class L9Wiring(unittest.TestCase):
     def test_rolls_are_announced_and_voted_in_group_loot_and_nbg_only(self):
         gate = body(LOOT_H, "RollsInGroupLoot")
         # the gate is the one table both calls read: the group's method and the roll's own loot must each take rolls
-        self.assertIn("rollmethods::MethodTakesRolls(int(group->GetLootMethod()))", gate)
-        self.assertIn("rollmethods::MethodTakesRolls(int(loot->GetLootMethod()))", gate)
+        self.assertIn("TortoiseBots::rollmethods::MethodTakesRolls(int(group->GetLootMethod()))", gate)
+        self.assertIn("TortoiseBots::rollmethods::MethodTakesRolls(int(loot->GetLootMethod()))", gate)
         self.assertIn("TbRollMethodsPure.h", LOOT_H)
         poll = body(LOOT_H, "PollPacketEvent")
         # the roll event is raised only after the gate says so (free-for-all, round robin, master loot and no group: nothing is announced)
