@@ -21,6 +21,7 @@
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -67,6 +68,42 @@ inline uint32_t FlagsOf(bool inParty, bool raid, bool playerLed, bool system)
 inline bool MayCommand(bool bindingStands, bool releasePending, bool boundToCommander, bool inLeadGroup)
 {
     return bindingStands && !releasePending && boundToCommander && inLeadGroup;
+}
+
+// May a NEW bind stand? Only when the commander holds no binding at all. Three sources count, any of them enough: a release a group hook recorded
+// and the next 1 Hz tick has not run (the binding is on its way out; a bind taken in that window is judged against the new party alone and its
+// record write drops the pending cleanup, so the old bots ride along), a bot h3 still binds to the commander, or a record that holds a lead or a
+// member (a stored row whose party is not back yet).
+struct PresentFacts
+{
+    bool releasePending = false;
+    std::size_t boundCount = 0;
+    bool recordHolds = false;
+};
+
+inline bool BindingPresent(PresentFacts const& facts)
+{
+    return facts.releasePending || facts.boundCount != 0 || facts.recordHolds;
+}
+
+// The bots an explicit unbind releases: the record's members AS SAVED and h3's live pairs, the lead first, each guid once. The record is what a
+// restart restores (it keeps a member that left the lead's party or is offline); h3's table is what the engine commands by. An order's view
+// (ResolveBinding) filters both to the lead's live party on purpose; an unbind must not, or the entries it skips stay in the stored row and the
+// player is told a binding ended that can come back.
+inline std::vector<uint64_t> ReleaseSet(uint64_t lead, std::vector<uint64_t> const& record, std::vector<uint64_t> const& bound)
+{
+    std::vector<uint64_t> out;
+    auto const add = [&out](uint64_t bot)
+    {
+        if (bot && std::find(out.begin(), out.end(), bot) == out.end())
+            out.push_back(bot);
+    };
+    add(lead);
+    for (uint64_t bot : record)
+        add(bot);
+    for (uint64_t bot : bound)
+        add(bot);
+    return out;
 }
 
 // A battleground bind's authorisation (BG2 live row 5): the same question for a bot that stands in a match, read from its own live facts. The

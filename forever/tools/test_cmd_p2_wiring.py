@@ -360,7 +360,9 @@ class Wiring(unittest.TestCase):
         check_command_gate(self.cpp)
         for old, new in (
             ("HasPending(commander->GetGUID())", "false"),
-            ("HasPending(commander)", "false"),
+            # ResolveBinding's own gate, not the same call in BindingBusy (the bind's authoritative presence also asks it).
+            ("    if (HasPending(commander))\n        return false;\n    std::vector<ObjectGuid> const bound = BoundTo(commander);",
+             "    if (false)\n        return false;\n    std::vector<ObjectGuid> const bound = BoundTo(commander);"),
             ("group->IsMember(bot->GetGUID())", "true"),
             ("group && group->IsMember(bot)", "stand"),
             ("    DropPending(commander);\n", ""),

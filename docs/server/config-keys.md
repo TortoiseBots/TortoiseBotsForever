@@ -20,7 +20,7 @@ relates_to:
 
 | Key | Default | Type | Wired | Consumed by |
 | :--- | :--- | :--- | :--- | :--- |
-| `AiPlayerbot.DungeonSelfClear` | `1` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/player/TbPlayerCommander.cpp`, `runtime/RemoteCommanderPolicy.h` |
+| `AiPlayerbot.DungeonSelfClear` | `1` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbOrders.cpp`, `runtime/RemoteCommanderPolicy.h` |
 | `AiPlayerbot.DungeonRunRaid` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunRaidBossRules` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RaidHealerSeatsByClass` | `0` | bool | yes | `forever/src/host/TbRaidLayout.cpp` |
@@ -146,7 +146,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunPlayerLedAwayMinutes` | `10` | int | yes | `forever/src/host/run/TbRunPlayerLed.cpp` |
 | `AiPlayerbot.DungeonRunGiveItems` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunBotKeysForPlayers` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.BotLfgGroups` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/player/TbPlayerCommander.cpp`, `runtime/RemoteCommanderPolicy.h` |
+| `AiPlayerbot.BotLfgGroups` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbOrders.cpp`, `runtime/RemoteCommanderPolicy.h` |
 | `AiPlayerbot.BotLfgFillAfterMinutes` | `10` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.BotLfgGroupsPer100Bots` | `1` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.BotLfgMaxGroups` | `5` | int | no | **not wired** — nothing in the Forever build reads it |
@@ -575,7 +575,7 @@ relates_to:
 | `AiPlayerbot.OwnedBotSummonRevive` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.OwnedBotSummonRepair` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.OwnedBotSummonCooldown` | `300` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.RemoteCommander` | `0` | bool | yes | `forever/src/host/TbEngineBrain.cpp`, `forever/src/host/player/TbPlayerCommander.cpp`, `runtime/RemoteCommanderPolicy.h` |
+| `AiPlayerbot.RemoteCommander` | `0` | bool | yes | `forever/src/host/TbEngineBrain.cpp`, `forever/src/host/TbOrders.cpp`, `runtime/RemoteCommanderPolicy.h` |
 | `AiPlayerbot.RemoteCommanderViewMs` | `static_cast<int>(TortoiseBots::RemoteCommander::View::kDefaultIntervalMs)` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.RaidEntryByCommander` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RunTrace.Enabled` | `0` | bool | yes | `forever/src/host/cmd/TbCmdTrace.cpp`, `runtime/RunTrace.cpp` |

@@ -1502,6 +1502,72 @@ void NoteRunOrder(ObjectGuid leader, std::string const& order, bool accepted, st
     NoteLog(above.IsEmpty() ? leader : above, P::MakeOrder(NowUnix(), verb, detail, accepted, code, text));
 }
 
+bool BindingBusy(ObjectGuid commander)
+{
+    if (commander.IsEmpty())
+        return false;
+    State const& s = Get();
+    L::PresentFacts facts;
+    facts.releasePending = HasPending(commander);
+    facts.boundCount = BoundTo(commander).size();
+    auto const it = s.metas.find(commander);
+    facts.recordHolds = it != s.metas.end() && (!it->second.lead.IsEmpty() || !it->second.members.empty());
+    return L::BindingPresent(facts);
+}
+
+bool ReleasePlayerBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& bots)
+{
+    lead = ObjectGuid::Empty;
+    bots.clear();
+    if (commander.IsEmpty())
+        return false;
+    State& s = Get();
+    auto const it = s.metas.find(commander);
+    std::vector<ObjectGuid> const bound = NormalBoundTo(commander);
+    std::vector<uint64_t> record;
+    ObjectGuid recordLead;
+    if (it != s.metas.end())
+    {
+        recordLead = it->second.lead;
+        for (ObjectGuid member : it->second.members)
+            record.push_back(member.GetCounter());
+    }
+    std::vector<uint64_t> live;
+    for (ObjectGuid bot : bound)
+        live.push_back(bot.GetCounter());
+    // The record's members AS SAVED, not the live-party list an order sees: a member that left the party or is offline must leave the row too.
+    std::vector<uint64_t> const all = L::ReleaseSet(recordLead.GetCounter(), record, live);
+    if (all.empty())
+        return false;   // nothing to release: a recorded-release-waiting-for-the-tick is left to that tick
+    // The record, its followers and its row go now: an explicit unbind is the player's own command, so nothing of it may restore.
+    if (it != s.metas.end())
+    {
+        Meta const m = std::move(it->second);
+        s.metas.erase(it);
+        for (Follower const& follower : m.followers)
+            RestoreFollower(follower, m.lead);
+    }
+    DropPending(commander);
+    for (uint64_t bot : all)
+    {
+        ObjectGuid const guid = PlayerGuid(bot);
+        // A record member the table gave to someone else since (a departed bot, mastered again) is theirs now: the record entry ends, the bind stays.
+        if (h3::CommanderGuid(guid) == commander)
+            h3::SetCommander(guid, ObjectGuid::Empty);
+        bots.push_back(guid);
+    }
+    lead = bots.front();
+    bool const erased = store::Erase(commander.GetCounter());
+    s.log.Retain(StandingKeys());
+    if (!erased && store::PendingErase(commander.GetCounter()))
+        sLog.outError("TortoiseBots: the player binding of %s ended but its stored row was not deleted: the release is not complete, the row is retried and is not restored",
+            NameOf(commander).c_str());
+    else
+        sLog.outString("TortoiseBots: the player binding of %s was released: %s (%s)", NameOf(commander).c_str(), L::EndText(L::End::Unbound),
+            L::EndCode(L::End::Unbound));
+    return true;
+}
+
 bool ResolveBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& members)
 {
     lead = ObjectGuid::Empty;
@@ -1749,6 +1815,8 @@ void NoteMaster(std::vector<Player*> const&, std::vector<life::Kind> const&, Pla
 void NoteOrder(std::vector<std::pair<Player*, std::string>> const&, std::string const&, std::string const&) {}
 void NoteRunOrder(ObjectGuid, std::string const&, bool, std::string const&, std::string const&) {}
 bool ResolveBinding(ObjectGuid, ObjectGuid&, std::vector<ObjectGuid>&) { return false; }
+bool BindingBusy(ObjectGuid) { return false; }
+bool ReleasePlayerBinding(ObjectGuid, ObjectGuid&, std::vector<ObjectGuid>&) { return false; }
 void NoteGroupAdd(Group*, ObjectGuid) {}
 void NoteGroupRemove(Group*, ObjectGuid) {}
 void NoteGroupLeader(Group*, ObjectGuid) {}

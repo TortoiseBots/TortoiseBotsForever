@@ -123,6 +123,8 @@ A player binds its **own** characters without a GameMaster: no group is changed,
 
 `bind` prints `TortoiseBots: commander bind <Lead>: ok you command <n> bots: A, B, C; orders: .bot cmd <order>`, `status` prints `TortoiseBots: commander status: you command <Lead>'s group: A, B (dead), C`, and each answer ends with one wire line, `TBM:ACTION_ACK|commander bind|party|<n>|<Lead>` or `TBM:ACTION_ERR|commander bind|<code>|<text>`. The addon's `commander` verb sends the same lines.
 
+`unbind` ends the whole binding the command saved, not only the bots that still stand in the lead's party: a member that was kicked, left the party or is logged out is released too, and the stored binding (with `TortoiseBots.Commander.KeepBindings`) is deleted, so nothing comes back after a restart. The bots keep you as their master and no group is changed. The lead is told to hold where it stands; when its engine refuses that order the answer says so and names `.bot stay <Lead>` to hold it by hand. A bind is refused `already-bound` while a release of an earlier binding is still on its way through the next upkeep tick.
+
 ### Shapes
 
 | Shape | Who is where | Switch |

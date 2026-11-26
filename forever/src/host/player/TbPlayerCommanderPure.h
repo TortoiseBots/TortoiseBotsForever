@@ -212,6 +212,50 @@ inline BindRefusal DecideBind(BindFacts const& facts)
 {
     return JudgeBind(facts).refusal;
 }
+
+// What the unbind's hold order really did: queued for the lead, refused by its engine (`stayCode`/`stayDetail` are h3::QueueOrder's answer), or no
+// lead in the world to reach. The binding is gone either way, so a second unbind answers not-bound and retries nothing: a hold that did not happen
+// says so, and names the command that still does (`.bot stay <Lead>`, a player's own single-bot order).
+enum class StayOutcome : uint8_t
+{
+    Queued,
+    Refused,
+    NoLead,
+};
+
+struct UnbindFacts
+{
+    std::string leadName;
+    std::size_t released = 0;   // every bot the release took: the saved record's and h3's, offline or gone from the party included
+    StayOutcome stay = StayOutcome::Queued;
+    std::string stayCode;
+    std::string stayDetail;
+};
+
+inline std::vector<std::string> UnbindLines(UnbindFacts const& facts)
+{
+    std::string const lead = facts.leadName.empty() ? std::string("the lead bot") : facts.leadName;
+    std::string const release = "TortoiseBots: commander unbind: you no longer command " + lead + "'s group";
+    std::vector<std::string> lines;
+    switch (facts.stay)
+    {
+        case StayOutcome::Queued:
+            lines.push_back("TortoiseBots: commander unbind: ok you no longer command " + lead + "'s group; it holds where it stands");
+            break;
+        case StayOutcome::Refused:
+        {
+            std::string text = release + "; the stay order was refused (" +
+                (facts.stayCode.empty() ? std::string("refused") : facts.stayCode) +
+                (facts.stayDetail.empty() ? std::string() : ": " + facts.stayDetail) + "). Use .bot stay " + lead + " to hold it";
+            lines.push_back(std::move(text));
+            break;
+        }
+        case StayOutcome::NoLead:
+            lines.push_back(release + "; " + lead + " is not in the world, so the hold order could not be given");
+            break;
+    }
+    return lines;
+}
 }
 }
 }

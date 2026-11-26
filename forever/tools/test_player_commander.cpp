@@ -361,6 +361,38 @@ int main()
         }
     }
 
+    // The unbind's answer says what really happened: a hold that was refused is not reported as a group that holds, and the
+    // player is given the command that still works (the binding is gone, so a second unbind retries nothing).
+    // case: unbind_reports_the_hold_that_really_happened
+    {
+        c::UnbindFacts f;
+        f.leadName = "Mtank";
+        f.released = 4;
+        std::vector<std::string> const held = c::UnbindLines(f);
+        CHECK(held.size() == 1);
+        CHECK(held[0].find("ok you no longer command Mtank's group") != std::string::npos);
+        CHECK(held[0].find("holds where it stands") != std::string::npos);
+        // The lead's engine refused the stay order: the release stands, the hold does not.
+        f.stay = c::StayOutcome::Refused;
+        f.stayCode = "no-engine";
+        f.stayDetail = "the bot has no running engine (`.tb engine <bot> on`)";
+        std::vector<std::string> const refused = c::UnbindLines(f);
+        CHECK(refused.size() == 1);
+        CHECK(refused[0].find("you no longer command Mtank's group") != std::string::npos);
+        CHECK(refused[0].find("holds where it stands") == std::string::npos);
+        CHECK(refused[0].find("no-engine") != std::string::npos);
+        CHECK(refused[0].find("no running engine") != std::string::npos);
+        CHECK(refused[0].find(".bot stay Mtank") != std::string::npos);
+        // No lead in the world: nothing could be told to hold.
+        f.stay = c::StayOutcome::NoLead;
+        f.stayCode.clear();
+        f.stayDetail.clear();
+        std::vector<std::string> const gone = c::UnbindLines(f);
+        CHECK(gone.size() == 1);
+        CHECK(gone[0].find("not in the world") != std::string::npos);
+        CHECK(gone[0].find("holds where it stands") == std::string::npos);
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

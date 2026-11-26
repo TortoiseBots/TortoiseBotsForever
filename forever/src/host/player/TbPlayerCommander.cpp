@@ -166,12 +166,9 @@ BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope con
     facts.raidWord = raidWord;
     facts.nameCount = names.size();
     facts.callerInBg = InBattleground(player);
-    facts.callerAlreadyBound = [&]
-    {
-        ObjectGuid lead;
-        std::vector<ObjectGuid> members;
-        return cmd::ResolveBinding(player->GetGUID(), lead, members);
-    }();
+    // The authoritative answer, not the order view: a release a group hook recorded (the lead changed, the lead left) is still a binding until
+    // the tick runs it, and a bind taken in that window would drop the pending cleanup and carry the old bots along.
+    facts.callerAlreadyBound = cmd::BindingBusy(player->GetGUID());
     if (names.empty())
         return attempt;
 
@@ -347,37 +344,49 @@ Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std:
 Outcome Unbind(Player* player)
 {
     ObjectGuid leadGuid;
-    std::vector<ObjectGuid> members;
-    if (!cmd::ResolveBinding(player->GetGUID(), leadGuid, members))
+    std::vector<ObjectGuid> released;
+    if (!cmd::ReleasePlayerBinding(player->GetGUID(), leadGuid, released))
         return Refused("commander unbind", "not-bound",
             "you command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
 
-    // Every member leaves the table, online or not (the guid is the key); the online ones rebuild their kit and are noted.
-    std::vector<Player*> bots;
-    for (ObjectGuid guid : members)
-    {
-        h3::SetCommander(guid, ObjectGuid::Empty);
+    // Only a bot in the world has an engine to rebuild: its kit follows the binding, so it follows the release at the next tick.
+    for (ObjectGuid guid : released)
         if (Player* bot = ObjectAccessor::FindPlayer(guid); Online(bot))
-            bots.push_back(bot);
-    }
-    ReleaseBinding(bots);
-    // TB: the lead holds where it stands.
-    if (Player* lead = ObjectAccessor::FindPlayer(leadGuid))
+        {
+            std::string code;
+            h3::QueueRekit(bot, code);
+        }
+
+    // TB: the release hands the lead a stay order, and the answer says what really happened when it cannot be queued. The binding is gone
+    // either way, so the player is given the command that still works (a second unbind answers not-bound and retries nothing).
+    UnbindFacts facts;
+    facts.leadName = NameOf(leadGuid);
+    facts.released = released.size();
+    Player* lead = ObjectAccessor::FindPlayer(leadGuid);
+    if (!Online(lead))
+        facts.stay = StayOutcome::NoLead;
+    else
     {
         h3::OrderSpec stay;
         stay.verb = "stay";
         std::string code, detail;
         std::uint32_t seq = 0;
-        h3::QueueOrder(lead, stay, code, detail, seq);
+        if (h3::QueueOrder(lead, stay, code, detail, seq))
+            facts.stay = StayOutcome::Queued;
+        else
+        {
+            facts.stay = StayOutcome::Refused;
+            facts.stayCode = code;
+            facts.stayDetail = detail;
+        }
     }
 
     Outcome outcome;
     outcome.intent = "commander unbind";
     outcome.scope = "party";
-    outcome.count = static_cast<std::uint32_t>(bots.size());
-    outcome.detail = NameOf(leadGuid);
-    outcome.lines.push_back("TortoiseBots: commander unbind: ok you no longer command " + outcome.detail +
-        "'s group; it holds where it stands");
+    outcome.count = static_cast<std::uint32_t>(released.size());
+    outcome.detail = facts.leadName;
+    outcome.lines = UnbindLines(facts);
     return outcome;
 }
 

@@ -517,6 +517,51 @@ void TestMayCommand()
     CHECK(!L::MayCommand(true, false, true, false));
 }
 
+void TestBindingPresent()
+{
+    L::PresentFacts none;
+    CHECK(!L::BindingPresent(none));
+    // THE STALE WINDOW: a group hook recorded the release (the lead changed, the lead left, a player joined) and the 1 Hz tick has not run it.
+    // The record and h3's table still say "bound"; a bind accepted now would be judged against the new party alone and its record write drops
+    // the pending cleanup, leaving the old bots bound inside the new binding.
+    L::PresentFacts pending;
+    pending.releasePending = true;
+    CHECK(L::BindingPresent(pending));
+    // A stored record whose party is not back yet: no live pair, still a binding.
+    L::PresentFacts stored;
+    stored.recordHolds = true;
+    CHECK(L::BindingPresent(stored));
+    // h3 still binds bots to the commander.
+    L::PresentFacts bound;
+    bound.boundCount = 2;
+    CHECK(L::BindingPresent(bound));
+}
+
+void TestReleaseSet()
+{
+    // The saved record holds a member that left the lead's party (Heal); h3 still binds the lead and a bot the record never saw (Dps). The
+    // unbind releases all three, the lead first, each once - ResolveBinding's live-party list would have dropped Heal.
+    {
+        auto const all = L::ReleaseSet(Tank, { Tank, Heal }, { Dps, Tank });
+        CHECK((all == std::vector<uint64_t>{ Tank, Heal, Dps }));
+    }
+    // The record's own order is kept after the lead, whatever h3's table order.
+    {
+        auto const all = L::ReleaseSet(Tank, { Tank, Heal, Dps }, { Dps, Heal });
+        CHECK((all == std::vector<uint64_t>{ Tank, Heal, Dps }));
+    }
+    // Every member offline: no live pair, the saved record alone is the release.
+    {
+        auto const all = L::ReleaseSet(Heal, { Heal, Tank }, {});
+        CHECK((all == std::vector<uint64_t>{ Heal, Tank }));
+    }
+    // An empty guid is no bot, and a set of empties is empty.
+    {
+        CHECK(L::ReleaseSet(0, { 0, Tank }, { 0 }).size() == 1);
+        CHECK(L::ReleaseSet(0, {}, {}).empty());
+    }
+}
+
 void TestBgCommandGate()
 {
     // A bg member bound to this commander, both in the record's instance, both online, one team: commands may use it.
@@ -697,6 +742,8 @@ int main()
     TestKindPerBot();
     TestDeferredRelease();
     TestMayCommand();
+    TestBindingPresent();
+    TestReleaseSet();
     TestBgCommandGate();
     TestPickLead();
     TestDepartedFollowers();

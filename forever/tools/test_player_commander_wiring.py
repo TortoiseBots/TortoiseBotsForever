@@ -63,6 +63,9 @@ class Wiring(unittest.TestCase):
         self.orders = read(SRC / "host" / "TbOrders.cpp")
         self.orders_hdr = read(SRC / "host" / "TbH3.h")
         self.scripts = read(SRC / "TbScripts.cpp")
+        self.binding = read(SRC / "host" / "cmd" / "TbCmdBinding.cpp")
+        self.binding_hdr = read(SRC / "host" / "cmd" / "TbCmdBinding.h")
+        self.life = read(SRC / "host" / "cmd" / "TbCmdBindingLifePure.h")
         self.unit = read(TEST)
 
     def test_dispatch_routes_commander(self):
@@ -114,17 +117,53 @@ class Wiring(unittest.TestCase):
         failure_answer = bind.index('return Refused("commander bind", "bind-failed", failure->detail')
         self.assertLess(bind.index("ReleaseBinding(boundBots)"), failure_answer)
 
-    def test_unbind_keeps_the_players_master(self):
+    def test_unbind_releases_the_whole_saved_binding(self):
         unbind = function_body(self.handler, r"Outcome Unbind\(Player\* player\)\s*\{")
-        self.assertIn("cmd::ResolveBinding(player->GetGUID(), leadGuid, members)", unbind)
-        self.assertIn("h3::SetCommander(guid, ObjectGuid::Empty)", unbind)
+        # The saved record is the truth, not ResolveBinding's live-party filter: a member that left the party or is offline goes too.
+        self.assertIn("cmd::ReleasePlayerBinding(player->GetGUID(), leadGuid, released)", unbind)
+        self.assertNotIn("ResolveBinding", unbind)
         self.assertNotIn("ClearBotMaster", unbind)                      # the caller owns the bots: the master stays
-        self.assertIn("ReleaseBinding(bots)", unbind)
-        release = function_body(self.handler, r"void ReleaseBinding\(std::vector<Player\*> const& bots\)\s*\{")
-        self.assertIn("cmd::NoteMaster(bots, kinds, nullptr, nullptr, 0)", release)
+        release = function_body(self.binding,
+            r"bool ReleasePlayerBinding\(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& bots\)\s*\{")
+        self.assertIn("it->second.members", release)                    # the record's members as saved
+        self.assertIn("NormalBoundTo(commander)", release)              # and h3's live pairs
+        self.assertIn("L::ReleaseSet(", release)
+        self.assertIn("h3::SetCommander(", release)
+        self.assertIn("store::Erase(", release)                         # the row goes, so a restart cannot restore it
+        self.assertIn("RestoreFollower(", release)
+        self.assertIn("DropPending(commander)", release)
         self.assertNotIn("ClearBotMaster", release)
-        self.assertIn('stay.verb = "stay"', unbind)                     # the lead holds where it stands
+        self.assertNotIn("ApplyPartyAction", release)                   # the player bind never made a party to clean up
+        self.assertIn("bool ReleasePlayerBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& bots);",
+            self.binding_hdr)
+
+    def test_a_bind_waits_for_a_pending_release(self):
+        # The already-bound fact must include a release a group hook recorded and the tick has not run: ResolveBinding
+        # answers false there, and a bind taken in that window would drop the pending cleanup in NoteMaster.
+        attempt = function_body(self.handler, r"BindAttempt ReadBindAttempt\([^)]*\)\s*\{")
+        self.assertIn("cmd::BindingBusy(player->GetGUID())", attempt)
+        self.assertNotIn("ResolveBinding", attempt)
+        busy = function_body(self.binding, r"bool BindingBusy\(ObjectGuid commander\)\s*\{")
+        self.assertIn("HasPending(commander)", busy)
+        self.assertIn("BoundTo(commander)", busy)
+        self.assertIn("it->second.members", busy)
+        self.assertIn("L::BindingPresent(", busy)
+        self.assertIn("PresentFacts", busy)
+        self.assertIn("bool BindingBusy(ObjectGuid commander);", self.binding_hdr)
+
+    def test_unbind_reports_the_hold_that_really_happened(self):
+        unbind = function_body(self.handler, r"Outcome Unbind\(Player\* player\)\s*\{")
+        # The stay order's answer is read: a refused hold is reported as one, with the recovery command, never as a hold.
         self.assertIn("h3::QueueOrder(lead, stay, code, detail, seq)", unbind)
+        self.assertIn("StayOutcome::Refused", unbind)
+        self.assertIn("StayOutcome::NoLead", unbind)
+        self.assertIn("UnbindLines(facts)", unbind)
+        self.assertNotIn("holds where it stands", unbind)              # the line is built once, in the pure header
+        lines = function_body(self.pure, r"inline std::vector<std::string> UnbindLines\(UnbindFacts const& facts\)\s*\{")
+        self.assertIn("StayOutcome::Refused", lines)
+        self.assertIn("StayOutcome::NoLead", lines)
+        self.assertIn("holds where it stands", lines)
+        self.assertIn(".bot stay ", lines)
         self.assertIn('"not-bound"', unbind)
 
     def test_status_lists_the_lead_first_and_marks_the_dead(self):
@@ -250,6 +289,7 @@ class Wiring(unittest.TestCase):
             "gm_owner_rows_pass", "foreign_member_refused_after_owner_rows",
             "battleground_wins_over_already_bound", "caller_in_party_wins_over_not_leader",
             "unnamed_bot_wins_over_owner", "every_refusal_has_a_stable_code_and_text",
+            "unbind_reports_the_hold_that_really_happened",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
         # The failing case comes first, before any other block.
@@ -280,6 +320,7 @@ MUTANTS = [
      "RC::BindingKind const kind = facts.inPartyWord ? RC::BindingKind::InParty : RC::BindingKind::InParty;"),
     ("unnamed-bot-skipped", "if (facts.inPartyWord && facts.unnamedBotInParty)", "if (false)"),
     ("already-bound-dropped", "if (facts.callerAlreadyBound)", "if (false)"),
+    ("unbind-claims-a-refused-hold", "switch (facts.stay)", "switch (StayOutcome::Queued)"),
 ]
 
 

@@ -6,7 +6,8 @@ Branch `feat/300-r1-commander-bind`.
 ## What was built
 
 - The rule: `forever/src/host/player/TbPlayerCommanderPure.h` (`cmdr::BindFacts`, `cmdr::JudgeBind`, `cmdr::DecideBind`,
-  `cmdr::OwnerOfAll`, `cmdr::FirstNotOwned`, `cmdr::FirstForeign`). Core-free; the refusals are answered in one fixed order
+  `cmdr::OwnerOfAll`, `cmdr::FirstNotOwned`, `cmdr::FirstForeign`, and the unbind answer `cmdr::UnbindFacts`/`cmdr::UnbindLines`
+  with `cmdr::StayOutcome`). Core-free; the refusals are answered in one fixed order
   (usage, unsupported, disabled, battleground, already-bound, not-found/not-a-bot, not-grouped, raid, in-party,
   not-in-party, not-leader, player-in-party, unnamed-bot, the first member the owner rule refuses, the first member the
   ownership guard refuses). The owner rule walks **every** member, the lead included.
@@ -17,10 +18,16 @@ Branch `feat/300-r1-commander-bind`.
   `TbH3.h` with `MasterRow`. `.tb master` and `.bot commander bind` both call it: `BindBotMaster`/`ClearBotMaster`,
   `SetCommander`, the per-bot BG kind, the `rekit` enqueue (`h3::QueueRekit`, a new `TbOrdersApi.h` call) and one
   `cmd::NoteMaster`. `.tb master` keeps its exact records, now printed from the rows.
-- Unbind releases every bot of the card through `h3::SetCommander(guid, Empty)` and `h3::QueueRekit`, notes the release
-  once, and queues the lead one `stay`. The master is left as the caller: `.bot` must not orphan the player's own bots, so
-  the release never calls `ClearBotMaster` (that is `.tb master none`'s job). A bind the host half-refused rolls back with
-  the same binding-only release (`ReleaseBinding`), all or nothing.
+- Unbind ends the binding through `cmd::ReleasePlayerBinding` (TbCmdBinding.cpp): the release set is the saved record's
+  members plus h3's live pairs (`life::ReleaseSet`), the lead first, so a member that left the lead's party, was kicked, or
+  is offline leaves the record and the stored row too (`store::Erase`), with no party surgery and no `ClearBotMaster` (the
+  master stays the caller's; `.tb master none` clears it). The online bots get `h3::QueueRekit`; the lead gets one `stay`.
+  The stay's answer is read: the pure `cmdr::UnbindFacts`/`cmdr::UnbindLines` states the release, and a refused hold (its code and detail)
+  or an offline lead is reported as such with `.bot stay <Lead>` as the recovery, never as a group that holds. A bind the
+  host half-refused rolls back with the binding-only release (`ReleaseBinding`), all or nothing.
+- A bind reads the authoritative presence (`cmd::BindingBusy`: a recorded release waiting for the tick, h3's pairs, or a
+  record with a lead or member) instead of the order view `ResolveBinding`, so a bind between a group hook and the cleanup
+  tick answers `already-bound` instead of dropping the pending cleanup and carrying the old bots along.
 - Addon: the addon channel's dedicated `commander` verb (`TbPlayerCommanderAddon.cpp`): the same handler with
   `player::SetReplySink` set, every captured line sent as an addon message; `RegisterVerb` advertises `commander`, plus
   `commander:bind`, `commander:unbind`, `commander:status`.
@@ -32,7 +39,7 @@ Branch `feat/300-r1-commander-bind`.
 
 ## Tests
 
-- `forever/tools/test_player_commander.cpp` (standalone g++, `-I forever/src -I .`): 289 checks. The failing case is
+- `forever/tools/test_player_commander.cpp` (standalone g++, `-I forever/src -I .`): 301 checks. The failing case is
   `bind_refuses_foreign_member_not_lead`: a Remote party whose lead is owned and whose third member is a pool bot answers
   `not-yours` naming it. It fails on `tbf/dev` because neither the header nor `DecideBind` exists there. Also every row of
   the refusal table with its code and text, the three precedence pairs (4 over 5, 9 over 11, 13 over 14), the two gates,
@@ -42,7 +49,8 @@ Branch `feat/300-r1-commander-bind`.
   header stays core-free; the new files name no compat helper and no raw query; `RegisterAddonVerbsCommander` is called
   from `TbScripts.cpp`; the help rows are gated; the unit cases are named. Mutations (`PLAYER_CMDR_MUTATE=1`):
   `owner-check-lead-only`, `bg-check-dropped`, `remote-gate-uses-inparty`, `unnamed-bot-skipped`,
-  `already-bound-dropped`.
+  `already-bound-dropped`, `unbind-claims-a-refused-hold`. `cmd_binding_life_check.cpp` covers `life::BindingPresent`
+  and `life::ReleaseSet` (a departed or offline record member is released; the lead comes first, each guid once).
 - Existing `.tb master` tests: `test_master_bind_pure.cpp` is untouched and green. The two wiring pins that looked for
   `SetCommander`/`NoteMaster`/`IsBgBind` literally inside `HandleMaster`'s braces had to follow the extraction: the same
   assertions now check `ApplyMaster`'s body and `HandleMaster`'s call, because the extraction the spec asks for moves those
