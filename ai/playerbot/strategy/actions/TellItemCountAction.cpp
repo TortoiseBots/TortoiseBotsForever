@@ -36,14 +36,14 @@ bool TellItemCountAction::Execute(Event& event)
 
         for (std::list<Item*>::iterator i = found.begin(); i != found.end(); i++)
         {
-            ItemPrototype const* proto = GetItemProtoCompat((*i));
-            itemMap[proto->ItemId] += (*i)->GetCount();
-            soulbound[proto->ItemId] = (*i)->IsSoulBound();
-            equiped[proto->ItemId] = (*i)->GetBagSlot() == INVENTORY_SLOT_BAG_0 && (*i)->GetSlot() < EQUIPMENT_SLOT_END;
-            if (hasEquip == false && equiped[proto->ItemId])
+            ItemTemplate const* proto = (*i)->GetTemplate();
+            itemMap[proto->GetId()] += (*i)->GetCount();
+            soulbound[proto->GetId()] = (*i)->IsSoulBound();
+            equiped[proto->GetId()] = (*i)->GetBagSlot() == INVENTORY_SLOT_BAG_0 && (*i)->GetSlot() < EQUIPMENT_SLOT_END;
+            if (hasEquip == false && equiped[proto->GetId()])
                 ai->TellPlayer(requester, "=== Equipment ===");
 
-            hasEquip = hasEquip || equiped[proto->ItemId];
+            hasEquip = hasEquip || equiped[proto->GetId()];
 
             if ((*i)->GetBagSlot() == INVENTORY_SLOT_BAG_0 && (*i)->GetSlot() < EQUIPMENT_SLOT_END)
             {
@@ -67,7 +67,7 @@ bool TellItemCountAction::Execute(Event& event)
             if (equiped[i->first] && i->second == 1)
                 continue;
 
-            ItemPrototype const* proto = sItemStorage.LookupEntry<ItemPrototype>(i->first);
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(i->first);
             ai->InventoryTellItem(requester, proto, i->second - equiped[i->first], soulbound[i->first]);
         }
 

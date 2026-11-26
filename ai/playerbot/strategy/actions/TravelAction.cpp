@@ -115,7 +115,7 @@ bool TravelAction::Execute(Event& event)
             Quest const* quest = sObjectMgr->GetQuestTemplate(objective->GetQuestId());
             uint32 const itemId = quest ? tbhost::quest::ItemIdAt(quest, objective->GetObjective()) : 0;
             uint32 const itemCount = quest ? tbhost::quest::ItemCountAt(quest, objective->GetObjective()) : 0;
-            ItemPrototype const* proto = itemId ? GetItemProtoByIdCompat(itemId) : nullptr;
+            ItemTemplate const* proto = itemId ? sObjectMgr->GetItemTemplate(itemId) : nullptr;
             Creature* vendor = proto && objective->GetEntry() > 0 ?
                 bot->FindNearestCreature((uint32)objective->GetEntry(), INTERACTION_DISTANCE * 4) : nullptr;
             if (vendor && vendor->IsAlive() && vendor->IsVendor() && bot->GetItemCount(itemId, true) < itemCount)

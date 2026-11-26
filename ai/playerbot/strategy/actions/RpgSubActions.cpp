@@ -548,7 +548,7 @@ bool RpgItemAction::Execute(Event& event)
     bool used = false;
     for (Item* item : questItems)
     {
-        if (AI_VALUE2(bool, "can use item on", Qualified::MultiQualify({ std::to_string(GetItemProtoCompat(item)->ItemId),guidP.to_string() }, ",")))
+        if (AI_VALUE2(bool, "can use item on", Qualified::MultiQualify({ std::to_string(item->GetEntry()),guidP.to_string() }, ",")))
         {
             if (gameObjectTarget)
             {

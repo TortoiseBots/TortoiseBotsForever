@@ -429,7 +429,7 @@ float CheckMountStateAction::MountBreakEvenDistance() const
     {
         if (!mount.IsValidLocation(bot))
             continue;
-        if (mount.IsItem() && !(bot ? (bot)->GetItemByEntry(mount.GetItemProto()->ItemId, ItemSearchLocation::Inventory) : nullptr))
+        if (mount.IsItem() && !(bot ? (bot)->GetItemByEntry(mount.GetItemId(), ItemSearchLocation::Inventory) : nullptr))
             continue;
         if (!mount.IsItem() && !ai->HasSpell(mount.GetSpellId()))
             continue;
@@ -561,7 +561,7 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
             continue;
         }
 
-        if (mount.IsItem() && !(bot ? (bot)->GetItemByEntry(mount.GetItemProto()->ItemId, ItemSearchLocation::Inventory) : nullptr))
+        if (mount.IsItem() && !(bot ? (bot)->GetItemByEntry(mount.GetItemId(), ItemSearchLocation::Inventory) : nullptr))
         {
             if (DebugMount())
                 ai->TellPlayerNoFacing(requester, "Bot does not have this mount.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
@@ -598,7 +598,7 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
 
         if (mount.IsItem())
         {
-            if (UseItem(requester, mount.GetItemProto()->ItemId))
+            if (UseItem(requester, mount.GetItemId()))
             {
                 SetDuration(3000U); // 3s
                 didMount = true;
