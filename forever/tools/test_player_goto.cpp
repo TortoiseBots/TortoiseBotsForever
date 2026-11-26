@@ -22,14 +22,13 @@ p::GotoFacts Yours()
     return facts;
 }
 
-// A started trip to `mapId`/`instanceId` that began `startedMs` on the monotonic clock.
-p::GotoTrip Trip(std::uint32_t mapId, std::uint32_t instanceId, std::uint64_t startedMs)
+// A started trip to `mapId`/`instanceId`.
+p::GotoTrip Trip(std::uint32_t mapId, std::uint32_t instanceId)
 {
     p::GotoTrip trip;
     trip.pending = true;
     trip.mapId = mapId;
     trip.instanceId = instanceId;
-    trip.startedMs = startedMs;
     return trip;
 }
 }
@@ -215,49 +214,51 @@ int main()
         CHECK(p::DecideGoto(facts) == p::GotoRefusal::TripPending);
         CHECK(std::string_view(p::CodeOf(p::GotoRefusal::TripPending)) == "trip-pending");
         CHECK(p::TextOf(p::GotoRefusal::TripPending, facts).find("landed") != std::string::npos);
-        CHECK(!p::TripFeeCopper(p::TripOutcome::Waiting, 100));
+        CHECK(p::TripRefundCopper(p::TripOutcome::Waiting, 100) == 0);
     }
 
-    // A confirmed arrival charges the recorded fee once: the same record settles to None the next tick, so nothing is taken twice.
-    // case: settle_arrival_charges_once
+    // The wait and the fee both belong to a confirmed landing: the record settles once, keeps the fee taken at the start, and the
+    // same record answers None on the next tick, so nothing is stamped or returned twice.
+    // case: settle_arrival_settles_once
     {
-        p::GotoTrip trip = Trip(33, 7, 1000);
-        CHECK(p::SettleGotoTrip(trip, 1200, true, 0, 0) == p::TripOutcome::Waiting);   // still on its way
-        CHECK(p::SettleGotoTrip(trip, 5200, false, 33, 7) == p::TripOutcome::Arrived); // landed on the destination
-        CHECK(p::TripFeeCopper(p::TripOutcome::Arrived, 250) == 250);
-        CHECK(p::TripFeeCopper(p::TripOutcome::Arrived, 0) == 0);                      // a free trip stays free
-        trip.pending = false;                                                          // the host clears it on arrival
-        CHECK(p::SettleGotoTrip(trip, 5300, false, 33, 7) == p::TripOutcome::None);
-        CHECK(!p::TripFeeCopper(p::TripOutcome::None, 250));
+        p::GotoTrip trip = Trip(33, 7);
+        CHECK(p::SettleGotoTrip(trip, true, 0, 0) == p::TripOutcome::Waiting);     // still on its way
+        CHECK(p::SettleGotoTrip(trip, false, 33, 7) == p::TripOutcome::Arrived);   // landed on the destination
+        CHECK(p::TripRefundCopper(p::TripOutcome::Arrived, 250) == 0);             // the fee taken at the start is kept
+        CHECK(p::TripRefundCopper(p::TripOutcome::Arrived, 0) == 0);               // a free trip stays free
+        trip.pending = false;                                                      // the host clears it on arrival
+        CHECK(p::SettleGotoTrip(trip, false, 33, 7) == p::TripOutcome::None);
+        CHECK(p::TripRefundCopper(p::TripOutcome::None, 250) == 0);
     }
 
-    // A trip the destination refuses lands elsewhere: the core sends the caller to its bind, so no fee and no wait. Another copy of
-    // the same map is not the destination either.
-    // case: settle_rejected_arrival_costs_nothing
+    // A trip the destination refuses lands elsewhere: the core sends the caller to its bind, and exactly the fee taken at the start
+    // comes back. Another copy of the same map is not the destination either.
+    // case: settle_refusal_returns_the_exact_fee
     {
-        p::GotoTrip trip = Trip(33, 7, 1000);
-        CHECK(p::SettleGotoTrip(trip, 9000, false, 0, 0) == p::TripOutcome::Refused);
-        CHECK(!p::TripFeeCopper(p::TripOutcome::Refused, 250));
-        CHECK(p::SettleGotoTrip(trip, 9000, false, 33, 8) == p::TripOutcome::Refused);
-        CHECK(!p::TripFeeCopper(p::TripOutcome::Refused, 250));
+        p::GotoTrip trip = Trip(33, 7);
+        CHECK(p::SettleGotoTrip(trip, false, 0, 0) == p::TripOutcome::Refused);
+        CHECK(p::TripRefundCopper(p::TripOutcome::Refused, 250) == 250);
+        CHECK(p::SettleGotoTrip(trip, false, 33, 8) == p::TripOutcome::Refused);
+        CHECK(p::TripRefundCopper(p::TripOutcome::Refused, 0) == 0);               // a free trip returns nothing
     }
 
-    // A client that never answers is written off at the timeout, and the trip costs nothing.
-    // case: settle_timeout_expires
+    // A trip the core still reports in the air is never written off on elapsed time: the fee was taken at the start, and a slow
+    // client must not become a refund followed by a landing the destination then admits for free.
+    // case: settle_never_writes_off_a_travelling_trip
     {
-        p::GotoTrip trip = Trip(33, 7, 1000);
-        CHECK(p::SettleGotoTrip(trip, 1000 + p::kGotoTripTimeoutMs - 1, true, 0, 0) == p::TripOutcome::Waiting);
-        CHECK(p::SettleGotoTrip(trip, 1000 + p::kGotoTripTimeoutMs, true, 0, 0) == p::TripOutcome::Expired);
-        CHECK(!p::TripFeeCopper(p::TripOutcome::Expired, 250));
-        CHECK(p::SettleGotoTrip(trip, 1000 + p::kGotoTripTimeoutMs, false, 33, 7) == p::TripOutcome::Arrived);
+        p::GotoTrip trip = Trip(33, 7);
+        CHECK(p::SettleGotoTrip(trip, true, 0, 0) == p::TripOutcome::Waiting);
+        CHECK(p::SettleGotoTrip(trip, true, 33, 7) == p::TripOutcome::Waiting);    // even standing on the destination map id
+        CHECK(p::SettleGotoTrip(trip, true, 0, 0) == p::TripOutcome::Waiting);
+        CHECK(p::SettleGotoTrip(trip, false, 33, 7) == p::TripOutcome::Arrived);   // and settles the moment the core reports it
     }
 
     // A trip inside one map never changes the map: standing on the destination still counts as the arrival.
     // case: near_trip_arrives_without_a_map_change
     {
-        p::GotoTrip trip = Trip(1, 0, 1000);
-        CHECK(p::SettleGotoTrip(trip, 2000, false, 1, 0) == p::TripOutcome::Arrived);
-        CHECK(p::SettleGotoTrip(trip, 2000, true, 1, 0) == p::TripOutcome::Waiting);
+        p::GotoTrip trip = Trip(1, 0);
+        CHECK(p::SettleGotoTrip(trip, false, 1, 0) == p::TripOutcome::Arrived);
+        CHECK(p::SettleGotoTrip(trip, true, 1, 0) == p::TripOutcome::Waiting);
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

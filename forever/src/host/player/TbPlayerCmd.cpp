@@ -1061,12 +1061,19 @@ std::uint64_t GotoStampOf(std::uint64_t guid)
     return it == GotoStamps().end() ? 0 : it->second;
 }
 
-// One trip in the air: the pure record plus the fee it will take on arrival and the words its settlement replies use.
+// The monotonic millisecond clock the waits are stamped with (64-bit, no getMSTime wrap).
+std::uint64_t NowMs()
+{
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// One started trip: the pure record, the fee already taken when it started, and the words its settlement replies use.
 struct PendingGoto
 {
     GotoTrip trip;
     ObjectGuid caller;
-    std::uint32_t costCopper = 0;
+    std::uint32_t paidCopper = 0;
     std::string botName;
 };
 
@@ -1077,53 +1084,65 @@ std::unordered_map<std::uint64_t, PendingGoto>& GotoTrips()
     return trips;
 }
 
-// Settles every started trip, once per world tick: a landing on the destination map and instance charges the fee and stamps the wait
-// exactly once, a landing anywhere else (the core sent the caller to its bind), a stuck client after kGotoTripTimeoutMs and a logout
-// cost nothing. A far teleport says started before the client has answered, so this tick is the only place the trip can be called done.
+// Ends one started trip against the caller's live state: a landing on the destination map and instance keeps the fee taken at the
+// start and stamps the wait, a landing anywhere else (the core sent the caller to its bind) returns exactly that fee. `landed` is
+// the save reading: SaveToDB writes the teleport destination for a same-map trip still waiting for its client answer, so the caller
+// is saved on the destination the trip gave them. Returns true when the record was settled and erased.
+bool SettleGotoTripFor(Player* player, bool landed, bool announce)
+{
+    std::uint64_t const guid = player->GetGUID().GetCounter();
+    auto const it = GotoTrips().find(guid);
+    if (it == GotoTrips().end())
+        return false;
+    bool const travelling = landed ? false : (player->IsBeingTeleported() || !player->IsInWorld());
+    TripOutcome const outcome = SettleGotoTrip(it->second.trip, travelling, player->GetMapId(), player->GetInstanceId());
+    if (outcome == TripOutcome::Waiting)
+        return false;
+    PendingGoto const pending = it->second;   // keep the name after the record goes
+    GotoTrips().erase(it);
+    if (outcome == TripOutcome::Arrived)
+    {
+        GotoStamps()[guid] = NowMs();
+        if (announce)
+            Say(player, "TortoiseBots: goto " + pending.botName + ": ok arrived");
+        return true;
+    }
+    std::uint32_t const refund = TripRefundCopper(outcome, pending.paidCopper);
+    if (refund)
+        player->ModifyMoney(static_cast<int64>(refund));
+    if (announce)
+        Refuse(player, "goto", "arrival-refused", refund ? "the destination would not admit you and your fee was returned"
+                                                         : "the destination would not admit you and you were not charged");
+    return true;
+}
+
+// Settles every started trip, once per world tick: the landing and the refusal are both read here, and nothing runs while no trip is
+// in the air. The record is never written off on a guess: the fee it holds is kept only by a landing on the destination and returned
+// by a landing elsewhere; a save that ends the session settles it before the character is written.
 void SettleGotoTrips()
 {
     if (GotoTrips().empty())
         return;
-    std::uint64_t const nowMs = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-    for (auto it = GotoTrips().begin(); it != GotoTrips().end();)
+    std::vector<ObjectGuid> callers;
+    callers.reserve(GotoTrips().size());
+    for (auto const& entry : GotoTrips())
+        callers.push_back(entry.second.caller);
+    for (ObjectGuid const& caller : callers)
     {
-        PendingGoto const& pending = it->second;
         // FindConnectedPlayer still returns a player whose far teleport is in the air (out of the world); a player that is gone
-        // altogether means the trip died with the session.
-        Player* player = ObjectAccessor::FindConnectedPlayer(pending.caller);
+        // altogether means the trip died with the session, and only a save could have written its fee.
+        Player* player = ObjectAccessor::FindConnectedPlayer(caller);
         if (!player)
         {
-            it = GotoTrips().erase(it);
+            GotoTrips().erase(caller.GetCounter());
             continue;
         }
-        bool const travelling = player->IsBeingTeleported() || !player->IsInWorld();
-        TripOutcome const outcome =
-            SettleGotoTrip(pending.trip, nowMs, travelling, player->GetMapId(), player->GetInstanceId());
-        if (outcome == TripOutcome::Waiting)
-        {
-            ++it;
-            continue;
-        }
-        std::uint32_t const fee = TripFeeCopper(outcome, pending.costCopper);
-        if (outcome == TripOutcome::Arrived)
-        {
-            if (fee)
-                player->ModifyMoney(-static_cast<int64>(fee));
-            GotoStamps()[it->first] = nowMs;
-            Say(player, "TortoiseBots: goto " + pending.botName + ": ok arrived" +
-                            (fee ? "; it cost " + CopperText(fee) : std::string()));
-        }
-        else if (outcome == TripOutcome::Refused)
-            Refuse(player, "goto", "arrival-refused", "the destination would not admit you and you were not charged");
-        else
-            Refuse(player, "goto", "trip-timeout", "you did not arrive in time and you were not charged");
-        it = GotoTrips().erase(it);
+        SettleGotoTripFor(player, false, true);
     }
 }
 
-// A trip cut short by a logout costs nothing; the world tick would drop it on its own, but the caller should not keep a record
-// either when the same character logs back in.
+// A trip cannot outlive the session it belongs to. The logout save settles it first; this drops only the record a save-less logout
+// would leave behind, whose fee was never written either.
 void ForgetGotoTrip(ObjectGuid caller)
 {
     GotoTrips().erase(caller.GetCounter());
@@ -1149,8 +1168,7 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
         return true;
     }
     BotFacts const facts = FactsOf(player, bot, scope);
-    std::uint64_t const nowMs = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    std::uint64_t const nowMs = NowMs();
     GotoFacts in;
     in.ownership = Decide(caller, facts, Tier::Owner);   // the same owner rule `.bot summon` uses (and its run refusal)
     // A hire stands on a module hire account, so the account test alone never sees it as the hirer's. The hire's durable record
@@ -1178,29 +1196,36 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
         Refuse(player, "goto", CodeOf(refusal), TextOf(refusal, in));
         return true;
     }
+    // The fee is taken before the teleport starts, from the balance the rule above already saw: a later balance change can never
+    // make the landing collect less than the fee the player was told. A refused start gives it straight back.
+    std::uint32_t const fee = in.costCopper;
+    if (fee)
+        player->ModifyMoney(-static_cast<int64>(fee));
     h3::Rec rec("goto");
     bool const started = h4::TeleportBotNextTo(player, bot, false, rec);
     if (!started)
     {
+        if (fee)
+            player->ModifyMoney(static_cast<int64>(fee));
         std::string refusal, text;
         TeleportRefusal(rec, refusal, text);
         Refuse(player, "goto", refusal.c_str(), text);
         return true;
     }
-    // The trip is recorded, not charged: a far teleport answers started before the client has loaded the map, and the worldport
-    // answer can still refuse the instance and land the caller at its bind. SettleGotoTrips takes the fee and stamps the wait only on
-    // the tick that sees the caller arrive on the destination map and instance.
+    // A far teleport answers started before the client has loaded the map, and the worldport answer can still refuse the instance and
+    // land the caller at its bind. The record holds the destination and the fee already taken; the tick that sees the caller land
+    // keeps it on the destination map and instance and returns it anywhere else, and a save settles the record before the character
+    // is written.
     TeleportLocation const& dest = player->GetTeleportDest();
     PendingGoto pending;
     pending.trip.pending = true;
     pending.trip.mapId = dest.Location.GetMapId();
     pending.trip.instanceId = dest.InstanceId ? *dest.InstanceId : 0;
-    pending.trip.startedMs = nowMs;
     pending.caller = player->GetGUID();
-    pending.costCopper = in.costCopper;
+    pending.paidCopper = fee;
     pending.botName = bot->GetName();
     GotoTrips()[player->GetGUID().GetCounter()] = pending;
-    std::string cost = in.costCopper ? "; it will cost " + CopperText(in.costCopper) + " when you land" : std::string();
+    std::string cost = fee ? "; it cost " + CopperText(fee) + ", returned if the destination refuses you" : std::string();
     Say(player, "TortoiseBots: goto " + bot->GetName() + ": ok started" + cost);
     return true;
 }
@@ -1642,7 +1667,17 @@ public:
         return Dispatch(player, rest);
     }
 
-    // A trip cannot outlive the session it belongs to, and a logout in the middle of one costs nothing.
+    // The core finishes a pending far transfer and writes the character before it calls OnPlayerLogout, and a same-map trip
+    // still waiting for its client answer is written at its destination. The trip is therefore settled before the save: the exact
+    // fee taken at the start is kept or returned by the same save, never charged after it.
+    void OnSave(Player* player) override
+    {
+        if (player)
+            SettleGotoTripFor(player, true, false);
+    }
+
+    // A trip cannot outlive the session it belongs to. The save above settled it; this drops only a record a save-less logout
+    // would leave behind.
     void OnLogout(Player* player) override
     {
         if (player)
@@ -1650,8 +1685,8 @@ public:
     }
 };
 
-// The world tick that settles a started `.bot goto` trip: the landing, the refusal and the timeout are all read here, once per tick,
-// and nothing runs while no trip is in the air.
+// The world tick that settles a started `.bot goto` trip: the landing and the refusal are both read here, once per tick, and nothing
+// runs while no trip is in the air.
 class tortoisebots_player_goto_tick final : public WorldScript
 {
 public:

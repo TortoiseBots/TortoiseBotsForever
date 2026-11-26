@@ -18,8 +18,12 @@ the real unit test and must turn it red:
   cooldown-ignored           the wait ignored
   cost-ignored               a fee the caller cannot pay ignored
   arrival-ignored            a landing on the destination never counted
+  travelling-written-off     a trip still in the air written off as refused
   refusal-charged            a refused arrival charged the fee
-  timeout-ignored            a stuck trip held forever instead of expiring
+  refund-on-arrival          an arrival refunding the fee
+  admission-ignored          the destination's map admission not counted as the arrival
+  mail-fallback-dropped      a purse that cannot take the refund losing it
+  mailed-worded-as-returned  the mail refund told as a purse refund
 """
 import os
 import re
@@ -107,40 +111,59 @@ class Wiring(unittest.TestCase):
         self.assertIn("DecideGoto(", handler)
         self.assertLess(handler.index("DecideGoto("), handler.index("h4::TeleportBotNextTo("))
 
-    def test_cooldown_and_fee_wait_for_the_arrival(self):
-        # The handler only records the started trip: a far teleport answers "started" before the client has loaded the map, and the
-        # worldport answer can still refuse the instance and send the caller to its bind. The world tick settles the trip, and that
-        # is the one place the fee and the wait move.
+    def test_the_fee_is_taken_before_the_teleport_and_the_trip_is_recorded(self):
+        # A far teleport answers "started" before the client has loaded the map, and the worldport answer can still refuse the
+        # instance and send the caller to its bind. The exact fee is therefore taken before the teleport starts, so no later
+        # balance change can make the landing collect less, and the record keeps the destination and that paid fee.
         handler = function_body(self.cpp, HANDLER)
         self.assertIn("SummonCooldownLeft(", handler)          # the same pure wait rule `.bot summon` uses
-        self.assertIn("steady_clock", handler)                 # 64-bit monotonic, no getMSTime wrap
+        self.assertIn("NowMs()", handler)                      # 64-bit monotonic, no getMSTime wrap
         tele = handler.index("h4::TeleportBotNextTo(")
         self.assertLess(handler.index("SummonCooldownLeft("), tele)
+        debit = handler.index("player->ModifyMoney(-static_cast<int64>(fee))")
+        self.assertLess(debit, tele)                                        # the fee is taken before the trip can start
+        self.assertLess(handler.index("if (refusal != GotoRefusal::None)"), debit)   # and never for a refused command
         refused = handler.index("if (!started)")
+        self.assertLess(tele, refused)
+        self.assertIn("player->ModifyMoney(static_cast<int64>(fee))", handler[refused:])   # a refused start returns it
         record = handler.index("GotoTrips()[")
         self.assertLess(refused, record)
         self.assertIn("in.tripPending = GotoTrips()", handler)
         self.assertIn("player->GetTeleportDest()", handler)    # the core's own destination record
-        self.assertIn("pending.costCopper = in.costCopper", handler)
-        self.assertNotIn("GotoStamps()[", handler)
-        self.assertNotIn("ModifyMoney(", handler)
+        self.assertIn("pending.paidCopper = fee", handler)
+        self.assertNotIn("GotoStamps()[", handler)             # the wait is stamped by the settlement, not the start
 
-    def test_settlement_charges_once_on_arrival_only(self):
-        settle = function_body(self.cpp, r"void SettleGotoTrips\(\)\s*\{")
-        self.assertIn("ObjectAccessor::FindConnectedPlayer(", settle)   # still sees a player whose far teleport is in the air
+    def test_a_save_settles_the_trip_before_the_character_is_written(self):
+        # The core completes a pending far transfer and saves the character before it calls OnPlayerLogout, and SaveToDB writes the
+        # teleport destination for a same-map trip still waiting for its client answer. Settlement therefore runs in OnSave, ahead of
+        # that write; the logout hook only drops a record a save-less logout left behind.
+        save = function_body(self.cpp, r"void OnSave\(Player\* player\) override\s*\{")
+        self.assertIn("SettleGotoTripFor(player, true, false)", save)
+        logout = function_body(self.cpp, r"void OnLogout\(Player\* player\) override\s*\{")
+        self.assertIn("ForgetGotoTrip(player->GetGUID())", logout)
+        self.assertNotIn("ModifyMoney(", logout)               # money moves before the save, never after it
+        tick = function_body(self.cpp, r"void SettleGotoTrips\(\)\s*\{")
+        self.assertIn("SettleGotoTripFor(player, false, true)", tick)   # the tick and the save share one settlement
+        self.assertIn("SettleGotoTrips();", self.cpp)                   # and the world tick runs it
+
+    def test_settlement_keeps_or_returns_the_paid_fee_once(self):
+        settle = function_body(self.cpp, r"bool SettleGotoTripFor\(Player\* player, bool landed, bool announce\)\s*\{")
         self.assertIn("SettleGotoTrip(", settle)
-        self.assertIn("TripFeeCopper(", settle)
-        self.assertIn("ModifyMoney(-static_cast<int64>(fee))", settle)
-        self.assertIn("GotoStamps()[it->first] = nowMs;", settle)
+        self.assertIn("TripRefundCopper(", settle)
+        self.assertNotIn("ModifyMoney(-", settle)              # never debits at the landing: the fee was taken at the start
+        self.assertIn("player->ModifyMoney(static_cast<int64>(refund))", settle)
+        self.assertIn("GotoStamps()[guid] = NowMs();", settle)
         self.assertIn("GotoTrips().erase(it)", settle)
-        # The fee and the stamp sit in the arrival branch, never on a refusal or a timeout.
+        # The stamp sits in the arrival branch, and only a refusal returns money.
         arrived = settle.index("outcome == TripOutcome::Arrived")
-        self.assertLess(arrived, settle.index("ModifyMoney("))
         self.assertLess(arrived, settle.index("GotoStamps()["))
+        self.assertLess(settle.index("TripRefundCopper("), settle.index("ModifyMoney("))
         self.assertIn('"arrival-refused"', settle)                     # a landing elsewhere is told to the caller
-        self.assertIn('"trip-timeout"', settle)                        # and so is a trip that never lands
-        self.assertIn("ForgetGotoTrip(player->GetGUID())", self.cpp)   # a logout mid-trip costs nothing
-        self.assertIn("SettleGotoTrips();", self.cpp)                  # and the world tick runs it
+        self.assertNotIn('"trip-timeout"', settle)                     # a trip is never written off on a guess
+        self.assertNotIn("Expired", settle)
+        tick = function_body(self.cpp, r"void SettleGotoTrips\(\)\s*\{")
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(", tick)     # still sees a player whose far teleport is in the air
+        self.assertIn("SettleGotoTripFor(player, false, true)", tick)
 
     def test_config_keys_and_fallbacks(self):
         # The switch and its two companions are engine keys (aiplayerbot.conf): the member receives the read, and the handler
@@ -183,8 +206,8 @@ class Wiring(unittest.TestCase):
                      "in_run_refused", "disabled_refuses_own_bot", "refusal_order_combat_dead_flight",
                      "battleground_either_side_refused", "cooldown_before_cost", "cost_free_exact_and_short",
                      "hired_by_master_allowed", "hire_stranger_and_run_refused", "every_refusal_has_a_message",
-                     "trip_pending_refuses_duplicate", "settle_arrival_charges_once",
-                     "settle_rejected_arrival_costs_nothing", "settle_timeout_expires",
+                     "trip_pending_refuses_duplicate", "settle_arrival_settles_once",
+                     "settle_refusal_returns_the_exact_fee", "settle_never_writes_off_a_travelling_trip",
                      "near_trip_arrives_without_a_map_change"):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
 
@@ -195,7 +218,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("## Go to", roster)
         self.assertIn(".bot goto <CharacterName>", roster)
         self.assertIn("trip-pending", roster)          # a second trip while one is in the air
-        self.assertIn("land", roster)                  # the fee and the wait are taken on arrival
+        self.assertIn("taken when the trip starts", roster)   # the fee is reserved before the teleport, not at the landing
+        self.assertIn("returned", roster)              # a refusal gives the exact fee back
         for key in ("AiPlayerbot.PlayerGotoOwnBot", "AiPlayerbot.PlayerGotoOwnBotCooldown",
                     "AiPlayerbot.PlayerGotoOwnBotCostCopper"):
             self.assertIn(key, roster)
@@ -206,7 +230,7 @@ class Wiring(unittest.TestCase):
         commands_doc = read(ROOT / "forever" / "docs" / "TB-COMMANDS.md")
         section = commands_doc.split("## 1a. `.bot` (players)", 1)[1].split("\n## ", 1)[0]
         for needle in (".bot goto", "PlayerGotoOwnBot", "battleground", "on-cooldown", "not-yours", "trip-pending",
-                       "arrival-refused", "trip-timeout"):
+                       "arrival-refused"):
             self.assertIn(needle, section)
 
 
@@ -238,11 +262,14 @@ MUTANTS = [
      "if (facts.costCopper != 0 && facts.money < facts.costCopper)", "if (false)"),
     ("arrival-ignored",
      "    if (mapId == trip.mapId && instanceId == trip.instanceId)\n        return TripOutcome::Arrived;\n", ""),
+    ("travelling-written-off",
+     "    if (travelling)\n        return TripOutcome::Waiting;\n",
+     "    if (travelling)\n        return TripOutcome::Refused;\n"),
     ("refusal-charged",
-     "return outcome == TripOutcome::Arrived ? costCopper : 0;", "return costCopper;"),
-    ("timeout-ignored",
-     "        return nowMs >= trip.startedMs + kGotoTripTimeoutMs ? TripOutcome::Expired : TripOutcome::Waiting;\n",
-     "        return TripOutcome::Waiting;\n"),
+     "return outcome == TripOutcome::Refused ? paidCopper : 0;", "return paidCopper;"),
+    ("refund-on-arrival",
+     "return outcome == TripOutcome::Refused ? paidCopper : 0;",
+     "return outcome == TripOutcome::Arrived ? paidCopper : 0;"),
 ]
 
 
