@@ -53,6 +53,16 @@ bool HasManaPool(Player* bot)
 {
     return bot && bot->GetMaxPower(POWER_MANA) > 0;
 }
+
+// The group's main tank: ForeverCore carries the raid's main tank as a member flag, and the first slot that holds it
+// is the one main tank (the flag is removed from its previous holder when it moves).
+ObjectGuid MainTankGuid(Group const* group)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (slot.flags & MEMBER_FLAG_MAINTANK)
+            return slot.guid;
+    return ObjectGuid::Empty;
+}
 }  // namespace
 
 bool NoManaTrigger::IsActive()
@@ -279,11 +289,11 @@ WandCastBlockers WandBlocksCastTrigger::CastBlockers(std::string const& spell, U
     // Counterspell-like interrupt (Unit::IsSpellProhibited), pacify.
     if (spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE)
     {
-        blockers.silenced = UnitSilencedCompat(bot);
+        blockers.silenced = bot->HasAuraType(SPELL_AURA_MOD_SILENCE);
         blockers.lockedOut = SpellProhibitedCompat(bot, spellInfo);
     }
     else if (spellInfo->PreventionType == SPELL_PREVENTION_TYPE_PACIFY)
-        blockers.silenced = UnitPacifiedCompat(bot);
+        blockers.silenced = bot->HasUnitFlag(UNIT_FLAG_PACIFIED);
 
     // Player::ProhibitSpellSchool puts every spell of the school on its own
     // cooldown, and the bot-side check reports that as NOT_READY too. The
@@ -1338,7 +1348,7 @@ bool TankAssistTrigger::IsActive()
     Unit* victim = currentTarget->GetVictim();
     Player* victimPlayer = victim ? dynamic_cast<Player*>(victim) : nullptr;
     Group* group = bot->GetGroup();
-    ObjectGuid const mainTank = group ? GroupMainTankGuidCompat(group) : ObjectGuid();
+    ObjectGuid const mainTank = group ? MainTankGuid(group) : ObjectGuid();
     bool const isExplicitMainTank = group && !mainTank.IsEmpty() && mainTank == bot->GetGUID();
     bool holdsCurrent = TankHoldsCurrentTarget(victim == bot,
         victimPlayer && ai->IsTank(victimPlayer), isExplicitMainTank);
@@ -1378,7 +1388,7 @@ bool RearFlankNeededTrigger::IsActive()
         return false;
     if (AI_VALUE2(bool, "behind", "current target"))
         return false;
-    return HasInArcCompat(target, bot, 2.0f * (float)M_PI / 2.0f);
+    return target->HasInArc(2.0f * (float)M_PI / 2.0f, bot);
 }
 
 bool IsNotFacingTargetTrigger::IsActive()
@@ -1407,7 +1417,7 @@ bool TankFaceNeededTrigger::IsActive()
     // stepping to the far side of the mob points its front at the tank.
     if (!target->GetVictim() || target->GetVictim()->GetGUID() != bot->GetGUID())
         return false;
-    if (!bot->IsWithinMeleeRange(target) || IsMovingCompat(target))
+    if (!bot->IsWithinMeleeRange(target) || (target && target->isMoving()))
         return false;
     Group* group = bot->GetGroup();
     if (!group)
@@ -1432,7 +1442,7 @@ bool TankFaceNeededTrigger::IsActive()
     // Hysteresis (donor TankFaceAction, tolerable = PI/2): fire only while
     // the mob's front points at the party side. After the sidestep the tank
     // sits ~108 degrees off, outside this window, so it does not jitter.
-    float delta = averageAngle - GetAngleCompat(target, bot);
+    float delta = averageAngle - target->GetAbsoluteAngle(bot);
     while (delta > M_PI)
         delta -= 2.0f * M_PI;
     while (delta < -M_PI)
@@ -1534,8 +1544,9 @@ bool WandBlocksCcTrigger::ComputeCcCastWaiting()
         if (!rangeEntry)
             continue;
         float maxRange = SpellRangeMax(rangeEntry);
-        ApplySpellModRangeCompat(bot, spellId, maxRange);
-        if (GetDistanceCompat(bot, target, SizeFactor::CombatReach) > maxRange)
+        if (SpellInfo const* rangeInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+            bot->ApplySpellMod(rangeInfo, SpellModOp::Range, maxRange);
+        if (bot->GetDistance(target) > maxRange)
             continue;
 
         WandState const state{true, ProbeSpell(spell, target), keepWandForThreat, noManaRowActive};
@@ -1681,12 +1692,12 @@ bool CorpseNearTrigger::IsActive()
 
 bool IsFallingTrigger::IsActive()
 {
-    return HasMovementFlagCompat(bot, MOVEMENTFLAG_FALLING);
+    return bot->HasUnitMovementFlag(MOVEMENTFLAG_FALLING);
 }
 
 bool IsFallingFarTrigger::IsActive()
 {
-    return HasMovementFlagCompat(bot, MOVEMENTFLAG_FALLING_FAR);
+    return bot->HasUnitMovementFlag(MOVEMENTFLAG_FALLING_FAR);
 }
 
 bool HasAreaDebuffTrigger::IsActive()
@@ -1859,7 +1870,7 @@ bool TargetOfAttacker::IsActive()
 bool TargetOfAttackerInRange::IsActive()
 {
     const Unit* closestAttacker = AI_VALUE(Unit*, "closest attacker targeting me");
-    return closestAttacker && GetDistanceCompat(bot, closestAttacker, SizeFactor::CombatReach) <= (distance - sPlayerbotAIConfig.contactDistance);
+    return closestAttacker && bot->GetDistance(closestAttacker) <= (distance - sPlayerbotAIConfig.contactDistance);
 }
 
 bool TargetOfCastedAuraTypeTrigger::IsActive()
@@ -2075,19 +2086,16 @@ bool AtWarTrigger::IsActive()
         if (!repState)
             continue;
 
-        if (!(ReputationHasFlagCompat(repState, FACTION_FLAG_VISIBLE)))
+        if (!(repState->Flags.HasFlag(ReputationFlags::Visible)))
             continue;
 
-        if (ReputationHasFlagCompat(repState, FACTION_FLAG_HIDDEN))
+        if (repState->Flags.HasFlag(ReputationFlags::Hidden))
             continue;
 
-        if (ReputationHasFlagCompat(repState, FACTION_FLAG_INVISIBLE_FORCED))
+        if (repState->Flags.HasFlag(ReputationFlags::Peaceful))
             continue;
 
-        if (ReputationHasFlagCompat(repState, FACTION_FLAG_PEACE_FORCED))
-            continue;
-
-        if (!(ReputationHasFlagCompat(repState, FACTION_FLAG_AT_WAR)))
+        if (!(repState->Flags.HasFlag(ReputationFlags::AtWar)))
             continue;
 
         if (mgr.GetRank(factionEntry) < REP_HOSTILE)

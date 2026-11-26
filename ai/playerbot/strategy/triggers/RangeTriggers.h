@@ -41,7 +41,7 @@ namespace ai
                     return false;
                 }
 
-                float const combatReach = GetCombatReachCompat(bot, target, false, 0.0f);
+                float const combatReach = bot->GetMeleeRange(target);
                 float const minDistance = ai->GetRange("spell") + combatReach;
                 float const targetDistance = sServerFacade.GetDistance2d(bot, target) + combatReach;
 
@@ -185,7 +185,7 @@ namespace ai
                     return false;
                 }
 
-                float const combatReach = GetCombatReachCompat(bot, target, false, 0.0f);
+                float const combatReach = bot->GetMeleeRange(target);
                 float const minShootDistance = ai->GetRange("shoot") + combatReach;
                 float const targetDistance = sServerFacade.GetDistance2d(bot, target) + combatReach;
 
@@ -329,7 +329,7 @@ namespace ai
             if (!target)
                 return false;
 
-            return !bot->IsWithinMeleeRange(target) || !IsWithinLOSInMapCompat(bot, target, true);
+            return !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
         }
     };
 
@@ -349,7 +349,7 @@ namespace ai
             if (!sServerFacade.IsHostileTo(bot, target))
                 return false;
 
-            return target && (GetDistanceCompat(bot, target, SizeFactor::CombatReach) > (distance - sPlayerbotAIConfig.contactDistance)) || !IsWithinLOSInMapCompat(bot, target, true);
+            return target && (bot->GetDistance(target) > (distance - sPlayerbotAIConfig.contactDistance)) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
         }
     };
 
@@ -372,8 +372,8 @@ namespace ai
                     float(sPlayerbotAIConfig.almostFullHealth)))
                 return false;
 
-            bool const outOfRange = (GetDistanceCompat(bot, target, SizeFactor::CombatReach) > (distance - sPlayerbotAIConfig.contactDistance)) ||
-                !IsWithinLOSInMapCompat(bot, target, true);
+            bool const outOfRange = (bot->GetDistance(target) > (distance - sPlayerbotAIConfig.contactDistance)) ||
+                !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
             if (!outOfRange)
                 return false;
 
@@ -522,7 +522,7 @@ namespace ai
                     {
                         stationMagmaLogAt = now;
                         TB_LOG_BASIC("TortoiseBots: %s: magma formation station at %.1f %.1f %.1f: move z %.1f, "
-                            "navmesh z %.1f (map %u)", CStrCompat(bot->GetName()), loc.x, loc.y, loc.z, move.moveZ,
+                            "navmesh z %.1f (map %u)", bot->GetName().c_str(), loc.x, loc.y, loc.z, move.moveZ,
                             move.navmeshZ, bot->GetMapId());
                     }
                     if (ai::PlanMagmaMoveZ(true, move.moveInMagma, move.navmeshDry, move.navmeshZ, move.moveZ) ==

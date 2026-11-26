@@ -12,7 +12,10 @@
 #include "playerbot/strategy/actions/ChooseTargetActions.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/policy/pull/PullRegenPolicy.h"
-#include "playerbot/TbCompatW1.h"
+#include "host/TbCreatureRank.h"
+#include "host/TbGridHelpers.h"
+#include "host/TbHostShareMobs.h"
+#include "host/TbIgnore.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/policy/world/FreeGrindPolicy.h"
 #include "playerbot/policy/world/RareHuntPolicy.h"
@@ -38,6 +41,13 @@ int MaxGrindLevelOverBot(Player* bot, PlayerbotAI* ai)
     return ai::PullGrindLevelCap(bot->GetLevel(), ai->HasRealPlayerMaster());
 }
 
+// Does killing this creature lower a reputation (the core's ReputationOnKill rows)?
+bool KillLowersReputation(uint32 entry)
+{
+    ReputationOnKillEntry const* rep = sObjectMgr->GetReputationOnKilEntry(entry);
+    return rep && (rep->RepValue1 < 0 || rep->RepValue2 < 0);
+}
+
 // W1 (review): the facts of a candidate as far as a free bot's choice to START a fight goes, read from the unit once (FreeGrindPolicy.h
 // holds the rule itself). Self-defence is not this question: the attackers loop of FindTargetForGrinding answers what already fights the
 // bot or its group before the possible targets are read.
@@ -49,19 +59,19 @@ TortoiseBots::world::FreeGrindFacts FreeGrindFactsOf(Unit* unit, Player* bot)
     facts.playerControlled = !facts.player && unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
     if (!facts.player)
     {
-        facts.serviceNpc = UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_QUESTGIVER) ||
-            UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_VENDOR) ||
-            UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_TRAINER) ||
-            UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_FLIGHTMASTER) ||
-            UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_INNKEEPER);
+        facts.serviceNpc = unit->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER) ||
+            unit->HasNpcFlag(UNIT_NPC_FLAG_VENDOR) ||
+            unit->HasNpcFlag(UNIT_NPC_FLAG_TRAINER) ||
+            unit->HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER) ||
+            unit->HasNpcFlag(UNIT_NPC_FLAG_INNKEEPER);
     }
     if (Creature* creature = dynamic_cast<Creature*>(unit))
     {
         CreatureTemplate const* info = creature->GetCreatureTemplate();
-        facts.guard = info && CreatureIsGuardFlagCompat(info);
-        facts.civilian = info && CreatureIsCivilianCompat(info);
-        facts.killLowersReputation = KillLowersReputationCompat(creature->GetEntry());
-        facts.tappedByAnotherPlayer = CreatureHasLootRecipientCompat(creature) && !CreatureIsTappedByCompat(creature, bot);
+        facts.guard = info && (info->flags_extra & CREATURE_FLAG_EXTRA_GUARD) != 0;
+        facts.civilian = info && (info->flags_extra & CREATURE_FLAG_EXTRA_CIVILIAN) != 0;
+        facts.killLowersReputation = KillLowersReputation(creature->GetEntry());
+        facts.tappedByAnotherPlayer = creature->hasLootRecipient() && !creature->isTappedBy(bot);
     }
     return facts;
 }
@@ -248,7 +258,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         groupMembers.reserve(groupSlot.size());
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {
-            Player* member = GetPlayerCompat(itr->guid);
+            Player* member = ObjectAccessor::FindPlayer(itr->guid);
             if (member && sServerFacade.IsAlive(member))
                 groupMembers.push_back({ member, member->GetPositionX(), member->GetPositionY() });
         }
@@ -290,7 +300,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         // that lowers a standing, not a friendly unit and not a mob another player tapped. Self-defence is the attackers loop above,
         // which has already answered anything fighting the bot or its group. ForeverCore only: on Turtle `IsFreeBot` is also every pool
         // random bot, whose pick stays as it was (the compat pair answers false there).
-        if (FreeBotStartFightRuleCompat() && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster())
+        if (sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster())
         {
             auto const facts = FreeGrindFactsOf(unit, bot);
             if (!TortoiseBots::world::FreeBotMayStartFight(facts))
@@ -303,7 +313,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         // #24: a pool bot leaves the camp to the real player working it - no new pull on a mob he stands next to, nor on one his
         // open quests need while it is near him. Self-defence is the attackers loop above (already returned for anything fighting
         // the bot or its group); the rule never reaches it. ForeverCore only (the Turtle pair answers false).
-        if (PoolShareMobsSkipCompat(bot, unit))
+        if (tbhost::sharemobs::Judge(bot, unit) != TortoiseBots::world::MobVerdict::None)
         {
             logGrind(unit, "ignored (a real player works this area).");
             continue;
@@ -324,12 +334,12 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
 
         Creature* creature = dynamic_cast<Creature*>(unit);
-        uint32 const rank = (creature && creature->GetCreatureTemplate()) ? CreatureRankCompat(creature) : 0;
+        uint32 const rank = (creature && creature->GetCreatureTemplate()) ? TortoiseBots::creature::RankOf(creature) : 0;
         bool const canFightElite = AI_VALUE(bool, "can fight elite");
         bool const isRareHunt = creature && TortoiseBots::world::ShouldHuntRare(
             sPlayerbotAIConfig.huntRares, sRandomBotFacade.IsFreeBot(bot), ai->HasRealPlayerMaster(),
             bot->InBattleground(), rank, canFightElite, bot->GetLevel(), unit->GetLevel(), maxLevelOver);
-        if (creature && creature->GetCreatureTemplate() && rank > CREATURE_ELITE_NORMAL && !canFightElite && !isRareHunt)
+        if (creature && creature->GetCreatureTemplate() && rank > TortoiseBots::creature::RankNormal && !canFightElite && !isRareHunt)
         {
             logGrind(unit, "ignored (can not fight elites currently).");
             continue;
@@ -349,7 +359,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             unit->IsCreature())
         {
             Creature const* creature = static_cast<Creature const*>(unit);
-            bool killLowersRep = KillLowersReputationCompat(creature->GetEntry());
+            bool killLowersRep = KillLowersReputation(creature->GetEntry());
             if (!TortoiseBots::AltBotMayPickTarget(killLowersRep))
             {
                 logGrind(unit, "ignored (kill lowers reputation).");
@@ -364,7 +374,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
         // `.tb ignore`: a listed mob is never a new pull (nor a hostile pick above: the list never reaches "possible attack targets") -
         // unless it is attacking the bot or any party member (it attacks -> the bots defend).
-        if (IsIgnoredMobCompat(bot, unit->GetGUID()) &&
+        if (TortoiseBots::i13::IsIgnored(bot, unit->GetGUID()) &&
             !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
         {
             logGrind(unit, "ignored (on the commander's ignore list).");
@@ -374,7 +384,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         // Wild XP-granting type-8 beasts (Deer/Cow) are fair game, not critter
         // skips: gate the skip on the grey-level/no-XP verdict. Pre-attack
         // MaNGOS::XP::Gain is 0 for any creature nobody has damaged yet.
-        if (creature && creature->GetCreatureType() == CREATURE_TYPE_CRITTER && !IsHonorOrXPTargetCompat(bot, unit) && urand(0, 10))
+        if (creature && creature->GetCreatureType() == CREATURE_TYPE_CRITTER && !bot->isHonorOrXPTarget(unit) && urand(0, 10))
         {
             logGrind(unit, "ignored (ignore critters).");
             continue;
@@ -421,7 +431,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             // applies (the attackers loop above returns before this), quest-objective
             // kills stay allowed (needForQuest branch), and bots with a real-player
             // master keep the old probabilistic lean so explicit orders are unchanged.
-            else if (creature && !IsHonorOrXPTargetCompat(bot, unit))
+            else if (creature && !bot->isHonorOrXPTarget(unit))
             {
                 if (!ai->HasRealPlayerMaster() && !bot->InBattleground())
                 {
@@ -483,7 +493,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
             for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
             {
-                Player* member = GetPlayerCompat(itr->guid);
+                Player* member = ObjectAccessor::FindPlayer(itr->guid);
                 if (!member || !sServerFacade.IsAlive(member))
                     continue;
 
@@ -564,7 +574,7 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
     // path check per candidate so the order never becomes the 50 yd stare
     // the reach action then has to give up on.
     std::list<Unit*> units;
-    VisitUnfriendlyUnitsCompat(bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD, units);
+    TortoiseBots::units::VisitUnfriendlyUnits(bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD, units);
 
     int const maxLevelOver = MaxGrindLevelOverBot(bot, ai);
     Unit* best = nullptr;
@@ -587,7 +597,7 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
         if ((int)unit->GetLevel() - (int)bot->GetLevel() > maxLevelOver)
             continue;
 
-        if (creature->GetCreatureTemplate() && CreatureRankCompat(creature) > CREATURE_ELITE_NORMAL &&
+        if (creature->GetCreatureTemplate() && TortoiseBots::creature::RankOf(creature) > TortoiseBots::creature::RankNormal &&
             !AI_VALUE(bool, "can fight elite"))
             continue;
 
@@ -596,12 +606,12 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
 
         // W1 (review): the same rule as the normal pick - the fallback is another way to START a fight - and the same gate (ForeverCore
         // only; the Turtle pick is unchanged).
-        if (FreeBotStartFightRuleCompat() && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
+        if (sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
             !TortoiseBots::world::FreeBotMayStartFight(FreeGrindFactsOf(unit, bot)))
             continue;
 
         // #24: a mob next to a real player, or one his open quests need while it is near him, is no fallback target either.
-        if (PoolShareMobsSkipCompat(bot, unit))
+        if (tbhost::sharemobs::Judge(bot, unit) != TortoiseBots::world::MobVerdict::None)
             continue;
 
         if (!PossibleAttackTargetsValue::IsPossibleTarget(unit, bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD, false))
@@ -610,7 +620,7 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
         // Grey (no-XP) creatures are never worth starting a fight over, and
         // critters only when they pay XP (issue #396). Revenge still applies
         // through the attackers loop, which runs before this.
-        if (!IsHonorOrXPTargetCompat(bot, unit))
+        if (!bot->isHonorOrXPTarget(unit))
             continue;
 
         float const dist = sServerFacade.GetDistance2d(bot, unit);
@@ -667,7 +677,7 @@ int GrindTargetValue::GetTargetingPlayerCount( Unit* unit )
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
     {
-        Player *member = GetPlayerCompat(itr->guid);
+        Player *member = ObjectAccessor::FindPlayer(itr->guid);
         if( !member || !sServerFacade.IsAlive(member) || member == bot)
             continue;
 
@@ -693,8 +703,8 @@ Unit* DangerousEliteValue::Calculate()
         Creature* creature = dynamic_cast<Creature*>(ai->GetUnit(guid));
         if (!creature || !creature->IsAlive() || !creature->GetCreatureTemplate())
             continue;
-        uint32 const rank = CreatureRankCompat(creature);
-        if (rank != CREATURE_ELITE_ELITE && rank != CREATURE_ELITE_RAREELITE && rank != CREATURE_ELITE_WORLDBOSS)
+        uint32 const rank = TortoiseBots::creature::RankOf(creature);
+        if (rank != TortoiseBots::creature::RankElite && rank != TortoiseBots::creature::RankRareElite && rank != TortoiseBots::creature::RankWorldBoss)
             continue;
         if (!ai::EliteCampDangerous(true, (int)creature->GetLevel(), bot->GetLevel()))
             continue;

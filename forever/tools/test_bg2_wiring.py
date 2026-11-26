@@ -3,8 +3,8 @@
 The engine cannot run without a server, so these pin the wiring in the source; each assertion fails on the tree before BG2.
 
   1 the five BG2 files are in SLICE-W4.txt (the list the build reads), once each, and exist
-  2 the BG pair: ForeverCore's TbCompat_BG.h and Turtle's cmangos-compat-bg.h define the same helper names, the Turtle side keeps the old
-    behaviour (target policy off, battlemaster path on), and ai/playerbot/TbCompatBg.h finds either
+  2 the carrier helpers are the engine's own (values/PvpValues.{h,cpp}, from the core's match and the aura on the player); Turtle keeps its
+    own pair with the target policy off and the battlemaster path on
   3 the legacy files hold no cmangos battleground internals (BattleGroundWS, the picker getters, m_duel): they went into the pair
   4 EnemyPlayerValue.cpp ranks the enemy players through the pure policy inside a battleground, behind the pair's switch
   5 the pure policy includes no core header and the target ranges are named constants of BgLimits.h
@@ -41,9 +41,8 @@ FILES = {
     "pvpstrategy": "ai/playerbot/strategy/generic/AttackEnemyPlayersStrategy.cpp",
     "bgstrategy": "ai/playerbot/strategy/generic/BattlegroundStrategy.cpp",
     "enemyh": "ai/playerbot/strategy/values/EnemyPlayerValue.h",
-    "forever_pair": "forever/src/compat/TbCompat_BG.h",
     "turtle_pair": "ai/cmangos-compat-bg.h",
-    "wrapper": "ai/playerbot/TbCompatBg.h",
+    "pvpvaluesh": "ai/playerbot/strategy/values/PvpValues.h",
     "policy": "ai/playerbot/policy/bg/BgTargetPolicy.h",
     "limits": "ai/playerbot/policy/bg/BgLimits.h",
     "ids": "ai/playerbot/policy/bg/BgIds.h",
@@ -82,19 +81,21 @@ def check_slice_list(src):
 
 
 def check_pair(src):
-    forever, turtle, wrapper = src["forever_pair"], src["turtle_pair"], src["wrapper"]
+    turtle, values, valuesh = src["turtle_pair"], src["pvpvalues"], src["pvpvaluesh"]
     for name in PAIR_NAMES:
-        assert name in forever, f"TbCompat_BG.h lacks {name}"
         assert name in turtle, f"cmangos-compat-bg.h lacks {name}"
-    assert "inline constexpr bool kBgTargetPolicyCompat = true;" in forever, "ForeverCore ranks targets through the policy"
     assert "inline constexpr bool kBgTargetPolicyCompat = false;" in turtle, "the Turtle build keeps its own pick"
-    assert "#define TB_BG_BATTLEMASTER_PATH 0" in forever and "#define TB_BG_BATTLEMASTER_PATH 1" in turtle
-    assert '__has_include("TbCompat_BG.h")' in wrapper and '#include "cmangos-compat-bg.h"' in wrapper
-    assert "BattleGroundWS" in turtle and "BattleGroundWS" not in forever, "the cmangos battleground class stays on its side of the pair"
-    assert "kWsgCarrierAuraWarsong" in forever and "GetBgMap()->GetPlayer" in turtle
-    # The enemy-player sight range is the open-world PvP seek port's helper on both cores (TbCompatPvP.h / cmangos-compat-pvp.h): one rule,
-    # not a second BgMaxAttackDistanceCompat beside it.
-    assert "BgMaxAttackDistanceCompat" not in forever and "BgMaxAttackDistanceCompat" not in turtle
+    assert "#define TB_BG_BATTLEMASTER_PATH 1" in turtle
+    assert "BattleGroundWS" in turtle, "the cmangos battleground class stays on its side of the pair"
+    # ForeverCore reads the carrier from the aura on the player, over the core's own match and team facts.
+    assert "Unit* ai::BgFlagCarrier(Player* bot, bool sameTeam, float sightDistance, bool ignoreRange)" in values
+    assert "bool ai::BgBotCarriesFlag(Player* bot)" in values
+    assert "Unit* BgFlagCarrier(Player* bot, bool sameTeam, float sightDistance, bool ignoreRange);" in valuesh
+    assert "bool BgBotCarriesFlag(Player* bot);" in valuesh
+    assert "battleground->GetPlayers()" in values and "HasAura(aura)" in values, "the carrier is found by the aura on the match's players"
+    assert "BATTLEGROUND_WS" in values
+    assert "TB_BG_BATTLEMASTER_PATH" not in values, "the legacy battlemaster path is not part of this core"
+    assert "BgMaxAttackDistanceCompat" not in turtle
 
 
 def check_legacy_files_clean(src):
@@ -104,19 +105,20 @@ def check_legacy_files_clean(src):
         for forbidden in ("BattleGroundWS", "FlagPickerGuid", "m_duel", "GetFlagState"):
             assert forbidden not in text, f"{FILES[key]} still reads {forbidden} (it belongs to the Turtle side of the pair)"
     values = src["pvpvalues"]
-    assert "BattleGroundWS" not in values and "FlagPickerGuid" not in values, "FlagCarrierValue reads the pair"
-    assert "BgFlagCarrierCompat(bot, sameTeam, sPlayerbotAIConfig.sightDistance, ignoreRange)" in values
-    # the battlemaster values only exist where the legacy queue path does
-    assert values.count("#if TB_BG_BATTLEMASTER_PATH") == 2 and "#endif // TB_BG_BATTLEMASTER_PATH" in values
+    assert "BattleGroundWS" not in values and "FlagPickerGuid" not in values, "FlagCarrierValue reads the engine's carrier helper"
+    assert "BgFlagCarrier(bot, sameTeam, sPlayerbotAIConfig.sightDistance, ignoreRange)" in values
+    assert "BgBotCarriesFlag(bot)" in src["pvptriggers"]
+    # the battlemaster values only exist where the legacy queue path does, which is the Turtle build
+    assert "#if TB_BG_BATTLEMASTER_PATH" not in values and "BgMastersValue::Calculate" not in values
     for key in ("enemy", "pvptriggers", "pvpvalues"):
-        assert '#include "playerbot/TbCompatBg.h"' in src[key], f"{FILES[key]} must include the pair"
+        assert '#include "playerbot/TbCompatBg.h"' not in src[key], f"{FILES[key]} still includes the pair wrapper"
 
 
 def check_policy_wired(src):
     text, header = src["enemy"], src["enemyh"]
     assert '#include "playerbot/policy/bg/BgTargetPolicy.h"' in text and '#include "playerbot/policy/bg/BgIds.h"' in text, "the Turtle side gets the aura ids only through this include"
-    assert "if (kBgTargetPolicyCompat && bot->InBattleground())" in text and "return PickInBattleground(enemyPlayers);" in text, \
-        "the policy ranks the enemies inside a battleground, behind the pair's switch"
+    assert "if (bot->InBattleground())" in text and "return PickInBattleground(enemyPlayers);" in text, \
+        "the policy ranks the enemies inside a battleground"
     assert "Unit* PickInBattleground(" in header
     body = text[text.index("Unit* EnemyPlayerValue::PickInBattleground("):]
     assert "TortoiseBots::bg::BgPickTarget(candidates, policyContext)" in body
@@ -126,8 +128,9 @@ def check_policy_wired(src):
     assert 'AI_VALUE(Unit*, "master target")' not in body, '"master target" is the master himself, not the unit he is fighting'
     assert "master->GetVictim()" in body and "master->GetTarget()" in body, "the human's target is his victim, else his selection"
     assert '["bg objective"]' in body, "the leash reads the objective position the objective strategy sets"
-    assert "GetMaxAttackDistance(Player* bot)" in text and "MaxEnemyPlayerAttackDistanceCompat(bot)" in text, \
-        "the sight range is TbCompatPvP.h's helper (60 yd in the world, 40 in a battleground)"
+    sight = text[text.index("float EnemyPlayerValue::GetMaxAttackDistance(Player* bot)"):]
+    assert "return 60.0f;" in sight and "BATTLEGROUND_AV" in sight, \
+        "the sight range is the value's own: 60 yd in the world, 40 in a battleground, 10 in AV"
     assert "BgMaxAttackDistanceCompat" not in text, "no second sight helper on the BG2 side"
 
 
@@ -157,7 +160,7 @@ def check_ids(src):
 
 
 def check_carrier_sites(src):
-    text, pair = src["enemy"], src["forever_pair"]
+    text, values = src["enemy"], src["pvpvalues"]
     # BG2 live row 4: the carrier is the AURA on the player, and both sites read it through the pure side mapping (BgIds.h) so the two
     # spell ids are not typed a third time. The ids themselves are pinned against the pinned core by check_ids.
     assert "candidate.isFlagCarrier = enemy->HasAura(enemyCarrierAura);" in text, "the enemy carrier must be read from the aura on the enemy"
@@ -169,8 +172,8 @@ def check_carrier_sites(src):
     assert "bg::WsgEnemyCarrierAura(AiSide(bot))" in calc, "the pre-policy flag pick must read the same aura"
     assert "kWsgCarrierAuraWarsong" not in text and "kWsgCarrierAuraSilverwing" not in text, \
         "the ids belong to BgIds.h: no site types them"
-    assert "bg::WsgCarrierAuraOf(side == ALLIANCE ? TortoiseBots::bg::BgSide::Alliance : TortoiseBots::bg::BgSide::Horde)" in pair, \
-        "BgFlagCarrierCompat must read the clock-race-free pure mapping too"
+    assert "bg::WsgCarrierAuraOf(side == ALLIANCE ? TortoiseBots::bg::BgSide::Alliance : TortoiseBots::bg::BgSide::Horde)" in values, \
+        "BgFlagCarrier must read the same pure mapping"
     assert "static TortoiseBots::bg::BgSide AiSide(Player* bot)" in text, "the bot's side must be one helper"
 
 
@@ -390,11 +393,11 @@ class Bg2Mutations(unittest.TestCase):
                                                   "inline constexpr bool kBgTargetPolicyCompat = true;"))
 
     def test_legacy_internals_mutation(self):
-        self.assertFails(check_legacy_files_clean, self.mutate("pvptriggers", "return BgBotCarriesFlagCompat(bot);",
+        self.assertFails(check_legacy_files_clean, self.mutate("pvptriggers", "return BgBotCarriesFlag(bot);",
                                                                 "return bot->getObjectGuid() == ((BattleGroundWS*)bot->GetBattleGround())->GetAllianceFlagPickerGuid();"))
 
-    def test_battlemaster_guard_mutation(self):
-        self.assertFails(check_legacy_files_clean, self.mutate("pvpvalues", "#if TB_BG_BATTLEMASTER_PATH\n#include", "#include"))
+    def test_carrier_aura_mutation(self):
+        self.assertFails(check_pair, self.mutate("pvpvalues", "if (!carrier || !carrier->HasAura(aura))", "if (!carrier)"))
 
     def test_policy_switch_mutation(self):
         self.assertFails(check_policy_wired, self.mutate("enemy", "return PickInBattleground(enemyPlayers);", "(void)0;"))

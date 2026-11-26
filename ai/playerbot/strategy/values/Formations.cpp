@@ -8,6 +8,8 @@
 #include "playerbot/FollowSpotSafetyPolicy.h"
 #include "playerbot/RaidFollowWedgePolicy.h"
 #include "Arrow.h"
+#include "Map.h"
+#include "PhasingHandler.h"
 #include "../../../../runtime/BotManager.h"
 
 using namespace ai;
@@ -22,6 +24,34 @@ unsigned int Formation::lastSerial = 0;
 // formation (FollowSpotSafetyPolicy.h).
 static constexpr float kMaxGroundDrop = ai::kFollowSpotMaxGroundDropYd;
 static constexpr float kStairSearchHeadroom = ai::kFollowSpotStairHeadroomYd;
+
+// Height of the floor at a point in the empty phase shift, searched from two
+// yards above the given elevation; a vmap miss at the default search distance
+// is retried with a 10000.0f reach.
+static float TerrainHeight(Map* map, float x, float y, float z, bool vmap = true, float maxSearchDist = DEFAULT_HEIGHT_SEARCH)
+{
+    PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+    float height = map->GetHeight(phaseShift, x, y, z + 2.0f, vmap, maxSearchDist);
+    if (vmap && height <= INVALID_HEIGHT)
+        height = map->GetHeight(phaseShift, x, y, z + 2.0f, vmap, 10000.0f);
+    return height;
+}
+
+// Where a ray from the source to the destination first meets terrain, within
+// modifyDist of the destination; on a hit the destination is pulled back to
+// the meeting point.
+static bool LosHitPosition(Map* map, float srcX, float srcY, float srcZ, float& destX, float& destY, float& destZ, float modifyDist)
+{
+    float hitX = destX, hitY = destY, hitZ = destZ;
+    bool const hit = map->getObjectHitPos(PhasingHandler::GetEmptyPhaseShift(), srcX, srcY, srcZ, destX, destY, destZ, hitX, hitY, hitZ, modifyDist);
+    if (hit)
+    {
+        destX = hitX;
+        destY = hitY;
+        destZ = hitZ;
+    }
+    return hit;
+}
 
 // The raid/dungeon wedge (AiPlayerbot.RaidFollowWedge) is on for a group inside
 // an instance. Outside it the configured formation and the open-world follow
@@ -48,7 +78,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     if (!map || !bot)
         return false;
 
-    float const ground = GetHeightCompat(map, x, y, fromZ + kStairSearchHeadroom);
+    float const ground = TerrainHeight(map, x, y, fromZ + kStairSearchHeadroom);
     // A spot with no floor under it hangs over a void: the formations that always refused one keep refusing it.
     if (refuseVoid && ground <= INVALID_HEIGHT)
         return false;
@@ -58,7 +88,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
         z = ground;
 
     // Prevent going into terrain.
-    GetLosHitPositionCompat(map, fromX, fromY, fromZ + bot->GetCollisionHeight(), x, y, z, -0.5f);
+    LosHitPosition(map, fromX, fromY, fromZ + bot->GetCollisionHeight(), x, y, z, -0.5f);
 
     if (!bot->IsFlying() && !bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING))
     {

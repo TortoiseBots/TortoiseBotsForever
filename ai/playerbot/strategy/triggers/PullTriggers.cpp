@@ -9,8 +9,31 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../policy/class/ShamanTankPolicy.h"
+#include "host/TbGuidKey.h"
+#include "ObjectAccessor.h"
+
+#include <shared_mutex>
 
 using namespace ai;
+
+namespace
+{
+    // The online player whose guid key is `key`; null when there is none. The key is a hash of the guid, so the online
+    // players are walked under the container's own lock.
+    Player* PlayerOfGuidKey(uint64 key)
+    {
+        if (!key)
+            return nullptr;
+        std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+        for (auto const& entry : ObjectAccessor::GetPlayers())
+        {
+            Player* player = entry.second;
+            if (player && player->IsInWorld() && TortoiseBots::guid::Key(entry.first) == key)
+                return player;
+        }
+        return nullptr;
+    }
+}  // namespace
 
 bool PullStartTrigger::IsActive()
 {
@@ -186,7 +209,7 @@ bool PullHoldExpiredTrigger::IsActive()
         facts.timeoutSeconds = ai->EngageTimeoutSeconds();
         facts.elapsedSinceOrder = ai->PullWindowElapsed();
 
-        Player* requester = PlayerOfGuidKeyCompat(ai->EngageRequesterGuid());
+        Player* requester = PlayerOfGuidKey(ai->EngageRequesterGuid());
         if (requester && requester->IsInWorld() && requester->IsAlive() && requester->GetMapId() == bot->GetMapId())
         {
             facts.requesterAlive = true;

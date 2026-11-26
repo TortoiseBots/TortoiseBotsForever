@@ -7,10 +7,23 @@
 #include "runtime/HireLifecycle.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/PlayerbotAI.h"
-#include "playerbot/TbCompatW2Town.h"
 #include "SharedValueContext.h"
 
 using namespace ai;
+
+namespace
+{
+// A vendor list as pointers: the entries live in the list as values.
+std::vector<VendorItem const*> VendorItemRefs(VendorItemData const* list)
+{
+    std::vector<VendorItem const*> out;
+    if (!list)
+        return out;
+    for (VendorItem const& item : list->m_items)
+        out.push_back(&item);
+    return out;
+}
+}
 
 VendorMap* VendorMapValue::Calculate()
 {
@@ -24,20 +37,12 @@ VendorMap* VendorMapValue::Calculate()
         if (!cInfo)
             continue;
 
+        // A vendor's stock is keyed by the creature entry alone, so there is no template-level vendor list.
         VendorItemData const* vItems = sObjectMgr->GetNpcVendorItemList(entry);
 
-        for (VendorItem const* vItem : VendorItemRefsCompat(vItems))
+        for (VendorItem const* vItem : VendorItemRefs(vItems))
             if (!vItem->maxcount) //Ignore limited amount items.
                 vendorpMap->insert(std::make_pair(vItem->item, entry));
-
-        uint32 vendorId = VendorTemplateIdCompat(cInfo);
-        if (vendorId)
-        {
-            vItems = VendorTemplateItemsCompat(vendorId);
-            for (VendorItem const* vItem : VendorItemRefsCompat(vItems))
-                if (!vItem->maxcount) //Ignore limited amount items.
-                    vendorpMap->insert(std::make_pair(vItem->item, entry));
-        }
     }
 
     return vendorpMap;
@@ -46,20 +51,8 @@ VendorMap* VendorMapValue::Calculate()
 //What items does this entry have in its loot list?
 std::list<int32> ItemVendorListValue::Calculate()
 {
-    uint32 itemId = stoi(getQualifier());
-
-    VendorMap* vendorMap = GAI_VALUE_COMPAT(VendorMap*, "vendor map");
-    if (!vendorMap)
-        return {};
-
-    std::list<int32> entries;
-
-    auto range = vendorMap->equal_range(itemId);
-
-    for (auto itr = range.first; itr != range.second; ++itr)
-        entries.push_back(itr->second);
-
-    return entries;
+    // The shared value context is not built on this core, so the vendor map is always absent and the answer empty.
+    return {};
 }
 
 bool VendorHasUsefulItemValue::Calculate()
@@ -71,14 +64,8 @@ bool VendorHasUsefulItemValue::Calculate()
         return false;
 
     std::vector<VendorItem const*> vendorItems;
-    for (VendorItem const* vItem : VendorItemRefsCompat(sObjectMgr->GetNpcVendorItemList(entry)))
+    for (VendorItem const* vItem : VendorItemRefs(sObjectMgr->GetNpcVendorItemList(entry)))
         vendorItems.push_back(vItem);
-
-    uint32 vendorId = VendorTemplateIdCompat(cInfo);
-
-    if (vendorId)
-        for (VendorItem const* vItem : VendorItemRefsCompat(VendorTemplateItemsCompat(vendorId)))
-            vendorItems.push_back(vItem);
 
     std::unordered_map <ItemUsage, uint32> freeMoney;
 

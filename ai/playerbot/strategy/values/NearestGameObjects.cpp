@@ -4,6 +4,11 @@
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbAreaTriggers.h"
+#include "host/TbGridHelpers.h"
+#include "AreaTrigger.h"
+#include "DynamicObject.h"
+#include "Map.h"
 #include "Maps/GridNotifiers.h"
 #include "Maps/GridNotifiersImpl.h"
 #include "Maps/CellImpl.h"
@@ -46,6 +51,11 @@ private:
     float i_range;
 };
 
+namespace
+{
+uint32 GameObjectTrapSpellId(GameObjectTemplate const* info) { return info->trap.spell; }
+}
+
 std::list<ObjectGuid> NearestGameObjects::Calculate()
 {
     std::list<GameObject*> targets;
@@ -54,12 +64,12 @@ std::list<ObjectGuid> NearestGameObjects::Calculate()
     {
         uint32 gameObjectID = stoi(qualifier);
         GameObjectsInObjectRangeCheck u_check(bot, range, gameObjectID);
-        VisitGameObjectsCompat(bot, targets, u_check, range);
+        TortoiseBots::units::VisitGameObjects(bot, targets, u_check, range);
     }
     else
     {
         AnyGameObjectInObjectRangeCheck u_check(bot, range);
-        VisitGameObjectsCompat(bot, targets, u_check, range);
+        TortoiseBots::units::VisitGameObjects(bot, targets, u_check, range);
     }
 
     std::list<ObjectGuid> result;
@@ -95,7 +105,7 @@ std::list<ObjectGuid> NearestDynamicObjects::Calculate()
     DynamicObjectsInRangeCheck u_check(bot, range);
     // A dynamic object lives only in the grid container; the world containers
     // (players, creatures, corpses) never hold one, so visit the grid only.
-    VisitGridObjectsCompat(bot, targets, u_check, range);
+    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, range);
 
     std::list<ObjectGuid> result;
     for (std::list<WorldObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)
@@ -126,13 +136,13 @@ std::list<ObjectGuid> NearestDynamicObjects::Calculate()
 
 std::list<ObjectGuid> NearestAreaTriggers::Calculate()
 {
-    // A live ground ring lives in the grid containers too; the compat scan
-    // below is the dynobj one's twin (empty on cores without AreaTriggers).
-    std::vector<AreaTriggerHazardInfo> infos;
-    CollectAreaTriggerInfosCompat(bot, range, infos);
+    // A live ground ring lives in the grid containers too; this is the
+    // dynamic-object scan's twin.
+    std::vector<TortoiseBots::hazards::LiveAreaTrigger> infos;
+    TortoiseBots::hazards::CollectAreaTriggers(bot, range, infos);
 
     std::list<ObjectGuid> result;
-    for (AreaTriggerHazardInfo const& info : infos)
+    for (TortoiseBots::hazards::LiveAreaTrigger const& info : infos)
         result.push_back(info.guid);
 
     return result;
@@ -146,7 +156,7 @@ float ai::DamagingTrapHazardRadius(GameObject* go)
     if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
         return 0.0f;
     float const trapRadius = (float)goInfo->trap.radius + go->GetCombatReach();
-    SpellEntry const* spellProto = sServerFacade.LookupSpellInfo(GameObjectTrapSpellIdCompat(goInfo));
+    SpellEntry const* spellProto = sServerFacade.LookupSpellInfo(GameObjectTrapSpellId(goInfo));
     if (!spellProto)
         return trapRadius;
     for (int i = 0; i < MAX_EFFECT_INDEX; ++i)
@@ -184,7 +194,7 @@ bool IsDamagingTrap(GameObject* go, Player* bot)
         if (owner && sServerFacade.IsFriendlyTo(owner, bot))
             return false;
     }
-    uint32 const spellId = GameObjectTrapSpellIdCompat(goInfo);
+    uint32 const spellId = GameObjectTrapSpellId(goInfo);
     if (!spellId)
         return false;
     SpellEntry const* spellProto = sServerFacade.LookupSpellInfo(spellId);
@@ -242,7 +252,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     SpellEntry const* spellProto = sServerFacade.LookupSpellInfo(dyn->GetSpellId());
     if (!spellProto)
         return;
-    bool const positive = spellProto->IsPositiveEffect(DynamicObjectEffectIndexCompat(dyn));
+    bool const positive = spellProto->IsPositiveEffect(TortoiseBots::hazards::DynamicObjectEffectIndex(dyn));
     WorldObject* caster = dyn->GetCaster();
     Unit* casterUnit = caster ? caster->ToUnit() : nullptr;
     bool const casterPlayerControlled = casterUnit && casterUnit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
@@ -265,7 +275,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
 // with `creatureCastersOnly` a player-controlled caster's ring is skipped, so
 // the open world and PvP against players are unchanged. (No seek_aura
 // exemption: no listed seek cloud is an area trigger today.)
-void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, AreaTriggerHazardInfo const& info,
+void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::LiveAreaTrigger const& info,
                       std::vector<AoeHazardCircle>& out, bool creatureCastersOnly)
 {
     if (info.spellId == 0)
@@ -382,7 +392,7 @@ void ai::CollectDamagingTrapHazardsAt(PlayerbotAI* ai, Player* bot, float x, flo
         return;
     std::list<GameObject*> targets;
     TrapsNearPointCheck u_check(bot->GetMapId(), x, y, z, kTrapScanRangeYd);
-    VisitGameObjectsAtCompat(x, y, map, targets, u_check, kTrapScanRangeYd);
+    TortoiseBots::units::VisitGameObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd);
     for (GameObject* go : targets)
     {
         if (!go->IsInWorld() || !IsDamagingTrap(go, bot))
@@ -416,8 +426,8 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
     // cached trigger list.
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "nearest area triggers no los"))
     {
-        AreaTriggerHazardInfo info;
-        if (GetAreaTriggerInfoCompat(bot, guid, info))
+        TortoiseBots::hazards::LiveAreaTrigger info;
+        if (TortoiseBots::hazards::AreaTriggerInfo(bot, guid, info))
             PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
     }
 }
@@ -444,13 +454,13 @@ void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, f
         return;
     std::list<WorldObject*> targets;
     DynObjsNearPointCheck u_check(bot->GetMapId(), x, y, z, kTrapScanRangeYd);
-    VisitGridObjectsAtCompat(x, y, map, targets, u_check, kTrapScanRangeYd);
+    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd);
     for (WorldObject* wo : targets)
         PushDynObjHazard(ai, bot, static_cast<DynamicObject*>(wo), out, creatureCastersOnly);
     // The same far-point query for live ground rings (see above).
-    std::vector<AreaTriggerHazardInfo> ringInfos;
-    CollectAreaTriggerInfosAtCompat(x, y, z, map, kTrapScanRangeYd, ringInfos);
-    for (AreaTriggerHazardInfo const& info : ringInfos)
+    std::vector<TortoiseBots::hazards::LiveAreaTrigger> ringInfos;
+    TortoiseBots::hazards::CollectAreaTriggersAt(x, y, z, map, kTrapScanRangeYd, ringInfos);
+    for (TortoiseBots::hazards::LiveAreaTrigger const& info : ringInfos)
         PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
 }
 
@@ -458,7 +468,7 @@ std::list<ObjectGuid> NearestDamagingTrapsValue::Calculate()
 {
     std::list<GameObject*> targets;
     AnyGameObjectInObjectRangeCheck u_check(bot, kTrapScanRangeYd);
-    VisitGameObjectsCompat(bot, targets, u_check, kTrapScanRangeYd);
+    TortoiseBots::units::VisitGameObjects(bot, targets, u_check, kTrapScanRangeYd);
 
     std::list<ObjectGuid> result;
     for (std::list<GameObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)

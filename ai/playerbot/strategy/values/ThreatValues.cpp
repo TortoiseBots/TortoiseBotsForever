@@ -9,6 +9,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/ThreatCapPolicy.h"
 #include "Threat/ThreatManager.h"
+#include "host/TbGuidKey.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -85,7 +86,7 @@ void LogThreatCap(PlayerbotAI* ai, Player* bot, const ThreatCapPick& pick, Unit*
     const std::uint32_t nowMs = WorldTimer::getMSTime();
     {
         std::lock_guard<std::mutex> lock(g_threatCapLogMutex);
-        std::uint32_t& last = g_threatCapLog[GuidKeyCompat(bot->GetGUID())];
+        std::uint32_t& last = g_threatCapLog[TortoiseBots::guid::Key(bot->GetGUID())];
         if (last != 0 && nowMs - last < kThreatCapLogGapMs)
             return;
         last = nowMs;
@@ -103,12 +104,12 @@ void LogThreatCap(PlayerbotAI* ai, Player* bot, const ThreatCapPick& pick, Unit*
     char info1[192];
     if (sPlayerbotAIConfig.dungeonRunThreatSuccessorStrict)
         snprintf(info1, sizeof(info1), "threat cap: ref=%s %.0f offtank_target=%s holder=%s white=%s ref0=%d",
-                 pick.offTank ? "offtank" : "main", pick.threat, offTankTarget ? CStrCompat(offTankTarget->GetName()) : "none",
+                 pick.offTank ? "offtank" : "main", pick.threat, offTankTarget ? offTankTarget->GetName().c_str() : "none",
                  ThreatCapHolderWord(pick.holder), ai->SuccessorWhiteCap().stopped ? "held" : "free",
                  pick.threat == 0.0f ? 1 : 0);
     else
         snprintf(info1, sizeof(info1), "threat cap: ref=%s %.0f offtank_target=%s holder=%s", pick.offTank ? "offtank" : "main",
-                 pick.threat, offTankTarget ? CStrCompat(offTankTarget->GetName()) : "none", ThreatCapHolderWord(pick.holder));
+                 pick.threat, offTankTarget ? offTankTarget->GetName().c_str() : "none", ThreatCapHolderWord(pick.holder));
     sPlayerbotAIConfig.logEvent(ai, "BossTacticsThreatCap", info1, "");
 }
 
@@ -140,7 +141,7 @@ void LogHexSnapshot(PlayerbotAI* ai, Unit* boss, const RaidTankRoles& roles, Gro
     const std::uint32_t nowMs = WorldTimer::getMSTime();
     {
         std::lock_guard<std::mutex> lock(g_hexLogMutex);
-        std::uint32_t& lastScan = g_hexScan[std::make_pair(static_cast<std::uint32_t>(boss->GetInstanceId()), GuidKeyCompat(boss->GetGUID()))];
+        std::uint32_t& lastScan = g_hexScan[std::make_pair(static_cast<std::uint32_t>(boss->GetInstanceId()), TortoiseBots::guid::Key(boss->GetGUID()))];
         if (!HexScanDue(lastScan, nowMs))
             return;
         lastScan = nowMs;
@@ -164,7 +165,7 @@ void LogHexSnapshot(PlayerbotAI* ai, Unit* boss, const RaidTankRoles& roles, Gro
             if (known == player)
                 return;
         HexMember member;
-        member.key = GuidKeyCompat(player->GetGUID());
+        member.key = TortoiseBots::guid::Key(player->GetGUID());
         member.tankIndex = tankIndexOf(player);
         wearers.push_back(member);
         wearerPlayers.push_back(player);
@@ -221,7 +222,7 @@ void LogHexSnapshot(PlayerbotAI* ai, Unit* boss, const RaidTankRoles& roles, Gro
     char info1[160];
     snprintf(info1, sizeof(info1), "holder=%s ot_threat=%.0f mt_threat=%.0f top_dps=%s:%.0f",
              HexHolderWord(HexHolderOf(true, wearerTankIndex)), threatOf(offTank), threatOf(mainTank),
-             topDps ? CStrCompat(topDps->GetName()) : "none", topDpsThreat);
+             topDps ? topDps->GetName().c_str() : "none", topDpsThreat);
     sPlayerbotAIConfig.logEvent(ai, "BossTacticsHex", info1, "");
 }
 }
@@ -352,7 +353,7 @@ float ThreatValue::GetResetSuccessorThreat(PlayerbotAI* ai, Unit* target)
 bool ai::TargetTauntImmune(Unit* target)
 {
     Creature* const creature = target ? dynamic_cast<Creature*>(target) : nullptr;
-    return creature && CreatureTauntImmuneCompat(creature);
+    return creature && (creature->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_TAUNT) != 0;
 }
 
 bool ai::ThreatSuccessorTarget(Unit* target)

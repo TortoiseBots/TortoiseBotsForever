@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "NearestFriendlyPlayersValue.h"
 
+#include "host/TbGridHelpers.h"
 #include "Maps/GridNotifiers.h"
 #include "Maps/GridNotifiersImpl.h"
 #include "Maps/CellImpl.h"
@@ -11,7 +12,7 @@ using namespace MaNGOS;
 
 void NearestFriendlyPlayersValue::FindUnits(std::list<Unit*> &targets)
 {
-    VisitFriendlyUnitsCompat(bot, targets, range);
+    TortoiseBots::units::VisitFriendlyUnits(bot, targets, range);
 }
 
 bool NearestFriendlyPlayersValue::AcceptUnit(Unit* unit)

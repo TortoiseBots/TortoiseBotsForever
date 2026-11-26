@@ -14,6 +14,7 @@
 #include "AttackersValue.h"
 #include "EnemyPlayerValue.h"
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"
+#include "host/TbIgnore.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -216,7 +217,7 @@ bool PossibleAttackTargetsValue::IsImmuneToDamage(Unit* target, Player* player)
         if (spellInfo->Mechanic == MECHANIC_BANISH)
             return true;
 
-        if (!AuraIsPositiveCompat(aura))
+        if (!aura->GetSpellInfo()->IsPositive())
             continue;
 
         if (spellInfo->Mechanic == MECHANIC_INVULNERABILITY ||
@@ -243,7 +244,7 @@ std::string PossibleAttackTargetsValue::Format()
         if (wo)
             out << wo->GetName();
         else
-            out << GuidTextCompat(target);
+            out << target.ToString();
     }
 
     return out.str();
@@ -274,10 +275,10 @@ bool PossibleAttackTargetsValue::IsTapped(Unit* target, Player* player)
             if (victimPlayer && IsInGroup_Helper(player, victimPlayer)) //Target is attacking groupmember.
                 return true;
 
-            if (!CreatureHasLootRecipientCompat(creature)) //Target is untapped.
+            if (!creature->hasLootRecipient()) //Target is untapped.
                 return true;
 
-            if (CreatureIsTappedByCompat(creature, player)) //Target is tapped by player.
+            if (creature->isTappedBy(player)) //Target is tapped by player.
                 return true;
 
             if (master && target->GetThreatManager().GetThreat(master)) //Master as threat
@@ -314,7 +315,7 @@ bool PossibleAttackTargetsValue::IgnoredMobAttacksParty(Unit* target, Player* pl
                 continue;
             party.push_back(itr->guid);
             if (!threatOnBotOrParty)
-                if (Player* member = GetPlayerCompat(itr->guid))
+                if (Player* member = ObjectAccessor::FindPlayer(itr->guid))
                     if (member->IsInWorld() && member->GetMapId() == target->GetMapId())
                         threatOnBotOrParty = target->GetThreatManager().GetThreat(member) > 0.0f;
         }
@@ -340,7 +341,7 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     // `.tb ignore`: a mob the bot's commander listed is no pick of any target tournament (dps, tank, assist, pull,
     // defence) - unless it is attacking the bot or any party member (it attacks -> the bots defend). An explicit
     // order on it takes it off the list before it runs, so this never refuses one.
-    if (target && player && IsIgnoredMobCompat(player, target->GetGUID()) &&
+    if (target && player && TortoiseBots::i13::IsIgnored(player, target->GetGUID()) &&
         !IgnoredMobAttacksParty(target, player))
         return false;
 
@@ -382,10 +383,10 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     if (!IsPossibleTarget(target, player, range, ignoreCC))
         return false;
 
-    if (CurrentThreatVictimCompat(target))
+    if (target->GetThreatManager().GetLastVictim())
         return true;
 
-    if (!UnitTargetGuidCompat(target).IsEmpty())
+    if (!target->GetTarget().IsEmpty())
         return true;
 
     if (target->GetGUID().IsPlayer())
@@ -472,7 +473,7 @@ bool PossibleAddsValue::Calculate()
         if (find(attackers.begin(), attackers.end(), guid) != attackers.end()) continue;
 
         Unit* add = ai->GetUnit(guid);
-        if (add && UnitTargetGuidCompat(add).IsEmpty() && !CurrentThreatVictimCompat(add) && sServerFacade.IsHostileTo(add, bot))
+        if (add && add->GetTarget().IsEmpty() && !add->GetThreatManager().GetLastVictim() && sServerFacade.IsHostileTo(add, bot))
         {
             for (std::list<ObjectGuid>::iterator j = attackers.begin(); j != attackers.end(); ++j)
             {

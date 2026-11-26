@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "ItemForSpellValue.h"
 #include "playerbot/ServerFacade.h"
+#include "Containers.h"
 
 using namespace ai;
 
@@ -74,7 +75,7 @@ Item* ItemForSpellValue::Calculate()
         slots.push_back(slot);
     }
 
-    ShuffleCompat(slots.begin(), slots.end());
+    Trinity::Containers::RandomShuffle(slots.begin(), slots.end());
 
     for( auto& slot : slots )
     {
@@ -88,7 +89,7 @@ Item* ItemForSpellValue::Calculate()
     for (auto& item : AI_VALUE2(std::list<Item*>, "inventory items", "all"))
         items.push_back(item);
 
-    ShuffleCompat(items.begin(), items.end());
+    Trinity::Containers::RandomShuffle(items.begin(), items.end());
 
     for(auto& item: items)
     {

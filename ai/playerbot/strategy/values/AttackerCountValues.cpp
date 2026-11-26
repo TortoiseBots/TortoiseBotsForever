@@ -3,6 +3,8 @@
 #include "AttackerCountValues.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "host/TbCreatureRank.h"
+#include "host/TbGridHelpers.h"
 
 using namespace ai;
 
@@ -20,7 +22,7 @@ bool HasAggroValue::Calculate()
     {
         bool found = false;
         // The units that have the bot on their threat list: one of them is the target and attacks the bot.
-        bool const any = ForEachThreatenerCompat(bot, [&](Unit* attacker)
+        bool const any = TortoiseBots::units::ForEachThreatener(bot, [&](Unit* attacker)
         {
             Unit* victim = attacker->GetVictim();
             found = (victim == bot) && (target == attacker);
@@ -31,7 +33,7 @@ bool HasAggroValue::Calculate()
 
         if (any)
         {
-            Unit* victim = CurrentThreatVictimCompat(target);
+            Unit* victim = target->GetThreatManager().GetLastVictim();
             return victim && (victim == bot);
         }
     }
@@ -74,7 +76,7 @@ uint8 BalancePercentValue::Calculate()
             Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
             for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
             {
-                Player* player = GetPlayerCompat(itr->guid);
+                Player* player = ObjectAccessor::FindPlayer(itr->guid);
                 if (!player || !sServerFacade.IsAlive(player) || !player->IsInWorld() || player->GetMapId() != bot->GetMapId() || sServerFacade.GetDistance2d(bot, player) > 30.0f)
                     continue;
 
@@ -101,27 +103,27 @@ uint8 BalancePercentValue::Calculate()
                 continue;
 
             uint32 level = creature->GetLevel();
-            switch (CreatureRankCompat(creature))
+            switch (TortoiseBots::creature::RankOf(creature))
             {
-                case CREATURE_ELITE_RARE:
+                case TortoiseBots::creature::RankRare:
                 {
                     level *= 2;
                     break;
                 }
 
-                case CREATURE_ELITE_ELITE:
+                case TortoiseBots::creature::RankElite:
                 {
                     level *= 3;
                     break;
                 }
 
-                case CREATURE_ELITE_RAREELITE:
+                case TortoiseBots::creature::RankRareElite:
                 {
                     level *= 3;
                     break;
                 }
 
-                case CREATURE_ELITE_WORLDBOSS:
+                case TortoiseBots::creature::RankWorldBoss:
                 {
                     level *= 5;
                     break;

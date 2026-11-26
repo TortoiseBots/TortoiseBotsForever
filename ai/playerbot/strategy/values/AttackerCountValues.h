@@ -86,7 +86,7 @@ namespace ai
             uint32 damage = 0;
             for (auto const& pAttacker : target->getAttackers())
                 if (pAttacker->IsWithinMeleeRange(target))
-                    damage += uint32((UnitMinDamageCompat(pAttacker) + UnitMaxDamageCompat(pAttacker)) / 2);
+                    damage += uint32((pAttacker->GetWeaponDamageRange(BASE_ATTACK, MINDAMAGE) + pAttacker->GetWeaponDamageRange(BASE_ATTACK, MAXDAMAGE)) / 2);
 
             return damage;
         }

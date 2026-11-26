@@ -7,9 +7,15 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbAreaTriggers.h"
+#include "host/TbGuidKey.h"
+#include "AreaTrigger.h"
+#include "DynamicObject.h"
+#include "Map.h"
 using namespace ai;
 
 #include <set>
+
 
 std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
 {
@@ -31,7 +37,7 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
             {
                 // The group's own rule, by guid: an unrelated low-health attacker beside a healthy member is no
                 // member and stays in the density.
-                if (LinkedDeathHoldsMember(scan.param, scan.members, GuidKeyCompat(guid)))
+                if (LinkedDeathHoldsMember(scan.param, scan.members, TortoiseBots::guid::Key(guid)))
                     continue;
                 kept.push_back(guid);
             }
@@ -120,10 +126,10 @@ bool HasAreaDebuffValue::Calculate()
             if (!spellProto)
                 continue;
 
-            if (IsPositiveEffect(spellProto, DynamicObjectEffectIndexCompat(go)))
+            if (IsPositiveEffect(spellProto, TortoiseBots::hazards::DynamicObjectEffectIndex(go)))
                 continue;
 
-            if (DynamicObjectAffectsCompat(go, checkTarget))
+            if (checkTarget->HasAura(go->GetSpellId(), go->GetCasterGUID()))
                 return true;
         }
     }
@@ -135,8 +141,8 @@ bool HasAreaDebuffValue::Calculate()
     std::list<ObjectGuid> nearestRings = *context->GetValue<std::list<ObjectGuid> >("nearest area triggers no los");
     for (std::list<ObjectGuid>::iterator i = nearestRings.begin(); i != nearestRings.end(); ++i)
     {
-        AreaTriggerHazardInfo info;
-        if (!GetAreaTriggerInfoCompat(bot, *i, info))
+        TortoiseBots::hazards::LiveAreaTrigger info;
+        if (!TortoiseBots::hazards::AreaTriggerInfo(bot, *i, info))
             continue;
         SpellEntry const* spellProto = GetSpellEntryCompat(info.spellId);
         if (!spellProto)

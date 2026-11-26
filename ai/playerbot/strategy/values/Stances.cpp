@@ -36,7 +36,7 @@ WorldLocation Stance::GetNearLocation(float angle, float distance)
          y = target->GetPositionY()+ sin(angle) * distance,
          z = target->GetPositionZ();
 
-    if (IsWithinLOSCompat(bot, x, y, z + bot->GetCollisionHeight(), true))
+    if (bot->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
         return WorldLocation(bot->GetMapId(), x, y, z);
 
     return Formation::NullLocation;
@@ -134,7 +134,7 @@ namespace ai
                 {
                     if (member && ai->IsSafe(member) && member != bot && ai->IsRanged(member))
                     {
-                        angle += GetAngleCompat(target, member);
+                        angle += target->GetAbsoluteAngle(member);
                         count++;
                     }
                 }

@@ -7,6 +7,7 @@
 #include "Maps/GridNotifiers.h"
 #include "Maps/GridNotifiersImpl.h"
 #include "Maps/CellImpl.h"
+#include "host/TbGridHelpers.h"
 
 using namespace ai;
 
@@ -19,14 +20,14 @@ bool CollisionValue::Calculate()
     std::list<Unit*> targets;
     float range = sPlayerbotAIConfig.contactDistance;
     MaNGOS::AnyUnitInObjectRangeCheck u_check(bot, range);
-    VisitUnitsCompat(bot, targets, u_check, range);
+    TortoiseBots::units::VisitUnits(bot, targets, u_check, range);
 
     for (std::list<Unit*>::iterator i = targets.begin(); i != targets.end(); ++i)
     {
         Unit* target = *i;
         if (bot == target) continue;
 
-        if (!IsVisibleForCompat(target, bot))
+        if (!bot->CanSeeOrDetect(target))
             continue;
 
         float dist = sServerFacade.GetDistance2d(bot, target->GetPositionX(), target->GetPositionY());

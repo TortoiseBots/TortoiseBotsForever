@@ -4,6 +4,7 @@
 #include "../actions/FankrissFocusActions.h"
 
 #include "playerbot/ServerFacade.h"
+#include "host/TbGridHelpers.h"
 using namespace ai;
 
 Unit* CurrentTargetValue::Get()
@@ -31,7 +32,7 @@ Unit* CurrentTargetValue::Get()
     // see them. It covers stealth, invisibility and visibility state and does not
     // involve line of sight, so a target behind a pillar is not lost.
     if (unit && unit != bot &&
-        !CanSeeOrDetectCompat(bot, unit))
+        !TortoiseBots::units::CanSeeOrDetect(bot, unit))
         return NULL;
 
     return unit;
