@@ -276,14 +276,9 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
     if "SetTargetIcon(uint8(index), target->GetGUID(), bot->GetGUID());" not in code_only(rti):
         raise AssertionError("RtiAction must pass both guids through GetGUID()")
 
-    # ---- the slot filter: the hint is the caller's slot (ListSpells), and the first-slot form is the S9 helper (ItemVisitors) ----
-    for name, src in (("TbCompat_Unported.h", compat_f_unported),):
-        if "ItemProtoFitsSlotCompat(" not in code_only(src):
-            raise AssertionError(name + " lacks ItemProtoFitsSlotCompat")
-    if "slot == EquipSlotOfProtoCompat(bot, proto)" not in code_only(itemvisitors):
+    # ---- the slot filter: the listing compares the caller's slot with the first eligible one ----
+    if "slot == NULL_SLOT" not in code_only(itemvisitors):
         raise AssertionError("ItemVisitors must compare its slot with the first eligible slot")
-    if "ItemProtoFitsSlotCompat(" in code_only(itemvisitors):
-        raise AssertionError("ItemVisitors must not use the slot-hint helper for its first-slot listing")
 
     # ---- chat text handling: the S1-R1 parser rules ----
     for name, src in (("TbChatIn.cpp", hook_cpp), ("TbChatCmd.cpp", cmd_cpp), ("TbChatInPure.h", pure_h), ("TbChatCmd.h", cmd_h)):
@@ -428,11 +423,8 @@ class ChatInWiring(unittest.TestCase):
             # the mark drops the setter call
             (27, RTI.replace("SetTargetIcon(uint8(index), target->GetGUID(), bot->GetGUID());", "")),
             # the listing back to the slot-hint helper (a ring's first slot answers for its second one)
-            (28, ITEMVISITORS.replace("slot == EquipSlotOfProtoCompat(bot, proto)",
+            (28, ITEMVISITORS.replace("slot == NULL_SLOT",
                                       "ItemProtoFitsSlotCompat(bot, proto, slot)")),
-            # the first-slot helper gone from the Forever side (ItemVisitors would not compile there)
-            (29, COMPAT_F_UNPORTED.replace("ItemProtoFitsSlotCompat(Player* /*bot*/, ItemPrototype const* /*proto*/, uint32 /*slot*/)",
-                                           "ItemProtoFitsSlotCompatX(Player* /*bot*/, ItemPrototype const* /*proto*/, uint32 /*slot*/)")),
             # the drain drop uncounted in the state block
             (15, PURE_H.replace("last_ = Code::Dropped;", "last_ = Code::Accepted;")),
         ]

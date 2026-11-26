@@ -4,6 +4,7 @@
 #include "playerbot/AiFactory.h"
 #include "TbChatLinkPure.h"
 #include "playerbot/ChatLinkScan.h"
+#include "host/TbSpellHelpers.h"
 #include "strategy/values/ItemUsageValue.h"
 #include <numeric>
 #include <iomanip>
@@ -370,7 +371,7 @@ std::vector<uint32> ChatHelper::parseItemsUnordered(const std::string& text, boo
         if (isNumeric(itemStr.c_str()))
         {
             uint32 itemID = 0;
-            if (ai::chatlink::ParseUnsigned(itemStr, itemID) && (!validate || GetItemProtoByIdCompat(itemID) != nullptr))
+            if (ai::chatlink::ParseUnsigned(itemStr, itemID) && (!validate || sObjectMgr->GetItemTemplate(itemID) != nullptr))
             {
                 itemIds.push_back(itemID);
             }
@@ -489,27 +490,28 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
     return out.str();
 }
 
-std::string ChatHelper::formatSpell(SpellEntry const *sInfo)
+std::string ChatHelper::formatSpell(SpellInfo const *sInfo)
 {
+    if (!sInfo)
+        return "";
     std::ostringstream out;
-    out << "|cffffffff|Hspell:" << sInfo->Id << "|h[" << sInfo->SpellName[LOCALE_enUS] << "]|h|r";
+    out << "|cffffffff|Hspell:" << sInfo->Id << "|h[" << TbSpellHelpers::SpellName(sInfo, LOCALE_enUS) << "]|h|r";
     return out.str();
 }
 
 std::string ChatHelper::formatItem(ItemQualifier& itemQualifier, int count, int total)
 {
     char color[32];
-    ItemPrototype const* proto = itemQualifier.GetProto();
-    sprintf(color, "%x", ItemQualityColors[proto->Quality]);
+    ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemQualifier.GetId());
+    sprintf(color, "%x", ItemQualityColors[tpl ? tpl->GetQuality() : 0]);
 
     std::ostringstream out;
     int loc_idx = sPlayerbotTextMgr.GetLocalePriority();
-    std::string name = proto->Name1;
-    if (loc_idx >= 0)
-        if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemQualifier.GetId()))
-            if (char const* localName = tpl->GetName(LocaleConstant(loc_idx)))
-                if (*localName)
-                    name = localName;
+    std::string name = tpl ? tpl->GetName(sWorld->GetDefaultDbcLocale()) : "";
+    if (loc_idx >= 0 && tpl)
+        if (char const* localName = tpl->GetName(LocaleConstant(loc_idx)))
+            if (*localName)
+                name = localName;
 
     // No random-property suffix on this core (item bonus lists replaced ItemRandomProperties.dbc).
 
@@ -525,9 +527,9 @@ std::string ChatHelper::formatItem(ItemQualifier& itemQualifier, int count, int 
     return out.str();
 }
 
-std::string ChatHelper::formatItem(ItemPrototype const* proto, int count, int total)
+std::string ChatHelper::formatItem(ItemTemplate const* tpl, int count, int total)
 {
-    ItemQualifier ItemQualifier(proto->ItemId);
+    ItemQualifier ItemQualifier(tpl ? tpl->GetId() : 0);
     return formatItem(ItemQualifier, count, total);
 }
 
@@ -1192,19 +1194,18 @@ inline std::string toInitCap(const std::string& str) {
 void ChatHelper::PopulateSpellNameList()
 {
     spellIds.clear();
-    for (uint32 i = 0; i < GetSpellStore()->GetMaxEntry(); ++i)
+    sSpellMgr->ForEachSpellInfo([&](SpellInfo const* tempSpell)
     {
-        SpellEntry const* tempSpell = GetSpellStore()->LookupEntry<SpellEntry>(i);
+        if (!tempSpell || tempSpell->Difficulty != DIFFICULTY_NONE)
+            return;
 
-        if (!tempSpell)
-            continue;
-
-        std::string lowerSpellName = tempSpell->SpellName[0];
+        std::string spellName = TbSpellHelpers::SpellName(tempSpell);
+        std::string lowerSpellName = spellName;
         strToLower(lowerSpellName);
 
-        spellIds[tempSpell->SpellName[0]].push_back(tempSpell->Id);
+        spellIds[spellName].push_back(tempSpell->Id);
         spellIds[lowerSpellName].push_back(tempSpell->Id);
-    }
+    });
 }
 
 std::vector<uint32> ChatHelper::SpellIds(const std::string& name)

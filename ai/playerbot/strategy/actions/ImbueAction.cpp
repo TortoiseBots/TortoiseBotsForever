@@ -8,11 +8,11 @@
 #include "TransmogMgr.h"
 
 // Does the item's appearance show this display id (the elemental sharpening stones test)?
-static bool ItemShowsDisplayId(ItemPrototype const* proto, uint32 displayId)
+static bool ItemShowsDisplayId(ItemTemplate const* proto, uint32 displayId)
 {
     if (!proto)
         return false;
-    if (ItemModifiedAppearanceEntry const* modifiedAppearance = TransmogMgr::GetItemModifiedAppearance(proto->ItemId, 0))
+    if (ItemModifiedAppearanceEntry const* modifiedAppearance = TransmogMgr::GetItemModifiedAppearance(proto->GetId(), 0))
         if (ItemAppearanceEntry const* itemAppearance = sItemAppearanceStore.LookupEntry(modifiedAppearance->ItemAppearanceID))
             return itemAppearance->ItemDisplayInfoID == displayId;
     return false;
@@ -63,9 +63,9 @@ bool ImbueWithStoneAction::Execute(Event& event)
         {
             Item* stone = ai->FindStoneFor(mainWeapon);
             // Do not use Elemental Sharpening Stone outside instances
-            if (stone && GetItemProtoCompat(stone))
+            if (stone && stone->GetTemplate())
             {
-                if (ItemShowsDisplayId(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
+                if (ItemShowsDisplayId(stone->GetTemplate(), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
                     stone = nullptr;
             }
 
@@ -80,9 +80,9 @@ bool ImbueWithStoneAction::Execute(Event& event)
     {
         Item* stone = ai->FindStoneFor(secondaryWeapon);
         // Do not use Elemental Sharpening Stone outside instances
-        if (stone && GetItemProtoCompat(stone))
+        if (stone && stone->GetTemplate())
         {
-            if (ItemShowsDisplayId(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
+            if (ItemShowsDisplayId(stone->GetTemplate(), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
                 stone = nullptr;
         }
 
@@ -122,9 +122,9 @@ bool ImbueWithStoneAction::isUseful()
     if (secondaryWeapon && secondaryWeapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
     {
         Item* stone = ai->FindStoneFor(secondaryWeapon);
-        if (stone && GetItemProtoCompat(stone))
+        if (stone && stone->GetTemplate())
         {
-            if (ItemShowsDisplayId(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
+            if (ItemShowsDisplayId(stone->GetTemplate(), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
                 stone = nullptr;
         }
 
@@ -139,9 +139,9 @@ bool ImbueWithStoneAction::isUseful()
         if (mainWeapon && mainWeapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == 0)
         {
             Item* stone = ai->FindStoneFor(mainWeapon);
-            if (stone && GetItemProtoCompat(stone))
+            if (stone && stone->GetTemplate())
             {
-                if (ItemShowsDisplayId(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
+                if (ItemShowsDisplayId(stone->GetTemplate(), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
                     stone = nullptr;
             }
 

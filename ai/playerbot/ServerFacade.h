@@ -173,16 +173,6 @@ class ServerFacade
 #endif
         }
 
-        SpellEntry const* LookupSpellInfo(uint32 spellId)
-        {
-#ifdef MANGOS
-            return sSpellStore.LookupEntry(spellId);
-#endif
-#ifdef CMANGOS
-            return GetSpellEntryCompat(spellId);
-#endif
-        }
-
         // True for an ownerless GAMEOBJECT_TYPE_TRAP whose spell deals
         // SPELL_EFFECT_ENVIRONMENTAL_DAMAGE - e.g. a "Campfire" GO that also carries a
         // fire-damage aura (matches the exact condition GameObject::Update uses to hit any
@@ -203,30 +193,13 @@ class ServerFacade
             if (!go->GetOwnerGUID().IsEmpty())
                 return false;
 
-            SpellEntry const* spellInfo = LookupSpellInfo(goInfo->trap.spell);
-            if (!spellInfo)
-                return false;
-
-            for (uint32 effect : spellInfo->Effect)
-                if (effect == SPELL_EFFECT_ENVIRONMENTAL_DAMAGE)
-                    return true;
-
-            return false;
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(goInfo->trap.spell, DIFFICULTY_NONE);
+            return spellInfo && spellInfo->HasEffect(SPELL_EFFECT_ENVIRONMENTAL_DAMAGE);
         }
 
         SpellRangeEntry const* LookupSpellRangeEntry(uint32 rangeIndex)
         {
             return sSpellRangeStore.LookupEntry(rangeIndex);
-        }
-
-        uint32 GetSpellInfoRows()
-        {
-#ifdef MANGOS
-            return sSpellStore.GetNumRows();
-#endif
-#ifdef CMANGOS
-            return sSpellTemplate.GetMaxEntry();
-#endif
         }
 
         bool IsWithinLOSInMap(Player* bot, WorldObject *wo)

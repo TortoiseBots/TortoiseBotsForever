@@ -72,15 +72,19 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         // profession spell (2575), so the taught spells are scanned exactly
         // like core Player::GetTrainerSpellState does.
         {
-            SpellEntry const* teaching = sServerFacade.LookupSpellInfo(tSpell->spell);
+            SpellInfo const* teaching = sSpellMgr->GetSpellInfo(tSpell->spell, DIFFICULTY_NONE);
             TaughtSpellIds taught;
             if (teaching)
-                for (int j = 0; j < 3 && taught.count < 3; ++j)
-                    if (teaching->Effect[j] == SPELL_EFFECT_LEARN_SPELL && teaching->EffectTriggerSpell[j])
+            {
+                auto const& effects = teaching->GetEffects();
+                size_t const effectCount = std::min<size_t>(3, effects.size());
+                for (size_t j = 0; j < effectCount && taught.count < 3; ++j)
+                    if (effects[j].Effect == SPELL_EFFECT_LEARN_SPELL && effects[j].TriggerSpell)
                     {
-                        taught.ids[taught.count] = teaching->EffectTriggerSpell[j];
+                        taught.ids[taught.count] = effects[j].TriggerSpell;
                         ++taught.count;
                     }
+            }
             auto isFirstRank = [](uint32_t id) { return false; };
             if (TrainerRowTeachesFirstRankPrimary(tSpell->spell, taught, isFirstRank))
             {
@@ -97,7 +101,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
 
         hasTrainable = true;
         uint32 spellId = tSpell->spell;
-        const SpellEntry *const pSpellInfo =  sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* const pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!pSpellInfo)
             continue;
 

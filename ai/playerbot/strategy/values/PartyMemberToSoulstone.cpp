@@ -1,6 +1,8 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "PartyMemberToSoulstone.h"
+
+#include <algorithm>
 #include "playerbot/ServerFacade.h"
 #include "../../../../runtime/policy/class/WarlockSoulstonePolicy.h"
 
@@ -9,11 +11,11 @@ using namespace ai;
 class IsTargetOfSoulstoneSpell : public SpellEntryPredicate
 {
 public:
-    virtual bool Check(SpellEntry const* spell) override
+    virtual bool Check(SpellInfo const* spell) override
     {
-        for (int i = 0; i < 3; i++)
+        for (size_t i = 0, n = std::min<size_t>(3, spell->GetEffects().size()); i < n; ++i)
         {
-            if(spell->Effect[i] == SPELL_EFFECT_SELF_RESURRECT)
+            if (spell->GetEffects()[i].Effect == SPELL_EFFECT_SELF_RESURRECT)
                 return true;
         }
         return false;

@@ -11,6 +11,7 @@
 #include "SpellInfo.h"
 #include "host/TbGridHelpers.h"
 #include "host/TbGuidKey.h"
+#include "host/TbSpellHelpers.h"
 
 #include <atomic>
 #include <algorithm>
@@ -20,16 +21,16 @@ using namespace MaNGOS;
 
 namespace
 {
-    // One aura effect of a type, as the spell mirror reads it.
+    // One aura effect of a type, as the spell reads it.
     struct AuraOfType
     {
-        SpellEntry const* spell;   // the spell, mirror entry (null when the core has no such spell)
+        SpellInfo const* spell;    // the spell (null only if the aura has no spell row)
         uint32 effIndex;           // the effect of the spell this aura carries
         Unit* caster;              // the unit that cast it, null when gone
     };
 
     // Calls fn(AuraOfType const&) for each aura of that type on the unit; fn returns true to stop. True when it stopped.
-    // The mirror holds MAX_EFFECT_INDEX effect slots, so an effect past them is not visited.
+    // The legacy readers visit only the first three effect slots.
     template <class Fn>
     bool ForEachAuraOfType(Unit const* unit, AuraType type, Fn&& fn)
     {
@@ -37,21 +38,13 @@ namespace
         {
             if (!effect)
                 continue;
-            if (effect->GetEffIndex() >= MAX_EFFECT_INDEX)
+            if (effect->GetEffIndex() >= 3)
                 continue;
-            AuraOfType const view{ GetSpellEntryCompat(effect->GetSpellInfo()), effect->GetEffIndex(), effect->GetCaster() };
+            AuraOfType const view{ effect->GetSpellInfo(), effect->GetEffIndex(), effect->GetCaster() };
             if (fn(view))
                 return true;
         }
         return false;
-    }
-
-    // The cost of a spell in its own power type, 0 when it has no cost in it.
-    uint32 SpellPowerCostOf(SpellEntry const* spell, Unit const* caster)
-    {
-        SpellInfo const* info = GetSpellInfoCompat(spell);
-        Optional<SpellPowerCost> cost = info->CalcPowerCost(Powers(spell->powerType), false, caster, info->GetSchoolMask());
-        return cost ? uint32(cost->Amount) : 0u;
     }
 }
 
@@ -210,19 +203,22 @@ bool PossibleTriggersValue::AcceptUnit(Unit* unit)
     bool spinning = false;
     ForEachAuraOfType(unit, SPELL_AURA_PERIODIC_TRIGGER_SPELL, [&](AuraOfType const& aura)
     {
-        SpellEntry const* spellProto = aura.spell;
-        if (!spellProto)
+        SpellInfo const* spellProto = aura.spell;
+        if (!spellProto || aura.effIndex >= spellProto->GetEffects().size())
             return false;
-        uint32 triggerSpell = spellProto->EffectTriggerSpell[aura.effIndex];
-        SpellEntry const* triggerProto = sServerFacade.LookupSpellInfo(triggerSpell);
+        uint32 triggerSpell = spellProto->GetEffects()[aura.effIndex].TriggerSpell;
+        SpellInfo const* triggerProto = sSpellMgr->GetSpellInfo(triggerSpell, DIFFICULTY_NONE);
         if (!triggerProto)
             return false;
-        for (int i = 0; i < MAX_EFFECT_INDEX; ++i)
-            if (TriggerSpellMarksSpinHazard((int)triggerProto->Effect[i],
-                (int)triggerProto->EffectImplicitTargetA[i], (int)triggerProto->EffectImplicitTargetB[i], selectable) ||
-                TriggerSpellMarksGroundHazard((int)triggerProto->Effect[i],
-                triggerProto->IsPositiveEffect(SpellEffectIndex(i)), selectable))
+        for (size_t i = 0, n = std::min<size_t>(3, triggerProto->GetEffects().size()); i < n; ++i)
+        {
+            SpellEffectInfo const& eff = triggerProto->GetEffects()[i];
+            if (TriggerSpellMarksSpinHazard((int)eff.Effect,
+                (int)eff.TargetA.GetTarget(), (int)eff.TargetB.GetTarget(), selectable) ||
+                TriggerSpellMarksGroundHazard((int)eff.Effect,
+                triggerProto->IsPositiveEffect(uint8(i)), selectable))
                 spinning = true;
+        }
         return false;
     });
     return spinning;
@@ -397,21 +393,24 @@ bool PossibleTriggersValue::GapCloserCouldFire(PlayerbotAI* ai, std::string cons
     Player* bot = ai->GetBot();
     CreatureAuraGapCloserReadiness r;
     uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get();
-    SpellEntry const* spellInfo = spellId ? sServerFacade.LookupSpellInfo(spellId) : nullptr;
+    SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
     r.knowsSpell = spellInfo != nullptr;
     if (!r.knowsSpell)
         return CreatureAuraGapCloserCouldFire(r);
     r.lostControl = bot->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL);
     r.onCooldown = !sServerFacade.IsSpellReady(bot, spellId);
     // CheckSpellPower (PlayerbotAI.cpp): the cost without caster spellmods.
-    if (spellInfo->powerType < MAX_POWERS)
-        r.powerShort = bot->GetPower(Powers(spellInfo->powerType)) <
-            SpellPowerCostOf(spellInfo, bot);
+    // POWER_HEALTH is negative and reads out of range here, as the legacy uint32 field did.
+    uint32 const powerType = uint32(TbSpellHelpers::PowerType(spellInfo));
+    if (powerType < MAX_POWERS)
+        r.powerShort = bot->GetPower(Powers(powerType)) < TbSpellHelpers::PowerCost(spellInfo, bot);
     // Spell::CheckCast(strict): SPELL_FAILED_AFFECTING_COMBAT.
-    r.nonCombatSpell = spellInfo->IsNonCombatSpell();
+    r.nonCombatSpell = spellInfo->HasAttribute(SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL);
     r.inCombat = bot->IsInCombat();
-    if (spellInfo->rangeIndex != SPELL_RANGE_IDX_COMBAT && spellInfo->rangeIndex != SPELL_RANGE_IDX_SELF_ONLY &&
-        spellInfo->rangeIndex != SPELL_RANGE_IDX_ANYWHERE)
+    // No range row reads as the legacy default (self only), which skips the range check.
+    uint32 const rangeIndex = spellInfo->RangeEntry ? spellInfo->RangeEntry->ID : 1;
+    if (rangeIndex != SPELL_RANGE_IDX_COMBAT && rangeIndex != SPELL_RANGE_IDX_SELF_ONLY &&
+        rangeIndex != SPELL_RANGE_IDX_ANYWHERE)
     {
         float maxRange = 0.0f, minRange = 0.0f;
         if (ai->GetSpellRange(spell, &maxRange, &minRange))

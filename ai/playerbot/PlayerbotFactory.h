@@ -10,7 +10,7 @@ class Player;
 class Pet;
 class ChatHandler;
 class Item;
-struct ItemPrototype;
+struct ItemTemplate;
 
 
 class PlayerbotFactory
@@ -197,7 +197,7 @@ private:
     // filled when the slot has any; false (fall back to the normal band)
     // otherwise.
     bool TrySeedEpicIds(Player* bot, uint32 specId, uint8 slot, uint32 searchLevel, uint32 maxItemLevel, std::vector<uint32>& ids);
-    bool CanEquipItem(ItemPrototype const* proto, uint32 desiredQuality);
+    bool CanEquipItem(ItemTemplate const* tpl, uint32 desiredQuality);
     void InitTradeSkills();
     void SetRandomSkill(uint16 id);
     // Organic professions (ProfessionsGrowWithLevel off): learn the real
@@ -228,8 +228,8 @@ private:
     // each, stale lower tiers replaced. The per-tick refill keeps it there.
     void InitPoolRations();
     void InitReagents();
-    bool CanEquipArmor(ItemPrototype const* proto);
-    bool CanEquipWeapon(ItemPrototype const* proto);
+    bool CanEquipArmor(ItemTemplate const* tpl);
+    bool CanEquipWeapon(ItemTemplate const* tpl);
     void EnchantItem(Item* item);
     void PruneDuplicateEquipRows();
     void AddItemStats(uint32 mod, uint8 &sp, uint8 &ap, uint8 &tank);

@@ -1,10 +1,9 @@
 // ForeverCore side of the both-core helpers and names of slice 2, package I2 (loot, add loot and use item actions).
-// The loot window, money, bag floor, slot facts and the item cast are the host's (host/TbLootHelpers.h,
-// host/TbItemCast.h); the names below forward to them for the call sites that still use them.
+// The loot window, money, bag floor and slot facts are the host's (host/TbLootHelpers.h); the names below forward to
+// them for the call sites that still use them.
 #pragma once
 
 #include "host/TbGuidKey.h"
-#include "host/TbItemCast.h"
 #include "host/TbLootHelpers.h"
 #include "host/TbQuestHelpers.h"
 
@@ -91,74 +90,6 @@ inline bool CorpseHasBodyLootForCompat(Player* bot, Creature* creature) { return
 // The personal items (quest, free-for-all) the viewer may see while another member holds the turn.
 template <class LootType, class ViewerType, class Body>
 inline bool PersonalItemVisibleCompat(LootType const& loot, ViewerType* viewer, Body&&) { return loot.hasItemFor(viewer); }
-
-// ===============================================================================================================
-// ITEM USE: an owned item's on-use spell (self, unit or item target) goes through the core's own item cast.
-// ===============================================================================================================
-using ItemSpellUseCompat = tbhost::itemcast::ItemSpellUse;
-
-template <class SpellType, class AiType, class ItemForSpellFn>
-inline ItemSpellUseCompat CastItemSpellCompat(AiType* ai, Player* bot, ItemPrototype const* /*proto*/, _ItemSpell const& spellData,
-    SpellEntry const* /*spellInfo*/, uint32 itemId, uint8 successCasts, Item* itemUsed, Unit* unit, GameObject* gameObject, Item* item,
-    ItemForSpellFn&&, bool foodOrDrink)
-{
-    return tbhost::itemcast::CastItemSpell(ai, bot, spellData, itemId, successCasts, itemUsed, unit, gameObject, item, foodOrDrink);
-}
-
-template <class SpellType>
-inline bool CastItemOnTargetCompat(Player* bot, Unit* target, Item* item, ItemPrototype const* /*proto*/)
-{
-    return tbhost::itemcast::CastItemOnTarget(bot, target, item);
-}
-
-// Use / imbue an item by bag/slot/target (used by ApplyPoisonAction via PlayerbotAI::ImbueItem).
-inline void QueueUseItemPacketCompat(Player* bot, uint8 bagIndex, uint8 slot, uint8 spellIndex, uint16 targetFlag, ObjectGuid const& targetGuid)
-{
-    if (!bot)
-        return;
-    Item* item = bot->GetItemByPos(bagIndex, slot);
-    if (!item)
-        return;
-
-    ItemPrototype const* proto = GetItemProtoCompat(item);
-    if (!proto || spellIndex >= MAX_ITEM_PROTO_SPELLS)
-        return;
-    uint32 const spellId = proto->Spells[spellIndex].SpellId;
-    if (!spellId)
-        return;
-
-    SpellCastTargets targets;
-    if ((targetFlag & TARGET_FLAG_ITEM) || targetGuid.IsItem())
-    {
-        Item* targetItem = bot->GetItemByGuid(targetGuid);
-        if (!targetItem)
-            return;
-        targets.SetItemTarget(targetItem);
-    }
-    else if ((targetFlag & TARGET_FLAG_UNIT) || targetGuid.IsUnit() || targetGuid.IsPlayer())
-    {
-        Unit* targetUnit = ObjectAccessor::GetUnit(*bot, targetGuid);
-        if (!targetUnit)
-            return;
-        targets.SetUnitTarget(targetUnit);
-    }
-
-    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-    if (coreSpell && (coreSpell->CalcCastTime() > 0 || coreSpell->IsChanneled()))
-        bot->StopMoving();
-
-    bot->CastItemUseSpell(item, spellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
-}
-
-inline bool ItemProtoHasDisplayIdCompat(ItemPrototype const* proto, uint32 displayId)
-{
-    if (!proto)
-        return false;
-    if (ItemModifiedAppearanceEntry const* modifiedAppearance = TransmogMgr::GetItemModifiedAppearance(proto->ItemId, 0))
-        if (ItemAppearanceEntry const* itemAppearance = sItemAppearanceStore.LookupEntry(modifiedAppearance->ItemAppearanceID))
-            return itemAppearance->ItemDisplayInfoID == displayId;
-    return false;
-}
 
 // The count of a stack the bot has just used from: instant-use items are consumed synchronously, so the player's own count
 // is asked by id (every stack of it; the message only says "some left").

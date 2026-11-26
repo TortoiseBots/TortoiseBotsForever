@@ -1,4 +1,5 @@
 ﻿#include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "UseConsumableAction.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -44,37 +45,39 @@ const std::vector<uint32> UseConsumableAction::excludedItemIds = {
     13462,  // Greater Arcane Protection Potion
 };
 
-bool UseConsumableAction::IsProtectionConsumable(const ItemPrototype* proto) const
+bool UseConsumableAction::IsProtectionConsumable(const ItemTemplate* proto) const
 {
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        uint32 spellId = proto->Spells[i].SpellId;
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
         if (!spellId)
             continue;
 
-        const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!spellInfo)
             continue;
 
-        for (int j = 0; j < 3; ++j)
+        auto const& effects = spellInfo->GetEffects();
+        size_t const effectCount = std::min<size_t>(3, effects.size());
+        for (size_t j = 0; j < effectCount; ++j)
         {
-            if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_SCHOOL_ABSORB)
+            if (effects[j].ApplyAuraName == SPELL_AURA_SCHOOL_ABSORB)
                 return true;
         }
 
         bool hasResistance = false;
         bool hasOtherBuff = false;
-        for (int j = 0; j < 3; ++j)
+        for (size_t j = 0; j < effectCount; ++j)
         {
-            if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE)
+            if (effects[j].ApplyAuraName == SPELL_AURA_MOD_RESISTANCE)
                 hasResistance = true;
-            else if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_STAT ||
-                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
-                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
-                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
-                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PCT ||
-                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
-                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE)
+            else if (effects[j].ApplyAuraName == SPELL_AURA_MOD_STAT ||
+                effects[j].ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER ||
+                effects[j].ApplyAuraName == SPELL_AURA_MOD_DAMAGE_DONE ||
+                effects[j].ApplyAuraName == SPELL_AURA_MOD_HIT_CHANCE ||
+                effects[j].ApplyAuraName == SPELL_AURA_MOD_CRIT_PCT ||
+                effects[j].ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN ||
+                effects[j].ApplyAuraName == SPELL_AURA_MOD_HEALING_DONE)
                 hasOtherBuff = true;
         }
 
@@ -84,33 +87,34 @@ bool UseConsumableAction::IsProtectionConsumable(const ItemPrototype* proto) con
     return false;
 }
 
-bool UseConsumableAction::IsPotionLike(const ItemPrototype* proto) const
+bool UseConsumableAction::IsPotionLike(const ItemTemplate* proto) const
 {
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        uint32 spellId = proto->Spells[i].SpellId;
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
         if (!spellId)
             continue;
 
-        if (proto->Spells[i].SpellCategory == 4)
+        if (tbhost::GetItemEffectCategory(effect) == 4)
             return true;
 
-        const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
-        if (spellInfo && spellInfo->Category == 4)
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (spellInfo && spellInfo->GetCategory() == 4)
             return true;
     }
     return false;
 }
 
-bool UseConsumableAction::IsFoodOrDrink(const ItemPrototype* proto) const
+bool UseConsumableAction::IsFoodOrDrink(const ItemTemplate* proto) const
 {
-    if (proto->Class != ITEM_CLASS_CONSUMABLE)
+    if (proto->GetClass() != ITEM_CLASS_CONSUMABLE)
         return false;
 
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (proto->Spells[i].SpellId &&
-            (proto->Spells[i].SpellCategory == 11 || proto->Spells[i].SpellCategory == 59))
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+        uint32 const category = tbhost::GetItemEffectCategory(effect);
+        if (spellId && (category == 11 || category == 59))
             return true;
     }
     return false;
@@ -118,52 +122,50 @@ bool UseConsumableAction::IsFoodOrDrink(const ItemPrototype* proto) const
 
 bool UseConsumableAction::IsStatBuffSpell(uint32 spellId) const
 {
-    const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return false;
 
-    for (int j = 0; j < 3; ++j)
+    auto const& effects = spellInfo->GetEffects();
+    size_t const effectCount = std::min<size_t>(3, effects.size());
+    for (size_t j = 0; j < effectCount; ++j)
     {
-        if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_STAT ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PCT ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE)
+        if (effects[j].ApplyAuraName == SPELL_AURA_MOD_STAT ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_DAMAGE_DONE ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_HIT_CHANCE ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_CRIT_PCT ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_HEALING_DONE ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_RESISTANCE)
         {
-            if (!spellInfo->SpellName[0].empty())
-            {
-                std::string name = spellInfo->SpellName[0];
-                if (name == "Food" || name == "Drink")
-                    continue;
-            }
+            std::string name = TbSpellHelpers::SpellName(spellInfo);
+            if (!name.empty() && (name == "Food" || name == "Drink"))
+                continue;
             return true;
         }
 
-        if (spellInfo->EffectTriggerSpell[j])
+        if (effects[j].TriggerSpell)
         {
-            const SpellEntry* triggered = sServerFacade.LookupSpellInfo(spellInfo->EffectTriggerSpell[j]);
+            SpellInfo const* triggered = sSpellMgr->GetSpellInfo(effects[j].TriggerSpell, DIFFICULTY_NONE);
             if (triggered)
             {
-                if (!triggered->SpellName[0].empty())
-                {
-                    std::string tname = triggered->SpellName[0];
-                    if (tname == "Food" || tname == "Drink")
-                        continue;
-                }
+                std::string tname = TbSpellHelpers::SpellName(triggered);
+                if (!tname.empty() && (tname == "Food" || tname == "Drink"))
+                    continue;
 
-                for (int k = 0; k < 3; ++k)
+                auto const& trigEffects = triggered->GetEffects();
+                size_t const trigCount = std::min<size_t>(3, trigEffects.size());
+                for (size_t k = 0; k < trigCount; ++k)
                 {
-                    if (triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_STAT ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_ATTACK_POWER ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_DAMAGE_DONE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HIT_CHANCE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_CRIT_PCT ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_POWER_REGEN ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HEALING_DONE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_RESISTANCE)
+                    if (trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_STAT ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_DAMAGE_DONE ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_HIT_CHANCE ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_CRIT_PCT ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_HEALING_DONE ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_RESISTANCE)
                     {
                         return true;
                     }
@@ -177,41 +179,45 @@ bool UseConsumableAction::IsStatBuffSpell(uint32 spellId) const
 
 uint32 UseConsumableAction::ResolveBuffAuraSpellId(uint32 spellId) const
 {
-    const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return spellId;
 
-    for (int j = 0; j < 3; ++j)
+    auto const& effects = spellInfo->GetEffects();
+    size_t const effectCount = std::min<size_t>(3, effects.size());
+    for (size_t j = 0; j < effectCount; ++j)
     {
-        if (spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_STAT ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PCT ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE)
+        if (effects[j].ApplyAuraName == SPELL_AURA_MOD_STAT ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_DAMAGE_DONE ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_HIT_CHANCE ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_CRIT_PCT ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_HEALING_DONE ||
+            effects[j].ApplyAuraName == SPELL_AURA_MOD_RESISTANCE)
         {
             return spellId;
         }
 
-        if (spellInfo->EffectTriggerSpell[j])
+        if (effects[j].TriggerSpell)
         {
-            const SpellEntry* triggered = sServerFacade.LookupSpellInfo(spellInfo->EffectTriggerSpell[j]);
+            SpellInfo const* triggered = sSpellMgr->GetSpellInfo(effects[j].TriggerSpell, DIFFICULTY_NONE);
             if (triggered)
             {
-                for (int k = 0; k < 3; ++k)
+                auto const& trigEffects = triggered->GetEffects();
+                size_t const trigCount = std::min<size_t>(3, trigEffects.size());
+                for (size_t k = 0; k < trigCount; ++k)
                 {
-                    if (triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_STAT ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_ATTACK_POWER ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_DAMAGE_DONE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HIT_CHANCE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_CRIT_PCT ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_POWER_REGEN ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HEALING_DONE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_RESISTANCE)
+                    if (trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_STAT ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_DAMAGE_DONE ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_HIT_CHANCE ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_CRIT_PCT ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_HEALING_DONE ||
+                        trigEffects[k].ApplyAuraName == SPELL_AURA_MOD_RESISTANCE)
                     {
-                        return spellInfo->EffectTriggerSpell[j];
+                        return effects[j].TriggerSpell;
                     }
                 }
             }
@@ -225,40 +231,43 @@ void UseConsumableAction::CollectPossibleAuraIds(uint32 spellId, std::vector<uin
 {
     outIds.push_back(spellId);
 
-    const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return;
 
-    for (int j = 0; j < 3; ++j)
+    auto const& effects = spellInfo->GetEffects();
+    size_t const effectCount = std::min<size_t>(3, effects.size());
+    for (size_t j = 0; j < effectCount; ++j)
     {
-        if (spellInfo->EffectTriggerSpell[j] && spellInfo->EffectTriggerSpell[j] != spellId)
-            outIds.push_back(spellInfo->EffectTriggerSpell[j]);
+        if (effects[j].TriggerSpell && effects[j].TriggerSpell != spellId)
+            outIds.push_back(effects[j].TriggerSpell);
     }
 }
 
-bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, ConsumableType& outType, uint32& outSpellId) const
+bool UseConsumableAction::ClassifyConsumable(const ItemTemplate* proto, ConsumableType& outType, uint32& outSpellId) const
 {
-    if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
+    if (!proto || proto->GetClass() != ITEM_CLASS_CONSUMABLE)
         return false;
 
-    if (proto->SubClass == ITEM_SUBCLASS_POTION)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_POTION)
         return false;
 
     for (uint32 id : excludedItemIds)
     {
-        if (proto->ItemId == id)
+        if (proto->GetId() == id)
             return false;
     }
 
     for (uint32 id : alcoholItemIds)
     {
-        if (proto->ItemId == id)
+        if (proto->GetId() == id)
         {
-            for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            for (ItemEffectEntry const* effect : proto->Effects)
             {
-                if (proto->Spells[i].SpellId)
+                uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                if (spellId)
                 {
-                    outSpellId = proto->Spells[i].SpellId;
+                    outSpellId = spellId;
                     outType = ConsumableType::Alcohol;
                     return true;
                 }
@@ -267,13 +276,13 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         }
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_FLASK)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_FLASK)
     {
         bool isRealFlask = false;
         uint32 firstSpellId = 0;
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 spellId = proto->Spells[i].SpellId;
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
             if (!spellId)
                 continue;
 
@@ -320,14 +329,14 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         return true;
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_ELIXIR)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_ELIXIR)
     {
         if (IsProtectionConsumable(proto))
             return false;
 
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 spellId = proto->Spells[i].SpellId;
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
             if (!spellId)
                 continue;
 
@@ -338,9 +347,9 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         return false;
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_FOOD_DRINK ||
-        proto->SubClass == ITEM_SUBCLASS_CONSUMABLE ||
-        proto->SubClass == ITEM_SUBCLASS_CONSUMABLE_OTHER)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_FOOD_DRINK ||
+        proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE ||
+        proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE_OTHER)
     {
         if (IsProtectionConsumable(proto))
             return false;
@@ -348,17 +357,18 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         if (IsPotionLike(proto))
             return false;
 
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 spellId = proto->Spells[i].SpellId;
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
             if (!spellId)
                 continue;
 
-            const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
             if (!spellInfo)
                 continue;
 
-            if (proto->Spells[i].SpellCategory == 11 || proto->Spells[i].SpellCategory == 59)
+            uint32 const category = tbhost::GetItemEffectCategory(effect);
+            if (category == 11 || category == 59)
             {
                 if (IsStatBuffSpell(spellId))
                 {
@@ -379,13 +389,14 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         return false;
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_SCROLL)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_SCROLL)
     {
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            if (proto->Spells[i].SpellId)
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+            if (spellId)
             {
-                outSpellId = proto->Spells[i].SpellId;
+                outSpellId = spellId;
                 outType = ConsumableType::Scroll;
                 return true;
             }
@@ -428,12 +439,12 @@ bool UseConsumableAction::HasAnyCandidateAura(const ConsumableCandidate& candida
     std::vector<uint32> auraIds;
     CollectPossibleAuraIds(candidate.spellId, auraIds);
 
-    const ItemPrototype* proto = GetItemProtoCompat(candidate.item);
+    ItemTemplate const* proto = candidate.item->GetTemplate();
     if (proto)
     {
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 itemSpellId = proto->Spells[i].SpellId;
+            uint32 const itemSpellId = tbhost::GetItemEffectSpellId(effect);
             if (itemSpellId)
             {
                 CollectPossibleAuraIds(itemSpellId, auraIds);
@@ -597,24 +608,26 @@ float UseConsumableAction::GetStatWeight(uint32 statType) const
 
 float UseConsumableAction::ScoreSpellStats(uint32 spellId) const
 {
-    const SpellEntry* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return 0.0f;
 
     const BotConsumableRole role = GetBotRole();
     float score = 0.0f;
 
-    for (int i = 0; i < 3; ++i)
+    auto const& effects = spellInfo->GetEffects();
+    size_t const effectCount = std::min<size_t>(3, effects.size());
+    for (size_t i = 0; i < effectCount; ++i)
     {
-        float amount = (float)spellInfo->EffectBasePoints[i];
+        float amount = (float)TbSpellHelpers::EffectBasePoints(spellInfo, i);
         if (amount <= 0)
             continue;
 
-        switch (spellInfo->EffectApplyAuraName[i])
+        switch (effects[i].ApplyAuraName)
         {
         case SPELL_AURA_MOD_STAT:
         {
-            int32 stat = spellInfo->EffectMiscValue[i];
+            int32 stat = effects[i].MiscValue;
             if (stat == -1) // all stats
             {
                 for (uint32 s = 0; s < 5; ++s)
@@ -723,11 +736,11 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
             if (!item)
                 continue;
 
-            const ItemPrototype* proto = GetItemProtoCompat(item);
-            if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
+            ItemTemplate const* proto = item->GetTemplate();
+            if (!proto || proto->GetClass() != ITEM_CLASS_CONSUMABLE)
                 continue;
 
-            if (bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+            if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
                 continue;
 
             ConsumableType type;
@@ -750,11 +763,11 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
         if (!item)
             continue;
 
-        const ItemPrototype* proto = GetItemProtoCompat(item);
-        if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
+        ItemTemplate const* proto = item->GetTemplate();
+        if (!proto || proto->GetClass() != ITEM_CLASS_CONSUMABLE)
             continue;
 
-        if (bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+        if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
             continue;
 
         ConsumableType type;
@@ -829,17 +842,17 @@ bool UseConsumableAction::Execute(Event& event)
             if (hasFlask)
                 continue;
 
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         case ConsumableType::Elixir:
         {
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         case ConsumableType::Alcohol:
         {
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         case ConsumableType::FoodBuff:
@@ -847,15 +860,15 @@ bool UseConsumableAction::Execute(Event& event)
             if (hasFoodBuff)
                 continue;
 
-            if (IsFoodOrDrink(GetItemProtoCompat(c.item)))
+            if (IsFoodOrDrink(c.item->GetTemplate()))
                 ai->StopMoving();
 
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         case ConsumableType::Scroll:
         {
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         default:

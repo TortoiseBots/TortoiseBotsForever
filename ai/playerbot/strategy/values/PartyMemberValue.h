@@ -15,7 +15,7 @@ namespace ai
     class SpellEntryPredicate
     {
     public:
-        virtual bool Check(SpellEntry const*) = 0;
+        virtual bool Check(SpellInfo const*) = 0;
     };
 
     class PartyMemberValue : public UnitCalculatedValue

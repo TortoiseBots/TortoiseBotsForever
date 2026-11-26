@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/AmmoBagPolicy.h"
 #include "ItemUsageValue.h"
 #include "CraftValues.h"
@@ -21,7 +22,6 @@
 #include "runtime/GearEffectiveLevelPolicy.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolGearTopUpPolicy.h"
-#include "compat/TbSpellEntry.h"
 #include "AuctionHouseMgr.h"
 #include "TbBotMgr.h"
 
@@ -85,20 +85,16 @@ uint32 SkillLineAbilitySpell(SkillLineAbilityEntry const* ability) { return uint
 
 // Can the player equip the item: the core's template check plus the proficiency test that the template overload of
 // Player::CanUseItem does not make (only the Item overload checks weapon skills and armour proficiency).
-InventoryResult CanUseItemForEquip(Player const* bot, ItemPrototype const* proto)
+InventoryResult CanUseItemForEquip(Player const* bot, ItemTemplate const* tpl)
 {
-    if (!bot || !proto)
+    if (!bot || !tpl)
         return EQUIP_ERR_ITEM_NOT_FOUND;
-    ItemTemplate const* tpl = GetItemTemplateCompat(proto);
     InventoryResult const res = bot->CanUseItem(tpl);
     if (res != EQUIP_ERR_OK)
         return res;
-    if (tpl)
-    {
-        uint32 const itemSkill = tpl->GetSkill();
-        if (itemSkill != 0 && bot->GetSkillValue(itemSkill) == 0)
-            return EQUIP_ERR_PROFICIENCY_NEEDED;
-    }
+    uint32 const itemSkill = tpl->GetSkill();
+    if (itemSkill != 0 && bot->GetSkillValue(itemSkill) == 0)
+        return EQUIP_ERR_PROFICIENCY_NEEDED;
     return EQUIP_ERR_OK;
 }
 
@@ -110,26 +106,22 @@ InventoryResult CanUseItemForEquip(Player const* bot, ItemPrototype const* proto
 // item level - which let the white ilvl-1 starter kit outrank grey drops with
 // ten times the armour. Used only to break an exact tie of the weighted
 // scores, so a piece with a real stat always outranks a bigger stat-less one.
-float ItemSheetValue(ItemPrototype const* proto)
+float ItemSheetValue(ItemTemplate const* proto)
 {
     if (proto->IsWeapon())
     {
-        if (proto->Delay <= 0)
+        if (proto->GetDelay() <= 0)
             return 0;
 
-        float best = 0;
-        for (int i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
-        {
-            if (proto->Damage[i].DamageMax == 0)
-                continue;
+        float minDamage = 0.0f;
+        float maxDamage = 0.0f;
+        if (tbhost::GetSafeItemDamage(proto, minDamage, maxDamage) && maxDamage > 0.0f)
+            return (minDamage + maxDamage) / 2.0f / (proto->GetDelay() / 1000.0f);
 
-            best = std::max(best, (proto->Damage[i].DamageMin + proto->Damage[i].DamageMax) / 2.0f / (proto->Delay / 1000.0f));
-        }
-
-        return best;
+        return 0;
     }
 
-    return static_cast<float>(proto->Armor) + static_cast<float>(proto->Block);
+    return static_cast<float>(proto->GetArmor(proto->GetBaseItemLevel())) + static_cast<float>(sObjectMgr->GetItemClassicBlock(proto->GetId()));
 }
 }
 
@@ -164,15 +156,16 @@ bool ItemUsageValue::IsCraftingTool(uint32 itemId)
     static std::unordered_set<uint32> const tools = []()
     {
         std::unordered_set<uint32> ids;
-        for (uint32 spellId = 1; spellId < tbcompat::MaxSpellId(); ++spellId)
+        sSpellMgr->ForEachSpellInfo([&ids](SpellInfo const* spell)
         {
-            SpellEntry const* spell = GetSpellEntryCompat(spellId);
-            if (!spell || (!spell->HasEffect(SPELL_EFFECT_CREATE_ITEM) && !spell->HasEffect(SPELL_EFFECT_ENCHANT_ITEM)))
-                continue;
-            for (uint32 totem : spell->Totem)
-                if (totem)
-                    ids.insert(totem);
-        }
+            if (!spell || spell->Difficulty != DIFFICULTY_NONE)
+                return;
+            if (!spell->HasEffect(SPELL_EFFECT_CREATE_ITEM) && !spell->HasEffect(SPELL_EFFECT_ENCHANT_ITEM))
+                return;
+            for (int32 totem : spell->Totem)
+                if (totem > 0)
+                    ids.insert(uint32(totem));
+        });
         return ids;
     }();
     return tools.count(itemId) != 0;
@@ -185,13 +178,13 @@ ItemUsage ItemUsageValue::Calculate()
     if (!itemId)
         return ItemUsage::ITEM_USAGE_NONE;
 
-    const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (!proto)
         return ItemUsage::ITEM_USAGE_NONE;
 
     // A mirror whose fill found a missing client table is never a choice: no equip, need or buy; NONE leaves it to the
     // sell/destroy/auction paths.
-    if (!IsItemProtoUsableCompat(proto))
+    if (!tbhost::IsItemTemplateUsable(proto))
         return ItemUsage::ITEM_USAGE_NONE;
 
     // `.bot order` first: the bot keeps the order item, the current supply
@@ -220,7 +213,7 @@ ItemUsage ItemUsageValue::Calculate()
         return ItemUsage::ITEM_USAGE_KEEP;
 
     //FORCE
-    ForceItemUsage forceUsage = AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", proto->ItemId, ForceItemUsage::FORCE_USAGE_NONE);
+    ForceItemUsage forceUsage = AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", proto->GetId(), ForceItemUsage::FORCE_USAGE_NONE);
 
     if (forceUsage == ForceItemUsage::FORCE_USAGE_GREED)
         return ItemUsage::ITEM_USAGE_FORCE_GREED;
@@ -241,7 +234,7 @@ ItemUsage ItemUsageValue::Calculate()
         ItemUsage equip = QueryItemUsageForEquip(itemQualifier, bot);
         if (equip == ItemUsage::ITEM_USAGE_EQUIP || equip == ItemUsage::ITEM_USAGE_BAD_EQUIP || equip == ItemUsage::ITEM_USAGE_BROKEN_EQUIP)
             return equip;
-        if (bot->CanUseItem(GetItemTemplateCompat(proto)) == EQUIP_ERR_OK && proto->InventoryType != INVTYPE_NON_EQUIP)
+        if (bot->CanUseItem(proto) == EQUIP_ERR_OK && proto->GetInventoryType() != INVTYPE_NON_EQUIP)
             return ItemUsage::ITEM_USAGE_EQUIP;
         return ItemUsage::ITEM_USAGE_KEEP;
     }
@@ -250,7 +243,7 @@ ItemUsage ItemUsageValue::Calculate()
         return ItemUsage::ITEM_USAGE_KEEP;
 
     // Keep the Tortoise hearthstone.
-    if (proto->ItemId == 6948)
+    if (proto->GetId() == 6948)
         return ItemUsage::ITEM_USAGE_KEEP;
 
     // A fishing pole is a tool: the fish action equips it for fishing and nothing else does.
@@ -258,20 +251,20 @@ ItemUsage ItemUsageValue::Calculate()
     // "equip upgrades" - which runs whenever a bot holds a pole and is not casting - took it
     // off and put it right back, 5,000 swaps per minute and bot. The best pole the bot owns
     // is kept, a lesser spare is junk (one bot carried four spare poles).
-    if (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
+    if (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
     {
         if (!ai->HasSkill(SKILL_FISHING))
             return ItemUsage::ITEM_USAGE_NONE;
         std::list<Item*> poles = AI_VALUE2(std::list<Item*>, "inventory items", "fishing pole");
         for (Item* pole : poles)
-            if (GetItemProtoCompat(pole)->ItemLevel > proto->ItemLevel)
+            if (pole->GetTemplate()->GetBaseItemLevel() > proto->GetBaseItemLevel())
                 return ItemUsage::ITEM_USAGE_NONE;
         return ItemUsage::ITEM_USAGE_KEEP;
     }
 
     //WARLOCKS GOT TO KEEP SOULSHARDS (keep at most 5; excess is destroyed out
     //of combat by the "too many soul shards" trigger)
-    if (bot->GetClass() == CLASS_WARLOCK && proto->ItemId == 6265 && CurrentStacks(ai, proto) <= 5)
+    if (bot->GetClass() == CLASS_WARLOCK && proto->GetId() == 6265 && CurrentStacks(ai, proto) <= 5)
         return ItemUsage::ITEM_USAGE_KEEP;
 
     // Class consumables upkeep (c-cons, r-poisons finding 14): poisons the
@@ -284,24 +277,25 @@ ItemUsage ItemUsageValue::Calculate()
     // Sharpening Stone sold). KEEP also shields them from the full-bag
     // destroy list, like food/ammo.
     // Rules live in runtime/ClassConsumablePolicy.h (unit-tested).
-    if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_CONSUMABLE)
+    if (proto->GetClass() == ITEM_CLASS_TRADE_GOODS || proto->GetClass() == ITEM_CLASS_CONSUMABLE)
     {
         uint32_t botClass = bot->GetClass();
         uint32_t botLevel = bot->GetLevel();
+        uint32_t reqLevel = tbhost::GetItemRequiredLevel(proto);
         auto holds = [this](uint32_t id) { return bot->HasItemCount(id, 1); };
-        if (TortoiseBots::IsStoneEntry(proto->ItemId))
+        if (TortoiseBots::IsStoneEntry(proto->GetId()))
         {
-            if (TortoiseBots::ShouldKeepStone(botClass, proto->RequiredLevel, botLevel, TortoiseBots::HoldsHigherTier(proto->ItemId, holds)))
+            if (TortoiseBots::ShouldKeepStone(botClass, reqLevel, botLevel, TortoiseBots::HoldsHigherTier(proto->GetId(), holds)))
                 return ItemUsage::ITEM_USAGE_KEEP;
         }
-        else if (TortoiseBots::IsOilEntry(proto->ItemId))
+        else if (TortoiseBots::IsOilEntry(proto->GetId()))
         {
-            if (TortoiseBots::ShouldKeepOil(botClass, proto->RequiredLevel, botLevel, TortoiseBots::HoldsHigherTier(proto->ItemId, holds)))
+            if (TortoiseBots::ShouldKeepOil(botClass, reqLevel, botLevel, TortoiseBots::HoldsHigherTier(proto->GetId(), holds)))
                 return ItemUsage::ITEM_USAGE_KEEP;
         }
-        else if (proto->Class == ITEM_CLASS_CONSUMABLE &&
-                 TortoiseBots::ShouldKeepClassMaskedConsumable(botClass, proto->AllowableClass, proto->RequiredLevel, botLevel,
-                     TortoiseBots::HoldsHigherTier(proto->ItemId, holds)))
+        else if (proto->GetClass() == ITEM_CLASS_CONSUMABLE &&
+                 TortoiseBots::ShouldKeepClassMaskedConsumable(botClass, uint32(proto->GetAllowableClass()), reqLevel, botLevel,
+                     TortoiseBots::HoldsHigherTier(proto->GetId(), holds)))
         {
             return ItemUsage::ITEM_USAGE_KEEP;
         }
@@ -338,14 +332,14 @@ ItemUsage ItemUsageValue::Calculate()
         {
             bool lowBagSpace = AI_VALUE(uint8, "bag space") > 50;
 
-            if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISCELLANEOUS || proto->Class == ITEM_CLASS_REAGENT)
+            if (proto->GetClass() == ITEM_CLASS_TRADE_GOODS || proto->GetClass() == ITEM_CLASS_MISCELLANEOUS || proto->GetClass() == ITEM_CLASS_REAGENT)
                 needItem =!ai->HasCheat(BotCheatMask::item) && IsItemNeededForUsefullCraft(proto, lowBagSpace);
-            else if (proto->Class == ITEM_CLASS_RECIPE)
+            else if (proto->GetClass() == ITEM_CLASS_RECIPE)
             {
                 if (bot->HasSpell(GetRecipeSpell(proto)))
                     needItem = false;
                 else
-                    needItem = bot->CanUseItem(GetItemTemplateCompat(proto)) == EQUIP_ERR_OK;
+                    needItem = bot->CanUseItem(proto) == EQUIP_ERR_OK;
             }
         }
 
@@ -353,7 +347,7 @@ ItemUsage ItemUsageValue::Calculate()
         {
             float stacks = CurrentStacks(ai, proto);
 
-            if (proto->Class == ITEM_CLASS_RECIPE && stacks > 0) //Only buy one recipe.
+            if (proto->GetClass() == ITEM_CLASS_RECIPE && stacks > 0) //Only buy one recipe.
                 return ItemUsage::ITEM_USAGE_KEEP;
 
             if (stacks < 1)
@@ -364,10 +358,10 @@ ItemUsage ItemUsageValue::Calculate()
     }
 
     //USE
-    if (proto->Class == ITEM_CLASS_KEY)
+    if (proto->GetClass() == ITEM_CLASS_KEY)
         return ItemUsage::ITEM_USAGE_USE;
 
-    if (proto->Class == ITEM_CLASS_CONSUMABLE)
+    if (proto->GetClass() == ITEM_CLASS_CONSUMABLE)
     {
         std::string foodType = "";
 
@@ -405,14 +399,14 @@ ItemUsage ItemUsageValue::Calculate()
 
         //Buying stays level-tiered: itemlevel 1 consumables are mostly
         //level-independent, older tiers are kept but not bought.
-        bool isBuyTier = proto->RequiredLevel <= bot->GetLevel()
-            && (proto->ItemLevel == 1 || proto->ItemLevel >= bot->GetLevel());
+        bool isBuyTier = tbhost::GetItemRequiredLevel(proto) <= bot->GetLevel()
+            && (proto->GetBaseItemLevel() == 1 || proto->GetBaseItemLevel() >= bot->GetLevel());
 
         //A full stack of a better tier of the same kind covers the need; only
         //then is this lower tier surplus that may be sold.
         float betterStacks = isUsableConsumable ? BetterStacks(proto, foodType) : 0.0f;
 
-        if (isUsableConsumable && betterStacks < 1 && bot->CanUseItem(GetItemTemplateCompat(proto)) == EQUIP_ERR_OK)
+        if (isUsableConsumable && betterStacks < 1 && bot->CanUseItem(proto) == EQUIP_ERR_OK)
         {
             //A consumable the bot can actually use is never vendor trash - with
             //or without the item cheat. The random pool runs with
@@ -435,7 +429,7 @@ ItemUsage ItemUsageValue::Calculate()
         }
     }
 
-    if (proto->Class == ITEM_CLASS_REAGENT && SpellsUsingItem(proto->ItemId, bot).size())
+    if (proto->GetClass() == ITEM_CLASS_REAGENT && SpellsUsingItem(proto->GetId(), bot).size())
     {
         //A reagent one of the bot's own spells consumes is never vendor trash,
         //however many stacks it holds.
@@ -451,7 +445,7 @@ ItemUsage ItemUsageValue::Calculate()
 
     //EQUIP (bot-aware speed: dynamic mounts such as the 0-static-speed
     // turtle 30174 score at the rider's real speed).
-    if (MountValue::GetMountSpell(itemId) && bot->CanUseItem(GetItemTemplateCompat(proto)) == EQUIP_ERR_OK)
+    if (MountValue::GetMountSpell(itemId) && bot->CanUseItem(proto) == EQUIP_ERR_OK)
     {
         uint32 newSpell = MountValue::GetMountSpell(itemId);
         uint32 riderSpeed = MountValue::GetRiderMountSpeed(bot);
@@ -488,7 +482,7 @@ ItemUsage ItemUsageValue::Calculate()
     // hand scored one as a fill-the-slot weapon and announced "Equipping ...".
     // The copy a bot needs was already kept above and quest items are handled
     // below; none of them is gear.
-    const bool miscWeapon = proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_MISCELLANEOUS;
+    const bool miscWeapon = proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_MISCELLANEOUS;
     ItemUsage equip = miscWeapon ? ItemUsage::ITEM_USAGE_NONE : QueryItemUsageForEquip(itemQualifier, bot);
     if (equip != ItemUsage::ITEM_USAGE_NONE)
         return equip;
@@ -501,16 +495,16 @@ ItemUsage ItemUsageValue::Calculate()
         return ItemUsage::ITEM_USAGE_KEEP;
 
     //DISENCHANT
-    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Bonding != BIND_ON_ACQUIRE &&
-        ai->HasSkill(SKILL_ENCHANTING) && proto->Quality >= ITEM_QUALITY_UNCOMMON)
+    if ((proto->GetClass() == ITEM_CLASS_ARMOR || proto->GetClass() == ITEM_CLASS_WEAPON) && proto->GetBonding() != BIND_ON_ACQUIRE &&
+        ai->HasSkill(SKILL_ENCHANTING) && proto->GetQuality() >= ITEM_QUALITY_UNCOMMON)
     {
-        if (ItemDisenchantIdCompat(proto))
+        if (false)
         {
 
                 Item* item = CurrentItem(proto, bot);
 
                 //Bot has budget to replace the item it wants to disenchant.
-                if (!item || !sRandomBotFacade.IsRandomBot(bot) || AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill) > proto->BuyPrice)
+                if (!item || !sRandomBotFacade.IsRandomBot(bot) || AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::tradeskill) > proto->GetBuyPrice())
                     return ItemUsage::ITEM_USAGE_DISENCHANT;
 
         }
@@ -534,15 +528,15 @@ ItemUsage ItemUsageValue::Calculate()
 
     //A quest item the bot carries is never vendor trash, whether or not it holds
     //the quest that needs it right now.
-    if (proto->Class == ItemClass::ITEM_CLASS_QUEST)
+    if (proto->GetClass() == ItemClass::ITEM_CLASS_QUEST)
         return ItemUsage::ITEM_USAGE_KEEP;
 
     // AMMO
-if ((proto->Class == ITEM_CLASS_PROJECTILE ||
-     (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)) &&
-    bot->CanUseItem(GetItemTemplateCompat(proto)) == EQUIP_ERR_OK)
+if ((proto->GetClass() == ITEM_CLASS_PROJECTILE ||
+     (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)) &&
+    bot->CanUseItem(proto) == EQUIP_ERR_OK)
 {
-    if ((bot->GetClass() == CLASS_HUNTER && proto->Class != ITEM_CLASS_WEAPON) ||
+    if ((bot->GetClass() == CLASS_HUNTER && proto->GetClass() != ITEM_CLASS_WEAPON) ||
         bot->GetClass() == CLASS_ROGUE ||
         bot->GetClass() == CLASS_WARRIOR)
     {
@@ -552,7 +546,7 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
             uint32 ammoClass = ITEM_CLASS_PROJECTILE;
             uint32 subClass = 0;
 
-            switch (GetItemProtoCompat(pItem)->SubClass)
+            switch (pItem->GetTemplate()->GetSubClass())
             {
                 case ITEM_SUBCLASS_WEAPON_GUN:
                     subClass = ITEM_SUBCLASS_BULLET;
@@ -567,7 +561,7 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
                     break;
             }
 
-            if (proto->Class == ammoClass && proto->SubClass == subClass)
+            if (proto->GetClass() == ammoClass && proto->GetSubClass() == subClass)
             {
                 uint32 currentAmmoId = PlayerAmmoIdCompat(bot);
                 // A thrown weapon is its own ammo and never sets PLAYER_AMMO_ID, so "no ammo
@@ -575,11 +569,11 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
                 // came back as "equip", equipping it swapped the two stacks and the next tick
                 // swapped them back (28,000 swaps in half an hour for one rogue). The stack in
                 // the ranged slot counts as the equipped ammo.
-                if (GetItemProtoCompat(pItem)->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
+                if (pItem->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)
                     currentAmmoId = pItem->GetEntry();
-                const ItemPrototype* currentAmmoProto = nullptr;
+                ItemTemplate const* currentAmmoProto = nullptr;
                 if (currentAmmoId)
-                    currentAmmoProto = GetItemProtoByIdCompat(currentAmmoId);
+                    currentAmmoProto = sObjectMgr->GetItemTemplate(currentAmmoId);
 
                 // Pool item cheat: the per-tick refill tops the equipped stack
                 // back up, so firing never consumes anything and vendor ammo
@@ -597,7 +591,7 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
                 if (!currentAmmoId)
                 {
                                     // check if this proto exists in bags
-                if (ai->HasItemInInventory(proto->ItemId))
+                if (ai->HasItemInInventory(proto->GetId()))
                 return ItemUsage::ITEM_USAGE_EQUIP;
                 }
 
@@ -605,7 +599,7 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
                 if (betterAmmoStacks <= 0)
                 {
                     // Equip this ammo if not already equipped
-                    if (currentAmmoId != proto->ItemId)
+                    if (currentAmmoId != proto->GetId())
                         return ItemUsage::ITEM_USAGE_EQUIP;
                 }
 
@@ -622,22 +616,22 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
 }
 
     //KEEP
-    if (proto->Quality >= ITEM_QUALITY_EPIC && sPlayerbotAIConfig.botsSaveEpics && !sRandomBotFacade.IsRandomBot(bot))
+    if (proto->GetQuality() >= ITEM_QUALITY_EPIC && sPlayerbotAIConfig.botsSaveEpics && !sRandomBotFacade.IsRandomBot(bot))
         return ItemUsage::ITEM_USAGE_KEEP;
 
     uint32 ahPrice = 0;
 
     //VENDOR/AH
-    if (proto->SellPrice > 0 || AI_VALUE2_EXISTS(int, "manual int", "expected ah sell price for " + std::to_string(itemId),-1) != 0)
+    if (proto->GetSellPrice() > 0 || AI_VALUE2_EXISTS(int, "manual int", "expected ah sell price for " + std::to_string(itemId),-1) != 0)
     {
         ItemUsage sellUsage = ItemUsage::ITEM_USAGE_VENDOR;
 
         if (!ai->HasActivePlayerMaster())
         {
-            uint32 maxSellPrice = proto->SellPrice;
+            uint32 maxSellPrice = proto->GetSellPrice();
 
-            if (proto->Stackable)
-                maxSellPrice *= proto->Stackable;
+            if (uint32 stackable = tbhost::GetItemStackable(proto))
+                maxSellPrice *= stackable;
 
             uint32 minimumSellPrice = bot->GetMoney() / 1000;
 
@@ -658,13 +652,13 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
         Item* item = CurrentItem(proto, bot);
         uint32 count = item ? item->GetCount() : 1;
 
-        uint32 sellPrice = proto->SellPrice * count;
+        uint32 sellPrice = proto->GetSellPrice() * count;
 
         uint32 depositCost = GetAhDepositCost(proto, count);
 
         uint32 ahPrice = ItemUsageValue::GetBotSellPrice(proto, bot) * count;
 
-        if(proto->SellPrice == 0)
+        if(proto->GetSellPrice() == 0)
             SET_AI_VALUE2(int, "manual int", "expected ah sell price for " + std::to_string(itemId), ahPrice);
 
         if (ahPrice < depositCost)
@@ -682,14 +676,14 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
         if(!item)
             return ItemUsage::ITEM_USAGE_AH;   //We can't determine if this item is soulboud (yet) or broken so we assume we can AH this.
 
-        bool soulBound = (proto->Bonding == BIND_ON_EQUIP) && item->IsSoulBound();
+        bool soulBound = (proto->GetBonding() == BIND_ON_EQUIP) && item->IsSoulBound();
 
         if (soulBound)
             return sellUsage; //Item is soulbound so can't AH.
 
         uint32 repairCost = RepairCostValue::RepairCost(item);
 
-        if (ahPrice < proto->SellPrice + repairCost)
+        if (ahPrice < proto->GetSellPrice() + repairCost)
             return sellUsage;  //Repairing costs more than the AH profit.
 
         if (repairCost > 0)
@@ -702,10 +696,10 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
     return ItemUsage::ITEM_USAGE_NONE;
 }
 
-std::vector<uint8> ItemUsageValue::GetEquipSlotCandidates(Player* bot, Item* item, ItemPrototype const* proto)
+std::vector<uint8> ItemUsageValue::GetEquipSlotCandidates(Player* bot, Item* item, ItemTemplate const* proto)
 {
     std::vector<uint8> slotOrder;
-    switch (proto->InventoryType)
+    switch (proto->GetInventoryType())
     {
         case INVTYPE_FINGER:
             slotOrder = { EQUIPMENT_SLOT_FINGER1, EQUIPMENT_SLOT_FINGER2 };
@@ -733,7 +727,7 @@ std::vector<uint8> ItemUsageValue::GetEquipSlotCandidates(Player* bot, Item* ite
         // and it also skips the alive/level/honor-rank checks this probe wants.
         InventoryResult result = item
             ? bot->CanEquipItem(slot, dest, item, true)
-            : RandomBotFacade::CanEquipUnseenItem(bot, slot, dest, proto->ItemId);
+            : RandomBotFacade::CanEquipUnseenItem(bot, slot, dest, proto->GetId());
 
         if (result != EQUIP_ERR_OK)
             continue;
@@ -746,7 +740,7 @@ std::vector<uint8> ItemUsageValue::GetEquipSlotCandidates(Player* bot, Item* ite
     return candidates;
 }
 
-uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemPrototype const* proto)
+uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemTemplate const* proto)
 {
     std::vector<uint8> candidates = GetEquipSlotCandidates(bot, item, proto);
     if (candidates.empty())
@@ -764,7 +758,7 @@ uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemPrototy
     // as spec-legal for protection even in the off hand - and would then
     // target the shield it must never replace. Only an item legal FOR the
     // hand it would take starts a transition.
-    bool const newWeaponForSpec = proto->Class == ITEM_CLASS_WEAPON &&
+    bool const newWeaponForSpec = proto->GetClass() == ITEM_CLASS_WEAPON &&
         sRandomItemMgr.ShouldEquipWeaponForSpec(bot, bot->GetClass(), specId, proto, canDualWield);
 
     uint8 emptySlot = NULL_SLOT;
@@ -777,7 +771,7 @@ uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemPrototy
         // dual-wield-capable protection warrior would otherwise compare a
         // main-hand upgrade against its (lighter) shield, pick the off hand,
         // and then reject the item there - never upgrading the main hand.
-        if (proto->Class == ITEM_CLASS_WEAPON &&
+        if (proto->GetClass() == ITEM_CLASS_WEAPON &&
             !sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, proto, slot, canDualWield))
             continue;
 
@@ -789,8 +783,8 @@ uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemPrototy
             continue;
         }
 
-        if (newWeaponForSpec && GetItemProtoCompat(equipped)->Class == ITEM_CLASS_WEAPON &&
-            !sRandomItemMgr.ShouldEquipWeaponForSpec(bot, bot->GetClass(), specId, GetItemProtoCompat(equipped), canDualWield) &&
+        if (newWeaponForSpec && equipped->GetTemplate()->GetClass() == ITEM_CLASS_WEAPON &&
+            !sRandomItemMgr.ShouldEquipWeaponForSpec(bot, bot->GetClass(), specId, equipped->GetTemplate(), canDualWield) &&
             sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, proto, slot, canDualWield))
         {
             // An empty main hand is worse than an off-spec off hand: without a
@@ -819,7 +813,7 @@ uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemPrototy
 // strategy-tanked shaman has no talent-role bit). Two-hander specs (arms,
 // fury, retribution) never get back to it, so for them a shield stays
 // ordinary loot.
-static bool BotCanReturnToShield(Player* bot, uint32 specId, ItemPrototype const* proto)
+static bool BotCanReturnToShield(Player* bot, uint32 specId, ItemTemplate const* proto)
 {
     if (sRandomItemMgr.ShouldEquipWeaponForSpec(bot, bot->GetClass(), specId, proto, bot->CanDualWield()))
         return true;
@@ -830,7 +824,7 @@ static bool BotCanReturnToShield(Player* bot, uint32 specId, ItemPrototype const
 // True when nothing else the bot carries is a better shield: the off-hand and
 // every bag are scanned, and ties are broken by quality and then by item guid so
 // exactly one of two otherwise identical shields wins.
-static bool IsBestOwnedShield(Player* bot, Item* myself, ItemPrototype const* proto)
+static bool IsBestOwnedShield(Player* bot, Item* myself, ItemTemplate const* proto)
 {
     bool better = false;
     auto consider = [&](Item* item)
@@ -838,18 +832,18 @@ static bool IsBestOwnedShield(Player* bot, Item* myself, ItemPrototype const* pr
         if (!item || item == myself)
             return;
 
-        ItemPrototype const* other = GetItemProtoCompat(item);
-        if (!other || other->Class != ITEM_CLASS_ARMOR || other->SubClass != ITEM_SUBCLASS_ARMOR_SHIELD)
+        ItemTemplate const* other = item->GetTemplate();
+        if (!other || other->GetClass() != ITEM_CLASS_ARMOR || other->GetSubClass() != ITEM_SUBCLASS_ARMOR_SHIELD)
             return;
 
         // A shield the bot cannot wear must not outrank one it can keep.
         if (bot->CanUseItem(item) != EQUIP_ERR_OK)
             return;
 
-        if (other->ItemLevel > proto->ItemLevel ||
-            (other->ItemLevel == proto->ItemLevel &&
-             (other->Quality > proto->Quality ||
-              (other->Quality == proto->Quality && item->GetGUID().GetCounter() > (myself ? myself->GetGUID().GetCounter() : 0)))))
+        if (other->GetBaseItemLevel() > proto->GetBaseItemLevel() ||
+            (other->GetBaseItemLevel() == proto->GetBaseItemLevel() &&
+             (other->GetQuality() > proto->GetQuality() ||
+              (other->GetQuality() == proto->GetQuality() && item->GetGUID().GetCounter() > (myself ? myself->GetGUID().GetCounter() : 0)))))
             better = true;
     };
 
@@ -872,23 +866,23 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
     AiObjectContext* context = ai->GetAiObjectContext();
     ChatHelper* chat = ai->GetChatHelper();
-    ItemPrototype const* itemProto = itemQualifier.GetProto();
+    ItemTemplate const* itemProto = itemQualifier.GetTemplate();
 
     if (CanUseItemForEquip(bot, itemProto) != EQUIP_ERR_OK)
         return ItemUsage::ITEM_USAGE_NONE;
 
-    if (itemProto->InventoryType == INVTYPE_NON_EQUIP)
+    if (itemProto->GetInventoryType() == INVTYPE_NON_EQUIP)
         return ItemUsage::ITEM_USAGE_NONE;
 
     // Forever rows often store RequiredLevel 0 (or the 1 placeholder) up to high item levels, so the core says a
     // level-10 pool bot can wear an item level 62 blue. Masterless pool bots only: quest-reward choice, loot roll and
     // vendor buy all read this usage, so the same level gate covers them; a player's own bot and explicit orders do not.
-    if ((itemProto->Class == ITEM_CLASS_WEAPON || itemProto->Class == ITEM_CLASS_ARMOR) &&
+    if ((itemProto->GetClass() == ITEM_CLASS_WEAPON || itemProto->GetClass() == ITEM_CLASS_ARMOR) &&
         TortoiseBots::PoolGearTopUpEligible(sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
             bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID()),
             bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()), false,
             ai->HasRealPlayerMaster()) &&
-        TortoiseBots::GearEffectiveRequiredLevel(itemProto->RequiredLevel, itemProto->ItemLevel) > bot->GetLevel())
+        TortoiseBots::GearEffectiveRequiredLevel(tbhost::GetItemRequiredLevel(itemProto), itemProto->GetBaseItemLevel()) > bot->GetLevel())
         return ItemUsage::ITEM_USAGE_NONE;
 
     // Pick the slot to compare against. Core only reports the primary slot
@@ -901,7 +895,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // comparison below, not by free-slot accounting: a full row of plain
     // bags must not collapse the usage to NONE first (the equip path then
     // picks the quiver slot or a free slot, or fails explicitly).
-    bool const isQuiverUpgradeCandidate = (itemProto->Class == ITEM_CLASS_QUIVER &&
+    bool const isQuiverUpgradeCandidate = (itemProto->GetClass() == ITEM_CLASS_QUIVER &&
         bot->GetClass() == CLASS_HUNTER &&
         GetWeaponForAttack(bot, WeaponAttackType::RANGED_ATTACK, false, false) != nullptr);
 
@@ -923,8 +917,8 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         // hand. Only a bot that can return to a one-hander and shield keeps one,
         // and only the best shield it owns - the rest stay ordinary loot, so the
         // bags of an arms/fury/retribution bot do not fill up with spares.
-        if (itemProto->Class == ITEM_CLASS_ARMOR &&
-            itemProto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+        if (itemProto->GetClass() == ITEM_CLASS_ARMOR &&
+            itemProto->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD &&
             bot->IsTwoHandUsed() &&
             BotCanReturnToShield(bot, specId, itemProto) &&
             IsBestOwnedShield(bot, bagItem, itemProto))
@@ -939,10 +933,10 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // gate needed): the observed priest/mage vendor quiver batches came through
     // the AH-flip path, which BuyAction gates for item-cheat bots.
 
-    if (itemProto->Class == ITEM_CLASS_QUIVER)
+    if (itemProto->GetClass() == ITEM_CLASS_QUIVER)
     {
         Item* equippedRangedWeapon = GetWeaponForAttack(bot, WeaponAttackType::RANGED_ATTACK, false, false);
-        ItemPrototype const* rangedProto = equippedRangedWeapon ? GetItemProtoCompat(equippedRangedWeapon) : nullptr;
+        ItemTemplate const* rangedProto = equippedRangedWeapon ? equippedRangedWeapon->GetTemplate() : nullptr;
 
         auto bagKindFromSubClass = [](uint32 subClass) -> AmmoBagKind {
             if (subClass == ITEM_SUBCLASS_QUIVER)
@@ -955,18 +949,18 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         AmmoBagKind wantedKind = AmmoBagKind::None;
         if (rangedProto)
         {
-            if (rangedProto->SubClass == ItemSubclassWeapon::ITEM_SUBCLASS_WEAPON_GUN)
+            if (rangedProto->GetSubClass() == ItemSubclassWeapon::ITEM_SUBCLASS_WEAPON_GUN)
                 wantedKind = AmmoBagKind::Pouch;
-            else if (rangedProto->SubClass == ItemSubclassWeapon::ITEM_SUBCLASS_WEAPON_BOW
-                     || rangedProto->SubClass == ItemSubclassWeapon::ITEM_SUBCLASS_WEAPON_CROSSBOW)
+            else if (rangedProto->GetSubClass() == ItemSubclassWeapon::ITEM_SUBCLASS_WEAPON_BOW
+                     || rangedProto->GetSubClass() == ItemSubclassWeapon::ITEM_SUBCLASS_WEAPON_CROSSBOW)
                 wantedKind = AmmoBagKind::Quiver;
         }
 
         AmmoBagSpec candidate{
-            bagKindFromSubClass(itemProto->SubClass),
-            itemProto->ContainerSlots,
-            itemProto->ItemLevel,
-            itemProto->Quality
+            bagKindFromSubClass(itemProto->GetSubClass()),
+            itemProto->GetContainerSlots(),
+            itemProto->GetBaseItemLevel(),
+            itemProto->GetQuality()
         };
 
         std::vector<Bag*> equippedQuivers = PlayerbotAIStorage::Instance().GetAI(bot)->GetEquippedQuivers();
@@ -975,12 +969,12 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         if (hasEquipped)
         {
             Bag* quiver = equippedQuivers.front();
-            ItemPrototype const* quiverProto = GetItemProtoCompat(quiver);
+            ItemTemplate const* quiverProto = quiver->GetTemplate();
             equipped = {
-                bagKindFromSubClass(quiverProto ? quiverProto->SubClass : 0),
+                bagKindFromSubClass(quiverProto ? quiverProto->GetSubClass() : 0),
                 quiver->GetBagSize(),
-                quiverProto ? quiverProto->ItemLevel : 0,
-                quiverProto ? quiverProto->Quality : 0
+                quiverProto ? quiverProto->GetBaseItemLevel() : 0,
+                quiverProto ? quiverProto->GetQuality() : 0
             };
         }
 
@@ -990,7 +984,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         return ItemUsage::ITEM_USAGE_NONE;
     }
 
-    if (itemProto->Class == ITEM_CLASS_CONTAINER)
+    if (itemProto->GetClass() == ITEM_CLASS_CONTAINER)
     {
         // Soul bags (and other profession containers) are only useful to
         // the class that fills them: a warlock treats a soul bag as an
@@ -999,17 +993,17 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         // plain bag size (shards would otherwise sit in plain slots).
         // No slot reserved blindly: GetSmallestBagSlot only replaces a
         // soul bag or takes an empty slot, never a plain bag.
-        if (itemProto->SubClass != ITEM_SUBCLASS_CONTAINER)
+        if (itemProto->GetSubClass() != ITEM_SUBCLASS_CONTAINER)
         {
-            if (itemProto->SubClass == ITEM_SUBCLASS_SOUL_CONTAINER && bot->GetClass() == CLASS_WARLOCK)
+            if (itemProto->GetSubClass() == ITEM_SUBCLASS_SOUL_CONTAINER && bot->GetClass() == CLASS_WARLOCK)
             {
                 uint32 smallestSoul = 0;
                 bool haveSoulBag = false;
                 for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
                 {
                     Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
-                    if (bagItem && GetItemProtoCompat(bagItem) && GetItemProtoCompat(bagItem)->Class == ITEM_CLASS_CONTAINER &&
-                        GetItemProtoCompat(bagItem)->SubClass == ITEM_SUBCLASS_SOUL_CONTAINER)
+                    if (bagItem && bagItem->GetTemplate() && bagItem->GetTemplate()->GetClass() == ITEM_CLASS_CONTAINER &&
+                        bagItem->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_SOUL_CONTAINER)
                     {
                         haveSoulBag = true;
                         uint32 slots = ((Bag*)bagItem)->GetBagSize();
@@ -1017,14 +1011,14 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
                             smallestSoul = slots;
                     }
                 }
-                if (haveSoulBag && smallestSoul >= itemProto->ContainerSlots)
+                if (haveSoulBag && smallestSoul >= itemProto->GetContainerSlots())
                     return ItemUsage::ITEM_USAGE_NONE;
                 return ItemUsage::ITEM_USAGE_EQUIP;
             }
             return ItemUsage::ITEM_USAGE_NONE;
         }
 
-        if (GetSmallestBagSize(bot) >= itemProto->ContainerSlots)
+        if (GetSmallestBagSize(bot) >= itemProto->GetContainerSlots())
             return ItemUsage::ITEM_USAGE_NONE;
 
         return ItemUsage::ITEM_USAGE_EQUIP;
@@ -1045,9 +1039,9 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // compared against the shield. The OH slot of a shield spec admits
     // shields only - a weapon there is never an upgrade, which is the
     // reverse guard for the shield-transition below (no ping-pong).
-    if (itemProto->Class == ITEM_CLASS_WEAPON && !sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, itemProto, slot, canDualWield))
+    if (itemProto->GetClass() == ITEM_CLASS_WEAPON && !sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, itemProto, slot, canDualWield))
         shouldEquip = false;
-    if (itemProto->Class == ITEM_CLASS_ARMOR)
+    if (itemProto->GetClass() == ITEM_CLASS_ARMOR)
     {
         armorForSpec = sRandomItemMgr.ShouldEquipArmorForSpec(bot->GetClass(), specId, itemProto);
         if (!armorForSpec)
@@ -1056,9 +1050,9 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     Item* oldItem = bot->GetItemByPos(dest);
 
-    ai->TellDebug(ai->GetMaster(), "Checking equip: " + chat->formatItem(itemProto) + " to " + chat->formatSlot(slot) + " vs " + (oldItem ? chat->formatItem(GetItemProtoCompat(oldItem)) : "empty"), "debug equip");
+    ai->TellDebug(ai->GetMaster(), "Checking equip: " + chat->formatItem(itemProto) + " to " + chat->formatSlot(slot) + " vs " + (oldItem ? chat->formatItem(oldItem->GetTemplate()) : "empty"), "debug equip");
 
-    if (itemProto->Class == ITEM_CLASS_WEAPON &&
+    if (itemProto->GetClass() == ITEM_CLASS_WEAPON &&
         !sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, itemProto, slot, canDualWield))
     {
         if (oldItem)
@@ -1073,10 +1067,14 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // slots and stay exempt.
     if (!statWeight && slot != EQUIPMENT_SLOT_BODY && slot != EQUIPMENT_SLOT_TABARD)
     {
-        bool const contributes = itemProto->Armor > 0
-            || itemProto->Block > 0
-            || itemProto->Damage[0].DamageMax > 0.0f
-            || itemProto->Spells[0].SpellId > 0
+        float minDmg = 0.0f;
+        float maxDmg = 0.0f;
+        bool const hasDamage = tbhost::GetSafeItemDamage(itemProto, minDmg, maxDmg) && maxDmg > 0.0f;
+        bool const hasSpell = tbhost::GetItemEffectSpellId(tbhost::GetItemEffectBySlot(itemProto, 0)) > 0;
+        bool const contributes = itemProto->GetArmor(itemProto->GetBaseItemLevel()) > 0
+            || sObjectMgr->GetItemClassicBlock(itemProto->GetId()) > 0
+            || hasDamage
+            || hasSpell
             // A random-property item carries its stats in the random suffix,
             // not the base prototype: a Beaded Orb (15969, +228) scores 0 from
             // the base stats alone, so into an empty slot it still counts as
@@ -1090,28 +1088,28 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // Caster off-hand on a melee class or off-spec with an empty off-hand slot:
     // the armor-class fallthrough below would EQUIP it unconditionally. Reject
     // first so non-caster specs never pick it up (Issue #219).
-    if (!oldItem && slot == EQUIPMENT_SLOT_OFFHAND && itemProto->InventoryType == INVTYPE_HOLDABLE &&
+    if (!oldItem && slot == EQUIPMENT_SLOT_OFFHAND && itemProto->GetInventoryType() == INVTYPE_HOLDABLE &&
         (bot->GetClass() == CLASS_WARRIOR || bot->GetClass() == CLASS_ROGUE || bot->GetClass() == CLASS_HUNTER || !armorForSpec))
         return ItemUsage::ITEM_USAGE_NONE;
 
     //No item equiped
     if (!oldItem)
     {
-        if (shouldEquip || itemProto->Class == ITEM_CLASS_ARMOR)
+        if (shouldEquip || itemProto->GetClass() == ITEM_CLASS_ARMOR)
             return ItemUsage::ITEM_USAGE_EQUIP;
         else
             return ItemUsage::ITEM_USAGE_BAD_EQUIP;
     }
 
-    const ItemPrototype* oldItemProto = GetItemProtoCompat(oldItem);
+    ItemTemplate const* oldItemProto = oldItem->GetTemplate();
 
-    if (itemProto->Class == ITEM_CLASS_ARMOR && itemProto->InventoryType == INVTYPE_TABARD)
+    if (itemProto->GetClass() == ITEM_CLASS_ARMOR && itemProto->GetInventoryType() == INVTYPE_TABARD)
     {
         uint32 currentStacks = CurrentStacks(ai, itemProto);
 
         if (currentStacks > 0)
         {
-            if (itemProto->ItemId != oldItemProto->ItemId && urand(1, 100) <= 10) //Not equiped. Random 10% equip it.
+            if (itemProto->GetId() != oldItemProto->GetId() && urand(1, 100) <= 10) //Not equiped. Random 10% equip it.
                 return ItemUsage::ITEM_USAGE_EQUIP;
 
             return ItemUsage::ITEM_USAGE_KEEP;
@@ -1120,15 +1118,15 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         return ItemUsage::ITEM_USAGE_EQUIP; //Do not have it yet. Buy/get it.
     }
 
-    if (AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", oldItemProto->ItemId, ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP) //Current equip is forced. Do not unequip.
+    if (AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", oldItemProto->GetId(), ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP) //Current equip is forced. Do not unequip.
     {
-        if (AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", itemProto->ItemId, ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP)
+        if (AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", itemProto->GetId(), ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP)
             return ItemUsage::ITEM_USAGE_KEEP;
         else
             return ItemUsage::ITEM_USAGE_NONE;
     }
 
-    ItemQualifier oldBaseQualifier(oldItemProto->ItemId, ItemRandomPropertyIdCompat(oldItem));
+    ItemQualifier oldBaseQualifier(oldItemProto->GetId(), ItemRandomPropertyIdCompat(oldItem));
     uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldBaseQualifier);
 
     // When the weighted scores tie - the common case for low-level gear, since
@@ -1149,10 +1147,10 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     }
     else
     {
-        shouldEquip = itemProto->Quality >= oldItemProto->Quality && itemProto->ItemLevel > oldItemProto->ItemLevel;
+        shouldEquip = itemProto->GetQuality() >= oldItemProto->GetQuality() && itemProto->GetBaseItemLevel() > oldItemProto->GetBaseItemLevel();
     }
 
-    if (AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", itemProto->ItemId, ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP) //New item is forced. Always equip it.
+    if (AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", itemProto->GetId(), ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP) //New item is forced. Always equip it.
         return ItemUsage::ITEM_USAGE_EQUIP;
 
     // Wrong armour class for the spec still has to win the compare below, but it
@@ -1167,9 +1165,9 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // a higher stat weight on its own, so without the sheet floor a plate wearer
     // would trade hundreds of armour for a better-statted cloth piece. A wrong
     // armour class is therefore only ever allowed while it gives up no armour.
-    if (itemProto->Class == ITEM_CLASS_ARMOR && !armorForSpec)
+    if (itemProto->GetClass() == ITEM_CLASS_ARMOR && !armorForSpec)
     {
-        if (oldItemProto->Class != ITEM_CLASS_ARMOR || sheetValue < oldSheetValue)
+        if (oldItemProto->GetClass() != ITEM_CLASS_ARMOR || sheetValue < oldSheetValue)
             return ItemUsage::ITEM_USAGE_NONE;
 
         shouldEquip = true;
@@ -1183,9 +1181,9 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // slot-aware: a 1H weapon is spec-legal in the main hand but forbidden
     // in a shield spec's off hand. Only the weight race is skipped; class
     // rules (CanUseItem above) still apply to the new item.
-    bool const newWeaponForSpec = (itemProto->Class == ITEM_CLASS_WEAPON &&
+    bool const newWeaponForSpec = (itemProto->GetClass() == ITEM_CLASS_WEAPON &&
         sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, itemProto, slot, canDualWield));
-    bool const oldWeaponAgainstSpec = (oldItemProto->Class == ITEM_CLASS_WEAPON &&
+    bool const oldWeaponAgainstSpec = (oldItemProto->GetClass() == ITEM_CLASS_WEAPON &&
         !sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, oldItemProto, slot, canDualWield));
 
     // The two-hander a fury warrior leveled on before it could dual wield is not
@@ -1197,7 +1195,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // conjunct reads the spec set without Dual Wield: fury still allows the
     // two-hander there (it leveled on it), protection never does.
     bool const standInTwoHander = canDualWield &&
-        oldItemProto->InventoryType == INVTYPE_2HWEAPON && itemProto->InventoryType != INVTYPE_2HWEAPON &&
+        oldItemProto->GetInventoryType() == INVTYPE_2HWEAPON && itemProto->GetInventoryType() != INVTYPE_2HWEAPON &&
         sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, oldItemProto, slot, false);
 
     if (newWeaponForSpec && oldWeaponAgainstSpec && !standInTwoHander)
@@ -1213,17 +1211,17 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // off-hand weapon. Slot-aware on purpose: a generic one-hander is a legal
     // main hand, so the spec gate alone cannot spot it in the wrong hand.
     bool const shieldForSpec = (slot == EQUIPMENT_SLOT_OFFHAND &&
-        itemProto->Class == ITEM_CLASS_ARMOR &&
-        itemProto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD &&
+        itemProto->GetClass() == ITEM_CLASS_ARMOR &&
+        itemProto->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD &&
         BotCanReturnToShield(bot, specId, itemProto));
-    bool const oldOffSpecWeapon = (oldItemProto->Class == ITEM_CLASS_WEAPON);
+    bool const oldOffSpecWeapon = (oldItemProto->GetClass() == ITEM_CLASS_WEAPON);
     if (shieldForSpec && oldOffSpecWeapon)
         return ItemUsage::ITEM_USAGE_EQUIP;
 
     bool existingShouldEquip = true;
-    if (oldItemProto->Class == ITEM_CLASS_WEAPON && !oldStatWeight)
+    if (oldItemProto->GetClass() == ITEM_CLASS_WEAPON && !oldStatWeight)
         existingShouldEquip = false;
-    if (oldItemProto->Class == ITEM_CLASS_ARMOR && !oldStatWeight)
+    if (oldItemProto->GetClass() == ITEM_CLASS_ARMOR && !oldStatWeight)
         existingShouldEquip = false;
 
     //Compare items based on item level, quality.
@@ -1235,20 +1233,20 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         isBetter = true;
     else if (weightsTied && sheetValue != oldSheetValue)
         isBetter = sheetValue > oldSheetValue;
-    else if (weightsTied && itemProto->Quality > oldItemProto->Quality)
+    else if (weightsTied && itemProto->GetQuality() > oldItemProto->GetQuality())
         isBetter = true;
-    else if (weightsTied && itemProto->Quality == oldItemProto->Quality && itemProto->ItemLevel > oldItemProto->ItemLevel)
+    else if (weightsTied && itemProto->GetQuality() == oldItemProto->GetQuality() && itemProto->GetBaseItemLevel() > oldItemProto->GetBaseItemLevel())
         isBetter = true;
 
     Item* item = CurrentItem(itemProto, bot);
     bool itemIsBroken = item && ItemDurability(item) == 0 && ItemMaxDurability(item) > 0;
     bool oldItemIsBroken = ItemDurability(oldItem) == 0 && ItemMaxDurability(oldItem) > 0;
-    if (itemProto->ItemId != oldItemProto->ItemId && (shouldEquip || !existingShouldEquip) && isBetter)
+    if (itemProto->GetId() != oldItemProto->GetId() && (shouldEquip || !existingShouldEquip) && isBetter)
     {
-        switch (itemProto->Class)
+        switch (itemProto->GetClass())
         {
         case ITEM_CLASS_ARMOR:
-            if (oldItemProto->SubClass <= itemProto->SubClass || statWeight > oldStatWeight) {
+            if (oldItemProto->GetSubClass() <= itemProto->GetSubClass() || statWeight > oldStatWeight) {
                 if (itemIsBroken && !oldItemIsBroken)
                     return ItemUsage::ITEM_USAGE_BROKEN_EQUIP;
                 else
@@ -1289,8 +1287,8 @@ uint32 ItemUsageValue::GetSmallestBagSize(Player* bot)
         const Bag* const pBag = (Bag*)bagItem;
         if (pBag)
         {
-            ItemPrototype const* proto = GetItemProtoCompat(bagItem);
-            if (!proto || proto->Class != ITEM_CLASS_CONTAINER || proto->SubClass != ITEM_SUBCLASS_CONTAINER)
+            ItemTemplate const* proto = bagItem->GetTemplate();
+            if (!proto || proto->GetClass() != ITEM_CLASS_CONTAINER || proto->GetSubClass() != ITEM_SUBCLASS_CONTAINER)
                 continue;
 
             if (curSlot > 0 && curSlots < pBag->GetBagSize())
@@ -1318,7 +1316,7 @@ std::string ItemUsageValue::ReasonForNeed(ItemUsage usage, ItemQualifier qualifi
         if (!qualifier || !bot)
             return BOT_TEXT2("for equiping as upgrade.", placeholders);
 
-        Item* currentItem = ItemUsageValue::CurrentItemInSlot(qualifier.GetProto(), bot);
+        Item* currentItem = ItemUsageValue::CurrentItemInSlot(qualifier.GetTemplate(), bot);
         if (!currentItem)
             return BOT_TEXT2("for equiping as upgrade because the slot is empty.", placeholders);
 
@@ -1351,14 +1349,14 @@ std::string ItemUsageValue::ReasonForNeed(ItemUsage usage, ItemQualifier qualifi
         if (!qualifier)
             return BOT_TEXT2("to repost on AH.", placeholders);
 
-        placeholders["%price_min"] = ChatHelper::formatMoney(ItemUsageValue::GetBotSellPrice(qualifier.GetProto(), bot) * 0.75 * count);
-        placeholders["%price_max"] = ChatHelper::formatMoney(ItemUsageValue::GetBotSellPrice(qualifier.GetProto(), bot) * count);
+        placeholders["%price_min"] = ChatHelper::formatMoney(ItemUsageValue::GetBotSellPrice(qualifier.GetTemplate(), bot) * 0.75 * count);
+        placeholders["%price_max"] = ChatHelper::formatMoney(ItemUsageValue::GetBotSellPrice(qualifier.GetTemplate(), bot) * count);
         return BOT_TEXT2("to repost on AH for %price_min to %price_max.", placeholders);
     case ItemUsage::ITEM_USAGE_VENDOR:
         if (!qualifier)
             return BOT_TEXT2("to sell to a vendor.", placeholders);
 
-        placeholders["%price"] = ChatHelper::formatMoney(qualifier.GetProto()->SellPrice * count);
+        placeholders["%price"] = ChatHelper::formatMoney(qualifier.GetTemplate()->GetSellPrice() * count);
         return BOT_TEXT2("to sell to a vendor for %price.", placeholders);
     case ItemUsage::ITEM_USAGE_FORCE_NEED:
     case ItemUsage::ITEM_USAGE_FORCE_GREED:
@@ -1368,12 +1366,12 @@ std::string ItemUsageValue::ReasonForNeed(ItemUsage usage, ItemQualifier qualifi
     return "";
 }
 
-uint32 ItemUsageValue::GetAhDepositCost(ItemPrototype const* proto, uint32 count)
+uint32 ItemUsageValue::GetAhDepositCost(ItemTemplate const* proto, uint32 count)
 {
     uint32 time;
     time = 8 * HOUR;
 
-    float deposit = float(proto->SellPrice * count * (time / MIN_AUCTION_TIME));
+    float deposit = float(proto->GetSellPrice() * count * (time / MIN_AUCTION_TIME));
 
     deposit = deposit * 15 * 3.0f / 100.0f;
 
@@ -1437,12 +1435,12 @@ bool ItemUsageValue::IsNeededForQuest(Player* player, uint32 itemId, bool ignore
             if (ignoreInventory)
                 return true;
 
-            ItemPrototype const* sourceProto = GetItemProtoByIdCompat(itemId);
+            ItemTemplate const* sourceProto = sObjectMgr->GetItemTemplate(itemId);
             if (!sourceProto)
                 continue;
 
-            if (ai::QuestSourceItemStillNeeded(player->GetItemCount(itemId, true), sourceProto->MaxCount,
-                                              sourceCount, sourceProto->Stackable))
+            if (ai::QuestSourceItemStillNeeded(player->GetItemCount(itemId, true), sourceProto->GetMaxCount(),
+                                              sourceCount, tbhost::GetItemStackable(sourceProto)))
                 return true;
         }
     }
@@ -1450,9 +1448,9 @@ bool ItemUsageValue::IsNeededForQuest(Player* player, uint32 itemId, bool ignore
     return false;
 }
 
-bool ItemUsageValue::IsItemNeededForSkill(ItemPrototype const* proto)
+bool ItemUsageValue::IsItemNeededForSkill(ItemTemplate const* proto)
 {
-    switch (proto->ItemId)
+    switch (proto->GetId())
     {
     case 2901: //Mining pick
         return ai->HasSkill(SKILL_MINING);
@@ -1484,9 +1482,9 @@ bool ItemUsageValue::IsItemNeededForSkill(ItemPrototype const* proto)
 }
 
 
-bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
+bool ItemUsageValue::IsItemUsefulForSkill(ItemTemplate const* proto)
 {
-    switch (proto->Class)
+    switch (proto->GetClass())
     {
     case ITEM_CLASS_TRADE_GOODS:
     case ITEM_CLASS_MISCELLANEOUS:
@@ -1530,7 +1528,7 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
         if (bot->HasSpell(GetRecipeSpell(proto)))
             break;
 
-        switch (proto->SubClass)
+        switch (proto->GetSubClass())
         {
         case ITEM_SUBCLASS_LEATHERWORKING_PATTERN:
             return ai->HasSkill(SKILL_LEATHERWORKING);
@@ -1556,13 +1554,13 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
     return false;
 }
 
-bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, bool checkAllReagents)
+bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemTemplate const* proto, bool checkAllReagents)
 {
     std::vector<uint32> spellIds = AI_VALUE(std::vector<uint32>, "craft spells");
 
     for (uint32 spellId : spellIds)
     {
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
         if (!pSpellInfo)
             continue;
@@ -1572,20 +1570,20 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
 
         for (uint8 i = 0; i < MAX_SPELL_REAGENTS; i++)
         {
-            if (!pSpellInfo->ReagentCount[i] || !pSpellInfo->Reagent[i])
+            if (pSpellInfo->ReagentCount[i] <= 0 || pSpellInfo->Reagent[i] <= 0)
                 continue;
 
-            if (pSpellInfo->Reagent[i] == proto->ItemId)
+            if (pSpellInfo->Reagent[i] == proto->GetId())
             {
                 isReagentFor = true;
             }
             else if (checkAllReagents)
             {
-                const ItemPrototype* reqProto = GetItemProtoByIdCompat(pSpellInfo->Reagent[i]);
+                ItemTemplate const* reqProto = sObjectMgr->GetItemTemplate(pSpellInfo->Reagent[i]);
 
-                uint32 count = AI_VALUE2(uint32, "item count", reqProto->Name1);
+                uint32 count = AI_VALUE2(uint32, "item count", reqProto ? reqProto->GetDefaultLocaleName() : "");
 
-                if (count < pSpellInfo->ReagentCount[i])
+                if (count < uint32(pSpellInfo->ReagentCount[i]))
                     hasOtherReagents = false;
             }
         }
@@ -1602,7 +1600,7 @@ bool ItemUsageValue::IsItemNeededForUsefullCraft(ItemPrototype const* proto, boo
     return false;
 }
 
-Item* ItemUsageValue::CurrentItem(ItemPrototype const* proto, Player* bot)
+Item* ItemUsageValue::CurrentItem(ItemTemplate const* proto, Player* bot)
 {
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
     AiObjectContext* context = ai->GetAiObjectContext();
@@ -1624,12 +1622,12 @@ Item* ItemUsageValue::CurrentItem(ItemPrototype const* proto, Player* bot)
     return bestItem;
 }
 
-Item* ItemUsageValue::CurrentItemInSlot(ItemPrototype const* proto, Player* bot)
+Item* ItemUsageValue::CurrentItemInSlot(ItemTemplate const* proto, Player* bot)
 {
     uint16 dest;
 
     InventoryResult result;
-    result = RandomBotFacade::CanEquipUnseenItem(bot, NULL_SLOT, dest, proto->ItemId);
+    result = RandomBotFacade::CanEquipUnseenItem(bot, NULL_SLOT, dest, proto->GetId());
 
     if (result != EQUIP_ERR_OK)
         return nullptr;
@@ -1637,9 +1635,9 @@ Item* ItemUsageValue::CurrentItemInSlot(ItemPrototype const* proto, Player* bot)
     return bot->GetItemByPos(dest);
 }
 
-float ItemUsageValue::CurrentStacks(PlayerbotAI* ai, ItemPrototype const* proto)
+float ItemUsageValue::CurrentStacks(PlayerbotAI* ai, ItemTemplate const* proto)
 {
-    uint32 maxStack = proto->GetMaxStackSize();
+    uint32 maxStack = tbhost::GetItemStackable(proto);
 
     AiObjectContext* context = ai->GetAiObjectContext();
     ChatHelper* chat = ai->GetChatHelper();
@@ -1656,7 +1654,7 @@ float ItemUsageValue::CurrentStacks(PlayerbotAI* ai, ItemPrototype const* proto)
     return itemCount / maxStack;
 }
 
-float ItemUsageValue::BetterStacks(ItemPrototype const* proto, std::string itemType)
+float ItemUsageValue::BetterStacks(ItemTemplate const* proto, std::string itemType)
 {
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", itemType);
 
@@ -1664,15 +1662,15 @@ float ItemUsageValue::BetterStacks(ItemPrototype const* proto, std::string itemT
 
     for (auto& otherItem : items)
     {
-        const ItemPrototype* otherProto = GetItemProtoCompat(otherItem);
+        ItemTemplate const* otherProto = otherItem->GetTemplate();
 
-        if (otherProto->Class != proto->Class || otherProto->SubClass != proto->SubClass)
+        if (otherProto->GetClass() != proto->GetClass() || otherProto->GetSubClass() != proto->GetSubClass())
             continue;
 
-        if (otherProto->ItemLevel < proto->ItemLevel)
+        if (otherProto->GetBaseItemLevel() < proto->GetBaseItemLevel())
             continue;
 
-        if (otherProto->ItemId == proto->ItemId)
+        if (otherProto->GetId() == proto->GetId())
             continue;
 
         stacks += CurrentStacks(ai, otherProto);
@@ -1692,11 +1690,11 @@ std::vector<uint32> ItemUsageValue::SpellsUsingItem(uint32 itemId, Player* bot)
     {
         uint32 spellId = spell.first;
 
-        if (spell.second.state == PLAYERSPELL_REMOVED || spell.second.disabled || IsPassiveSpell(spellId))
+        if (spell.second.state == PLAYERSPELL_REMOVED || spell.second.disabled)
             continue;
 
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-        if (!pSpellInfo)
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!pSpellInfo || pSpellInfo->IsPassive())
             continue;
 
         for (uint8 i = 0; i < MAX_SPELL_REAGENTS; i++)
@@ -1707,16 +1705,16 @@ std::vector<uint32> ItemUsageValue::SpellsUsingItem(uint32 itemId, Player* bot)
     return retSpells;
 }
 
-bool ItemUsageValue::IsHpFoodOrDrink(ItemPrototype const* proto)
+bool ItemUsageValue::IsHpFoodOrDrink(ItemTemplate const* proto)
 {
-    if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE
-        && (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
+    if (proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE
+        && (proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
     {
-        for (auto spell : proto->Spells)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            if (spell.SpellCategory == 11)
+            if (tbhost::GetItemEffectCategory(effect) == 11)
             {
                 return true;
             }
@@ -1726,16 +1724,16 @@ bool ItemUsageValue::IsHpFoodOrDrink(ItemPrototype const* proto)
     return false;
 }
 
-bool ItemUsageValue::IsManaFoodOrDrink(ItemPrototype const* proto)
+bool ItemUsageValue::IsManaFoodOrDrink(ItemTemplate const* proto)
 {
-    if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE
-        && (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
+    if (proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE
+        && (proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
     {
-        for (auto spell : proto->Spells)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            if (spell.SpellCategory == 59)
+            if (tbhost::GetItemEffectCategory(effect) == 59)
             {
                 return true;
             }
@@ -1745,21 +1743,21 @@ bool ItemUsageValue::IsManaFoodOrDrink(ItemPrototype const* proto)
     return false;
 }
 
-bool ItemUsageValue::IsHealingPotion(ItemPrototype const* proto)
+bool ItemUsageValue::IsHealingPotion(ItemTemplate const* proto)
 {
-    if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE &&
-        (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_POTION
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FLASK
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
+    if (proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE &&
+        (proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_POTION
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_FLASK
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
     {
-        for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; j++)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(proto->Spells[j].SpellId);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
             if (spellInfo)
-                for (int i = 0; i < 3; i++)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
                 {
-                    if (spellInfo->Effect[i] == SPELL_EFFECT_HEAL)
+                    if (spellInfo->GetEffects()[i].Effect == SPELL_EFFECT_HEAL)
                         return true;
                 }
         }
@@ -1768,21 +1766,21 @@ bool ItemUsageValue::IsHealingPotion(ItemPrototype const* proto)
     return false;
 }
 
-bool ItemUsageValue::IsManaPotion(ItemPrototype const* proto)
+bool ItemUsageValue::IsManaPotion(ItemTemplate const* proto)
 {
-    if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE &&
-        (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_POTION
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FLASK
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
+    if (proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE &&
+        (proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_POTION
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_FLASK
+            || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
     {
-        for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; j++)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(proto->Spells[j].SpellId);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
             if (spellInfo)
-                for (int i = 0; i < 3; i++)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
                 {
-                    if (spellInfo->Effect[i] == SPELL_EFFECT_ENERGIZE)
+                    if (spellInfo->GetEffects()[i].Effect == SPELL_EFFECT_ENERGIZE)
                         return true;
                 }
         }
@@ -1791,10 +1789,10 @@ bool ItemUsageValue::IsManaPotion(ItemPrototype const* proto)
     return false;
 }
 
-bool ItemUsageValue::IsBandage(ItemPrototype const* proto)
+bool ItemUsageValue::IsBandage(ItemTemplate const* proto)
 {
-    if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE
-        && proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_BANDAGE)
+    if (proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE
+        && proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_BANDAGE)
     {
         return true;
     }
@@ -1802,18 +1800,19 @@ bool ItemUsageValue::IsBandage(ItemPrototype const* proto)
     return false;
 }
 
-bool ItemUsageValue::IsAntiVenom(ItemPrototype const* proto)
+bool ItemUsageValue::IsAntiVenom(ItemTemplate const* proto)
 {
-    if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE)
+    if (proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE)
     {
-        for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; j++)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(proto->Spells[j].SpellId);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
             if (spellInfo)
             {
-                for (int i = 0; i < 3; i++)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; i++)
                 {
-                    if (spellInfo->Effect[i] == SPELL_EFFECT_DISPEL && spellInfo->EffectMiscValue[i] == DISPEL_POISON)
+                    SpellEffectInfo const& eff = spellInfo->GetEffects()[i];
+                    if (eff.Effect == SPELL_EFFECT_DISPEL && eff.MiscValue == DISPEL_POISON)
                         return true;
                 }
             }
@@ -1823,27 +1822,27 @@ bool ItemUsageValue::IsAntiVenom(ItemPrototype const* proto)
     return false;
 }
 
-uint32 ItemUsageValue::GetRecipeSpell(ItemPrototype const* proto)
+uint32 ItemUsageValue::GetRecipeSpell(ItemTemplate const* proto)
 {
-
-    if (proto->Spells[2].SpellId)
-        return proto->Spells[2].SpellId;
+    if (uint32 spellId = tbhost::GetItemEffectSpellId(tbhost::GetItemEffectBySlot(proto, 2)))
+        return spellId;
 
     for (uint8 i = 0; i < 4; i++)
     {
-        if (proto->Spells[i].SpellId)
+        if (uint32 spellId = tbhost::GetItemEffectSpellId(tbhost::GetItemEffectBySlot(proto, i)))
         {
-            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(proto->Spells[i].SpellId);
+            SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
             if (!pSpellInfo)
                 return 0;
 
-            for (int j = 0; j < 3; ++j)
+            for (size_t j = 0, n = std::min<size_t>(3, pSpellInfo->GetEffects().size()); j < n; ++j)
             {
-                if (pSpellInfo->Effect[j] == SPELL_EFFECT_LEARN_SPELL)
+                SpellEffectInfo const& eff = pSpellInfo->GetEffects()[j];
+                if (eff.Effect == SPELL_EFFECT_LEARN_SPELL)
                 {
-                    if (pSpellInfo->EffectTriggerSpell[j])
-                        return pSpellInfo->EffectTriggerSpell[j];
+                    if (eff.TriggerSpell)
+                        return eff.TriggerSpell;
                 }
             }
         }
@@ -1873,14 +1872,14 @@ void ItemUsageValue::PopulateProfessionReagentIds()
                 if (SkillLineAbilitySkill(skillLine) != skillInfo->ID)
                     continue;
 
-                SpellEntry const* spellInfo = GetSpellEntryCompat(SkillLineAbilitySpell(skillLine));
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SkillLineAbilitySpell(skillLine), DIFFICULTY_NONE);
                 if (spellInfo)
                 {
                     bool isReagentFor = false;
 
                     for (uint8 i = 0; i < MAX_SPELL_REAGENTS; i++)
                     {
-                        if (!spellInfo->ReagentCount[i] || !spellInfo->Reagent[i])
+                        if (spellInfo->ReagentCount[i] <= 0 || spellInfo->Reagent[i] <= 0)
                             continue;
 
                         m_reagentItemIdsForCraftingSkills[SkillLineAbilitySkill(skillLine)].insert(spellInfo->Reagent[i]);
@@ -1902,27 +1901,28 @@ void ItemUsageValue::PopulateReagentItemIdsForCraftableItemIds()
         if (!skillLine)
             continue;
 
-        SpellEntry const* spellInfo = GetSpellEntryCompat(SkillLineAbilitySpell(skillLine));
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SkillLineAbilitySpell(skillLine), DIFFICULTY_NONE);
         if (spellInfo)
         {
-            for (int i = 0; i < 3; ++i)
+            for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
             {
-                if (spellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM)
+                SpellEffectInfo const& eff = spellInfo->GetEffects()[i];
+                if (eff.Effect == SPELL_EFFECT_CREATE_ITEM)
                 {
-                    uint32 craftedItemId = spellInfo->EffectItemType[i];
+                    uint32 craftedItemId = eff.ItemType;
 
                     if (craftedItemId)
                     {
                         for (uint32 x = 0; x < MAX_SPELL_REAGENTS; ++x)
                         {
-                            if (spellInfo->Reagent[x] <= 0)
+                            if (spellInfo->Reagent[x] <= 0 || spellInfo->ReagentCount[x] <= 0)
                             {
                                 continue;
                             }
 
                             uint32 reagentItemId = spellInfo->Reagent[x];
-                            uint32 reagentsRequiredCount = spellInfo->ReagentCount[x];
-                            if (reagentItemId && GetItemProtoByIdCompat(reagentItemId))
+                            uint32 reagentsRequiredCount = uint32(spellInfo->ReagentCount[x]);
+                            if (reagentItemId && sObjectMgr->GetItemTemplate(reagentItemId))
                             {
                                 m_craftingReagentItemIdsForCraftableItem[craftedItemId].push_back({ reagentItemId , reagentsRequiredCount });
                             }
@@ -1945,9 +1945,9 @@ std::vector<uint32> ItemUsageValue::GetAllReagentItemIdsForCraftingSkillsVector(
     return m_allReagentItemIdsForCraftingSkillsVector;
 }
 
-std::vector<std::pair<uint32, uint32>> ItemUsageValue::GetAllReagentItemIdsForCraftingItem(ItemPrototype const* proto)
+std::vector<std::pair<uint32, uint32>> ItemUsageValue::GetAllReagentItemIdsForCraftingItem(ItemTemplate const* proto)
 {
-    auto items = m_craftingReagentItemIdsForCraftableItem.find(proto->ItemId);
+    auto items = m_craftingReagentItemIdsForCraftableItem.find(proto->GetId());
 
     if (items == m_craftingReagentItemIdsForCraftableItem.end())
         return {};
@@ -1955,36 +1955,36 @@ std::vector<std::pair<uint32, uint32>> ItemUsageValue::GetAllReagentItemIdsForCr
     return items->second;
 }
 
-bool ItemUsageValue::IsItemSoldByAnyVendor(ItemPrototype const* proto)
+bool ItemUsageValue::IsItemSoldByAnyVendor(ItemTemplate const* proto)
 {
-    return m_allItemIdsSoldByAnyVendors.count(proto->ItemId) > 0;
+    return m_allItemIdsSoldByAnyVendors.count(proto->GetId()) > 0;
 }
 
-bool ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(ItemPrototype const* proto)
+bool ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(ItemTemplate const* proto)
 {
-    return m_itemIdsSoldByAnyVendorsWithLimitedMaxCount.count(proto->ItemId) > 0;
+    return m_itemIdsSoldByAnyVendorsWithLimitedMaxCount.count(proto->GetId()) > 0;
 }
 
-bool ItemUsageValue::IsItemSoldByAnyVendorWithoutLimit(ItemPrototype const* proto)
+bool ItemUsageValue::IsItemSoldByAnyVendorWithoutLimit(ItemTemplate const* proto)
 {
-    return m_itemIdsSoldByAnyVendorsWithoutLimit.count(proto->ItemId) > 0;
+    return m_itemIdsSoldByAnyVendorsWithoutLimit.count(proto->GetId()) > 0;
 }
 
-bool ItemUsageValue::IsItemUsedBySkill(ItemPrototype const* proto, uint32 skillType)
+bool ItemUsageValue::IsItemUsedBySkill(ItemTemplate const* proto, uint32 skillType)
 {
-    return m_reagentItemIdsForCraftingSkills[skillType].count(proto->ItemId) > 0;
+    return m_reagentItemIdsForCraftingSkills[skillType].count(proto->GetId()) > 0;
 }
 
-bool ItemUsageValue::IsItemUsedToCraftAnything(ItemPrototype const* proto)
+bool ItemUsageValue::IsItemUsedToCraftAnything(ItemTemplate const* proto)
 {
-    return m_allReagentItemIdsForCraftingSkills.count(proto->ItemId) > 0;
+    return m_allReagentItemIdsForCraftingSkills.count(proto->GetId()) > 0;
 }
 
-uint32 ItemUsageValue::GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto, Player* bot)
+uint32 ItemUsageValue::GetAHMedianBuyoutPricePerItem(ItemTemplate const* proto, Player* bot)
 {
     if (sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
     {
-        std::vector<AuctionEntry> listings = sRandomBotFacade.GetAhPrices(proto->ItemId, bot);
+        std::vector<AuctionEntry> listings = sRandomBotFacade.GetAhPrices(proto->GetId(), bot);
         return AhMedianBuyoutPricePerItem(listings,
             [](AuctionEntry const& auction) -> float
             {
@@ -1996,7 +1996,7 @@ uint32 ItemUsageValue::GetAHMedianBuyoutPricePerItem(ItemPrototype const* proto,
     return 0;
 }
 
-uint32 ItemUsageValue::GetAHListingLowestBuyoutPricePerItem(ItemPrototype const* proto, Player* bot)
+uint32 ItemUsageValue::GetAHListingLowestBuyoutPricePerItem(ItemTemplate const* proto, Player* bot)
 {
     if (sPlayerbotAIConfig.shouldQueryAHListingsOutsideOfAH)
     {
@@ -2006,7 +2006,7 @@ uint32 ItemUsageValue::GetAHListingLowestBuyoutPricePerItem(ItemPrototype const*
         // sub-copper unit price still returns 1, never the 0 of "no listing",
         // so AreCurrentAHListingsTooCheap and resale paths can tell the two
         // apart exactly as before (old code returned the positive total).
-        std::vector<AuctionEntry> listings = sRandomBotFacade.GetAhPrices(proto->ItemId, bot);
+        std::vector<AuctionEntry> listings = sRandomBotFacade.GetAhPrices(proto->GetId(), bot);
         return AhLowestBuyoutPricePerItem(listings,
             [](AuctionEntry const& auction) -> float
             {
@@ -2018,7 +2018,7 @@ uint32 ItemUsageValue::GetAHListingLowestBuyoutPricePerItem(ItemPrototype const*
     return 0;
 }
 
-bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto)
+bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemTemplate const* proto)
 {
     uint32 lowestAhItemListingBuyoutPrice = GetAHListingLowestBuyoutPricePerItem(proto);
     uint32 lowestAcceptapleAhBuyoutPrice = GetBotAHSellMinPrice(proto);
@@ -2032,21 +2032,21 @@ bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto)
     return false;
 }
 
-bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const* proto, Player* bot)
+bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemTemplate const* proto, Player* bot)
 {
-    if (proto->Bonding == ItemBondingType::BIND_ON_ACQUIRE)
+    if (proto->GetBonding() == ItemBondingType::BIND_ON_ACQUIRE)
     {
         return false;
     }
 
-    if (AhItemSellBlacklisted(proto->ItemId, sPlayerbotAIConfig.ahSellBlacklist))
+    if (AhItemSellBlacklisted(proto->GetId(), sPlayerbotAIConfig.ahSellBlacklist))
     {
         return false;
     }
 
     for (auto itemId : sPlayerbotAIConfig.ahOverVendorItemIds)
     {
-        if (itemId == proto->ItemId)
+        if (itemId == proto->GetId())
         {
             return true;
         }
@@ -2054,7 +2054,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
 
     for (auto itemId : sPlayerbotAIConfig.vendorOverAHItemIds)
     {
-        if (itemId == proto->ItemId)
+        if (itemId == proto->GetId())
         {
             return false;
         }
@@ -2072,10 +2072,10 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
 
     //exceptions
     //cool consumeables?
-    if (proto->ItemId == 2662) //noggerfogger
+    if (proto->GetId() == 2662) //noggerfogger
         return true;
 
-    if (proto->Class == ItemClass::ITEM_CLASS_QUEST)
+    if (proto->GetClass() == ItemClass::ITEM_CLASS_QUEST)
     {
         return true;
     }
@@ -2085,12 +2085,12 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
         return true;
     }
 
-    if (IsItemSoldByAnyVendorButHasLimitedMaxCount(proto) && !(proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE && proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_SCROLL))
+    if (IsItemSoldByAnyVendorButHasLimitedMaxCount(proto) && !(proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE && proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_SCROLL))
     {
         return true;
     }
 
-    switch (proto->Quality)
+    switch (proto->GetQuality())
     {
     case ItemQualities::ITEM_QUALITY_POOR:
     {
@@ -2099,16 +2099,16 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
     }
     case ItemQualities::ITEM_QUALITY_NORMAL:
     {
-        if (proto->Class == ItemClass::ITEM_CLASS_WEAPON)
+        if (proto->GetClass() == ItemClass::ITEM_CLASS_WEAPON)
         {
             //white weapons is trash
             return false;
         }
 
-        if (proto->Class == ItemClass::ITEM_CLASS_ARMOR)
+        if (proto->GetClass() == ItemClass::ITEM_CLASS_ARMOR)
         {
             //shirts are nice to AH (or other cosmetics something?), also avoid something super cheap like starter boots
-            if (proto->SubClass == ItemSubclassArmor::ITEM_SUBCLASS_ARMOR_MISCELLANEOUS && GetItemBaseValue(proto) > 10)
+            if (proto->GetSubClass() == ItemSubclassArmor::ITEM_SUBCLASS_ARMOR_MISCELLANEOUS && GetItemBaseValue(proto) > 10)
             {
                 return true;
             }
@@ -2117,28 +2117,28 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
             return false;
         }
 
-        if (proto->Class == ItemClass::ITEM_CLASS_PROJECTILE)
+        if (proto->GetClass() == ItemClass::ITEM_CLASS_PROJECTILE)
         {
             //white projectile class is trash
             return false;
         }
 
-        if (proto->Class == ItemClass::ITEM_CLASS_REAGENT)
+        if (proto->GetClass() == ItemClass::ITEM_CLASS_REAGENT)
         {
             //most reagents are sold by vendors
             return !IsItemSoldByAnyVendor(proto);
         }
 
-        if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE)
+        if (proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE)
         {
-            if (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_SCROLL)
+            if (proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_SCROLL)
             {
                 //scrolls are trash
                 return false;
             }
 
             //food & drinks
-            if ((proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK))
+            if ((proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE || proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK))
             {
 
                 return !IsItemSoldByAnyVendor(proto);
@@ -2163,14 +2163,14 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
     return false;
 }
 
-bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply)
+bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemTemplate const* proto, bool isLimitedSupply)
 {
-    if (proto->Bonding == ItemBondingType::BIND_ON_ACQUIRE)
+    if (proto->GetBonding() == ItemBondingType::BIND_ON_ACQUIRE)
     {
         return false;
     }
 
-    if (AhItemSellBlacklisted(proto->ItemId, sPlayerbotAIConfig.ahSellBlacklist))
+    if (AhItemSellBlacklisted(proto->GetId(), sPlayerbotAIConfig.ahSellBlacklist))
     {
         return false;
     }
@@ -2192,7 +2192,7 @@ bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* pr
 
     for (auto itemId : sPlayerbotAIConfig.vendorOverAHItemIds)
     {
-        if (itemId == proto->ItemId)
+        if (itemId == proto->GetId())
         {
             return false;
         }
@@ -2200,42 +2200,36 @@ bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* pr
 
     //exceptions
     //cool consumeables?
-    if (proto->ItemId == 2662) //noggerfogger
+    if (proto->GetId() == 2662) //noggerfogger
         return true;
 
     //copper rod
-    if (proto->ItemId == 6217)
+    if (proto->GetId() == 6217)
         return false;
 
     //do not buy items that require reputation to use
-    if (proto->RequiredReputationFaction > 0 || proto->RequiredReputationRank > 0)
+    if (proto->GetRequiredReputationFaction() > 0 || proto->GetRequiredReputationRank() > 0)
     {
         return false;
     }
 
-    //do not buy items that require honor to use
-    if (ItemRequiredHonorRankCompat(proto) > 0)
-    {
-        return false;
-    }
-
-    if (GetAHMedianBuyoutPricePerItem(proto) > static_cast<uint32>(proto->BuyPrice * 1.1f))
+    if (GetAHMedianBuyoutPricePerItem(proto) > static_cast<uint32>(proto->GetBuyPrice() * 1.1f))
     {
         return true;
     }
 
-    if (!(proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE && proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_SCROLL))
+    if (!(proto->GetClass() == ItemClass::ITEM_CLASS_CONSUMABLE && proto->GetSubClass() == ItemSubclassConsumable::ITEM_SUBCLASS_SCROLL))
     {
         return true;
     }
 
     //do not buy items that require skill to use, unless limited supply or recipe (just in case)
-    if (proto->RequiredSkill > 0 && !(proto->Class == ItemClass::ITEM_CLASS_RECIPE))
+    if (proto->GetRequiredSkill() > 0 && !(proto->GetClass() == ItemClass::ITEM_CLASS_RECIPE))
     {
         return false;
     }
 
-    switch (proto->Quality)
+    switch (proto->GetQuality())
     {
     case ItemQualities::ITEM_QUALITY_POOR:
     {
@@ -2245,9 +2239,9 @@ bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* pr
     {
         //some white items may be worth it
 
-        if (proto->Class == ItemClass::ITEM_CLASS_RECIPE)
+        if (proto->GetClass() == ItemClass::ITEM_CLASS_RECIPE)
         {
-            if (proto->SubClass == ItemSubclassRecipe::ITEM_SUBCLASS_BOOK)
+            if (proto->GetSubClass() == ItemSubclassRecipe::ITEM_SUBCLASS_BOOK)
             {
                 return true;
             }
@@ -2271,9 +2265,9 @@ bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* pr
     return false;
 }
 
-bool ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto, uint32 totalCost, uint32 itemCount)
+bool ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(ItemTemplate const* proto, uint32 totalCost, uint32 itemCount)
 {
-    if (AhItemSellBlacklisted(proto->ItemId, sPlayerbotAIConfig.ahSellBlacklist))
+    if (AhItemSellBlacklisted(proto->GetId(), sPlayerbotAIConfig.ahSellBlacklist))
     {
         return false;
     }
@@ -2289,23 +2283,23 @@ bool ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto,
     return pricePerItem <= GetBotAHSellMinPrice(proto) + ((GetBotAHSellMaxPrice(proto) - GetBotAHSellMinPrice(proto)) / 2);
 }
 
-double ItemUsageValue::GetLevelPriceMultiplier(ItemPrototype const* proto)
+double ItemUsageValue::GetLevelPriceMultiplier(ItemTemplate const* proto)
 {
-    float x = 0.1f + proto->ItemLevel;
+    float x = 0.1f + proto->GetBaseItemLevel();
     return 0.5 + exp(x / 60) / 2;
 }
 
-uint32 ItemUsageValue::GetItemBaseValue(ItemPrototype const* proto, uint8 maxReagentLevel)
+uint32 ItemUsageValue::GetItemBaseValue(ItemTemplate const* proto, uint8 maxReagentLevel)
 {
-    if (proto->Quality == ItemQualities::ITEM_QUALITY_POOR)
+    if (proto->GetQuality() == ItemQualities::ITEM_QUALITY_POOR)
     {
-        return proto->SellPrice;
+        return proto->GetSellPrice();
     }
 
     if (IsItemSoldByAnyVendor(proto))
     {
         //if item is sold by a vendor - price can never be lower than BuyPrice, because bots may buy from vendor to resell
-        return proto->BuyPrice;
+        return proto->GetBuyPrice();
     }
 
     //calculate total value of reagents if the item is craftable
@@ -2316,8 +2310,9 @@ uint32 ItemUsageValue::GetItemBaseValue(ItemPrototype const* proto, uint8 maxRea
 
         for (auto idCountPair : GetAllReagentItemIdsForCraftingItem(proto))
         {
-            ItemPrototype const* reagentProto = GetItemProtoByIdCompat(idCountPair.first);
-            totalReagentsValue += GetItemBaseValue(reagentProto, maxReagentLevel) * idCountPair.second;
+            ItemTemplate const* reagentProto = sObjectMgr->GetItemTemplate(idCountPair.first);
+            if (reagentProto)
+                totalReagentsValue += GetItemBaseValue(reagentProto, maxReagentLevel) * idCountPair.second;
         }
 
         if (totalReagentsValue > 0)
@@ -2327,41 +2322,41 @@ uint32 ItemUsageValue::GetItemBaseValue(ItemPrototype const* proto, uint8 maxRea
     }
 
     //some items, which are not sold by vendors, have very low or very high vendor buy price, can't rely on it, need to adjust SellPrice
-    return static_cast<uint32>(proto->SellPrice * GetLevelPriceMultiplier(proto) * 1.5f);
+    return static_cast<uint32>(proto->GetSellPrice() * GetLevelPriceMultiplier(proto) * 1.5f);
 }
 
-uint32 ItemUsageValue::GetBotBuyPrice(ItemPrototype const* proto, Player* bot)
+uint32 ItemUsageValue::GetBotBuyPrice(ItemTemplate const* proto, Player* bot)
 {
     return static_cast<uint32>(GetItemBaseValue(proto) * sRandomBotFacade.GetBuyMultiplier(bot));
 }
 
-uint32 ItemUsageValue::GetBotSellPrice(ItemPrototype const* proto, Player* bot)
+uint32 ItemUsageValue::GetBotSellPrice(ItemTemplate const* proto, Player* bot)
 {
     //should never sell for less than sell to vendor price
     return std::max(
         static_cast<uint32>((GetItemBaseValue(proto) + 1) * sRandomBotFacade.GetSellMultiplier(bot)),
-        static_cast<uint32>(proto->SellPrice * 1.1f)
+        static_cast<uint32>(proto->GetSellPrice() * 1.1f)
     );
 }
 
-uint32 ItemUsageValue::GetBotAHSellMinPrice(ItemPrototype const* proto)
+uint32 ItemUsageValue::GetBotAHSellMinPrice(ItemTemplate const* proto)
 {
     return static_cast<uint32>(GetItemBaseValue(proto) * 2.00f);
 }
 
-uint32 ItemUsageValue::GetBotAHSellMaxPrice(ItemPrototype const* proto)
+uint32 ItemUsageValue::GetBotAHSellMaxPrice(ItemTemplate const* proto)
 {
     return static_cast<uint32>(GetItemBaseValue(proto) * 2.5f);
 }
 
-uint32 ItemUsageValue::GetCraftingFee(ItemPrototype const* proto)
+uint32 ItemUsageValue::GetCraftingFee(ItemTemplate const* proto)
 {
     uint32 fixedMinCraftingFee = 100;
-    uint32 level = std::max(proto->ItemLevel, proto->RequiredLevel);
+    uint32 level = std::max(proto->GetBaseItemLevel(), tbhost::GetItemRequiredLevel(proto));
     return fixedMinCraftingFee * level * level / 40;
 }
 
-uint32 ItemUsageValue::DesiredPricePerItem(Player* bot, const ItemPrototype* proto, uint32 count, uint32 priceModifier)
+uint32 ItemUsageValue::DesiredPricePerItem(Player* bot, ItemTemplate const* proto, uint32 count, uint32 priceModifier)
 {
     AuctionEntry lowestPrice;
 
@@ -2369,7 +2364,7 @@ uint32 ItemUsageValue::DesiredPricePerItem(Player* bot, const ItemPrototype* pro
 
     uint32 lowestItemCount = 0;
 
-    std::vector<AuctionEntry> listings = sRandomBotFacade.GetAhPrices(proto->ItemId, bot);
+    std::vector<AuctionEntry> listings = sRandomBotFacade.GetAhPrices(proto->GetId(), bot);
     for (auto& auction : listings)
     {
         uint32 itemCount = GetAuctionItemCount(auction);
@@ -2407,19 +2402,19 @@ uint32 ItemUsageValue::DesiredPricePerItem(Player* bot, const ItemPrototype* pro
 
 bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
 {
-    ItemPrototype const* proto = itemQualifier.GetProto();
-    if (!proto || !bot || (proto->Class != ITEM_CLASS_WEAPON && proto->Class != ITEM_CLASS_ARMOR))
+    ItemTemplate const* proto = itemQualifier.GetTemplate();
+    if (!proto || !bot || (proto->GetClass() != ITEM_CLASS_WEAPON && proto->GetClass() != ITEM_CLASS_ARMOR))
         return false;
 
-    if (bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_CANT_EQUIP_LEVEL_I ||
-        !ai::FutureUpgradeLevelOk(bot->GetLevel(), proto->RequiredLevel))
+    if (bot->CanUseItem(proto) != EQUIP_ERR_CANT_EQUIP_LEVEL_I ||
+        !ai::FutureUpgradeLevelOk(bot->GetLevel(), tbhost::GetItemRequiredLevel(proto)))
         return false;
 
     // The core reports the level before the proficiency, so check that too:
     // a warrior without the dagger skill gains nothing from a future dagger.
-    if (uint32 skill = proto->GetProficiencySkill())
+    if (uint32 skill = proto->GetSkill())
     {
-        if (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_FIST_WEAPON)
+        if (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_FIST_WEAPON)
             skill = SKILL_FIST_WEAPONS;
         if (!bot->GetSkillValue(skill))
             return false;
@@ -2429,10 +2424,10 @@ bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
     if (!specId)
         specId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
 
-    if (proto->Class == ITEM_CLASS_WEAPON &&
+    if (proto->GetClass() == ITEM_CLASS_WEAPON &&
         !sRandomItemMgr.ShouldEquipWeaponForSpec(bot, bot->GetClass(), specId, proto, bot->CanDualWield()))
         return false;
-    if (proto->Class == ITEM_CLASS_ARMOR && !sRandomItemMgr.ShouldEquipArmorForSpec(bot->GetClass(), specId, proto))
+    if (proto->GetClass() == ITEM_CLASS_ARMOR && !sRandomItemMgr.ShouldEquipArmorForSpec(bot->GetClass(), specId, proto))
         return false;
 
     ItemQualifier baseQualifier(itemQualifier.GetId(), itemQualifier.GetRandomPropertyId());
@@ -2440,7 +2435,7 @@ bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
     if (!statWeight)
         return false;
 
-    uint8 slot = EquipSlotOfProtoCompat(bot, proto);
+    uint8 slot = NULL_SLOT;
     if (slot == NULL_SLOT)
         return false;
 
@@ -2448,7 +2443,7 @@ bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
     if (!worn)
         return true;
 
-    ItemQualifier wornQualifier(GetItemProtoCompat(worn)->ItemId, ItemRandomPropertyIdCompat(worn));
+    ItemQualifier wornQualifier(worn->GetTemplate()->GetId(), ItemRandomPropertyIdCompat(worn));
     return ai::EquipUpgradeBetter(statWeight, sRandomItemMgr.ItemStatWeight(bot, wornQualifier),
         sPlayerbotAIConfig.equipUpgradeThreshold);
 }

@@ -572,10 +572,10 @@ public:
     virtual bool IsInterruptableSpellCasting(Unit* player, std::string spell, uint8 effectMask);
     virtual bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override = nullptr);
     bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override, bool* outHasSpreading);
-    bool canDispel(const SpellEntry* entry, uint32 dispelType, const DispelOverride* override = nullptr);
+    bool canDispel(SpellInfo const* entry, uint32 dispelType, const DispelOverride* override = nullptr);
     static bool IsNeverDispelSpell(uint32 spellId);
-    static bool IsSpreadingAura(const SpellEntry* entry);
-    static bool IsHealSpell(const SpellEntry* entry);
+    static bool IsSpreadingAura(SpellInfo const* entry);
+    static bool IsHealSpell(SpellInfo const* spell);
 
     static bool IsMiningNode(const GameObject* go);
     static bool IsHerb(const GameObject* go);
@@ -590,7 +590,7 @@ public:
     bool HasSpellItems(uint32 spellId, const Item* castItem) const;
     void DurabilityLoss(Item* item, double percent);
 
-    SpellCastResult CheckSpellTargetAlignment(SpellEntry const* spellInfo, Unit* target);
+    SpellCastResult CheckSpellTargetAlignment(SpellInfo const* spellInfo, Unit* target);
 
     virtual bool CanCastSpell(std::string name, Unit* target, uint8 effectMask = 0, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
     bool CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask = 0, bool checkHasSpell = true, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
@@ -629,7 +629,7 @@ public:
 
     void InventoryIterateItems(IterateItemsVisitor* visitor, IterateItemsMask mask);
     void InventoryTellItems(Player* player, std::map<uint32, int> items, std::map<uint32, bool> soulbound);
-    void InventoryTellItem(Player* player, ItemPrototype const* proto, int count, bool soulbound);
+    void InventoryTellItem(Player* player, ItemTemplate const* tpl, int count, bool soulbound);
     std::list<Item*> InventoryParseItems(std::string text, IterateItemsMask mask);
     uint32 InventoryGetItemCount(FindItemVisitor* visitor, IterateItemsMask mask);
     std::string InventoryParseOutfitName(std::string outfit);
@@ -916,7 +916,7 @@ public:
     // SpellGlobalCooldownRemainingMs); duration 0 = none yet.
     uint32 spellGcdStartMs_ = 0;
     uint32 spellGcdDurationMs_ = 0;
-    void NoteSpellGlobalCooldown(SpellEntry const* spellInfo);
+    void NoteSpellGlobalCooldown(SpellInfo const* spellInfo);
     uint32 prevKillerEntry_ = 0; // the kind that killed the bot before (lethal-kind rule in OnDeath)
     uint32 prevKillerMs_ = 0;
     // Death-cluster escape (see OnDeath): deaths inside one small area within a

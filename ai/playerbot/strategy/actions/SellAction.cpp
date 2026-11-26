@@ -60,7 +60,7 @@ bool SellAction::Execute(Event& event)
 
     if (event.getSource() == "rpg action")
     {
-        items.sort([](Item* i, Item* j) {return GetItemProtoCompat(i)->SellPrice * i->GetCount() < GetItemProtoCompat(j)->SellPrice * j->GetCount(); }); //Sell cheapest items first.
+        items.sort([](Item* i, Item* j) {return i->GetTemplate()->GetSellPrice() * i->GetCount() < j->GetTemplate()->GetSellPrice() * j->GetCount(); }); //Sell cheapest items first.
     }
 
     uint32 soldItems = 0;
@@ -82,16 +82,16 @@ bool SellAction::Execute(Event& event)
         // Issue #489: Claimed bots never auto-vendor gear at level 60, and never vendor blue/epic items while leveling
         if (isClaimed && event.getSource() == "rpg action")
         {
-            ItemPrototype const* proto = GetItemProtoCompat((*i));
-            uint32 quality = proto ? proto->Quality : 0;
+            ItemTemplate const* proto = (*i)->GetTemplate();
+            uint32 quality = proto ? proto->GetQuality() : 0;
             if (!TortoiseBots::MayClaimedBotAutoVendor(bot->GetLevel(), quality, true))
                 continue;
         }
         if (isAltBot)
         {
             Item* item = *i;
-            ItemPrototype const* proto = item ? GetItemProtoCompat(item) : nullptr;
-            uint32 quality = proto ? proto->Quality : 0;
+            ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+            uint32 quality = proto ? proto->GetQuality() : 0;
             bool equipped = false;
             for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
                 if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) == item)
@@ -121,7 +121,7 @@ bool SellAction::Execute(Event& event)
         uint32 vendorUsage = 0;
         for (Item* item : items)
         {
-            if (GetItemProtoCompat(item)->SellPrice)
+            if (item->GetTemplate()->GetSellPrice())
                 sellable++;
             if (AI_VALUE2_LAZY(ItemUsage, "item usage", ItemQualifier(item).GetQualifier()) == ItemUsage::ITEM_USAGE_VENDOR)
                 vendorUsage++;
@@ -215,16 +215,16 @@ std::list<Item*> SellAction::VendorSaleStock(PlayerbotAI* ai, bool includeAH)
     bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
     stock.remove_if([&](Item* item)
     {
-        ItemPrototype const* proto = item ? GetItemProtoCompat(item) : nullptr;
-        if (!proto || !proto->SellPrice)
+        ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+        if (!proto || !proto->GetSellPrice())
             return true;
-        if (!TortoiseBots::MayClaimedBotAutoVendor(bot->GetLevel(), proto->Quality, isClaimed))
+        if (!TortoiseBots::MayClaimedBotAutoVendor(bot->GetLevel(), proto->GetQuality(), isClaimed))
             return true;
         // An autonomous alt sells only greys and unneeded whites, never a
         // soulbound or equipped piece (AltBotPolicy): not stock either.
         return !TortoiseBots::AltBotItemCountsForVendorNeed(
             TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()),
-            proto->Quality, item->IsSoulBound(), item->IsEquipped());
+            proto->GetQuality(), item->IsSoulBound(), item->IsEquipped());
     });
 
     return stock;
@@ -239,13 +239,13 @@ bool SellAction::Sell(Player* requester, Item* item)
     // A guild order's protected items are never sold: quality and vendor
     // filters bypass usage, so the check repeats the keep set here (order
     // item, supply item, whole known-recipe reagent tree).
-    if (item && ai->GetBot()->GetGuildId() && GuildOrderConsumesItem(ai->GetBot(), GetItemProtoCompat(item)->ItemId))
+    if (item && ai->GetBot()->GetGuildId() && GuildOrderConsumesItem(ai->GetBot(), item->GetEntry()))
         return false;
     // Same set computed fresh on this map thread: a sale cannot be undone,
     // so a stale or not yet computed stored set must not let one through.
     if (item && ai->GetBot()->GetGuildId())
     {
-        uint32 const itemId = GetItemProtoCompat(item)->ItemId;
+        uint32 const itemId = item->GetEntry();
         std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
             TortoiseBots::GuildOrders::Find(ai->GetBot()->GetGUID().GetCounter());
         if (order && !order->cancelled && order->state == TortoiseBots::GuildOrders::OrderState::Working)
@@ -258,13 +258,13 @@ bool SellAction::Sell(Player* requester, Item* item)
                 [owner](uint32_t parent) { return ai::KnownReagentsFor(owner, parent); },
                 [](uint32_t vendorItemId)
                 {
-                    ItemPrototype const* vendorProto = GetItemProtoByIdCompat(vendorItemId);
+                    ItemTemplate const* vendorProto = sObjectMgr->GetItemTemplate(vendorItemId);
                     return vendorProto && ItemUsageValue::IsItemSoldByAnyVendor(vendorProto) &&
                         !ItemUsageValue::IsItemSoldByAnyVendorButHasLimitedMaxCount(vendorProto);
                 }, kept);
             if (kept.count(itemId))
             {
-                sPlayerbotAIConfig.logEvent(ai, "OrderKeepMiss", GetItemProtoCompat(item)->Name1, std::to_string(itemId));
+                sPlayerbotAIConfig.logEvent(ai, "OrderKeepMiss", item->GetTemplate()->GetDefaultLocaleName(), std::to_string(itemId));
                 return false;
             }
         }
@@ -286,7 +286,7 @@ bool SellAction::Sell(Player* requester, Item* item)
         // interacting: quest givers like Palin (quest 60042) are still served via the quest verbs.
         if (!HasVendorStock(pCreature))
             continue;
-        if (!GetItemProtoCompat(item)->SellPrice)
+        if (!item->GetTemplate()->GetSellPrice())
         {
             if(ai->HasActivePlayerMaster())
                 out << "Unable to sell " << chat->formatItem(item);
@@ -299,7 +299,7 @@ bool SellAction::Sell(Player* requester, Item* item)
 
         uint32 botMoney = bot->GetMoney();
 
-        sPlayerbotAIConfig.logEvent(ai, "SellAction", GetItemProtoCompat(item)->Name1, std::to_string(GetItemProtoCompat(item)->ItemId));
+        sPlayerbotAIConfig.logEvent(ai, "SellAction", item->GetTemplate()->GetDefaultLocaleName(), std::to_string(item->GetEntry()));
 
         if (!tbhost::town::SellItem(bot, pCreature, item, count))
             continue;

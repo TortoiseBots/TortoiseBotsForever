@@ -116,11 +116,11 @@ char StateLetter(PlayerbotAI* ai, Player* bot)
 uint32_t CurrentSpellId(Unit* unit)
 {
     if (Spell* spell = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-        if (GetSpellEntryCompat(spell->m_spellInfo))
-            return GetSpellEntryCompat(spell->m_spellInfo)->Id;
+        if (spell->m_spellInfo)
+            return spell->m_spellInfo->Id;
     if (Spell* spell = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
-        if (GetSpellEntryCompat(spell->m_spellInfo))
-            return GetSpellEntryCompat(spell->m_spellInfo)->Id;
+        if (spell->m_spellInfo)
+            return spell->m_spellInfo->Id;
     return 0;
 }
 

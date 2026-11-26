@@ -99,14 +99,12 @@ inline Loot* LootOfGameObjectCompat(GameObject* /*object*/) { tbcompat::Unported
 
 // Whether this prototype would go into the given equipment slot (T `bot->FindEquipSlot(proto, slot, true) == slot`). F's
 // FindEquipSlot takes an Item. Failure value: false ("not for that slot").
-inline bool ItemProtoFitsSlotCompat(Player* /*bot*/, ItemPrototype const* /*proto*/, uint32 /*slot*/) { tbcompat::Unported(tbcompat::Feature::ItemSlotOfPrototype); return false; }
 
 // The suffix of a random-property item name ("of the Bear"). T reads ItemRandomProperties.dbc; F has item bonus lists. Failure
 // value: false (no suffix, the name stays plain).
 inline bool ItemRandomPropertySuffixCompat(int32 /*randomPropertyId*/, int /*localeIdx*/, std::string& /*suffix*/) { tbcompat::Unported(tbcompat::Feature::ItemRandomProperties); return false; }
 
 // Whether the spell has the summon-critter effect (a companion pet item). Failure value: false.
-inline bool SpellSummonsCritterCompat(SpellEntry const* /*spellInfo*/) { tbcompat::Unported(tbcompat::Feature::Companions); return false; }
 
 
 // The random property id of an item (T `Item::GetItemRandomPropertyId()`), of a looted item (`LootItem::randomPropertyId`) and of
@@ -299,10 +297,6 @@ inline uint32 AmmoItemIdCompat(Player const* player) { return player->GetAmmoId(
 // lockouts. Each asks the same question on both cores.
 inline bool UnitSilencedCompat(Unit const* unit) { return unit->HasAuraType(SPELL_AURA_MOD_SILENCE); }
 inline bool UnitPacifiedCompat(Unit const* unit) { return unit->HasUnitFlag(UNIT_FLAG_PACIFIED); }
-inline bool SpellProhibitedCompat(Player const* player, SpellEntry const* spellInfo)
-{
-    return player->GetSpellHistory()->IsSchoolLocked(spellInfo->GetSpellSchoolMask());
-}
 
 // ===============================================================================================================
 // PETS, GAME OBJECTS, ITEM CASTS, MISC FEATURES (the "Unported" helpers: failure value in each comment)
@@ -348,62 +342,6 @@ inline uint32 CreatureMechanicImmuneMaskCompat(CreatureTemplate const* info)
 // PROPER (R9): whether a player is a hidden GM. T `GetVisibility() == VISIBILITY_OFF` (`.gm visible off`); F `.gm visible off` sets
 // PLAYER_EXTRA_GM_INVISIBLE, which `isGMVisible()` reads (Player.h:1341).
 inline bool PlayerHiddenGmCompat(Player* player) { return !player->isGMVisible(); }
-
-// PROPER (slice 2, R4; R5 item 10): the heal one effect of a spell would do for the bot, as an EXPECTED value. T: CalculateSpellDamage (which rolls the
-// effect's dice with irand, Object.cpp:4440-4482, and applies the caster's spell mods) then SpellHealingBonusDone, 0 when the base is not positive; Turtle
-// leaves out the target's healing-taken modifiers. F: the cast's own steps as Spell::EffectHeal does them (SpellEffects.cpp:1258-1298):
-//  1. SpellEffectInfo::CalcValue (base points, level scaling, the vanilla dice row). It rolls a random spread (SpellInfo.cpp:625-636: value += basePoints *
-//     frand(-delta, delta)) and hands the roll back through `variance`; the roll is taken out again (value - CalcBaseValue * roll), which leaves the average of
-//     the dice. A spell-school heal is not rolled there (ClassicRollsWholeAmount: EffectHeal rolls the whole amount later), so nothing is taken out for it (the roll is symmetric around 0, and so is the final `bonus + bonus * variance` of EffectHeal): the choice of a rank is deterministic.
-//  2. Unit::SpellHealingBonusDone (Unit.h:1720, the +healing bonus; no Spell object, so no spell mods of a cast in flight),
-//  3. Unit::SpellHealingBonusTaken on the target (Unit.h:1722: a Mortal-Strike-style reduction, +healing taken): the one step Turtle's estimate omits, added
-//     here so the downrank does not pick a heal that is too small for a wounded target that heals less (0 when the result is not positive).
-// A spell the mirror has no core record for heals nothing (0: the downrank rule skips it and keeps the top rank, as before).
-inline int32 EstimateHealOfEffectCompat(Player* bot, Unit* target, SpellEntry const* info, uint32 effect)
-{
-    SpellInfo const* spellInfo = GetSpellInfoCompat(info);
-    if (!bot || !target || !spellInfo || effect >= spellInfo->GetEffects().size())
-        return 0;
-    SpellEffectInfo const& effectInfo = spellInfo->GetEffect(SpellEffIndex(effect));
-    float roll = 0.0f;
-    double expected = double(effectInfo.CalcValue(bot, nullptr, target, &roll));
-    if (roll != 0.0f && !effectInfo.ClassicRollsWholeAmount())
-        expected -= double(effectInfo.CalcBaseValue(bot, target, 0, -1)) * double(roll);
-    int32 const base = int32(std::lround(expected));
-    if (base <= 0)
-        return 0;
-    int32 const done = bot->SpellHealingBonusDone(target, spellInfo, base, HEAL, effectInfo);
-    if (done <= 0)
-        return 0;
-    int32 const taken = target->SpellHealingBonusTaken(bot, spellInfo, done, HEAL);
-    return taken > 0 ? taken : 0;
-}
-
-// CastItemOnTargetCompat moved to TbCompat_I2.h.
-// The item cooldowns a use starts (T: Player::AddSpellAndCategoryCooldowns). The core keeps both rows in SpellHistory:
-// StartCooldown takes the item's own ItemEffect row (its cooldown and spell category replace the spell's) and applies the
-// player's cooldown mods, the same numbers a real use gets from Spell::SendSpellCooldown. Reached where the action decides not
-// to spend the item (the PvP use-potion chance) and only needs its cooldown running.
-inline void AddSpellAndCategoryCooldownsCompat(Player* bot, SpellEntry const* spellInfo, uint32 itemId)
-{
-    if (!bot || !spellInfo)
-        return;
-    SpellInfo const* coreSpell = GetSpellInfoCompat(spellInfo);
-    SpellHistory* history = bot->GetSpellHistory();
-    if (coreSpell && history)
-        history->StartCooldown(coreSpell, itemId);
-}
-// Base class of ai::BotUseItemSpell: T's Spell. F cannot build a Spell from the mirror SpellEntry, so the class is only a
-// declaration there: its constructor counts the feature (nothing can reach it in the slice: the item cast above returns first).
-class ItemCastSpellBaseCompat
-{
-public:
-    ItemCastSpellBaseCompat(Unit* /*caster*/, SpellEntry const* /*info*/, bool /*triggered*/, ObjectGuid const& /*originalCaster*/, SpellEntry const* /*triggeredBy*/)
-    {
-        tbcompat::Unported(tbcompat::Feature::ItemCasts);
-    }
-    void SetCastItem(Item* /*item*/) {}
-};
 
 // The strategy store (ai_playerbot_db_store): transactions run in SliceDbStore via CharacterTransactGuardedCompat.
 inline bool DbStoreBeginCompat(uint32 /*serialId*/) { return true; }
@@ -521,28 +459,6 @@ inline void ReleaseLootIfFarCompat(Player* /*bot*/, GuidPos& lootObject, bool /*
 // PROPER: the clients are told about a new facing by F's SetFacingTo itself (a facing spline), so the extra facing broadcast of T
 // (MSG_MOVE_SET_FACING from the mover) has nothing left to do.
 inline void BroadcastFacingCompat(Player* /*bot*/) {}
-
-// The debug aura command: T builds a SpellAuraHolder with one Aura per aura effect and stores it on the unit; F's
-// Unit::AddAura(SpellInfo const*, effMask, target) creates the same auras from the core's spell record (Unit.cpp:13078-13109),
-// with the unit as caster and target as on T. The mask covers the aura effects of the first three slots, the slots the mirror
-// spell entry keeps (T's MAX_EFFECT_INDEX loop).
-inline bool ApplyDebugAuraCompat(Unit* unit, SpellEntry const* spellInfo)
-{
-    SpellInfo const* core = tbcompat::SpellCore(spellInfo);
-    if (!unit || !core)
-        return false;
-
-    uint32 effMask = 0;
-    for (SpellEffectInfo const& effect : core->GetEffects())
-    {
-        if (effect.EffectIndex >= MAX_EFFECT_INDEX)
-            continue;
-        if (effect.IsAreaAuraEffect() || effect.Effect == SPELL_EFFECT_APPLY_AURA || effect.Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA)
-            effMask |= 1u << effect.EffectIndex;
-    }
-
-    return unit->AddAura(core, effMask, unit) != nullptr;
-}
 
 // Whether a bot may enter an area trigger's map: the instance is full, an encounter is in progress, or the bot is locked to a
 // different instance. T asks its dungeon persistent state and player bind; F asks the instance locks, in the same order its own
@@ -777,31 +693,8 @@ inline void SendChatPacketCompat(Facade& /*facade*/, Player* /*from*/, Player* /
 // ===============================================================================================================
 // SPELLS (PlayerbotAISpells.cpp)
 // ===============================================================================================================
-// Release the summon-object slot before a cast (traps, lightwells, ritual objects). T reads one of four slots from
-// effects 104-107; this core routes only effect 104 (SPELL_EFFECT_SUMMON_OBJECT_SLOT1) to a slot, and its own summon
-// effect replaces the object while RemoveGameObject clears the entry, so only the bot's stale entry is left to drop.
-// T's guard exists for the 1.12 guid-counter collision, where the slot names a stranger's object on this map;
-// ForeverCore guids are unique, so a slot naming an object the bot does not own is stale and is cleared.
-inline void ReleaseForeignSummonObjectsCompat(Player* bot, SpellEntry const* spellInfo)
-{
-    if (!spellInfo->HasEffect(SPELL_EFFECT_SUMMON_OBJECT_SLOT1))
-        return;
-
-    // EffectSummonObject stores the object in slot `effect - SPELL_EFFECT_SUMMON_OBJECT_SLOT1`, and only effect 104
-    // reaches it, so slot 0 is the one a bot can hold.
-    ObjectGuid& slot = bot->m_ObjectSlot[0];
-    if (slot.IsEmpty())
-        return;
-
-    GameObject* obj = bot->GetMap()->GetGameObject(slot);
-    if (obj && obj->GetOwnerGUID() != bot->GetGUID())
-        slot.Clear();
-}
-// Whether the spell's icon id is this one (T `SpellIconID == icon`). Failure value: false.
-inline bool SpellIconIdIsCompat(SpellEntry const* /*spell*/, uint32 /*icon*/) { tbcompat::Unported(tbcompat::Feature::SpellData); return false; }
 // The charges of an item's spell by its legacy (1.12) slot index (T `Item::GetSpellCharges(index)`). ForeverCore keeps
-// the charges per ItemEffectEntry; the mirror prototype fills its Spells[] by LegacySlotIndex (TbItemPrototype.cpp), so
-// the same index finds the effect. Failure value: 0 charges (no effect in that slot).
+// the charges per ItemEffectEntry, whose LegacySlotIndex is that legacy slot.
 inline int32 ItemSpellChargesCompat(Item const* item, uint8 index)
 {
     if (!item)

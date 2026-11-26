@@ -60,8 +60,8 @@ def check_cast_cancel():
                 "CastCancelPct(totalMs, cast->GetTimer())"):
         if pin not in writer:
             raise AssertionError(f"CastCancelLog.cpp lost `{pin}`")
-    if "GetSpellEntryCompat" not in writer:
-        raise AssertionError("CastCancelLog.cpp does not read the spell through the compat helper")
+    if "cast->m_spellInfo" not in writer:
+        raise AssertionError("CastCancelLog.cpp does not read cast->m_spellInfo")
 
 
 def check_registration():

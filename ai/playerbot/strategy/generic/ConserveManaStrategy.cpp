@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/LastSpellCastValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/ForceRebuffPolicy.h"
+#include "host/TbSpellHelpers.h"
 
 using namespace ai;
 
@@ -34,8 +35,8 @@ float ConserveManaMultiplier::GetValue(Action* action)
 
     std::string spell = spellAction->getName();
     uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
-    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(spellId);
-    if (!spellInfo || spellInfo->powerType != POWER_MANA)
+    SpellInfo const* const spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!spellInfo || TbSpellHelpers::PowerType(spellInfo) != POWER_MANA)
         return 1.0f;
 
     if (mediumMana && dynamic_cast<CastBuffSpellAction*>(action))
@@ -68,11 +69,11 @@ float SaveManaMultiplier::GetValue(Action* action)
 
     std::string spell = spellAction->getName();
     uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
-    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(spellId);
-    if (!spellInfo || spellInfo->powerType != POWER_MANA)
+    SpellInfo const* const spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!spellInfo || TbSpellHelpers::PowerType(spellInfo) != POWER_MANA)
         return 1.0f;
 
-    int32 cost = spellInfo->manaCost;
+    int32 cost = int32(TbSpellHelpers::ManaCost(spellInfo));
     if (!cost)
         return 1.0f;
 

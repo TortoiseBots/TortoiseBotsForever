@@ -18,10 +18,9 @@
 #include "ReputationMgr.h"
 #include "CharmInfo.h"
 
-// Item spell trigger "use without an equip cooldown" (T ItemPrototype.h:52, value 5). ForeverCore's item effects have no such
-// trigger (F ItemTemplate.h:126-133: 5 is ON_PICKUP, a different thing), and the item mirror hands F's trigger numbers through
-// (TbItemPrototype.cpp:325), so a comparison with this name has to be false for every item: the value is not an F trigger number.
-// DIFFERENT ANSWER: an item whose Turtle trigger was 5 reads as its F trigger.
+// Item spell trigger "use without an equip cooldown" (the Turtle core's ItemPrototype.h:52, value 5). ForeverCore's item
+// effects have no such trigger (ItemTemplate.h:126-133: 5 is ON_PICKUP, a different thing), and the item effects carry F's
+// trigger numbers, so a comparison with this name has to be false for every item: the value is not an F trigger number.
 constexpr uint32 ITEM_SPELLTRIGGER_ON_NO_DELAY_USE = 0xFFFFFFFFu;
 
 // The last value of the spell state enum. T Spell.h:206-214 ends with SPELL_STATE_DELAYED (5); F Spell.h:254-262 ends with
@@ -209,15 +208,6 @@ inline Unit* PlayerMoverCompat(Player* player) { return player->GetUnitBeingMove
 // Recompute one speed. T Unit::UpdateSpeed(type, forced) (forced = send the change at once); F Unit.h:1761 UpdateSpeed(type) always
 // sends it.
 inline void UpdateSpeedCompat(Unit* unit, UnitMoveType type, bool /*forced*/) { unit->UpdateSpeed(type); }
-
-// The icon identity of a spell (the ranks of one spell share it; the bot only compares two of them). T SpellEntry::SpellIconID (an
-// index of SpellIcon.dbc), F SpellInfo.h:418 IconFileDataId (the icon's file data id) through the mirror's link to the core spell.
-// DIFFERENT ANSWER: another number space; equal for the ranks of one spell on both, but not the same value.
-inline uint32 SpellIconIdCompat(SpellEntry const* entry)
-{
-    SpellInfo const* info = GetSpellInfoCompat(entry);
-    return info ? info->IconFileDataId : 0;
-}
 
 // Is `self` behind `target`. T Unit.cpp:3242 IsBehindTarget(target, strict): not within the target's front arc (pi); the strict form
 // also reads a creature's facing (its victim and its cast target guid). F has isInBack on the other unit with its own arc rule

@@ -13,6 +13,8 @@
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "../../runtime/CommandedGroupQuery.h"
 #include <stdarg.h>
@@ -374,8 +376,8 @@ static bool HasSeatedAura(Player* bot)
     for (auto const& applied : bot->GetAppliedAuras())
     {
         Aura* aura = applied.second ? applied.second->GetBase() : nullptr;
-        SpellEntry const* spell = aura ? GetSpellEntryCompat(aura->GetSpellInfo()) : nullptr;
-        if (spell && (spell->AuraInterruptFlags & uint32(SpellAuraInterruptFlags::Standing)))
+        SpellInfo const* spell = aura ? aura->GetSpellInfo() : nullptr;
+        if (spell && (spell->AuraInterruptFlags.AsUnderlyingType() & uint32(SpellAuraInterruptFlags::Standing)))
             return true;
     }
 
@@ -389,14 +391,14 @@ bool PlayerbotAI::HasSeatedMeal(bool drink) const
     for (auto const& applied : bot->GetAppliedAuras())
     {
         Aura* aura = applied.second ? applied.second->GetBase() : nullptr;
-        SpellEntry const* spell = aura ? GetSpellEntryCompat(aura->GetSpellInfo()) : nullptr;
-        if (!spell || !(spell->AuraInterruptFlags & uint32(SpellAuraInterruptFlags::Standing)))
+        SpellInfo const* spell = aura ? aura->GetSpellInfo() : nullptr;
+        if (!spell || !(spell->AuraInterruptFlags.AsUnderlyingType() & uint32(SpellAuraInterruptFlags::Standing)))
             continue;
-        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        for (size_t i = 0; i < std::min<size_t>(MAX_EFFECT_INDEX, spell->GetEffects().size()); ++i)
         {
-            uint32 const aura = spell->EffectApplyAuraName[i];
-            if (drink ? (aura == SPELL_AURA_OBS_MOD_POWER || aura == SPELL_AURA_MOD_POWER_REGEN) :
-                (aura == SPELL_AURA_OBS_MOD_HEALTH || aura == SPELL_AURA_MOD_REGEN))
+            uint32 const auraName = spell->GetEffects()[i].ApplyAuraName;
+            if (drink ? (auraName == SPELL_AURA_OBS_MOD_POWER || auraName == SPELL_AURA_MOD_POWER_REGEN) :
+                (auraName == SPELL_AURA_OBS_MOD_HEALTH || auraName == SPELL_AURA_MOD_REGEN))
                 return true;
         }
     }
@@ -533,15 +535,16 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         if (!inCombat)
         {
             if (Spell* channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
-                if (GetSpellEntryCompat(channel->m_spellInfo) && std::string(GetSpellEntryCompat(channel->m_spellInfo)->SpellName[0]).find("Fishing") == 0)
+                if (channel->m_spellInfo && std::string(TbSpellHelpers::SpellName(channel->m_spellInfo)).find("Fishing") == 0)
                 {
                     ai::LogCastCancel(this, "fishing", CURRENT_CHANNELED_SPELL);
                     bot->InterruptSpell(CURRENT_CHANNELED_SPELL);
                     isCasting = bot->IsNonMeleeSpellCast(true);
                 }
             if (Item* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
-                if (GetItemProtoCompat(mainHand)->Class == ITEM_CLASS_WEAPON && GetItemProtoCompat(mainHand)->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
-                    DoSpecificAction("equip upgrades", Event("fishing pole recovery"), true);
+                if (ItemTemplate const* tpl = mainHand->GetTemplate())
+                    if (tpl->GetClass() == ITEM_CLASS_WEAPON && tpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
+                        DoSpecificAction("equip upgrades", Event("fishing pole recovery"), true);
             // Combat ends any open-water fishing session at once: the spot is
             // dropped (no walk-back after the fight) and the hourly cooldown
             // starts now, so the bot levels instead of re-casting.
@@ -753,21 +756,24 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             if (Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
             {
                 uint32 wantSub = 0;
-                switch (GetItemProtoCompat(ranged)->SubClass)
+                if (ItemTemplate const* rangedTpl = ranged->GetTemplate())
                 {
-                case ITEM_SUBCLASS_WEAPON_GUN:
-                    wantSub = ITEM_SUBCLASS_BULLET;
-                    break;
-                case ITEM_SUBCLASS_WEAPON_BOW:
-                case ITEM_SUBCLASS_WEAPON_CROSSBOW:
-                    wantSub = ITEM_SUBCLASS_ARROW;
-                    break;
-                case ITEM_SUBCLASS_WEAPON_THROWN:
-                    break;
+                    switch (rangedTpl->GetSubClass())
+                    {
+                    case ITEM_SUBCLASS_WEAPON_GUN:
+                        wantSub = ITEM_SUBCLASS_BULLET;
+                        break;
+                    case ITEM_SUBCLASS_WEAPON_BOW:
+                    case ITEM_SUBCLASS_WEAPON_CROSSBOW:
+                        wantSub = ITEM_SUBCLASS_ARROW;
+                        break;
+                    case ITEM_SUBCLASS_WEAPON_THROWN:
+                        break;
+                    }
                 }
                 uint32 ammoId = bot->GetAmmoId();
-                ItemPrototype const* ammoProto = ammoId ? GetItemProtoByIdCompat(ammoId) : nullptr;
-                if (wantSub && (!ammoProto || ammoProto->Class != ITEM_CLASS_PROJECTILE || ammoProto->SubClass != wantSub))
+                ItemTemplate const* ammoTpl = ammoId ? sObjectMgr->GetItemTemplate(ammoId) : nullptr;
+                if (wantSub && (!ammoTpl || ammoTpl->GetClass() != ITEM_CLASS_PROJECTILE || ammoTpl->GetSubClass() != wantSub))
                     ammoMismatch = true;
             }
             if (ammoMismatch)
@@ -786,10 +792,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
                 for (auto item : items)
                 {
-                    if (bot->GetClass() == CLASS_HUNTER && GetItemProtoCompat(item)->SubClass == ITEM_SUBCLASS_WEAPON_THROWN) //Do not replenish thrown weapons for hunters.
+                    ItemTemplate const* itemTpl = item->GetTemplate();
+                    if (!itemTpl)
+                        break;
+                    if (bot->GetClass() == CLASS_HUNTER && itemTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN) //Do not replenish thrown weapons for hunters.
                         break;
 
-                    item->SetCount(GetItemProtoCompat(item)->GetMaxStackSize());
+                    item->SetCount(tbhost::GetItemStackable(itemTpl));
                     break;
                 }
             }
@@ -870,7 +879,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 bot->AttackStop();
             for (uint32 slot : {uint32(CURRENT_GENERIC_SPELL), uint32(CURRENT_CHANNELED_SPELL), uint32(CURRENT_AUTOREPEAT_SPELL), uint32(CURRENT_MELEE_SPELL)})
                 if (Spell* spell = bot->GetCurrentSpell(CurrentSpellTypes(slot)))
-                    if (PatchwerkOpeningBlocksSpell(this, GetSpellEntryCompat(spell->m_spellInfo)->Id,
+                    if (spell->m_spellInfo && PatchwerkOpeningBlocksSpell(this, spell->m_spellInfo->Id,
                         aiObjectContext->GetValue<Unit*>("current target")->Get()))
                     {
                         ai::LogCastCancel(this, "patchwerk_opening", CurrentSpellTypes(slot));
@@ -1000,13 +1009,14 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 // The reaction cast guard's heal read (ReactionCastGuardPolicy.h): the spell heals outright (Flash Heal, Holy
 // Light, Regrowth's direct part) or over time (Renew, a Regrowth's bloom), by its effects. The bot role read
 // (IsHealSpell) also carries class-icon shortcuts and the max-health heal; the guard wants the heal itself.
-static bool ReactionCastIsHeal(const SpellEntry* entry)
+static bool ReactionCastIsHeal(SpellInfo const* entry)
 {
     if (!entry)
         return false;
-    for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
+    for (size_t i = 0; i < std::min<size_t>(MAX_EFFECT_INDEX, entry->GetEffects().size()); ++i)
     {
-        if (entry->Effect[i] == SPELL_EFFECT_HEAL || entry->EffectApplyAuraName[i] == SPELL_AURA_PERIODIC_HEAL)
+        SpellEffectInfo const& eff = entry->GetEffects()[i];
+        if (eff.Effect == SPELL_EFFECT_HEAL || eff.ApplyAuraName == SPELL_AURA_PERIODIC_HEAL)
             return true;
     }
     return false;
@@ -1046,9 +1056,9 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
                     cast.remainingMs = spell->GetTimer();
                     // A channel counts its duration down, while GetCastTime() holds the pre-channel cast time
                     // (usually 0); a cast bar counts its cast time down.
-                    cast.totalMs = cast.state == SPELL_STATE_CHANNELING && GetSpellEntryCompat(spell->m_spellInfo)
-                        ? GetSpellEntryCompat(spell->m_spellInfo)->CalculateDuration(bot) : spell->GetCastTime();
-                    cast.isHeal = ReactionCastIsHeal(GetSpellEntryCompat(spell->m_spellInfo));
+                    cast.totalMs = cast.state == SPELL_STATE_CHANNELING && spell->m_spellInfo
+                        ? spell->m_spellInfo->CalcDuration(bot) : spell->GetCastTime();
+                    cast.isHeal = ReactionCastIsHeal(spell->m_spellInfo);
                 }
             }
 
@@ -1589,8 +1599,8 @@ void PlayerbotAI::RefillPoolRations()
         uint32 wantId = sRandomItemMgr.GetFood(bot->GetLevel(), category, bot->GetGUID().GetCounter());
         if (!wantId)
             continue;
-        ItemPrototype const* wantProto = GetItemProtoByIdCompat(wantId);
-        if (!wantProto)
+        ItemTemplate const* wantTpl = sObjectMgr->GetItemTemplate(wantId);
+        if (!wantTpl)
             continue;
         // Stale lower tier in the bags: drop it so the current tier is the
         // only food/drink the bot carries (no bag clutter, same rule as the
@@ -1600,13 +1610,14 @@ void PlayerbotAI::RefillPoolRations()
         InventoryIterateItems(&visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
         for (Item* foodItem : visitor.GetResult())
         {
-            if (!foodItem || !GetItemProtoCompat(foodItem) || foodItem->GetEntry() == wantId)
+            ItemTemplate const* foodTpl = foodItem ? foodItem->GetTemplate() : nullptr;
+            if (!foodTpl || foodItem->GetEntry() == wantId)
                 continue;
-            if (GetItemProtoCompat(foodItem)->ItemLevel < wantProto->ItemLevel)
+            if (foodTpl->GetBaseItemLevel() < wantTpl->GetBaseItemLevel())
                 bot->DestroyItem(foodItem->GetBagSlot(), foodItem->GetSlot(), true);
         }
         uint32 have = bot->GetItemCount(wantId);
-        uint32 want = wantProto->GetMaxStackSize();
+        uint32 want = tbhost::GetItemStackable(wantTpl);
         if (have >= want)
             continue;
         ItemPosCountVec dest;
@@ -1628,8 +1639,7 @@ bool PlayerbotAI::EnsureCheatItem(uint32 itemId, uint32 count, bool requireCheat
         return true;
     if (requireCheat && !HasCheat(BotCheatMask::item))
         return false;
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
-    if (!proto)
+    if (!sObjectMgr->GetItemTemplate(itemId))
         return false;
     uint32 have = bot->GetItemCount(itemId);
     if (have >= count)
@@ -1697,8 +1707,8 @@ void PlayerbotAI::EnsureAutoToolsKit()
                 ++freeSlots;
         for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END && freeSlots < 2; ++bagSlot)
             if (Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot))
-                if (ItemPrototype const* bagProto = GetItemProtoCompat(bag))
-                    if (bagProto->BagFamily == 0)
+                if (ItemTemplate const* bagTpl = bag->GetTemplate())
+                    if (bagTpl->GetBagFamily() == 0)
                         freeSlots += bag->GetFreeSlots();
         if (TortoiseBots::CampTentFitsBags(freeSlots))
             EnsureCheatItem(TortoiseBots::CAMP_TENT_ITEM_ID, 1);
@@ -3166,7 +3176,7 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
     lastSpell.id = 0;
 }
 
-void PlayerbotAI::NoteSpellGlobalCooldown(SpellEntry const* spellInfo)
+void PlayerbotAI::NoteSpellGlobalCooldown(SpellInfo const* spellInfo)
 {
     // Mirrors Spell::TriggerGlobalCooldown for category 133
     // (SPELLCATEGORY_GLOBAL): a 1.0-1.5 s GCD scales with cast speed and
@@ -3193,7 +3203,7 @@ int32 PlayerbotAI::CalculateGlobalCooldown(uint32 spellid)
         return 0;
 
     int32 globalCooldown = 0;
-    SpellEntry const* spellEntry = GetSpellEntryCompat(spellid);
+    SpellInfo const* spellEntry = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
     if (spellEntry)
     {
         globalCooldown = spellEntry->StartRecoveryTime;
@@ -4655,7 +4665,7 @@ uint32 PlayerbotAI::GetEquipStatsValue(Player* player)
     for (uint8 i = EQUIPMENT_SLOT_START; i < EQUIPMENT_SLOT_END; ++i)
     {
         if (Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
-            statsValue += sRandomItemMgr.GetStatWeight(GetItemProtoCompat(item)->ItemId, specId);
+            statsValue += sRandomItemMgr.GetStatWeight(item->GetEntry(), specId);
     }
 
     return statsValue;
@@ -4666,11 +4676,12 @@ void PlayerbotAI::_fillGearScoreData(Player *player, Item* item, std::vector<uin
     if (!item)
         return;
 
-    if (player->CanUseItem(GetItemTemplateCompat(item)) != EQUIP_ERR_OK)
+    ItemTemplate const* tpl = item->GetTemplate();
+    if (!tpl || player->CanUseItem(tpl) != EQUIP_ERR_OK)
         return;
 
-    uint8 type   = GetItemProtoCompat(item)->InventoryType;
-    uint32 level = GetItemProtoCompat(item)->ItemLevel;
+    uint8 type   = uint8(tpl->GetInventoryType());
+    uint32 level = tpl->GetBaseItemLevel();
 
     switch (type)
     {
@@ -5511,17 +5522,7 @@ bool PlayerbotAI::AddAura(Unit* unit, uint32 spellId)
         return false;
     // number or [name] Shift-click form |color|Hspell:spell_id|h[name]|h|r or Htalent form
 
-    SpellEntry const* spellInfo = GetSpellEntryCompat(spellId);
-    if (!spellInfo)
-        return false;
-
-    if (!IsSpellAppliesAura(spellInfo, (1 << EFFECT_INDEX_0) | (1 << EFFECT_INDEX_1) | (1 << EFFECT_INDEX_2)) &&
-        !IsSpellHaveEffect(spellInfo, SPELL_EFFECT_PERSISTENT_AREA_AURA))
-    {
-        return false;
-    }
-
-    SpellInfo const* core = tbcompat::SpellCore(spellInfo);
+    SpellInfo const* core = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!core)
         return false;
 
@@ -5533,6 +5534,9 @@ bool PlayerbotAI::AddAura(Unit* unit, uint32 spellId)
         if (effect.IsAreaAuraEffect() || effect.Effect == SPELL_EFFECT_APPLY_AURA || effect.Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA)
             effMask |= 1u << effect.EffectIndex;
     }
+
+    if (!effMask)
+        return false;
 
     return unit->AddAura(core, effMask, unit) != nullptr;
 }

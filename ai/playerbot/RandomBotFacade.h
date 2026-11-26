@@ -14,7 +14,6 @@
 #include <vector>
 
 class Player;
-struct ItemPrototype;
 
 using PlayerBotMap = std::map<uint32, Player*>;
 

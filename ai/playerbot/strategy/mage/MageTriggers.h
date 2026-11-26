@@ -343,7 +343,7 @@ namespace ai
                     if (aura)
                     {
                         // Check if the stack is at the maximum
-                        const uint32 maxStackAmount = GetSpellEntryCompat(aura->GetSpellInfo())->StackAmount;
+                        const uint32 maxStackAmount = aura->GetSpellInfo()->StackAmount;
                         const uint32 stackAmount = aura->GetStackAmount();
                         if (stackAmount >= maxStackAmount)
                         {

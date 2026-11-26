@@ -521,8 +521,7 @@ class ResistGearWiring(unittest.TestCase):
         self.assertIn("#include \"host/data/TbResistData.gen.h\"", read(HOST_CPP))
         self.assertIn("tbdata::resist::kBossResist", code)
         self.assertIn("tbdata::resist::kResistRowCount", code)
-        self.assertIn("->School", code)               # the spell mirror's school, compared with the row
-        self.assertIn("MaxSpellId() == 0", code)     # an unready mirror leaves the index unbuilt (a module off at boot)
+        self.assertIn("TbSpellHelpers::SchoolId(spell->SchoolMask)", code)
         self.assertIn("resistgear::BuildIndex();", code_only(read(SCRIPTS)))
 
     def test_read_outs(self):
@@ -579,7 +578,7 @@ def build_host_check(tmp, host_cpp_text=None):
     if not gxx:
         return None
     tmp = pathlib.Path(tmp)
-    for rel in (HOST_H, CHAR_STORE, RESIST_DATA):
+    for rel in (HOST_H, CHAR_STORE, RESIST_DATA, "forever/src/host/TbSpellHelpers.h"):
         (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / rel, tmp / rel)
     (tmp / HOST_CPP).write_text(host_cpp_text if host_cpp_text is not None else read(HOST_CPP))

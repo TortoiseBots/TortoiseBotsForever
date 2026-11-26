@@ -10,7 +10,7 @@ namespace tbdata
 // A raid boss and the school its damage is mostly one of (issue #20: resistance gear before the pull).
 // `school` is the client's SpellSchools id (1 holy, 2 fire, 3 nature, 4 frost, 5 shadow, 6 arcane);
 // `evidenceSpell` is a spell the boss casts at the core pin (its script, or EventAI where it has none),
-// and the module drops the row at boot when the spell mirror says that spell's school is another one.
+// and the module drops the row at boot when the spell's school is another one.
 namespace resist
 {
 struct BossResistRow

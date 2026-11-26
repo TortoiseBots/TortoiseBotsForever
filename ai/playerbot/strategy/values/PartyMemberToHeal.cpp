@@ -55,7 +55,7 @@ static int32 SpellCalculateDamage(Spell* spell, uint32 effect, Unit* target)
 class IsTargetOfHealingSpell : public SpellEntryPredicate
 {
 public:
-    virtual bool Check(SpellEntry const* spell)
+    virtual bool Check(SpellInfo const* spell)
     {
         return PlayerbotAI::IsHealSpell(spell);
     }
@@ -117,14 +117,14 @@ std::map<ObjectGuid, uint32> IncomingHealsValue::Calculate()
         if (!caster || caster == bot || !caster->IsAlive())
             continue;
         Spell* spell = caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (!spell || spell->getState() != SPELL_STATE_PREPARING || !PlayerbotAI::IsHealSpell(GetSpellEntryCompat(spell->m_spellInfo)))
+        if (!spell || spell->getState() != SPELL_STATE_PREPARING || !PlayerbotAI::IsHealSpell(spell->m_spellInfo))
             continue;
         Unit* target = ai->GetUnit(spell->m_targets.GetUnitTargetGUID());
         if (!target || !target->IsAlive())
             continue;
-        for (uint32 effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+        for (size_t effect = 0, n = std::min<size_t>(3, spell->m_spellInfo->GetEffects().size()); effect < n; ++effect)
         {
-            if (GetSpellEntryCompat(spell->m_spellInfo)->Effect[effect] != SPELL_EFFECT_HEAL)
+            if (spell->m_spellInfo->GetEffects()[effect].Effect != SPELL_EFFECT_HEAL)
                 continue;
             int32 const amount = SpellCalculateDamage(spell, effect, target);
             if (amount > 0)

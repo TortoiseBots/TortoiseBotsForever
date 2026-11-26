@@ -56,7 +56,7 @@ namespace ai
         static bool IsCastingCcAt(Unit* caster, Unit* target);
         // The spell carries a crowd-control mechanic (polymorph, banish,
         // fear, sleep, knockout/sap, shackle) on the spell or an effect.
-        static bool IsCcSpell(SpellEntry const* info);
+        static bool IsCcSpell(SpellInfo const* info);
 
     protected:
         // Moon or a bot's assigned "rti cc" mark, crowd-controlled or not.
@@ -127,7 +127,7 @@ namespace ai
         // crowd-controlled unit attacks nobody and is missing from "attackers").
         // The area is centred on `spellTarget` (a ground area or a chain) or on
         // this bot (a caster-centred area).
-        bool BreakableCcInArea(SpellEntry const* info, Unit* spellTarget);
+        bool BreakableCcInArea(SpellInfo const* info, Unit* spellTarget);
         // A `.tb ignore` mob near the spell: within the ignore radius of this
         // bot, or within the blast plus that radius of the blast's centre.
         bool IgnoredMobNear(WorldObject* blastCenter, float blastRadius);

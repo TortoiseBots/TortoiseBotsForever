@@ -2713,13 +2713,13 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         std::string orderTarget = order.target;
         if (mailRecord->supplyItemId)
         {
-            if (ItemPrototype const* supplyProto = GetItemProtoByIdCompat(mailRecord->supplyItemId))
-                orderTarget = supplyProto->Name1;
+            if (ItemTemplate const* supplyProto = sObjectMgr->GetItemTemplate(mailRecord->supplyItemId))
+                orderTarget = supplyProto->GetDefaultLocaleName();
         }
         else if (order.IsCraftOrder() && orderFarmItem)
         {
-            if (ItemPrototype const* farmProto = GetItemProtoByIdCompat(orderFarmItem))
-                orderTarget = farmProto->Name1;
+            if (ItemTemplate const* farmProto = sObjectMgr->GetItemTemplate(orderFarmItem))
+                orderTarget = farmProto->GetDefaultLocaleName();
         }
 
         ai->TellDebug(ai->GetMaster(), "Guild order: " + order.GetTypeName() + " " + orderTarget, "debug travel");
@@ -2853,8 +2853,8 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 SetFarmZone(bot->GetGUID().GetCounter(), farmZoneId, plan.zones[pick].chance, uint32_t(pick), itemId);
             }
 
-            if (ItemPrototype const* proto = GetItemProtoByIdCompat(itemId))
-                orderTarget = proto->Name1;
+            if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId))
+                orderTarget = proto->GetDefaultLocaleName();
 
             // Only entries the planner accepts for this bot in the planned
             // zone: same gates as the plan, read from the index slices. Fish
@@ -3151,7 +3151,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             return false;
 
         uint32 craftSpellId = ai::FindCraftSpellFor(bot, order.itemId);
-        const SpellEntry* pSpellInfo = craftSpellId ? sServerFacade.LookupSpellInfo(craftSpellId) : nullptr;
+        SpellInfo const* pSpellInfo = craftSpellId ? sSpellMgr->GetSpellInfo(craftSpellId, DIFFICULTY_NONE) : nullptr;
         if (!pSpellInfo || !pSpellInfo->RequiresSpellFocus)
             return false;
 

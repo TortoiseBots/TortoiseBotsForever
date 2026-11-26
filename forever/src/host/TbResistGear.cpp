@@ -25,8 +25,8 @@
 #include "Player.h"
 
 #include "host/TbCharStore.h"
-#include "compat/TbItemPrototype.h"
-#include "compat/TbSpellEntry.h"
+#include "host/TbSpellHelpers.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/data/TbResistData.gen.h"
 #include "TbBotMgr.h"
 #include "ai/playerbot/policy/raid/ResistGearPolicy.h"
@@ -138,19 +138,7 @@ int32 SchoolResistance(Item* item, int school)
 {
     if (!item)
         return 0;
-    ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
-    if (!proto)
-        return 0;
-    switch (school)
-    {
-        case 1: return proto->HolyRes;
-        case 2: return proto->FireRes;
-        case 3: return proto->NatureRes;
-        case 4: return proto->FrostRes;
-        case 5: return proto->ShadowRes;
-        case 6: return proto->ArcaneRes;
-        default: return 0;
-    }
+    return tbhost::GetItemResistance(item->GetTemplate(), uint32(school));
 }
 
 // The equipment position of a slot (bag 0 = the equipment the player wears).
@@ -556,26 +544,19 @@ void BuildIndex()
 {
     schoolByEntry.clear();
     indexBuilt = false;
-    // The rows are checked against the spell mirror, which answers nothing until its store is ready and builds nothing
-    // while the module is off. Leave the index unbuilt then: SchoolFor tries again once the mirror answers (a world that
-    // started with TortoiseBots.Enable = 0 must not cache an empty table for good).
-    if (tbcompat::MaxSpellId() == 0)
-    {
-        LogAt("server.loading", LOG_LEVEL_INFO, "TortoiseBots: resist gear index left unbuilt (the spell store is not ready); the first lookup builds it");
-        return;
-    }
     for (size_t i = 0; i < tbdata::resist::kResistRowCount; ++i)
     {
         tbdata::resist::BossResistRow const& row = tbdata::resist::kBossResist[i];
-        SpellEntry const* spell = tbcompat::SpellProto(row.evidenceSpell);
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(row.evidenceSpell, DIFFICULTY_NONE);
         if (!spell)
         {
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: resist gear row {} ({}) dropped: evidence spell {} is not in the spell store", row.entry, row.name, row.evidenceSpell);
             continue;
         }
-        if (spell->School != row.school)
+        uint32 const school = TbSpellHelpers::SchoolId(spell->SchoolMask);
+        if (school != row.school)
         {
-            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: resist gear row {} ({}) dropped: evidence spell {} is school {}, the row says {}", row.entry, row.name, row.evidenceSpell, spell->School, int(row.school));
+            LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: resist gear row {} ({}) dropped: evidence spell {} is school {}, the row says {}", row.entry, row.name, row.evidenceSpell, school, int(row.school));
             continue;
         }
         if (row.school < 1 || row.school > 6)
@@ -592,14 +573,7 @@ void BuildIndex()
 int SchoolFor(uint32 entry)
 {
     if (!indexBuilt)
-    {
-        // BuildIndex compares every row with the spell mirror, which answers nothing until its store is ready (and nothing
-        // is built while the module is off: TortoiseBots.Enable read at boot). A world started with the module off would
-        // otherwise cache an empty index for good, so the index waits for the mirror; MaxSpellId is that readiness probe.
-        if (tbcompat::MaxSpellId() == 0)
-            return 0;
         BuildIndex();
-    }
     auto const it = schoolByEntry.find(entry);
     return it == schoolByEntry.end() ? 0 : it->second;
 }

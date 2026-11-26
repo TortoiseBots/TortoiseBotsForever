@@ -27,6 +27,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "host/TbTactics.h"
+#include "host/TbSpellHelpers.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
 #include "playerbot/PlayerbotAI.h"
@@ -346,15 +347,15 @@ std::uint32_t HighestSpellOfLine(Player* bot, std::string const& line)
         std::uint32_t const spellId = known.first;
         if (known.second.state == PLAYERSPELL_REMOVED || known.second.disabled)
             continue;
-        SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!info)
             continue;
-        if (player::LowerWord(info->SpellName[0]).compare(0, prefix.size(), prefix) != 0)
+        if (player::LowerWord(TbSpellHelpers::SpellName(info)).compare(0, prefix.size(), prefix) != 0)
             continue;
-        if (best == 0 || info->spellLevel > bestLevel || (info->spellLevel == bestLevel && spellId > best))
+        if (best == 0 || info->SpellLevel > bestLevel || (info->SpellLevel == bestLevel && spellId > best))
         {
             best = spellId;
-            bestLevel = info->spellLevel;
+            bestLevel = info->SpellLevel;
         }
     }
     return best;

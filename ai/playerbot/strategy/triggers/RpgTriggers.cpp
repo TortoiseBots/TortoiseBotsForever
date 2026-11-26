@@ -655,7 +655,9 @@ bool RpgCraftTrigger::IsActive()
 
     for (uint32 spellId : spellIds)
     {
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!pSpellInfo)
+            continue;
 
         if (pSpellInfo->RequiresSpellFocus)
         {
@@ -838,7 +840,7 @@ bool RpgItemTrigger::IsActive()
 
     for (auto item : questItems)
     {
-        if (AI_VALUE2(bool, "can use item on", Qualified::MultiQualify({ std::to_string(GetItemProtoCompat(item)->ItemId),guidP.to_string() }, ",")))
+        if (AI_VALUE2(bool, "can use item on", Qualified::MultiQualify({ std::to_string(item->GetTemplate()->GetId()),guidP.to_string() }, ",")))
             return true;
     }
 

@@ -292,7 +292,7 @@ bool QuestUpdateAddItemAction::Execute(Event& event)
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
-    ItemPrototype const* itemPrototype = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* itemPrototype = sObjectMgr->GetItemTemplate(itemId);
 
     if (itemPrototype)
     {

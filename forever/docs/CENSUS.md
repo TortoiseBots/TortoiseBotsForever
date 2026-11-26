@@ -77,7 +77,8 @@ core's `WorldLocation`; there they are named differently), update fields (`GetUI
 Shim round 1 notes, the table of mapped names and the "cannot shim" groups: `SHIM-R1-NOTES.md`. Largest groups left:
 item template fields (1,168 places), then spell data, position members, database calls, update fields, `GetProto`.
 
-Shim round 3 (the spell mirror) notes: `SHIM-R3-NOTES.md`. `SpellEntry` is our own struct on ForeverCore, filled per spell
+Shim round 3 (the spell mirror, since removed: the rank chains live in `forever/src/host/TbSpellChains.*`, the classic
+values in `forever/src/host/TbSpellHelpers.h`) notes: `SHIM-R3-NOTES.md`. `SpellEntry` was our own struct on ForeverCore, filled per spell
 from `SpellInfo` on first use; every spell fetch reads `GetSpellEntryCompat` (32 `sSpellMgr.GetSpellEntry` and 54
 `sSpellTemplate.LookupEntry` sites, 125 `X->m_spellInfo` and 32 `X->GetSpellProto()` wraps, 4 by hand). The spell-data
 families are gone from the name table: `Effect` 173 -> 0, `EffectApplyAuraName` 102 -> 0, `MAX_EFFECT_INDEX` 64 -> 0,

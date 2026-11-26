@@ -300,7 +300,7 @@ bool PriestWandBlocksCastTrigger::IsActive()
 bool PriestHealerWandNotAllowedTrigger::IsActive()
 {
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    if (!autoRepeat || !GetSpellEntryCompat(autoRepeat->m_spellInfo) || GetSpellEntryCompat(autoRepeat->m_spellInfo)->Category != WAND_SHOOT_CATEGORY)
+    if (!autoRepeat || !autoRepeat->m_spellInfo || autoRepeat->m_spellInfo->GetCategory() != WAND_SHOOT_CATEGORY)
         return false;
     if (!IsGroupedHealer(ai))
         return false;

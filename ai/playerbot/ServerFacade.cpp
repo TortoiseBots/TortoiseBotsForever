@@ -1,4 +1,5 @@
 
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -133,21 +134,21 @@ bool ServerFacade::IsSpellReady(Player* bot, uint32 spell, uint32 itemId)
     if (bot->GetSpellHistory()->HasCooldown(spell))
         return false;
     uint32 category = 0;
-    if (const ItemPrototype* proto = GetItemProtoByIdCompat(itemId))
+    if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemId))
     {
-        for (const auto& spellData : proto->Spells)
+        for (ItemEffectEntry const* effect : tpl->Effects)
         {
-            if (spellData.SpellId == spell)
+            if (tbhost::GetItemEffectSpellId(effect) == spell)
             {
-                category = spellData.SpellCategory;
+                category = tbhost::GetItemEffectCategory(effect);
                 break;
             }
         }
     }
     if (!category)
     {
-        if (const SpellEntry* spellInfo = GetSpellEntryCompat(spell))
-            category = spellInfo->Category;
+        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spell, DIFFICULTY_NONE))
+            category = spellInfo->GetCategory();
     }
     return !category || bot->GetSpellHistory()->GetRemainingCategoryCooldown(category) <= SpellHistory::Duration::zero();
 #endif
