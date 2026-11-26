@@ -40,6 +40,10 @@ OUT = ROOT / "forever/src/host/data/TbSchoolData.gen.h"
 CONSUMABLES = ROOT / "forever/data/raid/consumables.csv"
 CONSUMABLES_OUT = ROOT / "forever/src/host/data/TbConsumableData.gen.h"
 
+DOUSE = ROOT / "forever/data/raid/douse.csv"
+DOUSE_OUT = ROOT / "forever/src/host/data/TbDouseData.gen.h"
+DOUSE_HEADER = "item_id,object_entry,range_yd,note\n"
+
 HEADER = "class,spec,school,spell_name,order\n"
 CONSUMABLE_HEADER = "role,category,item_id,spell_id,aura_id,min_level,weapon,note\n"
 NOT_COVERED_HEADER = "role,category,reason\n"
@@ -83,6 +87,10 @@ def consumables(text):
 
 def not_covered(text):
     return gen.parse_not_covered(text)
+
+
+def parse_douse(text):
+    return gen.parse_douse(text)
 
 
 def consumable_row(**cells):
@@ -390,6 +398,32 @@ class CoverageRefusals(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn("tank has no food row and no not-covered line", result.stderr)
 
+
+
+class ShippedDouse(unittest.TestCase):
+    def test_rows_are_eternal_first(self):
+        rows = parse_douse(DOUSE.read_text())
+        self.assertEqual(len(rows), 14)
+        self.assertEqual([row.item for row in rows[:7]], [22754] * 7)
+        self.assertEqual([row.item for row in rows[7:]], [17333] * 7)
+        self.assertEqual([row.object for row in rows[:7]], list(range(176951, 176958)))
+        self.assertEqual([row.object for row in rows[7:]], list(range(176951, 176958)))
+        self.assertTrue(all(row.range == 5.0 for row in rows))
+
+    def test_the_committed_header_is_current(self):
+        self.assertEqual(DOUSE_OUT.read_text(), gen.build_douse(DOUSE))
+
+    def test_range_zero_is_refused_with_its_line(self):
+        with self.assertRaises(gen.RowError) as caught:
+            parse_douse(DOUSE_HEADER + "22754,176951,0,the rune\n")
+        self.assertIn("line 2", str(caught.exception))
+        self.assertIn("range_yd 0 is outside 1..40", str(caught.exception))
+
+    def test_a_duplicate_item_and_object_is_refused(self):
+        with self.assertRaises(gen.RowError) as caught:
+            parse_douse(DOUSE_HEADER + "22754,176951,5,the rune\n22754,176951,8,the same rune\n")
+        self.assertIn("line 3", str(caught.exception))
+        self.assertIn("duplicate item 22754 on object 176951", str(caught.exception))
 
 
 class BadRows(unittest.TestCase):

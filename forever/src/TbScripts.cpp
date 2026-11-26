@@ -35,6 +35,7 @@
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostFishing.h"
+#include "host/TbHostRaidTactics.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
@@ -403,6 +404,10 @@ public:
         TortoiseBots::raidcons::BuildIndex();
         // #20: the boss -> school table, every row checked against its evidence spell's school.
         TortoiseBots::resistgear::BuildIndex();
+#ifdef TORTOISEBOTS_SLICE1
+        // #357: the raid douse table, every row checked against the core's item and game-object stores now that both are loaded.
+        TortoiseBots::raidtactics::BuildIndex();
+#endif
         // #20: every stored resist-gear hold (a crash or a restart while a set was on), and a restore for a bot already in the world.
         TortoiseBots::resistgear::LoadAtStartup();
         // The class quests' spells, once, from the loaded quest store; a quest reload rebuilds it.

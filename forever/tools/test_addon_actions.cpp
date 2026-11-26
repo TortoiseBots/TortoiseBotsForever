@@ -157,8 +157,12 @@ static void TestClassify()
     CHECK(act::Classify("auto cc") == K::Toggle);
     CHECK(act::Classify("sap") == K::Toggle);
     CHECK(act::Classify("loot") == K::Toggle);
-    CHECK(act::Classify("raid status") == K::Unsupported);
+    CHECK(act::Classify("raid status") == K::Raid);
+    CHECK(act::Classify("raid tankface") == K::Raid);
+    CHECK(act::Classify("raid douse") == K::Raid);
+    CHECK(act::Classify("raid custom on") == K::Unsupported);
     CHECK(act::WhyUnsupported("ready").find("MSG_RAID_READY_CHECK") != std::string::npos);
+    CHECK(act::WhyUnsupported("raid custom status").find("Emerald Sanctum") != std::string::npos);
     CHECK(!act::WhyUnsupported("raid status").empty());
 }
 
@@ -211,7 +215,9 @@ static void TestSupport()
     CHECK(!act::IsSupported("ready"));
     CHECK(act::IsSupported("use"));
     CHECK(act::IsSupported("trade"));
-    CHECK(!act::IsSupported("raid status"));
+    CHECK(act::IsSupported("raid status") && act::IsSupported("raid tankface") && act::IsSupported("raid douse"));
+    CHECK(!act::IsSupported("raid custom on"));
+    CHECK(!act::IsSupported("raid custom status"));
     CHECK(!act::IsSupported("strategy +grind"));
     CHECK(act::AdvertiseToken("follow") == "action:follow");
     bool found = false;

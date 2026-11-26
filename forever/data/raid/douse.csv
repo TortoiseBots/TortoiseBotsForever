@@ -1,0 +1,24 @@
+# The `raid douse` table (TBF #357): the item a bot uses on the rune game object.
+#
+# item_id    the quintessence in the bot's bags: Eternal first, then Aqual (the order is the preference)
+# object_entry the rune game object; both items are used on the same seven objects
+# range_yd   the bot must already stand this close to the rune (TB's 5 yd check, no walking)
+# note       where the row comes from
+#
+# The object entries are TB's MCRunesValue list. They are checked against this ForeverCore's game-object store at startup,
+# together with the item and its on-use effect; a row the core does not know is dropped and logged, never guessed at.
+item_id,object_entry,range_yd,note
+22754,176951,5,from TB MCRunesValue; verified at startup
+22754,176952,5,from TB MCRunesValue; verified at startup
+22754,176953,5,from TB MCRunesValue; verified at startup
+22754,176954,5,from TB MCRunesValue; verified at startup
+22754,176955,5,from TB MCRunesValue; verified at startup
+22754,176956,5,from TB MCRunesValue; verified at startup
+22754,176957,5,from TB MCRunesValue; verified at startup
+17333,176951,5,from TB MCRunesValue; verified at startup
+17333,176952,5,from TB MCRunesValue; verified at startup
+17333,176953,5,from TB MCRunesValue; verified at startup
+17333,176954,5,from TB MCRunesValue; verified at startup
+17333,176955,5,from TB MCRunesValue; verified at startup
+17333,176956,5,from TB MCRunesValue; verified at startup
+17333,176957,5,from TB MCRunesValue; verified at startup

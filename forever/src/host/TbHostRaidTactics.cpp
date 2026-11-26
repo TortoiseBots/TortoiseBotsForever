@@ -1,0 +1,328 @@
+// The player raid tactics verbs (TBF #357): see host/TbHostRaidTactics.h.
+//
+// Everything here is one-shot world-thread work: the status read asks the bot's own strategy graph, the two orders move or
+// cast once and return. No strategy is changed, no threat is touched and nothing runs on a later tick.
+#include "host/TbHostRaidTactics.h"
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+
+#include "Creature.h"
+#include "GameObject.h"
+#include "GridDefines.h"
+#include "Group.h"
+#include "Item.h"
+#include "Log.h"
+#include "Map.h"
+#include "MotionMaster.h"
+#include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "PathGenerator.h"
+#include "Player.h"
+#include "Spell.h"
+#include "SpellHistory.h"
+#include "Unit.h"
+
+#include "TbBotSession.h"
+#include "host/TbRaidTacticsPure.h"
+#include "host/TbTactics.h"
+#include "host/data/TbDouseData.gen.h"
+
+#include <algorithm>
+#include <cmath>
+#include <list>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace raidtactics
+{
+namespace
+{
+// The douse rows the startup check kept, in file order.
+std::vector<pure::DouseRow> keptRows;
+
+// The live, same-map group members around the tank: the raid the boss is being turned away from. A member farther than
+// kAnchorRadiusYd is not that raid (in a large room, the far corner is a different fight).
+std::vector<pure::Pt> Anchors(Player* bot)
+{
+    std::vector<pure::Pt> anchors;
+    Group* group = bot->GetGroup();
+    if (!group)
+        return anchors;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (slot.guid == bot->GetGUID())
+            continue;
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
+            continue;
+        if (bot->GetDistance(member) > pure::kAnchorRadiusYd)
+            continue;
+        anchors.push_back({ member->GetPositionX(), member->GetPositionY() });
+    }
+    return anchors;
+}
+
+bool ItemHasOnUse(ItemTemplate const* item)
+{
+    if (!item)
+        return false;
+    for (ItemEffectEntry const* effect : item->Effects)
+        if (effect && effect->SpellID > 0 && effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE)
+            return true;
+    return false;
+}
+} // namespace
+
+void BuildIndex()
+{
+    keptRows.clear();
+    std::string dropped;
+    for (std::size_t i = 0; i < tbdata::douse::kDouseRowCount; ++i)
+    {
+        tbdata::douse::DouseRow const& row = tbdata::douse::kDouseRows[i];
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(row.item);
+        GameObjectTemplate const* object = sObjectMgr->GetGameObjectTemplate(row.object);
+        if (!item || !object || !ItemHasOnUse(item))
+        {
+            if (!dropped.empty())
+                dropped += ' ';
+            dropped += std::to_string(row.item) + "/" + std::to_string(row.object);
+            continue;
+        }
+        pure::DouseRow kept;
+        kept.item = row.item;
+        kept.object = row.object;
+        kept.range = row.range;
+        keptRows.push_back(kept);
+    }
+    std::string line = "TortoiseBots: raid douse rows kept " + std::to_string(keptRows.size()) + " of " +
+        std::to_string(tbdata::douse::kDouseRowCount);
+    if (!dropped.empty())
+        line += "; dropped: " + dropped;
+    TC_LOG_INFO("server.loading", "{}", line);
+}
+
+std::string StatusDetail(Player* bot)
+{
+    if (!bot)
+        return {};
+    bool boss = false, reactions = false, consumables = false, resist = false;
+    if (!tactics::RaidStatusFacts(bot, boss, reactions, consumables, resist))
+        return {};
+    Map* map = bot->GetMap();
+    return pure::StatusText(boss, reactions, consumables, resist, map && map->IsDungeon(), bot->GetMapId());
+}
+
+Outcome TankFace(Player* bot, Unit* enemy)
+{
+    Outcome out;
+    if (!bot || !bot->IsInWorld() || !tactics::IsTankBot(bot) || !bot->IsAlive() || bot->IsCharmed() ||
+        bot->HasUnitState(UNIT_STATE_ROOT) || bot->HasUnitState(UNIT_STATE_STUNNED) || bot->IsNonMeleeSpellCast(false))
+    {
+        out.code = "no-tank";
+        return out;
+    }
+
+    // Only the tank the boss is attacking moves: the tank holding nothing, or holding a mob that is on somebody else,
+    // would walk out of a fight it is not the front of.
+    Unit* boss = enemy ? enemy : bot->GetVictim();
+    if (!boss || !boss->IsAlive() || !boss->ToCreature() || boss->IsFriendlyTo(bot) || boss->GetVictim() != bot)
+    {
+        out.code = "no-target";
+        return out;
+    }
+
+    std::vector<pure::Pt> anchors = Anchors(bot);
+    pure::Pt landing;
+    if (anchors.empty() || !pure::TankFacePoint({ bot->GetPositionX(), bot->GetPositionY() },
+                                 { boss->GetPositionX(), boss->GetPositionY() }, anchors, landing))
+    {
+        out.code = "no-anchor";
+        return out;
+    }
+
+    Map* map = bot->GetMap();
+    if (!map)
+    {
+        out.code = "no-path";
+        return out;
+    }
+    float const botZ = bot->GetPositionZ();
+    float const landZ = map->GetHeight(bot->GetPhaseShift(), landing.x, landing.y, botZ + 2.0f);
+    bool const found = landZ > INVALID_HEIGHT + 1.0f;
+    if (!pure::FloorOk(botZ, landZ, found))
+    {
+        out.code = "no-path";
+        return out;
+    }
+    if (!bot->IsWithinLOS(landing.x, landing.y, landZ + bot->GetCollisionHeight()))
+    {
+        out.code = "no-path";
+        return out;
+    }
+
+    float const dx = landing.x - bot->GetPositionX();
+    float const dy = landing.y - bot->GetPositionY();
+    float const dz = landZ - botZ;
+    float const straight = std::sqrt(dx * dx + dy * dy + dz * dz);
+    PathGenerator path(bot);
+    bool const calculated = path.CalculatePath(landing.x, landing.y, landZ);
+    PathType const type = path.GetPathType();
+    bool const complete = calculated && !(type & PATHFIND_NOPATH) && !(type & PATHFIND_INCOMPLETE);
+    if (!pure::PathOk(path.GetPathLength(), straight, complete))
+    {
+        out.code = "no-path";
+        return out;
+    }
+
+    bot->GetMotionMaster()->MovePoint(0, landing.x, landing.y, landZ, true);
+    out.ok = true;
+    return out;
+}
+
+Outcome Douse(Player* bot)
+{
+    Outcome out;
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsCharmed() || bot->HasUnitState(UNIT_STATE_STUNNED) ||
+        bot->HasUnitState(UNIT_STATE_FLEEING) || bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) ||
+        bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+    {
+        out.code = "cast-failed";
+        out.detail = "busy";
+        return out;
+    }
+    if (keptRows.empty())
+    {
+        out.code = "unsupported";
+        out.detail = "no rune object for the douse table exists in this ForeverCore's data";
+        return out;
+    }
+
+    // One scan per object entry, at the row's own reach; a scan is made only when the pick asks about that entry, and
+    // never on a tick.
+    std::unordered_map<std::uint32_t, std::vector<GameObject*>> scanned;
+    auto scanEntry = [&](std::uint32_t entry) -> std::vector<GameObject*>&
+    {
+        auto found = scanned.find(entry);
+        if (found != scanned.end())
+            return found->second;
+        float reach = 0.0f;
+        for (pure::DouseRow const& row : keptRows)
+            if (row.object == entry)
+                reach = std::max(reach, row.range);
+        std::list<GameObject*> objects;
+        bot->GetGameObjectListWithEntryInGrid(objects, entry, reach);
+        std::vector<GameObject*>& list = scanned[entry];
+        list.assign(objects.begin(), objects.end());
+        return list;
+    };
+    auto nearest = [&](std::uint32_t entry, float range) -> GameObject*
+    {
+        GameObject* best = nullptr;
+        float bestDistance = 0.0f;
+        for (GameObject* object : scanEntry(entry))
+        {
+            if (!object || !object->IsInWorld())
+                continue;
+            float const distance = bot->GetDistance(object);
+            if (distance > range || (best && distance >= bestDistance))
+                continue;
+            best = object;
+            bestDistance = distance;
+        }
+        return best;
+    };
+
+    pure::DousePick const pick = pure::PickDouse(keptRows,
+        [bot](std::uint32_t item) { return bot->GetItemCount(item, false); },
+        [&nearest](std::uint32_t entry, float range)
+        {
+            GameObject* object = nearest(entry, range);
+            return object ? 1.0f : -1.0f;
+        });
+    if (!pick.ok)
+    {
+        out.code = pick.reason;
+        if (out.code == "no-rune")
+            out.detail = "stand within 5 yards of the rune";
+        return out;
+    }
+
+    float range = 0.0f;
+    for (pure::DouseRow const& row : keptRows)
+        if (row.item == pick.item && row.object == pick.object)
+        {
+            range = row.range;
+            break;
+        }
+    GameObject* rune = nearest(pick.object, range);
+    if (!rune)
+    {
+        out.code = "no-rune";
+        out.detail = "stand within 5 yards of the rune";
+        return out;
+    }
+    Item* item = bot->GetItemByEntry(pick.item);
+    if (!item)
+    {
+        out.code = "no-item";
+        return out;
+    }
+    std::uint32_t spellId = 0;
+    for (ItemEffectEntry const* effect : item->GetEffects())
+        if (effect && effect->SpellID > 0 && effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE)
+        {
+            spellId = std::uint32_t(effect->SpellID);
+            break;
+        }
+    if (!spellId)
+    {
+        out.code = "cast-failed";
+        out.detail = "the item has no on-use spell";
+        return out;
+    }
+    auto* session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
+    if (!session)
+    {
+        out.code = "cast-failed";
+        out.detail = "the bot has no bot session";
+        return out;
+    }
+
+    // The core's item cast returns nothing and reports a refusal by sending SMSG_CAST_FAILED; inside the scope the session
+    // treats it as this call's answer instead of queueing it for the bot's next engine tick, so the refusal can be read
+    // here (the same slot itemcast::CastItemSpell reads).
+    BotSession::EngineTickScope castScope(session);
+    CastResult stale;
+    session->TakeInTickRefusal(stale);
+    std::uint32_t const before = bot->GetItemCount(pick.item, false);
+    SpellCastTargets targets;
+    targets.SetGOTarget(rune);
+    bot->CastItemUseSpell(item, spellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
+
+    CastResult refusal;
+    if (session->TakeInTickRefusal(refusal) && refusal.spellId == spellId)
+    {
+        out.code = "cast-failed";
+        out.detail = "the cast was refused (SpellCastResult " + std::to_string(refusal.reason) + ")";
+        return out;
+    }
+    bool const started = bot->GetItemCount(pick.item, false) < before ||
+        bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) || bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL) ||
+        bot->HasAura(spellId) || (bot->GetSpellHistory() && bot->GetSpellHistory()->HasCooldown(spellId));
+    if (!started)
+    {
+        out.code = "cast-failed";
+        out.detail = "the core did not start the cast";
+        return out;
+    }
+    out.ok = true;
+    return out;
+}
+} // namespace raidtactics
+} // namespace TortoiseBots
+
+#endif

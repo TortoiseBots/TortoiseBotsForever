@@ -256,6 +256,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot attack <bot> - attack your selected target");
     Say(player, "TortoiseBots: help: .bot flee <bot> - run from the fight");
     Say(player, "TortoiseBots: help: .bot action <intent> - TB's party orders (attack, pull, stance, engage, sell, repair, rest, use, trade, ...)");
+    Say(player, "TortoiseBots: help: .bot raid status|tankface|douse - raid tactics for your bots");
     Say(player, "TortoiseBots: help: .bot guard <bot> - hold the spot it stands on");
     Say(player, "TortoiseBots: help: .bot free <bot> - let it move on its own");
     Say(player, "TortoiseBots: help: .bot interrupt <bot> - it interrupts your selected caster");
@@ -1685,6 +1686,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleOrderVerb(player, caller, scope, verb, AfterFirstWord(rest));
     if (verb == "action")
         return playerops::HandleAction(player, AfterFirstWord(rest));
+    if (verb == "raid")
+        return playerops::HandleAction(player, std::string("raid ") + std::string(AfterFirstWord(rest)));
     if (verb == "guard" || verb == "free" || verb == "interrupt" || verb == "pullback" || verb == "repair" ||
         verb == "sell" || verb == "rest" || verb == "drink" || verb == "eat")
         return playerops::HandleOrder(player, verb, AfterFirstWord(rest));
