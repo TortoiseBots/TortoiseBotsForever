@@ -51,6 +51,7 @@ The verbs of rounds R1-R3 (`forever/docs/PC-R1-NOTES.md` .. `PC-R3-NOTES.md`; ev
 | `.bot stats <bot>` | one line from the bot's own objects: level, class, health %, mana %, money in `g/s/c`, zone id and name, `alive|dead`, and the movement it keeps (`follow|stay|free`) |
 | `.bot version` (aliases `v`, `about`, `credits`) | the build id, the `TBM:VERSION` line and the author notice (`NOTICE.md`); public metadata, shown even when `TortoiseBots.Player.Commands = 0` |
 | `.bot features` | the server's player-facing switches as chat lines, the same list the addon Info window reads (`host/TbAddonInfo.cpp` kFeatures) |
+| `.bot language auto\|en\|status` | switches module bot whispers for your Battle.net account between your client's language (`auto`) and English (`en`, until server restart), or prints `mode client=<tag> feature=<on\|off>`; works even when `TortoiseBots.Player.Commands = 0` |
 | `.bot offers on\|off\|status` | the pool bots' quest-group offers (`TortoiseBots.World.QuestGroupOffer`): `off` stops every bot offering you a group for your quest mob, for your Battle.net account, until the server restarts; `on` restores them; `status` (or no word) shows your setting and the server switch. Answers even when `TortoiseBots.Player.Commands = 0`. A declined or ignored invite already ends the offers for that login session |
 | `.bot summon <bot>` | brings the bot to the caller's side through the `.tb tele` path. Owner or GM; the caller must be the bot's master (a GM need not be). Refused `teleporting`/`in-flight` while the caller or the bot is being teleported or rides a taxi, and `on-cooldown` inside the per-bot wait |
 | `.bot maintenance <bot>` | refresh one owned bot's kit (reagents, bandages, hunter ammo), repair it for free, save it. Owner tier only (the caller owns the bot, or a GameMaster); pool bots are refused. Off unless `AiPlayerbot.OwnedBotMaintenanceEnabled = 1` (default 0, in `forever/conf/aiplayerbot.conf.dist`); potions, food, paid consumables and thrown top-ups are not ported |
@@ -123,6 +124,7 @@ first, and a `set` is validated for every target before the first value changes.
 | `.tb trace start <run_id> [party [<leader>] \| bot <Name>] [driver=<model>:<effort>:<run>]` / `.tb trace stop [<run_id>]` / `.tb trace status` | the opt-in run trace (`AiPlayerbot.RunTrace.Enabled`, default 0): records the party's bots as a bt-trace v1 JSONL file plus `<run_id>.summary.json` under `AiPlayerbot.RunTrace.Dir` (relative to `LogsDir`), which `tools/trace_score.py` scores. `party` with no leader uses the caller's group; from the console (no character) name the leader or use `bot <Name>`. One run at a time; a stop writes the end record and the summary on the writer thread. `status` names the run and its counters to a GM |
 | `.tb why <bot> [seconds]` | one bot's AI decisions for a short window (default 30 s, at most 120) as `TBWHY\|` lines in the server log: each tick's chosen action and relevance, the top five that lost and why, the target and its victim, the active strategies, and the chat orders the bot received. One trace per server; it also ends when the bot leaves the world |
 | `.tb perf`, `.tb unported` | tick cost window / the unported-feature counters |
+| `.tb text <bot> <key> [arg1 ...]` | in-game GM diagnostic (#43): `<bot>` whispers the catalog row `<key>` (with optional `{1}`..`{9}` args) to the caller in the caller's effective locale, and replies `TortoiseBots: text <Bot>: ok <locale> <key>` (or `refused usage\|not-found\|unknown-key\|no-player`) |
 
 ## 3. Reply grammar, version 2 (every tokened reply of the commands below)
 
@@ -1464,3 +1466,23 @@ snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no omitted=0
 
 The bench takes a snapshot (one `page=` at a time over `party`) and reads the rows into its file. The command is
 slice-only: a build without the bot engine answers `error code=engine-not-built cmd=snapshot`, like `.tb state`.
+
+## 26. Bot texts and languages (`TortoiseBots.Texts.Localize`, #43)
+
+Module whispers sent through `tbtext::Whisper` (and the add-on hint via `tbtext::For`) use the receiving player's client
+locale (`WorldSession::GetSessionDbLocaleIndex()`) when `TortoiseBots.Texts.Localize = 1` (off by default, `0` = English
+everywhere).
+
+- **Locale source and limits:** ForeverCore sets `m_sessionDbLocaleIndex` from `account.locale` when `Load.Locales = 1`
+  (default). On a realm with `Load.Locales = 0`, sessions get `enUS` and receive English. Bot receivers and console
+  callers always get `enUS`.
+- **Fallback chain:** if the session locale's cell is empty, `esMX` falls back to `esES` and `zhTW` falls back to
+  `zhCN`; any remaining empty cell, `LOCALE_none` (`9`), or out-of-range value falls back to `enUS`.
+- **Player opt-out:** `.bot language en` forces English whispers for all characters on the player's Battle.net account
+  until `.bot language auto` or server restart (kept in memory only).
+- **Commands:** `.bot language auto|en|status` (any player, even with `TortoiseBots.Player.Commands = 0`) and
+  `.tb text <bot> <key> [arg1 ...]` (GM, in-game only).
+- **Adding a translation:** edit the checked-in table `forever/src/host/TbTextCatalog.h` by hand (12 cells per row in
+  `LocaleConstant` order, index 9 always `""`, same `{1}`..`{9}` placeholder set as `enUS`, at most 200 UTF-8 bytes per
+  cell, no tabs or newlines, and a source comment on non-`enUS` cells). Run `forever/tools/test_text_pure.cpp` and
+  `forever/tools/test_text_wiring.py`. Engine `BOT_TEXT` chatter (`PlayerbotTextMgr`) stays stubbed and unported.

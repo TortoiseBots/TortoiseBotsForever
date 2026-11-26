@@ -34,6 +34,7 @@ CONF = read("forever/conf/tortoisebots.conf.dist")
 TB_DOCS = read("forever/docs/TB-COMMANDS.md")
 WHISPERS_DOCS = read("docs/play/commands/whispers.md")
 WORLD_POP_DOCS = read("docs/server/settings/world-population.md")
+CATALOG = read("forever/src/host/TbTextCatalog.h")
 
 
 def handle_body(text):
@@ -57,7 +58,7 @@ def is_pool_character_body(text):
     return body[1].split("\nInviteOutcome InviteByName(", 1)[0]
 
 
-def check(botmgr, botmgr_h, join, host_guild, request_pure_h, invite_pure_h, conf, tb_docs, whispers_docs, world_pop_docs):
+def check(botmgr, botmgr_h, join, host_guild, request_pure_h, invite_pure_h, conf, tb_docs, whispers_docs, world_pop_docs, catalog):
     hook = handle_body(join)
 
     # ---- Ledger wiring and order ----
@@ -118,11 +119,15 @@ def check(botmgr, botmgr_h, join, host_guild, request_pure_h, invite_pure_h, con
         if "GuildAcceptPlayers.MinLevel" not in doc_text:
             raise AssertionError("%s must mention GuildAcceptPlayers.MinLevel" % doc_name)
 
-    for text in ("We take members from level ",
+    for key in ("tb_guild_req_too_low", "tb_guild_req_declined_recently", "tb_guild_req_guild_busy"):
+        if key not in join:
+            raise AssertionError("TbHostGuildJoin.cpp must answer with the %r text" % key)
+
+    for text in ("We take members from level {1}.",
                  "You turned down our invite; ask again in a few minutes.",
                  "We have sent many invites lately; try again in a few minutes."):
-        if text not in join:
-            raise AssertionError("TbHostGuildJoin.cpp is missing answer text %r" % text)
+        if text not in catalog:
+            raise AssertionError("TbTextCatalog.h is missing answer text %r" % text)
 
     # ---- No direct DB queries & core-free pure headers ----
     for name, text in (("TbHostGuildRequestPure.h", request_pure_h),
@@ -141,11 +146,11 @@ def check(botmgr, botmgr_h, join, host_guild, request_pure_h, invite_pure_h, con
 class GuildRequestR2Wiring(unittest.TestCase):
     def test_wiring_intact(self):
         check(BOTMGR, BOTMGR_H, JOIN, HOST_GUILD, REQUEST_PURE_H, INVITE_PURE_H,
-              CONF, TB_DOCS, WHISPERS_DOCS, WORLD_POP_DOCS)
+              CONF, TB_DOCS, WHISPERS_DOCS, WORLD_POP_DOCS, CATALOG)
 
     def test_mutations_fail(self):
         base = [BOTMGR, BOTMGR_H, JOIN, HOST_GUILD, REQUEST_PURE_H, INVITE_PURE_H,
-                CONF, TB_DOCS, WHISPERS_DOCS, WORLD_POP_DOCS]
+                CONF, TB_DOCS, WHISPERS_DOCS, WORLD_POP_DOCS, CATALOG]
         mutations = [
             # drop Resolve
             (2, JOIN.replace("Ledger().Resolve(", "NoResolve(")),
@@ -154,8 +159,8 @@ class GuildRequestR2Wiring(unittest.TestCase):
             # move RecordInvite before the refusal branch
             (2, JOIN.replace("if (!tbhost::guild::InviteSucceeded(outcome))",
                              "Ledger().RecordInvite(askerKey, guildId, nowMs);\n        if (!tbhost::guild::InviteSucceeded(outcome))")
-                 .replace("        Ledger().RecordInvite(askerKey, guildId, nowMs);\n        Tell(bot, asker, RequestAnswer",
-                          "        Tell(bot, asker, RequestAnswer")),
+                 .replace("        Ledger().RecordInvite(askerKey, guildId, nowMs);\n        WhisperRequestAnswer(bot, asker, RequestVerdict::Invite",
+                          "        WhisperRequestAnswer(bot, asker, RequestVerdict::Invite")),
             # replace GuildBusy with false
             (2, JOIN.replace("Ledger().GuildBusy(guildId, nowMs)", "false")),
             # replace DeclinedRecently with false
@@ -179,7 +184,10 @@ class GuildRequestR2Wiring(unittest.TestCase):
             # cache Store call removed
             (3, HOST_GUILD.replace("PoolVerdicts().Store(", "NoStore(")),
             # one answer text removed
-            (2, JOIN.replace("You turned down our invite; ask again in a few minutes.", "Declined.")),
+            (10, CATALOG.replace("You turned down our invite; ask again in a few minutes.", "Declined.")),
+            # one answer no longer goes through its own text
+            (2, JOIN.replace('tbtext::Whisper(bot, asker, "tb_guild_req_guild_busy");',
+                             'tbtext::Whisper(bot, asker, "tb_guild_req_full");')),
             # the docs row removed
             (9, WORLD_POP_DOCS.replace("GuildAcceptPlayers.MinLevel", "GuildAcceptPlayers.MinLvl")),
             # a WorldDatabase.Query comment in the pure header

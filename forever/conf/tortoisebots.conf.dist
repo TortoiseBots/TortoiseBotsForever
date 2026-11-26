@@ -1032,3 +1032,14 @@ TortoiseBots.AutoFood = 1
 TortoiseBots.RaidConsumables = 0
 TortoiseBots.RaidConsumables.Dungeons = 0
 TortoiseBots.RaidConsumables.FreeForOwned = 0
+
+#    --- Texts ---
+#
+#    TortoiseBots.Texts.Localize
+#        Description: Send module whispers in the receiving player's client language when the checked-in catalog has a
+#                     translation (esMX falls back to esES, zhTW to zhCN, missing or unknown to enUS). 0 = English
+#                     everywhere (today's text). Players may opt into English with `.bot language en`.
+#        Default:     0
+#
+
+TortoiseBots.Texts.Localize = 0
