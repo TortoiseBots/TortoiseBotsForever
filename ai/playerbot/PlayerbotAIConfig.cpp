@@ -642,11 +642,7 @@ void PlayerbotAIConfig::LoadAhBotPhaseKeys()
 
 // Forever's pool starts fresh bots at level 1 (owner's pool contract); the Turtle build keeps TB's level 5. The shared
 // template keeps 5; the Forever config is generated with 1 (forever/tools/gen_aiplayerbot_conf.py).
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
 constexpr uint32 kRandomBotStartLevelMinDefault = 1;
-#else
-constexpr uint32 kRandomBotStartLevelMinDefault = 5;
-#endif
 
 bool PlayerbotAIConfig::Initialize()
 {

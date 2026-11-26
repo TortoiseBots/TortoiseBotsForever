@@ -625,19 +625,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         if (!fallAfterJump)
         {
             bot->m_movementInfo.AddMovementFlag(MOVEFLAG_FALLINGFAR);
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-            // Turtle's bot is its own client: the stop and land packets are what ends the jump there.
-            WorldPacket stop(MSG_MOVE_STOP);
-            stop << bot->m_movementInfo;
-            QueuePacket(stop);
-#endif
             bot->m_movementInfo.SetMovementFlags(MOVEFLAG_NONE);
             bot->m_movementInfo.jump = MovementInfo::JumpInfo();
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-            WorldPacket land(MSG_MOVE_FALL_LAND);
-            land << bot->m_movementInfo;
-            QueuePacket(land);
-#endif
             sLog.outDetail("%s: Jump: Landed, landTime: %u", CStrCompat(bot->GetName()), curTime);
 
             // Turtle's Player::IsFalling() reads the fall start (m_fallStartZ), which only the core's own

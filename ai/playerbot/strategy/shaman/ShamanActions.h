@@ -507,11 +507,7 @@ namespace ai
         // standing fire totem. Both keep the action name "fire nova" (AoE-off
         // veto and NextAction rows match it) and target the bot: the spell is
         // a self-only cast, so a hostile target fails the range check.
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
         CastFireNovaAction(PlayerbotAI* ai) : CastSpellAction(ai, "fire nova") {}
-#else
-        CastFireNovaAction(PlayerbotAI* ai) : CastSpellAction(ai, "fire nova totem") {}
-#endif
         std::string getName() override { return "fire nova"; }
         virtual std::string GetTargetName() override { return "self target"; }
         virtual bool isUseful() override
@@ -521,13 +517,8 @@ namespace ai
             Unit* target = AI_VALUE(Unit*, "current target");
             if (!target)
                 return false;
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
             if (!FireNovaPulseShouldFire(FireNovaFireTotemStanding(ai), bot->GetDistance(target)))
                 return false;
-#else
-            if (!FireNovaDropShouldFire(bot->GetDistance(target)))
-                return false;
-#endif
             return CastSpellAction::isUseful();
         }
     };
