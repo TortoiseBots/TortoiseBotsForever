@@ -17,6 +17,7 @@
 
 #ifdef TORTOISEBOTS_SLICE1
 
+#include "host/pool/TbPoolDayRhythm.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 #include "host/TbHostAltBots.h"
@@ -84,6 +85,11 @@ struct State
     std::uint32_t accMs = 0;
     bool ladderConfigTried = false;
     world::PoolScheduleSettings settings;
+    std::uint32_t baseTarget = 0;              // the configured target; the effective one is `settings.targetOnline`
+    std::int64_t rhythmLastPassMs = 0;         // the ramp's clock (0 = the next pass only starts it)
+    std::int64_t rhythmCarryMs = 0;            // the ramp's unspent time
+    std::int64_t rhythmStartedAtMs = 0;        // `.tb pool start`: the first 10 minutes stagger the sessions
+    std::uint32_t departuresThisPass = 0;
     std::uint32_t levelLadderLogMinutes = 5;   // host-only: the cadence of the per-band log line
     std::int64_t nextLadderBandLogMs = 0;
     std::int64_t nextLadderPassLogMs = 0;
@@ -124,7 +130,10 @@ void Refresh(State& s, std::int64_t now)
         if (world::PoolTrackKept(itr->second.state, rows.count(itr->first) != 0))
             ++itr;
         else
+        {
+            dayrhythm::Forget(itr->first);
             itr = s.bots.erase(itr);
+        }
     }
     for (auto const& [guid, row] : rows)
     {
@@ -182,6 +191,9 @@ void Sync(State& s, Tracked& track, std::int64_t now)
     facts.level = player ? std::uint32_t(player->GetLevel()) : std::uint32_t(sCharacterCache->GetCharacterLevelByGuid(guid));
     facts.free = facts.logged && BotMgr::Instance().IsFreeBot(guid);
     facts.hasMaster = facts.logged && !BotMgr::Instance().MasterOf(guid).IsEmpty();
+    // The day rhythm's busy fact: only an in-world free bot can be busy; a bound or loading one is never planned for a logout,
+    // and with the switch off the fact is not gathered (the pass plans exactly as it did before).
+    bot.busy = s.settings.dayRhythm && player && facts.free && !facts.hasMaster ? dayrhythm::Busy(player) : false;
 
     world::PoolSyncOutcome const outcome = world::PoolSyncBot(bot, facts, s.settings, now, [] { return rand32(); });
     if (outcome.wentOffline && Enabled())
@@ -311,6 +323,90 @@ void ApplyLadderConfig(State& s)
     s.levelLadderLogMinutes = std::max<std::uint32_t>(1, sPlayerbotAIConfig.levelLadderLogMinutes);
 }
 
+// The day curve's goal for the current server-local hour, over the configured target.
+std::uint32_t DayRhythmGoalNow(State const& s)
+{
+    world::DayRhythmSettings const& settings = dayrhythm::Settings();
+    std::uint32_t hour = 0, minute = 0;
+    dayrhythm::LocalHourMinute(hour, minute);
+    return world::DayRhythmGoal(s.baseTarget, world::DayRhythmPercent(settings.curve, hour, minute), settings.minOnline);
+}
+
+// `.tb pool status`'s rhythm fragment: the switch, the hour (the GM pin marked), the curve's percent, the goal and the
+// effective target the pass plans with, and how many bots are walking out.
+std::string DayRhythmLine(State const& s)
+{
+    world::DayRhythmSettings const& settings = dayrhythm::Settings();
+    std::uint32_t hour = 0, minute = 0;
+    dayrhythm::LocalHourMinute(hour, minute);
+    std::uint32_t const pct = world::DayRhythmPercent(settings.curve, hour, minute);
+    return Trinity::StringFormat("rhythm=on hour={:02}{} pct={} goal={} effective={} walking={}", hour,
+        dayrhythm::PinnedHour() >= 0 ? "(pinned)" : "", pct, world::DayRhythmGoal(s.baseTarget, pct, settings.minOnline),
+        s.settings.targetOnline, dayrhythm::Walking());
+}
+
+// A stop or the switch going off ends every walk at once: the drain then logs those bots out at its own rate.
+void EndAllDepartures(State& s)
+{
+    for (auto& [guid, track] : s.bots)
+    {
+        if (!track.state.departingSinceMs)
+            continue;
+        dayrhythm::EndDeparture(PlayerGuidOf(guid));
+        track.state.departingSinceMs = 0;
+    }
+}
+
+// One pass over the walkers: an arrival (or a walk that ran out of time or got stuck) is the logout, an abort returns the bot
+// to the pass's plan, and a bot that left the world is just forgotten.
+void TickDepartures(State& s, std::int64_t now)
+{
+    for (auto& [guid, track] : s.bots)
+    {
+        world::PoolBotState& bot = track.state;
+        if (!bot.departingSinceMs)
+            continue;
+        ObjectGuid const id = PlayerGuidOf(guid);
+        Player* const player = BotMgr::Instance().FindBot(id);
+        if (!player)
+        {
+            dayrhythm::EndDeparture(id);
+            bot.departingSinceMs = 0;
+            continue;
+        }
+        std::int64_t const walkedSeconds = (now - bot.departingSinceMs) / 1000;
+        world::DepartureStep const step = dayrhythm::TickDeparture(player, now);
+        switch (step)
+        {
+            case world::DepartureStep::Continue:
+                break;
+            case world::DepartureStep::Arrived:
+            case world::DepartureStep::Timeout:
+            case world::DepartureStep::Stuck:
+            {
+                dayrhythm::EndDeparture(id);
+                dayrhythm::NoteLogoutPoint(player);
+                bot.departingSinceMs = 0;
+                if (!BotMgr::Instance().Logout(id, "pool rhythm"))
+                    break;
+                bot.phase = world::PoolPhase::Leaving;
+                s.logouts.push_back(now);
+                char const* const reason = bot.sessionEndsMs && now >= bot.sessionEndsMs ? "session" : "target";
+                char const* const word = step == world::DepartureStep::Arrived ? "arrived"
+                    : (step == world::DepartureStep::Timeout ? "timeout" : "stuck");
+                Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: pool departure {} ended: {} after {} s, reason={}",
+                    track.name, word, walkedSeconds, reason);
+                break;
+            }
+            case world::DepartureStep::Abort:
+                dayrhythm::EndDeparture(id);
+                bot.departingSinceMs = 0;
+                Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG, "TortoiseBots: pool departure {} aborted: it is busy, bound or interrupted", track.name);
+                break;
+        }
+    }
+}
+
 // One pass: the states in, the policy's plan out, the core's Login/Logout and the registry's stamps. Returns true when a login
 // was started.
 bool Pass(State& s)
@@ -320,6 +416,25 @@ bool Pass(State& s)
         Refresh(s, now);                  // a disabled pool keeps its tracks: the drain needs them, the registry does not answer
     for (auto& [guid, bot] : s.bots)
         Sync(s, bot, now);
+
+    // The day rhythm: this pass's watchers, the walkers, then the effective target the plan reads. A stop, a turned-off switch
+    // or a disabled pool ends every walk at once; the drain then logs those bots out at its own rate.
+    bool const rhythm = s.settings.dayRhythm;
+    if (rhythm)
+    {
+        dayrhythm::BeginPass();
+        if (s.stopping || !Enabled() || sWorld->IsShuttingDown())
+            EndAllDepartures(s);
+        else
+            TickDepartures(s, now);
+        std::uint32_t const goal = DayRhythmGoalNow(s);
+        std::int64_t const elapsed = s.rhythmLastPassMs ? now - s.rhythmLastPassMs : 0;
+        s.settings.targetOnline = world::DayRhythmRamp(s.settings.targetOnline, goal, elapsed,
+            dayrhythm::Settings().rampPerMinute, s.rhythmCarryMs);
+        s.rhythmLastPassMs = now;
+    }
+    else if (dayrhythm::Walking())
+        EndAllDepartures(s);
 
     std::vector<world::PoolBotState> const states = StatesOf(s);
     world::PoolPassInput in;
@@ -347,6 +462,13 @@ bool Pass(State& s)
             continue;
         Tracked& track = itr->second;
         world::PoolBotState& bot = track.state;
+        if (rhythm && !dayrhythm::ArrivalAllowed(guid))
+        {
+            // Someone was at the spot it left: come back in a minute, not in front of them.
+            bot.offlineUntilMs = now + world::kPoolMinuteMs;
+            Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG, "TortoiseBots: pool arrival of {} deferred: a player is near its last spot", track.name);
+            continue;
+        }
         std::string const error = BotMgr::Instance().Login(PlayerGuidOf(guid), ObjectGuid::Empty, true, true);
         if (!error.empty())
         {
@@ -357,6 +479,12 @@ bool Pass(State& s)
         }
         bot.phase = world::PoolPhase::Loading;
         world::PoolStartSession(bot, s.settings, now, rand32());
+        if (rhythm && s.rhythmStartedAtMs && now - s.rhythmStartedAtMs < world::kDayRhythmStaggerWindowMs)
+        {
+            // The pool just started: shorten the first sessions so they do not all end in the same minute.
+            std::int64_t const full = bot.sessionEndsMs - bot.sessionStartMs;
+            bot.sessionEndsMs = now + world::DayRhythmStaggeredLengthMs(full, rand32());
+        }
         s.logins.push_back(now);
         MarkLogin(track.name, UnixNow());
         if (s.settings.levelLadder)
@@ -369,6 +497,7 @@ bool Pass(State& s)
         loggedIn = true;
     }
 
+    s.departuresThisPass = 0;
     for (std::uint64_t const guid : plan.logouts)
     {
         auto const itr = s.bots.find(guid);
@@ -379,6 +508,23 @@ bool Pass(State& s)
         bool const sessionEnded = bot.sessionEndsMs && now >= bot.sessionEndsMs;
         char const* const reason = s.stopping ? "pool stop" : (sessionEnded ? "pool session" : "pool target");
         char const* const word = s.stopping ? "stop" : (sessionEnded ? "session" : "target");
+        Player* const player = BotMgr::Instance().FindBot(PlayerGuidOf(guid));
+        if (rhythm && !s.stopping && !sWorld->IsShuttingDown() && player)
+        {
+            if (dayrhythm::Walking() >= dayrhythm::Settings().maxWalking || s.departuresThisPass >= 2)
+                continue;                 // this pass's departure budget is spent: the plan names it again next pass
+            if (dayrhythm::BeginDeparture(player, now))
+            {
+                bot.departingSinceMs = now;
+                ++s.departuresThisPass;
+                Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: pool departure {}: walking to {} ({} yd), reason={}",
+                    track.name, dayrhythm::DepartureDestinationIsInn(player) ? "inn" : "cover",
+                    dayrhythm::DepartureDistanceYd(player), word);
+                continue;
+            }
+        }
+        if (rhythm)
+            dayrhythm::NoteLogoutPoint(player);
         if (!BotMgr::Instance().Logout(PlayerGuidOf(guid), reason))
             continue;                     // already gone: the next pass takes it offline and stamps it
         bool const dead = sessionEnded && !bot.alive;
@@ -411,7 +557,7 @@ void LoadConfig()
 {
     State& s = Get();
     s.configured = true;
-    s.settings.targetOnline = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.TargetOnline", 0), 0, std::int32_t(world::kPoolTargetMax)));
+    s.baseTarget = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.TargetOnline", 0), 0, std::int32_t(world::kPoolTargetMax)));
     s.settings.populationLow = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationLow", 10), 0, std::int32_t(world::kPoolTargetMax)));
     s.settings.populationHigh = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationHigh", 50), 0, std::int32_t(world::kPoolTargetMax)));
     s.settings.loginsPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.LoginsPerMinute", 1800), 0, 1800));
@@ -423,6 +569,32 @@ void LoadConfig()
     s.settings.offlineMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Max", 20));
     if (s.settings.offlineMaxMs < s.settings.offlineMinMs)
         s.settings.offlineMaxMs = s.settings.offlineMinMs;
+    // The day rhythm: the curve is a ceiling under the target, the ramp paces the change, and the departure knobs bound the
+    // walks. A curve string that is not 24 values in 0..100 is refused whole, with the default kept and one line naming the key.
+    world::DayRhythmSettings rhythm;
+    rhythm.on = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.DayRhythm", false);
+    std::string const curve = sConfigMgr->GetStringDefault("TortoiseBots.Pool.DayRhythm.Curve",
+        "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70");
+    if (!world::ParseDayRhythmCurve(curve, rhythm.curve))
+    {
+        rhythm.curve = world::kDayRhythmDefaultCurve;
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_ERROR, "TortoiseBots: TortoiseBots.Pool.DayRhythm.Curve is not 24 values in 0..100: the default day curve is used");
+    }
+    rhythm.minOnline = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.DayRhythm.MinOnline", 5), 1, std::int32_t(world::kPoolTargetMax)));
+    rhythm.rampPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.DayRhythm.RampPerMinute", 3), 1, 60));
+    rhythm.walkMs = std::int64_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.DayRhythm.WalkSeconds", 90), 10, 300)) * 1000;
+    rhythm.maxWalking = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.DayRhythm.MaxWalking", 10), 1, 50));
+    rhythm.watchYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.DayRhythm.WatchYards", 100), 30, 200));
+    rhythm.innYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.DayRhythm.InnYards", 200), 50, 500));
+    dayrhythm::Configure(rhythm);
+    s.settings.dayRhythm = rhythm.on;
+    s.rhythmLastPassMs = 0;
+    s.rhythmCarryMs = 0;
+    dayrhythm::PinHour(-1);
+    // The effective target is the configured one with the rhythm off and whenever no schedule is live. A reload while the
+    // rhythm runs keeps the ramped value, so it is not thrown back to the day's peak for the ramp to walk down again.
+    if (!rhythm.on || !s.running)
+        s.settings.targetOnline = s.baseTarget;
     // The ladder's band math is built on the server's own level cap, never a hard-coded 60: a server with another cap splits
     // its levels the same way. Its four knobs are the engine's own (AiPlayerbot.LevelLadder*), already read on this build.
     s.settings.maxLevel = std::uint32_t(std::clamp<int32>(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL), 2, 255));
@@ -578,6 +750,11 @@ SwitchResult Start()
     s.operatorStopped = false;
     s.autoStartPending = false;
     s.accMs = 0;
+    // The rhythm starts at the hour's goal, not at yesterday's target: the login cap paces the fill.
+    s.settings.targetOnline = s.settings.dayRhythm ? DayRhythmGoalNow(s) : s.baseTarget;
+    s.rhythmLastPassMs = NowMs();
+    s.rhythmCarryMs = 0;
+    s.rhythmStartedAtMs = s.rhythmLastPassMs;
     Refresh(s, NowMs());
     result.ok = true;
     result.message = Trinity::StringFormat("pool start: target {}, {} character(s) in the pool, logins {} per minute, sessions {}..{} min, offline {}..{} min",
@@ -625,8 +802,10 @@ SwitchResult SetPopulation(std::string const& word)
         result.message = resolved.error;
         return result;
     }
-    std::uint32_t const previous = s.settings.targetOnline;
-    s.settings.targetOnline = resolved.target;
+    std::uint32_t const previous = s.baseTarget;
+    s.baseTarget = resolved.target;
+    if (!s.settings.dayRhythm)
+        s.settings.targetOnline = resolved.target;
     char const* then = s.stopping ? "the pool is stopping: it applies at the next start"
         : (!s.running ? "the pool is not running: run `.tb pool start`" : "the pool adds or logs out bots gradually");
     result.ok = true;
@@ -663,8 +842,57 @@ std::vector<std::string> Status()
         world::PoolRecentCount(s.logins, now, world::kPoolLoginWindowMs), Draining(s), s.lastPassUs);
     if (s.settings.targetOnline > accounts)
         line += Trinity::StringFormat(" capped by accounts: {}", accounts);
+    if (s.settings.dayRhythm)
+        line += " " + DayRhythmLine(s);
     lines.push_back(std::move(line));
     return lines;
+}
+
+SwitchResult RhythmStatus()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    SwitchResult result;
+    if (!s.settings.dayRhythm)
+    {
+        result.message = "the day rhythm is off (TortoiseBots.Pool.DayRhythm = 0)";
+        return result;
+    }
+    result.ok = true;
+    result.message = DayRhythmLine(s);
+    return result;
+}
+
+SwitchResult SetRhythmHour(std::string const& word)
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    SwitchResult result;
+    if (!s.settings.dayRhythm)
+    {
+        result.message = "the day rhythm is off (TortoiseBots.Pool.DayRhythm = 0)";
+        return result;
+    }
+    if (word == "off")
+    {
+        dayrhythm::PinHour(-1);
+        result.ok = true;
+        result.message = "the day rhythm hour is the server's own again";
+        return result;
+    }
+    if (word.empty() || !std::all_of(word.begin(), word.end(), [](char c) { return c >= '0' && c <= '9'; })
+        || word.size() > 2 || std::stoi(word) > 23)
+    {
+        result.message = "usage: `.tb pool rhythm hour <0-23|off>`";
+        return result;
+    }
+    int const hour = std::stoi(word);
+    dayrhythm::PinHour(hour);
+    result.ok = true;
+    result.message = Trinity::StringFormat("the day rhythm hour is pinned at {:02} (in memory only; `.tb pool rhythm hour off` or `.reload config` clears it)", hour);
+    return result;
 }
 
 } // namespace PoolScheduler
@@ -707,6 +935,20 @@ SwitchResult SetPopulation(std::string const& /*word*/)
 {
     SwitchResult result;
     result.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool has no target";
+    return result;
+}
+
+SwitchResult RhythmStatus()
+{
+    SwitchResult result;
+    result.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool has no day rhythm";
+    return result;
+}
+
+SwitchResult SetRhythmHour(std::string const& /*word*/)
+{
+    SwitchResult result;
+    result.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool has no day rhythm";
     return result;
 }
 

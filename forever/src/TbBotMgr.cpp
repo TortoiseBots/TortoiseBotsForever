@@ -57,6 +57,7 @@
 #include "Corpse.h"
 #include "host/TbPoolHelpers.h"
 #include "host/pool/TbPoolDb.h"
+#include "host/pool/TbPoolDayRhythm.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -1896,7 +1897,8 @@ void BotMgr::Update(uint32 diff)
               tbhost::guild_orders::HasActiveEnchantErrand(me) ||
               tbhost::fishing::HasActiveIdleErrand(me) ||
               tbhost::thievery::HasActiveErrand(me) ||
-              tbhost::upkeep::HasActiveUpkeepCast(me))) ||
+              tbhost::upkeep::HasActiveUpkeepCast(me) ||
+              TortoiseBots::pool::dayrhythm::HasActiveDeparture(me))) ||
             (bot.owned && !me->IsInCombat() && tbhost::downtime::IsActive(guid));
 #else
         bool const pauseEngineForErrand = false;

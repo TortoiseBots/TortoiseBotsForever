@@ -113,7 +113,7 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
-| Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler` | Pool accounts/characters, the registry, reset, and the login/logout scheduler. |
+| Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |
 | Commander/orders | `cmd/TbCmdBinding`, `TbCmdOrders`, `TbCmdFeeds`, `TbPlace`, `TbOrders` | Commander bindings, party orders, position feeds, placement, stored orders. |
 | Guild | `TbHostGuild`, `TbHostGuildJoin`, `TbHostGuildMail`, `TbHostGuildOrders*`, `TbHostGuildOrder*` | Guild participation, the player-asked invite into a bot-run guild, mail, order board, farm/craft/enchant/disenchant/fish services. |
 | Auction house | `TbHostAuction`, `TbHostAhMarket*` | Market reading/supply and the seller/buyer service the engine consumes. |
@@ -133,6 +133,8 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 A host service is engine-facing code. It may include legacy headers and read `Player`/`Unit` state on the world thread; it must not keep a `Player` pointer across ticks.
 
 `host/TbHostAltLevelZone.cpp` runs once per alt start (from `TbHostAltBots.cpp`'s `TryStart`, and only when the exit picker asked for nothing, so an instance or battleground release stays first). A bot outside the zone band that fits its level is moved once to a graveyard spot of a zone that does; the rule is core-free (`host/TbAltLevelZonePure.h`), and the spots are the committed table `forever/data/zones/alt-level-spots.csv`, compiled into `host/data/TbAltLevelSpots.gen.h` and checked row by row at startup against the core's safe-loc, map and area stores and its loaded terrain data (the destination's tile is loaded first, so a cold grid answer never decides): a row is kept only when the core places its point in the zone the row names, and its level is the world's own zone level, the lookup the start check reads, never the level compiled into the table. It adds no engine registry key: the switch is `TortoiseBots.AltBots.LevelZone` in `tortoisebots.conf`, and the engine facts it needs (the validated zone level, `AiPlayerbot.AvoidHostileTowns` and the guarded hostile-town test) come through `host/TbEngineBrain.h`, so the file includes no legacy header and no database query.
+
+`pool::dayrhythm` (`forever/src/host/pool/TbPoolDayRhythm.{h,cpp}`) is core-facing code that compiles in both slice builds and includes no engine header. The scheduler calls `BeginPass()` once a pass (a snapshot of every real player's map, instance and position), `Busy(bot)` from its sync, and `ArrivalAllowed(guid)` before a login; `BeginDeparture` / `TickDeparture` / `EndDeparture` drive a walk with `MotionMaster::MovePoint` and read the core's `RestMgr`, `Map::GetHeight` and `IsWithinLOS`. The inn index is one pass over `sObjectMgr->GetAllCreatureData()` on a continent map, built once. Nothing here queries a database or runs off the world thread. The one `TbBotMgr.cpp` change is the pause gate: `pauseEngineForErrand` is also true while `dayrhythm::HasActiveDeparture(me)`, so a walking bot's brain does not fight the walk.
 
 ### The Lua bot API provider
 

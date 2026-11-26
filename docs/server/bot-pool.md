@@ -86,6 +86,21 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 - `.tb pool stop` drains every pool bot at five logouts per second. A bot held in a running battleground is released when the match ends or after `TortoiseBots.Bg.MaxMinutes`.
 - No login is planned while the core's shutdown countdown runs.
 
+### Day rhythm
+
+`TortoiseBots.Pool.DayRhythm = 1` makes the online target follow the server's local time, and has a bot leave on foot instead of blinking out. Off (the default), every pass plans exactly what it planned before.
+
+- `TortoiseBots.Pool.TargetOnline` (or `.tb pool population`) is the day's **peak**. `TortoiseBots.Pool.DayRhythm.Curve` holds 24 percentages, one per hour 00..23, interpolated in a straight line between the hours (floored). The goal is that percentage of the peak, floored: a ceiling, never above the configured target, and never below `TortoiseBots.Pool.DayRhythm.MinOnline` (capped at the peak itself). The shipped curve is quiet at night (30 % at 03:00-05:00) and full from 19:00 to 21:00.
+- The effective target moves toward the goal at `RampPerMinute` bots a minute, downward and upward; the login rate still paces the fill and the drain still paces the logouts.
+- A lowered target gives up the sessions whose end is due soonest, not the newest.
+- A bot about to log out for its session's end or a target cut walks away when a real player is within `WatchYards`: to the nearest friendly innkeeper within `InnYards` and logs out there, or, with no inn in reach, to a point 50 yards off that is at least 45 yards from every player and out of their sight. Nobody watching (or already resting in a tavern): it logs out where it stands. A walk that runs out of `WalkSeconds` or cannot move logs out anyway. At most `MaxWalking` departures walk at once and at most two start per second.
+- Arrivals are gated: a bot comes back to the point it left unless that point was an inn or no real player is within `WatchYards` of it; otherwise the login waits a minute. It appears where it left — nothing teleports it.
+- A **busy** bot is never taken away by the rhythm: grouped (any group), trading, inside an instance, in a battleground queue, on a flight, in the dungeon finder, or in a capital errand, market, mail or guild-order errand. Its session's end waits until it is free.
+- When the pool starts, sessions begun in the first ten minutes are shortened to 25-100 % of their rolled length (never under five minutes), so the first sessions do not all end together.
+- `.tb pool stop`, a shutdown, or turning the switch off ends every walk at once; the normal drain then logs those bots out.
+
+Not in this pass: the "rest at the inn at night" share and the crowd caps around meeting places (14 bots in 45 yards). They are their own follow-up. A login never moves the saved position, so no bot is teleported in front of a player.
+
 ### The level ladder
 
 With `AiPlayerbot.LevelLadder = 1` (the default, in `aiplayerbot.conf`) the level decides which bot logs in next, not only the offline time:

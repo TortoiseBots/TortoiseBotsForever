@@ -26,8 +26,9 @@ namespace pool
 namespace PoolScheduler
 {
 
-// The `# W0 pool` keys of forever/conf/tortoisebots.conf.dist: TargetOnline, LoginsPerMinute, SessionMinutes.Min/.Max and
-// OfflineMinutes.Min/.Max. Called beside the registry's LoadConfig at boot and on `.reload config`.
+// The `# W0 pool` keys of forever/conf/tortoisebots.conf.dist: TargetOnline, LoginsPerMinute, SessionMinutes.Min/.Max,
+// OfflineMinutes.Min/.Max, PopulationLow/.High and the day rhythm's eight keys. Called beside the registry's LoadConfig at
+// boot and on `.reload config` (which also clears the day rhythm's hour pin).
 void LoadConfig();
 
 // Called once at the end of OnWorldInitialized (TbScripts.cpp): starts the scheduler when the module and pool are enabled
@@ -57,6 +58,11 @@ std::vector<std::string> Status();
 // `.tb pool population <n|low|high>`: a new online target at runtime (`low`/`high` are the PopulationLow/High presets, a number
 // is used as-is). The pool adds or logs out bots gradually from the next pass; `.reload config` puts the configured TargetOnline back.
 SwitchResult SetPopulation(std::string const& word);
+
+// `.tb pool rhythm` (the day rhythm when TortoiseBots.Pool.DayRhythm is on): the status fragment, or the off message and
+// `ok = false`. `.tb pool rhythm hour <0-23|off>` pins the curve's hour in memory (the test switch); a reload clears it.
+SwitchResult RhythmStatus();
+SwitchResult SetRhythmHour(std::string const& word);
 
 // The live ladder settings the lineage pass reads (host/pool/TbPoolLineage.cpp): the current online target (including a
 // `.tb pool population` change), the band math, and the session lengths a level 60's turn through the ladder is estimated from.

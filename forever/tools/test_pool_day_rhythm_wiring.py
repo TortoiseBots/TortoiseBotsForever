@@ -1,0 +1,230 @@
+"""Wiring pins for the pool's day rhythm (forever/src/host/pool/TbPoolDayRhythm.*, the scheduler and the shipped keys).
+
+The behaviour is forever/tools/test_pool_day_rhythm_policy.cpp, compiled and run here; the mutation (DAYRHYTHM_MUTATE=1)
+drops the departing-bot skip from a temporary copy of the policy and must make case 1 fail.
+"""
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+TOOLS = ROOT / "forever" / "tools"
+POLICY = (ROOT / "ai/playerbot/policy/world/PoolDayRhythmPolicy.h").read_text()
+SCHEDULE_POLICY = (ROOT / "ai/playerbot/policy/world/PoolSchedulePolicy.h").read_text()
+SCHED = (ROOT / "forever/src/host/pool/TbPoolScheduler.cpp").read_text()
+SCHED_H = (ROOT / "forever/src/host/pool/TbPoolScheduler.h").read_text()
+DAY_H = (ROOT / "forever/src/host/pool/TbPoolDayRhythm.h").read_text()
+DAY = (ROOT / "forever/src/host/pool/TbPoolDayRhythm.cpp").read_text()
+MGR_CPP = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
+CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
+TEST_CPP = (ROOT / "forever/tools/test_pool_day_rhythm_policy.cpp").read_text()
+
+KEYS = {
+    "TortoiseBots.Pool.DayRhythm": "0",
+    "TortoiseBots.Pool.DayRhythm.MinOnline": "5",
+    "TortoiseBots.Pool.DayRhythm.RampPerMinute": "3",
+    "TortoiseBots.Pool.DayRhythm.WalkSeconds": "90",
+    "TortoiseBots.Pool.DayRhythm.MaxWalking": "10",
+    "TortoiseBots.Pool.DayRhythm.WatchYards": "100",
+    "TortoiseBots.Pool.DayRhythm.InnYards": "200",
+}
+CURVE = "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70"
+
+
+def func(text, signature):
+    """The text of the function whose definition line contains `signature` (up to its closing brace)."""
+    i = text.index(signature)
+    j = text.index("{", i)
+    depth = 0
+    for k in range(j, len(text)):
+        if text[k] == "{":
+            depth += 1
+        elif text[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[i:k + 1]
+    raise AssertionError(signature)
+
+
+def build_and_run(day_policy, schedule_policy, root, tmp_path):
+    (tmp_path / "ai/playerbot/policy/world").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "ai/playerbot/policy/world/PoolDayRhythmPolicy.h").write_text(day_policy)
+    (tmp_path / "ai/playerbot/policy/world/PoolSchedulePolicy.h").write_text(schedule_policy)
+    exe = tmp_path / "test_pool_day_rhythm_policy"
+    subprocess.run([shutil.which("g++"), "-std=c++17", "-O1", "-I", str(tmp_path),
+                    str(TOOLS / "test_pool_day_rhythm_policy.cpp"), "-o", str(exe)],
+                   check=True, capture_output=True, text=True)
+    return subprocess.run([str(exe)], capture_output=True, text=True)
+
+
+class DayRhythmBehaviour(unittest.TestCase):
+    def test_the_policy_test_passes(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-") as tmp:
+            tmp_path = pathlib.Path(tmp)
+            exe = tmp_path / "test_pool_day_rhythm_policy"
+            subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                            str(TOOLS / "test_pool_day_rhythm_policy.cpp"), "-o", str(exe)],
+                           check=True, capture_output=True, text=True)
+            out = subprocess.run([str(exe)], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("RESULT: PASS", out.stdout)
+
+
+@unittest.skipUnless(os.environ.get("DAYRHYTHM_MUTATE") == "1", "set DAYRHYTHM_MUTATE=1 to compile the mutation")
+class DayRhythmMutations(unittest.TestCase):
+    def test_the_departing_skip_is_what_case_one_checks(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            baseline = build_and_run(POLICY, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+        self.assertIn("RESULT: PASS", baseline.stdout)
+        mutated = SCHEDULE_POLICY.replace("!bot.departingSinceMs && ", "", 1)
+        self.assertNotEqual(mutated, SCHEDULE_POLICY, "the departing skip is gone from the policy")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            out = build_and_run(POLICY, mutated, ROOT, pathlib.Path(tmp))
+        self.assertNotEqual(out.returncode, 0, "the mutant was NOT caught:\n" + out.stdout)
+        self.assertIn("FAIL", out.stdout)
+
+
+class DayRhythmWiring(unittest.TestCase):
+    def test_the_pause_gate_holds_a_walking_bot(self):
+        gate = func(MGR_CPP, "bool const pauseEngineForErrand")
+        self.assertIn("TortoiseBots::pool::dayrhythm::HasActiveDeparture(me)", gate)
+
+    def test_the_config_keys_are_the_shipped_ones(self):
+        load = func(SCHED, "void LoadConfig()")
+        for key, value in KEYS.items():
+            self.assertIn(key, load, key)
+            self.assertIn(f"{key} = {value}", CONF, f"{key} is not shipped with {value}")
+            if key.endswith((".MaxWalking", ".MinOnline", ".RampPerMinute", ".WalkSeconds", ".WatchYards", ".InnYards")):
+                self.assertIn(f'GetIntDefault("{key}", {value})', load, key)
+        self.assertIn('GetBoolDefault("TortoiseBots.Pool.DayRhythm", false)', load)
+        self.assertIn(f'TortoiseBots.Pool.DayRhythm.Curve = "{CURVE}"', CONF)
+        self.assertIn('GetStringDefault("TortoiseBots.Pool.DayRhythm.Curve",', load)
+        self.assertIn(CURVE, load)
+        # The .dist string and the C++ default curve are the same 24 values.
+        self.assertIn(
+            "kDayRhythmDefaultCurve = {55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70}",
+            POLICY)
+        dist_curve = [int(v) for v in CURVE.split(",")]
+        cpp_curve = [int(v) for v in
+                     POLICY.split("kDayRhythmDefaultCurve = {", 1)[1].split("}", 1)[0].split(",")]
+        self.assertEqual(dist_curve, cpp_curve)
+        # A refused curve falls back to the default and names the key once.
+        self.assertIn("ParseDayRhythmCurve", load)
+        self.assertIn('LOG_LEVEL_ERROR', load)
+        self.assertIn('ParseDayRhythmCurve', POLICY)
+        # The block sits right after the pool keys and `.reload config` clears the test pin.
+        self.assertIn("--- Pool: day rhythm ---", CONF)
+        self.assertIn("PinHour(-1)", load)
+
+    def test_the_rhythm_file_is_core_only(self):
+        for banned in ("compat/", "Database", "QueryResult", "PreparedStatement"):
+            self.assertNotIn(banned, DAY, f"{banned} in TbPoolDayRhythm.cpp")
+        for engine in ("playerbot/PlayerbotAIConfig.h", "botpch_forever.h", "PlayerbotAI.h"):
+            self.assertNotIn(engine, DAY)
+        self.assertIn("namespace dayrhythm", DAY)
+        self.assertIn("namespace dayrhythm", DAY_H)
+        for name in ("void Configure(", "DayRhythmSettings const& Settings(", "void LocalHourMinute(",
+                     "void PinHour(", "int PinnedHour(", "void BeginPass(", "float NearestRealPlayerYd(",
+                     "bool AnyWatcher(", "bool Busy(", "bool BeginDeparture(", "world::DepartureStep TickDeparture(",
+                     "void EndDeparture(", "bool HasActiveDeparture(", "std::uint32_t Walking(",
+                     "void NoteLogoutPoint(", "bool ArrivalAllowed(", "void Forget("):
+            self.assertIn(name, DAY + DAY_H, name)
+
+    def test_the_scheduler_wires_the_rhythm(self):
+        load = func(SCHED, "void LoadConfig()")
+        self.assertIn("dayrhythm::Configure(", load)
+        self.assertIn("s.settings.dayRhythm = ", load)
+        self.assertIn("s.baseTarget = ", load)
+        # A reload must not throw the ramped effective target back to the day's peak: only the off path (or no live schedule)
+        # takes the configured value, and the bare assignment at the top of LoadConfig is gone.
+        self.assertEqual(load.count("s.settings.targetOnline = s.baseTarget;"), 1)
+        self.assertIn("if (!rhythm.on || !s.running)\n        s.settings.targetOnline = s.baseTarget;", load)
+        start = func(SCHED, "SwitchResult Start(")
+        self.assertIn("DayRhythmGoal", start)
+        self.assertIn("rhythmStartedAtMs", start)
+        update = func(SCHED, "bool Update(")
+        self.assertIn("Pass(s)", update)
+        pass_body = func(SCHED, "bool Pass(")
+        self.assertIn("dayrhythm::BeginPass()", pass_body)
+        self.assertIn("DayRhythmGoalNow(s)", pass_body)
+        self.assertIn("world::DayRhythmRamp(", pass_body)
+        self.assertIn("world::DayRhythmPercent(", SCHED)
+        self.assertIn("world::DayRhythmGoal(", SCHED)
+        self.assertIn("dayrhythm::Busy(player)", func(SCHED, "void Sync("))
+        self.assertIn("dayrhythm::ArrivalAllowed(guid)", pass_body)
+        self.assertIn("world::DayRhythmStaggeredLengthMs(", pass_body)
+        self.assertIn("dayrhythm::BeginDeparture(", pass_body)
+        self.assertIn("TickDepartures(s, now)", pass_body)
+        self.assertIn("dayrhythm::TickDeparture(", SCHED)
+        self.assertIn("dayrhythm::NoteLogoutPoint(", pass_body)
+        self.assertIn("dayrhythm::Walking()", pass_body)
+        self.assertIn("departingSinceMs", pass_body)
+        self.assertIn('"pool rhythm"', SCHED)
+        self.assertIn("dayrhythm::Forget(", SCHED)
+        refresh = func(SCHED, "void Refresh(")
+        self.assertIn("dayrhythm::Forget(", refresh)
+        status = func(SCHED, "std::vector<std::string> Status(")
+        self.assertIn('"rhythm=on hour={:02}{} pct={} goal={} effective={} walking={}"', SCHED)
+        self.assertIn('line += " " + DayRhythmLine(s);', status)
+        self.assertIn("DayRhythmLine(s)", status)
+        # `.tb pool rhythm [hour <0-23|off>]`
+        table = SCRIPTS[SCRIPTS.index("static ChatCommandTable poolTable"):]
+        table = table[:table.index("};")]
+        self.assertRegex(table, r'\{ +"rhythm", +HandlePoolRhythm, +rbac::RBAC_PERM_COMMAND_GM, +Console::Yes +\}')
+        handler = func(SCRIPTS, "static bool HandlePoolRhythm(")
+        self.assertIn("PoolScheduler::RhythmStatus()", handler)
+        self.assertIn("PoolScheduler::SetRhythmHour(", handler)
+        self.assertIn("the day rhythm is off (TortoiseBots.Pool.DayRhythm = 0)", SCHED)
+        self.assertIn("SetRhythmHour(Lower(words[1]))", handler)
+        self.assertIn("RhythmStatus()", SCHED)
+        self.assertIn("SetRhythmHour(", SCHED)
+        # The stub build answers like its siblings.
+        off = SCHED[SCHED.index("#else"):]
+        self.assertIn("the bot engine is not built in", off)
+
+    def test_the_policy_has_the_new_fields_and_rules(self):
+        for text in ("bool busy = false;", "std::int64_t departingSinceMs = 0;", "bool dayRhythm = false;"):
+            self.assertIn(text, SCHEDULE_POLICY)
+        plan = func(SCHEDULE_POLICY, "inline PoolPass PlanPoolPass(")
+        self.assertIn("!bot.departingSinceMs", plan)
+        self.assertIn("bot.busy", plan)
+        self.assertIn("PoolOldestEndFirstPtr", plan)
+        self.assertIn("PoolNewestSessionFirstPtr", plan)
+        # The pure decisions the spec names.
+        for name in ("ParseDayRhythmCurve", "DayRhythmPercent", "DayRhythmGoal", "DayRhythmRamp",
+                     "DayRhythmStaggeredLengthMs", "ChooseDeparture", "StepDeparture", "ArrivalAllowed",
+                     "PickHidePoint", "kDayRhythmDefaultCurve", "kDayRhythmStaggerWindowMs"):
+            self.assertIn(name, POLICY, name)
+        self.assertIn('#include "PoolSchedulePolicy.h"', POLICY)
+
+    def test_the_docs_carry_the_rhythm(self):
+        pool_doc = (ROOT / "docs/server/bot-pool.md").read_text()
+        world_doc = (ROOT / "docs/server/settings/world-population.md").read_text()
+        admin = (ROOT / "docs/server/admin-commands.md").read_text()
+        living = (ROOT / "docs/world/living-world.md").read_text()
+        config = (ROOT / "docs/server/configuration.md").read_text()
+        host_api = (ROOT / "docs/developers/host-api.md").read_text()
+        changelog = (ROOT / "CHANGELOG.md").read_text()
+        self.assertIn("### Day rhythm", pool_doc)
+        self.assertIn("## Day rhythm", world_doc)
+        self.assertIn("TortoiseBots.Pool.DayRhythm", world_doc)
+        self.assertIn(".tb pool rhythm", admin)
+        self.assertIn("Pool.DayRhythm", living)
+        self.assertIn("Pool.DayRhythm", config)
+        self.assertIn("dayrhythm", host_api)
+        self.assertIn("day rhythm", changelog.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,401 @@
+// Standalone test of the pool's day rhythm decisions (ai/playerbot/policy/world/PoolDayRhythmPolicy.h) and the schedule
+// policy's day-rhythm rules (ai/playerbot/policy/world/PoolSchedulePolicy.h):
+//   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_day_rhythm_policy.cpp -o /tmp/test_pool_day_rhythm_policy
+//
+// The cases:
+//   1. a bot already walking out is not excess again (today's pass plans it twice);
+//   2. the busy guard only counts with the rhythm on;
+//   3. a session end waits for a busy bot;
+//   4. the excess order follows the rhythm (soonest end first) and is today's order when off;
+//   5. the curve: interpolation between the hours and the string parser;
+//   6. the goal: the curve is a ceiling under the configured target, floored at MinOnline;
+//   7. the ramp: whole bots toward the goal at RampPerMinute, never overshooting;
+//   8. the start stagger;
+//   9. the departure choices and their step order, the arrival gate and the hide-point pick;
+//  10. off identity: the new fields change nothing when the switch is off.
+#include "ai/playerbot/policy/world/PoolDayRhythmPolicy.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace w = TortoiseBots::world;
+
+static int g_checks = 0, g_fail = 0;
+#define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_fail; std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+namespace
+{
+
+constexpr std::int64_t kSecond = 1000;
+constexpr std::int64_t kMinute = w::kPoolMinuteMs;
+
+// The schedule test's simulator, trimmed to what these cases need: a login becomes Loading and a logout Leaving.
+struct Sim
+{
+    std::vector<w::PoolBotState> bots;
+    w::PoolScheduleSettings settings;
+    std::vector<std::int64_t> logins;
+    std::vector<std::int64_t> logouts;
+    w::PoolFaction next = w::PoolFaction::Alliance;
+    std::int64_t now = 0;
+    std::uint32_t roll = 1;
+
+    w::PoolPass Pass(bool stopping = false, bool shuttingDown = false)
+    {
+        w::PoolPassInput in;
+        in.bots = &bots;
+        in.settings = settings;
+        in.nowMs = now;
+        in.stopping = stopping;
+        in.shuttingDown = shuttingDown;
+        in.nextFaction = next;
+        in.recentLoginsMs = &logins;
+        in.recentLogoutsMs = &logouts;
+        w::PoolPass pass = w::PlanPoolPass(in);
+        next = pass.nextFaction;
+        return pass;
+    }
+
+    w::PoolBotState* Find(std::uint64_t guid)
+    {
+        for (w::PoolBotState& bot : bots)
+            if (bot.guid == guid)
+                return &bot;
+        return nullptr;
+    }
+
+    void Sync()
+    {
+        for (w::PoolBotState& bot : bots)
+            if (bot.phase == w::PoolPhase::Loading)
+                bot.phase = w::PoolPhase::Online;
+    }
+
+    void Apply(w::PoolPass const& pass)
+    {
+        for (std::uint64_t const guid : pass.logins)
+        {
+            w::PoolBotState* bot = Find(guid);
+            CHECK(bot != nullptr);
+            if (!bot)
+                continue;
+            bot->phase = w::PoolPhase::Loading;
+            bot->sessionStartMs = now;
+            bot->sessionEndsMs = now + w::PoolSessionLengthMs(settings, roll++);
+            bot->offlineUntilMs = 0;
+            logins.push_back(now);
+        }
+        for (std::uint64_t const guid : pass.logouts)
+        {
+            w::PoolBotState* bot = Find(guid);
+            CHECK(bot != nullptr);
+            if (!bot)
+                continue;
+            bot->phase = w::PoolPhase::Leaving;
+            logouts.push_back(now);
+        }
+    }
+};
+
+w::PoolBotState OnlineBot(std::uint64_t guid, std::uint8_t race, std::int64_t sessionStartMs, std::int64_t sessionEndsMs)
+{
+    w::PoolBotState bot;
+    bot.guid = guid;
+    bot.faction = w::PoolFactionOfRace(race);
+    bot.phase = w::PoolPhase::Online;
+    bot.sessionStartMs = sessionStartMs;
+    bot.sessionEndsMs = sessionEndsMs;
+    bot.alive = true;
+    return bot;
+}
+
+char const* const kCurveText = "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70";
+
+} // namespace
+
+int main()
+{
+    // (1) FAILING FIRST: 12 online, target 10, two of them already walking out. They free their slot like Leaving, so the pass
+    // plans no excess logout. Today's policy counts them and plans two more.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 10;
+        sim.now = 100 * kMinute;
+        for (std::uint64_t i = 0; i < 12; ++i)
+            sim.bots.push_back(OnlineBot(i + 1, std::uint8_t(1 + i % 8), 0, sim.now + 30 * kMinute));
+        sim.bots[0].departingSinceMs = sim.now - 5 * kSecond;
+        sim.bots[1].departingSinceMs = sim.now - 5 * kSecond;
+        CHECK(sim.Pass().logouts.empty());
+        // Held for comparison: the same pool without the two departures is excess by two.
+        sim.bots[0].departingSinceMs = 0;
+        sim.bots[1].departingSinceMs = 0;
+        CHECK(sim.Pass().logouts.size() == 2);
+    }
+
+    // (2) the busy guard only counts with the rhythm on: target lowered 10 -> 5 with every bot busy.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 5;
+        sim.settings.dayRhythm = true;
+        sim.now = 100 * kMinute;
+        for (std::uint64_t i = 0; i < 10; ++i)
+        {
+            w::PoolBotState bot = OnlineBot(i + 1, std::uint8_t(1 + i % 8), 0, sim.now + 30 * kMinute);
+            bot.busy = true;
+            sim.bots.push_back(bot);
+        }
+        CHECK(sim.Pass().logouts.empty());
+        sim.settings.dayRhythm = false;
+        CHECK(sim.Pass().logouts.size() == 5);                 // off: the busy fact is not read at all
+    }
+
+    // (3) a session's end waits for a busy bot (rhythm on): not planned while it is busy, planned once it is free.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 10;
+        sim.settings.dayRhythm = true;
+        sim.now = 100 * kMinute;
+        w::PoolBotState bot = OnlineBot(1, 1, 0, sim.now - kMinute);
+        bot.busy = true;
+        sim.bots.push_back(bot);
+        CHECK(sim.Pass().logouts.empty());
+        sim.bots[0].busy = false;
+        w::PoolPass const after = sim.Pass();
+        CHECK(after.logouts.size() == 1 && after.logouts[0] == 1);
+        // Off, the same ended session logs out though its bot is busy.
+        sim.bots[0].busy = true;
+        sim.settings.dayRhythm = false;
+        CHECK(sim.Pass().logouts.size() == 1);
+    }
+
+    // (4) the excess order: with the rhythm the sessions due soonest end early; off it is today's newest-session-first.
+    {
+        Sim sim;
+        sim.settings.targetOnline = 2;
+        sim.now = 100 * kMinute;
+        sim.bots.push_back(OnlineBot(1, 1, 1000, sim.now + 800000));
+        sim.bots.push_back(OnlineBot(2, 3, 3000, sim.now + 100000));
+        sim.bots.push_back(OnlineBot(3, 4, 5000, sim.now + 900000));
+        sim.bots.push_back(OnlineBot(4, 7, 4000, sim.now + 200000));
+        sim.settings.dayRhythm = false;
+        w::PoolPass const today = sim.Pass();
+        CHECK(today.logouts.size() == 2);
+        CHECK(today.logouts.size() == 2 && today.logouts[0] == 3 && today.logouts[1] == 4);
+        sim.settings.dayRhythm = true;
+        w::PoolPass const rhythm = sim.Pass();
+        CHECK(rhythm.logouts.size() == 2);
+        CHECK(rhythm.logouts.size() == 2 && rhythm.logouts[0] == 2 && rhythm.logouts[1] == 4);
+    }
+
+    // (5) the curve: linear between the hours, floored; the parser takes exactly 24 values in 0..100.
+    {
+        std::array<std::uint8_t, 24> curve = w::kDayRhythmDefaultCurve;
+        CHECK(w::DayRhythmPercent(curve, 3, 30) == 30);
+        CHECK(w::DayRhythmPercent(curve, 18, 30) == 97);       // 95 -> 100
+        CHECK(w::DayRhythmPercent(curve, 23, 30) == 62);       // 70 -> 55
+        CHECK(w::DayRhythmPercent(curve, 19, 0) == 100);
+        CHECK(w::DayRhythmPercent(curve, 0, 0) == 55);
+        CHECK(w::DayRhythmPercent(curve, 12, 59) == 75);       // 75 -> 75
+
+        std::array<std::uint8_t, 24> out{};
+        CHECK(w::ParseDayRhythmCurve(kCurveText, out));
+        CHECK(out == w::kDayRhythmDefaultCurve);
+        std::array<std::uint8_t, 24> spaced{};
+        CHECK(w::ParseDayRhythmCurve(" 55 , 45 ,35, 30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70 ", spaced));
+        CHECK(spaced == w::kDayRhythmDefaultCurve);
+
+        std::array<std::uint8_t, 24> before{};
+        before.fill(7);
+        std::array<std::uint8_t, 24> shortCurve = before;
+        CHECK(!w::ParseDayRhythmCurve("55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90", shortCurve));
+        CHECK(shortCurve == before);                            // a refused string leaves the output alone
+        std::array<std::uint8_t, 24> over = before;
+        CHECK(!w::ParseDayRhythmCurve("55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,101", over));
+        CHECK(over == before);
+        std::array<std::uint8_t, 24> words = before;
+        CHECK(!w::ParseDayRhythmCurve("a,b", words));
+        CHECK(words == before);
+        std::array<std::uint8_t, 24> empty = before;
+        CHECK(!w::ParseDayRhythmCurve("", empty));
+        CHECK(empty == before);
+        std::array<std::uint8_t, 24> negative = before;
+        CHECK(!w::ParseDayRhythmCurve("55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,-1", negative));
+        CHECK(negative == before);
+    }
+
+    // (6) the goal: the curve is a ceiling under the configured target and MinOnline is a floor, capped at the target itself.
+    {
+        CHECK(w::DayRhythmGoal(50, 0, 5) == 5);
+        CHECK(w::DayRhythmGoal(3, 0, 5) == 3);
+        CHECK(w::DayRhythmGoal(50, 100, 5) == 50);
+        CHECK(w::DayRhythmGoal(0, 50, 5) == 0);
+        CHECK(w::DayRhythmGoal(50, 30, 5) == 15);
+        CHECK(w::DayRhythmGoal(50, 55, 5) == 27);              // floor
+        CHECK(w::DayRhythmGoal(0, 0, 0) == 0);
+    }
+
+    // (7) the ramp: one bot per 60000/RampPerMinute ms, both ways, never past the goal, and the carry is accumulate-and-spend.
+    {
+        std::int64_t carry = 0;
+        std::uint32_t v = w::DayRhythmRamp(50, 20, 60000, 3, carry);
+        CHECK(v == 47);
+        v = w::DayRhythmRamp(v, 20, 540000, 3, carry);         // 600 s in one step: the ten bots left
+        CHECK(v == 20);
+        CHECK(carry == 0);                                     // at the goal the carry is reset
+        CHECK(w::DayRhythmRamp(v, 20, 600000, 3, carry) == 20);   // never below the goal
+
+        std::int64_t up = 0;
+        CHECK(w::DayRhythmRamp(20, 50, 60000, 3, up) == 23);
+        CHECK(w::DayRhythmRamp(23, 50, 540000, 3, up) == 50);
+
+        std::int64_t single = 0;
+        std::uint32_t const one = w::DayRhythmRamp(50, 20, 60000, 3, single);
+        std::int64_t steps = 0;
+        std::uint32_t many = 50;
+        for (int i = 0; i < 10; ++i)
+            many = w::DayRhythmRamp(many, 20, 6000, 3, steps);
+        CHECK(many == one);                                    // ten 6 s steps are one 60 s step
+        CHECK(many == 47);
+
+        std::int64_t small = 0;
+        CHECK(w::DayRhythmRamp(50, 20, 19999, 3, small) == 50);   // a partial step moves nobody ...
+        CHECK(w::DayRhythmRamp(50, 20, 1, 3, small) == 49);       // ... and the 1 ms that completes it moves one bot
+    }
+
+    // (8) the start stagger: 25..100 percent of the rolled length, but never under five minutes.
+    {
+        for (std::int64_t const full : { 10 * kMinute, 30 * kMinute, 90 * kMinute })
+            for (std::uint32_t roll = 0; roll <= 1000; ++roll)
+            {
+                std::int64_t const len = w::DayRhythmStaggeredLengthMs(full, roll);
+                std::int64_t const lowest = std::max<std::int64_t>(5 * kMinute, full * 25 / 100);
+                CHECK(len >= lowest);
+                CHECK(len <= full);
+            }
+    }
+
+    // (9) the departure pick, its step order, the arrival gate and the hide-point pick.
+    {
+        CHECK(w::ChooseDeparture(false, false, false, 0.0f, 200.0f) == w::DepartureKind::LogoutNow);
+        CHECK(w::ChooseDeparture(true, true, true, 50.0f, 200.0f) == w::DepartureKind::LogoutNow);
+        CHECK(w::ChooseDeparture(true, false, true, 50.0f, 200.0f) == w::DepartureKind::WalkToInn);
+        CHECK(w::ChooseDeparture(true, false, false, 0.0f, 200.0f) == w::DepartureKind::WalkOutOfSight);
+        CHECK(w::ChooseDeparture(true, false, true, 300.0f, 200.0f) == w::DepartureKind::WalkOutOfSight);
+
+        std::int64_t const started = 100000;
+        std::int64_t const walk = 90000;
+        // Abort beats everything.
+        CHECK(w::StepDeparture(true, 0.0f, false, false, started + walk * 2, started, walk, 0.0f) == w::DepartureStep::Abort);
+        // Arrived beats the timeout.
+        CHECK(w::StepDeparture(false, 3.0f, false, false, started + walk, started, walk, 0.0f) == w::DepartureStep::Arrived);
+        CHECK(w::StepDeparture(false, 50.0f, true, true, started + walk, started, walk, 0.0f) == w::DepartureStep::Arrived);
+        // Timeout after WalkSeconds, and it wins over stuck.
+        CHECK(w::StepDeparture(false, 50.0f, false, false, started + walk, started, walk, 0.0f) == w::DepartureStep::Timeout);
+        // Stuck only after ten seconds of moving less than two yards.
+        CHECK(w::StepDeparture(false, 50.0f, false, false, started + 5000, started, walk, 0.0f) == w::DepartureStep::Continue);
+        CHECK(w::StepDeparture(false, 50.0f, false, false, started + 10000, started, walk, 0.0f) == w::DepartureStep::Stuck);
+        CHECK(w::StepDeparture(false, 50.0f, false, false, started + 10000, started, walk, 10.0f) == w::DepartureStep::Continue);
+        CHECK(w::StepDeparture(false, 50.0f, false, false, started + 1000, started, walk, 0.0f) == w::DepartureStep::Continue);
+
+        CHECK(w::ArrivalAllowed(false, false, -1.0f, 100.0f));
+        CHECK(w::ArrivalAllowed(true, true, 50.0f, 100.0f));
+        CHECK(w::ArrivalAllowed(true, false, -1.0f, 100.0f));
+        CHECK(!w::ArrivalAllowed(true, false, 50.0f, 100.0f));
+        CHECK(w::ArrivalAllowed(true, false, 150.0f, 100.0f));
+
+        // One watcher, eight candidates: the first good one wins.
+        std::vector<float> dist(8, 100.0f);
+        std::vector<std::uint8_t> los(8, 0);
+        CHECK(w::PickHidePoint(dist, los, 1) == 0);
+        los[0] = 1;                                            // a watcher sees candidate 0
+        CHECK(w::PickHidePoint(dist, los, 1) == 1);
+        los[0] = 0;
+        dist[0] = 10.0f;                                       // too close to the watcher
+        CHECK(w::PickHidePoint(dist, los, 1) == 1);
+        // Two watchers: one distance and LOS row per watcher, row-major by candidate.
+        std::vector<float> two(16, 100.0f);
+        std::vector<std::uint8_t> seen(16, 0);
+        seen[1 * 2 + 1] = 1;                                   // watcher 1 sees candidate 1
+        CHECK(w::PickHidePoint(two, seen, 2) == 0);
+        seen[1 * 2 + 1] = 0;
+        seen[0 * 2 + 1] = 1;
+        CHECK(w::PickHidePoint(two, seen, 2) == 1);
+        two[1 * 2 + 0] = 40.0f;                                // candidate 1 too close to watcher 0
+        two[0 * 2 + 0] = 10.0f;                                // and candidate 0 too close to it
+        seen[0 * 2 + 1] = 0;
+        CHECK(w::PickHidePoint(two, seen, 2) == 2);
+        // Nothing good: -1.
+        std::vector<float> bad(8, 10.0f);
+        CHECK(w::PickHidePoint(bad, std::vector<std::uint8_t>(8, 0), 1) == -1);
+        // No watchers: the first candidate.
+        CHECK(w::PickHidePoint({}, {}, 0) == 0);
+        CHECK(w::PickHidePoint(std::vector<float>(8, 10.0f), std::vector<std::uint8_t>(8, 0), 0) == 0);
+    }
+
+    // (10) off identity: a 200-bot day with the switch off plans the same logins and logouts whether every bot is marked busy
+    // or none is (the new fields are inert), and the departures field alone changes nothing either.
+    {
+        auto build = [](bool busy) {
+            Sim sim;
+            sim.settings.targetOnline = 90;
+            sim.settings.loginsPerMinute = 20;
+            sim.now = 500 * kMinute;
+            for (std::uint64_t i = 0; i < 200; ++i)
+            {
+                w::PoolBotState bot = i % 3 == 0
+                    ? OnlineBot(i + 1, std::uint8_t(1 + i % 8), sim.now - std::int64_t(i) * kSecond,
+                                sim.now + std::int64_t(i % 400) * kSecond)
+                    : w::PoolBotState{};
+                if (i % 3 != 0)
+                {
+                    bot.guid = i + 1;
+                    bot.faction = w::PoolFactionOfRace(std::uint8_t(1 + i % 8));
+                    bot.lastLogoutMs = sim.now - std::int64_t(i % 300) * kSecond;
+                    bot.offlineUntilMs = bot.lastLogoutMs;
+                }
+                bot.busy = busy;
+                bot.level = std::uint8_t(1 + i % 60);
+                sim.bots.push_back(bot);
+            }
+            return sim;
+        };
+        Sim quiet = build(false);
+        Sim busy = build(true);
+        CHECK(!quiet.settings.dayRhythm);
+        for (int second = 0; second < 300; ++second)
+        {
+            quiet.now = 500 * kMinute + second * kSecond;
+            busy.now = quiet.now;
+            quiet.Sync();
+            busy.Sync();
+            w::PoolPass const a = quiet.Pass();
+            w::PoolPass const b = busy.Pass();
+            CHECK(a.logins == b.logins);
+            CHECK(a.logouts == b.logouts);
+            CHECK(a.counted == b.counted);
+            quiet.Apply(a);
+            busy.Apply(b);
+        }
+        // The departing skip is the field's rule, not the switch's: the host never sets it while the rhythm is off, and a pass
+        // that finds one still frees the slot (a bot on its way out is not excess and is not picked for a second logout).
+        Sim walkers;
+        walkers.settings.targetOnline = 10;
+        walkers.now = 100 * kMinute;
+        for (std::uint64_t i = 0; i < 12; ++i)
+            walkers.bots.push_back(OnlineBot(i + 1, std::uint8_t(1 + i % 8), 0, walkers.now + 30 * kMinute));
+        CHECK(walkers.Pass().logouts.size() == 2);
+        walkers.bots[0].departingSinceMs = walkers.now - kSecond;
+        walkers.bots[1].departingSinceMs = walkers.now - kSecond;
+        CHECK(walkers.Pass().logouts.empty());
+    }
+
+    if (g_fail)
+    {
+        std::printf("RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);
+        return 1;
+    }
+    std::printf("RESULT: PASS (%d checks)\n", g_checks);
+    return 0;
+}

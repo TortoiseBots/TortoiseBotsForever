@@ -770,6 +770,91 @@ TortoiseBots.Pool.PopulationLow = 10
 TortoiseBots.Pool.PopulationHigh = 50
 
 #
+#    --- Pool: day rhythm ---
+#
+#    The day rhythm makes the online target follow the server's local time instead of holding TargetOnline all day, and has a
+#    bot leave on foot (into the inn or out of sight of real players) instead of blinking out of the world. Off by default:
+#    every pass plans exactly what it planned before.
+#
+
+#
+#    TortoiseBots.Pool.DayRhythm
+#        Description: Master switch. 1 = the online target follows the curve below: TargetOnline (or `.tb pool population`) is
+#                     the day's peak, the curve a ceiling under it (never above it), and the effective target moves toward the
+#                     curve's goal at RampPerMinute. A bot logs out on foot when a real player is near: into an inn if one is
+#                     inside InnYards, else to a spot 45 yd or more from every player and out of their sight. A bot whose
+#                     stored logout point is not an inn only comes back when no player is within WatchYards of that point.
+#                     While a bot is grouped, trading, inside an instance, in a battleground queue, on a flight, in the dungeon
+#                     finder or in an errand it is never logged out by the rhythm. 0 = today's behaviour exactly.
+#        Default:     0
+#
+
+TortoiseBots.Pool.DayRhythm = 0
+
+#
+#    TortoiseBots.Pool.DayRhythm.Curve
+#        Description: Percent of TargetOnline per server-local hour, 00..23, comma separated: exactly 24 integers, 0 to 100.
+#                     Between two hours the value is interpolated in a straight line (floored). A string that is not 24 integers
+#                     in 0..100 is refused whole: the default curve below is used and the server log names this key.
+#                     Shipped curve (00:55 01:45 02:35 03:30 ... 18:95 19:100 20:100 21:100 22:90 23:70): quiet at night.
+#        Default:     "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70"
+#
+
+TortoiseBots.Pool.DayRhythm.Curve = "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70"
+
+#
+#    TortoiseBots.Pool.DayRhythm.MinOnline
+#        Description: Never fewer pool bots online than this, from the curve alone; capped at the configured target itself
+#                     (which is 0 while the pool is off). 1 to 5000.
+#        Default:     5
+#
+
+TortoiseBots.Pool.DayRhythm.MinOnline = 5
+
+#
+#    TortoiseBots.Pool.DayRhythm.RampPerMinute
+#        Description: How fast the effective target may move, in bots per minute, toward the curve's goal and back. The login
+#                     rate still caps the fill. 1 to 60.
+#        Default:     3
+#
+
+TortoiseBots.Pool.DayRhythm.RampPerMinute = 3
+
+#
+#    TortoiseBots.Pool.DayRhythm.WalkSeconds
+#        Description: How long one departure may walk before the bot logs out where it stands anyway. 10 to 300.
+#        Default:     90
+#
+
+TortoiseBots.Pool.DayRhythm.WalkSeconds = 90
+
+#
+#    TortoiseBots.Pool.DayRhythm.MaxWalking
+#        Description: How many departures may walk at the same time. 1 to 50.
+#        Default:     10
+#
+
+TortoiseBots.Pool.DayRhythm.MaxWalking = 10
+
+#
+#    TortoiseBots.Pool.DayRhythm.WatchYards
+#        Description: A real player within this many yards of a bot is watching it: the bot walks away before logging out,
+#                     and a bot returning to a stored spot waits while a player is that close. 30 to 200.
+#        Default:     100
+#
+
+TortoiseBots.Pool.DayRhythm.WatchYards = 100
+
+#
+#    TortoiseBots.Pool.DayRhythm.InnYards
+#        Description: The farthest straight-line distance to an innkeeper a departing bot walks to; with none inside, it looks
+#                     for cover out of every player's sight instead. 50 to 500.
+#        Default:     200
+#
+
+TortoiseBots.Pool.DayRhythm.InnYards = 200
+
+#
 #    --- Free bots: per-map cap ---
 #
 #    TortoiseBots.Free.MaxPerMap.Dungeon / .Raid10 / .Raid20 / .Raid40
