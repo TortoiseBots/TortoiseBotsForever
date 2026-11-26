@@ -1,7 +1,8 @@
 // Standalone test of the startup pool reset (forever/src/host/pool/TbPoolReset.cpp) against a fake core:
 //   g++ -std=c++17 -O0 -DTORTOISEBOTS_SLICE1 -I forever/tools/pool_registry_fakes -I forever/src -I .
 //       forever/tools/pool_reset_check.cpp forever/src/host/pool/TbPoolRegistry.cpp
-//       forever/src/host/pool/TbPoolCreate.cpp forever/src/host/pool/TbPoolReset.cpp -o /tmp/pool_reset_check
+//       forever/src/host/pool/TbPoolCreate.cpp forever/src/host/pool/TbPoolLineageStore.cpp
+//       forever/src/host/pool/TbPoolReset.cpp -o /tmp/pool_reset_check
 //       && /tmp/pool_reset_check
 //
 // The three translation units are the module's own; the fake core is pool_registry_fakes (characters and auth
@@ -78,6 +79,7 @@ void Reset()
     CharacterDatabase.extraTables["tb_commander_binding"] = { "commander_guid" };
     CharacterDatabase.extraTables["tortoise_bots_guild_order"] = { "bot_guid" };
     CharacterDatabase.extraTables["tortoise_bots_guild_disenchant"] = { "bot_guid" };
+    CharacterDatabase.extraTables["tortoise_bots_lineage"] = { "guid", "parent_guid", "founder_guid", "name", "race", "class", "created_at", "reached_60_at" };
     pool::LoadConfig();
     pool::LoadConfig();          // a reload: keys, schema cache and rows start from the fake database
     pool::Reset::Shutdown();
@@ -252,6 +254,7 @@ void TestOnceResetRunsOnceAndKeepsUntrackedCharacters()
     CharacterDatabase.moduleCommanderGuids = { 101 };
     CharacterDatabase.moduleOrderBotGuids = { 101 };
     CharacterDatabase.moduleDisenchantBotGuids = { 101 };
+    CharacterDatabase.lineageRows.push_back(FakePoolDatabase::LineageRow{ 101, 100, 100, "Altone", 1, 1, 5, 0 });
 
     pool::Reset::PlanAtStartup("once:t-ok");
     CHECK(pool::Reset::Active());
@@ -276,6 +279,8 @@ void TestOnceResetRunsOnceAndKeepsUntrackedCharacters()
     CHECK(CharacterDatabase.moduleCommanderGuids.empty());
     CHECK(CharacterDatabase.moduleOrderBotGuids.empty());
     CHECK(CharacterDatabase.moduleDisenchantBotGuids.empty());
+    // The new world has no lineage history: the alt row went with the pool's characters.
+    CHECK(CharacterDatabase.lineageRows.empty());
     // Every ready pool row is gone; the kept character has no row.
     for (FakePoolDatabase::CharacterRow const& row : CharacterDatabase.characters)
         CHECK(row.state != "ready");
