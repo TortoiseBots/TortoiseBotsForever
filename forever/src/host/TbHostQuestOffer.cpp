@@ -472,32 +472,34 @@ void Scan(QuestOfferConfig const& config)
     }
 
     // The pass's pool bots by map, once: a player never walks another map's bots, and the offer pass examines at most
-    // kMaxCandidateChecks records in total.
-    BotsByMap bots;
-    for (ObjectGuid const& guid : manager.BotGuids())
+    // kMaxCandidateChecks records in total. With no real player online there is nothing to offer, so no bot is looked at.
+    if (!players.empty())
     {
-        if (!manager.IsPoolBot(guid))
-            continue;
-        if (Player* bot = manager.FindBot(guid))
-            bots[bot->GetMapId()].push_back(PoolBot{ guid, bot });
-    }
+        BotsByMap bots;
+        for (ObjectGuid const& guid : manager.BotGuids())
+        {
+            if (!manager.IsPoolBot(guid))
+                continue;
+            if (Player* bot = manager.FindBot(guid))
+                bots[bot->GetMapId()].push_back(PoolBot{ guid, bot });
+        }
 
-    std::uint32_t checks = kMaxCandidateChecks;
-    std::uint32_t offers = 0;
-    std::size_t const count = players.size();
-    std::size_t attempted = 0;
-    for (; attempted < count && offers < kMaxOffersPerScan && checks; ++attempted)
-    {
-        Player* player = players[(g_offerCursor + attempted) % count];
-        std::uint64_t const playerKey = player->GetGUID().GetCounter();
-        PlayerMemory& memory = Players()[playerKey];
-        if (Buddies().count(playerKey) || memory.offer.invite.active)
-            continue;
-        if (TryOffer(player, memory, config, nowSec, bots, checks))
-            ++offers;
-    }
-    if (count)
+        std::uint32_t checks = kMaxCandidateChecks;
+        std::uint32_t offers = 0;
+        std::size_t const count = players.size();
+        std::size_t attempted = 0;
+        for (; attempted < count && offers < kMaxOffersPerScan && checks; ++attempted)
+        {
+            Player* player = players[(g_offerCursor + attempted) % count];
+            std::uint64_t const playerKey = player->GetGUID().GetCounter();
+            PlayerMemory& memory = Players()[playerKey];
+            if (Buddies().count(playerKey) || memory.offer.invite.active)
+                continue;
+            if (TryOffer(player, memory, config, nowSec, bots, checks))
+                ++offers;
+        }
         g_offerCursor = (g_offerCursor + attempted) % count;
+    }
 
     // A buddy whose player left the world: the bot goes back to the pool without a line.
     for (auto it = Buddies().begin(); it != Buddies().end();)
