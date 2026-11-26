@@ -302,10 +302,19 @@ bool PlayerbotAIConfig::ReloadDungeonRunKeys()
     return true;
 }
 
+// Forever runs the offline auction-house seller by default (the owner's AH contract: the seller stocks the
+// houses beside the organic bot market); the Turtle build keeps TB's off default. The shared template keeps 0;
+// the Forever config is generated with 1 (forever/tools/gen_aiplayerbot_conf.py).
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+constexpr bool kAhBotEnabledDefault = true;
+#else
+constexpr bool kAhBotEnabledDefault = false;
+#endif
+
 void PlayerbotAIConfig::LoadAhBotServiceKeys()
 {
     // AhBot service
-    ahBotEnabled = config.GetBoolDefault("AiPlayerbot.AhBot.Enabled", false);
+    ahBotEnabled = config.GetBoolDefault("AiPlayerbot.AhBot.Enabled", kAhBotEnabledDefault);
     ahBotMinutesBetweenSellCycle = config.GetStringDefault("AiPlayerbot.AhBot.MinutesBetweenSellCycle", "1");
     ahBotMinutesBetweenBuyCycle = config.GetStringDefault("AiPlayerbot.AhBot.MinutesBetweenBuyCycle", "1");
     ahBotItemsPerCycle = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.ItemsPerCycle", 150);
