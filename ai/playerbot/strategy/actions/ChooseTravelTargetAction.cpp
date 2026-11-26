@@ -20,6 +20,7 @@
 #include "../../policy/gear/VendorTripPolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/TbCompatWL4.h"
+#include "playerbot/TbCompatW1.h"
 #include "playerbot/TbCompatW2Town.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/TravelNode.h"
@@ -599,7 +600,11 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         // instead (see TravelMgr::DropCrowdedGrindPoints). Cheap - one hash lookup per
         // candidate, demand kept incrementally by TravelTarget, no scan over bots.
         if (futureTravelPurpose == std::to_string((uint32)TravelDestinationPurpose::Grind))
+        {
             sTravelMgr.DropCrowdedGrindPoints(scanList);
+            // #24: and the ranges a real player is working go too (a pool bot only; the host asks its own gate).
+            PoolShareMobsDropSpotsCompat(bot, scanList);
+        }
 
         ai->TellDebug(ai->GetMaster(), "Got " + std::to_string(scanList.size()) + " new destination ranges for " + futureTravelPurposeName, "debug travel");
     }

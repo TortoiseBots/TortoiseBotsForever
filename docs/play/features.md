@@ -116,6 +116,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free rogue bots pick pockets and open lockboxes | Yes | `TortoiseBots.World.Pickpocket = 1`, `TortoiseBots.World.Lockboxes = 1` | [Rogue](../classes/rogue.md) |
 | Free bots mail lockboxes to a guild rogue and get the contents back | Yes | `TortoiseBots.World.LockboxMail = 1` | [Social](../world/social.md) |
 | Nearby free bots form a party for a shared group quest | Yes | `TortoiseBots.World.GroupQuests = 1` | [Social](../world/social.md) |
+| Pool bots leave a real player's camps, quest mobs and grind spots to him while he is actually working them, and cap themselves at one quest spot | No | `TortoiseBots.World.PoolShareMobs = 0` | [Settings](../server/settings/world-population.md) |
 | Free bots take part in guilds (accept an invite, answer guild whispers) | Yes | `TortoiseBots.World.Guilds = 1` | [Social](../world/social.md) |
 | A player asks a bot-run guild for an invite by whisper | No | `TortoiseBots.World.GuildAcceptPlayers = 0` (needs `TortoiseBots.World.Guilds = 1`) | [Social](../world/social.md) |
 | Free bots found their own guilds | No | `TortoiseBots.World.GuildForming = 0` | [Social](../world/social.md) |

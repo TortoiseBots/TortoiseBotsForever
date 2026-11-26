@@ -819,6 +819,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     tbhost::guild_mail::ClearBotGuildMail(leaving);
     tbhost::guildjoin::ForgetBot(leaving);
     tbhost::thievery::ForgetBot(leaving.GetCounter());
+    tbhost::sharemobs::ForgetBot(leaving.GetCounter());
 #endif
     DropBrain(itr->second);
     // A bot that leaves the world leaves its party too (a dismissed hire): the core keeps a logged-out member in the saved group, which
@@ -1871,6 +1872,7 @@ void BotMgr::Update(uint32 diff)
         tbhost::guild_mail::ClearBotGuildMail(guid);
         tbhost::guildjoin::ForgetBot(guid);
         tbhost::thievery::ForgetBot(guid.GetCounter());
+        tbhost::sharemobs::ForgetBot(guid.GetCounter());
 #endif
         if (auto itr = _bots.find(guid); itr != _bots.end())
             DropBrain(itr->second);
