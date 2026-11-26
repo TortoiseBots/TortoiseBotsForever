@@ -293,8 +293,10 @@ TortoiseBots.Dashboard.RunSummaryDir = ""
 #                     behaviour groups: deaths by cause (monsters, dungeons and raids, other players, environment), trips
 #                     (flight paths, hearthstones) and items used (beverages, food, potions, bandages, elixirs, healthstones).
 #                     Two engine-only placeholders stay listed and are never counted: summons and mage portals cannot happen
-#                     on this build. The counters live in memory for the worldserver process, need no database and are lost
-#                     on restart. 0 stops counting and removes the Server tab's behaviour panels; 1 resumes the same tally.
+#                     on this build. Engine build only: without the engine nothing feeds the tally, the key has no
+#                     effect and no block is sent. The counters live in memory for the worldserver process, need no
+#                     database and are lost on restart. 0 stops counting and removes the Server tab's behaviour panels;
+#                     1 resumes the same tally.
 #        Default:     1
 #
 

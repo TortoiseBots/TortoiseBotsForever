@@ -16,8 +16,6 @@ namespace
 
 // The aotc data set the player side comes from; the csv's own commit date is the reference.
 constexpr char const* kSource = "aotc.gg 2026-11-24";
-// The use check waits an hour of uptime: before that a zero is the world still filling, not a missing kind.
-constexpr uint32_t kUseCheckUptimeSec = 3600;
 
 // Events arrive from map-update threads; the rate is a few per second at most, so one relaxed mutex around the tally
 // is the whole cost.
@@ -124,10 +122,13 @@ std::string BuildJson(uint32_t uptimeSec)
 
     Snapshot const snapshot = Take();
     Tally const& tally = snapshot.tally;
-    bool const checked = uptimeSec >= kUseCheckUptimeSec;
+    int64_t const now = static_cast<int64_t>(std::time(nullptr));
+    int64_t const countedSec = snapshot.since != 0 ? now - snapshot.since : 0;
+    bool const checked = UseCheckDue(snapshot.since, now);
 
     std::ostringstream out;
     out << "{\"enabled\":1,\"since\":" << snapshot.since << ",\"uptime_s\":" << uptimeSec
+        << ",\"counted_s\":" << countedSec
         << ",\"source\":\"" << kSource << "\",\"min_sample\":" << kMinSample << ",\"groups\":[";
     for (size_t index = 0; index < kGroups; ++index)
     {
@@ -190,7 +191,7 @@ std::string BuildJson(uint32_t uptimeSec)
     return out.str();
 }
 
-void HourlyLog(uint32_t uptimeSec)
+void HourlyLog()
 {
     if (!Enabled())
         return;
@@ -235,7 +236,7 @@ void HourlyLog(uint32_t uptimeSec)
         farOff << " none";
     TC_LOG_INFO("tortoisebots", "{}", farOff.str());
 
-    bool const checked = uptimeSec >= kUseCheckUptimeSec;
+    bool const checked = UseCheckDue(snapshot.since, static_cast<int64_t>(std::time(nullptr)));
     std::ostringstream missing;
     for (size_t kind = 0; kind < kItemKinds.size(); ++kind)
     {

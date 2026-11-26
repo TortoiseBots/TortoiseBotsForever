@@ -2533,20 +2533,21 @@
   // Bot behaviour vs the players' published shares (#278): one panel per group with the bot share next to the
   // player share, then the far-off note and the bandage/potion use check. Everything comes from the pushed
   // SERVER_INFO behaviour block, so drawing it costs no request.
-  const BEHAVIOUR_TITLES = {
-    deaths: 'BOT BEHAVIOUR · DEATHS',
-    trips: 'BOT BEHAVIOUR · TRIPS',
-    items: 'BOT BEHAVIOUR · ITEMS'
-  };
+  const BEHAVIOUR_TITLES = new Map([
+    ['deaths', 'BOT BEHAVIOUR · DEATHS'],
+    ['trips', 'BOT BEHAVIOUR · TRIPS'],
+    ['items', 'BOT BEHAVIOUR · ITEMS']
+  ]);
+  // A Map, not an object: a group id or verdict from the server must not reach Object.prototype.
+  const BEHAVIOUR_VERDICTS = new Map([
+    ['far_below', ' <span class="badge badge-warn">far below</span>'],
+    ['far_above', ' <span class="badge badge-warn">far above</span>']
+  ]);
   function behaviourSection(b, num) {
     if (!b || !Array.isArray(b.groups) || !b.groups.length) return '';
     const pct10 = v => `${(Number(v || 0) / 10).toFixed(1)}%`;
     const sample = Number(b.min_sample) || 50;
     const since = Number(b.since) > 0 ? new Date(Number(b.since) * 1000).toLocaleString() : '?';
-    const verdictBadge = {
-      far_below: ' <span class="badge badge-warn">far below</span>',
-      far_above: ' <span class="badge badge-warn">far above</span>'
-    };
     const sections = b.groups.map(group => {
       const total = Number(group.total || 0);
       const rows = [['Events', `<strong>${num(total)}</strong> <span class="setting-dim">since ${esc(since)}</span>`, '']];
@@ -2556,10 +2557,10 @@
         } else if (k.verdict === 'too_few') {
           rows.push([k.name, `<strong>${num(k.bots)}</strong> <span class="setting-dim">collecting (${num(total)}/${num(sample)})</span>`, '']);
         } else {
-          rows.push([k.name, `<strong>${num(k.bots)}</strong> · ${pct10(k.bot_pm)} <span class="setting-dim">/ players ${pct10(k.player_pm)}</span>${verdictBadge[k.verdict] || ''}`, '']);
+          rows.push([k.name, `<strong>${num(k.bots)}</strong> · ${pct10(k.bot_pm)} <span class="setting-dim">/ players ${pct10(k.player_pm)}</span>${BEHAVIOUR_VERDICTS.get(k.verdict) || ''}`, '']);
         }
       });
-      return settingsSection(BEHAVIOUR_TITLES[group.id] || `BOT BEHAVIOUR · ${esc(String(group.id || '').toUpperCase())}`, rows);
+      return settingsSection(BEHAVIOUR_TITLES.get(group.id) || `BOT BEHAVIOUR · ${String(group.id || '').toUpperCase()}`, rows);
     });
     const farOff = Array.isArray(b.far_off) ? b.far_off : [];
     const farRows = farOff.map(e => [
@@ -2578,11 +2579,11 @@
     if (uc.checked) {
       farRows.push(['Bandages, health and mana potions', `${num(uc.bandage)} / ${num(uc.health_potion)} / ${num(uc.mana_potion)}`, '']);
       (Array.isArray(uc.missing) ? uc.missing : []).forEach(kind => {
-        const hours = Math.floor(Number(b.uptime_s || 0) / 3600);
+        const hours = Math.max(1, Math.floor(Number(b.counted_s || 0) / 3600));
         farRows.push(['Use check', `<span class="badge badge-error">none used in ${num(hours)} h</span> ${esc(kind)}`, '']);
       });
     } else {
-      farRows.push(['Bandages, health and mana potions', '<span class="setting-dim">checked after an hour of uptime</span>', '']);
+      farRows.push(['Bandages, health and mana potions', '<span class="setting-dim">checked after an hour of counting</span>', '']);
     }
     farRows.push(['Free meals (item cheat)', num(b.cheat_meals), '']);
     farRows.push(['Deaths with no known killer', num(b.unknown_deaths), '']);

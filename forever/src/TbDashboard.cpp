@@ -528,7 +528,7 @@ void SendServerInfo()
     if (++behaviourCalls >= 60)
     {
         behaviourCalls = 0;
-        TortoiseBots::behaviour::HourlyLog(GameTime::GetUptime());
+        TortoiseBots::behaviour::HourlyLog();
     }
 }
 
@@ -1368,8 +1368,14 @@ void LoadConfig()
     Sender& s = Get();
     s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Enable", true);
     // Counting has its own key and does not need the feed on; the block and the hourly log line ride SERVER_INFO,
-    // so those appear only while the feed is enabled.
+    // so those appear only while the feed is enabled. Every event hook is engine-only, so without the engine the
+    // store would be enabled and never fed: a zero block and, after an hour, a use check naming potions nobody
+    // could have counted.
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     TortoiseBots::behaviour::SetEnabled(sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Behaviour", true));
+#else
+    TortoiseBots::behaviour::SetEnabled(false);
+#endif
     s.intervalMs = uint32(std::max(500, sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.IntervalMs", 2000)));
     std::string const host = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.Host", "127.0.0.1");
     int32 const port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", 9195);

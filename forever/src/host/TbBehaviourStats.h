@@ -29,7 +29,7 @@ void NoteCheatMeal(bool counted, ItemKind kind);
 // The `behaviour` object of SERVER_INFO; "" while disabled.
 std::string BuildJson(uint32_t uptimeSec);
 // One INFO line per group, the far-off list, and (when a kind is still at zero after an hour) the use check at WARN.
-void HourlyLog(uint32_t uptimeSec);
+void HourlyLog();
 
 } // namespace TortoiseBots::behaviour
 

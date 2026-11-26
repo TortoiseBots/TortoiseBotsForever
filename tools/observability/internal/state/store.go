@@ -408,17 +408,18 @@ func (s *Store) Snapshot() model.SnapshotPayload {
 	return out
 }
 
-// ApplyServerInfo stores the latest SERVER_INFO payload verbatim. Stale
-// sessions are rejected so a delayed datagram from a previous server process
-// cannot overwrite the current one.
-func (s *Store) ApplyServerInfo(info *model.ServerInfoPayload) {
+// ApplyServerInfo stores the latest SERVER_INFO payload verbatim and reports whether it was accepted. Stale
+// sessions are rejected so a delayed datagram from a previous server process cannot overwrite the current one,
+// and so is an older sequence number of the current session: a delayed enabled payload must not bring back the
+// block a newer disabled one removed.
+func (s *Store) ApplyServerInfo(info *model.ServerInfoPayload) bool {
 	if info == nil {
-		return
+		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.session != 0 && info.Session != 0 && info.Session != s.session {
-		return
+		return false
 	}
 	// Adopt the session when none is established yet (SERVER_INFO won the
 	// race against the first heartbeat); otherwise a same-process heartbeat
@@ -427,8 +428,14 @@ func (s *Store) ApplyServerInfo(info *model.ServerInfoPayload) {
 		s.session = info.Session
 		s.sessionSince = s.now()
 	}
+	// SERVER_INFO rides the heartbeat's cycle, so its seq orders the payloads of one session. A sender that
+	// predates the seq field sends 0, which cannot be ordered and is taken.
+	if s.serverInfo != nil && info.Seq != 0 && info.Seq < s.serverInfo.Seq {
+		return false
+	}
 	cp := *info
 	s.serverInfo = &cp
+	return true
 }
 
 // ServerInfo returns the latest effective-settings payload, or nil.

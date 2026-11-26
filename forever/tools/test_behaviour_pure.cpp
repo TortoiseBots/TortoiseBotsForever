@@ -45,6 +45,14 @@ int main()
     CHECK(std::strcmp(bv::VerdictWord(bv::Verdict::TooFew), "too_few") == 0);
     CHECK(std::strcmp(bv::VerdictWord(bv::Verdict::NotWired), "not_wired") == 0);
 
+    // The use check counts from the switch, not from world uptime: a tally an hour old is due, one a minute old is
+    // not, and a key never turned on never is (a server that ran for hours with counting off must not warn at once).
+    CHECK(bv::UseCheckDue(1000, 1000 + static_cast<int64_t>(bv::kUseCheckSec)));
+    CHECK(bv::UseCheckDue(1000, 1000 + static_cast<int64_t>(bv::kUseCheckSec) + 60));
+    CHECK(!bv::UseCheckDue(1000, 1000 + static_cast<int64_t>(bv::kUseCheckSec) - 1));
+    CHECK(!bv::UseCheckDue(1000, 1060));
+    CHECK(!bv::UseCheckDue(0, 1000000));
+
     // Deaths: the environment first, a player kill stays "player" inside a dungeon, any creature in an
     // instance is a dungeon/raid death, and a death with no known killer is the unknown bucket.
     {

@@ -551,7 +551,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
 
         bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
         tbhost::behaviour::NoteItem(counted,
-            { proto->Class, proto->SubClass, IsFood(proto), IsDrink(proto), getName() });
+            { proto->GetClass(), proto->GetSubClass(), IsFood(proto), IsDrink(proto), getName() });
 
         RESET_AI_VALUE2(uint32, "item count", itemId);
 
@@ -967,7 +967,7 @@ bool UseHearthStoneAction::Execute(Event& event)
         sPlayerbotAIConfig.logEvent(ai, "UseHearthStoneAction", event.GetParam(), event.getSource());
         // The cast has started; a fight that interrupts it is not subtracted (the csv counts hearthed trips too).
         bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
-        tbhost::behaviour::NoteTrip(counted, THearth);
+        tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::THearth);
         RESET_AI_VALUE(bool, "combat::self target");
 
         // Do NOT reset "current position" here. This line runs when the cast *starts*;

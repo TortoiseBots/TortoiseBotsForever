@@ -47,7 +47,7 @@ inline constexpr std::array<KindInfo, static_cast<size_t>(DKinds)> kDeathKinds =
 inline constexpr std::array<KindInfo, static_cast<size_t>(TKinds)> kTripKinds = { {
     { "flight", "Flight paths taken", "Flight paths taken", 700, true, "" },
     { "hearth", "Times hearthed", "Times hearthed", 280, true, "" },
-    { "summon", "Summons accepted", "Summons accepted", 9, false, "the engine never accepts a summon: AcceptSummonAction has no body and the summon request packet is unported (forever/src/compat/TbCompat_Unported.cpp)" },
+    { "summon", "Summons accepted", "Summons accepted", 9, false, "the engine never accepts a summon: AcceptSummonAction has no body and no bot summon request is handled" },
     { "portal", "Mage portals taken", "Mage portals taken", 7, false, "ForeverCore has no portal-use handler for a bot (ai/playerbot/strategy/actions/MovementActions.cpp, portal leg refused)" },
 } };
 
@@ -220,6 +220,15 @@ constexpr uint64_t kMinSample = 50;
 constexpr uint16_t kFarAbsPm = 100;
 // A kind the players use at 5% or more must reach a third of it (and no more than three times it).
 constexpr uint16_t kFarFloorPm = 50;
+// The use check waits this long after counting started: before that a zero is the tally still filling, not a
+// missing kind. A key that was off for hours and then turned on is checked an hour after it was turned on, not
+// straight away.
+constexpr uint32_t kUseCheckSec = 3600;
+
+inline bool UseCheckDue(int64_t since, int64_t now)
+{
+    return since != 0 && now - since >= static_cast<int64_t>(kUseCheckSec);
+}
 
 inline Verdict Judge(uint64_t groupTotal, uint16_t botPm, uint16_t playerPm, bool wired)
 {

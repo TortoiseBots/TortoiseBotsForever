@@ -24,7 +24,10 @@ note, and `GET /api/v1/behaviour` serves the same block. Nothing here changes wh
 | A hearth counts when the cast starts | The csv counts trips, not completed teleports; a fight that interrupts it is not subtracted. |
 | Items: flags first, then the action name, then the consumable subclasses (bandage 7, elixir 2) | One place (the successful `UseItemInternal`) sees every bagged use; flasks, scrolls and protection potions are not a published kind and are dropped. |
 | Free meals (item cheat) count as the meal kind and separately (`cheat_meals`) | They are still a meal, but not an item taken from a bag. |
+| A combined meal is one food and one drink | The cheat paths add both auras; each aura counts as the kind it restores (`24005` food, `24355` drink), so neither kind is doubled and neither is lost. |
+| The use check counts from the switch, not from world uptime | A key turned on two hours into the world would otherwise report every potion "missing" the moment it starts; the block carries `counted_s` so the page shows the same clock. |
 | The tally is in memory for the process, lost on restart, not reset by a reload, resumed when the key goes 0 → 1 | Persistence and a reset command are follow-ups; a long test session is what the issue needs. |
+| The store runs only in the engine build | Every event hook is engine-only (`forever/SLICE-W4.txt` plus the slice host); with `TORTOISEBOTS_SLICE1=OFF` the key is ignored, no block is sent and no use check can fire from a tally nothing feeds. |
 | The block is optional in `SERVER_INFO`; no protocol bump | Same as `pool_census`: an older daemon ignores it. |
 
 ## Hooks (one call each, listed flat in engine files)
@@ -32,12 +35,13 @@ note, and `GET /api/v1/behaviour` serves the same block. Nothing here changes wh
 | Event | File | Anchor |
 | :--- | :--- | :--- |
 | Death | `ai/playerbot/PlayerbotAI.cpp`, `PlayerbotAI::UpdateAI` | After `deathHandled_ = true;`, before `StopMoving()` (the last killer is still set there) |
-| Flight | `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` | Right after `logEvent(ai, "TaxiFlight", ...)`, reached only once `ActivateTaxiPathTo` succeeded |
+| The killer feed that death hook reads | `forever/src/host/TbHostBehaviourFeed.cpp`, called from `TbScripts.cpp` `tortoisebots_unit` | `OnUnitDeath` records the killer and `OnDamage` the last attacker for a bot (`PlayerbotAI::SetLastKiller` / `NoteDamager`), the calls the removed host adapter used to make; without them every death is "no known killer". The unit script cannot include the AI itself (TbScripts compiles in both builds, the AI only in the slice build), so the feed is a slice host call |
+| Flight | `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp`, `RpgSubActions.cpp` (`RpgTaxiAction`) | Right after the `ActivateTaxiPathTo` that returned true: every taxi activation a counted bot starts is one trip. The companion route in `PlayerbotAI::UpdatePartyFlight` is not counted: its eligibility gate requires an active player master, and a master-led bot is not a counted one |
 | Hearth | `ai/playerbot/strategy/actions/UseItemAction.cpp`, `UseHearthStoneAction::Execute` | Inside `if (used)`, next to `logEvent(ai, "UseHearthStoneAction", ...)` |
 | Any bagged item use | `ai/playerbot/strategy/actions/UseItemAction.cpp`, `UseAction::UseItemInternal` | Inside `if (successCasts > 0)`, directly before `RESET_AI_VALUE2(uint32, "item count", itemId)` |
-| Free meal | `ai/playerbot/strategy/actions/UseItemAction.h`, `DrinkAction::Execute` / `EatAction::Execute` | The six meal starts in the `HasCheat(BotCheatMask::item)` branches only: the cast, the "eat and drink at the same time" aura, and the seated-over-the-other-meal aura |
+| Free meal | `ai/playerbot/strategy/actions/UseItemAction.h`, `DrinkAction::Execute` / `EatAction::Execute` | The six meal starts in the `HasCheat(BotCheatMask::item)` branches only: the cast, the "eat and drink at the same time" aura, and the seated-over-the-other-meal aura; each records the kind of the aura it adds (`24005` food, `24355` drink), so a combined meal is one food and one drink |
 
-Summon and mage portal have no hook: `AcceptSummonAction` has no body and the summon request packet is unported, and ForeverCore has
+Summon and mage portal have no hook: `AcceptSummonAction` has no body and no handler answers a bot's summon request, and ForeverCore has
 no bot portal-use handler. Both stay in the table as `wired = false` with that reason, and the page shows "not possible on this build".
 
 ## Known limits
@@ -48,6 +52,7 @@ no bot portal-use handler. Both stay in the table as `wired = false` with that r
 - Potion uses depend on what bots hold and use: the engine's potion upkeep step does not run on Forever (`TbUpkeepPure.h`
   `RunsOnForever`), so a low potion share can mean "did not use" as much as "held none".
 - Pool bots walk to their destinations (`FlightErrandPolicy`), so flights are expected far below the players' 70 %.
+- A bot following its master's flight is not counted (the route requires an active player master), so a party that flies together adds no trip for its bot members.
 - The three findings the endpoint shows from day one, before any live run: summon and portal are not possible on this build; potion
   counts depend on what bots hold (above); flights are expected far below because pool bots walk.
 

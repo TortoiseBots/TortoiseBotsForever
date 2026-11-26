@@ -32,6 +32,17 @@ func TestBehaviourUISection(t *testing.T) {
 	if n := strings.Count(js, "${behaviourSection(info.behaviour, num)}"); n != 2 {
 		t.Errorf("renderServerPanel draws the behaviour panels %d times, want 2", n)
 	}
+	// A group id or verdict arrives from the server: look it up in a Map, never index an object (Object.prototype
+	// would answer), and leave the unknown-group title unescaped because settingsSection escapes it already.
+	if !strings.Contains(js, "BEHAVIOUR_TITLES.get(group.id)") {
+		t.Error("the behaviour group title is not a guarded lookup")
+	}
+	if !strings.Contains(js, "BEHAVIOUR_VERDICTS.get(k.verdict)") {
+		t.Error("the behaviour verdict badge is not a guarded lookup")
+	}
+	if strings.Contains(js, "`BOT BEHAVIOUR · ${esc(") {
+		t.Error("the unknown-group title is escaped twice")
+	}
 	diag := js[strings.Index(js, "function buildDiagReport()"):]
 	if end := strings.Index(diag, "\n  function "); end >= 0 {
 		diag = diag[:end]

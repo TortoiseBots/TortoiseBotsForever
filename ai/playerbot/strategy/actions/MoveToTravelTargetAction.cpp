@@ -774,7 +774,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
 
     sPlayerbotAIConfig.logEvent(ai, "TaxiFlight", fromEntry->Name[LOCALE_enUS], toEntry->Name[LOCALE_enUS]);
     bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
-    tbhost::behaviour::NoteTrip(counted, TFlight);
+    tbhost::behaviour::NoteTrip(counted, tbhost::behaviour::TFlight);
     ClearFlightPlan(ai);
     return true;
 }
