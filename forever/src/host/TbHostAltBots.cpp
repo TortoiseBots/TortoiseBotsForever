@@ -608,6 +608,9 @@ void OnMasterBound(Player* bot, Player* master)
 {
     if (!bot || !master || !master->IsInWorld() || !master->GetSession())
         return;
+    // A bot commander binds a master too; only a real player takes the alt back (TB HasNetworkTransportCompat).
+    if (TortoiseBots::BotMgr::Instance().IsBot(master->GetGUID()))
+        return;
     uint32 const guidLow = bot->GetGUID().GetCounter();
     Session copy;
     {
