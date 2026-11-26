@@ -59,11 +59,11 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
         bot, range, sPlayerbotAIConfig.aoeRadius, sPlayerbotAIConfig.targetPosRecalcDistance);
 }
 
-WorldLocation AoePositionValue::Calculate()
+WorldPosition AoePositionValue::Calculate()
 {
     std::list<ObjectGuid> group = AoeCountValue::FindMaxDensity(bot);
     if (group.empty())
-        return WorldLocation();
+        return WorldPosition();
 
     // Note: don't know where these values come from or even used.
     float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
@@ -86,13 +86,13 @@ WorldLocation AoePositionValue::Calculate()
     }
 
     if (first)
-        return WorldLocation();
+        return WorldPosition();
 
     float x = (x1 + x2) / 2;
     float y = (y1 + y2) / 2;
     float z = bot->GetPositionZ() + CONTACT_DISTANCE;
     bot->UpdateAllowedPositionZ(x, y, z);
-    return WorldLocation(bot->GetMapId(), x, y, z, 0);
+    return WorldPosition(bot->GetMapId(), x, y, z, 0);
 }
 
 uint8 AoeCountValue::Calculate()

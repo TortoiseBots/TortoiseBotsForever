@@ -5,7 +5,7 @@
 
 using namespace ai;
 
-WorldLocation ArrowFormation::GetLocationInternal()
+WorldPosition ArrowFormation::GetLocationInternal()
 {
     if (!bot->GetGroup()) return Formation::NullLocation;
 
@@ -51,7 +51,7 @@ WorldLocation ArrowFormation::GetLocationInternal()
             followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z, true))
         return Formation::NullLocation;
 
-    return WorldLocation(followTarget->GetMapId(), x, y, z);
+    return WorldPosition(followTarget->GetMapId(), x, y, z);
 }
 
 void ArrowFormation::Build()

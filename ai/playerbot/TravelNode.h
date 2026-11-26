@@ -221,7 +221,7 @@ namespace ai
         bool isAreaTriggerTarget(uint32 areaTriggerId = 0);
         bool IsAreaTriggerTarget(uint32 areaTriggerId = 0) { return isAreaTriggerTarget(areaTriggerId); }
 
-        //WorldLocation shortcuts
+        //WorldPosition shortcuts
         uint32 getMapId() { return point.getMapId(); }
         uint32 GetMapId() { return getMapId(); }
         float getX() { return point.getX(); }

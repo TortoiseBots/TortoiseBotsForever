@@ -33,13 +33,13 @@ def body(text, start, end="\n    };"):
 class RaidFollowFormationWiringTest(unittest.TestCase):
     def test_every_formation_refuses_a_drop(self):
         spots = {
-            "plain follow": body(FORMATIONS, "WorldLocation FollowFormation::GetLocation()", "\n}\n"),
+            "plain follow": body(FORMATIONS, "WorldPosition FollowFormation::GetLocation()", "\n}\n"),
             "near": body(FORMATIONS, "class NearFormation", "\n    };"),
             "chaos": body(FORMATIONS, "class ChaosFormation", "\n    };"),
             "circle": body(FORMATIONS, "class CircleFormation", "\n    };"),
-            "line": body(FORMATIONS, "WorldLocation MoveFormation::MoveSingleLine(", "\n}\n"),
+            "line": body(FORMATIONS, "WorldPosition MoveFormation::MoveSingleLine(", "\n}\n"),
             "custom": body(FORMATIONS, "class CustomFormation", "\n    };"),
-            "arrow": body(ARROW, "WorldLocation ArrowFormation::GetLocationInternal()", "\n}\n"),
+            "arrow": body(ARROW, "WorldPosition ArrowFormation::GetLocationInternal()", "\n}\n"),
         }
         for name, text in spots.items():
             with self.subTest(formation=name):
@@ -54,7 +54,7 @@ class RaidFollowFormationWiringTest(unittest.TestCase):
             self.assertIn("UsesRaidFollowWedge(ai)", spots[name], name)
         self.assertIn("bot->UpdateAllowedPositionZ(x, y, z);", spots["chaos"])
         # Shield and line build their spots through MoveLine -> MoveSingleLine.
-        self.assertIn("return MoveSingleLine(", body(FORMATIONS, "WorldLocation MoveFormation::MoveLine(", "\n}\n"))
+        self.assertIn("return MoveSingleLine(", body(FORMATIONS, "WorldPosition MoveFormation::MoveLine(", "\n}\n"))
 
     def test_one_ground_guard(self):
         self.assertEqual(FORMATIONS.count("bool ai::FinalizeFollowSpot("), 1)
@@ -62,7 +62,7 @@ class RaidFollowFormationWiringTest(unittest.TestCase):
         guard = body(FORMATIONS, "bool ai::FinalizeFollowSpot(", "\n}\n")
         self.assertIn("refuseVoid && ground <= INVALID_HEIGHT", guard)
         self.assertIn("ai::FollowSpotGroundRejected(fromZ, ground)", guard)
-        self.assertIn("GetLosHitPositionCompat(map, ", guard)
+        self.assertIn("LosHitPosition(map, ", guard)
         self.assertIn("bot->UpdateAllowedPositionZ(x, y, z);", guard)
         self.assertIn("std::clamp(z, minZ, maxZ)", guard)
 

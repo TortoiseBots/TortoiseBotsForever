@@ -1323,7 +1323,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
     {
-        WorldLocation aoe = aiObjectContext->GetValue<WorldLocation>("aoe position")->Get();
+        WorldPosition aoe = aiObjectContext->GetValue<WorldPosition>("aoe position")->Get();
         if (aoe.x != 0)
             targets.SetDst(aoe.x, aoe.y, aoe.z, 0.0f);
         else if (target && target->GetGUID() != bot->GetGUID())
@@ -1530,7 +1530,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
     SpellCastTargets targets;
     if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
     {
-        WorldLocation aoe = aiObjectContext->GetValue<WorldLocation>("aoe position")->Get();
+        WorldPosition aoe = aiObjectContext->GetValue<WorldPosition>("aoe position")->Get();
         if (aoe.x != 0)
             targets.SetDst(aoe.x, aoe.y, aoe.z, 0.0f);
         else if (goTarget && goTarget->GetGUID() != bot->GetGUID())
@@ -1694,7 +1694,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
     {
-        WorldLocation aoe = aiObjectContext->GetValue<WorldLocation>("aoe position")->Get();
+        WorldPosition aoe = aiObjectContext->GetValue<WorldPosition>("aoe position")->Get();
         targets.SetDst(x, y, z, 0.0f);
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
