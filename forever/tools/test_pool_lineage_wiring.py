@@ -29,6 +29,11 @@ SCHED_H = (ROOT / "forever/src/host/pool/TbPoolScheduler.h").read_text()
 DASH = (ROOT / "forever/src/TbDashboard.cpp").read_text()
 ARMORY = (ROOT / "tools/observability/internal/armory/lineage.go").read_text()
 SQL = (ROOT / "forever/sql/characters/2026_11_26_00_tb_pool_lineage.sql").read_text()
+CLAIM_SQL = (ROOT / "forever/sql/characters/2026_11_26_01_tb_pool_lineage_claim.sql").read_text()
+REGISTRY = (ROOT / "forever/src/host/pool/TbPoolRegistry.cpp").read_text()
+REGISTRY_H = (ROOT / "forever/src/host/pool/TbPoolRegistry.h").read_text()
+CHAR_GUARD = (ROOT / "forever/src/compat/TbCompat_CharStore.h").read_text()
+GUARD_TEST = (ROOT / "tools/test_forever_no_direct_queries.py").read_text()
 POLICY = (ROOT / "runtime/LineagePolicy.h").read_text()
 
 
@@ -82,7 +87,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("world::CensusRaceForClass(s.lineageFaction, s.lineageKlass", CREATE)
         self.assertIn("lineage::store::Record(alt)", CREATE)
         # Both confirmation paths record: a queued creation and an adopted one.
-        self.assertEqual(CREATE.count("RecordLineage("), 3)   # definition + the two call sites
+        self.assertEqual(CREATE.count("RecordLineage("), 4)   # definition + reconciliation + confirmation + adoption
         # The queue's rung is the level ladder's, not a hard-coded 60.
         self.assertIn("PoolLadderBandCount(ladder.maxLevel, ladder.bandSize)", ROLL)
         self.assertNotIn("== 60", ROLL)
@@ -102,9 +107,35 @@ class Wiring(unittest.TestCase):
     def test_the_server_panel_gets_the_pool_health_fields(self):
         body = func(DASH, "std::string BuildPoolHealth()")
         for field in ("lineage", "total", "ceiling", "ceiling_reached", "low_pool", "low_wanted", "per_hour", "sixty",
-                      "alts", "alts_24h", "alts_alliance", "alts_horde", "oldest_sixty_unseen_sec", "sixty_cycle_sec", "bands"):
+                      "alts", "alts_24h", "alts_alliance", "alts_horde", "oldest_sixty_unseen_sec", "sixty_cycle_sec",
+                      "character_db_bytes", "bands"):
             self.assertIn('\\"' + field + '\\"', body, field)
         self.assertIn('ss << ",\\"pool\\":" << health', DASH)
+
+    def test_the_characters_size_is_read_through_the_guarded_helper(self):
+        self.assertIn("inline bool CharacterDatabaseBytesCompat(uint64& bytes)", CHAR_GUARD)
+        self.assertIn("information_schema`.`TABLES`", CHAR_GUARD)
+        self.assertIn("CHAR_GUARD_CALLS = 4", GUARD_TEST)
+        self.assertIn("CharacterDatabaseBytesCompat(s.characterDbBytes)", ROLL)
+        self.assertIn("s.passes++ % 10 == 0", ROLL)
+
+    def test_a_crash_between_the_character_and_its_lineage_row_is_finished(self):
+        # The intent is written with the pool character claim before the core's creation...
+        self.assertIn("std::uint32_t lineageParent", REGISTRY_H)
+        self.assertIn("std::uint32_t lineageFounder", REGISTRY_H)
+        for column in ("lineage_parent", "lineage_founder"):
+            self.assertIn("`" + column + "`", REGISTRY)
+            self.assertIn("`" + column + "`", CLAIM_SQL)
+        self.assertIn("pending.lineageParent = s.lineageParent;", CREATE)
+        self.assertIn("pending.lineageFounder = s.lineageFounder;", CREATE)
+        self.assertIn("StoreCharacter(pending)", CREATE)
+        # An old table gets the columns from the migration or from the guarded ALTER of the schema check.
+        self.assertIn("ALTER TABLE `tb_pool_character` ADD COLUMN", REGISTRY)
+        # ...and the reconciliation writes the row from that claim, beside the live confirmation path.
+        reconcile = func(CREATE, "void Reconcile()")
+        finish = reconcile.index("RecordLineage(claim, guid);")
+        self.assertLess(reconcile.index("CharacterOwner(claim.name, found, guid, owner)"), finish)
+        self.assertEqual(CREATE.count("RecordLineage("), 4)   # definition + reconcile + confirmation + adoption
 
     def test_the_pool_reset_check_passes(self):
         gxx = shutil.which("g++")

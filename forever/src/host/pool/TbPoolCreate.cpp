@@ -347,28 +347,28 @@ bool MarkCharacter(Character claim, world::PoolRowState state)
     return UpdateCharacter(claim);
 }
 
-// The lineage row of a confirmed alt: the parent and founder the job carries, the name, race and class at creation. The row
-// lands only after the characters database proved the character exists (FinishCharacter's caller), so the dashboard's
-// profile and the next gate see an alt that is really there.
-void RecordLineage(State const& s, std::uint64_t guid, Character const& character)
+// The lineage row a claim carries: the parent and founder were written with the claim before the core made the character, so
+// this is the one place that covers both a live confirmation and the reconciliation at the next start. Only a claim with a
+// lineage intent has fields here.
+void RecordLineage(Character const& claim, std::uint64_t guid)
 {
-    if (!s.lineageJob || !guid)
+    if (!claim.lineageParent || !claim.lineageFounder || !guid)
         return;
     lineage::store::Alt alt;
     alt.guid = std::uint32_t(guid);
-    alt.parentGuid = s.lineageParent;
-    alt.founderGuid = s.lineageFounder;
-    alt.name = character.name;
-    alt.race = character.race;
-    alt.klass = character.klass;
-    alt.createdAt = character.created;
+    alt.parentGuid = claim.lineageParent;
+    alt.founderGuid = claim.lineageFounder;
+    alt.name = claim.name;
+    alt.race = claim.race;
+    alt.klass = claim.klass;
+    alt.createdAt = claim.created;
     if (!lineage::store::Record(alt))
         return;
     std::string parentName;
-    if (!sCharacterCache->GetCharacterNameByGuid(ObjectGuid::Create<HighGuid::Player>(s.lineageParent), parentName))
-        parentName = std::to_string(s.lineageParent);
+    if (!sCharacterCache->GetCharacterNameByGuid(ObjectGuid::Create<HighGuid::Player>(claim.lineageParent), parentName))
+        parentName = std::to_string(claim.lineageParent);
     TC_LOG_INFO("tortoisebots", "TortoiseBots: lineage: {} rolled a level 1 alt {} (race {} class {}), line of #{} now {} character(s)",
-        parentName, alt.name, unsigned(alt.race), unsigned(alt.klass), s.lineageFounder, lineage::store::LineageSize(s.lineageFounder));
+        parentName, alt.name, unsigned(alt.race), unsigned(alt.klass), claim.lineageFounder, lineage::store::LineageSize(claim.lineageFounder));
 }
 
 Step MakeOne(State& s)
@@ -519,11 +519,18 @@ Step MakeOne(State& s)
         pending.gender = gender;
         pending.state = world::PoolRowState::Creating;
         pending.created = std::int64_t(std::time(nullptr));
-        if (!StoreCharacter(pending))
-        {
-            s.stop = name + " could not be reserved in the pool registry";
-            return Step::Failed;
-        }
+    }
+    // The lineage intent travels with the claim, written before the character exists: a crash between the two is finished by
+    // RecordLineage at the next start (Reconcile). An adoption keeps whatever intent its own claim already carries.
+    if (s.lineageJob)
+    {
+        pending.lineageParent = s.lineageParent;
+        pending.lineageFounder = s.lineageFounder;
+    }
+    if (!exists && !StoreCharacter(pending))
+    {
+        s.stop = name + " could not be reserved in the pool registry";
+        return Step::Failed;
     }
 
     if (exists)
@@ -537,7 +544,7 @@ Step MakeOne(State& s)
             return Step::Failed;
         }
         ++s.serial;
-        RecordLineage(s, knownGuid, pending);
+        RecordLineage(pending, knownGuid);
         TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} (#{}) adopted: the characters database already held it on account #{}",
             name, knownGuid, chosen.id);
         return Step::Made;
@@ -628,6 +635,9 @@ void Reconcile()
                 std::string why;
                 if (FinishCharacter(claim, guid, account->username, why))
                 {
+                    // A crash between the character and its lineage row: the claim carried the parent and founder, so the
+                    // row is written now.
+                    RecordLineage(claim, guid);
                     ++finished;
                     TC_LOG_INFO("tortoisebots", "TortoiseBots: pool reconciliation finished {} (#{}): the characters database holds it on account #{}",
                         claim.name, guid, claim.accountId);
@@ -1106,7 +1116,7 @@ bool ConfirmPending(State& s, std::uint32_t diff)
         }
         ++s.serial;
         ++s.created;
-        RecordLineage(s, guid, claim);
+        RecordLineage(claim, guid);
         TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} (#{}) created: race {} class {} gender {} on account #{}",
             p.name, guid, uint32(p.race), uint32(p.klass), uint32(p.gender), p.accountId);
         p.active = false;

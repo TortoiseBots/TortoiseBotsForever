@@ -29,6 +29,7 @@
 #include "runtime/BotNameService.h"
 
 #include "host/pool/TbPoolCreate.h"
+#include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 
@@ -312,6 +313,63 @@ void TestAnEmptyPoolStillRecordsTheGeneration()
     CHECK(HasCoreCharacter(900));
 }
 
+// A lineage claim written before the character, a crash before its lineage row: the reconciliation finishes the character
+// and writes the row from the claim's intent.
+void TestAReconciledLineageClaimRecordsItsLineageRow()
+{
+    Reset();
+    pool::lineage::store::Reset();                 // the store's memory matches the fresh fake database
+    fakeAccounts.push_back(FakeAccount{ 1, "TBPOOL0001", kStampOne });
+    FakePoolDatabase::AccountRow account;
+    account.username = "TBPOOL0001";
+    account.hasId = true;
+    account.id = 1;
+    account.stamp = kStampOne;
+    account.state = "ready";
+    account.created = 1;
+    CharacterDatabase.accounts.push_back(account);
+
+    FakePoolDatabase::CharacterRow claim;
+    claim.name = "Altclaim";
+    claim.accountId = 1;
+    claim.race = 1;
+    claim.klass = 2;
+    claim.state = "creating";
+    claim.created = 5;
+    claim.lineageParent = 200;
+    claim.lineageFounder = 200;
+    CharacterDatabase.characters.push_back(claim);
+    CharacterDatabase.coreCharacters.push_back(FakePoolDatabase::CoreCharacterRow{ "Altclaim", 105, 1, false });
+
+    pool::Reconcile();
+
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(CharacterDatabase.characters[0].state == "ready");
+    CHECK(CharacterDatabase.characters[0].guid == 105);
+    CHECK(CharacterDatabase.lineageRows.size() == 1);
+    if (!CharacterDatabase.lineageRows.empty())
+    {
+        FakePoolDatabase::LineageRow const& alt = CharacterDatabase.lineageRows[0];
+        CHECK(alt.guid == 105 && alt.parentGuid == 200 && alt.founderGuid == 200);
+        CHECK(alt.name == "Altclaim" && alt.race == 1 && alt.klass == 2 && alt.createdAt == 5);
+    }
+    CHECK(pool::lineage::store::IsAlt(105));   // the store indexed it too
+}
+
+// A characters database from before the lineage claim: the pool's schema check adds the two columns itself (the guarded ALTER),
+// so updating the module without the migration does not take the pool offline.
+void TestAnOldCharacterTableGetsTheClaimColumns()
+{
+    Reset();
+    CharacterDatabase.characterColumns.erase("lineage_parent");
+    CharacterDatabase.characterColumns.erase("lineage_founder");
+    pool::LoadConfig();                        // a reload: the one-time upgrade may run again
+    CHECK(pool::Enabled());
+    CHECK(CharacterDatabase.characterColumns.count("lineage_parent") == 1);
+    CHECK(CharacterDatabase.characterColumns.count("lineage_founder") == 1);
+    CHECK(std::find(fakePoolEvents.begin(), fakePoolEvents.end(), std::string("ALTER tb_pool_character")) != fakePoolEvents.end());
+}
+
 } // namespace
 
 int main()
@@ -324,6 +382,8 @@ int main()
     TestMovedAccountRefuses();
     TestOnceResetRunsOnceAndKeepsUntrackedCharacters();
     TestAnEmptyPoolStillRecordsTheGeneration();
+    TestAReconciledLineageClaimRecordsItsLineageRow();
+    TestAnOldCharacterTableGetsTheClaimColumns();
 
     if (g_fail)
     {

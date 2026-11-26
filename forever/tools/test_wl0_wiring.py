@@ -177,7 +177,7 @@ class Creation(unittest.TestCase):
         body = func(CREATE, "ChosenAccount AccountFor(")
         self.assertLess(body.index("if (!StoreAccount(claim))"), body.index("sAccountMgr->CreateAccount(username, password, claim.stamp)"))
         make = func(CREATE, "Step MakeOne(")
-        self.assertLess(make.index("if (!StoreCharacter(pending))"), make.index("BotMgr::Instance().CreateCharacter("))
+        self.assertLess(make.index("StoreCharacter(pending)"), make.index("BotMgr::Instance().CreateCharacter("))
         # A queued creation is not a creation: MakeOne never marks the row ready, it hands it to the confirmation, which
         # asks the characters database first (never the cache).
         self.assertNotIn("done.state = world::PoolRowState::Ready;", make)

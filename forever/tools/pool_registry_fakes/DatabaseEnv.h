@@ -121,6 +121,8 @@ public:
         int64 created = 0;
         int64 lastLogin = 0;
         int64 lastLogout = 0;
+        uint32 lineageParent = 0;
+        uint32 lineageFounder = 0;
     };
 
     // The core's own `characters` table: what the pool reads to confirm a creation, and never the character cache.
@@ -183,7 +185,7 @@ public:
     bool failAuctionReads = false;
 
     std::set<std::string> accountColumns = { "username", "account_id", "stamp", "state", "created" };
-    std::set<std::string> characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout" };
+    std::set<std::string> characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout", "lineage_parent", "lineage_founder" };
     bool haveAccountTable = true;
     bool haveCharacterTable = true;
     bool failAccountInserts = false;
@@ -311,12 +313,12 @@ public:
                     Num(uint64(row.created)), Num(uint64(row.lastLogin)), Num(uint64(row.lastLogout)) });
             return MakeResult(std::move(out));
         }
-        if (sql.rfind("SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout` FROM `tb_pool_character`", 0) == 0 && haveCharacterTable)
+        if (sql.rfind("SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`, `lineage_parent`, `lineage_founder` FROM `tb_pool_character`", 0) == 0 && haveCharacterTable)
         {
             std::vector<std::vector<Field>> out;
             for (CharacterRow const& row : characters)
                 out.push_back({ Text(row.name), Num(row.hasGuid ? row.guid : 0), Num(row.accountId), Num(row.race), Num(row.klass), Num(row.gender),
-                    Text(row.state), Num(uint64(row.created)), Num(uint64(row.lastLogin)), Num(uint64(row.lastLogout)) });
+                    Text(row.state), Num(uint64(row.created)), Num(uint64(row.lastLogin)), Num(uint64(row.lastLogout)), Num(row.lineageParent), Num(row.lineageFounder) });
             return MakeResult(std::move(out));
         }
 
@@ -482,6 +484,15 @@ public:
             if (failCharacterUpdate || (failUpdateNumber && ++updates >= failUpdateNumber))
                 return false;
             return UpdateCharacter(sql);
+        }
+        if (sql.rfind("ALTER TABLE `tb_pool_character` ADD COLUMN", 0) == 0)
+        {
+            fakePoolEvents.push_back("ALTER tb_pool_character");
+            if (sql.find("`lineage_parent`") != std::string::npos)
+                characterColumns.insert("lineage_parent");
+            if (sql.find("`lineage_founder`") != std::string::npos)
+                characterColumns.insert("lineage_founder");
+            return true;
         }
         if (sql.rfind("DELETE FROM `tb_pool_character`", 0) == 0)
         {
@@ -850,6 +861,8 @@ private:
             else if (column == "created") row.created = int64(std::strtoll(value.text.c_str(), nullptr, 10));
             else if (column == "last_login") row.lastLogin = int64(std::strtoll(value.text.c_str(), nullptr, 10));
             else if (column == "last_logout") row.lastLogout = int64(std::strtoll(value.text.c_str(), nullptr, 10));
+            else if (column == "lineage_parent") row.lineageParent = uint32(std::strtoul(value.text.c_str(), nullptr, 10));
+            else if (column == "lineage_founder") row.lineageFounder = uint32(std::strtoul(value.text.c_str(), nullptr, 10));
         }
         auto const found = std::find_if(characters.begin(), characters.end(), [&](CharacterRow const& other) { return other.name == row.name; });
         if (found != characters.end())
@@ -905,6 +918,8 @@ private:
             else if (column == "`race`") found->race = uint8(std::strtoul(value.text.c_str(), nullptr, 10));
             else if (column == "`class`") found->klass = uint8(std::strtoul(value.text.c_str(), nullptr, 10));
             else if (column == "`gender`") found->gender = uint8(std::strtoul(value.text.c_str(), nullptr, 10));
+            else if (column == "`lineage_parent`") found->lineageParent = uint32(std::strtoul(value.text.c_str(), nullptr, 10));
+            else if (column == "`lineage_founder`") found->lineageFounder = uint32(std::strtoul(value.text.c_str(), nullptr, 10));
         }
         return true;
     }
