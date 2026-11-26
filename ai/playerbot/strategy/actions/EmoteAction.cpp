@@ -105,10 +105,10 @@ bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
     if (target && !sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, M_PI_F))
         sServerFacade.SetFacingTo(bot, target);
 
-    ObjectGuid oldSelection = bot->GetSelectionGuid();
+    ObjectGuid oldSelection = bot->GetTarget();
     if (target)
     {
-        bot->SetSelectionGuid(target->getObjectGuid());
+        bot->SetSelection(target->GetGUID());
         Player* player = dynamic_cast<Player*>(target);
         if (player && PlayerbotAIStorage::Instance().GetAI(player) && !sServerFacade.isInFront(player, bot, sPlayerbotAIConfig.sightDistance, M_PI_F))
             sServerFacade.SetFacingTo(player, bot);
@@ -117,14 +117,14 @@ bool EmoteActionBase::Emote(Unit* target, uint32 type, bool textEmote)
     if (textEmote)
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)type, bot->GetRace(), bot->GetGender()) - 1);
-        ObjectGuid const selection = bot->GetSelectionGuid();
+        ObjectGuid const selection = bot->GetTarget();
         PlayTextEmoteCompat(bot, type, variant, (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
     }
     else
         bot->HandleEmoteCommand((::Emote)type);
 
     if (!oldSelection.IsEmpty())
-        bot->SetSelectionGuid(oldSelection);
+        bot->SetSelection(oldSelection);
 
     return true;
 }
@@ -141,8 +141,8 @@ Unit* EmoteActionBase::GetTarget()
         // Emotes are aimed at real players. Aiming one at another pool bot is
         // invisible to any human, and with hundreds of bots in one zone the two
         // sides emote at each other forever.
-        if (unit && !TortoiseBots::BotManager::Instance().IsBot(unit->getObjectGuid()) &&
-            sServerFacade.getDistance2d(bot, unit) < sPlayerbotAIConfig.tooCloseDistance)
+        if (unit && !TortoiseBots::BotManager::Instance().IsBot(unit->GetGUID()) &&
+            sServerFacade.GetDistance2d(bot, unit) < sPlayerbotAIConfig.tooCloseDistance)
             targets.push_back(unit);
     }
 
@@ -579,7 +579,7 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
     if (textEmote)
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)textEmote, bot->GetRace(), bot->GetGender()) - 1);
-        PlayTextEmoteCompat(bot, textEmote, variant, (source && urand(0, 1)) ? source->getObjectGuid() : ObjectGuid());
+        PlayTextEmoteCompat(bot, textEmote, variant, (source && urand(0, 1)) ? source->GetGUID() : ObjectGuid());
     }
     else
     {
@@ -598,7 +598,7 @@ bool EmoteAction::Execute(Event& event)
     Player* pSource = NULL;
     bool isReact = false;
     bool isTarget = false;
-    if (!p.empty() && p.getOpcode() == SMSG_TEXT_EMOTE)
+    if (!p.empty() && p.GetOpcode() == SMSG_TEXT_EMOTE)
     {
         isReact = true;
         ObjectGuid source;
@@ -633,15 +633,15 @@ bool EmoteAction::Execute(Event& event)
         if (text_emote == TEXTEMOTE_EAT)
             allowEmote = false;
 
-        if (allowEmote && pSource && (pSource->getObjectGuid() != bot->getObjectGuid()) &&
-            !TortoiseBots::BotManager::Instance().IsBot(pSource->getObjectGuid()))
+        if (allowEmote && pSource && (pSource->GetGUID() != bot->GetGUID()) &&
+            !TortoiseBots::BotManager::Instance().IsBot(pSource->GetGUID()))
         {
-            sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_TEXT_EMOTE %d from player #%d <%s>", uint32(bot->GetGUIDLow()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), text_emote, uint32(pSource->GetGUIDLow()), CStrCompat(pSource->GetName()));
+            sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_TEXT_EMOTE %d from player #%d <%s>", uint32(bot->GetGUID().GetCounter()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), text_emote, uint32(pSource->GetGUID().GetCounter()), CStrCompat(pSource->GetName()));
             emote = text_emote;
         }
     }
 
-    if (!p.empty() && p.getOpcode() == SMSG_EMOTE)
+    if (!p.empty() && p.GetOpcode() == SMSG_EMOTE)
     {
         isReact = true;
         ObjectGuid source;
@@ -653,12 +653,12 @@ bool EmoteAction::Execute(Event& event)
         // A pool bot emoting is not something to react to: with hundreds of
         // bots close together that is a permanent emote conversation nobody
         // reads. Real players still get a reaction.
-        if (pSource && pSource != bot && !TortoiseBots::BotManager::Instance().IsBot(pSource->getObjectGuid()) &&
-            sServerFacade.getDistance2d(bot, pSource) < sPlayerbotAIConfig.farDistance && emoteId != EMOTE_ONESHOT_NONE)
+        if (pSource && pSource != bot && !TortoiseBots::BotManager::Instance().IsBot(pSource->GetGUID()) &&
+            sServerFacade.GetDistance2d(bot, pSource) < sPlayerbotAIConfig.farDistance && emoteId != EMOTE_ONESHOT_NONE)
         {
-            if ((pSource->getObjectGuid() != bot->getObjectGuid()) && (pSource->GetSelectionGuid() == bot->getObjectGuid() || (urand(0, 1) && sServerFacade.isInFront(pSource, bot, 10.0f, M_PI_F))))
+            if ((pSource->GetGUID() != bot->GetGUID()) && (pSource->GetTarget() == bot->GetGUID() || (urand(0, 1) && sServerFacade.isInFront(pSource, bot, 10.0f, M_PI_F))))
             {
-                sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_EMOTE %d from player #%d <%s>", uint32(bot->GetGUIDLow()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), emoteId, uint32(pSource->GetGUIDLow()), CStrCompat(pSource->GetName()));
+                sLog.outDetail("Bot #%d %s:%d <%s> received SMSG_EMOTE %d from player #%d <%s>", uint32(bot->GetGUID().GetCounter()), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), emoteId, uint32(pSource->GetGUID().GetCounter()), CStrCompat(pSource->GetName()));
                 std::vector<uint32> types;
                 for (int32 i = sEmotesTextStore.GetNumRows(); i >= 0; --i)
                 {
@@ -741,7 +741,7 @@ bool EmoteAction::Execute(Event& event)
     if (!param.empty() && textEmotes.find(param) != textEmotes.end())
     {
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)textEmotes[param], bot->GetRace(), bot->GetGender()) - 1);
-        ObjectGuid const selection = bot->GetSelectionGuid();
+        ObjectGuid const selection = bot->GetTarget();
         PlayTextEmoteCompat(bot, textEmotes[param], variant, (!selection.IsEmpty() && urand(0, 1)) ? selection : ObjectGuid());
 
         if (emotes.find(param) != emotes.end())
@@ -804,13 +804,13 @@ bool TalkAction::Execute(Event& event)
     {
         Player* player = dynamic_cast<Player*>(target);
         if (player && PlayerbotAIStorage::Instance().GetAI(player))
-            PlayerbotAIStorage::Instance().GetAI(player)->GetAiObjectContext()->GetValue<ObjectGuid>("talk target")->Set(bot->getObjectGuid());
+            PlayerbotAIStorage::Instance().GetAI(player)->GetAiObjectContext()->GetValue<ObjectGuid>("talk target")->Set(bot->GetGUID());
 
-        context->GetValue<ObjectGuid>("talk target")->Set(target->getObjectGuid());
+        context->GetValue<ObjectGuid>("talk target")->Set(target->GetGUID());
         //return Emote(target, GetRandomEmote(target, true), true);
         uint32 emote = GetRandomEmote(target, true);
         uint32 variant = urand(0, GetNumberOfEmoteVariants((TextEmotes)emote, bot->GetRace(), bot->GetGender()) - 1);
-        PlayTextEmoteCompat(bot, emote, variant, (target && urand(0, 1)) ? target->getObjectGuid() : ObjectGuid());
+        PlayTextEmoteCompat(bot, emote, variant, (target && urand(0, 1)) ? target->GetGUID() : ObjectGuid());
         return true;
     }
 

@@ -26,7 +26,7 @@ namespace
         if (!group)
             return false;
         ObjectGuid const mainTank = GroupMainTankGuidCompat(group);
-        return !mainTank.IsEmpty() && mainTank == bot->getObjectGuid();
+        return !mainTank.IsEmpty() && mainTank == bot->GetGUID();
     }
 
     // Living tanks on the bot's map (donor GetGroupTankNum): decides whether
@@ -174,7 +174,7 @@ public:
         if (!PossibleAttackTargetsValue::IsValid(attacker, bot))
         {
             std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
-            if (std::find(attackers.begin(), attackers.end(), attacker->getObjectGuid()) == attackers.end())
+            if (std::find(attackers.begin(), attackers.end(), attacker->GetGUID()) == attackers.end())
                 return;
         }
 
@@ -192,12 +192,12 @@ public:
         // AiPlayerbot.DungeonRunTankPostKeepsUnit: a latched `tank_post` keeps its unit, even when the raid tank order
         // moved the post's row to another slot index (its record still names the unit it arrived on), and no other
         // loose add pulls the tank off it. Neither candidate latched: the ranking below is unchanged.
-        std::uint64_t const oldGuid = oldUnit ? GuidKeyCompat(oldUnit->GetObjectGuid()) : 0;
+        std::uint64_t const oldGuid = oldUnit ? GuidKeyCompat(oldUnit->GetGUID()) : 0;
         // The record's lock is taken only with the key on: off, the pick is the pre-key comparison.
         std::uint64_t const postLatched =
             sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit ? ::ai::TankPostLatchedUnit(bot) : 0;
         int const postPick = ::ai::TankPostUnitPick(sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit, postLatched,
-            GuidKeyCompat(newUnit->GetObjectGuid()), oldGuid);
+            GuidKeyCompat(newUnit->GetGUID()), oldGuid);
         if (postPick > 0)
             return true;
         if (postPick < 0)
@@ -225,8 +225,8 @@ public:
                 return true;
         }
 
-        float newThreat = sServerFacade.GetThreatManager(newUnit).getThreat(bot);
-        float oldThreat = sServerFacade.GetThreatManager(oldUnit).getThreat(bot);
+        float newThreat = sServerFacade.GetThreatManager(newUnit).GetThreat(bot);
+        float oldThreat = sServerFacade.GetThreatManager(oldUnit).GetThreat(bot);
         if (GetIntervalLevel(newUnit) != GetIntervalLevel(oldUnit))
             return GetIntervalLevel(newUnit) > GetIntervalLevel(oldUnit);
 
@@ -254,7 +254,7 @@ public:
         if (!HasTankAggro(unit))
             return 2;
 
-        if (ai->GetBot()->CanReachWithMeleeAutoAttack(unit))
+        if (ai->GetBot()->IsWithinMeleeRange(unit))
             return 1;
 
         return 0;

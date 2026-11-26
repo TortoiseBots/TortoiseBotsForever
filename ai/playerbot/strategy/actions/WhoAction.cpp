@@ -28,7 +28,7 @@ bool WhoAction::Execute(Event& event)
     if (owner->HasUnitState(UNIT_STAT_STUNNED))
         return false;
 
-    if (!GetPlayerCompat(owner->getObjectGuid()))
+    if (!GetPlayerCompat(owner->GetGUID()))
         return false;
 
     std::ostringstream out;
@@ -101,7 +101,7 @@ std::string WhoAction::QuerySkill(std::string text)
     uint32 spellId = AI_VALUE2(uint32, "spell id", skillName);
     uint16 value = bot->GetSkillValue(skill);
     uint16 maxSkill = SkillMaxOfCompat(bot, skill);
-    ObjectGuid guid = bot->getObjectGuid();
+    ObjectGuid guid = bot->GetGUID();
     std::string data = "0";
     out << "|cFFFFFF00|Htrade:" << spellId << ":" << value << ":" << maxSkill << ":"
             << std::hex << std::uppercase << GuidLinkNumberCompat(guid)

@@ -40,11 +40,11 @@ void ai::LogCastCancel(PlayerbotAI* ai, const char* site, CurrentSpellTypes slot
     int totalMs = cast->GetCastTime();
     if (totalMs <= 0)
         totalMs = static_cast<int>(GetSpellDuration(GetSpellEntryCompat(cast->m_spellInfo)));
-    const int pct = CastCancelPct(totalMs, cast->GetCastedTime());
+    const int pct = CastCancelPct(totalMs, cast->GetTimer());
     // The cast's cached unit target is refreshed only in the caster's next Spell::update, and the map frees a unit
     // removed in this tick, so a cancel at a dying boss's summons can read freed memory. Resolve the guid the cast
     // holds: a target that left the world reads none.
-    ObjectGuid const targetGuid = cast->m_targets.getUnitTargetGuid();
+    ObjectGuid const targetGuid = cast->m_targets.GetUnitTargetGUID();
     Unit* const target = !targetGuid.IsEmpty() ? ObjectAccessor::GetUnit(*bot, targetGuid) : nullptr;
     char info1[192];
     snprintf(info1, sizeof(info1), "site=%s,slot=%s,spell=%u,cast_pct=%d,target=%s,moved_yd=%.1f",
@@ -63,7 +63,7 @@ void ai::LogCastCancelStop(PlayerbotAI* ai, const char* site, float movedYd)
     for (const CurrentSpellTypes slot : { CURRENT_GENERIC_SPELL, CURRENT_AUTOREPEAT_SPELL, CURRENT_CHANNELED_SPELL })
     {
         Spell* const cast = bot->GetCurrentSpell(slot);
-        if (cast && GetSpellEntryCompat(cast->m_spellInfo) && cast->getState() == SPELL_STATE_PREPARING && cast->GetCastedTime())
+        if (cast && GetSpellEntryCompat(cast->m_spellInfo) && cast->getState() == SPELL_STATE_PREPARING && cast->GetTimer())
             LogCastCancel(ai, site, slot, movedYd);
     }
 }

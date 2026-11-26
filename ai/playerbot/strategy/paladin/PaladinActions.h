@@ -97,7 +97,7 @@ namespace ai
 		bool isUseful() override
 		{
 			Unit* target = GetTarget();
-			return target && bot->CanReachWithMeleeAutoAttack(target) && CastCrusaderStrikeAction::isUseful();
+			return target && bot->IsWithinMeleeRange(target) && CastCrusaderStrikeAction::isUseful();
 		}
 	protected:
 		std::string GetReachActionName() override { return ""; }
@@ -120,7 +120,7 @@ namespace ai
 		bool isUseful() override
 		{
 			Unit* target = GetTarget();
-			return target && bot->CanReachWithMeleeAutoAttack(target) && CastHolyStrikeAction::isUseful();
+			return target && bot->IsWithinMeleeRange(target) && CastHolyStrikeAction::isUseful();
 		}
 	protected:
 		std::string GetReachActionName() override { return ""; }
@@ -136,7 +136,7 @@ namespace ai
 		bool isUseful() override
 		{
 			Unit* target = AI_VALUE(Unit*, "current target");
-			return target && sServerFacade.IsAlive(target) && bot->CanReachWithMeleeAutoAttack(target);
+			return target && sServerFacade.IsAlive(target) && bot->IsWithinMeleeRange(target);
 		}
 		bool Execute(Event&) override
 		{
@@ -606,7 +606,7 @@ namespace ai
         bool Execute(Event& event) override
         {
             if (Unit* target = GetTarget())
-                BuffClaimRegistry::Claim(bot->GetObjectGuid(), target->GetObjectGuid(), "lay on hands");
+                BuffClaimRegistry::Claim(bot->GetGUID(), target->GetGUID(), "lay on hands");
             return HealPartyMemberAction::Execute(event);
         }
     };

@@ -77,7 +77,7 @@ GuidPosition GraveyardValue::Calculate()
     {
         sLog.outDetail(
             "ERROR: Unable to find closest graveyard in GraveyardValue, will return GuidPosition() which is 0,0,0 - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             CStrCompat(bot->GetName())
@@ -103,7 +103,7 @@ GuidPosition BestGraveyardValue::Calculate()
     {
         sLog.outDetail(
             "ERROR: Unable to find closest graveyard in BestGraveyardValue, will return GuidPosition() which is 0,0,0 - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             CStrCompat(bot->GetName())
@@ -123,7 +123,7 @@ GuidPosition BestGraveyardValue::Calculate()
         }
         sLog.outDetail(
             "ERROR: Unable to find another closest appropriate graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             CStrCompat(bot->GetName())
@@ -142,7 +142,7 @@ GuidPosition BestGraveyardValue::Calculate()
         }
         sLog.outDetail(
             "ERROR: Unable to find master graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             CStrCompat(bot->GetName())
@@ -159,7 +159,7 @@ GuidPosition BestGraveyardValue::Calculate()
         }
         sLog.outDetail(
             "ERROR: Unable to find travel graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             CStrCompat(bot->GetName())

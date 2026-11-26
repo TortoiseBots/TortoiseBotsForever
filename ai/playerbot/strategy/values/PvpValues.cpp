@@ -103,7 +103,7 @@ std::pair<ObjectGuid::LowType const, CreatureData> const* BgMasterValue::Nearest
                 continue;
 
             //Is the unit dead?
-            if (unit->GetDeathState() == DEAD)
+            if (unit->getDeathState() == DEAD)
                 continue;
         }
 

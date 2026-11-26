@@ -99,7 +99,7 @@ public:
     bool ReloadAhBotConfig();
     bool IsInRandomAccountList(uint32 id);
     bool IsFreeAltBot(uint32 guid);
-    bool IsFreeAltBot(Player* player) {return IsFreeAltBot(player->GetGUIDLow());}
+    bool IsFreeAltBot(Player* player) {return IsFreeAltBot(player->GetGUID().GetCounter());}
     bool IsInRandomQuestItemList(uint32 id);
 	bool IsInPvpProhibitedZone(uint32 id);
 	bool IsExtraTownGuard(uint32 entry) const;

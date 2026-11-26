@@ -487,7 +487,7 @@ Unit* CastBlessingOnPartyAction::GetTarget()
     // stack, so each member converges to one blessing from EACH paladin.
     for (Player* member : order)
     {
-        if (sServerFacade.getDistance2d(member, bot) > 30.0f)
+        if (sServerFacade.GetDistance2d(member, bot) > 30.0f)
             continue;
         if (GetBlessingForTarget(member).empty())
             continue;
@@ -503,7 +503,7 @@ Unit* CastBlessingOnPartyAction::GetTarget()
             Pet* pet = member->GetPet();
             if (!pet || !pet->IsInWorld() || !pet->IsAlive())
                 continue;
-            if (sServerFacade.getDistance2d(pet, bot) > 30.0f)
+            if (sServerFacade.GetDistance2d(pet, bot) > 30.0f)
                 continue;
             if (GetBlessingForTarget(pet).empty())
                 continue;
@@ -555,7 +555,7 @@ bool CastBlessingOnPartyAction::Execute(Event& event)
     // Claim only on a cast that actually started: a whiff (range/LOS at cast
     // time) must not stand the other paladin down for the TTL.
     if (target)
-        BuffClaimRegistry::Claim(bot->GetObjectGuid(), target->GetObjectGuid(), GetSpellName());
+        BuffClaimRegistry::Claim(bot->GetGUID(), target->GetGUID(), GetSpellName());
     return true;
 }
 

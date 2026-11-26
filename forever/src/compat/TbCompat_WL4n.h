@@ -303,7 +303,7 @@ inline bool TravelFlightLinkUsableCompat(Player* bot, TaxiPathEntry const* taxiP
     uint32 const toId = TaxiPathToCompat(taxiPath);
     TaxiNodesEntry const* fromNode = sTaxiNodesStore.LookupEntry(fromId);
     TaxiNodesEntry const* toNode = sTaxiNodesStore.LookupEntry(toId);
-    bool const cheater = bot->IsTaxiCheater();
+    bool const cheater = bot->isTaxiCheater();
     uint32 const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
     ai::FlightLinkAccess access;
     access.fromKnown = cheater || PlayerTaxiMaskKnowsCompat(bot, fromId);
@@ -334,7 +334,7 @@ inline bool TravelTaxiFlyCompat(PlayerbotAI* ai, uint32 pathId, bool* handled)
     if (!npc)
         return false;
     uint32 const nodeId = tbhost::taxi::NodeOfFlightMaster(bot, npc);
-    if (nodeId && !bot->IsTaxiCheater() && !PlayerTaxiMaskKnowsCompat(bot, nodeId))
+    if (nodeId && !bot->isTaxiCheater() && !PlayerTaxiMaskKnowsCompat(bot, nodeId))
         tbhost::taxi::Learn(bot, npc);
     std::string fail;
     return tbhost::taxi::Fly(bot, npc, TaxiPathToCompat(taxiPath), &fail);

@@ -34,7 +34,7 @@ namespace ai
     // flight flying as normal.
     inline bool BotInstantFlightFinish(Player* bot, std::vector<uint32> const& nodes)
     {
-        uint32 destNode = BotInstantFlightDestNode(sPlayerbotAIConfig.botInstantFlight, bot->IsTaxiFlying(), nodes);
+        uint32 destNode = BotInstantFlightDestNode(sPlayerbotAIConfig.botInstantFlight, bot->IsInFlight(), nodes);
         if (!destNode)
             return false;
         return TaxiInstantFinishCompat(bot, destNode);

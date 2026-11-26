@@ -570,8 +570,8 @@ public:
     virtual bool HasAura(std::string spellName, Unit* player, bool maxStack = false, bool checkIsOwner = false, int maxAmount = -1, bool hasMyAura = false, int minDuration = 0, int auraTypeId = TOTAL_AURAS);
     virtual bool HasAnyAuraOf(Unit* player, ...);
     virtual bool HasMyAura(std::string spellName, Unit* player) { return HasAura(spellName, player, false, false, -1, true); }
-    uint8 GetHealthPercent(const Unit& target) const;
-    uint8 GetHealthPercent() const;
+    uint8 GetHealthPct(const Unit& target) const;
+    uint8 GetHealthPct() const;
     uint8 GetManaPercent(const Unit& target) const;
     uint8 GetManaPercent() const;
 
@@ -764,7 +764,7 @@ public:
     //Bot has a master that is actively playing.
     bool HasActivePlayerMaster() { Player* m = GetLiveMaster(); return m && m->GetSession() && HasNetworkTransportCompat(m->GetSession()); }
     //Checks if the bot is summoned as alt of a player
-    bool IsAlt() { return HasRealPlayerMaster() && !TortoiseBots::BotManager::Instance().IsRandomBot(bot->GetObjectGuid()); }
+    bool IsAlt() { return HasRealPlayerMaster() && !TortoiseBots::BotManager::Instance().IsRandomBot(bot->GetGUID()); }
     // Module-owned characters keep their saved build and class defaults. This
     // identity is available before the adapter binds the transient master
     // pointer, which is important while PlayerbotAI constructs its engines.
@@ -776,7 +776,7 @@ public:
     //Get the group leader or the master of the bot.
     Player* GetGroupMaster();
 
-    bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGuid() == bot->GetObjectGuid(); }
+    bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGUID() == bot->GetGUID(); }
 
     //Check if player is safe to use.
     static bool IsSafe(Player* player, WorldObject* obj) {return obj && obj->GetMapId() == player->GetMapId() && obj->GetInstanceId() == player->GetInstanceId() && (!obj->IsPlayer() || !((Player*)obj)->IsBeingTeleported() || !((Player*)obj)->GetSession()->GetPlayer()); }
@@ -823,7 +823,7 @@ public:
     void SetMaster(Player* m)
     {
         this->master = m;
-        this->masterGuid = m ? m->GetObjectGuid() : ObjectGuid();
+        this->masterGuid = m ? m->GetGUID() : ObjectGuid();
     }
     // Clear only the raw pointer after a human logout. Keep masterGuid so the
     // module can rebind the same owned bot when that character reconnects.

@@ -136,7 +136,7 @@ bool RandomBotFacade::IsRandomBot(uint32 /*guid*/)
 
 bool RandomBotFacade::IsFreeBot(Player* bot)
 {
-    return bot && IsFreeBot(bot->GetObjectGuid().GetCounter());
+    return bot && IsFreeBot(bot->GetGUID().GetCounter());
 }
 
 bool RandomBotFacade::IsFreeBot(uint32 guid)

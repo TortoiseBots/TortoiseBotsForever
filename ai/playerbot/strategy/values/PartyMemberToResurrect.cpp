@@ -33,7 +33,7 @@ public:
 
         if (player)
         {
-			if (HasPlayerFlagCompat(player, PLAYER_FLAGS_GHOST) && player->InBattleGround())
+			if (HasPlayerFlagCompat(player, PLAYER_FLAGS_GHOST) && player->InBattleground())
 				return false;
 		}
 
@@ -41,7 +41,7 @@ public:
         // Filtering here made a corpse disappear before the mature movement
         // action could close to spell range.
         return player && !IsResurrectRequestedCompat(player) &&
-            sServerFacade.GetDeathState(player) == CORPSE &&
+            sServerFacade.getDeathState(player) == CORPSE &&
             !value->IsTargetOfSpellCast(player, predicate);
     }
 

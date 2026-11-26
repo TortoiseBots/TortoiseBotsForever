@@ -63,42 +63,7 @@ namespace MaNGOS
 // ---------------------------------------------------------------------------------------------------------------
 // 3. MEMBER NAMES
 // ---------------------------------------------------------------------------------------------------------------
-#define GetCharmerGuid GetCharmerGUID                // guid of the unit that charmed this one
-#define GetCreatureInfo GetCreatureTemplate          // ObjectMgr's creature template by entry
-#define GetDeathState getDeathState                  // ALIVE/DEAD/CORPSE state
-#define GetGameObjectInfo GetGameObjectTemplate      // ObjectMgr's game object template by entry
-#define GetGOData GetGameObjectData                  // ObjectMgr's spawn record by spawn id
-#define GetHealthPercent GetHealthPct                // health as a percentage of max, 0..100
-#define GetPowerPercent GetPowerPct                  // a power (mana, rage, energy) as a percentage of its max, 0..100 (slice 2, R3: MaintenanceValues.h)
-#define GetLeaderGuid GetLeaderGUID                   // the group's leader
-#define GetObjectBoundingRadius GetBoundingRadius    // the unit's size, added to reach computations
-#define GetObjectGuid GetGUID                        // the object's guid
-#define GetOwnerGuid GetOwnerGUID                    // guid of the summoner/owner
-#define GetSelectionGuid GetTarget                   // the selected target guid (UF::UnitData::Target)
-#define GetSpellProto GetSpellInfo                   // the spell an aura or a cast belongs to
-#define GetTargetGuid GetTarget                      // the selected target guid (same field)
-#define InBattleGround InBattleground                // player is inside a battleground instance
-#define IsDead isDead                                // dead or a corpse
-#define IsNonMeleeSpellCasted IsNonMeleeSpellCast    // a non-melee spell is being cast/channelled
-#define IsSittingDown IsSitState                     // the five sitting stand states
-#define SetSelectionGuid SetSelection                // set the selected target guid (Player only)
-
-// Lower-case spellings the bot brain uses for core members (the same members, renamed by ForeverCore).
-// (getName is not here: bot classes define both getName() and a GetName() forwarder, so a global rename would
-// redeclare those members.)
-#define getDistance2d GetDistance2d   // distance in the xy plane
-#define getLevel GetLevel             // unit level
-#define getObjectGuid GetGUID         // the object's guid
-#define getOpcode GetOpcode           // a packet's opcode
-#define getOrientation GetOrientation // facing, radians
-#define getPositionX GetPositionX     // x coordinate
-#define getPositionY GetPositionY     // y coordinate
-#define getPositionZ GetPositionZ     // z coordinate
-#define getThreat GetThreat           // a unit's threat on this target
-
-// cmangos asked a unit for its database id; ForeverCore's guid keeps it in the counter. GetCounter() is 64 bit
-// (ObjectGuid::LowType), the old value was 32 bit, so the number is the same but wider.
-#define GetGUIDLow() GetGUID().GetCounter()
+// (Pure member-name and call-shape macros removed; call sites use native ForeverCore names.)
 
 // TempSummonType: the same values under ForeverCore's TEMPSUMMON_ names (ObjectDefines.h:60-72).
 #define TEMPSPAWN_CORPSE_DESPAWN TEMPSUMMON_CORPSE_DESPAWN                         // despawn right on death
@@ -168,11 +133,6 @@ namespace MaNGOS
 
 // The client's spell category that carries the global cooldown (SpellCategories.db2 StartRecoveryCategory).
 #define SPELLCATEGORY_GLOBAL 133
-
-// The cooldown moved to SpellHistory on ForeverCore; the questions (is this spell cooling down / clear it now) are the
-// same and take the same arguments.
-#define HasSpellCooldown(spellId) GetSpellHistory()->HasCooldown(spellId)
-#define RemoveSpellCooldown(...) GetSpellHistory()->ResetCooldown(__VA_ARGS__)
 
 // ---------------------------------------------------------------------------------------------------------------
 // 4. FREE FUNCTIONS AND PROXIES

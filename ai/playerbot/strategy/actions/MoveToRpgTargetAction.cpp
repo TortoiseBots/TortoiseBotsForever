@@ -136,9 +136,9 @@ bool MoveToRpgTargetAction::Execute(Event& event)
         return false;
     }
 
-    float x = wo->getPositionX();
-    float y = wo->getPositionY();
-    float z = wo->getPositionZ();
+    float x = wo->GetPositionX();
+    float y = wo->GetPositionY();
+    float z = wo->GetPositionZ();
     float mapId = wo->GetMapId();
 
     if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
@@ -160,7 +160,7 @@ bool MoveToRpgTargetAction::Execute(Event& event)
         if (!unit || !IsMovingCompat(unit))
             angle = GetAngleCompat(wo, bot) + (M_PI * irand(-25, 25) / 100.0); //Closest 45 degrees towards the target
         else if (!HasInArcCompat(unit, bot, float(M_PI)))
-            angle = wo->getOrientation() + (M_PI * irand(-10, 10) / 100.0); //20 degrees infront of target (leading it's movement)
+            angle = wo->GetOrientation() + (M_PI * irand(-10, 10) / 100.0); //20 degrees infront of target (leading it's movement)
         else
             angle = GetAngleCompat(wo, bot); //Current approuch angle.
 

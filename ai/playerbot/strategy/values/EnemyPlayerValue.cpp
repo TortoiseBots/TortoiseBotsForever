@@ -61,7 +61,7 @@ std::list<ObjectGuid> EnemyPlayersValue::Calculate()
             // gives bots a real "is anyone hostile nearby" signal. Scoped to
             // InBattleGround() only so normal world PvE bot behavior against
             // real players elsewhere doesn't change.
-            if (result.empty() && bot->InBattleGround())
+            if (result.empty() && bot->InBattleground())
             {
                 result = AI_VALUE(std::list<ObjectGuid>, "possible targets");
                 ApplyFilter(result, getOne, true);
@@ -71,7 +71,7 @@ std::list<ObjectGuid> EnemyPlayersValue::Calculate()
             // role scan the cached proximity list for a flagged enemy player
             // to start a fight with. No new world scan: "possible targets" is
             // the same cached list the rest of the AI already uses.
-            if (result.empty() && !bot->InBattleGround() && WorldPvpSeekChecks::IsSeeking(ai, bot))
+            if (result.empty() && !bot->InBattleground() && WorldPvpSeekChecks::IsSeeking(ai, bot))
             {
                 result = AI_VALUE(std::list<ObjectGuid>, "possible targets");
                 ApplyWorldPvpFilter(result, getOne);
@@ -121,7 +121,7 @@ bool EnemyPlayersValue::IsValid(Unit* target, Player* player)
             {
                 if (!playerAi->HasRealPlayerMaster() && playerAi->ShouldAvoidPlayerKiller(enemyPlayer->GetName()))
                 {
-                    if (!player->IsInCombat() && player->GetAttackers().empty())
+                    if (!player->IsInCombat() && player->getAttackers().empty())
                         return false;
                 }
 
@@ -132,7 +132,7 @@ bool EnemyPlayersValue::IsValid(Unit* target, Player* player)
                 // player on the next tick and the give-up never took effect.
                 std::map<ObjectGuid, uint32>& unreachable =
                     playerAi->GetAiObjectContext()->GetValue<std::map<ObjectGuid, uint32>&>("unreachable targets")->Get();
-                auto givenUp = unreachable.find(target->getObjectGuid());
+                auto givenUp = unreachable.find(target->GetGUID());
                 if (givenUp != unreachable.end() && WorldTimer::getMSTime() < givenUp->second &&
                     (target->GetVictim() != player || !IsWithinLOSInMapCompat(player, target, true)))
                     return false;
@@ -173,7 +173,7 @@ void EnemyPlayersValue::ApplyFilter(std::list<ObjectGuid>& targets, bool getOne,
         Unit* target = ai->GetUnit(targetGuid);
         if (IsValid(target, bot) && (!proximityScan || CanEngageFromHere(target)))
         {
-            filteredTargets.push_back(target->getObjectGuid());
+            filteredTargets.push_back(target->GetGUID());
 
             if (getOne)
             {
@@ -194,7 +194,7 @@ void EnemyPlayersValue::ApplyWorldPvpFilter(std::list<ObjectGuid>& targets, bool
         Player* enemy = dynamic_cast<Player*>(target);
         if (enemy && IsValid(target, bot) && WorldPvpSeekChecks::IsSeekTarget(ai, bot, enemy))
         {
-            filteredTargets.push_back(target->getObjectGuid());
+            filteredTargets.push_back(target->GetGUID());
 
             if (getOne)
             {
@@ -206,7 +206,7 @@ void EnemyPlayersValue::ApplyWorldPvpFilter(std::list<ObjectGuid>& targets, bool
     if (filteredTargets.empty())
     {
         if (Unit* assist = WorldPvpSeekChecks::FindAssistTarget(ai, bot))
-            filteredTargets.push_back(assist->getObjectGuid());
+            filteredTargets.push_back(assist->GetGUID());
     }
 
     targets = filteredTargets;
@@ -230,7 +230,7 @@ Unit* EnemyPlayerValue::Calculate()
 
     Unit* bestEnemyPlayer = nullptr;
     std::list<ObjectGuid> enemyPlayers = AI_VALUE(std::list<ObjectGuid>, "enemy player targets");
-    if (kBgTargetPolicyCompat && bot->InBattleGround())
+    if (kBgTargetPolicyCompat && bot->InBattleground())
         return PickInBattleground(enemyPlayers);
 
     if (!enemyPlayers.empty())
@@ -333,9 +333,9 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
         if (Player* master = ai->GetMaster())
         {
             if (Unit* victim = master->GetVictim())
-                masterTargetGuid = victim->getObjectGuid();
+                masterTargetGuid = victim->GetGUID();
             else
-                masterTargetGuid = master->GetSelectionGuid();
+                masterTargetGuid = master->GetTarget();
         }
     }
 
@@ -351,12 +351,12 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
         candidate.handle = uint32(units.size());
         candidate.distanceYd = enemy->GetDistance(bot);
         if (policyContext.hasObjective)
-            candidate.objectiveDistanceYd = sServerFacade.getDistance2d(enemy, objective.x, objective.y);
-        candidate.healthPct = enemy->GetHealthPercent();
+            candidate.objectiveDistanceYd = sServerFacade.GetDistance2d(enemy, objective.x, objective.y);
+        candidate.healthPct = enemy->GetHealthPct();
         candidate.isFlagCarrier = enemy->HasAura(enemyCarrierAura);
         candidate.isHealer = IsEnemyHealer(enemy);
         candidate.isMyAttacker = enemy->GetVictim() == bot;
-        candidate.isMasterTarget = !masterTargetGuid.IsEmpty() && masterTargetGuid == enemy->getObjectGuid();
+        candidate.isMasterTarget = !masterTargetGuid.IsEmpty() && masterTargetGuid == enemy->GetGUID();
         if (Unit* victim = enemy->GetVictim())
         {
             if (victim->HasAura(ownCarrierAura))

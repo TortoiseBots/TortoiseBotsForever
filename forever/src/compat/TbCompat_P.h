@@ -38,15 +38,6 @@ inline TbMovementPos MovementPosCompat(MovementInfo const& info)
 // grep over ai/ runtime/ host/ commands/). T Player.h / Unit.h against F Player.h:1307 (isAFK), :1340 (isGMVisible),
 // :1338 (isTaxiCheater; SetTaxiCheater has the same spelling on both).
 // ---------------------------------------------------------------------------------------------------------------
-#define IsAFK isAFK
-#define IsGMVisible isGMVisible
-#define IsTaxiCheater isTaxiCheater
-// The caster guid and the proc charges of an aura. T asks the aura's holder (SpellAuraHolder::GetCasterGuid /
-// GetAuraCharges), F the aura itself (Aura::GetCasterGUID, SpellAuras.h:187; Aura::GetCharges, :229). AuraHolderCompat (below)
-// hands the bot the object these two are asked of.
-#define GetCasterGuid GetCasterGUID
-#define GetAuraCharges GetCharges
-
 // ---------------------------------------------------------------------------------------------------------------
 // Spell casting. T builds `new Spell(caster, SpellEntry const*, bool triggered)` (Spell.h:336) and fills a SpellCastTargets
 // with set*Target / setDestination; F builds `Spell(WorldObject*, SpellInfo const*, TriggerCastFlags)` (Spell.h:475) and its
@@ -283,7 +274,6 @@ inline ReputationRank FactionReactionCompat(FactionTemplateEntry const* thisTemp
 #define countof(array) (sizeof(array) / sizeof((array)[0]))
 #endif
 #define SPELL_AURA_OBS_MOD_MANA SPELL_AURA_OBS_MOD_POWER
-#define InBattleGroundQueue InBattlegroundQueue
 
 // A player by guid, also when it is connected but not in the world yet. T ObjectAccessor::FindPlayerNotInWorld; F FindConnectedPlayer
 // (ObjectAccessor.h:87, the call the shim's own FindPlayerNotInWorld member makes).

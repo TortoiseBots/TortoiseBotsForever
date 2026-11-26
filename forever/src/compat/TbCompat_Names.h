@@ -81,41 +81,6 @@ enum TbLegacyUnitState : uint32
 #define MAX_RACES 11
 #define MAX_SKILL_TYPE 763
 
-// ---------------------------------------------------------------------------------------------------------------
-// Member names and call shapes a macro can carry. Each is used by the bot only as `x->Name(...)` and no bot class defines a
-// member of the same name (checked with grep over ai/ runtime/ host/ commands/), so renaming the token cannot touch a bot
-// declaration. A name a bot class DOES define (IsInRoots and IsWithinLOSInMap in ServerFacade) is not done here but by a
-// both-core helper (TbCompat_Unit.h).
-// ---------------------------------------------------------------------------------------------------------------
-// "Is this unit rooted": T Unit.h:701 reads the root movement flag; the same flag, through the same member, here.
-#define IsRooted() m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT)
-// "Is this unit on a taxi flight": T Unit.h:632 is the taxi-flight unit state, F Unit.h:1057 IsInFlight() the in-flight unit state.
-#define IsTaxiFlying() IsInFlight()
-// The set of units attacking this one (T Unit.h:1236, F Unit.h:749); both are std::set<Unit*> (AttackerSet).
-#define GetAttackers getAttackers
-// "Is this a world boss": T Creature.h:648 (rank WORLDBOSS, never a pet), F Creature.cpp:2658 (the boss type flag, never a pet).
-#define IsWorldBoss isWorldBoss
-// "Has the core given up reaching its target": T Creature.h:953 (target unreachable for > 3 s), F Creature.h:392 (cannot-reach flag).
-// The timers differ; the answer is each core's own.
-#define IsEvadeBecauseTargetNotReachable CanNotReachTarget
-// "Can this unit's auto attack reach that unit now": T Unit.cpp:11056 (combat reaches + leeway, z-reach), F Unit.cpp:736
-// (the core's melee range between the two, same map and phase). The core's own answer on each; the numbers differ by design.
-#define CanReachWithMeleeAutoAttack IsWithinMeleeRange
-
-// "How long does this aura still last, in ms" (-1 = no end). T Spells/SpellAuras.h:188,475 (Aura asks its holder, the holder's
-// duration), F Aura::GetDuration (the remaining duration, -1 when it never ends). No bot class defines a member of this name.
-#define GetAuraDuration GetDuration
-
-// Assertion: T `MANGOS_ASSERT(x)` aborts when x is false (shared/Errors.h:62); F's ASSERT(x) does the same.
-#define MANGOS_ASSERT(...) ASSERT(__VA_ARGS__)
-
-// The mask of a dispel type: T SpellEntry.h:417 (DISPEL_ALL gives DISPEL_ALL_MASK, any other 1 << type), F SpellInfo.h:564.
-#define GetDispellMask SpellInfo::GetDispelMask
-
-// The creature template's NPC flag word: T `npc_flags` (uint32), F `npcflag` (uint64, CreatureData.h). The classic bits the
-// bot tests (gossip, quest giver, trainer, vendor, ...) are the same low bits on both. No bot class has a member of this name.
-#define npc_flags npcflag
-
 // cmangos's console progress bar. The Turtle shim has it as a class that does nothing (ai/cmangos-compat-shim.h:175-185,
 // there is no bar on that core either); same here.
 class BarGoLink
@@ -128,16 +93,9 @@ public:
     static void SetOutputState(bool /*state*/) {}
 };
 
-// The classes a quest is limited to, as a class mask (0 = every class): T QuestDef.h:231 GetRequiredClasses, F Quest::GetAllowableClasses.
-#define GetRequiredClasses GetAllowableClasses
-
 // ---------------------------------------------------------------------------------------------------------------
 // R4M (slice 1, integration): names that two or more of the packages V, A, P had defined with the same expansion.
 // ---------------------------------------------------------------------------------------------------------------
-// Maximum duration of an aura in ms (-1 never ends). T SpellAuras.h:186,474 (holder and aura), F SpellAuras.h:217 Aura::GetMaxDuration.
-#define GetAuraMaxDuration GetMaxDuration
-// Time left of a cast in ms. T Spell.h:429 (m_timer), F Spell.h:728 GetTimer (m_timer).
-#define GetCastedTime GetTimer
 // Unit state: "melee attacking someone". T UnitDefines.h:312 (0x1), F Unit.h:287 (0x2), the same fact; the bot only hands it to
 // HasUnitState, which takes the core's own word.
 #define UNIT_STAT_MELEE_ATTACKING UNIT_STATE_MELEE_ATTACKING
@@ -195,9 +153,6 @@ inline constexpr uint32 SPELL_ID_PASSIVE_RESURRECTION_SICKNESS = 15007;
 
 // The 1.12 spell "delayed" state (cast bar finished, waiting for the launch) is ForeverCore's LAUNCHED.
 #define SPELL_STATE_DELAYED SPELL_STATE_LAUNCHED
-
-// PlayerMenu: T `CloseGossip()`, F `SendCloseGossip()` (the same packet to the client).
-#define CloseGossip SendCloseGossip
 
 // The 1.12 spirit-healer NPC flag (0x20) is ForeverCore's UNIT_NPC_FLAG_SPIRIT_HEALER (0x4000). The
 // spirit-guide and outdoor-PvP flags have no ForeverCore names; their readers skip them there.

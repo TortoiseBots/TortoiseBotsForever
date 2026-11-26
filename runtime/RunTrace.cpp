@@ -162,13 +162,13 @@ void ReadCachedGuidList(PlayerbotAI* ai, char const* name, std::list<ObjectGuid>
 // A hostile the bot sees: in world on its map, alive, not friendly, detected.
 Unit* SeenHostile(Player* bot, ObjectGuid guid)
 {
-    if (guid.IsEmpty() || guid == bot->GetObjectGuid())
+    if (guid.IsEmpty() || guid == bot->GetGUID())
         return nullptr;
     Map* map = bot->FindMap();
     Unit* unit = map ? UnitInMapCompat(map, guid) : nullptr;
     if (!unit || !unit->IsInWorld() || !unit->IsAlive())
         return nullptr;
-    if (BotManager::Instance().IsBot(unit->GetObjectGuid()) || sServerFacade.IsFriendlyTo(unit, bot))
+    if (BotManager::Instance().IsBot(unit->GetGUID()) || sServerFacade.IsFriendlyTo(unit, bot))
         return nullptr;
     if (!CanSeeOrDetectCompat(bot, unit))
         return nullptr;
@@ -187,7 +187,7 @@ void RunTraceService::AttachListeners(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetBot())
         return;
-    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetObjectGuid());
+    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL); ++i)
     {
         ai::Engine* engine = ai->GetEngineByState(static_cast<BotState>(i));
@@ -523,7 +523,7 @@ void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     bool const money = eventName == "LootMoney";
     if (!item && !money)
         return;
-    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetObjectGuid());
+    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     if (!scopeGuids_.Contains(guid))
         return;
     RunTrace::Event e;
@@ -547,7 +547,7 @@ void RunTraceService::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
         return;
     Player* bot = ai->GetBot();
-    uint64_t const guid = GuidKeyCompat(bot->GetObjectGuid());
+    uint64_t const guid = GuidKeyCompat(bot->GetGUID());
     if (!scopeGuids_.Contains(guid))
         return;
     RunTrace::Event e;
@@ -665,7 +665,7 @@ void RunTraceService::ResolveBots(std::vector<Player*>& bots)
     candidates.reserve(found.size());
     bool const online = PlayerOfGuidKeyCompat(requesterGuid_) != nullptr;
     for (Player* member : found)
-        candidates.push_back({ GuidKeyCompat(member->GetObjectGuid()),
+        candidates.push_back({ GuidKeyCompat(member->GetGUID()),
             online && mayRecord_ && mayRecord_(requesterGuid_, member) });
     // mayRecord_ already includes the GameMaster exemption.
     for (size_t index : RunTrace::SelectScope(online, candidates))
@@ -687,7 +687,7 @@ void RunTraceService::Sample()
     static std::vector<uint64_t> scopeList;
     scopeList.clear();
     for (Player* bot : bots)
-        scopeList.push_back(GuidKeyCompat(bot->GetObjectGuid()));
+        scopeList.push_back(GuidKeyCompat(bot->GetGUID()));
     scopeGuids_.Replace(scopeList);
     if (bots.empty())
     {
@@ -705,7 +705,7 @@ void RunTraceService::Sample()
 
     for (Player* bot : bots)
     {
-        uint64_t const guid = GuidKeyCompat(bot->GetObjectGuid());
+        uint64_t const guid = GuidKeyCompat(bot->GetGUID());
         PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
         AttachListeners(ai);
         attachedGuids_.insert(guid);
@@ -784,10 +784,10 @@ void RunTraceService::Sample()
         s.x = bot->GetPositionX();
         s.y = bot->GetPositionY();
         s.z = bot->GetPositionZ();
-        ObjectGuid target = bot->GetTargetGuid();
+        ObjectGuid target = bot->GetTarget();
         if (target.IsEmpty())
             if (Unit* victim = bot->GetVictim())
-                target = victim->GetObjectGuid();
+                target = victim->GetGUID();
         s.target = GuidKeyCompat(target);
         s.casting = CurrentSpellId(bot);
         s.moving = sServerFacade.isMoving(bot);
@@ -866,7 +866,7 @@ void RunTraceService::Sample()
         m.x = unit->GetPositionX();
         m.y = unit->GetPositionY();
         m.z = unit->GetPositionZ();
-        m.target = GuidKeyCompat(unit->GetTargetGuid());
+        m.target = GuidKeyCompat(unit->GetTarget());
         m.casting = CurrentSpellId(unit);
         m.inCombat = unit->IsInCombat();
         Creature* creature = unit->ToCreature();
@@ -881,7 +881,7 @@ void RunTraceService::Sample()
                 if (!threatener)
                     return;
                 top = std::max(top, threat);
-                entries.emplace_back(threat, GuidKeyCompat(threatener->GetObjectGuid()));
+                entries.emplace_back(threat, GuidKeyCompat(threatener->GetGUID()));
             });
             if (top > 0.0f)
             {
@@ -899,11 +899,11 @@ void RunTraceService::Sample()
         if (!bot->IsInWorld() || !bot->IsAlive())
             continue;
         if (Unit* victim = bot->GetVictim())
-            addHostile(bot, victim->GetObjectGuid());
-        addHostile(bot, bot->GetTargetGuid());
-        for (Unit* attacker : bot->GetAttackers())
+            addHostile(bot, victim->GetGUID());
+        addHostile(bot, bot->GetTarget());
+        for (Unit* attacker : bot->getAttackers())
             if (attacker)
-                addHostile(bot, attacker->GetObjectGuid());
+                addHostile(bot, attacker->GetGUID());
         ReadCachedGuidList(PlayerbotAIStorage::Instance().GetAI(bot), "attackers", cached);
         for (ObjectGuid const& guid : cached)
             addHostile(bot, guid);

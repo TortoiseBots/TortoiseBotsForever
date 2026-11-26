@@ -19,7 +19,7 @@ namespace ai
 
             float targetOrientation = target->GetOrientation();
             float orientation = bot->GetOrientation();
-            return bot->CanReachWithMeleeAutoAttack(target) && abs(targetOrientation - orientation) < M_PI / 2;
+            return bot->IsWithinMeleeRange(target) && abs(targetOrientation - orientation) < M_PI / 2;
         }
     };
 }

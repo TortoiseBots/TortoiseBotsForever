@@ -204,7 +204,7 @@ void TellLosAction::TellGameObjects(Player* requester, std::string title, const 
 
       if (bShowGuid)
       {
-         ss << " " << std::to_string(go->GetGUIDLow());
+         ss << " " << std::to_string(go->GetGUID().GetCounter());
       }
 
       WorldPosition spellPosition(go);

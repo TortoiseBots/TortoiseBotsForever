@@ -170,7 +170,7 @@ namespace ai
             if (ShouldSkipThunderClapForArms(ai->IsTank(bot),
                 ai->HasStrategy("arms", BotState::BOT_STATE_COMBAT),
                 group && !group->isBGGroup(),
-                bot->InBattleGround() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
+                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
                 return false;
             return CastMeleeDebuffSpellAction::isUseful();
         }
@@ -189,7 +189,7 @@ namespace ai
             if (ShouldSkipThunderClapForArms(ai->IsTank(bot),
                 ai->HasStrategy("arms", BotState::BOT_STATE_COMBAT),
                 group && !group->isBGGroup(),
-                bot->InBattleGround() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
+                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
                 return false;
             return CastSnareSpellAction::isUseful();
         }
@@ -593,7 +593,7 @@ namespace ai
                 // Establish and refresh the stack before spending rage on other attacks.
                 Aura* sunder = ai->GetAura("sunder armor", target);
                 if (!target->IsPlayer() && (!sunder || sunder->GetStackAmount() < 5 ||
-                    (sunder->GetAuraDuration() >= 0 && sunder->GetAuraDuration() <= 6000)))
+                    (sunder->GetDuration() >= 0 && sunder->GetDuration() <= 6000)))
                     return true;
             }
 
@@ -623,7 +623,7 @@ namespace ai
             // Stack to 5, then only refresh an expiring stack (donor
             // CastSunderArmorAction::isUseful: stack < 5 or <=6s left).
             Aura* aura = ai->GetAura("sunder armor", target, false);
-            return !aura || aura->GetStackAmount() < 5 || aura->GetAuraDuration() <= 6000;
+            return !aura || aura->GetStackAmount() < 5 || aura->GetDuration() <= 6000;
         }
     };
 

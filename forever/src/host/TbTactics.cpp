@@ -479,13 +479,13 @@ bool TryInterruptCast(Player* bot, PlayerbotAI* ai, Unit* target, std::string co
     float spellRange = 0.0f;
     if (ai->GetSpellRange(action, &spellRange) && spellRange > reach)
         reach = spellRange;
-    if (sServerFacade.getDistance2d(bot, target) > reach)
+    if (sServerFacade.GetDistance2d(bot, target) > reach)
         return false;
     if (bot->IsNonMeleeSpellCast(false, true, true))
         bot->InterruptNonMeleeSpells(false);
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
         bot->SetStandState(UNIT_STAND_STATE_STAND);
-    bot->SetSelection(target->GetObjectGuid());
+    bot->SetSelection(target->GetGUID());
     ai::AiObjectContext* context = ai->GetAiObjectContext();
     if (ai::Value<Unit*>* current = context->GetValue<Unit*>("current target"))
         current->Set(target);

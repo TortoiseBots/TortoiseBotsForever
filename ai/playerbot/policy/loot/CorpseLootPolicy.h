@@ -21,7 +21,7 @@ namespace ai
     inline bool HasVisiblePersonalItemFor(Loot const& loot, Player* viewer)
     {
         return PersonalItemVisibleCompat(loot, viewer, [](auto const& loot, auto* viewer) -> bool {
-        uint32 const me = viewer->GetGUIDLow();
+        uint32 const me = viewer->GetGUID().GetCounter();
         bool const turn = loot.roundRobinPlayer != 0;
         bool const mine = loot.roundRobinPlayer == viewer->GetGUID();
         uint32 const holder = ObjectGuid(loot.roundRobinPlayer).GetCounter();

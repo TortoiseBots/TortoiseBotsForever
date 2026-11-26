@@ -151,7 +151,7 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
         {
             EntryTravelDestination* entryDestination = static_cast<EntryTravelDestination*>(destination);
             uint32 points = destination->GetPoints().size();
-            MANGOS_ASSERT(points >= 0 && points < 10000);
+            ASSERT(points >= 0 && points < 10000);
             minDistance = std::min(minDistance, (uint32)destination->DistanceTo(bot));
 
             if (destination->IsActive(bot, info))

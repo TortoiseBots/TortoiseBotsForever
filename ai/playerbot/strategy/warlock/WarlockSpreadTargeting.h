@@ -25,7 +25,7 @@ inline bool WarlockBossTarget(PlayerbotAI* ai, Unit* target)
     if (!creature)
         return false;
     return TortoiseBots::WarlockIsBossTarget(
-        creature->IsWorldBoss(),
+        creature->isWorldBoss(),
         CreatureExtraFlagCompat(creature, CREATURE_FLAG_EXTRA_INSTANCE_BIND),
         ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry()));
 }
@@ -84,7 +84,7 @@ inline Unit* WarlockSpreadAttackerTarget(PlayerbotAI* ai, std::string const& spe
                 return false;
 
             return TortoiseBots::WarlockSpreadCandidateAllowed(
-                raidRotation, (uint8)unit->GetHealthPercent(), WarlockBossTarget(ai, unit),
+                raidRotation, (uint8)unit->GetHealthPct(), WarlockBossTarget(ai, unit),
                 raidUtility, ai->HasAura(spell, unit, false, auraCheckIsOwner), ignoreHealth);
         });
     return picked == attackers.end() ? nullptr : ai->GetUnit(*picked);

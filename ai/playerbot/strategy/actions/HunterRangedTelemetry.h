@@ -50,8 +50,8 @@ namespace ai
         if (!bot || !target)
             return "why=?";
         float const dist = bot->GetDistance(target);
-        bool const finisher = (!bot->GetPet() || bot->GetPet()->IsDead()) &&
-            target->IsCreature() && target->GetHealthPercent() < 50.f &&
+        bool const finisher = (!bot->GetPet() || bot->GetPet()->isDead()) &&
+            target->IsCreature() && target->GetHealthPct() < 50.f &&
             target->GetHealth() < bot->GetHealth();
         char buf[96];
         if (toRanged)

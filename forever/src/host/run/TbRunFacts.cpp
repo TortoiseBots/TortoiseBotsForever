@@ -480,7 +480,7 @@ void ReadRezRoster(Ctx& c, Facts& f)
             if (bot->HasSpell(list[i]))
                 spellId = list[i];
         SpellEntry const* spell = spellId ? GetSpellEntryCompat(spellId) : nullptr;
-        bool ready = spell && !bot->HasSpellCooldown(spellId) && !(spell->Category && HasSpellCategoryCooldownCompat(bot, spell->Category));
+        bool ready = spell && !bot->GetSpellHistory()->HasCooldown(spellId) && !(spell->Category && HasSpellCategoryCooldownCompat(bot, spell->Category));
         for (uint32 k = 0; ready && k < MAX_SPELL_REAGENTS; ++k)
             if (spell->Reagent[k] > 0 && !bot->HasItemCount(uint32(spell->Reagent[k]), spell->ReagentCount[k]))
                 ready = false;
@@ -698,7 +698,7 @@ void ReadGuard(Ctx& c, Facts& f)
     Unit* nearestHit = nullptr;
     float nearestHitYd = 0.0f;
     for (Unit* attacker : lead->getAttackers())
-        if (attacker && attacker->IsAlive() && attacker->GetVictim() == lead && attacker->CanReachWithMeleeAutoAttack(lead))
+        if (attacker && attacker->IsAlive() && attacker->GetVictim() == lead && attacker->IsWithinMeleeRange(lead))
         {
             c.lo.hit = true;
             float const yd = lead->GetDistance(attacker);
@@ -762,7 +762,7 @@ void ReadGuard(Ctx& c, Facts& f)
             u.ccImmune = RunCcImmune(attacker);
             u.partyHits = partyVictims.count(attacker->GetGUID()) != 0;
             u.engaged = true;
-            bool const melee = attacker->CanReachWithMeleeAutoAttack(victim);
+            bool const melee = attacker->IsWithinMeleeRange(victim);
             u.hitting = melee || (!IsMovingCompat(attacker) && attacker->IsNonMeleeSpellCast(false));
             u.castingAtRange = u.hitting && !melee;
             u.victimHealer = healer;

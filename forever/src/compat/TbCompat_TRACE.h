@@ -62,7 +62,7 @@ inline uint32 HarmfulGroundAuraCompat(Player* bot)
         Aura* aura = entry.second;
         if (!aura || AuraIsPositiveCompat(aura) || aura->GetCasterGUID() == self)
             continue;
-        SpellEntry const* spell = GetSpellEntryCompat(aura->GetSpellProto());
+        SpellEntry const* spell = GetSpellEntryCompat(aura->GetSpellInfo());
         if (!spell)
             continue;
         if (!AuraIsAreaCompat(aura) && !IsSpellHaveEffect(spell, SPELL_EFFECT_PERSISTENT_AREA_AURA))

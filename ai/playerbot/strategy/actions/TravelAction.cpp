@@ -79,7 +79,7 @@ bool TravelAction::Execute(Event& event)
             {
                 QuestStallAnchor anchor;
                 bool const hasAnchor = ParseQuestStallAnchor(
-                    sRandomBotFacade.GetData(bot->GetGUIDLow(), anchorKey), anchor);
+                    sRandomBotFacade.GetData(bot->GetGUID().GetCounter(), anchorKey), anchor);
                 if (!hasAnchor || curKill != anchor.kill || curItem != anchor.item)
                 {
                     sRandomBotFacade.SetValue(bot, anchorKey, 1,
@@ -164,14 +164,14 @@ bool TravelAction::Execute(Event& event)
                 {
                     if (AcceptAllQuestsAction::OffersAcceptableQuest(ai, bot, board))
                     {
-                        if (sServerFacade.getDistance2d(bot, board) > INTERACTION_DISTANCE)
+                        if (sServerFacade.GetDistance2d(bot, board) > INTERACTION_DISTANCE)
                         {
                             // A few yards to the board; checked like the vendor.
                             if (!IsMovingCompat(bot))
                                 WalkChecked(WorldPosition(board->GetMapId(), board->GetPositionX(), board->GetPositionY(), board->GetPositionZ()));
                             return true;
                         }
-                        if (ai->DoSpecificAction("accept all quests", Event("travel", board->GetObjectGuid()), true))
+                        if (ai->DoSpecificAction("accept all quests", Event("travel", board->GetGUID()), true))
                             return true;
                         boardRefused = true;
                     }
@@ -210,7 +210,7 @@ bool TravelAction::Execute(Event& event)
                         // Fingerprint: status plus rewarded (a hand-in flips
                         // rewarded without touching status; a drop resets both).
                         uint32 const curState = (uint32)status * 2 + (rewarded ? 1 : 0);
-                        std::string const storedState = sRandomBotFacade.GetData(bot->GetGUIDLow(), stallKey);
+                        std::string const storedState = sRandomBotFacade.GetData(bot->GetGUID().GetCounter(), stallKey);
                         bool const hasStored = !storedState.empty();
                         uint32 const prevState = hasStored ? (uint32)std::strtoul(storedState.c_str(), nullptr, 10) : 0;
                         uint32 stalls = 1;
@@ -247,7 +247,7 @@ bool TravelAction::isUseful()
     if (!AI_VALUE(bool,"travel target active"))
         return false;
 
-    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->getObjectGuid()))
+    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetGUID()))
         if (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT))
             return false;
 

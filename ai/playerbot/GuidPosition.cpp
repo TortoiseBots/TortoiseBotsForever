@@ -113,8 +113,8 @@ const FactionTemplateEntry* GuidPosition::GetFactionTemplateEntry() const
         return GetPlayer()->GetFactionTemplateEntry();
     if (IsCreature()  && GetCreatureTemplate())
         return sFactionTemplateStore.LookupEntry(GetCreatureTemplate()->faction);
-    if (IsGameObject() && GetGameObjectInfo())
-        return sFactionTemplateStore.LookupEntry(GameObjectFactionCompat(GetGameObjectInfo()));
+    if (IsGameObject() && GetGameObjectTemplate())
+        return sFactionTemplateStore.LookupEntry(GameObjectFactionCompat(GetGameObjectTemplate()));
 
     return nullptr;
 }

@@ -111,7 +111,7 @@ void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targe
 bool PossibleAttackTargetsValue::HasIgnoreCCRti(Unit* target, Player* player)
 {
     Group* group = player->GetGroup();
-    return group && (group->GetTargetIcon(7) == target->getObjectGuid());
+    return group && (group->GetTargetIcon(7) == target->GetGUID());
 }
 
 bool PossibleAttackTargetsValue::HoldsBreakableCc(PlayerbotAI* ai, Unit* unit, Player* bot)
@@ -209,7 +209,7 @@ bool PossibleAttackTargetsValue::IsImmuneToDamage(Unit* target, Player* player)
 
     for (const Aura* aura : ai->GetAuras(target))
     {
-        const SpellEntry* spellInfo = GetSpellEntryCompat(aura->GetSpellProto());
+        const SpellEntry* spellInfo = GetSpellEntryCompat(aura->GetSpellInfo());
         if (!spellInfo)
             continue;
 
@@ -280,11 +280,11 @@ bool PossibleAttackTargetsValue::IsTapped(Unit* target, Player* player)
             if (CreatureIsTappedByCompat(creature, player)) //Target is tapped by player.
                 return true;
 
-            if (master && target->GetThreatManager().getThreat(master)) //Master as threat
+            if (master && target->GetThreatManager().GetThreat(master)) //Master as threat
                 return true;
 
             if (ai && ai->HasStrategy("attack tagged", BotState::BOT_STATE_NON_COMBAT)) //Can attack tagged.
-                if(ai->HasActivePlayerMaster() || !player->GetGroup() || player->GetGroup()->IsLeader(player->getObjectGuid())) //Playing with a player or not in a group or master of group.
+                if(ai->HasActivePlayerMaster() || !player->GetGroup() || player->GetGroup()->IsLeader(player->GetGUID())) //Playing with a player or not in a group or master of group.
                     return true;
         }
     }
@@ -297,14 +297,14 @@ bool PossibleAttackTargetsValue::IgnoredMobAttacksParty(Unit* target, Player* pl
     if (!target || !player)
         return false;
 
-    ObjectGuid const botGuid = player->getObjectGuid();
+    ObjectGuid const botGuid = player->GetGUID();
     Unit* victim = target->GetVictim();
-    ObjectGuid const victimGuid = victim ? victim->getObjectGuid() : ObjectGuid();
+    ObjectGuid const victimGuid = victim ? victim->GetGUID() : ObjectGuid();
 
     // The party as plain guids for the pure rule: the bot plus every member.
     std::vector<ObjectGuid> party;
     party.push_back(botGuid);
-    bool threatOnBotOrParty = target->GetThreatManager().getThreat(player) > 0.0f;
+    bool threatOnBotOrParty = target->GetThreatManager().GetThreat(player) > 0.0f;
     if (Group* group = player->GetGroup())
     {
         Group::MemberSlotList const& slots = group->GetMemberSlots();
@@ -316,7 +316,7 @@ bool PossibleAttackTargetsValue::IgnoredMobAttacksParty(Unit* target, Player* pl
             if (!threatOnBotOrParty)
                 if (Player* member = GetPlayerCompat(itr->guid))
                     if (member->IsInWorld() && member->GetMapId() == target->GetMapId())
-                        threatOnBotOrParty = target->GetThreatManager().getThreat(member) > 0.0f;
+                        threatOnBotOrParty = target->GetThreatManager().GetThreat(member) > 0.0f;
         }
     }
 
@@ -340,7 +340,7 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     // `.tb ignore`: a mob the bot's commander listed is no pick of any target tournament (dps, tank, assist, pull,
     // defence) - unless it is attacking the bot or any party member (it attacks -> the bots defend). An explicit
     // order on it takes it off the list before it runs, so this never refuses one.
-    if (target && player && IsIgnoredMobCompat(player, target->getObjectGuid()) &&
+    if (target && player && IsIgnoredMobCompat(player, target->GetGUID()) &&
         !IgnoredMobAttacksParty(target, player))
         return false;
 
@@ -388,10 +388,10 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     if (!UnitTargetGuidCompat(target).IsEmpty())
         return true;
 
-    if (target->getObjectGuid().IsPlayer())
+    if (target->GetGUID().IsPlayer())
         return true;
 
-    if (PlayerbotAIStorage::Instance().GetAI(player) && (target->getObjectGuid() == PAI_VALUE(ObjectGuid, "attack target")))
+    if (PlayerbotAIStorage::Instance().GetAI(player) && (target->GetGUID() == PAI_VALUE(ObjectGuid, "attack target")))
         return true;
 
     if(!HasIgnoreCCRti(target, player) && (HasBreakableCC(target, player) || HasUnBreakableCC(target, player)))
@@ -479,7 +479,7 @@ bool PossibleAddsValue::Calculate()
                 Unit* attacker = ai->GetUnit(*j);
                 if (!attacker) continue;
 
-                float dist = sServerFacade.getDistance2d(attacker, add);
+                float dist = sServerFacade.GetDistance2d(attacker, add);
                 if (sServerFacade.IsDistanceLessOrEqualThan(dist, sPlayerbotAIConfig.aoeRadius * 1.5f)) continue;
                 if (sServerFacade.IsDistanceLessOrEqualThan(dist, sPlayerbotAIConfig.aggroDistance)) return true;
             }

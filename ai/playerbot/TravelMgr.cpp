@@ -47,9 +47,9 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
 
     team = player->GetTeam();
     level = player->GetLevel();
-    identitySeed = player->GetGUIDLow();
+    identitySeed = player->GetGUID().GetCounter();
     if (Group* group = player->GetGroup())
-        identitySeed = group->GetLeaderGuid().GetCounter();
+        identitySeed = group->GetLeaderGUID().GetCounter();
     currentSkill[SKILL_MINING] = player->GetSkillValue(SKILL_MINING);
     currentSkill[SKILL_HERBALISM] = player->GetSkillValue(SKILL_HERBALISM);
     currentSkill[SKILL_FISHING] = player->GetSkillValue(SKILL_FISHING);
@@ -394,7 +394,7 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     if (GetEntry() > 0)
     {
 
-        CreatureTemplate const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureTemplate();
 
         if (CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()))
         {
@@ -488,7 +488,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
     if (GetEntry() > 0)
     {
 
-        CreatureTemplate const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureTemplate();
 
         if (!skipKillableCheck && CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()) &&
             !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot))
@@ -766,7 +766,7 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     // source, level + 3, skill, planned zone. Elite stays.
     if (TortoiseBots::GuildOrders::OrderModeSkipsGates(info.IsOrderMode(), GetEntry() > 0))
     {
-        CreatureTemplate const* orderInfo = GetCreatureInfo();
+        CreatureTemplate const* orderInfo = GetCreatureTemplate();
         if (!orderInfo)
             return false;
         if (CreatureRankWL4(orderInfo) > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
@@ -788,7 +788,7 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (info.GetBoolValue("vendor trip needed"))
         return false;
 
-    CreatureTemplate const* cInfo = GetCreatureInfo();
+    CreatureTemplate const* cInfo = GetCreatureTemplate();
 
 
     int32 botLevel = info.GetLevel();
@@ -901,7 +901,7 @@ bool GrindTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info)
     // faction DBC), safe on the world thread.
     GuidPosition botPos(bot);
     GuidPosition preyPos(HIGHGUID_UNIT, GetEntry());
-    CreatureTemplate const* preyInfo = GetCreatureInfo();
+    CreatureTemplate const* preyInfo = GetCreatureTemplate();
     bool noReputation = true;
     if (preyInfo)
     {
@@ -1092,7 +1092,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     }
     else if (GetEntry() > 0)
     {
-        CreatureTemplate const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureTemplate();
 
         if (!cInfo)
             return false;
@@ -1441,7 +1441,7 @@ namespace
     {
         GrindTravelDestination* grind = dynamic_cast<GrindTravelDestination*>(destination);
 
-        if (!grind || !grind->GetCreatureInfo() || !bot)
+        if (!grind || !grind->GetCreatureTemplate() || !bot)
             return false;
 
         PlayerTravelInfo info(bot);
@@ -1648,7 +1648,7 @@ void TravelTarget::CheckStatus()
     {
         AiObjectContext* workContext = ai->GetAiObjectContext();
         Unit* grindPrey = workContext->GetValue<Unit*>("grind target")->Get();
-        bool const hasAttackers = !bot->GetAttackers().empty() || bot->IsInCombat();
+        bool const hasAttackers = !bot->getAttackers().empty() || bot->IsInCombat();
         time_t const now = time(0);
         time_t anchor = workContext->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Get();
         anchor = ai::WorkIdleAnchor(anchor, now, grindPrey != nullptr, hasAttackers);
@@ -3311,7 +3311,7 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
             continue;
         }
 
-        MANGOS_ASSERT(pointRange.second.size());
+        ASSERT(pointRange.second.size());
         std::vector<WorldPosition*> points = pointRange.second;
         unsigned const pointSeed = MixTravelRouteSeed(seed ^ pointRange.first);
         std::shuffle(points.begin(), points.end(), std::default_random_engine(pointSeed));

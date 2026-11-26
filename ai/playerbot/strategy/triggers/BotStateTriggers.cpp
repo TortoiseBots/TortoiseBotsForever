@@ -33,16 +33,16 @@ namespace
             return false;
         if (Creature* creature = dynamic_cast<Creature*>(target))
         {
-            if (creature->IsInEvadeMode() || creature->IsEvadeBecauseTargetNotReachable())
+            if (creature->IsInEvadeMode() || creature->CanNotReachTarget())
                 return false;
         }
         if (target->GetVictim() == bot)
             return true;
-        if (target->GetThreatManager().getThreat(bot) > 0.0f)
+        if (target->GetThreatManager().GetThreat(bot) > 0.0f)
             return true;
         if (Pet* pet = bot->GetPet())
         {
-            if (target->GetVictim() == pet || target->GetThreatManager().getThreat(pet) > 0.0f)
+            if (target->GetVictim() == pet || target->GetThreatManager().GetThreat(pet) > 0.0f)
                 return true;
         }
         if (Group* group = bot->GetGroup())
@@ -54,14 +54,14 @@ namespace
                 if (!member || member == bot || !sServerFacade.IsAlive(member) || !member->IsInWorld() ||
                     member->GetMapId() != bot->GetMapId())
                     continue;
-                if (target->GetVictim() == member || target->GetThreatManager().getThreat(member) > 0.0f)
+                if (target->GetVictim() == member || target->GetThreatManager().GetThreat(member) > 0.0f)
                     return true;
             }
         }
         // An explicit order still being walked to: the bot's own attack
         // target inside order range while the bot moves. A standing bot
         // holding a far order is wedged, not pulling.
-        if (!attackGuid.IsEmpty() && target->getObjectGuid() == attackGuid &&
+        if (!attackGuid.IsEmpty() && target->GetGUID() == attackGuid &&
             bot->IsWithinDistInMap(target, sPlayerbotAIConfig.reactDistance) &&
             (sServerFacade.isMoving(bot) || IsMovingCompat(bot)))
             return true;

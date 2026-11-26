@@ -161,7 +161,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         out << chat->formatSpell(pSpellInfo) << chat->formatMoney(cost);
 
         if (action)
-            (this->*action)(cost, creature->getObjectGuid(), tSpell->spell, tSpell, out);
+            (this->*action)(cost, creature->GetGUID(), tSpell->spell, tSpell, out);
 
         if (!hasHeader)
         {
@@ -174,7 +174,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
 
     if(hasHeader)
         TellFooter(requester, totalCost);
-    else if (!ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+    else if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
         ai->TellPlayerNoFacing(requester, "No spells can be learned from this trainer");
 
     return hasTrainable;
@@ -193,8 +193,8 @@ bool TrainerAction::Execute(Event& event)
     }
     else
     {
-        if (requester && !requester->GetSelectionGuid().IsEmpty())
-            creature = ai->GetCreature(requester->GetSelectionGuid());
+        if (requester && !requester->GetTarget().IsEmpty())
+            creature = ai->GetCreature(requester->GetTarget());
         if (!creature)
         {
             std::list<ObjectGuid> npcs = AI_VALUE(std::list<ObjectGuid>, "nearest npcs");
@@ -217,7 +217,7 @@ bool TrainerAction::Execute(Event& event)
 
     if (!IsTrainerOfCompat(creature, bot))
     {
-        if (!ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+        if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
             ai->TellPlayerNoFacing(requester, "This trainer cannot teach me");
         return false;
     }
@@ -225,7 +225,7 @@ bool TrainerAction::Execute(Event& event)
     // check present spell in trainer spell list
     if (!HasTrainerSpellsCompat(creature))
     {
-        if (!ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+        if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
             ai->TellPlayerNoFacing(requester, "No spells can be learned from this trainer");
         return false;
     }

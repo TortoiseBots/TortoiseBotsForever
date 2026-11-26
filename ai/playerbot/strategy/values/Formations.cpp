@@ -60,7 +60,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     // Prevent going into terrain.
     GetLosHitPositionCompat(map, fromX, fromY, fromZ + bot->GetCollisionHeight(), x, y, z, -0.5f);
 
-    if (!bot->IsFlying() && !bot->IsSwimming())
+    if (!bot->IsFlying() && !bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING))
     {
         z += CONTACT_DISTANCE;
         bot->UpdateAllowedPositionZ(x, y, z);
@@ -102,7 +102,7 @@ float Formation::GetAngle()
 
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
-    float angle = WorldPosition(followTarget).GetAngleTo(loc) - followTarget->getOrientation();
+    float angle = WorldPosition(followTarget).GetAngleTo(loc) - followTarget->GetOrientation();
     if (angle < 0) angle += 2 * M_PI_F;
 
     return angle;
@@ -130,12 +130,12 @@ WorldLocation FollowFormation::GetLocation()
         return Formation::NullLocation;
 
     float angle = GetFollowAngle();
-    float x = followTarget->getPositionX() + cos(angle) * range;
-    float y = followTarget->getPositionY() + sin(angle) * range;
-    float z = followTarget->getPositionZ();
+    float x = followTarget->GetPositionX() + cos(angle) * range;
+    float y = followTarget->GetPositionY() + sin(angle) * range;
+    float z = followTarget->GetPositionZ();
 
     if (UsesRaidFollowWedge(ai) && !FinalizeFollowSpot(bot, followTarget->GetMap(),
-            followTarget->getPositionX(), followTarget->getPositionY(), followTarget->getPositionZ(), x, y, z))
+            followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
         return Formation::NullLocation;
 
     return WorldLocation(bot->GetMapId(), x, y, z);
@@ -213,7 +213,7 @@ namespace ai
             if (!ai->IsSafe(followTarget))
                 return WorldLocation();
 
-            float range = ai->GetRange("follow") + followTarget->GetObjectBoundingRadius();
+            float range = ai->GetRange("follow") + followTarget->GetBoundingRadius();
             if (UsesRaidFollowWedge(ai))
             {
                 int index = 1, total = 1;
@@ -221,15 +221,15 @@ namespace ai
                 int const followers = total > 0 ? total - 1 : 0;
                 range = sPlayerbotAIConfig.raidFollowDistance +
                     RaidFollowWedgeRingOffset(followers, ai->IsTank(bot), ai->IsHeal(bot)) +
-                    followTarget->GetObjectBoundingRadius();
+                    followTarget->GetBoundingRadius();
             }
             float angle = GetFollowAngle();
-            float x = followTarget->getPositionX() + cos(angle) * range;
-            float y = followTarget->getPositionY() + sin(angle) * range;
-            float z = followTarget->getPositionZ();
+            float x = followTarget->GetPositionX() + cos(angle) * range;
+            float y = followTarget->GetPositionY() + sin(angle) * range;
+            float z = followTarget->GetPositionZ();
 
-            if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->getPositionX(),
-                    followTarget->getPositionY(), followTarget->getPositionZ(), x, y, z))
+            if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
+                    followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
                 return WorldLocation();
 
             return WorldLocation(followTarget->GetMapId(), x, y, z);
@@ -272,14 +272,14 @@ namespace ai
                 dr = sqrt(dx*dx + dy*dy);
             }
 
-            float x = followTarget->getPositionX() + cos(angle) * range + dx;
-            float y = followTarget->getPositionY() + sin(angle) * range + dy;
-            float z = followTarget->getPositionZ();
+            float x = followTarget->GetPositionX() + cos(angle) * range + dx;
+            float y = followTarget->GetPositionY() + sin(angle) * range + dy;
+            float z = followTarget->GetPositionZ();
 
             if (UsesRaidFollowWedge(ai))
             {
-                if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->getPositionX(),
-                        followTarget->getPositionY(), followTarget->getPositionZ(), x, y, z))
+                if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
+                        followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
                     return WorldLocation();
             }
             else if (!bot->IsFlying())
@@ -315,12 +315,12 @@ namespace ai
 				return Formation::NullLocation;
 
             float angle = GetFollowAngle();
-            float x = target->getPositionX() + cos(angle) * range;
-            float y = target->getPositionY() + sin(angle) * range;
-            float z = target->getPositionZ();
+            float x = target->GetPositionX() + cos(angle) * range;
+            float y = target->GetPositionY() + sin(angle) * range;
+            float z = target->GetPositionZ();
 
-            if (!FinalizeFollowSpot(bot, target->GetMap(), target->getPositionX(),
-                    target->getPositionY(), target->getPositionZ(), x, y, z, true))
+            if (!FinalizeFollowSpot(bot, target->GetMap(), target->GetPositionX(),
+                    target->GetPositionY(), target->GetPositionZ(), x, y, z, true))
                 return Formation::NullLocation;
 
             return WorldLocation(bot->GetMapId(), x, y, z);
@@ -343,10 +343,10 @@ namespace ai
             if (!followTarget)
                 return Formation::NullLocation;
 
-            float x = followTarget->getPositionX();
-            float y = followTarget->getPositionY();
-            float z = followTarget->getPositionZ();
-            float orientation = followTarget->getOrientation();
+            float x = followTarget->GetPositionX();
+            float y = followTarget->GetPositionY();
+            float z = followTarget->GetPositionZ();
+            float orientation = followTarget->GetOrientation();
 
             std::vector<Player*> players;
             for (Player* member : LiveGroupMembers(group))
@@ -378,10 +378,10 @@ namespace ai
             if (!followTarget)
                 return Formation::NullLocation;
 
-            float x = followTarget->getPositionX();
-            float y = followTarget->getPositionY();
-            float z = followTarget->getPositionZ();
-            float orientation = followTarget->getOrientation();
+            float x = followTarget->GetPositionX();
+            float y = followTarget->GetPositionY();
+            float z = followTarget->GetPositionZ();
+            float orientation = followTarget->GetOrientation();
 
             std::vector<Player*> tanks;
             std::vector<Player*> dps;
@@ -433,7 +433,7 @@ namespace ai
         {
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
-            float currentAngle = WorldPosition(followTarget).GetAngleTo(bot) - followTarget->getOrientation();
+            float currentAngle = WorldPosition(followTarget).GetAngleTo(bot) - followTarget->GetOrientation();
             float followAngle = currentAngle;
 
             if(bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
@@ -473,7 +473,7 @@ namespace ai
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
-            if (!ai->IsSafe(followTarget) || sServerFacade.getDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
+            if (!ai->IsSafe(followTarget) || sServerFacade.GetDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
             {
                 WorldPosition pos(bot->GetMapId(), cos(GetFollowAngle()) * ai->GetRange("follow"), sin(GetFollowAngle()) * ai->GetRange("follow"), 0);
                 followPosition.Set(pos);
@@ -482,7 +482,7 @@ namespace ai
             {
                 WorldPosition relPos(bot);
                 relPos -= WorldPosition(ai->GetMaster());
-                relPos.rotateXY(-1 * ai->GetMaster()->getOrientation());
+                relPos.rotateXY(-1 * ai->GetMaster()->GetOrientation());
 
                 followPosition.Set(relPos.getX(), relPos.getY(), relPos.getZ(), relPos.GetMapId());
             }
@@ -505,14 +505,14 @@ namespace ai
 
             WorldPosition relPos(followPosition.mapId, followPosition.x, followPosition.y, followPosition.z);
 
-            relPos.rotateXY(followTarget->getOrientation());
+            relPos.rotateXY(followTarget->GetOrientation());
 
             WorldPosition spot = WorldPosition(followTarget) + relPos;
             if (!UsesRaidFollowWedge(ai))
                 return spot;
             float z = spot.getZ();
-            if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->getPositionX(),
-                    followTarget->getPositionY(), followTarget->getPositionZ(),
+            if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
+                    followTarget->GetPositionY(), followTarget->GetPositionZ(),
                     spot.getX(), spot.getY(), z))
                 return Formation::NullLocation;
 
@@ -532,7 +532,7 @@ void Formation::GetFollowSlot(int& index, int& total)
 
     if (!group && followTarget && !PlayerbotAIStorage::Instance().GetAI(followTarget))
     {
-        for (Player* player : TortoiseBots::BotManager::Instance().GetBotsForMaster(followTarget->GetObjectGuid()))
+        for (Player* player : TortoiseBots::BotManager::Instance().GetBotsForMaster(followTarget->GetGUID()))
         {
             if (player == bot) index = total;
             total++;
@@ -585,7 +585,7 @@ float Formation::GetFollowAngle()
     int index = 1, total = 1;
     GetFollowSlot(index, total);
 
-    float start = (followTarget ? followTarget->getOrientation() : 0.0f);
+    float start = (followTarget ? followTarget->GetOrientation() : 0.0f);
     if (UsesRaidFollowWedge(ai) && GetName() == "near" && followTarget && total > 1)
         return RaidFollowWedgeAngle(start, index - 1, total - 1);
 

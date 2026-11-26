@@ -34,13 +34,13 @@ namespace ai
                 sPlayerbotAIConfig.logEvent(ai, "LeaveGroupAction", group->GetLeaderName(), std::to_string(group->GetMembersCount()-1));
 
             BotLeaveGroupCompat(bot);
-            if (ai->HasRealPlayerMaster() && ai->GetMaster()->getObjectGuid() != player->getObjectGuid())
+            if (ai->HasRealPlayerMaster() && ai->GetMaster()->GetGUID() != player->GetGUID())
                 ai->TellPlayer(player, "I left my group");
         }
 
         if (freeBot)
         {
-            if (!TortoiseBots::BotManager::Instance().ClearBotMaster(bot->GetObjectGuid()))
+            if (!TortoiseBots::BotManager::Instance().ClearBotMaster(bot->GetGUID()))
                 sLog.outError("TortoiseBots: failed to clear durable master for %s after leaving group",
                     CStrCompat(bot->GetName()));
             // LFT fill role is spent once the dungeon group is gone: drop it
@@ -69,10 +69,10 @@ namespace ai
 
     bool LeaveFarAwayAction::isUseful()
     {
-        if (bot->InBattleGround())
+        if (bot->InBattleground())
             return false;
 
-        if (bot->InBattleGroundQueue())
+        if (bot->InBattlegroundQueue())
             return false;
 
         if (!bot->GetGroup())
@@ -81,9 +81,9 @@ namespace ai
         // Issue #1014: a hire or a bot in a commanded group never leaves on its
         // own, whoever its master is at the moment.
         if (!ai::FarAwayLeaveAllowed(
-                TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()),
+                TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
                 TortoiseBots::BotCommands::IsInCommandedGroup(bot),
-                TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUIDLow()) == TortoiseBots::BotActivity::Dungeon))
+                TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()) == TortoiseBots::BotActivity::Dungeon))
             return false;
 
         Player* groupMaster = ai->GetGroupMaster();

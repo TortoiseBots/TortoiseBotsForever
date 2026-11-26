@@ -46,9 +46,9 @@ bool DebugAction::HandleMount(Event& event, Player* requester, const std::string
 {
     std::ostringstream out;
     out << (bot->IsMounted() ? "mounted" : "not mounted");
-    out << (bot->IsTaxiFlying() ? ", taxi flying" : ", not taxi flying");
+    out << (bot->IsInFlight() ? ", taxi flying" : ", not taxi flying");
     out << ", mount speed: " << AI_VALUE2(uint32, "current mount speed", "self target");
-    out << ", mount id: " << bot->GetMountID();
+    out << ", mount id: " << bot->GetMountDisplayId();
     ai->TellPlayerNoFacing(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
     return true;
 }
@@ -148,7 +148,7 @@ bool DebugAction::HandleCorpse(Event& event, Player* requester, const std::strin
 
 bool DebugAction::HandleLogoutTime(Event& event, Player* requester, const std::string& text)
 {
-    int32 time = sRandomBotFacade.GetValueValidTime(bot->GetGUIDLow(), "add");
+    int32 time = sRandomBotFacade.GetValueValidTime(bot->GetGUID().GetCounter(), "add");
 
     int32 min = 0, hr = 0;
 
@@ -581,7 +581,7 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
 {
     std::ostringstream out;
 
-    GuidPosition guidP = GuidPosition(requester->GetSelectionGuid(), requester);
+    GuidPosition guidP = GuidPosition(requester->GetTarget(), requester);
 
     if (text.size() > 4)
     {
@@ -762,7 +762,7 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     std::ostringstream out2;
 
     FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(GetFactionTemplateIdCompat(requester));
-    uint32 const goFaction = GameObjectFactionCompat(guidP.GetGameObjectInfo());
+    uint32 const goFaction = GameObjectFactionCompat(guidP.GetGameObjectTemplate());
     FactionTemplateEntry const* objectFaction = sFactionTemplateStore.LookupEntry(goFaction);
     FactionTemplateEntry const* humanFaction = sFactionTemplateStore.LookupEntry(1);
     FactionTemplateEntry const* orcFaction = sFactionTemplateStore.LookupEntry(2);
@@ -822,7 +822,7 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     types[GAMEOBJECT_TYPE_CAPTURE_POINT] = "GAMEOBJECT_TYPE_CAPTURE_POINT";
     types[GAMEOBJECT_TYPE_AURA_GENERATOR] = "GAMEOBJECT_TYPE_AURA_GENERATOR";
 
-    ai->TellPlayerNoFacing(requester, types[guidP.GetGameObjectInfo()->type]);
+    ai->TellPlayerNoFacing(requester, types[guidP.GetGameObjectTemplate()->type]);
 
     if (guidP.GetGameObject(bot->GetInstanceId()))
     {

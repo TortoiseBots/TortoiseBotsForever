@@ -22,7 +22,7 @@ namespace ai
     {
         return TortoiseBots::GuildOrders::IsOrderProtectedItem(bot, itemId) ||
             TortoiseBots::GuildOrders::DisenchantRowsHoldItem(
-                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUIDLow()), itemId);
+                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUID().GetCounter()), itemId);
     }
     class IterateItemsVisitor
     {

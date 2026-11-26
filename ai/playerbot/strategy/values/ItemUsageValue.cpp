@@ -138,7 +138,7 @@ ItemUsage ItemUsageValue::Calculate()
         // Disenchant service results wait for the mailbox: same shield as
         // order stock, so nothing sells or uses them meanwhile.
         if (TortoiseBots::GuildOrders::DisenchantRowsHoldItem(
-                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUIDLow()), itemId))
+                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUID().GetCounter()), itemId))
             return ItemUsage::ITEM_USAGE_GUILD_TASK;
     }
 
@@ -778,7 +778,7 @@ static bool IsBestOwnedShield(Player* bot, Item* myself, ItemPrototype const* pr
         if (other->ItemLevel > proto->ItemLevel ||
             (other->ItemLevel == proto->ItemLevel &&
              (other->Quality > proto->Quality ||
-              (other->Quality == proto->Quality && item->GetGUIDLow() > (myself ? myself->GetGUIDLow() : 0)))))
+              (other->Quality == proto->Quality && item->GetGUID().GetCounter() > (myself ? myself->GetGUID().GetCounter() : 0)))))
             better = true;
     };
 
@@ -2383,7 +2383,7 @@ uint32 ItemUsageValue::DesiredPricePerItem(Player* bot, const ItemPrototype* pro
     }
 
     uint32 desiredPricePerItem = AhDesiredPricePerItem(minAhPrice, maxAhPrice,
-        lowestBuyoutItemPricePerItem, lowestPrice.owner != bot->GetGUIDLow(), priceModifier,
+        lowestBuyoutItemPricePerItem, lowestPrice.owner != bot->GetGUID().GetCounter(), priceModifier,
         [] { return frand(0.0f, 0.1f); });
 
     return desiredPricePerItem;

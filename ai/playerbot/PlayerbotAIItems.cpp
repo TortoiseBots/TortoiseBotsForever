@@ -1003,7 +1003,7 @@ void PlayerbotAI::ImbueItem(Item* item, Unit* target)
    if (!target)
       return;
 
-   ImbueItem(item, TARGET_FLAG_UNIT, target->getObjectGuid());
+   ImbueItem(item, TARGET_FLAG_UNIT, target->GetGUID());
 }
 
 //  item on equipped item
@@ -1016,7 +1016,7 @@ void PlayerbotAI::ImbueItem(Item* item, uint8 targetInventorySlot)
    if (!targetItem)
       return;
 
-   ImbueItem(item, TARGET_FLAG_ITEM, targetItem->getObjectGuid());
+   ImbueItem(item, TARGET_FLAG_ITEM, targetItem->GetGUID());
 }
 
 // generic item use method
@@ -1028,7 +1028,7 @@ void PlayerbotAI::ImbueItem(Item* item, uint16 targetFlag, ObjectGuid targetGUID
    uint8 bagIndex = item->GetBagSlot();
    uint8 slot = item->GetSlot();
    uint8 cast_count = 0;
-   ObjectGuid item_guid = item->getObjectGuid();
+   ObjectGuid item_guid = item->GetGUID();
 
    uint32 spellId = 0;
    uint8 spell_index = 0;

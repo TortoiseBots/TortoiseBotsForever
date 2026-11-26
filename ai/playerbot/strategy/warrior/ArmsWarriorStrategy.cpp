@@ -453,7 +453,7 @@ public:
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             ai->HasAura("battle stance", bot) &&
             bot->HasSpell(12292) &&
-            !bot->HasSpellCooldown(12292) &&
+            !bot->GetSpellHistory()->HasCooldown(12292) &&
             !bot->HasAura(12292))
         {
             return 0.0f;
@@ -464,7 +464,7 @@ public:
         if ((actionName == "battle stance") &&
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             bot->HasSpell(12292) &&
-            bot->HasSpellCooldown(12292))
+            bot->GetSpellHistory()->HasCooldown(12292))
         {
             return 0.0f;
         }
@@ -492,7 +492,7 @@ public:
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             ai->HasAura("battle stance", bot) &&
             bot->HasSpell(12292) &&
-            !bot->HasSpellCooldown(12292) &&
+            !bot->GetSpellHistory()->HasCooldown(12292) &&
             !bot->HasAura(12292))
         {
             return 0.0f;
@@ -503,7 +503,7 @@ public:
         if ((actionName == "battle stance") &&
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             bot->HasSpell(12292) &&
-            bot->HasSpellCooldown(12292))
+            bot->GetSpellHistory()->HasCooldown(12292))
         {
             return 0.0f;
         }
@@ -531,7 +531,7 @@ public:
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             ai->HasAura("battle stance", bot) &&
             bot->HasSpell(12292) &&
-            !bot->HasSpellCooldown(12292) &&
+            !bot->GetSpellHistory()->HasCooldown(12292) &&
             !bot->HasAura(12292))
         {
             return 0.0f;
@@ -542,7 +542,7 @@ public:
         if ((actionName == "battle stance") &&
             AI_VALUE2(bool, "trigger active", "melee medium aoe") &&
             bot->HasSpell(12292) &&
-            bot->HasSpellCooldown(12292))
+            bot->GetSpellHistory()->HasCooldown(12292))
         {
             return 0.0f;
         }

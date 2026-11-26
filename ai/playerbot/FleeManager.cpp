@@ -25,7 +25,7 @@ IdleMobVeto::IdleMobVeto(PlayerbotAI* ai, Player* bot, std::list<ObjectGuid> con
         if (!creature || !unit->IsHostileTo(bot))
             continue;
         float const radius = creature->GetAttackDistance(bot);
-        float const toBot = sServerFacade.getDistance2d(unit, bot);
+        float const toBot = sServerFacade.GetDistance2d(unit, bot);
         if (radius <= 0.0f || !PoolFleeMobInReach(toBot, radius, stepLength))
             continue;
         sleepers[count++] = { unit, radius, toBot };
@@ -37,7 +37,7 @@ bool IdleMobVeto::Wakes(float x, float y) const
     for (int i = 0; i < count; ++i)
     {
         Sleeper const& sleeper = sleepers[i];
-        if (PoolFleeLandingWakesMob(sServerFacade.getDistance2d(sleeper.unit, x, y), sleeper.toBot, sleeper.radius))
+        if (PoolFleeLandingWakesMob(sServerFacade.GetDistance2d(sleeper.unit, x, y), sleeper.toBot, sleeper.radius))
             return true;
     }
     return false;
@@ -58,7 +58,7 @@ void FleeManager::calculateDistanceToCreatures(FleePoint *point)
         if (!IsWithinLOSCompat(unit, point->x, point->y, point->z + unit->GetCollisionHeight(), true))
             continue;
 
-		float d = sServerFacade.getDistance2d(unit, point->x, point->y);
+		float d = sServerFacade.GetDistance2d(unit, point->x, point->y);
         point->sumDistance += d;
         if (point->minDistance < 0 || point->minDistance > d) point->minDistance = d;
 	}
@@ -111,7 +111,7 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                 float x = botPosX + cos(angle) * maxAllowedDistance, y = botPosY + sin(angle) * maxAllowedDistance, z = botPosZ + CONTACT_DISTANCE;
                 if (MoveStyleValue::CheckForEdges(PlayerbotAIStorage::Instance().GetAI(bot)) && isTooCloseToEdge(x, y, z, angle)) continue;
 
-                if (forceMaxDistance && sServerFacade.IsDistanceLessThan(sServerFacade.getDistance2d(bot, x, y), maxAllowedDistance - sPlayerbotAIConfig.tooCloseDistance))
+                if (forceMaxDistance && sServerFacade.IsDistanceLessThan(sServerFacade.GetDistance2d(bot, x, y), maxAllowedDistance - sPlayerbotAIConfig.tooCloseDistance))
                     continue;
 
                 bot->UpdateAllowedPositionZ(x, y, z);

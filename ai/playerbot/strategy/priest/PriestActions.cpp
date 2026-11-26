@@ -33,7 +33,7 @@ bool ai::PriestShadowformHealGateOpen(PlayerbotAI* ai, std::string const& spell,
         blocked = true;
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
     if (autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo) && GetSpellEntryCompat(autoRepeat->m_spellInfo)->Category == WAND_SHOOT_CATEGORY &&
-        bot->GetAttackTimer(RANGED_ATTACK) > 0)
+        bot->getAttackTimer(RANGED_ATTACK) > 0)
         blocked = true;
 
     return ShadowformHealGateOpen(true, probe, blocked);
@@ -44,7 +44,7 @@ bool CastRenewOnPartyAction::isUseful()
     Unit* target = GetTarget();
     if (target && ShadowformOffhealYields(ai->HasAura("shadowform", ai->GetBot()),
         ai->ContainsStrategy(STRATEGY_TYPE_HEAL),
-        target->GetHealthPercent() < sPlayerbotAIConfig.lowHealth,
+        target->GetHealthPct() < sPlayerbotAIConfig.lowHealth,
         AnotherHealerCoversAlly(ai, target, HealReachLimit(ai))))
         return false;
     return PriestFormGatedHeal<CastRenewOnPartyActionBase>::isUseful();

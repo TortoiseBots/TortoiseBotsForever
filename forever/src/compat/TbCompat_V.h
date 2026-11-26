@@ -13,11 +13,6 @@
 // ---------------------------------------------------------------------------------------------------------------------
 // Names (a): one line, the same meaning on both cores.
 // ---------------------------------------------------------------------------------------------------------------------
-// The guid of a unit's pet / of the unit that created it. T Unit.h:1365 (GetCreatorGuid), F Unit.h:1230,1219.
-#define GetPetGuid GetPetGUID
-#define GetCreatorGuid GetCreatorGUID
-// "Is this unit swimming": T Object.h:977 reads the swimming movement flag, the same flag here (cf. IsRooted in TbCompat_Names.h).
-#define IsSwimming() m_movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING)
 // T UNIT_STAT_CAN_NOT_REACT = STUNNED | FEIGN_DEATH | CONFUSED | FLEEING (UnitDefines.h); the same union of the F bits
 // TbCompat_Names.h maps (FEIGN_DEATH is F's DIED).
 #define UNIT_STAT_CAN_NOT_REACT (UNIT_STATE_STUNNED | UNIT_STATE_DIED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING)

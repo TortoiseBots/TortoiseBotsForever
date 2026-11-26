@@ -281,7 +281,7 @@ namespace ai
         void Set(Unit* unit) override
         {
             this->value = unit;
-            m_guid = unit ? unit->GetObjectGuid() : ObjectGuid();
+            m_guid = unit ? unit->GetGUID() : ObjectGuid();
         }
 
         virtual std::string Format() override

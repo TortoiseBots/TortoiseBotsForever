@@ -84,8 +84,8 @@ namespace ai
                 return 0;
 
             uint32 damage = 0;
-            for (auto const& pAttacker : target->GetAttackers())
-                if (pAttacker->CanReachWithMeleeAutoAttack(target))
+            for (auto const& pAttacker : target->getAttackers())
+                if (pAttacker->IsWithinMeleeRange(target))
                     damage += uint32((UnitMinDamageCompat(pAttacker) + UnitMaxDamageCompat(pAttacker)) / 2);
 
             return damage;

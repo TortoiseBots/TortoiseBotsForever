@@ -522,7 +522,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 					{
 						dialogStatusNew = DIALOG_STATUS_REWARD_REP;
 					}
-                    else if (lowLevelDiff < 0 || bot->GetLevel() <= QuestLevelForPlayerCompat(bot, pQuest) + uint32(lowLevelDiff) || pQuest->GetRequiredClasses())
+                    else if (lowLevelDiff < 0 || bot->GetLevel() <= QuestLevelForPlayerCompat(bot, pQuest) + uint32(lowLevelDiff) || pQuest->GetAllowableClasses())
 					{
 						dialogStatusNew = DIALOG_STATUS_AVAILABLE;
 					}
@@ -552,7 +552,7 @@ bool NeedQuestRewardValue::Calculate()
 	uint32 questId = stoi(getQualifier());
 	Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
 
-	if (pQuest->GetRequiredClasses()) //Always try to do class quests.
+	if (pQuest->GetAllowableClasses()) //Always try to do class quests.
         return true;
 
 	for (uint8 i = 0; i < pQuest->GetRewChoiceItemsCount(); ++i)

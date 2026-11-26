@@ -32,8 +32,8 @@ bool DropQuestAction::Execute(Event& event)
         {
             // Issue #872: an autonomous alt only abandons quests it took
             // itself. Explicit companion orders keep today's behaviour.
-            if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()) &&
-                !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUIDLow(), questId))
+            if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()) &&
+                !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUID().GetCounter(), questId))
                 continue;
             questIds.push_back(questId);
             if (link != "all")
@@ -162,7 +162,7 @@ bool CleanQuestLogAction::Execute(Event& event)
     // Issue #872: an autonomous alt only abandons quests it took itself.
     // The pass below drops anything IsDroppable matches, so without this
     // the upkeep pass could throw away the player's own quests.
-    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid());
+    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
     bool dropped = false;
     // Pass 1: the per-quest rules (grey, banned, FAILED, unrewardable
     // COMPLETE, itemless deliver) drop everything they match, as before.
@@ -188,7 +188,7 @@ bool CleanQuestLogAction::Execute(Event& event)
         if (!drop)
             continue;
         // Issue #872: an autonomous alt only abandons quests it took itself.
-        if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUIDLow(), questId))
+        if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUID().GetCounter(), questId))
             continue;
 
         ai->DropQuest(questId);
@@ -214,7 +214,7 @@ bool CleanQuestLogAction::Execute(Event& event)
             if (status != QUEST_STATUS_INCOMPLETE)
                 continue;
             // Issue #872: an autonomous alt only abandons quests it took itself.
-            if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUIDLow(), questId))
+            if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUID().GetCounter(), questId))
                 continue;
             Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             if (!IsDroppable(quest, status, upkeep, true))

@@ -65,7 +65,7 @@ namespace
     {
         if (Creature* creature = dynamic_cast<Creature*>(unit))
         {
-            if (CreatureTemplate const* info = creature->GetCreatureInfo())
+            if (CreatureTemplate const* info = creature->GetCreatureTemplate())
                 return TankShamanTargetIsElite(CreatureRankCompat(creature), CREATURE_ELITE_NORMAL);
         }
         return false;
@@ -234,7 +234,7 @@ bool TankThreatLeadTrigger::IsActive()
             continue;
         if (ai->IsTank(victimPlayer))
             continue;
-        if (group && !group->IsMember(victimPlayer->getObjectGuid()))
+        if (group && !group->IsMember(victimPlayer->GetGUID()))
             continue;
         mobLoose = true;
         break;

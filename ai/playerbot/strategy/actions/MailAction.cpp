@@ -465,7 +465,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
     if (!bot || !owner || !bot->GetGuildId())
         return 0;
     std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> entries =
-        TortoiseBots::GuildOrders::RelistEntries(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::RelistEntries(bot->GetGUID().GetCounter());
     if (entries.empty())
         return 0;
     ObjectGuid mailbox = MailProcessor::FindMailbox(ai);
@@ -492,7 +492,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
             view = MakeRelistMailView(mail, owner);
         if (!RelistClaimMailHoldsValue(entry, view))
         {
-            if (TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUIDLow(), entry.seq,
+            if (TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUID().GetCounter(), entry.seq,
                     entry.heldGold, entry.heldCount))
             {
                 RelistNoteClaimSettled(entry);
@@ -505,7 +505,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         uint32_t items = 0;
         if (!TakeRelistValue(ai, bot, mailbox, mail, entry.itemId, kind, gold, items))
             continue;
-        if (!TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUIDLow(), entry.seq, gold, items))
+        if (!TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUID().GetCounter(), entry.seq, gold, items))
             continue;
         RelistNoteMailReceived(entry, kind, gold, items);
         ++settled;
@@ -537,7 +537,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         {
             if (matches > 1)
                 TB_LOG_BASIC("TortoiseBots: relist mail ambiguous for bot %u (item %u): %zu ledger "
-                    "rows match across guilds; leaving it to normal mail handling.", bot->GetGUIDLow(),
+                    "rows match across guilds; leaving it to normal mail handling.", bot->GetGUID().GetCounter(),
                     view.subjectItemId, matches);
             continue;
         }
@@ -549,7 +549,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         // failed claim write leaves the mail untouched for the next read.
         RelistLedgerEntry claim = entry;
         RelistNoteMailClaimed(claim, mail->messageID, view, kind);
-        if (!TortoiseBots::GuildOrders::NoteRelistClaimed(bot->GetGUIDLow(), entry.seq,
+        if (!TortoiseBots::GuildOrders::NoteRelistClaimed(bot->GetGUID().GetCounter(), entry.seq,
                 claim.claimMailId, claim.heldGold, claim.heldCount))
             continue;
         entry = claim;
@@ -558,7 +558,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         uint32_t items = 0;
         if (!TakeRelistValue(ai, bot, mailbox, mail, entry.itemId, kind, gold, items))
             continue;
-        if (!TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUIDLow(), entry.seq, gold, items))
+        if (!TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUID().GetCounter(), entry.seq, gold, items))
             continue;
         RelistNoteMailReceived(entry, kind, gold, items);
         ++settled;
@@ -702,7 +702,7 @@ ObjectGuid MailProcessor::FindMailbox(PlayerbotAI* ai)
         GameObject* go = ai->GetGameObject(*i);
         if (go && go->GetGoType() == GAMEOBJECT_TYPE_MAILBOX)
         {
-            mailbox = go->getObjectGuid();
+            mailbox = go->GetGUID();
             break;
         }
     }

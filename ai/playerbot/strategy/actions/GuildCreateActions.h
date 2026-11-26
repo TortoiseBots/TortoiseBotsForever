@@ -31,7 +31,7 @@ namespace ai
                 return false;
             // Lease gate (issue #89): never run guild errands while queued
             // for LFT/BG or trading at the AH. Idle/Grinding/PlayerMaster only.
-            TortoiseBots::BotActivity activity = TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUIDLow());
+            TortoiseBots::BotActivity activity = TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter());
             return activity == TortoiseBots::BotActivity::Idle || activity == TortoiseBots::BotActivity::Grinding ||
                 activity == TortoiseBots::BotActivity::PlayerMaster;
         }
@@ -50,7 +50,7 @@ namespace ai
             if (ai::GuildPetitionReadyToTurnIn(AI_VALUE(uint8, "petition signs"),
                 WorldU32ConfigW2(CONFIG_UINT32_MIN_PETITION_SIGNS)))
                 return false;
-            TortoiseBots::BotActivity activity = TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUIDLow());
+            TortoiseBots::BotActivity activity = TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter());
             return activity == TortoiseBots::BotActivity::Idle || activity == TortoiseBots::BotActivity::Grinding ||
                 activity == TortoiseBots::BotActivity::PlayerMaster;
         }

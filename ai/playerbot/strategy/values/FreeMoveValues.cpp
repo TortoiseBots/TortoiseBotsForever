@@ -29,7 +29,7 @@ GuidPosition FreeMoveCenterValue::Calculate()
 
         //Use formation location as reference point.
         Formation* formation = AI_VALUE(Formation*, "formation");
-        GuidPosition loc(followTarget->getObjectGuid(),formation->GetLocation());
+        GuidPosition loc(followTarget->GetGUID(),formation->GetLocation());
 
         if (Formation::IsNullLocation(loc) || loc.mapId == -1)
             return followTarget;
@@ -44,10 +44,10 @@ GuidPosition FreeMoveCenterValue::Calculate()
     PositionEntry pos;
 
     if (ai->HasStrategy("stay", ai->GetState()) && (pos = AI_VALUE2(PositionEntry, "pos", "stay")).isSet())
-        return GuidPosition(bot->getObjectGuid(), pos.Get());
+        return GuidPosition(bot->GetGUID(), pos.Get());
 
     if (ai->HasStrategy("guard", ai->GetState()) && (pos = AI_VALUE2(PositionEntry, "pos", "guard")).isSet())
-        return GuidPosition(bot->getObjectGuid(), pos.Get());
+        return GuidPosition(bot->GetGUID(), pos.Get());
 
     return bot;
 }

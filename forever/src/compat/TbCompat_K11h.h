@@ -45,7 +45,7 @@ inline void ForEachThreatListTargetCompat(Unit* attacker, Fn&& fn)
 // (Unit.h:768 `HasUnitState`) and the root aura type. A null unit reads false.
 inline bool IsImmobilizedStateCompat(Unit const* unit)
 {
-    return unit && (unit->IsRooted() || unit->HasUnitState(UNIT_STATE_STUNNED) || unit->HasAuraType(SPELL_AURA_MOD_ROOT));
+    return unit && (unit->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || unit->HasUnitState(UNIT_STATE_STUNNED) || unit->HasAuraType(SPELL_AURA_MOD_ROOT));
 }
 
 inline bool IsTameBeastSpellCompat(SpellEntry const* spell)

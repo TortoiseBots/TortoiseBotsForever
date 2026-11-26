@@ -179,7 +179,7 @@ void MoveToTravelTargetAction::CountHandInNoProgress(PlayerbotAI* ai, uint32 que
     Player* bot = ai->GetBot();
     std::string const key = "quest hand in fail::" + std::to_string(questId);
     uint32 const fails = sRandomBotFacade.GetValue(bot, key);
-    std::string const sinceStr = sRandomBotFacade.GetData(bot->GetGUIDLow(), key);
+    std::string const sinceStr = sRandomBotFacade.GetData(bot->GetGUID().GetCounter(), key);
     time_t const since = sinceStr.empty() ? time(0) : static_cast<time_t>(std::strtoul(sinceStr.c_str(), nullptr, 10));
     sRandomBotFacade.SetValue(bot, key, fails + 1, std::to_string(since), AUTO_HAND_IN_EPISODE);
 }
@@ -230,7 +230,7 @@ bool MoveToTravelTargetAction::TrySettleUnreachableHandIn(TravelTarget* target, 
     if (fails < AUTO_HAND_IN_FAILS)
         return false;
 
-    std::string const sinceStr = sRandomBotFacade.GetData(bot->GetGUIDLow(), key);
+    std::string const sinceStr = sRandomBotFacade.GetData(bot->GetGUID().GetCounter(), key);
     time_t const since = sinceStr.empty() ? now : static_cast<time_t>(std::strtoul(sinceStr.c_str(), nullptr, 10));
     if (now - since < AUTO_HAND_IN_AGE)
         return false;
@@ -265,7 +265,7 @@ bool MoveToTravelTargetAction::CheckServiceArrival(TravelTarget* target, std::st
     if (entry > 0)
     {
         CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate((uint32)entry);
-        uint32 const flags = info ? info->npc_flags : 0;
+        uint32 const flags = info ? info->npcflag : 0;
         float const arrival = ServiceTripArrivalRadius(flags);
         if (bot->FindNearestCreature((uint32)entry, arrival))
         {
@@ -329,7 +329,7 @@ bool MoveToTravelTargetAction::TryRescueServiceTrip(TravelTarget* target, std::s
     WorldPosition location = *target->getPosition();
     if (location.GetMapId() != bot->GetMapId())
         return false;
-    if (!bot->IsAlive() || bot->IsInCombat() || bot->IsTaxiFlying() || bot->IsBeingTeleported())
+    if (!bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() || bot->IsBeingTeleported())
         return false;
     if (ai->HasRealPlayerMaster() || !sRandomBotFacade.IsFreeBot(bot))
         return false;
@@ -383,14 +383,14 @@ bool MoveToTravelTargetAction::TryRescueStuckTravel(TravelTarget* target, std::s
     WorldPosition const location = *target->getPosition();
     if (location.GetMapId() != bot->GetMapId())
         return false;
-    if (!bot->IsAlive() || bot->IsInCombat() || bot->InBattleGround() || bot->IsTaxiFlying() ||
+    if (!bot->IsAlive() || bot->IsInCombat() || bot->InBattleground() || bot->IsInFlight() ||
         bot->IsBeingTeleported() || bot->GetTransport())
         return false;
     // Issue #872: an alt-bot gets the pool's same-map stuck recovery (C22).
     if (ai->HasRealPlayerMaster() ||
-        (!TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()) &&
+        (!TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()) &&
          (ai->IsOwnedBot() || !sRandomBotFacade.IsRandomBot(bot))) ||
-        TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+        TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return false;
     WorldPosition const botPos(bot);
     bool const watched = ai->HasPlayerNearby(botPos, sPlayerbotAIConfig.reactDistance) ||
@@ -457,7 +457,7 @@ bool MoveToTravelTargetAction::TryRescueStuckTravel(TravelTarget* target, std::s
 // route node instead, from where every route works.
 bool MoveToTravelTargetAction::TeleportToNearestRouteNode()
 {
-    if (ai->HasRealPlayerMaster() || !sRandomBotFacade.IsFreeBot(bot) || bot->IsBeingTeleported() || bot->IsTaxiFlying())
+    if (ai->HasRealPlayerMaster() || !sRandomBotFacade.IsFreeBot(bot) || bot->IsBeingTeleported() || bot->IsInFlight())
         return false;
     WorldPosition const botPos(bot);
     if (ai->HasPlayerNearby(botPos, sPlayerbotAIConfig.reactDistance))
@@ -485,7 +485,7 @@ bool MoveToTravelTargetAction::TeleportToNearestRouteNode()
 
 bool MoveToTravelTargetAction::TryRescueNoPathTrap(bool noPath, bool offGraph, std::string const& purpose)
 {
-    if (ai->HasRealPlayerMaster() || bot->InBattleGround() || bot->IsInCombat() || !bot->IsAlive())
+    if (ai->HasRealPlayerMaster() || bot->InBattleground() || bot->IsInCombat() || !bot->IsAlive())
         return false;
 
     AiObjectContext* context = ai->GetAiObjectContext();
@@ -527,15 +527,15 @@ bool MoveToTravelTargetAction::TravelLegChainDue(PlayerbotAI* ai, Player* bot)
     // (makeShortCut / ClipPath / dispatch), which would clear a transport,
     // swim, flight or mount move. Combat moves re-target every turn and a
     // dungeon or grouped wait stands still by design.
-    if (!bot || bot->IsInCombat() || bot->IsTaxiFlying() || bot->IsFlying() ||
+    if (!bot || bot->IsInCombat() || bot->IsInFlight() || bot->IsFlying() ||
         bot->IsMounted() || bot->IsBeingTeleported() || bot->GetTransport() ||
-        bot->InBattleGround() || bot->IsInWater() || IsUnderwaterCompat(bot) ||
+        bot->InBattleground() || bot->IsInWater() || IsUnderwaterCompat(bot) ||
         HasMovementFlagCompat(bot, MOVEFLAG_SWIMMING))
         return false;
     if (bot->GetMap() && bot->GetMap()->IsDungeon())
         return false;
     if (Group* group = bot->GetGroup())
-        if (!group->IsLeader(bot->getObjectGuid()))
+        if (!group->IsLeader(bot->GetGUID()))
             return false;
     if (ai->GetState() == BotState::BOT_STATE_COMBAT)
         return false;
@@ -711,7 +711,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
         return false;
     if (!bot->IsAlive() || bot->IsInCombat())
         return false;
-    if (bot->IsTaxiFlying() || bot->IsBeingTeleported())
+    if (bot->IsInFlight() || bot->IsBeingTeleported())
         return false;
     if (!target || !target->getPosition())
         return false;
@@ -787,8 +787,8 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
 //    close the gap, so the walk cannot loop.
 bool MoveToTravelTargetAction::TryStepTowardTarget(WorldPosition const& location)
 {
-    if (ai->HasRealPlayerMaster() || !sRandomBotFacade.IsFreeBot(bot) || bot->InBattleGround() ||
-        bot->IsInCombat() || !bot->IsAlive() || bot->IsTaxiFlying() || bot->GetTransport() ||
+    if (ai->HasRealPlayerMaster() || !sRandomBotFacade.IsFreeBot(bot) || bot->InBattleground() ||
+        bot->IsInCombat() || !bot->IsAlive() || bot->IsInFlight() || bot->GetTransport() ||
         location.GetMapId() != bot->GetMapId())
         return false;
 
@@ -842,12 +842,12 @@ bool MoveToTravelTargetAction::TryStepTowardTarget(WorldPosition const& location
 // only when the bot is free to move.
 static bool MayRideLift(PlayerbotAI* ai, Player* bot)
 {
-    if (!bot->IsAlive() || bot->IsInCombat() || bot->IsTaxiFlying() || bot->IsBeingTeleported() || bot->GetTransport())
+    if (!bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() || bot->IsBeingTeleported() || bot->GetTransport())
         return false;
     return !ai->HasRealPlayerMaster() &&
-        (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()) ||
+        (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()) ||
          (!ai->IsOwnedBot() && sRandomBotFacade.IsRandomBot(bot))) &&
-        !TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid());
+        !TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
 }
 
 static std::string LiftLogPos(WorldPosition const& pos)
@@ -934,7 +934,7 @@ bool MoveToTravelTargetAction::TryMesaLift(WorldPosition const& location, float&
     }
 
     ai->StopMoving();
-    LiftSetTransportWL4(bot, carObject->GetObjectGuid(), now);
+    LiftSetTransportWL4(bot, carObject->GetGUID(), now);
     bot->GetMap()->PlayerRelocation(bot, car.x, car.y, car.z + ai::LiftCarOffset(car, now), bot->GetOrientation());
     SendHeartBeatCompat(bot);
 
@@ -943,7 +943,7 @@ bool MoveToTravelTargetAction::TryMesaLift(WorldPosition const& location, float&
     rideCar = carIndex;
     waitLift = nullptr;
     rideToTop = !fromTop;
-    rideCarGuid = carObject->GetObjectGuid();
+    rideCarGuid = carObject->GetGUID();
     rideGoal = location;
     sPlayerbotAIConfig.logEvent(ai, "MesaLift", pick.lift->name, std::string(fromTop ? "board-down:" : "board-up:") +
         std::to_string(carIndex) + ":" + LiftLogPos(WorldPosition(bot)) + ">" + LiftLogPos(location));
@@ -1007,20 +1007,20 @@ bool MoveToTravelTargetAction::ContinueMesaLiftRide()
 static void CountGuildOrderAuctionArrival(PlayerbotAI* ai, Player* bot)
 {
     using namespace TortoiseBots::GuildOrders;
-    std::optional<OrderRecord> record = Find(bot->GetGUIDLow());
+    std::optional<OrderRecord> record = Find(bot->GetGUID().GetCounter());
     if (!record || record->state != OrderState::Working || record->supplyStep != SupplyStep::AuctionHouse)
         return;
     switch (ClassifyAuctionArrival(GuildOrderAuctioneerNear(ai, bot) != nullptr, record->arrivedAuctionVisits,
         sPlayerbotAIConfig.guildOrderAuctionVisits))
     {
         case AuctionArrival::Reset:
-            NoteArrivedAuctionVisit(bot->GetGUIDLow(), true);
+            NoteArrivedAuctionVisit(bot->GetGUID().GetCounter(), true);
             break;
         case AuctionArrival::Count:
-            NoteArrivedAuctionVisit(bot->GetGUIDLow(), false);
+            NoteArrivedAuctionVisit(bot->GetGUID().GetCounter(), false);
             break;
         case AuctionArrival::CountAndExit:
-            NoteArrivedAuctionVisit(bot->GetGUIDLow(), false);
+            NoteArrivedAuctionVisit(bot->GetGUID().GetCounter(), false);
             AdvanceGuildOrderAfterAuction(ai, bot, *record, OrderReason::NoAuctioneer);
             break;
     }
@@ -1135,7 +1135,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             if (!urand(0, 5))
             {
                 std::ostringstream out;
-                if ((ai->GetMaster() && !bot->GetGroup()->IsMember(ai->GetMaster()->getObjectGuid())) || !ai->HasActivePlayerMaster())
+                if ((ai->GetMaster() && !bot->GetGroup()->IsMember(ai->GetMaster()->GetGUID())) || !ai->HasActivePlayerMaster())
                     out << "Waiting a bit for ";
                 else
                     out << "Please hurry up ";
@@ -1222,7 +1222,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         // tree-platform env deaths, Oct 2026 pool). Service trips keep
         // their tested helper; every other purpose gets the same shape.
         float dx = 0.0f, dy = 0.0f;
-        ServiceTripStableOffset(bot->GetGUIDLow(), target->GetEntry(),
+        ServiceTripStableOffset(bot->GetGUID().GetCounter(), target->GetEntry(),
             location.getX(), location.getY(), maxDistance, dx, dy);
         x += dx;
         y += dy;
@@ -1332,7 +1332,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
                 AreaTableEntry const* area = location.GetArea();
                 uint32_t const zoneId = area ? (AreaZoneIdCompat(area) ? AreaZoneIdCompat(area) : AreaIdWL4(area)) : 0;
                 if (zoneId)
-                    TortoiseBots::GuildOrders::NoteFarmZoneTargetFailed(bot->GetGUIDLow(), zoneId,
+                    TortoiseBots::GuildOrders::NoteFarmZoneTargetFailed(bot->GetGUID().GetCounter(), zoneId,
                         location.GetMapId(), location.getX(), location.getY(), location.getZ());
             }
             bool const noPath = pathTag == "nopath";
@@ -1500,7 +1500,7 @@ bool MoveToTravelTargetAction::isUseful()
     if (!AI_VALUE(bool, "travel target traveling") && AI_VALUE(TravelTarget*, "travel target")->GetStatus() != TravelStatus::TRAVEL_STATUS_READY)
         return false;
 
-    if (bot->IsTaxiFlying())
+    if (bot->IsInFlight())
         return false;
 
     // Leg chaining: a turn that lands while the current leg's spline is
@@ -1533,7 +1533,7 @@ bool MoveToTravelTargetAction::isUseful()
         }
     }
 
-    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->getObjectGuid()))
+    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetGUID()))
         if (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
             ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) ||
             ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT))
@@ -1542,7 +1542,7 @@ bool MoveToTravelTargetAction::isUseful()
 
     WorldPosition travelPos(*travelTarget->getPosition());
 
-    if (travelPos.isDungeon() && bot->GetGroup() && bot->GetGroup()->IsLeader(bot->getObjectGuid()) && sTravelMgr.MapTransDistance(bot, travelPos, true) < sPlayerbotAIConfig.sightDistance && !AI_VALUE2(bool, "group and", "near leader"))
+    if (travelPos.isDungeon() && bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetGUID()) && sTravelMgr.MapTransDistance(bot, travelPos, true) < sPlayerbotAIConfig.sightDistance && !AI_VALUE2(bool, "group and", "near leader"))
         return false;
 
     if (AI_VALUE(bool, "has available loot"))

@@ -17,11 +17,11 @@ std::list<ObjectGuid> GroupMembersValue::Calculate()
     {
         for (Player* member : LiveGroupMembers(group))
         {
-            members.push_back(member->getObjectGuid());
+            members.push_back(member->GetGUID());
         }
     }
     else
-        members.push_back(bot->getObjectGuid());
+        members.push_back(bot->GetGUID());
 
     return members;
 }
@@ -44,7 +44,7 @@ bool IsNearLeaderValue::Calculate()
     if (groupMaster == bot)
         return true;
 
-    return sServerFacade.getDistance2d(bot, ai->GetGroupMaster()) < sPlayerbotAIConfig.reactDistance;
+    return sServerFacade.GetDistance2d(bot, ai->GetGroupMaster()) < sPlayerbotAIConfig.reactDistance;
 }
 
 uint32 GroupBoolCountValue::Calculate()
@@ -139,7 +139,7 @@ bool GroupReadyValue::Calculate()
                 return false;
         }
         //We only wait for members that are in range otherwise we might be waiting for bots stuck in dead loops forever.
-        if (ai->GetGroupMaster() && sServerFacade.getDistance2d(member, ai->GetGroupMaster()) > sPlayerbotAIConfig.sightDistance)
+        if (ai->GetGroupMaster() && sServerFacade.GetDistance2d(member, ai->GetGroupMaster()) > sPlayerbotAIConfig.sightDistance)
             continue;
 
         // Between pulls the party drinks/eats together: like the donor
@@ -153,7 +153,7 @@ bool GroupReadyValue::Calculate()
         // old attacker-gated wait.
         bool const holdForRegen = bot->GetGroup() ||
             AI_VALUE_LAZY(bool, "has attackers") || AI_VALUE_LAZY(bool, "has enemy player targets") || AI_VALUE_LAZY(Unit*, "dps target");
-        if (holdForRegen && member->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth && !member->IsInCombat())
+        if (holdForRegen && member->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth && !member->IsInCombat())
             return false;
 
         if (!member->GetPower(POWER_MANA))

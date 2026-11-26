@@ -123,7 +123,7 @@ TravelCostContext::TravelCostContext(Unit* unit)
     instanceId = bot->GetInstanceId();
     level = bot->GetLevel();
     isAlliance = PlayerbotAI::friendToAlliance(bot->GetFactionTemplateEntry());
-    taxiCheater = bot->IsTaxiCheater();
+    taxiCheater = bot->isTaxiCheater();
     speed = bot->GetSpeed(MOVE_RUN);
     swimSpeed = bot->GetSpeed(MOVE_SWIM);
 
@@ -235,10 +235,10 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
                 if (!TravelFlightLinkUsableCompat(bot, taxiPath, cGold))
                     return -1;
 
-                if (!bot->IsTaxiCheater() && TaxiPathPriceCompat(taxiPath) > cGold)
+                if (!bot->isTaxiCheater() && TaxiPathPriceCompat(taxiPath) > cGold)
                     return -1;
 
-                if (!bot->IsTaxiCheater() && !PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(taxiPath)))
+                if (!bot->isTaxiCheater() && !PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(taxiPath)))
                     return -1;
 
                 TaxiNodesEntry const* startTaxiNode = sTaxiNodesStore.LookupEntry(TaxiPathFromCompat(taxiPath));
@@ -842,7 +842,7 @@ bool TravelPath::cutTo(PathNodePoint point, bool including)
 
         if (cutIt != fullPath.begin())
             if (std::prev(cutIt)->type == PathNodeType::NODE_FLIGHTPATH)
-                MANGOS_ASSERT(cutIt->type != PathNodeType::NODE_FLIGHTPATH || cutIt->entry != std::prev(cutIt)->entry);
+                ASSERT(cutIt->type != PathNodeType::NODE_FLIGHTPATH || cutIt->entry != std::prev(cutIt)->entry);
 
 
         fullPath.erase(fullPath.begin(), cutIt);
@@ -1171,7 +1171,7 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
 
     AiObjectContext* context = ai->GetAiObjectContext();
     std::list<ObjectGuid> targets;
-    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !ai->GetBot()->IsDead() && !ignoreEnemyTargets)
+    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !ai->GetBot()->isDead() && !ignoreEnemyTargets)
         targets = AI_VALUE_LAZY(std::list<ObjectGuid>, "possible attack targets");
 
     std::list<HazardPosition> hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
@@ -1187,7 +1187,7 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
                 continue;
 
             Unit* unit = ai->GetUnit(targetGuid);
-            if (!unit || unit->IsDead())
+            if (!unit || unit->isDead())
                 continue;
 
             if (unit->GetLevel() > mover->GetLevel() + 5)
@@ -1308,7 +1308,7 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         // Core vertical gate: GetDistanceZ(who) > CREATURE_Z_ATTACK_RANGE, where
         // GetDistanceZ subtracts both bounding radii, so the band is 3 yd plus both.
         float const zRange = creature->CanFly() ? 0.0f :
-            kDungeonFollowHoldZRangeYd + creature->GetObjectBoundingRadius() + mover->GetObjectBoundingRadius();
+            kDungeonFollowHoldZRangeYd + creature->GetBoundingRadius() + mover->GetBoundingRadius();
         packs.push_back(FollowHoldPack{ creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
             radius, zRange });
         packGuids.push_back(guid);
@@ -1704,9 +1704,9 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
     uint32 routeSeed = 0;
     if (bot)
     {
-        routeSeed = bot->GetGUIDLow();
+        routeSeed = bot->GetGUID().GetCounter();
         if (Group* group = bot->GetGroup())
-            routeSeed = group->GetLeaderGuid().GetCounter();
+            routeSeed = group->GetLeaderGUID().GetCounter();
     }
 
     if (bot)
@@ -3482,7 +3482,7 @@ void TravelNodeMap::removeUselessPathMap(uint32 mapId)
     {
         for (auto& path : *startNode->GetPaths())
             if (path.second.getComplete() && startNode->hasLinkTo(path.first))
-                MANGOS_ASSERT(true);
+                ASSERT(true);
     }
     uint32 it = 0, rem = 0;
     while (true)

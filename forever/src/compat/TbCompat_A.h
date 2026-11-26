@@ -18,18 +18,6 @@
 #include "ReputationMgr.h"
 #include "CharmInfo.h"
 
-// The swing timer of a weapon slot in ms. T Unit.h:1074, F Unit.h:725 (getAttackTimer).
-#define GetAttackTimer getAttackTimer
-// "Is this a raid group". The Turtle shim has the same rename (ai/cmangos-compat-shim.h:1045); F Group.h:303 isRaidGroup.
-#define IsRaidGroup isRaidGroup
-// The unit guid a cast aims at. T Spell.h:142, F SpellDefines.h:385 GetUnitTargetGUID.
-#define getUnitTargetGuid GetUnitTargetGUID
-// The unit's mount display id (0 = not mounted). T Unit.h:579 (UNIT_FIELD_MOUNTDISPLAYID), F Unit.h:940.
-#define GetMountID GetMountDisplayId
-// Write the selected-target guid of a player. T Unit.h:1351 SetTargetGuid writes UNIT_FIELD_TARGET; F Player.h:1980 SetSelection
-// writes UnitData::Target, the same field (F Player::SetTarget is a no-op for players, Player.h:1979). The shim already maps
-// SetSelectionGuid to it (forever-compat-shim.h:134).
-#define SetTargetGuid SetSelection
 // cmangos called the taxi flight motion TAXI_MOTION_TYPE; the Turtle shim maps it to FLIGHT_MOTION_TYPE (cmangos-compat-shim.h:513),
 // the same value 7 on both cores (T MotionMaster.h:37-58, F MovementDefines.h:42).
 #define TAXI_MOTION_TYPE FLIGHT_MOTION_TYPE

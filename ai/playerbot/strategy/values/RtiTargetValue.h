@@ -58,7 +58,7 @@ namespace ai
             if (!group || !unit)
                 return std::string();
             for (uint8 i = 0; i < 8; ++i)
-                if (group->GetTargetIcon(i) == unit->GetObjectGuid())
+                if (group->GetTargetIcon(i) == unit->GetGUID())
                     return words[i];
             return std::string();
         }
@@ -87,7 +87,7 @@ namespace ai
                 return NULL;
             // `.tb ignore`: a listed mob is no focus, assist or area target - unless it is attacking the party (it attacks -> the bots defend).
             // The crowd-control mark is exempt: the CC bot reads its own mark through this same function, and crowd control is not an attack.
-            if (type != "rti cc" && IsIgnoredMobCompat(bot, unit->GetObjectGuid()) &&
+            if (type != "rti cc" && IsIgnoredMobCompat(bot, unit->GetGUID()) &&
                 !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
                 return NULL;
 

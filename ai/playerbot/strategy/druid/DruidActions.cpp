@@ -29,7 +29,7 @@ Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot)
             continue;
         if (member->GetMapId() != bot->GetMapId() || PlayerHiddenGmCompat(member))
             continue;
-        if (member->GetHealthPercent() >= sPlayerbotAIConfig.almostFullHealth)
+        if (member->GetHealthPct() >= sPlayerbotAIConfig.almostFullHealth)
             continue;
         if (ai->HasMyAura("rejuvenation", member))
             continue;
@@ -41,10 +41,10 @@ Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot)
             continue;
         if (!bot->IsWithinLOSInMap(member))
             continue;
-        if (!best || member->GetHealthPercent() < bestHealth)
+        if (!best || member->GetHealthPct() < bestHealth)
         {
             best = member;
-            bestHealth = (float)member->GetHealthPercent();
+            bestHealth = (float)member->GetHealthPct();
         }
     }
     return best;

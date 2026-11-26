@@ -186,7 +186,7 @@ bool CustomStrategyEditAction::Execute(Event& event)
 bool CustomStrategyEditAction::PrintHelp(Player* requester)
 {
     ai->TellPlayer(requester, "=== Custom strategies ===");
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUIDLow());
+    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
     for (std::string const& name : ai::slice::aipreset::ListCustomStrategies(owner))
         ai->TellPlayer(requester, name);
     ai->TellPlayer(requester, "Usage: cs <name> <idx> <command>");
@@ -200,7 +200,7 @@ bool CustomStrategyEditAction::Print(std::string name, Player* requester)
     std::ostringstream out;
     out << "=== " << name << " ===";
     ai->TellPlayer(requester, out.str());
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUIDLow());
+    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
     for (auto const& row : ai::slice::aipreset::ReadCustomStrategyLines(owner, name))
         PrintActionLine(row.first, row.second, requester);
     return true;
@@ -208,7 +208,7 @@ bool CustomStrategyEditAction::Print(std::string name, Player* requester)
 
 bool CustomStrategyEditAction::Edit(std::string name, uint32 idx, std::string command, Player* requester)
 {
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUIDLow());
+    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
     if (!ai::slice::aipreset::EditCustomStrategyLine(ai, owner, name, idx, command))
         return false;
     PrintActionLine(idx, command, requester);

@@ -63,7 +63,7 @@ SpellCastResult BotUseItemSpell::ForceSpellStart(SpellCastTargets const* targets
         self->m_targets = *targets;
 
         if (triggeredByAura)
-            self->m_triggeredByAuraSpell = triggeredByAura->GetSpellProto();
+            self->m_triggeredByAuraSpell = triggeredByAura->GetSpellInfo();
 
         // The pinned core exposes its real pre-cast validation publicly as
         // CheckCast(). The inherited PreCastCheck compatibility method is a
@@ -105,7 +105,7 @@ SpellCastResult BotUseItemSpell::ForceSpellStart(SpellCastTargets const* targets
         if (Player* botPlayer = self->m_caster ? self->m_caster->ToPlayer() : nullptr)
             if (PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(botPlayer))
                 botdiag::BotActionLog::LogCastStart(botAi, GetSpellEntryCompat(self->m_spellInfo)->Id,
-                    targets ? targets->getUnitTargetGuid() : ObjectGuid(), 0);
+                    targets ? targets->GetUnitTargetGUID() : ObjectGuid(), 0);
         // Hand off to Spell::prepare which creates exactly one SpellEvent and
         // becomes the sole owner of this Spell.
         return self->prepare(*targets, triggeredByAura);
@@ -334,9 +334,9 @@ bool UseAction::Execute(Event& event)
             else
             {
                 Unit* target = nullptr;
-                if (requester && ai->HasActivePlayerMaster() && !requester->GetSelectionGuid().IsEmpty())
+                if (requester && ai->HasActivePlayerMaster() && !requester->GetTarget().IsEmpty())
                 {
-                    target = ai->GetUnit(requester->GetSelectionGuid());
+                    target = ai->GetUnit(requester->GetTarget());
                 }
 
                 return UseItem(requester, itemID, target);
@@ -685,7 +685,7 @@ bool UseAction::UseGameObject(Player* requester, Event& event, GameObject* gameO
         return false;
     }
 
-    ObjectGuid guid = gameObject->getObjectGuid();
+    ObjectGuid guid = gameObject->GetGUID();
     if (!sServerFacade.isSpawned(gameObject) || gameObject->getLootState() == GO_ACTIVATED || gameObject->GetGoState() != GO_STATE_READY)
     {
         std::ostringstream out; out << "I can't use " << chat->formatGameobject(gameObject);
@@ -835,7 +835,7 @@ bool UseAction::UseGameObject(Player* requester, Event& event, GameObject* gameO
     {
         if (gameObject->ActivateToQuest(bot))
         {
-            Event event("use game object", gameObject->getObjectGuid(), bot);
+            Event event("use game object", gameObject->GetGUID(), bot);
             ai->DoSpecificAction("talk to quest giver", event, true);
         }
     }
@@ -869,13 +869,13 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (!bot->CanTakeQuest(quest, false))
         return false;
 
-    if (item->GetOwnerGuid() != bot->getObjectGuid())
+    if (item->GetOwnerGUID() != bot->GetGUID())
         return false;
 
     if (!bot->HasItemCount(proto->ItemId, 1))
         return false;
 
-    Item* validItem = bot->GetItemByGuid(item->getObjectGuid());
+    Item* validItem = bot->GetItemByGuid(item->GetGUID());
     if (!validItem || validItem != item)
         return false;
 
@@ -1194,7 +1194,7 @@ bool UseBossProtectionPotionAction::isUseful()
     // never reads it (fromRow false), so the entry table behaves exactly as before.
     const ProtectionPotion rowPotion = { itemId, buffSpellId };
     if (fromRow && !BossRowPotionDue(rowPotion, bot->HasAura(buffSpellId),
-            static_cast<std::uint8_t>(bot->GetHealthPercent()),
+            static_cast<std::uint8_t>(bot->GetHealthPct()),
             static_cast<std::uint8_t>(sPlayerbotAIConfig.lowHealth), bot->GetLevel()))
         return false;
 
@@ -1264,7 +1264,7 @@ bool UseHearthStoneAction::isUseful()
     else if (!AI_VALUE2(bool, "spell ready", spellId))
         return false;
 
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
     Player* master = ai->GetMaster();
@@ -1283,7 +1283,7 @@ bool UseRandomRecipeAction::isUseful()
 {
     // The slice adds the maintenance strategy to every bot, while TB only adds it without a real
     // player master; a commanded bot must not learn the recipes its player wanted to sell.
-   return !ai->HasRealPlayerMaster() && !bot->IsInCombat() && !bot->InBattleGround();
+   return !ai->HasRealPlayerMaster() && !bot->IsInCombat() && !bot->InBattleground();
 }
 
 bool UseRandomRecipeAction::Execute(Event& event)
@@ -1323,7 +1323,7 @@ bool UseRandomRecipeAction::Execute(Event& event)
 
 bool OpenRandomItemAction::isUseful()
 {
-    return !bot->IsInCombat() && !ai->HasActivePlayerMaster() && !bot->InBattleGround();
+    return !bot->IsInCombat() && !ai->HasActivePlayerMaster() && !bot->InBattleground();
 }
 
 bool OpenRandomItemAction::Execute(Event& event)
@@ -1362,7 +1362,7 @@ bool OpenRandomItemAction::Execute(Event& event)
 
 bool UseRandomQuestItemAction::isUseful()
 {
-    return !ai->HasActivePlayerMaster() && !bot->InBattleGround() && !bot->IsTaxiFlying();
+    return !ai->HasActivePlayerMaster() && !bot->InBattleground() && !bot->IsInFlight();
 }
 
 bool UseRandomQuestItemAction::Execute(Event& event)

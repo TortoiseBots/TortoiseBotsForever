@@ -44,10 +44,10 @@ namespace ai
 
             bool const isSelf = (member == bot);
             bool const inRange = isSelf ||
-                (sServerFacade.getDistance2d(bot, member) <= maxRange && sServerFacade.IsWithinLOSInMap(bot, member));
+                (sServerFacade.GetDistance2d(bot, member) <= maxRange && sServerFacade.IsWithinLOSInMap(bot, member));
             bool const hasInnervate = ai->HasAura("innervate", member);
             bool const claimed = !isSelf &&
-                BuffClaimRegistry::IsClaimedByOther(bot->GetObjectGuid(), member->GetObjectGuid(), "innervate");
+                BuffClaimRegistry::IsClaimedByOther(bot->GetGUID(), member->GetGUID(), "innervate");
 
             members.push_back(member);
             candidates.push_back({

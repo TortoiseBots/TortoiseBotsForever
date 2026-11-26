@@ -1412,7 +1412,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
         end.CalculatePassengerOffset(TransportOfCompat(bot));
     }
 
-    bool const grounded = !bot || (!bot->IsFlying() && !bot->IsTaxiFlying() && !TransportOfCompat(bot));
+    bool const grounded = !bot || (!bot->IsFlying() && !bot->IsInFlight() && !TransportOfCompat(bot));
     if (grounded)
         ExcludeSteepSlopes(*pathfinder);
     PathCalculateCompat(*pathfinder, start.getVector3(), end.getVector3(), false);
@@ -1641,7 +1641,7 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
 
 bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId)
 {
-    MANGOS_ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
+    ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
 
     dtNavMeshQuery const* query = NavMeshQueryCompat(getMapId(), instanceId);
 

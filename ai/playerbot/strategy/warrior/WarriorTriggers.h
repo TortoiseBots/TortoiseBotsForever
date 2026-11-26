@@ -128,7 +128,7 @@ namespace ai
                 bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
             return ShouldMockingBlow(ai->HasSpell("mocking blow"), LoseAggroTrigger::IsActive(),
                 taunt && sServerFacade.IsSpellReady(bot, taunt), mocking && sServerFacade.IsSpellReady(bot, mocking),
-                target && bot->CanReachWithMeleeAutoAttack(target),
+                target && bot->IsWithinMeleeRange(target),
                 RageAfterStanceSwap(ai->HasAura("battle stance", bot), rage, tmRank));
         }
     };
@@ -208,12 +208,12 @@ namespace ai
                 BattleShoutAttackPower(AI_VALUE2(uint32, "spell id", "battle shout")), talentBonus);
             if (Aura* might = ai->GetAura("blessing of might", bot))
             {
-                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(GetSpellEntryCompat(might->GetSpellProto())->Id)))
+                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(GetSpellEntryCompat(might->GetSpellInfo())->Id)))
                     return false;
             }
             if (Aura* greaterMight = ai->GetAura("greater blessing of might", bot))
             {
-                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(GetSpellEntryCompat(greaterMight->GetSpellProto())->Id)))
+                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(GetSpellEntryCompat(greaterMight->GetSpellInfo())->Id)))
                     return false;
             }
             return true;

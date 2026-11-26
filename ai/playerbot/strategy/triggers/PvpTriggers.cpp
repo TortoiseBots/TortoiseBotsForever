@@ -11,14 +11,14 @@ using namespace ai;
 bool PlayerHasNoFlag::IsActive()
 {
 #ifdef MANGOS
-    if (ai->GetBot()->InBattleGround())
+    if (ai->GetBot()->InBattleground())
     {
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
+        if (ai->GetBot()->GetBattlegroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
         {
-            BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleGround();
+            BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleground();
             if (!(bg->GetFlagState(bg->getOtherTeam(bot->GetTeam())) == BG_WS_FLAG_STATE_ON_PLAYER))
                 return true;
-            if (bot->getObjectGuid() == bg->GetAllianceFlagCarrierGuid() || bot->getObjectGuid() == bg->GetHordeFlagCarrierGuid())
+            if (bot->GetGUID() == bg->GetAllianceFlagCarrierGuid() || bot->GetGUID() == bg->GetHordeFlagCarrierGuid())
             {
                 return false;
             }
@@ -32,14 +32,14 @@ bool PlayerHasNoFlag::IsActive()
 
 bool PlayerIsInBattleground::IsActive()
 {
-    return ai->GetBot()->InBattleGround();
+    return ai->GetBot()->InBattleground();
 }
 
 bool BgWaitingTrigger::IsActive()
 {
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
     {
-        if (bot->GetBattleGround() && bot->GetBattleGround()->GetStatus() == STATUS_WAIT_JOIN)
+        if (bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_WAIT_JOIN)
             return true;
     }
     return false;
@@ -47,9 +47,9 @@ bool BgWaitingTrigger::IsActive()
 
 bool BgActiveTrigger::IsActive()
 {
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
     {
-        if (bot->GetBattleGround() && bot->GetBattleGround()->GetStatus() == STATUS_IN_PROGRESS)
+        if (bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_IN_PROGRESS)
             return true;
     }
     return false;
@@ -57,14 +57,14 @@ bool BgActiveTrigger::IsActive()
 
 bool BgObjectiveFarTrigger::IsActive()
 {
-    if (!bot->InBattleGround() || bot->IsMounted() || bot->IsInCombat())
+    if (!bot->InBattleground() || bot->IsMounted() || bot->IsInCombat())
         return false;
 
     // Travel form / Ghost Wolf count as mounted too (speed > 0).
     if (AI_VALUE2(uint32, "current mount speed", "self target"))
         return false;
 
-    Battleground* bg = bot->GetBattleGround();
+    Battleground* bg = bot->GetBattleground();
     if (!bg || bg->GetStatus() != STATUS_IN_PROGRESS)
         return false;
 
@@ -86,9 +86,9 @@ bool BgInviteActiveTrigger::IsActive()
 
 bool BgEndedTrigger::IsActive()
 {
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
     {
-        if (bot->GetBattleGround() && bot->GetBattleGround()->GetStatus() == STATUS_WAIT_LEAVE)
+        if (bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_WAIT_LEAVE)
             return true;
     }
     return false;
@@ -96,7 +96,7 @@ bool BgEndedTrigger::IsActive()
 
 bool TimerBgTrigger::IsActive()
 {
-    if (!bot->InBattleGround())
+    if (!bot->InBattleground())
         return false;
 
     time_t now = time(nullptr);
@@ -112,14 +112,14 @@ bool TimerBgTrigger::IsActive()
 bool PlayerIsInBattlegroundWithoutFlag::IsActive()
 {
 #ifdef MANGOS
-    if (ai->GetBot()->InBattleGround())
+    if (ai->GetBot()->InBattleground())
     {
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
+        if (ai->GetBot()->GetBattlegroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
         {
-            BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleGround();
+            BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleground();
             if (!(bg->GetFlagState(bg->getOtherTeam(bot->GetTeam())) == BG_WS_FLAG_STATE_ON_PLAYER))
                 return true;
-            if (bot->GetGUIDLow() == bg->GetAllianceFlagCarrierGuid() || bot->GetGUIDLow() == bg->GetHordeFlagCarrierGuid())
+            if (bot->GetGUID().GetCounter() == bg->GetAllianceFlagCarrierGuid() || bot->GetGUID().GetCounter() == bg->GetHordeFlagCarrierGuid())
             {
                 return false;
             }
@@ -133,11 +133,11 @@ bool PlayerIsInBattlegroundWithoutFlag::IsActive()
 bool PlayerHasFlag::IsActive()
 {
     ai::PositionEntry pos = context->GetValue<ai::PositionMap&>("position")->Get()["bg objective"];
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
     {
-        if (bot->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
+        if (bot->GetBattlegroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
         {
-            if (pos.isSet() && sServerFacade.getDistance2d(bot, pos.x, pos.y) < 10.0f)
+            if (pos.isSet() && sServerFacade.GetDistance2d(bot, pos.x, pos.y) < 10.0f)
                 return false;
 
             return BgBotCarriesFlagCompat(bot);
@@ -150,13 +150,13 @@ bool PlayerHasFlag::IsActive()
 bool TeamHasFlag::IsActive()
 {
 #ifdef MANGOS
-    if (ai->GetBot()->InBattleGround())
+    if (ai->GetBot()->InBattleground())
     {
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
+        if (ai->GetBot()->GetBattlegroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
         {
-            BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleGround();
+            BattleGroundWS *bg = (BattleGroundWS*)ai->GetBot()->GetBattleground();
 
-            if (bot->getObjectGuid() == bg->GetAllianceFlagCarrierGuid() || bot->getObjectGuid() == bg->GetHordeFlagCarrierGuid())
+            if (bot->GetGUID() == bg->GetAllianceFlagCarrierGuid() || bot->GetGUID() == bg->GetHordeFlagCarrierGuid())
             {
                 return false;
             }
@@ -172,9 +172,9 @@ bool TeamHasFlag::IsActive()
 
 bool EnemyTeamHasFlag::IsActive()
 {
-    if (ai->GetBot()->InBattleGround())
+    if (ai->GetBot()->InBattleground())
     {
-        if (ai->GetBot()->GetBattleGroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
+        if (ai->GetBot()->GetBattlegroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
             return BgFlagCarrierCompat(bot, false, sPlayerbotAIConfig.sightDistance, true) != nullptr;
         return false;
     }
@@ -184,24 +184,24 @@ bool EnemyTeamHasFlag::IsActive()
 bool EnemyFlagCarrierNear::IsActive()
 {
     Unit* carrier = AI_VALUE(Unit*, "enemy flag carrier");
-    return carrier && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(bot, carrier), VISIBILITY_DISTANCE_SMALL);
+    return carrier && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, carrier), VISIBILITY_DISTANCE_SMALL);
 }
 
 bool TeamFlagCarrierNear::IsActive()
 {
     Unit* carrier = AI_VALUE(Unit*, "team flag carrier");
-    return carrier && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(bot, carrier), VISIBILITY_DISTANCE_SMALL);
+    return carrier && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, carrier), VISIBILITY_DISTANCE_SMALL);
 }
 
 bool PlayerWantsInBattlegroundTrigger::IsActive()
 {
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
-    if (bot->GetBattleGround() && bot->GetBattleGround()->GetStatus() == STATUS_WAIT_JOIN)
+    if (bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_WAIT_JOIN)
         return false;
 
-    if (bot->GetBattleGround() && bot->GetBattleGround()->GetStatus() == STATUS_IN_PROGRESS)
+    if (bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_IN_PROGRESS)
         return false;
 
     if (!BgBotMayQueueCompat(bot))

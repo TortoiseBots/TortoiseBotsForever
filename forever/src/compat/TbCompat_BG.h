@@ -13,10 +13,6 @@
 
 #include "playerbot/policy/bg/BgIds.h"
 
-// The two Player members under their cmangos spellings (casing only).
-#define GetBattleGround GetBattleground
-#define GetBattleGroundTypeId GetBattlegroundTypeId
-
 // Set 1 where the legacy battlemaster path (walk to the NPC, queue through him) is compiled: the Turtle build. ForeverCore queues
 // through WorldSession::JoinBattlegroundQueue (BG1, forever/src/host/bg/TbBgQueue.cpp), so its pool bots never look for a battlemaster.
 #define TB_BG_BATTLEMASTER_PATH 0

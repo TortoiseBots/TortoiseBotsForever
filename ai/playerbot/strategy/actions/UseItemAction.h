@@ -188,7 +188,7 @@ namespace ai
                             const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
                             if (spellInfo)
                             {
-                                bot->RemoveSpellCooldown(spellInfo->Id, false);
+                                bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
                                 AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
                                 break;
                             }
@@ -314,7 +314,7 @@ namespace ai
                             const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
                             if (spellInfo)
                             {
-                                bot->RemoveSpellCooldown(spellInfo->Id, false);
+                                bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
                                 AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
                                 break;
                             }
@@ -476,7 +476,7 @@ namespace ai
             if (!UseItemIdAction::isUseful())
                 return false;
 
-            if (!bot->InBattleGround() || bot->GetLevel() < 60 || !bot->IsInCombat())
+            if (!bot->InBattleground() || bot->GetLevel() < 60 || !bot->IsInCombat())
                 return false;
 
             std::list<ObjectGuid> units = *context->GetValue<std::list<ObjectGuid> >("nearest npcs no los");
@@ -537,7 +537,7 @@ namespace ai
         for (const ObjectGuid& attackerGuid : attackers)
         {
             Unit* attacker = ai->GetUnit(attackerGuid);
-            if (attacker && sServerFacade.IsAlive(attacker) && attacker->CanReachWithMeleeAutoAttack(bot))
+            if (attacker && sServerFacade.IsAlive(attacker) && attacker->IsWithinMeleeRange(bot))
                 return true;
         }
         return false;
@@ -623,7 +623,7 @@ namespace ai
             if (!UseTargetedItemIdAction::isUseful())
                 return false;
 
-            if (!target->IsNonMeleeSpellCasted(false) && target->IsStopped())
+            if (!target->IsNonMeleeSpellCast(false) && target->IsStopped())
                 return false;
 
             if (bot->GetSkillValue(202) < 175)
@@ -722,7 +722,7 @@ namespace ai
             if (!target || !target->IsPlayer())
                 return false;
 
-            if (!bot->InBattleGround() && urand(0, 1))
+            if (!bot->InBattleground() && urand(0, 1))
                 return false;
 
             return true;
@@ -764,7 +764,7 @@ namespace ai
 
             // A seated bot already drinking keeps that drink: a new one would
             // stand it up first, and standing ends the drink.
-            if (bot->IsSittingDown() && ai->HasSeatedMeal(true))
+            if (bot->IsSitState() && ai->HasSeatedMeal(true))
             {
                 SetDuration(SitFor());
                 SET_AI_VALUE(bool, "drink unfinished", true);
@@ -773,12 +773,12 @@ namespace ai
 
             if (ai->HasCheat(BotCheatMask::item))
             {
-                if (bot->IsNonMeleeSpellCasted(true))
+                if (bot->IsNonMeleeSpellCast(true))
                     return false;
 
                 // Seated over food: the drink joins the meal, a cast would
                 // stand the bot up and end it.
-                if (bot->IsSittingDown() && ai->HasSeatedMeal(false))
+                if (bot->IsSitState() && ai->HasSeatedMeal(false))
                 {
                     ai->AddAura(bot, 24355);
                     SetDuration(SitFor());
@@ -814,7 +814,7 @@ namespace ai
 
                 ai->CastSpell(24355, bot);
                 SetDuration(drinkDuration);
-                bot->RemoveSpellCooldown(pSpellInfo->Id);
+                bot->GetSpellHistory()->ResetCooldown(pSpellInfo->Id);
                 SET_AI_VALUE(bool, "drink unfinished", true);
 
                 // Eat and drink at the same time
@@ -825,7 +825,7 @@ namespace ai
                     if (pSpellInfo2)
                     {
                         ai->AddAura(bot, 24005);
-                        bot->RemoveSpellCooldown(pSpellInfo2->Id);
+                        bot->GetSpellHistory()->ResetCooldown(pSpellInfo2->Id);
                     }
                 }
 
@@ -871,7 +871,7 @@ namespace ai
             if (sServerFacade.IsInCombat(bot))
                 return false;
 
-            if (bot->IsSittingDown() && ai->HasSeatedMeal(false))
+            if (bot->IsSitState() && ai->HasSeatedMeal(false))
             {
                 SetDuration(SitFor());
                 return true;
@@ -879,10 +879,10 @@ namespace ai
 
             if (ai->HasCheat(BotCheatMask::item))
             {
-                if (bot->IsNonMeleeSpellCasted(true))
+                if (bot->IsNonMeleeSpellCast(true))
                     return false;
 
-                if (bot->IsSittingDown() && ai->HasSeatedMeal(true))
+                if (bot->IsSitState() && ai->HasSeatedMeal(true))
                 {
                     ai->AddAura(bot, 24005);
                     SetDuration(SitFor());
@@ -917,7 +917,7 @@ namespace ai
 
                 ai->CastSpell(24005, bot);
                 SetDuration(eatDuration);
-                bot->RemoveSpellCooldown(pSpellInfo->Id);
+                bot->GetSpellHistory()->ResetCooldown(pSpellInfo->Id);
 
                 // Eat and drink at the same time
                 if (AI_VALUE(bool, "should drink"))
@@ -926,7 +926,7 @@ namespace ai
                     if (pSpellInfo2)
                     {
                         ai->AddAura(bot, 24355);
-                        bot->RemoveSpellCooldown(pSpellInfo2->Id);
+                        bot->GetSpellHistory()->ResetCooldown(pSpellInfo2->Id);
                     }
                 }
 

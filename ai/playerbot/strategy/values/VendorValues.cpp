@@ -106,7 +106,7 @@ bool VendorHasUsefulItemValue::Calculate()
             // is deleted at hire end, even mid grace period) never spend.
             if (ai->HasActivePlayerMaster() || ai->HasRealPlayerMaster() ||
                 !sRandomBotFacade.IsRandomBot(bot) ||
-                TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+                TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
                 continue;
             if (!IsVendorWeaponUpgradeCandidate(proto->Class, proto->SubClass))
                 continue;

@@ -30,7 +30,7 @@ namespace ai
                 if(ai->IsSafe(unit))
                 {
                     if ((ignoreLos || sServerFacade.IsWithinLOSInMap(bot, unit)) && AcceptUnit(unit))
-                        results.push_back(unit->getObjectGuid());
+                        results.push_back(unit->GetGUID());
                 }
             }
             return results;

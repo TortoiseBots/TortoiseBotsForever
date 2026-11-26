@@ -417,7 +417,7 @@ bool UseConsumableAction::HasActiveFoodBuff() const
     if (ai->HasAura("well fed", bot))
         return true;
 
-    if (bot->IsNonMeleeSpellCasted(false, false, true))
+    if (bot->IsNonMeleeSpellCast(false, false, true))
         return true;
 
     return false;
@@ -775,7 +775,7 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
 
 bool UseConsumableAction::isPossible()
 {
-    return !bot->InBattleGround() && !bot->IsTaxiFlying();
+    return !bot->InBattleground() && !bot->IsInFlight();
 }
 
 bool UseConsumableAction::isUseful()
@@ -786,7 +786,7 @@ bool UseConsumableAction::isUseful()
     if (ai->HasCheat(BotCheatMask::item))
         return false;
 
-    if (bot->IsTaxiFlying() || bot->InBattleGround())
+    if (bot->IsInFlight() || bot->InBattleground())
         return false;
 
     if (bot->GetLevel() < 5)
@@ -799,7 +799,7 @@ bool UseConsumableAction::Execute(Event& event)
 {
     selectedItemId = 0;
 
-    if (bot->IsNonMeleeSpellCasted(false, false, true))
+    if (bot->IsNonMeleeSpellCast(false, false, true))
         return false;
 
     std::vector<ConsumableCandidate> candidates = CollectCandidates();

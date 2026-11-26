@@ -209,7 +209,7 @@ namespace ai
             if (!target)
                 return false;
             // Own pending cast: a claim by anyone but the null guid is ours.
-            if (BuffClaimRegistry::IsClaimedByOther(ObjectGuid(), target->GetObjectGuid(), OwnSlotKey()))
+            if (BuffClaimRegistry::IsClaimedByOther(ObjectGuid(), target->GetGUID(), OwnSlotKey()))
                 return false;
             static const char* const curses[] = {
                 "curse of agony", "curse of doom", "curse of recklessness",
@@ -231,13 +231,13 @@ namespace ai
                 return false;
             if (Unit* target = GetTarget())
             {
-                BuffClaimRegistry::Claim(bot->GetObjectGuid(), target->GetObjectGuid(), GetSpellName());
-                BuffClaimRegistry::Claim(bot->GetObjectGuid(), target->GetObjectGuid(), OwnSlotKey());
+                BuffClaimRegistry::Claim(bot->GetGUID(), target->GetGUID(), GetSpellName());
+                BuffClaimRegistry::Claim(bot->GetGUID(), target->GetGUID(), OwnSlotKey());
             }
             return true;
         }
     private:
-        std::string OwnSlotKey() const { return "curse slot " + std::to_string(GuidKeyCompat(bot->GetObjectGuid())); }
+        std::string OwnSlotKey() const { return "curse slot " + std::to_string(GuidKeyCompat(bot->GetGUID())); }
     };
 
     class CastCurseOfExhaustionAction : public CastCurseSlotAction
@@ -491,7 +491,7 @@ namespace ai
             gate.hasPet = true;
             gate.currentPetEntry = pet->GetEntry();
             gate.petTauntAllowed = ai::WarlockPetTauntAllowed(ai, bot);
-            gate.attackerCount = static_cast<uint8_t>(pet->GetAttackers().size());
+            gate.attackerCount = static_cast<uint8_t>(pet->getAttackers().size());
             return TortoiseBots::CanCastSuffering(gate) && CastPetSpellAction::isUseful();
         }
     };
@@ -517,7 +517,7 @@ namespace ai
                 return false;
             // Don't re-order mid-channel: the core refuses with
             // SPELL_FAILED_SPELL_IN_PROGRESS, which burns the NC decision.
-            if (pet->IsNonMeleeSpellCasted(false))
+            if (pet->IsNonMeleeSpellCast(false))
                 return false;
             TortoiseBots::ConsumeShadowsGateInputs gate;
             gate.hasPet = true;

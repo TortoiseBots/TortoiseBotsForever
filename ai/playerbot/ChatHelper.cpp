@@ -414,7 +414,7 @@ std::string ChatHelper::formatGameobject(const GameObject* go)
         }
     }
     out << "|cFFFFFF00|Hfound:";
-    GuidWriteCompat(out, go->getObjectGuid());
+    GuidWriteCompat(out, go->GetGUID());
     out << ":" << go->GetEntry() << ":" <<  "|h[" << name << "]|h|r";
     return out.str();
 }
@@ -435,7 +435,7 @@ std::string ChatHelper::formatWorldobject(const WorldObject* wo)
         }
     }
     out << "|cFFFFFF00|Hfound:";
-    GuidWriteCompat(out, wo->getObjectGuid());
+    GuidWriteCompat(out, wo->GetGUID());
     out << ":" << wo->GetEntry() << ":" << "|h[" << name << "]|h|r";
     return out.str();
 }
@@ -448,7 +448,7 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
     if (entry > 0)
         cInfo = sObjectMgr->GetCreatureTemplate(entry);
     else
-        gInfo = sObjectMgr->GetGameObjectInfo(entry * -1);
+        gInfo = sObjectMgr->GetGameObjectTemplate(entry * -1);
 
     std::ostringstream out;
     out << "|cFFFFFF00|Hentry:" << abs(entry) << ":" << "|h[";
@@ -1118,7 +1118,7 @@ std::string ChatHelper::formatGuidPosition(const GuidPosition& guidP, const Guid
         out << formatWorldobject(guidP.GetWorldObject(guidP.GetFirstInstanceId()));
     else if (guidP.GetCreatureTemplate())
         out << formatWorldEntry(guidP.GetEntry());
-    else if (guidP.GetGameObjectInfo())
+    else if (guidP.GetGameObjectTemplate())
         out << formatWorldEntry(guidP.GetEntry()*-1);
     else
         {

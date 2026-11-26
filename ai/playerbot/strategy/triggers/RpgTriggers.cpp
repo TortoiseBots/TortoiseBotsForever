@@ -68,7 +68,7 @@ bool RpgTaxiTrigger::IsActive()
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
     {
         TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(i);
-        if (entry && TaxiPathFromCompat(entry) == node && (PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(entry)) || bot->IsTaxiCheater()))
+        if (entry && TaxiPathFromCompat(entry) == node && (PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(entry)) || bot->isTaxiCheater()))
         {
             return true;
         }
@@ -89,7 +89,7 @@ bool RpgDiscoverTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    if (bot->IsTaxiCheater())
+    if (bot->isTaxiCheater())
         return false;
 
     uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
@@ -224,7 +224,7 @@ bool RpgSellTrigger::IsActive()
 bool RpgAHSellTrigger::IsActive()
 {
     // Issue #872: autonomous alts never touch the AH (B9).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -246,7 +246,7 @@ bool RpgAHSellTrigger::IsActive()
 bool RpgAHBuyTrigger::IsActive()
 {
     // Issue #872: autonomous alts never touch the AH (B9).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -268,7 +268,7 @@ bool RpgAHBuyTrigger::IsActive()
 bool RpgGetMailTrigger::IsActive()
 {
     // Issue #872: autonomous alts never touch mail (B9).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -291,7 +291,7 @@ bool RpgRepairTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    if (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->getObjectGuid()) && AI_VALUE2_LAZY(bool, "group or", "can repair,following party,near leader"))
+    if (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetGUID()) && AI_VALUE2_LAZY(bool, "group or", "can repair,following party,near leader"))
         return true;
 
     if (AI_VALUE(bool, "can repair"))
@@ -352,7 +352,7 @@ bool RpgTrainTrigger::IsActive()
     // Issue #872: autonomous alts train class spells only - never mount,
     // pet or tradeskill trainers (B11 spends gold on trainer spells, but
     // riding/pet training is a mount purchase by another name).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()) &&
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()) &&
         RpgTrainerTypeCompat(guidP, bot) != TRAINER_TYPE_CLASS)
         return false;
 
@@ -377,7 +377,7 @@ bool RpgHealTrigger::IsActive()
     if (!sServerFacade.IsFriendlyTo(unit, bot))
         return false;
 
-    if (unit->IsDead() || unit->GetHealthPercent() >= 100)
+    if (unit->isDead() || unit->GetHealthPct() >= 100)
         return false;
 
     return true;
@@ -386,7 +386,7 @@ bool RpgHealTrigger::IsActive()
 bool RpgHomeBindTrigger::IsActive()
 {
     // Issue #872: autonomous alts never rebind their hearthstone.
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -444,7 +444,7 @@ bool RpgQueueBGTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->getObjectGuid()))
+    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetGUID()))
         return false;
 
     if (AI_VALUE(BattlegroundTypeId, "rpg bg type") == BATTLEGROUND_TYPE_NONE)
@@ -484,7 +484,7 @@ bool RpgUseTrigger::IsActive()
     if (!guidP.IsGameObject())
         return false;
 
-    GameObjectTemplate const* goInfo = guidP.GetGameObjectInfo();
+    GameObjectTemplate const* goInfo = guidP.GetGameObjectTemplate();
 
     switch (goInfo->type) {
     case GAMEOBJECT_TYPE_DOOR:                          // 0
@@ -566,10 +566,10 @@ bool RpgCraftTrigger::IsActive()
             if (!guidP.IsGameObject())
                 continue;
 
-            if (guidP.GetGameObjectInfo()->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
+            if (guidP.GetGameObjectTemplate()->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
                 continue;
 
-            if (SpellFocusIdWL4(guidP.GetGameObjectInfo()) != pSpellInfo->RequiresSpellFocus)
+            if (SpellFocusIdWL4(guidP.GetGameObjectTemplate()) != pSpellInfo->RequiresSpellFocus)
                 continue;
         }
 
@@ -608,7 +608,7 @@ bool RpgTradeUsefulTrigger::isFriend(Player* player)
 bool RpgTradeUsefulTrigger::IsActive()
 {
     // Issue #872: autonomous alts never trade (B9).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -690,7 +690,7 @@ bool RpgDuelTrigger::IsActive()
     if (ai->HasRealPlayerMaster())
     {
         // do not auto duel if master is not afk
-        if (ai->GetMaster() && !ai->GetMaster()->IsAFK())
+        if (ai->GetMaster() && !ai->GetMaster()->isAFK())
             return false;
     }
 
@@ -763,7 +763,7 @@ bool RpgGossipTalkTrigger::IsActive()
 
     // A hired companion never opens gossip on its own at a <Mercenary Hire>
     // recruiter. Pool bots and owned alts are untouched.
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         TortoiseBots::IsHireQuestRecruiterEntry((uint32)guidP.GetEntry()))
         return false;
 
@@ -891,7 +891,7 @@ bool RpgCampTrigger::IsActive()
         return true;
     }
 
-    if (bot->HasSpellCooldown(TortoiseBots::CAMP_TENT_SPELL_ID) ||
+    if (bot->GetSpellHistory()->HasCooldown(TortoiseBots::CAMP_TENT_SPELL_ID) ||
         !bot->HasItemCount(TortoiseBots::CAMP_TENT_ITEM_ID, 1))
         return false;
 

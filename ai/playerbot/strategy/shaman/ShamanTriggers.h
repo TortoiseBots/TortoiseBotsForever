@@ -611,7 +611,7 @@ namespace ai
                         linkUp = true;
             }
             Unit* target = GetTarget();
-            float health = target ? target->GetHealthPercent() : 100.0f;
+            float health = target ? target->GetHealthPct() : 100.0f;
             return ShouldSpiritLink(linkUp, BuffOnTankTrigger::IsActive(),
                 ai->IsStateActive(BotState::BOT_STATE_COMBAT),
                 health > 100.0f ? 100 : (unsigned)health, sPlayerbotAIConfig.lowHealth);
@@ -872,16 +872,16 @@ namespace ai
             // elsewhere, and must not suppress windfury for whole fights on
             // casts it cannot answer (DeflectSpellTrigger pattern).
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!target || !target->IsNonMeleeSpellCasted(true))
+            if (!target || !target->IsNonMeleeSpellCast(true))
                 return false;
-            ObjectGuid victim = target->GetTargetGuid();
-            if (victim == bot->getObjectGuid())
+            ObjectGuid victim = target->GetTarget();
+            if (victim == bot->GetGUID())
                 return true;
             Group* group = bot->GetGroup();
             if (!group)
                 return false;
             for (Player* member : LiveGroupMembers(group))
-                if (member && member->getObjectGuid() == victim)
+                if (member && member->GetGUID() == victim)
                     return true;
             return false;
         }

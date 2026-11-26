@@ -322,7 +322,7 @@ public:
         virtual bool isUseful() override
         {
             Unit* target = GetTarget();
-            return ai->HasSpell("wing clip") && target && bot->CanReachWithMeleeAutoAttack(target) &&
+            return ai->HasSpell("wing clip") && target && bot->IsWithinMeleeRange(target) &&
                 CastWingClipAction::isUseful();
         }
     };

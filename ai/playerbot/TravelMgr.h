@@ -220,12 +220,12 @@ namespace ai
 	class EntryTravelDestination : public TravelDestination
 	{
 	public:
-		EntryTravelDestination(TravelDestinationPurpose purpose, int32 entry) : TravelDestination(), purpose(purpose), entry(entry) { if (entry > 0) creatureInfo = sObjectMgr->GetCreatureTemplate(entry); else goInfo = sObjectMgr->GetGameObjectInfo(-1 * entry); }
+		EntryTravelDestination(TravelDestinationPurpose purpose, int32 entry) : TravelDestination(), purpose(purpose), entry(entry) { if (entry > 0) creatureInfo = sObjectMgr->GetCreatureTemplate(entry); else goInfo = sObjectMgr->GetGameObjectTemplate(-1 * entry); }
 		virtual int32 GetEntry() const override { return entry; }
 		virtual GameObjectTemplate const* GetGoInfo() const { return goInfo; }
-		virtual CreatureTemplate const* GetCreatureInfo() const { return creatureInfo; }
+		virtual CreatureTemplate const* GetCreatureTemplate() const { return creatureInfo; }
 		virtual TravelDestinationPurpose GetPurpose() const override { return purpose; }
-		bool HasNpcFlag(uint32 flag) { if(GetCreatureInfo() && (GetCreatureInfo()->npc_flags & flag)) return true; return false; }
+		bool HasNpcFlag(uint32 flag) { if(GetCreatureTemplate() && (GetCreatureTemplate()->npcflag & flag)) return true; return false; }
 
 		virtual std::string GetShortName() const override;
 	private:
@@ -245,7 +245,7 @@ namespace ai
 
 		virtual std::string GetTitle() const override;
 
-		virtual bool IsClassQuest() const { return questTemplate->GetRequiredClasses(); }
+		virtual bool IsClassQuest() const { return questTemplate->GetAllowableClasses(); }
 		virtual uint32 GetQuestId() const { return questId; }
 	protected:
 		virtual Quest const* GetQuestTemplate() const { return questTemplate; }

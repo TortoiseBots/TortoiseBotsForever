@@ -12,7 +12,7 @@ PlayerbotSecurity::PlayerbotSecurity(Player* const bot) : bot(bot), account(0)
 {
     if (bot)
     {
-        account = AccountIdOfCharacterCompat(bot->getObjectGuid());
+        account = AccountIdOfCharacterCompat(bot->GetGUID());
     }
 }
 
@@ -30,7 +30,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
         return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL;
     }
     // Issue #489: Check if the bot is claimed by the requester into their guild
-    else if (TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUIDLow(), from->GetGUIDLow()))
+    else if (TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUID().GetCounter(), from->GetGUID().GetCounter()))
     {
         return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL;
     }
@@ -84,7 +84,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
             }
         }
 
-        if (IsPlayerInLfgQueueCompat(bot->getObjectGuid()))
+        if (IsPlayerInLfgQueueCompat(bot->GetGUID()))
         {
             if (!bot->GetGuildId() || bot->GetGuildId() != from->GetGuildId())
             {
@@ -127,7 +127,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
             return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_GUILD;
         }
 
-        if (group->GetLeaderGuid() != bot->getObjectGuid())
+        if (group->GetLeaderGUID() != bot->GetGUID())
         {
             if (reason) *reason = DenyReason::PLAYERBOT_DENY_NOT_LEADER;
             return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_GUILD;
@@ -246,7 +246,7 @@ bool PlayerbotSecurity::CheckLevelFor(PlayerbotSecurityLevel level, bool silent,
     }
 
     std::string text = out.str();
-    uint64 guid = GuidKeyCompat(from->getObjectGuid());
+    uint64 guid = GuidKeyCompat(from->GetGUID());
     time_t lastSaid = whispers[guid][text];
     if (!lastSaid || (time(0) - lastSaid) >= sPlayerbotAIConfig.repeatDelay / 1000)
     {

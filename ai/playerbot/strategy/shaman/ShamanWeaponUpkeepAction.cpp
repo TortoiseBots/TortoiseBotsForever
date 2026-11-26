@@ -50,7 +50,7 @@ bool CastShamanWeaponUpkeepAction::isUseful()
     // cast would refuse with SPELL_FAILED_NOT_MOUNTED every tick. Combat
     // casts keep flowing (the combat engine owns that decision); the gate
     // mirrors CheckCanCastSpell via MountedTravelCastAllowed.
-    if (bot && !bot->IsInCombat() && (bot->IsMounted() || bot->GetMountID()))
+    if (bot && !bot->IsInCombat() && (bot->IsMounted() || bot->GetMountDisplayId()))
     {
         AiObjectContext* upkeepContext = ai ? ai->GetAiObjectContext() : nullptr;
         if (upkeepContext && !ai::MountedTravelCastAllowed(false, upkeepContext->GetValue<bool>("travel target traveling")->Get()))
@@ -62,8 +62,8 @@ bool CastShamanWeaponUpkeepAction::isUseful()
     // so queuing through them failed at tick speed while the imbue waited.
     bool const castBlocked = !bot->IsAlive() ||
         bot->GetStandState() != UNIT_STAND_STATE_STAND ||
-        bot->IsNonMeleeSpellCasted(false, true, true) ||
-        bot->IsFlying() || bot->IsTaxiFlying() ||
+        bot->IsNonMeleeSpellCast(false, true, true) ||
+        bot->IsFlying() || bot->IsInFlight() ||
         bot->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL);
 
     // Any temp enchant means upkeep satisfied: only one imbue fits at a time,

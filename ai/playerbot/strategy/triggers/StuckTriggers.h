@@ -302,11 +302,11 @@ namespace ai
 
             if (Group* group = bot->GetGroup())
             {
-                Player* leader = GetPlayerCompat(group->GetLeaderGuid());
+                Player* leader = GetPlayerCompat(group->GetLeaderGUID());
                 if (!leader)
                     return false;
 
-                return leader->IsAFK();
+                return leader->isAFK();
             }
 
             return false;

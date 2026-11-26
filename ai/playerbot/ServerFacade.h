@@ -30,10 +30,10 @@ class ServerFacade
         bool UnitIsDead(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->IsDead();
+            return unit->isDead();
 #endif
 #ifdef CMANGOS
-            return unit->IsDead();
+            return unit->isDead();
 #endif
         }
 
@@ -41,13 +41,13 @@ class ServerFacade
 
         float GetDistance2d(Unit *unit, float x, float y);
 
-        DeathState GetDeathState(Unit *unit)
+        DeathState getDeathState(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->GetDeathState();
+            return unit->getDeathState();
 #endif
 #ifdef CMANGOS
-            return unit->GetDeathState();
+            return unit->getDeathState();
 #endif
         }
 
@@ -102,10 +102,10 @@ class ServerFacade
         bool IsCharmed(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->GetCharmerGuid() && unit->GetCharmerGuid().IsPlayer();
+            return unit->GetCharmerGUID() && unit->GetCharmerGUID().IsPlayer();
 #endif
 #ifdef CMANGOS
-            return unit->GetCharmerGuid().IsEmpty() == false;
+            return unit->GetCharmerGUID().IsEmpty() == false;
 #endif
         }
 
@@ -200,7 +200,7 @@ class ServerFacade
             if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
                 return false;
 
-            if (!go->GetOwnerGuid().IsEmpty())
+            if (!go->GetOwnerGUID().IsEmpty())
                 return false;
 
             SpellEntry const* spellInfo = LookupSpellInfo(GameObjectTrapSpellIdCompat(goInfo));

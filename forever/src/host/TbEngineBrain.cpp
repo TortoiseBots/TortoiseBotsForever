@@ -369,10 +369,10 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
     // The one thing the PlayerbotAI constructor writes to the Player is the taxi-cheat flag (PlayerbotAI.cpp:212, when the
     // `taxi` cheat is configured); the AI's other state is its own. A failed Create must leave the Player as it found it
     // (findings item 10), so the flag is read first and put back on every failure path below.
-    bool const taxiCheatBefore = bot->IsTaxiCheater();
+    bool const taxiCheatBefore = bot->isTaxiCheater();
     auto const restorePlayer = [&]()
     {
-        if (!taxiCheatBefore && bot->IsTaxiCheater())
+        if (!taxiCheatBefore && bot->isTaxiCheater())
             bot->SetTaxiCheater(false);
     };
 
@@ -667,7 +667,7 @@ std::vector<std::string> Describe(Brain const* brain)
         lines.push_back(std::string("chase gates: can move ") + (pai->CanMove() ? "yes" : "no") + ", safe(target) " +
             (pai->IsSafe(target) ? "yes" : "no") + ", jumping " + (pai->IsJumping() ? "yes" : "no") + ", falling " +
             (self->IsFalling() ? "yes" : "no") + ", lost control " + (self->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) ? "yes" : "no") +
-            ", rooted " + (self->IsRooted() ? "yes" : "no") + ", motion " + std::to_string(int(self->GetMotionMaster()->GetCurrentMovementGeneratorType())));
+            ", rooted " + (self->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) ? "yes" : "no") + ", motion " + std::to_string(int(self->GetMotionMaster()->GetCurrentMovementGeneratorType())));
     }
 
     // What the follow rule reads (strategy/triggers/RangeTriggers.h UpdateFollowTrigger): the engine's master, whether it counts

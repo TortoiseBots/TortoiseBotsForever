@@ -408,7 +408,7 @@ ActResult BeginLootAct(Task& task, Player* bot, PlayerbotAI* ai, Player* lead, T
     {
         // The Opening cast of a locked chest runs inside the act stage: give the stage the cast time it just started, on top of the window wait.
         if (Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-            NoteActCast(task.rec, uint32(cast->GetCastedTime()));
+            NoteActCast(task.rec, uint32(cast->GetTimer()));
         return Started();
     }
     RC::LootOrders().Forget(GuidKeyCompat(bot->GetGUID()));

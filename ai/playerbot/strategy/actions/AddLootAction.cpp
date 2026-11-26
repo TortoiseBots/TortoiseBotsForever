@@ -51,7 +51,7 @@ void AddAllLootAction::TellBlocked(Player* requester, ObjectGuid objectGuid, con
     static std::map<std::pair<uint64_t, uint64_t>, time_t> blockedTold;
 
     Group* group = requester->GetGroup();
-    const uint64_t owner = BlockedTellOwner(GuidKeyCompat(requester->GetObjectGuid()),
+    const uint64_t owner = BlockedTellOwner(GuidKeyCompat(requester->GetGUID()),
         group ? GroupIdKeyCompat(group) : 0);
 
     {
@@ -139,11 +139,11 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
         return false;
     }
 
-    if (abs(wo->getPositionZ() - bot->getPositionZ()) > INTERACTION_DISTANCE)
+    if (abs(wo->GetPositionZ() - bot->GetPositionZ()) > INTERACTION_DISTANCE)
     {
         ai->TellDebug(requester, "Object too high or low.", "debug loot");
         sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%lu (z-diff %.1f > %.1f)",
-            CStrCompat(bot->GetName()), GuidKeyCompat(guid), (float)fabs(wo->getPositionZ() - bot->getPositionZ()), (float)INTERACTION_DISTANCE);
+            CStrCompat(bot->GetName()), GuidKeyCompat(guid), (float)fabs(wo->GetPositionZ() - bot->GetPositionZ()), (float)INTERACTION_DISTANCE);
         return false;
     }
 
@@ -191,8 +191,8 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
         lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
     }
 
-    float botDist = sServerFacade.getDistance2d(bot, wo);
-    float masterDist = sServerFacade.getDistance2d(requester, wo);
+    float botDist = sServerFacade.GetDistance2d(bot, wo);
+    float masterDist = sServerFacade.GetDistance2d(requester, wo);
     if (sServerFacade.IsDistanceGreaterThan(masterDist, lootDistanceToUse))
     {
         ai->TellDebug(requester, "Outside of loot range: " + std::to_string(lootDistanceToUse), "debug loot");
@@ -323,7 +323,7 @@ bool AddGatheringLootAction::AddLoot(Player* requester, ObjectGuid guid)
         gatheringDistanceToUse = sPlayerbotAIConfig.gatheringDistance;
     }
 
-    if (sServerFacade.IsDistanceGreaterThan(sServerFacade.getDistance2d(requester, wo), gatheringDistanceToUse))
+    if (sServerFacade.IsDistanceGreaterThan(sServerFacade.GetDistance2d(requester, wo), gatheringDistanceToUse))
     {
         return false;
     }
