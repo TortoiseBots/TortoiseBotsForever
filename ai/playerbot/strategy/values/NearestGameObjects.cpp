@@ -4,6 +4,10 @@
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbGridHelpers.h"
+#include "AreaTrigger.h"
+#include "DynamicObject.h"
+#include "Map.h"
 #include "Maps/GridNotifiers.h"
 #include "Maps/GridNotifiersImpl.h"
 #include "Maps/CellImpl.h"
@@ -45,6 +49,11 @@ private:
     WorldObject const* i_obj;
     float i_range;
 };
+
+namespace
+{
+uint32 GameObjectTrapSpellId(GameObjectTemplate const* info) { return info->trap.spell; }
+}
 
 std::list<ObjectGuid> NearestGameObjects::Calculate()
 {

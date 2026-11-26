@@ -7,9 +7,14 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbGuidKey.h"
+#include "AreaTrigger.h"
+#include "DynamicObject.h"
+#include "Map.h"
 using namespace ai;
 
 #include <set>
+
 
 std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
 {
@@ -31,7 +36,7 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
             {
                 // The group's own rule, by guid: an unrelated low-health attacker beside a healthy member is no
                 // member and stays in the density.
-                if (LinkedDeathHoldsMember(scan.param, scan.members, GuidKeyCompat(guid)))
+                if (LinkedDeathHoldsMember(scan.param, scan.members, TortoiseBots::guid::Key(guid)))
                     continue;
                 kept.push_back(guid);
             }
@@ -123,7 +128,7 @@ bool HasAreaDebuffValue::Calculate()
             if (IsPositiveEffect(spellProto, DynamicObjectEffectIndexCompat(go)))
                 continue;
 
-            if (DynamicObjectAffectsCompat(go, checkTarget))
+            if (checkTarget->HasAura(go->GetSpellId(), go->GetCasterGUID()))
                 return true;
         }
     }

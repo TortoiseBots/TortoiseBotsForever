@@ -53,7 +53,7 @@ uint32 GroupBoolCountValue::Calculate()
 
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
-        Player* player = GetPlayerCompat(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
 
         if (!player)
             continue;
@@ -75,7 +75,7 @@ bool GroupBoolANDValue::Calculate()
 {
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
-        Player* player = GetPlayerCompat(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
 
         if (!player)
             continue;
@@ -97,7 +97,7 @@ bool GroupBoolORValue::Calculate()
 {
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
-        Player* player = GetPlayerCompat(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
 
         if (!player)
             continue;
@@ -121,7 +121,7 @@ bool GroupReadyValue::Calculate()
 
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
-        Player* member = GetPlayerCompat(guid);
+        Player* member = ObjectAccessor::FindPlayer(guid);
 
         if (!member)
             continue;

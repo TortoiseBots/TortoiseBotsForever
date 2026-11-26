@@ -7,8 +7,23 @@
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "Movement/TargetedMovementGenerator.h"
+#include "ObjectAccessor.h"
 
 using namespace ai;
+
+namespace
+{
+// The group's Main Tank: ForeverCore keeps it as a member flag, and
+// SetGroupMemberFlag removes it from the previous holder, so the first slot
+// that carries the flag is the holder. Empty when nobody has it.
+ObjectGuid MainTankGuid(Group const* group)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (slot.flags & MEMBER_FLAG_MAINTANK)
+            return slot.guid;
+    return ObjectGuid::Empty;
+}
+}
 
 Unit* SnareTargetValue::Calculate()
 {
@@ -32,7 +47,7 @@ Unit* SnareTargetValue::Calculate()
     bool const tankTaunt = spell == "taunt" && ai->IsTank(bot);
     Group* group = bot->GetGroup();
     bool const inRaidGroup = group && group->isRaidGroup();
-    ObjectGuid const mainTankGuid = group ? GroupMainTankGuidCompat(group) : ObjectGuid();
+    ObjectGuid const mainTankGuid = group ? MainTankGuid(group) : ObjectGuid();
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
     {
         Unit* unit = ai->GetUnit(*i);
@@ -109,7 +124,7 @@ Unit* SnareTargetValue::Calculate()
         {
             chaseTarget = sServerFacade.GetChaseTarget(unit);
             if (!chaseTarget) continue;
-            Player* chaseTargetPlayer = GetPlayerCompat(chaseTarget->GetGUID());
+            Player* chaseTargetPlayer = ObjectAccessor::FindPlayer(chaseTarget->GetGUID());
 
             // check if need to snare
             bool shouldSnare = true;

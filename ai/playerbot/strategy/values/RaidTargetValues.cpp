@@ -4,6 +4,8 @@
 #include "Maps/GridNotifiers.h"
 #include "Maps/GridNotifiersImpl.h"
 #include "Maps/CellImpl.h"
+#include "host/TbCreatureRank.h"
+#include "host/TbGridHelpers.h"
 
 using namespace ai;
 
@@ -39,7 +41,7 @@ Unit* BossTargetValue::Calculate()
 
     std::list<Unit*> nearby;
     MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck check(bot, bot, 100.0f);
-    VisitUnitsCompat(bot, nearby, check, 100.0f);
+    TortoiseBots::units::VisitUnits(bot, nearby, check, 100.0f);
     for (Unit* unit : nearby)
     {
         // Engagement gate (donor searches attackers only): a dormant
@@ -50,9 +52,8 @@ Unit* BossTargetValue::Calculate()
         if (!creature)
             continue;
         const CreatureTemplate* info = creature->GetCreatureTemplate();
-        // Rank 3 = WORLDBOSS in Turtle's creature_template (verified for
-        // every AQ20/Naxx boss; adds are rank 0/1).
-        if (!info || CreatureRankCompat(creature) != CREATURE_ELITE_WORLDBOSS)
+        // The world-boss rank is the boss difficulty flag on this core.
+        if (!info || TortoiseBots::creature::RankOf(creature) != TortoiseBots::creature::RankWorldBoss)
             continue;
         float dist = bot->GetDistance(unit);
         if (!closest || dist < closestDist)

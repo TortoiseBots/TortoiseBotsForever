@@ -18,17 +18,88 @@
 #include "../../../../runtime/policy/ah/AhSellPolicy.h"
 #include "playerbot/TbCompatW2.h"
 #include "playerbot/ChatLinkScan.h"
-#include "playerbot/TbCompatPoolGear.h"
 #include "runtime/GearEffectiveLevelPolicy.h"
+#include "runtime/HireLifecycle.h"
 #include "runtime/PoolGearTopUpPolicy.h"
+#include "compat/TbSpellEntry.h"
+#include "AuctionHouseMgr.h"
+#include "TbBotMgr.h"
 
 using namespace ai;
 
 namespace
 {
+// The item count of an auction: the populated count, else the item itself.
 uint32 GetAuctionItemCount(AuctionEntry const& auction)
 {
-    return AuctionItemCountCompat(auction);
+    if (auction.itemCount)
+        return auction.itemCount;
+    if (auction.itemGuidLow)
+        if (Item* item = sAuctionMgr->GetAItem(ObjectGuid::Create<HighGuid::Item>(auction.itemGuidLow)))
+            return item->GetCount();
+    return 0;
+}
+
+// The weapon in a player's hand: the core's `useable` flag covers both "not broken" and "the hand may be used".
+Item* GetWeaponForAttack(Player const* player, WeaponAttackType attackType, bool nonBroken, bool useable)
+{
+    return player->GetWeaponForAttack(attackType, nonBroken || useable);
+}
+
+// An item's durability and its maximum.
+uint32 ItemDurability(Item const* item) { return *item->m_itemData->Durability; }
+uint32 ItemMaxDurability(Item const* item) { return *item->m_itemData->MaxDurability; }
+
+// The quest's required item i: the item objectives in order; a quest with fewer item objectives answers false for the rest.
+bool QuestRequiredItem(Quest const* quest, int index, uint32& itemId, uint32& count)
+{
+    int seen = 0;
+    for (QuestObjective const& objective : quest->GetObjectives())
+    {
+        if (objective.Type != QUEST_OBJECTIVE_ITEM)
+            continue;
+        if (seen++ == index)
+        {
+            itemId = uint32(objective.ObjectID);
+            count = uint32(std::max(0, objective.Amount));
+            return true;
+        }
+    }
+    return false;
+}
+
+// The items a quest hands out at its start; the core keeps one slot.
+bool QuestSourceItem(Quest const* quest, int index, uint32& itemId, uint32& count)
+{
+    if (index != 0 || !quest->GetSrcItemId())
+        return false;
+    itemId = quest->GetSrcItemId();
+    count = quest->GetSrcItemCount();
+    return true;
+}
+
+// The skill line's category, and the line and the spell a skill-line ability names.
+int32 SkillLineCategory(SkillLineEntry const* line) { return line->CategoryID; }
+uint32 SkillLineAbilitySkill(SkillLineAbilityEntry const* ability) { return ability->SkillLine; }
+uint32 SkillLineAbilitySpell(SkillLineAbilityEntry const* ability) { return uint32(ability->Spell); }
+
+// Can the player equip the item: the core's template check plus the proficiency test that the template overload of
+// Player::CanUseItem does not make (only the Item overload checks weapon skills and armour proficiency).
+InventoryResult CanUseItemForEquip(Player const* bot, ItemPrototype const* proto)
+{
+    if (!bot || !proto)
+        return EQUIP_ERR_ITEM_NOT_FOUND;
+    ItemTemplate const* tpl = GetItemTemplateCompat(proto);
+    InventoryResult const res = bot->CanUseItem(tpl);
+    if (res != EQUIP_ERR_OK)
+        return res;
+    if (tpl)
+    {
+        uint32 const itemSkill = tpl->GetSkill();
+        if (itemSkill != 0 && bot->GetSkillValue(itemSkill) == 0)
+            return EQUIP_ERR_PROFICIENCY_NEEDED;
+    }
+    return EQUIP_ERR_OK;
 }
 
 // What a piece changes on the character sheet when it carries no stat the
@@ -93,7 +164,7 @@ bool ItemUsageValue::IsCraftingTool(uint32 itemId)
     static std::unordered_set<uint32> const tools = []()
     {
         std::unordered_set<uint32> ids;
-        for (uint32 spellId = 1; spellId < GetMaxSpellIdCompat(); ++spellId)
+        for (uint32 spellId = 1; spellId < tbcompat::MaxSpellId(); ++spellId)
         {
             SpellEntry const* spell = GetSpellEntryCompat(spellId);
             if (!spell || (!spell->HasEffect(SPELL_EFFECT_CREATE_ITEM) && !spell->HasEffect(SPELL_EFFECT_ENCHANT_ITEM)))
@@ -803,7 +874,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     ChatHelper* chat = ai->GetChatHelper();
     ItemPrototype const* itemProto = itemQualifier.GetProto();
 
-    if (CanUseItemForEquipCompat(bot, itemProto) != EQUIP_ERR_OK)
+    if (CanUseItemForEquip(bot, itemProto) != EQUIP_ERR_OK)
         return ItemUsage::ITEM_USAGE_NONE;
 
     if (itemProto->InventoryType == INVTYPE_NON_EQUIP)
@@ -814,7 +885,8 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // vendor buy all read this usage, so the same level gate covers them; a player's own bot and explicit orders do not.
     if ((itemProto->Class == ITEM_CLASS_WEAPON || itemProto->Class == ITEM_CLASS_ARMOR) &&
         TortoiseBots::PoolGearTopUpEligible(sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
-            IsPoolBotCompat(bot), PoolGearTopUpIsHiredCompat(bot), PoolGearTopUpIsClaimedCompat(bot),
+            bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID()),
+            bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()), false,
             ai->HasRealPlayerMaster()) &&
         TortoiseBots::GearEffectiveRequiredLevel(itemProto->RequiredLevel, itemProto->ItemLevel) > bot->GetLevel())
         return ItemUsage::ITEM_USAGE_NONE;
@@ -831,7 +903,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // picks the quiver slot or a free slot, or fails explicitly).
     bool const isQuiverUpgradeCandidate = (itemProto->Class == ITEM_CLASS_QUIVER &&
         bot->GetClass() == CLASS_HUNTER &&
-        GetWeaponForAttackCompat(bot, WeaponAttackType::RANGED_ATTACK, false, false) != nullptr);
+        GetWeaponForAttack(bot, WeaponAttackType::RANGED_ATTACK, false, false) != nullptr);
 
     uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
     if (!specId)
@@ -869,7 +941,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     if (itemProto->Class == ITEM_CLASS_QUIVER)
     {
-        Item* equippedRangedWeapon = GetWeaponForAttackCompat(bot, WeaponAttackType::RANGED_ATTACK, false, false);
+        Item* equippedRangedWeapon = GetWeaponForAttack(bot, WeaponAttackType::RANGED_ATTACK, false, false);
         ItemPrototype const* rangedProto = equippedRangedWeapon ? GetItemProtoCompat(equippedRangedWeapon) : nullptr;
 
         auto bagKindFromSubClass = [](uint32 subClass) -> AmmoBagKind {
@@ -1169,8 +1241,8 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         isBetter = true;
 
     Item* item = CurrentItem(itemProto, bot);
-    bool itemIsBroken = item && ItemDurabilityCompat(item) == 0 && ItemMaxDurabilityCompat(item) > 0;
-    bool oldItemIsBroken = ItemDurabilityCompat(oldItem) == 0 && ItemMaxDurabilityCompat(oldItem) > 0;
+    bool itemIsBroken = item && ItemDurability(item) == 0 && ItemMaxDurability(item) > 0;
+    bool oldItemIsBroken = ItemDurability(oldItem) == 0 && ItemMaxDurability(oldItem) > 0;
     if (itemProto->ItemId != oldItemProto->ItemId && (shouldEquip || !existingShouldEquip) && isBetter)
     {
         switch (itemProto->Class)
@@ -1252,7 +1324,7 @@ std::string ItemUsageValue::ReasonForNeed(ItemUsage usage, ItemQualifier qualifi
 
         placeholders["%current"] = ChatHelper::formatItem(currentItem);
 
-        if (ItemDurabilityCompat(currentItem) == 0 && ItemMaxDurabilityCompat(currentItem) > 0)
+        if (ItemDurability(currentItem) == 0 && ItemMaxDurability(currentItem) > 0)
             return BOT_TEXT2("for equiping as a replacement of %current because it is broken.", placeholders);
 
         uint32 currentStatWeight = sRandomItemMgr.ItemStatWeight(bot, currentItem);
@@ -1331,19 +1403,19 @@ bool ItemUsageValue::IsNeededForQuest(Player* player, uint32 itemId, bool ignore
 
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
-        uint32 entry = GetQuestSlotIdCompat(player, slot);
+        uint32 entry = player && slot < MAX_QUEST_LOG_SIZE ? player->GetQuestSlotQuestId(slot) : 0;
         Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
         if (!quest)
             continue;
 
-        if (!QuestIncompleteCompat(player, quest))
+        if (player->GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_INCOMPLETE)
             continue;
 
         for (int i = 0; i < 4; i++)
         {
             uint32 reqItemId = 0;
             uint32 reqItemCount = 0;
-            if (!QuestRequiredItemCompat(quest, i, reqItemId, reqItemCount) || !reqItemCount)
+            if (!QuestRequiredItem(quest, i, reqItemId, reqItemCount) || !reqItemCount)
                 continue;
 
             if (reqItemId != itemId && ItemCreatedFrom(reqItemId) != itemId)
@@ -1355,11 +1427,11 @@ bool ItemUsageValue::IsNeededForQuest(Player* player, uint32 itemId, bool ignore
             return true;
         }
 
-        for (int j = 0; j < QuestSourceSlotsCompat; ++j)
+        for (int j = 0; j < 4; ++j)
         {
             uint32 sourceId = 0;
             uint32 sourceCount = 0;
-            if (!QuestSourceItemCompat(quest, j, sourceId, sourceCount) || sourceId != itemId)
+            if (!QuestSourceItem(quest, j, sourceId, sourceCount) || sourceId != itemId)
                 continue;
 
             if (ignoreInventory)
@@ -1540,7 +1612,7 @@ Item* ItemUsageValue::CurrentItem(ItemPrototype const* proto, Player* bot)
 
     for (auto item : found)
     {
-        if (bestItem && ItemDurabilityCompat(item) < ItemDurabilityCompat(bestItem))
+        if (bestItem && ItemDurability(item) < ItemDurability(bestItem))
             continue;
 
         if (bestItem && item->GetCount() < bestItem->GetCount())
@@ -1789,7 +1861,7 @@ void ItemUsageValue::PopulateProfessionReagentIds()
         if (!skillInfo)
             continue;
 
-        if (SkillLineCategoryCompat(skillInfo) == SKILL_CATEGORY_PROFESSION || SkillLineCategoryCompat(skillInfo) == SKILL_CATEGORY_SECONDARY)
+        if (SkillLineCategory(skillInfo) == SKILL_CATEGORY_PROFESSION || SkillLineCategory(skillInfo) == SKILL_CATEGORY_SECONDARY)
         {
             for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
             {
@@ -1798,10 +1870,10 @@ void ItemUsageValue::PopulateProfessionReagentIds()
                     continue;
 
                 // wrong skill
-                if (SkillLineAbilitySkillCompat(skillLine) != SkillLineIdCompat(skillInfo))
+                if (SkillLineAbilitySkill(skillLine) != skillInfo->ID)
                     continue;
 
-                SpellEntry const* spellInfo = GetSpellEntryCompat(SkillLineAbilitySpellCompat(skillLine));
+                SpellEntry const* spellInfo = GetSpellEntryCompat(SkillLineAbilitySpell(skillLine));
                 if (spellInfo)
                 {
                     bool isReagentFor = false;
@@ -1811,7 +1883,7 @@ void ItemUsageValue::PopulateProfessionReagentIds()
                         if (!spellInfo->ReagentCount[i] || !spellInfo->Reagent[i])
                             continue;
 
-                        m_reagentItemIdsForCraftingSkills[SkillLineAbilitySkillCompat(skillLine)].insert(spellInfo->Reagent[i]);
+                        m_reagentItemIdsForCraftingSkills[SkillLineAbilitySkill(skillLine)].insert(spellInfo->Reagent[i]);
                         m_allReagentItemIdsForCraftingSkills.insert(spellInfo->Reagent[i]);
                         m_allReagentItemIdsForCraftingSkillsVector.push_back(spellInfo->Reagent[i]);
                     }
@@ -1830,7 +1902,7 @@ void ItemUsageValue::PopulateReagentItemIdsForCraftableItemIds()
         if (!skillLine)
             continue;
 
-        SpellEntry const* spellInfo = GetSpellEntryCompat(SkillLineAbilitySpellCompat(skillLine));
+        SpellEntry const* spellInfo = GetSpellEntryCompat(SkillLineAbilitySpell(skillLine));
         if (spellInfo)
         {
             for (int i = 0; i < 3; ++i)
@@ -1864,64 +1936,8 @@ void ItemUsageValue::PopulateReagentItemIdsForCraftableItemIds()
 
 void ItemUsageValue::PopulateSoldByVendorItemIds()
 {
-    // F: the three queries below name `npc_vendor_template` (a 1.12 table ForeverCore does not have: its connection ABORTS the server on a missing table)
-    // and use printf placeholders its PQuery drops (findings item 18). The vendor lists stay empty, so no item counts as "sold by a vendor" (LESS).
-    if (VendorItemListsUnportedCompat())
-        return;
-
-    if (auto result = WorldDatabase.PQuery("%s", "SELECT distinct item FROM npc_vendor UNION SELECT distinct item FROM npc_vendor_template"))
-    {
-        BarGoLink bar(result->GetRowCount());
-        do
-        {
-            bar.step();
-            Field* fields = result->Fetch();
-            uint32 entry = fields[0].GetUInt32();
-            if (!entry)
-                continue;
-
-            if (!GetItemProtoByIdCompat(entry))
-                continue;
-
-            m_allItemIdsSoldByAnyVendors.insert(fields[0].GetUInt32());
-        } while (result->NextRow());
-    }
-
-    if (auto result = WorldDatabase.PQuery("%s", "SELECT distinct item FROM npc_vendor WHERE maxcount > 0 UNION SELECT distinct item FROM npc_vendor_template WHERE maxcount > 0"))
-    {
-        BarGoLink bar(result->GetRowCount());
-        do
-        {
-            bar.step();
-            Field* fields = result->Fetch();
-            uint32 entry = fields[0].GetUInt32();
-            if (!entry)
-                continue;
-
-            if (!GetItemProtoByIdCompat(entry))
-                continue;
-
-            m_itemIdsSoldByAnyVendorsWithLimitedMaxCount.insert(fields[0].GetUInt32());
-        } while (result->NextRow());
-    }
-
-    if (auto result = WorldDatabase.PQuery("%s", "SELECT distinct item FROM npc_vendor WHERE maxcount = 0 UNION SELECT distinct item FROM npc_vendor_template WHERE maxcount = 0"))
-    {
-        BarGoLink bar(result->GetRowCount());
-        do
-        {
-            bar.step();
-            Field* fields = result->Fetch();
-            uint32 entry = fields[0].GetUInt32();
-            if (!entry)
-                continue;
-
-            if (!GetItemProtoByIdCompat(entry))
-                continue;
-
-            m_itemIdsSoldByAnyVendorsWithoutLimit.insert(fields[0].GetUInt32());
-        } while (result->NextRow());
-    }
+    // ForeverCore has no 1.12 `npc_vendor_template` table (its query aborts the server): return with the vendor lists empty.
+    return;
 }
 
 std::vector<uint32> ItemUsageValue::GetAllReagentItemIdsForCraftingSkillsVector()

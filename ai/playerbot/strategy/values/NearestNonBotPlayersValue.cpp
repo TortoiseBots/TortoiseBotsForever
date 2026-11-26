@@ -3,6 +3,7 @@
 #include "../../runtime/PlayerbotAIStorage.h" // Headless storage shim
 #include "NearestNonBotPlayersValue.h"
 
+#include "host/TbGridHelpers.h"
 #include "Maps/GridNotifiers.h"
 #include "Maps/GridNotifiersImpl.h"
 #include "Maps/CellImpl.h"
@@ -12,7 +13,7 @@ using namespace ai;
 void NearestNonBotPlayersValue::FindUnits(std::list<Unit*> &targets)
 {
     MaNGOS::AnyUnitInObjectRangeCheck u_check(bot, range);
-    VisitUnitsCompat(bot, targets, u_check, range);
+    TortoiseBots::units::VisitUnits(bot, targets, u_check, range);
 }
 
 bool NearestNonBotPlayersValue::AcceptUnit(Unit* unit)

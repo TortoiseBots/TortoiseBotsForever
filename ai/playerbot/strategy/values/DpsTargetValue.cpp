@@ -14,6 +14,8 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h"
+#include "host/TbGuidKey.h"
+#include "host/TbIgnore.h"
 
 using namespace ai;
 
@@ -99,7 +101,7 @@ namespace
         // its explicit order.
         if (!pacedRow || !ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
             return false;
-        return OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), GuidKeyCompat(unit->GetGUID()));
+        return OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), TortoiseBots::guid::Key(unit->GetGUID()));
     }
 
     // Whether a free DPS bot leaves `unit` alone: a hold_kill row of its own entry holds it while the row's blocker lives
@@ -153,7 +155,7 @@ namespace
         const bool ordered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
         // one_at_a_time: an explicit order does not lift it, so a focus-ordered bot is not the fourth on the same
         // Servant either. The pick itself stays attackable (it is what everyone is sent to).
-        if (pacedRow && OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), GuidKeyCompat(unit->GetGUID())))
+        if (pacedRow && OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), TortoiseBots::guid::Key(unit->GetGUID())))
             return true;
         if (ordered)
             return false;
@@ -203,7 +205,7 @@ namespace
             Group* group = ai->GetBot()->GetGroup();
             if (!group)
                 return false;
-            ObjectGuid guid = TargetIconGuidCompat(group, 7);
+            ObjectGuid guid = group->GetTargetIcon(7);
             return !guid.IsEmpty() && attacker->GetGUID() == guid;
         }
 
@@ -338,7 +340,7 @@ namespace
             Player* bot = ai->GetBot();
             if (newLevel == 10)
             {
-                Unit* comboUnit = ai->GetUnit(ComboTargetGuidCompat(bot));
+                Unit* comboUnit = ai->GetUnit(bot->GetClassicComboTarget());
                 if (newUnit == comboUnit)
                     return true;
                 return Lifetime(newUnit) < Lifetime(oldUnit);
@@ -477,7 +479,7 @@ namespace
             if (!unit || unit->IsPlayer() || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId())
                 continue;
             // `.tb ignore`: a listed mob is never chased down, even running - unless it is attacking the party (it attacks -> the bots defend).
-            if (IsIgnoredMobCompat(bot, guid) && !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
+            if (TortoiseBots::i13::IsIgnored(bot, guid) && !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
                 continue;
             ai::RunnerFacts facts;
             facts.alive = unit->IsAlive();
@@ -567,7 +569,7 @@ Unit* DpsTargetValue::Calculate()
 
     Unit* rti = RtiTargetValue::CalculateFocus();
     if (rti && !AttackersValue::IsKeepoutSetAside(rti, bot) && !HeldDpsTarget(ai, bot, rti) &&
-        !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, GuidKeyCompat(rti->GetGUID()))))
+        !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, TortoiseBots::guid::Key(rti->GetGUID()))))
         return rti;
 
     if (Unit* fankriss = GetFankrissSpawnTarget(ai))
@@ -604,7 +606,7 @@ Unit* DpsTargetValue::Calculate()
         if (tankTarget != AI_VALUE(Unit*, "cc target") && !ccProbe.IsCcTarget(tankTarget) &&
             !IsWastedDpsTarget(ai, tankTarget) && !HeldDpsTarget(ai, bot, tankTarget) &&
             !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members,
-                                               GuidKeyCompat(tankTarget->GetGUID()))))
+                                               TortoiseBots::guid::Key(tankTarget->GetGUID()))))
             return tankTarget;
     }
 
@@ -638,7 +640,7 @@ Unit* DpsTargetValue::Calculate()
     if (HeldDpsTarget(ai, bot, target))
         return nullptr;
     if (linked && target &&
-        LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, GuidKeyCompat(target->GetGUID())))
+        LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, TortoiseBots::guid::Key(target->GetGUID())))
         return nullptr;
     return target;
 }
