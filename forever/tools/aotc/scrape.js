@@ -1,14 +1,16 @@
 // Paste into the DevTools console of any https://www.aotc.gg/forever/... page (a real browser: the site's
 // bot check blocks plain HTTP clients, and this script must not be used to get around it).
 // It opens each spec page in a hidden same-origin frame, reads it and POSTs one JSON file per page to
-// forever/tools/aotc/recv.py on 127.0.0.1:8799. Keep the tab in front: Chrome slows background tabs.
+// forever/tools/aotc/recv.py on 127.0.0.1:8799, which keeps every receiver session in its own run folder. Keep the
+// tab in front: Chrome slows background tabs.
 // Default pass, about an hour in all: classes, census, stats and Legacy Points pages, then talents (27 specs x 7 level
 // groups), stat priority, gear and enchants.
 // PvP pass: set `window.__aotcPvpOnly = 1` before pasting (or call `window.__aotcPvp({...})` in the same tab) and it
 // reads the same talent, gear and enchant pages with one PvP option of the "Region and ruleset" filter selected at a
-// time, posting each result with a `ruleset` field. Every PvP capture is checked before it is posted: the results
-// must refresh (or the page must name the requested ruleset) and the filter must still hold that ruleset alone.
-// A page that cannot be checked is skipped and logged, never filed as PvP. Steps: forever/data/aotc/README.md.
+// time, posting each result with a `ruleset` field. The other selected options are switched off before the requested
+// one is selected, and a capture is posted only when the page's own results label names the requested ruleset and
+// the results are fresh (or the page already showed exactly it); the filter must still hold that ruleset alone. A
+// page without that evidence is skipped and logged, never filed as PvP. Steps: forever/data/aotc/README.md.
 (() => {
 const SPECS = {paladin:['retribution','protection','holy'], druid:['feral','restoration','balance'], warrior:['protection','fury','arms'],
   shaman:['enhancement','restoration','elemental'], hunter:['beast-mastery','marksmanship','survival'], priest:['shadow','holy','discipline'],
@@ -179,11 +181,20 @@ function scopeLabels(doc, guard) {
 //   ok       - the rows are non-empty and either changed after the selection, or the page was already showing
 //              exactly that scope before anything was touched and names it, or the control this read is for was
 //              already selected (its rows are the page's own render) and the page names no other scope.
+// `requireLabel` (a ruleset selection) adds the page's own label for `want` as proof: rows that merely differ can
+// be a half-applied or stale selection, so without the label nothing is accepted. `filterOk` is the filter state
+// at the same look; a second realm type still on means the selection is not final.
 function scopeVerdict(o) {
   const want = String(o.want).toLowerCase();
   const labels = (o.labels || []).map(l => String(l).toLowerCase());
   if (labels.length && !(labels.length === 1 && labels[0] === want)) return 'mismatch';
+  if (o.filterOk === false) return 'wait';
   if (!o.rowsNow || !o.rowsNow.length) return 'wait';
+  if (o.requireLabel) {
+    if (!labels.length) return 'wait';
+    const before = o.rowsBefore || [];
+    return before.join('\n') !== o.rowsNow.join('\n') || o.alreadyScoped === true ? 'ok' : 'wait';
+  }
   const before = o.rowsBefore || [];
   if (before.join('\n') !== o.rowsNow.join('\n')) return 'ok';
   if (o.controlActive === true) return 'ok';
@@ -199,20 +210,38 @@ function filterStateOk(doc, want) {
   return !opts.some(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
 }
 // Polls until the result rows prove the requested scope, the page names another scope, or the wait runs out.
+// `retryMismatch` waits a label for another ruleset out while a selection settles; at the deadline it is reported.
+// `requireLabel` turns "rows, but no label ever named `want`" into `no-scope`, so the caller skips the capture.
 async function awaitScopedResults(read, want, o = {}) {
   const pollMs = o.pollMs || POLL_MS;
   const waitMs = o.waitMs === undefined ? SCOPE_WAIT_MS : o.waitMs;
   const wait = o.sleep || sleep;
-  let labels = [];
+  let labels = [], filterOk;
   for (let waited = 0; ; waited += pollMs) {
     const state = read();
     labels = state.labels || [];
+    filterOk = state.filterOk;
     const verdict = scopeVerdict({rowsBefore: o.rowsBefore, rowsNow: state.rows, labels, want,
-      alreadyScoped: o.alreadyScoped, controlActive: o.controlActive});
-    if (verdict !== 'wait') return {verdict, labels};
-    if (waited >= waitMs) return {verdict: 'timeout', labels};
+      alreadyScoped: o.alreadyScoped, controlActive: o.controlActive, filterOk, requireLabel: o.requireLabel});
+    if (verdict === 'ok' || (verdict === 'mismatch' && !o.retryMismatch)) return {verdict, labels, filterOk};
+    if (waited >= waitMs) {
+      if (verdict === 'mismatch') return {verdict, labels, filterOk};
+      return {verdict: o.requireLabel && !labels.length ? 'no-scope' : 'timeout', labels, filterOk};
+    }
     await wait(pollMs);
   }
+}
+// Which option to click next, or null when the selection is final: with a checkbox list every other selected
+// option is switched off before the wanted one comes on, so the page can never render the wanted ruleset together
+// with another (that render would otherwise be a candidate for the final result). A radio group deselects the rest
+// itself, so it takes one click on the wanted option.
+function nextClick(o) {
+  const want = String(o.want).toLowerCase();
+  const on = (o.options || []).filter(x => x.on === true);
+  if (o.radio) return on.some(x => x.label.toLowerCase() === want) ? null : o.want;
+  const other = on.find(x => x.label.toLowerCase() !== want);
+  if (other) return other.label;
+  return on.some(x => x.label.toLowerCase() === want) ? null : o.want;
 }
 // Selects `want` alone and does not return until the results are shown for it. Returns {ok:true, guard} or
 // {ok:false, noFilter}; every refusal is logged with what the page offered or currently shows.
@@ -232,29 +261,36 @@ async function applyRuleset(doc, want) {
   const alreadyScoped = optionState(target.w) === true &&
     !opts.some(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
   const before = resultRows(doc, guard);
-  if (!alreadyScoped) {
-    if (optionState(target.w) !== true) { target.w.click(); await sleep(1000); }
-    // one ruleset at a time: switch every other selected option off (a radio group does that itself). The option
-    // list is read again after each click, because the page may redraw the controls.
-    if (!radioLike(target.w)) for (let guard2 = 0; guard2 < 20; guard2++) {
-      const on = (await openRulesets(doc)).filter(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
-      if (!on.length) break;
-      on[0].w.click(); await sleep(600);
-    }
+  const radio = radioLike(target.w);
+  // the option list is read again before each click, because the page may redraw the controls
+  for (let n = 0; n < 20; n++) {
+    const now = (await openRulesets(doc)).map(o => ({label: o.label, on: optionState(o.w), w: o.w}));
+    const step = nextClick({want, radio, options: now});
+    if (!step) break;
+    const hit = now.find(o => o.label.toLowerCase() === step.toLowerCase());
+    if (!hit) break;
+    hit.w.click();
+    await sleep(step.toLowerCase() === want.toLowerCase() ? 1000 : 600);
   }
   if (!filterStateOk(doc, want)) { log('ERR could not switch every other realm type off on ' + where); return {ok: false}; }
   doc.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
   const seen = await awaitScopedResults(
-    () => ({rows: resultRows(doc, guard), labels: scopeLabels(doc, guard)}), want, {rowsBefore: before, alreadyScoped});
+    () => ({rows: resultRows(doc, guard), labels: scopeLabels(doc, guard), filterOk: filterStateOk(doc, want)}), want,
+    {rowsBefore: before, alreadyScoped, requireLabel: true, retryMismatch: true});
   if (seen.verdict !== 'ok') {
-    log('ERR cannot verify the results are for ' + want + ' on ' + where +
-      (seen.verdict === 'mismatch' ? ' (the page names ' + seen.labels.join(', ') + ')' : ' (the results did not refresh)'));
+    log('ERR cannot verify the results are for ' + want + ' on ' + where + ' (' + refusal(seen) + ')');
     return {ok: false};
   }
   return {ok: true, guard};
 }
-// What a refused capture says: another page scope, or the way the wait ended.
-const refusal = seen => seen.verdict === 'mismatch' ? 'the page names ' + seen.labels.join(', ') : seen.verdict;
+// What a refused capture says: the scope the page names instead, the unproven render, or the way the wait ended.
+function refusal(seen) {
+  if (seen.verdict === 'mismatch') return 'the page names ' + seen.labels.join(', ');
+  if (seen.verdict === 'no-scope') return 'the page names no ruleset for the results, capture skipped';
+  if (seen.verdict !== 'timeout') return seen.verdict;
+  if (seen.filterOk === false) return 'the filter still holds another realm type';
+  return 'the results did not refresh';
+}
 // Switches a level group or population and waits for its rows, for a capture already scoped to `want`.
 async function readAfterActivate(doc, control, guard, want) {
   const was = optionState(control);
@@ -394,6 +430,13 @@ async function pvpPass(o = {}) {
   if (badKind) { log('ERR unknown page kind "' + badKind + '" (accepted: ' + PAGE_KINDS.join(', ') + '); PvP pass not run'); return; }
   const classes = o.classes || Object.keys(SPECS);
   const specs = o.specs || null;
+  const pairs = [];
+  for (const c of classes) for (const s of SPECS[c] || []) if (!specs || specs.includes(s)) pairs.push([c, s]);
+  // what this pass is about to read, so the converter can name the captures a refusal left missing; one document
+  // per pass started, so several passes into one run folder are all covered
+  const stamp = 'run-' + new Date().toISOString().replace(/[^0-9]/g, '');
+  try { await post(stamp, {pvp: true, started: new Date().toISOString(), rulesets: valid.rulesets, kinds, pairs}); }
+  catch (e) { log('ERR cannot reach recv.py: ' + e + '; nothing is saved until it runs'); }
   const skip = {};
   for (const ruleset of valid.rulesets) {
     log('PVP start ' + ruleset);
@@ -436,6 +479,6 @@ if (typeof window !== 'undefined') {
   else defaultPass();
 } else if (typeof module !== 'undefined' && module.exports) {
   module.exports = {PVP_RULESETS, PAGE_KINDS, canonRuleset, canonRulesets, rulesetSlug: slug,
-    scopeVerdict, awaitScopedResults, optionLabelOf, OPTION_RE};
+    scopeVerdict, awaitScopedResults, optionLabelOf, OPTION_RE, nextClick};
 }
 })();

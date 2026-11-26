@@ -43,29 +43,35 @@ aotc.gg is the tree that holds the most points.
 The site blocks plain HTTP clients with a bot check, so read it from a normal browser and do not try to get around
 the check. Only the owner does this, in a browser they use normally.
 
+Each `recv.py` start writes into its own run folder (`<raw-dir>/run-<UTC timestamp>`), printed at startup, and each
+PvP pass leaves a small `run-<stamp>.json` declaration of what it set out to read. A page the script refused leaves
+no dump behind, and an earlier session's dumps stay where they are, so converting a run folder reads exactly that
+session. Keep the printed folder: it is the `<run-dir>` the convert step takes.
+
 ### All realms (default pass)
 
-1. `python3 -I forever/tools/aotc/recv.py <raw-dir>`: a small receiver on 127.0.0.1:8799 that saves each page as JSON.
-   Leave it running for the whole pass.
+1. `python3 -I forever/tools/aotc/recv.py <raw-dir>`: a small receiver on 127.0.0.1:8799 that saves each page as JSON
+   in a new run folder. Leave it running for the whole pass.
 2. Open any `https://www.aotc.gg/forever/...` page, paste `forever/tools/aotc/scrape.js` into the DevTools console and
    keep the tab in front. About an hour; `window.__aotcLog` shows one `ok` line per page and ends with `DONE`.
-3. `python3 -I forever/tools/aotc/convert.py <raw-dir> forever/data/aotc forever/data/waterys/talent-trees-70959.csv`
+3. `python3 -I forever/tools/aotc/convert.py <run-dir> forever/data/aotc forever/data/waterys/talent-trees-70959.csv`
    writes every CSV file above. It also writes `talent-unmatched.csv`, which lists talents not found in our trees.
    That file should be empty; do not commit it.
 
 ### PvP realms (PvP pass)
 
 The same receiver and the same console. For each of the four PvP options of the "Region and ruleset" filter (US PvP,
-EU PvP, KR PvP, TW PvP) the script opens a freshly loaded page, selects that ruleset alone (it switches the site's
-other realm types off) and then proves the numbers on the page belong to it before reading them: the result rows
-must change after the selection, or the page must name that ruleset while it already showed only it. Each talent
-level group and each gear or enchant tab is checked the same way (its rows change when switched, or the tab already
-reports itself selected and the page names no other ruleset). A page that cannot be proven is logged with `ERR` and
-is not posted, so a slow, failed or changed site shows up as missing PvP files, never as all-realm numbers filed as
-PvP.
+EU PvP, KR PvP, TW PvP) the script opens a freshly loaded page, switches the site's other realm types off *before*
+it selects that ruleset, and then proves the numbers on the page belong to it before reading them: the page's own
+results label must name that ruleset, and the result rows must change after the selection (or the page must already
+have shown that ruleset alone and name it). The label is required — rows that merely changed, with no ruleset named,
+are not accepted, because they can be a half-applied selection. Each talent level group and each gear or enchant tab
+is checked the same way. A page that cannot be proven is logged with `ERR` and is not posted, so a slow, failed or
+changed site shows up as missing PvP files, never as all-realm or mixed numbers filed as PvP.
 
-1. Start `recv.py <raw-dir>` as above. You can reuse the raw directory of the default pass: the PvP dumps have their
-   own names (`talents_pvp_<class>_<spec>_<ruleset>.json`, `gear_pvp_*`, `enchants_pvp_*`).
+1. Start `recv.py <raw-dir>` as above and note the run folder it prints. One folder can hold a default pass and a
+   PvP pass; the PvP dumps have their own names (`talents_pvp_<class>_<spec>_<ruleset>.json`, `gear_pvp_*`,
+   `enchants_pvp_*`). A new receiver start gets a new folder, so a second PvP attempt cannot mix with the first.
 2. Open any `https://www.aotc.gg/forever/...` page, type `window.__aotcPvpOnly = 1` in the DevTools console, then paste
    `forever/tools/aotc/scrape.js`. Keep the tab in front. `window.__aotcLog` starts with `PVP start US PvP`, then one
    `ok pvp ...` line per page and ruleset, and ends with `DONE PVP`.
@@ -77,16 +83,18 @@ PvP.
    - Only those four PvP labels are accepted: `window.__aotcPvp({rulesets: ['US Normal']})` logs an `ERR` and runs
      nothing, so a Normal or Roleplay realm can never end up in a PvP file.
    - A page whose log line starts with `ERR` was not posted. That is deliberate: if the filter or its selected state
-     cannot be read, if the numbers do not change, or if the page names another ruleset, the script skips the page
-     instead of filing all-realm numbers as PvP. The log says which of those it saw, and names what the filter
-     offered, so a changed filter label is easy to see.
+     cannot be read, if the result rows carry no ruleset label, if the numbers do not change, or if the page names
+     another ruleset, the script skips the page instead of filing all-realm numbers as PvP. The log says which of
+     those it saw, and names what the filter offered, so a changed filter label is easy to see.
    - If the gear or enchant pages have no ruleset filter, the log says so once and those two files are not written.
-3. Run the same convert command as above. A raw directory that holds only PvP dumps is fine: the all-realm files are
-   left as they are, and the PvP rows are compared against the `talent-picks.csv` already in `forever/data/aotc`.
-   The pass writes `talent-picks-pvp.csv`, `gear-pvp.csv`, `enchants-pvp.csv` (when those dumps exist) and
-   `pvp-talent-diff.md` into `forever/data/aotc`. A PvP dump whose `ruleset` is not one of the four PvP labels, or
-   whose file name does not end with its own ruleset (`…_us-pvp.json`), is printed and skipped. The diff uses level
-   60 and calls a talent different at more than 15 percentage points; `--pvp-threshold 10` changes that, and
-   `--pvp-levels all` compares the all-level data instead.
+3. Run the same convert command on that run folder. A run folder that holds only PvP dumps is fine: the all-realm
+   files are left as they are, and the PvP rows are compared against the `talent-picks.csv` already in
+   `forever/data/aotc`. The pass writes `talent-picks-pvp.csv`, `gear-pvp.csv`, `enchants-pvp.csv` (when those dumps
+   exist) and `pvp-talent-diff.md` into `forever/data/aotc`. A PvP dump whose `ruleset` is not one of the four PvP
+   labels, or whose file name does not end with its own ruleset (`…_us-pvp.json`), is printed and skipped. The run
+   also prints the rulesets its dumps cover and `missing PvP captures (N): …` for every page the pass declared but
+   did not post, so a skipped page is visible before the report is used. The diff uses level 60 and calls a talent
+   different at more than 15 percentage points; `--pvp-threshold 10` changes that, and `--pvp-levels all` compares
+   the all-level data instead.
 4. Read `pvp-talent-diff.md` before anything uses it: a talent near the threshold with few PvP characters is weak
    evidence, and the `PvP chars` and `PvP rulesets` columns say how much data stands behind the row.

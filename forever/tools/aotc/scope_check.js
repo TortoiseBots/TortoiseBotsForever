@@ -1,9 +1,11 @@
 "use strict";
 // Run under node by forever/tools/test_aotc_scope.py: the scraper's scope rules, without a browser or a DOM.
 // A PvP capture is only posted when the result rows themselves proved they were rendered for exactly the requested
-// ruleset: they changed after the selection, or the page names that ruleset and already showed exactly it, or the
-// level group/population was already selected (the page's own render) and the page names no other ruleset. A label
-// that names another ruleset stops the capture; no refresh, no label, or a control that redraws alone is not proof.
+// ruleset: the page names that ruleset in its results and the rows changed after the selection (or the page already
+// showed only it), the filter holds that ruleset alone, and no render that showed the requested ruleset together
+// with another was taken for the final one. A selection switches the other options off before the requested one on,
+// so that mixed render is never produced. A label that names another ruleset stops the capture; no refresh, no
+// label, or a control that redraws alone is not proof, and a page that never names the scope is skipped.
 // Normal and Roleplay realms are refused before any page is opened, and only the four PvP labels produce a file name.
 const assert = require("assert");
 const path = require("path");
@@ -65,6 +67,33 @@ check("two labels on the page stop the capture", () =>
   assert.strictEqual(verdict({rowsBefore: ROWS_A, rowsNow: ROWS_B, labels: ["US PvP", "EU PvP"]}), "mismatch"));
 check("labels are compared without case", () =>
   assert.strictEqual(verdict({rowsBefore: ROWS_A, rowsNow: ROWS_B, labels: ["us pvp"]}), "ok"));
+
+// --- the selection order: other options off before the wanted one goes on ----------------------------------
+const step = o => S.nextClick(Object.assign({want: "US PvP", radio: false}, o));
+check("a mixed selection is cleared before the wanted option is selected", () => {
+  const state = {"US PvP": false, "EU PvP": true, "KR PvP": true};
+  const clicks = [];
+  for (let i = 0; i < 10; i++) {
+    const next = step({options: Object.keys(state).map(label => ({label, on: state[label]}))});
+    if (!next) break;
+    clicks.push(next);
+    state[next] = !state[next];
+    if (next === "US PvP")
+      assert.ok(!Object.keys(state).some(l => l !== "US PvP" && state[l]), "US PvP came on while another was on");
+  }
+  assert.deepStrictEqual(clicks, ["EU PvP", "KR PvP", "US PvP"]);
+  assert.deepStrictEqual(state, {"US PvP": true, "EU PvP": false, "KR PvP": false});
+});
+check("the wanted option is not clicked while another is still on", () => assert.notStrictEqual(
+  step({options: [{label: "US PvP", on: false}, {label: "EU PvP", on: true}, {label: "KR PvP", on: true}]}), "US PvP"));
+check("a cleared list takes the selection click on the wanted option", () => assert.strictEqual(
+  step({options: [{label: "US PvP", on: false}, {label: "EU PvP", on: false}]}), "US PvP"));
+check("a final selection needs no click", () => assert.strictEqual(
+  step({options: [{label: "US PvP", on: true}, {label: "EU PvP", on: false}]}), null));
+check("a radio group selects the wanted option in one click", () => assert.strictEqual(
+  step({radio: true, options: [{label: "US PvP", on: false}, {label: "EU PvP", on: true}]}), "US PvP"));
+check("a selected radio group needs no click", () => assert.strictEqual(
+  step({radio: true, options: [{label: "US PvP", on: true}, {label: "EU PvP", on: false}]}), null));
 
 // --- the wait: a delayed refresh is awaited, a failed one times out, a scope change stops it ---------------
 (async () => {
@@ -130,6 +159,85 @@ check("labels are compared without case", () =>
   const redraw = await S.awaitScopedResults(() => ({rows: ROWS_A, labels: ["US PvP"]}), "US PvP",
     {rowsBefore: ROWS_A, alreadyScoped: false, pollMs: 500, waitMs: 2000, sleep: async ms => { clock += ms; }});
   check("a filter redraw without new rows is not posted", () => assert.strictEqual(redraw.verdict, "timeout"));
+
+  // --- a ruleset selection: the page's label is required, and a mixed render is never the final one ---------
+  const MIXED_ROW = ["Mortal Strike: 92.5%: 370 of 400 characters with enough points"];
+  const strict = (read, o) => S.awaitScopedResults(read, "US PvP", Object.assign(
+    {rowsBefore: ROWS_A, pollMs: 500, waitMs: 10000, requireLabel: true, retryMismatch: true,
+     sleep: async ms => { clock += ms; }}, o));
+
+  // the intermediate render shows the requested ruleset together with the old one, before the final refresh
+  clock = 0; reads = 0;
+  const mixed = await strict(() => {
+    reads += 1;
+    if (clock < 1500) return {rows: MIXED_ROW, labels: ["US PvP", "EU PvP"], filterOk: false};
+    return {rows: ROWS_B, labels: ["US PvP"], filterOk: true};
+  });
+  check("mixed rows and a mixed label are not the final result", () => {
+    assert.strictEqual(mixed.verdict, "ok");
+    assert.strictEqual(reads, 4, "the wait looked " + reads + " times");
+    assert.ok(clock >= 1500, "the wait accepted the render at " + clock + " ms");
+  });
+  check("the accepted render is the final one", () => assert.deepStrictEqual(mixed.labels, ["US PvP"]));
+
+  // mixed rows that only differ from the capture before the change, while the page names no ruleset
+  clock = 0; reads = 0;
+  const mixedUnlabelled = await strict(() => {
+    reads += 1;
+    return clock < 1500 ? {rows: MIXED_ROW, labels: [], filterOk: false} : {rows: ROWS_B, labels: ["US PvP"], filterOk: true};
+  });
+  check("mixed rows without a label wait for the final refresh", () => {
+    assert.strictEqual(mixedUnlabelled.verdict, "ok");
+    assert.strictEqual(reads, 4, "the wait looked " + reads + " times");
+  });
+
+  // rows that changed but were never named: nothing proves which ruleset they belong to, so the capture is skipped
+  clock = 0;
+  const unlabelled = await strict(() => ({rows: ROWS_B, labels: [], filterOk: true}), {waitMs: 2000});
+  check("rows without a scope label are skipped, not filed as PvP", () => assert.strictEqual(unlabelled.verdict, "no-scope"));
+
+  // a page that already showed the requested ruleset still needs its own label
+  clock = 0;
+  const scopedNoLabel = await strict(() => ({rows: ROWS_A, labels: [], filterOk: true}), {alreadyScoped: true, waitMs: 2000});
+  check("an already selected ruleset still needs the page's label", () => assert.strictEqual(scopedNoLabel.verdict, "no-scope"));
+  clock = 0;
+  const scopedLabel = await strict(() => ({rows: ROWS_A, labels: ["US PvP"], filterOk: true}), {alreadyScoped: true, waitMs: 2000});
+  check("a page already showing and naming the ruleset is accepted without a refresh", () =>
+    assert.strictEqual(scopedLabel.verdict, "ok"));
+
+  // the label arrives, the rows never change and the scope was not already there: no proof of the switch
+  clock = 0;
+  const stale = await strict(() => ({rows: ROWS_A, labels: ["US PvP"], filterOk: true}), {waitMs: 2000});
+  check("a label without a new render is not proof of the switch", () => assert.strictEqual(stale.verdict, "timeout"));
+
+  // another realm type still on in the filter: not final, even when the rows and the label already look right
+  clock = 0; reads = 0;
+  const settling = await strict(() => {
+    reads += 1;
+    return clock < 1000 ? {rows: ROWS_B, labels: ["US PvP"], filterOk: false} : {rows: ROWS_B, labels: ["US PvP"], filterOk: true};
+  });
+  check("a filter that still holds another realm type is not final", () => {
+    assert.strictEqual(settling.verdict, "ok");
+    assert.strictEqual(reads, 3, "the wait looked " + reads + " times");
+  });
+
+  // the previous ruleset's label lingers for a moment while the selection settles
+  clock = 0; reads = 0;
+  const relabelled = await strict(() => {
+    reads += 1;
+    return clock < 1000 ? {rows: MIXED_ROW, labels: ["EU PvP"], filterOk: false} : {rows: ROWS_B, labels: ["US PvP"], filterOk: true};
+  });
+  check("a stale label during the switch is waited out", () => {
+    assert.strictEqual(relabelled.verdict, "ok");
+    assert.strictEqual(reads, 3, "the wait looked " + reads + " times");
+  });
+
+  // a page that keeps naming another ruleset is refused at the deadline
+  clock = 0;
+  const stuck = await strict(() => ({rows: MIXED_ROW, labels: ["EU PvP"], filterOk: false}), {waitMs: 2000});
+  check("a page that keeps naming another ruleset is refused", () =>
+    assert.strictEqual(stuck.verdict, "mismatch"));
+  check("the refusal names the ruleset the page shows", () => assert.deepStrictEqual(stuck.labels, ["EU PvP"]));
 
   console.log("scope_check: " + checks + " checks, " + failures.length + " failed");
   if (failures.length) process.exitCode = 1;

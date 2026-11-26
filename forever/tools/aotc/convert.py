@@ -2,6 +2,12 @@
 
 Usage: python3 -I convert.py <raw-dir> <out-dir> <talent-trees-csv> [--pvp-threshold 15] [--pvp-levels 60]
 
+recv.py saves one receiver session into its own run folder (run-<UTC timestamp>) and the scraper writes one
+run-<stamp>.json declaration per pass started there, so converting a folder reads only the dumps of that session: a
+refused or failed capture leaves nothing behind for a later convert to mix in. The declarations list what the pass
+was about to read, so the converter can name the declared PvP captures the folder does not hold, and it prints the
+rulesets the folder's dumps cover.
+
 A default pass writes talents_<class>_<spec>.json, gear_<class>_<spec>.json and the rest; a PvP pass writes
 talents_pvp_<class>_<spec>_<ruleset>.json and, when those pages carry the filter, gear_pvp_*.json and
 enchants_pvp_*.json, each with a `ruleset` field. Only the four PvP rulesets (US/EU/KR/TW PvP) are accepted, and a
@@ -65,6 +71,40 @@ def slug(s):
     return re.sub(r'[^a-z0-9]+', '-', s.lower()).strip('-')
 
 
+def canon_ruleset(name):
+    """The canonical label of a PvP ruleset, or '' when `name` is not one of the four."""
+    return {norm(r): r for r in PVP_RULESETS}.get(norm(str(name or '')))
+
+
+def declared_runs(raw):
+    """The PvP scopes scrape.js declared in this run folder: one document per pass started there (run-*.json)."""
+    declared = []
+    for p in sorted(Path(raw).glob('run*.json')):
+        try:
+            d = json.loads(p.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            print(f'{p.name}: unreadable, its missing PvP captures are not reported')
+            continue
+        if d.get('pvp'):
+            declared.append(d)
+    return declared
+
+
+def missing_pvp(raw, declared):
+    """The declared PvP captures this run folder holds no dump for: a page the scraper refused or never reached."""
+    raw = Path(raw)
+    want = set()
+    for run in declared:
+        for name_in in run.get('rulesets') or []:
+            canon = canon_ruleset(name_in)
+            if not canon:
+                continue
+            for kind in run.get('kinds') or []:
+                for cls, spec in run.get('pairs') or []:
+                    want.add(f'{kind}_pvp_{cls}_{spec}_{slug(canon)}.json')
+    return sorted(n for n in want if not (raw / n).exists())
+
+
 def ruleset_of(dump, path):
     """The dump's canonical PvP ruleset, or '' when the dump must be skipped.
 
@@ -75,7 +115,7 @@ def ruleset_of(dump, path):
     if not ruleset:
         print(f'{path.name}: no ruleset field, skipped')
         return ''
-    canon = {norm(r): r for r in PVP_RULESETS}.get(norm(ruleset))
+    canon = canon_ruleset(ruleset)
     if not canon:
         print(f'{path.name}: ruleset {ruleset!r} is not one of {", ".join(PVP_RULESETS)}, skipped')
         return ''
@@ -198,7 +238,8 @@ def pvp_diff_markdown(rows, threshold, levels, specs_seen):
         lines += [f'## {cls.capitalize()} — {spec}', '',
                   '| Talent | All realms | PvP | Change | PvP chars | PvP rulesets |', '|---|---:|---:|---:|---:|---:|']
         for name, all_pct, pvp_pct, diff, chars, rulesets in rows[(cls, spec)]:
-            lines.append(f'| {name.replace("|", "\\|")} | {all_pct:.1f}% | {pvp_pct:.1f}% | {diff:+.1f} | {chars:,} | {rulesets} |')
+            cell = name.replace('|', '\\|')  # a pipe inside the cell would split the table row
+            lines.append(f'| {cell} | {all_pct:.1f}% | {pvp_pct:.1f}% | {diff:+.1f} | {chars:,} | {rulesets} |')
         lines.append('')
     return '\n'.join(lines)
 
@@ -222,7 +263,7 @@ def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
         write(out, 'talent-tree-points.csv', ['class', 'spec', 'levels', 'tab', 'tree', 'avg_points', 'chars'], avgs)
         write(out, 'talent-splits-60.csv', ['class', 'spec', 'split', 'pct', 'chars'], splits)
 
-    pvp_picks = []
+    pvp_picks, pvp_seen = [], set()
     for p in pvp_dumps(raw, 'talents'):
         d = json.loads(p.read_text(encoding='utf-8'))
         ruleset = ruleset_of(d, p)
@@ -230,6 +271,7 @@ def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
             continue
         p_, _, _, miss = talent_rows(d, ours, ruleset)
         pvp_picks += p_
+        pvp_seen.add(ruleset)
         unmatched |= miss
     if pvp_picks:
         write(out, 'talent-picks-pvp.csv', PVP_PICKS_HEADER, pvp_picks)
@@ -248,6 +290,7 @@ def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
             ruleset = ruleset_of(d, p)
             if ruleset:
                 pvp_rows += gear_rows(d, ruleset)
+                pvp_seen.add(ruleset)
         if pvp_rows:
             write(out, f'{kind}-pvp.csv', PVP_GEAR_HEADER, pvp_rows)
 
@@ -355,6 +398,12 @@ def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
         (out / 'pvp-talent-diff.md').write_text(pvp_diff_markdown(diff, pvp_threshold, pvp_levels, specs_seen), encoding='utf-8')
         print(f'pvp-talent-diff.md: {sum(len(r) for r in diff.values())} talents in {len(diff)} specs '
               f'above {pvp_threshold:g} points, {specs_seen} specs with PvP data at levels {pvp_levels}')
+
+    if pvp_seen:
+        print('PvP rulesets with dumps in this run: ' + ', '.join(sorted(pvp_seen)))
+    missing = missing_pvp(raw, declared_runs(raw))
+    if missing:
+        print(f'missing PvP captures ({len(missing)}): ' + ', '.join(missing))
 
 
 def main(argv=None):

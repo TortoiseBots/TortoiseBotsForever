@@ -9,7 +9,10 @@ that the default files stay as they were (no ruleset column, no PvP rows), that 
 the diff compares level 60 (not all levels) and weights the rulesets by eligible characters rather than averaging
 their rates, that the threshold is configurable in both directions, and that a PvP dump is skipped instead of being
 filed as PvP when its ruleset field is missing, names a Normal or Roleplay realm, or its file name carries another
-ruleset. Every file the test writes lives in a temporary directory, so a read-only checkout is enough to run it.
+ruleset. A receiver session writes into its own run folder, so a failed refresh cannot leave an old dump for a later
+convert to mix in: the checks prove that a convert of one run folder reads only that folder's dumps, that every pass
+declaration's missing PvP captures are listed, and that a name with a pipe stays one Markdown cell. Every file the
+test writes lives in a temporary directory, so a read-only checkout is enough to run it.
 """
 import sys
 
@@ -25,6 +28,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONVERT = os.path.join(ROOT, 'tools', 'aotc', 'convert.py')
+RECV = os.path.join(ROOT, 'tools', 'aotc', 'recv.py')
 
 failures = []
 checks = 0
@@ -40,6 +44,13 @@ def check(cond, what):
 
 def load_convert():
     spec = importlib.util.spec_from_file_location('aotc_convert', CONVERT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_recv():
+    spec = importlib.util.spec_from_file_location('aotc_recv', RECV)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -287,6 +298,54 @@ def main():
         check(run.returncode == 0, 'convert.py runs from the command line (%s)' % run.returncode)
         check(run.returncode == 0 and '1 talent' in open(os.path.join(out3, 'pvp-talent-diff.md'), encoding='utf-8').read(),
               '--pvp-threshold reaches the diff')
+        check('missing PvP captures' not in run.stdout,
+              'a raw directory without run.json reports no missing captures')
+
+        # each receiver session gets a fresh run folder: a refused capture leaves nothing for a later convert
+        recv = load_recv()
+        runs = os.path.join(base, 'recv-runs')
+        first = recv.run_dir(runs, '20260101-120000')
+        second = recv.run_dir(runs, '20260101-120000')
+        check(os.path.isdir(first) and os.path.isdir(second) and first != second,
+              'each receiver session gets its own run folder')
+        check(os.path.basename(second) == 'run-20260101-120000-2',
+              'a second session in the same second gets its own folder (%s)' % os.path.basename(second))
+
+        # converting one run folder reads only that run's dumps
+        old = os.path.join(runs, 'run-20260101-100000')
+        new = os.path.join(runs, 'run-20260101-110000')
+        os.makedirs(old)
+        os.makedirs(new)
+        shutil.copy(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), old)
+        shutil.copy(os.path.join(raw, 'talents_pvp_warrior_arms_eu-pvp.json'), new)
+        out8 = os.path.join(base, 'out8')
+        run_convert(convert, new, out8, trees)
+        rows8 = read_csv(os.path.join(out8, 'talent-picks-pvp.csv'))
+        check(rows8 and set(r['ruleset'] for r in rows8) == {'EU PvP'},
+              'a convert of one run folder holds only that run\'s dumps, never the earlier run\'s')
+
+        # the declarations of every pass started in the folder together name the captures it does not hold
+        declared = os.path.join(runs, 'run-20260101-130000')
+        os.makedirs(declared)
+        shutil.copy(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), declared)
+        write_json(declared, 'run-20260101t130000000z.json',
+                   {'pvp': True, 'started': '2026-01-01T13:00:00Z', 'rulesets': ['US PvP'], 'kinds': ['talents'],
+                    'pairs': [['warrior', 'arms']]})
+        write_json(declared, 'run-20260101t131000000z.json',
+                   {'pvp': True, 'started': '2026-01-01T13:10:00Z', 'rulesets': ['KR PvP'], 'kinds': ['talents'],
+                    'pairs': [['warrior', 'arms']]})
+        out9 = os.path.join(base, 'out9')
+        run = subprocess.run([sys.executable, CONVERT, declared, out9, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with a missing capture still converts')
+        check('missing PvP captures (1): talents_pvp_warrior_arms_kr-pvp.json' in run.stdout,
+              'the run names the declared capture it does not hold, from any of its passes')
+        check('PvP rulesets with dumps in this run: US PvP' in run.stdout,
+              'the run names the rulesets its dumps cover')
+
+        # a talent name with a pipe stays one Markdown cell
+        md_pipe = convert.pvp_diff_markdown({('warrior', 'arms'): [('A | B', 10.0, 50.0, 40.0, 12, 2)]}, 15.0, '60', 1)
+        check('| A \\| B | 10.0% | 50.0% | +40.0 | 12 | 2 |' in md_pipe,
+              'a talent name with a pipe is escaped, not left to split the table row')
     finally:
         shutil.rmtree(base, ignore_errors=True)
 
