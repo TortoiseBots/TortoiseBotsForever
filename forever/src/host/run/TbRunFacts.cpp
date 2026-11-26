@@ -340,15 +340,19 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             continue;
         }
         e.alive = bot->IsAlive();
-        e.tank = IsTankMember(bot);
         if (!e.alive)
         {
-            // A dead member still has a role: the raid's tank and healer totals and its core-down test count it (RollUpParty ignores both
-            // on a dead row, so a party's facts stay what they were).
-            e.healer = PlayerbotAI::IsHeal(bot);
+            // A dead member still has a role in a raid: RollUpRaid counts its tank and healer totals and its core-down test on the row
+            // (RollUpParty reads neither on a dead row). A party run reads nothing here, as before.
+            if (raidRun)
+            {
+                e.tank = IsTankMember(bot);
+                e.healer = PlayerbotAI::IsHeal(bot);
+            }
             party.push_back(e);
             continue;
         }
+        e.tank = IsTankMember(bot);
         bool const sameMap = bot->GetMap() == lead->GetMap();
         e.inCombat = MemberInCombat(bot);
         e.healer = PlayerbotAI::IsHeal(bot);

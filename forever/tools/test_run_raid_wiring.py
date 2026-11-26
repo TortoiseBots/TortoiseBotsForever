@@ -87,6 +87,17 @@ def check_facts_rollup(facts_cpp=None):
         raise AssertionError("the raid roll-up is not guarded by a condition naming the raid flag")
 
 
+def check_party_path_isolated(facts_cpp=None):
+    """A party run reads no raid-only fact: the dead member's role reads are a raid run's."""
+    body = region(facts_cpp if facts_cpp is not None else FACTS_CPP, "void ReadParty(", "// Both objects stand on the SAME Map object")
+    dead = body.index("if (!e.alive)")
+    block = body[dead:body.index("party.push_back(e);", dead)]
+    if "IsTankMember(" not in block or "PlayerbotAI::IsHeal(" not in block:
+        raise AssertionError("the dead member's role reads moved: update this pin")
+    if "if (raidRun)" not in block:
+        raise AssertionError("a dead party member gets role reads only a raid run needs: gate them on raidRun")
+
+
 def check_los_shortcut(facts_cpp=None):
     """W4: a raid tick makes no healer line-of-sight query."""
     body = facts_cpp if facts_cpp is not None else FACTS_CPP
@@ -122,8 +133,12 @@ def check_boundaries():
 
     if git("rev-parse", "--verify", "--quiet", "tbf/dev").returncode != 0:
         return "tbf/dev is not a ref here"
+    # The branch's own change, not every commit tbf/dev took since it forked: the merge base is what the review reads.
+    base = git("merge-base", "tbf/dev", "HEAD")
+    if base.returncode != 0 or not base.stdout.strip():
+        return "no merge base with tbf/dev"
     names = set()
-    for args in (("diff", "--name-only", "tbf/dev"), ("ls-files", "--others", "--exclude-standard")):
+    for args in (("diff", "--name-only", base.stdout.strip()), ("ls-files", "--others", "--exclude-standard")):
         out = git(*args)
         if out.returncode != 0:
             raise AssertionError("git %s failed: %s" % (" ".join(args), out.stderr.strip()))
@@ -189,6 +204,9 @@ class RaidFacts(unittest.TestCase):
     def test_no_los_query_on_a_raid_tick(self):
         check_los_shortcut()
 
+    def test_party_path_reads_no_raid_fact(self):
+        check_party_path_isolated()
+
 
 class Boundaries(unittest.TestCase):
     def test_no_compat_policy_or_database_touch(self):
@@ -222,6 +240,8 @@ if __name__ == "__main__":
             ("no-raid-rollup", lambda: check_facts_rollup(FACTS_CPP.replace("fx::RollUpRaid(", "fx::RollUpRaidDisabled("))),
             ("no-los-shortcut", lambda: check_los_shortcut(re.sub(r"raidRun \|\| ", "", FACTS_CPP, count=1))),
             ("bg-after-raid", lambda: check_pure(swap_conditions(HEADER))),
+            ("dead-party-roles", lambda: check_party_path_isolated(
+                re.sub(r"\n\s*if \(raidRun\)\n\s*\{\n", "\n", FACTS_CPP, count=1))),
         ]
         missed = 0
         for name, run in mutations:
