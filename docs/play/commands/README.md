@@ -53,6 +53,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot attack <bot>` | The bot attacks your selected target. | [Party Actions](party-actions.md) |
 | `.bot flee <bot>` | The bot runs from the fight. | [Party Actions](party-actions.md) |
 | `.bot stats [<bot>]` | One line about your fleet, or about one bot. | [Bot Panel](bot-panel.md) |
+| `.bot ah <status\|reload\|empty\|update>` (also `.bot ahbot`) | GameMasters: the offline auction-house seller's status, config/item-pool reload, empty or forced cycle. | [Admin commands](../../server/admin-commands.md#the-auction-house-seller) |
 | `.bot maintenance <bot>` | Refreshes the bot's kit and repairs it, when upkeep is enabled. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot behavior <bot\|party> <toggle> <on\|off>` (also `behaviour`) | Turns a persistent behaviour on or off (loot, AoE, auto CC, mana saving, potions, and more). | [Bot Panel](bot-panel.md) |
@@ -79,6 +80,7 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 | :--- | :--- |
 | Bots and groups | `.tb login <character> [master\|free]`, `.tb logout`, `.tb group` / `.tb ungroup`, `.tb layout <leader>`, `.tb free <bot> on\|off`, `.tb status`, `.tb where <bot>` |
 | Pool and population | `.tb pool create\|start\|stop\|status\|population\|prune` |
+| Auction house seller | `.tb ahbot status\|reload\|empty\|update` |
 | Dungeon plans and runs | `.tb plan list`, `.tb plan <plan> info`, `.tb plan <plan> check <character>`, `.tb plan reload`, `.tb run start\|stop\|pause\|resume\|status\|events` |
 | Commander bonds | `.tb commander status [<commander>]`, `.tb cmd ...`, `.tb master ...`, `.tb party ...` |
 | Orders, gear and talents | `.tb order`, `.tb craftorder`, `.tb guildorder`, `.tb gear`, `.tb equip`, `.tb spec`, `.tb talents` |

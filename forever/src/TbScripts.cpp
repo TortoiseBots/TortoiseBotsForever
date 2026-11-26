@@ -30,6 +30,7 @@
 #include "compat/TbCompat_Unported.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostAddonHint.h"
+#include "host/TbHostAhBot.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostFishing.h"
@@ -447,6 +448,7 @@ public:
             TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, and never in a tick with a login
         TortoiseBots::pool::lineage::Update(diff);    // #299: the lineages' level bands and one alt a minute at most
         TortoiseBots::bg::Update(diff);           // BG1: the queue fill, the invitations, the leaves and the spirit healer
+        tbhost::ahbot::Update(diff);              // #304: the offline auction-house seller (inert while off or while the core AHBot is on)
         TortoiseBots::Dashboard::Update(diff);
         TortoiseBots::resistgear::Update(diff);   // #20: recover a stored hold, retry an unfinished restore (1 s sweep, backoff)
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
@@ -846,6 +848,7 @@ public:
             { "pet",      TortoiseBots::p11::HandlePet,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P11: `.tb pet <bot> give|call|dismiss|show|order ...` (host/TbPet.cpp)
             { "commander", TortoiseBots::cmd::HandleCommander, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P1: `.tb commander status [<commander>]`
             { "addonhint", HandleAddonHint, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // `.tb addonhint status|reset <character>`
+            { "ahbot", HandleAhBot, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #304: `.tb ahbot status|reload|empty|update`
             { "pool",   poolTable },   // W0: `.tb pool create <n>`, `.tb pool prune [confirm]`
             { "bg",     HandleBg,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // BG1: `.tb bg status|events` (host/bg/TbBgQueue.h)
             { "gear",   TortoiseBots::h3::HandleGear,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -896,6 +899,17 @@ public:
         if (!TortoiseBots::h3::CheckBotAccess(handler, botGuid, code, detail))
             return Fail(handler, detail + " (" + code + ").");
         return true;
+    }
+
+    // .tb ahbot status|reload|empty|update: the offline auction-house seller (host/TbHostAhBot.cpp).
+    static bool HandleAhBot(ChatHandler* handler, Trinity::ChatCommands::Tail args)
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        return tbhost::ahbot::HandleCommand(handler, args);
+#else
+        (void)args;
+        return Fail(handler, "the auction-house seller needs the bot engine (TORTOISEBOTS_SLICE1 is off).");
+#endif
     }
 
     // .tb addonhint status|reset <character>: the add-on hint's stored row (host/TbHostAddonHint.cpp).

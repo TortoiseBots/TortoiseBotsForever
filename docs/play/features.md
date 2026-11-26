@@ -164,7 +164,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Bots sell junk and repair at vendors | Always | — | [Economy](../world/economy.md) |
 | Free bots post their own loot at a nearby auctioneer | No | `TortoiseBots.World.Auction = 0` (also needs `AiPlayerbot.AhMarketEnabled = 1`) | [Auction house](../world/economy.md#living-auction-house) |
 | Free bots buy upgrades on the auction house | No | `TortoiseBots.World.Auction = 0` (also needs `AiPlayerbot.AhMarketBuyer = 1`) | [Auction house](../world/economy.md#living-auction-house) |
-| A separate offline auction-house seller (`AiPlayerbot.AhBot.*`) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| A standalone offline auction-house seller that stocks the houses on its own | Yes | `AiPlayerbot.AhBot.Enabled = 1` (default) | [Economy settings](../server/settings/economy.md#aiplayerbotahbotenabled) |
 
 ## Dungeon Fill & Battlegrounds
 
@@ -197,7 +197,7 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Turtle custom raids and dungeons.**
 - **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs and leaving an outgrown zone; a trainer, auction house, mailbox, boss or gathering node is not a travel destination.
 - **Camp spots.**
-- **The offline auction-house seller.** The organic bot market exists, the separate seller service does not.
+- **The offline auction-house buyer.** The seller stocks the houses; no separate account bids on other listings.
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
 - **`Enemy player` battleground roles and AV.** Only WSG and AB are wired.
 

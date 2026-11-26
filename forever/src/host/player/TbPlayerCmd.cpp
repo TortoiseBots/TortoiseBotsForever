@@ -35,6 +35,7 @@
 #include "Util.h"
 #include "WorldSession.h"
 #include "host/TbAddonInfo.h"
+#include "host/TbHostAhBot.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbHostLfgFill.h"
 #include "host/TbAutogear.h"
@@ -227,7 +228,10 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot help - this list");
     Say(player, "TortoiseBots: help: .bot who [all] - the bots you may order, one line each");
     if (caller.gm)
+    {
         Say(player, "TortoiseBots: help: .bot who all - every bot in the world (GameMasters)");
+        Say(player, "TortoiseBots: help: .bot ah status|reload|empty|update - the auction-house seller (GameMasters)");
+    }
     Say(player, "TortoiseBots: help: .bot follow <bot> [member] - follow a member or your target");
     Say(player, "TortoiseBots: help: .bot stay <bot> - stand where it is");
     Say(player, "TortoiseBots: help: .bot attack <bot> - attack your selected target");
@@ -786,6 +790,62 @@ bool HandleStats(Player* player, Caller const& caller, OwnerScope const& scope, 
     return true;
 }
 
+// `.bot ah <status|reload|empty|update>` (alias `ahbot`): TB's player-facing form of the auction-house
+// seller. TB gates it on a GameMaster session (IsBotAdministrator); on ForeverCore the gate is the command
+// permission the `.tb` table asks for, the same one every other GM row uses.
+bool HandleAhBot(Player* player, Caller const& caller, std::string_view tail)
+{
+    if (!caller.gm)
+    {
+        Refuse(player, "ah", "not-admin", "only GameMasters may manage the AH bot");
+        return true;
+    }
+    std::string const action = Lower(FirstWord(tail));
+    if (action.empty() || action == "help")
+    {
+        Say(player, "TortoiseBots: ah: .bot ah status - the seller's characters, houses and counters");
+        Say(player, "TortoiseBots: ah: .bot ah reload - re-read AiPlayerbot.AhBot.*, the item pool and prices");
+        Say(player, "TortoiseBots: ah: .bot ah empty - remove every seller listing (a bidder is refunded)");
+        Say(player, "TortoiseBots: ah: .bot ah update - run the expiry sweep and one sell cycle now");
+        return true;
+    }
+    if (action == "status")
+    {
+        Say(player, "TortoiseBots: " + tbhost::ahbot::Status());
+        return true;
+    }
+    if (action == "reload")
+    {
+        std::string const error = tbhost::ahbot::Reload();
+        if (!error.empty())
+        {
+            Refuse(player, "ah", "reload-failed", error);
+            return true;
+        }
+        Say(player, "TortoiseBots: ah: reloaded the seller configuration, item pool and prices");
+        return true;
+    }
+    if (action == "empty")
+    {
+        std::uint32_t const removed = tbhost::ahbot::Empty();
+        Say(player, "TortoiseBots: ah: removed " + std::to_string(removed) + " seller listing(s)");
+        return true;
+    }
+    if (action == "update")
+    {
+        if (!tbhost::ahbot::Enabled())
+        {
+            Say(player, "TortoiseBots: ah: the seller is off (AiPlayerbot.AhBot.Enabled = 0 or the engine is not configured)");
+            return true;
+        }
+        tbhost::ahbot::ForceUpdate();
+        Say(player, "TortoiseBots: ah: cycle triggered");
+        return true;
+    }
+    Refuse(player, "ah", "unknown-verb", "try .bot ah help");
+    return true;
+}
+
 // Fills the pure rule's facts from the live objects: the bot table for the guid and the master, the character cache's game
 // account checked against the caller's Battle.net account, the commander binding, the bot's party and the run gate.
 // `account` is the bot's Battle.net account when it is the caller's, else 0 ("not the caller's": never an owner match).
@@ -878,6 +938,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleSummon(player, caller, scope, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "ah" || verb == "ahbot")
+        return HandleAhBot(player, caller, AfterFirstWord(rest));
     if (verb == "hire")
         return HandleHire(player, AfterFirstWord(rest));
     if (verb == "lfg")
