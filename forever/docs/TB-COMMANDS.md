@@ -94,9 +94,9 @@ GM's way).
 Go-to rules (issue #31): `.bot goto <bot>` swaps the same `TeleportBotNextTo` source and destination, so every map, instance, party and
 entry rule is that function's, and the core's entry question for a dungeon or raid is asked exactly as `.tb tele` asks it. Who may go
 to which bot is the owner rule `.bot summon` uses (the caller's Battle.net account, or a GM), widened by a hire whose master is the
-caller; a bot in a running run is refused to everyone. The switch is checked first, then the caller's own state in this order:
-`disabled` (unless `AiPlayerbot.PlayerGotoOwnBot = 1`; default 0 means off), `in-combat`, `dead`, `in-flight`, `teleporting`, then
-`battleground` (never into or out of one, whichever side stands in it), `on-cooldown`
+caller; a bot in a running run is refused to everyone. After the ownership rule, the switch is checked, then the caller's own state in
+this order: `disabled` (unless `AiPlayerbot.PlayerGotoOwnBot = 1`; default 0 means off), `in-combat`, `dead`, `in-flight`,
+`teleporting`, then `battleground` (never into or out of one, whichever side stands in it), `on-cooldown`
 (`AiPlayerbot.PlayerGotoOwnBotCooldown`, default 0 = no wait, capped at 3600, per character, stamped only by a trip that started; GMs
 are not held by it) and `poor` (`AiPlayerbot.PlayerGotoOwnBotCostCopper`, default 0 = free, in copper, charged only after the teleport
 started; GMs pay nothing). A refused trip stamps no wait and costs nothing. The shared teleport's own refusals pass through unchanged
