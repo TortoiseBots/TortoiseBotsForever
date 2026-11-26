@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "CreatureData.h"
 #include "ShamanTriggers.h"
 #include "ShamanActions.h"
 #include "playerbot/policy/class/ShamanFireGatePolicy.h"
@@ -63,12 +64,10 @@ namespace
     // (elite, rare, rare-elite, world boss) counts wherever the fight happens.
     bool TankFightRankIsElite(Unit* unit)
     {
-        if (Creature* creature = dynamic_cast<Creature*>(unit))
-        {
-            if (CreatureTemplate const* info = creature->GetCreatureTemplate())
-                return TankShamanTargetIsElite(CreatureRankCompat(creature), CREATURE_ELITE_NORMAL);
-        }
-        return false;
+        Creature* creature = unit ? unit->ToCreature() : nullptr;
+        if (!creature || !creature->GetCreatureTemplate())
+            return false;
+        return creature->isWorldBoss() || creature->GetCreatureClassification() != CreatureClassifications::Normal;
     }
 
     // The tank's pack fire rows (Fire Nova, Magma) are automatic rows: they

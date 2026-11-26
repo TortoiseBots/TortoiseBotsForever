@@ -1,4 +1,6 @@
 #pragma once
+#include "Object.h"
+#include "SharedDefines.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
 
@@ -424,7 +426,7 @@ namespace ai
             Unit* target = AI_VALUE(Unit*, "current target");
             if (!target || !target->IsAlive())
                 return false;
-            return !bot->IsWithinMeleeRange(target) || !IsWithinLOSInMapCompat(bot, target, true);
+            return !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
         }
     };
 

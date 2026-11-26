@@ -62,15 +62,14 @@ class BalanceManaMeleeTest(unittest.TestCase):
 #include <cassert>
 #include <string>
 #include <set>
-enum { FORM_NONE, FORM_MOONKIN, FORM_BEAR, FORM_CAT, FORM_DIREBEAR, POWER_MANA };
+enum { FORM_NONE, FORM_MOONKIN, FORM_MOONKIN_FORM = FORM_MOONKIN, FORM_BEAR, FORM_CAT, FORM_DIREBEAR, POWER_MANA };
 enum class BotState { BOT_STATE_COMBAT, BOT_STATE_NON_COMBAT };
 struct Player {
  unsigned mana=0, max=100, form=FORM_NONE; bool casting=false, stopped=false;
- void AttackStop(bool){stopped=true;}
+ void AttackStop(){stopped=true;}
  unsigned GetPower(int){return mana;} unsigned GetMaxPower(int){return max;}
- unsigned GetShapeshiftForm(){return form;} bool IsNonMeleeSpellCasted(bool){return casting;}
+ unsigned GetShapeshiftForm(){return form;} bool IsNonMeleeSpellCast(bool){return casting;}
 };
-inline bool AttackStopCompat(Player* unit, bool targetSwitch){unit->AttackStop(targetSwitch); return true;}  // the both-core helper (TbCompat_S10.h)
 struct PlayerbotAI {
  Player player; std::set<std::string> strategies{"ranged","balance","oom melee"};
  Player* GetBot(){return &player;}

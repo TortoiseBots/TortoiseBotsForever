@@ -1,8 +1,9 @@
 
 #include "playerbot/playerbot.h"
+#include "Pet.h"
+#include "Threat/ThreatManager.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/HunterRangedTelemetry.h"
-#include "playerbot/TbCompatK11h.h"
 #include "playerbot/ServerFacade.h"
 #include "HunterActions.h"
 #include "HunterValues.h"
@@ -159,7 +160,7 @@ bool CastChoiceStingAction::Execute(Event& event)
 bool FeedPetAction::Execute(Event& event)
 {
     Pet* pet = bot->GetPet();
-    if (pet && pet->getPetType() == HUNTER_PET && !PetIsHappyCompat(pet))
+    if (pet && pet->getPetType() == HUNTER_PET && pet->GetHappinessState() != Pet::HAPPY)
         pet->SetPower(POWER_HAPPINESS, pet->GetMaxPower(POWER_HAPPINESS));
 
     return true;
@@ -199,7 +200,7 @@ bool HunterEquipAmmoAction::Execute(Event& event)
         break;
     }
 
-    uint32 currentAmmoId = AmmoItemIdCompat(bot);
+    uint32 currentAmmoId = bot->GetAmmoId();
     const ItemPrototype* bestAmmoProto = nullptr;
     auto checkAmmo = [&](Item* item)
     {
@@ -228,12 +229,10 @@ bool HunterEquipAmmoAction::Execute(Event& event)
         }
     }
 
-    // Equip best ammo if not already equipped
+    // Equip best ammo if not already equipped. SetAmmo refreshes the ranged damage and refuses a stack the
+    // bot does not hold or cannot use (false: nothing changed).
     if (bestAmmoProto && currentAmmoId != bestAmmoProto->ItemId)
-    {
-        // T sets the field and refreshes the ranged damage; F's SetAmmo does both and refuses a stack the bot does not hold or cannot use (false: nothing changed).
-        return SetAmmoCompat(bot, bestAmmoProto->ItemId);
-    }
+        return bot->SetAmmo(bestAmmoProto->ItemId);
 
     return false;
 }
@@ -286,12 +285,12 @@ bool HunterStepOutAction::Execute(Event& event)
     // an attempt, and the next one aims farther.
     BeginHunterStepOut(*state, targetRaw, nowMs);
 
-    float const edge = GetDistanceCompat(bot, target, SizeFactor::CombatReach);
+    float const edge = bot->GetDistance(target);
     float const center = sServerFacade.GetDistance2d(bot, target);
     // Reach terms between centre and edge distance, constant for the step.
     float const reach = std::max(0.0f, center - edge);
     float const step = HunterStepOutLength(edge, minRange, state->stepOutAttempt);
-    float const away = GetAngleCompat(target, bot);
+    float const away = target->GetAbsoluteAngle(bot);
     WorldPosition const botPos(bot);
 
     std::list<ObjectGuid> const& possibleTargets = AI_VALUE(std::list<ObjectGuid>, "possible targets");
@@ -409,11 +408,12 @@ bool CastFeignDeathAction::isUseful()
         if (!attacker || !attacker->IsAlive() || attacker->GetVictim() != bot)
             continue;
         uint32_t n = 0;
-        ForEachThreatListTargetCompat(attacker, [&](Unit* target)
+        for (ThreatReference const* ref : attacker->GetThreatManager().GetUnsortedThreatList())
         {
+            Unit* target = ref ? ref->GetVictim() : nullptr;
             if (target && target != bot && target->IsAlive())
                 ++n;
-        });
+        }
         others.push_back(n);
     }
     // Raid groups: medium threat on a tank-held mob is not a feign (it

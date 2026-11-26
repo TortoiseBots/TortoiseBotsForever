@@ -1,8 +1,8 @@
 #pragma once
 
+#include "CreatureData.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/DungeonPlanMgr.h"
-#include "playerbot/TbCompatK11w.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "../../../runtime/policy/class/WarlockRaidRotationPolicy.h"
@@ -26,7 +26,7 @@ inline bool WarlockBossTarget(PlayerbotAI* ai, Unit* target)
         return false;
     return TortoiseBots::WarlockIsBossTarget(
         creature->isWorldBoss(),
-        CreatureExtraFlagCompat(creature, CREATURE_FLAG_EXTRA_INSTANCE_BIND),
+        (creature->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_INSTANCE_BIND) != 0,
         ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry()));
 }
 

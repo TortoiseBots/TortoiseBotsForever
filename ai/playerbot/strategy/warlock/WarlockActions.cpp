@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "ItemTemplate.h"
 #include "WarlockActions.h"
 #include "WarlockTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
@@ -33,7 +34,7 @@ bool CastChoicePetAction::isPossible()
     // item cheat, so a cheat bot gets the one shard the summon consumes.
     if (OrderedPetWord(ai) != "imp" && ai->HasCheat(BotCheatMask::item) &&
         bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM) == 0)
-        AddItemCompat(bot, TortoiseBots::WARLOCK_SOUL_SHARD_ITEM, 1);
+        bot->StoreNewItemInBestSlots(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM, 1, ItemContext::NONE);
     return CastSpellAction::isPossible();
 }
 

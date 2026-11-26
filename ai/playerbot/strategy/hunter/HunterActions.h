@@ -1,8 +1,9 @@
 #pragma once
 
+#include "CreatureData.h"
+#include "Player.h"
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
-#include "playerbot/TbCompatK11h.h"
 
 namespace ai
 {
@@ -429,7 +430,9 @@ public:
                 return false;
 
             Creature* creature = target->ToCreature();
-            return creature && IsTameableCompat(bot, creature);
+            CreatureTemplate const* info = creature ? creature->GetCreatureTemplate() : nullptr;
+            CreatureDifficulty const* difficulty = creature ? creature->GetCreatureDifficulty() : nullptr;
+            return info && difficulty && info->IsTameable(bot->CanTameExoticPets(), difficulty);
         }
     };
 

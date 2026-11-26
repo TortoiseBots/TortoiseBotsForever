@@ -103,13 +103,8 @@ SITES = {
     "ai/playerbot/strategy/actions/GenericActions.cpp": "TbCompatP11.h",
     "ai/playerbot/PlayerbotAI.cpp": "TbCompatP11.h",
     "ai/playerbot/strategy/values/StatsValues.cpp": "TbCompatP11.h",
-    "ai/playerbot/strategy/hunter/HunterActions.cpp": "TbCompatK11h.h",
-    "ai/playerbot/strategy/hunter/HunterActions.h": "TbCompatK11h.h",
-    "ai/playerbot/strategy/hunter/HunterTriggers.h": "TbCompatK11h.h",
     "ai/playerbot/strategy/actions/HunterRangedTelemetry.h": "TbCompatK11h.h",
     "ai/playerbot/strategy/actions/CombatActions.cpp": "TbCompatK11h.h",
-    "ai/playerbot/strategy/warlock/WarlockActions.h": "TbCompatK11w.h",
-    "ai/playerbot/strategy/warlock/WarlockSpreadTargeting.h": "TbCompatK11w.h",
 }
 for rel, inc in SITES.items():
     check(('"playerbot/%s"' % inc) in read(rel), "%s does not include %s" % (rel, inc))

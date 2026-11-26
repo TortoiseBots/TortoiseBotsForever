@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "CreatureData.h"
 #include "PaladinTriggers.h"
 #include "PaladinActions.h"
 #include "playerbot/ServerFacade.h"
@@ -124,8 +125,10 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
 
     Creature* creature = dynamic_cast<Creature*>(target);
     CreatureTemplate const* info = creature ? creature->GetCreatureTemplate() : nullptr;
-    bool const eliteOrBoss = info && (CreatureRankCompat(creature) == CREATURE_ELITE_ELITE || CreatureRankCompat(creature) == CREATURE_ELITE_RAREELITE ||
-        CreatureRankCompat(creature) == CREATURE_ELITE_WORLDBOSS);
+    CreatureClassifications const classification =
+        creature ? creature->GetCreatureClassification() : CreatureClassifications::Normal;
+    bool const eliteOrBoss = info && (creature->isWorldBoss() || classification == CreatureClassifications::Elite ||
+        classification == CreatureClassifications::RareElite);
     bool const inInstance = bot->GetMap() && bot->GetMap()->IsDungeon();
     bool const inFiveMan = inInstance && !bot->GetMap()->IsRaid();
     if (!eliteOrBoss && !inInstance)
@@ -270,7 +273,7 @@ bool GreaterBlessingTrigger::IsActive()
     Unit* target = GetTarget();
     if (target)
     {
-        if (!bot->GetMap()->IsDungeon() && !MapIsBattlegroundCompat(bot->GetMap()))
+        if (!bot->GetMap()->IsDungeon() && !bot->GetMap()->IsBattleground())
             return false;
 
         std::vector<std::string> altBlessings;
@@ -355,7 +358,7 @@ Unit* FindBlessingCandidate(PlayerbotAI* ai, Player* bot, bool greaterOnly)
             continue;
         // Hidden GM masters can never land a spell (see the action-side
         // scan): skip them so they never wedge the trigger either.
-        if (member != bot && PlayerHiddenGmCompat(member))
+        if (member != bot && !member->isGMVisible())
             continue;
         if (member == bot)
         {
@@ -442,7 +445,7 @@ bool BlessingOnPartyTrigger::IsActive()
 
 bool GreaterBlessingOnPartyTrigger::IsActive()
 {
-    if (!bot->GetMap()->IsDungeon() && !MapIsBattlegroundCompat(bot->GetMap()))
+    if (!bot->GetMap()->IsDungeon() && !bot->GetMap()->IsBattleground())
         return false;
 
     Unit* target = FindBlessingCandidate(ai, bot, true);

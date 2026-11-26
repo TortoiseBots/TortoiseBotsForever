@@ -159,7 +159,7 @@ namespace ai
             // or force-rebuff window). Combat rows always fire.
             if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
                 return false;
-            if (!inMovement && IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            if (!inMovement && bot->isMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
             {
                 return false;
             }
@@ -287,7 +287,7 @@ namespace ai
         {
             if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
                 return false;
-            if (!inMovement && IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            if (!inMovement && bot->isMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
             {
                 return false;
             }
@@ -363,7 +363,7 @@ namespace ai
         {
             if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
                 return false;
-            if (!inMovement && IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            if (!inMovement && bot->isMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
             {
                 return false;
             }
@@ -452,7 +452,7 @@ namespace ai
         {
             if (!TotemAutoRowActive(ai, bot, bot->IsInCombat()))
                 return false;
-            if (!inMovement && IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+            if (!inMovement && bot->isMoving() && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
             {
                 return false;
             }
@@ -923,7 +923,7 @@ namespace ai
                 if (ai->HasAuraToDispel(member, DISPEL_POISON))
                     return true;
                 Pet* pet = member->GetPet();
-                if (pet && !PetIsMiniPetCompat(pet) && sServerFacade.IsAlive(pet) &&
+                if (pet && sServerFacade.IsAlive(pet) &&
                     ai->HasAuraToDispel(pet, DISPEL_POISON))
                     return true;
             }
@@ -965,7 +965,7 @@ namespace ai
                 if (ai->HasAuraToDispel(member, DISPEL_DISEASE))
                     return true;
                 Pet* pet = member->GetPet();
-                if (pet && !PetIsMiniPetCompat(pet) && sServerFacade.IsAlive(pet) &&
+                if (pet && sServerFacade.IsAlive(pet) &&
                     ai->HasAuraToDispel(pet, DISPEL_DISEASE))
                     return true;
             }

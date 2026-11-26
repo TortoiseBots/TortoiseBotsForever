@@ -3,7 +3,6 @@
 #include "DruidMultipliers.h"
 #include "BalanceDruidStrategy.h"
 #include "BalanceDruidMana.h"
-#include "playerbot/TbCompatS10.h"
 
 using namespace ai;
 
@@ -51,7 +50,7 @@ void OomMeleeStrategy::OnStrategyRemoved(BotState state)
     if (state == BotState::BOT_STATE_COMBAT && BalanceManaForm(ai) &&
         ai->HasStrategy("close", state))
     {
-        AttackStopCompat(ai->GetBot(), true);
+        ai->GetBot()->AttackStop();
         ai->ChangeStrategy("-close,+ranged", state);
     }
 }
