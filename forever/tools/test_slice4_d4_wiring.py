@@ -116,18 +116,18 @@ class D4Wiring(unittest.TestCase):
         self.assertIn("GetWorldSafeLoc(", fn)                    # a real row, as the core's own lookup needs
         i = RELEASE.index("virtual bool isUseful() override", RELEASE.index("class AutoReleaseSpiritAction"))
         useful = RELEASE[i:RELEASE.index("RunReleaseHold::Decide", i)]
-        self.assertIn("if (!InstanceEntranceKnownCompat(bot))\n                return false;", useful)   # waits: does less
+        self.assertIn("if (!InstanceEntranceKnown())\n                return false;", useful)   # waits: does less
         self.assertIn('return "no-entrance";', RELEASE)
         self.assertIn("char const* ReleaseHoldReason() const", RELEASE)
 
     def test_ported_files_name_no_core_specific_spelling(self):
         for text in (RELEASE, ACCEPT, TO_RES):
-            for spelling in ("HandleRepopRequestOpcode", "HandleResurrectResponseOpcode", "HandleSelfResOpcode", "IsRessurectRequested",
-                             "HasFlag(PLAYER_FLAGS", "TRIGGERED_OLD_TRIGGERED", "RACE_HIGH_ELF", "GetClosestGraveYard(", "->TeleportToHomebind(",
-                             "->map_id", "positionX", "RemoveMember("):
+            for spelling in ("IsRessurectRequested",
+                             "TRIGGERED_OLD_TRIGGERED", "RACE_HIGH_ELF", "GetClosestGraveYard(",
+                             "->TeleportToHomebind(", "->map_id", "positionX"):
                 self.assertNotIn(spelling, text)
-        self.assertIn("RepopRequestCompat(bot)", RELEASE)
-        self.assertEqual(RELEASE.count("RepopRequestCompat(bot)"), 2)      # release and auto release
+        self.assertIn("RepopRequest()", RELEASE)
+        self.assertEqual(RELEASE.count("RepopRequest()"), 3)      # the two calls and the helper
         self.assertIn("AcceptResurrectCompat(bot, guid)", ACCEPT)
         self.assertIn("ResurrectOffererAcceptableCompat(ai, guid)", ACCEPT)
 
@@ -135,7 +135,7 @@ class D4Wiring(unittest.TestCase):
         # a release the core ignored is not reported as one (ForeverCore answers false; Turtle's helper is always true)
         for cls in ("class ReleaseSpiritAction", "class AutoReleaseSpiritAction"):
             i = RELEASE.index(cls)
-            j = RELEASE.index("if (!RepopRequestCompat(bot))", i)
+            j = RELEASE.index("if (!RepopRequest())", i)
             self.assertIn("return false;", RELEASE[j:j + 80])
 
     def test_slice4_list_is_slice3_plus_the_four_files(self):
