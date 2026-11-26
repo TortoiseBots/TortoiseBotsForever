@@ -17,6 +17,7 @@
 #include "QuestDef.h"
 #include "SocialMgr.h"
 #include "TbBotMgr.h"
+#include "World.h"
 #include "WorldSession.h"
 #include "compat/TbCompat_Unit.h"
 

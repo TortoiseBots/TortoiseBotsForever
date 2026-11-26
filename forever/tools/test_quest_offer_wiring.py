@@ -147,6 +147,7 @@ def check_host_service(src):
     assert "new Group()" in host and "AddLeaderInvite(bot)" in host and "AddInvite(player)" in host
     assert "WorldPackets::Party::PartyInvite invite;" in host and "invite.Initialize(bot, 0, true);" in host
     assert "player->SendDirectMessage(invite.Write());" in host
+    assert '#include "World.h"' in host, "sWorld and the config enums come from World.h"
     assert "CONFIG_ALLOW_GM_GROUP" in host and "player->IsGameMaster()" in host, "the core's GM guard"
     assert "CONFIG_PARTY_LEVEL_REQ" in host and "HasFriend(bot->GetGUID())" in host, "the core's level guard"
     assert "CoreAllowsInvite(player, bot)" in host
