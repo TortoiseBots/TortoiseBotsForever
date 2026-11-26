@@ -200,7 +200,7 @@ The bot sends the core's normal guild invite: itself when it is a free bot whose
 | `You are ignoring <name>, so the invite cannot reach you.` / `You already have a guild invite; accept or decline it first.` / `No one in <Guild> can invite you right now, try later.` | The core refused the invite for that reason. |
 | `I cannot find you right now.` / `I could not invite you right now.` | The core could not deliver the invite (you left the world, or another refusal). |
 
-One handled request per player per 20 seconds; a repeat inside that window is answered silently. Declining an invite (including logging out with the invite open) starts a 10-minute cooldown before that guild will invite you again, and each guild sends at most 5 accepted invites per 10 minutes. A handled request never reaches the bot's AI command list. A guild invite does not make the bot your companion; it keeps its own life, as [Getting started](../getting-started.md#guilds) explains.
+One handled request per player per 20 seconds; a repeat inside that window is answered silently. Declining an invite (including logging out with the invite open) starts a 10-minute cooldown before that guild will invite you again, and each guild sends at most 5 accepted invites per 10 minutes. Joining that guild and leaving it again, then asking once more inside those 10 minutes, waits out the same cooldown: the bot only sees an invite that did not end with you in the guild, and reads that as a decline. A handled request never reaches the bot's AI command list. A guild invite does not make the bot your companion; it keeps its own life, as [Getting started](../getting-started.md#guilds) explains.
 
 ## Not on ForeverCore yet
 
