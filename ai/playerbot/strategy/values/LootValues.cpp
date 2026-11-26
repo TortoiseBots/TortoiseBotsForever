@@ -301,12 +301,12 @@ bool ShouldLootObject::Calculate()
 		if (!spellId)
             return true;
 
-		SpellEntry const* lootSpell = GetSpellStore()->LookupEntry<SpellEntry>(spellId);
+		SpellInfo const* lootSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
-		if (!lootSpell || lootSpell->Effect[0] != SPELL_EFFECT_CREATE_ITEM)
+		if (!lootSpell || lootSpell->GetEffects().empty() || lootSpell->GetEffects()[0].Effect != SPELL_EFFECT_CREATE_ITEM)
             return true;
 
-		uint32 itemId = lootSpell->EffectItemType[0];
+		uint32 itemId = lootSpell->GetEffects()[0].ItemType;
 
 		if (!AI_VALUE2(uint32, "stack space for item", itemId))
             return false;

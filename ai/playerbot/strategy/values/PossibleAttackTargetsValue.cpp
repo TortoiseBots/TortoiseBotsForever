@@ -210,7 +210,7 @@ bool PossibleAttackTargetsValue::IsImmuneToDamage(Unit* target, Player* player)
 
     for (const Aura* aura : ai->GetAuras(target))
     {
-        const SpellEntry* spellInfo = GetSpellEntryCompat(aura->GetSpellInfo());
+        SpellInfo const* spellInfo = aura->GetSpellInfo();
         if (!spellInfo)
             continue;
 

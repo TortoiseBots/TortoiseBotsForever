@@ -762,11 +762,11 @@ bool CanUseItemOn::Calculate()
 	uint32 spellId = proto->Spells[0].SpellId;
 	if (spellId)
 	{
-		SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+		SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
 		if (unit)
 		{
-			if (spellInfo->Effect[0] == SPELL_EFFECT_DUMMY && spellInfo->Id == 19938)  // Awaken Lazy Peon (hardcoded in core!)
+			if (spellInfo && !spellInfo->GetEffects().empty() && spellInfo->GetEffects()[0].Effect == SPELL_EFFECT_DUMMY && spellInfo->Id == 19938)  // Awaken Lazy Peon (hardcoded in core!)
 			{
 				// 17743 = Lazy Peon Sleep | 10556 = Lazy Peon
 				if (!unit->HasAura(17743) || unit->GetEntry() != 10556)

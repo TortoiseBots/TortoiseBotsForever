@@ -151,7 +151,7 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
     ai::botdiag::BotActionLog::Write(pai, "CAST_FAILED_ASYNC", "spell=%u reason=%u%s", result.spellId, result.reason, result.injected ? " injected=1" : "");
     if (ai::botdiag::BotActionLog::GetHandle(pai))
     {
-        SpellEntry const* info = sServerFacade.LookupSpellInfo(result.spellId);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(result.spellId, DIFFICULTY_NONE);
         if (info && ai::FindNonCcTargetStrategy::IsCcSpell(info))
         {
             ai::LastSpellCast const& last = pai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();

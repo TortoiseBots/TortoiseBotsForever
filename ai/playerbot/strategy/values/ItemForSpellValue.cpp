@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "ItemForSpellValue.h"
 #include "playerbot/ServerFacade.h"
+#include "host/TbSpellHelpers.h"
 #include "Containers.h"
 
 using namespace ai;
@@ -20,7 +21,7 @@ Item* ItemForSpellValue::Calculate()
     if (!spellid)
         return NULL;
 
-    SpellEntry const *spellInfo = sServerFacade.LookupSpellInfo(spellid );
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
     if (!spellInfo)
         return NULL;
 
@@ -29,7 +30,7 @@ Item* ItemForSpellValue::Calculate()
     if (trader)
     {
         itemForSpell = trader->GetTradeData()->GetItem(TRADE_SLOT_NONTRADED);
-        if (itemForSpell && ItemFitsSpellCompat(itemForSpell, spellInfo))
+        if (itemForSpell && itemForSpell->IsFitToSpellRequirements(spellInfo))
             return itemForSpell;
     }
 
@@ -40,16 +41,16 @@ Item* ItemForSpellValue::Calculate()
         if (trader)
         {
             itemForSpell = trader->GetTradeData()->GetItem(TRADE_SLOT_NONTRADED);
-            if (itemForSpell && ItemFitsSpellCompat(itemForSpell, spellInfo))
+            if (itemForSpell && itemForSpell->IsFitToSpellRequirements(spellInfo))
                 return itemForSpell;
         }
     }
 
     // Workaround as some spells have no item mask (e.g. shaman weapon enhancements)
-    if (!strcmpi(spellInfo->SpellName[0].c_str(), "rockbiter weapon") ||
-            !strcmpi(spellInfo->SpellName[0].c_str(), "flametongue weapon") ||
-            !strcmpi(spellInfo->SpellName[0].c_str(), "frostbrand weapon") ||
-            !strcmpi(spellInfo->SpellName[0].c_str(), "windfury weapon"))
+    if (!strcmpi(TbSpellHelpers::SpellName(spellInfo), "rockbiter weapon") ||
+            !strcmpi(TbSpellHelpers::SpellName(spellInfo), "flametongue weapon") ||
+            !strcmpi(TbSpellHelpers::SpellName(spellInfo), "frostbrand weapon") ||
+            !strcmpi(TbSpellHelpers::SpellName(spellInfo), "windfury weapon"))
     {
         itemForSpell = GetItemFitsToSpellRequirements(EQUIPMENT_SLOT_MAINHAND, spellInfo);
         if (itemForSpell && GetItemProtoCompat(itemForSpell)->Class == ITEM_CLASS_WEAPON)
@@ -65,7 +66,7 @@ Item* ItemForSpellValue::Calculate()
     if (!(spellInfo->Targets & TARGET_FLAG_ITEM))
         return NULL;
 
-    if (!strcmpi(spellInfo->SpellName[0].c_str(), "disenchant"))
+    if (!strcmpi(TbSpellHelpers::SpellName(spellInfo), "disenchant"))
         return NULL;
 
     std::vector<uint32> slots;
@@ -100,24 +101,25 @@ Item* ItemForSpellValue::Calculate()
     return NULL;
 }
 
-Item* ItemForSpellValue::GetItemFitsToSpellRequirements(Item* itemForSpell, SpellEntry const* spellInfo)
+Item* ItemForSpellValue::GetItemFitsToSpellRequirements(Item* itemForSpell, SpellInfo const* spellInfo)
 {
     if (!itemForSpell)
         return nullptr;
 
-    if(spellInfo->Effect[0] != SPELL_EFFECT_ENCHANT_ITEM && itemForSpell->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+    uint32 const effect0 = spellInfo->GetEffects().empty() ? 0u : spellInfo->GetEffects()[0].Effect;
+    if(effect0 != SPELL_EFFECT_ENCHANT_ITEM && itemForSpell->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
         return NULL;
 
-    if (spellInfo->Effect[0] == SPELL_EFFECT_ENCHANT_ITEM && itemForSpell->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) &&  urand(0,5))
+    if (effect0 == SPELL_EFFECT_ENCHANT_ITEM && itemForSpell->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) &&  urand(0,5))
         return NULL;
 
-    if (ItemFitsSpellCompat(itemForSpell, spellInfo))
+    if (itemForSpell->IsFitToSpellRequirements(spellInfo))
         return itemForSpell;
 
     return NULL;
 }
 
-Item* ItemForSpellValue::GetItemFitsToSpellRequirements(uint8 slot, SpellEntry const* spellInfo)
+Item* ItemForSpellValue::GetItemFitsToSpellRequirements(uint8 slot, SpellInfo const* spellInfo)
 {
     Item* const itemForSpell = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     return GetItemFitsToSpellRequirements(itemForSpell, spellInfo);
