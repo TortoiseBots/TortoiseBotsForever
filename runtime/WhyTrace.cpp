@@ -6,7 +6,6 @@
 
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"
-#include "../ai/playerbot/TbCompatTrace.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
 #include "../ai/playerbot/BotState.h"
 #include "../ai/playerbot/strategy/AiObjectContext.h"
@@ -18,6 +17,8 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellDefines.h"
+#include "SpellHistory.h"
+#include "SpellMgr.h"
 #include "Timer.h"
 #include "Unit.h"
 
@@ -43,7 +44,7 @@ WhyTrace::CastCheck CastCheckOf(uint32 result)
 
 std::string GuidText(ObjectGuid guid)
 {
-    return GuidTextCompat(guid);
+    return guid.ToString();
 }
 
 // Reads one action outcome and hands the service what only the live engine and
@@ -98,8 +99,12 @@ public:
                 if (bot)
                     if (ai::CastSpellAction* cast = dynamic_cast<ai::CastSpellAction*>(action))
                         if (uint32 spellId = cast->GetSpellID())
-                            verdict.spellCooldownMs =
-                                SpellCooldownDelaySecondsCompat(bot, spellId) * 1000u;
+                        {
+                            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                            verdict.spellCooldownMs = info
+                                ? static_cast<uint32>(bot->GetSpellHistory()->GetRemainingCooldown(info).count() / 1000) * 1000u
+                                : 0u;
+                        }
             }
         }
 
@@ -276,7 +281,7 @@ void WhyTraceService::NotifyRequester(std::string const& text)
     if (!requesterGuid_)
         return;
     if (Player* requester = PlayerOfGuidKeyCompat(requesterGuid_))
-        TraceSendSysMessageCompat(requester, text);
+        ChatHandler(requester->GetSession()).PSendSysMessage("%s", text.c_str());
 }
 
 bool WhyTraceService::Emit(std::string const& line, uint32_t nowMs)

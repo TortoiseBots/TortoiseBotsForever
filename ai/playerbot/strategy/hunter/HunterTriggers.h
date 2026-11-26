@@ -1,7 +1,7 @@
 #pragma once
 
+#include "Unit.h"
 #include "playerbot/HunterSwitchPolicy.h"
-#include "playerbot/TbCompatK11h.h"
 #include "playerbot/HunterAoePolicy.h"
 #include "playerbot/HunterKitePolicy.h"
 #include "playerbot/GroupMembers.h"
@@ -229,7 +229,7 @@ public:
 
         lastCheckTime = now;
 
-        uint32 ammoId = AmmoItemIdCompat(bot);
+        uint32 ammoId = bot->GetAmmoId();
 
         // No ammo equipped at all
         if (ammoId == 0)
@@ -268,7 +268,7 @@ private:
         float minRange = 0.0f;
         if (!target || !ai->GetSpellRange("auto shot", &maxRange, &minRange) || minRange <= 0.0f)
             return false;
-        return GetDistanceCompat(ai->GetBot(), target, SizeFactor::CombatReach) < minRange;
+        return ai->GetBot()->GetDistance(target) < minRange;
     }
 
     // The dead-zone step-out verdict (HunterSwitchPolicy.h) for the current
@@ -308,7 +308,8 @@ private:
             // 5/10 yd band gates. Telemetry logs this same call.
             float const distance = bot->GetDistance(target);
             bool const targetOffBot = target->GetVictim() != bot;
-            bool const immobilized = IsImmobilizedStateCompat(target);
+            bool const immobilized = target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) ||
+                target->HasUnitState(UNIT_STATE_STUNNED) || target->HasAuraType(SPELL_AURA_MOD_ROOT);
             bool const tooSlowToFollow = target->GetSpeed(MOVE_RUN) <= (bot->GetSpeed(MOVE_RUN) / 2) && !((!bot->GetPet() || bot->GetPet()->isDead()) && target->IsCreature() && target->GetHealthPct() < 50.f && target->GetHealth() < bot->GetHealth());
             // Kit dwell (HunterSwitchPolicy.h). There is no failed-step-out
             // hold any more: the ranged kit never trades into melee for a mob
@@ -351,7 +352,7 @@ private:
             if (target->GetVictim() != bot)
                 return false;
 
-            return GetDistanceCompat(bot, target, SizeFactor::CombatReach) < minRange;
+            return bot->GetDistance(target) < minRange;
         }
     };
 
@@ -400,7 +401,7 @@ private:
     inline bool HunterShouldKite(PlayerbotAI* ai, uint8_t attackerCount)
     {
         Unit* nearest = ai->GetAiObjectContext()->GetValue<Unit*>("closest attacker targeting me")->Get();
-        float const nearestYd = nearest ? GetCombatDistanceCompat(ai->GetBot(), nearest) : 9999.0f;
+        float const nearestYd = nearest ? ai->GetBot()->GetDistance(nearest) : 9999.0f;
         return ShouldHunterKite(attackerCount, HunterKiteReady(ai), nearestYd);
     }
 
@@ -514,7 +515,9 @@ private:
             HunterKitState* state = GetHunterKitState(ai);
             bool const dwellElapsed = !state || HunterKitDwellElapsed(*state, WorldTimer::getMSTime());
             return ai::ShouldSwitchToMelee(true, target->GetVictim() == bot,
-                IsImmobilizedStateCompat(target), fastOrFinisher, distance, true, false, dwellElapsed);
+                target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || target->HasUnitState(UNIT_STATE_STUNNED) ||
+                    target->HasAuraType(SPELL_AURA_MOD_ROOT),
+                fastOrFinisher, distance, true, false, dwellElapsed);
         }
     };
 
@@ -581,7 +584,7 @@ private:
                 return false;
             Unit* target = GetTarget();
             return target && ai::HunterCarveAllowed(sPlayerbotAIConfig.hunterCarveInReachOnly,
-                GetDistanceCompat(bot, target, SizeFactor::CombatReach));
+                bot->GetDistance(target));
         }
     };
 

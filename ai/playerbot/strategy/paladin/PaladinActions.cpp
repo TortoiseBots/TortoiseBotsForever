@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Player.h"
 #include "PaladinActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
@@ -460,7 +461,7 @@ Unit* CastBlessingOnPartyAction::GetTarget()
         // core drops them in Spell::CheckTarget after the cast starts, so
         // they read as "bare" forever and wedge the scan (PartyMemberValue::
         // Check skips them the same way; paladin loop 2026-10-11).
-        if (member != bot && PlayerHiddenGmCompat(member))
+        if (member != bot && !member->isGMVisible())
             continue;
         if (member == bot)
         {

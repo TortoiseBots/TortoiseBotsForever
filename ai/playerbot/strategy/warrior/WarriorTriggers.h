@@ -1,4 +1,5 @@
 #pragma once
+#include "ItemTemplate.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/BattleShoutPolicy.h"
 #include "playerbot/WarriorRageGatePolicy.h"
@@ -52,10 +53,12 @@ namespace ai
                 return false;
 
             if (Player* playerTarget = target->ToPlayer())
-                return GetWeaponForAttackCompat(playerTarget, BASE_ATTACK, true, true) != nullptr;
+                return playerTarget->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
 
             Creature* creatureTarget = target->ToCreature();
-            return creatureTarget && CreatureHasWeaponCompat(creatureTarget);
+            uint32 const mainHandId = creatureTarget ? creatureTarget->GetVirtualItemId(0) : 0;
+            ItemTemplate const* mainHand = mainHandId ? sObjectMgr->GetItemTemplate(mainHandId) : nullptr;
+            return mainHand && mainHand->GetClass() == ITEM_CLASS_WEAPON;
         }
     };
     DEBUFF_TRIGGER(DemoralizingShoutDebuffTrigger, "demoralizing shout");
@@ -306,7 +309,7 @@ namespace ai
             Unit* target = GetTarget();
             if (!target || !target->IsAlive())
                 return false;
-            return GetWeaponForAttackCompat(bot, BASE_ATTACK, true, true) != nullptr;
+            return bot->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
         }
     };
 }

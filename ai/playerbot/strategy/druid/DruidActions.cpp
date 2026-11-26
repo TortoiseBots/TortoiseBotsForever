@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "Player.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "DruidActions.h"
@@ -27,7 +28,7 @@ Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot)
     {
         if (!member || member == bot || !sServerFacade.IsAlive(member))
             continue;
-        if (member->GetMapId() != bot->GetMapId() || PlayerHiddenGmCompat(member))
+        if (member->GetMapId() != bot->GetMapId() || !member->isGMVisible())
             continue;
         if (member->GetHealthPct() >= sPlayerbotAIConfig.almostFullHealth)
             continue;

@@ -232,7 +232,7 @@ namespace ai
                     continue;
 
                 attackers.push_back({attacker->IsAlive(), attacker->GetVictim() == bot,
-                                     GetDistanceCompat(bot, attacker, SizeFactor::CombatReach) <= ATTACK_DISTANCE});
+                                     bot->GetDistance(attacker) <= ATTACK_DISTANCE});
             }
             return RetaliationWorthCooldown(attackers);
         }
@@ -286,7 +286,7 @@ namespace ai
             // the 30s cooldown as a silent no-op.
             if (!CastMeleeSpellAction::isPossible())
                 return false;
-            return GetWeaponForAttackCompat(bot, BASE_ATTACK, true, true) != nullptr;
+            return bot->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
         }
     };
     // fury
@@ -605,9 +605,9 @@ namespace ai
                 Group* group = bot->GetGroup();
                 if (group)
                 {
-                    for (GroupReference* ref = GroupFirstMemberCompat(group); ref; ref = GroupNextMemberCompat(group, ref))
+                    for (GroupReference const& ref : group->GetMembers())
                     {
-                        Player* member = ref->GetSource();
+                        Player* member = ref.GetSource();
                         if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
                             member->GetMapId() != bot->GetMapId())
                             continue;

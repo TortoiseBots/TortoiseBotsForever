@@ -1,8 +1,8 @@
 #pragma once
+#include "SpellAuraDefines.h"
 #include "playerbot/strategy/Trigger.h"
 #include "playerbot/strategy/Multiplier.h"
 #include "playerbot/strategy/Action.h"
-#include "playerbot/TbCompatW2.h"
 
 namespace ai
 {

@@ -14,7 +14,6 @@
 #include "../ai/playerbot/PlayerbotAI.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
 #include "../ai/playerbot/ServerFacade.h"
-#include "../ai/playerbot/TbCompatTrace.h"
 #include "../ai/playerbot/strategy/Engine.h"
 #include "../ai/playerbot/strategy/Value.h"
 #include "../host/ModuleLog.h"
@@ -25,6 +24,8 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "Threat/ThreatManager.h"
 
 namespace TortoiseBots {
@@ -128,7 +129,7 @@ int FacingDegrees(Player* bot, Unit* unit)
 {
     constexpr float kTwoPi = 6.28318530718f;
     constexpr float kPi = 3.14159265359f;
-    float d = std::fabs(GetAngleCompat(bot, unit) - bot->GetOrientation());
+    float d = std::fabs(bot->GetAbsoluteAngle(unit) - bot->GetOrientation());
     while (d > kTwoPi)
         d -= kTwoPi;
     if (d > kPi)
@@ -142,7 +143,28 @@ int FacingDegrees(Player* bot, Unit* unit)
 // none.
 uint32_t HarmfulGroundAura(Player* bot)
 {
-    return HarmfulGroundAuraCompat(bot);
+    if (!bot)
+        return 0;
+    ObjectGuid const self = bot->GetGUID();
+    for (auto const& entry : bot->GetAppliedAuras())
+    {
+        Aura const* aura = entry.second ? entry.second->GetBase() : nullptr;
+        if (!aura)
+            continue;
+        SpellInfo const* spell = aura->GetSpellInfo();
+        if (!spell || spell->IsPositive() || aura->GetCasterGUID() == self)
+            continue;
+        if (!spell->HasAreaAuraEffect() && !spell->HasEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA))
+            continue;
+        // The trace reads the same three effect slots it always did; a spell is
+        // harmful here for a periodic damage effect in one of them.
+        for (SpellEffectInfo const& effect : spell->GetEffects())
+            if (effect.EffectIndex <= EFFECT_2 &&
+                (effect.ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE ||
+                 effect.ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE_PERCENT))
+                return spell->Id;
+    }
+    return 0;
 }
 
 // One of the bot's guid-list values, only when it already holds a calculated
@@ -159,18 +181,31 @@ void ReadCachedGuidList(PlayerbotAI* ai, char const* name, std::list<ObjectGuid>
         out = value->LazyGet();
 }
 
+// One unit of a map by guid: a player, a pet, or a creature.
+Unit* UnitInMap(Map* map, ObjectGuid const& guid)
+{
+    if (!map)
+        return nullptr;
+    if (guid.IsPlayer())
+        return map->GetPlayer(guid);
+    if (guid.IsPet())
+        return map->GetPet(guid);
+    return map->GetCreature(guid);
+}
+
 // A hostile the bot sees: in world on its map, alive, not friendly, detected.
 Unit* SeenHostile(Player* bot, ObjectGuid guid)
 {
     if (guid.IsEmpty() || guid == bot->GetGUID())
         return nullptr;
-    Map* map = bot->FindMap();
-    Unit* unit = map ? UnitInMapCompat(map, guid) : nullptr;
+    Unit* unit = UnitInMap(bot->FindMap(), guid);
     if (!unit || !unit->IsInWorld() || !unit->IsAlive())
         return nullptr;
     if (BotManager::Instance().IsBot(unit->GetGUID()) || sServerFacade.IsFriendlyTo(unit, bot))
         return nullptr;
-    if (!CanSeeOrDetectCompat(bot, unit))
+    CanSeeOrDetectExtraArgs args;
+    args.DistanceCheck = true;
+    if (!bot->CanSeeOrDetect(unit, args))
         return nullptr;
     return unit;
 }
@@ -590,8 +625,8 @@ void RunTraceService::RefreshContext()
         RunTrace::BossProgress boss;
         boss.entry = entry;
         CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
-        boss.name = info && !CreatureNameCompat(info).empty() ? CreatureNameCompat(info)
-                                                              : "Boss " + std::to_string(entry);
+        boss.name = info && !info->Name.empty() ? info->Name
+                                                : "Boss " + std::to_string(entry);
         bosses.push_back(std::move(boss));
     }
     digest_.NotePlan(ctx.planName, std::move(bosses));
@@ -615,7 +650,7 @@ void RunTraceService::CheckBossKills(std::vector<Player*> const& bots)
             if ((map = bot->FindMap()))
                 break;
         }
-        Unit* unit = map ? UnitInMapCompat(map, it->second.guid) : nullptr;
+        Unit* unit = UnitInMap(map, it->second.guid);
         if (unit && unit->IsInWorld() && !unit->IsAlive())
         {
             if (digest_.NoteBossKill(it->second.entry, elapsedMs_))
@@ -794,7 +829,7 @@ void RunTraceService::Sample()
         s.fire = HarmfulGroundAura(bot);
         if (!target.IsEmpty())
             if (Map* map = bot->FindMap())
-                if (Unit* targetUnit = UnitInMapCompat(map, target))
+                if (Unit* targetUnit = UnitInMap(map, target))
                     if (targetUnit != bot && targetUnit->IsInWorld() && !sServerFacade.IsFriendlyTo(targetUnit, bot))
                         s.facing = FacingDegrees(bot, targetUnit);
         if (ai)
@@ -876,13 +911,14 @@ void RunTraceService::Sample()
         {
             std::vector<std::pair<float, uint64_t>> entries;
             float top = 0.0f;
-            ForEachThreatListEntryCompat(unit, [&](Unit* threatener, float threat)
+            for (ThreatReference const* ref : unit->GetThreatManager().GetUnsortedThreatList())
             {
-                if (!threatener)
-                    return;
+                if (!ref || !ref->GetVictim())
+                    continue;
+                float const threat = ref->GetThreat();
                 top = std::max(top, threat);
-                entries.emplace_back(threat, GuidKeyCompat(threatener->GetGUID()));
-            });
+                entries.emplace_back(threat, GuidKeyCompat(ref->GetVictim()->GetGUID()));
+            }
             if (top > 0.0f)
             {
                 std::sort(entries.begin(), entries.end(),

@@ -332,11 +332,11 @@ namespace ai
                     {
                         // Check if the stack is at the maximum
                         const uint32 maxStackAmount = GetSpellEntryCompat(aura->GetSpellInfo())->StackAmount;
-                        const uint32 stackAmount = AuraHolderCompat(aura)->GetStackAmount();
+                        const uint32 stackAmount = aura->GetStackAmount();
                         if (stackAmount >= maxStackAmount)
                         {
                             // Check if the aura is about to expire
-                            if (AuraHolderCompat(aura)->GetDuration() > 7000)
+                            if (aura->GetDuration() > 7000)
                             {
                                 return false;
                             }

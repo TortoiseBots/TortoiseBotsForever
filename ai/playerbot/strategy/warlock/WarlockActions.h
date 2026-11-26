@@ -1,7 +1,6 @@
 #pragma once
 
 #include "playerbot/strategy/actions/GenericActions.h"
-#include "playerbot/TbCompatK11w.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
 #include "playerbot/AoeFearPolicy.h"
 #include "../../../runtime/policy/pet/VoidwalkerPolicy.h"
