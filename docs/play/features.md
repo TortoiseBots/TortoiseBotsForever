@@ -132,7 +132,8 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free bots chase rare spawns | Yes | `AiPlayerbot.HuntRares = 1` | [Living world](../world/living-world.md) |
 | Free bots pick a destination and travel there by foot, flight path or boat/zeppelin | Always | — (`AiPlayerbot.GenerateTravelNodes = 1` builds and saves the graph) | [Travel](../world/living-world.md) |
 | Travel for quests, grind spots, towns, vendors and repairs, and leaving an outgrown zone | Yes | — | [Living world](../world/living-world.md) |
-| Travel to trainers, the auction house, mail, bosses or gathering nodes as a destination | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| Free bots travel to a class trainer that teaches them a spell they can learn and pay for | Yes | — | [Living world](../world/living-world.md) |
+| Travel to the auction house, mail, bosses or gathering nodes as a destination | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
 | Camp spots and Traveler's Tents | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
 
@@ -200,7 +201,7 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Claimed guild bots.** A pool bot cannot be claimed as your own by a guild invite.
 - **Boss and raid tactics.** No per-boss interrupt, positioning or add rules; `AiPlayerbot.RaidReactions` is off and the boss-tactic tables are not loaded.
 - **Turtle custom raids and dungeons.**
-- **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs and leaving an outgrown zone; a trainer, auction house, mailbox, boss or gathering node is not a travel destination.
+- **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs, a class trainer and leaving an outgrown zone; an auction house, mailbox, boss or gathering node is not a travel destination.
 - **Camp spots.**
 - **The offline auction-house buyer.** The seller stocks the houses; no separate account bids on other listings.
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).

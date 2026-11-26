@@ -1,0 +1,37 @@
+#pragma once
+
+// Travel destinations read from this world's data (issue #302): what a creature template can be visited for, and the bot's
+// need for a trainer trip. Written against ForeverCore (ObjectMgr trainers, creature templates). The compat travel functions
+// (forever/src/compat/TbCompat_WL4.cpp) only forward here.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+class Player;
+class PlayerbotAI;
+struct CreatureTemplate;
+
+namespace tbhost
+{
+namespace travel
+{
+
+// The travel purpose bits (ai::TravelDestinationPurpose) this template adds on top of the reduced classic set: Trainer for a
+// creature with the trainer npc flag and a trainer of its own in the world database. 0 for every other template.
+uint32_t CreaturePurposes(CreatureTemplate const& info);
+
+// The creature entries whose class trainer teaches this bot at least one spell it can learn now (not known, its class and
+// race, its level, the skill and ability prerequisites), the price left out. Ascending entry order.
+std::vector<int32_t> AvailableClassTrainers(Player const* bot);
+
+// The class spells those trainers teach this bot now, counted once per spell id.
+uint32_t LearnableClassSpells(Player const* bot);
+
+// The named travel need ("should travel named::<qualifier>"). "trainer class": a bot with no real player master, not parked
+// by its last trainer visit (the "no travel purpose until::trainer class" stamp TrainerAction sets), with a class trainer
+// above that teaches it a spell its money pays for. Every other qualifier: false (not ported on this core yet).
+bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier);
+
+} // namespace travel
+} // namespace tbhost

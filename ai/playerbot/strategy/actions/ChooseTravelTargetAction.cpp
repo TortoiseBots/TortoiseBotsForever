@@ -1,4 +1,5 @@
 #include "host/ModuleLog.h"
+#include "host/TbHostTravelPurposes.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/LootObjectStack.h"
@@ -3100,7 +3101,11 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         if (travelName == "trainer pet")
             type = TRAINER_TYPE_PETS;
 
-        std::vector<int32> trainerEntries = AI_VALUE2(std::vector <int32>, "available trainers", type);
+        // #302: a class trainer list from this world's trainer data (tbhost::travel); this build has no `available trainers` or
+        // `trainable spells` value, and the named need only answers "trainer class".
+        if (type != TRAINER_TYPE_CLASS)
+            return false;
+        std::vector<int32> trainerEntries = tbhost::travel::AvailableClassTrainers(bot);
 
         if (trainerEntries.empty())
         {
@@ -3118,7 +3123,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         bool const masterless = sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster();
         float const trainerMaxDistance = type == TRAINER_TYPE_CLASS ?
             ClassTrainerRequestMaxDistance(masterless, bot->GetLevel(),
-                AI_VALUE2(std::vector<TrainerSpell const*>, "trainable spells", (uint32)TRAINER_TYPE_CLASS).size(), 10000.0f) :
+                tbhost::travel::LearnableClassSpells(bot), 10000.0f) :
             CampRequestMaxDistance(masterless, bot->GetLevel(), 10000.0f);
         *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = trainerEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, trainerMaxDistance]()
             {

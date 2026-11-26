@@ -14,6 +14,7 @@
 #include "playerbot/strategy/values/QuestValues.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/policy/travel/TravelPurposeGatePolicy.h"
+#include "host/TbHostTravelPurposes.h"
 
 #include "Maps/TerrainMgr.h"
 
@@ -218,8 +219,8 @@ namespace
     }
 
     // ===============================================================================================================
-    // The purpose map: what a template can be visited for. The reduced classic set (grind, town, vendor, repair); the
-    // trainer, auction, mail, boss and gather purposes belong to slices this core does not build yet.
+    // The purpose map: what a template can be visited for. The reduced classic set (grind, town, vendor, repair) and the
+    // trainer (tbhost::travel, #302); the auction, mail, boss and gather purposes belong to slices this core does not build yet.
     // ===============================================================================================================
 
     EntryTravelPurposeMap const& TravelEntryPurposeMapData()
@@ -264,6 +265,8 @@ namespace
                         break;
                     }
                 }
+
+                purpose |= tbhost::travel::CreaturePurposes(info);
 
                 if (npcFlags & UNIT_NPC_FLAG_REPAIR)
                     purpose |= uint32(TravelDestinationPurpose::Repair);
@@ -409,11 +412,11 @@ namespace ai
     }
 
     // The named purposes (city, pvp, guild meeting, guild order, petition, mount, trainer ...) are the services of other
-    // waves: W8 (auction/mail), W9 (guild), W2 (trainer). None is a travel target on this core yet.
-    bool TravelNamedPurposeCompat(PlayerbotAI* /*ai*/, Player* /*bot*/, ChatHelper* /*chat*/, std::string const& /*qualifier*/,
+    // waves: W8 (auction/mail), W9 (guild), W2 (trainer). Forwarded to tbhost::travel, which answers "trainer class" (#302).
+    bool TravelNamedPurposeCompat(PlayerbotAI* ai, Player* bot, ChatHelper* /*chat*/, std::string const& qualifier,
         TravelProbeCache& /*activeTrainerProbe*/)
     {
-        return false;
+        return tbhost::travel::NamedPurposeNeeded(ai, bot, qualifier);
     }
 
     // The numeric purposes travel actually asks on this core. Quest purposes are not asked by name (the legacy switch never
