@@ -83,7 +83,7 @@ std::list<ObjectGuid> NearestGameObjects::Calculate()
                 break;
         }
 
-        result.push_back(go->getObjectGuid());
+        result.push_back(go->GetGUID());
     }
 
     return result;
@@ -118,7 +118,7 @@ std::list<ObjectGuid> NearestDynamicObjects::Calculate()
             break;
         }
 
-        result.push_back(go->getObjectGuid());
+        result.push_back(go->GetGUID());
     }
 
     return result;
@@ -142,7 +142,7 @@ float ai::DamagingTrapHazardRadius(GameObject* go)
 {
     if (!go)
         return 0.0f;
-    GameObjectInfo const* goInfo = go->GetGOInfo();
+    GameObjectTemplate const* goInfo = go->GetGOInfo();
     if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
         return 0.0f;
     float const trapRadius = (float)goInfo->trap.radius + go->GetCombatReach();
@@ -173,12 +173,12 @@ bool IsDamagingTrap(GameObject* go, Player* bot)
 {
     if (!go)
         return false;
-    GameObjectInfo const* goInfo = go->GetGOInfo();
+    GameObjectTemplate const* goInfo = go->GetGOInfo();
     if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
         return false;
     // Hunter/snare traps owned by a friendly stay; only ownerless (or
     // hostile-owned) damage traps mark a zone.
-    if (!go->GetOwnerGuid().IsEmpty())
+    if (!go->GetOwnerGUID().IsEmpty())
     {
         Unit* owner = go->GetOwner();
         if (owner && sServerFacade.IsFriendlyTo(owner, bot))
@@ -465,7 +465,7 @@ std::list<ObjectGuid> NearestDamagingTrapsValue::Calculate()
     {
         GameObject* go = *tIter;
         if (IsDamagingTrap(go, bot))
-            result.push_back(go->getObjectGuid());
+            result.push_back(go->GetGUID());
     }
 
     return result;

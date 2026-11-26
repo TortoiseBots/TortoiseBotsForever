@@ -238,7 +238,7 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         return check;
     if (!RemoteCommander::IsAtLead(check.facts.distanceFromLead))
     {
-        PathFinder path(mover);
+        PathGenerator path(mover);
         PathCalculateCompat(path, G3D::Vector3(ox, oy, oz), G3D::Vector3(point.x, point.y, point.z), false);
         check.facts.pathType = PathTypeCompat(path);
         G3D::Vector3 const end = PathActualEndCompat(path);
@@ -514,7 +514,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             f.verticalToLead = bot->GetPositionZ() - lead->GetPositionZ();
             if (f.alive && ground > INVALID_HEIGHT)
             {
-                PathFinder path(bot);
+                PathGenerator path(bot);
                 PathCalculateCompat(path, G3D::Vector3(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()), G3D::Vector3(p.x, p.y, ground), false);
                 G3D::Vector3 const end = PathActualEndCompat(path);
                 uint32 const type = PathTypeCompat(path);

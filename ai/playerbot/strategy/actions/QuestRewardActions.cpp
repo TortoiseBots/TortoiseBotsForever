@@ -8,7 +8,7 @@ using namespace ai;
 
 bool QuestRewardAction::Execute(Event& event)
 {
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid())))
+    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
         return false;
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();

@@ -262,8 +262,6 @@ inline ObjectGuid GuidOfGameObjectDataCompat(DataPair const* /*dataPair*/) { tbc
 template <class Pos, class GuidPos>
 inline void GuidPositionWriteCompat(ByteBuffer& /*buffer*/, GuidPos& /*guidPosition*/) { tbcompat::Unported(tbcompat::Feature::GuidPositionWire); }
 
-// The queue type id of the pre-included battleground code under its Turtle spelling.
-using BattleGroundQueueTypeId = BattlegroundQueueTypeId;
 // (The battleground type of a queue type id, and the chat link extractors of ChatHandler, are blocks: ServerFacade.h and
 // PlayerbotAI.h call them through UnportedBlockResultCompat with Feature::BattlegroundQueue / Feature::ChatLinks.)
 
@@ -326,7 +324,7 @@ inline bool HasThrownSkillCompat(AI* /*ai*/) { tbcompat::Unported(tbcompat::Feat
 // `Creature::LoadTemplateImmunities` (Creature.cpp:2561) applies as the creature's school (`1 << school`) and mechanic (index = the Mechanics value)
 // immunities. The helpers rebuild T's two masks from that row, so the school gate (`SpellSchoolImmune`) and the stun selection
 // (`StunMechanicImmune`, bit MECHANIC_STUN - 1) read what they read on T. A template with no row is immune to nothing, as on T.
-inline uint32 CreatureSchoolImmuneMaskCompat(CreatureInfo const* info)
+inline uint32 CreatureSchoolImmuneMaskCompat(CreatureTemplate const* info)
 {
     CreatureImmunities const* const immunities = info ? SpellMgr::GetCreatureImmunities(info->CreatureImmunitiesId) : nullptr;
     uint32 mask = 0;
@@ -336,7 +334,7 @@ inline uint32 CreatureSchoolImmuneMaskCompat(CreatureInfo const* info)
                 mask |= 1u << school;
     return mask;
 }
-inline uint32 CreatureMechanicImmuneMaskCompat(CreatureInfo const* info)
+inline uint32 CreatureMechanicImmuneMaskCompat(CreatureTemplate const* info)
 {
     CreatureImmunities const* const immunities = info ? SpellMgr::GetCreatureImmunities(info->CreatureImmunitiesId) : nullptr;
     uint32 mask = 0;
@@ -461,8 +459,8 @@ inline bool TaxiInstantFinishCompat(Player* /*bot*/, uint32 /*destNode*/) { tbco
 // WORLD points into transport-local ones itself when the unit is on a transport (MoveSplineInit.cpp:310, TransformForTransport), so
 // both calls do nothing: the points stay world points. PROPER both-core helpers (the answer is the same: the bot walks the path).
 template <class Init>
-inline void SplineSetTransportCompat(Init& /*init*/, GenericTransport* /*transport*/) {}
-inline void SplinePointToTransportCompat(GenericTransport* /*transport*/, float& /*x*/, float& /*y*/, float& /*z*/) {}
+inline void SplineSetTransportCompat(Init& /*init*/, Transport* /*transport*/) {}
+inline void SplinePointToTransportCompat(Transport* /*transport*/, float& /*x*/, float& /*y*/, float& /*z*/) {}
 
 // The game object portal of a travel path node: the spell id of a spellcaster game object entry (T: `spellcaster.spellId`, only for
 // GAMEOBJECT_TYPE_SPELLCASTER). Failure value: false ("not a portal object").
@@ -562,7 +560,7 @@ inline bool CanEnterAreaCompat(Player* bot, Area const* area)
         return false;
 
     // The instance the bot would enter: its own lock, its group's, or the group's recent one (the core's teleport path uses the same).
-    Map* map = sMapMgr.FindMap(mapId, sMapMgr.FindInstanceIdForPlayer(mapId, bot));
+    Map* map = sMapMgr->FindMap(mapId, sMapMgr->FindInstanceIdForPlayer(mapId, bot));
     if (!map || !map->IsDungeon())
         return true;
 
@@ -737,11 +735,11 @@ inline WorldObject* PlayerViewObjectCompat(Player* player) { return player->GetV
 
 // The spawn record behind a guid counter. Failure value: nullptr ("no spawn record"); WorldPosition(guid) then answers the empty
 // position, as it does for a guid it does not know.
-inline GameObjectDataPair const* GameObjectDataPairOfCounterCompat(uint64 /*counter*/) { tbcompat::Unported(tbcompat::Feature::SpawnIdOfGuid); return nullptr; }
-inline CreatureDataPair const* CreatureDataPairOfCounterCompat(uint64 /*counter*/) { tbcompat::Unported(tbcompat::Feature::SpawnIdOfGuid); return nullptr; }
+inline std::pair<ObjectGuid::LowType const, GameObjectData> const* GameObjectDataPairOfCounterCompat(uint64 /*counter*/) { tbcompat::Unported(tbcompat::Feature::SpawnIdOfGuid); return nullptr; }
+inline std::pair<ObjectGuid::LowType const, CreatureData> const* CreatureDataPairOfCounterCompat(uint64 /*counter*/) { tbcompat::Unported(tbcompat::Feature::SpawnIdOfGuid); return nullptr; }
 
 // The highest level of a creature template (T `level_max`). Failure value: 0 ("level unknown").
-inline uint32 CreatureMaxLevelCompat(CreatureInfo const* /*info*/) { tbcompat::Unported(tbcompat::Feature::CreatureLevels); return 0; }
+inline uint32 CreatureMaxLevelCompat(CreatureTemplate const* /*info*/) { tbcompat::Unported(tbcompat::Feature::CreatureLevels); return 0; }
 
 // The steep-slope exclusion of a pathfinder (T `PathFinder::ExcludeSteepSlopes()`). Failure value: nothing excluded ("the path may use
 // steep ground").

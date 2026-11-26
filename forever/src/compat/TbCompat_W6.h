@@ -6,8 +6,6 @@
 #include "TbCompat_Resist.h"   // #20: ResistGearHoldingCompat (the host's hold, host/TbResistGear.h)
 
 // weights
-#define SPELL_AURA_MOD_CRIT_PERCENT SPELL_AURA_MOD_CRIT_PCT
-
 inline QueryResult WeightScaleQueryCompat(char const* sql, bool* schemaMissing = nullptr)
 {
     return WorldQueryCompat(sql, schemaMissing);
@@ -25,8 +23,6 @@ inline uint32 RandomPropertyEnchantIdCompat(uint32, uint8) { return 0; }
 #include "host/TbCommandedEquipPure.h"
 #include "ItemPackets.h"
 #include "runtime/CommandedGroupQuery.h"
-
-#define EQUIP_ERR_INVENTORY_FULL EQUIP_ERR_INV_FULL
 
 // Auto-equip an item from a bag slot through the core's typed CMSG_AUTOEQUIP_ITEM handler.
 inline void AutoEquipCompat(Player* bot, uint8 bagIndex, uint8 slot)

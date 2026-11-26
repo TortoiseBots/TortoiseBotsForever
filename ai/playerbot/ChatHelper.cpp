@@ -60,7 +60,7 @@ ChatHelper::ChatHelper(PlayerbotAI* ai) : PlayerbotAIAware(ai)
     consumableSubClasses["elixir"] = ITEM_SUBCLASS_ELIXIR;
     consumableSubClasses["flask"] = ITEM_SUBCLASS_FLASK;
     consumableSubClasses["scroll"] = ITEM_SUBCLASS_SCROLL;
-    consumableSubClasses["food"] = ITEM_SUBCLASS_FOOD;
+    consumableSubClasses["food"] = ITEM_SUBCLASS_FOOD_DRINK;
     consumableSubClasses["bandage"] = ITEM_SUBCLASS_BANDAGE;
     consumableSubClasses["enchant"] = ITEM_SUBCLASS_CONSUMABLE_OTHER;
 
@@ -87,7 +87,7 @@ ChatHelper::ChatHelper(PlayerbotAI* ai) : PlayerbotAIAware(ai)
     itemClasses["1h sword"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_SWORD };
     itemClasses["2h sword"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_SWORD2 };
     itemClasses["staff"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_STAFF };
-    itemClasses["first"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_FIST };
+    itemClasses["first"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
     itemClasses["dagger"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_DAGGER };
     itemClasses["thrown"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_THROWN };
     itemClasses["crossbow"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_CROSSBOW };
@@ -406,7 +406,7 @@ std::string ChatHelper::formatGameobject(const GameObject* go)
     std::string name = go->GetGOInfo()->name;
     if (loc_idx >= 0)
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(go->GetEntry());
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(go->GetEntry());
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -414,7 +414,7 @@ std::string ChatHelper::formatGameobject(const GameObject* go)
         }
     }
     out << "|cFFFFFF00|Hfound:";
-    GuidWriteCompat(out, go->getObjectGuid());
+    GuidWriteCompat(out, go->GetGUID());
     out << ":" << go->GetEntry() << ":" <<  "|h[" << name << "]|h|r";
     return out.str();
 }
@@ -427,7 +427,7 @@ std::string ChatHelper::formatWorldobject(const WorldObject* wo)
     if (name.empty()) name = "unknown:" + std::to_string(wo->GetEntry());
     if (loc_idx >= 0 && wo->IsGameObject())
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(wo->GetEntry());
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(wo->GetEntry());
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -435,20 +435,20 @@ std::string ChatHelper::formatWorldobject(const WorldObject* wo)
         }
     }
     out << "|cFFFFFF00|Hfound:";
-    GuidWriteCompat(out, wo->getObjectGuid());
+    GuidWriteCompat(out, wo->GetGUID());
     out << ":" << wo->GetEntry() << ":" << "|h[" << name << "]|h|r";
     return out.str();
 }
 
 std::string ChatHelper::formatWorldEntry(int32 entry)
 {
-    CreatureInfo const* cInfo = NULL;
-    GameObjectInfo const* gInfo = NULL;
+    CreatureTemplate const* cInfo = NULL;
+    GameObjectTemplate const* gInfo = NULL;
 
     if (entry > 0)
-        cInfo = sObjectMgr.GetCreatureTemplate(entry);
+        cInfo = sObjectMgr->GetCreatureTemplate(entry);
     else
-        gInfo = sObjectMgr.GetGameObjectInfo(entry * -1);
+        gInfo = sObjectMgr->GetGameObjectTemplate(entry * -1);
 
     std::ostringstream out;
     out << "|cFFFFFF00|Hentry:" << abs(entry) << ":" << "|h[";
@@ -465,7 +465,7 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
 
     if (loc_idx >= 0 && entry < 0)
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(entry);
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(entry);
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -474,7 +474,7 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
     }
     if (loc_idx >= 0 && entry > 0)
     {
-        if (CreatureLocale const* locale = sObjectMgr.GetCreatureLocale(entry))
+        if (CreatureLocale const* locale = sObjectMgr->GetCreatureLocale(entry))
             if (static_cast<size_t>(loc_idx) < locale->Name.size() && !locale->Name[loc_idx].empty())
                 name = locale->Name[loc_idx];
     }
@@ -971,13 +971,13 @@ Team ChatHelper::parseTeam(const std::string& text)
     {
         int32 value = 0;
         if (!ai::chatlink::ParseSigned(text, value))
-            return TEAM_BOTH_ALLOWED;
+            return TEAM_OTHER;
         uint8 team = static_cast<uint32>(value);
         if (team == ALLIANCE || team == HORDE)
             return (Team)team;
     }
 
-    return TEAM_BOTH_ALLOWED;
+    return TEAM_OTHER;
 }
 
 std::string ChatHelper::formatTeam(Team team)
@@ -1118,7 +1118,7 @@ std::string ChatHelper::formatGuidPosition(const GuidPosition& guidP, const Guid
         out << formatWorldobject(guidP.GetWorldObject(guidP.GetFirstInstanceId()));
     else if (guidP.GetCreatureTemplate())
         out << formatWorldEntry(guidP.GetEntry());
-    else if (guidP.GetGameObjectInfo())
+    else if (guidP.GetGameObjectTemplate())
         out << formatWorldEntry(guidP.GetEntry()*-1);
     else
         {

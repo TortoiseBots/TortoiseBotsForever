@@ -66,7 +66,7 @@ namespace ai
         {
             WorldPacket& p = event.GetPacket();
 
-            if (p.getOpcode() == CMSG_GROUP_UNINVITE)
+            if (p.GetOpcode() == CMSG_GROUP_UNINVITE)
             {
                 p.rpos(0);
                 std::string membername;
@@ -82,13 +82,13 @@ namespace ai
                     return Leave(bot);
             }
 
-            if (p.getOpcode() == CMSG_GROUP_UNINVITE_GUID)
+            if (p.GetOpcode() == CMSG_GROUP_UNINVITE_GUID)
             {
                 p.rpos(0);
                 ObjectGuid guid;
                 p >> guid;
 
-                if (bot->getObjectGuid() == guid)
+                if (bot->GetGUID() == guid)
                     return Leave(bot);
             }
 

@@ -110,7 +110,7 @@ namespace ai
 
             WorldPosition botPos(bot);
 
-            GridPair grid = botPos.getGridPair();
+            GridCoord grid = botPos.getGridPair();
 
             if (grid.x_coord < 0 || grid.x_coord >= MAX_NUMBER_OF_GRIDS)
             {
@@ -302,11 +302,11 @@ namespace ai
 
             if (Group* group = bot->GetGroup())
             {
-                Player* leader = GetPlayerCompat(group->GetLeaderGuid());
+                Player* leader = GetPlayerCompat(group->GetLeaderGUID());
                 if (!leader)
                     return false;
 
-                return leader->IsAFK();
+                return leader->isAFK();
             }
 
             return false;

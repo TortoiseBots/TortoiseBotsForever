@@ -316,7 +316,7 @@ uint32 CurrentMountSpeedValue::Calculate()
             if (!aura)
                 continue;
 
-            SpellEntry const* auraSpell = GetSpellEntryCompat(aura->GetSpellProto());
+            SpellEntry const* auraSpell = GetSpellEntryCompat(aura->GetSpellInfo());
             if (!auraSpell)
                 continue;
             // Only known mounts/forms report speed; any other buff sharing

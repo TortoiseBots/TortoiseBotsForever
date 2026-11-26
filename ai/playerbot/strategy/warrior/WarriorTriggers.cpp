@@ -34,7 +34,7 @@ bool ShieldBlockTrigger::IsActive()
 {
     Unit* target = AI_VALUE(Unit*, "current target");
     return target && target->IsAlive() && target->GetVictim() == bot &&
-        sServerFacade.IsHostileTo(bot, target) && bot->CanReachWithMeleeAutoAttack(target) &&
+        sServerFacade.IsHostileTo(bot, target) && bot->IsWithinMeleeRange(target) &&
         BuffTrigger::IsActive();
 }
 
@@ -58,14 +58,14 @@ bool BloodrageBuffTrigger::IsActive()
 
 void SunderArmorDebuffTrigger::AnnounceFullStack(Unit* target)
 {
-    if (!sPlayerbotAIConfig.announceSunderStacks || announcedTarget == target->GetObjectGuid())
+    if (!sPlayerbotAIConfig.announceSunderStacks || announcedTarget == target->GetGUID())
         return;
 
     Creature* creature = target->IsCreature() ? static_cast<Creature*>(target) : nullptr;
     if (!creature || !creature->IsElite())
         return;
 
-    announcedTarget = target->GetObjectGuid();
+    announcedTarget = target->GetGUID();
 
     Group* group = bot->GetGroup();
     if (!group || ai->GetPlayersInGroup().empty())
@@ -75,7 +75,7 @@ void SunderArmorDebuffTrigger::AnnounceFullStack(Unit* target)
     for (Player* member : LiveGroupMembers(group))
     {
         if (member && member != bot && member->GetClass() == CLASS_WARRIOR && member->GetVictim() == target &&
-            member->GetGUIDLow() < bot->GetGUIDLow() && PlayerbotAIStorage::Instance().GetAI(member))
+            member->GetGUID().GetCounter() < bot->GetGUID().GetCounter() && PlayerbotAIStorage::Instance().GetAI(member))
             return;
     }
 
@@ -108,7 +108,7 @@ bool SunderArmorDebuffTrigger::IsActive()
         if (aura->GetStackAmount() >= 5)
         {
             AnnounceFullStack(target);
-            return aura->GetAuraDuration() <= 6000;
+            return aura->GetDuration() <= 6000;
         }
         return true;
     }

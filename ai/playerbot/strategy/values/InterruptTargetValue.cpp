@@ -60,7 +60,7 @@ Unit* InterruptTargetValue::Calculate()
         if (!unit || !unit->IsAlive())
             continue;
 
-        if (sServerFacade.getDistance2d(bot, unit) > range)
+        if (sServerFacade.GetDistance2d(bot, unit) > range)
             continue;
 
         if (!ai->IsInterruptableSpellCasting(unit, interruptSpell, true))
@@ -82,7 +82,7 @@ Unit* InterruptTargetValue::Calculate()
              FindNonCcTargetStrategy::IsCcSpell(GetSpellEntryCompat(cast->m_spellInfo)));
 
         bool const claimed = bot->GetGroup() &&
-            BuffClaimRegistry::IsClaimedByOther(bot->GetObjectGuid(), unit->GetObjectGuid(), InterruptClaimKey());
+            BuffClaimRegistry::IsClaimedByOther(bot->GetGUID(), unit->GetGUID(), InterruptClaimKey());
         // AiPlayerbot.DungeonRunCharmYield: a charmed group member's cast is never interrupted (Counterspell, Shield
         // Bash, Pummel on the ally are what killed four damage dealers in 109 s).
         bool const offLimits = AttackersValue::CharmedAllyOffLimits(unit, bot);
@@ -102,7 +102,7 @@ Unit* InterruptTargetValue::Calculate()
     // recalculates (same tick or the next few seconds) skips this cast for
     // another one. Only written after the ready check above.
     if (best && bot->GetGroup())
-        BuffClaimRegistry::Claim(bot->GetObjectGuid(), best->GetObjectGuid(), InterruptClaimKey());
+        BuffClaimRegistry::Claim(bot->GetGUID(), best->GetGUID(), InterruptClaimKey());
 
     return best;
 }

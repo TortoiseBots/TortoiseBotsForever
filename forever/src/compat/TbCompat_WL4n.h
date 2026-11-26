@@ -123,7 +123,7 @@ inline bool TravelGenParallelCompat()
 // terrain grid of both ends. False when the map has no terrain (the caller does less: no path from that tile).
 inline bool MmapTileLoadCompat(uint32 mapId, uint32 instanceId, int x, int y)
 {
-    std::shared_ptr<TerrainInfo> terrain = sTerrainMgr.LoadTerrain(mapId);
+    std::shared_ptr<TerrainInfo> terrain = TerrainMgr::Instance().LoadTerrain(mapId);
     if (!terrain)
         return false;
 
@@ -219,16 +219,16 @@ inline bool AreaTriggerZoneContainsCompat(AreaTriggerEntry const* /*entry*/, uin
 inline uint32 SpawnEntryCompat(CreatureData const& data) { return data.id; }
 
 // The template's fields the node generator names: T `entry/name/npc_flags/rank`, F `Entry/Name/npcflag/Classification`.
-inline uint32 CreatureTemplateEntryCompat(CreatureInfo const* info) { return info->Entry; }
-inline std::string CreatureTemplateNameCompat(CreatureInfo const* info) { return info->Name; }
-inline uint64 CreatureTemplateNpcFlagsCompat(CreatureInfo const* info) { return info->npcflag; }
-inline uint32 CreatureTemplateRankCompat(CreatureInfo const* info) { return uint32(info->Classification); }
+inline uint32 CreatureTemplateEntryCompat(CreatureTemplate const* info) { return info->Entry; }
+inline std::string CreatureTemplateNameCompat(CreatureTemplate const* info) { return info->Name; }
+inline uint64 CreatureTemplateNpcFlagsCompat(CreatureTemplate const* info) { return info->npcflag; }
+inline uint32 CreatureTemplateRankCompat(CreatureTemplate const* info) { return uint32(info->Classification); }
 // The highest level of the template, for the creature scan of a link's cost (max_creature_0..2). ForeverCore has no template level:
 // the classic level of the entry is the helper A2 merged (CreatureLevelMaxWL4 = `creature_classic_level`). An entry without a row is
 // not rated (0: it adds no threat reading; the unknown level of the destination rules, kUnknown, must never reach a link's cost).
 // A constant 0 here stored 0,0,0 on every link and made the creature cost modifier always 1 (a level-5 bot routed through a level-50
 // camp as through an empty road).
-inline uint32 CreatureTemplateMaxLevelCompat(CreatureInfo const* info)
+inline uint32 CreatureTemplateMaxLevelCompat(CreatureTemplate const* info)
 {
     return info ? ai::travel_level::ThreatLevelOf(CreatureLevelMaxWL4(info->Entry)) : 0u;
 }
@@ -245,19 +245,19 @@ inline bool NpcFlagIsSpiritGuideCompat(uint64 /*flags*/) { return false; }
 // ===============================================================================================================
 // Whether a static portal may be used by this bot: T reads the template's faction, F's GameObjectTemplate has no faction (the
 // core checks the use of the game object itself), so nothing is refused (does less). Turtle keeps the legacy check.
-inline bool GameObjectFactionAllowsCompat(GameObjectInfo const* /*data*/, Player* /*bot*/) { return true; }
+inline bool GameObjectFactionAllowsCompat(GameObjectTemplate const* /*data*/, Player* /*bot*/) { return true; }
 
 // The spell of a GAMEOBJECT_TYPE_SPELLCASTER: T `spellcaster.spellId`, F `spellCaster.spell` (GameObjectData.h:412).
-inline uint32 GameObjectSpellcasterSpellCompat(GameObjectInfo const* data) { return data->spellCaster.spell; }
+inline uint32 GameObjectSpellcasterSpellCompat(GameObjectTemplate const* data) { return data->spellCaster.spell; }
 
 // The taxi path of a transport game object: T `moTransport.taxiPathId`, F `moTransport.taxiPathID` (GameObjectData.h:349).
-inline uint32 GameObjectMoTransportTaxiPathCompat(GameObjectInfo const* data) { return data->moTransport.taxiPathID; }
+inline uint32 GameObjectMoTransportTaxiPathCompat(GameObjectTemplate const* data) { return data->moTransport.taxiPathID; }
 
 // The landing position of a spell: T `GetSpellTargetPosition(id)` (the first effect), F takes the effect index too
 // (SpellMgr.h:695); effect 0 is the one the legacy call answered.
 inline SpellTargetPosition const* SpellTargetPositionCompat(uint32 spellId)
 {
-    return sSpellMgr.GetSpellTargetPosition(spellId, EFFECT_0);
+    return sSpellMgr->GetSpellTargetPosition(spellId, EFFECT_0);
 }
 
 // The name of a spell for a log line and a node name: T `SpellName[0]` (a char*), F `SpellName[LOCALE_enUS]` (a std::string).
@@ -303,7 +303,7 @@ inline bool TravelFlightLinkUsableCompat(Player* bot, TaxiPathEntry const* taxiP
     uint32 const toId = TaxiPathToCompat(taxiPath);
     TaxiNodesEntry const* fromNode = sTaxiNodesStore.LookupEntry(fromId);
     TaxiNodesEntry const* toNode = sTaxiNodesStore.LookupEntry(toId);
-    bool const cheater = bot->IsTaxiCheater();
+    bool const cheater = bot->isTaxiCheater();
     uint32 const teamIdx = bot->GetTeam() == ALLIANCE ? 1 : 0;
     ai::FlightLinkAccess access;
     access.fromKnown = cheater || PlayerTaxiMaskKnowsCompat(bot, fromId);
@@ -334,7 +334,7 @@ inline bool TravelTaxiFlyCompat(PlayerbotAI* ai, uint32 pathId, bool* handled)
     if (!npc)
         return false;
     uint32 const nodeId = tbhost::taxi::NodeOfFlightMaster(bot, npc);
-    if (nodeId && !bot->IsTaxiCheater() && !PlayerTaxiMaskKnowsCompat(bot, nodeId))
+    if (nodeId && !bot->isTaxiCheater() && !PlayerTaxiMaskKnowsCompat(bot, nodeId))
         tbhost::taxi::Learn(bot, npc);
     std::string fail;
     return tbhost::taxi::Fly(bot, npc, TaxiPathToCompat(taxiPath), &fail);

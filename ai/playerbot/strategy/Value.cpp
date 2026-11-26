@@ -59,7 +59,7 @@ Unit* UnitCalculatedValue::Get()
 
         // E2E green: PerformanceMonitor stub
         value = Calculate();
-        m_guid = value ? value->GetObjectGuid() : ObjectGuid();
+        m_guid = value ? value->GetGUID() : ObjectGuid();
         return value;
     }
 

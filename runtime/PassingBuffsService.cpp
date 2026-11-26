@@ -35,7 +35,7 @@ constexpr uint32_t kMaxCastsPerSweep = 8;
 bool EligibleBot(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() ||
-        bot->InBattleGround() || bot->IsTaxiFlying() || !bot->GetSession() ||
+        bot->InBattleground() || bot->IsInFlight() || !bot->GetSession() ||
         !IsHeadlessCompat(bot->GetSession()))
         return false;
     // A pool bot is the free flag on both hosts (the Turtle random-bot record has no ForeverCore counterpart); a master clears it.
@@ -58,9 +58,9 @@ bool EligiblePlayer(Player* player, Player* bot)
     WorldSession* session = player->GetSession();
     if (!session || !HasNetworkTransportCompat(session))
         return false;
-    if (BotManager::Instance().IsBot(player->GetObjectGuid()))
+    if (BotManager::Instance().IsBot(player->GetGUID()))
         return false;
-    if (player->IsGameMaster() && !player->IsGMVisible())
+    if (player->IsGameMaster() && !player->isGMVisible())
         return false;
     if (PlayerHiddenGmCompat(player))
         return false;
@@ -113,7 +113,7 @@ void PassingBuffsService::Update(uint32_t diff)
     m_elapsedMs = 0;
 
     std::vector<Player*> realPlayers;
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (!session || !HasNetworkTransportCompat(session))
@@ -158,13 +158,13 @@ void PassingBuffsService::SweepNow(std::vector<Player*> const& realPlayers)
             bots.push_back(bot);
         }
         std::sort(bots.begin(), bots.end(), [](Player* a, Player* b)
-            { return GuidKeyCompat(a->GetObjectGuid()) < GuidKeyCompat(b->GetObjectGuid()); });
+            { return GuidKeyCompat(a->GetGUID()) < GuidKeyCompat(b->GetGUID()); });
 
         for (Player* bot : bots)
         {
             if (casts >= kMaxCastsPerSweep)
                 break;
-            PairKey key{bot->GetGUIDLow(), player->GetGUIDLow()};
+            PairKey key{bot->GetGUID().GetCounter(), player->GetGUID().GetCounter()};
             m_seenPairsNext.emplace(key, true);
             bool const seenLastSweep = m_seenPairs.find(key) != m_seenPairs.end();
             if (!ai::PassingIsNewMeeting(seenLastSweep))
@@ -188,7 +188,7 @@ bool PassingBuffsService::TryHeal(Player* bot, Player* player, time_t now)
         return false;
     if (!player->HealthBelowPct(ai::kPassingHealBelowPct) || ai->HasAura(heal, player))
         return false;
-    PairKey key{bot->GetGUIDLow(), player->GetGUIDLow()};
+    PairKey key{bot->GetGUID().GetCounter(), player->GetGUID().GetCounter()};
     auto cd = m_healCooldowns.find(key);
     if (cd != m_healCooldowns.end() && !ai::PassingCooldownReady(cd->second, uint32_t(now), ai::kPassingHealCooldownSec))
         return false;
@@ -229,7 +229,7 @@ bool PassingBuffsService::TryBuff(Player* bot, Player* player, time_t now)
     char const* buff = BuffForBot(ai, bot, player);
     if (!buff)
         return false;
-    PairKey key{bot->GetGUIDLow(), player->GetGUIDLow()};
+    PairKey key{bot->GetGUID().GetCounter(), player->GetGUID().GetCounter()};
     auto cd = m_buffCooldowns.find(key);
     if (cd != m_buffCooldowns.end() && !ai::PassingCooldownReady(cd->second, uint32_t(now), ai::kPassingBuffCooldownSec))
         return false;
@@ -258,7 +258,7 @@ bool PassingBuffsService::TryBuff(Player* bot, Player* player, time_t now)
             return false;
         if (rankInfo->MaxTargetLevel == 0 || playerLevel <= rankInfo->MaxTargetLevel)
             break;
-        uint32_t prev = sSpellMgr.GetPrevSpellInChain(spellId);
+        uint32_t prev = sSpellMgr->GetPrevSpellInChain(spellId);
         if (!prev || !ai->HasSpell(prev))
             return false;
         spellId = prev;

@@ -30,27 +30,9 @@
 #include "host/TbRollVote.h"
 #include "forever/src/host/TbRollMethodsPure.h"
 
-// ===============================================================================================================
-// NAMES: the 1.12 spellings of constants the loot, roll and item usage code uses
-// ===============================================================================================================
-// ItemBondingType (ItemTemplate.h:139): 1.12 "bind when picked up" / "bind when equipped" are F's acquire / equip.
-#define BIND_WHEN_PICKED_UP BIND_ON_ACQUIRE
-#define BIND_WHEN_EQUIPPED BIND_ON_EQUIP
-// ItemSpelltriggerType (ItemTemplate.h:124): the chance-on-hit trigger of 1.12 is the proc trigger.
-#define ITEM_SPELLTRIGGER_CHANCE_ON_HIT ITEM_SPELLTRIGGER_ON_PROC
-// ItemClass 15 (ItemTemplate.h:489): 1.12 "junk" is F's "miscellaneous".
-#define ITEM_CLASS_JUNK ITEM_CLASS_MISCELLANEOUS
-// SummarizeItemStats (LootRollAction.cpp) only compares an aura name with these. F has no school-specific spell crit aura and keeps the shield block
-// value as a percent aura (SpellAuraDefines.h:144, :237): the nearest F aura stands in, so an item with a different aura reads as "no spell power / block"
-// there: LESS. The summary only feeds FindBetterFittingMember, which runs for a need vote.
-#define SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL SPELL_AURA_MOD_SPELL_CRIT_CHANCE
-#define SPELL_AURA_MOD_SHIELD_BLOCKVALUE SPELL_AURA_MOD_SHIELD_BLOCKVALUE_PCT
-
 // The roll vote the bot's code carries. T `RollVote` (ROLL_PASS, ROLL_NEED, ROLL_GREED, ROLL_DISENCHANT, ROLL_NOT_VALID); F's `RollVote` is a scoped enum
-// of the core's own votes, and its unscoped ROLL_* constants are `RollType` (Loot.h:52-61, same numbers 0..3). ROLL_NOT_VALID is F's MAX_ROLL_TYPE (5, the
-// value of RollVote::NotValid, Loot.h:69). MAX_ROLL_FROM_CLIENT: the votes a client may send (pass, need, greed).
+// of the core's own votes, and its unscoped ROLL_* constants are `RollType` (Loot.h:52-61, same numbers 0..3). MAX_ROLL_FROM_CLIENT: the votes a client may send (pass, need, greed).
 using BotRollVote = RollType;
-#define ROLL_NOT_VALID MAX_ROLL_TYPE
 constexpr uint8 MAX_ROLL_FROM_CLIENT = 3;
 
 // ===============================================================================================================

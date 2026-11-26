@@ -213,7 +213,7 @@ bool TbLegacyConfig::Reload()
     return false;
 }
 
-bool TbLegacyConfig::GetValueHelper(char const* name, ACE_TString& result)
+bool TbLegacyConfig::GetValueHelper(char const* name, std::string& result)
 {
     std::lock_guard<std::mutex> guard(m_configLock);
     if (!mConf)
@@ -243,13 +243,13 @@ std::string TbLegacyConfig::GetStringDefaultInSection(char const* name, char con
 
 std::string TbLegacyConfig::GetStringDefault(char const* name, char const* def)
 {
-    ACE_TString val;
+    std::string val;
     return GetValueHelper(name, val) ? val : std::string(def);
 }
 
 bool TbLegacyConfig::GetBoolDefault(char const* name, bool def)
 {
-    ACE_TString val;
+    std::string val;
     if (!GetValueHelper(name, val))
         return def;
 
@@ -261,13 +261,13 @@ bool TbLegacyConfig::GetBoolDefault(char const* name, bool def)
 
 int32 TbLegacyConfig::GetIntDefault(char const* name, int32 def)
 {
-    ACE_TString val;
+    std::string val;
     return GetValueHelper(name, val) ? std::atoi(val.c_str()) : def;
 }
 
 float TbLegacyConfig::GetFloatDefault(char const* name, float def)
 {
-    ACE_TString val;
+    std::string val;
     return GetValueHelper(name, val) ? static_cast<float>(std::atof(val.c_str())) : def;
 }
 

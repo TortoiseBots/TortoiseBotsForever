@@ -82,7 +82,7 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
     // A hired companion never takes a quest from a <Mercenary Hire>
     // recruiter, even on an explicit order. Pool bots and owned alts are
     // untouched.
-    if (questGiver && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+    if (questGiver && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         TortoiseBots::IsHireQuestRecruiterEntry(questGiver->GetEntry()))
         return false;
 
@@ -103,10 +103,10 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
     if (sPlayerbotAIConfig.botQuestLogUpkeep &&
         !ai->HasActivePlayerMaster() &&
         (sRandomBotFacade.IsRandomBot(bot) ||
-            TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid())) &&
+            TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID())) &&
         !QuestAllowableClassesCompat(quest) &&
         QuestLevelCompat(quest) > 0 &&
-        bot->GetLevel() > QuestLevelForPlayerCompat(bot, quest) + (uint32)WorldI32ConfigW2(CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF) + 1)
+        bot->GetLevel() > QuestLevelForPlayerCompat(bot, quest) + (uint32)WorldI32ConfigW2(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF) + 1)
     {
         if (!AI_VALUE2(bool, "need quest reward", (int32)quest->GetQuestId()) && !IsFixedRewardUpgrade(context, quest))
             return false;
@@ -114,7 +114,7 @@ bool AcceptAllQuestsAction::WouldAcceptQuest(PlayerbotAI* ai, Player* bot, Quest
 
     // Issue #872: an autonomous alt keeps free quest-log slots for the player
     // (10). Count the log the same way FreeQuestLogSlotValue does.
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
     {
         uint32 held = 0;
         for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
@@ -135,7 +135,7 @@ bool AcceptAllQuestsAction::OffersAcceptableQuest(PlayerbotAI* ai, Player* bot, 
     if (!questGiver)
         return false;
 
-    bot->PrepareQuestMenu(questGiver->getObjectGuid());
+    bot->PrepareQuestMenu(questGiver->GetGUID());
     QuestMenu& menu = bot->PlayerTalkClass->GetQuestMenu();
 
     for (uint32 i = 0; i < QuestMenuCountCompat(menu); ++i)
@@ -145,7 +145,7 @@ bool AcceptAllQuestsAction::OffersAcceptableQuest(PlayerbotAI* ai, Player* bot, 
         if (!QuestMenuItemIsAvailableCompat(item)) //Only what the bot could take now.
             continue;
 
-        Quest const* quest = sObjectMgr.GetQuestTemplate(QuestMenuItemIdCompat(item));
+        Quest const* quest = sObjectMgr->GetQuestTemplate(QuestMenuItemIdCompat(item));
 
         if (quest && WouldAcceptQuest(ai, bot, quest, questGiver))
             return true;
@@ -159,7 +159,7 @@ bool AcceptAllQuestsAction::ProcessQuest(Player* requester, Quest const* quest, 
     if (!WouldAcceptQuest(ai, bot, quest, questGiver))
         return false;
 
-    if (AcceptQuest(requester, quest, questGiver->getObjectGuid()))
+    if (AcceptQuest(requester, quest, questGiver->GetGUID()))
     {
         if (sPlayerbotAIConfig.globalSoundEffects)
             bot->PlayDistanceSound(620);
@@ -171,7 +171,7 @@ bool AcceptAllQuestsAction::ProcessQuest(Player* requester, Quest const* quest, 
 
 bool AcceptQuestAction::Execute(Event& event)
 {
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid())))
+    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
         return false;
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
@@ -196,7 +196,7 @@ bool AcceptQuestAction::Execute(Event& event)
             Unit* unit = ai->GetUnit(*i);
             if (unit && quest && ObjectHasQuestCompat(unit, quest))
             {
-                guid = unit->getObjectGuid();
+                guid = unit->GetGUID();
                 break;
             }
             if (unit && text == "*" && bot->GetDistance(unit) <= INTERACTION_DISTANCE)
@@ -208,7 +208,7 @@ bool AcceptQuestAction::Execute(Event& event)
             GameObject* go = ai->GetGameObject(*i);
             if (go && quest && ObjectHasQuestCompat(go, quest))
             {
-                guid = go->getObjectGuid();
+                guid = go->GetGUID();
                 break;
             }
             if (go && text == "*" && bot->GetDistance(go) <= INTERACTION_DISTANCE)
@@ -227,7 +227,7 @@ bool AcceptQuestAction::Execute(Event& event)
     if (!quest || guid.IsEmpty() || quest == 80388)
         return false;
 
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
     if (!qInfo)
         return false;
 
@@ -248,7 +248,7 @@ bool AcceptQuestShareAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     Player* bot = ai->GetBot();
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid())))
+    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
         return false;
 
     if (!ai->IsSafe(requester))
@@ -258,7 +258,7 @@ bool AcceptQuestShareAction::Execute(Event& event)
     p.rpos(0);
     uint32 quest;
     p >> quest;
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
 
     if (!qInfo || !PlayerSharingQuestCompat(bot))
         return false;
@@ -285,7 +285,7 @@ bool AcceptQuestShareAction::Execute(Event& event)
 bool ConfirmQuestAction::Execute(Event& event)
 {
     Player *bot = ai->GetBot();
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid())))
+    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
         return false;
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
@@ -293,7 +293,7 @@ bool ConfirmQuestAction::Execute(Event& event)
     p.rpos(0);
     uint32 quest;
     p >> quest;
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
     if (!qInfo)
         return false;
 
@@ -342,7 +342,7 @@ bool QuestDetailsAction::Execute(Event& event)
     uint32 quest;
     p >> guid;
     p >> quest;
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
 
     if (!qInfo)
         return false;

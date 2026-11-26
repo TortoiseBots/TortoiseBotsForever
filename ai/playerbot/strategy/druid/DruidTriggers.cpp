@@ -46,7 +46,7 @@ bool FaerieFireRaidTrigger::IsActive()
         return false;
     Unit* target = GetTarget();
     Creature* creature = target ? dynamic_cast<Creature*>(target) : nullptr;
-    if (!creature || !creature->IsWorldBoss())
+    if (!creature || !creature->isWorldBoss())
         return false;
     return AI_VALUE2(uint8, "mana", "self target") >= 80;
 }
@@ -112,7 +112,7 @@ bool FerociousBiteTimeTrigger::IsActive()
     // bite never clips a Rip refresh. (Donor also checks savage roar —
     // no such spell in 1.18.1.)
     Aura* rip = ai->GetAura("rip", target, true);
-    return !rip || rip->GetAuraDuration() > 10000;
+    return !rip || rip->GetDuration() > 10000;
 }
 
 bool OocRebirthTrigger::IsTargetValid(Unit* target)
@@ -147,7 +147,7 @@ bool OocRebirthTrigger::IsTargetValid(Unit* target)
                 continue;
             if (member->GetMapId() != bot->GetMapId())
                 continue;
-            if (sServerFacade.getDistance2d(member, target) > sPlayerbotAIConfig.sightDistance)
+            if (sServerFacade.GetDistance2d(member, target) > sPlayerbotAIConfig.sightDistance)
                 continue;
             state.livingResurrector = true;
             break;
@@ -194,7 +194,7 @@ bool LacerateTrigger::IsActive()
     {
         stacks = aura->GetStackAmount();
         // A duration that is not running (an infinite or unset one reads as a negative value) leaves no time-to-expiry to refresh on.
-        int32 const duration = aura->GetAuraDuration();
+        int32 const duration = aura->GetDuration();
         remainingMs = duration > 0 ? uint32(duration) : 0u;
     }
     return ShouldLacerate(AI_VALUE2(uint8, "rage", "self target"), stacks, remainingMs);

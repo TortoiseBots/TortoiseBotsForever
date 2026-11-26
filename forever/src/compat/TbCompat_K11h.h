@@ -45,18 +45,18 @@ inline void ForEachThreatListTargetCompat(Unit* attacker, Fn&& fn)
 // (Unit.h:768 `HasUnitState`) and the root aura type. A null unit reads false.
 inline bool IsImmobilizedStateCompat(Unit const* unit)
 {
-    return unit && (unit->IsRooted() || unit->HasUnitState(UNIT_STATE_STUNNED) || unit->HasAuraType(SPELL_AURA_MOD_ROOT));
+    return unit && (unit->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || unit->HasUnitState(UNIT_STATE_STUNNED) || unit->HasAuraType(SPELL_AURA_MOD_ROOT));
 }
 
 inline bool IsTameBeastSpellCompat(SpellEntry const* spell)
 {
     if (!spell)
         return false;
-    SpellInfo const* si = sSpellMgr.GetSpellInfo(spell->Id, DIFFICULTY_NONE);
+    SpellInfo const* si = sSpellMgr->GetSpellInfo(spell->Id, DIFFICULTY_NONE);
     return si && si->HasEffect(SPELL_EFFECT_TAMECREATURE);
 }
 
-inline std::string CreatureFamilyNameCompat(CreatureInfo const* info)
+inline std::string CreatureFamilyNameCompat(CreatureTemplate const* info)
 {
     CreatureFamilyEntry const* family = info ? sCreatureFamilyStore.LookupEntry(info->family) : nullptr;
     return (family && family->Name[LOCALE_enUS]) ? std::string(family->Name[LOCALE_enUS]) : std::string();
@@ -64,7 +64,7 @@ inline std::string CreatureFamilyNameCompat(CreatureInfo const* info)
 
 inline bool IsReservedNameCompat(std::string const& name)
 {
-    return sObjectMgr.IsReservedName(name);
+    return sObjectMgr->IsReservedName(name);
 }
 
 inline void SetPetNameTimestampCompat(Pet* pet, uint32 ts)

@@ -21,9 +21,6 @@
 #include <string>
 #include <vector>
 
-// ACE's string type: the legacy code only declares one and hands it to GetValueHelper.
-using ACE_TString = std::string;
-
 class TbLegacyConfig
 {
 public:
@@ -45,7 +42,7 @@ public:
     std::string GetFilename() const { return mFilename; }
 
     // First section that holds `name`; false when there is none or nothing is loaded.
-    bool GetValueHelper(char const* name, ACE_TString& result);
+    bool GetValueHelper(char const* name, std::string& result);
 
     // For a profile config.
     std::string GetStringDefaultInSection(char const* name, char const* section, char const* def);

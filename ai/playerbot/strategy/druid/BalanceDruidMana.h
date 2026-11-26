@@ -12,7 +12,7 @@ namespace ai
         const auto form = ai->GetBot()->GetShapeshiftForm();
         return ai->HasStrategy("oom melee", BotState::BOT_STATE_COMBAT) &&
             ai->HasStrategy("balance", BotState::BOT_STATE_COMBAT) &&
-            (form == FORM_NONE || form == FORM_MOONKIN) &&
+            (form == FORM_NONE || form == FORM_MOONKIN_FORM) &&
             !ai->HasStrategy("tank feral", BotState::BOT_STATE_COMBAT) &&
             !ai->HasStrategy("dps feral", BotState::BOT_STATE_COMBAT);
     }
@@ -24,7 +24,7 @@ namespace ai
         BalanceManaTrigger(PlayerbotAI* ai, Mode mode) : Trigger(ai, "balance mana"), mode(mode) {}
         bool IsActive() override
         {
-            if (!BalanceManaForm(ai) || bot->IsNonMeleeSpellCasted(true) ||
+            if (!BalanceManaForm(ai) || bot->IsNonMeleeSpellCast(true) ||
                 !bot->GetMaxPower(POWER_MANA))
                 return false;
             const float mana = 100.0f * bot->GetPower(POWER_MANA) / bot->GetMaxPower(POWER_MANA);
@@ -49,7 +49,7 @@ namespace ai
                 return 1.0f;
             const std::string name = action->getName();
             // Recheck at execution selection: a queued transition must not cancel a cast.
-            if (bot->IsNonMeleeSpellCasted(true) &&
+            if (bot->IsNonMeleeSpellCast(true) &&
                 (name == "-ranged,+close" || name == "-close,+ranged" || name == "melee"))
                 return 0.0f;
             if (!ai->HasStrategy("close", BotState::BOT_STATE_COMBAT))

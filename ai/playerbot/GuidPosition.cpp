@@ -42,7 +42,7 @@ GuidPosition::GuidPosition(CreationMask type, const std::string& qualifier, cons
 
     if (type & CreationMask::GAMETELE)
     {
-        GameTele const* tele = sObjectMgr.GetGameTele(qualifier);
+        GameTele const* tele = sObjectMgr->GetGameTele(qualifier);
         if (tele)
         {
             float teleX, teleY, teleZ;
@@ -80,7 +80,7 @@ Unit* GuidPosition::GetUnit(uint32 instanceId) const
         return nullptr;
 
     if (IsPlayer())
-        return sObjectAccessor.FindPlayer(*this);
+        return ObjectAccessor::FindPlayer(*this);
 
     return GetCreature(instanceId);
 }
@@ -102,7 +102,7 @@ Player* GuidPosition::GetPlayer() const
         return nullptr;
 
     if (IsPlayer())
-        return sObjectAccessor.FindPlayer(*this);
+        return ObjectAccessor::FindPlayer(*this);
 
     return nullptr;
 }
@@ -113,8 +113,8 @@ const FactionTemplateEntry* GuidPosition::GetFactionTemplateEntry() const
         return GetPlayer()->GetFactionTemplateEntry();
     if (IsCreature()  && GetCreatureTemplate())
         return sFactionTemplateStore.LookupEntry(GetCreatureTemplate()->faction);
-    if (IsGameObject() && GetGameObjectInfo())
-        return sFactionTemplateStore.LookupEntry(GameObjectFactionCompat(GetGameObjectInfo()));
+    if (IsGameObject() && GetGameObjectTemplate())
+        return sFactionTemplateStore.LookupEntry(GameObjectFactionCompat(GetGameObjectTemplate()));
 
     return nullptr;
 }

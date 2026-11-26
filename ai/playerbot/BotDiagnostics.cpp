@@ -149,19 +149,19 @@ void PlayerbotAI::UpdateEvadeProbe()
         return;
     }
 
-    uint64 const guid = GuidKeyCompat(creature->getObjectGuid());
-    uint32 const healthPct = (uint32)creature->GetHealthPercent();
+    uint64 const guid = GuidKeyCompat(creature->GetGUID());
+    uint32 const healthPct = (uint32)creature->GetHealthPct();
     bool const sameTarget = (evadeProbe.sampledTarget == guid);
     bool const victim = (creature->GetVictim() == bot);
     // Engaged with this bot: it holds the mob as its victim or has threat on it. The raw
     // Player::IsInCombat() flag is logged separately - in this core it only turns on once
     // damage has been traded, so it misses the "bot ordered an attack it cannot land" case
     // this probe is about.
-    bool const inFight = victim || sServerFacade.GetThreatManager(creature).getThreat(bot) > 0.0f;
+    bool const inFight = victim || sServerFacade.GetThreatManager(creature).GetThreat(bot) > 0.0f;
     int32 const healthDelta = sameTarget ? (int32)healthPct - (int32)evadeProbe.sampledHealthPct : 0;
     bool const healthRise = sameTarget && inFight && healthDelta >= kHealthRisePoints;
     bool const evading = creature->IsInEvadeMode();
-    bool const notReachable = creature->IsEvadeBecauseTargetNotReachable();
+    bool const notReachable = creature->CanNotReachTarget();
 
     if (!sameTarget && (inFight || evading || notReachable))
     {
@@ -191,13 +191,13 @@ void PlayerbotAI::UpdateEvadeProbe()
         out << " entry=" << creature->GetEntry();
         out << " mlvl=" << (uint32)creature->GetLevel();
         out << " hp=" << healthPct;
-        out << " dist2d=" << (uint32)sServerFacade.getDistance2d(bot, creature);
+        out << " dist2d=" << (uint32)sServerFacade.GetDistance2d(bot, creature);
         out << " dz=" << (int)(bot->GetPositionZ() - creature->GetPositionZ());
         out << " los=" << (int)IsWithinLOSInMapCompat(bot, creature, true);
         out << " botcombat=" << (int)bot->IsInCombat();
         out << " victim=" << (int)victim;
         out << " botmove=" << (int)IsMovingCompat(bot);
-        out << " botcast=" << (int)bot->IsNonMeleeSpellCasted(false);
+        out << " botcast=" << (int)bot->IsNonMeleeSpellCast(false);
         out << " evade=" << (int)evading;
         out << " notreach=" << (int)notReachable;
         out << " hpdelta=" << healthDelta;
@@ -225,8 +225,8 @@ void PlayerbotAI::UpdateEvadeProbe()
         out << " motion=" << (uint32)creature->GetMotionMaster()->GetCurrentMovementGeneratorType();
         out << " homedist=" << (uint32)creature->GetDistance(homeX, homeY, homeZ);
         out << " csdist=" << (uint32)creature->GetDistance(combatStartX, combatStartY, combatStartZ);
-        out << " atk=" << (uint32)creature->GetAttackers().size();
-        out << " threat=" << (uint32)sServerFacade.GetThreatManager(creature).getThreat(bot);
+        out << " atk=" << (uint32)creature->getAttackers().size();
+        out << " threat=" << (uint32)sServerFacade.GetThreatManager(creature).GetThreat(bot);
         out << " petvictim=" << (int)(pet && pet->GetVictim() == creature);
         sPlayerbotAIConfig.logEvent(ai, "EvadeProbe", out.str(), std::to_string(creature->GetEntry()));
     }

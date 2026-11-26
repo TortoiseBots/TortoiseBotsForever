@@ -133,7 +133,7 @@ bool HandleQuest(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             uint32 const qId = GetQuestSlotIdCompat(bot, slot);
             if (!qId)
                 continue;
-            Quest const* q = sObjectMgr.GetQuestTemplate(qId);
+            Quest const* q = sObjectMgr->GetQuestTemplate(qId);
             if (!q)
                 continue;
             ++quests;
@@ -172,7 +172,7 @@ bool HandleQuest(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         {
             if (!ParseQuestId(target, questId))
                 return Fail(handler, args, "quest", "bad-id", "invalid quest id: " + target);
-            Quest const* q = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* q = sObjectMgr->GetQuestTemplate(questId);
             if (!q || !QuestIsVanillaEligibleCompat(q))
             {
                 std::vector<Rec> lines;

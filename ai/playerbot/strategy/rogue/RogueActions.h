@@ -291,7 +291,7 @@ namespace ai
                 return false;
 
             Unit* target = GetTarget();
-            if (target && bot->CanReachWithMeleeAutoAttack(target) && IsWithinLOSInMapCompat(bot, target, true))
+            if (target && bot->IsWithinMeleeRange(target) && IsWithinLOSInMapCompat(bot, target, true))
             {
                 if (!bot->IsStopped())
                     ai->StopMoving();
@@ -308,7 +308,7 @@ namespace ai
 
             const float edgeGap = 2.5f;
             float const meleeLimit = std::max(1.5f, GetCombatReachCompat(bot, target, false, 0.0f) - 0.5f);
-            float standDist = bot->GetObjectBoundingRadius() + target->GetObjectBoundingRadius() + edgeGap;
+            float standDist = bot->GetBoundingRadius() + target->GetBoundingRadius() + edgeGap;
             standDist = std::min(std::max(standDist, 3.5f), meleeLimit);
 
             if (sPlayerbotAIConfig.sapApproachAvoidPack)

@@ -146,7 +146,7 @@ bool HunterMultiShotTrigger::IsActive()
         if (!unit || !sServerFacade.IsAlive(unit) || !unit->IsInCombat())
             continue;
 
-        if (sServerFacade.getDistance2d(unit, target) > kHunterMultiShotSplashYd)
+        if (sServerFacade.GetDistance2d(unit, target) > kHunterMultiShotSplashYd)
             continue;
 
         if (PossibleAttackTargetsValue::HasIgnoreCCRti(unit, bot))
@@ -253,7 +253,7 @@ bool PetHasAggroTrigger::IsActive()
         // Threat-lead reads only for the pre-aggro case: two threat lookups
         // and the tank walk stay behind the victim check. A dead or absent
         // tank reports < 0 and the pet (the fallback holder) never cowers.
-        cower.petThreat = sServerFacade.GetThreatManager(target).getThreat(pet);
+        cower.petThreat = sServerFacade.GetThreatManager(target).GetThreat(pet);
         cower.tankThreat = ThreatValue::GetTankThreat(ai, target);
     }
     return TortoiseBots::ShouldPetCower(cower);

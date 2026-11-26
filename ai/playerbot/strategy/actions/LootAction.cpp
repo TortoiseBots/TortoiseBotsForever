@@ -32,7 +32,7 @@ bool LootAction::Execute(Event& event)
     // the chain re-selected the node mid-cast and "open loot" re-fired into
     // the cast gate every tick, burning the three open attempts before the
     // running cast finished (#1062).
-    if (ai::LootChainBlockedByCast(bot->IsNonMeleeSpellCasted(false, true, true)))
+    if (ai::LootChainBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
 
     if (!AI_VALUE(bool, "has available loot"))
@@ -85,7 +85,7 @@ bool OpenLootAction::Execute(Event& event)
     // gather cast while one is running. The failure count below must not see
     // this tick either, or the three-strike abandon wedged the node before
     // the running cast finished (#1062).
-    if (ai::LootChainBlockedByCast(bot->IsNonMeleeSpellCasted(false, true, true)))
+    if (ai::LootChainBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
 
     LootObject lootObject = AI_VALUE(LootObject, "loot target");
@@ -100,7 +100,7 @@ bool OpenLootAction::Execute(Event& event)
     {
         uint32 onlyItem = 0;
         bool const ordered = TortoiseBots::RemoteCommander::LootOrders().Watching(
-            GuidKeyCompat(bot->GetObjectGuid()), GuidKeyCompat(lootGuid), onlyItem);
+            GuidKeyCompat(bot->GetGUID()), GuidKeyCompat(lootGuid), onlyItem);
         if (!TortoiseBots::RemoteCommander::OwnLootTakesObject(true,
                 !ordered && TortoiseBots::BotCommands::IsInCommandedGroup(bot), ordered))
         {
@@ -176,10 +176,10 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     // respawned while the bot was busy chain-killing (corpses age up to 30s in the loot
     // stack). A stale entry makes the server reply with a loot error (DIDNT_KILL) and the
     // bot kneel/abort on a non-corpse. Same predicate LootObjectStack::Refresh uses.
-    if (creature && sServerFacade.GetDeathState(creature) != CORPSE)
+    if (creature && sServerFacade.getDeathState(creature) != CORPSE)
     {
         sLog.outDebug("[BOT LOOT] %s: not a fresh CORPSE (deathstate=%d), dropping guid=%lu",
-            CStrCompat(bot->GetName()), (int)sServerFacade.GetDeathState(creature), GuidKeyCompat(lootObject.guid));
+            CStrCompat(bot->GetName()), (int)sServerFacade.getDeathState(creature), GuidKeyCompat(lootObject.guid));
         AI_VALUE(LootObjectStack*, "available loot")->Remove(lootObject.guid);
         RESET_AI_VALUE(LootObject, "loot target");
         return false;
@@ -195,7 +195,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     {
         if (creature)
             sLog.outDebug("[BOT LOOT] %s: not in loot range (dist2d=%.1f maxLoot=%.1f), keep approaching guid=%lu",
-                CStrCompat(bot->GetName()), sServerFacade.getDistance2d(bot, creature), LootDistanceCompat(bot, creature), GuidKeyCompat(lootObject.guid));
+                CStrCompat(bot->GetName()), sServerFacade.GetDistance2d(bot, creature), LootDistanceCompat(bot, creature), GuidKeyCompat(lootObject.guid));
         else
             sLog.outDebug("[BOT LOOT] %s: not in loot range, keep approaching guid=%lu",
                 CStrCompat(bot->GetName()), GuidKeyCompat(lootObject.guid));
@@ -226,7 +226,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         sLog.outDebug("[BOT LOOT] %s: loot ctx guid=%lu alive=%d tapped=%d dist2d=%.1f maxLoot=%.1f",
             CStrCompat(bot->GetName()), GuidKeyCompat(lootObject.guid),
             creature->IsAlive() ? 1 : 0, CreatureIsTappedByCompat(creature, bot) ? 1 : 0,
-            sServerFacade.getDistance2d(bot, creature), LootDistanceCompat(bot, creature));
+            sServerFacade.GetDistance2d(bot, creature), LootDistanceCompat(bot, creature));
 
         sLog.outDebug("[BOT LOOT] %s: sending CMSG_LOOT (crouch emote) guid=%lu lootDelay=%u",
             CStrCompat(bot->GetName()), GuidKeyCompat(lootObject.guid), sPlayerbotAIConfig.lootDelay);
@@ -240,7 +240,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         {
             WorldPacket data(SMSG_EMOTE, 4 + 8);
             data << uint32(EMOTE_ONESHOT_LOOT);
-            data << bot->getObjectGuid();
+            data << bot->GetGUID();
             bot->GetSession()->SendPacket(&data);
         }
 
@@ -255,7 +255,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
 
     if (creature)
     {
-        SkillType skill = (SkillType)GetRequiredLootSkillCompat(creature->GetCreatureInfo());
+        SkillType skill = (SkillType)GetRequiredLootSkillCompat(creature->GetCreatureTemplate());
         sLog.outDebug("[BOT LOOT] %s: gather/skin path skill=%u reqValue=%u", CStrCompat(bot->GetName()), skill, lootObject.reqSkillValue);
         if (!CanOpenLock(skill, lootObject.reqSkillValue))
         {
@@ -305,7 +305,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     {
         // herb-like quest objects
         bool isForQuest = false;
-        if (go && sObjectMgr.IsGameObjectForQuests(lootObject.guid.GetEntry()))
+        if (go && sObjectMgr->IsGameObjectForQuests(lootObject.guid.GetEntry()))
         {
             if (go->ActivateToQuest(bot))
             {
@@ -479,16 +479,16 @@ static void DescribeLootSource(PlayerbotAI* ai, ObjectGuid guid, uint32 gatherSk
         if (Creature* creature = ai->GetCreature(guid))
             name = creature->GetName();
         if (name.empty())
-            if (CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(guid.GetEntry()))
+            if (CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(guid.GetEntry()))
                 name = CreatureNameCompat(info);
         return;
     }
 
-    GameObjectInfo const* goInfo = nullptr;
+    GameObjectTemplate const* goInfo = nullptr;
     if (GameObject* go = ai->GetGameObject(guid))
         goInfo = go->GetGOInfo();
     if (!goInfo)
-        goInfo = sObjectMgr.GetGameObjectInfo(guid.GetEntry());
+        goInfo = sObjectMgr->GetGameObjectTemplate(guid.GetEntry());
 
     if (goInfo && goInfo->type == GAMEOBJECT_TYPE_CHEST)
         type = "chest";
@@ -569,7 +569,7 @@ bool StoreLootAction::Execute(Event& event)
             lootStack->Remove(guid);
         RESET_AI_VALUE(LootObject, "loot target");
         // A remote commander's loot order waits for this window: tell it the server refused.
-        TortoiseBots::RemoteCommander::LootOrders().NoteWindowEnd(GuidKeyCompat(bot->GetObjectGuid()),
+        TortoiseBots::RemoteCommander::LootOrders().NoteWindowEnd(GuidKeyCompat(bot->GetGUID()),
             GuidKeyCompat(guid), true);
         return false;
     }
@@ -597,7 +597,7 @@ bool StoreLootAction::Execute(Event& event)
         LootReleaseCompat(bot, guid);
         AI_VALUE(LootObjectStack*, "available loot")->Remove(guid);
         RESET_AI_VALUE(LootObject, "loot target");
-        TortoiseBots::RemoteCommander::LootOrders().NoteWindowEnd(GuidKeyCompat(bot->GetObjectGuid()),
+        TortoiseBots::RemoteCommander::LootOrders().NoteWindowEnd(GuidKeyCompat(bot->GetGUID()),
             GuidKeyCompat(guid), true);
         return false;
     }
@@ -615,7 +615,7 @@ bool StoreLootAction::Execute(Event& event)
     // A remote commander's loot order on this very object (cmd loot / cmd open): an explicit
     // order takes its item (or everything the group rules give this bot) without the strategy's
     // loot filter, and the window reports what it took.
-    uint64 const botRaw = GuidKeyCompat(bot->GetObjectGuid());
+    uint64 const botRaw = GuidKeyCompat(bot->GetGUID());
     uint32 orderedItem = 0;
     bool const commanderOrder = TortoiseBots::RemoteCommander::LootOrders().Watching(botRaw, GuidKeyCompat(guid), orderedItem);
 
@@ -661,7 +661,7 @@ bool StoreLootAction::Execute(Event& event)
 
         ItemQualifier itemQualifier(itemid, ((int32)randomPropertyId));
 
-		if (lootslot_type != LOOT_SLOT_NORMAL
+		if (lootslot_type != LOOT_SLOT_TYPE_ALLOW_LOOT
             )
 		{
 			sLog.outDebug("[BOT LOOT] %s: skip item=%u slot_type=%u (not normal/owner)", CStrCompat(bot->GetName()), itemid, lootslot_type);
@@ -700,10 +700,10 @@ bool StoreLootAction::Execute(Event& event)
         {
             sLog.outDebug("[BOT LOOT] %s: skip item=%u (no stack space, need=%u)", CStrCompat(bot->GetName()), itemid, itemcount);
             std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
-                TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
+                TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
             if (order && order->itemId == itemid && order->state == TortoiseBots::GuildOrders::OrderState::Working &&
                 bot->GetItemCount(itemid) > 0)
-                TortoiseBots::GuildOrders::NoteBagsFull(bot->GetGUIDLow());
+                TortoiseBots::GuildOrders::NoteBagsFull(bot->GetGUID().GetCounter());
             continue;
         }
 
@@ -744,8 +744,8 @@ bool StoreLootAction::Execute(Event& event)
         }
         sLog.outDebug("[BOT LOOT] %s: take item=%u x%u", CStrCompat(bot->GetName()), itemid, itemcount);
 
-        if (proto->Quality > ITEM_QUALITY_NORMAL && !urand(0, 50) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXTEMOTE_CHEER);
-        if (proto->Quality >= ITEM_QUALITY_RARE && !urand(0, 1) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXTEMOTE_CHEER);
+        if (proto->Quality > ITEM_QUALITY_NORMAL && !urand(0, 50) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXT_EMOTE_CHEER);
+        if (proto->Quality >= ITEM_QUALITY_RARE && !urand(0, 1) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXT_EMOTE_CHEER);
 
         if (requester && (ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT) || (requester->GetMapId() != bot->GetMapId() || WorldPosition(requester).sqDistance2d(bot) > (sPlayerbotAIConfig.sightDistance * sPlayerbotAIConfig.sightDistance))))
         {
@@ -861,7 +861,7 @@ bool StoreLootAction::IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *a
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         uint32 entry = GetQuestSlotIdCompat(ai->GetBot(), slot);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(entry);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
         if (!quest)
             continue;
 
@@ -990,7 +990,7 @@ namespace
 
         loot.AddItem(entry);
 
-        sPlayerbotAIConfig.logEvent(ai, "BotLootBonus", creature->GetObjectGuid(),
+        sPlayerbotAIConfig.logEvent(ai, "BotLootBonus", creature->GetGUID(),
             std::to_string(proto->Quality) + ":" + std::to_string(proto->ItemId) + ":" + proto->Name1);
     }
 

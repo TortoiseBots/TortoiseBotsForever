@@ -1359,7 +1359,7 @@ namespace ai
                 if (!(corpse->GetCreatureType() == CREATURE_TYPE_HUMANOID || corpse->GetCreatureType() == CREATURE_TYPE_UNDEAD))
                     continue;
 
-                if (sServerFacade.getDistance2d(bot, corpse) <= 5.0f)
+                if (sServerFacade.GetDistance2d(bot, corpse) <= 5.0f)
                     return true;
             }
             return false;
@@ -1490,13 +1490,13 @@ namespace ai
         {
             if (ai::BuffTriggerMountGated(bot, ai))
                 return false;
-            uint32 disMask = GetDispellMask(DISPEL_DISEASE);
-            uint32 poisMask = GetDispellMask(DISPEL_POISON);
+            uint32 disMask = SpellInfo::GetDispelMask(DISPEL_DISEASE);
+            uint32 poisMask = SpellInfo::GetDispelMask(DISPEL_POISON);
             uint32 bleedType = 1 << (MECHANIC_BLEED - 1);
             bool wantsCure = false;
             for (auto const& itr : AuraHolderMapCompat(bot))
             {
-                SpellEntry const* spell = GetSpellEntryCompat(itr.second->GetSpellProto());
+                SpellEntry const* spell = GetSpellEntryCompat(itr.second->GetSpellInfo());
                 if (IsPositiveSpell(spell->Id))
                     continue;
 
@@ -1580,7 +1580,7 @@ namespace ai
             return target && AI_VALUE2(bool, "combat", "self target") && AI_VALUE2(float, "distance", "current target") <= 8.0f &&
                 (AI_VALUE2(uint8, "health", "self target") < sPlayerbotAIConfig.mediumHealth ||
                     AI_VALUE(uint8, "my attacker count") >= 3 ||
-                    target->IsNonMeleeSpellCasted(true));
+                    target->IsNonMeleeSpellCast(true));
         }
     };
 
@@ -1740,8 +1740,8 @@ namespace ai
                 QuestStatus status = questId ? bot->GetQuestStatus(questId) : QUEST_STATUS_NONE;
                 if (!questId || (status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE && status != QUEST_STATUS_FAILED))
                     continue;
-                Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
-                if (!quest || quest->GetRequiredClasses())
+                Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+                if (!quest || quest->GetAllowableClasses())
                     continue;
                 // Refused quests (same predicate the clean action drops
                 // with): banned quests at any status, war-effort item

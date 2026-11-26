@@ -340,7 +340,7 @@ bool ReactionEngine::HasReactionWork() const
         return true;
     // Group attackers arrive before the core combat flag flips: a member
     // under attack must still run "combat start" this tick.
-    if (!bot->GetAttackers().empty())
+    if (!bot->getAttackers().empty())
         return true;
     if (!ai->IsStateActive(BotState::BOT_STATE_DEAD) != bot->IsAlive())
         return true;
@@ -349,7 +349,7 @@ bool ReactionEngine::HasReactionWork() const
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         return true;
     // "heal target full health" interrupts a preparing single-target heal.
-    if (bot->IsNonMeleeSpellCasted(true))
+    if (bot->IsNonMeleeSpellCast(true))
         return true;
     // Damaged or low-resource bots may need potions, bandages, dispels.
     if (bot->GetHealth() < bot->GetMaxHealth())

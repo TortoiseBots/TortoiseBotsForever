@@ -30,10 +30,10 @@ class ServerFacade
         bool UnitIsDead(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->IsDead();
+            return unit->isDead();
 #endif
 #ifdef CMANGOS
-            return unit->IsDead();
+            return unit->isDead();
 #endif
         }
 
@@ -41,13 +41,13 @@ class ServerFacade
 
         float GetDistance2d(Unit *unit, float x, float y);
 
-        DeathState GetDeathState(Unit *unit)
+        DeathState getDeathState(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->GetDeathState();
+            return unit->getDeathState();
 #endif
 #ifdef CMANGOS
-            return unit->GetDeathState();
+            return unit->getDeathState();
 #endif
         }
 
@@ -102,10 +102,10 @@ class ServerFacade
         bool IsCharmed(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->GetCharmerGuid() && unit->GetCharmerGuid().IsPlayer();
+            return unit->GetCharmerGUID() && unit->GetCharmerGUID().IsPlayer();
 #endif
 #ifdef CMANGOS
-            return unit->GetCharmerGuid().IsEmpty() == false;
+            return unit->GetCharmerGUID().IsEmpty() == false;
 #endif
         }
 
@@ -196,11 +196,11 @@ class ServerFacade
             if (!go)
                 return false;
 
-            GameObjectInfo const* goInfo = go->GetGOInfo();
+            GameObjectTemplate const* goInfo = go->GetGOInfo();
             if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
                 return false;
 
-            if (!go->GetOwnerGuid().IsEmpty())
+            if (!go->GetOwnerGUID().IsEmpty())
                 return false;
 
             SpellEntry const* spellInfo = LookupSpellInfo(GameObjectTrapSpellIdCompat(goInfo));
@@ -265,13 +265,13 @@ class ServerFacade
         float GetChaseAngle(Unit* target);
         float GetChaseOffset(Unit* target);
 
-        BattleGroundTypeId BgTemplateId(BattleGroundQueueTypeId queueTypeId)
+        BattlegroundTypeId BgTemplateId(BattlegroundQueueTypeId queueTypeId)
         {
-            return UnportedBlockResultCompat(tbcompat::Feature::BattlegroundQueue, BattleGroundTypeId(),
-                [](auto& mgr, auto queueType) { return mgr.BGTemplateId(queueType); }, sBattleGroundMgr, queueTypeId);
+            return UnportedBlockResultCompat(tbcompat::Feature::BattlegroundQueue, BattlegroundTypeId(),
+                [](auto& mgr, auto queueType) { return mgr.BGTemplateId(queueType); }, *sBattlegroundMgr, queueTypeId);
         }
 
-        BattleGroundTypeId BGTemplateId(BattleGroundQueueTypeId queueTypeId)
+        BattlegroundTypeId BGTemplateId(BattlegroundQueueTypeId queueTypeId)
         {
             return BgTemplateId(queueTypeId);
         }

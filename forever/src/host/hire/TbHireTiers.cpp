@@ -191,7 +191,7 @@ uint32 GuidLow(Player* player)
 uint8 CounterHave(Player* player, UnlockCounter const& counter)
 {
     uint32 const questId = QuestForTier(counter.tier);
-    Quest const* quest = questId ? sObjectMgr.GetQuestTemplate(questId) : nullptr;
+    Quest const* quest = questId ? sObjectMgr->GetQuestTemplate(questId) : nullptr;
     if (!quest)
         return 0;
     for (QuestObjective const& objective : quest->GetObjectives())
@@ -561,7 +561,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex)
         }
         if (oldItem && oldItem->GetEntry() == row.itemId)
             continue;
-        ItemTemplate const* proto = sObjectMgr.GetItemTemplate(row.itemId);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(row.itemId);
         if (!proto)
             continue;
         if (slot == EQUIPMENT_SLOT_MAINHAND && proto->GetInventoryType() == INVTYPE_2HWEAPON)

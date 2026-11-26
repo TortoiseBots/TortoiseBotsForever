@@ -42,12 +42,12 @@ namespace ai
             StaleCorpseBonesCompat(bot);
 
             WorldPacket& p = event.GetPacket();
-            if (!p.empty() && p.getOpcode() == CMSG_REPOP_REQUEST)
+            if (!p.empty() && p.GetOpcode() == CMSG_REPOP_REQUEST)
                 ai->TellPlayerNoFacing(requester, "Releasing...", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             else
                 ai->TellPlayerNoFacing(requester, "Meet me at the graveyard", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
-            sLog.outDetail("Bot #%d %s:%d <%s> released", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
+            sLog.outDetail("Bot #%d %s:%d <%s> released", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
 
             // Both cores: the core's own release handler (RepopRequestCompat). Turtle: always true, as before; ForeverCore: false when the
             // handler did nothing (not dead, already a ghost, a teleport under way), so the action never reports a release that did not happen.
@@ -55,7 +55,7 @@ namespace ai
                 return false;
 
             // add waiting for ress aura
-            if (bot->InBattleGround() && !ai->HasAura(2584, bot))
+            if (bot->InBattleground() && !ai->HasAura(2584, bot))
             {
                 // cast Waiting for Resurrect
                 WaitingForResurrectAuraCompat(bot);
@@ -115,7 +115,7 @@ namespace ai
                 return "none";
             if (!InstanceEntranceKnownCompat(bot))
                 return "no-entrance";
-            if (TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUIDLow()) == TortoiseBots::BotActivity::Dungeon &&
+            if (TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()) == TortoiseBots::BotActivity::Dungeon &&
                 bot->GetMap() && bot->GetMap()->Instanceable())
             {
                 if (DungeonCrewHasLivingResurrecter())
@@ -132,13 +132,13 @@ namespace ai
         virtual bool Execute(Event& event) override
         {
             TortoiseBots::ResetDeathReleasePause(deathPause_);
-            sLog.outDetail("Bot #%d %s:%d <%s> auto released", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
+            sLog.outDetail("Bot #%d %s:%d <%s> auto released", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
             // Diagnosis: a dungeon crew member that releases costs its party a corpse run
             // from the instance entrance. Name what the predicates read when it happened.
             if (bot->FindMap() && bot->FindMap()->IsDungeon())
                 sLog.outDetail("[AUTO-RELEASE] %s map=%u lease=%s group=%d livingRezzer=%d crewInCombat=%d",
                     CStrCompat(bot->GetName()), bot->GetMapId(),
-                    TortoiseBots::BotActivityName(TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUIDLow())),
+                    TortoiseBots::BotActivityName(TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter())),
                     bot->GetGroup() ? 1 : 0, DungeonCrewHasLivingResurrecter() ? 1 : 0, DungeonCrewInCombat() ? 1 : 0);
 
             // See ReleaseSpiritAction::Execute: false on ForeverCore when the core did not release (nothing is logged as a release then).
@@ -147,7 +147,7 @@ namespace ai
                 return false;
 
             // add waiting for ress aura
-            if (bot->InBattleGround() && !ai->HasAura(2584, bot))
+            if (bot->InBattleground() && !ai->HasAura(2584, bot))
             {
                 // cast Waiting for Resurrect
                 WaitingForResurrectAuraCompat(bot);
@@ -175,7 +175,7 @@ namespace ai
             }
 
 
-            if (bot->InBattleGround())
+            if (bot->InBattleground())
                 return !bot->GetCorpse() || !HasPlayerFlagCompat(bot, PLAYER_FLAGS_GHOST);
 
             if (HasPlayerFlagCompat(bot, PLAYER_FLAGS_GHOST))
@@ -196,7 +196,7 @@ namespace ai
             // regroup (or the player) releases it; once the run is over the stock rules
             // below decide again (runtime/RunReleaseHold.h).
             TortoiseBots::RunReleaseHold::AutoRelease const verdict = TortoiseBots::RunReleaseHold::Decide(
-                TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUIDLow()),
+                TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()),
                 TortoiseBots::RunReleaseHold::HeldByRun(bot), DungeonCrewHasLivingResurrecter(), DungeonCrewInCombat(),
                 bot->GetMap() && bot->GetMap()->Instanceable());
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)
@@ -275,11 +275,11 @@ namespace ai
         {
             Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
-            sLog.outDetail("Repop bot #%d %s:%d <%s>", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
+            sLog.outDetail("Repop bot #%d %s:%d <%s>", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
 
             SET_AI_VALUE(uint32, "death count", 0);
 
-            if (bot->IsDead())
+            if (bot->isDead())
             {
                 bot->ResurrectPlayer(1.0f, false);
                 bot->SpawnCorpseBones();
@@ -288,13 +288,13 @@ namespace ai
 
 
             if (ai::RepopLeavesGroup(ai->HasRealPlayerMaster(),
-                    TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUIDLow()) ==
+                    TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()) ==
                         TortoiseBots::BotActivity::Dungeon))
             {
                 if (Group* group = bot->GetGroup())
                 {
-                    sLog.outDetail("Repop: Removing bot #%d %s:%d <%s> from group", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
-                    GroupRemoveMemberCompat(group, bot->getObjectGuid());
+                    sLog.outDetail("Repop: Removing bot #%d %s:%d <%s> from group", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
+                    GroupRemoveMemberCompat(group, bot->GetGUID());
                 }
             }
 
@@ -304,7 +304,7 @@ namespace ai
             RESET_AI_VALUE(bool, "combat::self target");
             RESET_AI_VALUE(WorldPosition, "current position");
 
-            bot->SetSelectionGuid(ObjectGuid());
+            bot->SetSelection(ObjectGuid());
             ai->TellPlayer(requester, BOT_TEXT("hello"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
             TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
@@ -339,7 +339,7 @@ namespace ai
                     // send it to spawn/homebind below instead.
                     if (graveDist > 30.0f && IsUsableGraveyardTarget(true, graveMapId == bot->GetMapId(), graveDist))
                     {
-                        sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to the nearest graveyard", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
+                        sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to the nearest graveyard", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
                         bot->TeleportTo(graveMapId, gravePos.getX(), gravePos.getY(), gravePos.getZ(), bot->GetOrientation());
                         sPlayerbotAIConfig.logEvent(ai, "RepopAction", "graveyard");
                         // A sub-10 pool bot landed above its level (valley GY in
@@ -348,15 +348,15 @@ namespace ai
                         return true;
                     }
                     sLog.outDetail("Repop: nearest graveyard for bot #%d %s:%d <%s> is off-map/far (map %u), using spawn/homebind instead",
-                        bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), graveMapId);
+                        bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()), graveMapId);
                 }
             }
 
             bool useHomebindOverride = RepopUsesHomebindCompat(bot);
-            PlayerInfo const* defaultPlayerInfo = useHomebindOverride ? nullptr : sObjectMgr.GetPlayerInfo(bot->GetRace(), bot->GetClass());
+            PlayerInfo const* defaultPlayerInfo = useHomebindOverride ? nullptr : sObjectMgr->GetPlayerInfo(bot->GetRace(), bot->GetClass());
             if (defaultPlayerInfo)
             {
-                sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to spawn", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
+                sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to spawn", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
                 //teleport bot to spawn
                 WorldPosition const spawnPos(defaultPlayerInfo);
                 bot->TeleportTo(spawnPos.getMapId(), spawnPos.getX(), spawnPos.getY(), spawnPos.getZ(), spawnPos.getO());
@@ -365,7 +365,7 @@ namespace ai
             }
             else
             {
-                sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to homebind", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
+                sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to homebind", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));
                 //teleport bot to homebind
                 TeleportToHomebindCompat(bot);
                 SendHeartBeatCompat(bot);
@@ -378,7 +378,7 @@ namespace ai
 
         virtual bool isUseful() override
         {
-            if (bot->InBattleGround())
+            if (bot->InBattleground())
                 return false;
 
             if (ai->HasActivePlayerMaster())

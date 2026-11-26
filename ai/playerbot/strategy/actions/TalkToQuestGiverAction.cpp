@@ -23,7 +23,7 @@ bool TalkToQuestGiverAction::ProcessQuest(Player* requester, Quest const* quest,
     if (questGiver && (questGiver->GetEntry() == 81030 || questGiver->GetEntry() == 62609))
         return false;
 
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid())))
+    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
         return false;
 
     bool isCompleted = false;
@@ -189,7 +189,7 @@ ItemIds TalkToQuestGiverAction::BestRewards(Quest const* quest)
         // and the equip audit (also hire-gated) leaves it there, so the hire
         // would carry dead weight. Single-choice quests (above) keep their
         // reward; all-gated choices fall back to the plain ranking.
-        bool const hireGated = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid());
+        bool const hireGated = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
         auto gatedForHire = [&](uint32 itemId)
         {
             return !TortoiseBots::MayHireAutoTakeSource(sRandomItemMgr.GetSourceFlags(itemId),

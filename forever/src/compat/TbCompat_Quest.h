@@ -213,7 +213,7 @@ inline bool QuestRewardPendingCompat(Player* bot, uint32 questId)
 // them (Player::SatisfyQuestLog, Player.cpp:16858-16872), so the configured value is the capacity the bot can use.
 inline uint8 QuestLogCapacityCompat()
 {
-    return uint8(std::min<uint32>(sWorld.getIntConfig(CONFIG_QUEST_LOG_SIZE), uint32(MAX_QUEST_LOG_SIZE)));
+    return uint8(std::min<uint32>(sWorld->getIntConfig(CONFIG_QUEST_LOG_SIZE), uint32(MAX_QUEST_LOG_SIZE)));
 }
 
 inline bool AcceptQuestDirectCompat(Player* bot, Quest const* quest, WorldObject* giver)
@@ -277,16 +277,16 @@ inline void ForEachQuestRelationCompat(int32 entry, bool starter, Fn const& fn)
     if (entry > 0)
     {
         QuestRelationResult const relations = starter
-            ? sObjectMgr.GetCreatureQuestRelations(uint32(entry))
-            : sObjectMgr.GetCreatureQuestInvolvedRelations(uint32(entry));
+            ? sObjectMgr->GetCreatureQuestRelations(uint32(entry))
+            : sObjectMgr->GetCreatureQuestInvolvedRelations(uint32(entry));
         for (QuestRelationResult::Iterator itr = relations.begin(); itr != relations.end(); ++itr)
             fn(*itr);
         return;
     }
 
     QuestRelationResult const relations = starter
-        ? sObjectMgr.GetGOQuestRelations(uint32(-entry))
-        : sObjectMgr.GetGOQuestInvolvedRelations(uint32(-entry));
+        ? sObjectMgr->GetGOQuestRelations(uint32(-entry))
+        : sObjectMgr->GetGOQuestInvolvedRelations(uint32(-entry));
     for (QuestRelationResult::Iterator itr = relations.begin(); itr != relations.end(); ++itr)
         fn(*itr);
 }
@@ -375,7 +375,7 @@ inline bool QuestIsVanillaEligibleCompat(Quest const* quest)
     return ai::IsVanillaOrCustomQuest(questId, quest->GetExpansion(), hasGiver, hasEnder);
 }
 
-inline std::string GameObjectNameCompat(GameObjectInfo const* info) { return info ? info->name : std::string(); }
+inline std::string GameObjectNameCompat(GameObjectTemplate const* info) { return info ? info->name : std::string(); }
 
 inline bool PlayerSharingQuestCompat(Player* player)
 {

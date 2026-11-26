@@ -11,12 +11,12 @@ Unit* CurrentTargetValue::Get()
     if (selection.IsEmpty())
         return NULL;
 
-    Unit* unit = sObjectAccessor.GetUnit(*bot, selection);
+    Unit* unit = ObjectAccessor::GetUnit(*bot, selection);
     // An explicit attack order carries the walk to the target: keep it as the current
     // target out to the order range so the reach chain can close the distance. Every
     // other target keeps the background sight-distance ceiling.
     float maxDistance = sPlayerbotAIConfig.sightDistance;
-    if (unit && ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() == unit->getObjectGuid())
+    if (unit && ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() == unit->GetGUID())
         maxDistance = sPlayerbotAIConfig.reactDistance;
     // The raid's accepted Fankriss Spawn stays the current target outside the
     // ordinary sight distance, or every reaction would re-engage it.
@@ -39,5 +39,5 @@ Unit* CurrentTargetValue::Get()
 
 void CurrentTargetValue::Set(Unit* target)
 {
-    selection = target ? target->getObjectGuid() : ObjectGuid();
+    selection = target ? target->GetGUID() : ObjectGuid();
 }

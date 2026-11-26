@@ -138,7 +138,7 @@ ItemUsage ItemUsageValue::Calculate()
         // Disenchant service results wait for the mailbox: same shield as
         // order stock, so nothing sells or uses them meanwhile.
         if (TortoiseBots::GuildOrders::DisenchantRowsHoldItem(
-                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUIDLow()), itemId))
+                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUID().GetCounter()), itemId))
             return ItemUsage::ITEM_USAGE_GUILD_TASK;
     }
 
@@ -267,7 +267,7 @@ ItemUsage ItemUsageValue::Calculate()
         {
             bool lowBagSpace = AI_VALUE(uint8, "bag space") > 50;
 
-            if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC || proto->Class == ITEM_CLASS_REAGENT)
+            if (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISCELLANEOUS || proto->Class == ITEM_CLASS_REAGENT)
                 needItem =!ai->HasCheat(BotCheatMask::item) && IsItemNeededForUsefullCraft(proto, lowBagSpace);
             else if (proto->Class == ITEM_CLASS_RECIPE)
             {
@@ -417,7 +417,7 @@ ItemUsage ItemUsageValue::Calculate()
     // hand scored one as a fill-the-slot weapon and announced "Equipping ...".
     // The copy a bot needs was already kept above and quest items are handled
     // below; none of them is gear.
-    const bool miscWeapon = proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_MISC;
+    const bool miscWeapon = proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_MISCELLANEOUS;
     ItemUsage equip = miscWeapon ? ItemUsage::ITEM_USAGE_NONE : QueryItemUsageForEquip(itemQualifier, bot);
     if (equip != ItemUsage::ITEM_USAGE_NONE)
         return equip;
@@ -430,7 +430,7 @@ ItemUsage ItemUsageValue::Calculate()
         return ItemUsage::ITEM_USAGE_KEEP;
 
     //DISENCHANT
-    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Bonding != BIND_WHEN_PICKED_UP &&
+    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Bonding != BIND_ON_ACQUIRE &&
         ai->HasSkill(SKILL_ENCHANTING) && proto->Quality >= ITEM_QUALITY_UNCOMMON)
     {
         if (ItemDisenchantIdCompat(proto))
@@ -611,7 +611,7 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
         if(!item)
             return ItemUsage::ITEM_USAGE_AH;   //We can't determine if this item is soulboud (yet) or broken so we assume we can AH this.
 
-        bool soulBound = (proto->Bonding == BIND_WHEN_EQUIPPED) && item->IsSoulBound();
+        bool soulBound = (proto->Bonding == BIND_ON_EQUIP) && item->IsSoulBound();
 
         if (soulBound)
             return sellUsage; //Item is soulbound so can't AH.
@@ -778,7 +778,7 @@ static bool IsBestOwnedShield(Player* bot, Item* myself, ItemPrototype const* pr
         if (other->ItemLevel > proto->ItemLevel ||
             (other->ItemLevel == proto->ItemLevel &&
              (other->Quality > proto->Quality ||
-              (other->Quality == proto->Quality && item->GetGUIDLow() > (myself ? myself->GetGUIDLow() : 0)))))
+              (other->Quality == proto->Quality && item->GetGUID().GetCounter() > (myself ? myself->GetGUID().GetCounter() : 0)))))
             better = true;
     };
 
@@ -1310,7 +1310,7 @@ uint32 ItemUsageValue::GetAhDepositCost(ItemPrototype const* proto, uint32 count
     if (deposit < min_deposit)
         deposit = min_deposit;
 
-    deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+    deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
     return deposit;
 }
@@ -1332,7 +1332,7 @@ bool ItemUsageValue::IsNeededForQuest(Player* player, uint32 itemId, bool ignore
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         uint32 entry = GetQuestSlotIdCompat(player, slot);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(entry);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
         if (!quest)
             continue;
 
@@ -1417,7 +1417,7 @@ bool ItemUsageValue::IsItemUsefulForSkill(ItemPrototype const* proto)
     switch (proto->Class)
     {
     case ITEM_CLASS_TRADE_GOODS:
-    case ITEM_CLASS_MISC:
+    case ITEM_CLASS_MISCELLANEOUS:
     case ITEM_CLASS_REAGENT:
     {
         if (ai->HasSkill(SKILL_TAILORING) && IsItemUsedBySkill(proto, SKILL_TAILORING))
@@ -1639,7 +1639,7 @@ bool ItemUsageValue::IsHpFoodOrDrink(ItemPrototype const* proto)
 {
     if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE
         && (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD
+            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK
             || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
     {
         for (auto spell : proto->Spells)
@@ -1658,7 +1658,7 @@ bool ItemUsageValue::IsManaFoodOrDrink(ItemPrototype const* proto)
 {
     if (proto->Class == ItemClass::ITEM_CLASS_CONSUMABLE
         && (proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE
-            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD
+            || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK
             || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE_OTHER))
     {
         for (auto spell : proto->Spells)
@@ -2018,7 +2018,7 @@ bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto)
 
 bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const* proto, Player* bot)
 {
-    if (proto->Bonding == ItemBondingType::BIND_WHEN_PICKED_UP)
+    if (proto->Bonding == ItemBondingType::BIND_ON_ACQUIRE)
     {
         return false;
     }
@@ -2092,7 +2092,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
         if (proto->Class == ItemClass::ITEM_CLASS_ARMOR)
         {
             //shirts are nice to AH (or other cosmetics something?), also avoid something super cheap like starter boots
-            if (proto->SubClass == ItemSubclassArmor::ITEM_SUBCLASS_ARMOR_MISC && GetItemBaseValue(proto) > 10)
+            if (proto->SubClass == ItemSubclassArmor::ITEM_SUBCLASS_ARMOR_MISCELLANEOUS && GetItemBaseValue(proto) > 10)
             {
                 return true;
             }
@@ -2122,7 +2122,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
             }
 
             //food & drinks
-            if ((proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD))
+            if ((proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_CONSUMABLE || proto->SubClass == ItemSubclassConsumable::ITEM_SUBCLASS_FOOD_DRINK))
             {
 
                 return !IsItemSoldByAnyVendor(proto);
@@ -2149,7 +2149,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
 
 bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply)
 {
-    if (proto->Bonding == ItemBondingType::BIND_WHEN_PICKED_UP)
+    if (proto->Bonding == ItemBondingType::BIND_ON_ACQUIRE)
     {
         return false;
     }
@@ -2383,7 +2383,7 @@ uint32 ItemUsageValue::DesiredPricePerItem(Player* bot, const ItemPrototype* pro
     }
 
     uint32 desiredPricePerItem = AhDesiredPricePerItem(minAhPrice, maxAhPrice,
-        lowestBuyoutItemPricePerItem, lowestPrice.owner != bot->GetGUIDLow(), priceModifier,
+        lowestBuyoutItemPricePerItem, lowestPrice.owner != bot->GetGUID().GetCounter(), priceModifier,
         [] { return frand(0.0f, 0.1f); });
 
     return desiredPricePerItem;
@@ -2403,7 +2403,7 @@ bool ItemUsageValue::IsFutureUpgrade(ItemQualifier& itemQualifier, Player* bot)
     // a warrior without the dagger skill gains nothing from a future dagger.
     if (uint32 skill = proto->GetProficiencySkill())
     {
-        if (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_FIST)
+        if (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_FIST_WEAPON)
             skill = SKILL_FIST_WEAPONS;
         if (!bot->GetSkillValue(skill))
             return false;

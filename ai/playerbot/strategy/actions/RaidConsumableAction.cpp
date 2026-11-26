@@ -37,7 +37,7 @@ bool RaidConsumableAction::Pick()
     selectedItem = 0;
     selectedTarget = nullptr;
     selectedCategory = -1;
-    if (!bot || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCasted(false, false, true))
+    if (!bot || !bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false, false, true))
         return false;
 
     ai::raidcons::Mode mode = ai::raidcons::Mode::Off;

@@ -109,7 +109,7 @@ bool ai::AhBuyerTripNeeded(PlayerbotAI* ai)
         return false;
     if (!sRandomBotFacade.IsRandomBot(bot))
         return false;
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return false;
     // Never pull a grouped / LFT / BG / instance bot off to shop. No
     // sLFTMgr include in this TU (the LFT seam lives behind the module
@@ -118,7 +118,7 @@ bool ai::AhBuyerTripNeeded(PlayerbotAI* ai)
     // alone - but fail closed here on what this TU can see.
     if (bot->GetGroup())
         return false;
-    if (bot->InBattleGround() || bot->InBattleGroundQueue())
+    if (bot->InBattleground() || bot->InBattlegroundQueue())
         return false;
     if (Map* map = bot->GetMap())
         if (map->IsDungeon() || MapIsBattlegroundCompat(map))
@@ -204,7 +204,7 @@ bool CanBuyValue::CanAffordVendorWeaponUpgrade(PlayerbotAI* ai)
         return false;
     if (!sRandomBotFacade.IsRandomBot(bot))
         return false;
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return false;
     RESET_AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
     uint32 spellReserve = AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
@@ -259,7 +259,7 @@ bool ai::HasRewardableFinishedQuest(PlayerbotAI* ai)
         if (!QuestStatusCompleteWL4(status))
             continue;
 
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
         if (quest && bot->CanRewardQuest(quest, false))
             return true;
@@ -278,7 +278,7 @@ GuidPosition ai::NearbyServiceTarget(PlayerbotAI* ai)
     //service NPCs on their own: they follow their master (the ledger check,
     //not master presence, so the strip holds through grace-period guard duty
     //while owned alts keep their orders).
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return GuidPosition();
     if (!sRandomBotFacade.IsFreeBot(bot) || ai->HasRealPlayerMaster())
         return GuidPosition();
@@ -495,7 +495,7 @@ bool ai::BagPressureVendorTrip(PlayerbotAI* ai)
     // Bags held full by a running guild order: walk only for a sale that
     // relieves them, or every looted grey sends the bot to town again.
     std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
-        TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
     if (order && !order->cancelled && !TortoiseBots::GuildOrders::IsFinished(order->state))
     {
         uint32 used = 0, total = 0;
@@ -721,7 +721,7 @@ bool ShouldAHSellValue::Calculate()
         if (bot->GetMoney() && (costs * 100) / bot->GetMoney() <= 1) //Would repairing this item use more than 1% of our current gold?
             continue;
 
-        if (!WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) && //We are not in a city so not easy to repair now.
+        if (!WorldPosition(bot).HasAreaFlag(AreaFlags::LinkedChat) && //We are not in a city so not easy to repair now.
             bot->GetMoney() && (costs * 100) / bot->GetMoney() <= 10) //Would repairing this item use more than 10% of our current gold?
             continue;
 
@@ -771,7 +771,7 @@ bool ShouldGetMailValue::Calculate() {
         return false;
 
     std::optional<TortoiseBots::GuildOrders::OrderRecord> stored =
-        TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
     bool hasBuyOrder = stored && stored->type == TortoiseBots::GuildOrders::OrderType::Buy &&
         !TortoiseBots::GuildOrders::IsFinished(stored->state);
     // A relist still on the auction house collects its sale gold or returned
@@ -779,7 +779,7 @@ bool ShouldGetMailValue::Calculate() {
     // the normal mailbox hibernation below. A claimed row also wakes the
     // read: its mail may already be gone, and the read settles it.
     std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> relistRows =
-        TortoiseBots::GuildOrders::RelistEntries(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::RelistEntries(bot->GetGUID().GetCounter());
     bool hasRelistLedger = !relistRows.empty();
     if (TortoiseBots::GuildOrders::RelistClaimPending(relistRows))
         return true;

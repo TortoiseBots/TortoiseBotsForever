@@ -237,10 +237,10 @@ class R5CrashFix(unittest.TestCase):
         dropped = re.sub(r"\n\s*focusQuestTravelList,", "", guard)
         self.assertTrue(dropped != guard, "mutation 2 changed nothing (the type is not in the stand-in yet)")
         self.assertTrue(uncovered_stand_in_types(dropped, mutated), "the stand-in without the set type was not caught")
-        # mutation 3: a stand-in type another unregistered read needs (`rpg bg type` is read as BattleGroundTypeId)
-        no_bg = re.sub(r",\s*\n[ \t]*BattleGroundTypeId(?=[,>])", "", guard, count=1)
+        # mutation 3: a stand-in type another unregistered read needs (`rpg bg type` is read as BattlegroundTypeId)
+        no_bg = re.sub(r",\s*\n[ \t]*BattlegroundTypeId(?=[,>])", "", guard, count=1)
         self.assertTrue(no_bg != guard, "mutation 3 changed nothing")
-        self.assertTrue(uncovered_stand_in_types(no_bg, self.context), "the stand-in without BattleGroundTypeId was not caught")
+        self.assertTrue(uncovered_stand_in_types(no_bg, self.context), "the stand-in without BattlegroundTypeId was not caught")
 
 
 class R5OwnerGate(unittest.TestCase):
@@ -265,7 +265,7 @@ class R5OwnerGate(unittest.TestCase):
         mutations = [
             # the pre-fix line is back: game accounts compared again
             (0, self.player_ai.replace("return BotOwnedBySenderCompat(bot, fromPlayer, senderAccount);",
-                                       "return AccountIdOfCharacterCompat(bot->getObjectGuid()) == senderAccount;", 1)),
+                                       "return AccountIdOfCharacterCompat(bot->GetGUID()) == senderAccount;", 1)),
             # the host compares the sender's game account with the bot's
             (2, self.player_cmd.replace("return ChatOwnerAllowed(", "return sender.GetSession()->GetAccountId() == gameAccount || ChatOwnerAllowed(", 1)),
             # the host drops the fresh Battle.net read

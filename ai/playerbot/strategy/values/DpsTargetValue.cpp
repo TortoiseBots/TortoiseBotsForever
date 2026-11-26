@@ -99,7 +99,7 @@ namespace
         // its explicit order.
         if (!pacedRow || !ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
             return false;
-        return OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), GuidKeyCompat(unit->GetObjectGuid()));
+        return OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), GuidKeyCompat(unit->GetGUID()));
     }
 
     // Whether a free DPS bot leaves `unit` alone: a hold_kill row of its own entry holds it while the row's blocker lives
@@ -153,14 +153,14 @@ namespace
         const bool ordered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
         // one_at_a_time: an explicit order does not lift it, so a focus-ordered bot is not the fourth on the same
         // Servant either. The pick itself stays attackable (it is what everyone is sent to).
-        if (pacedRow && OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), GuidKeyCompat(unit->GetObjectGuid())))
+        if (pacedRow && OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), GuidKeyCompat(unit->GetGUID())))
             return true;
         if (ordered)
             return false;
         const auto countNear = [ai](std::uint32_t entry) { return HoldKillBlockers(ai, entry); };
         const auto countFighting = [ai](const BossTacticRow& row)
         { return GateHoldFighters(ai, row.targetEntry, GateHoldRadius(row.windowSec)); };
-        return DpsLeavesAlone(true, active, unit->GetEntry(), static_cast<int>(unit->GetHealthPercent()), countNear,
+        return DpsLeavesAlone(true, active, unit->GetEntry(), static_cast<int>(unit->GetHealthPct()), countNear,
                               countFighting);
     }
 
@@ -204,7 +204,7 @@ namespace
             if (!group)
                 return false;
             ObjectGuid guid = TargetIconGuidCompat(group, 7);
-            return !guid.IsEmpty() && attacker->getObjectGuid() == guid;
+            return !guid.IsEmpty() && attacker->GetGUID() == guid;
         }
 
         bool CheckSkull(Unit* attacker)
@@ -422,7 +422,7 @@ namespace
             return nullptr;
 
         Unit* target = useHumanMasterTarget
-            ? ai->GetUnit(master->GetSelectionGuid())
+            ? ai->GetUnit(master->GetTarget())
             : tank->GetVictim();
         if (!target || !sServerFacade.IsAlive(target) ||
             !PossibleAttackTargetsValue::IsValid(target, bot, sPlayerbotAIConfig.sightDistance, false, false) ||
@@ -486,7 +486,7 @@ namespace
             facts.dropYd = AttackersValue::RunnerDropYd(unit, bot);
             facts.letGo = AttackersValue::RunnerLetGoAtLedge(unit, bot);
             facts.feared = unit->HasAuraType(SPELL_AURA_MOD_FEAR);
-            facts.healthPct = unit->GetHealthPercent();
+            facts.healthPct = unit->GetHealthPct();
             facts.distance = bot->GetDistance(unit);
             facts.ccTarget = unit == ccTarget || ccProbe.IsCcTarget(unit);
             if (!ai::IsFinishableRunner(facts))
@@ -567,7 +567,7 @@ Unit* DpsTargetValue::Calculate()
 
     Unit* rti = RtiTargetValue::CalculateFocus();
     if (rti && !AttackersValue::IsKeepoutSetAside(rti, bot) && !HeldDpsTarget(ai, bot, rti) &&
-        !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, GuidKeyCompat(rti->GetObjectGuid()))))
+        !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, GuidKeyCompat(rti->GetGUID()))))
         return rti;
 
     if (Unit* fankriss = GetFankrissSpawnTarget(ai))
@@ -604,7 +604,7 @@ Unit* DpsTargetValue::Calculate()
         if (tankTarget != AI_VALUE(Unit*, "cc target") && !ccProbe.IsCcTarget(tankTarget) &&
             !IsWastedDpsTarget(ai, tankTarget) && !HeldDpsTarget(ai, bot, tankTarget) &&
             !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members,
-                                               GuidKeyCompat(tankTarget->GetObjectGuid()))))
+                                               GuidKeyCompat(tankTarget->GetGUID()))))
             return tankTarget;
     }
 
@@ -638,7 +638,7 @@ Unit* DpsTargetValue::Calculate()
     if (HeldDpsTarget(ai, bot, target))
         return nullptr;
     if (linked && target &&
-        LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, GuidKeyCompat(target->GetObjectGuid())))
+        LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, GuidKeyCompat(target->GetGUID())))
         return nullptr;
     return target;
 }

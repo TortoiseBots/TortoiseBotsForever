@@ -45,7 +45,7 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
         Unit* unit = *i;
         if (unit && (shouldIgnoreValidate || AcceptUnit(unit)))
         {
-            results.push_back(unit->getObjectGuid());
+            results.push_back(unit->GetGUID());
         }
     }
 
@@ -85,7 +85,7 @@ bool PossibleTargetsValue::IsFriendly(Unit* target, Player* player)
 bool PossibleTargetsValue::IsAttackable(Unit* target, Player* player)
 {
     return !HasUnitFlagCompat(target, UNIT_FLAG_NOT_ATTACKABLE_1) &&
-           !HasUnitFlagCompat(target, UNIT_FLAG_UNTARGETABLE) &&
+           !HasUnitFlagCompat(target, UNIT_FLAG_UNINTERACTIBLE) &&
            !HasUnitFlagCompat(target, UNIT_FLAG_UNINTERACTIBLE) &&
            !target->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION);
 }
@@ -130,7 +130,7 @@ bool PossibleTargetsValue::IsValid(Unit* target, Player* player, bool ignoreLos)
         // used to be part of this, which meant a bot fighting anyone could pick
         // out every stealthed player within range.
         bool isInCombatWithTarget = target->GetVictim() == player ||
-                                     target->GetThreatManager().getThreat(player) > 0.0f;
+                                     target->GetThreatManager().GetThreat(player) > 0.0f;
 
         if (!ignoreLos && !isInCombatWithTarget)
         {
@@ -165,7 +165,7 @@ bool PossibleTriggersValue::AcceptUnit(Unit* unit)
     // mob with a permanent burning aura (Fire Shield II 184 on Scarlet
     // Conjuror 4297) must stay fightable: school damage still lists
     // invisible emitters only, weapon spins list anyone.
-    bool const selectable = !HasUnitFlagCompat(unit, UNIT_FLAG_NOT_SELECTABLE);
+    bool const selectable = !HasUnitFlagCompat(unit, UNIT_FLAG_UNINTERACTIBLE);
     bool spinning = false;
     ForEachAuraOfTypeCompat(unit, SPELL_AURA_PERIODIC_TRIGGER_SPELL, [&](AuraOfTypeCompat const& aura)
     {
@@ -211,7 +211,7 @@ Unit* PossibleTriggersValue::KeepoutRingAt(PlayerbotAI* ai, float x, float y, Un
     auto ringed = [&](Unit* unit)
     {
         CreatureAuraKeepout const* row = KeepoutFor(unit);
-        if (!CreatureAuraKeepoutApplies(true, row, true, true, unit && unit->GetObjectGuid() == explicitTarget))
+        if (!CreatureAuraKeepoutApplies(true, row, true, true, unit && unit->GetGUID() == explicitTarget))
             return false;
         if (ignoreTankExempt && row->tankExempt)
             return false;
@@ -291,7 +291,7 @@ bool PossibleTriggersValue::SnapshotRingedAt(PlayerbotAI* ai, float x, float y, 
     for (ObjectGuid const& guid : live)
         judged.push_back(GuidKeyCompat(guid));
     if (skip)
-        judged.push_back(GuidKeyCompat(skip->GetObjectGuid()));
+        judged.push_back(GuidKeyCompat(skip->GetGUID()));
     judged.push_back(GuidKeyCompat(context->GetValue<ObjectGuid>("explicit attack target")->Get()));
     // Listed creatures carrying their aura within `radius` of (px, py): one
     // bounded grid visit that never loads a grid.
@@ -303,7 +303,7 @@ bool PossibleTriggersValue::SnapshotRingedAt(PlayerbotAI* ai, float x, float y, 
         VisitUnitsAtCompat(px, py, map, nearby, check, radius);
         for (Unit* unit : nearby)
             if (CreatureAuraKeepout const* row = KeepoutFor(unit))
-                out.push_back({ GuidKeyCompat(unit->GetObjectGuid()), unit->GetPositionX(), unit->GetPositionY(),
+                out.push_back({ GuidKeyCompat(unit->GetGUID()), unit->GetPositionX(), unit->GetPositionY(),
                     unit->GetPositionZ(), CreatureAuraHazardRadius(*row),
                     !unit->IsStopped() || unit->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE,
                     row->tankExempt });
@@ -392,7 +392,7 @@ bool PossibleTriggersValue::GapCloserIntoKeepout(PlayerbotAI* ai, std::string co
     AiObjectContext* context = ai->GetAiObjectContext();
     bool const isTank = PlayerbotAI::IsTank(bot);
     ObjectGuid const explicitTarget = context->GetValue<ObjectGuid>("explicit attack target")->Get();
-    bool const ordered = target->GetObjectGuid() == explicitTarget;
+    bool const ordered = target->GetGUID() == explicitTarget;
     if (ordered)
         return false; // CreatureAuraGapCloserVetoed allows these; skip the lookups
     // A tank is exempt only from the rows that give tanks a pass; on a map

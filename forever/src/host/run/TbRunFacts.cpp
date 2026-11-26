@@ -191,7 +191,7 @@ uint32 RunCcRemainingMs(Unit const* unit)
 // immunities are in it: Unit::GetMechanicImmunityMask).
 uint32 RunCcImmune(Unit const* unit)
 {
-    SpellInfo const* info = sSpellMgr.GetSpellInfo(DungeonRun::kPolymorphSpells[0], DIFFICULTY_NONE);
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(DungeonRun::kPolymorphSpells[0], DIFFICULTY_NONE);
     if (info && (unit->GetMechanicImmunityMask() & info->GetAllEffectsMechanicMask()))
         return DungeonRun::CcBit(DungeonRun::CcFamily::Polymorph);
     return 0;
@@ -215,7 +215,7 @@ fx::PathObs QueryPath(Ctx& c, Player* who, float x, float y, float z)
     if (!who || !InWorldPlayer(who))
         return out;
     ++c.R().pathQueries;
-    PathFinder path(who);
+    PathGenerator path(who);
     PathCalculateCompat(path, x, y, z, false);
     uint32 const type = PathTypeCompat(path);
     out.valid = true;
@@ -480,7 +480,7 @@ void ReadRezRoster(Ctx& c, Facts& f)
             if (bot->HasSpell(list[i]))
                 spellId = list[i];
         SpellEntry const* spell = spellId ? GetSpellEntryCompat(spellId) : nullptr;
-        bool ready = spell && !bot->HasSpellCooldown(spellId) && !(spell->Category && HasSpellCategoryCooldownCompat(bot, spell->Category));
+        bool ready = spell && !bot->GetSpellHistory()->HasCooldown(spellId) && !(spell->Category && HasSpellCategoryCooldownCompat(bot, spell->Category));
         for (uint32 k = 0; ready && k < MAX_SPELL_REAGENTS; ++k)
             if (spell->Reagent[k] > 0 && !bot->HasItemCount(uint32(spell->Reagent[k]), spell->ReagentCount[k]))
                 ready = false;
@@ -698,7 +698,7 @@ void ReadGuard(Ctx& c, Facts& f)
     Unit* nearestHit = nullptr;
     float nearestHitYd = 0.0f;
     for (Unit* attacker : lead->getAttackers())
-        if (attacker && attacker->IsAlive() && attacker->GetVictim() == lead && attacker->CanReachWithMeleeAutoAttack(lead))
+        if (attacker && attacker->IsAlive() && attacker->GetVictim() == lead && attacker->IsWithinMeleeRange(lead))
         {
             c.lo.hit = true;
             float const yd = lead->GetDistance(attacker);
@@ -762,7 +762,7 @@ void ReadGuard(Ctx& c, Facts& f)
             u.ccImmune = RunCcImmune(attacker);
             u.partyHits = partyVictims.count(attacker->GetGUID()) != 0;
             u.engaged = true;
-            bool const melee = attacker->CanReachWithMeleeAutoAttack(victim);
+            bool const melee = attacker->IsWithinMeleeRange(victim);
             u.hitting = melee || (!IsMovingCompat(attacker) && attacker->IsNonMeleeSpellCast(false));
             u.castingAtRange = u.hitting && !melee;
             u.victimHealer = healer;
@@ -849,7 +849,7 @@ void ReadLead(Ctx& c, Facts& f)
     {
         // R6 (review item 2): the core's own bits rule plus the level rule, at the asked z (TbRunLiquid.h). The old test compared the status for equality, which
         // missed a bot on the floor of a lava pool (OCEAN_FLOOR ORed in). No map = refused.
-        Map* const m = sMapMgr.FindMap(mapId, instanceId);
+        Map* const m = sMapMgr->FindMap(mapId, instanceId);
         return !m || run::liquid::PointRefusedOnMap(m, x, y, z);
     };
 }
@@ -901,7 +901,7 @@ fx::BossSpawnObs ObserveSpawn(Ctx& c, uint32 spawnId, bool own)
     else
     {
         o.respawnPending = c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime();
-        if (CreatureData const* data = sObjectMgr.GetCreatureData(spawnId))
+        if (CreatureData const* data = sObjectMgr->GetCreatureData(spawnId))
             o.gridLoaded = c.map->IsGridLoaded(data->spawnPoint.GetPositionX(), data->spawnPoint.GetPositionY());
     }
     return o;
@@ -920,7 +920,7 @@ std::vector<DungeonRun::DoorFact> const& InstanceDoors(uint32 mapId)
     std::vector<DungeonRun::DoorFact>& doors = cache[mapId];
     for (AreaTriggerEntry const* at : sAreaTriggerStore)
     {
-        AreaTriggerTeleport const* tele = at ? sObjectMgr.GetAreaTrigger(at->ID) : nullptr;
+        AreaTriggerTeleport const* tele = at ? sObjectMgr->GetAreaTrigger(at->ID) : nullptr;
         if (!tele || tele->Loc.GetMapId() != mapId)
             continue;
         DungeonRun::DoorFact door;
@@ -979,7 +979,7 @@ public:
         out.x = o.x;
         out.y = o.y;
         out.z = o.z;
-        if (CreatureData const* data = sObjectMgr.GetCreatureData(spawns.own))
+        if (CreatureData const* data = sObjectMgr->GetCreatureData(spawns.own))
         {
             out.rowX = data->spawnPoint.GetPositionX();
             out.rowY = data->spawnPoint.GetPositionY();

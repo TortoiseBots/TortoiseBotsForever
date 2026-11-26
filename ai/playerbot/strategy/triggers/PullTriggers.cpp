@@ -139,7 +139,7 @@ bool PullEndTrigger::IsActive()
     // pulling back to the party), so the meet completes the pull action and
     // the return leg above ends the pull on arrival.
     if (!strategy->HasPullActionCompleted() && target->GetVictim() == bot &&
-        bot->CanReachWithMeleeAutoAttack(target))
+        bot->IsWithinMeleeRange(target))
     {
         if (pullback)
         {
@@ -156,7 +156,7 @@ bool PullEndTrigger::IsActive()
     // leg (and its bounded clock) never arms, and the tank stays pinned at the
     // camp for the approach cap. Landing here hands the fight over through the
     // return leg like any other pullback - the cap bounds it even under fire.
-    if (pullback && !strategy->HasPullActionCompleted() && !bot->GetAttackers().empty())
+    if (pullback && !strategy->HasPullActionCompleted() && !bot->getAttackers().empty())
     {
         const_cast<PullStrategy*>(strategy)->OnPullActionCompleted();
         return false;
@@ -197,7 +197,7 @@ bool PullHoldExpiredTrigger::IsActive()
         facts.combatStarted = ai->EngageCombatStarted();
         facts.elapsedSinceCombat = ai->EngageCombatElapsed();
 
-        for (Unit* attacker : bot->GetAttackers())
+        for (Unit* attacker : bot->getAttackers())
         {
             if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot)
             {
@@ -227,10 +227,10 @@ bool PullHoldExpiredTrigger::IsActive()
             {
                 if (!anchor || facts.mobInMelee)
                     return;
-                for (Unit* attacker : anchor->GetAttackers())
+                for (Unit* attacker : anchor->getAttackers())
                 {
                     if (attacker && attacker->IsAlive() && attacker->IsInCombat() &&
-                        anchor->CanReachWithMeleeAutoAttack(attacker))
+                        anchor->IsWithinMeleeRange(attacker))
                     {
                         facts.mobInMelee = true;
                         return;
@@ -253,8 +253,8 @@ bool PullHoldExpiredTrigger::IsActive()
                         facts.botIsVictim = true;
                         break;
                     }
-                    if (requester->CanReachWithMeleeAutoAttack(unit) ||
-                        (tank && tank != requester && tank->CanReachWithMeleeAutoAttack(unit)))
+                    if (requester->IsWithinMeleeRange(unit) ||
+                        (tank && tank != requester && tank->IsWithinMeleeRange(unit)))
                     {
                         facts.mobInMelee = true;
                         break;
@@ -303,7 +303,7 @@ bool PullHoldExpiredTrigger::IsActive()
     }
     facts.tankAlive = tank != nullptr;
     if (tank)
-        facts.tankLow = tank->GetHealthPercent() < ai::kPullLeadPanicHpPct;
+        facts.tankLow = tank->GetHealthPct() < ai::kPullLeadPanicHpPct;
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
     {
         Unit* unit = ai->GetUnit(guid);
@@ -359,5 +359,5 @@ bool PullAnchorDoneTrigger::IsActive()
     if (!currentTarget->IsInCombat())
         return true;
 
-    return !sServerFacade.isMoving(currentTarget) || bot->CanReachWithMeleeAutoAttack(currentTarget);
+    return !sServerFacade.isMoving(currentTarget) || bot->IsWithinMeleeRange(currentTarget);
 }

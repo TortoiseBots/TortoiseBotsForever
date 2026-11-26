@@ -57,7 +57,7 @@ def check_cast_cancel():
         raise AssertionError("SliceLinkStubs.cpp still stands in for the cast-cancel writer")
     writer = read(LEGACY / "CastCancelLog.cpp")
     for pin in ("raidBossDiagnostics", "hasLog(\"bot_events.csv\")", "logEvent(ai, \"CastCancel\"",
-                "CastCancelPct(totalMs, cast->GetCastedTime())"):
+                "CastCancelPct(totalMs, cast->GetTimer())"):
         if pin not in writer:
             raise AssertionError(f"CastCancelLog.cpp lost `{pin}`")
     if "GetSpellEntryCompat" not in writer:

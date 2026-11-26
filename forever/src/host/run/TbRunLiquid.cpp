@@ -23,7 +23,7 @@ bool PointRefusedOnMap(Map* map, float x, float y, float z)
     if (!terrain)
         return true;                        // no terrain to ask: refused (do less)
     GridMapLiquidData data;
-    GridMapLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z, MAP_ALL_LIQUIDS, &data);
+    ZLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z, MAP_ALL_LIQUIDS, &data);
     return PointRefused(static_cast<std::uint32_t>(status), data.level, z);
 }
 
@@ -48,7 +48,7 @@ WadeWay WadePointOnMap(Map* map, float x, float y, float z)
     if (!terrain)
         return WadeWay::Refused;            // no terrain to ask: refused (do less)
     GridMapLiquidData data;
-    GridMapLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z, MAP_ALL_LIQUIDS, &data);
+    ZLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z, MAP_ALL_LIQUIDS, &data);
     return WadePointOf(static_cast<std::uint32_t>(status), data.level, data.depth_level, z, data.type_flags);
 }
 

@@ -83,7 +83,7 @@ DropMap* ItemDropMapValue::Calculate()
 		if (!(proto->Flags & ITEM_FLAG_HAS_LOOT))
 			continue;
 
-		LootTemplateAccess const* lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_ITEM, itemId, uint32(1)), LOOT_CORPSE);
+		LootTemplateAccess const* lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HighGuid::Item, itemId, uint32(1)), LOOT_CORPSE);
 
 		if (lTemplateA)
 		{
@@ -114,7 +114,7 @@ DropMap* DropMapValue::Calculate()
 	{
 		sEntry = entry;
 
-		LootTemplateAccess const* lTemplateA = GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_UNIT, entry, uint32(1)), LOOT_CORPSE);
+		LootTemplateAccess const* lTemplateA = GetLootTemplate(GuidFromNumbersCompat(HighGuid::Creature, entry, uint32(1)), LOOT_CORPSE);
 
 		if (lTemplateA)
 		{
@@ -136,7 +136,7 @@ DropMap* DropMapValue::Calculate()
 	{
 		sEntry = entry;
 
-		LootTemplateAccess const* lTemplateA = GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_GAMEOBJECT, entry, uint32(1)), LOOT_CORPSE);
+		LootTemplateAccess const* lTemplateA = GetLootTemplate(GuidFromNumbersCompat(HighGuid::GameObject, entry, uint32(1)), LOOT_CORPSE);
 
 		if (lTemplateA)
 		{
@@ -225,9 +225,9 @@ float LootChanceValue::Calculate()
 	LootTemplateAccess const* lTemplateA;
 
 	if (entry > 0)
-		lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_UNIT, entry, uint32(1)), LOOT_CORPSE);
+		lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HighGuid::Creature, entry, uint32(1)), LOOT_CORPSE);
 	else
-		lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HIGHGUID_GAMEOBJECT, entry, uint32(1)), LOOT_CORPSE);
+		lTemplateA = DropMapValue::GetLootTemplate(GuidFromNumbersCompat(HighGuid::GameObject, entry, uint32(1)), LOOT_CORPSE);
 
 	if (lTemplateA)
 	{

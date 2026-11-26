@@ -118,12 +118,12 @@ static bool MayLootCorpse(Player* bot, Creature* creature)
         return true;                                        // the core grants every member this corpse
 
     ObjectGuid const turn = CorpseRoundRobinGuidCompat(creature, bot);
-    if (turn.IsEmpty() || turn == bot->GetObjectGuid())
+    if (turn.IsEmpty() || turn == bot->GetGUID())
         return true;                                        // no turn assigned (released) or this bot's turn
 
     // The assigned master looter opens its corpses even if the turn recorded at the kill went
     // elsewhere (the turn is the tapper when the group had no looter guid yet).
-    if (group->GetLootMethod() == MASTER_LOOT && GroupMasterLooterGuidCompat(group) == bot->GetObjectGuid())
+    if (group->GetLootMethod() == MASTER_LOOT && GroupMasterLooterGuidCompat(group) == bot->GetGUID())
         return true;
 
     // another member's turn: personal loot it will show (F: money only, none is claimed)
@@ -182,7 +182,7 @@ static bool IsCommonWorldProp(Player* bot, GameObject* go, bool playerOrder)
     facts.onlyCommonLoot = CollectCommonChestLoot(pickupLoot, items, 0);
     if (facts.onlyCommonLoot)
     {
-        facts.questObject = sObjectMgr.IsGameObjectForQuests(go->GetEntry()) || go->ActivateToQuest(bot);
+        facts.questObject = sObjectMgr->IsGameObjectForQuests(go->GetEntry()) || go->ActivateToQuest(bot);
         for (uint32 itemId : items)
             facts.questObject = facts.questObject || ItemUsageValue::IsNeededForQuest(bot, itemId);
     }
@@ -198,7 +198,7 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
 
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
     Creature* creature = ai->GetCreature(guid);
-    if (creature && sServerFacade.GetDeathState(creature) == CORPSE)
+    if (creature && sServerFacade.getDeathState(creature) == CORPSE)
     {
         // Corpse items come first: while loot is left, "open loot" must use the regular
         // CMSG_LOOT path, also on a corpse the core already flagged skinnable. Skinning such a
@@ -263,7 +263,7 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
             ai->TellDebug(ai->GetMaster(), "Creature not found on the bot's map.", "debug loot");
         else
             ai->TellDebug(ai->GetMaster(), "Creature is not a corpse (death state " +
-                std::to_string((int)sServerFacade.GetDeathState(creature)) + ").", "debug loot");
+                std::to_string((int)sServerFacade.getDeathState(creature)) + ").", "debug loot");
     }
 
     GameObject* go = ai->GetGameObject(guid);
@@ -378,7 +378,7 @@ WorldObject* LootObject::GetWorldObject(Player* bot)
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
 
     Creature *creature = ai->GetCreature(guid);
-    if (creature && sServerFacade.GetDeathState(creature) == CORPSE)
+    if (creature && sServerFacade.getDeathState(creature) == CORPSE)
         return creature;
 
     GameObject* go = ai->GetGameObject(guid);
@@ -448,7 +448,7 @@ bool LootObject::IsLootPossible(Player* bot)
     if (guid.IsCreature())
     {
         Creature* creature = ai->GetCreature(guid);
-        if (creature && sServerFacade.GetDeathState(creature) == CORPSE)
+        if (creature && sServerFacade.getDeathState(creature) == CORPSE)
         {
             // loot.CanLoot check stubbed for Penqle baseline
             (void)bot;
@@ -499,7 +499,7 @@ bool LootObject::IsLootPossible(Player* bot)
             // Ignore for mining nodes and herbs
             if (skillId != SKILL_MINING && skillId != SKILL_HERBALISM)
             {
-                if (sObjectMgr.IsGameObjectForQuests(guid.GetEntry()))
+                if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
                     if (!go->ActivateToQuest(bot))
                     {
@@ -511,7 +511,7 @@ bool LootObject::IsLootPossible(Player* bot)
             // herb-like quest objects
             if (skillId == SKILL_HERBALISM && reqSkillValue == 1)
             {
-                if (sObjectMgr.IsGameObjectForQuests(guid.GetEntry()))
+                if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
                     if (go->ActivateToQuest(bot))
                     {
@@ -588,7 +588,7 @@ bool LootObject::IsInLootRange(Player* bot)
         return CorpseInLootRangeCompat(bot, creature);
     }
 
-    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(bot, wo), INTERACTION_DISTANCE);
+    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, wo), INTERACTION_DISTANCE);
 }
 
 void LootObjectStack::NoteApproachFailure(ObjectGuid guid)
@@ -667,7 +667,7 @@ bool LootObjectStack::TakePlayerOrder(ObjectGuid guid)
 
 bool LootObjectStack::Add(ObjectGuid guid, bool playerOrder)
 {
-    if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()),
+    if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot))
         return false;
 
@@ -732,10 +732,10 @@ bool LootObjectStack::IsWithinMasterLootRange(LootObject& loot)
         return true;
 
     Creature* creature = ai->GetCreature(loot.guid);
-    if (!creature || sServerFacade.GetDeathState(creature) != CORPSE)
+    if (!creature || sServerFacade.getDeathState(creature) != CORPSE)
         return true;
 
-    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(master, creature), sPlayerbotAIConfig.lootDistance);
+    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(master, creature), sPlayerbotAIConfig.lootDistance);
 }
 
 std::vector<LootObject> LootObjectStack::OrderByDistance(float maxDistance)

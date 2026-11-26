@@ -26,26 +26,26 @@ std::map<uint32, uint32> s_lastTopUpLevel;
 
 bool IsPoolBot(Player* bot)
 {
-    return bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetObjectGuid());
+    return bot && TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID());
 }
 
 bool IsHired(Player* bot)
 {
-    return bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid());
+    return bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
 }
 
 uint32 LastLevel(Player* bot)
 {
     if (!bot)
         return 0;
-    auto const it = s_lastTopUpLevel.find(bot->GetGUIDLow());
+    auto const it = s_lastTopUpLevel.find(bot->GetGUID().GetCounter());
     return it == s_lastTopUpLevel.end() ? 0 : it->second;
 }
 
 void MarkLevel(Player* bot, uint32 level)
 {
     if (bot)
-        s_lastTopUpLevel[bot->GetGUIDLow()] = level;
+        s_lastTopUpLevel[bot->GetGUID().GetCounter()] = level;
 }
 
 uint32 TopUp(Player* bot, uint32 level)

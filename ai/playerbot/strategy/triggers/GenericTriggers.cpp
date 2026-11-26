@@ -148,7 +148,7 @@ bool ai::NoGroupMemberNear(Player* bot)
     {
         if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
             member->GetMapId() == bot->GetMapId() &&
-            sServerFacade.getDistance2d(bot, member) <= sPlayerbotAIConfig.sightDistance)
+            sServerFacade.GetDistance2d(bot, member) <= sPlayerbotAIConfig.sightDistance)
             return false;
     }
     return true;
@@ -172,7 +172,7 @@ bool ai::HealerWandAllowed(PlayerbotAI* ai, Unit* target)
     gate.targetEngaged = TargetFightsGroup(bot, target);
     gate.aloneNear = NoGroupMemberNear(bot);
     ObjectGuid const ordered = context->GetValue<ObjectGuid>("explicit attack target")->Get();
-    gate.explicitOrder = target && !ordered.IsEmpty() && ordered == target->GetObjectGuid();
+    gate.explicitOrder = target && !ordered.IsEmpty() && ordered == target->GetGUID();
     gate.healOnly = ai->RunHealOnly();
     gate.noMana = context->GetValue<bool>("has mana", "self target")->Get() &&
         context->GetValue<uint8>("mana", "self target")->Get() < 5;
@@ -182,16 +182,16 @@ bool ai::HealerWandAllowed(PlayerbotAI* ai, Unit* target)
     // should wand" line), the healer itself below low health (its self-heal
     // rows). Members in the "party member to heal" candidate reach only
     // (twice the heal range, PartyMemberToHeal::Check).
-    gate.memberNeedsHeal = bot->GetHealthPercent() < sPlayerbotAIConfig.lowHealth;
-    float const reach = 2.0f * (bot->InBattleGround() ? sPlayerbotAIConfig.healDistanceBg : ai->GetRange("heal"));
+    gate.memberNeedsHeal = bot->GetHealthPct() < sPlayerbotAIConfig.lowHealth;
+    float const reach = 2.0f * (bot->InBattleground() ? sPlayerbotAIConfig.healDistanceBg : ai->GetRange("heal"));
     for (Player* member : LiveGroupMembers(group))
     {
         if (gate.memberNeedsHeal)
             break;
         if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() ||
-            member->GetMapId() != bot->GetMapId() || sServerFacade.getDistance2d(bot, member) > reach)
+            member->GetMapId() != bot->GetMapId() || sServerFacade.GetDistance2d(bot, member) > reach)
             continue;
-        gate.memberNeedsHeal = member->GetHealthPercent() < sPlayerbotAIConfig.almostFullHealth;
+        gate.memberNeedsHeal = member->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth;
     }
 
     return HealerMayWand(gate);
@@ -231,7 +231,7 @@ bool HealerShouldAttackTrigger::IsActive()
     Unit* const target = AI_VALUE(Unit*, "current target");
     ObjectGuid const ordered = AI_VALUE(ObjectGuid, "explicit attack target");
     bool const engaged = TargetFightsGroup(bot, target) ||
-        (target && !ordered.IsEmpty() && ordered == target->GetObjectGuid());
+        (target && !ordered.IsEmpty() && ordered == target->GetGUID());
     if (!HealerDamageTargetAllowed(true, target != nullptr, engaged))
         return false;
 
@@ -288,7 +288,7 @@ WandCastBlockers WandBlocksCastTrigger::CastBlockers(std::string const& spell, U
     // Player::ProhibitSpellSchool puts every spell of the school on its own
     // cooldown, and the bot-side check reports that as NOT_READY too. The
     // GCD is kept apart (GlobalCooldownMgr), so this is never the wand.
-    if (bot->HasSpellCooldown(spellId))
+    if (bot->GetSpellHistory()->HasCooldown(spellId))
         blockers.lockedOut = true;
 
     // Spell::CheckCast form check (e.g. Smite and heals in Shadowform).
@@ -296,7 +296,7 @@ WandCastBlockers WandBlocksCastTrigger::CastBlockers(std::string const& spell, U
         blockers.wrongForm = spellInfo->GetErrorAtShapeshiftedCast(bot->GetShapeshiftForm()) != SPELL_CAST_OK;
 
     // Spell::CheckCast line-of-sight check, for a target other than the caster.
-    if (target && target != bot && !(spellInfo->AttributesEx2 & SPELL_ATTR_EX2_IGNORE_LOS))
+    if (target && target != bot && !(spellInfo->AttributesEx2 & SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
         blockers.noLineOfSight = !sServerFacade.IsWithinLOSInMap(bot, target);
 
     return blockers;
@@ -484,7 +484,7 @@ bool OutNumberedTrigger::IsActive()
         return false;
 
     // Don't trigger if the bot is in a raid group
-    if (bot->GetGroup() && bot->GetGroup()->IsRaidGroup())
+    if (bot->GetGroup() && bot->GetGroup()->isRaidGroup())
         return false;
 
     // Don't trigger if the bot is in a group with a real player
@@ -515,7 +515,7 @@ bool OutNumberedTrigger::IsActive()
         return false;
 
     int32 botLevel = bot->GetLevel();
-    float healthMod = bot->GetHealthPercent() / 100.0f;
+    float healthMod = bot->GetHealthPct() / 100.0f;
     uint32 friendPower = 100 + 100 * healthMod, foePower = 0;
     // Only mobs actually fighting this bot count, like the donor (mod-playerbots
     // weighs "attackers"). The old loop weighed every hostile in "possible attack
@@ -526,7 +526,7 @@ bool OutNumberedTrigger::IsActive()
     // the "attackers" value, which also shares nearby players' targets.
     uint32 attackerCount = 0;
     bool hopelessSingle = false;
-    for (Unit* attacker : bot->GetAttackers())
+    for (Unit* attacker : bot->getAttackers())
     {
         Creature* creature = attacker ? attacker->ToCreature() : nullptr;
         if (!creature)
@@ -537,7 +537,7 @@ bool OutNumberedTrigger::IsActive()
 
         int32 dLevel = creature->GetLevel() - botLevel;
 
-        healthMod = creature->GetHealthPercent() / 100.0f;
+        healthMod = creature->GetHealthPct() / 100.0f;
 
         if(dLevel > -10)
         {
@@ -570,9 +570,9 @@ bool OutNumberedTrigger::IsActive()
 
         int32 dLevel = player->GetLevel() - botLevel;
 
-        healthMod = player->GetHealthPercent() / 100.0f;
+        healthMod = player->GetHealthPct() / 100.0f;
 
-        if (dLevel > -10 && sServerFacade.getDistance2d(bot, player) < 10.0f)
+        if (dLevel > -10 && sServerFacade.GetDistance2d(bot, player) < 10.0f)
             friendPower += std::max(200 + 20 * dLevel, dLevel * 200)* healthMod;
     }
 
@@ -591,7 +591,7 @@ bool ai::BuffTriggerMountGated(Player* bot, PlayerbotAI* ai)
     // this only stops the trigger queueing a doomed attempt).
     if (!bot || bot->IsInCombat())
         return false;
-    if (!bot->IsMounted() && !bot->GetMountID())
+    if (!bot->IsMounted() && !bot->GetMountDisplayId())
         return false;
     AiObjectContext* context = ai ? ai->GetAiObjectContext() : nullptr;
     return context && context->GetValue<bool>("travel target traveling")->Get();
@@ -642,8 +642,8 @@ bool BuffTrigger::IsActive()
         if (beginMs && ai::ForceRebuffPending(beginMs, nowMs))
         {
             Aura* aura = ai->GetAura(spell, target, checkIsOwner);
-            if (ai::ForceRebuffBelowTarget(aura != nullptr, aura ? aura->GetAuraDuration() : 0,
-                aura ? aura->GetAuraMaxDuration() : 0, beginMs, nowMs))
+            if (ai::ForceRebuffBelowTarget(aura != nullptr, aura ? aura->GetDuration() : 0,
+                aura ? aura->GetMaxDuration() : 0, beginMs, nowMs))
             {
                 // No "proposed" mark here (donor Engine.cpp:488-489 marks only
                 // when a trigger fires): subclasses add post-gates below
@@ -660,8 +660,8 @@ bool BuffTrigger::IsActive()
     // last out-of-combat tick instead of dropping mid-fight. Short combat
     // buffs (max < 5 min) only re-arm on fall-off, as before.
     Aura* aura = ai->GetAura(spell, target, checkIsOwner);
-    return ai::BuffNeedsRefresh(aura != nullptr, aura ? aura->GetAuraDuration() : 0,
-        aura ? aura->GetAuraMaxDuration() : 0);
+    return ai::BuffNeedsRefresh(aura != nullptr, aura ? aura->GetDuration() : 0,
+        aura ? aura->GetMaxDuration() : 0);
 }
 
 bool MyBuffTrigger::IsActive()
@@ -743,7 +743,7 @@ bool MasterTargetActiveTrigger::IsActive()
     // fighting the master or someone in the master's group.
     if (master == bot || master->GetTypeId() != TYPEID_PLAYER || !master->IsInCombat())
         return false;
-    Unit* selected = ai->GetUnit(static_cast<Player*>(master)->GetSelectionGuid());
+    Unit* selected = ai->GetUnit(static_cast<Player*>(master)->GetTarget());
     if (!selected || selected == bot || !selected->IsAlive() || !selected->IsInCombat() || !master->IsHostileTo(selected))
         return false;
     Unit* selectedVictim = selected->GetVictim();
@@ -829,9 +829,9 @@ bool SuccessorWhiteCapTrigger::IsActive()
     // the swing only, and the reverse interrupts the auto-repeat only.
     Spell* const autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
     const bool repeating = autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo);
-    const bool meleeOnSuccessor = bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING) && bot->GetVictim() == target;
+    const bool meleeOnSuccessor = bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && bot->GetVictim() == target;
     // Compare the guid the cast holds: its cached unit-target pointer can point at a unit the map freed this tick.
-    const bool autoRepeatOnSuccessor = repeating && autoRepeat->m_targets.getUnitTargetGuid() == target->GetObjectGuid();
+    const bool autoRepeatOnSuccessor = repeating && autoRepeat->m_targets.GetUnitTargetGUID() == target->GetGUID();
     const bool whiteRunning = SuccessorWhiteOnTarget(meleeOnSuccessor, true, autoRepeatOnSuccessor, true);
     const bool refZero = AI_VALUE2(float, "tank threat", "current target") == 0.0f;
     const SuccessorWhiteStops stops = SuccessorWhiteStopsOf(SuccessorWhiteStopNow(ai->SuccessorWhiteCap(), true,
@@ -866,9 +866,9 @@ bool ThreatResetWhiteStopTrigger::IsActive()
         return false;
     Spell* const autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
     const bool repeating = autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo);
-    const bool meleeOnTarget = bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING) && bot->GetVictim() == target;
+    const bool meleeOnTarget = bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && bot->GetVictim() == target;
     // Compare the guid the cast holds: its cached unit-target pointer can point at a unit the map freed this tick.
-    const bool autoRepeatOnTarget = repeating && autoRepeat->m_targets.getUnitTargetGuid() == target->GetObjectGuid();
+    const bool autoRepeatOnTarget = repeating && autoRepeat->m_targets.GetUnitTargetGUID() == target->GetGUID();
     const SuccessorWhiteStops stops = SuccessorWhiteStopsOf(true, meleeOnTarget, autoRepeatOnTarget);
     if (stops.melee)
         bot->AttackStop();
@@ -890,8 +890,8 @@ bool LowTankThreatTrigger::IsActive()
     if (!mainTank || mainTank == bot)
         return false;
 
-    float threat = sServerFacade.GetThreatManager(currentTarget).getThreat(bot);
-    float tankThreat = sServerFacade.GetThreatManager(currentTarget).getThreat(mainTank);
+    float threat = sServerFacade.GetThreatManager(currentTarget).GetThreat(bot);
+    float tankThreat = sServerFacade.GetThreatManager(currentTarget).GetThreat(mainTank);
     return LowTankThreatFires(false, threat, tankThreat);
 }
 
@@ -936,7 +936,7 @@ bool AoeTrigger::IsActive()
         {
             Unit* member = ai->GetUnit(*j);
             if (member && sServerFacade.IsDistanceLessOrEqualThan(
-                sServerFacade.getDistance2d(unit, member), sPlayerbotAIConfig.aoeRadius))
+                sServerFacade.GetDistance2d(unit, member), sPlayerbotAIConfig.aoeRadius))
                 return false;
         }
     }
@@ -971,7 +971,7 @@ bool DebuffOnBossTrigger::IsActive()
         return false;
     Unit* target = GetTarget();
     Creature* creature = target ? dynamic_cast<Creature*>(target) : nullptr;
-    return creature && creature->IsWorldBoss();
+    return creature && creature->isWorldBoss();
 }
 
 bool DebuffTrigger::HasMaxDebuffs()
@@ -1165,10 +1165,10 @@ bool DeflectSpellTrigger::IsActive()
     if (!target)
         return false;
 
-    if (!target->IsNonMeleeSpellCasted(true))
+    if (!target->IsNonMeleeSpellCast(true))
         return false;
 
-    if (target->GetTargetGuid() != bot->getObjectGuid())
+    if (target->GetTarget() != bot->GetGUID())
         return false;
 
     uint32 spellid = context->GetValue<uint32>("spell id", spell)->Get();
@@ -1339,12 +1339,12 @@ bool TankAssistTrigger::IsActive()
     Player* victimPlayer = victim ? dynamic_cast<Player*>(victim) : nullptr;
     Group* group = bot->GetGroup();
     ObjectGuid const mainTank = group ? GroupMainTankGuidCompat(group) : ObjectGuid();
-    bool const isExplicitMainTank = group && !mainTank.IsEmpty() && mainTank == bot->getObjectGuid();
+    bool const isExplicitMainTank = group && !mainTank.IsEmpty() && mainTank == bot->GetGUID();
     bool holdsCurrent = TankHoldsCurrentTarget(victim == bot,
         victimPlayer && ai->IsTank(victimPlayer), isExplicitMainTank);
     // Finish a held mob that is already low before peeling a loose add; the
     // add waits a few seconds, a half-dead mob left behind waits forever.
-    return TankPeelsToLooseAdd(holdsCurrent, currentTarget->GetHealthPercent(), sPlayerbotAIConfig.lowHealth);
+    return TankPeelsToLooseAdd(holdsCurrent, currentTarget->GetHealthPct(), sPlayerbotAIConfig.lowHealth);
 }
 
 bool IsBehindTargetTrigger::IsActive()
@@ -1369,7 +1369,7 @@ bool RearFlankNeededTrigger::IsActive()
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!target || !target->IsCreature() || !sServerFacade.IsAlive(target))
         return false;
-    if (target->GetVictim() && target->GetVictim()->getObjectGuid() == bot->getObjectGuid())
+    if (target->GetVictim() && target->GetVictim()->GetGUID() == bot->GetGUID())
         return false;
     if (ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) ||
         ai->HasStrategy("wait for attack", BotState::BOT_STATE_COMBAT))
@@ -1405,9 +1405,9 @@ bool TankFaceNeededTrigger::IsActive()
         return false;
     // Only while the tank holds the mob: it turns to face the tank, so
     // stepping to the far side of the mob points its front at the tank.
-    if (!target->GetVictim() || target->GetVictim()->getObjectGuid() != bot->getObjectGuid())
+    if (!target->GetVictim() || target->GetVictim()->GetGUID() != bot->GetGUID())
         return false;
-    if (!bot->CanReachWithMeleeAutoAttack(target) || IsMovingCompat(target))
+    if (!bot->IsWithinMeleeRange(target) || IsMovingCompat(target))
         return false;
     Group* group = bot->GetGroup();
     if (!group)
@@ -1681,12 +1681,12 @@ bool CorpseNearTrigger::IsActive()
 
 bool IsFallingTrigger::IsActive()
 {
-    return HasMovementFlagCompat(bot, MOVEFLAG_JUMPING);
+    return HasMovementFlagCompat(bot, MOVEMENTFLAG_FALLING);
 }
 
 bool IsFallingFarTrigger::IsActive()
 {
-    return HasMovementFlagCompat(bot, MOVEFLAG_FALLINGFAR);
+    return HasMovementFlagCompat(bot, MOVEMENTFLAG_FALLING_FAR);
 }
 
 bool HasAreaDebuffTrigger::IsActive()
@@ -1718,8 +1718,8 @@ bool AoeThreatNearbyTrigger::IsActive()
         {
             if (PossibleTriggersValue::KeepoutFor(current))
             {
-                keepouts.remove(current->GetObjectGuid());
-                keepouts.push_back(current->GetObjectGuid());
+                keepouts.remove(current->GetGUID());
+                keepouts.push_back(current->GetGUID());
             }
         }
         for (ObjectGuid const& guid : keepouts)
@@ -1844,11 +1844,11 @@ bool GreaterBuffOnPartyTrigger::IsActive()
         uint32 beginMs = rebuffContext->GetValue<int32>("manual int", "force rebuff begin ms")->Get();
         uint32 nowMs = WorldTimer::getMSTime();
         if (beginMs && ai::ForceRebuffPending(beginMs, nowMs))
-            return ai::ForceRebuffBelowTarget(lower != nullptr, lower ? lower->GetAuraDuration() : 0,
-                lower ? lower->GetAuraMaxDuration() : 0, beginMs, nowMs);
+            return ai::ForceRebuffBelowTarget(lower != nullptr, lower ? lower->GetDuration() : 0,
+                lower ? lower->GetMaxDuration() : 0, beginMs, nowMs);
     }
-    return ai::BuffNeedsRefresh(lower != nullptr, lower ? lower->GetAuraDuration() : 0,
-        lower ? lower->GetAuraMaxDuration() : 0);
+    return ai::BuffNeedsRefresh(lower != nullptr, lower ? lower->GetDuration() : 0,
+        lower ? lower->GetMaxDuration() : 0);
 }
 
 bool TargetOfAttacker::IsActive()
@@ -1913,7 +1913,7 @@ bool TargetOfCastedAuraTypeTrigger::IsActive()
             {
                 // Compare the guid the cast holds: an attacker's cached unit-target pointer can point at a unit the map
                 // freed this tick, and the bot itself is never freed while it reads.
-                if (auraTypeSpell->m_targets.getUnitTargetGuid() == bot->GetObjectGuid())
+                if (auraTypeSpell->m_targets.GetUnitTargetGUID() == bot->GetGUID())
                 {
                     return true;
                 }
@@ -1935,11 +1935,11 @@ bool DispelOnTargetTrigger::IsActive()
     Unit* target = GetTarget();
     if (target)
     {
-        const uint32 dispelMask = GetDispellMask(dispelType);
+        const uint32 dispelMask = SpellInfo::GetDispelMask(dispelType);
         const std::vector<Aura*> auras = ai->GetAuras(target);
         for (const Aura* aura : auras)
         {
-            const SpellEntry* spellInfo = GetSpellEntryCompat(aura->GetSpellProto());
+            const SpellEntry* spellInfo = GetSpellEntryCompat(aura->GetSpellInfo());
             if (spellInfo && ((1 << spellInfo->Dispel) & dispelMask))
             {
                 return true;
@@ -1984,9 +1984,9 @@ bool SpellTargetTrigger::IsTargetValid(Unit* target)
     Player* targetPlayer = dynamic_cast<Player*>(target);
     return target &&
            ai->IsSafe(target) &&
-           (bot == target || sServerFacade.getDistance2d(bot, target) < sPlayerbotAIConfig.sightDistance) &&
+           (bot == target || sServerFacade.GetDistance2d(bot, target) < sPlayerbotAIConfig.sightDistance) &&
            (targetPlayer && IsInGroup_Helper(bot, targetPlayer)) &&
-           (!aliveCheck || !target->IsDead()) &&
+           (!aliveCheck || !target->isDead()) &&
            (!auraCheck || !ai->HasAura(spell, target));
 }
 
@@ -2130,7 +2130,7 @@ bool NewPetTrigger::IsActive()
 {
     ObjectGuid current;
     if (Pet* pet = bot->GetPet())
-        current = pet->getObjectGuid();
+        current = pet->GetGUID();
 
     if (current != lastPetGuid)
     {

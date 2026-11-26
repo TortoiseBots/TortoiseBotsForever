@@ -55,7 +55,7 @@ class PlayerbotTextMgr
 
     private:
         std::map<std::string, std::vector<BotTextEntry>> botTexts;
-        uint32 botTextLocalePriority[MAX_LOCALE];
+        uint32 botTextLocalePriority[OLD_TOTAL_LOCALES];
 };
 
 #define sPlayerbotTextMgr PlayerbotTextMgr::instance()

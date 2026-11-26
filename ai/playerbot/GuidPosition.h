@@ -14,9 +14,9 @@ namespace ai
         //template<class T>
         //GuidPosition(ObjectGuid guid, T) : ObjectGuid(guid) {WorldPosition::set(WorldPosition(T))};
         // cmangos has CreatureData::id; Penqle has CreatureData::creature_id (array, MAX_CREATURE_IDS_PER_SPAWN entries). Use first.
-        GuidPosition(CreatureDataPair const* dataPair) : ObjectGuid(GuidOfCreatureDataCompat(dataPair)), WorldPosition(dataPair) {};
-        GuidPosition(GameObjectDataPair const* dataPair) : ObjectGuid(GuidOfGameObjectDataCompat(dataPair)), WorldPosition(dataPair) {};
-        GuidPosition(const WorldObject* wo) : WorldPosition(wo) { ObjectGuid::operator=(wo->GetObjectGuid()); };
+        GuidPosition(std::pair<ObjectGuid::LowType const, CreatureData> const* dataPair) : ObjectGuid(GuidOfCreatureDataCompat(dataPair)), WorldPosition(dataPair) {};
+        GuidPosition(std::pair<ObjectGuid::LowType const, GameObjectData> const* dataPair) : ObjectGuid(GuidOfGameObjectDataCompat(dataPair)), WorldPosition(dataPair) {};
+        GuidPosition(const WorldObject* wo) : WorldPosition(wo) { ObjectGuid::operator=(wo->GetGUID()); };
         GuidPosition(HighGuid hi, uint32 entry, uint32 counter = 1, WorldPosition pos = WorldPosition()) : ObjectGuid(GuidFromNumbersCompat(hi, entry, counter)), WorldPosition(pos) {};
         GuidPosition(std::string qualifier);
 
@@ -35,11 +35,11 @@ namespace ai
         virtual std::string to_string() const override;
 
         // Penqle's sObjectMgr.GetCreatureData returns const CreatureData*.
-        CreatureData const* GetCreatureData() const { return IsCreature() ? sObjectMgr.GetCreatureData(GetCounter()) : nullptr; }
-        CreatureInfo const* GetCreatureTemplate() const { return IsCreature() ? sObjectMgr.GetCreatureTemplate(GetEntry()) : nullptr; };
+        CreatureData const* GetCreatureData() const { return IsCreature() ? sObjectMgr->GetCreatureData(GetCounter()) : nullptr; }
+        CreatureTemplate const* GetCreatureTemplate() const { return IsCreature() ? sObjectMgr->GetCreatureTemplate(GetEntry()) : nullptr; };
 
-        GameObjectData const* GetGameObjectData() const { return IsGameObject() ? sObjectMgr.GetGOData(GetCounter()) : nullptr; }
-        GameObjectInfo const* GetGameObjectInfo() const { return IsGameObject() ? sObjectMgr.GetGameObjectInfo(GetEntry()) : nullptr; };
+        GameObjectData const* GetGameObjectData() const { return IsGameObject() ? sObjectMgr->GetGameObjectData(GetCounter()) : nullptr; }
+        GameObjectTemplate const* GetGameObjectTemplate() const { return IsGameObject() ? sObjectMgr->GetGameObjectTemplate(GetEntry()) : nullptr; };
 
         WorldObject* GetWorldObject(uint32 m_instanceId) const { return getMap(m_instanceId) ? GetWorldObjectCompat(getMap(m_instanceId), *this) : nullptr; }
         Creature* GetCreature(uint32 instanceId) const;
@@ -51,8 +51,8 @@ namespace ai
         void updatePosition(uint32 m_instanceId) { WorldObject* wo = GetWorldObject(m_instanceId); if (wo) WorldPosition::set(wo); }
 
         // Penqle's CreatureInfo has npc_flags (lowercase + underscore); cmangos has npc_flags.
-        bool HasNpcFlag(NPCFlags flag) { return IsCreature() && GetCreatureTemplate()->npc_flags & flag; }
-        bool isGoType(GameobjectTypes type) { return IsGameObject() && GetGameObjectInfo()->type == type; }
+        bool HasNpcFlag(NPCFlags flag) { return IsCreature() && GetCreatureTemplate()->npcflag & flag; }
+        bool isGoType(GameobjectTypes type) { return IsGameObject() && GetGameObjectTemplate()->type == type; }
 
         const FactionTemplateEntry* GetFactionTemplateEntry() const;
         const ReputationRank GetReactionTo(const GuidPosition& other, uint32 instanceId) const;

@@ -150,7 +150,7 @@ uint32 MoneyNeededForValue::Calculate()
         moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_CLASS);
         break;
     case NeedMoneyFor::travel:
-        moneyWanted = bot->IsTaxiCheater() ? 0 : 1500; //15s for traveling half a continent. Todo: Add better calculation (Should be ???)
+        moneyWanted = bot->isTaxiCheater() ? 0 : 1500; //15s for traveling half a continent. Todo: Add better calculation (Should be ???)
         break;
     case NeedMoneyFor::gear:
         moneyWanted = level * level * level; //Or level^3 (10s @ lvl10, 3g @ lvl30, 20g @ lvl60, 50g @ lvl80): Todo replace (Should be ~total cost of all >green gear equiped)
@@ -190,7 +190,7 @@ uint32 MoneyNeededForValue::Calculate()
             if (deposit < min_deposit)
                 deposit = min_deposit;
 
-            deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+            deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
             totalDeposit += deposit;
         }
@@ -206,7 +206,7 @@ uint32 MoneyNeededForValue::Calculate()
             if (deposit < min_deposit)
                 deposit = min_deposit;
 
-            deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+            deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
             totalDeposit += deposit;
 

@@ -71,7 +71,7 @@ namespace ai
                 return false;
 
             Creature* creature = static_cast<Creature*>(target);
-            return creature->IsInEvadeMode() || creature->IsEvadeBecauseTargetNotReachable();
+            return creature->IsInEvadeMode() || creature->CanNotReachTarget();
         }
 
         // A given-up target must not survive as the bot's order. While "current target" or
@@ -149,21 +149,21 @@ namespace ai
                 {
                     uint32 const nowMs = WorldTimer::getMSTime();
                     bool const idleGap = lastExecuteMs == 0 || nowMs - lastExecuteMs > kStandResetMs;
-                    bool const held = bot->IsRooted() || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
+                    bool const held = bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
                         bot->GetStandState() != UNIT_STAND_STATE_STAND ||
-                        bot->IsNonMeleeSpellCasted(true, false, true);
+                        bot->IsNonMeleeSpellCast(true, false, true);
                     float const dxStood = bot->GetPositionX() - stoodX;
                     float const dyStood = bot->GetPositionY() - stoodY;
                     bool const botMoved = (dxStood * dxStood + dyStood * dyStood) > 4.0f;
                     bool const targetClosed = stoodDist > 0.0f && (stoodDist - distanceToTarget) > 2.0f;
                     if (stoodSinceMs == 0 || idleGap || held || botMoved || targetClosed ||
-                        stoodTarget != target->getObjectGuid())
+                        stoodTarget != target->GetGUID())
                     {
                         stoodSinceMs = nowMs;
                         stoodX = bot->GetPositionX();
                         stoodY = bot->GetPositionY();
                         stoodDist = distanceToTarget;
-                        stoodTarget = target->getObjectGuid();
+                        stoodTarget = target->GetGUID();
                     }
                     // Allow the scheduled movement delay before declaring a gap:
                     // WaitForReach can deliberately sleep longer than two seconds.
@@ -196,7 +196,7 @@ namespace ai
                         CombatStartPositionCompat(creature, combatStartX, combatStartY, combatStartZ);
                         ai::EvadeChaseState state;
                         state.evading = true;
-                        state.unreachable = creature->IsEvadeBecauseTargetNotReachable();
+                        state.unreachable = creature->CanNotReachTarget();
                         state.homeDistanceYd = creature->GetDistance2d(homeX, homeY);
                         state.combatStartDistanceYd = creature->GetDistance2d(combatStartX, combatStartY);
                         if (ai::ShouldDropDraggedTarget(state))
@@ -221,11 +221,11 @@ namespace ai
                     Unit* const targetVictim = target->GetVictim();
                     Player* const victimOwner = targetVictim ? targetVictim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
                     bool const onOurGroup = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
-                    if (RangedReachWaitsForTarget(target->m_movementInfo.HasMovementFlag(MOVEFLAG_MASK_MOVING), onOurGroup))
+                    if (RangedReachWaitsForTarget(target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING), onOurGroup))
                         return false;
                 }
 
-                if (MoveStyleValue::WaitForEnemy(ai) && target->m_movementInfo.HasMovementFlag(MOVEFLAG_MASK_MOVING) &&
+                if (MoveStyleValue::WaitForEnemy(ai) && target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING) &&
                         sServerFacade.isInFront(target, bot, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT) &&
                         sServerFacade.IsDistanceGreaterThan(distanceToTarget, sPlayerbotAIConfig.tooCloseDistance))
                 {
@@ -252,15 +252,15 @@ namespace ai
                 // per creature, so a mine full of kobolds was given up on one at a time. Now:
                 // no headway for 15 s counts with or without line of sight (a rooted or stunned
                 // bot is not judged), and the kind of creature is given up on as well.
-                if (!isFriend && !bot->IsRooted() && !bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE))
+                if (!isFriend && !bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) && !bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE))
                 {
                     uint32 const nowMs = WorldTimer::getMSTime();
                     float const dxStart = bot->GetPositionX() - noLosStartX;
                     float const dyStart = bot->GetPositionY() - noLosStartY;
                     bool const detour = (dxStart * dxStart + dyStart * dyStart) > 8.0f * 8.0f;
-                    if (noLosTarget != target->getObjectGuid() || distanceToTarget < noLosBestDist - 2.0f || detour)
+                    if (noLosTarget != target->GetGUID() || distanceToTarget < noLosBestDist - 2.0f || detour)
                     {
-                        noLosTarget = target->getObjectGuid();
+                        noLosTarget = target->GetGUID();
                         noLosSinceMs = nowMs;
                         noLosBestDist = distanceToTarget;
                         noLosStartX = bot->GetPositionX();
@@ -281,7 +281,7 @@ namespace ai
                     // A creature that is running (feared or fleeing at low health) is a live fight,
                     // not a stuck spot: the bot keeps after it instead of abandoning a nearly dead
                     // mob and blacklisting its kind.
-                    bool const runner = target->HasUnitState(UNIT_STAT_FLEEING | UNIT_STAT_CONFUSED);
+                    bool const runner = target->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED);
                     // A creature in sight that is hitting one of us - the bot, its master, a group
                     // member or one of their pets - is a live fight, not a stuck spot, the same as
                     // one hitting the bot. In a party it often turns to the mage or healer, and the
@@ -298,7 +298,7 @@ namespace ai
                         (!hitsOurSide || !inLos || cannotBeReached);
                     bool const outOfReach = range > 0.0f
                         ? distanceToTarget > range * 1.4f
-                        : !bot->CanReachWithMeleeAutoAttack(target);
+                        : !bot->IsWithinMeleeRange(target);
                     bool const fighting = !cannotBeReached && (bot->IsInCombat() || target->GetVictim() == bot);
                     bool const stoodStill = !runner && outOfReach && !fighting && nowMs - stoodSinceMs >= kNoMoveMs;
 
@@ -311,9 +311,9 @@ namespace ai
                         // from out of sight for 15 s without closing in is stuck as well (a Wendigo in
                         // its cave kept a mage as its victim for four minutes at 44 yd).
                         std::map<ObjectGuid, uint32>& unreachable = context->GetValue<std::map<ObjectGuid, uint32>&>("unreachable targets")->Get();
-                        auto const known = unreachable.find(target->getObjectGuid());
+                        auto const known = unreachable.find(target->GetGUID());
                         bool const alreadyGivenUp = known != unreachable.end() && nowMs < known->second;
-                        unreachable[target->getObjectGuid()] = nowMs + 5 * MINUTE * IN_MILLISECONDS;
+                        unreachable[target->GetGUID()] = nowMs + 5 * MINUTE * IN_MILLISECONDS;
                         if (target->IsCreature())
                             context->GetValue<std::map<uint32, uint32>&>("unreachable entries")->Get()[target->GetEntry()] = nowMs + 5 * MINUTE * IN_MILLISECONDS;
 
@@ -611,7 +611,7 @@ namespace ai
                         continue;
                     for (Unit* unit : idle)
                     {
-                        if (!IsShootingSpotSafeFromUnpulled(sServerFacade.getDistance2d(unit, point.x, point.y), sPlayerbotAIConfig.aggroDistance))
+                        if (!IsShootingSpotSafeFromUnpulled(sServerFacade.GetDistance2d(unit, point.x, point.y), sPlayerbotAIConfig.aggroDistance))
                             return true;
                     }
                 }
@@ -759,7 +759,7 @@ namespace ai
             snprintf(info1, sizeof(info1), "target=%u,result=%s", target->GetEntry(), HoverReachWord(result));
             char info2[96];
             snprintf(info2, sizeof(info2), "yd2d=%.1f,height=%.1f,dist=%.1f,path=%u",
-                sServerFacade.getDistance2d(bot, target->GetPositionX(), target->GetPositionY()),
+                sServerFacade.GetDistance2d(bot, target->GetPositionX(), target->GetPositionY()),
                 target->GetPositionZ() - groundZ,
                 HoverReachDistance(distance, target->GetCombatReach(), bot->GetCombatReach()),
                 static_cast<uint32>(pathPoints));
@@ -784,7 +784,7 @@ namespace ai
                     return MeleeSpellReachCompat(bot, spell, target);
             }
             if (range <= 0.0f && RequiresAttackableTarget())
-                return bot->CanReachWithMeleeAutoAttack(target);
+                return bot->IsWithinMeleeRange(target);
             return bot->GetDistance(target) <= range;
         }
 
@@ -828,7 +828,7 @@ namespace ai
                     // so casters never finish; the spell's own range check
                     // runs the reach again on the next tick once the cast
                     // is done).
-                    if (ai::MoveBlockedByCast(bot->IsNonMeleeSpellCasted(false, true, true), false))
+                    if (ai::MoveBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true), false))
                         return false;
 
                     {
@@ -946,7 +946,7 @@ namespace ai
         bool isUseful() override
         {
             Unit* target = GetTarget();
-            if (target && bot->CanReachWithMeleeAutoAttack(target) && IsWithinLOSInMapCompat(bot, target, true))
+            if (target && bot->IsWithinMeleeRange(target) && IsWithinLOSInMapCompat(bot, target, true))
                 return false;
 
             return ReachTargetAction::isUseful();
@@ -1071,7 +1071,7 @@ namespace ai
                 // one height query) and let the pull's own aggro start there.
                 float groundZ = 0.0f;
                 if (AirbornePullGround(target, groundZ) &&
-                    MoveTo(target->GetMapId(), target->getPositionX(), target->getPositionY(), groundZ,
+                    MoveTo(target->GetMapId(), target->GetPositionX(), target->GetPositionY(), groundZ,
                         false, false, false, false, "move_reach"))
                     return true;
                 return ChaseTo(target, distance, GetAngleCompat(bot, target));
@@ -1094,8 +1094,8 @@ namespace ai
             // wall the corner is made of (a corner pull), and a point further
             // out than the puller already stands would walk backwards.
             if (!inLos)
-                return MoveTo(target->GetMapId(), target->getPositionX(),
-                    target->getPositionY(), target->getPositionZ(), false, false, false, false, "move_reach");
+                return MoveTo(target->GetMapId(), target->GetPositionX(),
+                    target->GetPositionY(), target->GetPositionZ(), false, false, false, false, "move_reach");
 
             // In sight: walk to a firing position at the pull range, but only
             // after it holds up as a place the bot can stand, path to, and shoot
@@ -1128,8 +1128,8 @@ namespace ai
                 }
             }
 
-            return MoveTo(target->GetMapId(), target->getPositionX(),
-                target->getPositionY(), target->getPositionZ(), false, false, false, false, "move_reach");
+            return MoveTo(target->GetMapId(), target->GetPositionX(),
+                target->GetPositionY(), target->GetPositionZ(), false, false, false, false, "move_reach");
         }
     };
 

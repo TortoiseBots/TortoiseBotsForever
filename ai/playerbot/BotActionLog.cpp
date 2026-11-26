@@ -146,7 +146,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
     if (!bot)
         return;
 
-    uint32 const guid = bot->GetGUIDLow();
+    uint32 const guid = bot->GetGUID().GetCounter();
     int64 const now = NowMs();
     bool traced = false;
     {
@@ -158,7 +158,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
     }
 
     bool const commanded = TortoiseBots::BotCommands::IsInCommandedGroup(bot);
-    bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid());
+    bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     bool const allowed = ActionLogScopeAllows(ActionLogScope::Commanded, commanded, hired, traced);
 
     std::FILE* toClose = nullptr;
@@ -196,7 +196,7 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     Player* bot = ai->GetBot();
     if (!bot) return nullptr;
 
-    uint32 guid = bot->GetGUIDLow();
+    uint32 guid = bot->GetGUID().GetCounter();
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         auto it = sFiles.find(guid);
@@ -299,7 +299,7 @@ void BotActionLog::Close(PlayerbotAI* ai)
     Player* bot = ai->GetBot();
     if (!bot) return;
     SC_LOG("BotActionLog closed bot=%s", CStrOrCompat(bot->GetName(), "?"));
-    Close(bot->GetGUIDLow());
+    Close(bot->GetGUID().GetCounter());
 }
 
 void BotActionLog::NoteLogin(uint32 botGuidLow)
@@ -359,9 +359,9 @@ std::FILE* BotActionLog::GetHandle(PlayerbotAI* ai)
     if (!bot) return nullptr;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
-        if (!ScopeAllowedLocked(bot->GetGUIDLow()))
+        if (!ScopeAllowedLocked(bot->GetGUID().GetCounter()))
             return nullptr;
-        auto it = sFiles.find(bot->GetGUIDLow());
+        auto it = sFiles.find(bot->GetGUID().GetCounter());
         if (it != sFiles.end() && it->second.file)
             return it->second.file;
     }
@@ -416,7 +416,7 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
 {
     Player* bot = ai->GetBot();
     if (!bot) return;
-    uint32 const guid = bot->GetGUIDLow();
+    uint32 const guid = bot->GetGUID().GetCounter();
 
     for (int attempt = 0; attempt < 2; ++attempt)
     {
@@ -475,9 +475,9 @@ void BotActionLog::LogState(PlayerbotAI* ai, const char* reason)
           "target=%s targetGuid=0x%llx",
           reason ? reason : "tick",
           hp, mp, (int)inCombat, (int)bot->IsAlive(), bot->GetLevel(),
-          bot->getPositionX(), bot->getPositionY(), bot->getPositionZ(), bot->getOrientation(),
+          bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation(),
           bot->GetMapId(), ZoneIdCompat(bot),
-          tgtName, (unsigned long long)(tgt ? GuidKeyCompat(tgt->getObjectGuid()) : 0));
+          tgtName, (unsigned long long)(tgt ? GuidKeyCompat(tgt->GetGUID()) : 0));
 
     // Aura snapshot: dump every aura currently
     // on the bot from m_spellAuraHolders. This lets us correlate what the user *sees*
@@ -763,21 +763,21 @@ void BotActionLog_LogDamage(Unit* attacker, Unit* victim, uint32 damage, uint32 
     if (!attackerAi && !victimAi) return;
 
     auto bucket = [&](Unit* who) -> bool {
-        uint64 g = who ? GuidKeyCompat(who->getObjectGuid()) : 0;
+        uint64 g = who ? GuidKeyCompat(who->GetGUID()) : 0;
         return ((++sCounter[g]) % kSampleEvery) == 0;
     };
 
     if (attackerAi && bucket(attacker)) {
         BotActionLog::Write(attackerAi, "DMG_DEALT",
             "victim=0x%llx victimName=%s spell=%u dmg=%u type=%s",
-            (unsigned long long)(victim ? GuidKeyCompat(victim->getObjectGuid()) : 0),
+            (unsigned long long)(victim ? GuidKeyCompat(victim->GetGUID()) : 0),
             victim ? CStrCompat(victim->GetName()) : "?",
             spellId, damage, damageType ? damageType : "?");
     }
     if (victimAi && bucket(victim)) {
         BotActionLog::Write(victimAi, "DMG_TAKEN",
             "attacker=0x%llx attackerName=%s spell=%u dmg=%u type=%s",
-            (unsigned long long)(attacker ? GuidKeyCompat(attacker->getObjectGuid()) : 0),
+            (unsigned long long)(attacker ? GuidKeyCompat(attacker->GetGUID()) : 0),
             attacker ? CStrCompat(attacker->GetName()) : "?",
             spellId, damage, damageType ? damageType : "?");
     }

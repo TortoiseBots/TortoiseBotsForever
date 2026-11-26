@@ -25,7 +25,7 @@ bool MeleeAction::isUseful()
     // A bot that turned away still runs melee, which faces the target again.
     Unit* target = GetTarget();
     if (target && bot->GetVictim() == target &&
-        TortoiseBots::IsAlreadyAttackingTarget(true, ArmsMeleeSwing(), bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING)) &&
+        TortoiseBots::IsAlreadyAttackingTarget(true, ArmsMeleeSwing(), bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING)) &&
         sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
         return false;
     return true;
@@ -319,7 +319,7 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "aggressive")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_AGGRESSIVE;
             const uint32 data = (flag << 24) | spellId;
@@ -333,7 +333,7 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "defensive")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_DEFENSIVE;
             const uint32 data = (flag << 24) | spellId;
@@ -347,7 +347,7 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "passive")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const uint8 flag = ACT_REACTION;
             const uint32 spellId = REACT_PASSIVE;
             const uint32 data = (flag << 24) | spellId;
@@ -361,7 +361,7 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "follow")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const ObjectGuid& targetGuid = ObjectGuid();
             const uint8 flag = ACT_COMMAND;
             const uint32 spellId = COMMAND_FOLLOW;
@@ -375,7 +375,7 @@ bool SetPetAction::Execute(Event& event)
         else if (command == "stay")
         {
             // Send pet action packet
-            const ObjectGuid& petGuid = pet->getObjectGuid();
+            const ObjectGuid& petGuid = pet->GetGUID();
             const ObjectGuid& targetGuid = ObjectGuid();
             const uint8 flag = ACT_COMMAND;
             const uint32 spellId = COMMAND_STAY;
@@ -388,7 +388,7 @@ bool SetPetAction::Execute(Event& event)
         }
         else if (command == "attack")
         {
-            if (!requester->GetSelectionGuid().IsEmpty())
+            if (!requester->GetTarget().IsEmpty())
             {
                 constexpr uint32 PET_IMP = 416;
                 constexpr uint32 PHASE_SHIFT = 4511;
@@ -401,8 +401,8 @@ bool SetPetAction::Execute(Event& event)
                 }
 
                 // Send pet action packet
-                const ObjectGuid& petGuid = pet->getObjectGuid();
-                const ObjectGuid targetGuid = requester->GetSelectionGuid();
+                const ObjectGuid& petGuid = pet->GetGUID();
+                const ObjectGuid targetGuid = requester->GetTarget();
                 const uint8 flag = ACT_COMMAND;
                 const uint32 spellId = COMMAND_ATTACK;
                 const uint32 command = (flag << 24) | spellId;
@@ -457,7 +457,7 @@ bool SetPetAction::Execute(Event& event)
                 //bot->GetSession()->QueuePacket(packet.release());
 
                 // Send pet action packet
-                const ObjectGuid& petGuid = pet->getObjectGuid();
+                const ObjectGuid& petGuid = pet->GetGUID();
 
                 HandlePetAbandonCompat(bot->GetSession(), petGuid);
 
@@ -676,8 +676,8 @@ bool PetAttackAction::Execute(Event& event)
         pet->RemoveAurasDueToSpell(PHASE_SHIFT);
     }
 
-    const ObjectGuid& petGuid = pet->getObjectGuid();
-    const ObjectGuid targetGuid = target->GetObjectGuid();
+    const ObjectGuid& petGuid = pet->GetGUID();
+    const ObjectGuid targetGuid = target->GetGUID();
     const uint8 flag = ACT_COMMAND;
     const uint32 spellId = COMMAND_ATTACK;
     const uint32 command = (flag << 24) | spellId;

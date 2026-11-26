@@ -448,7 +448,7 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
 
     if (text == "vendor")
     {
-        AuctionHouseEntry const* auctionHouseEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->getObjectGuid());
+        AuctionHouseEntry const* auctionHouseEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->GetGUID());
         if (!auctionHouseEntry)
             return false;
 
@@ -535,7 +535,7 @@ bool AhAction::PostItem(Player* requester, Item* item, uint32 price, Unit* aucti
     // hand over the order item, the supply item or a known-recipe reagent.
     if (item && bot->GetGuildId() && GuildOrderConsumesItem(bot, GetItemProtoCompat(item)->ItemId))
         return false;
-    ObjectGuid itemGuid = item->getObjectGuid();
+    ObjectGuid itemGuid = item->GetGUID();
     ItemPrototype const* proto = GetItemProtoCompat(item);
 
     ItemQualifier itemQualifier(item);
@@ -543,7 +543,7 @@ bool AhAction::PostItem(Player* requester, Item* item, uint32 price, Unit* aucti
     uint32 cnt = item->GetCount();
 
     WorldPacket packet;
-    packet << auctioneer->getObjectGuid();
+    packet << auctioneer->GetGUID();
     packet << itemGuid;
     packet << price * 95 / 100; //bid price?
     packet << price; //buyout price?
@@ -564,7 +564,7 @@ bool AhAction::PostItem(Player* requester, Item* item, uint32 price, Unit* aucti
 
 bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auctioneer)
 {
-    AuctionHouseEntry const* auctionHouseEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->getObjectGuid());
+    AuctionHouseEntry const* auctionHouseEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->GetGUID());
     if (!auctionHouseEntry)
         return false;
 
@@ -625,7 +625,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             if (!auction)
                 continue;
 
-            if (auction->owner == bot->GetGUIDLow() || auction->ownerAccount == bot->GetSession()->GetAccountId())
+            if (auction->owner == bot->GetGUID().GetCounter() || auction->ownerAccount == bot->GetSession()->GetAccountId())
                 continue;
 
             if (!AuctionItemCount(auction))
@@ -761,7 +761,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
     for (auto curAuction : map)
     {
-        if (curAuction.owner == bot->GetGUIDLow() || curAuction.ownerAccount == bot->GetSession()->GetAccountId())
+        if (curAuction.owner == bot->GetGUID().GetCounter() || curAuction.ownerAccount == bot->GetSession()->GetAccountId())
             continue;
 
         ItemPrototype const* proto = GetItemProtoByIdCompat(curAuction.itemTemplate);
@@ -811,7 +811,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
 bool AhBidAction::BidItem(Player* requester, AuctionEntry* auction, uint32 price, Unit* auctioneer, bool isBuyout, std::string reason)
 {
-    AuctionHouseEntry const* auctionHouseEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->getObjectGuid());
+    AuctionHouseEntry const* auctionHouseEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->GetGUID());
     if (!auctionHouseEntry)
         return false;
 
@@ -827,7 +827,7 @@ bool AhBidAction::BidItem(Player* requester, AuctionEntry* auction, uint32 price
         return false;
 
     WorldPacket packet;
-    packet << auctioneer->getObjectGuid();
+    packet << auctioneer->GetGUID();
     packet << auction->Id;
     packet << price;
 
@@ -864,7 +864,7 @@ bool AhBidAction::BidItem(Player* requester, AuctionEntry* auction, uint32 price
 
 bool AhCancelAction::ExecuteCommand(Player* requester, std::string text, Unit* auctioneer)
 {
-    AuctionHouseEntry const* auctionHouseEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->getObjectGuid());
+    AuctionHouseEntry const* auctionHouseEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->GetGUID());
     if (!auctionHouseEntry)
         return false;
 
@@ -888,7 +888,7 @@ bool AhCancelAction::ExecuteCommand(Player* requester, std::string text, Unit* a
     for (auto const& pair : *auctionHouse->GetAuctions())
     {
         AuctionEntry* entry = pair.second;
-        if (!entry || entry->owner != bot->GetGUIDLow())
+        if (!entry || entry->owner != bot->GetGUID().GetCounter())
             continue;
 
         if (targetAuctionId && entry->Id == targetAuctionId)
@@ -936,12 +936,12 @@ bool AhCancelAction::CancelAuctionEntry(Player* requester, AuctionEntry* auction
     ItemPrototype const* proto = GetItemProtoByIdCompat(itemTemplate);
 
     WorldPacket packet;
-    packet << auctioneer->getObjectGuid();
+    packet << auctioneer->GetGUID();
     packet << auctionId;
 
     bot->GetSession()->HandleAuctionRemoveItem(packet);
 
-    AuctionHouseEntry const* ahEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->getObjectGuid());
+    AuctionHouseEntry const* ahEntry = bot->GetSession()->GetCheckedAuctionHouseForAuctioneer(auctioneer->GetGUID());
     AuctionHouseObject* ahObj = ahEntry ? AuctionMgrW3().GetAuctionsMap(ahEntry) : nullptr;
     if (ahObj && !ahObj->GetAuction(auctionId))
     {

@@ -16,6 +16,6 @@ void NearestFriendlyPlayersValue::FindUnits(std::list<Unit*> &targets)
 
 bool NearestFriendlyPlayersValue::AcceptUnit(Unit* unit)
 {
-    ObjectGuid guid = unit->getObjectGuid();
-    return guid.IsPlayer() && guid != ai->GetBot()->getObjectGuid();
+    ObjectGuid guid = unit->GetGUID();
+    return guid.IsPlayer() && guid != ai->GetBot()->GetGUID();
 }

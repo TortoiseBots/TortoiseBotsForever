@@ -230,7 +230,7 @@ bool FindNonCcTargetStrategy::IsCastingCcAt(Unit* caster, Unit* target)
     if (!spell || !GetSpellEntryCompat(spell->m_spellInfo))
         return false;
     // Compare guids: the caster's cached unit-target pointer can point at a unit the map freed this tick.
-    if (SpellUnitTargetGuidCompat(spell) != (target ? target->GetObjectGuid() : ObjectGuid()))
+    if (SpellUnitTargetGuidCompat(spell) != (target ? target->GetGUID() : ObjectGuid()))
         return false;
     return IsCcSpell(GetSpellEntryCompat(spell->m_spellInfo));
 }
@@ -248,7 +248,7 @@ bool CcGuard::PartyDotOn(Unit* unit)
             if (!caster)
                 return false;
             Player* const owner = caster->GetCharmerOrOwnerPlayerOrPlayerItself();
-            return owner && (owner == bot || (group && group->IsMember(owner->GetObjectGuid())));
+            return owner && (owner == bot || (group && group->IsMember(owner->GetGUID())));
         }))
             return true;
     return false;
@@ -310,7 +310,7 @@ bool CcGuard::IgnoredMobNear(WorldObject* blastCenter, float blastRadius)
         if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
             continue;
         // A listed mob attacking the party is fought, not left alone: it guards nothing.
-        if (!IsIgnoredMobCompat(bot, unit->getObjectGuid()) || PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
+        if (!IsIgnoredMobCompat(bot, unit->GetGUID()) || PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
             continue;
         if (ai::AoEBlockedByIgnored(blastRadius, bot->GetDistance(unit), blastCenter->GetDistance(unit)))
             return true;
@@ -431,7 +431,7 @@ bool FindNonCcTargetStrategy::IsCcBotReadyFor(PlayerbotAI* memberAi, Player* pla
     for (char const* spellName : GraceCcSpells)
     {
         uint32 spellId = PAI_VALUE2(uint32, "spell id", spellName);
-        if (!spellId || !memberAi->HasSpell(spellId) || player->HasSpellCooldown(spellId))
+        if (!spellId || !memberAi->HasSpell(spellId) || player->GetSpellHistory()->HasCooldown(spellId))
             continue;
         SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
         if (!info || (info->TargetCreatureType && !(info->TargetCreatureType & unit->GetCreatureTypeMask())))
@@ -463,14 +463,14 @@ bool FindNonCcTargetStrategy::IsCcMark(Unit* attacker)
                 if (index != -1)
                 {
                     ObjectGuid const guid = TargetIconGuidCompat(group, index);
-                    if (!guid.IsEmpty() && attacker->getObjectGuid() == guid)
+                    if (!guid.IsEmpty() && attacker->GetGUID() == guid)
                         return true;
                 }
             }
         }
 
         ObjectGuid const guid = TargetIconGuidCompat(group, 4);
-        if (!guid.IsEmpty() && attacker->getObjectGuid() == guid)
+        if (!guid.IsEmpty() && attacker->GetGUID() == guid)
             return true;
     }
 
@@ -490,7 +490,7 @@ void FindTargetStrategy::GetPlayerCount(Unit* creature, int* tankCount, int* dps
     *tankCount = 0;
     *dpsCount = 0;
 
-    Unit::AttackerSet attackers(creature->GetAttackers());
+    Unit::AttackerSet attackers(creature->getAttackers());
     for (std::set<Unit*>::const_iterator i = attackers.begin(); i != attackers.end(); i++)
     {
         Unit* attacker = *i;
@@ -557,7 +557,7 @@ std::string HomeBindValue::Format()
 
 void PullTargetValue::Set(Unit* unit)
 {
-    guid = unit ? unit->getObjectGuid() : ObjectGuid();
+    guid = unit ? unit->GetGUID() : ObjectGuid();
 }
 
 Unit* PullTargetValue::Get()
@@ -565,7 +565,7 @@ Unit* PullTargetValue::Get()
     Unit* unit = nullptr;
     if (!guid.IsEmpty())
     {
-        unit = sObjectAccessor.GetUnit(*bot, guid);
+        unit = ObjectAccessor::GetUnit(*bot, guid);
     }
 
     return unit;

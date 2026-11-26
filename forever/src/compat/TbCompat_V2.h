@@ -402,7 +402,7 @@ inline Access const* LootTemplateOfGuidCompat(ObjectGuid const& guid, LootType t
             tbcompat::Unported(tbcompat::Feature::GatheringLoot);
             return nullptr;
         }
-        CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(guid.GetEntry());
+        CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(guid.GetEntry());
         CreatureDifficulty const* difficulty = info ? info->GetDifficulty(DIFFICULTY_NONE) : nullptr;
         return difficulty && difficulty->LootID ? tbs9::LootTemplateOf<Access>("creature_loot_template", difficulty->LootID) : nullptr;
     }
@@ -413,7 +413,7 @@ inline Access const* LootTemplateOfGuidCompat(ObjectGuid const& guid, LootType t
             tbcompat::Unported(tbcompat::Feature::GatheringLoot);
             return nullptr;
         }
-        GameObjectTemplate const* info = sObjectMgr.GetGameObjectTemplate(guid.GetEntry());
+        GameObjectTemplate const* info = sObjectMgr->GetGameObjectTemplate(guid.GetEntry());
         return info && info->GetLootId() ? tbs9::LootTemplateOf<Access>("gameobject_loot_template", info->GetLootId()) : nullptr;
     }
     if (guid.IsItem())
@@ -445,10 +445,9 @@ inline Access const* ReferenceLootTemplateCompat(uint32 referenceId)
 // Quest relation tables: ObjectMgr::Get*Quest*Relations are public on ForeverCore.
 // QuestObjectMgr in QuestValues.h is only used by QuestValues.cpp (not in slice); keep empty map macros for its header.
 // ---------------------------------------------------------------------------------------------------------------------
-using QuestRelationsMap = QuestRelations;
-inline QuestRelationsMap& QuestRelationsMapCompat()
+inline QuestRelations& QuestRelationsMapCompat()
 {
-    static QuestRelationsMap none;
+    static QuestRelations none;
     return none;
 }
 #define m_CreatureQuestRelations QuestRelationsMapCompat()

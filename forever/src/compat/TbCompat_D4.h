@@ -44,7 +44,7 @@ inline bool InstanceEntranceKnownCompat(Player* bot)
     if (!map || !map->IsDungeon())
         return true;
     InstanceScript const* const script = bot->GetInstanceScript();
-    return script && sObjectMgr.GetWorldSafeLoc(script->GetEntranceLocation()) != nullptr;
+    return script && sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()) != nullptr;
 }
 
 // N3 (package N): does this living party member KNOW an out-of-combat resurrection? T: always true, the legacy rule counted every priest, paladin, shaman and
@@ -145,7 +145,7 @@ inline bool SelfResurrectPossibleCompat(Player* bot)
     if (bot->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION))
         return false;
     for (int32 spellId : bot->m_activePlayerData->SelfResSpells)
-        if (sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE))
+        if (sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
             return true;
     return false;
 }
@@ -159,7 +159,7 @@ inline bool SelfResurrectCompat(Player* bot)
         return false;
     for (int32 spellId : bot->m_activePlayerData->SelfResSpells)
     {
-        if (!sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE))
+        if (!sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
             continue;
         WorldPackets::Spells::SelfRes packet{ WorldPacket(CMSG_SELF_RES) };
         packet.SpellID = spellId;
@@ -182,7 +182,7 @@ inline void GroupRemoveMemberCompat(Group* group, ObjectGuid const& guid) { grou
 // link, and the graveyard rows' conditions, e.g. the Horde-only Northern Durotar yard). A read; null when there is none.
 inline WorldSafeLocsEntry const* ClosestGraveyardCompat(Player* bot)
 {
-    return sObjectMgr.GetClosestGraveyard(*bot, bot->GetTeam(), bot);
+    return sObjectMgr->GetClosestGraveyard(*bot, bot->GetTeam(), bot);
 }
 
 // T: a Goblin or High Elf bot starts in a custom zone the bot pool excludes, so it comes back through its homebind instead of the racial start

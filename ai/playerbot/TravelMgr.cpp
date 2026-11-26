@@ -47,9 +47,9 @@ PlayerTravelInfo::PlayerTravelInfo(Player* player)
 
     team = player->GetTeam();
     level = player->GetLevel();
-    identitySeed = player->GetGUIDLow();
+    identitySeed = player->GetGUID().GetCounter();
     if (Group* group = player->GetGroup())
-        identitySeed = group->GetLeaderGuid().GetCounter();
+        identitySeed = group->GetLeaderGUID().GetCounter();
     currentSkill[SKILL_MINING] = player->GetSkillValue(SKILL_MINING);
     currentSkill[SKILL_HERBALISM] = player->GetSkillValue(SKILL_HERBALISM);
     currentSkill[SKILL_FISHING] = player->GetSkillValue(SKILL_FISHING);
@@ -258,7 +258,7 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
 
         if (GetRelation() == 0 && !forceThisQuest && destAreaLevel > 0 &&
             destAreaLevel + GRIND_LEVEL_UNDER < (int32)info.GetLevel() &&
-            !point->HasAreaFlag(AREA_FLAG_CAPITAL))
+            !point->HasAreaFlag(AreaFlags::LinkedChat))
             return false;
 
         if (info.GetLevel() <= 5 && point->distance(info.getPosition()) > 1500.0f)
@@ -289,7 +289,7 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
         // The npc-level "can accept quest" check below passes when the giver
         // offers any quest; this quest itself may sit behind an unfinished
         // chain (Virulence 60113 behind 367) and never show in the menu.
-        if (Quest const* quest = sObjectMgr.GetQuestTemplate(GetQuestId()))
+        if (Quest const* quest = sObjectMgr->GetQuestTemplate(GetQuestId()))
             if (!bot->SatisfyQuestPreviousQuest(quest, false) || !PlayerSatisfyQuestPrevChainWL4(bot, quest) ||
                 bot->GetLevel() < QuestMinLevelWL4(quest))
                 return false;
@@ -335,7 +335,7 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
 
     if (GetEntry() > 0)
     {
-        return !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot);
+        return !GuidPosition(HighGuid::Creature, GetEntry()).IsHostileTo(bot);
     }
 
     return true;
@@ -394,7 +394,7 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     if (GetEntry() > 0)
     {
 
-        CreatureInfo const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureTemplate();
 
         if (CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()))
         {
@@ -488,10 +488,10 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
     if (GetEntry() > 0)
     {
 
-        CreatureInfo const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureTemplate();
 
         if (!skipKillableCheck && CreatureNpcFlagsWL4(cInfo) & UNIT_NPC_FLAG_VENDOR && QuestReqItemIdWL4(GetQuestTemplate(), GetObjective()) &&
-            !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot))
+            !GuidPosition(HighGuid::Creature, GetEntry()).IsHostileTo(bot))
         {
             skipKillableCheck = true;
         }
@@ -618,8 +618,8 @@ bool RpgTravelDestination::IsPossible(const PlayerTravelInfo& info) const
             destAreaLevel > 0 && destAreaLevel + 10 < (int32)info.GetLevel())
         {
             uint32 destZoneId = area ? (AreaZoneIdOrSelfWL4(area)) : 0;
-            AreaTableEntry const* destZone = destZoneId ? GetAreaEntryByAreaID(destZoneId) : nullptr;
-            if (!destZone || !AreaHasFlagsCompat(destZone, AREA_FLAG_CAPITAL))
+            AreaTableEntry const* destZone = destZoneId ? sAreaTableStore.LookupEntry(destZoneId) : nullptr;
+            if (!destZone || !AreaHasFlagsCompat(destZone, AreaFlags::LinkedChat))
                 return false;
         }
 
@@ -664,7 +664,7 @@ bool RpgTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) c
         }
     }
 
-    return !GuidPosition(HIGHGUID_UNIT, GetEntry()).IsHostileTo(bot);
+    return !GuidPosition(HighGuid::Creature, GetEntry()).IsHostileTo(bot);
 }
 
 std::string RpgTravelDestination::GetTitle() const
@@ -766,7 +766,7 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     // source, level + 3, skill, planned zone. Elite stays.
     if (TortoiseBots::GuildOrders::OrderModeSkipsGates(info.IsOrderMode(), GetEntry() > 0))
     {
-        CreatureInfo const* orderInfo = GetCreatureInfo();
+        CreatureTemplate const* orderInfo = GetCreatureTemplate();
         if (!orderInfo)
             return false;
         if (CreatureRankWL4(orderInfo) > CREATURE_ELITE_NORMAL && !info.GetBoolValue("can fight elite"))
@@ -788,7 +788,7 @@ bool GrindTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     if (info.GetBoolValue("vendor trip needed"))
         return false;
 
-    CreatureInfo const* cInfo = GetCreatureInfo();
+    CreatureTemplate const* cInfo = GetCreatureTemplate();
 
 
     int32 botLevel = info.GetLevel();
@@ -900,8 +900,8 @@ bool GrindTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info)
     // (core IsTargetable), elites/rares. All data-only (creature template +
     // faction DBC), safe on the world thread.
     GuidPosition botPos(bot);
-    GuidPosition preyPos(HIGHGUID_UNIT, GetEntry());
-    CreatureInfo const* preyInfo = GetCreatureInfo();
+    GuidPosition preyPos(HighGuid::Creature, GetEntry());
+    CreatureTemplate const* preyInfo = GetCreatureTemplate();
     bool noReputation = true;
     if (preyInfo)
     {
@@ -978,7 +978,7 @@ bool BossTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) 
     if (!IsPossible(info))
         return false;
 
-    if (!GuidPosition(bot).IsHostileTo(GuidPosition(HIGHGUID_UNIT, GetEntry()), bot->GetInstanceId()))
+    if (!GuidPosition(bot).IsHostileTo(GuidPosition(HighGuid::Creature, GetEntry()), bot->GetInstanceId()))
         return false;
 
     WorldPosition botPos(bot);
@@ -1018,7 +1018,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
         // Anvils, forges and cooking fires need no skill: the recipe's own
         // focus id selects the entries, so only the level/distance gates
         // below apply.
-        GameObjectInfo const* goInfo = GetGoInfo();
+        GameObjectTemplate const* goInfo = GetGoInfo();
         if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
             return false;
 
@@ -1052,7 +1052,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
             skillValue = info.GetCurrentSkill(SKILL_FISHING);
             hasSkill = skillValue > 0;
         }
-        else if (GameObjectInfo const* goInfo = GetGoInfo())
+        else if (GameObjectTemplate const* goInfo = GetGoInfo())
         {
             if (LockEntry const* lockInfo = sLockStore.LookupEntry(goInfo->GetLockId()))
             {
@@ -1092,7 +1092,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     }
     else if (GetEntry() > 0)
     {
-        CreatureInfo const* cInfo = GetCreatureInfo();
+        CreatureTemplate const* cInfo = GetCreatureTemplate();
 
         if (!cInfo)
             return false;
@@ -1103,7 +1103,7 @@ bool GatherTravelDestination::IsPossible(const PlayerTravelInfo& info) const
     }
     else
     {
-        GameObjectInfo const* goInfo = GetGoInfo();
+        GameObjectTemplate const* goInfo = GetGoInfo();
 
         if (!goInfo)
             return false;
@@ -1441,7 +1441,7 @@ namespace
     {
         GrindTravelDestination* grind = dynamic_cast<GrindTravelDestination*>(destination);
 
-        if (!grind || !grind->GetCreatureInfo() || !bot)
+        if (!grind || !grind->GetCreatureTemplate() || !bot)
             return false;
 
         PlayerTravelInfo info(bot);
@@ -1648,7 +1648,7 @@ void TravelTarget::CheckStatus()
     {
         AiObjectContext* workContext = ai->GetAiObjectContext();
         Unit* grindPrey = workContext->GetValue<Unit*>("grind target")->Get();
-        bool const hasAttackers = !bot->GetAttackers().empty() || bot->IsInCombat();
+        bool const hasAttackers = !bot->getAttackers().empty() || bot->IsInCombat();
         time_t const now = time(0);
         time_t anchor = workContext->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Get();
         anchor = ai::WorkIdleAnchor(anchor, now, grindPrey != nullptr, hasAttackers);
@@ -1746,7 +1746,7 @@ int32 TravelMgr::GetAreaLevel(uint32 area_id)
     if (areaLevelsFrozen)
         return -2;
 
-    AreaTableEntry const* area = GetAreaEntryByAreaID(area_id);
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(area_id);
 
     if (!area)
     {
@@ -1834,7 +1834,7 @@ bool TravelMgr::TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const
         outLevel = it->second;
         return true;
     }
-    AreaTableEntry const* area = GetAreaEntryByAreaID(areaId);
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId);
     if (!area)
         return false;
     if (AreaZoneIdCompat(area))
@@ -1853,7 +1853,7 @@ bool TravelMgr::TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const
     }
     if (AreaZoneIdCompat(area))
     {
-        if (AreaTableEntry const* parent = GetAreaEntryByAreaID(AreaZoneIdCompat(area)))
+        if (AreaTableEntry const* parent = sAreaTableStore.LookupEntry(AreaZoneIdCompat(area)))
             if (AreaLevelCompat(parent) > 0)
             {
                 outLevel = AreaLevelCompat(parent);
@@ -2130,7 +2130,7 @@ void TravelMgr::LoadQuestTravelTable()
         for (auto& creaturePair : WorldPosition().GetCreaturesNear())
         {
             CreatureData const cData = creaturePair->second;
-            CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(SpawnCreatureEntryWL4(cData));
+            CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(SpawnCreatureEntryWL4(cData));
 
             if (!cInfo)
                 continue;
@@ -2602,7 +2602,7 @@ void TravelMgr::LoadQuestTravelTable()
         for (auto& gameObjectPair : WorldPosition().GetGameObjectsNear())
         {
             GameObjectData const gData = gameObjectPair->second;
-            auto data = sGOStorage.LookupEntry<GameObjectInfo>(gData.id);
+            auto data = sGOStorage.LookupEntry<GameObjectTemplate>(gData.id);
 
             if (!data)
                 continue;
@@ -3311,7 +3311,7 @@ PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, cons
             continue;
         }
 
-        MANGOS_ASSERT(pointRange.second.size());
+        ASSERT(pointRange.second.size());
         std::vector<WorldPosition*> points = pointRange.second;
         unsigned const pointSeed = MixTravelRouteSeed(seed ^ pointRange.first);
         std::shuffle(points.begin(), points.end(), std::default_random_engine(pointSeed));

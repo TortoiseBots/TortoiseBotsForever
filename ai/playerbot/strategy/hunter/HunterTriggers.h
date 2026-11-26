@@ -280,7 +280,7 @@ private:
             return HunterDeadZoneStep::None;
         Player* bot = ai->GetBot();
         bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
-        return DecideHunterDeadZoneStep(*state, GuidKeyCompat(target->GetObjectGuid()),
+        return DecideHunterDeadZoneStep(*state, GuidKeyCompat(target->GetGUID()),
             WorldTimer::getMSTime(), HunterTargetInDeadZone(ai, target), target->GetVictim() == bot, moving);
     }
 
@@ -309,7 +309,7 @@ private:
             float const distance = bot->GetDistance(target);
             bool const targetOffBot = target->GetVictim() != bot;
             bool const immobilized = IsImmobilizedStateCompat(target);
-            bool const tooSlowToFollow = target->GetSpeed(MOVE_RUN) <= (bot->GetSpeed(MOVE_RUN) / 2) && !((!bot->GetPet() || bot->GetPet()->IsDead()) && target->IsCreature() && target->GetHealthPercent() < 50.f && target->GetHealth() < bot->GetHealth());
+            bool const tooSlowToFollow = target->GetSpeed(MOVE_RUN) <= (bot->GetSpeed(MOVE_RUN) / 2) && !((!bot->GetPet() || bot->GetPet()->isDead()) && target->IsCreature() && target->GetHealthPct() < 50.f && target->GetHealth() < bot->GetHealth());
             // Kit dwell (HunterSwitchPolicy.h). There is no failed-step-out
             // hold any more: the ranged kit never trades into melee for a mob
             // off the hunter (#1018), so there is nothing to flip back into.
@@ -441,7 +441,7 @@ private:
                 return false;
 
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!target || !bot->CanReachWithMeleeAutoAttack(target))
+            if (!target || !bot->IsWithinMeleeRange(target))
                 return false;
 
             return AI_VALUE2(bool, "has aggro", "current target") ||
@@ -504,7 +504,7 @@ private:
             // the fight. No ammo falls through above - nothing to kite with.
             if (HunterShouldKite(ai, AI_VALUE(uint8, "my attacker count")))
                 return false;
-            bool const fastOrFinisher = (target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) / 2)) || ((!bot->GetPet() || bot->GetPet()->IsDead()) && target->GetHealthPercent() < 50.f && target->IsCreature() && target->GetHealth() < bot->GetHealth());
+            bool const fastOrFinisher = (target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) / 2)) || ((!bot->GetPet() || bot->GetPet()->isDead()) && target->GetHealthPct() < 50.f && target->IsCreature() && target->GetHealth() < bot->GetHealth());
             // Same true distance as the ranged half (see above): one call for
             // both switches and the telemetry row.
             float const distance = bot->GetDistance(target);
@@ -684,7 +684,7 @@ private:
         {
             if (AI_VALUE2(bool, "mounted", "self target"))
                 return false;
-            return !bot->GetPetGuid();
+            return !bot->GetPetGUID();
         }
     };
 

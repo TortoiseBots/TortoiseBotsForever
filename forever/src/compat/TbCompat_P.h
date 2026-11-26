@@ -38,15 +38,6 @@ inline TbMovementPos MovementPosCompat(MovementInfo const& info)
 // grep over ai/ runtime/ host/ commands/). T Player.h / Unit.h against F Player.h:1307 (isAFK), :1340 (isGMVisible),
 // :1338 (isTaxiCheater; SetTaxiCheater has the same spelling on both).
 // ---------------------------------------------------------------------------------------------------------------
-#define IsAFK isAFK
-#define IsGMVisible isGMVisible
-#define IsTaxiCheater isTaxiCheater
-// The caster guid and the proc charges of an aura. T asks the aura's holder (SpellAuraHolder::GetCasterGuid /
-// GetAuraCharges), F the aura itself (Aura::GetCasterGUID, SpellAuras.h:187; Aura::GetCharges, :229). AuraHolderCompat (below)
-// hands the bot the object these two are asked of.
-#define GetCasterGuid GetCasterGUID
-#define GetAuraCharges GetCharges
-
 // ---------------------------------------------------------------------------------------------------------------
 // Spell casting. T builds `new Spell(caster, SpellEntry const*, bool triggered)` (Spell.h:336) and fills a SpellCastTargets
 // with set*Target / setDestination; F builds `Spell(WorldObject*, SpellInfo const*, TriggerCastFlags)` (Spell.h:475) and its
@@ -139,8 +130,6 @@ inline DiminishingGroup DiminishingGroupOfSpellCompat(SpellEntry const* spell, b
 {
     return GetSpellInfoCompat(spell)->GetDiminishingReturnsGroupForSpell();
 }
-#define DIMINISHING_CONTROL_STUN DIMINISHING_STUN
-#define DIMINISHING_KIDNEYSHOT DIMINISHING_KIDNEY_SHOT
 
 // ---------------------------------------------------------------------------------------------------------------
 // Teleports and logout the bot acknowledges for itself, through the core's own handlers (the way forever/src/TbBotSession.cpp does
@@ -282,8 +271,6 @@ inline ReputationRank FactionReactionCompat(FactionTemplateEntry const* thisTemp
 #ifndef countof
 #define countof(array) (sizeof(array) / sizeof((array)[0]))
 #endif
-#define SPELL_AURA_OBS_MOD_MANA SPELL_AURA_OBS_MOD_POWER
-#define InBattleGroundQueue InBattlegroundQueue
 
 // A player by guid, also when it is connected but not in the world yet. T ObjectAccessor::FindPlayerNotInWorld; F FindConnectedPlayer
 // (ObjectAccessor.h:87, the call the shim's own FindPlayerNotInWorld member makes).
@@ -314,7 +301,7 @@ inline std::vector<std::pair<uint32, Aura*>> AuraHolderMapCompat(Unit const* uni
 // The zone at a point. T sTerrainMgr.getZoneId(map, x, y, z), F TerrainMgr::GetZoneId with the empty phase shift (TerrainMgr.h:151).
 inline uint32 ZoneIdAtCompat(uint32 mapId, float x, float y, float z)
 {
-    return sTerrainMgr.GetZoneId(PhasingHandler::GetEmptyPhaseShift(), mapId, x, y, z);
+    return TerrainMgr::Instance().GetZoneId(PhasingHandler::GetEmptyPhaseShift(), mapId, x, y, z);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

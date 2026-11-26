@@ -45,10 +45,10 @@ void LogThreatResetHold(PlayerbotAI* ai, Player* bot, std::uint8_t pct, float re
     const std::uint64_t windowKey = (static_cast<std::uint64_t>(lastResetMs) << 8) | windowIndex;
     {
         std::lock_guard<std::mutex> lock(g_threatResetLogMutex);
-        auto const it = g_threatResetLog.find(GuidKeyCompat(bot->GetObjectGuid()));
+        auto const it = g_threatResetLog.find(GuidKeyCompat(bot->GetGUID()));
         if (it != g_threatResetLog.end() && it->second == windowKey)
             return;
-        g_threatResetLog[GuidKeyCompat(bot->GetObjectGuid())] = windowKey;
+        g_threatResetLog[GuidKeyCompat(bot->GetGUID())] = windowKey;
         if (g_threatResetLog.size() > 4096)
             g_threatResetLog.clear();
     }
@@ -72,7 +72,7 @@ void LogInterruptVeto(PlayerbotAI* ai, Player* bot, CastInterruptSpellAction con
     uint32 const nowMs = WorldTimer::getMSTime();
     {
         std::lock_guard<std::mutex> lock(g_interruptVetoLogMutex);
-        uint32& last = g_interruptVetoLog[GuidKeyCompat(bot->GetObjectGuid())];
+        uint32& last = g_interruptVetoLog[GuidKeyCompat(bot->GetGUID())];
         if (last != 0 && nowMs - last < kInterruptVetoLogGapMs)
             return;
         last = nowMs;
@@ -108,7 +108,7 @@ bool ai::ThreatResetHolds(PlayerbotAI* ai, Player* bot, Unit* target)
         return false;
     }
     SeekCycleView view;
-    if (!SeekCycleSnapshot(bot->GetInstanceId(), GuidKeyCompat(target->GetObjectGuid()), view) || !view.valid)
+    if (!SeekCycleSnapshot(bot->GetInstanceId(), GuidKeyCompat(target->GetGUID()), view) || !view.valid)
     {
         ai->ThreatResetCap().Update(false, false, 0.0f, 0.0f, 0);
         return false;
@@ -122,7 +122,7 @@ bool ai::ThreatResetHolds(PlayerbotAI* ai, Player* bot, Unit* target)
         ai->ThreatResetCap().Update(false, false, 0.0f, 0.0f, 0);
         return false;
     }
-    const float botThreat = sServerFacade.GetThreatManager(target).getThreat(bot);
+    const float botThreat = sServerFacade.GetThreatManager(target).GetThreat(bot);
     const float ref = ThreatValue::GetResetSuccessorThreat(ai, target);
     const bool held = ai->ThreatResetCap().Update(true, true, botThreat, ref, win->stopPct);
     if (held)
@@ -213,10 +213,10 @@ float ThreatMultiplier::GetValue(Action* action)
         Unit* const interruptTarget = action->GetTarget();
         interruptBotThreat = ThreatValue::GetThreat(bot, interruptTarget);
         interruptTankThreat = ThreatValue::GetTankThreat(ai, interruptTarget);
-        if (SpellThreatEntry const* threatEntry = sSpellMgr.GetSpellThreatEntry(interruptAction->GetSpellID()))
+        if (SpellThreatEntry const* threatEntry = sSpellMgr->GetSpellThreatEntry(interruptAction->GetSpellID()))
             interruptFlatThreat = SpellFlatThreatCompat(*threatEntry);
         // The core's own test for the 110 % rule: can the mob reach this attacker with a melee swing.
-        interruptRanged = !interruptTarget || !interruptTarget->CanReachWithMeleeAutoAttack(bot);
+        interruptRanged = !interruptTarget || !interruptTarget->IsWithinMeleeRange(bot);
     }
     if (ThreatCapExempt(heal, cure, sPlayerbotAIConfig.dungeonRunCureIgnoresThreat) ||
         ThreatCapInterruptExempt(interrupt, sPlayerbotAIConfig.interruptIgnoresThreat, interruptBotThreat,
@@ -259,7 +259,7 @@ float ThreatMultiplier::GetValue(Action* action)
         Unit* target = AI_VALUE(Unit*, "current target");
         Unit* victim = target ? target->GetVictim() : nullptr;
         Player* victimPlayer = victim ? victim->ToPlayer() : nullptr;
-        bool const hitsMember = victimPlayer && bot->GetGroup() && bot->GetGroup()->IsMember(victimPlayer->GetObjectGuid());
+        bool const hitsMember = victimPlayer && bot->GetGroup() && bot->GetGroup()->IsMember(victimPlayer->GetGUID());
         if (hitsMember && TortoiseBots::RemoteCommander::CommandedBackoffYields(
                 TortoiseBots::BotCommands::IsInCommandedGroup(bot), true, PlayerbotAI::IsTank(victimPlayer),
                 TargetTauntImmune(target)))

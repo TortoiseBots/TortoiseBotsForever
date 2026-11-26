@@ -24,7 +24,7 @@ using namespace ai;
 
 void RpgHelper::BeforeExecute()
 {
-    bot->SetSelectionGuid(guidP());
+    bot->SetSelection(guidP());
 
     setFacingTo(guidP());
 
@@ -122,7 +122,7 @@ void RpgHelper::setDelay(bool waitForGroup)
 
     bool const hasPendingTravel = AI_VALUE(TravelTarget*, "travel target")->IsActive();
 
-    if ((!ai->HasRealPlayerMaster() && !bot->GetGroup() && !hasPendingTravel) || (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->getObjectGuid()) && waitForGroup))
+    if ((!ai->HasRealPlayerMaster() && !bot->GetGroup() && !hasPendingTravel) || (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetGUID()) && waitForGroup))
         ai->SetActionDuration(sPlayerbotAIConfig.rpgDelay);
     else
         ai->SetActionDuration(sPlayerbotAIConfig.rpgDelay / 5);
@@ -138,7 +138,7 @@ bool RpgEmoteAction::Execute(Event& event)
 
     if (unit && unit->GetEntry() == 620)
     {
-        type = TEXTEMOTE_CHICKEN;
+        type = TEXT_EMOTE_CHICKEN;
         PlayTextEmoteCompat(bot, type, 1, rpg->guidP());
     }
     else
@@ -148,7 +148,7 @@ bool RpgEmoteAction::Execute(Event& event)
 
     RpgHandleEmoteCompat(bot, type);
 
-    if (type != TEXTEMOTE_CHICKEN)
+    if (type != TEXT_EMOTE_CHICKEN)
         rpg->AfterExecute();
     else if(unit && !RpgNpcIfCanInteractCompat(bot, rpg->guidP(), UNIT_NPC_FLAG_QUESTGIVER) && AI_VALUE(TravelTarget*, "travel target")->GetEntry() == 620)
         rpg->AfterExecute(true,false, "rpg emote");
@@ -178,13 +178,13 @@ bool RpgTaxiAction::Execute(Event& event)
 
     ai->Unmount();
 
-    uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
     std::vector<uint32> nodes;
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
     {
         TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(i);
-        if (entry && TaxiPathFromCompat(entry) == node && (PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(entry)) || bot->IsTaxiCheater()))
+        if (entry && TaxiPathFromCompat(entry) == node && (PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(entry)) || bot->isTaxiCheater()))
         {
             // Only destinations usable by the bot's own faction. Previously
             // the sole check was whether the flight point is KNOWN - but with
@@ -244,7 +244,7 @@ bool RpgTaxiAction::Execute(Event& event)
     }
     ai::BotInstantFlightFinish(bot, { TaxiPathFromCompat(entry), TaxiPathToCompat(entry) });
 
-    sLog.outDetail("Bot #%d <%s> is flying from %s to %s (%zu location available)", bot->GetGUIDLow(), CStrCompat(bot->GetName()), TaxiNodeNameWL4(nodeFrom), TaxiNodeNameWL4(nodeTo), nodes.size());
+    sLog.outDetail("Bot #%d <%s> is flying from %s to %s (%zu location available)", bot->GetGUID().GetCounter(), CStrCompat(bot->GetName()), TaxiNodeNameWL4(nodeFrom), TaxiNodeNameWL4(nodeTo), nodes.size());
     bot->SetMoney(money);
 
     rpg->AfterExecute();
@@ -260,7 +260,7 @@ bool RpgDiscoverAction::Execute(Event& event)
 
     GuidPosition guidP = rpg->guidP();
 
-    uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
     if (!node)
         return false;
@@ -448,7 +448,7 @@ bool RpgEnchantAction::Execute(Event& event)
             RpgInitiateTradeCompat(bot, player);
         }
 
-        if (!player->GetTradeData() || !player->GetTradeData()->HasItem(item->getObjectGuid()))
+        if (!player->GetTradeData() || !player->GetTradeData()->HasItem(item->GetGUID()))
         {
             ai->TellDebug(ai->GetMaster(), "starting trade", "debug rpg");
             PlayerbotAIStorage::Instance().GetAI(player)->DoSpecificAction("trade", Event("rpg action", param.str().c_str()), true);
@@ -458,7 +458,7 @@ bool RpgEnchantAction::Execute(Event& event)
 
         if (isTrading)
         {
-            if (player->GetTradeData()->HasItem(item->getObjectGuid())) //Did we manage to add the item to the trade?
+            if (player->GetTradeData()->HasItem(item->GetGUID())) //Did we manage to add the item to the trade?
             {
                 uint32 duration;
                 Unit* target = nullptr;
@@ -497,7 +497,7 @@ bool RpgDuelAction::isUseful()
         return false;
 
     // Players can only fight a duel with each other outside (=not inside dungeons and not in capital cities)
-    AreaTableEntry const* casterAreaEntry = GetAreaEntryByAreaID(sServerFacade.GetAreaId(bot));
+    AreaTableEntry const* casterAreaEntry = sAreaTableStore.LookupEntry(sServerFacade.GetAreaId(bot));
     if (casterAreaEntry && !RpgAreaAllowsDuelCompat(casterAreaEntry))
     {
         // Dueling isn't allowed here

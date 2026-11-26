@@ -92,9 +92,9 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
 {
     switch (guid.GetHigh())
     {
-    case HIGHGUID_PLAYER:
+    case HighGuid::Player:
     {
-        Player* player = sObjectAccessor.FindPlayer(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
         if (player)
         {
             set(player);
@@ -102,9 +102,9 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         }
         break;
     }
-    case HIGHGUID_GAMEOBJECT:
+    case HighGuid::GameObject:
     {
-        GameObjectDataPair const* gpair = GameObjectDataPairOfCounterCompat(guid.GetCounter());
+        std::pair<ObjectGuid::LowType const, GameObjectData> const* gpair = GameObjectDataPairOfCounterCompat(guid.GetCounter());
         if (gpair)
         {
             set(gpair);
@@ -112,7 +112,7 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         }
         break;
     }
-    case HIGHGUID_UNIT:
+    case HighGuid::Creature:
     {
         setMapId(mapId);
         setX(1); //Pretend to know so map can be loaded.
@@ -126,7 +126,7 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
             }
         }
 
-        CreatureDataPair const* cpair = CreatureDataPairOfCounterCompat(guid.GetCounter());
+        std::pair<ObjectGuid::LowType const, CreatureData> const* cpair = CreatureDataPairOfCounterCompat(guid.GetCounter());
         if (cpair)
         {
             set(cpair);
@@ -135,11 +135,11 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         break;
     }
     case HIGHGUID_TRANSPORT:
-    case HIGHGUID_MO_TRANSPORT:
-    case HIGHGUID_ITEM:
-    case HIGHGUID_PET:
-    case HIGHGUID_DYNAMICOBJECT:
-    case HIGHGUID_CORPSE:
+    case HighGuid::Transport:
+    case HighGuid::Item:
+    case HighGuid::Pet:
+    case HighGuid::DynamicObject:
+    case HighGuid::Corpse:
         set(WorldPosition());
         return;
     }
@@ -489,7 +489,7 @@ bool WorldPosition::isEnemyHomeZoneFor(Team team) const
 
     uint32 areaTeam = AreaTeamCompat(area);
     if (areaTeam == AREATEAM_NONE && AreaZoneIdCompat(area))
-        if (AreaTableEntry const* zone = GetAreaEntryByAreaID(AreaZoneIdCompat(area)))
+        if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(AreaZoneIdCompat(area)))
             areaTeam = AreaTeamCompat(zone);
 
     return (areaTeam == AREATEAM_ALLY  && team == HORDE)
@@ -521,7 +521,7 @@ void WorldPosition::EnsureHostileTownIndex()
         {
             std::unordered_map<HostileTownCellKey, std::vector<HostileTownGuard>, HostileTownCellKeyHash>* cells;
             size_t* guards;
-            bool operator()(CreatureDataPair const& dataPair)
+            bool operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
             {
                 uint32 entry = CreatureEntryOfCompat(dataPair.second);
                 if (!entry)
@@ -533,7 +533,7 @@ void WorldPosition::EnsureHostileTownIndex()
                 // bots refuse to assault towers as "hostile towns".
                 if (mapId != 0 && mapId != 1)
                     return false;
-                CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
+                CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
                 if (!info || !info->faction)
                     return false;
                 // Civilians never guard: excludes vendors/quest NPCs whose name
@@ -638,7 +638,7 @@ void WorldPosition::EnsurePointDangerIndex()
         struct PointDangerBuildWorker
         {
             std::unordered_map<PointDangerCellKey, std::vector<PointDangerSpawn>, PointDangerCellKeyHash>* cells;
-            bool operator()(CreatureDataPair const& dataPair)
+            bool operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
             {
                 uint32 entry = CreatureEntryOfCompat(dataPair.second);
                 if (!entry)
@@ -647,7 +647,7 @@ void WorldPosition::EnsurePointDangerIndex()
                 uint32 mapId = spawnLocation.mapId;
                 if (mapId != 0 && mapId != 1)
                     return false;
-                CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
+                CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
                 if (!info || CreatureIsCivilianCompat(info))
                     return false;
                 // Invisible triggers and no-target spawns never aggro.
@@ -861,7 +861,7 @@ std::string WorldPosition::getAreaName(const bool fullName, const bool zoneName)
 
         while (zoneId > 0)
         {
-            AreaTableEntry const* parentArea = GetAreaEntryByAreaID(zoneId);
+            AreaTableEntry const* parentArea = sAreaTableStore.LookupEntry(zoneId);
 
             if (!parentArea)
                 break;
@@ -897,7 +897,7 @@ bool WorldPosition::HasAreaFlag(const AreaFlags flag) const
     if (areaEntry)
     {
         if (AreaZoneIdCompat(areaEntry))
-            areaEntry = GetAreaEntryByAreaID(AreaZoneIdCompat(areaEntry));
+            areaEntry = sAreaTableStore.LookupEntry(AreaZoneIdCompat(areaEntry));
 
         if (areaEntry && AreaHasFlagsCompat(areaEntry, flag))
             return true;
@@ -921,9 +921,9 @@ bool WorldPosition::HasFaction(const Team team) const
     return false;
 }
 
-std::set<GenericTransport*> WorldPosition::getTransports(uint32 entry)
+std::set<Transport*> WorldPosition::getTransports(uint32 entry)
 {
-    std::set<GenericTransport*> transports = TransportsOnMapCompat(getMapId(), entry);
+    std::set<Transport*> transports = TransportsOnMapCompat(getMapId(), entry);
 
     if (transports.empty() || !entry) //Elevators&rams
     {
@@ -934,24 +934,24 @@ std::set<GenericTransport*> WorldPosition::getTransports(uint32 entry)
         // empty. Built properly it needs the entry too, which is gopair->second.id.
         for (auto gopair : getGameObjectsNear(0.0f, entry))
             if (GameObject* go = GetGameObjectBySpawnIdCompat(getMap(getFirstInstanceId()), gopair->second.id, gopair->first))
-                if (GenericTransport* transport = dynamic_cast<GenericTransport*>(go))
+                if (Transport* transport = dynamic_cast<Transport*>(go))
                     transports.insert(transport);
     }
 
     return transports;
 }
 
-void WorldPosition::CalculatePassengerPosition(GenericTransport* transport)
+void WorldPosition::CalculatePassengerPosition(Transport* transport)
 {
     PassengerPositionCompat(transport, x, y, z, &o);
 }
 
-void WorldPosition::CalculatePassengerOffset(GenericTransport* transport)
+void WorldPosition::CalculatePassengerOffset(Transport* transport)
 {
     PassengerOffsetCompat(transport, x, y, z, &o);
 }
 
-bool WorldPosition::isOnTransport(GenericTransport* transport)
+bool WorldPosition::isOnTransport(Transport* transport)
 {
     if (!transport)
         return false;
@@ -975,7 +975,7 @@ bool WorldPosition::isOnTransport(GenericTransport* transport)
 
 float WorldPosition::GetTransporFloorOffset(uint32 entry)
 {
-    auto data = sGOStorage.LookupEntry<GameObjectInfo>(entry);
+    auto data = sGOStorage.LookupEntry<GameObjectTemplate>(entry);
     switch (data->displayId)
     {
         case 3831: //Subway
@@ -997,7 +997,7 @@ float WorldPosition::GetTransporFloorOffset(uint32 entry)
     return 0.0f;
 }
 
-bool WorldPosition::SetOnTransport(GenericTransport* transport, int32 startHeight, int32 endHeight)
+bool WorldPosition::SetOnTransport(Transport* transport, int32 startHeight, int32 endHeight)
 {
     if (!transport)
         return false;
@@ -1027,15 +1027,15 @@ bool WorldPosition::SetOnTransport(GenericTransport* transport, int32 startHeigh
     return gotHit;
 }
 
-WorldPosition WorldPosition::RandomPointOnTrans(GenericTransport* transport, uint32 radius)
+WorldPosition WorldPosition::RandomPointOnTrans(Transport* transport, uint32 radius)
 {
     std::vector<WorldPosition> path;
     return RandomPointOnTrans(transport, radius, nullptr, path);
 }
 
-WorldPosition WorldPosition::RandomPointOnTrans(GenericTransport* transport, uint32 radius, Player* botForPath, std::vector<WorldPosition>& path)
+WorldPosition WorldPosition::RandomPointOnTrans(Transport* transport, uint32 radius, Player* botForPath, std::vector<WorldPosition>& path)
 {
-    GenericTransport* oldTrans = botForPath ? TransportOfCompat(botForPath) : nullptr;
+    Transport* oldTrans = botForPath ? TransportOfCompat(botForPath) : nullptr;
 
     if (!transport)
         return WorldPosition();
@@ -1100,9 +1100,9 @@ WorldPosition WorldPosition::RandomPointOnTrans(GenericTransport* transport, uin
     return bestPos;
 }
 
-std::vector<GridPair> WorldPosition::getGridPairs(const WorldPosition& secondPos) const
+std::vector<GridCoord> WorldPosition::getGridPairs(const WorldPosition& secondPos) const
 {
-    std::vector<GridPair> retVec;
+    std::vector<GridCoord> retVec;
 
     int lx = std::min(getGridPair().x_coord, secondPos.getGridPair().x_coord);
     int ly = std::min(getGridPair().y_coord, secondPos.getGridPair().y_coord);
@@ -1119,17 +1119,17 @@ std::vector<GridPair> WorldPosition::getGridPairs(const WorldPosition& secondPos
     {
         for (int y = ly - border; y <= uy + border; y++)
         {
-            retVec.push_back(GridPair(x, y));
+            retVec.push_back(GridCoord(x, y));
         }
     }
 
     return retVec;
 }
 
-std::vector<WorldPosition> WorldPosition::fromGridPair(const GridPair& gridPair, uint32 mapId)
+std::vector<WorldPosition> WorldPosition::fromGridPair(const GridCoord& gridPair, uint32 mapId)
 {
     std::vector<WorldPosition> retVec;
-    GridPair g(0, 0);
+    GridCoord g(0, 0);
 
     for (uint32 d = 0; d < 4; d++)
     {
@@ -1146,10 +1146,10 @@ std::vector<WorldPosition> WorldPosition::fromGridPair(const GridPair& gridPair,
     return retVec;
 }
 
-std::vector<WorldPosition> WorldPosition::fromCellPair(const CellPair& cellPair) const
+std::vector<WorldPosition> WorldPosition::fromCellPair(const CellCoord& cellPair) const
 {
     std::vector<WorldPosition> retVec;
-    CellPair p(0, 0);
+    CellCoord p(0, 0);
 
     for (uint32 d = 0; d < 4; d++)
     {
@@ -1165,11 +1165,11 @@ std::vector<WorldPosition> WorldPosition::fromCellPair(const CellPair& cellPair)
     return retVec;
 }
 
-std::vector<WorldPosition> WorldPosition::gridFromCellPair(const CellPair& cellPair) const
+std::vector<WorldPosition> WorldPosition::gridFromCellPair(const CellCoord& cellPair) const
 {
     Cell c(cellPair);
 
-    return fromGridPair(GridPair(c.GridX(), c.GridY()), getMapId());
+    return fromGridPair(GridCoord(c.GridX(), c.GridY()), getMapId());
 }
 
 std::vector<std::pair<int,int>> WorldPosition::getmGridPairs(const WorldPosition& secondPos) const
@@ -1297,7 +1297,7 @@ bool WorldPosition::loadVMap(uint32 mapId, int x, int y)
     if (isVmapLoaded(mapId, x, y))
         return true;
 
-    return VmapLoadTileCompat(sWorld.GetDataPath().c_str(), mapId, x, y);
+    return VmapLoadTileCompat(sWorld->GetDataPath().c_str(), mapId, x, y);
 }
 
 std::vector<WorldPosition> WorldPosition::fromPointsArray(const std::vector<G3D::Vector3>& path) const
@@ -1365,16 +1365,16 @@ std::string WorldPosition::SwimLineWhy(const std::vector<WorldPosition>& path, c
 }
 
 //A single pathfinding attempt from one position to another. Returns pathfinding status and path.
-void WorldPosition::ExcludeSteepSlopes(PathFinder& pathfinder) { ExcludeSteepSlopesCompat(pathfinder); }
+void WorldPosition::ExcludeSteepSlopes(PathGenerator& pathfinder) { ExcludeSteepSlopesCompat(pathfinder); }
  bool WorldPosition::FellBackToPermissive(PathType strictType)
  {
      return ai::ShouldRetryPermissive(static_cast<std::uint32_t>(strictType));
  }
- bool WorldPosition::PermissivePathWalkable(PointsArray const& path)
+ bool WorldPosition::PermissivePathWalkable(Movement::PointsArray const& path)
  {
      std::vector<ai::SteepGradePoint> line;
      line.reserve(path.size());
-     for (Vector3 const& p : path)
+     for (G3D::Vector3 const& p : path)
          line.push_back({p.x, p.y, p.z});
      return ai::PermissivePathWalkable(line);
  }
@@ -1387,7 +1387,7 @@ void WorldPosition::ExcludeSteepSlopes(PathFinder& pathfinder) { ExcludeSteepSlo
      return ai::PermissivePathWalkable(line);
  }
 
-std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathFinder>& pathfinder, const Unit* bot, bool forceNormalPath) const
+std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
@@ -1401,7 +1401,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 
     loadMapAndVMaps(startPos, instanceId);
 
-    PointsArray points;
+    Movement::PointsArray points;
     PathType type;
 
     WorldPosition start = startPos, end = *this;
@@ -1412,7 +1412,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
         end.CalculatePassengerOffset(TransportOfCompat(bot));
     }
 
-    bool const grounded = !bot || (!bot->IsFlying() && !bot->IsTaxiFlying() && !TransportOfCompat(bot));
+    bool const grounded = !bot || (!bot->IsFlying() && !bot->IsInFlight() && !TransportOfCompat(bot));
     if (grounded)
         ExcludeSteepSlopes(*pathfinder);
     PathCalculateCompat(*pathfinder, start.getVector3(), end.getVector3(), false);
@@ -1421,11 +1421,11 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
     // one permissive query runs, and its path is walked only when a player
     // could climb it. A refused grade falls back to the strict answer below.
     bool const fellBack = grounded && FellBackToPermissive(strictType);
-    PointsArray strictPoints = PathPointsCompat(*pathfinder);
+    Movement::PointsArray strictPoints = PathPointsCompat(*pathfinder);
     bool permissiveKept = false;
     if (fellBack)
     {
-        pathfinder = std::make_unique<PathFinder>(bot);
+        pathfinder = std::make_unique<PathGenerator>(bot);
         PathCalculateCompat(*pathfinder, start.getVector3(), end.getVector3(), false);
         permissiveKept = PermissivePathWalkable(PathPointsCompat(*pathfinder));
     }
@@ -1484,7 +1484,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 
 std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, const Unit* bot, bool forceNormalPath) const
 {
-    std::unique_ptr<PathFinder> pathfinder = std::make_unique<PathFinder>(bot);
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
     return getPathStepFrom(startPos, pathfinder, bot, forceNormalPath);
 }
 
@@ -1501,7 +1501,7 @@ bool WorldPosition::isInMagma(const TerrainInfo* terrain) const
     if (!terrain)
         return false;
     GridMapLiquidData liquid{};
-    GridMapLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z + 0.01f, MAP_ALL_LIQUIDS, &liquid);
+    ZLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z + 0.01f, MAP_ALL_LIQUIDS, &liquid);
     if (status == LIQUID_MAP_NO_WATER)
         return false;
     return ai::IsMagmaHazard(liquid.type_flags, static_cast<uint32>(status));
@@ -1515,7 +1515,7 @@ bool WorldPosition::isInSlime(const TerrainInfo* terrain) const
     if (!terrain)
         return false;
     GridMapLiquidData liquid{};
-    GridMapLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z + 0.01f, MAP_ALL_LIQUIDS, &liquid);
+    ZLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z + 0.01f, MAP_ALL_LIQUIDS, &liquid);
     if (status == LIQUID_MAP_NO_WATER)
         return false;
     return ai::IsSlimeHazard(liquid.type_flags, static_cast<uint32>(status));
@@ -1604,15 +1604,15 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
         instanceId = bot->GetInstanceId();
     //Load mmaps and vmaps between the two points.
 
-    std::unique_ptr<PathFinder> pathfinder = nullptr;
+    std::unique_ptr<PathGenerator> pathfinder = nullptr;
 
     if (bot && instanceId == bot->GetInstanceId())
-        pathfinder = std::make_unique<PathFinder>(bot);
+        pathfinder = std::make_unique<PathGenerator>(bot);
     else
     {
         if (!bot)
             return {};
-        pathfinder = std::make_unique<PathFinder>(bot);
+        pathfinder = std::make_unique<PathGenerator>(bot);
     }
 
     //Limit the pathfinding attempts
@@ -1641,7 +1641,7 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
 
 bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId)
 {
-    MANGOS_ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
+    ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
 
     dtNavMeshQuery const* query = NavMeshQueryCompat(getMapId(), instanceId);
 
@@ -1738,7 +1738,7 @@ std::vector<WorldPosition> WorldPosition::ComputePathToRandomPoint(const Player*
     x += range * cos(angle);
     y += range * sin(angle);
 
-    std::unique_ptr<PathFinder> pathfinder = std::make_unique<PathFinder>(bot);
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
 
     std::vector<WorldPosition> path = getPathStepFrom(start, pathfinder, bot);
 
@@ -1771,7 +1771,7 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
 
 
-bool FindPointCreatureData::operator()(CreatureDataPair const& dataPair)
+bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 {
     WorldLocation const spawnLocation = LocationOfCompat(dataPair.second);
     if (!entry || CreatureEntryOfCompat(dataPair.second) == entry)
@@ -1783,7 +1783,7 @@ bool FindPointCreatureData::operator()(CreatureDataPair const& dataPair)
     return false;
 }
 
-bool FindPointGameObjectData::operator()(GameObjectDataPair const& dataPair)
+bool FindPointGameObjectData::operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
 {
     WorldLocation const spawnLocation = LocationOfCompat(dataPair.second);
     if (!entry || dataPair.second.id == entry)
@@ -1795,14 +1795,14 @@ bool FindPointGameObjectData::operator()(GameObjectDataPair const& dataPair)
     return false;
 }
 
-std::vector<CreatureDataPair const*> WorldPosition::getCreaturesNear(const float radius, const uint32 entry) const
+std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> WorldPosition::getCreaturesNear(const float radius, const uint32 entry) const
 {
     FindPointCreatureData worker(*this, radius, entry);
     DoCreatureDataCompat(worker);
     return worker.GetResult();
 }
 
-std::vector<GameObjectDataPair const*> WorldPosition::getGameObjectsNear(const float radius, const uint32 entry) const
+std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> WorldPosition::getGameObjectsNear(const float radius, const uint32 entry) const
 {
     FindPointGameObjectData worker(*this, radius, entry);
     DoGameObjectDataCompat(worker);

@@ -115,7 +115,7 @@ def check_legacy_files_clean(src):
 def check_policy_wired(src):
     text, header = src["enemy"], src["enemyh"]
     assert '#include "playerbot/policy/bg/BgTargetPolicy.h"' in text and '#include "playerbot/policy/bg/BgIds.h"' in text, "the Turtle side gets the aura ids only through this include"
-    assert "if (kBgTargetPolicyCompat && bot->InBattleGround())" in text and "return PickInBattleground(enemyPlayers);" in text, \
+    assert "if (kBgTargetPolicyCompat && bot->InBattleground())" in text and "return PickInBattleground(enemyPlayers);" in text, \
         "the policy ranks the enemies inside a battleground, behind the pair's switch"
     assert "Unit* PickInBattleground(" in header
     body = text[text.index("Unit* EnemyPlayerValue::PickInBattleground("):]
@@ -124,7 +124,7 @@ def check_policy_wired(src):
         assert f"candidate.{fact}" in body, f"the host does not fill {fact}"
     assert 'policyContext.bound = ai->HasRealPlayerMaster();' in body, "a bound bot is one with a human master"
     assert 'AI_VALUE(Unit*, "master target")' not in body, '"master target" is the master himself, not the unit he is fighting'
-    assert "master->GetVictim()" in body and "master->GetSelectionGuid()" in body, "the human's target is his victim, else his selection"
+    assert "master->GetVictim()" in body and "master->GetTarget()" in body, "the human's target is his victim, else his selection"
     assert '["bg objective"]' in body, "the leash reads the objective position the objective strategy sets"
     assert "GetMaxAttackDistance(Player* bot)" in text and "MaxEnemyPlayerAttackDistanceCompat(bot)" in text, \
         "the sight range is TbCompatPvP.h's helper (60 yd in the world, 40 in a battleground)"
@@ -304,7 +304,7 @@ def check_class_kits_untouched():
 
 
 def check_tick_reset(src):
-    assert 'if (bot->InBattleGround() && !HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))' in src["ai"], \
+    assert 'if (bot->InBattleground() && !HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))' in src["ai"], \
         "PlayerbotAI's reset condition changed: re-read the BG kit"
     assert '"pvp", "battleground"' in src["factory"], "the non-combat kit must carry the strategy the tick reset looks for"
     assert 'creators["battleground"]' in src["context"], "the strategy the kit adds must be registered"
@@ -403,8 +403,8 @@ class Bg2Mutations(unittest.TestCase):
         self.assertFails(check_policy_wired, self.mutate("enemy", "candidate.hitsOurCarrier = true;", ""))
 
     def test_master_target_mutation(self):
-        self.assertFails(check_policy_wired, self.mutate("enemy", "masterTargetGuid = master->GetSelectionGuid();",
-                                                         'masterTargetGuid = AI_VALUE(Unit*, "master target")->getObjectGuid();'))
+        self.assertFails(check_policy_wired, self.mutate("enemy", "masterTargetGuid = master->GetTarget();",
+                                                         'masterTargetGuid = AI_VALUE(Unit*, "master target")->GetGUID();'))
 
     def test_policy_core_include_mutation(self):
         self.assertFails(check_policy_pure, self.mutate("policy", '#include <vector>', '#include "Player.h"'))

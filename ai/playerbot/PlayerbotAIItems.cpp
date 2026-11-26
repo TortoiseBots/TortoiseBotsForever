@@ -229,7 +229,7 @@ bool PlayerbotAI::HasItemInInventory(uint32 itemId)
 /*
 * @return true if has stacks which are not full for these items
 */
-bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(LootItemList const& lootItemList)
+bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(std::vector<LootItem> const& lootItemList)
 {
     for (auto lootItem : lootItemList)
     {
@@ -275,9 +275,9 @@ static Loot* LootForWorldObject(WorldObject* wo)
     return nullptr;
 }
 
-static LootItemList LootItemsForWorldObject(WorldObject* wo)
+static std::vector<LootItem> LootItemsForWorldObject(WorldObject* wo)
 {
-    LootItemList result;
+    std::vector<LootItem> result;
     if (Loot* loot = LootForWorldObject(wo))
         for (LootItem const& item : loot->items)
             result.push_back(item);
@@ -289,7 +289,7 @@ bool PlayerbotAI::HasQuestItemsInWOLootList(WorldObject* wo)
     return HasQuestItemsInLootList(LootItemsForWorldObject(wo));
 }
 
-bool PlayerbotAI::HasQuestItemsInLootList(LootItemList const& lootItemList)
+bool PlayerbotAI::HasQuestItemsInLootList(std::vector<LootItem> const& lootItemList)
 {
     for (LootItem const& item : lootItemList)
         if (bot->HasQuestForItem(item.itemid)) return true;
@@ -460,7 +460,7 @@ void PlayerbotAI::InventoryTellItems(Player* player, std::map<uint32, int> itemM
             case ITEM_CLASS_KEY:
                 TellPlayer(player, "--- keys ---");
                 break;
-            case ITEM_CLASS_MISC:
+            case ITEM_CLASS_MISCELLANEOUS:
                 TellPlayer(player, "--- other ---");
                 break;
             }
@@ -861,7 +861,7 @@ Item* PlayerbotAI::FindBandage() const
 
          if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
             continue;
-         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD)
+         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD_DRINK)
             return pItem;
       }
    }
@@ -880,7 +880,7 @@ Item* PlayerbotAI::FindBandage() const
                if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
                   continue;
 
-               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD)
+               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD_DRINK)
                   return pItem;
             }
          }
@@ -994,7 +994,7 @@ Item* PlayerbotAI::FindOilFor(Item* weapon) const
 //  on self
 void PlayerbotAI::ImbueItem(Item* item)
 {
-   ImbueItem(item, TARGET_FLAG_SELF, ObjectGuid());
+   ImbueItem(item, TARGET_FLAG_NONE, ObjectGuid());
 }
 
 //  item on unit
@@ -1003,7 +1003,7 @@ void PlayerbotAI::ImbueItem(Item* item, Unit* target)
    if (!target)
       return;
 
-   ImbueItem(item, TARGET_FLAG_UNIT, target->getObjectGuid());
+   ImbueItem(item, TARGET_FLAG_UNIT, target->GetGUID());
 }
 
 //  item on equipped item
@@ -1016,7 +1016,7 @@ void PlayerbotAI::ImbueItem(Item* item, uint8 targetInventorySlot)
    if (!targetItem)
       return;
 
-   ImbueItem(item, TARGET_FLAG_ITEM, targetItem->getObjectGuid());
+   ImbueItem(item, TARGET_FLAG_ITEM, targetItem->GetGUID());
 }
 
 // generic item use method
@@ -1028,7 +1028,7 @@ void PlayerbotAI::ImbueItem(Item* item, uint16 targetFlag, ObjectGuid targetGUID
    uint8 bagIndex = item->GetBagSlot();
    uint8 slot = item->GetSlot();
    uint8 cast_count = 0;
-   ObjectGuid item_guid = item->getObjectGuid();
+   ObjectGuid item_guid = item->GetGUID();
 
    uint32 spellId = 0;
    uint8 spell_index = 0;

@@ -18,22 +18,6 @@
 #include "ReputationMgr.h"
 #include "CharmInfo.h"
 
-// The swing timer of a weapon slot in ms. T Unit.h:1074, F Unit.h:725 (getAttackTimer).
-#define GetAttackTimer getAttackTimer
-// "Is this a raid group". The Turtle shim has the same rename (ai/cmangos-compat-shim.h:1045); F Group.h:303 isRaidGroup.
-#define IsRaidGroup isRaidGroup
-// The unit guid a cast aims at. T Spell.h:142, F SpellDefines.h:385 GetUnitTargetGUID.
-#define getUnitTargetGuid GetUnitTargetGUID
-// The unit's mount display id (0 = not mounted). T Unit.h:579 (UNIT_FIELD_MOUNTDISPLAYID), F Unit.h:940.
-#define GetMountID GetMountDisplayId
-// Write the selected-target guid of a player. T Unit.h:1351 SetTargetGuid writes UNIT_FIELD_TARGET; F Player.h:1980 SetSelection
-// writes UnitData::Target, the same field (F Player::SetTarget is a no-op for players, Player.h:1979). The shim already maps
-// SetSelectionGuid to it (forever-compat-shim.h:134).
-#define SetTargetGuid SetSelection
-// cmangos called the taxi flight motion TAXI_MOTION_TYPE; the Turtle shim maps it to FLIGHT_MOTION_TYPE (cmangos-compat-shim.h:513),
-// the same value 7 on both cores (T MotionMaster.h:37-58, F MovementDefines.h:42).
-#define TAXI_MOTION_TYPE FLIGHT_MOTION_TYPE
-
 // Item spell trigger "use without an equip cooldown" (T ItemPrototype.h:52, value 5). ForeverCore's item effects have no such
 // trigger (F ItemTemplate.h:126-133: 5 is ON_PICKUP, a different thing), and the item mirror hands F's trigger numbers through
 // (TbItemPrototype.cpp:325), so a comparison with this name has to be false for every item: the value is not an F trigger number.
@@ -191,7 +175,7 @@ inline bool TeleportToCompat(Player* player, uint32 mapId, float x, float y, flo
 
 // A server float setting the bot reads: how far a yell carries. T `sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_YELL)`
 // (World.h:517), F `getFloatConfig(CONFIG_LISTEN_RANGE_YELL)` (World.h:233, :737). The two cores' own configured values.
-inline float ListenRangeYellCompat() { return sWorld.getFloatConfig(CONFIG_LISTEN_RANGE_YELL); }
+inline float ListenRangeYellCompat() { return sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL); }
 
 // Stop the unit's emote loop. T Unit.h:643 HandleEmoteState(id) (0 = none); F Unit.h:892 SetEmoteState.
 inline void HandleEmoteStateCompat(Unit* unit, uint32 emote)

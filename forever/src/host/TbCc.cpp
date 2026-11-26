@@ -158,7 +158,7 @@ void StartCcCast(Player* leader, Player* bot, PlayerbotAI* ai, Unit* target, std
         attackers->Reset();
 
     // TB sets the selection, the current target and the facing before the probe (a seated or turned bot refuses the cast otherwise).
-    bot->SetSelectionGuid(target->GetObjectGuid());
+    bot->SetSelection(target->GetGUID());
     if (ai::Value<Unit*>* current = context->GetValue<Unit*>("current target"))
         current->Set(target);
     sServerFacade.SetFacingTo(bot, target);

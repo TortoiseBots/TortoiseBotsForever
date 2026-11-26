@@ -50,7 +50,7 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
         mate.x = unit->GetPositionX();
         mate.y = unit->GetPositionY();
         mate.clearance = SapStealthClearance(detect,
-            unit->GetObjectBoundingRadius() + bot->GetObjectBoundingRadius());
+            unit->GetBoundingRadius() + bot->GetBoundingRadius());
         widest = std::max(widest, mate.clearance + SapDist(SapPoint{mate.x, mate.y}, targetAt));
         mates.push_back(mate);
     }
@@ -61,9 +61,9 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
     {
         bool const fromBot = SapDist(from, here) < 0.01f;
         float const fromZ = fromBot ? botZ : SapGroundZ(map, from.x, from.y, targetZ);
-        PathFinder path(bot);
+        PathGenerator path(bot);
         WorldPosition::ExcludeSteepSlopes(path);
-        PathCalculateCompat(path, Vector3(from.x, from.y, fromZ), Vector3(to.x, to.y, SapGroundZ(map, to.x, to.y, targetZ)), false);
+        PathCalculateCompat(path, G3D::Vector3(from.x, from.y, fromZ), G3D::Vector3(to.x, to.y, SapGroundZ(map, to.x, to.y, targetZ)), false);
         if (PathTypeCompat(path) & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE))
             return false;
         for (auto const& p : PathPointsCompat(path))
@@ -74,7 +74,7 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
     // The detour ring runs outside the widest clearance of the pack.
     float const waypointRadius = std::max(standDist, widest) + kSapClearanceMargin;
     bool replanned = false;
-    SapApproachPlan const& plan = SapPlanFor(planCache, target->GetObjectGuid().GetCounter(), here, targetAt,
+    SapApproachPlan const& plan = SapPlanFor(planCache, target->GetGUID().GetCounter(), here, targetAt,
         standDist, waypointRadius, mates, now, pathFn, &replanned);
 
     if (!plan.found)
@@ -82,7 +82,7 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
         if (replanned)
             sLog.outBasic("TortoiseBots: %s skips Sap on %s (entry %u): no approach stays clear of its %u pack-mates",
                 CStrCompat(bot->GetName()), CStrCompat(target->GetName()), target->GetEntry(), static_cast<uint32>(mates.size()));
-        context->GetValue<int32>("manual int", kSapSkipTargetKey)->Set(static_cast<int32>(target->GetObjectGuid().GetCounter()));
+        context->GetValue<int32>("manual int", kSapSkipTargetKey)->Set(static_cast<int32>(target->GetGUID().GetCounter()));
         context->GetValue<int32>("manual int", kSapSkipUntilKey)->Set(static_cast<int32>(now + kSapSkipMs));
         return false;
     }

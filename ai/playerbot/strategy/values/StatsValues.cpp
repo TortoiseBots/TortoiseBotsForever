@@ -23,7 +23,7 @@ bool IsDeadValue::Calculate()
     Unit* target = GetTarget();
     if (!target)
         return false;
-    return sServerFacade.GetDeathState(target) != ALIVE;
+    return sServerFacade.getDeathState(target) != ALIVE;
 }
 
 bool PetIsDeadValue::Calculate()
@@ -86,7 +86,7 @@ bool HasManaValue::Calculate()
 uint8 ComboPointsValue::Calculate()
 {
     Unit *target = GetTarget();
-	if (!target || target->getObjectGuid() != ComboTargetGuidCompat(bot))
+	if (!target || target->GetGUID() != ComboTargetGuidCompat(bot))
 		return 0;
 
     return ComboPointsCompat(bot);
@@ -128,7 +128,7 @@ bool IsInCombatValue::Calculate()
                 if (!member || member == bot) continue;
 
                 if (sServerFacade.IsInCombat(member) &&
-                    sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(member, bot), sPlayerbotAIConfig.reactDistance)) return true;
+                    sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(member, bot), sPlayerbotAIConfig.reactDistance)) return true;
             }
         }
     }

@@ -18,7 +18,7 @@ bool ShareQuestAction::Execute(Event& event)
     if (!entry)
         return false;
 
-    Quest const* quest = sObjectMgr.GetQuestTemplate(entry);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
     if (!quest)
         return false;
 
@@ -45,7 +45,7 @@ bool AutoShareQuestAction::Execute(Event& event)
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         uint32 logQuest = GetQuestSlotIdCompat(bot, slot);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(logQuest);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(logQuest);
 
         if (!quest)
             continue;

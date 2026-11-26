@@ -64,11 +64,11 @@ bool EquipAction::PinPlayerEquippedItemIfClaimed(PlayerbotAI* ai, Player* reques
     Player* bot = ai->GetBot();
     if (!bot || !IsItemCurrentlyEquipped(bot, item))
         return false;
-    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUIDLow());
+    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
     bool const isOwnedOrHired = !sRandomBotFacade.IsRandomBot(bot) ||
-        TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid());
+        TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     bool const isOwner = (requester == ai->GetMaster()) ||
-        TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUIDLow(), requester->GetGUIDLow());
+        TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUID().GetCounter(), requester->GetGUID().GetCounter());
     if (!TortoiseBots::ShouldPinPlayerEquippedItem(isClaimed, isOwner, isOwnedOrHired))
         return false;
     if (!SetForceItemUsageIfChanged(ai, item, ForceItemUsage::FORCE_USAGE_EQUIP, false))
@@ -446,7 +446,7 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                     // No room for the ammo/shards, or a quiver with no free
                     // slot (GetSmallestBagSlot returned 0): fail loudly so
                     // the owner sees it once per attempt, not silently.
-                    bot->SendEquipError(EQUIP_ERR_INVENTORY_FULL, item, nullptr);
+                    bot->SendEquipError(EQUIP_ERR_INV_FULL, item, nullptr);
                     RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
                     if (oldItem)
                         RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(oldItem).GetQualifier());
@@ -477,7 +477,7 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
             }
             else
             {
-                bot->SendEquipError(EQUIP_ERR_INVENTORY_FULL, item, nullptr);
+                bot->SendEquipError(EQUIP_ERR_INV_FULL, item, nullptr);
             }
         }
 
@@ -522,13 +522,13 @@ bool EquipUpgradesAction::Execute(Event& event)
     if (!sPlayerbotAIConfig.autoEquipUpgradeLoot && !sRandomBotFacade.IsRandomBot(bot))
         return false;
 
-    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUIDLow());
+    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
     if (!TortoiseBots::MayClaimedBotSelfEquip(bot->GetLevel(), isClaimed, sPlayerbotAIConfig.claimedBotSelfEquip))
         return false;
     // Issue #490: level-60 hires at tier >= 1 wear a static set; loot
     // auto-equip must not replace it (player-equipped and traded items via
     // EquipAction still apply: those are explicit orders, not automation).
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         TortoiseBots::HireGearTierEligible(bot->GetLevel(),
             sPlayerbotAIConfig.hireGearTiersEnabled,
             TortoiseBots::EffectiveHireGearTier(
@@ -552,7 +552,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         uint32 status;
         p >> status;
 
-        if (status != TRADE_STATUS_TRADE_ACCEPT)
+        if (status != TRADE_STATUS_ACCEPTED)
         {
             return false;
         }
@@ -567,7 +567,7 @@ bool EquipUpgradesAction::Execute(Event& event)
 
             ObjectGuid guid;
             data >> guid;
-            if (guid != bot->getObjectGuid())
+            if (guid != bot->GetGUID())
             {
                 return false;
             }
@@ -694,7 +694,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         // behaviour (earned PvP is wearable).
         if (!TortoiseBots::MayHireAutoTakeSource(
                 sRandomItemMgr.GetSourceFlags(GetItemProtoCompat(item)->ItemId),
-                TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()),
+                TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
                 sPlayerbotAIConfig.randomGearAllowPvP, sPlayerbotAIConfig.randomGearAllowReputation))
             continue;
 
@@ -702,7 +702,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         // pass unequipped (never destroyed) anything above it, and the audit
         // must not put an above-cap piece back on. Explicit `.bot equip` /
         // master trade still apply: those are orders, not automation.
-        if (uint32_t cap = TortoiseBots::BotGearService::Instance().PinnedCap(bot->GetGUIDLow()))
+        if (uint32_t cap = TortoiseBots::BotGearService::Instance().PinnedCap(bot->GetGUID().GetCounter()))
             if (GetItemProtoCompat(item) && GetItemProtoCompat(item)->ItemLevel > cap &&
                 (GetItemProtoCompat(item)->Class == ITEM_CLASS_WEAPON || GetItemProtoCompat(item)->Class == ITEM_CLASS_ARMOR))
                 continue;
@@ -768,7 +768,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         // piece fits in the bags (B14). Core SwapItem needs one free slot
         // once the worn piece leaves its slot; without it the audit stops
         // equipping and the bot keeps playing.
-        if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+        if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         {
             Item* oldItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
             if (oldItem)
@@ -782,7 +782,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         filledSlots.insert(slot);
         didEquip = true;
 
-        sLog.outDetail("Bot #%d <%s> auto equips item %d (%s)", bot->GetGUIDLow(), CStrCompat(bot->GetName()), GetItemProtoCompat(item)->ItemId, usage == ItemUsage::ITEM_USAGE_EQUIP ? "better than current" : "wrong item but empty slot");
+        sLog.outDetail("Bot #%d <%s> auto equips item %d (%s)", bot->GetGUID().GetCounter(), CStrCompat(bot->GetName()), GetItemProtoCompat(item)->ItemId, usage == ItemUsage::ITEM_USAGE_EQUIP ? "better than current" : "wrong item but empty slot");
         ai->TellDebug(ai->GetMaster(), "Equipping: " + chat->formatItem(item) + " - " + ItemUsageValue::ReasonForNeed(usage, item, 1, bot), "debug equip");
 
         Item* displacedPrimary = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
@@ -870,7 +870,7 @@ bool EquipUpgradesAction::Execute(Event& event)
                 {
                     EquipItemToSlot(GetMaster(), displacedMH, EQUIPMENT_SLOT_OFFHAND);
                     filledSlots.insert(EQUIPMENT_SLOT_OFFHAND);
-                    sLog.outDetail("Bot #%d <%s> cascades old main hand %d to offhand", bot->GetGUIDLow(), CStrCompat(bot->GetName()), displacedProto->ItemId);
+                    sLog.outDetail("Bot #%d <%s> cascades old main hand %d to offhand", bot->GetGUID().GetCounter(), CStrCompat(bot->GetName()), displacedProto->ItemId);
                     if (TortoiseBots::ShouldKeepDisplacedClaimedGear(isClaimed) && curOH &&
                         bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) == displacedMH &&
                         SetForceItemUsageIfChanged(ai, curOH, ForceItemUsage::FORCE_USAGE_KEEP, true))
@@ -933,7 +933,7 @@ bool EquipUpgradesAction::Execute(Event& event)
                             RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(mh).GetQualifier());
 
                             sLog.outDetail("Bot #%d <%s> swapped MH/OH weapons to put higher top-end damage (%.1f) in main hand",
-                                bot->GetGUIDLow(), CStrCompat(bot->GetName()), ohMaxDmg);
+                                bot->GetGUID().GetCounter(), CStrCompat(bot->GetName()), ohMaxDmg);
                         }
                     }
                 }

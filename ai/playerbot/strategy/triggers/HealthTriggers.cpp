@@ -100,7 +100,7 @@ bool AoeInGroupTrigger::IsActive()
     {
         if (!member || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
             continue;
-        if (sServerFacade.getDistance2d(bot, member) > 30.0f)
+        if (sServerFacade.GetDistance2d(bot, member) > 30.0f)
             continue;
         ++nearMembers;
     }
@@ -114,7 +114,7 @@ bool HealTargetFullHealthTrigger::IsActive()
     Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
     // Native Spell::Update counts down normal cast bars in PREPARING. CASTING
     // is the channel phase, after mana was spent; the old check missed normal heals.
-    if (!currentSpell || currentSpell->getState() != SPELL_STATE_PREPARING || !currentSpell->GetCastedTime())
+    if (!currentSpell || currentSpell->getState() != SPELL_STATE_PREPARING || !currentSpell->GetTimer())
         return false;
 
     SpellEntry const* info = GetSpellEntryCompat(currentSpell->m_spellInfo);
@@ -139,20 +139,20 @@ bool HealTargetFullHealthTrigger::IsActive()
 
     // The cast's cached unit-target pointer is refreshed only in the bot's next Spell::update, and the map frees a unit
     // removed in this tick, so resolve the guid the cast holds: a target that left the world reads none.
-    ObjectGuid const targetGuid = currentSpell->m_targets.getUnitTargetGuid();
+    ObjectGuid const targetGuid = currentSpell->m_targets.GetUnitTargetGUID();
     Unit* target = !targetGuid.IsEmpty() ? ObjectAccessor::GetUnit(*bot, targetGuid) : nullptr;
     if (!target || !target->IsInWorld() || !target->IsAlive() || target->GetMap() != bot->GetMap())
         return false;
 
-    if (target->GetHealthPercent() <= 90.0f)
+    if (target->GetHealthPct() <= 90.0f)
         return false;
 
     uint64 incomingDamage = 0;
     if (ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT))
     {
         // Use the actual in-flight target, not the selector's next cached target.
-        for (Unit* attacker : target->GetAttackers())
-            if (attacker->CanReachWithMeleeAutoAttack(target))
+        for (Unit* attacker : target->getAttackers())
+            if (attacker->IsWithinMeleeRange(target))
                 incomingDamage += uint32((UnitMinDamageCompat(attacker) +
                     UnitMaxDamageCompat(attacker)) / 2);
     }
@@ -170,14 +170,14 @@ bool HealTargetFullHealthTrigger::IsActive()
         }
     }
 
-    HealingCastState const cast{true, directHeal, currentSpell->GetCastedTime(),
+    HealingCastState const cast{true, directHeal, currentSpell->GetTimer(),
         target->GetHealth(), target->GetMaxHealth(), incomingDamage, healValue};
     if (!ShouldCancelWastefulHeal(cast))
         return false;
     if (ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
     {
         std::string msg = "target healed, can save " + std::to_string(SpellManaCostCompat(currentSpell)) +
-            " mana, cast left: " + std::to_string(currentSpell->GetCastedTime()) + "ms";
+            " mana, cast left: " + std::to_string(currentSpell->GetTimer()) + "ms";
         ai->TellPlayerNoFacing(GetMaster(), msg);
     }
     return true;

@@ -29,7 +29,7 @@ bool WarlockDotTargetAllowed(PlayerbotAI* ai, Unit* target, bool spread = false,
 {
     if (!target || !sPlayerbotAIConfig.warlockRaidRotation)
         return true;
-    return TortoiseBots::WarlockDotAllowed(true, (uint8)target->GetHealthPercent(), spread,
+    return TortoiseBots::WarlockDotAllowed(true, (uint8)target->GetHealthPct(), spread,
                                            warlock::WarlockBossTarget(ai, target), raidUtility);
 }
 
@@ -551,7 +551,7 @@ bool ConflagrateTrigger::IsActive()
 		if (aura)
 		{
 			// Check if immolate is about to expire
-			if (aura->GetAuraDuration() <= 7000)
+			if (aura->GetDuration() <= 7000)
 			{
 				return true;
 			}
@@ -920,7 +920,7 @@ bool SufferingTrigger::IsActive()
     // Pack on the pet, not the owner: a tanking Voidwalker holds the mobs
     // while the warlock stands free, so the owner's attacker set is empty
     // exactly when Suffering is most needed.
-    gate.attackerCount = static_cast<uint8_t>(pet->GetAttackers().size());
+    gate.attackerCount = static_cast<uint8_t>(pet->getAttackers().size());
     if (gate.attackerCount < 3)
         return false;
     gate.petTauntAllowed = ai::WarlockPetTauntAllowed(ai, bot);

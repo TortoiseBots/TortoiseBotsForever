@@ -12,17 +12,17 @@ using namespace ai;
 
 #if TB_BG_BATTLEMASTER_PATH
 
-std::list<CreatureDataPair const*> BgMastersValue::Calculate()
+std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*> BgMastersValue::Calculate()
 {
-    BattleGroundTypeId bgTypeId = (BattleGroundTypeId)stoi(qualifier);
+    BattlegroundTypeId bgTypeId = (BattlegroundTypeId)stoi(qualifier);
 
     std::vector<uint32> entries;
-    std::map<Team, std::map<BattleGroundTypeId, std::list<uint32>>> battleMastersCache = sRandomBotFacade.GetBattleMastersCache();
-    entries.insert(entries.end(), battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId].begin(), battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId].end());
+    std::map<Team, std::map<BattlegroundTypeId, std::list<uint32>>> battleMastersCache = sRandomBotFacade.GetBattleMastersCache();
+    entries.insert(entries.end(), battleMastersCache[TEAM_OTHER][bgTypeId].begin(), battleMastersCache[TEAM_OTHER][bgTypeId].end());
     entries.insert(entries.end(), battleMastersCache[ALLIANCE][bgTypeId].begin(), battleMastersCache[ALLIANCE][bgTypeId].end());
     entries.insert(entries.end(), battleMastersCache[HORDE][bgTypeId].begin(), battleMastersCache[HORDE][bgTypeId].end());
 
-    std::list<CreatureDataPair const*> bmGuids;
+    std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*> bmGuids;
 
     for (auto entry : entries)
     {
@@ -35,9 +35,9 @@ std::list<CreatureDataPair const*> BgMastersValue::Calculate()
     return bmGuids;
 }
 
-CreatureDataPair const* BgMasterValue::Calculate()
+std::pair<ObjectGuid::LowType const, CreatureData> const* BgMasterValue::Calculate()
 {
-    CreatureDataPair const* bmPair = NearestBm(false);
+    std::pair<ObjectGuid::LowType const, CreatureData> const* bmPair = NearestBm(false);
 
     if (!bmPair)
         bmPair = NearestBm(true);
@@ -45,18 +45,18 @@ CreatureDataPair const* BgMasterValue::Calculate()
     return bmPair;
 }
 
-CreatureDataPair const* BgMasterValue::NearestBm(bool allowDead)
+std::pair<ObjectGuid::LowType const, CreatureData> const* BgMasterValue::NearestBm(bool allowDead)
 {
     WorldPosition botPos(bot);
 
-    std::list<CreatureDataPair const*> bmPairs = GAI_VALUE2(std::list<CreatureDataPair const*>, "bg masters", qualifier);
+    std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*> bmPairs = GAI_VALUE2(std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*>, "bg masters", qualifier);
 
     float rDist;
-    CreatureDataPair const* rbmPair = nullptr;
+    std::pair<ObjectGuid::LowType const, CreatureData> const* rbmPair = nullptr;
 
     for (auto& bmPair : bmPairs)
     {
-        ObjectGuid bmGuid(HIGHGUID_UNIT, bmPair->second.creature_id[0], bmPair->first);
+        ObjectGuid bmGuid(HighGuid::Creature, bmPair->second.creature_id[0], bmPair->first);
 
         if (!bmPair)
             continue;
@@ -73,7 +73,7 @@ CreatureDataPair const* BgMasterValue::NearestBm(bool allowDead)
         if (rbmPair && rDist <= dist)
             continue;
 
-        CreatureInfo const* bmTemplate = sObjectMgr.GetCreatureTemplate(bmPair->second.creature_id[0]);
+        CreatureTemplate const* bmTemplate = sObjectMgr->GetCreatureTemplate(bmPair->second.creature_id[0]);
 
         if (!bmTemplate)
             continue;
@@ -103,7 +103,7 @@ CreatureDataPair const* BgMasterValue::NearestBm(bool allowDead)
                 continue;
 
             //Is the unit dead?
-            if (unit->GetDeathState() == DEAD)
+            if (unit->getDeathState() == DEAD)
                 continue;
         }
 
@@ -115,7 +115,7 @@ CreatureDataPair const* BgMasterValue::NearestBm(bool allowDead)
 }
 
 
-BattleGroundTypeId RpgBgTypeValue::Calculate()
+BattlegroundTypeId RpgBgTypeValue::Calculate()
 {
     GuidPosition guidPosition = AI_VALUE(GuidPosition, "rpg target");
 
@@ -130,11 +130,11 @@ BattleGroundTypeId RpgBgTypeValue::Calculate()
     if(guidPosition)
         for (uint32 i = 1; i < MAX_BATTLEGROUND_QUEUE_TYPES; i++)
         {
-            BattleGroundQueueTypeId queueTypeId = (BattleGroundQueueTypeId)i;
+            BattlegroundQueueTypeId queueTypeId = (BattlegroundQueueTypeId)i;
 
-            BattleGroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
+            BattlegroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
 
-            BattleGround* bg = sBattleGroundMgr.GetBattleGroundTemplate(bgTypeId);
+            Battleground* bg = sBattlegroundMgr->GetBattleGroundTemplate(bgTypeId);
             if (!bg)
                 continue;
 
@@ -145,9 +145,9 @@ BattleGroundTypeId RpgBgTypeValue::Calculate()
             if (bot->InBattleGroundQueueForBattleGroundQueueType(queueTypeId))
                 continue;
 
-            std::map<Team, std::map<BattleGroundTypeId, std::list<uint32>>> battleMastersCache = sRandomBotFacade.GetBattleMastersCache();
+            std::map<Team, std::map<BattlegroundTypeId, std::list<uint32>>> battleMastersCache = sRandomBotFacade.GetBattleMastersCache();
 
-            for (auto& entry : battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId])
+            for (auto& entry : battleMastersCache[TEAM_OTHER][bgTypeId])
                 if (entry == guidPosition.GetEntry())
                     return bgTypeId;
 

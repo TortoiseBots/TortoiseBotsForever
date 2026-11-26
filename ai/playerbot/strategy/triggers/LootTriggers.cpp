@@ -23,7 +23,7 @@ namespace
             Unit* unit = ai->GetUnit(guid);
             if (!unit || !unit->IsAlive() || !bot->IsHostileTo(unit))
                 continue;
-            if (HasUnitFlagCompat(unit, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NOT_ATTACKABLE_1))
+            if (HasUnitFlagCompat(unit, UNIT_FLAG_UNINTERACTIBLE | UNIT_FLAG_NOT_ATTACKABLE_1))
                 continue;
             return true;
         }
@@ -63,7 +63,7 @@ bool LootAvailableTrigger::IsActive()
     // Only for masterless bots: an owned/hired bot following a mounted player keeps the
     // old mounted veto, or it would dismount at every node and chest near the road,
     // get pulled away by "follow" and have to remount again and again.
-    if (bot->IsTaxiFlying() || !bot->GetAttackers().empty())
+    if (bot->IsInFlight() || !bot->getAttackers().empty())
         return false;
 
     if (ai->HasRealPlayerMaster() && AI_VALUE2(bool, "mounted", "self target"))

@@ -335,7 +335,7 @@ namespace ai
             if (!IsMovingCompat(master))
                 return true;
 
-            float const botToMaster = sServerFacade.getDistance2d(bot, master);
+            float const botToMaster = sServerFacade.GetDistance2d(bot, master);
             float const followRange = ai->GetRange("follow");
             if (ai::FollowOverridesDowntime(botToMaster, followRange))
                 return false;
@@ -391,7 +391,7 @@ namespace ai
             if (!IsMovingCompat(master))
                 return true;
 
-            float const botToMaster = sServerFacade.getDistance2d(bot, master);
+            float const botToMaster = sServerFacade.GetDistance2d(bot, master);
             float const followRange = ai->GetRange("follow");
             if (ai::FollowOverridesDowntime(botToMaster, followRange))
                 return false;
@@ -420,8 +420,8 @@ namespace ai
         {
             Player* master = ai->GetMaster();
 
-            float mpMissingPct = 100.0f - bot->GetPowerPercent(POWER_MANA);
-            float multiplier = bot->InBattleGround() ? 20000.0f : 27000.0f;
+            float mpMissingPct = 100.0f - bot->GetPowerPct(POWER_MANA);
+            float multiplier = bot->InBattleground() ? 20000.0f : 27000.0f;
             float drinkDuration = multiplier * (mpMissingPct / 100.0f);
 
             if (!master)
@@ -465,8 +465,8 @@ namespace ai
         {
             Player* master = ai->GetMaster();
 
-            float hpMissingPct = 100.0f - bot->GetHealthPercent();
-            float multiplier = bot->InBattleGround() ? 20000.0f : 27000.0f;
+            float hpMissingPct = 100.0f - bot->GetHealthPct();
+            float multiplier = bot->InBattleground() ? 20000.0f : 27000.0f;
             float eatDuration = multiplier * (hpMissingPct / 100.0f);
 
             if (!master)

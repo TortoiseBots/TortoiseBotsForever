@@ -12,7 +12,7 @@ void PlayerbotAIStorage::SetAI(Player* player, PlayerbotAI* ai)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!player) return;
-    ObjectGuid guid = player->GetObjectGuid();
+    ObjectGuid guid = player->GetGUID();
     if (ai)
     {
         byGuid_[guid] = ai;

@@ -50,7 +50,7 @@ namespace ai
         friend bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float radius,
                                     bool requireHealer);
 
-        static bool MoveOnTransport(PlayerbotAI* ai, GenericTransport* transport, bool doTeleport);
+        static bool MoveOnTransport(PlayerbotAI* ai, Transport* transport, bool doTeleport);
         static bool MoveOffTransport(PlayerbotAI* ai, WorldPosition exitPos, bool doTeleport);
 
         bool ChaseTo(WorldObject *obj, float distance = 0.0f, float angle = 0.0f);

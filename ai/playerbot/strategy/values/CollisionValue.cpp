@@ -29,8 +29,8 @@ bool CollisionValue::Calculate()
         if (!IsVisibleForCompat(target, bot))
             continue;
 
-        float dist = sServerFacade.getDistance2d(bot, target->getPositionX(), target->getPositionY());
-        if (sServerFacade.IsDistanceLessThan(dist, target->GetObjectBoundingRadius())) return true;
+        float dist = sServerFacade.GetDistance2d(bot, target->GetPositionX(), target->GetPositionY());
+        if (sServerFacade.IsDistanceLessThan(dist, target->GetBoundingRadius())) return true;
     }
 
     return false;

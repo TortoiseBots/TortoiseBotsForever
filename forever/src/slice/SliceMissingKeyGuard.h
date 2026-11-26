@@ -133,7 +133,7 @@ namespace slice
         std::vector<TrainerSpell const*>,
         focusQuestTravelList,
         WorldPosition,
-        BattleGroundTypeId>;
+        BattlegroundTypeId>;
 
     // Each missing name is reported once per process (every bot has its own context, the names repeat).
     class MissingKeyLog

@@ -23,7 +23,7 @@ float MyThreatValue::Calculate()
 {
     Unit* target = AI_VALUE(Unit*, qualifier);
 
-    ObjectGuid targetGuid = target ? target->getObjectGuid() : ObjectGuid();
+    ObjectGuid targetGuid = target ? target->GetGUID() : ObjectGuid();
     if (targetGuid != lastTarget) //Reset history if we switched target.
         LogCalculatedValue::Reset();
 
@@ -85,7 +85,7 @@ void LogThreatCap(PlayerbotAI* ai, Player* bot, const ThreatCapPick& pick, Unit*
     const std::uint32_t nowMs = WorldTimer::getMSTime();
     {
         std::lock_guard<std::mutex> lock(g_threatCapLogMutex);
-        std::uint32_t& last = g_threatCapLog[GuidKeyCompat(bot->GetObjectGuid())];
+        std::uint32_t& last = g_threatCapLog[GuidKeyCompat(bot->GetGUID())];
         if (last != 0 && nowMs - last < kThreatCapLogGapMs)
             return;
         last = nowMs;
@@ -140,7 +140,7 @@ void LogHexSnapshot(PlayerbotAI* ai, Unit* boss, const RaidTankRoles& roles, Gro
     const std::uint32_t nowMs = WorldTimer::getMSTime();
     {
         std::lock_guard<std::mutex> lock(g_hexLogMutex);
-        std::uint32_t& lastScan = g_hexScan[std::make_pair(static_cast<std::uint32_t>(boss->GetInstanceId()), GuidKeyCompat(boss->GetObjectGuid()))];
+        std::uint32_t& lastScan = g_hexScan[std::make_pair(static_cast<std::uint32_t>(boss->GetInstanceId()), GuidKeyCompat(boss->GetGUID()))];
         if (!HexScanDue(lastScan, nowMs))
             return;
         lastScan = nowMs;
@@ -164,7 +164,7 @@ void LogHexSnapshot(PlayerbotAI* ai, Unit* boss, const RaidTankRoles& roles, Gro
             if (known == player)
                 return;
         HexMember member;
-        member.key = GuidKeyCompat(player->GetObjectGuid());
+        member.key = GuidKeyCompat(player->GetGUID());
         member.tankIndex = tankIndexOf(player);
         wearers.push_back(member);
         wearerPlayers.push_back(player);
@@ -198,7 +198,7 @@ void LogHexSnapshot(PlayerbotAI* ai, Unit* boss, const RaidTankRoles& roles, Gro
     const std::size_t offIndex = static_cast<std::size_t>(HexOffTankIndex(wearerTankIndex));
     auto const threatOf = [boss](Player* player) -> float
     {
-        return player ? sServerFacade.GetThreatManager(boss).getThreat(player) : -1.0f;
+        return player ? sServerFacade.GetThreatManager(boss).GetThreat(player) : -1.0f;
     };
     Player* const mainTank = roles.tanks.size() >= 1 ? roles.tanks[0] : nullptr;
     Player* const offTank = roles.tanks.size() > offIndex ? roles.tanks[offIndex] : nullptr;
@@ -210,7 +210,7 @@ void LogHexSnapshot(PlayerbotAI* ai, Unit* boss, const RaidTankRoles& roles, Gro
         {
             if (!member || !sServerFacade.IsAlive(member) || ai->IsTank(member) || PlayerbotAI::IsHeal(member))
                 continue;
-            const float threat = sServerFacade.GetThreatManager(boss).getThreat(member);
+            const float threat = sServerFacade.GetThreatManager(boss).GetThreat(member);
             if (!topDps || threat > topDpsThreat)
             {
                 topDps = member;
@@ -237,10 +237,10 @@ float ThreatValue::GetThreat(Player* player, Unit* target)
     if (sServerFacade.IsFriendlyTo(target, player))
         target = target->GetVictim();
 
-    if (!target || target->getObjectGuid().IsPlayer())
+    if (!target || target->GetGUID().IsPlayer())
         return 0;
 
-    float botThreat = sServerFacade.GetThreatManager(target).getThreat(player);
+    float botThreat = sServerFacade.GetThreatManager(target).GetThreat(player);
 
     return botThreat;
 }
@@ -263,12 +263,12 @@ std::vector<ThreatCapTank> ThreatCapTanksOf(PlayerbotAI* ai, Unit* target, const
         Player* player = roles.tanks[index];
         if (!player || !sServerFacade.IsAlive(player) || !ai->IsSafe(player) || player == skip)
             continue;
-        ObjectGuid const charmer = player->GetCharmerGuid();
+        ObjectGuid const charmer = player->GetCharmerGUID();
         if (!charmer.IsEmpty() && !charmer.IsPlayer())
             continue;
         // onBoss: this tank hits the boss. holdsBoss: the boss hits this tank (AiPlayerbot.DungeonRunThreatSuccessorNotHolder).
         // A tank wearing Jin'do's Hex is polymorphed and cannot hit, but it is still on the boss (ThreatCapOnBoss).
-        ThreatCapTank tank{sServerFacade.GetThreatManager(target).getThreat(player), index >= 1,
+        ThreatCapTank tank{sServerFacade.GetThreatManager(target).GetThreat(player), index >= 1,
             ThreatCapOnBoss(player->GetVictim() == target, ai->HasAura(kJindoHexSpellId, player)),
             target->GetVictim() == player};
         tank.cursed = keepsAway && ai->HasAura(kJindoDelusionsSpellId, player);
@@ -290,7 +290,7 @@ float ThreatValue::GetTankThreat(PlayerbotAI* ai, Unit* target)
     if (sServerFacade.IsFriendlyTo(target, ai->GetBot()))
         target = target->GetVictim();
 
-    if (!target || target->getObjectGuid().IsPlayer())
+    if (!target || target->GetGUID().IsPlayer())
         return 0;
 
     Group* group = ai->GetBot()->GetGroup();
@@ -309,7 +309,7 @@ float ThreatValue::GetTankThreat(PlayerbotAI* ai, Unit* target)
                 continue;
             if (ai->IsTank(player))
             {
-                float threat = sServerFacade.GetThreatManager(target).getThreat(player);
+                float threat = sServerFacade.GetThreatManager(target).GetThreat(player);
                 if (maxThreat < threat)
                     maxThreat = threat;
             }
@@ -340,7 +340,7 @@ float ThreatValue::GetResetSuccessorThreat(PlayerbotAI* ai, Unit* target)
         return -1.0f;
     if (sServerFacade.IsFriendlyTo(target, ai->GetBot()))
         target = target->GetVictim();
-    if (!target || target->getObjectGuid().IsPlayer() || !ai->GetBot()->GetGroup())
+    if (!target || target->GetGUID().IsPlayer() || !ai->GetBot()->GetGroup())
         return -1.0f;
     if (!ai::ThreatSuccessorTarget(target))
         return -1.0f;
@@ -357,14 +357,14 @@ bool ai::TargetTauntImmune(Unit* target)
 
 bool ai::ThreatSuccessorTarget(Unit* target)
 {
-    if (!target || target->getObjectGuid().IsPlayer())
+    if (!target || target->GetGUID().IsPlayer())
         return false;
     return GetBossTactics().HasThreatSuccessor(target->GetMapId(), target->GetEntry());
 }
 
 bool ai::StrictThreatSuccessorRow(Unit* target)
 {
-    if (!target || target->getObjectGuid().IsPlayer())
+    if (!target || target->GetGUID().IsPlayer())
         return false;
     return GetBossTactics().HasStrictThreatSuccessor(target->GetMapId(), target->GetEntry());
 }
@@ -380,7 +380,7 @@ uint8 ThreatValue::Calculate(Unit* target)
     if (!target)
         return 0;
 
-    if (target->getObjectGuid().IsPlayer())
+    if (target->GetGUID().IsPlayer())
         return 0;
 
     Group* group = bot->GetGroup();

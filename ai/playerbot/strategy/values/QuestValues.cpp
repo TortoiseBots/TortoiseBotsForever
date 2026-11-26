@@ -41,7 +41,7 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 	// entry of a spawn point (TravelMgr's destination build, FindQuestObjectData), so an entry without a spawn can never
 	// change an answer, and the cores expose the relation tables whole only per entry.
 	std::unordered_set<uint32> creatureEntries;
-	auto collectCreatureEntries = [&creatureEntries](CreatureDataPair const& dataPair)
+	auto collectCreatureEntries = [&creatureEntries](std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 	{
 		creatureEntries.insert(SpawnCreatureEntryWL4(dataPair.second));
 		return false;
@@ -51,7 +51,7 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 		addRelations(int32(entry));
 
 	std::unordered_set<uint32> gameObjectEntries;
-	auto collectGameObjectEntries = [&gameObjectEntries](GameObjectDataPair const& dataPair)
+	auto collectGameObjectEntries = [&gameObjectEntries](std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
 	{
 		gameObjectEntries.insert(dataPair.second.id);
 		return false;
@@ -61,7 +61,7 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 		addRelations(-int32(entry));
 
 	//Quest objectives
-	auto const& questMap = sObjectMgr.GetQuestTemplates();
+	auto const& questMap = sObjectMgr->GetQuestTemplates();
 
 	for (auto& [questId, questPtr] : questMap)
 	{
@@ -122,7 +122,7 @@ void FindQuestObjectData::GetObjectiveEntries()
 }
 
 //Data worker. Checks for a specific creature what quest they are needed for and puts them in the proper place in the quest map.
-bool FindQuestObjectData::operator()(CreatureDataPair const& dataPair)
+bool FindQuestObjectData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 {
 	uint32 entry = SpawnCreatureEntryWL4(dataPair.second);
 
@@ -135,7 +135,7 @@ bool FindQuestObjectData::operator()(CreatureDataPair const& dataPair)
 }
 
 //GameObject data worker. Checks for a specific gameObject what quest they are needed for and puts them in the proper place in the quest map.
-bool FindQuestObjectData::operator()(GameObjectDataPair const& dataPair)
+bool FindQuestObjectData::operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
 {
 	int32 entry = dataPair.second.id * -1;
 
@@ -182,7 +182,7 @@ questGiverMap QuestGiversValue::Calculate()
 			{
 				if (hasQualifier)
 				{
-					Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+					Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
 					if (quest && ((int32)level < QuestMinLevelWL4(quest) || (int32)level > QuestLevelCompat(quest) + 10))
 						continue;
@@ -204,7 +204,7 @@ std::list<GuidPosition> ActiveQuestGiversValue::Calculate()
 
 	for (auto const& [questId, guidPs] : qGivers)
 	{
-		Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
 		if (!quest || !QuestIsActiveCompat(quest))
 		{
@@ -221,7 +221,7 @@ std::list<GuidPosition> ActiveQuestGiversValue::Calculate()
 
 		for (auto& guidp : guidPs)
 		{
-			CreatureInfo const* creatureInfo = guidp.GetCreatureTemplate();
+			CreatureTemplate const* creatureInfo = guidp.GetCreatureTemplate();
 
 			if (creatureInfo)
 			{
@@ -249,7 +249,7 @@ std::list<GuidPosition> ActiveQuestTakersValue::Calculate()
 
 	for (auto& [questId, questStatusData]: questStatusMap)
 	{
-		Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
 		if (!quest || !QuestIsActiveCompat(quest))
 		{
@@ -273,7 +273,7 @@ std::list<GuidPosition> ActiveQuestTakersValue::Calculate()
 		{
 			if (entry > 0)
 			{
-				CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
+				CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
 
 				if (info)
 				{
@@ -305,7 +305,7 @@ std::list<GuidPosition> ActiveQuestObjectivesValue::Calculate()
 
 	for (auto& [questId, questStatusData] : questStatusMap)
 	{
-		Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
 		if (!quest || !QuestIsActiveCompat(quest))
 		{
@@ -376,7 +376,7 @@ bool NeedForQuestValue::Calculate()
 	{
 		uint32 questId = questStatus.first;
 
-		Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
 		if (!quest || !QuestIsActiveCompat(quest))
 		{
@@ -421,7 +421,7 @@ uint8 FreeQuestLogSlotValue::Calculate()
 		if (!questId)
 			continue;
 
-		Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 		if (!quest)
 			continue;
 
@@ -460,7 +460,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 		if (questId && relationQuestId != questId)
 			return;
 
-		Quest const* pQuest = sObjectMgr.GetQuestTemplate(relationQuestId);
+		Quest const* pQuest = sObjectMgr->GetQuestTemplate(relationQuestId);
 
 		uint32 dialogStatusNew = DIALOG_STATUS_NONE;
 
@@ -500,7 +500,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 		if (questId && relationQuestId != questId)
 			return;
 
-		Quest const* pQuest = sObjectMgr.GetQuestTemplate(relationQuestId);
+		Quest const* pQuest = sObjectMgr->GetQuestTemplate(relationQuestId);
 
 		uint32 dialogStatusNew = DIALOG_STATUS_NONE;
 
@@ -517,12 +517,12 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 			{
 				if (bot->SatisfyQuestLevel(pQuest, false))
 				{
-					int32 lowLevelDiff = WorldI32ConfigW2(CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF);
+					int32 lowLevelDiff = WorldI32ConfigW2(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF);
 					if (QuestIsAutoCompleteCompat(pQuest) || (pQuest->IsRepeatable() && QuestEverRewardedCompat(bot, relationQuestId)))
 					{
 						dialogStatusNew = DIALOG_STATUS_REWARD_REP;
 					}
-                    else if (lowLevelDiff < 0 || bot->GetLevel() <= QuestLevelForPlayerCompat(bot, pQuest) + uint32(lowLevelDiff) || pQuest->GetRequiredClasses())
+                    else if (lowLevelDiff < 0 || bot->GetLevel() <= QuestLevelForPlayerCompat(bot, pQuest) + uint32(lowLevelDiff) || pQuest->GetAllowableClasses())
 					{
 						dialogStatusNew = DIALOG_STATUS_AVAILABLE;
 					}
@@ -550,9 +550,9 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 bool NeedQuestRewardValue::Calculate()
 {
 	uint32 questId = stoi(getQualifier());
-	Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+	Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
 
-	if (pQuest->GetRequiredClasses()) //Always try to do class quests.
+	if (pQuest->GetAllowableClasses()) //Always try to do class quests.
         return true;
 
 	for (uint8 i = 0; i < pQuest->GetRewChoiceItemsCount(); ++i)
@@ -604,7 +604,7 @@ bool NeedQuestObjectiveValue::Calculate()
 		return true;
 
 
-	Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+	Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
 
 	uint32 objective = getMultiQualifierInt(getQualifier(), 1, ",");
 

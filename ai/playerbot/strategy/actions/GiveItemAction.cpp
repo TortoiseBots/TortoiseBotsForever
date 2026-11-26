@@ -34,7 +34,7 @@ bool GiveItemAction::Execute(Event& event)
         Item* item = *j;
 
         // A dungeon run's given item (key, mallet) stays with its bot until the run takes it back.
-        if (TortoiseBots::RunGivenItems::Has(item->GetGUIDLow()))
+        if (TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
             continue;
 
         // Never hand over order stock to another bot.

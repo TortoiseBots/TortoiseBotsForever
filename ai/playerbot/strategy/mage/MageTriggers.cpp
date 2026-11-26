@@ -29,7 +29,7 @@ bool BlinkBackTrigger::IsActive()
     if (target->GetVictim() != bot)
         return false;
     // Inside ~8 yd melee reach of the bot: blink away, then resume nuking.
-    return sServerFacade.getDistance2d(bot, target) <= 8.0f;
+    return sServerFacade.GetDistance2d(bot, target) <= 8.0f;
 }
 
 namespace
@@ -381,7 +381,7 @@ bool FrostNovaWindowTrigger::IsActive()
             continue;
 
         // Nova reaches 10yd; a mob beyond it cannot be rooted by this cast.
-        if (!sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(bot, unit), 10.0f))
+        if (!sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, unit), 10.0f))
             continue;
 
         if (unit->GetVictim() == bot)

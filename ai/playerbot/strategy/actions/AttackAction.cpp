@@ -94,7 +94,7 @@ bool AttackMyTargetAction::Execute(Event& event)
 
     if(requester)
     {
-        const ObjectGuid guid = requester->GetSelectionGuid();
+        const ObjectGuid guid = requester->GetTarget();
         SC_LOG("attack-cmd selection bot=%s requester=%s selGuid=0x%016llx",
                CStrCompat(bot ? bot->GetName() : "(null)"),
                CStrCompat(requester->GetName()),
@@ -154,7 +154,7 @@ bool AttackRTITargetAction::Execute(Event& event)
         // order and the bot walks there after accepting.
         if (Attack(requester, rtiTarget, sPlayerbotAIConfig.reactDistance, true))
         {
-            CommitExplicitAttackTarget(ai, rtiTarget->getObjectGuid());
+            CommitExplicitAttackTarget(ai, rtiTarget->GetGUID());
             return true;
         }
     }
@@ -279,7 +279,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
     }
 
     MotionMaster &mm = *bot->GetMotionMaster();
-	if (mm.GetCurrentMovementGeneratorType() == TAXI_MOTION_TYPE || (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f))
+	if (mm.GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE || (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f))
     {
         SC_LOG("attack-cmd FAIL bot=%s — taxi/flying", CStrCompat(bot ? bot->GetName() : "(null)"));
         if (verbose)
@@ -296,8 +296,8 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                CStrCompat(bot ? bot->GetName() : "(null)"),
                CStrCompat(target ? target->GetName() : "(null)"),
                bot ? (int)bot->IsMounted() : -1,
-               target ? sServerFacade.getDistance2d(bot, target) : -1.0f);
-        if (bot->IsMounted() && (sServerFacade.getDistance2d(bot, target) < 40.0f || bot->IsFlying()))
+               target ? sServerFacade.GetDistance2d(bot, target) : -1.0f);
+        if (bot->IsMounted() && (sServerFacade.GetDistance2d(bot, target) < 40.0f || bot->IsFlying()))
         {
             ai->Unmount();
 
@@ -307,8 +307,8 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             }
         }
 
-        ObjectGuid guid = target->getObjectGuid();
-        bot->SetSelectionGuid(target->getObjectGuid());
+        ObjectGuid guid = target->GetGUID();
+        bot->SetSelection(target->GetGUID());
 
         Unit* oldTarget = AI_VALUE(Unit*, "current target");
         if(oldTarget)
@@ -364,7 +364,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             // Automatic callers keep the raw result: a success ends the engine
             // tick, and some (razorgore engage) rely on the false as a guard.
             const bool alreadyAttacking = acceptCurrentVictim && TortoiseBots::IsAlreadyAttackingTarget(
-                bot->GetVictim() == target, meleeEval, bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING));
+                bot->GetVictim() == target, meleeEval, bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING));
             result = alreadyAttacking || bot->Attack(target, meleeEval);
             if (!result && bot->GetVictim() == target)
             {
@@ -495,7 +495,7 @@ bool AttackAction::IsTargetValid(Player* requester, Unit* target, float maxDista
     // wider ceiling (the requester's order range) because the bot walks to the target
     // through the combat reach chain after accepting. The refusal still names the
     // limit so a genuinely out-of-reach order tells the player how far is too far.
-    else if (sServerFacade.getDistance2d(bot, target) > (maxDistance > 0.0f ? maxDistance : sPlayerbotAIConfig.sightDistance))
+    else if (sServerFacade.GetDistance2d(bot, target) > (maxDistance > 0.0f ? maxDistance : sPlayerbotAIConfig.sightDistance))
     {
         if (verbose)
         {

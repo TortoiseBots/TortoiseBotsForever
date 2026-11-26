@@ -55,7 +55,7 @@ inline VendorItemData const* VendorTemplateItemsCompat(Creature*)
 
 // ForeverCore creature templates have no vendor template id: creature_template's vendor rows are keyed by the
 // creature entry alone (ObjectMgr.h:1647 GetNpcVendorItemList), so the template half of a vendor's stock is empty.
-inline uint32 VendorTemplateIdCompat(CreatureInfo const*)
+inline uint32 VendorTemplateIdCompat(CreatureTemplate const*)
 {
     return 0;
 }

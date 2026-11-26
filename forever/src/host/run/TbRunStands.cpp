@@ -146,7 +146,7 @@ bool SearchApproachStand(RunRec const& rec, uint32 team, float& ox, float& oy, f
             c.x = px;
             c.y = py;
             c.z = ground;
-            PathFinder path(lead);
+            PathGenerator path(lead);
             ++cost.pathQueries;
             PathCalculateCompat(path, px, py, ground, false);
             uint32 const type = static_cast<uint32>(PathTypeCompat(path));
@@ -197,7 +197,7 @@ bool SearchStallStand(RunRec const& rec, float& ox, float& oy, float& oz, StandC
         ++cost.candidates;
         if (InLiquid(map, px, py, ground))
             return false;                       // dry ground only (the stalled walk's own move had failed in the water)
-        PathFinder path(lead);
+        PathGenerator path(lead);
         ++cost.pathQueries;
         PathCalculateCompat(path, px, py, ground, false);
         uint32 const type = static_cast<uint32>(PathTypeCompat(path));
@@ -211,7 +211,7 @@ bool SearchStallStand(RunRec const& rec, float& ox, float& oy, float& oz, StandC
         if (!way.empty() && PathInLiquid(map, way))
             return false;
         // And its OWN path toward the plan's point leads on (Commander.cpp:7640: the pit the tank fell into has a ring point the lead's path reaches, no way out).
-        PathFinder probe(lead);
+        PathGenerator probe(lead);
         ++cost.pathQueries;
         PathCalculateCompat(probe, G3D::Vector3(px, py, ground), G3D::Vector3(step.x, step.y, step.z), false);
         uint32 const probeType = static_cast<uint32>(PathTypeCompat(probe));

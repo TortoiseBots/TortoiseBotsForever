@@ -100,7 +100,7 @@ std::string SpellNameOf(SpellInfo const* info)
 {
     if (!info)
         return std::string();
-    char const* name = (*info->SpellName)[sWorld.GetDefaultDbcLocale()];
+    char const* name = (*info->SpellName)[sWorld->GetDefaultDbcLocale()];
     return name ? std::string(name) : std::string();
 }
 
@@ -179,7 +179,7 @@ void FillBreathWindow(Unit* unit, BW::Key const& key, CT::MobInfo& mob)
     uint32 leftMs = 0;
     if (!Breath().windows.Left(key, WorldTimer::getMSTime(), point->windowMs, leftMs))
         return;
-    mob.cast = SpellNameOf(sSpellMgr.GetSpellInfo(point->spell, DIFFICULTY_NONE));
+    mob.cast = SpellNameOf(sSpellMgr->GetSpellInfo(point->spell, DIFFICULTY_NONE));
     mob.castId = point->spell;
     mob.castLeftMs = leftMs;
     mob.castTotalMs = point->windowMs;
@@ -272,12 +272,12 @@ void BuildBossCache()
             }
     std::unordered_map<uint32, std::vector<CT::BossSpawnRow>> rowsByMap;
     std::unordered_set<uint64> spawned;
-    for (auto const& [spawnId, data] : sObjectMgr.GetAllCreatureData())
+    for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
     {
         uint32 const entry = data.id;
         if (!entry)
             continue;
-        CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(entry);
+        CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
         uint64 const key = (uint64(data.mapId) << 32) | entry;
         bool const boss = plans.IsBossEntry(data.mapId, entry) || (info && (info->flags_extra & CREATURE_FLAG_EXTRA_INSTANCE_BIND));
         if (!boss)
@@ -300,7 +300,7 @@ void BuildBossCache()
         {
             if (spawned.count((uint64(map) << 32) | step->entry))
                 continue;
-            CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(step->entry);
+            CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(step->entry);
             CT::BossSpawnRow row;
             row.info.entry = step->entry;
             row.info.name = info ? info->Name : std::string();
@@ -440,12 +440,12 @@ void ReadReadyKeySpells(Player* bot, State::Ready& entry)
     {
         if (known.second.state == PLAYERSPELL_REMOVED || known.second.disabled)
             continue;
-        SpellInfo const* proto = sSpellMgr.GetSpellInfo(known.first, DIFFICULTY_NONE);
+        SpellInfo const* proto = sSpellMgr->GetSpellInfo(known.first, DIFFICULTY_NONE);
         if (!proto)
             continue;
         RC::SpellCd cd;
         cd.spell = known.first;
-        cd.chainFirst = sSpellMgr.GetFirstSpellInChain(known.first);
+        cd.chainFirst = sSpellMgr->GetFirstSpellInChain(known.first);
         cd.recoveryMs = proto->RecoveryTime;
         cd.categoryRecoveryMs = proto->CategoryRecoveryTime;
         cd.passive = proto->IsPassive();
@@ -463,7 +463,7 @@ void ReadReadyCooldowns(Player* bot, State::Ready& entry)
     for (uint32 spell : entry.keySpells)
     {
         ++known;
-        SpellInfo const* proto = sSpellMgr.GetSpellInfo(spell, DIFFICULTY_NONE);
+        SpellInfo const* proto = sSpellMgr->GetSpellInfo(spell, DIFFICULTY_NONE);
         if (!proto)
             continue;
         if (bot->GetSpellHistory()->HasCooldown(proto))
@@ -575,7 +575,7 @@ void FillMobState(Unit* unit, CT::MobInfo& mob)
         if (effect)
             immuneMasks.push_back(effect->GetMiscValue());
     uint32 const immuneMask = CT::FoldImmuneSchools(immuneMasks);
-    mob.flags = CT::UnitFlags(unit->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE),
+    mob.flags = CT::UnitFlags(unit->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE),
         unit->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE_2 | UNIT_FLAG_IMMUNE_TO_PC) || CT::ImmuneToAllSchools(immuneMask),
         unit->IsHovering() || unit->IsFlying(), unit->GetStandState() == UNIT_STAND_STATE_DEAD, creature && creature->IsInEvadeMode());
 }

@@ -16,7 +16,7 @@ void ai::ReleaseHeldPartyNow(Player* tank)
         return;
     for (Player* member : LiveGroupMembers(tank->GetGroup()))
     {
-        if (!member || member == tank || !TortoiseBots::BotManager::Instance().IsBot(member->GetObjectGuid()))
+        if (!member || member == tank || !TortoiseBots::BotManager::Instance().IsBot(member->GetGUID()))
             continue;
         PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
         if (!memberAi || !memberAi->GetAiObjectContext())

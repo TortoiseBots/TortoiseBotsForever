@@ -29,7 +29,7 @@ bool CheckValuesAction::Execute(Event& event)
 {
     if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
     {
-        ai->Ping(bot->getPositionX() - 7.5, bot->getPositionY() + 7.5);
+        ai->Ping(bot->GetPositionX() - 7.5, bot->GetPositionY() + 7.5);
 
         LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
 

@@ -55,9 +55,9 @@ Creature* TameAction::FindTarget(std::string const& mode, std::string const& val
 {
     ObjectGuid selected;
     if (requester)
-        selected = requester->GetSelectionGuid();
+        selected = requester->GetTarget();
     if (selected.IsEmpty() && bot)
-        selected = bot->GetSelectionGuid();
+        selected = bot->GetTarget();
 
     if (mode.empty() || mode == "target")
         return selected.IsEmpty() ? nullptr : botAI->GetCreature(selected);
@@ -94,10 +94,10 @@ Creature* TameAction::FindTarget(std::string const& mode, std::string const& val
         for (ObjectGuid const& guid : nearby)
         {
             Creature* creature = botAI->GetCreature(guid);
-            if (!creature || !creature->GetCreatureInfo())
+            if (!creature || !creature->GetCreatureTemplate())
                 continue;
 
-            CreatureInfo const* info = creature->GetCreatureInfo();
+            CreatureTemplate const* info = creature->GetCreatureTemplate();
             if (mode == "guid" && guid.GetCounter() != guidCounter)
                 continue;
             if (mode == "id" && creature->GetEntry() != entry)

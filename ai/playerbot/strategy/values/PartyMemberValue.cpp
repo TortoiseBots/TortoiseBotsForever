@@ -72,11 +72,11 @@ Unit* PartyMemberValue::FindPartyMember(FindPlayerPredicate &predicate, bool ign
             {
                 if (member->GetSubGroup() != bot->GetSubGroup())
                 {
-                    nearestPlayers.push_back(member->getObjectGuid());
+                    nearestPlayers.push_back(member->GetGUID());
                 }
                 else
                 {
-                    nearestPlayers.push_front(member->getObjectGuid());
+                    nearestPlayers.push_front(member->GetGUID());
                 }
             }
         }
@@ -184,9 +184,9 @@ bool PartyMemberValue::Check(Unit* player)
 bool PartyMemberValue::IsTargetOfSpellCast(Unit* target, SpellEntryPredicate &predicate)
 {
     std::list<ObjectGuid> nearestPlayers = AI_VALUE(std::list<ObjectGuid>, "nearest friendly players");
-    ObjectGuid targetGuid = target ? target->getObjectGuid() : bot->getObjectGuid();
+    ObjectGuid targetGuid = target ? target->GetGUID() : bot->GetGUID();
     Player* targetPlayer = target && target->GetTypeId() == TYPEID_PLAYER ? static_cast<Player*>(target) : nullptr;
-    ObjectGuid corpseGuid = targetPlayer && targetPlayer->GetCorpse() ? targetPlayer->GetCorpse()->getObjectGuid() : ObjectGuid();
+    ObjectGuid corpseGuid = targetPlayer && targetPlayer->GetCorpse() ? targetPlayer->GetCorpse()->GetGUID() : ObjectGuid();
 
     for (std::list<ObjectGuid>::iterator i = nearestPlayers.begin(); i != nearestPlayers.end(); ++i)
     {
@@ -194,7 +194,7 @@ bool PartyMemberValue::IsTargetOfSpellCast(Unit* target, SpellEntryPredicate &pr
         if (!player || player == bot)
             continue;
 
-        if (player->IsNonMeleeSpellCasted(true))
+        if (player->IsNonMeleeSpellCast(true))
         {
             for (int type = CURRENT_GENERIC_SPELL; type < CURRENT_MAX_SPELL; type++)
             {

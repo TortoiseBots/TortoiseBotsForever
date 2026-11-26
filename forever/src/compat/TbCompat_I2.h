@@ -7,14 +7,6 @@
 #include "ItemUseCastPolicy.h"     // ShouldStopMovingForItemCast / ItemCastDurationMs (the action duration of an item use)
 #include "../TbBotSession.h"     // TortoiseBots::BotSession, CastResult (the in-tick cast refusal of the item cast, R0 notes U1)
 
-// ===============================================================================================================
-// NAMES: the 1.12 spellings of constants the loot and item code uses
-// ===============================================================================================================
-// LootSlotType 0 "the player can loot the item" (Loot.h:158 LOOT_SLOT_TYPE_ALLOW_LOOT); T's LOOT_SLOT_NORMAL = 0 "can get".
-#define LOOT_SLOT_NORMAL LOOT_SLOT_TYPE_ALLOW_LOOT
-// The cheer text emote (T TEXTEMOTE_CHEER, F's TextEmotes TEXT_EMOTE_CHEER), like TEXTEMOTE_NOD in TbCompat_Names.h:173.
-#define TEXTEMOTE_CHEER TEXT_EMOTE_CHEER
-
 // Declared here, defined in TbCompat_S9.h (included after this file): LootOpenCompat tells the window memo that it raised the event itself.
 inline void NoteLootWindowAnnouncedCompat(Player const* bot, ObjectGuid const& owner);
 
@@ -371,7 +363,7 @@ inline ItemSpellUseCompat CastItemSpellCompat(AiType* ai, Player* bot, ItemProto
         return out;
     }
 
-    SpellInfo const* coreSpell = sSpellMgr.GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
+    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
     int32 const castTimeMs = coreSpell ? coreSpell->CalcCastTime() : 0;
     bool const channeled = coreSpell && coreSpell->IsChanneled();
     if (TortoiseBots::ShouldStopMovingForItemCast(foodOrDrink, castTimeMs, channeled))
@@ -443,7 +435,7 @@ inline bool CastItemOnTargetCompat(Player* bot, Unit* target, Item* item, ItemPr
     if (!spellId)
         return false;
 
-    SpellInfo const* coreSpell = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (coreSpell && (coreSpell->CalcCastTime() > 0 || coreSpell->IsChanneled()))
         bot->StopMoving();
 
@@ -504,7 +496,7 @@ inline void QueueUseItemPacketCompat(Player* bot, uint8 bagIndex, uint8 slot, ui
         targets.SetUnitTarget(targetUnit);
     }
 
-    SpellInfo const* coreSpell = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (coreSpell && (coreSpell->CalcCastTime() > 0 || coreSpell->IsChanneled()))
         bot->StopMoving();
 

@@ -37,7 +37,7 @@ ChatChannelSource PlayerbotAI::GetChatChannelSource(Player* bot, uint32 type, st
                     return ChatChannelSource::SRC_UNDEFINED;
                 }
 
-                auto* channel = cMgr->GetChannel(channelName, sObjectAccessor.FindPlayerPointer(bot->GetObjectGuid()));
+                auto* channel = cMgr->GetChannel(channelName, ObjectAccessor::FindConnectedPlayer(bot->GetGUID()));
 
                 if (channel)
                 {
@@ -130,13 +130,13 @@ bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)
 
     if (bot->GetGuildId())
     {
-        if (Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId()))
+        if (Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId()))
         {
 
             for (auto& player : sRandomBotFacade.GetPlayers())
             {
                 // The facade view can outlive removed bots; resolve by GUID.
-                Player* guildBot = sObjectAccessor.FindPlayer(PlayerGuidCompat(player.first));
+                Player* guildBot = ObjectAccessor::FindPlayer(PlayerGuidCompat(player.first));
                 if (!guildBot || !guildBot->IsInWorld())
                     continue;
 
@@ -442,7 +442,7 @@ bool PlayerbotAI::IsTellAllowed(Player* player, PlayerbotSecurityLevel securityL
 
     if (sPlayerbotAIConfig.whisperDistance && !bot->GetGroup() && sRandomBotFacade.IsFreeBot(bot) &&
             player->GetSession()->GetSecurity() < SEC_GAMEMASTER &&
-            (bot->GetMapId() != player->GetMapId() || sServerFacade.getDistance2d(bot, player) > sPlayerbotAIConfig.whisperDistance))
+            (bot->GetMapId() != player->GetMapId() || sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.whisperDistance))
         return false;
 
     return true;
@@ -453,7 +453,7 @@ bool PlayerbotAI::TellPlayer(Player* player, std::string text, PlayerbotSecurity
     if (!TellPlayerNoFacing(player, text, securityLevel, isPrivate, false, ignoreSilent))
         return false;
 
-    if (player && !player->IsBeingTeleported() && !sServerFacade.isMoving(bot) && !sServerFacade.IsInCombat(bot) && bot->GetMapId() == player->GetMapId() && !bot->IsTaxiFlying() && !bot->IsFlying())
+    if (player && !player->IsBeingTeleported() && !sServerFacade.isMoving(bot) && !sServerFacade.IsInCombat(bot) && bot->GetMapId() == player->GetMapId() && !bot->IsInFlight() && !bot->IsFlying())
     {
         if (!sServerFacade.isInFront(bot, player, sPlayerbotAIConfig.sightDistance, EMOTE_ANGLE_IN_FRONT))
             sServerFacade.SetFacingTo(bot, player);
@@ -468,7 +468,7 @@ bool PlayerbotAI::TellPlayer(Player* player, std::string text, PlayerbotSecurity
 bool PlayerbotAI::ChannelHasRealPlayer(std::string channelName)
 {
     (void)channelName;
-    for (auto const& entry : sObjectAccessor.GetPlayers())
+    for (auto const& entry : ObjectAccessor::GetPlayers())
     {
         Player* player = entry.second;
         if (player && player != bot && player->IsInWorld() && !PlayerbotAIStorage::Instance().GetAI(player))
@@ -481,7 +481,7 @@ bool PlayerbotAI::ChannelHasRealPlayer(std::string channelName)
 void PlayerbotAI::Ping(float x, float y)
 {
     WorldPacket data(MSG_MINIMAP_PING, (8 + 4 + 4));
-    data << bot->getObjectGuid();
+    data << bot->GetGUID();
     data << x;
     data << y;
 
@@ -494,7 +494,7 @@ void PlayerbotAI::Ping(float x, float y)
 #ifdef CMANGOS
             &data,
 #endif
-            true, -1, bot->getObjectGuid());
+            true, -1, bot->GetGUID());
     }
     else
     {

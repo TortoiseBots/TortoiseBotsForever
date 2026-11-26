@@ -27,7 +27,7 @@ bool BuyAction::Execute(Event& event)
     // (B11). Companion orders via explicit item links keep today's behaviour;
     // the autonomous gate below only narrows the "buy useful" automation and
     // the weapon-upgrade pass.
-    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid());
+    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
     bool buyUseful = false;
     ItemIds itemIds;
     std::string link = event.GetParam();
@@ -135,7 +135,7 @@ bool BuyAction::Execute(Event& event)
                 if (!result && !boughtWeapon && !vendorOffHandWeapon && !isAltBot && IsVendorWeaponUpgradeCandidate(proto->Class, proto->SubClass) &&
                     !ai->HasActivePlayerMaster() && !ai->HasRealPlayerMaster() &&
                     sRandomBotFacade.IsRandomBot(bot) &&
-                    !TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+                    !TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
                     !ai->HasItemInInventory(proto->ItemId))
                 {
                     ItemQualifier weaponQualifier(proto->ItemId);

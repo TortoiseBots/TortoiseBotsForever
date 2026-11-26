@@ -8,7 +8,7 @@ using namespace ai;
 
 uint8 MyAttackerCountValue::Calculate()
 {
-    return bot->GetAttackers().size();
+    return bot->getAttackers().size();
 }
 
 bool HasAggroValue::Calculate()
@@ -66,7 +66,7 @@ uint8 BalancePercentValue::Calculate()
 
     playerLevel += bot->GetLevel();
 
-    if (!bot->InBattleGround())
+    if (!bot->InBattleground())
     {
         Group* group = bot->GetGroup();
         if (group)
@@ -75,7 +75,7 @@ uint8 BalancePercentValue::Calculate()
             for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
             {
                 Player* player = GetPlayerCompat(itr->guid);
-                if (!player || !sServerFacade.IsAlive(player) || !player->IsInWorld() || player->GetMapId() != bot->GetMapId() || sServerFacade.getDistance2d(bot, player) > 30.0f)
+                if (!player || !sServerFacade.IsAlive(player) || !player->IsInWorld() || player->GetMapId() != bot->GetMapId() || sServerFacade.GetDistance2d(bot, player) > 30.0f)
                     continue;
 
                 playerLevel += player->GetLevel();

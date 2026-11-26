@@ -69,7 +69,7 @@ static bool LongStuckFallbackTeleport(PlayerbotAI* ai, Player* bot, Player* mast
     // Battleground bots and bots that belong to a real player (owned alts and
     // hires, even while the player is offline) are their player's business:
     // never yank them.
-    if (bot->InBattleGround() || ai->HasRealPlayerMaster())
+    if (bot->InBattleground() || ai->HasRealPlayerMaster())
         return false;
 
     WorldPosition const botPos(bot);
@@ -84,7 +84,7 @@ static bool LongStuckFallbackTeleport(PlayerbotAI* ai, Player* bot, Player* mast
         botPos.fDist(WorldPosition(grave))))
     {
         sLog.outDetail("Unstuck: nearest graveyard for bot #%u <%s> is off-map/far (map %u), using homebind instead",
-            uint32(bot->GetGUIDLow()), CStrCompat(bot->GetName()), SafeLocMapIdCompat(grave));
+            uint32(bot->GetGUID().GetCounter()), CStrCompat(bot->GetName()), SafeLocMapIdCompat(grave));
         grave = nullptr;
     }
     float const graveDist = grave
@@ -115,7 +115,7 @@ static bool LongStuckFallbackTeleport(PlayerbotAI* ai, Player* bot, Player* mast
     SET_AI_VALUE(Unit*, "current target", nullptr);
     SET_AI_VALUE(Unit*, "pull target", nullptr);
     RESET_AI_VALUE(bool, "combat::self target");
-    bot->SetSelectionGuid(ObjectGuid());
+    bot->SetSelection(ObjectGuid());
 
     // Leave a transport first: RemovePassenger keeps MOVEFLAG_ONTRANSPORT, and a
     // stale flag with no transport freezes the bot (issue #216).
@@ -195,7 +195,7 @@ static void GiveUpCombatStuckTarget(PlayerbotAI* ai, Player* bot)
 
     uint32 const nowMs = WorldTimer::getMSTime();
     uint32 const expiresAt = CombatStuckBlacklistExpiry(nowMs);
-    context->GetValue<std::map<ObjectGuid, uint32>&>("unreachable targets")->Get()[target->getObjectGuid()] = expiresAt;
+    context->GetValue<std::map<ObjectGuid, uint32>&>("unreachable targets")->Get()[target->GetGUID()] = expiresAt;
     if (ShouldBlacklistCombatStuckEntry(target->IsCreature()))
         context->GetValue<std::map<uint32, uint32>&>("unreachable entries")->Get()[target->GetEntry()] = expiresAt;
 

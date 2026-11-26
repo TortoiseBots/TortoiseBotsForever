@@ -34,7 +34,7 @@ bool WorldPvpSeekChecks::IsSeeking(PlayerbotAI* ai, Player* bot)
         return false;
     if (!sPlayerbotAIConfig.worldPvpSeek)
         return false;
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
     return ai->HasStrategy("world pvp", BotState::BOT_STATE_NON_COMBAT) ||
         ai->HasStrategy("world pvp", BotState::BOT_STATE_COMBAT);
@@ -44,7 +44,7 @@ bool WorldPvpSeekChecks::IsSeekTarget(PlayerbotAI* ai, Player* bot, Player* targ
 {
     if (!ai || !bot || !target || target == bot)
         return false;
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
     if (!sPlayerbotAIConfig.worldPvpSeek)
         return false;
@@ -64,7 +64,7 @@ bool WorldPvpSeekChecks::IsSeekTarget(PlayerbotAI* ai, Player* bot, Player* targ
         return false;
 
     uint32 const nowMs = WorldTimer::getMSTime();
-    uint32 const targetLow = target->GetGUIDLow();
+    uint32 const targetLow = target->GetGUID().GetCounter();
     if (ai->worldPvpIgnoreGuidLow_ == targetLow &&
         TortoiseBots::WorldPvpIgnoreFresh(ai->worldPvpIgnoreStartMs_, nowMs))
         return false;
@@ -129,7 +129,7 @@ Unit* WorldPvpSeekChecks::FindAssistTarget(PlayerbotAI* ai, Player* bot)
                     return enemy;
             }
         }
-        for (Unit* attacker : victim->GetAttackers())
+        for (Unit* attacker : victim->getAttackers())
         {
             Player* enemy = dynamic_cast<Player*>(attacker);
             if (!enemy)

@@ -74,7 +74,7 @@ void TravelNodePath::calculateCost(bool distanceOnly)
                 for (auto& creaturePair : point.GetCreaturesNear(50)) //Agro radius + 5
                 {
                     CreatureData const cData = creaturePair->second;
-                    CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(SpawnEntryCompat(cData));
+                    CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(SpawnEntryCompat(cData));
 
                     if (cInfo)
                     {
@@ -123,7 +123,7 @@ TravelCostContext::TravelCostContext(Unit* unit)
     instanceId = bot->GetInstanceId();
     level = bot->GetLevel();
     isAlliance = PlayerbotAI::friendToAlliance(bot->GetFactionTemplateEntry());
-    taxiCheater = bot->IsTaxiCheater();
+    taxiCheater = bot->isTaxiCheater();
     speed = bot->GetSpeed(MOVE_RUN);
     swimSpeed = bot->GetSpeed(MOVE_SWIM);
 
@@ -212,7 +212,7 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
         {
             uint32 goEntry = getPathObject();
 
-            auto data = sGOStorage.LookupEntry<GameObjectInfo>(goEntry);
+            auto data = sGOStorage.LookupEntry<GameObjectTemplate>(goEntry);
 
             if (!data)
                 return -1;
@@ -235,10 +235,10 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
                 if (!TravelFlightLinkUsableCompat(bot, taxiPath, cGold))
                     return -1;
 
-                if (!bot->IsTaxiCheater() && TaxiPathPriceCompat(taxiPath) > cGold)
+                if (!bot->isTaxiCheater() && TaxiPathPriceCompat(taxiPath) > cGold)
                     return -1;
 
-                if (!bot->IsTaxiCheater() && !PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(taxiPath)))
+                if (!bot->isTaxiCheater() && !PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(taxiPath)))
                     return -1;
 
                 TaxiNodesEntry const* startTaxiNode = sTaxiNodesStore.LookupEntry(TaxiPathFromCompat(taxiPath));
@@ -842,7 +842,7 @@ bool TravelPath::cutTo(PathNodePoint point, bool including)
 
         if (cutIt != fullPath.begin())
             if (std::prev(cutIt)->type == PathNodeType::NODE_FLIGHTPATH)
-                MANGOS_ASSERT(cutIt->type != PathNodeType::NODE_FLIGHTPATH || cutIt->entry != std::prev(cutIt)->entry);
+                ASSERT(cutIt->type != PathNodeType::NODE_FLIGHTPATH || cutIt->entry != std::prev(cutIt)->entry);
 
 
         fullPath.erase(fullPath.begin(), cutIt);
@@ -1171,7 +1171,7 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
 
     AiObjectContext* context = ai->GetAiObjectContext();
     std::list<ObjectGuid> targets;
-    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !ai->GetBot()->IsDead() && !ignoreEnemyTargets)
+    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !ai->GetBot()->isDead() && !ignoreEnemyTargets)
         targets = AI_VALUE_LAZY(std::list<ObjectGuid>, "possible attack targets");
 
     std::list<HazardPosition> hazards = AI_VALUE(std::list<HazardPosition>, "hazards");
@@ -1187,7 +1187,7 @@ void TravelPath::ClipPath(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTargets,
                 continue;
 
             Unit* unit = ai->GetUnit(targetGuid);
-            if (!unit || unit->IsDead())
+            if (!unit || unit->isDead())
                 continue;
 
             if (unit->GetLevel() > mover->GetLevel() + 5)
@@ -1308,7 +1308,7 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
         // Core vertical gate: GetDistanceZ(who) > CREATURE_Z_ATTACK_RANGE, where
         // GetDistanceZ subtracts both bounding radii, so the band is 3 yd plus both.
         float const zRange = creature->CanFly() ? 0.0f :
-            kDungeonFollowHoldZRangeYd + creature->GetObjectBoundingRadius() + mover->GetObjectBoundingRadius();
+            kDungeonFollowHoldZRangeYd + creature->GetBoundingRadius() + mover->GetBoundingRadius();
         packs.push_back(FollowHoldPack{ creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
             radius, zRange });
         packGuids.push_back(guid);
@@ -1704,9 +1704,9 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
     uint32 routeSeed = 0;
     if (bot)
     {
-        routeSeed = bot->GetGUIDLow();
+        routeSeed = bot->GetGUID().GetCounter();
         if (Group* group = bot->GetGroup())
-            routeSeed = group->GetLeaderGuid().GetCounter();
+            routeSeed = group->GetLeaderGUID().GetCounter();
     }
 
     if (bot)
@@ -2406,7 +2406,7 @@ void TravelNodeMap::generateNpcNodes()
     for (auto& creaturePair : WorldPosition().GetCreaturesNear())
     {
         GuidPosition guidP(creaturePair);
-        CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(guidP.GetEntry());
+        CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(guidP.GetEntry());
 
         if (!cInfo)
             continue;
@@ -2451,7 +2451,7 @@ void TravelNodeMap::generateNpcNodes()
         if (!guidP)
             continue;
 
-        CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(guidP.GetEntry());
+        CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(guidP.GetEntry());
 
         if (!cInfo)
             continue;
@@ -2469,7 +2469,7 @@ void TravelNodeMap::generateStartNodes()
     startNames[RACE_ORC] = "Orc and Troll";
     startNames[RACE_DWARF] = "Dwarf and Gnome";
     startNames[RACE_NIGHTELF] = "Night Elf";
-    startNames[RACE_UNDEAD] = "Undead";
+    startNames[RACE_UNDEAD_PLAYER] = "Undead";
     startNames[RACE_TAUREN] = "Tauren";
     startNames[RACE_GNOME] = "Dwarf and Gnome";
     startNames[RACE_TROLL] = "Orc and Troll";
@@ -2480,7 +2480,7 @@ void TravelNodeMap::generateStartNodes()
     {
         for (uint32 j = 0; j < MAX_CLASSES; j++)
         {
-            PlayerInfo const* info = sObjectMgr.GetPlayerInfo(i, j);
+            PlayerInfo const* info = sObjectMgr->GetPlayerInfo(i, j);
 
             if (!info)
                 continue;
@@ -2580,7 +2580,7 @@ void TravelNodeMap::generatePortalNodes()
     {
         GuidPosition go(goData);
 
-        auto data = sGOStorage.LookupEntry<GameObjectInfo>(go.GetEntry());
+        auto data = sGOStorage.LookupEntry<GameObjectTemplate>(go.GetEntry());
 
         if (!data)
             continue;
@@ -2680,9 +2680,9 @@ void TravelNodeMap::generateTransportNodes()
 {
     for (uint32 entry = 1; entry <= sGOStorage.GetMaxEntry(); ++entry)
     {
-        auto data = sGOStorage.LookupEntry<GameObjectInfo>(entry);
+        auto data = sGOStorage.LookupEntry<GameObjectTemplate>(entry);
 
-        if (data && (data->type == GAMEOBJECT_TYPE_TRANSPORT || data->type == GAMEOBJECT_TYPE_MO_TRANSPORT))
+        if (data && (data->type == GAMEOBJECT_TYPE_TRANSPORT || data->type == GAMEOBJECT_TYPE_MAP_OBJ_TRANSPORT))
         {
             if (data->displayId == 808) //Remove plunger
                 continue;
@@ -3482,7 +3482,7 @@ void TravelNodeMap::removeUselessPathMap(uint32 mapId)
     {
         for (auto& path : *startNode->GetPaths())
             if (path.second.getComplete() && startNode->hasLinkTo(path.first))
-                MANGOS_ASSERT(true);
+                ASSERT(true);
     }
     uint32 it = 0, rem = 0;
     while (true)
@@ -4320,10 +4320,10 @@ TravelNodeMap::PathFindResult TravelNodeMap::testPathToLoop(const WorldPosition&
         return result;
     }
 
-    std::unique_ptr<PathFinder> strictFinder = std::make_unique<PathFinder>(bot);
+    std::unique_ptr<PathGenerator> strictFinder = std::make_unique<PathGenerator>(bot);
     WorldPosition::ExcludeSteepSlopes(*strictFinder);
-    std::unique_ptr<PathFinder> pathfinder = std::make_unique<PathFinder>(bot);
-    PointsArray points;
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
+    Movement::PointsArray points;
     PathType pathType;
     WorldPosition currentPos = startPos;
     fullPath = {currentPos};

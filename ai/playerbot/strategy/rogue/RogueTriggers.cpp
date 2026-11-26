@@ -188,7 +188,7 @@ bool SapCcMarkTrigger::IsActive()
     // The approach found no route clear of the pack (ReachSapAction): the tank pulls instead.
     if (TortoiseBots::SapSkipActive(
             static_cast<uint32>(AI_VALUE2(int32, "manual int", TortoiseBots::kSapSkipTargetKey)),
-            target->GetObjectGuid().GetCounter(),
+            target->GetGUID().GetCounter(),
             static_cast<uint32>(AI_VALUE2(int32, "manual int", TortoiseBots::kSapSkipUntilKey)),
             WorldTimer::getMSTime()))
         return false;
