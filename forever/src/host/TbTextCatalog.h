@@ -1,0 +1,68 @@
+#pragma once
+
+// Checked-in catalog of module whisper strings (#43), indexed by LocaleConstant:
+//   0 enUS, 1 koKR, 2 frFR, 3 deDE, 4 zhCN, 5 zhTW, 6 esES, 7 esMX, 8 ruRU, 9 none (always ""), 10 ptBR, 11 itIT.
+// Non-empty non-enUS cells require a source comment on the row.
+
+#include "host/TbTextPure.h"
+
+namespace TortoiseBots
+{
+namespace tbtext
+{
+
+inline constexpr TextRow kTextRows[] = {
+    // R1
+    { "hello", { "Hello", "", "Salut!", "Hallo", "你好！", "", "Hola", "", "Привет", "", "", "" } }, // seed: TortoiseBots ai_playerbot_texts id 1303 (mod-playerbots)
+    { "tb_quest_offer", { "We're both after {1}. Want to group up? (.bot offers off stops these)", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_quest_release", { "Got what I needed, thanks!", "", "", "", "", "", "", "", "", "", "", "" } },
+
+    // R2: host/TbHostGuildJoin.cpp
+    { "tb_guild_done_invite", { "Invited {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_done_join", { "Joined the guild.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_done_leave", { "Left the guild.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_done_promote", { "Promoted {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_done_demote", { "Demoted {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_done_remove", { "Removed {1} from the guild.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_done_leader", { "Made {1} the guild master.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_req_not_in_guild", { "I am not in a guild.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_req_not_bot_run", { "My guild does not take members this way.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_req_already_in_guild", { "You are already in a guild.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_req_wrong_faction", { "We only take {1} members.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_req_full", { "Our guild is full.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_req_no_officer", { "No officer of {1} is online, try later.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_req_invited_self", { "Sent you an invite to {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_req_invited_other", { "I asked {1} to invite you to {2}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_inv_ignoring", { "You are ignoring {1}, so the invite cannot reach you.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_inv_already_invited", { "You already have a guild invite; accept or decline it first.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_inv_in_guild", { "You are already in a guild.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_inv_wrong_faction", { "We only take {1} members.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_inv_no_right", { "No one in {1} can invite you right now, try later.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_inv_not_found", { "I cannot find you right now.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_inv_failed", { "I could not invite you right now.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_owner_only", { "Only my owner can manage my guild.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_guild_cannot_do", { "I cannot do that: {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+
+    // R2: host/TbHostRitualFill.cpp
+    { "tb_ritual_using", { "using {1}", "", "", "", "", "", "", "", "", "", "", "" } },
+
+    // R2: host/TbHostGuildOrderEnchant.cpp
+    { "tb_enchant_not_material", { "That is not part of this order.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_no_gold", { "I take no gold for this order.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_wrong_player", { "This trade is not for you.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_extras", { "Take your items out, this trade is only for the enchant.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_no_item", { "Put your item in Will not be traded.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_wrong_item", { "That item does not fit the enchant.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_has_enchant", { "That item already carries an enchant. Bring one without it.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_done", { "Enchanted, thank you.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_ready_alliance", { "Your enchant is ready. Meet me in Stormwind.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_ready_horde", { "Your enchant is ready. Meet me in Orgrimmar.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_enchant_trade_timeout", { "Trade timed out. Press Meet when you are ready.", "", "", "", "", "", "", "", "", "", "", "" } },
+
+    // R2: host/TbHostAddonHint.cpp
+    { "tb_addon_hint", { "TortoiseBots: this server's bots have a control panel, the TortoiseBotsForeverManager add-on. Get it at {1} (shown once).", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_addon_hint_no_url", { "TortoiseBots: this server's bots have a control panel, the TortoiseBotsForeverManager add-on. (shown once).", "", "", "", "", "", "", "", "", "", "", "" } },
+};
+
+} // namespace tbtext
+} // namespace TortoiseBots

@@ -42,6 +42,7 @@ def code_only(text):
 CHAT_IN = read("forever/src/host/chat/TbChatIn.cpp")
 BOTMGR = read("forever/src/TbBotMgr.cpp")
 BOTMGR_H = read("forever/src/TbBotMgr.h")
+CATALOG = read("forever/src/host/TbTextCatalog.h")
 JOIN = read("forever/src/host/TbHostGuildJoin.cpp")
 JOIN_H = read("forever/src/host/TbHostGuildJoin.h")
 HOST_GUILD = read("forever/src/host/TbHostGuild.cpp")
@@ -82,7 +83,7 @@ def invite_failure_body(text):
     body = code_only(text).split("if (!tbhost::guild::InviteSucceeded(outcome))", 1)
     if len(body) != 2:
         raise AssertionError("HandleJoinRequest must branch on the invite outcome")
-    return body[1].split("Tell(bot, asker, RequestAnswer(RequestVerdict::Invite", 1)[0]
+    return body[1].split("WhisperRequestAnswer(bot, asker, RequestVerdict::Invite", 1)[0]
 
 
 def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, request_pure_h, invite_pure_h, addon_info,
@@ -135,8 +136,8 @@ def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, req
 
     # ---- a refused invite is answered for its reason, never as a missing officer ----
     refusal = invite_failure_body(join)
-    if "InviteRefusalAnswer(outcome" not in refusal:
-        raise AssertionError("an invite refusal must be answered with InviteRefusalAnswer")
+    if "WhisperInviteRefusal(bot, asker, outcome" not in refusal:
+        raise AssertionError("an invite refusal must be answered with WhisperInviteRefusal")
     if "InviteOutcomeCode(outcome)" not in refusal:
         raise AssertionError("the refusal log must carry the seam's outcome code")
     if "NoOfficer" in refusal:
@@ -153,10 +154,10 @@ def check(chat_in, botmgr, botmgr_h, join, join_h, host_guild, host_guild_h, req
             raise AssertionError("IsPoolCharacter must test the pool account (%s)" % pin)
     if "HandleJoinRequest(Player* bot, Player* asker, std::string const& text)" not in code_join_h:
         raise AssertionError("TbHostGuildJoin.h must declare HandleJoinRequest")
-    # The one answer: every verdict but Silent tells the asker something.
+    # The one answer: every verdict but Silent tells the asker something (catalog carries the English lines).
     for text in ("Sent you an invite to", "I asked", "You are already in a guild.", "Our guild is full.",
                  "We only take", "is online, try later.", "I am not in a guild.", "does not take members this way."):
-        if text not in join:
+        if text not in CATALOG:
             raise AssertionError("the request answer is missing %r" % text)
     if "[W9] guild-request bot=" not in join or "result=" not in join:
         raise AssertionError("the request must log the [W9] guild-request line")
@@ -254,8 +255,8 @@ class GuildRequestWiring(unittest.TestCase):
             # the inviter no longer goes through the pure lowest-rank pick
             (3, JOIN.replace("PickInviterIndex(candidates)", "0")),
             # a refusal is answered as "no officer online" again
-            (3, JOIN.replace("InviteRefusalAnswer(outcome, guildName, side, inviter->GetName())",
-                             "RequestAnswer(RequestVerdict::NoOfficer, guildName, side, nullptr, bot)")),
+            (3, JOIN.replace("WhisperInviteRefusal(bot, asker, outcome, guildName, side, inviter->GetName())",
+                             "WhisperRequestAnswer(bot, asker, RequestVerdict::NoOfficer, guildName, side, nullptr)")),
             # the outcome code is dropped from the refusal log
             (3, JOIN.replace("tbhost::guild::InviteOutcomeCode(outcome)", "why")),
             # the declarations gone
