@@ -281,6 +281,23 @@ inline OfferRecord EndInvite(OfferRecord record, uint64_t /*nowSec*/, InviteOutc
     return record;
 }
 
+// One player object the scan found in the accessor. A real player between maps (loading screen, teleport) is listed but
+// not in the world: he is still logged in, so his memory (a decline, the cooldown, a standing invite) keeps and only his
+// processing waits for the next scan.
+enum class SeenPlayer : uint8_t
+{
+    Skip,     // no session, a bot session or a known bot: not a real player
+    Loading,  // a real player off the world: keep his memory, do nothing this scan
+    Process,  // a real player in the world: run the pass for him
+};
+
+inline SeenPlayer ClassifySeenPlayer(bool hasSession, bool botSession, bool knownBot, bool inWorld)
+{
+    if (!hasSession || botSession || knownBot)
+        return SeenPlayer::Skip;
+    return inWorld ? SeenPlayer::Process : SeenPlayer::Loading;
+}
+
 // The player's GetVictim() entry, remembered for 20 s after the last sighting so a target that flickers
 // between hits still counts. Seeing the same entry again refreshes the window; another entry replaces it.
 struct VictimMemory

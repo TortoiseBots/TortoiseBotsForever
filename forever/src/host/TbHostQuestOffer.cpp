@@ -468,15 +468,21 @@ void Scan(QuestOfferConfig const& config)
     for (auto const& entry : ObjectAccessor::GetPlayers())
     {
         Player* player = entry.second;
-        if (!player || !player->IsInWorld() || !player->GetSession())
+        if (!player)
             continue;
-        if (player->GetSession()->IsBot())   // every bot session here is headless; only the network ones are players
-            continue;
-        if (manager.IsKnownBot(player->GetGUID()))
+        WorldSession* session = player->GetSession();
+        SeenPlayer const seen = ClassifySeenPlayer(session != nullptr, session && session->IsBot(),
+            manager.IsKnownBot(player->GetGUID()), player->IsInWorld());
+        if (seen == SeenPlayer::Skip)
             continue;
 
         std::uint64_t const playerKey = player->GetGUID().GetCounter();
+        // A player between maps is listed here but not in the world: still logged in, so his memory stays and only the
+        // work waits for the scan that finds him back in the world.
         online.insert(playerKey);
+        if (seen == SeenPlayer::Loading)
+            continue;
+
         players.push_back(player);
         PlayerMemory& memory = Players()[playerKey];
         UpdateVictim(player, memory, nowSec);
@@ -529,13 +535,19 @@ void Scan(QuestOfferConfig const& config)
         it = Buddies().erase(it);
     }
 
-    // A player who is gone keeps no memory; a bot that is gone keeps no cooldown.
+    // A player whose object is gone (the accessor no longer lists it) keeps no memory, and an invite still standing in it
+    // is taken down first: the inviting bot would otherwise stay out of the pool for good. A logout hook is not needed
+    // for this, and a loading player never lands here because the accessor keeps him.
     for (auto it = Players().begin(); it != Players().end();)
     {
-        if (!online.count(it->first) && !it->second.offer.invite.active)
-            it = Players().erase(it);
-        else
+        if (online.count(it->first))
+        {
             ++it;
+            continue;
+        }
+        if (it->second.offer.invite.active)
+            ClearInvite(it->second.offer.invite);
+        it = Players().erase(it);
     }
     for (auto it = BotOffers().begin(); it != BotOffers().end();)
     {

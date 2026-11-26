@@ -244,6 +244,26 @@ def check_optout_facts_and_session_rule(src):
     assert "ReleaseReason::None" in host, "the silent releases say so"
 
 
+def check_loading_screen_keeps_memory(src):
+    pure = src[PURE]
+    assert "enum class SeenPlayer : uint8_t" in pure, "the scan's player kinds are part of the rule"
+    assert "inline SeenPlayer ClassifySeenPlayer(" in pure, "a listed player off the world is classified, not dropped"
+    scan = strip_comments(func(src[HOST], "void Scan(QuestOfferConfig const& config)"))
+    assert "!player->IsInWorld()" not in scan, "the world check is a classification, never a drop"
+    assert "ClassifySeenPlayer(" in scan, "a listed player is classified before anything is done with him"
+    assert scan.index("online.insert(playerKey)") < scan.index("SeenPlayer::Loading"), \
+        "a loading-screen player joins the online set before the pass skips his work"
+    # Gone means gone: the accessor no longer lists him, so his memory and any standing invite go with him.
+    cleanup = scan[scan.index("for (auto it = Players().begin()"):]
+    cleanup = cleanup[:cleanup.index("for (auto it = BotOffers().begin()")]
+    assert "online.count(it->first)" in cleanup, "the accessor's list is what keeps a player"
+    assert "if (it->second.offer.invite.active)\n            ClearInvite(it->second.offer.invite);" in cleanup, \
+        "an invite left in a gone player's memory is taken down, not left to reserve the bot"
+    assert cleanup.index("ClearInvite(it->second.offer.invite)") < cleanup.index("Players().erase(it)"), \
+        "the invite comes down before the memory goes"
+    assert "!it->second.offer.invite.active" not in cleanup, "an active invite no longer keeps a gone player"
+
+
 def check_buddy_never_teleports(src):
     think = func(src[MGR], "void BotMgr::Think(")
     assert "bot.questBuddy" in think, "the buddy is known in the catch-up chain"
@@ -328,6 +348,9 @@ class QuestOfferWiring(unittest.TestCase):
 
     def test_the_optout_reaches_the_facts_and_the_session_rule(self):
         check_optout_facts_and_session_rule(sources())
+
+    def test_a_loading_screen_player_keeps_his_memory(self):
+        check_loading_screen_keeps_memory(sources())
 
     def test_a_quest_buddy_never_catch_up_teleports(self):
         check_buddy_never_teleports(sources())
@@ -466,6 +489,17 @@ class QuestOfferMutations(unittest.TestCase):
             r"\1        if (me->IsInCombat()", text, count=1, flags=re.S)
         assert count == 1, "the buddy branch was found"
         self.assertFails(check_buddy_never_teleports, sources({MGR: mgr}))
+
+    def test_loading_screen_forgets_the_player(self):
+        host = (ROOT / HOST).read_text().replace(
+            "        online.insert(playerKey);\n        if (seen == SeenPlayer::Loading)\n            continue;\n",
+            "        if (seen == SeenPlayer::Loading)\n            continue;\n        online.insert(playerKey);\n")
+        self.assertFails(check_loading_screen_keeps_memory, sources({HOST: host}))
+
+    def test_gone_player_keeps_his_invite(self):
+        host = (ROOT / HOST).read_text().replace(
+            "        if (it->second.offer.invite.active)\n            ClearInvite(it->second.offer.invite);\n", "")
+        self.assertFails(check_loading_screen_keeps_memory, sources({HOST: host}))
 
     def test_release_always_speaks(self):
         host = (ROOT / HOST).read_text().replace(

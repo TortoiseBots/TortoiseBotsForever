@@ -7,7 +7,8 @@
 // OtherFactionRefused, PlayerCooldownBlocksSecondBot, BotCooldownHolds, NearestBotWinsTieLowestGuid,
 // VictimMemoryLasts20s, ExpiredInviteRecorded, ReleaseOnPlayerLeft, ReleaseOnMapChange,
 // ReleaseAfterMaxMinutes, ConfigDefaultsAndClamp, OptedOutPlayerRefused, DeclineEndsOffersForSession,
-// GmPlayerRefused, RunHireBattlegroundBotNeverOffers, ReleaseLineOnlyWhenBotLeavesOnItsOwn. A mutation that lets an owned
+// GmPlayerRefused, RunHireBattlegroundBotNeverOffers, ReleaseLineOnlyWhenBotLeavesOnItsOwn,
+// DeclinedPlayerOnLoadingScreenKeepsHisMemory. A mutation that lets an owned
 // bot offer, accepts an instance map, counts the cooldowns per bot instead of per player, ignores the 20 s victim window,
 // forgets a refused offer, or releases on the wrong reason fails here.
 
@@ -406,6 +407,34 @@ static void DeclineEndsOffersForSession()
     CHECK(!gone.refused);
 }
 
+// A player who declined and then zones out is listed by the accessor but not in the world for the scan that lands during
+// the loading screen. That is a skip of his work, not a logout: he is still a scanned player, so his memory (and with it
+// the session's refusal) stays.
+static void DeclinedPlayerOnLoadingScreenKeepsHisMemory()
+{
+    uint64_t const offeredAt = 7000;
+    qo::OfferRecord record = qo::RecordOffer(qo::OfferRecord{}, 1001, offeredAt);
+    record = qo::EndInvite(record, offeredAt + 60, qo::InviteOutcome::Declined);
+    CHECK(record.refused);
+
+    qo::SeenPlayer const loading = qo::ClassifySeenPlayer(true, false, false, false);
+    CHECK(loading == qo::SeenPlayer::Loading);
+    // In the scan's online set: the cleanup keeps him, only his processing waits.
+    bool const keptByScan = loading != qo::SeenPlayer::Skip;
+    CHECK(keptByScan);
+    CHECK(qo::MayOffer(record, offeredAt + 3600, qo::kDefaultPlayerCooldownMin) == false);
+
+    // Back in the world he is processed again, still refused.
+    CHECK(qo::ClassifySeenPlayer(true, false, false, true) == qo::SeenPlayer::Process);
+    CHECK(qo::MayOffer(record, offeredAt + 3600, qo::kDefaultPlayerCooldownMin) == false);
+
+    // A bot session, a known bot and a player object without a session are not real players at all.
+    CHECK(qo::ClassifySeenPlayer(true, true, false, true) == qo::SeenPlayer::Skip);
+    CHECK(qo::ClassifySeenPlayer(true, false, true, true) == qo::SeenPlayer::Skip);
+    CHECK(qo::ClassifySeenPlayer(false, false, false, true) == qo::SeenPlayer::Skip);
+    CHECK(qo::ClassifySeenPlayer(true, true, false, false) == qo::SeenPlayer::Skip);
+}
+
 static void GmPlayerRefused()
 {
     qo::PlayerFacts const player = GoodPlayer();
@@ -469,6 +498,7 @@ int main()
     ConfigDefaultsAndClamp();
     OptedOutPlayerRefused();
     DeclineEndsOffersForSession();
+    DeclinedPlayerOnLoadingScreenKeepsHisMemory();
     GmPlayerRefused();
     RunHireBattlegroundBotNeverOffers();
     ReleaseLineOnlyWhenBotLeavesOnItsOwn();
