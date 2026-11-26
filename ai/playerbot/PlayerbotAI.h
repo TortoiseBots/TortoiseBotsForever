@@ -573,12 +573,9 @@ public:
     virtual bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override = nullptr);
     bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override, bool* outHasSpreading);
     bool canDispel(SpellInfo const* entry, uint32 dispelType, const DispelOverride* override = nullptr);
-    bool canDispel(const SpellEntry* entry, uint32 dispelType, const DispelOverride* override = nullptr);
     static bool IsNeverDispelSpell(uint32 spellId);
     static bool IsSpreadingAura(SpellInfo const* entry);
-    static bool IsSpreadingAura(const SpellEntry* entry);
     static bool IsHealSpell(SpellInfo const* spell);
-    static bool IsHealSpell(const SpellEntry* spell);
 
     static bool IsMiningNode(const GameObject* go);
     static bool IsHerb(const GameObject* go);
@@ -633,7 +630,6 @@ public:
     void InventoryIterateItems(IterateItemsVisitor* visitor, IterateItemsMask mask);
     void InventoryTellItems(Player* player, std::map<uint32, int> items, std::map<uint32, bool> soulbound);
     void InventoryTellItem(Player* player, ItemTemplate const* tpl, int count, bool soulbound);
-    void InventoryTellItem(Player* player, ItemPrototype const* proto, int count, bool soulbound) { InventoryTellItem(player, proto ? proto->Template : nullptr, count, soulbound); }
     std::list<Item*> InventoryParseItems(std::string text, IterateItemsMask mask);
     uint32 InventoryGetItemCount(FindItemVisitor* visitor, IterateItemsMask mask);
     std::string InventoryParseOutfitName(std::string outfit);

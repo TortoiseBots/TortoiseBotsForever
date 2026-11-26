@@ -28,7 +28,6 @@ namespace ai
         std::string GetQualifier() { return std::to_string(itemId) + ((enchantId || randomPropertyId) ? ":" + std::to_string(enchantId) + ":" + std::to_string(randomPropertyId) : ""); }
 
         ItemTemplate const* GetTemplate() { if (!proto) proto = sObjectMgr->GetItemTemplate(itemId); return proto; }
-        ItemPrototype const* GetProto() { return tbcompat::ItemProto(GetTemplate()); }
     private:
         uint32 itemId;
         uint32 enchantId;
@@ -88,14 +87,11 @@ namespace ai
         // off-spec weapon counts as weakest so the spec transition can replace
         // it). NULL_SLOT when core accepts no slot.
         static uint8 GetPreferredEquipSlot(Player* bot, Item* item, ItemTemplate const* proto);
-        static uint8 GetPreferredEquipSlot(Player* bot, Item* item, ItemPrototype const* proto) { return GetPreferredEquipSlot(bot, item, GetItemTemplateCompat(proto)); }
         static uint32 GetSmallestBagSize(Player* bot);
         static std::string ReasonForNeed(ItemUsage usage, ItemQualifier qualifier = ItemQualifier(), uint32 count = 1, Player* bot = nullptr);
         static uint32 GetAhDepositCost(ItemTemplate const* proto, uint32 count = 1);
-        static uint32 GetAhDepositCost(ItemPrototype const* proto, uint32 count = 1) { return GetAhDepositCost(GetItemTemplateCompat(proto), count); }
         static Item* CurrentItem(ItemTemplate const* proto, Player* bot);
         static Item* CurrentItemInSlot(ItemTemplate const* proto, Player* bot);
-        static Item* CurrentItemInSlot(ItemPrototype const* proto, Player* bot) { return CurrentItemInSlot(GetItemTemplateCompat(proto), bot); }
         static uint32 ItemCreatedFrom(uint32 wantItemId);
         static bool IsNeededForQuest(Player* player, uint32 itemId, bool ignoreInventory = false);
     private:
@@ -132,7 +128,6 @@ namespace ai
 
     public:
         static float CurrentStacks(PlayerbotAI* ai, ItemTemplate const* proto);
-        static float CurrentStacks(PlayerbotAI* ai, ItemPrototype const* proto) { return CurrentStacks(ai, GetItemTemplateCompat(proto)); }
         static std::vector<uint32> SpellsUsingItem(uint32 itemId, Player* bot);
 
         static bool IsHpFoodOrDrink(ItemTemplate const* proto);
@@ -143,7 +138,6 @@ namespace ai
         static bool IsAntiVenom(ItemTemplate const* proto);
 
         static uint32 GetRecipeSpell(ItemTemplate const* proto);
-        static uint32 GetRecipeSpell(ItemPrototype const* proto) { return GetRecipeSpell(GetItemTemplateCompat(proto)); }
 
         static void PopulateProfessionReagentIds();
         static void PopulateReagentItemIdsForCraftableItemIds();
@@ -153,9 +147,7 @@ namespace ai
         static std::vector<std::pair<uint32, uint32>> GetAllReagentItemIdsForCraftingItem(ItemTemplate const* proto);
 
         static bool IsItemSoldByAnyVendor(ItemTemplate const* proto);
-        static bool IsItemSoldByAnyVendor(ItemPrototype const* proto) { return IsItemSoldByAnyVendor(GetItemTemplateCompat(proto)); }
         static bool IsItemSoldByAnyVendorButHasLimitedMaxCount(ItemTemplate const* proto);
-        static bool IsItemSoldByAnyVendorButHasLimitedMaxCount(ItemPrototype const* proto) { return IsItemSoldByAnyVendorButHasLimitedMaxCount(GetItemTemplateCompat(proto)); }
         static bool IsItemSoldByAnyVendorWithoutLimit(ItemTemplate const* proto);
 
         static bool IsItemUsedBySkill(ItemTemplate const* proto, uint32 skillType);
@@ -168,11 +160,8 @@ namespace ai
         static uint32 GetAHListingLowestBuyoutPricePerItem(ItemTemplate const* proto, Player* bot = nullptr);
         static bool AreCurrentAHListingsTooCheap(ItemTemplate const* proto);
         static bool IsMoreProfitableToSellToAHThanToVendor(ItemTemplate const* proto, Player* bot);
-        static bool IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const* proto, Player* bot) { return IsMoreProfitableToSellToAHThanToVendor(GetItemTemplateCompat(proto), bot); }
         static bool IsWorthBuyingFromVendorToResellAtAH(ItemTemplate const* proto, bool isLimitedSupply);
-        static bool IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply) { return IsWorthBuyingFromVendorToResellAtAH(GetItemTemplateCompat(proto), isLimitedSupply); }
         static bool IsWorthBuyingFromAhToResellAtAH(ItemTemplate const* proto, uint32 totalCost, uint32 itemCount);
-        static bool IsWorthBuyingFromAhToResellAtAH(ItemPrototype const* proto, uint32 totalCost, uint32 itemCount) { return IsWorthBuyingFromAhToResellAtAH(GetItemTemplateCompat(proto), totalCost, itemCount); }
 
         static uint32 GetItemBaseValue(ItemTemplate const* proto, uint8 maxReagentLevel = 5);
 
@@ -180,18 +169,15 @@ namespace ai
         * bots buy at this price
         */
         static uint32 GetBotBuyPrice(ItemTemplate const* proto, Player* bot);
-        static uint32 GetBotBuyPrice(ItemPrototype const* proto, Player* bot) { return GetBotBuyPrice(GetItemTemplateCompat(proto), bot); }
         /*
         * bots sell at this price
         */
         static uint32 GetBotSellPrice(ItemTemplate const* proto, Player* bot);
-        static uint32 GetBotSellPrice(ItemPrototype const* proto, Player* bot) { return GetBotSellPrice(GetItemTemplateCompat(proto), bot); }
         static uint32 GetBotAHSellMinPrice(ItemTemplate const* proto);
         static uint32 GetBotAHSellMaxPrice(ItemTemplate const* proto);
         static uint32 GetCraftingFee(ItemTemplate const* proto);
 
         static uint32 DesiredPricePerItem(Player* bot, ItemTemplate const* proto, uint32 count, uint32 priceModifier);
-        static uint32 DesiredPricePerItem(Player* bot, const ItemPrototype* proto, uint32 count, uint32 priceModifier) { return DesiredPricePerItem(bot, GetItemTemplateCompat(proto), count, priceModifier); }
     };
 
     class ForceItemUsageValue : public ManualSetValue<ForceItemUsage>, public Qualified

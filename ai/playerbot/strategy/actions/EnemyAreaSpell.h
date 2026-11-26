@@ -36,11 +36,6 @@ namespace ai
         return false;
     }
 
-    inline bool IsEnemyAreaSpell(SpellEntry const* spellInfo)
-    {
-        return spellInfo ? IsEnemyAreaSpell(GetSpellInfoCompat(spellInfo)) : false;
-    }
-
     // The enemy area of `spellInfo` as the crowd-control guards need it: whether
     // it stands at the cast's destination (else around the caster) and its radius
     // in yards. False when the spell hits no enemy area. Same shape rules as
@@ -98,10 +93,5 @@ namespace ai
             }
         }
         return area;
-    }
-
-    inline bool EnemyAreaOf(SpellEntry const* spellInfo, bool& atTarget, float& radius)
-    {
-        return spellInfo ? EnemyAreaOf(GetSpellInfoCompat(spellInfo), atTarget, radius) : false;
     }
 }

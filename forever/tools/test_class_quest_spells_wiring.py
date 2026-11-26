@@ -79,7 +79,7 @@ def check_world_init_builds(s):
     body = member_body(s["scripts"], "void OnWorldInitialized() override")
     assert "TortoiseBots::questspells::BuildIndex();" in body
     # The spell store must be ready before the index reads it.
-    assert body.index("tbcompat::InitSpellTable();") < body.index("TortoiseBots::questspells::BuildIndex();")
+    assert body.index("TortoiseBots::spells::Init();") < body.index("TortoiseBots::questspells::BuildIndex();")
 
 
 def check_reload_rebuilds(s):

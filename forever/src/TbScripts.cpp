@@ -57,11 +57,13 @@
 #include "host/TbLuaBots.h"
 #endif
 #endif
-#include "compat/TbSpellEntry.h"
+#include "host/TbSpellChains.h"
+#include "host/TbSpellHelpers.h"
 #include "AccountMgr.h"
 #include "Config.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "SpellMgr.h"
 #include "Unit.h"
 #include "WorldSession.h"
 #include "CharacterCache.h"
@@ -375,11 +377,10 @@ public:
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
         TortoiseBots::Dashboard::WriteItemsFile();
-        // The spell store is loaded too (World.cpp:1487). This hook is what tells the mirror so: it answers 0 and null
-        // without touching the store until the flag is set, so a lookup from any earlier hook cannot index a half-loaded
-        // store into a table that is never rebuilt.
-        tbcompat::MarkSpellStoreReady();
-        tbcompat::InitSpellTable();
+        // The spell store is loaded too (World.cpp:1487). The chain table reads it, so it is built here, once: a rank
+        // question asked from an earlier hook would otherwise build the table from a half-loaded store.
+        TortoiseBots::spells::MarkStoreReady();
+        TortoiseBots::spells::Init();
         // The spell-school tables (#48): the names resolve in the spell mirror, which is ready just above.
         TortoiseBots::school::BuildIndex();
         // #22: the raid-consumable table, every row checked against the item and spell mirrors now that they answer.
@@ -1729,7 +1730,7 @@ public:
         return true;
     }
 
-    // .tb ranks <class name|id>: the spell rank chains of the class's skill lines, as the chain table (TbSpellEntry.cpp ChainTable) holds them: for each
+    // .tb ranks <class name|id>: the spell rank chains of the class's skill lines, as the core's spells and skill-line links give them: for each
     // class skill line (skill category 7 with a SkillRaceClassInfo row for the class) the abilities whose ClassMask fits the class, grouped by chain
     // (`chain <line> <source> <name>: id:rank:level ...`, source core = the core's own chain entry, links = SkillLineAbility supersedes links, trainer = trainer_spell required-ability links of the same ability) and the
     // abilities of the line that are in no chain (`single <line>: id:level[:t<trainer level>]:name:family`, rank 0). It prints facts only; nothing is changed.
@@ -1738,7 +1739,7 @@ public:
         if (classText == "selftest")
         {
             uint32 failed = 0;
-            for (std::string const& line : tbcompat::SpellChainSelfTest())
+            for (std::string const& line : TortoiseBots::spells::SelfTest())
             {
                 failed += line.rfind("FAIL", 0) == 0;
                 handler->PSendSysMessage("TortoiseBots: ranks selftest: %s", line.c_str());
@@ -1749,7 +1750,7 @@ public:
         if (classText == "lost")
         {
             uint32 n = 0;
-            tbcompat::ForEachLostChain([&](std::vector<uint32> const& ids)
+            TortoiseBots::spells::ForEachLostChain([&](std::vector<uint32> const& ids)
             {
                 std::string text = "lost " + std::to_string(++n) + " " + (sSpellMgr->GetSpellInfo(ids.front(), DIFFICULTY_NONE) && sSpellMgr->GetSpellInfo(ids.front(), DIFFICULTY_NONE)->SpellName &&
                     (*sSpellMgr->GetSpellInfo(ids.front(), DIFFICULTY_NONE)->SpellName)[LOCALE_enUS] ? (*sSpellMgr->GetSpellInfo(ids.front(), DIFFICULTY_NONE)->SpellName)[LOCALE_enUS] : "?") + ":";
@@ -1781,15 +1782,15 @@ public:
                         trainerLevel[spell.SpellId] = spell.ReqLevel;
                 }
         auto levelText = [&](uint32 id, SpellInfo const* info) { auto const found = trainerLevel.find(id); return std::to_string(info ? info->SpellLevel : 0) + (found == trainerLevel.end() ? std::string() : ":t" + std::to_string(found->second)); };
-        onLine("class " + std::to_string(classId) + " " + names[classId] + "; " + tbcompat::SpellChainSummary());
+        onLine("class " + std::to_string(classId) + " " + names[classId] + "; " + TortoiseBots::spells::Summary());
         auto sourceText = [](uint8 bits)
         {
             std::string text;
-            if (bits & tbcompat::SpellChainSource::Core)
+            if (bits & TortoiseBots::spells::SpellChainSource::Core)
                 text += "core";
-            if (bits & tbcompat::SpellChainSource::SkillLine)
+            if (bits & TortoiseBots::spells::SpellChainSource::SkillLine)
                 text += std::string(text.empty() ? "" : "+") + "links";
-            if (bits & tbcompat::SpellChainSource::Trainer)
+            if (bits & TortoiseBots::spells::SpellChainSource::Trainer)
                 text += std::string(text.empty() ? "" : "+") + "trainer";
             return text;
         };
@@ -1813,7 +1814,7 @@ public:
                     inLine.insert(uint32(row->Spell));
             onLine("skill line " + std::to_string(line->ID) + " " + lineName + ": " + std::to_string(inLine.size()) + " abilities");
             std::set<uint32> chained;
-            tbcompat::ForEachSpellChain([&](tbcompat::SpellChainList const& chain)
+            TortoiseBots::spells::ForEachChain([&](TortoiseBots::spells::SpellChainList const& chain)
             {
                 bool any = false;
                 for (uint32 id : chain.ids)
@@ -1828,7 +1829,7 @@ public:
                 {
                     SpellInfo const* info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
                     chained.insert(id);
-                    text += " " + std::to_string(id) + ":" + std::to_string(tbcompat::SpellRankOf(id)) + ":" + levelText(id, info) + (inLine.count(id) ? "" : "(not in line)");
+                    text += " " + std::to_string(id) + ":" + std::to_string(TortoiseBots::spells::RankOf(id)) + ":" + levelText(id, info) + (inLine.count(id) ? "" : "(not in line)");
                     if (text.size() > 600)
                     {
                         onLine(text);
@@ -1849,13 +1850,13 @@ public:
             }
         }
         // The trainer links that were prerequisites and not ranks, for the abilities of this class.
-        std::set<uint32> const classSpells = tbcompat::ClassLineSpells(classId);
-        tbcompat::ForEachRejectedTrainerLink([&](uint32 required, uint32 taught, char const* why)
+        std::set<uint32> const classSpells = TortoiseBots::spells::ClassLineSpells(classId);
+        TortoiseBots::spells::ForEachRejectedTrainerLink([&](uint32 required, uint32 taught, char const* why)
         {
             if (classSpells.count(taught))
                 onLine("prerequisite (not a rank): " + std::to_string(taught) + " requires " + std::to_string(required) + " [" + why + "]");
         });
-        tbcompat::ForEachQuarantinedComponent([&](std::vector<uint32> const& ids)
+        TortoiseBots::spells::ForEachQuarantinedComponent([&](std::vector<uint32> const& ids)
         {
             bool inClass = false;
             for (uint32 id : ids)
@@ -1961,15 +1962,14 @@ public:
         return true;
     }
 
-    // .tb spellscan: build the spell mirror for every DIFFICULTY_NONE spell the core has, and report what it cost and
-    // what the mirror could not hold. Read-only. An assert anywhere in the core accessors the fill makes would abort
-    // here, which is what the check is for.
+    // .tb spellscan: every DIFFICULTY_NONE spell the core has, and what its spell data holds. Read-only. An assert
+    // anywhere in the core accessors the walk makes would abort here, which is what the check is for.
     static bool HandleSpellScan(ChatHandler* handler)
     {
         uint32 const started = getMSTime();
-        uint32 spells = 0, incomplete = 0, moreEffects = 0, multiSchool = 0, effects = 0;
+        uint32 spells = 0, moreEffects = 0, multiSchool = 0, effects = 0;
         uint32 nonNoneRecords = 0;
-        std::string firstTen, moreEffectsIds;
+        std::string moreEffectsIds;
         std::unordered_set<uint32> nonNoneIds, nonNoneOnlyIds;
 
         sSpellMgr->ForEachSpellInfo([&](SpellInfo const* info)
@@ -1977,8 +1977,8 @@ public:
             if (!info)
                 return;
 
-            // The slot holds only DIFFICULTY_NONE records; the other variants are counted, and so are the ids that have
-            // no NONE record at all (SpellProto answers those with nullptr).
+            // Only the base difficulty is the spell the bot reasons about; the other variants are counted, and so are
+            // the ids that have no NONE record at all.
             if (info->Difficulty != DIFFICULTY_NONE)
             {
                 ++nonNoneRecords;
@@ -1991,25 +1991,17 @@ public:
                 return;
             }
 
-            SpellEntry const* entry = tbcompat::SpellProto(info);
-            if (!entry)
-                return;
             ++spells;
             effects += uint32(info->GetEffects().size());
-            if (entry->MoreEffects)
+            uint32 const more = info->GetEffects().size() > 3 ? uint32(info->GetEffects().size() - 3) : 0;
+            if (more)
             {
                 ++moreEffects;
                 if (moreEffects <= 5)
-                    moreEffectsIds += (moreEffectsIds.empty() ? "" : ", ") + std::to_string(entry->Id) + " (" + std::to_string(entry->MoreEffects) + ")";
+                    moreEffectsIds += (moreEffectsIds.empty() ? "" : ", ") + std::to_string(info->Id) + " (" + std::to_string(more) + ")";
             }
             if (std::bitset<32>(info->SchoolMask).count() > 1)
                 ++multiSchool;
-            if (entry->Incomplete)
-            {
-                ++incomplete;
-                if (incomplete <= 10)
-                    firstTen += (firstTen.empty() ? "" : "; ") + std::to_string(entry->Id) + " (" + entry->IncompleteReason + ")";
-            }
         });
 
         std::string firstNonNoneOnly;
@@ -2026,65 +2018,63 @@ public:
             }
         }
 
-        uint64 const indexBytes = tbcompat::SpellIndexBytes();
-        uint64 const slotBytes = tbcompat::SpellSlotBytes();
         uint32 const ms = getMSTimeDiff(started, getMSTime());
-        handler->PSendSysMessage("TortoiseBots: spell mirrors: %u spells in %u ms, spell id bound %u (index %llu B + slots %llu B), %u incomplete%s",
-            spells, ms, tbcompat::MaxSpellId(), (unsigned long long)indexBytes, (unsigned long long)slotBytes,
-            incomplete, incomplete ? (" (first: " + firstTen + ")").c_str() : "");
-        handler->PSendSysMessage("TortoiseBots: effects: %u effect slots in all, %u spells with more than 3 effects%s, %u spells with more than one school.",
-            effects, moreEffects, moreEffects ? (" (first: " + moreEffectsIds + ")").c_str() : "", multiSchool);
-        handler->PSendSysMessage("TortoiseBots: difficulty: %u SpellInfo records with a difficulty other than NONE, %u of their ids have no DIFFICULTY_NONE record (mirror null; %u such lookups counted%s).",
-            nonNoneRecords, uint32(nonNoneOnlyIds.size()), tbcompat::NonNoneOnlyLookups(),
+        handler->PSendSysMessage("TortoiseBots: spells: %u DIFFICULTY_NONE spells in %u ms, %u effect slots, %u spells with more than 3 effects%s, %u spells with more than one school.",
+            spells, ms, effects, moreEffects, moreEffects ? (" (first: " + moreEffectsIds + ")").c_str() : "", multiSchool);
+        handler->PSendSysMessage("TortoiseBots: difficulty: %u SpellInfo records with a difficulty other than NONE, %u of their ids have no DIFFICULTY_NONE record%s.",
+            nonNoneRecords, uint32(nonNoneOnlyIds.size()),
             nonNoneOnlyIds.empty() ? "" : (" (first: " + firstNonNoneOnly + ")").c_str());
         return true;
     }
 
-    // .tb spell <id>: the fields the spell mirror (TbSpellEntry.h) holds for one spell, for comparing it with the client's data.
+    // .tb spell <id>: what the core's spell data holds for one spell, for comparing it with the client's data.
     static bool HandleSpell(ChatHandler* handler, uint32 spellId)
     {
-        SpellEntry const* entry = tbcompat::SpellProto(spellId);
-        if (!entry)
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!info)
             return Fail(handler, "spell " + std::to_string(spellId) + " does not exist.");
 
-        if (entry->Incomplete)
-            handler->PSendSysMessage("TortoiseBots: INCOMPLETE: %s", entry->IncompleteReason.c_str());
+        char const* name = TbSpellHelpers::SpellName(info);
 
-        char const* name = entry->SpellName[LOCALE_enUS].empty() ? "?" : entry->SpellName[LOCALE_enUS].c_str();
-        char const* rank = entry->Rank[LOCALE_enUS].empty() ? "" : entry->Rank[LOCALE_enUS].c_str();
-
-        // The range the bot looks up from rangeIndex, the same lookup (SERVER side: SpellRange.dbc).
+        // The range the bot compares a spell's range entry with, the same lookup (SERVER side: SpellRange.dbc).
         float minRange = 0.0f, maxRange = 0.0f;
-        if (SpellRangeEntry const* range = sSpellRangeStore.LookupEntry(entry->rangeIndex))
+        if (SpellRangeEntry const* range = info->RangeEntry)
         {
             minRange = range->RangeMin[0];
             maxRange = range->RangeMax[0];
         }
 
-        handler->PSendSysMessage("TortoiseBots: spell %u \"%s %s\": school %u (mask 0x%X), category %u, cast time %u ms, range %.1f-%.1f (idx %u), duration %d ms, levels %u/%u/%u (base/max/spell), recovery %u/%u ms, GCD %u ms (category %u), mana %u (%u%%), power %u.",
-            entry->Id, name, rank, entry->School, entry->Core ? entry->Core->SchoolMask : 0u, entry->Category,
-            entry->GetCastTime(nullptr), minRange, maxRange, entry->rangeIndex, entry->GetDuration(),
-            entry->baseLevel, entry->maxLevel, entry->spellLevel,
-            entry->RecoveryTime, entry->CategoryRecoveryTime, entry->StartRecoveryTime, entry->StartRecoveryCategory,
-            entry->manaCost, entry->ManaCostPercentage, entry->powerType);
+        handler->PSendSysMessage("TortoiseBots: spell %u \"%s\" (rank %u): school %u (mask 0x%X), category %u, cast time %u ms, range %.1f-%.1f (idx %u), duration %d ms, levels %u/%u/%u (base/max/spell), recovery %u/%u ms, GCD %u ms (category %u), mana %u (%u%%), power %u.",
+            info->Id, name, TortoiseBots::spells::RankOf(spellId), TbSpellHelpers::SchoolId(info->SchoolMask), info->SchoolMask,
+            info->GetCategory(), info->CalcCastTime(), minRange, maxRange, info->RangeEntry ? info->RangeEntry->ID : 1,
+            info->GetDuration(), info->BaseLevel, info->MaxLevel, info->SpellLevel,
+            info->RecoveryTime, info->CategoryRecoveryTime, info->StartRecoveryTime, info->StartRecoveryCategory,
+            TbSpellHelpers::ManaCost(info), TbSpellHelpers::ManaCostPct(info), uint32(TbSpellHelpers::PowerType(info)));
 
-        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        auto const& effects = info->GetEffects();
+        size_t const effectCount = std::min<size_t>(3, effects.size());
+        for (size_t i = 0; i < effectCount; ++i)
         {
-            if (!entry->Effect[i] && !entry->EffectApplyAuraName[i])
+            SpellEffectInfo const& effect = effects[i];
+            if (!effect.Effect && !effect.ApplyAuraName)
                 continue;
             handler->PSendSysMessage("TortoiseBots: effect %u: type %u, aura %u, base points %d + 1, die sides %d, misc %d, target A/B %u/%u, radius %u, trigger %u, item %u, chain %u, amp %.0f, points/level %.2f.",
-                i, entry->Effect[i], entry->EffectApplyAuraName[i], entry->EffectBasePoints[i], entry->EffectDieSides[i],
-                entry->EffectMiscValue[i], entry->EffectImplicitTargetA[i], entry->EffectImplicitTargetB[i],
-                entry->EffectRadiusIndex[i], entry->EffectTriggerSpell[i], entry->EffectItemType[i],
-                entry->EffectChainTarget[i], entry->Core && i < entry->Core->GetEffects().size() ? entry->Core->GetEffects()[i].Amplitude : 0.0f,
-                entry->EffectRealPointsPerLevel[i]);
+                uint32(i), uint32(effect.Effect), uint32(effect.ApplyAuraName),
+                TbSpellHelpers::EffectBasePoints(info, uint32(i)), TbSpellHelpers::EffectDieSides(info, uint32(i)),
+                effect.MiscValue, effect.TargetA.GetTarget(), effect.TargetB.GetTarget(),
+                effect.TargetARadiusEntry ? effect.TargetARadiusEntry->ID : 0, effect.TriggerSpell, effect.ItemType,
+                uint32(std::max<int32>(0, effect.ChainTargets)), effect.Amplitude,
+                TbSpellHelpers::EffectRealPointsPerLevel(info, uint32(i)));
         }
 
+        uint64 const familyFlags = (uint64(info->SpellFamilyFlags[1]) << 32) | info->SpellFamilyFlags[0];
+        uint32 const moreEffects = effects.size() > 3 ? uint32(effects.size() - 3) : 0;
         handler->PSendSysMessage("TortoiseBots: targets 0x%X, family %u flags 0x%llX, attributes 0x%X/0x%X/0x%X, dispel %u, mechanic %u, stack %u, proc %u x%u, reagents %d/%u totem %u/%u, max targets %u, more effects %u.",
-            entry->Targets, entry->SpellFamilyName, (unsigned long long)entry->SpellFamilyFlags, entry->Attributes,
-            entry->AttributesEx, entry->AttributesEx2, entry->Dispel, entry->Mechanic, entry->StackAmount,
-            entry->procChance, entry->procCharges, entry->Reagent[0], entry->ReagentCount[0], entry->Totem[0],
-            entry->Totem[1], entry->MaxAffectedTargets, entry->MoreEffects);
+            info->Targets, info->SpellFamilyName, (unsigned long long)familyFlags, info->Attributes,
+            info->AttributesEx, info->AttributesEx2, info->Dispel, info->Mechanic, info->StackAmount,
+            info->ProcChance, info->ProcCharges, info->Reagent[0], uint32(std::max<int32>(0, int32(info->ReagentCount[0]))),
+            info->Totem[0] < 0 ? 0u : uint32(info->Totem[0]), info->Totem[1] < 0 ? 0u : uint32(info->Totem[1]),
+            info->MaxAffectedTargets, moreEffects);
         return true;
     }
 

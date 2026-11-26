@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "host/TbGuidKey.h"
 #include "host/TbLootHelpers.h"
 #include "host/TbQuestHelpers.h"
@@ -362,7 +363,7 @@ uint32 OpenLootAction::GetOpeningSpell(LootObject& lootObject, GameObject* go)
     {
         uint32 spellId = itr->first;
 
-		if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled || IsPassiveSpell(spellId))
+		if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled || TbSpellHelpers::IsPassive(spellId))
 			continue;
 
 		if (spellId == MINING || spellId == HERB_GATHERING)

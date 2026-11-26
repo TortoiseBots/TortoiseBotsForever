@@ -234,14 +234,12 @@ class RandomItemMgr
         uint8 GetBotEnchantMinLevel(uint32 spellId, uint8 slotId);
         uint32 CalculateRandomPropertyWeight(uint8 playerclass, uint8 spec, int32 randomPropertyId);
         uint32 CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, ItemSpecType &itSpec);
-        uint32 CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPrototype const* proto, ItemSpecType &itSpec) { return CalculateStatWeight(playerclass, spec, proto ? proto->Template : nullptr, itSpec); }
         uint32 ItemStatWeight(Player* player, ItemQualifier& qualifier);
         uint32 ItemStatWeight(Player* player, Item* item);
 
         uint32 CalculateSingleStatWeight(uint8 playerclass, uint8 spec, std::string stat, int32 value);
         bool CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemTemplate const* tpl);
         bool ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemTemplate const* tpl);
-        bool ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemPrototype const* proto) { return ShouldEquipArmorForSpec(playerclass, spec, proto ? proto->Template : nullptr); }
         bool CanEquipWeapon(uint8 clazz, ItemTemplate const* tpl);
         // canDualWield=false: the bot cannot use an off-hand yet (no Dual Wield
         // spell), so a dual-wield spec may fall back to a two-hander it can
@@ -249,7 +247,6 @@ class RandomItemMgr
         // When bot is provided, spec weapon policies (e.g. Rogue weapon-spec
         // talents) evaluate against the bot's learned talents.
         bool ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield = true);
-        bool ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclass, uint8 spec, ItemPrototype const* proto, bool canDualWield = true) { return ShouldEquipWeaponForSpec(bot, playerclass, spec, proto ? proto->Template : nullptr, canDualWield); }
         bool ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield = true);
         // Slot-aware twin: answers for the concrete slot the item is evaluated
         // for. The plain overload answers "legal in ANY slot" (main hand is
@@ -259,7 +256,6 @@ class RandomItemMgr
         // header (SpecWeaponPolicy.h); other classes fail open to the plain
         // answer. slot is a raw EquipmentSlots value (core header type).
         bool ShouldEquipWeaponForSlot(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, uint8 slot, bool canDualWield = true);
-        bool ShouldEquipWeaponForSlot(Player const* bot, uint8 playerclass, uint8 spec, ItemPrototype const* proto, uint8 slot, bool canDualWield = true) { return ShouldEquipWeaponForSlot(bot, playerclass, spec, proto ? proto->Template : nullptr, slot, canDualWield); }
         bool ShouldEquipWeaponForSlot(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, uint8 slot, bool canDualWield = true);
         bool CheckItemSpec(uint8 spec, ItemSpecType itSpec);
         // Fresh-seed provenance gates. Unknown items pass (fail-open): missing

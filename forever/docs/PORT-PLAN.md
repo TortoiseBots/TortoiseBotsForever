@@ -9,17 +9,14 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    TortoiseBots (TB) is a separate module for Turtle WoW 1.18.1 in its own repository; it is the source of the
    behaviour we port, not a second target of this one. The Turtle build and the both-core copy of TB's code were
    removed from this tree: the module compiles against ForeverCore alone.
-3. The core pin (`forever/PINNED_CORE`) moves on purpose, in its own commit, with the gates re-run. The item mirror
-   (`forever/src/compat/TbItemPrototype.*`) is filled once, from `WorldScript::OnWorldInitialized`: the core has no item
-   template reload at the pin (`LoadItemTemplates` is called once, `World.cpp:1625`), so a moved pin must re-check that
+3. The core pin (`forever/PINNED_CORE`) moves on purpose, in its own commit, with the gates re-run. The item data is
+   the core's `ItemTemplate` store, loaded once (`LoadItemTemplates`, `World.cpp:1625`); a moved pin must re-check that
    the store is still loaded there and still not reloaded.
-   The spell mirror (`forever/src/compat/TbSpellEntry.*`) is filled per spell on first use, after
-   `tbcompat::InitSpellTable()` builds its sorted `DIFFICULTY_NONE` id index and slot array from the same hook. The hook
-   first calls `tbcompat::MarkSpellStoreReady()`; only that sets the readiness flag, and until it is set the id bound
-   answers 0 and every spell lookup nullptr without reading the store, so a lookup from an earlier hook cannot publish
-   an index built from a half-loaded store. After the flag the id bound's lookup builds the index too, and nothing is
-   built while `TortoiseBots.Enable = 0`. The core has no spell reload
-   either at the pin:
+   The spell rank chains (`forever/src/host/TbSpellChains.*`) are built once from the same hook, after
+   `TortoiseBots::spells::MarkStoreReady()`; until that flag is set the chain table answers "no chain" without reading
+   the store, so a lookup from an earlier hook cannot publish a table built from a half-loaded store. Nothing is built
+   while `TortoiseBots.Enable = 0`. The classic effect values come from the core's `classic_spell_value` and
+   `classic_spell_cost` rows (`host/TbSpellHelpers.h`). The core has no spell reload either at the pin:
    `LoadSpellInfoStore` and every pass that edits the `SpellInfo` objects (`LoadSpellInfoCorrections`,
    `LoadClassicSpellInfo`, `LoadSpellInfoCustomAttributes`) are called once from `World::SetInitialWorldSettings`
    (`World.cpp:1487-1517`), and no `.reload` handler calls them again (`scripts/Commands/cs_reload.cpp` reloads
@@ -94,7 +91,8 @@ For the third kind, the differences between the cores are closed in this order, 
    - `TbCompat_Unit.h`, `TbCompat_Position.h`, `TbCompat_Config.h/.cpp`, `TbCompat_Names.h` (R3): unit, map and session
      calls, the position type, the `Config` class, and name-level entries.
    - `TbCompat_Unported.h/.cpp` (R6A): the "not ported yet" helpers.
-   - `TbItemPrototype.h/.cpp` and `TbSpellEntry.h/.cpp`: the item and spell mirrors, filled from the core's data.
+   - `host/TbItemTemplateHelpers.h`, `host/TbSpellHelpers.h` and `host/TbSpellChains.h`: the item facts, classic
+     spell values and rank chains the core does not expose directly.
    - `forever-compat-shim.h` (the names) and `botpch_forever.h` (the pre-include).
 3. **Different shape, same idea** (spell data, auras, update fields, grid searches, packets, database calls): a small
    function in the host API (`tbhost::`). Call sites move to it.

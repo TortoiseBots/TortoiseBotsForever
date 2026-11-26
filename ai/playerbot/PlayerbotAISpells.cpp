@@ -19,6 +19,7 @@
 #include "LootObjectStack.h"
 #include "BotActionLog.h"
 #include "Spells/SpellMgr.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/TbSpellHelpers.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
@@ -1810,7 +1811,7 @@ bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 
         // Send pet spell action packet
         uint8 flag = ACT_PASSIVE;
-        if (IsAutocastable(spellId))
+        if (TbSpellHelpers::IsAutocastable(spellId))
         {
             flag = IsAutocastActive() ? ACT_ENABLED : ACT_DISABLED;
         }
@@ -2030,11 +2031,6 @@ bool PlayerbotAI::IsSpreadingAura(SpellInfo const* entry)
     return spreading;
 }
 
-bool PlayerbotAI::IsSpreadingAura(const SpellEntry* entry)
-{
-    return entry ? IsSpreadingAura(tbcompat::SpellCore(entry)) : false;
-}
-
 bool PlayerbotAI::HasAuraToDispel(Unit* target, uint32 dispelType, const DispelOverride* override)
 {
     return HasAuraToDispel(target, dispelType, override, nullptr);
@@ -2150,11 +2146,6 @@ bool PlayerbotAI::canDispel(SpellInfo const* entry, uint32 dispelType, const Dis
         strcmpi(spellName, "ice armor"));
 }
 
-bool PlayerbotAI::canDispel(const SpellEntry* entry, uint32 dispelType, const DispelOverride* override)
-{
-    return entry ? canDispel(tbcompat::SpellCore(entry), dispelType, override) : false;
-}
-
 bool PlayerbotAI::IsHealSpell(SpellInfo const* spell)
 {
     // The icon-id test for Holy Light/Flash of Light has no source on this core.
@@ -2184,11 +2175,6 @@ bool PlayerbotAI::IsHealSpell(SpellInfo const* spell)
         }
     }
     return false;
-}
-
-bool PlayerbotAI::IsHealSpell(const SpellEntry* spell)
-{
-    return spell ? IsHealSpell(tbcompat::SpellCore(spell)) : false;
 }
 
 bool PlayerbotAI::IsMiningNode(const GameObject* go)
@@ -2279,7 +2265,7 @@ bool PlayerbotAI::HasSpellItems(uint32 spellId, const Item* castItem) const
                         for (ItemEffectEntry const* effect : castItem->GetEffects())
                         {
                             // CastItem will be used up and does not count as reagent
-                            if (effect && effect->LegacySlotIndex < MAX_ITEM_PROTO_SPELLS &&
+                            if (effect && effect->LegacySlotIndex < tbhost::MAX_ITEM_EFFECT_SLOTS &&
                                 effect->Charges < 0 && abs(castItem->GetSpellCharges(effect)) < 2)
                             {
                                 ++itemcount;

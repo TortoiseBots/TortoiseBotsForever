@@ -34,9 +34,3 @@ inline uint32 InterruptSpellStateCompat(Spell const* spell)
 // The item-cheat branch of ApplyPoisonAction: a hand-built Spell (BotUseItemSpell) cast onto the weapon, one per on-use spell of the poison.
 // F builds no such Spell: the named feature "item and totem casts" (counted once per call). Failure value: false = no cast started.
 // Never reached at level 18 (no poison below level 20, decision D4) and only behind the `item` cheat.
-template <class SpellType, class SetDurationFn>
-inline bool PoisonItemCheatCastCompat(Player* /*bot*/, Item* /*weapon*/, ItemPrototype const* /*poisonProto*/, SetDurationFn /*setDuration*/)
-{
-    tbcompat::Unported(tbcompat::Feature::ItemCasts);
-    return false;
-}

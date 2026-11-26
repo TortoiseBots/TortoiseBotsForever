@@ -11,6 +11,9 @@
 
 namespace tbhost
 {
+// The legacy on-use/on-equip item slots (the client's Spells[0..4]); a DB2 effect row keeps that index in LegacySlotIndex.
+constexpr uint32 MAX_ITEM_EFFECT_SLOTS = 5;
+
 namespace detail
 {
 inline bool DamageUsesStores(ItemTemplate const* tpl)

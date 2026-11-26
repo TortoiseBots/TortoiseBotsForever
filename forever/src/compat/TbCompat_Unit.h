@@ -145,14 +145,6 @@ inline bool HasInArcCompat(WorldObject const* self, WorldObject const* target, f
 // (before R3) asked Unit::CanReachWithMeleeSpellAttack with a modifier built from the caster's range spell mods and range
 // auras; F answers it where the cast does: Spell::CalcMinMaxRange (Spell.cpp:7748), the numbers CheckRange tests, which
 // start from the caster's melee range to this target and apply the range spell mods itself.
-inline bool MeleeSpellReachCompat(Player* bot, SpellEntry const* spell, Unit* target)
-{
-    SpellInfo const* info = GetSpellInfoCompat(spell);
-    if (!info || !target)
-        return false;
-    SpellRange const range = Spell::CalcMinMaxRange(bot, target, false, info, false);
-    return bot->GetExactDistSq(target) <= range.Max * range.Max;
-}
 
 // The weapon in a hand. T Player.h:1281 `GetWeaponForAttack(type, nonbroken, useable)`, F Player.h:1515 `GetWeaponForAttack(type,
 // useable)`: F's `useable` is "not broken and the hand may be used" (the Turtle pair together), so either flag asks it.
@@ -452,35 +444,6 @@ inline bool HasUnitFlagCompat(Unit const* unit, uint32 flag)
 inline uint32 ItemDurabilityCompat(Item const* item) { return *item->m_itemData->Durability; }
 inline uint32 ItemMaxDurabilityCompat(Item const* item) { return *item->m_itemData->MaxDurability; }
 
-// One aura effect of a type, as the loops over `GetAurasByType` read it. T: one Aura per effect (Unit.h GetAurasByType, the list
-// of Aura*), F: one AuraEffect per effect of an Aura (Unit.h:1382 GetAuraEffectsByType, AuraEffect::GetBase/GetEffIndex).
-struct AuraOfTypeCompat
-{
-    SpellEntry const* spell;   // the spell, mirror entry on F (null when the core has no such spell)
-    uint32 effIndex;           // the effect of the spell this aura carries
-    Unit* caster;              // the unit that cast it, null when gone
-};
-
-// Calls fn(AuraOfTypeCompat const&) for each aura of that type on the unit; fn returns true to stop. True when it stopped.
-template <class Fn>
-inline bool ForEachAuraOfTypeCompat(Unit const* unit, AuraType type, Fn&& fn)
-{
-    for (AuraEffect const* effect : unit->GetAuraEffectsByType(type))
-    {
-        if (!effect)
-            continue;
-        // The mirror's per-effect arrays hold MAX_EFFECT_INDEX (3) slots and callers index them with effIndex (PossibleTargetsValue.cpp:175,
-        // MovementActions.cpp:4738); F spells can carry more effects, which the mirror does not hold (spells with more than 3 effects are
-        // counted, not mirrored: TbSpellEntry.cpp:309), so such an effect is not visited.
-        if (effect->GetEffIndex() >= MAX_EFFECT_INDEX)
-            continue;
-        AuraOfTypeCompat const view{ GetSpellEntryCompat(effect->GetSpellInfo()), effect->GetEffIndex(), effect->GetCaster() };
-        if (fn(view))
-            return true;
-    }
-    return false;
-}
-
 // Is the aura a beneficial one. T Aura::IsPositive is the per-effect flag, F's Aura has none (the AuraApplication has it, per
 // target): the spell's own classification, SpellInfo::IsPositive (SpellInfo.h:523).
 inline bool AuraIsPositiveCompat(Aura const* aura) { return aura->GetSpellInfo()->IsPositive(); }
@@ -519,15 +482,6 @@ inline uint32 CreatureRankCompat(Creature const* creature)
         case CreatureClassifications::Rare:      return CREATURE_ELITE_RARE;
         default:                                 return CREATURE_ELITE_NORMAL;
     }
-}
-
-// The cost of a spell in its own power type. T Spell::CalculatePowerCost (Spell.h:373); F SpellInfo::CalcPowerCost (SpellInfo.h:581),
-// asked for the spell's power type, 0 when the spell has no cost in it.
-inline uint32 SpellPowerCostCompat(SpellEntry const* spell, Unit const* caster)
-{
-    SpellInfo const* info = GetSpellInfoCompat(spell);
-    Optional<SpellPowerCost> cost = info->CalcPowerCost(Powers(spell->powerType), false, caster, info->GetSchoolMask());
-    return cost ? uint32(cost->Amount) : 0u;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

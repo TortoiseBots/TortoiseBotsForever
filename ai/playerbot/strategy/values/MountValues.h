@@ -15,7 +15,6 @@ namespace ai
 
         bool IsItem() const { return proto != nullptr; }
         ItemTemplate const* GetItemTemplate() const { return proto; }
-        const ItemPrototype* GetItemProto() const { return proto ? tbcompat::ItemProto(proto) : nullptr; }
         uint32 GetSpellId() const { return spellId; }
         uint32 GetSpeed() const { return GetSpeed(spellId); }
         // Dynamic speed mirrors the core rider rule

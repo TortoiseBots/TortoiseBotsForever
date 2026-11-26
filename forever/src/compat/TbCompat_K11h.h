@@ -48,13 +48,6 @@ inline bool IsImmobilizedStateCompat(Unit const* unit)
     return unit && (unit->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || unit->HasUnitState(UNIT_STATE_STUNNED) || unit->HasAuraType(SPELL_AURA_MOD_ROOT));
 }
 
-inline bool IsTameBeastSpellCompat(SpellEntry const* spell)
-{
-    if (!spell)
-        return false;
-    SpellInfo const* si = sSpellMgr->GetSpellInfo(spell->Id, DIFFICULTY_NONE);
-    return si && si->HasEffect(SPELL_EFFECT_TAMECREATURE);
-}
 
 inline std::string CreatureFamilyNameCompat(CreatureTemplate const* info)
 {

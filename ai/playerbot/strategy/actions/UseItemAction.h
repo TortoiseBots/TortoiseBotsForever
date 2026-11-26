@@ -158,16 +158,15 @@ namespace ai
                         if (!spellId)
                             continue;
 
-                            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-                            if (spellInfo)
+                        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                        if (spellInfo)
+                        {
+                            if (SpellHistory* history = bot->GetSpellHistory())
                             {
-                                if (SpellHistory* history = bot->GetSpellHistory())
-                                {
-                                    history->ResetCooldown(spellInfo->Id, false);
-                                    history->StartCooldown(spellInfo, proto->GetId());
-                                }
-                                break;
+                                history->ResetCooldown(spellInfo->Id, false);
+                                history->StartCooldown(spellInfo, proto->GetId());
                             }
+                            break;
                         }
                     }
                 }
@@ -282,16 +281,15 @@ namespace ai
                         if (!spellId)
                             continue;
 
-                            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-                            if (spellInfo)
+                        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                        if (spellInfo)
+                        {
+                            if (SpellHistory* history = bot->GetSpellHistory())
                             {
-                                if (SpellHistory* history = bot->GetSpellHistory())
-                                {
-                                    history->ResetCooldown(spellInfo->Id, false);
-                                    history->StartCooldown(spellInfo, proto->GetId());
-                                }
-                                break;
+                                history->ResetCooldown(spellInfo->Id, false);
+                                history->StartCooldown(spellInfo, proto->GetId());
                             }
+                            break;
                         }
                     }
                 }

@@ -499,11 +499,6 @@ std::string ChatHelper::formatSpell(SpellInfo const *sInfo)
     return out.str();
 }
 
-std::string ChatHelper::formatSpell(SpellEntry const *sInfo)
-{
-    return sInfo ? formatSpell(tbcompat::SpellCore(sInfo)) : "";
-}
-
 std::string ChatHelper::formatItem(ItemQualifier& itemQualifier, int count, int total)
 {
     char color[32];

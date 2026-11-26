@@ -335,7 +335,7 @@ bool CcGuard::BreakableCcNear(float x, float y, float z, uint32 mapId, float rad
         mapId, x, y, z, radius);
 }
 
-bool CcGuard::BreakableCcInArea(SpellEntry const* info, Unit* spellTarget)
+bool CcGuard::BreakableCcInArea(SpellInfo const* info, Unit* spellTarget)
 {
     if (!info || !spellTarget)
         return false;
@@ -377,11 +377,11 @@ bool CcGuard::IgnoredMobNear(WorldObject* blastCenter, float blastRadius)
 
 bool CcGuard::CcInRunningArea(Spell const* spell)
 {
-    if (!spell || !GetSpellEntryCompat(spell->m_spellInfo))
+    if (!spell || !spell->m_spellInfo)
         return false;
     bool atTarget = false;
     float radius = 0.0f;
-    if (!EnemyAreaOf(GetSpellEntryCompat(spell->m_spellInfo), atTarget, radius) || radius <= 0.0f)
+    if (!EnemyAreaOf(spell->m_spellInfo, atTarget, radius) || radius <= 0.0f)
         return false;
     Player* const bot = ai->GetBot();
     float x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();

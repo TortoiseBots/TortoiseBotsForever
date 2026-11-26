@@ -168,23 +168,6 @@ inline bool SpellDestinationCompat(Spell const* spell, float& x, float& y, float
 }
 // Is the cast still being prepared (the cast time runs). Both cores name the state the same (T Spell.h, F Spell.h:257).
 inline bool SpellIsPreparingCompat(Spell* spell) { return spell->getState() == SPELL_STATE_PREPARING; }
-// Is `spellId` a higher rank of the same spell than `otherId`. T SpellMgr::IsHighRankOfSpell. F: the module's chain table (tbcompat::SpellIsHigherRank,
-// TbSpellEntry.cpp: the core's own chain or the SkillLineAbility supersedes links), NOT SpellInfo::IsHighRankOf (SpellInfo.cpp:4871-4879), which reads only
-// the core's own ChainEntry and so answers false for every spell the core has no chain for (R5 item 9).
-inline bool IsHighRankOfSpellCompat(uint32 spellId, uint32 otherId)
-{
-    return tbcompat::SpellIsHigherRank(spellId, otherId);
-}
-// Do two spells belong to the same rank line (the legacy downrank code's "same spell line": same name, family and icon on Turtle). T: always true (the caller's
-// own name, family and icon tests decide, as before). F: the two are the same spell or in the same chain of the chain table, so a spell of the same name that is no
-// rank of the top spell (a retail-era variant, an NPC or talent version) is never offered as a lower rank (R5 item 9).
-inline bool SameRankLineCompat(SpellEntry const* a, SpellEntry const* b)
-{
-    return a && b && (a->Id == b->Id || tbcompat::SpellsShareChain(a->Id, b->Id));
-}
-// Does the item fit what the spell asks of its target item (T takes the spell entry, F the core's spell info).
-inline bool ItemFitsSpellCompat(Item* item, SpellEntry const* spell) { return item->IsFitToSpellRequirements(GetSpellInfoCompat(spell)); }
-
 // The spells of a pet that are not removed. T Pet::m_petSpells (state PETSPELL_REMOVED marks a gone one), F Pet.h:182 m_spells.
 inline std::vector<uint32> PetSpellIdsCompat(Pet const* pet)
 {
@@ -230,13 +213,13 @@ inline float GetCombatDistanceCompat(WorldObject const* self, WorldObject const*
 // F's dynamic object holds only the spell and its caster (DynamicObject.h:80-83, the aura it carries is protected). The effect
 // index: the spell's persistent-area-aura effect, the one that makes a dynamic object (0 if the spell has none). Affecting: the
 // unit carries the spell from that caster. Different numbers: see the notes.
-inline SpellEffectIndex DynamicObjectEffectIndexCompat(DynamicObject const* dyn)
+inline SpellEffIndex DynamicObjectEffectIndexCompat(DynamicObject const* dyn)
 {
     if (SpellInfo const* info = dyn->GetSpellInfo())
         for (SpellEffectInfo const& effect : info->GetEffects())
             if (effect.Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA)
-                return SpellEffectIndex(effect.EffectIndex);
-    return SpellEffectIndex(0);
+                return SpellEffIndex(effect.EffectIndex);
+    return SpellEffIndex(0);
 }
 inline bool DynamicObjectAffectsCompat(DynamicObject* dyn, Unit* unit)
 {

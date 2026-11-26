@@ -92,6 +92,18 @@ inline float EffectBonusCoefficient(SpellInfo const* info, uint32 effIdx)
     return fallback;
 }
 
+inline bool IsPassive(uint32 spellId)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    return info && info->IsPassive();
+}
+
+inline bool IsAutocastable(uint32 spellId)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    return info && info->IsAutocastable();
+}
+
 inline Powers PowerType(SpellInfo const* info)
 {
     if (!info || !info->PowerCosts[0])

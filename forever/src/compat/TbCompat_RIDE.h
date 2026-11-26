@@ -38,21 +38,8 @@ inline uint32 RidingSkillForRaceCompat(uint8)
     return SKILL_RIDING;
 }
 
-inline bool MountSpeedAlways100Compat(SpellEntry const*)
-{
-    return false;
-}
 
 // A mount spell with its own speed aura keeps it; the rest scale with SKILL_RIDING (RiderMountSpeedCompat).
-inline bool MountSpeedIgnoresRidingSkillCompat(SpellEntry const* spellInfo)
-{
-    if (!spellInfo)
-        return false;
-    for (int i = 0; i < 3; ++i)
-        if (spellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED)
-            return true;
-    return false;
-}
 
 // Classic indoor dismount rule (Player::IsMountRestrictedHere, Player.cpp:7095) plus the battleground
 // WMO check it calls (Battleground::IsMountRefused, Battleground.cpp:611).

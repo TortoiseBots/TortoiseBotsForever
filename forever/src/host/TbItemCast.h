@@ -12,7 +12,6 @@
 
 #include "ItemUseCastPolicy.h"
 #include "TbBotSession.h"
-#include "TbItemPrototype.h"
 
 namespace tbhost
 {
@@ -109,13 +108,6 @@ inline ItemSpellUse CastItemSpell(AiType* ai, Player* bot, uint32 spellId, uint3
     out.cast = true;
     out.castDuration = TortoiseBots::ItemCastDurationMs(foodOrDrink, castTimeMs, channeled, coreSpell ? coreSpell->GetDuration() : 0);
     return out;
-}
-
-template <class AiType>
-inline ItemSpellUse CastItemSpell(AiType* ai, Player* bot, _ItemSpell const& spellData, uint32 itemId, uint8 successCasts,
-    Item* itemUsed, Unit* unit, GameObject* gameObject, Item* item, bool foodOrDrink)
-{
-    return CastItemSpell(ai, bot, spellData.SpellId, itemId, successCasts, itemUsed, unit, gameObject, item, foodOrDrink);
 }
 
 // The item's first on-use spell cast onto a unit target (e.g. a soulstone).

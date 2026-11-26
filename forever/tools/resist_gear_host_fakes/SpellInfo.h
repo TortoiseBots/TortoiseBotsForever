@@ -54,5 +54,7 @@ struct SpellInfo
     std::vector<SpellEffectInfo> const& GetEffects() const { return effects; }
     SpellEffectInfo const& GetEffect(SpellEffIndex i) const { return effects[i]; }
     uint32 GetSchoolMask() const { return SchoolMask; }
+    bool IsPassive() const { return false; }
+    bool IsAutocastable() const { return false; }
     Optional<SpellPowerCost> CalcPowerCost(Powers, bool, Unit const*, uint32) const { return {}; }
 };

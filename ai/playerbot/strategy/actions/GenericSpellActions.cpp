@@ -69,7 +69,7 @@ bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* s
     CcGuard ccGuard(ai);
     if (ccGuard.IgnoredMobNear(center, radius))
         return true;
-    return ccGuard.BreakableCcInArea(GetSpellEntryCompat(info), spellTarget) ||
+    return ccGuard.BreakableCcInArea(info, spellTarget) ||
         ccGuard.ProtectedEnemyNear(center, radius, true);
 }
 
@@ -1020,7 +1020,7 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
          itr != bot->GetSpellMap().end(); ++itr)
     {
         if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled ||
-            IsPassiveSpell(itr->first))
+            TbSpellHelpers::IsPassive(itr->first))
             continue;
         SpellInfo const* info = sSpellMgr->GetSpellInfo(itr->first, DIFFICULTY_NONE);
         // Same spell line: name match first (cheap), family/icon
