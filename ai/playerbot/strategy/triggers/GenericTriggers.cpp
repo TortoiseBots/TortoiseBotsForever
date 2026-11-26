@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/RaidTankHealing.h"
@@ -2014,14 +2015,15 @@ bool ItemTargetTrigger::IsTargetValid(Unit* target)
         if (itemAuraCheck)
         {
             const uint32 itemId = GetItemId();
-            const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
             if (proto)
             {
-                for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                for (ItemEffectEntry const* effect : proto->Effects)
                 {
-                    if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+                    if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE || effect->TriggerType == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
                     {
-                        if (proto->Spells[i].SpellId > 0 && ai->HasAura(proto->Spells[i].SpellId, target))
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (spellId > 0 && ai->HasAura(spellId, target))
                         {
                             return false;
                         }
@@ -2046,17 +2048,18 @@ bool ItemTargetTrigger::IsSpellReady()
     if (!ai->HasCheat(BotCheatMask::item) && !bot->HasItemCount(itemId, 1))
         return false;
 
-    const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (proto)
     {
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+            if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE || effect->TriggerType == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             {
-                if (proto->Spells[i].SpellId > 0)
+                uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                if (spellId > 0)
                 {
-                    if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId) ||
-                        !sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId, itemId))
+                    if (!sServerFacade.IsSpellReady(bot, spellId) ||
+                        !sServerFacade.IsSpellReady(bot, spellId, itemId))
                     {
                         return false;
                     }

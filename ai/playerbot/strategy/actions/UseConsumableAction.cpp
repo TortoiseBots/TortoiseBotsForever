@@ -45,11 +45,11 @@ const std::vector<uint32> UseConsumableAction::excludedItemIds = {
     13462,  // Greater Arcane Protection Potion
 };
 
-bool UseConsumableAction::IsProtectionConsumable(const ItemPrototype* proto) const
+bool UseConsumableAction::IsProtectionConsumable(const ItemTemplate* proto) const
 {
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        uint32 spellId = proto->Spells[i].SpellId;
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
         if (!spellId)
             continue;
 
@@ -87,15 +87,15 @@ bool UseConsumableAction::IsProtectionConsumable(const ItemPrototype* proto) con
     return false;
 }
 
-bool UseConsumableAction::IsPotionLike(const ItemPrototype* proto) const
+bool UseConsumableAction::IsPotionLike(const ItemTemplate* proto) const
 {
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        uint32 spellId = proto->Spells[i].SpellId;
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
         if (!spellId)
             continue;
 
-        if (proto->Spells[i].SpellCategory == 4)
+        if (tbhost::GetItemEffectCategory(effect) == 4)
             return true;
 
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
@@ -105,15 +105,16 @@ bool UseConsumableAction::IsPotionLike(const ItemPrototype* proto) const
     return false;
 }
 
-bool UseConsumableAction::IsFoodOrDrink(const ItemPrototype* proto) const
+bool UseConsumableAction::IsFoodOrDrink(const ItemTemplate* proto) const
 {
-    if (proto->Class != ITEM_CLASS_CONSUMABLE)
+    if (proto->GetClass() != ITEM_CLASS_CONSUMABLE)
         return false;
 
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (proto->Spells[i].SpellId &&
-            (proto->Spells[i].SpellCategory == 11 || proto->Spells[i].SpellCategory == 59))
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+        uint32 const category = tbhost::GetItemEffectCategory(effect);
+        if (spellId && (category == 11 || category == 59))
             return true;
     }
     return false;
@@ -243,29 +244,30 @@ void UseConsumableAction::CollectPossibleAuraIds(uint32 spellId, std::vector<uin
     }
 }
 
-bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, ConsumableType& outType, uint32& outSpellId) const
+bool UseConsumableAction::ClassifyConsumable(const ItemTemplate* proto, ConsumableType& outType, uint32& outSpellId) const
 {
-    if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
+    if (!proto || proto->GetClass() != ITEM_CLASS_CONSUMABLE)
         return false;
 
-    if (proto->SubClass == ITEM_SUBCLASS_POTION)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_POTION)
         return false;
 
     for (uint32 id : excludedItemIds)
     {
-        if (proto->ItemId == id)
+        if (proto->GetId() == id)
             return false;
     }
 
     for (uint32 id : alcoholItemIds)
     {
-        if (proto->ItemId == id)
+        if (proto->GetId() == id)
         {
-            for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            for (ItemEffectEntry const* effect : proto->Effects)
             {
-                if (proto->Spells[i].SpellId)
+                uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                if (spellId)
                 {
-                    outSpellId = proto->Spells[i].SpellId;
+                    outSpellId = spellId;
                     outType = ConsumableType::Alcohol;
                     return true;
                 }
@@ -274,13 +276,13 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         }
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_FLASK)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_FLASK)
     {
         bool isRealFlask = false;
         uint32 firstSpellId = 0;
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 spellId = proto->Spells[i].SpellId;
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
             if (!spellId)
                 continue;
 
@@ -327,14 +329,14 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         return true;
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_ELIXIR)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_ELIXIR)
     {
         if (IsProtectionConsumable(proto))
             return false;
 
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 spellId = proto->Spells[i].SpellId;
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
             if (!spellId)
                 continue;
 
@@ -345,9 +347,9 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         return false;
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_FOOD_DRINK ||
-        proto->SubClass == ITEM_SUBCLASS_CONSUMABLE ||
-        proto->SubClass == ITEM_SUBCLASS_CONSUMABLE_OTHER)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_FOOD_DRINK ||
+        proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE ||
+        proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE_OTHER)
     {
         if (IsProtectionConsumable(proto))
             return false;
@@ -355,9 +357,9 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         if (IsPotionLike(proto))
             return false;
 
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 spellId = proto->Spells[i].SpellId;
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
             if (!spellId)
                 continue;
 
@@ -365,7 +367,8 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
             if (!spellInfo)
                 continue;
 
-            if (proto->Spells[i].SpellCategory == 11 || proto->Spells[i].SpellCategory == 59)
+            uint32 const category = tbhost::GetItemEffectCategory(effect);
+            if (category == 11 || category == 59)
             {
                 if (IsStatBuffSpell(spellId))
                 {
@@ -386,13 +389,14 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         return false;
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_SCROLL)
+    if (proto->GetSubClass() == ITEM_SUBCLASS_SCROLL)
     {
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            if (proto->Spells[i].SpellId)
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+            if (spellId)
             {
-                outSpellId = proto->Spells[i].SpellId;
+                outSpellId = spellId;
                 outType = ConsumableType::Scroll;
                 return true;
             }
@@ -435,12 +439,12 @@ bool UseConsumableAction::HasAnyCandidateAura(const ConsumableCandidate& candida
     std::vector<uint32> auraIds;
     CollectPossibleAuraIds(candidate.spellId, auraIds);
 
-    const ItemPrototype* proto = GetItemProtoCompat(candidate.item);
+    ItemTemplate const* proto = candidate.item->GetTemplate();
     if (proto)
     {
-        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 itemSpellId = proto->Spells[i].SpellId;
+            uint32 const itemSpellId = tbhost::GetItemEffectSpellId(effect);
             if (itemSpellId)
             {
                 CollectPossibleAuraIds(itemSpellId, auraIds);
@@ -732,11 +736,11 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
             if (!item)
                 continue;
 
-            const ItemPrototype* proto = GetItemProtoCompat(item);
-            if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
+            ItemTemplate const* proto = item->GetTemplate();
+            if (!proto || proto->GetClass() != ITEM_CLASS_CONSUMABLE)
                 continue;
 
-            if (bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+            if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
                 continue;
 
             ConsumableType type;
@@ -759,11 +763,11 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
         if (!item)
             continue;
 
-        const ItemPrototype* proto = GetItemProtoCompat(item);
-        if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE)
+        ItemTemplate const* proto = item->GetTemplate();
+        if (!proto || proto->GetClass() != ITEM_CLASS_CONSUMABLE)
             continue;
 
-        if (bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+        if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
             continue;
 
         ConsumableType type;
@@ -838,17 +842,17 @@ bool UseConsumableAction::Execute(Event& event)
             if (hasFlask)
                 continue;
 
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         case ConsumableType::Elixir:
         {
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         case ConsumableType::Alcohol:
         {
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         case ConsumableType::FoodBuff:
@@ -856,15 +860,15 @@ bool UseConsumableAction::Execute(Event& event)
             if (hasFoodBuff)
                 continue;
 
-            if (IsFoodOrDrink(GetItemProtoCompat(c.item)))
+            if (IsFoodOrDrink(c.item->GetTemplate()))
                 ai->StopMoving();
 
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         case ConsumableType::Scroll:
         {
-            selectedItemId = GetItemProtoCompat(c.item)->ItemId;
+            selectedItemId = c.item->GetTemplate()->GetId();
             break;
         }
         default:
