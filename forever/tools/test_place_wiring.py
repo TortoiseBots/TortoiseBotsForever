@@ -168,7 +168,7 @@ class Wiring(unittest.TestCase):
         # F1: every exit passes the row's own order number, and there is no unconditional clear left: only the passive the fall back
         # set itself is released. #316: the passive belongs to the order that set it (the fall back's `come`), never to a walk-back's newer
         # movement number - asking with that number found no record, "succeeded" and left the bot passive.
-        self.assertEqual(host.count("ReleasePlacePassive(bot, PassiveOwner(row))"), 7)
+        self.assertEqual(host.count("ReleasePlacePassive(bot, PassiveOwner(row))"), 8)   # 8: a row `guard` replaces
         self.assertNotIn("ReleasePlacePassive(bot, row.seq)", host)
         self.assertNotIn("ReleasePlacePassive(bot);", host)
         self.assertIn("bool const passiveGone = h3::ReleasePlacePassive(bot, PassiveOwner(row));", host)
@@ -412,6 +412,24 @@ class Wiring(unittest.TestCase):
         self.assertIn("new tortoisebots_server()", scripts)
 
 
+    # ---- the `.bot` form, guard and resume (team decisions on issue #15) ----
+
+    def test_bot_form_routes_to_the_one_planner(self):
+        self.assertTrue(bot_route_pin(read(SRC / "host" / "player" / "TbPlayerCmd.cpp")))
+        self.assertTrue(bot_handle_pin(self.place))
+        plan = strip_comments(self.plan)
+        self.assertIn("inline bool IsBotFormVerb(", plan)
+
+    def test_guard_replaces_the_placement(self):
+        self.assertTrue(guard_release_pin(read(SRC / "host" / "TbTactics.cpp")))
+        host = strip_comments(self.place)
+        self.assertIn("if (!bot || !OrderReplacesHold(verb))", host)
+        self.assertIn("DropBotRows(Memory(), KeyOf(bot->GetGUID()))", host)
+
+    def test_resume_releases_a_placement(self):
+        self.assertTrue(resume_pin(self.place))
+
+
 # Each pin is the check the wiring test makes on one file. The mutation self-test runs the pin on the real source (it must hold) and on the
 # mutant (it must fail): a pin that holds on both is vacuous and fails the self-test.
 def route_pin(src):
@@ -541,6 +559,33 @@ def fallback_cap_pin(src):
             and back is not None and "disengageMs" not in back.group(1) and "passiveSeq" not in back.group(1))
 
 
+def bot_route_pin(src):
+    c = strip_comments(src)
+    route = c.find("if (place::IsBotFormVerb(verb))\n        return place::HandleBotCommand(player, std::string(rest));")
+    refuse = c.find('Refuse(player, verb, "unknown-verb"')
+    return route >= 0 and refuse >= 0 and route < refuse
+
+
+def bot_handle_pin(src):
+    c = strip_comments(src)
+    body = re.search(r"bool HandleBotCommand\(Player\* player, std::string const& rest\)\s*\{([\s\S]*?)\n\}", c)
+    # No refusal out-parameter: a `.bot` line comes from the player's own session, so the cursor anchor waits for its ping.
+    return body is not None and "Handle(&handler, args);" in body.group(1) and "IsBotFormVerb(args.w[0])" in body.group(1)
+
+
+def guard_release_pin(src):
+    c = strip_comments(src)
+    release = c.find("place::NoteBotOrdered(bot, verb);")
+    guard = c.find('act("guard chat shortcut"')
+    return release >= 0 and guard >= 0 and release < guard
+
+
+def resume_pin(src):
+    c = strip_comments(src)
+    body = re.search(r"bool HandleResume\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    return body is not None and "ResumeHasWork(Memory(), key)" in body.group(1) and ".fallback" not in body.group(1)
+
+
 MUTANTS = [
     # (name, file, original text, mutant text, pin)
     ("place verbs fall through to the judge", CMD / "TbCmdOrders.cpp",
@@ -590,6 +635,14 @@ MUTANTS = [
      "now - row.disengageMs", "now - row.walkMs", fallback_cap_pin),
     ("the walk back restarts the fall back's cap", CMD / "TbPlacePlan.h",
      "    row.walkFails = 0;\n    row.seq = seq;", "    row.walkFails = 0;\n    row.disengageMs = now;\n    row.seq = seq;", fallback_cap_pin),
+    ("`.bot place` falls through to unknown-verb", SRC / "host" / "player" / "TbPlayerCmd.cpp",
+     "    if (place::IsBotFormVerb(verb))\n        return place::HandleBotCommand(player, std::string(rest));\n", "", bot_route_pin),
+    ("`.bot` form refuses the cursor like a script", CMD / "TbPlace.cpp",
+     "    Handle(&handler, args);\n    return true;", "    Refusal refusal;\n    Handle(&handler, args, &refusal);\n    return true;", bot_handle_pin),
+    ("guard leaves the placement's row standing", SRC / "host" / "TbTactics.cpp",
+     "        place::NoteBotOrdered(bot, verb);\n", "", guard_release_pin),
+    ("resume refuses a placement again", CMD / "TbPlace.cpp",
+     "    if (!ResumeHasWork(Memory(), key))", "    if (!ResumeHasWork(Memory(), key) || !Memory().holds[key].fallback)", resume_pin),
 ]
 
 

@@ -21,6 +21,7 @@
 #include "host/TbH4.h"
 #include "host/TbHostQuestOffer.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/cmd/TbPlace.h"
 #include "host/run/TbRunHooks.h"
 
 #include "CharacterCache.h"
@@ -257,6 +258,10 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot flee <bot> - run from the fight");
     Say(player, "TortoiseBots: help: .bot action <intent> - TB's party orders (attack, pull, stance, engage, sell, repair, rest, use, trade, ...)");
     Say(player, "TortoiseBots: help: .bot guard <bot> - hold the spot it stands on");
+    Say(player, "TortoiseBots: help: .bot place <shape> [gap] [here|target|cursor|tank|at:x,y] [who...] - put your bots in a shape and keep them there");
+    Say(player, "TortoiseBots: help: .bot rally [here|clear] - set or clear the point a fall back runs to");
+    Say(player, "TortoiseBots: help: .bot fallback - every bot drops its target and forms up at the rally point");
+    Say(player, "TortoiseBots: help: .bot resume - end a fall back or a placement: back to follow");
     Say(player, "TortoiseBots: help: .bot free <bot> - let it move on its own");
     Say(player, "TortoiseBots: help: .bot interrupt <bot> - it interrupts your selected caster");
     Say(player, "TortoiseBots: help: .bot pullback - the tank opens from range and returns to you");
@@ -1683,6 +1688,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleAlts(player);
     if (verb == "follow" || verb == "stay" || verb == "attack" || verb == "flee")
         return HandleOrderVerb(player, caller, scope, verb, AfterFirstWord(rest));
+    if (place::IsBotFormVerb(verb))
+        return place::HandleBotCommand(player, std::string(rest));
     if (verb == "action")
         return playerops::HandleAction(player, AfterFirstWord(rest));
     if (verb == "guard" || verb == "free" || verb == "interrupt" || verb == "pullback" || verb == "repair" ||

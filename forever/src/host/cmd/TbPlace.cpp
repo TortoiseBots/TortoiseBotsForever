@@ -955,13 +955,14 @@ bool HandleRally(ChatHandler* handler, h3::Words const& args, Player* commander,
     return true;
 }
 
-// `resume`: end a fall back and put the bots that formed up back on follow. A place hold is not touched (that is `place follow` / `follow`).
+// `resume`: end a fall back or a placement and put the bots that held it back on follow.
 bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander, Binding const& binding, Refusal* refusal)
 {
     uint32 const key = commander->GetGUID().GetCounter();
+    if (!ResumeHasWork(Memory(), key))
+        return FailRefusal(handler, args, refusal, "no-fallback",
+            "the bots are not holding a fall back or a placement (the command never formed one, or an order already ended it)");
     auto it = Memory().holds.find(key);
-    if (it == Memory().holds.end() || !it->second.fallback || it->second.rows.empty())
-        return FailRefusal(handler, args, refusal, "no-fallback", "the bots are not holding a fall back (the command never formed one, or an order already ended it)");
 
     h3::Reply reply(handler, args, "cmd");
     reply.Begin();
@@ -1139,6 +1140,27 @@ void NoteLogout(Player* player)
                 if (Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot)))
                     h3::ReleasePlacePassive(bot, PassiveOwner(row));
     Forget(Memory(), key);
+}
+
+bool HandleBotCommand(Player* player, std::string const& rest)
+{
+    if (!player || !player->GetSession())
+        return false;
+    h3::Words const args = h3::Split(rest);
+    if (args.w.empty() || !IsBotFormVerb(args.w[0]))
+        return false;
+    ChatHandler handler(player->GetSession());
+    Handle(&handler, args);
+    return true;
+}
+
+void NoteBotOrdered(Player* bot, std::string const& verb)
+{
+    if (!bot || !OrderReplacesHold(verb))
+        return;
+    for (HoldRow const& row : DropBotRows(Memory(), KeyOf(bot->GetGUID())))
+        if (row.disengage)
+            h3::ReleasePlacePassive(bot, PassiveOwner(row));
 }
 
 bool IsPlaceText(std::string const& text)
@@ -1394,6 +1416,8 @@ namespace place
 {
 bool Handle(ChatHandler*, h3::Words const&, Refusal*) { return false; }
 bool HandleChat(Player*, std::string const&, Group*, Refusal*) { return false; }
+bool HandleBotCommand(Player*, std::string const&) { return false; }
+void NoteBotOrdered(Player*, std::string const&) {}
 bool IsPlaceText(std::string const&) { return false; }
 void CancelPending(ObjectGuid, ChatHandler*) {}
 void NoteLogout(Player*) {}

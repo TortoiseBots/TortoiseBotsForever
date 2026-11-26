@@ -1116,6 +1116,77 @@ static void TestFallbackPassiveOwnership()
     CHECK(P::PlacePassiveReleasable(true, 7, lastPassive("come", "", false, 9)));
 }
 
+// `.bot place|rally|fallback|resume ...` hands the words after `.bot` to the same ParseCommand as the chat form and `.tb cmd`: one parse, one plan.
+static void TestBotFormRoutesToTheSameParse()
+{
+    CHECK(P::IsBotFormVerb("place") && P::IsBotFormVerb("Rally") && P::IsBotFormVerb("fallback") && P::IsBotFormVerb("RESUME"));
+    CHECK(!P::IsBotFormVerb("back") && !P::IsBotFormVerb("fall") && !P::IsBotFormVerb("follow") && !P::IsBotFormVerb("guard"));
+    for (char const* verb : { "place", "rally", "fallback", "resume" })
+        CHECK(P::IsPlaceVerbWord(verb));
+
+    // The chat words a `.bot` line carries are the command: the host hands them to Handle unchanged, so they make the same command.
+    struct Form { std::vector<std::string> words; P::CommandKind kind; };
+    std::vector<Form> const forms = {
+        { { "place", "circle", "here" }, P::CommandKind::Place }, { { "place", "follow" }, P::CommandKind::PlaceFollow },
+        { { "rally", "here" }, P::CommandKind::RallyHere }, { { "fallback" }, P::CommandKind::Fallback }, { { "resume" }, P::CommandKind::Resume },
+    };
+    for (Form const& form : forms)
+    {
+        CHECK(P::IsBotFormVerb(form.words[0]) && P::ChatWordsAreCommand(form.words));
+        P::Command const command = P::ParseCommand(form.words);
+        CHECK(command.kind == form.kind && command.code.empty());
+    }
+
+    // The cursor anchor is allowed: `.bot` comes from the player's own session, which sends the minimap ping (only a script is refused).
+    P::Command const cursor = P::ParseCommand({ "place", "arrow", "cursor" });
+    CHECK(cursor.kind == P::CommandKind::Place && cursor.anchor == P::Anchor::Cursor && cursor.code.empty());
+
+    // `.bot` is a command, not chat: the `.tb cmd` words that the bare-alias chat gate would not take still parse.
+    CHECK(!P::ChatWordsAreCommand({ "rally", "at:10,20" }));
+    P::Command const rallyAt = P::ParseCommand({ "rally", "at:10,20" });
+    CHECK(rallyAt.kind == P::CommandKind::RallyAt && rallyAt.code.empty());
+    CHECK(!P::ChatWordsAreCommand({ "fallback", "rally" }));
+    P::Command const fallbackRally = P::ParseCommand({ "fallback", "rally" });
+    CHECK(fallbackRally.kind == P::CommandKind::Fallback && fallbackRally.fallbackTo == P::FallbackTo::Rally && fallbackRally.code.empty());
+}
+
+// `guard` on a placed bot: the latest order wins. The guarded bot's row is dropped (no walk back), the other bots keep theirs.
+static void TestGuardReplacesPlace()
+{
+    CHECK(P::OrderReplacesHold("guard") && P::OrderReplacesHold("Guard"));
+    CHECK(!P::OrderReplacesHold("attack") && !P::OrderReplacesHold("stay") && !P::OrderReplacesHold("flee"));
+
+    P::State state;
+    P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
+    P::StorePlace(state, 7, { Row(1, 1.0f), Row(2, 2.0f) }, { a, b }, true);
+    std::vector<P::HoldRow> const dropped = P::DropBotRows(state, a);
+    CHECK(dropped.size() == 1 && dropped[0].bot == a);
+    CHECK(state.holds[7].rows.size() == 1 && state.holds[7].rows[0].bot == b);
+    CHECK(P::DropBotRows(state, a).empty());                                  // nothing left to replace
+
+    // A fall back row is replaced the same way, and the last row takes the hold with it.
+    P::State fallback;
+    P::StoreFallback(fallback, 9, { Row(1, 1.0f) });
+    fallback.holds[9].rows[0].disengage = true;
+    std::vector<P::HoldRow> const fell = P::DropBotRows(fallback, a);
+    CHECK(fell.size() == 1 && fell[0].disengage);                              // the host drops its passive
+    CHECK(fallback.holds.empty());
+}
+
+// `resume` releases a placement as well as a fall back; with nothing held it is refused.
+static void TestResumeReleasesPlace()
+{
+    P::State state;
+    CHECK(!P::ResumeHasWork(state, 7));
+    P::GuidKey const a{ 0, 1 };
+    P::StorePlace(state, 7, { Row(1, 1.0f) }, { a }, true);
+    CHECK(!state.holds[7].fallback);
+    CHECK(P::ResumeHasWork(state, 7));
+    P::StoreFallback(state, 7, { Row(1, 1.0f) });
+    CHECK(P::ResumeHasWork(state, 7));
+    CHECK(!P::ResumeHasWork(state, 8));
+}
+
 int main()
 {
     TestCommandWords();
@@ -1148,6 +1219,9 @@ int main()
     TestRallyDecision();
     TestStoredRallyFilter();
     TestCardHoldKeys();
+    TestBotFormRoutesToTheSameParse();
+    TestGuardReplacesPlace();
+    TestResumeReleasesPlace();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

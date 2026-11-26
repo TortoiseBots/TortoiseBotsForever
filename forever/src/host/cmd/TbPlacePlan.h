@@ -60,6 +60,14 @@ inline bool IsPlaceVerbWord(std::string_view word)
     return w == "place" || w == "rally" || w == "fallback" || w == "back" || w == "resume" || w == "fall";
 }
 
+// `.bot place|rally|fallback|resume ...`: the words after `.bot` are the chat form's words and go through the same ParseCommand. The short
+// aliases `back` and `fall back` stay chat and `.tb cmd` words.
+inline bool IsBotFormVerb(std::string_view word)
+{
+    std::string const w = Lower(word);
+    return w == "place" || w == "rally" || w == "fallback" || w == "resume";
+}
+
 // The words as typed, verb first (`{"fall", "back"}` is a fall back; `{"back"}` is the chat alias of the same).
 //
 // `place <shape> [<gap>] [<anchor>] [face:<deg>] [who...]`: the options come in any order between the shape and the first who word, each at most once.
@@ -1281,6 +1289,35 @@ inline bool TakePending(State& state, uint32_t commander, PendingRequest& out)
     out = it->second;
     state.pendings.erase(it);
     return true;
+}
+
+// `resume` ends whatever the commander's bots hold, a fall back or a placement: both go back to follow. Nothing held is the `no-fallback` refusal.
+inline bool ResumeHasWork(State const& state, uint32_t commander)
+{
+    auto const it = state.holds.find(commander);
+    return it != state.holds.end() && !it->second.rows.empty();
+}
+
+// The latest player order wins: `guard` on a bot with a hold row replaces the row instead of being refused. The row is dropped before the guard
+// runs, so no walk back pulls the bot off the spot it now guards.
+inline bool OrderReplacesHold(std::string_view verb)
+{
+    return Lower(verb) == "guard";
+}
+
+// The rows of one bot, dropped from every commander's hold (a bot holds at most one row, but a stale one under an old commander goes too).
+inline std::vector<HoldRow> DropBotRows(State& state, GuidKey bot)
+{
+    std::vector<uint32_t> commanders;
+    for (auto const& entry : state.holds)
+        commanders.push_back(entry.first);
+    std::vector<HoldRow> dropped;
+    for (uint32_t commander : commanders)
+    {
+        std::vector<HoldRow> const rows = DropRows(state, commander, [&](HoldRow const& row) { return row.bot == bot; });
+        dropped.insert(dropped.end(), rows.begin(), rows.end());
+    }
+    return dropped;
 }
 
 // Logout: the commander's rallies, holds and pending request all go.
