@@ -200,7 +200,8 @@ echo ""
 echo "=== 8c. Verifying the Forever Config Ships Only Keys It Reads ==="
 python3 forever/tools/gen_aiplayerbot_conf.py --check
 python3 -m unittest forever/tools/test_config_key_wiring.py
-echo "✓ Forever config keys verified."
+python3 -m unittest forever/tools/test_forever_row_gates.py
+echo "✓ Forever config keys and rotation-row gates verified."
 
 echo ""
 echo "=========================================="
