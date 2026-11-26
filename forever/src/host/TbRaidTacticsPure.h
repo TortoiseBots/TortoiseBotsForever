@@ -85,9 +85,12 @@ inline bool FloorOk(float botZ, float landZ, bool found)
     return found && std::fabs(landZ - botZ) <= kFloorDeltaMaxYd;
 }
 
-inline bool PathOk(float pathLen, float straightLen, bool complete)
+// A route the tank can walk: the navmesh built the whole way to the landing. `navigable` is false for the straight-line
+// fallback a missing tile or an off-mesh endpoint produces, for a shortcut and for a partial route, so those never pass
+// the detour test below. A detour longer than the cap walks around a wall, not out of the boss's reach.
+inline bool PathOk(float pathLen, float straightLen, bool navigable)
 {
-    return complete && pathLen <= kPathDetourMax * std::max(straightLen, 1.0f);
+    return navigable && pathLen <= kPathDetourMax * std::max(straightLen, 1.0f);
 }
 
 struct DouseRow
@@ -104,6 +107,13 @@ struct DousePick
     std::uint32_t object = 0;
     std::string reason;   // no-item | no-rune | ""
 };
+
+// A douse is done only when the rune left its ready game-object state: the core's rune AI turns an accepted use active
+// and leaves the rune ready when it refuses (the boss still alive), so a cast that changed nothing doused nothing.
+inline bool RuneDoused(bool goStateReadyAfter)
+{
+    return !goStateReadyAfter;
+}
 
 // The first row in file order whose item the bot carries and whose object it stands within range of. The item count
 // is asked once per item; the nearest object is asked once per carried row and only until a row wins.
@@ -153,6 +163,7 @@ inline std::string FurthestReason(std::vector<std::string> const& reasons)
         { "no-rune", 5 },
         { "no-path", 6 },
         { "cast-failed", 7 },
+        { "unsupported", 8 },
     };
     std::string furthest;
     int best = 0;
@@ -164,6 +175,31 @@ inline std::string FurthestReason(std::vector<std::string> const& reasons)
                 furthest = reason;
             }
     return furthest.empty() ? "failed" : furthest;
+}
+
+// The refused bots an ERR text names, with the reason's own words when it has some.
+inline constexpr std::size_t kRefusalMax = 3;
+
+struct Refusal
+{
+    std::string name;
+    std::string code;
+    std::string detail;   // empty when the code says enough
+};
+
+inline std::string RefusalText(std::vector<Refusal> const& bots)
+{
+    std::string text;
+    for (std::size_t i = 0; i < bots.size() && i < kRefusalMax; ++i)
+    {
+        if (i)
+            text += ", ";
+        text += bots[i].name + " (" + bots[i].code;
+        if (!bots[i].detail.empty())
+            text += ": " + bots[i].detail;
+        text += ')';
+    }
+    return text;
 }
 
 // The `raid status` detail: the raid work this bot can do, in a fixed order. An empty list is the map answer, which is
@@ -209,9 +245,12 @@ inline std::string NameList(std::vector<std::string> const& names)
     return text;
 }
 
-inline bool CooldownOk(std::int64_t lastMs, std::int64_t nowMs)
+// The per-requester wait: `elapsedMs` is the core's wrap-safe getMSTimeDiff of two getMSTime() stamps, whose 32-bit
+// millisecond clock wraps after about 49.7 days. A widened subtraction of a stamp taken before the wrap would read as
+// negative and lock the player out for another cycle; this rule never sees a negative number.
+inline bool CooldownOk(std::uint32_t elapsedMs)
 {
-    return lastMs == 0 || nowMs - lastMs >= kRaidVerbCooldownMs;
+    return elapsedMs >= static_cast<std::uint32_t>(kRaidVerbCooldownMs);
 }
 
 // How many of the scope's status lines are printed: the chat sink cuts at kStatusChatMaxLines, the addon shows all.

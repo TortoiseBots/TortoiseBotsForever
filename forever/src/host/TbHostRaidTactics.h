@@ -30,7 +30,8 @@ std::string StatusDetail(Player* bot);
 // requester's selection (may be null: the bot's own victim is used then).
 Outcome TankFace(Player* bot, Unit* enemy);
 
-// One item cast on the nearest rune object of the table, from where the bot already stands (no walking).
+// One item cast on the nearest undoused rune object of the table, from where the bot already stands (no walking). The
+// bot counts only when the rune itself leaves its ready state; a consumed item or a started cast is not success.
 Outcome Douse(Player* bot);
 } // namespace raidtactics
 } // namespace TortoiseBots

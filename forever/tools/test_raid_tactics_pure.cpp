@@ -60,7 +60,9 @@ static void FloorAndPath()
 
     CHECK(pure::PathOk(15.0f, 10.0f, true));
     CHECK(!pure::PathOk(16.0f, 10.0f, true));
+    // A shortcut, a partial route or a straight-line fallback is not a path, however short it looks.
     CHECK(!pure::PathOk(10.0f, 10.0f, false));
+    CHECK(!pure::PathOk(1.0f, 10.0f, false));
     // A straight length under a yard counts as one: a path's minimum is never divided by zero.
     CHECK(pure::PathOk(1.5f, 0.0f, true));
     CHECK(!pure::PathOk(1.6f, 0.0f, true));
@@ -118,7 +120,24 @@ static void FurthestReason()
     CHECK(pure::FurthestReason({ "no-tank", "no-target" }) == "no-target");
     CHECK(pure::FurthestReason({ "no-anchor", "no-path", "no-tank" }) == "no-path");
     CHECK(pure::FurthestReason({ "no-item", "no-rune" }) == "no-rune");
+    // No douse table at all is the furthest a douse can get: it outranks a cast that at least found a rune.
+    CHECK(pure::FurthestReason({ "cast-failed", "unsupported" }) == "unsupported");
     CHECK(pure::FurthestReason({}) == "failed");
+}
+
+static void RefusalText()
+{
+    CHECK(pure::RefusalText({}) == "");
+    CHECK(pure::RefusalText({ { "Ada", "no-item", "" } }) == "Ada (no-item)");
+    // The reason's own words are kept: the SpellCastResult number, the 5-yard rule and the unsupported table all live in
+    // the detail, and dropping it leaves the player with a bare code.
+    CHECK(pure::RefusalText({ { "Ada", "cast-failed", "the cast was refused (SpellCastResult 7)" } }) ==
+        "Ada (cast-failed: the cast was refused (SpellCastResult 7))");
+    CHECK(pure::RefusalText({ { "Ada", "no-rune", "stand within 5 yards of the rune" } }) ==
+        "Ada (no-rune: stand within 5 yards of the rune)");
+    // Three bots are named, whatever the scope size.
+    CHECK(pure::RefusalText({ { "a", "no-tank", "" }, { "b", "no-target", "" }, { "c", "no-anchor", "" },
+        { "d", "no-path", "" } }) == "a (no-tank), b (no-target), c (no-anchor)");
 }
 
 static void StatusText()
@@ -138,9 +157,19 @@ static void NameList()
 
 static void Cooldowns()
 {
-    CHECK(pure::CooldownOk(0, 123456));
-    CHECK(!pure::CooldownOk(1000, 2999));
-    CHECK(pure::CooldownOk(1000, 3000));
+    // The elapsed time is the core's wrap-safe getMSTimeDiff, so the rule only sees a bounded wait (the wrap itself is
+    // covered where the stamp is compared).
+    CHECK(!pure::CooldownOk(0u));
+    CHECK(!pure::CooldownOk(1999u));
+    CHECK(pure::CooldownOk(2000u));
+    CHECK(!pure::CooldownOk(512u));   // a short wait after a stamp taken before the clock wrapped
+}
+
+static void RuneDouse()
+{
+    // The core's rune AI leaves a rune ready when it refuses the use and turns it active when the douse takes.
+    CHECK(pure::RuneDoused(false));
+    CHECK(!pure::RuneDoused(true));
 }
 
 static void StatusCaps()
@@ -163,6 +192,8 @@ int main()
     PickDouseFileOrder();
     PickDouseReasons();
     FurthestReason();
+    RefusalText();
+    RuneDouse();
     StatusText();
     NameList();
     Cooldowns();

@@ -363,19 +363,20 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
 
 // The raid tactics verbs (TBF #357): a read-only status per bot, and the two tactical orders under one wait per requester
 // (a tank that steps twice in a second walks nowhere, and two douse casts spend two runes).
-std::map<std::uint32_t, std::int64_t> g_raidVerbLastMs;
+std::map<std::uint32_t, std::uint32_t> g_raidVerbLastMs;
 
-bool RaidCooldownOk(std::uint32_t requester, std::int64_t now)
+bool RaidCooldownOk(std::uint32_t requester, std::uint32_t now)
 {
     auto const found = g_raidVerbLastMs.find(requester);
-    std::int64_t const last = found == g_raidVerbLastMs.end() ? 0 : found->second;
-    if (!raidtactics::pure::CooldownOk(last, now))
+    // getMSTime() wraps after about 49.7 days; the core's getMSTimeDiff is the wrap-safe wait, so a stamp from before
+    // the wrap reads as a short wait rather than a lockout for another cycle.
+    if (found != g_raidVerbLastMs.end() && !raidtactics::pure::CooldownOk(getMSTimeDiff(found->second, now)))
         return false;
     if (found == g_raidVerbLastMs.end() && g_raidVerbLastMs.size() >= 256)
     {
         for (auto it = g_raidVerbLastMs.begin(); it != g_raidVerbLastMs.end();)
         {
-            if (now - it->second >= raidtactics::pure::kRaidVerbCooldownMs)
+            if (raidtactics::pure::CooldownOk(getMSTimeDiff(it->second, now)))
                 it = g_raidVerbLastMs.erase(it);
             else
                 ++it;
@@ -429,7 +430,7 @@ void HandleRaid(Player* requester, std::string const& intent, std::vector<Player
         return;
     }
 
-    std::int64_t const now = static_cast<std::int64_t>(getMSTime());
+    std::uint32_t const now = getMSTime();
     if (!RaidCooldownOk(requester->GetGUID().GetCounter(), now))
     {
         ReplyErr(requester, intent, "cooldown", "Wait 2 seconds before repeating " + intent + ".");
@@ -438,7 +439,7 @@ void HandleRaid(Player* requester, std::string const& intent, std::vector<Player
 
     Unit* const enemy = sub == "tankface" ? EnemyTarget(requester) : nullptr;
     std::vector<std::string> acted;
-    std::vector<std::pair<std::string, std::string>> refused;
+    std::vector<raidtactics::pure::Refusal> refused;
     std::vector<std::string> reasons;
     for (Player* bot : scope)
     {
@@ -449,19 +450,13 @@ void HandleRaid(Player* requester, std::string const& intent, std::vector<Player
         else
         {
             reasons.push_back(outcome.code);
-            if (refused.size() < 3)
-                refused.push_back({ bot->GetName(), outcome.code.empty() ? "failed" : outcome.code });
+            if (refused.size() < raidtactics::pure::kRefusalMax)
+                refused.push_back({ bot->GetName(), outcome.code.empty() ? "failed" : outcome.code, outcome.detail });
         }
     }
     if (acted.empty())
     {
-        std::string text;
-        for (auto const& entry : refused)
-        {
-            if (!text.empty())
-                text += ", ";
-            text += entry.first + " (" + entry.second + ")";
-        }
+        std::string const text = raidtactics::pure::RefusalText(refused);
         ReplyErr(requester, intent, raidtactics::pure::FurthestReason(reasons),
             text.empty() ? "No scoped bot could act." : text);
         return;

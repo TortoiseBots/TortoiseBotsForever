@@ -19,7 +19,6 @@
 #include "PathGenerator.h"
 #include "Player.h"
 #include "Spell.h"
-#include "SpellHistory.h"
 #include "Unit.h"
 
 #include "TbBotSession.h"
@@ -170,9 +169,11 @@ Outcome TankFace(Player* bot, Unit* enemy)
     float const straight = std::sqrt(dx * dx + dy * dy + dz * dz);
     PathGenerator path(bot);
     bool const calculated = path.CalculatePath(landing.x, landing.y, landZ);
-    PathType const type = path.GetPathType();
-    bool const complete = calculated && !(type & PATHFIND_NOPATH) && !(type & PATHFIND_INCOMPLETE);
-    if (!pure::PathOk(path.GetPathLength(), straight, complete))
+    // A missing navmesh tile or an endpoint without a polygon comes back as PATHFIND_NORMAL | PATHFIND_NOT_USING_PATH
+    // with a straight two-point line. Only a plain PATHFIND_NORMAL is a route the tank can actually walk: the fallback
+    // would send it across a gap, and a shortcut or a partial route does not reach the landing either.
+    bool const navigable = calculated && path.GetPathType() == PATHFIND_NORMAL;
+    if (!pure::PathOk(path.GetPathLength(), straight, navigable))
     {
         out.code = "no-path";
         return out;
@@ -219,6 +220,9 @@ Outcome Douse(Player* bot)
         list.assign(objects.begin(), objects.end());
         return list;
     };
+    // The nearest rune of an entry a douse can still act on. A rune whose use has already turned it active was doused,
+    // so it is not a candidate; `dousedInReach` lets a refusal say so instead of "stand closer".
+    bool dousedInReach = false;
     auto nearest = [&](std::uint32_t entry, float range) -> GameObject*
     {
         GameObject* best = nullptr;
@@ -228,7 +232,14 @@ Outcome Douse(Player* bot)
             if (!object || !object->IsInWorld())
                 continue;
             float const distance = bot->GetDistance(object);
-            if (distance > range || (best && distance >= bestDistance))
+            if (distance > range)
+                continue;
+            if (object->GetGoState() != GO_STATE_READY)
+            {
+                dousedInReach = true;
+                continue;
+            }
+            if (best && distance >= bestDistance)
                 continue;
             best = object;
             bestDistance = distance;
@@ -247,7 +258,7 @@ Outcome Douse(Player* bot)
     {
         out.code = pick.reason;
         if (out.code == "no-rune")
-            out.detail = "stand within 5 yards of the rune";
+            out.detail = dousedInReach ? "the rune in reach is already doused" : "stand within 5 yards of the rune";
         return out;
     }
 
@@ -262,7 +273,7 @@ Outcome Douse(Player* bot)
     if (!rune)
     {
         out.code = "no-rune";
-        out.detail = "stand within 5 yards of the rune";
+        out.detail = dousedInReach ? "the rune in reach is already doused" : "stand within 5 yards of the rune";
         return out;
     }
     Item* item = bot->GetItemByEntry(pick.item);
@@ -298,7 +309,7 @@ Outcome Douse(Player* bot)
     BotSession::EngineTickScope castScope(session);
     CastResult stale;
     session->TakeInTickRefusal(stale);
-    std::uint32_t const before = bot->GetItemCount(pick.item, false);
+    ObjectGuid const runeGuid = rune->GetGUID();
     SpellCastTargets targets;
     targets.SetGOTarget(rune);
     bot->CastItemUseSpell(item, spellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
@@ -310,13 +321,15 @@ Outcome Douse(Player* bot)
         out.detail = "the cast was refused (SpellCastResult " + std::to_string(refusal.reason) + ")";
         return out;
     }
-    bool const started = bot->GetItemCount(pick.item, false) < before ||
-        bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) || bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL) ||
-        bot->HasAura(spellId) || (bot->GetSpellHistory() && bot->GetSpellHistory()->HasCooldown(spellId));
-    if (!started)
+    // The rune's own handler runs inside the use and turns an accepted rune active; a refused use (its boss still alive)
+    // leaves it ready. Count the bot only through that state, never through the item being consumed or a cast starting:
+    // the consumable is spent either way, and only a doused rune opens the next boss.
+    GameObject* const runeAfter = bot->GetMap() ? bot->GetMap()->GetGameObject(runeGuid) : nullptr;
+    bool const readyAfter = runeAfter && runeAfter->GetGoState() == GO_STATE_READY;
+    if (!pure::RuneDoused(readyAfter))
     {
         out.code = "cast-failed";
-        out.detail = "the core did not start the cast";
+        out.detail = "the core did not douse the rune";
         return out;
     }
     out.ok = true;

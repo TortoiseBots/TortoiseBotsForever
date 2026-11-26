@@ -49,6 +49,12 @@ def raid_branch_body(actions_src):
     return actions_src[start:end]
 
 
+def function_body(source, signature):
+    start = source.index(signature)
+    end = source.index("\n}\n", start)
+    return source[start:end]
+
+
 def check_chat_verb(player_cmd_src):
     pattern = (r'verb == "raid"[^\n]*\n\s*return playerops::HandleAction\(player,\s*std::string\("raid "\)'
                r'\s*\+\s*std::string\(AfterFirstWord\(rest\)\)\)')
@@ -75,7 +81,7 @@ def check_status_before_gate(actions_src):
     if "HandleToggle" in body:
         raise AssertionError("the raid handler must not route a toggle")
     after_status = body[status:]
-    end = after_status.index("std::int64_t const now")
+    end = after_status.index("std::uint32_t const now")
     if "tactics::Enabled()" in after_status[:end]:
         raise AssertionError("raid status is read-only and must answer even when the orders are off")
 
@@ -86,6 +92,54 @@ def check_cooldown(actions_src):
         raise AssertionError("tankface/douse must ask the per-requester cooldown")
     if "raidtactics::pure::CooldownOk" not in actions_src:
         raise AssertionError("the cooldown must use the tested pure rule")
+
+
+def check_tankface_real_path(host_src):
+    body = function_body(host_src, "Outcome TankFace(")
+    # A missing navmesh tile comes back as PATHFIND_NORMAL | PATHFIND_NOT_USING_PATH with a straight two-point line: a
+    # type test that only rejects NOPATH and INCOMPLETE accepts that fallback, and the tank walks across the gap.
+    if "PATHFIND_NOT_USING_PATH" not in body:
+        raise AssertionError("tankface must name the straight-line fallback it refuses")
+    if "path.GetPathType() == PATHFIND_NORMAL" not in body:
+        raise AssertionError("tankface must accept only a plain PATHFIND_NORMAL route")
+    if "PathOk(path.GetPathLength(), straight, navigable)" not in body:
+        raise AssertionError("the accepted route must be the one passed to the pure path rule")
+
+
+def check_douse_confirmation(host_src):
+    body = function_body(host_src, "Outcome Douse(")
+    if "GetGoState() != GO_STATE_READY" not in body:
+        raise AssertionError("douse must skip a rune that is already doused")
+    if "GetGameObject(runeGuid)" not in body:
+        raise AssertionError("douse must re-read the rune after the cast")
+    if "pure::RuneDoused(" not in body:
+        raise AssertionError("douse counts a bot only through the rune's own state")
+    for token in ("HasAura(spellId)", "GetSpellHistory()", "GetItemCount(pick.item, false) <"):
+        if token in body:
+            raise AssertionError("a consumed item or a started cast is not a douse (%s)" % token)
+
+
+def check_refusal_details(actions_src):
+    body = raid_branch_body(actions_src)
+    if "outcome.detail" not in body:
+        raise AssertionError("the ERR text must carry the refusal's own words")
+    if "pure::RefusalText(" not in body:
+        raise AssertionError("the refused bots' text must come from the tested rule")
+
+
+def check_wrap_safe_clock(actions_src):
+    body = raid_branch_body(actions_src)
+    if "std::uint32_t const now = getMSTime();" not in body:
+        raise AssertionError("the raid cooldown must keep getMSTime() 32 bits")
+    if "int64_t" in body:
+        raise AssertionError("a widened getMSTime() stamp is negative after the 49.7-day wrap")
+    start = actions_src.index("bool RaidCooldownOk(")
+    end = actions_src.index("\n}\n", start)
+    cooldown = actions_src[start:end]
+    if "getMSTimeDiff(" not in cooldown:
+        raise AssertionError("the wait must be the core's wrap-safe getMSTimeDiff")
+    if cooldown.count("pure::CooldownOk(getMSTimeDiff(") < 2:
+        raise AssertionError("admission and pruning must both use the wrap-safe wait")
 
 
 def check_no_store_queries(source, name):
@@ -159,6 +213,18 @@ class RaidTacticsWiring(unittest.TestCase):
     def test_cooldown(self):
         check_cooldown(ACTIONS.read_text())
 
+    def test_wrap_safe_clock(self):
+        check_wrap_safe_clock(ACTIONS.read_text())
+
+    def test_refusal_details(self):
+        check_refusal_details(ACTIONS.read_text())
+
+    def test_tankface_real_path(self):
+        check_tankface_real_path(HOST.read_text())
+
+    def test_douse_confirmation(self):
+        check_douse_confirmation(HOST.read_text())
+
     def test_new_files_are_native(self):
         for path in NEW_FILES:
             source = path.read_text()
@@ -205,7 +271,59 @@ def mutation_proof():
     except AssertionError:
         print("MUTATION CAUGHT: raid-id")
 
-    # 3. The status branch is put behind the tactical gate.
+    # 3. The tankface path test goes back to the NOPATH/INCOMPLETE check that accepts the straight-line fallback.
+    mutated = host.replace("path.GetPathType() == PATHFIND_NORMAL",
+                           "!(path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE))")
+    try:
+        check_tankface_real_path(mutated)
+        print("MUTATION NOT CAUGHT: tankface-path", file=sys.stderr)
+        return 1
+    except AssertionError:
+        print("MUTATION CAUGHT: tankface-path")
+
+    # 4. The douse goes back to counting a consumed item as success.
+    mutated = host.replace("if (!pure::RuneDoused(readyAfter))", "if (false)")
+    try:
+        check_douse_confirmation(mutated)
+        print("MUTATION NOT CAUGHT: douse-rune", file=sys.stderr)
+        return 1
+    except AssertionError:
+        print("MUTATION CAUGHT: douse-rune")
+
+    # 5. The refusal's detail is dropped from the ERR text again.
+    mutated = actions.replace('outcome.code.empty() ? "failed" : outcome.code, outcome.detail });',
+                              'outcome.code.empty() ? "failed" : outcome.code, std::string() });')
+    if mutated == actions:
+        print("MUTATION NOT APPLIED: refusal-detail", file=sys.stderr)
+        return 1
+    try:
+        check_refusal_details(mutated)
+        print("MUTATION NOT CAUGHT: refusal-detail", file=sys.stderr)
+        return 1
+    except AssertionError:
+        print("MUTATION CAUGHT: refusal-detail")
+
+    # 6. The clock is widened to 64 bits again.
+    mutated = actions.replace("std::uint32_t const now = getMSTime();",
+                              "std::int64_t const now = static_cast<std::int64_t>(getMSTime());")
+    try:
+        check_wrap_safe_clock(mutated)
+        print("MUTATION NOT CAUGHT: wrap-clock", file=sys.stderr)
+        return 1
+    except AssertionError:
+        print("MUTATION CAUGHT: wrap-clock")
+
+    # 7. The cooldown goes back to a plain subtraction of the wrapped clock.
+    mutated = actions.replace("pure::CooldownOk(getMSTimeDiff(found->second, now))",
+                              "pure::CooldownOk(now - found->second)")
+    try:
+        check_wrap_safe_clock(mutated)
+        print("MUTATION NOT CAUGHT: wrap-diff", file=sys.stderr)
+        return 1
+    except AssertionError:
+        print("MUTATION CAUGHT: wrap-diff")
+
+    # 8. The status branch is put behind the tactical gate.
     status_block = '    if (sub == "status")\n    {\n'
     status_start = actions.index(status_block)
     inserted = status_block + ('        if (!tactics::Enabled())\n        {\n'
