@@ -14,6 +14,17 @@ uint32 ItemDurability(Item const* item) { return *item->m_itemData->Durability; 
 uint32 ItemMaxDurability(Item const* item) { return *item->m_itemData->MaxDurability; }
 
 // The cost column of the durability cost table for an item class/subclass: weapons in rows 0..20, armour in 21..30.
+uint8 ItemSubClassToDurabilityMultiplierId(uint32 itemClass, uint32 itemSubClass)
+{
+    switch (itemClass)
+    {
+        case ITEM_CLASS_WEAPON: return uint8(itemSubClass);
+        case ITEM_CLASS_ARMOR:  return uint8(itemSubClass + 21);
+        default: break;
+    }
+    return 0;
+}
+
 uint32 DurabilityCostMultiplier(DurabilityCostsEntry const* dcost, uint32 itemClass, uint32 itemSubClass)
 {
     uint32 const idx = ItemSubClassToDurabilityMultiplierId(itemClass, itemSubClass);
@@ -50,18 +61,18 @@ uint32 RepairCostValue::RepairCost(const Item* item, bool fullCost)
             return 0;
     }
 
-    ItemPrototype const* ditemProto = GetItemProtoCompat(item);
+    ItemTemplate const* ditemProto = item->GetTemplate();
 
-    DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->ItemLevel);
+    DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->GetBaseItemLevel());
     if (!dcost)
         return 0;
 
-    uint32 dQualitymodEntryId = (ditemProto->Quality + 1) * 2;
+    uint32 dQualitymodEntryId = (ditemProto->GetQuality() + 1) * 2;
     DurabilityQualityEntry const* dQualitymodEntry = sDurabilityQualityStore.LookupEntry(dQualitymodEntryId);
     if (!dQualitymodEntry)
         return 0;
 
-    uint32 dmultiplier = DurabilityCostMultiplier(dcost, ditemProto->Class, ditemProto->SubClass);
+    uint32 dmultiplier = DurabilityCostMultiplier(dcost, ditemProto->GetClass(), ditemProto->GetSubClass());
 
     return uint32(LostDurability * dmultiplier * double(DurabilityQualityMod(dQualitymodEntry)));
 }
@@ -206,7 +217,7 @@ uint32 MoneyNeededForValue::Calculate()
         float totalDeposit = 0;
         for (auto item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_AH)))
         {
-            float deposit = float(GetItemProtoCompat(item)->SellPrice * item->GetCount() * (time / MIN_AUCTION_TIME));
+            float deposit = float(item->GetTemplate()->GetSellPrice() * item->GetCount() * (time / MIN_AUCTION_TIME));
 
             deposit = deposit * 15 * 3.0f / 100.0f;
 
@@ -222,7 +233,7 @@ uint32 MoneyNeededForValue::Calculate()
 
         for (auto item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_BROKEN_AH)))
         {
-            float deposit = float(GetItemProtoCompat(item)->SellPrice * item->GetCount() * (time / MIN_AUCTION_TIME));
+            float deposit = float(item->GetTemplate()->GetSellPrice() * item->GetCount() * (time / MIN_AUCTION_TIME));
 
             deposit = deposit * 15 * 3.0f / 100.0f;
 
@@ -246,18 +257,18 @@ uint32 MoneyNeededForValue::Calculate()
             if (LostDurability == 0)
                 continue;
 
-            ItemPrototype const* ditemProto = GetItemProtoCompat(item);
+            ItemTemplate const* ditemProto = item->GetTemplate();
 
-            DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->ItemLevel);
+            DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->GetBaseItemLevel());
             if (!dcost)
                 continue;
 
-            uint32 dQualitymodEntryId = (ditemProto->Quality + 1) * 2;
+            uint32 dQualitymodEntryId = (ditemProto->GetQuality() + 1) * 2;
             DurabilityQualityEntry const* dQualitymodEntry = sDurabilityQualityStore.LookupEntry(dQualitymodEntryId);
             if (!dQualitymodEntry)
                 continue;
 
-            uint32 dmultiplier = DurabilityCostMultiplier(dcost, ditemProto->Class, ditemProto->SubClass);
+            uint32 dmultiplier = DurabilityCostMultiplier(dcost, ditemProto->GetClass(), ditemProto->GetSubClass());
             uint32 costs = uint32(LostDurability * dmultiplier * double(DurabilityQualityMod(dQualitymodEntry)));
 
             totalDeposit += costs;

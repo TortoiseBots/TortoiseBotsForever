@@ -105,7 +105,7 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
             "TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID())",
             "TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())",
             "ai->HasRealPlayerMaster()",
-            "GearEffectiveRequiredLevel(itemProto->RequiredLevel, itemProto->ItemLevel) > bot->GetLevel()",
+            "GearEffectiveRequiredLevel(tbhost::GetItemRequiredLevel(itemProto), itemProto->GetBaseItemLevel()) > bot->GetLevel()",
         ):
             self.assertIn(needle, gate)
 

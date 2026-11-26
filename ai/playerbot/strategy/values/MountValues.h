@@ -9,12 +9,13 @@ namespace ai
     {
     public:
         MountValue(uint32 spellId) : spellId(spellId) {};
-        MountValue(const ItemPrototype* proto) : proto(proto) { spellId = GetMountSpell(proto->ItemId); };
-        MountValue(Item* item) { spellId = GetMountSpell(GetItemProtoCompat(item)->ItemId); proto = GetItemProtoCompat(item); };
+        MountValue(ItemTemplate const* proto) : proto(proto) { spellId = GetMountSpell(proto->GetId()); };
+        MountValue(Item* item) { proto = item->GetTemplate(); spellId = GetMountSpell(proto->GetId()); };
         MountValue(const MountValue& mount) : spellId(mount.spellId), proto(mount.proto) {};
 
-        bool IsItem() const { return proto; }
-        const ItemPrototype* GetItemProto() const { return proto; }
+        bool IsItem() const { return proto != nullptr; }
+        ItemTemplate const* GetItemTemplate() const { return proto; }
+        const ItemPrototype* GetItemProto() const { return proto ? tbcompat::ItemProto(proto) : nullptr; }
         uint32 GetSpellId() const { return spellId; }
         uint32 GetSpeed() const { return GetSpeed(spellId); }
         // Dynamic speed mirrors the core rider rule
@@ -49,7 +50,7 @@ namespace ai
         bool IsAllowedFor(Player* bot) const;
 
     private:
-        const ItemPrototype* proto = nullptr;
+        ItemTemplate const* proto = nullptr;
         uint32 spellId = 0;
     };
 
