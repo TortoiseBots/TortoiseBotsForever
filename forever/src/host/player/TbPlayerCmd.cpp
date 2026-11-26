@@ -7,6 +7,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerGotoPure.h"
+#include "host/player/TbPlayerGotoRefund.h"
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbPlayerReviveRulePure.h"
 #include "host/player/TbUpkeep.h"
@@ -34,7 +35,6 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapManager.h"
-#include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -1165,13 +1165,10 @@ TripRefund ReturnGotoFee(Player* player, TripOutcome outcome, std::uint32_t paid
     std::uint32_t const copper = TripRefundCopper(outcome, paidCopper);
     if (!copper)
         return TripRefund::Nothing;
-    if (player->ModifyMoney(static_cast<int64>(copper)))
+    // No client error on a refused credit: the mail and the reply already say what happened to the fee.
+    if (player->ModifyMoney(static_cast<int64>(copper), false))
         return TripRefund::Paid;
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    MailDraft("Your goto fee", "The destination would not admit you, so your fee is returned by mail.")
-        .AddMoney(copper)
-        .SendMailTo(trans, MailReceiver(player->GetGUID().GetCounter()), MailSender(MAIL_NORMAL, 0, MAIL_STATIONERY_GM));
-    CharacterDatabase.CommitTransaction(trans);
+    MailGotoRefund(player, copper);
     return TripRefund::Mailed;
 }
 

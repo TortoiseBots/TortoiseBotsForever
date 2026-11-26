@@ -95,6 +95,7 @@ def definition_before(source, block_start):
 class Wiring(unittest.TestCase):
     def setUp(self):
         self.cpp = read(PLAYER / "TbPlayerCmd.cpp")
+        self.refund = read(PLAYER / "TbPlayerGotoRefund.cpp")
         self.pure = read(PLAYER / "TbPlayerGotoPure.h")
         self.auth = read(PLAYER / "TbPlayerAuthPure.h")
         self.cfg_cpp = read(ROOT / "ai" / "playerbot" / "PlayerbotAIConfig.cpp")
@@ -235,13 +236,16 @@ class Wiring(unittest.TestCase):
         # mails the same fee instead of dropping it, and the player is told only what was done.
         fee = function_body(self.cpp, r"TripRefund ReturnGotoFee\(Player\* player, TripOutcome outcome, std::uint32_t paidCopper\)\s*\{")
         self.assertIn("TripRefundCopper(outcome, paidCopper)", fee)
-        self.assertIn("if (player->ModifyMoney(static_cast<int64>(copper)))", fee)
+        self.assertIn("if (player->ModifyMoney(static_cast<int64>(copper), false))", fee)   # no money-cap client error
         self.assertIn("return TripRefund::Paid;", fee)
-        self.assertIn("MailDraft(", fee)
-        self.assertIn(".AddMoney(copper)", fee)
-        self.assertIn("MailReceiver(player->GetGUID().GetCounter())", fee)
+        self.assertIn("MailGotoRefund(player, copper)", fee)               # the statement work stays out of the command file
         self.assertIn("return TripRefund::Mailed;", fee)
         self.assertNotIn("player->ModifyMoney(static_cast<int64>(copper));", fee)   # the answer is never ignored
+        self.assertNotIn("CharacterDatabase", self.cpp)
+        # the seam mails the exact amount to a connected page in the world, or to the guid of one mid-transfer
+        self.assertIn("MailDraft(", self.refund)
+        self.assertIn(".AddMoney(copper)", self.refund)
+        self.assertIn("player->IsInWorld() ? MailReceiver(player) : MailReceiver(player->GetGUID().GetCounter())", self.refund)
 
     def test_config_keys_and_fallbacks(self):
         # The switch and its two companions are engine keys (aiplayerbot.conf): the member receives the read, and the handler
