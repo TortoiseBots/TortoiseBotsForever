@@ -286,12 +286,17 @@ def check_boss_facts(host_cpp_text):
         raise AssertionError("the boss-fact walk does not read the map's creatures, their listed entry and their life")
     if "1000" not in refresh or "fresh" not in refresh:
         raise AssertionError("the boss-fact walk is not cached for a second: the brain asks it per bot and per tick")
-    if "kListedBossCaches = 16" not in code:
-        raise AssertionError("the boss-fact cache has no named bound (kListedBossCaches): several raids at once would evict one another every call")
+    if "kListedBossCacheIdleMs" not in code or "listedBossCaches.erase(" not in code:
+        raise AssertionError("the boss-fact cache has no idle prune: nothing would ever drop the instances the server has run")
     cache = function_body(code, "ListedBossCache* CacheFor(Map* map)")
-    for needle in ("GetInstanceId()", "cache.usedMs < lru->usedMs"):
+    for needle in ("GetInstanceId()", "listedBossCaches.find(", "listedBossCaches[key]"):
         if needle not in cache:
-            raise AssertionError("CacheFor does not key or evict by %s (a reinstanced map or a fifth raid would answer from a stale walk)" % needle)
+            raise AssertionError("CacheFor does not key the walk on the map and its instance (%s): a reinstanced map would answer from a stale walk, or a raid past a fixed table size would walk its map on every ask" % needle)
+    prune = function_body(code, "void PruneListedBossCaches()")
+    if "kListedBossCacheIdleMs" not in prune or "listedBossCaches.erase(" not in prune:
+        raise AssertionError("PruneListedBossCaches does not drop the idle entries")
+    if "PruneListedBossCaches();" not in function_body(code, "void Update(uint32 diff)"):
+        raise AssertionError("the world tick never prunes the boss-fact cache")
     nearest = function_body(code, "BossInRange NearestListedBossWithin(Player* bot, uint32 range)")
     if "GetCreature(" not in nearest or "IsAlive()" not in nearest or "GetDistance(" not in nearest:
         raise AssertionError("NearestListedBossWithin does not re-read the creature, its life and the distance")
@@ -329,11 +334,15 @@ def check_release_state_machine(policy_text):
     if "if (!facts.alive || facts.inCombat)" not in code:
         raise AssertionError("a dead or fighting bot must not release: the host retries when it can move pieces")
     state = function_body(code, "inline bool ReleaseState::Due(ReleaseFacts& facts)")
-    for needle in ("armedMapId", "armedInstanceId", "reasonGoneSince", "facts.armedBossUnloaded"):
+    for needle in ("reasonGoneSince", "facts.armedBossUnloaded"):
         if needle not in state:
-            raise AssertionError("ReleaseState does not own %s (the map, the instance or the release clock)" % needle)
-    if "facts.mapChanged = facts.mapId != armedMapId || facts.instanceId != armedInstanceId;" not in state:
-        raise AssertionError("ReleaseState does not derive mapChanged from the map and instance the set went on for")
+            raise AssertionError("ReleaseState does not own %s (the release clock)" % needle)
+    if "mapChanged =" in state or "facts.mapId" in state:
+        raise AssertionError("ReleaseState derives the map change itself again; the hold names the map the set went on for")
+    held = code[code.index("struct HeldBossFacts"):]
+    held = held[:held.index("};")]
+    if "mapChanged" not in held:
+        raise AssertionError("the host's boss facts do not say whether the bot left the map the hold names")
     if "facts.clearWiped = facts.bossWithinReleaseRange && facts.wiped;" not in state:
         raise AssertionError("the state must clear the wipe flag only back inside the release range (the trigger glue cannot own that rule)")
 
@@ -364,6 +373,8 @@ def check_brain_wiring():
         raise AssertionError("the release asks its facts with the arming range, not the wider release range (a bot at the edge would flap)")
     if "if (facts.clearWiped)" not in triggers or "facts.bossWithinReleaseRange && facts.wiped" in triggers:
         raise AssertionError("the trigger clears the wipe flag on its own rule again; the state owns it")
+    if "facts.mapChanged = bosses.mapChanged;" not in triggers:
+        raise AssertionError("the trigger does not take the map change from the hold (a rebuilt brain would adopt the bot's new location)")
 
     actions = code_only(read(ACTIONS_CPP))
     if "ResistGearListedBossWithinCompat(bot, ResistGearRangeCompat())" not in actions:
@@ -530,6 +541,7 @@ class ResistGearWiring(unittest.TestCase):
                        "ResistGearListedBossWithinCompat", "ResistGearHeldBossFactsCompat", "ResistGearNowSecondsCompat",
                        "ResistGearWipedCompat", "ResistGearClearWipedCompat"):
             self.assertIn(helper, forever)
+        self.assertIn("facts.mapChanged = held.mapChanged;", forever)   # the hold's map reaches the release facts
         self.assertIn('#include "TbCompat_Resist.h"', read(RESIST_DISPATCH))
         self.assertIn('#include "cmangos-compat-resist.h"', read(RESIST_DISPATCH))
         turtle = read(TURTLE_TWIN)

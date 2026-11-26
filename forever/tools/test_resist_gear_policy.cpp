@@ -363,7 +363,6 @@ void WalkingAcrossTheArmingEdgeDoesNotFlap()
 {
     ai::ReleaseState state;
     ai::ReleaseFacts facts;
-    facts.mapId = 249;                              // Onyxia's Lair
     facts.enabled = true;
     facts.eligible = true;
     facts.alive = true;
@@ -423,7 +422,6 @@ void AWipeKeepsTheSetUntilTheBossIsGone()
     {
         ai::ReleaseState walked;
         ai::ReleaseFacts away;
-        away.mapId = 409;
         away.enabled = true;
         away.eligible = true;
         away.alive = true;
@@ -442,7 +440,6 @@ void AWipeKeepsTheSetUntilTheBossIsGone()
 
     ai::ReleaseState state;
     ai::ReleaseFacts facts;
-    facts.mapId = 409;                              // Molten Core
     facts.enabled = true;
     facts.eligible = true;
     facts.alive = true;
@@ -491,8 +488,6 @@ void AWipeKeepsTheSetUntilTheBossIsGone()
 void ASecondSchoolsBossReleasesTheHeldSet()
 {
     ai::ReleaseFacts facts;
-    facts.mapId = 409;                              // Molten Core
-    facts.instanceId = 7;
     facts.enabled = true;
     facts.eligible = true;
     facts.alive = true;
@@ -520,8 +515,6 @@ void AnUnloadedBossIsNotADeadBoss()
 {
     ai::ReleaseState state;
     ai::ReleaseFacts facts;
-    facts.mapId = 249;                              // Onyxia's Lair
-    facts.instanceId = 3;
     facts.enabled = true;
     facts.eligible = true;
     facts.alive = true;
@@ -542,8 +535,6 @@ void AnUnloadedBossIsNotADeadBoss()
     {
         ai::ReleaseState fresh;
         ai::ReleaseFacts zero;
-        zero.mapId = 249;
-        zero.instanceId = 3;
         zero.enabled = true;
         zero.eligible = true;
         zero.alive = true;
@@ -573,8 +564,6 @@ void TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone()
 {
     ai::ReleaseState state;
     ai::ReleaseFacts facts;
-    facts.mapId = 409;
-    facts.instanceId = 7;
     facts.enabled = true;
     facts.eligible = true;
     facts.alive = true;
@@ -596,28 +585,36 @@ void TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone()
     assert(state.Due(facts));
 }
 
-// L2: a new instance of the same raid is a new map. The set does not belong to it, so it comes off at once, whatever
-// the delay says.
-void ANewInstanceIsANewMap()
+// L2/R4: a new instance of the same raid is a new map, and the map the set went on for belongs to the hold: the host
+// answers it (facts.mapChanged), not the trigger's first evaluation. A trigger rebuilt mid-hold (a role or master change
+// builds a new one) must release at once instead of adopting the bot's new location as the arming map and keeping a set
+// for a fight it does not belong to.
+void ALeftMapReleasesWithAFreshBrain()
 {
-    ai::ReleaseState state;
     ai::ReleaseFacts facts;
-    facts.mapId = 249;                              // Onyxia's Lair
-    facts.instanceId = 11;
     facts.enabled = true;
     facts.eligible = true;
     facts.alive = true;
     facts.holding = true;
     facts.releaseSeconds = 15;
-    facts.listedBossAlive = true;
-    facts.bossWithinReleaseRange = true;
-    facts.now = 700;
-    assert(!state.Due(facts));
-
-    facts.instanceId = 12;                          // reset into a fresh run of the same raid
+    facts.listedBossAlive = true;                   // the armed boss is not loaded here, so it is unknown, not dead
+    facts.armedBossUnloaded = true;
     facts.bossWithinReleaseRange = false;
+    facts.mapChanged = true;                        // the hold's map and instance, asked of the bot's location
+    facts.now = 700;
+
+    ai::ReleaseState fresh;
+    assert(fresh.Due(facts));                       // the first evaluation of a rebuilt trigger, not after a delay
+
+    // A hold whose map is the bot's own (a store row read back at login) still leaves by the delay.
+    facts.mapChanged = false;
+    assert(!fresh.Due(facts));
+    facts.armedBossUnloaded = false;
+    facts.listedBossAlive = false;
     facts.now += 1;
-    assert(state.Due(facts));
+    assert(!fresh.Due(facts));                      // the clock starts at the first tick that sees the reason gone
+    facts.now += 15;
+    assert(fresh.Due(facts));
 }
 
 // The trigger's other half: the wipe flag is cleared when the bot is back inside the release range, not merely when a
@@ -626,8 +623,6 @@ void TheWipeFlagClearsOnlyBackAtTheFight()
 {
     ai::ReleaseState state;
     ai::ReleaseFacts facts;
-    facts.mapId = 409;
-    facts.instanceId = 7;
     facts.enabled = true;
     facts.eligible = true;
     facts.alive = true;
@@ -673,7 +668,7 @@ int main()
     AnUnloadedBossIsNotADeadBoss();
     TheReleaseDelayStartsWhenTheReasonIsFirstSeenGone();
     TheWipeFlagClearsOnlyBackAtTheFight();
-    ANewInstanceIsANewMap();
+    ALeftMapReleasesWithAFreshBrain();
     std::cout << "PASS: test_resist_gear_policy (24 cases)" << std::endl;
     return 0;
 }

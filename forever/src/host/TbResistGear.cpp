@@ -40,7 +40,6 @@
 #endif
 
 #include <algorithm>
-#include <array>
 #include <map>
 #include <set>
 #include <string>
@@ -85,6 +84,11 @@ struct Hold
     int school = 0;
     uint32 bossEntry = 0;     // the listed boss the set was armed for (the store's `boss_entry`, the release's subject)
     uint64 bossSpawnId = 0;   // that boss's spawn on the map it went on for (memory only: the respawn record's key)
+    // The map and instance the set went on for (memory only: a hold read back from the store is anchored where it
+    // recovers). The release's "left the map" answer is read from here, so a brain rebuilt mid-hold cannot take the
+    // bot's new location for the arming one.
+    uint32 mapId = 0;
+    uint32 instanceId = 0;
     std::vector<HeldPiece> pieces;
     uint32 attempts = 0;      // restore passes that left pieces behind (the first are fast, then one a minute)
     uint64 nextRetryMs = 0;   // the world clock when the tick may try again
@@ -447,6 +451,12 @@ void RecoverHold(Player* bot, Hold hold, char const* why)
     if (!bot || hold.pieces.empty() || holds.find(bot->GetGUID()) != holds.end())
         return;
     // A stored hold is recovered to be put back, so it is RELEASING from here on (also in the row, before the first pass).
+    // The row has no map: the bot is here, so this is where its pieces are, and a later move is what "left the map" means.
+    if (Map* map = bot->GetMap())
+    {
+        hold.mapId = map->GetId();
+        hold.instanceId = map->GetInstanceId();
+    }
     MarkReleasing(bot->GetGUID().GetCounter(), hold);
     hold.attempts = 0;
     hold.nextRetryMs = clockMs + uint64(ai::kRetrySeconds) * 1000;
@@ -615,10 +625,11 @@ bool Eligible(Player* bot)
 
 // ---- the boss facts the arming and the release ask ----
 //
-// The listed creatures of a map, refreshed at most once a second: the brain asks per bot and per tick, and the walk over
-// the map's creatures is the expensive half. The table is the maps with a hold at once, a named bound
-// (kListedBossCaches) with the least recently used slot reused for a new map: with more raids at once the oldest one's
-// next call walks its map again, which is the price of a fixed table and never a walk per call.
+// The listed creatures of a map instance, refreshed at most once a second: the brain asks per bot and per tick, and the
+// walk over the map's creatures is the expensive half. One entry per (map, instance) that asked, so every raid instance
+// in the world answers from its own walk: a fixed table would make the raids past its size walk their map on every ask
+// instead of once a second. An entry nobody asked about for a minute is dropped by the world tick, which is the bound:
+// the table holds the raid instances being asked about, never every instance the server has run.
 //
 // The walk keeps every listed creature of the map, corpses included (`alive` false): the armed boss's loaded corpse is
 // how the release knows the boss died, and the ones that stay loaded are re-read per lookup, so a guid whose creature
@@ -626,7 +637,7 @@ bool Eligible(Player* bot)
 // boss, the hold's own boss and school) are answered from this list.
 namespace
 {
-constexpr size_t kListedBossCaches = 16;
+constexpr uint64 kListedBossCacheIdleMs = 60 * 1000;   // an entry without a question for this long is dropped
 
 struct ListedCreature
 {
@@ -642,37 +653,38 @@ struct ListedBossCache
     uint32 instanceId = 0;
     bool fresh = false;
     uint64 atMs = 0;     // the walk's clock (the one-second reuse)
-    uint64 usedMs = 0;   // the last question's clock (the least-recently-used eviction)
+    uint64 usedMs = 0;   // the last question's clock (the idle prune)
     std::vector<ListedCreature> creatures;
 };
-std::array<ListedBossCache, kListedBossCaches> listedBossCaches;
+std::map<std::pair<Map const*, uint32>, ListedBossCache> listedBossCaches;   // keyed by map and instance
 
 ListedBossCache* CacheFor(Map* map)
 {
     uint32 const instanceId = map->GetInstanceId();
-    ListedBossCache* lru = &listedBossCaches[0];
-    for (ListedBossCache& cache : listedBossCaches)
+    std::pair<Map const*, uint32> const key(map, instanceId);
+    auto const it = listedBossCaches.find(key);
+    if (it != listedBossCaches.end())
     {
-        if (cache.map == map && cache.instanceId == instanceId)
-        {
-            cache.usedMs = clockMs;
-            return &cache;
-        }
-        if (!cache.map)
-        {
-            lru = &cache;
-            break;
-        }
-        if (cache.usedMs < lru->usedMs)
-            lru = &cache;
+        it->second.usedMs = clockMs;
+        return &it->second;
     }
-    lru->map = map;
-    lru->instanceId = instanceId;
-    lru->fresh = false;   // a new map is walked on its first question
-    lru->atMs = 0;
-    lru->usedMs = clockMs;
-    lru->creatures.clear();
-    return lru;
+    ListedBossCache& cache = listedBossCaches[key];
+    cache.map = map;
+    cache.instanceId = instanceId;
+    cache.fresh = false;   // a new map instance is walked on its first question
+    cache.atMs = 0;
+    cache.usedMs = clockMs;
+    return &cache;
+}
+
+// The idle entries go (the world tick's sweep calls this once a second): a map instance nobody asks about any more --
+// the raid left, the instance was reset -- leaves nothing behind. `usedMs` only grows with the clock, so an entry is
+// stale exactly when nothing has asked for a minute.
+void PruneListedBossCaches()
+{
+    for (auto it = listedBossCaches.begin(); it != listedBossCaches.end();)
+        it = clockMs >= it->second.usedMs && clockMs - it->second.usedMs >= kListedBossCacheIdleMs
+            ? listedBossCaches.erase(it) : std::next(it);
 }
 
 void RefreshListedCreatures(ListedBossCache& cache)
@@ -734,6 +746,11 @@ HeldBossFacts HeldBossFactsFor(Player* bot, uint32 armRange, uint32 releaseRange
         return facts;
     Hold const& hold = holdIt->second;
     Map* map = bot->GetMap();
+
+    // The hold's own map and instance, not the bot's first sighting by whatever trigger asks: the armed boss's grid and
+    // its respawn record only mean something on the map the set went on for, and a bot in another instance would
+    // otherwise read "the boss is not loaded" on a map that never had it.
+    facts.mapChanged = hold.mapId != 0 && (map->GetId() != hold.mapId || map->GetInstanceId() != hold.instanceId);
 
     BossInRange const nearest = NearestListedBossWithin(bot, armRange);
 
@@ -966,6 +983,8 @@ bool Apply(Player* bot, int school, uint32 bossEntry)
     held.school = school;
     held.bossEntry = bossEntry;
     held.bossSpawnId = bossSpawnId;
+    held.mapId = bot->GetMap()->GetId();
+    held.instanceId = bot->GetMap()->GetInstanceId();
     held.pieces = std::move(pieces);
     holds.emplace(bot->GetGUID(), std::move(held));
     storedHolds.erase(key);   // a stale snapshot row for this bot is superseded by the hold just written
@@ -1154,9 +1173,12 @@ void Update(uint32 diff)
         lastStoredScanMs = clockMs;
         RecoverStoredForOnline();
     }
-    if (holds.empty() || clockMs - lastSweepMs < 1000)
+    if (clockMs - lastSweepMs < 1000)
         return;
     lastSweepMs = clockMs;
+    PruneListedBossCaches();
+    if (holds.empty())
+        return;
 
     // A set was armed to be worn in a raid group on a raid map (issue #314). A bot that lost one of those conditions --
     // removed from the group, left with a group that has no real player, off the raid map -- has nothing to wear it for,
@@ -1258,7 +1280,7 @@ void ResetForTest()
     clockMs = 0;
     lastSweepMs = 0;
     lastStoredScanMs = 0;
-    listedBossCaches.fill(ListedBossCache{});
+    listedBossCaches.clear();
     config = Config{};
 }
 #endif

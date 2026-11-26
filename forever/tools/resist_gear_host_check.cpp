@@ -236,8 +236,6 @@ int BrainStep(Player* bot, ai::ReleaseState& state, int& arms, int& releases)
     uint32 const armRange = R::Range();
     ai::ReleaseFacts facts;
     facts.now = R::NowSeconds();
-    facts.mapId = bot->GetMap()->GetId();
-    facts.instanceId = bot->GetMap()->GetInstanceId();
     facts.enabled = R::Enabled();
     facts.eligible = R::Eligible(bot);
     facts.alive = bot->IsAlive();
@@ -251,6 +249,7 @@ int BrainStep(Player* bot, ai::ReleaseState& state, int& arms, int& releases)
         facts.bossWithinReleaseRange = bosses.withinReleaseRange;
         facts.armedBossUnloaded = bosses.unloaded;
         facts.otherSchoolBossInArmRange = bosses.otherSchoolNearest;
+        facts.mapChanged = bosses.mapChanged;
         facts.wiped = R::Wiped(bot);
         bool const due = state.Due(facts);
         if (facts.clearWiped)
@@ -863,9 +862,9 @@ void TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss()
     CHECK(!R::Holding(bot));
 }
 
-// L3: the boss-fact walk is kept per map and instance, with a named least-recently-used bound. Sixteen raids asking in
-// the same second walk their maps once and reuse the walk all second; a seventeenth evicts the least recently used, and
-// only that map is walked again. A four-entry table (the round-2 size) would re-walk twelve of them on the second ask.
+// L3: the boss-fact walk is kept per map and instance for a second, for every raid instance that asks. Twenty raids
+// asking in the same second, twice each and in a different order, walk their maps once in all: no table size makes the
+// twentieth raid walk its map per ask. A map nobody asked about for a minute is dropped, and asking it again walks it.
 void ManyRaidsKeepTheirOwnWalk()
 {
     Reset();
@@ -874,7 +873,7 @@ void ManyRaidsKeepTheirOwnWalk()
 
     std::vector<Map*> maps;
     std::vector<Player*> bots;
-    int const raids = 16;
+    int const raids = 20;
     for (int i = 0; i < raids; ++i)
     {
         g_maps.push_back(std::make_unique<Map>(true, uint32(409 + i), uint32(i + 1)));
@@ -888,49 +887,66 @@ void ManyRaidsKeepTheirOwnWalk()
         bots.push_back(bot);
     }
 
-    // The next second: every raid asks once, then every raid asks again. Sixteen walks, then none.
+    // The next second: every raid asks, the last one first, then every raid asks again in its own order.
     Tick(1);                                       // the walks done while arming are a second old now
     for (Map* map : maps)
         map->storeWalks = 0;
+    for (auto it = bots.rbegin(); it != bots.rend(); ++it)
+        (void)R::HeldBossFactsFor(*it, 60, 80);
     for (Player* bot : bots)
         (void)R::HeldBossFactsFor(bot, 60, 80);
     int walks = 0;
     for (Map* map : maps)
+    {
         walks += map->storeWalks;
+        CHECK(map->storeWalks == 1);               // one walk, then the second ask answered from it
+    }
     CHECK(walks == raids);
 
+    // A minute without a question: the entries are gone, so the next ask walks that map once and caches it again.
+    Tick(61);
     for (Map* map : maps)
         map->storeWalks = 0;
-    for (Player* bot : bots)
-        (void)R::HeldBossFactsFor(bot, 60, 80);
-    walks = 0;
-    for (Map* map : maps)
-        walks += map->storeWalks;
-    CHECK(walks == 0);                             // a cache hit, not a map walk per call
-
-    // A seventeenth raid in the same second evicts the least recently used one (the first). Asking it again walks that
-    // map once; the sixteen others still answer from their walk.
-    g_maps.push_back(std::make_unique<Map>(true, 425u, 17u));
-    Map* extra = g_maps.back().get();
-    NewCreatureOn(extra, kShadowBossEntry, 20.0f, 0.0f);
-    Player* extraBot = MakeBot(2100, "Seventeenth", extra);
-    JoinGroup(extraBot);
-    ShadowNeck(extraBot, 23);
-    CHECK(R::Apply(extraBot, BossSchool(kShadowBossEntry), kShadowBossEntry));
-    maps.push_back(extra);
-    bots.push_back(extraBot);
-
-    for (Map* map : maps)
-        map->storeWalks = 0;
-    (void)R::HeldBossFactsFor(extraBot, 60, 80);   // the newest raid: it is the one just walked by Apply
-    (void)R::HeldBossFactsFor(bots[0], 60, 80);    // the least recently used: evicted, so one walk
-    (void)R::HeldBossFactsFor(bots[1], 60, 80);    // still cached: no walk
+    (void)R::HeldBossFactsFor(bots[0], 60, 80);
     CHECK(maps[0]->storeWalks == 1);
-    CHECK(maps[1]->storeWalks == 0);
-    CHECK(extra->storeWalks == 0);
+    (void)R::HeldBossFactsFor(bots[0], 60, 80);
+    CHECK(maps[0]->storeWalks == 1);               // answered from the walk just made
+    for (size_t i = 1; i < maps.size(); ++i)
+        CHECK(maps[i]->storeWalks == 0);
+}
 
-    for (int i = 2; i < raids; ++i)
-        CHECK(maps[size_t(i)]->storeWalks == 0);
+// R4: the hold names the map and instance the set went on for. A brain rebuilt mid-hold (a role or master change builds
+// a new release trigger) must not adopt the new location as the arming one: the armed boss is not loaded on the new
+// instance, and unknown reads as alive, so the set would stay on for a fight it does not belong to.
+void AReinstancedHoldReleasesWithAFreshBrain()
+{
+    Reset();
+    Enable(1);
+    SeedSpellMirror();
+
+    g_maps.push_back(std::make_unique<Map>(true, 249u, 1u));
+    Map* first = g_maps.back().get();
+    g_maps.push_back(std::make_unique<Map>(true, 249u, 2u));
+    Map* second = g_maps.back().get();
+    NewCreatureOn(first, kFireBossEntry, 20.0f, 0.0f);
+    Player* bot = MakeBot(2300, "Reset", first);
+    JoinGroup(bot);
+    Item* own = NewItem(5000, NeckTemplate());
+    bot->Place(own, INVENTORY_SLOT_BAG_0, 1);
+    ResistNeck(bot, 23);
+    CHECK(R::Apply(bot, BossSchool(kFireBossEntry), kFireBossEntry));
+    CHECK(R::Holding(bot));
+
+    // The reset: the same raid, a new instance, nothing of the old fight loaded, and a fresh release trigger.
+    bot->SetMap(second);
+    Tick(1);                                       // the world tick leaves it: the bot is still eligible
+    CHECK(R::Holding(bot));
+    ai::ReleaseState fresh;
+    int arms = 0;
+    int releases = 0;
+    CHECK(BrainStep(bot, fresh, arms, releases) == 2);
+    CHECK(releases == 1);
+    CHECK(!R::Holding(bot));
 }
 
 // M2: the core drops an empty grid while the whole raid waits outside, so the armed boss is not loaded. Unknown is
@@ -1072,6 +1088,7 @@ int main()
     TheTwoSchoolRunPutsTheRightSetOnAtTheNextBoss();
     AnUnloadedBossKeepsTheSet();
     ManyRaidsKeepTheirOwnWalk();
+    AReinstancedHoldReleasesWithAFreshBrain();
     ADeathWithTheSetOnIsRemembered();
     AnOldTableShapeIsLoggedOnce();
 

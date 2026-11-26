@@ -34,8 +34,6 @@ bool ResistGearReleaseTrigger::IsActive()
 
     ReleaseFacts facts;
     facts.now = ResistGearNowSecondsCompat();   // the world tick's clock: a release delay is not a wall clock
-    facts.mapId = bot->GetMapId();
-    facts.instanceId = bot->GetInstanceId();
     facts.enabled = ResistGearEnabledCompat();
     facts.eligible = ResistGearEligibleCompat(bot);
     facts.alive = sServerFacade.IsAlive(bot);
@@ -51,6 +49,9 @@ bool ResistGearReleaseTrigger::IsActive()
     facts.bossWithinReleaseRange = bosses.withinReleaseRange;
     facts.armedBossUnloaded = bosses.unloaded;
     facts.otherSchoolBossInArmRange = bosses.otherSchoolNearest;
+    // The hold names the map and instance the set went on for: the bot leaving them is a release reason that owes
+    // nothing to this trigger's own history (a role or master change builds a new one mid-hold).
+    facts.mapChanged = bosses.mapChanged;
     facts.wiped = ResistGearWipedCompat(bot);
 
     bool const due = state.Due(facts);

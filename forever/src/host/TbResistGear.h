@@ -91,13 +91,16 @@ BossInRange NearestListedBossWithin(Player* bot, uint32 range);
 //   withinReleaseRange - one is loaded, alive and inside `releaseRange` of the bot;
 //   unloaded           - it is the armed boss that is not loaded and has not died: the set stays for it;
 //   otherSchoolNearest- the nearest listed boss inside `armRange` asks for another school (the held set is for the
-//                        wrong fight).
+//                        wrong fight);
+//   mapChanged         - the bot stands on another map or another instance than the one the hold was armed on (the hold
+//                        keeps both, so a brain rebuilt mid-hold still knows where the set belongs).
 struct HeldBossFacts
 {
     bool alive = false;
     bool withinReleaseRange = false;
     bool unloaded = false;
     bool otherSchoolNearest = false;
+    bool mapChanged = false;
 };
 HeldBossFacts HeldBossFactsFor(Player* bot, uint32 armRange, uint32 releaseRange);
 

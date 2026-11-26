@@ -78,6 +78,7 @@ inline ai::HeldBossFacts ResistGearHeldBossFactsCompat(Player* bot, uint32 armRa
     facts.withinReleaseRange = held.withinReleaseRange;
     facts.unloaded = held.unloaded;
     facts.otherSchoolNearest = held.otherSchoolNearest;
+    facts.mapChanged = held.mapChanged;
     return facts;
 }
 

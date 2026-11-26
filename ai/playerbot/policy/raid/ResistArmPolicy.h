@@ -69,20 +69,20 @@ struct HeldBossFacts
     bool withinReleaseRange = false;    // ... and one is loaded and alive inside ReleaseRangeYd of the bot
     bool unloaded = false;              // the armed boss's grid is unloaded and its spawn has not died
     bool otherSchoolNearest = false;    // the nearest listed boss inside the arming range asks for another school
+    bool mapChanged = false;            // the bot stands on another map or instance than the one the hold names
 };
 
 // Everything the release decides on, gathered by the trigger.
 struct ReleaseFacts
 {
     std::uint32_t now = 0;            // the caller's clock, in seconds
-    std::uint32_t mapId = 0;          // the map the bot stands on
-    std::uint32_t instanceId = 0;     // ... and its instance (a new instance of the same raid is a new map)
     bool enabled = false;             // the feature is on
     bool eligible = false;            // a host bot on a raid map in a group with a real player
     bool alive = false;
     bool inCombat = false;
     bool holding = false;
-    bool mapChanged = false;          // the bot left the map and the instance the set was armed on
+    bool mapChanged = false;          // the bot left the map and the instance the set was armed on (the hold's
+                                      // own map, so a rebuilt trigger cannot adopt a new location)
     bool listedBossAlive = false;     // a listed boss of the held school is alive (an unloaded armed boss counts)
     bool bossWithinReleaseRange = false;   // ... and one is loaded and alive inside ReleaseRangeYd of the bot
     bool armedBossUnloaded = false;   // the armed boss is not loaded and its spawn has not died in this instance
@@ -126,14 +126,16 @@ inline bool ReleaseDue(ReleaseFacts const& facts)
     return facts.outOfRangeSeconds >= facts.releaseSeconds;
 }
 
-// The trigger's side of the machine: the map and instance the set went on for, and the clock since a boss of the held
-// school was last inside the release range. Kept out of the trigger so the timing is testable without a core.
+// The trigger's side of the machine: the clock since a boss of the held school was last inside the release range. The
+// map the set went on for is the hold's (the host answers `facts.mapChanged`), never this object's first evaluation: a
+// trigger rebuilt mid-hold starts out knowing nothing of where the set was armed. Kept out of the trigger so the timing
+// is testable without a core.
 class ReleaseState
 {
 public:
     // One evaluation, whether or not a set is held (a hold that ended resets the state). `facts.now` is the world tick's
-    // clock in seconds and `facts.mapId`/`facts.instanceId` the map the bot stands on, all filled by the caller;
-    // `facts.clearWiped` is filled in here, and `facts.mapChanged` and `facts.outOfRangeSeconds` too.
+    // clock in seconds and the rest is filled by the caller; `facts.clearWiped` and `facts.outOfRangeSeconds` are filled
+    // in here.
     bool Due(ReleaseFacts& facts);
 
     void Reset()
@@ -141,16 +143,12 @@ public:
         tracking = false;
         reasonPresent = false;
         reasonGoneSince = 0;
-        armedMapId = 0;
-        armedInstanceId = 0;
     }
 
 private:
     bool tracking = false;
     bool reasonPresent = false;    // the previous evaluation had a boss of the held school inside the release range
     std::uint32_t reasonGoneSince = 0;
-    std::uint32_t armedMapId = 0;
-    std::uint32_t armedInstanceId = 0;
 };
 
 inline bool ReleaseState::Due(ReleaseFacts& facts)
@@ -162,14 +160,11 @@ inline bool ReleaseState::Due(ReleaseFacts& facts)
     }
     if (!tracking)
     {
-        // The set just went on (or this bot logged in holding one): the map it went on for and the clock start here.
+        // The set just went on (or this bot logged in holding one): the clock starts here.
         tracking = true;
-        armedMapId = facts.mapId;
-        armedInstanceId = facts.instanceId;
         reasonPresent = false;
         reasonGoneSince = facts.now;
     }
-    facts.mapChanged = facts.mapId != armedMapId || facts.instanceId != armedInstanceId;
     // The delay runs from the moment the reason was first seen gone, not from the last evaluation before it: the
     // trigger only runs out of combat, so a clock kept from before a fight would spend the whole fight and release on
     // the first out-of-combat tick. An unloaded armed boss is unknown, which is not gone either, so its clock waits for
