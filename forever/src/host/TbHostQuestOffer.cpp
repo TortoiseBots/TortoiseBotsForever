@@ -19,7 +19,6 @@
 #include "TbBotMgr.h"
 #include "World.h"
 #include "WorldSession.h"
-#include "compat/TbCompat_Unit.h"
 
 #include <cstddef>
 #include <ctime>
@@ -455,7 +454,7 @@ void Scan(QuestOfferConfig const& config)
         Player* player = entry.second;
         if (!player || !player->IsInWorld() || !player->GetSession())
             continue;
-        if (!HasNetworkTransportCompat(player->GetSession()))
+        if (player->GetSession()->IsBot())   // every bot session here is headless; only the network ones are players
             continue;
         if (manager.IsKnownBot(player->GetGUID()))
             continue;
