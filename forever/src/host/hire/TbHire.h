@@ -65,8 +65,10 @@ void Update(uint32 diff);
 // ---- Package P4 (TbHireTiers.cpp): contract gear tiers and their unlocks ----
 uint8 HighestUnlockedTier(Player* hirer);
 // Equips the tier set for the hire's class/spec/level; false = no set (caller keeps the levelled kit). With varied
-// companion gear on, a slot may take a different but equally strong item of the same tier.
-bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext const& variety = {});
+// companion gear on, a slot may take a different but equally strong item of the same tier. `outOwnedSlots` (one bit per
+// slot) names the slots the set now covers: a regear redraws the rest from the levelled pool.
+bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext const& variety = {},
+    uint32* outOwnedSlots = nullptr);
 std::string TierName(uint8 tier);
 // Contracts gossip page (capital recruiters, level 60): the unlock progress. Show* adds menu items and sends the menu.
 bool ContractsVisible(Player* player, Creature* recruiter);

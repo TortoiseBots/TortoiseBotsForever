@@ -656,6 +656,14 @@ uint64 RegearStampOf(uint64 guid)
     return it == RegearStamps().end() ? 0 : it->second;
 }
 
+// The sequence half of the regear salt: a GameMaster is exempt from the wait, so two `.bot regear` calls in one second
+// must still draw differently.
+uint32 NextRegearSequence()
+{
+    static uint32 sequence = 0;
+    return ++sequence;
+}
+
 // The worn kit's mean item level x10: the slots 0-17 except shirt and tabard, the shared metric of `.tb gear show`.
 uint32 KitAverageX10(Player* bot)
 {
@@ -726,7 +734,7 @@ bool HandleBotRegear(Player* caller, bool callerGm, player::OwnerScope const& sc
 
     uint64 const nowMs = static_cast<uint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count());
-    uint32 const salt = static_cast<uint32>(GameTime::GetGameTime());
+    uint32 const salt = gear::RegearSalt(static_cast<uint32>(GameTime::GetGameTime()), NextRegearSequence());
 
     for (Player* bot : bots)
     {
@@ -772,12 +780,17 @@ bool HandleBotRegear(Player* caller, bool callerGm, player::OwnerScope const& sc
         uint32 bagsFull = 0;
         if (hired)
         {
-            // A contract set covers every gear slot and replaces each piece in place, so a refused piece never costs
-            // the worn one. Only a hire without a tier is re-kitted from the generated gear.
+            // A contract set replaces each piece in place, so a refused piece never costs the worn one. The slots the set
+            // cannot fill (no row for them, or an item this server's level rules refuse) are the hire's levelled kit:
+            // a regear redraws those too, or they would never change.
             gear::VarietyContext const variety{ true, salt, true, true };
             uint8 const tier = HireLifecycle::Instance().GearTier(bot->GetGUID());
-            if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety))
-                gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);
+            uint32 ownedSlots = 0;
+            if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety, &ownedSlots))
+                ownedSlots = 0;
+            uint32 const levelledSlots = gear::kGearAllSlots & ~ownedSlots;
+            if (levelledSlots)
+                gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety, levelledSlots);
         }
         else
         {

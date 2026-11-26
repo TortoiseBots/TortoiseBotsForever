@@ -141,11 +141,39 @@ inline bool RegearReplaces(bool occupied, std::uint32_t wornEntry, std::uint32_t
     return true;
 }
 
-// A tier slot that already wears its table item is skipped, except by a `.bot regear` whose fresh salt draws another
-// piece. A regear that draws nothing else also keeps the worn piece.
-inline bool TierSkipSlot(bool wornTableItem, bool regear, bool havePick)
+// `.bot regear`'s salt: the wall clock alone repeats within one second, and a GameMaster (exempt from the wait) can run
+// two regears in a row, so a per-call sequence is mixed in. Two calls never draw the same picks.
+inline std::uint32_t RegearSalt(std::uint32_t seconds, std::uint32_t sequence)
 {
-    return wornTableItem && (!regear || !havePick);
+    return seconds ^ (sequence * 2654435769u);
+}
+
+// The tier pass's per-slot decision, taken after the slot's candidates are built. `items` holds the table item (or the
+// best free alternative, when the table item went to the other ring/trinket slot) first and the alternatives behind it.
+// A slot keeps the piece the draw lands back on, and a normal pass keeps the tier item it already wears; a `.bot
+// regear` redraws that item from the alternatives. `index` names the piece the slot holds afterwards in both cases, so
+// a kept alternative still reaches the caller's ring/trinket ledger and the guard.
+struct TierSlotChoice
+{
+    bool keepWorn = false;   // true: the slot keeps `items[index]`; false: it takes `items[index]`
+    std::size_t index = 0;
+};
+
+inline TierSlotChoice TierSlotPick(std::vector<VarietyItem> const& items, std::vector<std::size_t> const& set,
+    std::uint64_t guid, std::uint8_t slot, std::uint32_t salt, VarietyBudget const& budget, std::uint32_t wornEntry,
+    bool regear)
+{
+    if (items.empty())
+        return { true, 0 };
+    std::size_t const pick = ChooseVaried(items, set, guid, slot, salt, budget);
+    if (wornEntry != 0)
+    {
+        if (items[pick].itemId == wornEntry)
+            return { true, pick };
+        if (!regear && items[0].itemId == wornEntry)
+            return { true, 0 };
+    }
+    return { false, pick };
 }
 
 // The ids a tier slot may wear, best first: the slot's own table item unless another slot of its kind already placed

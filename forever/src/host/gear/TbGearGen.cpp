@@ -701,7 +701,7 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
 }
 
 GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint32 levelArg, int32 qualityArg,
-    VarietyContext const& variety)
+    VarietyContext const& variety, uint32 slotMask)
 {
     GearSetOutcome outcome;
     if (!target)
@@ -745,14 +745,29 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
     outcome.level = level;
     outcome.maxQuality = maxQuality;
 
+    // Seed from the worn main hand when this pass may not replace it: a masked-out two-hander still rules out filling
+    // the off hand. A main hand in the mask is decided by the draw below.
     bool mainHandIsTwoHanded = false;
+    if ((slotMask & (uint32(1) << EQUIPMENT_SLOT_MAINHAND)) == 0)
+        if (Item* mainHand = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
+            if (ItemTemplate const* tpl = mainHand->GetTemplate())
+                mainHandIsTwoHanded = tpl->GetInventoryType() == INVTYPE_2HWEAPON;
     std::vector<uint32> alreadyPicked;
+    // The pieces of the masked-out slots are the kit's too: a ring they hold is no candidate for another slot.
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        if ((slotMask & (uint32(1) << slot)) == 0)
+            if (Item* kept = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                alreadyPicked.push_back(kept->GetEntry());
     VarietyBudget varietyBudget;
     std::vector<uint16> varietyPickedIlvls;
     std::vector<uint16> varietyBaseIlvls;
 
     for (uint8 slot : ai::GearSetSlotOrder())
     {
+        // A masked-out slot keeps what it wears: a hire's regear redraws its levelled slots without disturbing the
+        // contract pieces the tier pass just placed.
+        if ((slotMask & (uint32(1) << slot)) == 0)
+            continue;
         GearSlotResult res;
         res.slot = slot;
 
@@ -875,8 +890,9 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                 res.status = status;
                 equippedSlot = true;
                 alreadyPicked.push_back(cand.itemId);
-                if (slot == 15 && cand.inventoryType == INVTYPE_2HWEAPON)
-                    mainHandIsTwoHanded = true;
+                // Follow the main hand both ways: a redraw from a two-hander to a one-hander frees the off hand.
+                if (slot == EQUIPMENT_SLOT_MAINHAND)
+                    mainHandIsTwoHanded = cand.inventoryType == INVTYPE_2HWEAPON;
                 ++outcome.equipped;
                 if (variety.on && !varietyItems.empty())
                 {

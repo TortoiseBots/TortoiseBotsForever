@@ -30,6 +30,7 @@ PROVISION = (ROOT / "forever/src/host/hire/TbHireProvision.cpp").read_text()
 PARTY = (ROOT / "forever/src/host/TbPartyState.cpp").read_text()
 TIERS = (ROOT / "forever/src/host/hire/TbHireTiers.cpp").read_text()
 GEARGEN = (ROOT / "forever/src/host/gear/TbGearGen.cpp").read_text()
+GEARGEN_H = (ROOT / "forever/src/host/gear/TbGearGen.h").read_text()
 PLAYER_CMD = (ROOT / "forever/src/host/player/TbPlayerCmd.cpp").read_text()
 
 
@@ -46,6 +47,9 @@ def check_pure(src):
         "kAutoSwapPercent = 110;",
         "if (lockSets && ranked[0].inItemSet)",
         "if (lockSets && c.inItemSet)",
+        "struct TierSlotChoice",
+        "inline TierSlotChoice TierSlotPick(",
+        "inline std::uint32_t RegearSalt(",
         "score * 100" if "score * 100" in src else "scorePercent",
     ):
         if needle not in src:
@@ -107,6 +111,7 @@ def check_regear(src, player_cmd):
         "HireLifecycle::Instance().GetMaster(bot->GetGUID()) == caller->GetGUID()",
         "sPlayerbotAIConfig.ownedBotAutogearEnabled",
         'Varied companion gear is off (AiPlayerbot.VariedCompanionGear = 0).',
+        "gear::RegearSalt(static_cast<uint32>(GameTime::GetGameTime()), NextRegearSequence())",
         "RegearCompanion: caller=",
     ):
         if needle not in regear:
@@ -152,7 +157,7 @@ def check_tier_slots(src):
         "std::vector<uint32> const ids = gear::TierSlotItems(row.itemId, placed, altIds);",
         "if (ids.empty())",
         "tableTaken = items.front().itemId != row.itemId;",
-        "equipId = items.front().itemId;",
+        "havePick = equipId != row.itemId;",
         "if (!equipped && tableTaken)",
         "else if (!equipped && equipId != row.itemId)",
     ):
@@ -165,15 +170,19 @@ def check_tier_slots(src):
 def check_tier_regear_reroll(src):
     equip = body(src, "bool EquipTierSet(", "std::string TierName(")
     for needle in (
-        "bool const wornTableItem = oldItem && oldItem->GetEntry() == row.itemId;",
         "bool const regear = variety.on && variety.regear;",
-        "if (gear::TierSkipSlot(wornTableItem, regear, false))",
-        "if (gear::TierSkipSlot(wornTableItem, regear, havePick))",
+        "if (!variety.on && wornEntry == row.itemId)",
+        "gear::TierSlotChoice const choice = gear::TierSlotPick(items, tierSet, bot->GetGUID().GetCounter(), slot,",
+        "variety.salt, tierBudget, wornEntry, regear)",
+        "if (choice.keepWorn)",
+        "placed.push_back(held.itemId);",
+        "gear::VarietyCommit(tierBudget, tierBase, held);",
+        "havePick = equipId != row.itemId;",
     ):
         if needle not in equip:
             raise AssertionError("EquipTierSet missing: %s" % needle)
-    if equip.index("gear::ChooseVaried(") > equip.index("gear::TierSkipSlot(wornTableItem, regear, havePick)"):
-        raise AssertionError("EquipTierSet: a regear must draw before the worn-table-item skip")
+    if "TierSkipSlot(" in equip:
+        raise AssertionError("EquipTierSet must decide after the draw (TierSlotPick), never skip a regear first")
 
 
 def check_tier_canonical_spec(src):
@@ -190,13 +199,51 @@ def check_regear_contract_hire(src):
     regear = body(src, "bool HandleBotRegear(", "\nvoid AddScripts()")
     for needle in (
         "uint8 const tier = HireLifecycle::Instance().GearTier(bot->GetGUID());",
-        "if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety))",
-        'gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);',
+        "uint32 ownedSlots = 0;",
+        "if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety, &ownedSlots))",
+        "uint32 const levelledSlots = gear::kGearAllSlots & ~ownedSlots;",
+        'gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety, levelledSlots);',
     ):
         if needle not in regear:
             raise AssertionError("HandleBotRegear missing: %s" % needle)
-    if regear.index("hire::EquipTierSet(") > regear.index('gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety)'):
-        raise AssertionError("a contract hire must redraw the set in place, not replace the kit first")
+    if regear.index("hire::EquipTierSet(") > regear.index("uint32 const levelledSlots"):
+        raise AssertionError("a contract hire must place the set before the levelled slots are redrawn")
+    if "if (levelledSlots)" not in regear:
+        raise AssertionError("a hire whose contract set fills every slot runs no levelled pass")
+
+
+def check_gear_slot_mask(src):
+    fn = body(src, "GearSetOutcome SetGearForTarget(", "} // namespace gear")
+    for needle in (
+        "uint32 slotMask",
+        "if ((slotMask & (uint32(1) << slot)) == 0)\n            continue;",
+        "if ((slotMask & (uint32(1) << slot)) == 0)\n            if (Item* kept = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))",
+        "if ((slotMask & (uint32(1) << EQUIPMENT_SLOT_MAINHAND)) == 0)",
+        "if (slot == EQUIPMENT_SLOT_MAINHAND)\n                    mainHandIsTwoHanded = cand.inventoryType == INVTYPE_2HWEAPON;",
+    ):
+        if needle not in fn:
+            raise AssertionError("SetGearForTarget missing: %s" % needle)
+
+
+def check_gear_all_slots(gen_h):
+    # Slots 0-17, no more: the levelled pass's complement mask must be empty when a contract set fills every slot.
+    if "inline constexpr uint32 kGearAllSlots = 0x3FFFFu;" not in gen_h:
+        raise AssertionError("TbGearGen.h must define kGearAllSlots as the 18 equipment-slot bits")
+    if "uint32 slotMask = kGearAllSlots" not in gen_h:
+        raise AssertionError("SetGearForTarget must default to kGearAllSlots")
+
+
+def check_tier_owned_slots(src):
+    equip = body(src, "bool EquipTierSet(", "std::string TierName(")
+    for needle in (
+        "if (outOwnedSlots)\n        *outOwnedSlots = 0;",
+        "auto own = [&ownedSlots](uint8 slot) { ownedSlots |= uint32(1) << slot; };",
+        "if (outOwnedSlots)\n        *outOwnedSlots = ownedSlots;",
+    ):
+        if needle not in equip:
+            raise AssertionError("EquipTierSet missing: %s" % needle)
+    if equip.count("own(slot);") != 4:
+        raise AssertionError("EquipTierSet must mark every slot it leaves with a set piece (four sites)")
 
 
 def check_tier_main_hand_before_offhand(src):
@@ -255,8 +302,17 @@ class GearVarietyWiring(unittest.TestCase):
     def test_a_replaced_piece_is_checked_before_it_is_destroyed(self):
         check_equip_replaces_after_check(GEARGEN)
 
-    def test_a_hire_regear_redraws_the_contract_set(self):
+    def test_a_hire_regear_redraws_the_set_and_the_slots_it_cannot_fill(self):
         check_regear_contract_hire(AUTOGEAR)
+
+    def test_the_levelled_pass_honours_its_slot_mask(self):
+        check_gear_slot_mask(GEARGEN)
+
+    def test_the_levelled_pass_mask_covers_only_equipment_slots(self):
+        check_gear_all_slots(GEARGEN_H)
+
+    def test_the_set_reports_the_slots_it_covers(self):
+        check_tier_owned_slots(TIERS)
 
     def test_a_two_hand_pick_checks_before_it_clears_the_off_hand(self):
         check_tier_main_hand_before_offhand(TIERS)
@@ -279,18 +335,47 @@ if __name__ == "__main__":
              (TIERS.replace("gear::TierSlotItems(row.itemId, placed, altIds)",
                             "gear::TierSlotItems(row.itemId, {}, altIds)"),)),
             ("tier regear skip", check_tier_regear_reroll,
-             (TIERS.replace("if (gear::TierSkipSlot(wornTableItem, regear, havePick))", "if (wornTableItem)"),)),
+             (TIERS.replace("        if (!variety.on && wornEntry == row.itemId)",
+                            "        if (wornEntry == row.itemId)"),)),
+            ("tier kept piece not recorded", check_tier_regear_reroll,
+             (TIERS.replace("                placed.push_back(held.itemId);",
+                            "                placed.push_back(row.itemId);"),)),
+            ("regear salt repeats", check_regear,
+             (AUTOGEAR.replace(
+                 "gear::RegearSalt(static_cast<uint32>(GameTime::GetGameTime()), NextRegearSequence())",
+                 "static_cast<uint32>(GameTime::GetGameTime())"), PLAYER_CMD)),
             ("tier canonical spec", check_tier_canonical_spec,
              (TIERS.replace("ai::CandidateFitsSlotPolicy(*cand, classId, canonicalSpec,",
                             "ai::CandidateFitsSlotPolicy(*cand, classId, key,"),)),
             ("hire regear order", check_regear_contract_hire,
-             (AUTOGEAR.replace("if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety))", "if (tier == 0)"),)),
+             (AUTOGEAR.replace("hire::EquipTierSet(bot, tier, -1, variety, &ownedSlots)",
+                               "hire::EquipTierSet(bot, tier, -1, variety)"),)),
             ("hire regear kit first", check_regear_contract_hire,
-             (AUTOGEAR.replace("""            if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety))
-                gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);""",
-                 """            gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);
-            if (tier > 0)
+             (AUTOGEAR.replace("""            uint32 ownedSlots = 0;
+            if (tier == 0 || !hire::EquipTierSet(bot, tier, -1, variety, &ownedSlots))
+                ownedSlots = 0;
+            uint32 const levelledSlots = gear::kGearAllSlots & ~ownedSlots;
+            if (levelledSlots)
+                gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety, levelledSlots);""",
+                 """            if (tier == 0)
+                gear::SetGearForTarget(bot, "", bot->GetLevel(), -1, variety);
+            else
                 hire::EquipTierSet(bot, tier, -1, variety);"""),)),
+            ("hire regear no levelled pass", check_regear_contract_hire,
+             (AUTOGEAR.replace("            if (levelledSlots)\n", "            if (false)\n"),)),
+            ("levelled mask ignored", check_gear_slot_mask,
+             (GEARGEN.replace("        if ((slotMask & (uint32(1) << slot)) == 0)\n            continue;\n", ""),)),
+            ("two-hand flag only rises", check_gear_slot_mask,
+             (GEARGEN.replace("""                if (slot == EQUIPMENT_SLOT_MAINHAND)
+                    mainHandIsTwoHanded = cand.inventoryType == INVTYPE_2HWEAPON;""",
+                 """                if (slot == EQUIPMENT_SLOT_MAINHAND && cand.inventoryType == INVTYPE_2HWEAPON)
+                    mainHandIsTwoHanded = true;"""),)),
+            ("mask covers too many slots", check_gear_all_slots,
+             (GEARGEN_H.replace("kGearAllSlots = 0x3FFFFu;", "kGearAllSlots = ~uint32(0);"),)),
+            ("two-hand seed ignores the mask", check_gear_slot_mask,
+             (GEARGEN.replace("    if ((slotMask & (uint32(1) << EQUIPMENT_SLOT_MAINHAND)) == 0)\n", "    if (true)\n"),)),
+            ("set slots not reported", check_tier_owned_slots,
+             (TIERS.replace("        own(slot);\n", ""),)),
             ("tier off-hand cleared first", check_tier_main_hand_before_offhand,
              (TIERS.replace(
                  """            uint16 dest = 0;

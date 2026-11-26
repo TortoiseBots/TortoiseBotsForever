@@ -62,8 +62,11 @@ uint32 GearIndexItemCount();
 std::vector<GearAuditEntry> AuditGearIndex(uint32 level);
 std::vector<ai::GearItemCandidate> const& SlotCandidates(uint8 slot);
 ai::GearItemCandidate const* FindCandidate(uint32 itemId);
+// One bit per equipment slot the gear passes visit (0-17): the default mask of the passes that take one.
+inline constexpr uint32 kGearAllSlots = 0x3FFFFu;
+
 GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint32 levelArg, int32 qualityArg,
-    VarietyContext const& variety = {});
+    VarietyContext const& variety = {}, uint32 slotMask = kGearAllSlots);
 // One-time spawn kit for a fresh pool bot (level >= 5): the quality mix of runtime/GearSeedMixPolicy.h, the effective
 // required level, the pool item-level cap and the source gate. Replaces the core's starting outfit; refuses below 5.
 GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg);
