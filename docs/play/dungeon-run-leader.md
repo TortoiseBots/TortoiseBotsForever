@@ -16,7 +16,7 @@ relates_to:
 
 > Work in progress: this page describes an unfinished feature that is still changing.
 
-`.tb run` lets a bound party of bots clear a stored dungeon plan by itself. It needs `AiPlayerbot.DungeonSelfClear = 1` (default `1`, on) and a party of host bots that one bot leads; every other member must already be bound with `.tb master party <leader> <commander>` (or `.tb master <bot> <commander>`). `start` commits the named tank's role itself (the same call `.tb role <leader> tank` makes: stored role and tank kit), so the leader needs no separate role step. The run sends at most one order per second, through the same order judge as a commander's own orders.
+`.tb run` lets a bound party of bots clear a stored dungeon plan by itself. It needs `AiPlayerbot.DungeonSelfClear = 1` (default `1`, on) and a party of host bots that one bot leads; every other member must already be bound with `.tb master party <leader> <commander>` (or `.tb master <bot> <commander>`). `start` sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends, so the leader needs no separate role step. A `.tb role` someone changed during the run is kept. The run sends at most one order per second, through the same order judge as a commander's own orders.
 
 The command is a GameMaster command: in game, on the console, over remote access or over SOAP. Its shape:
 

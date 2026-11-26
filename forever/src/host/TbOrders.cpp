@@ -1498,6 +1498,31 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
     return true;
 }
 
+// Issue #331: see TbOrdersApi.h. A bot that is away (logged out, or no engine yet) keeps the stored role and the role map; BeforeEngineTick
+// applies the stored role to the kit before its first tick.
+bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
+{
+    Player* bot = ObjectAccessor::FindPlayer(guid);
+    PlayerbotAI* ai = bot ? AiOf(bot) : nullptr;
+    if (ai && ai->GetAiObjectContext())
+    {
+        std::string code, detail;
+        bool const done = SetBotRole(bot, role, code, detail);
+        if (done)
+            how = "engine";
+        else
+            how = code;
+        return done;
+    }
+    PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, role);
+    if (role)
+        Roles()[guid] = role;
+    else
+        Roles().erase(guid);
+    how = "stored";
+    return true;
+}
+
 // R6 (review item 1): see TbOrdersApi.h. The queue part is the pure CancelFromRun (TbOrderQueuePure.h, tools/test_run_cancel.cpp).
 uint32 CancelRunOrders(ObjectGuid bot)
 {

@@ -16,6 +16,7 @@
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlayerLed.h"
 #include "host/run/TbRunPlayerLedPure.h"
+#include "host/run/TbRunRolesPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/run/TbRunStands.h"
 #include "host/run/TbRunTasks.h"
@@ -79,25 +80,65 @@ void CountPulls(RunRec const& rec, uint32& pulls, uint32& done)
 // `.tb run start <tank>` names the run's tank, so the order carries the role too: every admission test and every read of the run's
 // tank answers from it, and the kit (Defensive Stance for a warrior, bear form for a druid) is rebuilt from it. Without it the
 // automatic pick could give the role to another warrior in the party and refuse the named one. A class that cannot lead a run is
-// left alone: StartCheck names that refusal. Returns true when the role was committed by this start.
-bool PrepareRunTank(Player* tank)
+// left alone: StartCheck names that refusal. The rest of the party carries one tank (#331): a member whose role is automatic and whom
+// the AI counts as a tank is dps for the run. Returns the changes the start made, named tank first.
+std::vector<RunRec::RoleChange> CommitStartRoles(Player* tank, std::vector<Player*> const& members)
 {
-    if (!tank || PlayerbotAIStorage::Instance().GetPlayerForcedRole(tank->GetGUID()) == BOT_ROLE_TANK)
-        return false;
-    if (!TortoiseBots::slice::hybrid::CanLeadRun(unsigned(tank->GetClass())))
-        return false;
-    std::string code, detail;
-    return h3::SetBotRole(tank, BOT_ROLE_TANK, code, detail);
+    static_assert(roles::kNone == BOT_ROLE_NONE && roles::kTank == BOT_ROLE_TANK && roles::kDps == BOT_ROLE_DPS,
+        "the plan's role values mirror the host's");
+    std::vector<roles::Member> plan;
+    std::vector<Player*> players;
+    if (tank)
+    {
+        roles::Member named;
+        named.named = true;
+        named.stored = PlayerbotAIStorage::Instance().GetPlayerForcedRole(tank->GetGUID());
+        named.canLeadRun = TortoiseBots::slice::hybrid::CanLeadRun(unsigned(tank->GetClass()));
+        plan.push_back(named);
+        players.push_back(tank);
+    }
+    for (Player* member : members)
+    {
+        if (!member || member == tank)
+            continue;
+        roles::Member other;
+        other.stored = PlayerbotAIStorage::Instance().GetPlayerForcedRole(member->GetGUID());
+        other.countsAsTank = IsTankMember(member);
+        plan.push_back(other);
+        players.push_back(member);
+    }
+    std::vector<RunRec::RoleChange> changes;
+    for (roles::Change const& change : roles::PlanStartRoles(plan))
+    {
+        Player* bot = players[change.index];
+        std::string code, detail;
+        if (h3::SetBotRole(bot, change.set, code, detail))
+            changes.push_back(RunRec::RoleChange{ bot->GetGUID(), bot->GetName(), change.previous, change.set });
+        else if (change.set == roles::kDps)
+            sLog.outString("TortoiseBots run: could not set %s dps for the run (%s)", bot->GetName().c_str(), code.c_str());
+    }
+    return changes;
 }
 
-// A start that refuses after the role commit puts the tank's forced role (and the kit built from it) back: the role is what lets the last admission
-// check read the named tank, and a refusal must not leave a party bot ordered tank.
-void RestoreRunTank(Player* tank, uint8 previousRole, bool roleSet)
+// The run's end puts back what its start set, in reverse order, and only where the stored role is still the one the run set: a `.tb role`
+// during the run is somebody's newer decision, not the run's to undo. A bot that is offline (or has no engine yet) gets the role stored,
+// and its kit follows at its next engine tick.
+void RestoreStartRoles(std::vector<RunRec::RoleChange>& changes, char const* when)
 {
-    if (!roleSet)
-        return;
-    std::string code, detail;
-    h3::SetBotRole(tank, previousRole, code, detail);
+    for (auto it = changes.rbegin(); it != changes.rend(); ++it)
+    {
+        uint8 const storedNow = PlayerbotAIStorage::Instance().GetPlayerForcedRole(it->guid);
+        roles::Change const change{ 0, it->previous, it->set };
+        if (!roles::ShouldRestore(change, storedNow))
+        {
+            sLog.outString("TortoiseBots run: role of %s left as %u (changed during the run)", it->name.c_str(), unsigned(storedNow));
+            continue;
+        }
+        std::string how;
+        h3::RestoreBotRole(it->guid, it->previous, how);
+        sLog.outString("TortoiseBots run: role of %s back to %u at %s (%s)", it->name.c_str(), unsigned(it->previous), when, how.c_str());
+    }
+    changes.clear();
 }
 
 void LogRunTank(Player* tank, bool roleSetNow)
@@ -166,6 +207,9 @@ bool Remove(ObjectGuid leader)
     auto const it = Table().find(leader);
     if (it == Table().end())
         return false;
+    // A live record still owes its start's roles (#331); an ended one restored them at the end and its list is empty.
+    if (!Ended(*it->second) && !it->second->roleChanges.empty())
+        RestoreStartRoles(it->second->roleChanges, "removal");
     // TBF-B1 review finding 3: the record's unread events go to the provider BEFORE the record dies (the listener copies what it
     // needs), so a stop + restart in the same tick loses nothing. A removal without a listener (the option-off build has none) is
     // the same as before.
@@ -846,6 +890,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why)
     Observe(rec, nowMs, nullptr);
     CancelRunWork(rec, true);               // R6: queued run orders and a run pull die before the final stay
     h3::HoldRunLead(rec.leader, false);
+    RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the stay below must come after it
     uint32 const stayed = StayParty(rec);
     if (rec.run.focusIconClear)
     {
@@ -1519,18 +1564,19 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         if (!tasks::RunLootMethodOk(tasks::PolicyLootMethod(uint32(group->GetLootMethod())), methodWhy))
             return refuse("loot-method", name + ": " + methodWhy + " (a run needs group loot or need-before-greed)");
     }
-    // Every check above only reads the world: nothing is changed before this line. The start's one change is the named tank's role (and the kit built
-    // from it), which the last admission check reads; a refusal from here on puts the role and its kit back.
+    // Every check above only reads the world: nothing is changed before this line. The start's changes are the party's roles (the named tank's,
+    // and every other automatic tank's dps), and the kit built from them is what the last admission check reads; a refusal from here on puts
+    // every role and its kit back.
     if (fromStep >= plan->steps.size())
         return refuse("no-step", "the plan has no such step");
-    uint8 const previousRole = PlayerbotAIStorage::Instance().GetPlayerForcedRole(leader->GetGUID());
-    bool const tankRoleSet = PrepareRunTank(leader);
+    auto changes = CommitStartRoles(leader, others);
+    bool const tankRoleSet = !changes.empty() && changes.front().set == roles::kTank;
     // The executor's own question (O6): a host bot with an engine that leads its party, the tank role set, every member a host bot with an engine.
     {
         std::string code, message;
         if (!StartCheck(leader->GetGUID(), code, message))
         {
-            RestoreRunTank(leader, previousRole, tankRoleSet);
+            RestoreStartRoles(changes, "refusal");
             return refuse(code.empty() ? "not-bot" : code.c_str(), message);
         }
     }
@@ -1544,7 +1590,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     RunRec* rec = Create(leader->GetGUID(), name, plan, nowMs, fromStep);
     if (!rec)
     {
-        RestoreRunTank(leader, previousRole, tankRoleSet);
+        RestoreStartRoles(changes, "refusal");
         return refuse("no-plan", "the run could not be created");
     }
     for (Player* member : others)
@@ -1554,9 +1600,10 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
             ReleaseAll(*rec);
             h3::HoldRunLead(leader->GetGUID(), false);
             Remove(leader->GetGUID());
-            RestoreRunTank(leader, previousRole, tankRoleSet);
+            RestoreStartRoles(changes, "refusal");
             return refuse("bind-failed", "the host refused to bind " + failed + " to " + name);
         }
+    rec->roleChanges = std::move(changes);
     rec->run.liveTactics = &ai::GetBossTactics();
     rec->instanceId = leader->GetInstanceId();     // R6 (review item 4)
     h3::HoldRunLead(leader->GetGUID(), true);      // R6 (review item 5)
@@ -1649,15 +1696,16 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
         if (!tasks::RunLootMethodOk(tasks::PolicyLootMethod(uint32(group->GetLootMethod())), methodWhy))
             return refuse("loot-method", name + ": " + methodWhy + " (a run needs group loot or need-before-greed)");
     }
-    // Every check above only reads the world: nothing is changed before this line. The start's one change is the named tank's role (and the kit built
-    // from it), which the last admission check reads; a refusal from here on puts the role and its kit back.
-    uint8 const previousRole = PlayerbotAIStorage::Instance().GetPlayerForcedRole(tank->GetGUID());
-    bool const tankRoleSet = PrepareRunTank(tank);
+    // Every check above only reads the world: nothing is changed before this line. The start's changes are the party's roles (the named tank's,
+    // and every other automatic tank's dps), and the kit built from them is what the last admission check reads; a refusal from here on puts
+    // every role and its kit back.
+    auto changes = CommitStartRoles(tank, bots);
+    bool const tankRoleSet = !changes.empty() && changes.front().set == roles::kTank;
     {
         std::string code, message;
         if (!PlayerLedStartCheck(tank->GetGUID(), code, message))
         {
-            RestoreRunTank(tank, previousRole, tankRoleSet);
+            RestoreStartRoles(changes, "refusal");
             return refuse(code.empty() ? "not-bot" : code.c_str(), message);
         }
     }
@@ -1671,7 +1719,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     RunRec* rec = Create(tank->GetGUID(), name, plan, nowMs, 0, false);   // no capture: a player-led run's ticks are not the policy's (#307)
     if (!rec)
     {
-        RestoreRunTank(tank, previousRole, tankRoleSet);
+        RestoreStartRoles(changes, "refusal");
         return refuse("no-plan", "the run could not be created");
     }
     rec->commander = commander->GetGUID();
@@ -1679,6 +1727,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     rec->pl.on = true;
     rec->pl.tank = name;
     PlayerLedConfigure(rec->pl);
+    rec->roleChanges = std::move(changes);
     // Nothing is bound: every bot keeps the player as its commander. The run only watches them (`bound` is the list the party-wide reads and the end-of-run
     // order walk; the release of an entry leaves the binding alone because the commander is not the tank).
     for (Player* bot : bots)
