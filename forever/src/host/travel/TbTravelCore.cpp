@@ -1,3 +1,4 @@
+#include "compat/botpch_forever.h"
 #include "host/travel/TbTravelCore.h"
 
 #include <memory>

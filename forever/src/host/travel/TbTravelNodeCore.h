@@ -17,6 +17,7 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "playerbot/policy/travel/TaxiChoicePolicy.h"
+#include "playerbot/policy/travel/TravelGraphGenPolicy.h"
 #include "playerbot/policy/travel/TravelGraphPolicy.h"
 
 class PlayerbotAI;

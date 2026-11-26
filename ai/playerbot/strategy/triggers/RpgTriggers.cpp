@@ -17,6 +17,7 @@
 #include "playerbot/CampMgr.h"
 #include "playerbot/policy/rpg/CampPolicy.h"
 #include "Timer.h"
+#include "RestMgr.h"
 #include "World.h"
 #include <ctime>
 using namespace ai;

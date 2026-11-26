@@ -1,5 +1,6 @@
 #include "playerbot/strategy/Action.h"
 #include "host/TbGuidKey.h"
+#include "host/TbPetHelpers.h"
 #include "ChooseTargetActions.h"
 #include "Movement/MovementGenerator.h"
 #include "AI/CreatureAI.h"

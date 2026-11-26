@@ -10,6 +10,7 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/ChatLinkScan.h"
 #include "host/TbAhHelpers.h"
+#include "runtime/policy/ah/AhSellPolicy.h"
 #include "host/TbHostAuction.h"
 #include "AuctionHouseMgr.h"
 

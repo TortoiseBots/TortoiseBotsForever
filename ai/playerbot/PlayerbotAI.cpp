@@ -375,7 +375,7 @@ static bool HasSeatedAura(Player* bot)
     {
         Aura* aura = applied.second ? applied.second->GetBase() : nullptr;
         SpellEntry const* spell = aura ? GetSpellEntryCompat(aura->GetSpellInfo()) : nullptr;
-        if (spell && (spell->AuraInterruptFlags & SpellAuraInterruptFlags::Standing))
+        if (spell && (spell->AuraInterruptFlags & uint32(SpellAuraInterruptFlags::Standing)))
             return true;
     }
 
@@ -390,7 +390,7 @@ bool PlayerbotAI::HasSeatedMeal(bool drink) const
     {
         Aura* aura = applied.second ? applied.second->GetBase() : nullptr;
         SpellEntry const* spell = aura ? GetSpellEntryCompat(aura->GetSpellInfo()) : nullptr;
-        if (!spell || !(spell->AuraInterruptFlags & SpellAuraInterruptFlags::Standing))
+        if (!spell || !(spell->AuraInterruptFlags & uint32(SpellAuraInterruptFlags::Standing)))
             continue;
         for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
         {
@@ -2532,7 +2532,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 
     // A bot that joined a commanded summoning ritual stays a participant only while its helper channel
     // runs, and any cast, drink or step of its own ends it: its engine waits until the order lets it go.
-    if (TortoiseBots::RemoteCommander::RitualHolds().Holds(TortoiseBots::GuidKey(bot->GetGUID())))
+    if (TortoiseBots::RemoteCommander::RitualHolds().Holds(tbhost::GuidKey(bot->GetGUID())))
     {
         SetAIInternalUpdateDelay(sPlayerbotAIConfig.reactDelay);
         return;

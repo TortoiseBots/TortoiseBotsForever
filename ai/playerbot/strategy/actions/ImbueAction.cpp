@@ -4,7 +4,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
-#include "ItemAppearance.h"
+#include "DB2Stores.h"
 #include "TransmogMgr.h"
 
 // Does the item's appearance show this display id (the elemental sharpening stones test)?

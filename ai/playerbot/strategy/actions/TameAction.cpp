@@ -42,9 +42,9 @@ uint32 FindTameSpell(Player* bot)
         if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled)
             continue;
 
-        SpellEntry const* spell = sServerFacade.LookupSpellInfo(itr->first);
-        if (IsTameBeastSpellCompat(spell))
-            return spell->Id;
+        SpellInfo const* si = sSpellMgr->GetSpellInfo(itr->first, DIFFICULTY_NONE);
+        if (si && si->HasEffect(SPELL_EFFECT_TAMECREATURE))
+            return si->Id;
     }
 
     return 0;

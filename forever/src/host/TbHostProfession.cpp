@@ -1,4 +1,5 @@
 #include "host/TbHostProfession.h"
+#include "compat/TbCompat_S5.h"
 #include "host/TbHostFishing.h"
 #include "host/TbHostProfessionUpkeep.h"
 

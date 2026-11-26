@@ -38,7 +38,7 @@ void FillAreaTriggerInfo(AreaTrigger* at, AreaTriggerHazardInfo& info)
     info.radius = at->GetMaxSearchRadius();
     info.spellId = at->GetSpellId();
     info.guid = at->GetGUID();
-    info.casterGuid = at->GetCasterGUID();
+    info.casterGuid = at->GetCasterGuid();
     info.caster = at->GetCaster();
 }
 

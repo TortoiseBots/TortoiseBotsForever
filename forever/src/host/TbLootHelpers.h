@@ -140,6 +140,8 @@ inline void PollItemPush(Player* bot, BotLootMemo& memo, TriggerType& trigger)
     }
 }
 
+inline bool RollsInGroupLoot(Player const* bot, Loot const* loot);
+
 // The packet events the core never sends to a socketless session, read from its own state instead: the rolls waiting for
 // this bot's answer ("loot start roll", one per poll), the windows this engine did not open itself ("loot response": a
 // game object's or a skin's), and the bags' new items ("item push result"). "loot roll won" is raised by the roll host.
@@ -150,7 +152,7 @@ inline void PollPacketEvent(Player* bot, std::string const& name, TriggerType& t
         return;
     if (name == "item push result")
     {
-        PollItemPush(bot, Memo()[bot->GetGUID()], trigger);
+        tbhost::loot::PollItemPush(bot, Memo()[bot->GetGUID()], trigger);
         return;
     }
     if (name == "loot roll won")

@@ -574,7 +574,8 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
 bool FollowAction::CanDeadFollow(Unit* target)
 {
     //Move to corpse when dead and player is alive or not a ghost.
-    if (!sServerFacade.IsAlive(bot) && (sServerFacade.IsAlive(target) || !target->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
+    Player* targetPlayer = target ? target->ToPlayer() : nullptr;
+    if (!sServerFacade.IsAlive(bot) && (sServerFacade.IsAlive(target) || !targetPlayer || !targetPlayer->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
     {
         return false;
     }

@@ -1,7 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "ListSpellsAction.h"
-#include "SkillLineAbility.h"
+#include "DB2Stores.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/policy/class/SpellListNamePolicy.h"
 #include "playerbot/ServerFacade.h"

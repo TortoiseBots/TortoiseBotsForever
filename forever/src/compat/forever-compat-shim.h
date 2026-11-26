@@ -280,6 +280,8 @@ inline CmangosSpellTemplateProxy* GetSpellStore()
 // -> DEBUG (both hidden at the shipped Logger.server=3, as cmangos's log level 2/3 is), error -> ERROR.
 struct CmangosLogProxy
 {
+    operator Log*() const { return Log::instance(); }
+    Log* operator->() const { return Log::instance(); }
     void outBasic() const { LogAt(LOG_LEVEL_INFO, "server", ""); }
     template <typename... Args> void outBasic(char const* fmt, Args const&... args) const { Emit(LOG_LEVEL_INFO, "server", fmt, args...); }
     void outDebug() const { LogAt(LOG_LEVEL_DEBUG, "server", ""); }

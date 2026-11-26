@@ -648,7 +648,7 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
     // expression is spelled exactly as Spell::prepare() spells it: channeled
     // and auto-repeat spells are not "in progress" for this purpose.
     if (bot->IsNonMeleeSpellCast(false, true, true) ||
-        TortoiseBots::RemoteCommander::RitualHolds().Holds(TortoiseBots::GuidKey(bot->GetGUID())))
+        TortoiseBots::RemoteCommander::RitualHolds().Holds(tbhost::GuidKey(bot->GetGUID())))
     {
         if (checkResult)
         {
@@ -1220,7 +1220,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     // plus the herb/ore/opening spells of the same path. Same expression as prepare(): a channeled
     // or auto-repeat spell does not count as "in progress".
     if (bot->IsNonMeleeSpellCast(false, true, true) ||
-        TortoiseBots::RemoteCommander::RitualHolds().Holds(TortoiseBots::GuidKey(bot->GetGUID())))
+        TortoiseBots::RemoteCommander::RitualHolds().Holds(tbhost::GuidKey(bot->GetGUID())))
     {
         botdiag::BotActionLog::Write(this, "CAST_GATE", "spell=%u targetGuid=%s reason=cast-in-progress", spellId, target->GetGUID().ToString().c_str());
         NoteCastCheckFail(SPELL_FAILED_SPELL_IN_PROGRESS);

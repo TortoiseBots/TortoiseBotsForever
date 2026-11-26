@@ -12,7 +12,7 @@
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostProfession.h"
 #include "playerbot/policy/ah/AhBuyPolicy.h"
-#include "runtime/policy/ah/AhSellPolicy.h"
+#include "playerbot/policy/ah/AhSellPolicy.h"
 
 namespace tbhost
 {

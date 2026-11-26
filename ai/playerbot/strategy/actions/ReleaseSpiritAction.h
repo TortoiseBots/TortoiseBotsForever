@@ -86,7 +86,7 @@ namespace ai
         }
 
         // Does a release inside this bot's dungeon come back at the dungeon's entrance?
-        bool InstanceEntranceKnown()
+        bool InstanceEntranceKnown() const
         {
             Map const* const map = bot->FindMap();
             if (!map || !map->IsDungeon())

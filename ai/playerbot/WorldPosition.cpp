@@ -21,8 +21,8 @@
 #include "Optional.h"
 #include "PhasingHandler.h"
 
-#include "vmap/VMapFactory.h"
-#include "vmap/VMapManager.h"
+#include "VMapFactory.h"
+#include "VMapManager.h"
 
 #include <numeric>
 #include <iomanip>
@@ -38,10 +38,6 @@ static_assert(ai::kLiquidNoWater == LIQUID_MAP_NO_WATER && ai::kLiquidAboveWater
     ai::kLiquidWaterWalk == LIQUID_MAP_WATER_WALK && ai::kLiquidInWater == LIQUID_MAP_IN_WATER &&
     ai::kLiquidUnderWater == LIQUID_MAP_UNDER_WATER,
     "SwimPathPolicy.h liquid states out of step with the core's GridMapDefines.h");
-static_assert(ai::kLiquidTypeMagma == kLiquidMagma && ai::kLiquidTypeOcean == kLiquidOcean &&
-    ai::kLiquidTypeSlime == kLiquidSlime && ai::kLiquidTypeWater == kLiquidWater &&
-    ai::kSwimLiquidRequest == 0,
-    "SwimPathPolicy.h liquid types out of step with the module's liquid reads");
 static_assert(ai::kSteepPathNoPath == PATHFIND_NOPATH,
     "SteepSlopePolicy.h NOPATH out of step with the core's PathFinder.h");
 
@@ -53,6 +49,11 @@ namespace
     constexpr uint32 kLiquidOcean = 0x02;
     constexpr uint32 kLiquidSlime = 0x04;
     constexpr uint32 kLiquidWater = 0x08;
+
+    static_assert(ai::kLiquidTypeMagma == kLiquidMagma && ai::kLiquidTypeOcean == kLiquidOcean &&
+        ai::kLiquidTypeSlime == kLiquidSlime && ai::kLiquidTypeWater == kLiquidWater &&
+        ai::kSwimLiquidRequest == 0,
+        "SwimPathPolicy.h liquid types out of step with the module's liquid reads");
     constexpr uint32 kLiquidDarkWater = 0x10;
     constexpr uint32 kAllLiquids = kLiquidWater | kLiquidMagma | kLiquidOcean | kLiquidSlime;
 
@@ -1647,7 +1648,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
     bool const grounded = !bot || (!bot->IsFlying() && !bot->IsInFlight() && !dynamic_cast<Transport*>(bot->GetTransport()));
     if (grounded)
         ExcludeSteepSlopes(*pathfinder);
-    pathfinder->CalculatePath(start.getVector3(), end.getVector3(), false);
+    pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
     PathType strictType = PathType(static_cast<uint32>(pathfinder->GetPathType()));
     // The flag over-marks stairs a player walks: when strict does not reach,
     // one permissive query runs, and its path is walked only when a player
@@ -1658,7 +1659,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
     if (fellBack)
     {
         pathfinder = std::make_unique<PathGenerator>(bot);
-        pathfinder->CalculatePath(start.getVector3(), end.getVector3(), false);
+        pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
         permissiveKept = PermissivePathWalkable(pathfinder->GetPath());
     }
 
@@ -2011,7 +2012,7 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
 bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 {
-    WorldLocation const spawnLocation = SpawnLocation(dataPair.second);
+    WorldLocation const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
     if (!entry || dataPair.second.id == entry)
         if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
         {
@@ -2023,7 +2024,7 @@ bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, Crea
 
 bool FindPointGameObjectData::operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
 {
-    WorldLocation const spawnLocation = SpawnLocation(dataPair.second);
+    WorldLocation const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
     if (!entry || dataPair.second.id == entry)
         if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
         {

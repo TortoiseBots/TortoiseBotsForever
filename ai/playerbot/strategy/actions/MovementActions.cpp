@@ -778,7 +778,7 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
         return false;
     }
 
-    if (ai->HasPlayerNearby(nextStep->point, sWorld->getFloatConfig(CONFIG_FLOAT_LISTEN_RANGE_YELL)))
+    if (ai->HasPlayerNearby(nextStep->point, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL)))
         return true;
 
     bot->TeleportTo(nextStep->point);
@@ -2452,7 +2452,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
                     WorldPosition::ExcludeSteepSlopes(pathfinder);
                     //Use standard pathfinder to find a route.
                     WorldPosition prevPoint = botPos;
-                    pathfinder.CalculatePath(moveToPos.GetVector3(), tarPos.GetVector3());
+                    pathfinder.CalculatePath(moveToPos.getX(), moveToPos.getY(), moveToPos.getZ(), tarPos.getX(), tarPos.getY(), tarPos.getZ());
                     Movement::PointsArray const& pathPoints = pathfinder.GetPath();
                     if (pathPoints.size() >= 2)
                     {
@@ -3065,7 +3065,7 @@ bool MovementAction::HoldChaseOutsideKeepout(WorldObject* target, float distance
         // per-bot action log (AiPlayerbot.EnableActionLog) and the detail
         // server log, which carries the other [BOT CHASE] lines.
         botdiag::BotActionLog::Write(ai, "KEEPOUT_SET_ASIDE", "target=%s entry=%u guid=0x%llx forMs=%u",
-            (target->GetName()), target->GetEntry(), (unsigned long long)targetGuid.GetRawValue(),
+            (target->GetName()), target->GetEntry(), (unsigned long long)targetGuid.GetCounter(),
             kCreatureAuraSetAsideMs);
         sLog.outDetail("[BOT CHASE] %s: set aside %s (entry %u) for %u ms - it stands in a creature aura keep-out",
             (bot->GetName()), (target->GetName()), target->GetEntry(), kCreatureAuraSetAsideMs);
@@ -3488,7 +3488,7 @@ bool MovementAction::Flee(Unit *target)
 
     LastMovement& fleeMovement = AI_VALUE(LastMovement&, "last movement");
     uint32 const nowMs = WorldTimer::getMSTime();
-    fleeMovement.fleeFailures.Observe(target->GetGUID().GetRawValue(),
+    fleeMovement.fleeFailures.Observe(tbhost::GuidKey(target->GetGUID()),
         target->GetMapId(), sServerFacade.GetDistance2d(bot, target), nowMs, bot->movespline->GetId());
 
     if (!ai->CanMove())
@@ -3810,7 +3810,7 @@ void MovementAction::NoteFleeDispatch(Unit* target, float heading, float startDi
         lm.fleeCount = 1;
     lm.lastFleeAttempt = now;
     lm.lastFlee = now;
-    lm.fleeFailures.BeginAttempt(target->GetGUID().GetRawValue(),
+    lm.fleeFailures.BeginAttempt(tbhost::GuidKey(target->GetGUID()),
         target->GetMapId(), heading, startDistance, nowMs, bot->movespline->GetId());
     lm.lastSpreadStepMs = WorldTimer::getMSTime();
 }
@@ -3969,7 +3969,7 @@ bool MovementAction::StepDownOffLedge(Unit* target)
         return false;
 
     uint32 const nowMs = WorldTimer::getMSTime();
-    if (!ledgeStepDown.Due(nowMs, bot->GetPositionX(), bot->GetPositionY(), target->GetGUID().GetRawValue()))
+    if (!ledgeStepDown.Due(nowMs, bot->GetPositionX(), bot->GetPositionY(), tbhost::GuidKey(target->GetGUID())))
         return false;
 
     LedgePoint from;
@@ -4037,7 +4037,7 @@ bool MovementAction::StepDownOffLedge(Unit* target)
     {
         PathGenerator probe(bot);
         WorldPosition::ExcludeSteepSlopes(probe);
-        probe.CalculatePath(G3D::Vector3(point.x, point.y, point.z), G3D::Vector3(goal.x, goal.y, goal.z), false);
+        probe.CalculatePath(point.x, point.y, point.z, goal.x, goal.y, goal.z, false);
         LedgePathProbe result;
         result.normal = static_cast<uint32>(probe.GetPathType()) == PATHFIND_NORMAL;
         Movement::PointsArray const& steps = probe.GetPath();
@@ -4552,7 +4552,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     const WorldPosition botPos(bot);
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     uint32 const nowMs = WorldTimer::getMSTime();
-    lastMove.fleeFailures.Observe(target ? target->GetGUID().GetRawValue() : 0,
+    lastMove.fleeFailures.Observe(target ? tbhost::GuidKey(target->GetGUID()) : 0,
         bot->GetMapId(), target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
     // Unpulled-hostile guard (mirrors the FindStep aggro sense used by the
     // bomb/spread step-outs: FindStep itself lives in DungeonActions.cpp):
@@ -4693,7 +4693,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 continue;
             if (!MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, IsReaction(), false, true))
                 continue;
-            lastMove.fleeFailures.BeginAttempt(target ? target->GetGUID().GetRawValue() : 0,
+            lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
                 bot->GetMapId(), botPos.GetAngleTo(out),
                 target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
             return true;
@@ -4749,7 +4749,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             AoeLanding const& out = landings[pick];
             if (MoveTo(bot->GetMapId(), out.x, out.y, out.z, false, IsReaction(), false, true))
             {
-                lastMove.fleeFailures.BeginAttempt(target ? target->GetGUID().GetRawValue() : 0,
+                lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
                     bot->GetMapId(), botPos.GetAngleTo(WorldPosition(bot->GetMapId(), out.x, out.y, out.z)),
                     target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
                 return true;
@@ -4818,14 +4818,14 @@ bool MoveToLootAction::Execute(Event& event)
     if (!loot.IsLootPossible(bot))
     {
         sLog.outDebug("[BOT LOOT] %s: MoveToLoot abort guid=%lu (IsLootPossible=false)",
-            (bot->GetName()), loot.guid.GetRawValue());
+            (bot->GetName()), loot.guid.GetCounter());
         if (ai->HasStrategy("debug loot", BotState::BOT_STATE_NON_COMBAT))
         {
             WorldObject* wo = loot.GetWorldObject(bot);
 
             if (!wo)
             {
-                ai->TellPlayerNoFacing(GetMaster(), "Can not move to loot " + std::to_string(loot.guid.GetRawValue()) +  " because it no longer exists.");
+                ai->TellPlayerNoFacing(GetMaster(), "Can not move to loot " + loot.guid.ToString() +  " because it no longer exists.");
             }
             else
             {
@@ -4983,7 +4983,7 @@ bool SetBehindTargetAction::isUseful()
     // Bounded per-target streak: a blocked behind spot falls back to
     // attacking from the front instead of re-issuing the move forever.
     const uint32 nowMs = WorldTimer::getMSTime();
-    SetBehindStreakPoll(streak, target->GetGUID().GetRawValue(), nowMs);
+    SetBehindStreakPoll(streak, tbhost::GuidKey(target->GetGUID()), nowMs);
     return SetBehindUseful(inMeleeReach, alreadyBehind, SetBehindStreakExpired(streak, nowMs));
 }
 

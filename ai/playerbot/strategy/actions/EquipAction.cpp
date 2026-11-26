@@ -14,6 +14,7 @@
 #include "../../../runtime/policy/hire/ClaimedBotPolicy.h"
 #include "../../../runtime/HireLifecycle.h"
 #include "../../../runtime/BotGearService.h"
+#include "../../../runtime/PoolGearTopUpPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/GearEffectiveLevelPolicy.h"

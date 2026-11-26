@@ -20,6 +20,7 @@
 #include "../../policy/gear/VendorTripPolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "host/TbHostShareMobs.h"
+#include "host/TbTownHelpers.h"
 #include "host/travel/TbTravelCore.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/TravelNode.h"

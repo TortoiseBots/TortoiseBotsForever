@@ -168,14 +168,14 @@ bool ai::FindPullHealerStand(Player* lead, Unit* target, Player* healer, float& 
             continue;
         if (!IsInLineOfSightCompat(map, leadX, leadY, leadZ + 2.0f, px, py, ground + 2.0f))
             continue;
-        PathFinder path(healer);
+        PathGenerator path(healer);
         WorldPosition::ExcludeSteepSlopes(path);
-        // The route must be calculated before it is read: a fresh PathFinder's end is (0, 0, 0), so the distance check rejected EVERY stand and the
+        // The route must be calculated before it is read: a fresh PathGenerator's end is (0, 0, 0), so the distance check rejected EVERY stand and the
         // healer never took its pull spot (the chat path's bug, found 2026-11-13).
-        PathCalculateCompat(path, px, py, ground, false);
-        if (PathTypeCompat(path) & PATHFIND_NOPATH)
+        path.CalculatePath(px, py, ground, false);
+        if (path.GetPathType() & PATHFIND_NOPATH)
             continue;
-        G3D::Vector3 const end = PathActualEndCompat(path);
+        G3D::Vector3 const end = path.GetActualEndPosition();
         float const ex = end.x - px, ey = end.y - py, ez = end.z - ground;
         if (ex * ex + ey * ey + ez * ez > 9.0f)   // the route ends more than 3 yd from the stand: a detour, not a walk there
             continue;

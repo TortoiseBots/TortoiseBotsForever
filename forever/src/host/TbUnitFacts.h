@@ -9,7 +9,7 @@
 #include "Player.h"
 #include "SpellMgr.h"
 #include "Unit.h"
-#include "WorldObject.h"
+#include "Object.h"
 
 namespace tbhost
 {

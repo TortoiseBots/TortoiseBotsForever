@@ -6,6 +6,7 @@
 #include "host/TbTownHelpers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/Helpers.h"
+#include "playerbot/policy/town/TownErrandPolicy.h"
 #include "runtime/GuildOrderRelistPolicy.h"
 #include "runtime/GuildOrderStore.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -231,7 +232,7 @@ public:
                 std::string const itemFormatted = item ? ChatHelper::formatItem(item) : std::string();
                 std::string const itemFormattedCount = item ? ChatHelper::formatItem(item, item->GetCount()) : std::string();
 
-                if ((mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, *i))
+                if ((mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, *i)))
                 {
                     ++confirmedTakes;
                     if (!itemFormatted.empty())
@@ -374,7 +375,7 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
         if (bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, item, false) != EQUIP_ERR_OK)
             break;
         uint32_t const beforeInv = ai->GetInventoryItemsCountWithId(itemId);
-        if (!(mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, wantedGuid))
+        if (!(mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, wantedGuid)))
             break;
         uint32_t const afterInv = ai->GetInventoryItemsCountWithId(itemId);
         if (afterInv <= beforeInv)
@@ -425,7 +426,7 @@ bool TakeRelistValue(PlayerbotAI* ai, Player* bot, ObjectGuid mailbox, Mail* mai
     if (!itemGuid)
         return false;
     uint32_t before = ai->GetInventoryItemsCountWithId(itemId);
-    if (!(mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, itemGuid))
+    if (!(mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, itemGuid)))
         return false;
     uint32_t after = ai->GetInventoryItemsCountWithId(itemId);
     if (after <= before)
@@ -685,8 +686,9 @@ ObjectGuid MailProcessor::FindMailbox(PlayerbotAI* ai)
         return ObjectGuid();
 
     // ForeverCore finds the mailbox through the host town seam, which always answers (empty when there is none).
-    if (ObjectGuid const mailbox = tbhost::town::NearestMailbox(ai->GetBot()))
-        return mailbox;
+    ObjectGuid const hostMailbox = tbhost::town::NearestMailbox(ai->GetBot());
+    if (!hostMailbox.IsEmpty())
+        return hostMailbox;
 
     std::list<ObjectGuid> gos = *ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest game objects no los");
     ObjectGuid mailbox;

@@ -107,8 +107,9 @@ bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)
                 }
             }
             // The speak gate is the guild rank's own right, as the core checks it.
-            Guild::Member const* member = guild->GetMember(bot->GetGUID());
-            if (!member || !guild->HasAnyRankRight(member->GetRankId(), GR_RIGHT_GCHATSPEAK))
+            auto const& members = guild->GetMembers();
+            auto memberIt = members.find(bot->GetGUID());
+            if (memberIt == members.end() || !guild->HasAnyRankRight(memberIt->second.GetRankId(), GR_RIGHT_GCHATSPEAK))
                 return false;
             guild->BroadcastToGuild(bot->GetSession(), false, msg, LANG_UNIVERSAL);
             return true;

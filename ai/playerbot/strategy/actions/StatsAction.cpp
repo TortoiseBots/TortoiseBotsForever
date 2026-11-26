@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "StatsAction.h"
+#include "RestMgr.h"
 #include "playerbot/RandomItemMgr.h"
 
 using namespace ai;

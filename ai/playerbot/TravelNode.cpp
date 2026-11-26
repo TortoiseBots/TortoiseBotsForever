@@ -4071,7 +4071,7 @@ TravelNodeMap::PathFindResult TravelNodeMap::testPathToLoop(const WorldPosition&
 
     for (uint8 i = 0; i < 40; i++)
     {
-        strictFinder->CalculatePath(currentPos.GetVector3(), endPos.GetVector3(), false);
+        strictFinder->CalculatePath(currentPos.getX(), currentPos.getY(), currentPos.getZ(), endPos.getX(), endPos.getY(), endPos.getZ(), false);
         pathType = PathType(static_cast<uint32>(strictFinder->GetPathType()));
         points = strictFinder->GetPath();
         // The flag over-marks stairs a player walks: when strict does not
@@ -4079,7 +4079,7 @@ TravelNodeMap::PathFindResult TravelNodeMap::testPathToLoop(const WorldPosition&
         // take replaces the strict leg.
         if (WorldPosition::FellBackToPermissive(pathType))
         {
-            pathfinder->CalculatePath(currentPos.GetVector3(), endPos.GetVector3(), false);
+            pathfinder->CalculatePath(currentPos.getX(), currentPos.getY(), currentPos.getZ(), endPos.getX(), endPos.getY(), endPos.getZ(), false);
             if (WorldPosition::PermissivePathWalkable(pathfinder->GetPath()))
             {
                 pathType = PathType(static_cast<uint32>(pathfinder->GetPathType()));

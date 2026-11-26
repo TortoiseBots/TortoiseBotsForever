@@ -4,6 +4,7 @@
 
 #include "playerbot/ServerFacade.h"
 #include "Threat/ThreatManager.h"
+#include "host/TbUnitFacts.h"
 
 using namespace ai;
 
