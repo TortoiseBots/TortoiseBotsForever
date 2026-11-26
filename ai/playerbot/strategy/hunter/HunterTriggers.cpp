@@ -357,11 +357,9 @@ bool SniperShotTrigger::IsActive()
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
 
-    if (AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.lowMana)
-        return false;
-
-    Unit* target = GetTarget();
-    return target && ai->CanCastSpell("sniper shot", target, 0, nullptr, false);
+    // No range probe here: the base gate ignores range by design, so the
+    // action's "reach spell" step can walk the hunter in before the cast.
+    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
 }
 
 bool StriderKickTrigger::IsActive()

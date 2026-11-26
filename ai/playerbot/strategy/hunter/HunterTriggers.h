@@ -629,8 +629,9 @@ private:
         bool IsActive() override;
     };
 
-    // Forever's Marksmanship instant shot; the mana floor keeps it from
-    // starving the survival shots the marksman still has to fire.
+    // Forever's Marksmanship shot: a 4.5 s cast on its own 15 s cooldown. The
+    // mana floor keeps it from starving the survival shots the marksman still
+    // has to fire.
     class SniperShotTrigger : public SpellCanBeCastedTrigger
     {
     public:
