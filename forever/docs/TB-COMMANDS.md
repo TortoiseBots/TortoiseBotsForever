@@ -96,18 +96,21 @@ entry rule is that function's, and the core's entry question for a dungeon or ra
 to which bot is the owner rule `.bot summon` uses (the caller's Battle.net account, or a GM), widened by a hire whose recorded master is the
 caller; a bot in a running run is refused to everyone. After the ownership rule, the switch is checked, then the caller's own state in
 this order: `disabled` (unless `AiPlayerbot.PlayerGotoOwnBot = 1`; default 0 means off), `in-combat`, `dead`, `in-flight`,
-`teleporting`, then `battleground` (never into or out of one, whichever side stands in it), `on-cooldown`
-(`AiPlayerbot.PlayerGotoOwnBotCooldown`, default 0 = no wait, capped at 3600, per character, stamped only by a trip that started; GMs
-are not held by it) and `poor` (`AiPlayerbot.PlayerGotoOwnBotCostCopper`, default 0 = free, in copper, charged only after the teleport
-started; GMs pay nothing). A refused trip stamps no wait and costs nothing. The shared teleport's own refusals pass through unchanged
-(`dead`, `in-combat`, `in-flight`, `teleporting`, `already-on-map`, `not-in-group`, `teleport-refused`, entry codes, ...). The addon's
-"Go to" menu entry is not part of this round.
+`teleporting`, `trip-pending` (a trip this character started has not landed yet), then `battleground` (never into or out of one,
+whichever side stands in it), `on-cooldown` (`AiPlayerbot.PlayerGotoOwnBotCooldown`, default 0 = no wait, capped at 3600, per
+character; GMs are not held by it) and `poor` (`AiPlayerbot.PlayerGotoOwnBotCostCopper`, default 0 = free, in copper; GMs pay
+nothing). A started trip is recorded, not charged: a far teleport answers started before the client loads the map, and the map-load
+answer can still refuse the instance and send the caller to its bind. The world tick that sees the caller land takes the fee and
+stamps the wait once, on the destination map and instance (a near trip inside one map counts the same way); a landing anywhere else
+answers `arrival-refused` and a trip still in the air after 30 seconds answers `trip-timeout`, and neither costs anything. The shared
+teleport's own refusals pass through unchanged (`dead`, `in-combat`, `in-flight`, `teleporting`, `already-on-map`, `not-in-group`,
+`teleport-refused`, entry codes, ...). The addon's "Go to" menu entry is not part of this round.
 
 Replies: `TortoiseBots: help: <row>`, `TortoiseBots: who: <n> bot(s)`, `TortoiseBots: who: <Name> level <n> <class> map <id> <move> <brain>`,
 `TortoiseBots: stats <Bot>: ok level <n> <class>, <hp>% hp, <mana>% mana, <g>g <s>s <c>c, zone <id> <Name>, <alive|dead>, <move>`, and
 `TortoiseBots: <verb> <Bot>: ok <text>` or `TortoiseBots: <verb>: refused <code>: <text>` with the codes `usage`, `unknown-verb`,
 `players-off`, `not-found`, `not-a-bot`, `not-yours`, `in-run`, `not-leader`, `already-online`, `too-many`, `takeback-refused`, `no-selection`,
-`in-flight`, `on-cooldown`, `disabled`, `battleground`, `poor`, `no-account` (`.bot offers` on a session without a Battle.net account), and for `revive`
+`in-flight`, `on-cooldown`, `disabled`, `battleground`, `poor`, `trip-pending`, `arrival-refused`, `trip-timeout`, `no-account` (`.bot offers` on a session without a Battle.net account), and for `revive`
 `revive-off`, `not-dead`, `hardcore`, `in-battleground`, `teleporting`, `requester-dead`, `in-combat`, `other`,
 `no-dead-bots`/`none-raised` (an `all` with nothing to raise, or nothing it could raise). A refusal never
 names an account.

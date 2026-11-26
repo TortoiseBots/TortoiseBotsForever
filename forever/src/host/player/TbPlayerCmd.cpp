@@ -1060,6 +1060,74 @@ std::uint64_t GotoStampOf(std::uint64_t guid)
     auto const it = GotoStamps().find(guid);
     return it == GotoStamps().end() ? 0 : it->second;
 }
+
+// One trip in the air: the pure record plus the fee it will take on arrival and the words its settlement replies use.
+struct PendingGoto
+{
+    GotoTrip trip;
+    ObjectGuid caller;
+    std::uint32_t costCopper = 0;
+    std::string botName;
+};
+
+// The started trips, per caller guid counter, in this process only and on the world thread, like the stamps above.
+std::unordered_map<std::uint64_t, PendingGoto>& GotoTrips()
+{
+    static std::unordered_map<std::uint64_t, PendingGoto> trips;
+    return trips;
+}
+
+// Settles every started trip, once per world tick: a landing on the destination map and instance charges the fee and stamps the wait
+// exactly once, a landing anywhere else (the core sent the caller to its bind), a stuck client after kGotoTripTimeoutMs and a logout
+// cost nothing. A far teleport says started before the client has answered, so this tick is the only place the trip can be called done.
+void SettleGotoTrips()
+{
+    if (GotoTrips().empty())
+        return;
+    std::uint64_t const nowMs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    for (auto it = GotoTrips().begin(); it != GotoTrips().end();)
+    {
+        PendingGoto const& pending = it->second;
+        // FindConnectedPlayer still returns a player whose far teleport is in the air (out of the world); a player that is gone
+        // altogether means the trip died with the session.
+        Player* player = ObjectAccessor::FindConnectedPlayer(pending.caller);
+        if (!player)
+        {
+            it = GotoTrips().erase(it);
+            continue;
+        }
+        bool const travelling = player->IsBeingTeleported() || !player->IsInWorld();
+        TripOutcome const outcome =
+            SettleGotoTrip(pending.trip, nowMs, travelling, player->GetMapId(), player->GetInstanceId());
+        if (outcome == TripOutcome::Waiting)
+        {
+            ++it;
+            continue;
+        }
+        std::uint32_t const fee = TripFeeCopper(outcome, pending.costCopper);
+        if (outcome == TripOutcome::Arrived)
+        {
+            if (fee)
+                player->ModifyMoney(-static_cast<int64>(fee));
+            GotoStamps()[it->first] = nowMs;
+            Say(player, "TortoiseBots: goto " + pending.botName + ": ok arrived" +
+                            (fee ? "; it cost " + CopperText(fee) : std::string()));
+        }
+        else if (outcome == TripOutcome::Refused)
+            Refuse(player, "goto", "arrival-refused", "the destination would not admit you and you were not charged");
+        else
+            Refuse(player, "goto", "trip-timeout", "you did not arrive in time and you were not charged");
+        it = GotoTrips().erase(it);
+    }
+}
+
+// A trip cut short by a logout costs nothing; the world tick would drop it on its own, but the caller should not keep a record
+// either when the same character logs back in.
+void ForgetGotoTrip(ObjectGuid caller)
+{
+    GotoTrips().erase(caller.GetCounter());
+}
 }
 
 // `.bot goto <bot>`: the caller travels to one of its own bots. Source and destination are the reverse of `.bot summon`,
@@ -1095,6 +1163,7 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
     in.dead = !player->IsAlive();
     in.inFlight = player->IsInFlight();
     in.teleporting = player->IsBeingTeleported();
+    in.tripPending = GotoTrips().count(player->GetGUID().GetCounter()) != 0;
     in.playerInBattleground = player->InBattleground();
     in.botInBattleground = bot->InBattleground();
     std::uint32_t left = 0;
@@ -1118,10 +1187,20 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
         Refuse(player, "goto", refusal.c_str(), text);
         return true;
     }
-    GotoStamps()[player->GetGUID().GetCounter()] = nowMs;   // stamped only by a teleport that started
-    if (in.costCopper)
-        player->ModifyMoney(-static_cast<int64>(in.costCopper));
-    std::string cost = in.costCopper ? "; it costs " + CopperText(in.costCopper) : std::string();
+    // The trip is recorded, not charged: a far teleport answers started before the client has loaded the map, and the worldport
+    // answer can still refuse the instance and land the caller at its bind. SettleGotoTrips takes the fee and stamps the wait only on
+    // the tick that sees the caller arrive on the destination map and instance.
+    TeleportLocation const& dest = player->GetTeleportDest();
+    PendingGoto pending;
+    pending.trip.pending = true;
+    pending.trip.mapId = dest.Location.GetMapId();
+    pending.trip.instanceId = dest.InstanceId ? *dest.InstanceId : 0;
+    pending.trip.startedMs = nowMs;
+    pending.caller = player->GetGUID();
+    pending.costCopper = in.costCopper;
+    pending.botName = bot->GetName();
+    GotoTrips()[player->GetGUID().GetCounter()] = pending;
+    std::string cost = in.costCopper ? "; it will cost " + CopperText(in.costCopper) + " when you land" : std::string();
     Say(player, "TortoiseBots: goto " + bot->GetName() + ": ok started" + cost);
     return true;
 }
@@ -1562,6 +1641,23 @@ public:
             return false;   // not ours: the core answers the command
         return Dispatch(player, rest);
     }
+
+    // A trip cannot outlive the session it belongs to, and a logout in the middle of one costs nothing.
+    void OnLogout(Player* player) override
+    {
+        if (player)
+            ForgetGotoTrip(player->GetGUID());
+    }
+};
+
+// The world tick that settles a started `.bot goto` trip: the landing, the refusal and the timeout are all read here, once per tick,
+// and nothing runs while no trip is in the air.
+class tortoisebots_player_goto_tick final : public WorldScript
+{
+public:
+    tortoisebots_player_goto_tick() : WorldScript("tortoisebots_player_goto_tick") { }
+
+    void OnUpdate(uint32 /*diff*/) override { SettleGotoTrips(); }
 };
 }
 
@@ -1578,6 +1674,7 @@ bool CallerOwnsBotForChat(Player const& sender, Player const& bot)
 void AddScripts()
 {
     new tortoisebots_player_cmd();
+    new tortoisebots_player_goto_tick();
 }
 }
 }

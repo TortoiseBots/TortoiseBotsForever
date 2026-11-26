@@ -13,9 +13,13 @@ the real unit test and must turn it red:
   dead-order-dropped         the caller's death skipped
   flight-order-dropped       the caller's taxi skipped
   teleporting-order-dropped  the caller's pending teleport skipped
+  trip-pending-ignored       a second request while a trip is in the air allowed
   bot-battleground-ignored   going into a battleground the bot stands in allowed
   cooldown-ignored           the wait ignored
   cost-ignored               a fee the caller cannot pay ignored
+  arrival-ignored            a landing on the destination never counted
+  refusal-charged            a refused arrival charged the fee
+  timeout-ignored            a stuck trip held forever instead of expiring
 """
 import os
 import re
@@ -97,28 +101,46 @@ class Wiring(unittest.TestCase):
     def test_player_and_bot_state_are_read(self):
         handler = function_body(self.cpp, HANDLER)
         for needle in ("player->IsInCombat()", "!player->IsAlive()", "player->IsInFlight()", "player->IsBeingTeleported()",
-                       "player->InBattleground()", "bot->InBattleground()"):
+                       "in.tripPending = ", "player->InBattleground()", "bot->InBattleground()"):
             self.assertIn(needle, handler)
         # The teleport happens only after the pure decision said None.
         self.assertIn("DecideGoto(", handler)
         self.assertLess(handler.index("DecideGoto("), handler.index("h4::TeleportBotNextTo("))
 
-    def test_cooldown_is_checked_and_stamped_only_on_start(self):
+    def test_cooldown_and_fee_wait_for_the_arrival(self):
+        # The handler only records the started trip: a far teleport answers "started" before the client has loaded the map, and the
+        # worldport answer can still refuse the instance and send the caller to its bind. The world tick settles the trip, and that
+        # is the one place the fee and the wait move.
         handler = function_body(self.cpp, HANDLER)
         self.assertIn("SummonCooldownLeft(", handler)          # the same pure wait rule `.bot summon` uses
-        self.assertIn("GotoStamps()", handler)
         self.assertIn("steady_clock", handler)                 # 64-bit monotonic, no getMSTime wrap
         tele = handler.index("h4::TeleportBotNextTo(")
         self.assertLess(handler.index("SummonCooldownLeft("), tele)
         refused = handler.index("if (!started)")
-        stamp = handler.index("GotoStamps()[")
-        self.assertLess(refused, stamp)
-        self.assertNotIn("GotoStamps()[", handler[refused:stamp])
+        record = handler.index("GotoTrips()[")
+        self.assertLess(refused, record)
+        self.assertIn("in.tripPending = GotoTrips()", handler)
+        self.assertIn("player->GetTeleportDest()", handler)    # the core's own destination record
+        self.assertIn("pending.costCopper = in.costCopper", handler)
+        self.assertNotIn("GotoStamps()[", handler)
+        self.assertNotIn("ModifyMoney(", handler)
 
-    def test_cost_is_charged_only_on_start(self):
-        handler = function_body(self.cpp, HANDLER)
-        self.assertIn("ModifyMoney(-static_cast<int64>(in.costCopper))", handler)
-        self.assertLess(handler.index("h4::TeleportBotNextTo("), handler.index("ModifyMoney("))
+    def test_settlement_charges_once_on_arrival_only(self):
+        settle = function_body(self.cpp, r"void SettleGotoTrips\(\)\s*\{")
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(", settle)   # still sees a player whose far teleport is in the air
+        self.assertIn("SettleGotoTrip(", settle)
+        self.assertIn("TripFeeCopper(", settle)
+        self.assertIn("ModifyMoney(-static_cast<int64>(fee))", settle)
+        self.assertIn("GotoStamps()[it->first] = nowMs;", settle)
+        self.assertIn("GotoTrips().erase(it)", settle)
+        # The fee and the stamp sit in the arrival branch, never on a refusal or a timeout.
+        arrived = settle.index("outcome == TripOutcome::Arrived")
+        self.assertLess(arrived, settle.index("ModifyMoney("))
+        self.assertLess(arrived, settle.index("GotoStamps()["))
+        self.assertIn('"arrival-refused"', settle)                     # a landing elsewhere is told to the caller
+        self.assertIn('"trip-timeout"', settle)                        # and so is a trip that never lands
+        self.assertIn("ForgetGotoTrip(player->GetGUID())", self.cpp)   # a logout mid-trip costs nothing
+        self.assertIn("SettleGotoTrips();", self.cpp)                  # and the world tick runs it
 
     def test_config_keys_and_fallbacks(self):
         # The switch and its two companions are engine keys (aiplayerbot.conf): the member receives the read, and the handler
@@ -141,13 +163,13 @@ class Wiring(unittest.TestCase):
 
     def test_refusal_codes_and_messages(self):
         for code in ("not-a-bot", "not-yours", "in-run", "disabled", "in-combat", "dead", "in-flight", "teleporting",
-                     "battleground", "on-cooldown", "poor"):
+                     "trip-pending", "battleground", "on-cooldown", "poor"):
             self.assertIn(f'"{code}"', self.pure, f"refusal code {code} missing")
         for function in ("GotoRefusal DecideGoto(", "char const* CodeOf(", "std::string TextOf("):
             self.assertIn(function, self.pure)
         # Every enumerator is answered by both switches (an empty message never reaches the player).
         for enumerator in ("None", "NotABot", "NotYours", "InRun", "Disabled", "InCombat", "Dead", "InFlight",
-                           "Teleporting", "Battleground", "OnCooldown", "Poor"):
+                           "Teleporting", "TripPending", "Battleground", "OnCooldown", "Poor"):
             self.assertGreaterEqual(self.pure.count(f"GotoRefusal::{enumerator}:"), 2, enumerator)
 
     def test_the_pure_rule_is_core_free(self):
@@ -160,7 +182,10 @@ class Wiring(unittest.TestCase):
         for case in ("own_bot_allowed", "gm_owner_verdict_allows", "stranger_refused_not_yours", "not_a_bot_refused",
                      "in_run_refused", "disabled_refuses_own_bot", "refusal_order_combat_dead_flight",
                      "battleground_either_side_refused", "cooldown_before_cost", "cost_free_exact_and_short",
-                     "hired_by_master_allowed", "hire_stranger_and_run_refused", "every_refusal_has_a_message"):
+                     "hired_by_master_allowed", "hire_stranger_and_run_refused", "every_refusal_has_a_message",
+                     "trip_pending_refuses_duplicate", "settle_arrival_charges_once",
+                     "settle_rejected_arrival_costs_nothing", "settle_timeout_expires",
+                     "near_trip_arrives_without_a_map_change"):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
 
     def test_player_docs(self):
@@ -169,6 +194,8 @@ class Wiring(unittest.TestCase):
         roster = read(ROOT / "docs" / "play" / "commands" / "roster-and-hiring.md")
         self.assertIn("## Go to", roster)
         self.assertIn(".bot goto <CharacterName>", roster)
+        self.assertIn("trip-pending", roster)          # a second trip while one is in the air
+        self.assertIn("land", roster)                  # the fee and the wait are taken on arrival
         for key in ("AiPlayerbot.PlayerGotoOwnBot", "AiPlayerbot.PlayerGotoOwnBotCooldown",
                     "AiPlayerbot.PlayerGotoOwnBotCostCopper"):
             self.assertIn(key, roster)
@@ -178,7 +205,8 @@ class Wiring(unittest.TestCase):
             self.assertIn(key, settings)
         commands_doc = read(ROOT / "forever" / "docs" / "TB-COMMANDS.md")
         section = commands_doc.split("## 1a. `.bot` (players)", 1)[1].split("\n## ", 1)[0]
-        for needle in (".bot goto", "PlayerGotoOwnBot", "battleground", "on-cooldown", "not-yours"):
+        for needle in (".bot goto", "PlayerGotoOwnBot", "battleground", "on-cooldown", "not-yours", "trip-pending",
+                       "arrival-refused", "trip-timeout"):
             self.assertIn(needle, section)
 
 
@@ -200,12 +228,21 @@ MUTANTS = [
      "    if (facts.inFlight)\n        return GotoRefusal::InFlight;\n", ""),
     ("teleporting-order-dropped",
      "    if (facts.teleporting)\n        return GotoRefusal::Teleporting;\n", ""),
+    ("trip-pending-ignored",
+     "    if (facts.tripPending)\n        return GotoRefusal::TripPending;\n", ""),
     ("bot-battleground-ignored",
      "facts.playerInBattleground || facts.botInBattleground", "facts.playerInBattleground"),
     ("cooldown-ignored",
      "    if (facts.cooldownLeftS != 0)\n        return GotoRefusal::OnCooldown;\n", ""),
     ("cost-ignored",
      "if (facts.costCopper != 0 && facts.money < facts.costCopper)", "if (false)"),
+    ("arrival-ignored",
+     "    if (mapId == trip.mapId && instanceId == trip.instanceId)\n        return TripOutcome::Arrived;\n", ""),
+    ("refusal-charged",
+     "return outcome == TripOutcome::Arrived ? costCopper : 0;", "return costCopper;"),
+    ("timeout-ignored",
+     "        return nowMs >= trip.startedMs + kGotoTripTimeoutMs ? TripOutcome::Expired : TripOutcome::Waiting;\n",
+     "        return TripOutcome::Waiting;\n"),
 ]
 
 

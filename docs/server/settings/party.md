@@ -267,8 +267,10 @@ Seconds between two `.bot goto` trips by the same character.
 <details>
 <summary>How it works in detail</summary>
 
-A trip stamps the caller only after its teleport started, so a refused trip costs no wait. A GameMaster is not held by the wait.
-The wait is per character and lives in memory; a server restart forgets it.
+A trip stamps the caller only when it lands on its destination, so a refused trip costs no wait, and so does a trip the destination
+turns away at the map load (the instance filled up or its encounter started in transit, and the server sends the caller to their home
+bind instead) or one that does not land within 30 seconds. A GameMaster is not held by the wait. The wait is per character and lives in
+memory; a server restart forgets it.
 
 </details>
 
@@ -279,8 +281,9 @@ Copper charged for one `.bot goto` trip.
 <details>
 <summary>How it works in detail</summary>
 
-The fee is taken only after the teleport started, so a refused trip is free; a caller who cannot pay is refused `poor` before
-the teleport. A GameMaster pays nothing.
+The fee is taken when the caller lands on the destination, never when the trip starts, so a refused trip is free, and so is a trip
+the destination turns away at the map load or one that does not land within 30 seconds. A caller who cannot pay is refused `poor`
+before the teleport. A second trip cannot start while the first is still in the air (`trip-pending`). A GameMaster pays nothing.
 
 </details>
 

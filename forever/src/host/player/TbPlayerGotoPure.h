@@ -24,6 +24,7 @@ enum class GotoRefusal
     Dead,
     InFlight,
     Teleporting,
+    TripPending,
     Battleground,
     OnCooldown,
     Poor,
@@ -42,6 +43,7 @@ struct GotoFacts
     bool dead = false;                       // the caller
     bool inFlight = false;                   // the caller rides a taxi
     bool teleporting = false;                // the caller is being teleported
+    bool tripPending = false;                // a `.bot goto` trip of the caller has started and not landed yet
     bool playerInBattleground = false;       // the caller stands in a battleground
     bool botInBattleground = false;          // the bot stands in a battleground
     std::uint32_t cooldownLeftS = 0;         // AiPlayerbot.PlayerGotoOwnBotCooldown left for this caller, 0 = ready
@@ -71,6 +73,8 @@ inline GotoRefusal DecideGoto(GotoFacts const& facts)
         return GotoRefusal::InFlight;
     if (facts.teleporting)
         return GotoRefusal::Teleporting;
+    if (facts.tripPending)
+        return GotoRefusal::TripPending;
     if (facts.playerInBattleground || facts.botInBattleground)
         return GotoRefusal::Battleground;
     if (facts.cooldownLeftS != 0)
@@ -93,6 +97,7 @@ inline char const* CodeOf(GotoRefusal refusal)
         case GotoRefusal::Dead:         return "dead";
         case GotoRefusal::InFlight:     return "in-flight";
         case GotoRefusal::Teleporting:  return "teleporting";
+        case GotoRefusal::TripPending:  return "trip-pending";
         case GotoRefusal::Battleground: return "battleground";
         case GotoRefusal::OnCooldown:   return "on-cooldown";
         case GotoRefusal::Poor:         return "poor";
@@ -119,11 +124,57 @@ inline std::string TextOf(GotoRefusal refusal, GotoFacts const& facts)
         case GotoRefusal::Dead:         return "you must be alive to go to a bot";
         case GotoRefusal::InFlight:     return "you ride a taxi; go when you land";
         case GotoRefusal::Teleporting:  return "you are being teleported; go when you land";
+        case GotoRefusal::TripPending:  return "your last trip has not landed yet; go when you arrive";
         case GotoRefusal::Battleground: return "you cannot go to a bot in a battleground, or go from one";
         case GotoRefusal::OnCooldown:   return "you went to a bot moments ago; try again in " + std::to_string(facts.cooldownLeftS) + " s";
         case GotoRefusal::Poor:         return "you need " + CopperText(facts.costCopper) + " for the trip";
     }
     return "";
+}
+
+// One `.bot goto` trip that has started and has not landed yet. The destination is read from the core's own teleport record when the
+// teleport starts (Player::GetTeleportDest), because a far teleport only returns true once the client is asked to load the map, and
+// that answer can still refuse the instance and send the caller to their bind (WorldSession::HandleMoveWorldportAck). So the fee and
+// the wait are taken only on a confirmed arrival; a refusal, a timeout or a logout costs nothing.
+struct GotoTrip
+{
+    bool pending = false;
+    std::uint32_t mapId = 0;               // the destination map
+    std::uint32_t instanceId = 0;          // its instance; 0 when the destination is not an instance
+    std::uint64_t startedMs = 0;
+};
+
+// How long a started trip may stay in the air before it is written off: a worldport answer normally arrives within seconds, and a
+// client that never answers must not hold the caller's fee or their next trip forever.
+inline constexpr std::uint64_t kGotoTripTimeoutMs = 30000;
+
+enum class TripOutcome
+{
+    None,       // nothing was pending
+    Waiting,    // still on its way
+    Arrived,    // the caller stands on the destination map and instance: charge the fee and stamp the wait
+    Refused,    // the caller landed elsewhere (the core sent them to their bind): charge nothing
+    Expired,    // still on its way after kGotoTripTimeoutMs: charge nothing
+};
+
+// What became of a started trip, read once per world tick from the caller's live state. A near teleport never changes the map, so its
+// arrival is the same map and instance the caller already stood on: the destination is what tells the two apart, not the map change.
+inline TripOutcome SettleGotoTrip(GotoTrip const& trip, std::uint64_t nowMs, bool travelling, std::uint32_t mapId, std::uint32_t instanceId)
+{
+    if (!trip.pending)
+        return TripOutcome::None;
+    if (travelling)
+        return nowMs >= trip.startedMs + kGotoTripTimeoutMs ? TripOutcome::Expired : TripOutcome::Waiting;
+    if (mapId == trip.mapId && instanceId == trip.instanceId)
+        return TripOutcome::Arrived;
+    return TripOutcome::Refused;
+}
+
+// The fee a settled trip takes: the recorded cost on a confirmed arrival, nothing otherwise. The trip is never charged when it
+// starts, so the one place that says whether money moves is this function.
+inline std::uint32_t TripFeeCopper(TripOutcome outcome, std::uint32_t costCopper)
+{
+    return outcome == TripOutcome::Arrived ? costCopper : 0;
 }
 }
 }

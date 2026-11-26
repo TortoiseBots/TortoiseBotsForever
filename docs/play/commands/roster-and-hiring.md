@@ -157,14 +157,17 @@ raid needs the bot to be in your group and the instance's own entry rule to pass
   teleport.
 - You may go only to your own bots (the same ownership `.bot summon` uses), including a hire whose recorded master you are. A bot inside a
   running dungeon run is refused.
-- You must be alive, out of combat, not on a taxi and not being teleported; the trip is never into or out of a battleground. Those
-  refusals come first; then the wait and the fee.
-- The wait is `AiPlayerbot.PlayerGotoOwnBotCooldown` in seconds (`0` = no wait, capped at 3600), per character, and only a trip whose
-  teleport started counts against it.
-- The fee is `AiPlayerbot.PlayerGotoOwnBotCostCopper` in copper (`0` = free, 10000 = one gold), charged only after the teleport
-  started; a GameMaster pays nothing and is not held by the wait.
+- You must be alive, out of combat, not on a taxi and not being teleported; the trip is never into or out of a battleground, and a
+  second trip cannot start while the first one is still in the air. Those refusals come first; then the wait and the fee.
+- The wait is `AiPlayerbot.PlayerGotoOwnBotCooldown` in seconds (`0` = no wait, capped at 3600), per character, and only a trip that
+  lands on its destination counts against it.
+- The fee is `AiPlayerbot.PlayerGotoOwnBotCostCopper` in copper (`0` = free, 10000 = one gold), taken when you land, never when the
+  trip starts: a landing the destination refuses (the instance filled up or its encounter started while you were in transit, so the
+  server puts you at your home bind instead) and a trip that does not land within 30 seconds cost nothing. A GameMaster pays nothing
+  and is not held by the wait.
 - Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `in-run`, `usage`, `disabled`, `in-combat`, `dead`, `in-flight`,
-  `teleporting`, `battleground`, `on-cooldown`, `poor`, plus the shared teleport's.
+  `teleporting`, `trip-pending`, `battleground`, `on-cooldown`, `poor`, plus the shared teleport's. A trip that started and then
+  failed to land answers `arrival-refused` or `trip-timeout`.
 - The addon's "Go to" menu entry is not part of this build yet: type the command in chat.
 
 ## Maintenance
