@@ -2,9 +2,9 @@
 #include "playerbot/playerbot.h"
 #include "PvpTriggers.h"
 #include "playerbot/ServerFacade.h"
-#include "playerbot/TbCompatBg.h"
 #include "playerbot/policy/bg/BgIds.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "playerbot/strategy/values/PvpValues.h"
 
 using namespace ai;
 
@@ -76,7 +76,7 @@ bool BgObjectiveFarTrigger::IsActive()
     if (!pos.isSet() || pos.mapId != bot->GetMapId())
         return false;
 
-    return BgDistanceToCompat(bot, pos.x, pos.y, pos.z) > 40.0f;
+    return bot->GetExactDist(pos.x, pos.y, pos.z) > 40.0f;
 }
 
 bool BgInviteActiveTrigger::IsActive()
@@ -140,7 +140,7 @@ bool PlayerHasFlag::IsActive()
             if (pos.isSet() && sServerFacade.GetDistance2d(bot, pos.x, pos.y) < 10.0f)
                 return false;
 
-            return BgBotCarriesFlagCompat(bot);
+            return BgBotCarriesFlag(bot);
         }
         return false;
     }
@@ -175,7 +175,7 @@ bool EnemyTeamHasFlag::IsActive()
     if (ai->GetBot()->InBattleground())
     {
         if (ai->GetBot()->GetBattlegroundTypeId() == BattlegroundTypeId::BATTLEGROUND_WS)
-            return BgFlagCarrierCompat(bot, false, sPlayerbotAIConfig.sightDistance, true) != nullptr;
+            return BgFlagCarrier(bot, false, sPlayerbotAIConfig.sightDistance, true) != nullptr;
         return false;
     }
     return false;
@@ -195,17 +195,6 @@ bool TeamFlagCarrierNear::IsActive()
 
 bool PlayerWantsInBattlegroundTrigger::IsActive()
 {
-    if (bot->InBattleground())
-        return false;
-
-    if (bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_WAIT_JOIN)
-        return false;
-
-    if (bot->GetBattleground() && bot->GetBattleground()->GetStatus() == STATUS_IN_PROGRESS)
-        return false;
-
-    if (!BgBotMayQueueCompat(bot))
-        return false;
-
-    return true;
+    // A bot never queues itself: the host fills a human's queue (host/bg/TbBgQueue.cpp).
+    return false;
 };
