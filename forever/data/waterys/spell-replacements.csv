@@ -1,12 +1,11 @@
 class,tb_spell_name,action,replacement_id,replacement_name,why
-shaman,totemic recall,drop,,,"Turtle custom (Astra 45513/47340); absent from Forever data. No totem-recall mechanic in Forever; upkeep handles totems"
+shaman,totemic recall,keep,36936,Totemic Recall,"Client 36936 sits on the Elemental line (375) with acquire 0, so the class-line pass teaches it; its description returns the totems and gives mana back"
 druid,berserk,drop,,,"TB feral/tank action = Feral Berserk (WotLK 50334) Turtle backport; Forever 106951 is retail talent-taught Berserk, different spell"
 warlock,curse of doom,rename,603,Bane of Doom,"Forever names the spell Bane of Doom (Affliction line, acquire 0). The Classic id 449432 has no SkillLineAbility row, so without the name mirror in forever/src/compat/TbSpellEntry.cpp every curse-of-doom row is dead"
 druid,tree of life form,drop,,,"TB resolves to Turtle custom 45705; vanilla ToL is WotLK talent 33891, absent from classic data"
 paladin,crusader strike,gate,,,"TBC spell; no classic equivalent. Closest filler Holy Strike 678 has different mechanics, do not auto-substitute"
 shaman,earth shield,drop,,,"TBC spell (974); no classic equivalent, resto must live without it"
 rogue,envenom,drop,,,"TBC spell; no classic equivalent"
-shaman,totemic recall,drop,,,"Turtle custom (Astra 45513/47340); absent from Forever data"
 druid,savage bite,drop,,,"Turtle custom (Astra 45736/47325); absent from Forever data"
 hunter,aspect of the beast,drop,,,"TBC spell; covered aspects (hawk/monkey/pack/wild/cheetah) already map OK"
 hunter,aspect of the viper,drop,,,"TBC spell; no classic equivalent"

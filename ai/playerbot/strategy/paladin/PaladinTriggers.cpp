@@ -616,3 +616,50 @@ bool HolyMeleeWeaveAttackTrigger::IsActive()
         return false;
     return bot->GetVictim() != target || !bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
 }
+
+bool HammerOfTheRighteousTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !bot->CanReachWithMeleeAutoAttack(target))
+        return false;
+
+    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
+}
+
+bool SwiftJudgementTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", NULL))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && bot->GetDistance(target) <= kJudgementRangeYd;
+}
+
+bool LightsVigilTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+    if (!ai->HasSpell("holy shock"))
+        return false;
+
+    Unit* tank = GetTarget();
+    if (!tank || !tank->IsInCombat())
+        return false;
+
+    return ai->GetAura("light's vigil", tank, true) == nullptr;
+}
+
+bool OathOfLightTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* tank = GetTarget();
+    return tank && ai->GetAura("oath of light", tank, true) == nullptr;
+}

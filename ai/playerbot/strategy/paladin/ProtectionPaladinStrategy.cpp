@@ -51,9 +51,24 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "holy shield",
         NextAction::array(0, new NextAction("holy shield", ACTION_HIGH + 3), NULL)));
 
+#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "bulwark of the righteous",
         NextAction::array(0, new NextAction("bulwark of the righteous", ACTION_HIGH + 2), NULL)));
+#else
+    // Forever's Bulwark is Templar's Bulwark: an absorb worth a share of max
+    // health, applied when the tank is already hurt. It applies Forbearance,
+    // so the action stands down while that aura is up.
+    triggers.push_back(new TriggerNode(
+        "low health",
+        NextAction::array(0, new NextAction("templar's bulwark", ACTION_EMERGENCY - 1), NULL)));
+#endif
+
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    triggers.push_back(new TriggerNode(
+        "hammer of the righteous",
+        NextAction::array(0, new NextAction("hammer of the righteous", ACTION_HIGH + 1), NULL)));
+#endif
 
     // AiPlayerbot.ProtPaladinDungeonWisdom: one wanted-Seal decision
     // (runtime/policy/class/JudgementUpkeepPolicy.h ProtPaladinWantedSeal)
@@ -75,6 +90,14 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     triggers.push_back(new TriggerNode(
         "holy strike",
         NextAction::array(0, new NextAction("holy strike", ACTION_NORMAL + 1), NULL)));
+
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    // Same band as Judgement, listed first so it wins the tie: its own
+    // cooldown, and it does not spend the Seal.
+    triggers.push_back(new TriggerNode(
+        "swift judgement",
+        NextAction::array(0, new NextAction("swift judgement", ACTION_NORMAL + 1), NULL)));
+#endif
 
     triggers.push_back(new TriggerNode(
         "judgement",

@@ -17,6 +17,14 @@ bool CastJudgementAction::isUseful()
     return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana;
 }
 
+bool CastTemplarsBulwarkAction::isUseful()
+{
+    if (!bot->IsInCombat() || ai->HasAura("forbearance", bot))
+        return false;
+
+    return CastBuffSpellAction::isUseful();
+}
+
 bool CastConsecrationAction::isUseful()
 {
     if (!CastSpellAction::isUseful())

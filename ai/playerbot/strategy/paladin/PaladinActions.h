@@ -32,6 +32,25 @@ namespace ai
 	SPELL_ACTION(CastHolyShockAction, "holy shock");
 	HEAL_PARTY_ACTION_E(CastHolyShockOnPartyAction, "holy shock", 25, HealManaEfficiency::LOW);
 
+	// Holy talent setup casts on the group's tank: Light's Vigil makes the
+	// next Holy Shock on that ally cooldown-free, Oath of Light raises the
+	// paladin's Holy Light and Flash of Light on the sworn ally.
+	class CastLightsVigilOnTankAction : public CastSpellAction
+	{
+	public:
+		CastLightsVigilOnTankAction(PlayerbotAI* ai) : CastSpellAction(ai, "light's vigil") {}
+		std::string getName() override { return "light's vigil on tank"; }
+		std::string GetTargetName() override { return "main tank"; }
+	};
+
+	class CastOathOfLightOnTankAction : public CastSpellAction
+	{
+	public:
+		CastOathOfLightOnTankAction(PlayerbotAI* ai) : CastSpellAction(ai, "oath of light") {}
+		std::string getName() override { return "oath of light on tank"; }
+		std::string GetTargetName() override { return "main tank"; }
+	};
+
 	// consecration
 	class CastConsecrationAction : public CastSpellAction
 	{
@@ -74,8 +93,20 @@ namespace ai
 	// buffs
 	BUFF_ACTION(CastDivineFavorAction, "divine favor");
 
+	// Forever has Blessing of Freedom (1044) and no Hand of Freedom; the
+	// action key and its rows keep the classic name, and the cast follows the
+	// build's spell so the Turtle rotation is unchanged.
+	inline std::string PaladinFreedomSpell()
+	{
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+		return "blessing of freedom";
+#else
+		return "hand of freedom";
+#endif
+	}
+
 	// blessings
-	BUFF_ACTION(CastBlessingOfFreedomAction, "hand of freedom");
+	BUFF_ACTION(CastBlessingOfFreedomAction, PaladinFreedomSpell());
 	// fury
 	BUFF_ACTION(CastRighteousFuryAction, "righteous fury");
 
@@ -154,6 +185,29 @@ namespace ai
 		// plus damage-reduction buff. Core enforces the shield equip
 		// requirement; CanCastSpell keeps it out of reach otherwise.
 		CastBulwarkAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "bulwark of the righteous") {}
+	};
+
+	// Forever's Bulwark: a self absorb worth a share of max health that also
+	// applies Forbearance. The core refuses any paladin spell while
+	// Forbearance is up, so the row must check it before every probe.
+	class CastTemplarsBulwarkAction : public CastBuffSpellAction
+	{
+	public:
+		CastTemplarsBulwarkAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "templar's bulwark") {}
+		bool isUseful() override;
+	};
+
+	class CastHammerOfTheRighteousAction : public CastMeleeSpellAction
+	{
+	public:
+		CastHammerOfTheRighteousAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "hammer of the righteous") {}
+	};
+
+	// Second judgement: its own cooldown, and it does not consume the Seal.
+	class CastSwiftJudgementAction : public CastMeleeDebuffSpellAction
+	{
+	public:
+		CastSwiftJudgementAction(PlayerbotAI* ai) : CastMeleeDebuffSpellAction(ai, "swift judgement") { range = 10.0f; }
 	};
 
     class CastSealSpellAction : public CastBuffSpellAction
@@ -784,7 +838,7 @@ namespace ai
 	class CastBlessingOfFreedomOnTankAction : public CastSpellAction
 	{
 	public:
-		CastBlessingOfFreedomOnTankAction(PlayerbotAI* ai) : CastSpellAction(ai, "hand of freedom") {}
+		CastBlessingOfFreedomOnTankAction(PlayerbotAI* ai) : CastSpellAction(ai, PaladinFreedomSpell()) {}
 		bool isUseful() override { return CastSpellAction::isUseful() && !ai->HasAura(GetSpellName(), GetTarget()); }
 		std::string GetReachActionName() override { return "reach spell"; }
 		std::string GetTargetName() override { return "tank to remove roots"; }
@@ -794,7 +848,7 @@ namespace ai
     class CastBlessingOfFreedomOnPartyAction : public CastSpellAction
     {
     public:
-        CastBlessingOfFreedomOnPartyAction(PlayerbotAI* ai) : CastSpellAction(ai, "hand of freedom") {}
+        CastBlessingOfFreedomOnPartyAction(PlayerbotAI* ai) : CastSpellAction(ai, PaladinFreedomSpell()) {}
         bool isUseful() override { return CastSpellAction::isUseful() && !ai->HasAura(GetSpellName(), GetTarget()); }
         std::string GetReachActionName() override { return "reach spell"; }
         std::string GetTargetName() override { return "party member to remove roots"; }
