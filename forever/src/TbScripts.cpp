@@ -2101,7 +2101,7 @@ public:
 
         uint32 const bagFamily = tpl->GetBagFamily();
         handler->PSendSysMessage("TortoiseBots: item %u \"%s\": class %u/%u, quality %u, inventory %u, item level %u, required level %u, buy %u sell %u, bag family %u (mask 0x%X).",
-            tpl->GetId(), tpl->GetName(sWorld->GetDefaultDbcLocale()), tpl->GetClass(), tpl->GetSubClass(), tpl->GetQuality(), uint32(tpl->GetInventoryType()),
+            tpl->GetId(), tpl->GetDefaultLocaleName(), tpl->GetClass(), tpl->GetSubClass(), tpl->GetQuality(), uint32(tpl->GetInventoryType()),
             tpl->GetBaseItemLevel(), tbhost::GetItemRequiredLevel(tpl), tpl->GetBuyPrice(), tpl->GetSellPrice(), bagFamily, bagFamily);
 
         uint32 const blockBase = sObjectMgr->GetItemClassicBlock(tpl->GetId());

@@ -562,7 +562,7 @@ bool HandleStatCensus(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 st.minVal = statVal;
                 st.maxVal = statVal;
                 st.sampleItem = entry;
-                st.sampleName = proto->Name1;
+                st.sampleName = tpl.GetDefaultLocaleName();
                 st.sampleVal = statVal;
             }
             else

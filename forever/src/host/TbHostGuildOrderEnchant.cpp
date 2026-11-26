@@ -454,8 +454,8 @@ void HandleEnchantTrade(Player* bot, Player* giver, uint32_t botGuidLow, Session
                 facts.spellId = record.itemId;
                 EnchantTargetItem item;
                 item.itemClass = tpl->GetClass();
-                item.subClass = proto->SubClass;
-                item.inventoryType = proto->InventoryType;
+                item.subClass = tpl->GetSubClass();
+                item.inventoryType = uint32(tpl->GetInventoryType());
                 tradeState.fitsEnchant = EnchantFitsItem(facts, item);
             }
         }
