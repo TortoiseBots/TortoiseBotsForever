@@ -19,7 +19,7 @@ bool Enabled(PlayerbotAI* ai)
 
 bool HealingSpell(PlayerbotAI* ai, uint32 spellId)
 {
-    SpellEntry const* spell = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     return spell && PlayerbotAI::IsHealSpell(spell) && PlayerbotAI::IsHeal(ai->GetBot());
 }
 

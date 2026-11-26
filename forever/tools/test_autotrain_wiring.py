@@ -50,7 +50,7 @@ def check_config_and_index(s):
     init = member_body(s["scripts"], "void OnWorldInitialized() override")
     assert "tbhost::autotrain::LoadConfig();" in init
     assert "tbhost::autotrain::BuildIndex();" in init
-    assert init.index("tbcompat::InitSpellTable();") < init.index("tbhost::autotrain::BuildIndex();")
+    assert init.index("TortoiseBots::spells::Init();") < init.index("tbhost::autotrain::BuildIndex();")
     rel = member_body(s["scripts"], "void OnAfterReload(std::string_view command) override")
     assert "tbhost::autotrain::BuildIndex();" in rel
 

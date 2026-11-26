@@ -2,7 +2,7 @@
 #include "AttackAction.h"
 namespace ai {
 bool FankrissSingleTargetActive(PlayerbotAI* ai);
-bool FankrissAoeSpell(SpellEntry const* spell);
+bool FankrissAoeSpell(SpellInfo const* spell);
 bool FankrissBlocksAoe(PlayerbotAI* ai, uint32 spell);
 Unit* GetFankrissRescueTarget(PlayerbotAI* ai);
 Unit* GetFankrissDpsTarget(PlayerbotAI* ai);

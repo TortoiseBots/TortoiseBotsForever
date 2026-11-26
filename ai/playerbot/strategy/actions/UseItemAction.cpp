@@ -1,5 +1,6 @@
 
 #include "playerbot/strategy/ItemVisitors.h"
+#include "host/TbItemCast.h"
 #include "playerbot/playerbot.h"
 #include "FankrissFocusActions.h"
 #include "PatchwerkSoakerActions.h"
@@ -32,24 +33,25 @@ using namespace ai;
 
 constexpr std::string_view LOS_GOS_PARAM = "los gos";
 
-bool IsFoodOrDrink(const ItemPrototype* proto, uint32 spellCategory)
+bool IsFoodOrDrink(const ItemTemplate* proto, uint32 spellCategory)
 {
-    return proto->Class == ITEM_CLASS_CONSUMABLE &&
-           (proto->SubClass == ITEM_SUBCLASS_FOOD_DRINK || proto->SubClass == ITEM_SUBCLASS_CONSUMABLE) &&
-           proto->Spells[0].SpellCategory == spellCategory;
+    return proto &&
+           proto->GetClass() == ITEM_CLASS_CONSUMABLE &&
+           (proto->GetSubClass() == ITEM_SUBCLASS_FOOD_DRINK || proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE) &&
+           tbhost::GetItemEffectCategory(tbhost::GetItemEffectBySlot(proto, 0)) == spellCategory;
 }
 
-bool IsFood(const ItemPrototype* proto)
+bool IsFood(const ItemTemplate* proto)
 {
     return IsFoodOrDrink(proto, 11);
 }
 
-bool IsDrink(const ItemPrototype* proto)
+bool IsDrink(const ItemTemplate* proto)
 {
     return IsFoodOrDrink(proto, 59);
 }
 
-bool RequiresItemToUse(const ItemPrototype* itemProto, PlayerbotAI* ai, Player* bot)
+bool RequiresItemToUse(const ItemTemplate* itemProto, PlayerbotAI* ai, Player* bot)
 {
     // If no item cheat
     if (!ai->HasCheat(BotCheatMask::item))
@@ -57,25 +59,25 @@ bool RequiresItemToUse(const ItemPrototype* itemProto, PlayerbotAI* ai, Player* 
 
     // Exception items                                  Jujus                                            Holy water
     const std::unordered_set<uint32> itemExceptions = { 12450, 12451, 12455, 12457, 12458, 12459, 12460, 13180, 7189 };
-    if (itemExceptions.find(itemProto->ItemId) != itemExceptions.end())
+    if (itemExceptions.find(itemProto->GetId()) != itemExceptions.end())
         return false;
 
     // The classic hearthstone must remain available even when the item-cheat
     // shortcut is enabled.
     const std::unordered_set<uint32> itemsRequired = { 6948 };
-    if (itemsRequired.find(itemProto->ItemId) != itemsRequired.end())
+    if (itemsRequired.find(itemProto->GetId()) != itemsRequired.end())
         return true;
 
     // If item must be equipped
-    if (itemProto->InventoryType != INVTYPE_NON_EQUIP)
+    if (itemProto->GetInventoryType() != INVTYPE_NON_EQUIP)
         return true;
 
     // If item starts quest
-    if (itemProto->StartQuest > 0)
+    if (itemProto->GetStartQuest() > 0)
         return true;
 
     // Quest related items
-    if (itemProto->Class == ITEM_CLASS_QUEST)
+    if (itemProto->GetClass() == ITEM_CLASS_QUEST)
         return true;
 
 
@@ -97,18 +99,19 @@ static bool CheatItemCooldownRunning(AiObjectContext* context, bool category, ui
     return readyMs && int32(readyMs - WorldTimer::getMSTime()) > 0;
 }
 
-static void StartCheatItemCooldowns(AiObjectContext* context, ItemPrototype const* proto)
+static void StartCheatItemCooldowns(AiObjectContext* context, ItemTemplate const* proto)
 {
     uint32 const now = WorldTimer::getMSTime();
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        _ItemSpell const& spell = proto->Spells[i];
-        if (!spell.SpellId)
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+        if (!spellId)
             continue;
-        if (spell.SpellCooldown > 0)
-            context->GetValue<int32>("manual int", CheatItemCooldownKey(false, proto->ItemId))->Set(int32(now + spell.SpellCooldown));
-        if (spell.SpellCategory && spell.SpellCategoryCooldown > 0)
-            context->GetValue<int32>("manual int", CheatItemCooldownKey(true, spell.SpellCategory))->Set(int32(now + spell.SpellCategoryCooldown));
+        if (effect->CoolDownMSec > 0)
+            context->GetValue<int32>("manual int", CheatItemCooldownKey(false, proto->GetId()))->Set(int32(now + effect->CoolDownMSec));
+        uint32 const category = tbhost::GetItemEffectCategory(effect);
+        if (category && effect->CategoryCoolDownMSec > 0)
+            context->GetValue<int32>("manual int", CheatItemCooldownKey(true, category))->Set(int32(now + effect->CategoryCoolDownMSec));
     }
 }
 
@@ -319,7 +322,7 @@ bool UseAction::UseItem(Player* requester, uint32 itemId, Item* target)
 bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, GameObject* gameObject, Item* item)
 {
     // Check for valid item ID
-    const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (!proto)
     {
         if (verbose)
@@ -332,7 +335,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         return false;
     }
 
-    if (proto->Flags & ITEM_FLAG_HAS_LOOT)
+    if (proto->HasFlag(ITEM_FLAG_HAS_LOOT))
     {
         std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatQItem(itemId));
         if (!items.empty())
@@ -364,14 +367,14 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     }
 
     // Check for items that give quests on use (must have item in inventory)
-    if (proto->StartQuest > 0)
+    if (proto->GetStartQuest() > 0)
     {
         return UseQuestGiverItem(requester, itemUsed);
     }
 
 
     // Check for item equipped, skip exceptions listed in RequiresItemToUse
-    if (proto->InventoryType != INVTYPE_NON_EQUIP && itemUsed && !itemUsed->IsEquipped())
+    if (proto->GetInventoryType() != INVTYPE_NON_EQUIP && itemUsed && !itemUsed->IsEquipped())
     {
         if (verbose)
         {
@@ -384,7 +387,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     }
 
     // Check for item usable
-    InventoryResult invResult = bot->CanUseItem(GetItemTemplateCompat(proto));
+    InventoryResult invResult = bot->CanUseItem(proto);
     if (invResult != EQUIP_ERR_OK)
     {
         if (verbose)
@@ -428,22 +431,22 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     GameObject* gameObjectTarget = nullptr;
 
     uint8 successCasts = 0;
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
         // No spell
-        const auto& spellData = proto->Spells[i];
-        if (!spellData.SpellId)
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+        if (!spellId)
         {
             continue;
         }
 
         // Wrong triggering type
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
         {
             continue;
         }
 
-        const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!spellInfo)
         {
             continue;
@@ -452,7 +455,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         if (FankrissBlocksAoe(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr))
             continue;
 
-        if (IsNonCombatSpell(spellInfo) && bot->IsInCombat())
+        if (spellInfo->HasAttribute(SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL) && bot->IsInCombat())
         {
             continue;
         }
@@ -461,7 +464,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         // moved word for word into cmangos-compat-s2i.h); F casts an owned item's on-use spell through the core's own item cast with
         // self, unit or item targets and answers "did not start" for a game-object target or an item without an owned Item* (TbCompat_I2.h,
         // feature "item use on a game object, openable items and a cast with no bot session").
-        tbhost::itemcast::ItemSpellUse use = tbhost::itemcast::CastItemSpell(ai, bot, spellData, itemId, successCasts,
+        tbhost::itemcast::ItemSpellUse use = tbhost::itemcast::CastItemSpell(ai, bot, spellId, itemId, successCasts,
             itemUsed, unit, gameObject, item, IsFood(proto) || IsDrink(proto));
 
         if (use.unit)
@@ -494,7 +497,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         else
         {
             if (itemId == 13446 || itemId == 118)
-                sLog.outDebug("healing potion UseItemInternal failed bot=%s itemId=%u spellId=%u", std::string(bot->GetName()).c_str(), itemId, spellData.SpellId);
+                sLog.outDebug("healing potion UseItemInternal failed bot=%s itemId=%u spellId=%u", std::string(bot->GetName()).c_str(), itemId, spellId);
             break;
         }
     }
@@ -528,7 +531,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
                 replyStr << " " << BOT_TEXT("command_target_self");
             }
 
-            if (itemUsed && proto->Stackable > 1)
+            if (itemUsed && tbhost::GetItemStackable(proto) > 1)
             {
                 uint32 count = (bot)->GetItemCount(itemId);
                 if (count > 1)
@@ -582,11 +585,11 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (!item)
         return false;
 
-    const ItemPrototype* proto = GetItemProtoCompat(item);
-    if (!proto || !proto->StartQuest)
+    ItemTemplate const* proto = item->GetTemplate();
+    if (!proto || !proto->GetStartQuest())
         return false;
 
-    const Quest* quest = sObjectMgr->GetQuestTemplate(proto->StartQuest);
+    const Quest* quest = sObjectMgr->GetQuestTemplate(proto->GetStartQuest());
     if (!quest)
         return false;
 
@@ -596,7 +599,7 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (item->GetOwnerGUID() != bot->GetGUID())
         return false;
 
-    if (!bot->HasItemCount(proto->ItemId, 1))
+    if (!bot->HasItemCount(proto->GetId(), 1))
         return false;
 
     Item* validItem = bot->GetItemByGuid(item->GetGUID());
@@ -611,7 +614,7 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (bot->CanCompleteQuest(quest->GetQuestId()))
         bot->CompleteQuest(quest->GetQuestId());
 
-    bot->DestroyItemCount(proto->ItemId, 1, true);
+    bot->DestroyItemCount(proto->GetId(), 1, true);
 
     if (verbose)
     {
@@ -629,11 +632,13 @@ bool UseAction::OpenItem(Player* requester, Item* item)
         return false;
 
     uint32 spellId = 0;
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    ItemTemplate const* proto = item->GetTemplate();
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (GetItemProtoCompat(item)->Spells[i].SpellId > 0)
+        uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
+        if (effectSpellId > 0)
         {
-            spellId = GetItemProtoCompat(item)->Spells[i].SpellId;
+            spellId = effectSpellId;
             break;
         }
     }
@@ -641,7 +646,7 @@ bool UseAction::OpenItem(Player* requester, Item* item)
     if (spellId)
         return false;
 
-    if (!(GetItemProtoCompat(item)->Flags & ITEM_FLAG_HAS_LOOT))
+    if (!proto->HasFlag(ITEM_FLAG_HAS_LOOT))
         return false;
 
         // An openable item in the inventory (e.g. Gnarlpine necklace, containing Tallonkai's Jewel) is not opened.
@@ -651,42 +656,44 @@ bool UseAction::OpenItem(Player* requester, Item* item)
 
 bool UseAction::HasItemCooldown(uint32 itemId) const
 {
-    const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (proto)
     {
         if (CheatItemCooldownRunning(context, false, itemId))
             return true;
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            if (proto->Spells[i].SpellId && proto->Spells[i].SpellCategory &&
-                CheatItemCooldownRunning(context, true, proto->Spells[i].SpellCategory))
+            uint32 const category = tbhost::GetItemEffectCategory(effect);
+            if (tbhost::GetItemEffectSpellId(effect) && category &&
+                CheatItemCooldownRunning(context, true, category))
                 return true;
         }
 
         uint32 spellId = 0;
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
             // Same trigger set as isPossible and UseItemInternal: usable
             // spells fire on use or on no-delay use.
-            if (proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE &&
-                proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+            if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE &&
+                effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             {
                 continue;
             }
 
-            if (proto->Spells[i].SpellId > 0)
+            spellId = tbhost::GetItemEffectSpellId(effect);
+            if (spellId > 0)
             {
-                if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId))
+                if (!sServerFacade.IsSpellReady(bot, spellId))
                     return true;
 
-                if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId, itemId))
+                if (!sServerFacade.IsSpellReady(bot, spellId, itemId))
                     return true;
 
                 // The core also gates the cast on the spell's own category
                 // (healthstone, mana gem and Dark Rune share one), which an
                 // item-free use starts instead of the item's.
-                SpellEntry const* spellInfo = GetSpellEntryCompat(proto->Spells[i].SpellId);
-                if (spellInfo && spellInfo->Category && bot->GetSpellHistory()->GetRemainingCategoryCooldown(spellInfo->Category) > SpellHistory::Duration::zero())
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                if (spellInfo && spellInfo->GetCategory() && bot->GetSpellHistory()->GetRemainingCategoryCooldown(spellInfo->GetCategory()) > SpellHistory::Duration::zero())
                     return true;
             }
         }
@@ -754,7 +761,7 @@ bool UseItemIdAction::isPossible()
     if (!itemId)
         return false;
 
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (!proto)
         return false;
 
@@ -775,7 +782,7 @@ bool UseItemIdAction::isPossible()
     // Level and skill (engineering, first aid) as for a player. Checked here,
     // not only at use: a reaction that is possible but then fails cut the
     // bot's cast on every tick.
-    InventoryResult canUse = bot->CanUseItem(GetItemTemplateCompat(proto));
+    InventoryResult canUse = bot->CanUseItem(proto);
     if (canUse != EQUIP_ERR_OK)
     {
         if (getName() == "healing potion")
@@ -786,19 +793,19 @@ bool UseItemIdAction::isPossible()
 
     uint32 spellCount = 0;
 
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        _Spell const& spellData = proto->Spells[i];
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
 
         // no spell
-        if (!spellData.SpellId)
+        if (!spellId)
             continue;
 
         // wrong triggering type
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             continue;
 
-        SpellEntry const* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!spellInfo)
         {
             continue;
@@ -822,18 +829,18 @@ bool UseItemIdAction::isUseful()
         return false;
     }
 
-    const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
     if (proto)
     {
         std::set<uint32>& skipSpells = AI_VALUE(std::set<uint32>&, "skip spells list");
         if(!skipSpells.empty())
         {
-            for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            for (ItemEffectEntry const* effect : proto->Effects)
             {
-                const _Spell& spellData = proto->Spells[i];
-                if (spellData.SpellId)
+                uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                if (spellId)
                 {
-                    if (skipSpells.find(spellData.SpellId) != skipSpells.end())
+                    if (skipSpells.find(spellId) != skipSpells.end())
                     {
                         return false;
                     }
@@ -1018,7 +1025,7 @@ bool UseRandomRecipeAction::Execute(Event& event)
     std::string recipeName = "";
     for (auto& recipe : recipes)
     {
-        if (bot->HasSpell(ItemUsageValue::GetRecipeSpell(GetItemProtoCompat(recipe))))
+        if (bot->HasSpell(ItemUsageValue::GetRecipeSpell(recipe->GetTemplate())))
             continue;
 
         recipeName = chat->formatItem(recipe);
@@ -1105,10 +1112,10 @@ bool UseRandomQuestItemAction::Execute(Event& event)
         std::advance(itr, urand(0, questItems.size()- 1));
         Item* questItem = *itr;
 
-        const ItemPrototype* proto = GetItemProtoCompat(questItem);
-        if (proto->StartQuest)
+        ItemTemplate const* proto = questItem->GetTemplate();
+        if (proto->GetStartQuest())
         {
-            Quest const* qInfo = sObjectMgr->GetQuestTemplate(proto->StartQuest);
+            Quest const* qInfo = sObjectMgr->GetQuestTemplate(proto->GetStartQuest());
             if (!qInfo)
                 continue;
             if (bot->CanTakeQuest(qInfo, false))
@@ -1121,7 +1128,7 @@ bool UseRandomQuestItemAction::Execute(Event& event)
         uint32 spellId = proto->Spells[0].SpellId;
         if (spellId)
         {
-            SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
             std::list<ObjectGuid> npcs = AI_VALUE(std::list<ObjectGuid>, ("nearest npcs"));
             for (auto& npc : npcs)

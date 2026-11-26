@@ -18,7 +18,7 @@ bool TellCastFailedAction::Execute(Event& event)
     if (result == SPELL_CAST_OK)
         return false;
 
-    const SpellEntry *const pSpellInfo =  sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* const pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     std::ostringstream out; out << chat->formatSpell(pSpellInfo) << ": ";
     switch (result)
     {
@@ -44,11 +44,7 @@ bool TellCastFailedAction::Execute(Event& event)
     default:
         out << "cannot cast";
     }
-    int32 castTime = GetSpellCastTime(pSpellInfo
-#ifdef CMANGOS
-            , bot
-#endif
-    );
+    int32 castTime = pSpellInfo ? int32(pSpellInfo->CalcCastTime()) : 0;
     if (castTime >= 2000)
         ai->TellError(requester, out.str());
     return true;
@@ -62,7 +58,7 @@ bool TellSpellAction::Execute(Event& event)
     if (!spellId)
         return false;
 
-    SpellEntry const *spellInfo = sServerFacade.LookupSpellInfo(spellId );
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spellInfo)
         return false;
 

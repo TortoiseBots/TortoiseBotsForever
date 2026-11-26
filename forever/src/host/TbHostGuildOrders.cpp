@@ -14,7 +14,7 @@
 
 #include "TbBotMgr.h"
 #include "host/TbCharStore.h"
-#include "compat/TbItemPrototype.h"
+#include "ObjectMgr.h"
 #include "host/TbSqlNames.h"
 #include "host/TbH3.h"
 #include "host/TbHostAuction.h"
@@ -1457,7 +1457,7 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
         }
         uint32_t const itemId = static_cast<uint32_t>(std::strtoul(words.w[2].c_str(), nullptr, 10));
         uint32_t const amount = static_cast<uint32_t>(std::strtoul(words.w[3].c_str(), nullptr, 10));
-        if (!itemId || !tbcompat::ItemProto(itemId))
+        if (!itemId || !sObjectMgr->GetItemTemplate(itemId))
             return Fail(handler, words, "guildorder", "bad-item", words.w[2]);
         if (!amount)
             return Fail(handler, words, "guildorder", "bad-amount", words.w[3]);
@@ -1757,7 +1757,7 @@ bool HandleCraftOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
             return Fail(handler, words, "craftorder", "no-bot", words.w[1]);
         uint32_t const itemId = static_cast<uint32_t>(std::strtoul(words.w[2].c_str(), nullptr, 10));
         uint32_t const amount = static_cast<uint32_t>(std::strtoul(words.w[3].c_str(), nullptr, 10));
-        if (!itemId || !tbcompat::ItemProto(itemId))
+        if (!itemId || !sObjectMgr->GetItemTemplate(itemId))
             return Fail(handler, words, "craftorder", "bad-item", words.w[2]);
         if (!amount)
             return Fail(handler, words, "craftorder", "bad-amount", words.w[3]);

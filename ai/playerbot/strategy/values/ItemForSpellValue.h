@@ -12,7 +12,7 @@ namespace ai
         virtual Item* Calculate() override;
 
     private:
-        Item* GetItemFitsToSpellRequirements(Item* itemForSpell, SpellEntry const* spellInfo);
-        Item* GetItemFitsToSpellRequirements(uint8 slot, SpellEntry const *spellInfo);
+        Item* GetItemFitsToSpellRequirements(Item* itemForSpell, SpellInfo const* spellInfo);
+        Item* GetItemFitsToSpellRequirements(uint8 slot, SpellInfo const* spellInfo);
     };
 }

@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "BuffAction.h"
 
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 
 using namespace ai;
@@ -14,25 +15,25 @@ public:
 
     virtual bool Visit(Item* item)
     {
-        if (bot->CanUseItem(GetItemTemplateCompat(item)) != EQUIP_ERR_OK)
+        if (bot->CanUseItem(item->GetTemplate()) != EQUIP_ERR_OK)
             return true;
 
-        const ItemPrototype* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item->GetTemplate();
 
-        if (proto->Class != ITEM_CLASS_CONSUMABLE)
+        if (proto->GetClass() != ITEM_CLASS_CONSUMABLE)
             return true;
 
-        if (proto->SubClass != ITEM_SUBCLASS_ELIXIR &&
-            proto->SubClass != ITEM_SUBCLASS_FLASK &&
-            proto->SubClass != ITEM_SUBCLASS_SCROLL &&
-            proto->SubClass != ITEM_SUBCLASS_FOOD_DRINK &&
-            proto->SubClass != ITEM_SUBCLASS_CONSUMABLE_OTHER &&
-            proto->SubClass != ITEM_SUBCLASS_ITEM_ENHANCEMENT)
+        if (proto->GetSubClass() != ITEM_SUBCLASS_ELIXIR &&
+            proto->GetSubClass() != ITEM_SUBCLASS_FLASK &&
+            proto->GetSubClass() != ITEM_SUBCLASS_SCROLL &&
+            proto->GetSubClass() != ITEM_SUBCLASS_FOOD_DRINK &&
+            proto->GetSubClass() != ITEM_SUBCLASS_CONSUMABLE_OTHER &&
+            proto->GetSubClass() != ITEM_SUBCLASS_ITEM_ENHANCEMENT)
             return true;
 
-        for (int i=0; i<MAX_ITEM_PROTO_SPELLS; i++)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            uint32 spellId = proto->Spells[i].SpellId;
+            uint32 spellId = tbhost::GetItemEffectSpellId(effect);
             if (!spellId)
                 continue;
 
@@ -43,10 +44,10 @@ public:
             if (itemForSpell && itemForSpell->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
                 return true;
 
-            if (items.find(proto->SubClass) == items.end())
-                items[proto->SubClass] = std::list<Item*>();
+            if (items.find(proto->GetSubClass()) == items.end())
+                items[proto->GetSubClass()] = std::list<Item*>();
 
-            items[proto->SubClass].push_back(item);
+            items[proto->GetSubClass()].push_back(item);
             break;
         }
 

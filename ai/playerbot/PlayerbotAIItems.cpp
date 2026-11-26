@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "PlayerbotAI.h"
 #include "strategy/ItemVisitors.h"
 #include "RandomItemMgr.h"
@@ -44,9 +45,12 @@ std::vector<Bag*> PlayerbotAI::GetEquippedQuivers()
     {
         if (Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
-            if (GetItemProtoCompat(bag)->Class == ITEM_CLASS_QUIVER)
+            if (ItemTemplate const* bagTpl = bag->GetTemplate())
             {
-                bags.push_back(bag);
+                if (bagTpl->GetClass() == ITEM_CLASS_QUIVER)
+                {
+                    bags.push_back(bag);
+                }
             }
         }
     }
@@ -132,7 +136,7 @@ uint32 PlayerbotAI::GetInventoryItemsCountWithId(uint32 itemId)
             {
                 if (Item* pItem = pBag->GetItemByPos(j))
                 {
-                    if (GetItemProtoCompat(pItem)->ItemId == itemId)
+                    if (pItem->GetEntry() == itemId)
                     {
                         count += pItem->GetCount();
                     }
@@ -145,7 +149,7 @@ uint32 PlayerbotAI::GetInventoryItemsCountWithId(uint32 itemId)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
-            if (GetItemProtoCompat(pItem)->ItemId == itemId)
+            if (pItem->GetEntry() == itemId)
             {
                 count += pItem->GetCount();
             }
@@ -166,7 +170,7 @@ bool PlayerbotAI::HasItemInInventory(uint32 itemId)
             {
                 if (Item* pItem = pBag->GetItemByPos(j))
                 {
-                    if (GetItemProtoCompat(pItem)->ItemId == itemId)
+                    if (pItem->GetEntry() == itemId)
                     {
                         return true;
                     }
@@ -179,7 +183,7 @@ bool PlayerbotAI::HasItemInInventory(uint32 itemId)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
-            if (GetItemProtoCompat(pItem)->ItemId == itemId)
+            if (pItem->GetEntry() == itemId)
             {
                 return true;
             }
@@ -204,7 +208,7 @@ bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(std::vector<LootItem> const
                 {
                     if (Item* pItem = pBag->GetItemByPos(j))
                     {
-                        if (GetItemProtoCompat(pItem)->ItemId == lootItem.itemid
+                        if (pItem->GetEntry() == lootItem.itemid
                             && pItem->GetCount() < pItem->GetMaxStackCount())
                         {
                             return true;
@@ -218,7 +222,7 @@ bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(std::vector<LootItem> const
         {
             if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
             {
-                if (GetItemProtoCompat(pItem)->ItemId == lootItem.itemid
+                if (pItem->GetEntry() == lootItem.itemid
                     && pItem->GetCount() < pItem->GetMaxStackCount())
                 {
                     return true;
@@ -331,47 +335,48 @@ void PlayerbotAI::InventoryIterateItemsInBuyBack(IterateItemsVisitor* visitor)
     }
 }
 
-bool compare_items(const ItemPrototype* proto1, const ItemPrototype* proto2)
+bool compare_items(const ItemTemplate* tpl1, const ItemTemplate* tpl2)
 {
-    if (proto1->Class != proto2->Class)
-        return proto1->Class > proto2->Class;
+    if (tpl1->GetClass() != tpl2->GetClass())
+        return tpl1->GetClass() > tpl2->GetClass();
 
-    if (proto1->SubClass != proto2->SubClass)
-        return proto1->SubClass < proto2->SubClass;
+    if (tpl1->GetSubClass() != tpl2->GetSubClass())
+        return tpl1->GetSubClass() < tpl2->GetSubClass();
 
-    if (proto1->Quality != proto2->Quality)
-        return proto1->Quality < proto2->Quality;
+    if (tpl1->GetQuality() != tpl2->GetQuality())
+        return tpl1->GetQuality() < tpl2->GetQuality();
 
-    if (proto1->ItemLevel != proto2->ItemLevel)
-        return proto1->ItemLevel > proto2->ItemLevel;
+    if (tpl1->GetBaseItemLevel() != tpl2->GetBaseItemLevel())
+        return tpl1->GetBaseItemLevel() > tpl2->GetBaseItemLevel();
 
     return false;
 }
 
 bool compare_items_by_level(const Item* item1, const Item* item2)
 {
-    return compare_items(GetItemProtoCompat(item1), GetItemProtoCompat(item2));
+    return compare_items(item1->GetTemplate(), item2->GetTemplate());
 }
 
 void PlayerbotAI::InventoryTellItems(Player* player, std::map<uint32, int> itemMap, std::map<uint32, bool> soulbound)
 {
-    std::list<ItemPrototype const*> items;
+    std::list<ItemTemplate const*> items;
     for (std::map<uint32, int>::iterator i = itemMap.begin(); i != itemMap.end(); i++)
     {
-        items.push_back(GetItemProtoByIdCompat(i->first));
+        if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(i->first))
+            items.push_back(tpl);
     }
 
     items.sort(compare_items);
 
     uint32 oldClass = -1;
-    for (std::list<ItemPrototype const*>::iterator i = items.begin(); i != items.end(); i++)
+    for (std::list<ItemTemplate const*>::iterator i = items.begin(); i != items.end(); i++)
     {
-        ItemPrototype const* proto = *i;
+        ItemTemplate const* tpl = *i;
 
-        if (proto->Class != oldClass)
+        if (tpl->GetClass() != oldClass)
         {
-            oldClass = proto->Class;
-            switch (proto->Class)
+            oldClass = tpl->GetClass();
+            switch (tpl->GetClass())
             {
             case ITEM_CLASS_CONSUMABLE:
                 TellPlayer(player, "--- consumable ---");
@@ -412,14 +417,14 @@ void PlayerbotAI::InventoryTellItems(Player* player, std::map<uint32, int> itemM
             }
         }
 
-        InventoryTellItem(player, proto, itemMap[proto->ItemId], soulbound[proto->ItemId]);
+        InventoryTellItem(player, tpl, itemMap[tpl->GetId()], soulbound[tpl->GetId()]);
     }
 }
 
-void PlayerbotAI::InventoryTellItem(Player* player, ItemPrototype const* proto, int count, bool soulbound)
+void PlayerbotAI::InventoryTellItem(Player* player, ItemTemplate const* tpl, int count, bool soulbound)
 {
     std::ostringstream out;
-    out << GetChatHelper()->formatItem(proto, count);
+    out << GetChatHelper()->formatItem(tpl, count);
     if (soulbound)
         out << " (soulbound)";
     TellPlayer(player, out.str());
@@ -555,8 +560,11 @@ std::list<Item*> PlayerbotAI::InventoryParseItems(std::string text, IterateItems
         Item* const pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
         if (pItem)
         {
-            FindAmmoVisitor visitor(bot, GetItemProtoCompat(pItem)->SubClass);
-            VISIT;
+            if (ItemTemplate const* tpl = pItem->GetTemplate())
+            {
+                FindAmmoVisitor visitor(bot, tpl->GetSubClass());
+                VISIT;
+            }
         }
     }
     else if (text == "recipe")
@@ -723,12 +731,12 @@ Item* PlayerbotAI::FindPoison() const
       Item* const pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
       if (pItem)
       {
-         const ItemPrototype* const pItemProto = GetItemProtoCompat(pItem);
+         ItemTemplate const* const pItemTpl = pItem->GetTemplate();
 
-         if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
+         if (!pItemTpl || bot->CanUseItem(pItemTpl) != EQUIP_ERR_OK)
             continue;
 
-         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == 6)
+         if (pItemTpl->GetClass() == ITEM_CLASS_CONSUMABLE && pItemTpl->GetSubClass() == 6)
             return pItem;
       }
    }
@@ -742,12 +750,12 @@ Item* PlayerbotAI::FindPoison() const
             Item* const pItem = bot->GetItemByPos(bag, slot);
             if (pItem)
             {
-               const ItemPrototype* const pItemProto = GetItemProtoCompat(pItem);
+               ItemTemplate const* const pItemTpl = pItem->GetTemplate();
 
-               if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
+               if (!pItemTpl || bot->CanUseItem(pItemTpl) != EQUIP_ERR_OK)
                   continue;
 
-               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == 6)
+               if (pItemTpl->GetClass() == ITEM_CLASS_CONSUMABLE && pItemTpl->GetSubClass() == 6)
                   return pItem;
             }
          }
@@ -756,11 +764,11 @@ Item* PlayerbotAI::FindPoison() const
 }
 
 // Whether the item's appearance row names this display id.
-static bool HasItemDisplayId(ItemPrototype const* proto, uint32 displayId)
+static bool HasItemDisplayId(ItemTemplate const* tpl, uint32 displayId)
 {
-   if (!proto)
+   if (!tpl)
       return false;
-   if (ItemModifiedAppearanceEntry const* modifiedAppearance = TransmogMgr::GetItemModifiedAppearance(proto->ItemId, 0))
+   if (ItemModifiedAppearanceEntry const* modifiedAppearance = TransmogMgr::GetItemModifiedAppearance(tpl->GetId(), 0))
       if (ItemAppearanceEntry const* itemAppearance = sItemAppearanceStore.LookupEntry(modifiedAppearance->ItemAppearanceID))
          return itemAppearance->ItemDisplayInfoID == displayId;
    return false;
@@ -774,12 +782,12 @@ Item* PlayerbotAI::FindConsumable(uint32 displayId) const
       Item* const pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
       if (pItem)
       {
-         const ItemPrototype* const pItemProto = GetItemProtoCompat(pItem);
+         ItemTemplate const* const pItemTpl = pItem->GetTemplate();
 
-         if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
+         if (!pItemTpl || bot->CanUseItem(pItemTpl) != EQUIP_ERR_OK)
             continue;
 
-         if ((pItemProto->Class == ITEM_CLASS_CONSUMABLE || pItemProto->Class == ITEM_CLASS_TRADE_GOODS) && HasItemDisplayId(pItemProto, displayId))
+         if ((pItemTpl->GetClass() == ITEM_CLASS_CONSUMABLE || pItemTpl->GetClass() == ITEM_CLASS_TRADE_GOODS) && HasItemDisplayId(pItemTpl, displayId))
             return pItem;
       }
    }
@@ -793,12 +801,12 @@ Item* PlayerbotAI::FindConsumable(uint32 displayId) const
             Item* const pItem = bot->GetItemByPos(bag, slot);
             if (pItem)
             {
-               const ItemPrototype* const pItemProto = GetItemProtoCompat(pItem);
+               ItemTemplate const* const pItemTpl = pItem->GetTemplate();
 
-               if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
+               if (!pItemTpl || bot->CanUseItem(pItemTpl) != EQUIP_ERR_OK)
                   continue;
 
-               if ((pItemProto->Class == ITEM_CLASS_CONSUMABLE || pItemProto->Class == ITEM_CLASS_TRADE_GOODS) && HasItemDisplayId(pItemProto, displayId))
+               if ((pItemTpl->GetClass() == ITEM_CLASS_CONSUMABLE || pItemTpl->GetClass() == ITEM_CLASS_TRADE_GOODS) && HasItemDisplayId(pItemTpl, displayId))
                   return pItem;
             }
          }
@@ -814,11 +822,11 @@ Item* PlayerbotAI::FindBandage() const
       Item* const pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
       if (pItem)
       {
-         const ItemPrototype* const pItemProto = GetItemProtoCompat(pItem);
+         ItemTemplate const* const pItemTpl = pItem->GetTemplate();
 
-         if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
+         if (!pItemTpl || bot->CanUseItem(pItemTpl) != EQUIP_ERR_OK)
             continue;
-         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD_DRINK)
+         if (pItemTpl->GetClass() == ITEM_CLASS_CONSUMABLE && pItemTpl->GetSubClass() == ITEM_SUBCLASS_FOOD_DRINK)
             return pItem;
       }
    }
@@ -832,12 +840,12 @@ Item* PlayerbotAI::FindBandage() const
             Item* const pItem = bot->GetItemByPos(bag, slot);
             if (pItem)
             {
-               const ItemPrototype* const pItemProto = GetItemProtoCompat(pItem);
+               ItemTemplate const* const pItemTpl = pItem->GetTemplate();
 
-               if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
+               if (!pItemTpl || bot->CanUseItem(pItemTpl) != EQUIP_ERR_OK)
                   continue;
 
-               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD_DRINK)
+               if (pItemTpl->GetClass() == ITEM_CLASS_CONSUMABLE && pItemTpl->GetSubClass() == ITEM_SUBCLASS_FOOD_DRINK)
                   return pItem;
             }
          }
@@ -869,10 +877,10 @@ static const uint32 uPriorizedWeightStoneIds[6] =
 Item* PlayerbotAI::FindStoneFor(Item* weapon) const
 {
     Item* stone;
-    ItemPrototype const* pProto = GetItemProtoCompat(weapon);
-    if (pProto && pProto->Class == ITEM_CLASS_WEAPON && (pProto->SubClass == ITEM_SUBCLASS_WEAPON_SWORD || pProto->SubClass == ITEM_SUBCLASS_WEAPON_SWORD2
-        || pProto->SubClass == ITEM_SUBCLASS_WEAPON_AXE || pProto->SubClass == ITEM_SUBCLASS_WEAPON_AXE2
-        || pProto->SubClass == ITEM_SUBCLASS_WEAPON_DAGGER))
+    ItemTemplate const* pTpl = weapon ? weapon->GetTemplate() : nullptr;
+    if (pTpl && pTpl->GetClass() == ITEM_CLASS_WEAPON && (pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_SWORD || pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_SWORD2
+        || pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_AXE || pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_AXE2
+        || pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER))
     {
         for (uint8 i = 0; i < countof(uPriorizedSharpStoneIds); ++i)
         {
@@ -881,7 +889,7 @@ Item* PlayerbotAI::FindStoneFor(Item* weapon) const
                 return stone;
         }
     }
-    else if (pProto && pProto->Class == ITEM_CLASS_WEAPON && (pProto->SubClass == ITEM_SUBCLASS_WEAPON_MACE || pProto->SubClass == ITEM_SUBCLASS_WEAPON_MACE2))
+    else if (pTpl && pTpl->GetClass() == ITEM_CLASS_WEAPON && (pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_MACE || pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_MACE2))
     {
         for (uint8 i = 0; i < countof(uPriorizedWeightStoneIds); ++i)
         {
@@ -907,12 +915,12 @@ static const uint32 uPriorizedManaOilIds[3] =
 Item* PlayerbotAI::FindOilFor(Item* weapon) const
 {
     Item* oil = nullptr;
-    ItemPrototype const* pProto = GetItemProtoCompat(weapon);
+    ItemTemplate const* pTpl = weapon ? weapon->GetTemplate() : nullptr;
 
     const std::vector<uint32> uPriorizedWizardOilIds = { MINOR_WIZARD_OIL, LESSER_WIZARD_OIL, BRILLIANT_WIZARD_OIL, WIZARD_OIL };
     const std::vector<uint32> uPriorizedManaOilIds = { MINOR_MANA_OIL, LESSER_MANA_OIL, BRILLIANT_MANA_OIL };
 
-    if (pProto && (pProto->SubClass == ITEM_SUBCLASS_WEAPON_SWORD || pProto->SubClass == ITEM_SUBCLASS_WEAPON_STAFF || pProto->SubClass == ITEM_SUBCLASS_WEAPON_DAGGER))
+    if (pTpl && (pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_SWORD || pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_STAFF || pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER))
     {
         for (uint8 i = 0; i < uPriorizedWizardOilIds.size(); i++)
         {
@@ -928,7 +936,7 @@ Item* PlayerbotAI::FindOilFor(Item* weapon) const
             }
         }
     }
-    else if (pProto && (pProto->SubClass == ITEM_SUBCLASS_WEAPON_MACE || pProto->SubClass == ITEM_SUBCLASS_WEAPON_MACE2))
+    else if (pTpl && (pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_MACE || pTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_MACE2))
     {
         for (uint8 i = 0; i < uPriorizedManaOilIds.size(); i++)
         {
@@ -983,12 +991,16 @@ void PlayerbotAI::ImbueItem(Item* item, uint16 targetFlag, ObjectGuid targetGUID
       return;
 
    uint32 spellId = 0;
-   for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+   if (ItemTemplate const* tpl = item->GetTemplate())
    {
-      if (GetItemProtoCompat(item)->Spells[i].SpellId > 0)
+      for (ItemEffectEntry const* effect : tpl->Effects)
       {
-         spellId = GetItemProtoCompat(item)->Spells[i].SpellId;
-         break;
+         uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
+         if (effectSpellId > 0)
+         {
+            spellId = effectSpellId;
+            break;
+         }
       }
    }
 
@@ -1037,23 +1049,20 @@ void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
        return;
 #endif
 
-#ifdef MANGOS
-   SpellEntry const* spellInfo = sSpellStore.LookupEntry(spellid);
-#else
-   SpellEntry const* spellInfo = GetSpellEntryCompat(spellid);
-#endif
-   if (!spellInfo)
+   SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
+   if (!spellInfo || spellInfo->GetEffects().empty())
       return;
 
-   uint32 enchantid = spellInfo->EffectMiscValue[0];
+   uint32 enchantid = spellInfo->GetEffects()[0].MiscValue;
    if (!enchantid)
    {
       sLog.outError("%u: Invalid enchantid %s %s" , enchantid , " report to devs", bot->GetName().c_str());
       return;
    }
 
-   if (!((1 << GetItemProtoCompat(pItem)->SubClass) & spellInfo->EquippedItemSubClassMask) &&
-      !((1 << GetItemProtoCompat(pItem)->InventoryType) & spellInfo->EquippedItemInventoryTypeMask))
+   ItemTemplate const* pTpl = pItem->GetTemplate();
+   if (!pTpl || (!((1 << pTpl->GetSubClass()) & spellInfo->EquippedItemSubClassMask) &&
+      !((1 << uint32(pTpl->GetInventoryType())) & spellInfo->EquippedItemInventoryTypeMask)))
    {
 
       sLog.outError("%s: items could not be enchanted, wrong item type equipped", bot->GetName().c_str());

@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "QuestValues.h"
 #include "SharedValueContext.h"
 #include "ItemUsageValue.h"
@@ -752,21 +753,21 @@ bool CanUseItemOn::Calculate()
 	else if (guidP.IsGameObject())
 		gameObject = guidP.GetGameObject(bot->GetInstanceId());
 
-	ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+	ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
 	if (!proto)
 		return false;
 
 	bool tryRandomCast = !urand(0, 20);
 
-	uint32 spellId = proto->Spells[0].SpellId;
+	uint32 spellId = tbhost::GetItemEffectSpellId(tbhost::GetItemEffectBySlot(proto, 0));
 	if (spellId)
 	{
-		SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
+		SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
 		if (unit)
 		{
-			if (spellInfo->Effect[0] == SPELL_EFFECT_DUMMY && spellInfo->Id == 19938)  // Awaken Lazy Peon (hardcoded in core!)
+			if (spellInfo && !spellInfo->GetEffects().empty() && spellInfo->GetEffects()[0].Effect == SPELL_EFFECT_DUMMY && spellInfo->Id == 19938)  // Awaken Lazy Peon (hardcoded in core!)
 			{
 				// 17743 = Lazy Peon Sleep | 10556 = Lazy Peon
 				if (!unit->HasAura(17743) || unit->GetEntry() != 10556)

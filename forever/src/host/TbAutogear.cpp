@@ -40,7 +40,9 @@ inline void LogPlayerAutogear(std::string const& line)
 } // namespace
 
 #include "compat/botpch_forever.h"
-#include "compat/TbItemPrototype.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "World.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
@@ -92,12 +94,12 @@ bool HasAmmoInBagsFor(Player* target, uint32 weaponSubClass, bool& outHasArrows,
     {
         if (!item)
             return;
-        ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
-        if (!proto || proto->Class != ITEM_CLASS_PROJECTILE)
+        ItemTemplate const* tpl = item->GetTemplate();
+        if (!tpl || tpl->GetClass() != ITEM_CLASS_PROJECTILE)
             return;
-        if (proto->SubClass == ITEM_SUBCLASS_ARROW)
+        if (tpl->GetSubClass() == ITEM_SUBCLASS_ARROW)
             outHasArrows = true;
-        else if (proto->SubClass == ITEM_SUBCLASS_BULLET)
+        else if (tpl->GetSubClass() == ITEM_SUBCLASS_BULLET)
             outHasBullets = true;
     };
 
@@ -210,11 +212,11 @@ uint32 ScoreEquippedSlot(Player* target, uint8 playerClass, uint32 specId, uint8
     Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     if (!existing)
         return 0;
-    ItemPrototype const* proto = tbcompat::ItemProto(existing->GetEntry());
-    if (!proto)
+    ItemTemplate const* tpl = existing->GetTemplate();
+    if (!tpl)
         return 0;
     ItemSpecType itSpec;
-    return sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+    return sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
 }
 
 void RunAutogearPass(Player* target,
@@ -261,9 +263,9 @@ void RunAutogearPass(Player* target,
         }
 
         Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        ItemPrototype const* curProto = existing ? tbcompat::ItemProto(existing->GetEntry()) : nullptr;
+        ItemTemplate const* curTpl = existing ? existing->GetTemplate() : nullptr;
         uint32 const currentScore = ScoreEquippedSlot(target, playerClass, specId, slot);
-        RangedAmmoKind const currentRanged = curProto ? RangedKindOf(curProto->Class, curProto->SubClass) : RangedAmmoKind::Empty;
+        RangedAmmoKind const currentRanged = curTpl ? RangedKindOf(curTpl->GetClass(), curTpl->GetSubClass()) : RangedAmmoKind::Empty;
 
         std::vector<ai::GearItemCandidate> candidates;
         for (ai::GearItemCandidate const& c : gear::SlotCandidates(slot))
@@ -283,10 +285,10 @@ void RunAutogearPass(Player* target,
 
         for (ai::GearItemCandidate& c : candidates)
         {
-            if (ItemPrototype const* proto = tbcompat::ItemProto(c.itemId))
+            if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(c.itemId))
             {
                 ItemSpecType itSpec;
-                c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
             }
         }
         ai::SortCandidatesForSlot(candidates);
@@ -301,8 +303,8 @@ void RunAutogearPass(Player* target,
             varietyItems.reserve(candidates.size());
             for (ai::GearItemCandidate const& c : candidates)
             {
-                ItemPrototype const* proto = tbcompat::ItemProto(c.itemId);
-                varietyItems.push_back({ c.itemId, c.score, c.itemLevel, c.quality, proto && proto->ItemSet != 0 });
+                ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(c.itemId);
+                varietyItems.push_back({ c.itemId, c.score, c.itemLevel, c.quality, tpl && tpl->GetItemSet() != 0 });
             }
             varietyBestScore = varietyItems[0].score;
             std::vector<size_t> const set = gear::VarietyCandidateSet(varietyItems, gear::kVarietyIlvlBand,
@@ -380,26 +382,26 @@ void RunAutogearPass(Player* target,
 void WarnMissingRangedAmmo(Player* caller, Player* target, bool ownedBot)
 {
     Item const* ranged = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    ItemPrototype const* rangedProto = ranged ? tbcompat::ItemProto(ranged->GetEntry()) : nullptr;
-    if (!rangedProto || rangedProto->Class != ITEM_CLASS_WEAPON)
+    ItemTemplate const* rangedTpl = ranged ? ranged->GetTemplate() : nullptr;
+    if (!rangedTpl || rangedTpl->GetClass() != ITEM_CLASS_WEAPON)
         return;
 
     bool hasArrows = false;
     bool hasBullets = false;
-    if (HasAmmoInBagsFor(target, rangedProto->SubClass, hasArrows, hasBullets))
+    if (HasAmmoInBagsFor(target, rangedTpl->GetSubClass(), hasArrows, hasBullets))
         return;
 
-    bool const gun = (rangedProto->SubClass == ITEM_SUBCLASS_WEAPON_GUN);
+    bool const gun = (rangedTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_GUN);
     std::string const ammoWord = gun ? "bullets" : "arrows";
     if (ownedBot)
     {
-        Say(caller, "Warning: " + target->GetName() + " has " + rangedProto->Name1 + " equipped but no " + ammoWord +
+        Say(caller, "Warning: " + target->GetName() + " has " + rangedTpl->GetName(sWorld->GetDefaultDbcLocale()) + " equipped but no " + ammoWord +
                         " in the bags - auto shot will not fire until " + target->GetName() +
                         " gets some (owned-bot maintenance or hand them over).");
     }
     else
     {
-        Say(caller, "Warning: " + target->GetName() + " has " + rangedProto->Name1 + " equipped but no " + ammoWord +
+        Say(caller, "Warning: " + target->GetName() + " has " + rangedTpl->GetName(sWorld->GetDefaultDbcLocale()) + " equipped but no " + ammoWord +
                         " in the bags - auto shot will not fire until they get some.");
     }
 }
@@ -674,8 +676,8 @@ uint32 KitAverageX10(Player* bot)
         if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
             continue;
         if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-            if (ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry()))
-                ilvls[worn++] = static_cast<uint16>(proto->ItemLevel);
+            if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(item->GetEntry()))
+                ilvls[worn++] = static_cast<uint16>(tpl->GetBaseItemLevel());
     }
     return gear::MeanItemLevelX10(ilvls.data(), worn);
 }

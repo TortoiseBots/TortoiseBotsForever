@@ -1,7 +1,7 @@
 #include "host/TbHostGuildOrderRead.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbItemPrototype.h"
+#include "World.h"
 #include "host/TbH3.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostGuild.h"
@@ -323,23 +323,24 @@ ItemIndex BuildIndex()
     for (auto const& entry : sObjectMgr->GetItemTemplateStore())
     {
         uint32_t const itemId = entry.first;
-        ItemPrototype const* proto = tbcompat::ItemProto(itemId);
-        if (!proto || proto->Name1.empty())
+        ItemTemplate const* tpl = &entry.second;
+        std::string const itemName = tpl->GetName(sWorld->GetDefaultDbcLocale());
+        if (itemName.empty())
             continue;
-        OrderableFacts const facts = CheckOrderable(proto->Class, proto->Bonding, proto->Duration,
-            (proto->Flags & kItemFlagConjured) != 0);
+        OrderableFacts const facts = CheckOrderable(tpl->GetClass(), uint32_t(tpl->GetBonding()), tpl->GetDuration(),
+            tpl->HasFlag(ITEM_FLAG_CONJURED));
         if (!IsOrderableItem(facts) || facts.conjured)
             continue;
 
         ItemRow row;
         row.itemId = itemId;
-        row.name = proto->Name1;
+        row.name = itemName;
         row.lower = LowerCopy(row.name);
         if (row.lower.rfind("test ", 0) == 0)
             continue;
-        row.quality = proto->Quality;
-        row.itemClass = proto->Class;
-        row.material = proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_REAGENT;
+        row.quality = tpl->GetQuality();
+        row.itemClass = tpl->GetClass();
+        row.material = tpl->GetClass() == ITEM_CLASS_TRADE_GOODS || tpl->GetClass() == ITEM_CLASS_REAGENT;
         auto const recipe = index.recipesByItem.find(itemId);
         row.craftable = recipe != index.recipesByItem.end() && !recipe->second.empty();
         auto const gather = gathers.find(itemId);
@@ -963,16 +964,17 @@ bool HandlePreview(ChatHandler* handler, Words const& words, Player* sender)
         return Fail(handler, words, "guildorder", "usage", "preview <bot> <farm|craft|buy> <item> <amount>");
 
     uint32_t itemId = 0;
-    if (!ParseUint(words.w[3], itemId) || !tbcompat::ItemProto(itemId))
+    if (!ParseUint(words.w[3], itemId) || !sObjectMgr->GetItemTemplate(itemId))
         return Fail(handler, words, "guildorder", "bad-item", words.w[3]);
     uint32_t amount = 0;
     if (!ParseUint(words.w[4], amount) || !amount)
         return Fail(handler, words, "guildorder", "bad-amount", words.w[4]);
 
-    ItemPrototype const* proto = tbcompat::ItemProto(itemId);
-    OrderableFacts orderable = CheckOrderable(proto->Class, proto->Bonding, proto->Duration,
-        (proto->Flags & kItemFlagConjured) != 0);
-    orderable.named = !proto->Name1.empty();
+    ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemId);
+    std::string const itemName = tpl->GetName(sWorld->GetDefaultDbcLocale());
+    OrderableFacts orderable = CheckOrderable(tpl->GetClass(), uint32_t(tpl->GetBonding()), tpl->GetDuration(),
+        tpl->HasFlag(ITEM_FLAG_CONJURED));
+    orderable.named = !itemName.empty();
     uint32_t const bags = tbhost::guild_orders::BotBagItemCount(bot, itemId);
     uint32_t const mail = MailItemCount(bot, itemId);
     uint32_t const held = bags + mail;
@@ -997,8 +999,8 @@ bool HandlePreview(ChatHandler* handler, Words const& words, Player* sender)
     Reply reply(handler, words, "guildorder");
     reply.Begin();
     Rec rec("orderpreview");
-    rec.S("bot", bot->GetName()).S("type", TypeToken(type)).N("item", itemId).S("name", proto->Name1)
-        .N("quality", proto->Quality).N("want", amount).N("bags", bags).N("mail", mail)
+    rec.S("bot", bot->GetName()).S("type", TypeToken(type)).N("item", itemId).S("name", itemName)
+        .N("quality", tpl->GetQuality()).N("want", amount).N("bags", bags).N("mail", mail)
         .N("have", held).N("short", shortfall)
         .S("verdict", VerdictToken(verdict.reason))
         .B("bank", tbhost::guild_orders::Delivery().CanDeliverToBank(botGuidLow, guildId))

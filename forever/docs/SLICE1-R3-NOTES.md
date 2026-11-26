@@ -32,16 +32,21 @@ Root cause: `WorldPosition` derives from `WorldLocation` and reads `mapId, x, y,
 `WorldLocation` has `m_mapId` and a `Position` base with private orientation (Position.h:29-221).
 
 **WorldLocation design (D2): the token trick worked, the fallback (an edit of the base class) was not needed.**
-`forever/src/compat/TbCompat_Position.h` defines `TbLegacyWorldLocation` (public `mapId, x, y, z, o`, all default 0, `explicit`
+`forever/src/compat/TbCompat_Position.h` defines the legacy position struct (public `mapId, x, y, z, o`, all default 0, `explicit`
 5-argument constructor with every argument defaulted, copy, `CopyFrom`, `IsEmpty`, `Clear`: the Turtle struct,
 SharedDefines.h:1901-1939), an implicit conversion FROM the core's `WorldLocation` (so a `WorldObject` converts too) and an
-implicit conversion TO it, and ends with `#define WorldLocation TbLegacyWorldLocation`. The shim includes it last, after every core
-header (botpch_forever.h includes them all before the shim), so no core header is ever read under the macro.
+implicit conversion TO it, and ends with a `#define` that makes the token `WorldLocation` mean it. The shim includes it last, after
+every core header (botpch_forever.h includes them all before the shim), so no core header is ever read under the macro.
 `forever/tools/check_worldlocation_scope.py` proves it: it preprocesses each source with the census flags and reports any file
-outside the repository whose text holds `TbLegacyWorldLocation`. Result on the 127 slice files: 0 core headers under the macro
+outside the repository whose text holds that struct. Result on the 127 slice files: 0 core headers under the macro
 (one file, `AiObjectContext.cpp`, cannot be preprocessed without the census stand-ins for the registry headers; it is registry-only).
 
-Deliberate differences: the default `TbLegacyWorldLocation` has map 0 (the core's default is `MAPID_INVALID`; the legacy code
+**Removed (wave 3, native ForeverCore refactor):** `TbCompat_Position.h` and its legacy position struct, the macro and
+`check_worldlocation_scope.py` are gone. `ai::WorldPosition` is the bot's own value type (public `mapId, x, y, z, o`, orientation
+stored as given), every bot position has that type, and the places that hand a point to the core build the core's `WorldLocation`
+or `Position` explicitly (`GetClosestGraveyard`, `TeleportTo`, `MoveJump`). The paragraphs below are the R3 record.
+
+Deliberate differences: the default legacy struct has map 0 (the core's default is `MAPID_INVALID`; the legacy code
 compares with `WorldLocation()` as the all-zero value, so the Turtle default keeps its meaning); the orientation is stored as given
 (Turtle does not normalise either), the core normalises it when a value is converted to the core's class.
 

@@ -3,9 +3,7 @@
 
 The core calls cannot run without a server, so the pins are on the source and on the generated slice registry:
 
-  1 summon-object slots: the helper reacts to the one effect the core routes to a slot, clears a slot that names
-    another unit's object, and the feature row is gone
-  2 item spell charges: the legacy slot index selects the ItemEffectEntry and the item answers its charges; the row
+  1 item spell charges: the legacy slot index selects the ItemEffectEntry and the item answers its charges; the row
     stays for the icon half only
   3 the near-teleport ack interrupts the top generator through MotionMaster::InterruptOnTeleport; the heartbeat half
     still counts
@@ -44,18 +42,6 @@ def function_body(text, signature):
     return text[start:end]
 
 
-def check_summon_slots(compat, features, unported):
-    body = function_body(compat, "inline void ReleaseForeignSummonObjectsCompat(")
-    for needle in ("spellInfo->HasEffect(SPELL_EFFECT_SUMMON_OBJECT_SLOT1)", "bot->m_ObjectSlot[0]",
-                   "bot->GetMap()->GetGameObject(slot)", "obj->GetOwnerGUID() != bot->GetGUID()", "slot.Clear()"):
-        if needle not in body:
-            raise AssertionError("the summon-slot helper misses " + needle)
-    if "Feature::SummonSlots" in compat:
-        raise AssertionError("the summon-slot helper still counts an unported feature")
-    if "X(SummonSlots" in features or "| summon-object slots |" in unported:
-        raise AssertionError("the ported summon-object slots still have a feature row")
-
-
 def check_item_charges(compat, features, unported):
     body = function_body(compat, "inline int32 ItemSpellChargesCompat(")
     for needle in ("item->GetEffects()", "effect->LegacySlotIndex == index", "item->GetSpellCharges(effect)"):
@@ -63,10 +49,6 @@ def check_item_charges(compat, features, unported):
             raise AssertionError("the item-charge helper misses " + needle)
     if "Unported(" in body:
         raise AssertionError("the item-charge helper still counts an unported feature")
-    # The mirror prototype fills Spells[] by the same field, so the two index spaces really are the same.
-    mirror = read("forever/src/compat/TbItemPrototype.cpp")
-    if "mirror.Spells[effect->LegacySlotIndex]" not in mirror:
-        raise AssertionError("the mirror no longer fills Spells[] by LegacySlotIndex")
     if "spell data (icon ids)" not in features or "spell data (icon ids)" not in unported:
         raise AssertionError("the icon half of the spell-data row is gone")
 
@@ -90,7 +72,7 @@ def check_jump(movement, playerbot_ai, features, unported):
             raise AssertionError("DoJump still runs through the unported block wrapper")
     if "X(JumpFall" in features or "| jump, fall and knockback |" in unported:
         raise AssertionError("the ported jump/fall feature still has a row")
-    if "MoveJump(EVENT_JUMP, TbCorePosition(landing), hSpeed" not in movement:
+    if "MoveJump(EVENT_JUMP, landing.ToPosition(), hSpeed" not in movement:
         raise AssertionError("DoJump does not launch a core jump spline")
     dojump = function_body(movement, "bool JumpAction::DoJump(")
     if "MoveJump(EVENT_JUMP" not in dojump:
@@ -118,7 +100,6 @@ def check_registry(generator, context):
 
 def run_all(compat=COMPAT, features=FEATURES, unported=UNPORTED, movement=MOVEMENT,
             playerbot_ai=PLAYERBOT_AI, generator=GENERATOR, context=SLICE_CONTEXT):
-    check_summon_slots(compat, features, unported)
     check_item_charges(compat, features, unported)
     check_movement_interrupt(compat, features, unported)
     check_jump(movement, playerbot_ai, features, unported)
@@ -127,18 +108,15 @@ def run_all(compat=COMPAT, features=FEATURES, unported=UNPORTED, movement=MOVEME
 
 def mutation_proofs():
     """Each (name, callable) must raise AssertionError on the mutated text: the pin is what keeps the fix in."""
-    summon = COMPAT.replace("if (obj && obj->GetOwnerGUID() != bot->GetGUID())",
-                            "if (false)")
     charges = COMPAT.replace("effect->LegacySlotIndex == index", "effect->ID == index")
     charges_counted = COMPAT.replace("return item->GetSpellCharges(effect);",
                                      "tbcompat::Unported(tbcompat::Feature::SpellData); return 0;")
-    jump_packets = MOVEMENT.replace("MoveJump(EVENT_JUMP, TbCorePosition(landing), hSpeed, {}, {}, {}, false, true)",
+    jump_packets = MOVEMENT.replace("MoveJump(EVENT_JUMP, landing.ToPosition(), hSpeed, {}, {}, {}, false, true)",
                                     "bot->Relocate(landing.getX(), landing.getY(), landing.getZ())")
     landing_packet = PLAYERBOT_AI.replace("SetFallInformationCompat(bot, 0.0f);",
                                           "MSG_MOVE_FALL_LAND; SetFallInformationCompat(bot, 0.0f);")
     registry = SLICE_CONTEXT.replace('            creators["follow jump"] = [](PlayerbotAI* ai) { return new FollowJumpStrategy(ai); };\n', "")
     return [
-        ("summon slot array", lambda: check_summon_slots(summon, FEATURES, UNPORTED)),
         ("charge effect index", lambda: check_item_charges(charges, FEATURES, UNPORTED)),
         ("charge counter", lambda: check_item_charges(charges_counted, FEATURES, UNPORTED)),
         ("jump spline", lambda: check_jump(jump_packets, PLAYERBOT_AI, FEATURES, UNPORTED)),

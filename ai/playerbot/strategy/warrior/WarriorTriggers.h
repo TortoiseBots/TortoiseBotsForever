@@ -220,12 +220,12 @@ namespace ai
                 BattleShoutAttackPower(AI_VALUE2(uint32, "spell id", "battle shout")), talentBonus);
             if (Aura* might = ai->GetAura("blessing of might", bot))
             {
-                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(GetSpellEntryCompat(might->GetSpellInfo())->Id)))
+                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(might->GetSpellInfo()->Id)))
                     return false;
             }
             if (Aura* greaterMight = ai->GetAura("greater blessing of might", bot))
             {
-                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(GetSpellEntryCompat(greaterMight->GetSpellInfo())->Id)))
+                if (!ShouldBattleShout(shoutAp, true, BlessingOfMightAttackPower(greaterMight->GetSpellInfo()->Id)))
                     return false;
             }
             return true;

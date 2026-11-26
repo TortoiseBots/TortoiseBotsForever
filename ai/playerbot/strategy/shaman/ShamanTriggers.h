@@ -642,15 +642,15 @@ namespace ai
 
             for (uint32 type = SPELL_AURA_NONE; type < TOTAL_AURAS; ++type)
             {
-                // One aura effect at a time through the both-core walk (T: one Aura per effect, F: one AuraEffect per effect).
-                if (ForEachAuraOfTypeCompat(target, (AuraType)type, [this](AuraOfTypeCompat const& aura) -> bool
+                for (AuraEffect const* aura : target->GetAuraEffectsByType((AuraType)type))
                 {
-                    const SpellEntry* entry = aura.spell;
-                    if (!entry)
-                        return false;
+                    // The legacy 3-slot view: an effect past the third is not visited.
+                    if (aura->GetEffIndex() >= 3)
+                        continue;
+                    SpellInfo const* entry = aura->GetSpellInfo();
+                    if (!entry || !entry->IsPositive())
+                        continue;
                     uint32 spellId = entry->Id;
-                    if (!IsPositiveSpell(spellId))
-                        return false;
 
                     std::vector<uint32> ignoreSpells;
                     ignoreSpells.push_back(17627);
@@ -669,14 +669,14 @@ namespace ai
                     ignoreSpells.push_back(17539);
 
                     if (find(ignoreSpells.begin(), ignoreSpells.end(), spellId) != ignoreSpells.end())
-                        return false;
+                        continue;
 
                     /*if (sPlayerbotAIConfig.dispelAuraDuration && aura->GetAuraDuration() && aura->GetAuraDuration() < (int32)sPlayerbotAIConfig.dispelAuraDuration)
-                        return false;*/
+                        continue;*/
 
-                    return ai->canDispel(entry, DISPEL_MAGIC);
-                }))
-                    return true;
+                    if (ai->canDispel(entry, DISPEL_MAGIC))
+                        return true;
+                }
             }
             return false;
         }

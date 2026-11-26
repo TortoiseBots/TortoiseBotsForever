@@ -151,7 +151,7 @@ void TalkToQuestGiverAction::RewardNoItem(Quest const* quest, WorldObject* quest
 void TalkToQuestGiverAction::RewardSingleItem(Quest const* quest, WorldObject* questGiver, std::string& out)
 {
     int index = 0;
-    ItemPrototype const *item = GetItemProtoByIdCompat((quest)->RewardChoiceItemId[index]);
+    ItemTemplate const* item = sObjectMgr->GetItemTemplate((quest)->RewardChoiceItemId[index]);
 
     std::map<std::string, std::string> args;
     args["%quest"] = chat->formatQuest(quest);
@@ -243,7 +243,7 @@ ItemIds TalkToQuestGiverAction::BestRewards(Quest const* quest)
 int64 TalkToQuestGiverAction::RewardGain(uint32 itemId)
 {
     ItemQualifier qualifier(itemId);
-    ItemPrototype const* proto = qualifier.GetProto();
+    ItemTemplate const* proto = qualifier.GetTemplate();
     if (!proto)
         return 0;
 
@@ -282,7 +282,7 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
                 if (candidate.first == rewardIndex)
                     rewardScore = candidate.second;
         }
-        ItemPrototype const* proto = GetItemProtoByIdCompat((quest)->RewardChoiceItemId[rewardIndex]);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate((quest)->RewardChoiceItemId[rewardIndex]);
         if (proto)
         {
             args["%item"] = chat->formatItem(proto);
@@ -310,7 +310,7 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
         else
         {
             uint32 rewardIndex = bestIds.empty() ? 0 : *bestIds.begin();
-            ItemPrototype const* proto = GetItemProtoByIdCompat((quest)->RewardChoiceItemId[rewardIndex]);
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate((quest)->RewardChoiceItemId[rewardIndex]);
             if (proto)
             {
                 args["%item"] = chat->formatItem(proto);
@@ -328,7 +328,7 @@ void TalkToQuestGiverAction::AskToSelectReward(Player* requester, Quest const* q
     std::ostringstream msg;
     for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
     {
-        ItemPrototype const* item = GetItemProtoByIdCompat((quest)->RewardChoiceItemId[i]);
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate((quest)->RewardChoiceItemId[i]);
         ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", (quest)->RewardChoiceItemId[i]);
 
         if (!forEquip || BestRewards(quest).count(i) > 0)

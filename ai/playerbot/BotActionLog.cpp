@@ -13,6 +13,7 @@
 #include "ObjectMgr.h"
 #include "Spells/SpellAuraDefines.h"  // MAX_AURAS
 #include "Spells/SpellMgr.h"
+#include "host/TbSpellHelpers.h"
 #include "Log.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/CommandedGroupQuery.h"
@@ -516,8 +517,8 @@ void BotActionLog::LogState(PlayerbotAI* ai, const char* reason)
 
 void BotActionLog::LogCastStart(PlayerbotAI* ai, uint32 spellId, ObjectGuid targetGuid, uint32 castTimeMs)
 {
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    char const* spellName = info ? TbSpellHelpers::SpellName(info) : "?";
     Write(ai, "CAST_START",
           "spell=%s(%u) targetGuid=%s castTime=%ums",
           spellName, spellId,
@@ -527,8 +528,8 @@ void BotActionLog::LogCastStart(PlayerbotAI* ai, uint32 spellId, ObjectGuid targ
 
 void BotActionLog::LogCastResult(PlayerbotAI* ai, uint32 spellId, uint8 result, const char* phase)
 {
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    char const* spellName = info ? TbSpellHelpers::SpellName(info) : "?";
     // REVIEW-FIX (M1 review): SPELL_CAST_OK is 0xFF on this core
     // (SpellDefines.h), not 0 — 0x00 is SPELL_FAILED_AFFECTING_COMBAT.
     // Comparing against the symbol keeps the tag truthful.
@@ -543,8 +544,8 @@ void BotActionLog::LogAuraApply(PlayerbotAI* ai, uint32 spellId, int32 durationM
     if (!force && durationMs > 0 && durationMs < 3000)
         return;
 
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    char const* spellName = info ? TbSpellHelpers::SpellName(info) : "?";
     Write(ai, "AURA_APPLY",
           "spell=%s(%u) duration=%dms caster=%s",
           spellName, spellId, durationMs,
@@ -553,8 +554,8 @@ void BotActionLog::LogAuraApply(PlayerbotAI* ai, uint32 spellId, int32 durationM
 
 void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid casterGuid, bool force)
 {
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    char const* spellName = info ? TbSpellHelpers::SpellName(info) : "?";
     Write(ai, "AURA_REMOVE",
           "spell=%s(%u) caster=%s",
           spellName, spellId,

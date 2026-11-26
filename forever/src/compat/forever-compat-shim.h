@@ -21,16 +21,9 @@
 // ---------------------------------------------------------------------------------------------------------------
 // (`Config`, the per-file ini reader, is our own class: TbCompat_Config.h, included at the end of this file.)
 
-// SpellEntry is not an alias: the bot brain reads spell data as public fields (`spellInfo->Effect[i]`,
-// `pSpellInfo->EffectBasePoints[i]`), which SpellInfo keeps in effect rows and floats. It is our own struct with the old
-// field names, filled from SpellInfo on first use (TbSpellEntry.h/.cpp). Everything that FETCHES a spell hands back the
-// mirror: sSpellTemplate.LookupEntry<SpellEntry>, sSpellMgr.GetSpellEntry, spell->m_spellInfo, aura->GetSpellProto().
-#include "TbSpellEntry.h"
-
-// ItemPrototype is not an alias: the bot brain reads item data as public fields (`proto->Class`, `proto->ItemStat[i]`),
-// which ItemTemplate hides behind accessors. It is our own struct with the old field names, filled from ItemTemplate once
-// per item (TbItemPrototype.h/.cpp). Everything that FETCHES an item template hands back the mirror.
-#include "TbItemPrototype.h"
+// The classic client's three spell-effect slots (DBCEnums.h:153-163 on the Turtle core): the bot's effect loops and
+// masks read the first three effects of the core's effect vector.
+#define MAX_EFFECT_INDEX 3
 
 // cmangos keeps its grid searchers and its singleton template in `MaNGOS`. The searchers are TrinityCore's
 // (`Trinity::`), the singleton template is ours: one instance per type, made on first use.
@@ -89,94 +82,6 @@ namespace MaNGOS
 #define MANGOS_OBJECT_GUID_H 1
 #define MANGOS_OBJECTACCESSOR_H 1
 
-// ---- spells: the old free functions over the mirror (TbSpellEntry.h) ----
-// cmangos had these as free functions over a SpellEntry; the mirror answers each by asking the core (its SpellInfo), never by
-// re-deriving it from the mirrored fields.
-inline SpellEntry const* GetSpellEntryCompat(uint32 id) { return tbcompat::SpellProto(id); }
-inline SpellEntry const* GetSpellEntryCompat(SpellInfo const* info) { return tbcompat::SpellProto(info); }
-inline SpellEntry const* GetSpellEntryCompat(SpellEntry const* entry) { return entry; }
-inline SpellInfo const* GetSpellInfoCompat(SpellEntry const* entry) { return tbcompat::SpellCore(entry); }
-inline uint32 GetMaxSpellIdCompat() { return tbcompat::MaxSpellId(); }   // one past the highest spell id the core has
-
-inline uint32 GetSpellCastTime(SpellEntry const* spellInfo, Spell const* spell = nullptr)
-{
-    return spellInfo ? spellInfo->GetCastTime(nullptr, const_cast<Spell*>(spell)) : 0;
-}
-inline uint32 GetSpellCastTime(SpellEntry const* spellInfo, WorldObject* caster, Spell const* spell = nullptr)
-{
-    return spellInfo ? spellInfo->GetCastTime(caster, const_cast<Spell*>(spell)) : 0;
-}
-inline int32 GetSpellDuration(SpellEntry const* spellInfo) { return spellInfo ? spellInfo->GetDuration() : 0; }
-inline uint32 GetSpellRecoveryTime(SpellEntry const* spellInfo) { return spellInfo ? spellInfo->GetRecoveryTime() : 0; }
-inline SpellSchoolMask GetSpellSchoolMask(SpellEntry const* spellInfo)
-{
-    return spellInfo && spellInfo->Core ? spellInfo->Core->GetSchoolMask() : SPELL_SCHOOL_MASK_NONE;
-}
-inline bool IsChanneledSpell(SpellEntry const* spellInfo) { return spellInfo && spellInfo->IsChanneledSpell(); }
-inline bool IsPassiveSpell(SpellEntry const* spellInfo) { return spellInfo && spellInfo->IsPassiveSpell(); }
-inline bool IsPassiveSpell(uint32 spellId) { return IsPassiveSpell(GetSpellEntryCompat(spellId)); }
-inline bool IsPositiveEffect(SpellEntry const* spellInfo, uint8 effIndex)
-{
-    return spellInfo && effIndex < MAX_EFFECT_INDEX && spellInfo->IsPositiveEffect(SpellEffectIndex(effIndex));
-}
-inline bool IsPositiveSpell(SpellEntry const* spellInfo) { return spellInfo && spellInfo->IsPositiveSpell(); }
-inline bool IsPositiveSpell(uint32 spellId) { return IsPositiveSpell(GetSpellEntryCompat(spellId)); }
-
-inline bool IsNonCombatSpell(SpellEntry const* spellInfo) { return spellInfo && spellInfo->IsNonCombatSpell(); }
-inline bool IsSpellHaveEffect(SpellEntry const* spellInfo, uint32 effect)
-{
-    return spellInfo && spellInfo->HasEffect(SpellEffects(effect));
-}
-inline bool IsSpellAppliesAura(SpellEntry const* spellInfo, uint32 effectMask = 0xFFFFFFFF)
-{
-    return spellInfo && spellInfo->IsSpellAppliesAura(effectMask);
-}
-inline bool IsAreaAuraEffect(uint32 effect)
-{
-    switch (effect)
-    {
-        case SPELL_EFFECT_APPLY_AREA_AURA_PARTY:
-        case SPELL_EFFECT_APPLY_AREA_AURA_PET:
-        case SPELL_EFFECT_APPLY_AREA_AURA_RAID:
-        case SPELL_EFFECT_APPLY_AREA_AURA_FRIEND:
-        case SPELL_EFFECT_APPLY_AREA_AURA_ENEMY:
-        case SPELL_EFFECT_APPLY_AREA_AURA_OWNER:
-            return true;
-        default:
-            return false;
-    }
-}
-inline bool IsNextMeleeSwingSpell(SpellEntry const* spellInfo) { return spellInfo && spellInfo->IsNextMeleeSwingSpell(); }
-inline bool IsAutoRepeatRangedSpell(SpellEntry const* spellInfo)
-{
-    return spellInfo && spellInfo->Core && spellInfo->Core->IsAutoRepeatRangedSpell();
-}
-inline bool IsAutocastable(SpellEntry const* spellInfo)
-{
-    return spellInfo && spellInfo->Core && spellInfo->Core->IsAutocastable();
-}
-inline bool IsAutocastable(uint32 spellId) { return IsAutocastable(GetSpellEntryCompat(spellId)); }
-
-// The item's template. cmangos asked the item (`item->GetProto()`); ForeverCore names the fetch after the template, and
-// the bot brain then reads the old fields, so here the template is turned into the mirror (TbItemPrototype.h). The same
-// spelling exists in ai/cmangos-compat-shim.h, so the call sites read the same on both cores. A null item was a crash
-// before and is nullptr now.
-inline ItemPrototype const* GetItemProtoCompat(Item const* item) { return item ? tbcompat::ItemProto(item->GetTemplate()) : nullptr; }
-
-// Back to the core's record for the core functions that want an ItemTemplate const* and are handed a mirror (CanUseItem
-// and friends), and for an item whose template is all that is wanted.
-inline ItemTemplate const* GetItemTemplateCompat(ItemPrototype const* proto) { return tbcompat::ItemTpl(proto); }
-inline ItemTemplate const* GetItemTemplateCompat(Item const* item) { return item ? item->GetTemplate() : nullptr; }
-
-// The item template by entry, in the spelling the shared bot code uses on both cores; here the entry is answered by the
-// mirror table (TbItemPrototype.h). Same as the Turtle shim's helper.
-inline ItemPrototype const* GetItemProtoByIdCompat(uint32 entry) { return tbcompat::ItemProto(entry); }
-
-// Whether a bot may accept the item for equipping, rolling need, buying or generating. A mirror is incomplete when a
-// client table the core reads had no row for the item (TbItemPrototype.h); the core itself aborts in
-// Player::_ApplyWeaponDamage on a weapon whose item level has no damage row, so an incomplete item is never a candidate.
-inline bool IsItemProtoUsableCompat(ItemPrototype const* proto) { return proto && !proto->Incomplete; }
-
 // A unit's movement state, in the spelling the shared bot code uses on both cores; ForeverCore names the member isMoving().
 // The same helper exists in ai/cmangos-compat-shim.h. A null unit crashed before and is false now.
 inline bool IsMovingCompat(Unit const* unit) { return unit && unit->isMoving(); }
@@ -207,18 +112,6 @@ private:
     mutable size_t _size = std::numeric_limits<size_t>::max();
     mutable uint32 _upper = 0;
 };
-
-struct CmangosItemStorageProxy
-{
-    // cmangos returned its own ItemPrototype; the bot brain reads the old fields, so the proxy hands back our mirror.
-    template <typename T = ItemPrototype>
-    T const* LookupEntry(uint32 id) const { return tbcompat::ItemProto(id); }
-    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr->GetItemTemplateStore()); }
-
-private:
-    mutable CmangosMaxEntryCache<ItemTemplateContainer> _max;
-};
-inline CmangosItemStorageProxy sItemStorage;
 
 struct CmangosCreatureStorageProxy
 {
@@ -252,26 +145,6 @@ struct WorldTimer
     static uint32 getMSTime() { return ::getMSTime(); }
     static uint32 getMSTimeDiff(uint32 oldTime, uint32 newTime) { return ::getMSTimeDiff(oldTime, newTime); }
 };
-
-// sSpellTemplate: cmangos's spell DBC store object. ForeverCore's SpellMgr answers the same question; the spell data for the
-// base difficulty is the one entry cmangos had, and the bot brain reads the old fields, so the proxy hands back the mirror
-// (TbSpellEntry.h). GetMaxEntry is one past the highest spell id the core has (cmangos's `id < GetMaxEntry()` loop bound),
-// which the mirror computes on first use.
-struct CmangosSpellTemplateProxy
-{
-    template <typename T = SpellEntry>
-    T const* LookupEntry(uint32 id) const { return tbcompat::SpellProto(id); }
-    uint32 GetMaxEntry() const { return tbcompat::MaxSpellId(); }
-};
-#undef sSpellTemplate
-#define sSpellTemplate (CmangosSpellTemplateProxy())
-
-// cmangos also exposed the store as a pointer (GetSpellStore()); the bot iterates every spell through it.
-inline CmangosSpellTemplateProxy* GetSpellStore()
-{
-    static CmangosSpellTemplateProxy store;
-    return &store;
-}
 
 // sLog: cmangos logged with printf formats through `sLog.outX(...)`. ForeverCore logs through `sLog->OutMessage`
 // with a named logger and std::format placeholders: "server" is the server log and "sql.sql" the DB-error log, the
@@ -359,8 +232,7 @@ private:
 #define sLog (CmangosLogProxy())
 
 // ---------------------------------------------------------------------------------------------------------------
-// 5. TOPIC FILES (slice 1, round R3): one file per topic, each included here by one line. TbCompat_Position.h goes last:
-//    it ends by making the token `WorldLocation` mean the legacy struct, so nothing after it may name the core's class.
+// 5. TOPIC FILES (slice 1, round R3): one file per topic, each included here by one line.
 // ---------------------------------------------------------------------------------------------------------------
 #include "TbCompat_Config.h"      // Config (ini reader with the Turtle class's interface), ACE_TString
 #include "TbCompat_Names.h"       // constants, unit states, member names a macro can carry
@@ -379,4 +251,3 @@ private:
 #include "TbCompat_S9.h"          // slice 9, package L9: item loot, group loot rolls (honest votes), the item usage value
 #include "TbCompat_W6.h"          // W6a: item weight scales and auto-equip
 #include "TbCompat_Quest.h"       // W3: quests (objectives, direct accept/reward/abandon/share, vanilla filter)
-#include "TbCompat_Position.h"    // WorldLocation with public mapId/x/y/z/o (must stay last)

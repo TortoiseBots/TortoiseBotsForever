@@ -3,6 +3,8 @@
 #include "playerbot/AvoidAoePolicy.h"
 #include "AoeValues.h"
 
+#include <algorithm>
+
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
@@ -59,11 +61,11 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
         bot, range, sPlayerbotAIConfig.aoeRadius, sPlayerbotAIConfig.targetPosRecalcDistance);
 }
 
-WorldLocation AoePositionValue::Calculate()
+WorldPosition AoePositionValue::Calculate()
 {
     std::list<ObjectGuid> group = AoeCountValue::FindMaxDensity(bot);
     if (group.empty())
-        return WorldLocation();
+        return WorldPosition();
 
     // Note: don't know where these values come from or even used.
     float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
@@ -86,13 +88,13 @@ WorldLocation AoePositionValue::Calculate()
     }
 
     if (first)
-        return WorldLocation();
+        return WorldPosition();
 
     float x = (x1 + x2) / 2;
     float y = (y1 + y2) / 2;
     float z = bot->GetPositionZ() + CONTACT_DISTANCE;
     bot->UpdateAllowedPositionZ(x, y, z);
-    return WorldLocation(bot->GetMapId(), x, y, z, 0);
+    return WorldPosition(bot->GetMapId(), x, y, z, 0);
 }
 
 uint8 AoeCountValue::Calculate()
@@ -122,11 +124,13 @@ bool HasAreaDebuffValue::Calculate()
             if (IsSoughtCloudFor(ai, bot, go))
                 continue;
 
-            SpellEntry const* spellProto = GetSpellEntryCompat(go->GetSpellId());
+            SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(go->GetSpellId(), DIFFICULTY_NONE);
             if (!spellProto)
                 continue;
 
-            if (IsPositiveEffect(spellProto, TortoiseBots::hazards::DynamicObjectEffectIndex(go)))
+            uint8 effIdx = TortoiseBots::hazards::DynamicObjectEffectIndex(go);
+            // The legacy 3-slot view: an effect past the third is not a positive effect to it.
+            if (effIdx < 3 && effIdx < spellProto->GetEffects().size() && spellProto->IsPositiveEffect(effIdx))
                 continue;
 
             if (checkTarget->HasAura(go->GetSpellId(), go->GetCasterGUID()))
@@ -144,14 +148,15 @@ bool HasAreaDebuffValue::Calculate()
         TortoiseBots::hazards::LiveAreaTrigger info;
         if (!TortoiseBots::hazards::AreaTriggerInfo(bot, *i, info))
             continue;
-        SpellEntry const* spellProto = GetSpellEntryCompat(info.spellId);
+        SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(info.spellId, DIFFICULTY_NONE);
         if (!spellProto)
             continue;
         bool hurting = false;
-        for (int e = 0; e < MAX_EFFECT_INDEX; ++e)
+        for (size_t e = 0, n = std::min<size_t>(3, spellProto->GetEffects().size()); e < n; ++e)
         {
-            if (DamagingAreaTriggerEffect((int)spellProto->Effect[e], (int)spellProto->EffectApplyAuraName[e],
-                    IsPositiveEffect(spellProto, SpellEffectIndex(e))))
+            SpellEffectInfo const& eff = spellProto->GetEffects()[e];
+            if (DamagingAreaTriggerEffect(int(eff.Effect), int(eff.ApplyAuraName),
+                    spellProto->IsPositiveEffect(uint8(e))))
             {
                 hurting = true;
                 break;

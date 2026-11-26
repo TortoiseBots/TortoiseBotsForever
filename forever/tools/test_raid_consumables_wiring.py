@@ -145,7 +145,7 @@ def check_weapon_slot_is_the_tables_own_enchant(src):
     assert "TemporaryEnchantId(" in build
     assert "weaponEnchants.clear();" in build
     assert "weaponEnchants.push_back(enchant);" in build
-    assert "EffectMiscValue" in func(src[HOST], "std::uint32_t TemporaryEnchantId(SpellEntry const& spell)")
+    assert "MiscValue" in func(src[HOST], "std::uint32_t TemporaryEnchantId(SpellInfo const& spell)")
 
 
 def check_weapon_family_gates_both_modes(src):

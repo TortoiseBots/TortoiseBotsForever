@@ -2,6 +2,8 @@
 // (`.tb party <leader> <member>...`). The line grammar is in forever/docs/TB-COMMANDS.md; every reply goes to the sender of the command
 // through the core's ChatHandler (TbH3.h, Say).
 #include "host/TbH3.h"
+#include "host/TbItemTemplateHelpers.h"
+#include "ObjectMgr.h"
 #include "host/TbResistGear.h"     // #20: the resist set a bot holds (rgear=)
 #include "host/TbRaidConsumables.h"   // #22: cons= / consmiss= (the raid consumables a bot holds and lacks)
 #include "host/TbRaidLayout.h"
@@ -329,7 +331,7 @@ Rec StateRec(Player* bot, Readiness& ready)
         // The body (not yet released) lies where the bot is; a released ghost has a corpse, which may be on another map.
         if (bot->HasCorpse())
         {
-            auto const& corpse = bot->GetCorpseLocation();   // (WorldLocation is a legacy alias in this file: take the core type by auto)
+            WorldLocation const& corpse = bot->GetCorpseLocation();
             rec.Coord("corpse", corpse.GetPositionX(), corpse.GetPositionY(), corpse.GetPositionZ()).N("corpsemap", corpse.GetMapId());
         }
         else
@@ -820,7 +822,7 @@ void AppendItemScanEngine(Player* bot, uint32 itemId, Rec& rec)
     if (PlayerbotAIStorage::Instance().GetAI(bot))
         rec.S("usage", UsageName(ai::ItemUsageValue::QueryItemUsageForEquip(qual, bot)));
     rec.N("w", sRandomItemMgr.ItemStatWeight(bot, qual));
-    ItemPrototype const* botProto = tbcompat::ItemProto(itemId);
+    ItemTemplate const* botProto = sObjectMgr->GetItemTemplate(itemId);
     if (Item* worn = botProto ? ai::ItemUsageValue::CurrentItemInSlot(botProto, bot) : nullptr)
         rec.N("worn", worn->GetEntry()).N("wornw", sRandomItemMgr.ItemStatWeight(bot, worn));
 }
@@ -1014,18 +1016,25 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
                 if (!item)
                     continue;
-                ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
-                if (!proto)
+                ItemTemplate const* tpl = item->GetTemplate();
+                if (!tpl)
                     continue;
                 ItemSpecType itSpec;
-                uint32 const score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                uint32 const score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
                 Rec rec("gear");
                 rec.S("bot", bot->GetName())
                    .N("slot", slot)
                    .N("item", item->GetEntry())
-                   .N("ilvl", proto->ItemLevel)
+                   .N("ilvl", tpl->GetBaseItemLevel())
                    .N("score", score);
-                rec.Csv("res", { proto->HolyRes, proto->FireRes, proto->NatureRes, proto->FrostRes, proto->ShadowRes, proto->ArcaneRes });
+                rec.Csv("res", {
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_HOLY),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_FIRE),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_NATURE),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_FROST),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_SHADOW),
+                    tbhost::GetItemResistance(tpl, SPELL_SCHOOL_ARCANE)
+                });
                 reply.Line(rec);
             }
             // The shared equipment metric of #26: the mean item level of the worn pieces, one record per bot.
@@ -1036,9 +1045,9 @@ bool HandleGear(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
                     continue;
                 Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-                ItemPrototype const* proto = item ? tbcompat::ItemProto(item->GetEntry()) : nullptr;
+                ItemTemplate const* proto = item ? sObjectMgr->GetItemTemplate(item->GetEntry()) : nullptr;
                 if (proto)
-                    ilvls[worn++] = static_cast<uint16>(proto->ItemLevel);
+                    ilvls[worn++] = static_cast<uint16>(proto->GetBaseItemLevel());
             }
             Rec avg("gear");
             avg.S("bot", bot->GetName()).S("verb", "avg").N("level", bot->GetLevel())

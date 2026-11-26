@@ -2,6 +2,9 @@
 #include "playerbot/playerbot.h"
 #include "host/TbGuidKey.h"
 #include "host/TbItemCast.h"
+#include "host/TbSpellChains.h"
+#include "host/TbSpellHelpers.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/TbUnitFacts.h"
 #include "playerbot/CastCancelLog.h"
 #include "FankrissFocusActions.h"
@@ -48,7 +51,7 @@ namespace
 // target. The crowd-controlled scan is CcGuard::BreakableCcInArea, which reads
 // "possible targets no los": a mob under CC carries no threat and is missing
 // from "attackers", so the start guard must not see less than the cancel does.
-bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellEntry const* info, Unit* spellTarget)
+bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* spellTarget)
 {
     if (!info || !spellTarget)
         return false;
@@ -249,25 +252,26 @@ bool CastSpellAction::Execute(Event& event)
         {
             uint32 spellId = itr->first;
 
-            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
             if (!pSpellInfo)
                 continue;
 
-            std::string namepart = pSpellInfo->SpellName[0];
+            std::string namepart = TbSpellHelpers::SpellName(pSpellInfo);
             strToLower(namepart);
 
             if (namepart.find(spellName) == std::string::npos)
                 continue;
 
-            if (pSpellInfo->Effect[0] != SPELL_EFFECT_CREATE_ITEM)
+            auto const& effects = pSpellInfo->GetEffects();
+            if (effects.empty() || effects[0].Effect != SPELL_EFFECT_CREATE_ITEM)
                 continue;
 
-            uint32 itemId = pSpellInfo->EffectItemType[0];
-            ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+            uint32 itemId = effects[0].ItemType;
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
             if (!proto)
                 continue;
 
-            if (bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+            if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
                 continue;
 
             if (pSpellInfo->Id > castId)
@@ -358,11 +362,12 @@ bool CastSpellAction::isPossible()
             if (!spellId)
                 return false;
 
-            const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
             if (!pSpellInfo)
                 return false;
 
-            if (range != ATTACK_DISTANCE && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_COMBAT && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_SELF_ONLY && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_ANYWHERE)
+            uint32 const rangeIdx = pSpellInfo->RangeEntry ? pSpellInfo->RangeEntry->ID : 1;
+            if (range != ATTACK_DISTANCE && rangeIdx != SPELL_RANGE_IDX_COMBAT && rangeIdx != SPELL_RANGE_IDX_SELF_ONLY && rangeIdx != SPELL_RANGE_IDX_ANYWHERE)
             {
                 float max_range, min_range;
                 if (ai->GetSpellRange(GetSpellName(), &max_range, &min_range))
@@ -422,7 +427,7 @@ bool CastSpellAction::isUseful()
         AiObjectContext* mountContext = ai ? ai->GetAiObjectContext() : nullptr;
         if (mountContext && !ai::MountedTravelCastAllowed(false, mountContext->GetValue<bool>("travel target traveling")->Get()))
         {
-            if (SpellEntry const* mountInfo = sServerFacade.LookupSpellInfo(spellId))
+            if (SpellInfo const* mountInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
             {
                 if (!(mountInfo->Attributes & SPELL_ATTR0_ALLOW_WHILE_MOUNTED) && !MountValue::IsMountSpell(spellId))
                     return false;
@@ -451,10 +456,22 @@ bool CastSpellAction::isUseful()
     if (spellTarget != bot && spellTarget->IsCreature() && static_cast<Creature*>(spellTarget)->IsTotem() &&
         !sServerFacade.IsFriendlyTo(spellTarget, bot))
     {
-        if (SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId))
-            if (!TortoiseBots::SpellWorksOnTotem(info->Effect, info->EffectApplyAuraName,
-                    info->EffectImplicitTargetA, MAX_EFFECT_INDEX, info->IsPositiveSpell()))
+        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+        {
+            uint32 effects[MAX_EFFECT_INDEX] = {};
+            uint32 auras[MAX_EFFECT_INDEX] = {};
+            uint32 targets[MAX_EFFECT_INDEX] = {};
+            auto const& spellEffects = info->GetEffects();
+            size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, spellEffects.size());
+            for (size_t i = 0; i < effectCount; ++i)
+            {
+                effects[i] = spellEffects[i].Effect;
+                auras[i] = spellEffects[i].ApplyAuraName;
+                targets[i] = spellEffects[i].TargetA.GetTarget();
+            }
+            if (!TortoiseBots::SpellWorksOnTotem(effects, auras, targets, MAX_EFFECT_INDEX, info->IsPositive()))
                 return false;
+        }
     }
 
     // A creature's template can be immune to a whole spell school
@@ -464,11 +481,11 @@ bool CastSpellAction::isUseful()
     // Creature::IsImmuneToSpell; runtime/SpellSchoolImmunePolicy.h).
     if (spellTarget != bot && spellTarget->IsCreature())
     {
-        if (SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId))
+        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
         {
             CreatureTemplate const* creatureInfo = static_cast<Creature*>(spellTarget)->GetCreatureTemplate();
-            if (creatureInfo && !info->IsPositiveSpell() &&
-                TortoiseBots::SpellSchoolImmune(static_cast<uint32>(info->GetSpellSchoolMask()),
+            if (creatureInfo && !info->IsPositive() &&
+                TortoiseBots::SpellSchoolImmune(static_cast<uint32>(info->GetSchoolMask()),
                     tbhost::CreatureSchoolImmuneMask(creatureInfo)))
                 return false;
         }
@@ -477,7 +494,7 @@ bool CastSpellAction::isUseful()
     // Never splash crowd control: an enemy-area spell whose blast would reach
     // a sheeped/sapped mob, the caster's own CC mark (it sheeps that mob
     // next) or a held CC mark (being or about to be sheeped) is not cast.
-    if (BreaksCcInArea(ai, bot, sServerFacade.LookupSpellInfo(spellId), spellTarget))
+    if (BreaksCcInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget))
         return false;
 
     return true;
@@ -579,13 +596,14 @@ bool CastPetSpellAction::isPossible()
             if (bot->GetDistance(pet) <= sPlayerbotAIConfig.sightDistance)
             {
                 bool canReach = false;
-                const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+                SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
                 if (pSpellInfo)
                 {
                     const float dist = tbhost::Distance(pet, spellTarget, SizeFactor::CombatReach);
                     canReach = dist <= (range + sPlayerbotAIConfig.contactDistance);
 
-                    if (pSpellInfo->rangeIndex != SPELL_RANGE_IDX_COMBAT && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_SELF_ONLY && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_ANYWHERE)
+                    uint32 const rangeIdx = pSpellInfo->RangeEntry ? pSpellInfo->RangeEntry->ID : 1;
+                    if (rangeIdx != SPELL_RANGE_IDX_COMBAT && rangeIdx != SPELL_RANGE_IDX_SELF_ONLY && rangeIdx != SPELL_RANGE_IDX_ANYWHERE)
                     {
                         float max_range, min_range;
                         if (ai->GetSpellRange(GetSpellName(), &max_range, &min_range))
@@ -638,11 +656,13 @@ namespace
     // Whether the spell applies a periodic damage aura: only a DoT's ticks break a crowd control.
     bool SpellAppliesPeriodicDamage(uint32 spellId)
     {
-        SpellEntry const* const info = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!info)
             return false;
-        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
-            if (info->Effect[i] == SPELL_EFFECT_APPLY_AURA && IsPeriodicDamageAura(info->EffectApplyAuraName[i]))
+        auto const& effects = info->GetEffects();
+        size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, effects.size());
+        for (size_t i = 0; i < effectCount; ++i)
+            if (effects[i].Effect == SPELL_EFFECT_APPLY_AURA && IsPeriodicDamageAura(effects[i].ApplyAuraName))
                 return true;
         return false;
     }
@@ -710,9 +730,9 @@ bool CastBuffSpellAction::isUseful()
             (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
                 ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)))
         {
-            SpellEntry const* buffInfo = sServerFacade.LookupSpellInfo(GetSpellID());
-            bool const needsStandStill = !buffInfo || GetSpellCastTime(buffInfo, bot) > 0 ||
-                (IsChanneledSpell(buffInfo) && GetSpellDuration(buffInfo) > 0);
+            SpellInfo const* buffInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
+            bool const needsStandStill = !buffInfo || buffInfo->CalcCastTime() > 0 ||
+                (buffInfo->IsChanneled() && buffInfo->GetDuration() > 0);
             if (needsStandStill &&
                 ai::FollowOverridesDowntime(sServerFacade.GetDistance2d(bot, master), ai->GetRange("follow")))
                 return false;
@@ -730,11 +750,11 @@ void CastBuffSpellAction::ClaimBuffCast(Unit* target)
 
 bool CastBuffSpellAction::HasManaForBuff()
 {
-    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(GetSpellID());
+    SpellInfo const* const spellInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
     // Only mana upkeep buffs are held back. Spells on a recovery timer are
     // deliberate cooldown abilities (Ice Block, Feign Death, Dash...) that must
     // stay usable whatever the mana pool looks like.
-    if (!spellInfo || spellInfo->powerType != POWER_MANA || spellInfo->GetRecoveryTime())
+    if (!spellInfo || TbSpellHelpers::PowerType(spellInfo) != POWER_MANA || spellInfo->GetRecoveryTime())
         return true;
 
     if (bot->GetPowerType() != POWER_MANA)
@@ -744,8 +764,10 @@ bool CastBuffSpellAction::HasManaForBuff()
     // paid for with a percentage of base mana (Bear/Cat 35%, Travel/Aquatic 13%)
     // but must stay castable at any mana level, or the druid is stuck in caster
     // form until it regenerates.
-    for (uint8 i = 0; i < MAX_EFFECT_INDEX; ++i)
-        if (spellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_SHAPESHIFT)
+    auto const& effects = spellInfo->GetEffects();
+    size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, effects.size());
+    for (size_t i = 0; i < effectCount; ++i)
+        if (effects[i].ApplyAuraName == SPELL_AURA_MOD_SHAPESHIFT)
             return true;
 
     // Aspects are permanent, mutually exclusive mode toggles rather than upkeep
@@ -758,13 +780,14 @@ bool CastBuffSpellAction::HasManaForBuff()
     // and their price in ManaCostPercentage; the core charges
     // ManaCostPercentage * GetCreateMana() / 100 for them (Spell::CalculateManaCost),
     // so they must not slip past the floor as "free".
-    uint32 const manaCost = spellInfo->manaCost
-        ? spellInfo->manaCost
-        : uint32(spellInfo->ManaCostPercentage) * bot->GetCreateMana() / 100;
+    uint32 const rawManaCost = TbSpellHelpers::ManaCost(spellInfo);
+    uint32 const manaCost = rawManaCost
+        ? rawManaCost
+        : TbSpellHelpers::ManaCostPct(spellInfo) * bot->GetCreateMana() / 100;
     if (!manaCost)
         return true;
 
-    uint8 const minMana = ai::BuffManaFloor(spellInfo->procCharges != 0, ai->HasRealPlayerMaster());
+    uint8 const minMana = ai::BuffManaFloor(spellInfo->ProcCharges != 0, ai->HasRealPlayerMaster());
     // A real player's party bot keeps the floor after the cast (it must drink
     // before the next pull); pool bots keep the plain floor check, so low-level
     // casters are not held back on their own armor and self buffs.
@@ -961,7 +984,7 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
     // the direct portion, are the point). 0 = do not downrank.
     if (!target || AI_VALUE(double, "mana save level") > 1.0)
         return 0;
-    SpellEntry const* topInfo = sServerFacade.LookupSpellInfo(GetSpellID());
+    SpellInfo const* topInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
     if (!topInfo || !PlayerbotAI::IsHealSpell(topInfo))
         return 0;
     // Turtle's Healing Wave rows target TARGET_UNIT_FRIEND_CHAIN_HEAL (45)
@@ -969,13 +992,15 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
     // (EffectChainTarget 3). Accept the id, reject actual jumps below.
     bool directHeal = false;
     bool hybrid = false;
-    for (uint32 effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+    auto const& topEffects = topInfo->GetEffects();
+    size_t const topEffectCount = std::min<size_t>(MAX_EFFECT_INDEX, topEffects.size());
+    for (size_t effect = 0; effect < topEffectCount; ++effect)
     {
-        if (!topInfo->Effect[effect])
+        if (!topEffects[effect].Effect)
             continue;
-        if (topInfo->Effect[effect] == SPELL_EFFECT_HEAL ||
-            topInfo->Effect[effect] == SPELL_EFFECT_HEAL_MAX_HEALTH ||
-            topInfo->Effect[effect] == SPELL_EFFECT_HEAL_MECHANICAL)
+        if (topEffects[effect].Effect == SPELL_EFFECT_HEAL ||
+            topEffects[effect].Effect == SPELL_EFFECT_HEAL_MAX_HEALTH ||
+            topEffects[effect].Effect == SPELL_EFFECT_HEAL_MECHANICAL)
             directHeal = true;
         else
             hybrid = true;
@@ -983,9 +1008,10 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
     // Jump-less single-target lines only (HealTargetAllowsDownrank): Turtle's
     // Healing Wave rows carry the chain-heal target id with zero jumps, so
     // they qualify; Chain Heal really jumps and stays top rank.
-    if (!directHeal || hybrid || topInfo->IsChanneledSpell() ||
+    if (!directHeal || hybrid || topInfo->IsChanneled() ||
         topInfo->RecoveryTime != 0 || topInfo->CategoryRecoveryTime != 0 ||
-        !HealTargetAllowsDownrank(topInfo->EffectImplicitTargetA[0], topInfo->EffectChainTarget[0]))
+        topEffects.empty() ||
+        !HealTargetAllowsDownrank(topEffects[0].TargetA.GetTarget(), std::max<int32>(0, topEffects[0].ChainTargets)))
         return 0;
     std::string name = GetSpellName();
     strToLower(name);
@@ -994,34 +1020,51 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
          itr != bot->GetSpellMap().end(); ++itr)
     {
         if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled ||
-            IsPassiveSpell(itr->first))
+            TbSpellHelpers::IsPassive(itr->first))
             continue;
-        SpellEntry const* info = sServerFacade.LookupSpellInfo(itr->first);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(itr->first, DIFFICULTY_NONE);
         // Same spell line: name match first (cheap), family/icon
         // confirm (ranks share both; different spells do not).
         if (!info)
             continue;
-        std::string rankName = info->SpellName[0];
+        std::string rankName = TbSpellHelpers::SpellName(info);
         strToLower(rankName);
         if (rankName != name || info->SpellFamilyName != topInfo->SpellFamilyName ||
-            (GetSpellInfoCompat(info) ? GetSpellInfoCompat(info)->IconFileDataId : 0u) != (GetSpellInfoCompat(topInfo) ? GetSpellInfoCompat(topInfo)->IconFileDataId : 0u) || !SameRankLineCompat(info, topInfo))
+            info->IconFileDataId != topInfo->IconFileDataId ||
+            !TortoiseBots::spells::ShareChain(info->Id, topInfo->Id))
             continue;
         uint32 heal = 0;
-        for (uint32 effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+        auto const& infoEffects = info->GetEffects();
+        size_t const infoEffectCount = std::min<size_t>(MAX_EFFECT_INDEX, infoEffects.size());
+        for (size_t effect = 0; effect < infoEffectCount; ++effect)
         {
-            if (info->Effect[effect] != SPELL_EFFECT_HEAL &&
-                info->Effect[effect] != SPELL_EFFECT_HEAL_MAX_HEALTH &&
-                info->Effect[effect] != SPELL_EFFECT_HEAL_MECHANICAL)
+            SpellEffectInfo const& effectInfo = infoEffects[effect];
+            if (effectInfo.Effect != SPELL_EFFECT_HEAL &&
+                effectInfo.Effect != SPELL_EFFECT_HEAL_MAX_HEALTH &&
+                effectInfo.Effect != SPELL_EFFECT_HEAL_MECHANICAL)
                 continue;
             // Same estimate shape as the server's EffectHeal:
             // base incl. level scaling, then the +healing bonus.
-            heal += EstimateHealOfEffectCompat(bot, target, info, effect);
+            float roll = 0.0f;
+            double expected = double(effectInfo.CalcValue(bot, nullptr, target, &roll));
+            if (roll != 0.0f && !effectInfo.ClassicRollsWholeAmount())
+                expected -= double(effectInfo.CalcBaseValue(bot, target, 0, -1)) * double(roll);
+            int32 const base = int32(std::lround(expected));
+            if (base <= 0)
+                continue;
+            int32 const done = bot->SpellHealingBonusDone(target, info, base, HEAL, effectInfo);
+            if (done <= 0)
+                continue;
+            int32 const taken = target->SpellHealingBonusTaken(bot, info, done, HEAL);
+            if (taken > 0)
+                heal += taken;
         }
         if (!heal)
             continue;
-        uint32 mana = info->manaCost
-            ? info->manaCost
-            : uint32(info->ManaCostPercentage) * bot->GetCreateMana() / 100;
+        uint32 const manaCost = TbSpellHelpers::ManaCost(info);
+        uint32 mana = manaCost
+            ? manaCost
+            : TbSpellHelpers::ManaCostPct(info) * bot->GetCreateMana() / 100;
         ranks.push_back({itr->first, heal, mana});
     }
     if (ranks.size() < 2)
@@ -1130,7 +1173,7 @@ bool CastShootAction::Execute(Event& event)
     {
         // Prevent calling the shoot spell when already active
         Spell* autoRepeatSpell = ai->GetBot()->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-        if (autoRepeatSpell && (GetSpellEntryCompat(autoRepeatSpell->m_spellInfo)->Id == GetSpellID()))
+        if (autoRepeatSpell && autoRepeatSpell->m_spellInfo->Id == GetSpellID())
         {
             succeeded = true;
         }
@@ -1163,8 +1206,8 @@ void CastShootAction::UpdateWeaponInfo()
 
             needsAmmo = true;
 
-            const ItemPrototype* itemPrototype = GetItemProtoCompat(equippedWeapon);
-            switch (itemPrototype->SubClass)
+            ItemTemplate const* itemPrototype = equippedWeapon->GetTemplate();
+            switch (itemPrototype->GetSubClass())
             {
                 case ITEM_SUBCLASS_WEAPON_GUN:
                 {
@@ -1205,7 +1248,7 @@ void CastShootAction::UpdateWeaponInfo()
             {
                 SetSpellName(spellName);
                 rangedWeapon = equippedWeapon;
-                weaponDelay = itemPrototype->Delay + sPlayerbotAIConfig.globalCoolDown;
+                weaponDelay = itemPrototype->GetDelay() + sPlayerbotAIConfig.globalCoolDown;
             }
         }
 
@@ -1227,7 +1270,7 @@ void CastShootAction::UpdateWeaponInfo()
 bool StopWandAction::isUseful()
 {
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    return autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo) && GetSpellEntryCompat(autoRepeat->m_spellInfo)->Category == WAND_SHOOT_CATEGORY;
+    return autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->GetCategory() == WAND_SHOOT_CATEGORY;
 }
 
 bool StopWandAction::Execute(Event& event)
@@ -1275,7 +1318,7 @@ bool InterruptCurrentSpellAction::Execute(Event& event)
             // target that turned out full, so this is the interrupt that loses the mana and the cast.
             ai::LogCastCancel(ai, "heal_full", (CurrentSpellTypes)type);
             bot->InterruptSpell((CurrentSpellTypes)type);
-            ai->SpellInterrupted(GetSpellEntryCompat(currentSpell->m_spellInfo)->Id);
+            ai->SpellInterrupted(currentSpell->m_spellInfo->Id);
             interrupted = true;
         }
     }
@@ -1328,14 +1371,15 @@ bool CastItemTargetAction::IsTargetValid(Unit* target)
         if (itemAuraCheck)
         {
             const uint32 itemId = GetItemId();
-            const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
             if (proto)
             {
-                for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                for (ItemEffectEntry const* effect : proto->Effects)
                 {
-                    if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+                    if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE || effect->TriggerType == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
                     {
-                        if (proto->Spells[i].SpellId > 0 && ai->HasAura(proto->Spells[i].SpellId, target))
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (spellId > 0 && ai->HasAura(spellId, target))
                         {
                             return false;
                         }
@@ -1356,18 +1400,18 @@ bool CastItemTargetAction::IsTargetValid(Unit* target)
 
 bool CastItemTargetAction::isUseful()
 {
-    const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
     if (proto)
     {
         std::set<uint32>& skipSpells = AI_VALUE(std::set<uint32>&, "skip spells list");
         if (!skipSpells.empty())
         {
-            for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            for (ItemEffectEntry const* effect : proto->Effects)
             {
-                const _Spell& spellData = proto->Spells[i];
-                if (spellData.SpellId)
+                uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                if (spellId)
                 {
-                    if (skipSpells.find(spellData.SpellId) != skipSpells.end())
+                    if (skipSpells.find(spellId) != skipSpells.end())
                     {
                         return false;
                     }
@@ -1387,7 +1431,7 @@ bool CastItemTargetAction::isPossible()
     if (!itemId)
         return false;
 
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
     if (!proto)
         return false;
@@ -1400,19 +1444,19 @@ bool CastItemTargetAction::isPossible()
 
     uint32 spellCount = 0;
 
-    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        _Spell const& spellData = proto->Spells[i];
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
 
         // no spell
-        if (!spellData.SpellId)
+        if (!spellId)
             continue;
 
         // wrong triggering type
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
             continue;
 
-        SpellEntry const* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!spellInfo)
         {
             continue;
@@ -1428,7 +1472,7 @@ bool CastItemTargetAction::Execute(Event& event)
 {
     uint32 itemId = GetItemId();
     Unit* target = GetTarget();
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
     if (!proto)
         return false;
@@ -1450,25 +1494,25 @@ bool CastItemTargetAction::Execute(Event& event)
 
 bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
 {
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
     if (!proto)
         return false;
 
-    uint32 spellId = 0;
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE)
         {
             continue;
         }
 
-        if (proto->Spells[i].SpellId > 0)
+        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+        if (spellId > 0)
         {
-            if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId))
+            if (!sServerFacade.IsSpellReady(bot, spellId))
                 return true;
 
-            if (!sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId, itemId))
+            if (!sServerFacade.IsSpellReady(bot, spellId, itemId))
                 return true;
         }
     }

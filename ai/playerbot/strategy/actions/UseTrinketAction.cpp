@@ -1,49 +1,48 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/policy/gear/TrinketUsePolicy.h"
 #include "UseTrinketAction.h"
-#ifndef TORTOISEBOTS_FOREVER
-#include "Objects/Item.h"
-#include "Objects/ItemPrototype.h"
-#include "Objects/Player.h"
-#endif
 
 using namespace ai;
 
 namespace
 {
-    bool IsManaRestoreEffect1_12(SpellEntry const* spellInfo, uint32 effect)
+    bool IsManaRestoreEffect1_12(SpellInfo const* spellInfo, uint32 effect)
     {
-        if (spellInfo->Effect[effect] == SPELL_EFFECT_ENERGIZE &&
-            spellInfo->EffectMiscValue[effect] == POWER_MANA)
+        SpellEffectInfo const& eff = spellInfo->GetEffects()[effect];
+        if (eff.Effect == SPELL_EFFECT_ENERGIZE &&
+            eff.MiscValue == POWER_MANA)
             return true;
-        return spellInfo->Effect[effect] == SPELL_EFFECT_APPLY_AURA &&
-            spellInfo->EffectApplyAuraName[effect] == SPELL_AURA_PERIODIC_ENERGIZE &&
-            spellInfo->EffectMiscValue[effect] == POWER_MANA;
+        return eff.Effect == SPELL_EFFECT_APPLY_AURA &&
+            eff.ApplyAuraName == SPELL_AURA_PERIODIC_ENERGIZE &&
+            eff.MiscValue == POWER_MANA;
     }
 
-    bool IsManaEfficiencyEffect1_12(SpellEntry const* spellInfo, uint32 effect)
+    bool IsManaEfficiencyEffect1_12(SpellInfo const* spellInfo, uint32 effect)
     {
-        if (spellInfo->Effect[effect] != SPELL_EFFECT_APPLY_AURA)
+        SpellEffectInfo const& eff = spellInfo->GetEffects()[effect];
+        if (eff.Effect != SPELL_EFFECT_APPLY_AURA)
             return false;
-        uint32 aura = spellInfo->EffectApplyAuraName[effect];
+        uint32 aura = eff.ApplyAuraName;
         if ((aura == SPELL_AURA_MOD_POWER_REGEN || aura == SPELL_AURA_MOD_POWER_REGEN_PERCENT) &&
-            spellInfo->EffectMiscValue[effect] == POWER_MANA)
+            eff.MiscValue == POWER_MANA)
             return true;
         return aura == SPELL_AURA_MOD_POWER_COST_SCHOOL ||
             aura == SPELL_AURA_MOD_POWER_COST_SCHOOL_PCT ||
             aura == SPELL_AURA_MOD_MANA_REGEN_INTERRUPT;
     }
 
-    bool IsDefensiveTankEffect1_12(SpellEntry const* spellInfo, uint32 effect)
+    bool IsDefensiveTankEffect1_12(SpellInfo const* spellInfo, uint32 effect)
     {
-        if (spellInfo->Effect[effect] != SPELL_EFFECT_APPLY_AURA)
+        SpellEffectInfo const& eff = spellInfo->GetEffects()[effect];
+        if (eff.Effect != SPELL_EFFECT_APPLY_AURA)
             return false;
-        switch (spellInfo->EffectApplyAuraName[effect])
+        switch (eff.ApplyAuraName)
         {
             case SPELL_AURA_MOD_RESISTANCE:
                 // Matches the donor: armor counts, other schools do not.
-                return (spellInfo->EffectMiscValue[effect] & SPELL_SCHOOL_MASK_NORMAL) != 0;
+                return (eff.MiscValue & SPELL_SCHOOL_MASK_NORMAL) != 0;
             case SPELL_AURA_MOD_INCREASE_HEALTH:
             case SPELL_AURA_MOD_INCREASE_HEALTH_PERCENT:
             case SPELL_AURA_MOD_PARRY_PERCENT:
@@ -57,14 +56,16 @@ namespace
     }
 } // namespace
 
-TrinketEffectClass UseTrinketAction::ClassifyTrinketSpell(SpellEntry const* spellInfo)
+TrinketEffectClass UseTrinketAction::ClassifyTrinketSpell(SpellInfo const* spellInfo)
 {
     bool aura = false, restore = false, efficiency = false, defensive = false;
-    for (uint32 effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+    auto const& effects = spellInfo->GetEffects();
+    size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, effects.size());
+    for (uint32 effect = 0; effect < effectCount; ++effect)
     {
-        if (!spellInfo->Effect[effect])
+        if (!effects[effect].Effect)
             continue;
-        if (spellInfo->Effect[effect] == SPELL_EFFECT_APPLY_AURA)
+        if (effects[effect].Effect == SPELL_EFFECT_APPLY_AURA)
             aura = true;
         restore = restore || IsManaRestoreEffect1_12(spellInfo, effect);
         efficiency = efficiency || IsManaEfficiencyEffect1_12(spellInfo, effect);
@@ -88,8 +89,8 @@ TrinketEffectClass UseTrinketAction::ClassifyTrinketSpell(SpellEntry const* spel
 
 bool UseTrinketAction::UseTrinket(Player* requester, Item* item)
 {
-    const ItemPrototype* proto = GetItemProtoCompat(item);
-    if (proto->InventoryType != INVTYPE_TRINKET || !item->IsEquipped())
+    ItemTemplate const* proto = item->GetTemplate();
+    if (!proto || proto->GetInventoryType() != INVTYPE_TRINKET || !item->IsEquipped())
         return false;
     if (bot->CanUseItem(item) != EQUIP_ERR_OK || item->IsInTrade())
         return false;
@@ -98,14 +99,17 @@ bool UseTrinketAction::UseTrinket(Player* requester, Item* item)
     int32 itemCooldown = 0;
     uint32 itemCategory = 0;
     int32 itemCategoryCooldown = 0;
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE && proto->Spells[i].SpellId > 0)
+        if (!effect)
+            continue;
+        uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
+        if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE && effectSpellId > 0)
         {
-            spellId = proto->Spells[i].SpellId;
-            itemCooldown = proto->Spells[i].SpellCooldown;
-            itemCategory = proto->Spells[i].SpellCategory;
-            itemCategoryCooldown = proto->Spells[i].SpellCategoryCooldown;
+            spellId = effectSpellId;
+            itemCooldown = effect->CoolDownMSec;
+            itemCategory = tbhost::GetItemEffectCategory(effect);
+            itemCategoryCooldown = effect->CategoryCoolDownMSec;
             break;
         }
     }
@@ -124,8 +128,8 @@ bool UseTrinketAction::UseTrinket(Player* requester, Item* item)
     if (!TrinketCooldownAllowed(itemCooling, catCooling))
         return false;
 
-    SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);
-    if (!spellInfo || !TrinketSpellAllowed(spellInfo->IsPositiveSpell()))
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!spellInfo || !TrinketSpellAllowed(spellInfo->IsPositive()))
         return false;
 
     TrinketEffectClass effect = ClassifyTrinketSpell(spellInfo);

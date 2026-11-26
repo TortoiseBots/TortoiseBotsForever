@@ -25,7 +25,7 @@ float CastTimeMultiplier::GetValue(Action* action)
     if (dynamic_cast<CastSpellAction*>(action))
     {
         uint32 spellId = AI_VALUE2(uint32, "spell id", name);
-        const SpellEntry* const pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* const pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!pSpellInfo) return 1.0f;
 
         if (spellId && pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
@@ -33,10 +33,10 @@ float CastTimeMultiplier::GetValue(Action* action)
         else if (spellId && pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
             return 1.0f;
 
-        uint32 castTime = GetSpellCastTime(pSpellInfo, bot);
-        if (IsChanneledSpell(pSpellInfo))
+        uint32 castTime = pSpellInfo->CalcCastTime();
+        if (pSpellInfo->IsChanneled())
         {
-            int32 duration = std::min(GetSpellDuration(pSpellInfo), (int32)3000);
+            int32 duration = std::min(pSpellInfo->GetDuration(), (int32)3000);
             if (duration > 0)
                 castTime += duration;
         }

@@ -74,7 +74,7 @@ bool FollowAction::Execute(Event& event)
     {
         if (formation)
         {
-            WorldLocation loc = formation->GetLocation();
+            WorldPosition loc = formation->GetLocation();
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             {
                 moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
@@ -185,7 +185,7 @@ bool FollowAction::isUseful()
     }
     else
     {
-        WorldLocation loc = formation->GetLocation();
+        WorldPosition loc = formation->GetLocation();
         if (Formation::IsNullLocation(loc) || bot->GetMapId() != loc.mapId)
         {
             return false;
@@ -285,7 +285,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     WorldPosition destination(followTarget);
     if (Formation* formation = AI_VALUE(Formation*, "formation"))
     {
-        WorldLocation loc = formation->GetLocation();
+        WorldPosition loc = formation->GetLocation();
         if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
@@ -509,7 +509,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     WorldPosition destination(followTarget);
     if (Formation* formation = AI_VALUE(Formation*, "formation"))
     {
-        WorldLocation loc = formation->GetLocation();
+        WorldPosition loc = formation->GetLocation();
         if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
@@ -647,7 +647,7 @@ bool FormationStationAction::Execute(Event& event)
     Formation* formation = AI_VALUE(Formation*, "formation");
     if (!formation)
         return false;
-    WorldLocation loc = formation->GetLocation();
+    WorldPosition loc = formation->GetLocation();
     if (Formation::IsNullLocation(loc) || bot->GetMapId() != loc.mapId)
         return false;
     return MoveTo(loc.mapId, loc.x, loc.y, loc.z, true, false, false, false, "move_follow");

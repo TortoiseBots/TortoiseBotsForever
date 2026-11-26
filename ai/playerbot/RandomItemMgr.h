@@ -129,7 +129,7 @@ class RandomItemPredicate
 {
 public:
     virtual ~RandomItemPredicate(){};
-    virtual bool Apply(ItemPrototype const* proto) = 0;
+    virtual bool Apply(ItemTemplate const* tpl) = 0;
 };
 
 typedef std::vector<uint32> RandomItemList;
@@ -182,7 +182,7 @@ class RandomItemMgr
         // (it shadows a same-id real prototype), or a duplicate-copy row. The
         // id overload resolves through the core lookup first; unknown ids
         // pass (fail-open).
-        bool IsTransmogClone(ItemPrototype const* proto) const;
+        bool IsTransmogClone(ItemTemplate const* tpl) const;
         bool IsTransmogClone(uint32 itemId) const;
         RandomItemList Query(uint32 level, RandomItemType type, RandomItemPredicate* predicate);
         RandomItemList Query(uint32 level, uint8 clazz, uint8 specId, uint8 slot, uint32 quality);
@@ -214,7 +214,7 @@ class RandomItemMgr
         // ration of a tier; 0 keeps the old random pick.
         uint32 GetFood(uint32 level, uint32 category, uint32 pick = 0);
         uint32 GetRandomTrade(uint32 level);
-        uint32 CalculateRandomEnchantId(uint8 playerclass, uint8 spec, ItemPrototype const* proto);
+        uint32 CalculateRandomEnchantId(uint8 playerclass, uint8 spec, ItemTemplate const* tpl);
         uint32 CalculateBestRandomEnchantId(uint8 playerclass, uint8 spec, uint32 itemId);
         uint32 CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint32 enchantId);
         // Level-appropriate permanent enchants (ai_playerbot_enchant_candidates).
@@ -233,21 +233,21 @@ class RandomItemMgr
         // min_level of one candidate row (for the deterministic tie-break).
         uint8 GetBotEnchantMinLevel(uint32 spellId, uint8 slotId);
         uint32 CalculateRandomPropertyWeight(uint8 playerclass, uint8 spec, int32 randomPropertyId);
-        uint32 CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPrototype const* proto, ItemSpecType &itSpec);
+        uint32 CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, ItemSpecType &itSpec);
         uint32 ItemStatWeight(Player* player, ItemQualifier& qualifier);
         uint32 ItemStatWeight(Player* player, Item* item);
 
         uint32 CalculateSingleStatWeight(uint8 playerclass, uint8 spec, std::string stat, int32 value);
-        bool CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemPrototype const* proto);
-        bool ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemPrototype const* proto);
-        bool CanEquipWeapon(uint8 clazz, ItemPrototype const* proto);
+        bool CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemTemplate const* tpl);
+        bool ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemTemplate const* tpl);
+        bool CanEquipWeapon(uint8 clazz, ItemTemplate const* tpl);
         // canDualWield=false: the bot cannot use an off-hand yet (no Dual Wield
         // spell), so a dual-wield spec may fall back to a two-hander it can
         // actually swing. Only fury's weapon set changes (see .cpp).
         // When bot is provided, spec weapon policies (e.g. Rogue weapon-spec
         // talents) evaluate against the bot's learned talents.
-        bool ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclass, uint8 spec, ItemPrototype const* proto, bool canDualWield = true);
-        bool ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, ItemPrototype const* proto, bool canDualWield = true);
+        bool ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield = true);
+        bool ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield = true);
         // Slot-aware twin: answers for the concrete slot the item is evaluated
         // for. The plain overload answers "legal in ANY slot" (main hand is
         // checked first), so a 1H weapon reads as spec-legal for protection
@@ -255,8 +255,8 @@ class RandomItemMgr
         // against the shield-transition. Warriors/paladins use the policy
         // header (SpecWeaponPolicy.h); other classes fail open to the plain
         // answer. slot is a raw EquipmentSlots value (core header type).
-        bool ShouldEquipWeaponForSlot(Player const* bot, uint8 playerclass, uint8 spec, ItemPrototype const* proto, uint8 slot, bool canDualWield = true);
-        bool ShouldEquipWeaponForSlot(uint8 playerclass, uint8 spec, ItemPrototype const* proto, uint8 slot, bool canDualWield = true);
+        bool ShouldEquipWeaponForSlot(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, uint8 slot, bool canDualWield = true);
+        bool ShouldEquipWeaponForSlot(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, uint8 slot, bool canDualWield = true);
         bool CheckItemSpec(uint8 spec, ItemSpecType itSpec);
         // Fresh-seed provenance gates. Unknown items pass (fail-open): missing
         // world rows (custom items, sparse DBC) must never block gear; only
@@ -313,7 +313,7 @@ class RandomItemMgr
         void BuildTradeCache();
         void LoadRandomEnchantments();
         void InitWeightLinks();
-        bool CanEquipItemNew(ItemPrototype const* proto);
+        bool CanEquipItemNew(ItemTemplate const* tpl);
         void AddItemStats(uint32 mod, uint8 &sp, uint8 &ap, uint8 &tank);
         bool CheckItemStats(uint8 clazz, uint8 sp, uint8 ap, uint8 tank);
 
@@ -409,7 +409,7 @@ class RandomItemMgr
         // has no loot row (quest reward, deprecated).
         ItemSourceTier RecipeLootTier(uint32 recipeItemId);
         // Per-item owner-rule classification into the caller's ItemInfoEntry.
-        void ClassifySourceTier(ItemPrototype const* proto, ItemInfoEntry* cacheInfo);
+        void ClassifySourceTier(ItemTemplate const* tpl, ItemInfoEntry* cacheInfo);
         // Chain-aware raid-quest predicate: the quest is a direct raid quest,
         // or an earlier quest in its chain is a chain source. Shared by
         // IsRaidQuestItem and the tier walk.

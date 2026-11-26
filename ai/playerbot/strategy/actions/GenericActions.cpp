@@ -1,6 +1,7 @@
 
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "GenericActions.h"
 #include "AttackAction.h"
 #include "playerbot/PlayerbotFactory.h"
@@ -162,12 +163,12 @@ bool InitializePetAction::Execute(Event& event)
             TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
                 [pet, &autocastDefault](TortoiseBots::PetWantedSpell wanted)
             {
-                if (!GetSpellEntryCompat(wanted.spellId) || pet->HasSpell(wanted.spellId))
+                if (!sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE) || pet->HasSpell(wanted.spellId))
                     return;
                 // Only a fresh spell gets the default: a new rank keeps the
                 // autocast state of the one it replaces (a player's choice).
                 tbhost::pet::LearnSpell(pet, wanted.spellId);
-                if (pet->HasSpell(wanted.spellId) && !IsPassiveSpell(wanted.spellId))
+                if (pet->HasSpell(wanted.spellId) && !TbSpellHelpers::IsPassive(wanted.spellId))
                     tbhost::pet::ToggleAutocast(pet, wanted.spellId, autocastDefault(wanted.spellId));
             });
         }
@@ -204,12 +205,12 @@ bool InitializePetAction::isUseful()
             return PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
         if (bot->GetClass() != CLASS_WARLOCK)
             return false;
-        // Top rank per demon line + singles, SpellEntry-less ids skipped.
+        // Top rank per demon line + singles, SpellInfo-less ids skipped.
         bool missing = false;
         TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
             [pet, &missing](TortoiseBots::PetWantedSpell wanted)
         {
-            if (missing || !GetSpellEntryCompat(wanted.spellId))
+            if (missing || !sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
                 return;
             if (!pet->HasSpell(wanted.spellId))
                 missing = true;
@@ -278,7 +279,7 @@ bool SetPetAction::Execute(Event& event)
             if (!spellName.empty())
             {
                 const uint32 spellId = AI_VALUE2(uint32, "spell id", spellName);
-                if (pet->HasSpell(spellId) && IsAutocastable(spellId))
+                if (pet->HasSpell(spellId) && TbSpellHelpers::IsAutocastable(spellId))
                 {
                     auto IsAutocastActive = [&pet, &spellId]() -> bool
                     {
@@ -301,7 +302,7 @@ bool SetPetAction::Execute(Event& event)
 
                     std::ostringstream out;
                     out << (autocastActive ? "Disabling" : "Enabling") << " pet autocast for ";
-                    out << ChatHelper::formatSpell(sServerFacade.LookupSpellInfo(spellId));
+                    out << ChatHelper::formatSpell(sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
                     ai->TellPlayer(GetMaster(), out);
 
                     return true;
@@ -578,7 +579,7 @@ bool TogglePetSpellAutoCastAction::Execute(Event& /*event*/)
     {
         for (uint32 const spellId : tbhost::pet::SpellIds(pet))
         {
-            if (IsPassiveSpell(spellId))
+            if (TbSpellHelpers::IsPassive(spellId))
                 continue;
             if (!TortoiseBots::ShouldSweepPetSpell(playerMaster, tauntOrdered,
                     TortoiseBots::IsPetTauntSpell(spellId)))

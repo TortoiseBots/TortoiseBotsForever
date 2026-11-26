@@ -1,4 +1,5 @@
 #pragma once
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/BandageSafetyPolicy.h"
 #include "playerbot/policy/combat/HealerItemPolicy.h"
@@ -73,18 +74,19 @@ namespace ai
             uint32 bestItemLevel = 0;
             for (Item* item : items)
             {
-                ItemPrototype const* proto = GetItemProtoCompat(item);
-                if (!proto || HasItemCooldown(proto->ItemId))
+                ItemTemplate const* proto = item->GetTemplate();
+                uint32 const requiredLevel = tbhost::GetItemRequiredLevel(proto);
+                if (!proto || HasItemCooldown(proto->GetId()))
                     continue;
-                if (!bestId || proto->RequiredLevel > bestReqLevel ||
-                    (proto->RequiredLevel == bestReqLevel && proto->ItemLevel > bestItemLevel))
+                if (!bestId || requiredLevel > bestReqLevel ||
+                    (requiredLevel == bestReqLevel && proto->GetBaseItemLevel() > bestItemLevel))
                 {
-                    bestId = proto->ItemId;
-                    bestReqLevel = proto->RequiredLevel;
-                    bestItemLevel = proto->ItemLevel;
+                    bestId = proto->GetId();
+                    bestReqLevel = requiredLevel;
+                    bestItemLevel = proto->GetBaseItemLevel();
                 }
             }
-            return bestId ? bestId : GetItemProtoCompat(items.front())->ItemId;
+            return bestId ? bestId : items.front()->GetTemplate()->GetId();
         }
     };
 
@@ -147,27 +149,24 @@ namespace ai
             else
             {
                 // Force potion cooldown to prevent spamming this action
-                const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
                 if (proto)
                 {
-                    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                    for (ItemEffectEntry const* effect : proto->Effects)
                     {
-                        _Spell const& spellData = proto->Spells[i];
-                        if (spellData.SpellId)
-                        {
-                            // wrong triggering type
-                            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-                            {
-                                continue;
-                            }
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (!spellId)
+                            continue;
 
-                            const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
-                            if (spellInfo)
+                        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                        if (spellInfo)
+                        {
+                            if (SpellHistory* history = bot->GetSpellHistory())
                             {
-                                bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
-                                AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
-                                break;
+                                history->ResetCooldown(spellInfo->Id, false);
+                                history->StartCooldown(spellInfo, proto->GetId());
                             }
+                            break;
                         }
                     }
                 }
@@ -273,27 +272,24 @@ namespace ai
             else
             {
                 // Force potion cooldown to prevent spamming this action
-                const ItemPrototype* proto = GetItemProtoByIdCompat(GetItemId());
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(GetItemId());
                 if (proto)
                 {
-                    for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+                    for (ItemEffectEntry const* effect : proto->Effects)
                     {
-                        _Spell const& spellData = proto->Spells[i];
-                        if (spellData.SpellId)
-                        {
-                            // wrong triggering type
-                            if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE && spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
-                            {
-                                continue;
-                            }
+                        uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                        if (!spellId)
+                            continue;
 
-                            const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
-                            if (spellInfo)
+                        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                        if (spellInfo)
+                        {
+                            if (SpellHistory* history = bot->GetSpellHistory())
                             {
-                                bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
-                                AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
-                                break;
+                                history->ResetCooldown(spellInfo->Id, false);
+                                history->StartCooldown(spellInfo, proto->GetId());
                             }
+                            break;
                         }
                     }
                 }
@@ -782,7 +778,7 @@ namespace ai
 
                 float drinkDuration = SitFor();
 
-                const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(24355);
+                SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(24355, DIFFICULTY_NONE);
                 if (!pSpellInfo)
                     return false;
 
@@ -797,7 +793,7 @@ namespace ai
 
                 if (AI_VALUE(bool, "should eat"))
                 {
-                    const SpellEntry* pSpellInfo2 = sServerFacade.LookupSpellInfo(24005);
+                    SpellInfo const* pSpellInfo2 = sSpellMgr->GetSpellInfo(24005, DIFFICULTY_NONE);
                     if (pSpellInfo2)
                     {
                         ai->AddAura(bot, 24005);
@@ -885,7 +881,7 @@ namespace ai
 
                 float eatDuration = SitFor();
 
-                const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(24005);
+                SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(24005, DIFFICULTY_NONE);
                 if (!pSpellInfo)
                     return false;
 
@@ -898,7 +894,7 @@ namespace ai
                 // Eat and drink at the same time
                 if (AI_VALUE(bool, "should drink"))
                 {
-                    const SpellEntry* pSpellInfo2 = sServerFacade.LookupSpellInfo(24355);
+                    SpellInfo const* pSpellInfo2 = sSpellMgr->GetSpellInfo(24355, DIFFICULTY_NONE);
                     if (pSpellInfo2)
                     {
                         ai->AddAura(bot, 24355);

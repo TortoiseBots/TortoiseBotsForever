@@ -60,7 +60,7 @@ namespace ai
         int Size() { return units.size(); }
 
     private:
-        WorldLocation center;
+        WorldPosition center;
         std::vector<FormationUnit*> units;
     };
 
@@ -95,7 +95,7 @@ namespace ai
         ArrowFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "arrow"), built(false), masterUnit(NULL), botUnit(NULL) {}
 
     public:
-        virtual WorldLocation GetLocationInternal() override;
+        virtual WorldPosition GetLocationInternal() override;
 
     private:
         void Build();

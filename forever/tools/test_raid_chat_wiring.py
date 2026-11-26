@@ -205,7 +205,7 @@ class TestRaidChatWiring(unittest.TestCase):
 
     def test_cold_start_resolves_the_bomb_ids(self):
         lines = read(SCRIPTS).splitlines()
-        ready = [index for index, line in enumerate(lines) if "tbcompat::MarkSpellStoreReady();" in line]
+        ready = [index for index, line in enumerate(lines) if "TortoiseBots::spells::MarkStoreReady();" in line]
         self.assertEqual(len(ready), 1, "the spell store's ready marker is missing")
         world = next((index for index, line in enumerate(lines) if "void OnWorldInitialized() override" in line), None)
         self.assertIsNotNone(world, "TbScripts.cpp has no OnWorldInitialized")

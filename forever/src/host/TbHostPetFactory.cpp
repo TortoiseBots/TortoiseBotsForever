@@ -9,6 +9,7 @@
 // Rules this file keeps (forever/docs/SLICE1-FINDINGS.md): a call that cannot be made does LESS (no pet, nothing learned), never something else, and the answer a
 // caller gets is read back from the world after the change.
 #include "compat/botpch_forever.h"
+#include "host/TbSpellHelpers.h"
 
 #include "host/TbPetFactory.h"
 #include "host/TbPetSummonPure.h"
@@ -100,7 +101,7 @@ struct PetSummonSteps
         pet->UpdateTrainingPoints();
         // The default autocast of every active spell the beast came with (Growl and the like follow the taunt rule of the engine's sweep afterwards).
         for (uint32 const spellId : PetSpellIdsCompat(pet))
-            if (!IsPassiveSpell(spellId))
+            if (!TbSpellHelpers::IsPassive(spellId))
                 PetToggleAutocastCompat(pet, spellId, TortoiseBots::ShouldPetSpellAutocastDefault(spellId));
 
         if (saveToDb)
@@ -321,7 +322,7 @@ namespace
 // T reads SkillLineAbility::reqtrainpoints, F keeps the table in classic_pet_spell_training_points (Pet::GetSpellTrainingPoints, Pet.h:122).
 int32 HunterPetSpellCost(uint32 spellId)
 {
-    if (!GetSpellEntryCompat(spellId))
+    if (!sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
         return 1 << 20;
     return int32(Pet::GetSpellTrainingPoints(spellId));
 }
@@ -413,7 +414,7 @@ bool PlayerbotFactory::TrainHunterPet(Player* bot, Pet* pet, bool apply, std::fu
         bool const newAbility = !entry || !knownRank.count(entry->ladder) || rebuild;
         PetLearnSpellCompat(pet, wanted.spellId);
         // A new rank keeps the autocast state of the one it replaces (an alt's player may have set it); only a new ability gets the default.
-        if (newAbility && !wanted.passive && pet->HasSpell(wanted.spellId) && !IsPassiveSpell(wanted.spellId))
+        if (newAbility && !wanted.passive && pet->HasSpell(wanted.spellId) && !TbSpellHelpers::IsPassive(wanted.spellId))
             PetToggleAutocastCompat(pet, wanted.spellId, autocastDefault(wanted.spellId));
     }
 
@@ -442,11 +443,11 @@ void PlayerbotFactory::InitPetSpells()
         TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
             [pet](TortoiseBots::PetWantedSpell wanted)
         {
-            if (!GetSpellEntryCompat(wanted.spellId))
+            if (!sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
                 return;
             if (!pet->HasSpell(wanted.spellId))
                 PetLearnSpellCompat(pet, wanted.spellId);
-            if (pet->HasSpell(wanted.spellId) && !IsPassiveSpell(wanted.spellId))
+            if (pet->HasSpell(wanted.spellId) && !TbSpellHelpers::IsPassive(wanted.spellId))
                 PetToggleAutocastCompat(pet, wanted.spellId, TortoiseBots::ShouldPetSpellAutocastDefault(wanted.spellId));
         });
     }

@@ -211,7 +211,7 @@ public:
         if (auto* cast=dynamic_cast<ai::CastSpellAction*>(action))
         {
             uint32 id=ai->GetAiObjectContext()->GetValue<uint32>("spell id",cast->GetSpellName())->Get();
-            area=area || ai::IsEnemyAreaSpell(sServerFacade.LookupSpellInfo(id));
+            area=area || ai::IsEnemyAreaSpell(sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE));
         }
         if (area) return 0; // This increment owns single-target ground combat only.
         Unit* target=action->GetTarget();

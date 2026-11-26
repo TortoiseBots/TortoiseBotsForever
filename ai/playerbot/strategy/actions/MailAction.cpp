@@ -130,10 +130,10 @@ public:
             {
                 Item* item = mailOwner->GetMItem(i->item_guid);
                 int count = item ? item->GetCount() : 1;
-                ItemPrototype const *proto = GetItemProtoByIdCompat(i->item_template);
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(i->item_template);
                 if (proto)
                 {
-                    sPlayerbotAIConfig.logEvent(ai, "MailAction", proto->Name1, std::to_string(proto->ItemId));
+                    sPlayerbotAIConfig.logEvent(ai, "MailAction", proto->GetDefaultLocaleName(), std::to_string(proto->GetId()));
                     out << ChatHelper::formatItem(item, count);
                     if (!mail->subject.empty()) out << " |cffa0a0a0(" << mail->subject << ")";
                 }
@@ -221,7 +221,7 @@ public:
             std::list<uint32> guids;
             for (MailItemInfoVec::iterator i = mail->items.begin(); i != mail->items.end(); ++i)
             {
-                ItemPrototype const* proto = GetItemProtoByIdCompat(i->item_template);
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(i->item_template);
                 if (proto)
                     guids.push_back(i->item_guid);
             }
@@ -312,8 +312,8 @@ private:
         {
             if (const Bag* const pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag))
             {
-                ItemPrototype const* pBagProto = GetItemProtoCompat(pBag);
-                if (pBagProto->Class == ITEM_CLASS_CONTAINER && pBagProto->SubClass == ITEM_SUBCLASS_CONTAINER)
+                ItemTemplate const* pBagProto = pBag->GetTemplate();
+                if (pBagProto->GetClass() == ITEM_CLASS_CONTAINER && pBagProto->GetSubClass() == ITEM_SUBCLASS_CONTAINER)
                     totalfree += pBag->GetFreeSlots();
             }
 
