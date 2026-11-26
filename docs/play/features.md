@@ -131,7 +131,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free bots pick a destination and travel there by foot, flight path or boat/zeppelin | Always | — (`AiPlayerbot.GenerateTravelNodes = 1` builds and saves the graph) | [Travel](../world/living-world.md) |
 | Travel for quests, grind spots, towns, vendors and repairs, and leaving an outgrown zone | Yes | — | [Living world](../world/living-world.md) |
 | Travel to trainers, the auction house, mail, bosses or gathering nodes as a destination | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
-| Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
 | Camp spots and Traveler's Tents | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
 
 ## Levelling, Spells and Gear
@@ -195,7 +195,6 @@ These are the party orders both the `.tb order` console command and the addon's 
 These are part of the Turtle WoW build that this page used to describe, or of old TortoiseBots releases. None of them is built into the Forever module; none has a setting here.
 
 - **Raid and contract hiring.** Raid hiring (`.bot hire raid`, whole compositions), the recruiter gear-tier contracts and the capital recruiters' world buffs are not built; ordinary companion hiring is.
-- **Autonomous alt-bots.** An own alt that leaves your group does not start playing by itself.
 - **Claimed guild bots.** A pool bot cannot be claimed as your own by a guild invite.
 - **Boss and raid tactics.** No per-boss interrupt, positioning or add rules; `AiPlayerbot.RaidReactions` is off and the boss-tactic tables are not loaded.
 - **Turtle custom raids and dungeons.**

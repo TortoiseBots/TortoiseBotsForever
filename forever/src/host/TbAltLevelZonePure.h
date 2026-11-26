@@ -1,0 +1,200 @@
+// The alt level-zone rule, core- and engine-free: which graveyard spot of a level-fitting zone an alt that starts on
+// its own is moved to. The host half (TbHostAltLevelZone.cpp) answers the switches, the world and the teleport.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace tbhost
+{
+namespace altlevelzone
+{
+namespace pure
+{
+constexpr int kMinBotLevel = 10;
+constexpr int kMaxLevel = 60;
+constexpr int kNearWindow = 5;
+constexpr int kWideWindow = 8;
+constexpr unsigned kMaxAttempts = 8;
+constexpr float kGuardRadiusYd = 120.0f;
+
+// The core's AREATEAM_ALLY / AREATEAM_HORDE values (AreaTableEntry::FactionGroupMask).
+constexpr std::uint8_t kAreaTeamAlly = 2;
+constexpr std::uint8_t kAreaTeamHorde = 4;
+
+enum class Team : std::uint8_t
+{
+    Alliance,
+    Horde
+};
+
+enum class Skip : std::uint8_t
+{
+    None,
+    BelowMinLevel,
+    UnknownZoneLevel,
+    InBand
+};
+
+enum class Reason : std::uint8_t
+{
+    Ok,
+    Disabled,
+    BelowMinLevel,
+    Dead,
+    Teleporting,
+    InCombat,
+    InFlight,
+    GroupedWithPlayer,
+    Instance,
+    UnknownZoneLevel,
+    InBand,
+    NoSpot,
+    TeleportFailed
+};
+
+inline char const* ReasonText(Reason why)
+{
+    switch (why)
+    {
+        case Reason::Ok: return "ok";
+        case Reason::Disabled: return "disabled";
+        case Reason::BelowMinLevel: return "below-min-level";
+        case Reason::Dead: return "dead";
+        case Reason::Teleporting: return "teleporting";
+        case Reason::InCombat: return "in-combat";
+        case Reason::InFlight: return "in-flight";
+        case Reason::GroupedWithPlayer: return "grouped-with-player";
+        case Reason::Instance: return "instance";
+        case Reason::UnknownZoneLevel: return "unknown-zone-level";
+        case Reason::InBand: return "in-band";
+        case Reason::NoSpot: return "no-spot";
+        case Reason::TeleportFailed: return "teleport-failed";
+    }
+    return "no-spot";
+}
+
+// One table row as the host knows it: homeMask and capital are filled from the area store at startup.
+struct Spot
+{
+    std::uint32_t safeLoc = 0;
+    std::uint32_t zone = 0;
+    std::int32_t level = 0;
+    std::uint32_t map = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    std::uint8_t homeMask = 0;
+    bool capital = false;
+    std::string name;
+};
+
+// The shape of the shared level-fitting rule: a zone within +-window of the bot's level, clamped to 1..60; a capital
+// never fits (capitals carry a nominal level of 10).
+inline bool InWindow(std::int32_t zoneLevel, std::int32_t botLevel, int window, bool capital)
+{
+    if (capital)
+        return false;
+    std::int32_t const lower = botLevel - window < 1 ? 1 : botLevel - window;
+    std::int32_t const upper = botLevel + window > kMaxLevel ? kMaxLevel : botLevel + window;
+    return zoneLevel >= lower && zoneLevel <= upper;
+}
+
+// Does the bot have to move at all? An unknown current level fails closed: it stays.
+inline Skip WhySkip(std::int32_t botLevel, std::int32_t currentLevel, bool currentCapital)
+{
+    if (botLevel < kMinBotLevel)
+        return Skip::BelowMinLevel;
+    if (currentLevel <= 0)
+        return Skip::UnknownZoneLevel;
+    if (InWindow(currentLevel, botLevel, kNearWindow, currentCapital))
+        return Skip::InBand;
+    return Skip::None;
+}
+
+// A zone whose faction group is the other team's home zone is never a candidate for this team. A zone with no mask
+// (contested) and a zone that names both teams fit.
+inline bool EnemyHome(std::uint8_t homeMask, Team team)
+{
+    return (homeMask == kAreaTeamAlly && team == Team::Horde) || (homeMask == kAreaTeamHorde && team == Team::Alliance);
+}
+
+// A spot is strictly closer to the bot's level than the zone the bot stands in; a capital counts as infinitely far.
+inline bool Improves(std::int32_t spotLevel, std::int32_t botLevel, std::int32_t currentLevel, bool currentCapital)
+{
+    if (currentCapital)
+        return true;
+    std::int32_t const spotDistance = spotLevel > botLevel ? spotLevel - botLevel : botLevel - spotLevel;
+    std::int32_t const currentDistance = currentLevel > botLevel ? currentLevel - botLevel : botLevel - currentLevel;
+    return spotDistance < currentDistance;
+}
+
+// Indexes of the spots that fit the bot and the team, in table order.
+inline std::vector<std::size_t> Candidates(std::vector<Spot> const& spots, std::int32_t botLevel, int window, Team team)
+{
+    std::vector<std::size_t> found;
+    for (std::size_t i = 0; i < spots.size(); ++i)
+    {
+        Spot const& spot = spots[i];
+        if (spot.capital || !InWindow(spot.level, botLevel, window, spot.capital))
+            continue;
+        if (EnemyHome(spot.homeMask, team))
+            continue;
+        found.push_back(i);
+    }
+    return found;
+}
+
+// One random spot per zone, the zones in random order, at most kMaxAttempts entries. `rnd(n)` returns 0..n-1.
+inline std::vector<std::size_t> AttemptOrder(std::vector<Spot> const& spots, std::vector<std::size_t> const& cand,
+    std::function<std::size_t(std::size_t)> rnd)
+{
+    std::vector<std::uint32_t> zoneOrder;
+    std::vector<std::vector<std::size_t>> byZone;
+    for (std::size_t const index : cand)
+    {
+        std::uint32_t const zone = spots[index].zone;
+        std::size_t at = 0;
+        while (at < zoneOrder.size() && zoneOrder[at] != zone)
+            ++at;
+        if (at == zoneOrder.size())
+        {
+            zoneOrder.push_back(zone);
+            byZone.push_back({index});
+        }
+        else
+            byZone[at].push_back(index);
+    }
+
+    for (std::size_t left = zoneOrder.size(); left > 1; --left)
+    {
+        std::size_t const pick = rnd(left) % left;
+        std::swap(zoneOrder[left - 1], zoneOrder[pick]);
+        std::swap(byZone[left - 1], byZone[pick]);
+    }
+
+    std::vector<std::size_t> order;
+    for (std::size_t zone = 0; zone < byZone.size() && order.size() < kMaxAttempts; ++zone)
+    {
+        std::vector<std::size_t> const& spotsOfZone = byZone[zone];
+        order.push_back(spotsOfZone[rnd(spotsOfZone.size()) % spotsOfZone.size()]);
+    }
+    return order;
+}
+
+// Levels 10..60 with no candidate for the team in the near window, for the startup warning.
+inline std::vector<int> UncoveredLevels(std::vector<Spot> const& spots, Team team)
+{
+    std::vector<int> uncovered;
+    for (int level = kMinBotLevel; level <= kMaxLevel; ++level)
+        if (Candidates(spots, level, kNearWindow, team).empty())
+            uncovered.push_back(level);
+    return uncovered;
+}
+} // namespace pure
+} // namespace altlevelzone
+} // namespace tbhost

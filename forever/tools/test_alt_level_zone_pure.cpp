@@ -1,0 +1,212 @@
+// Pure checks for the alt level-zone move (host/TbAltLevelZonePure.h).
+//
+//   g++ -std=c++17 -O1 -Wall -Wextra -I. -Iforever/src forever/tools/test_alt_level_zone_pure.cpp -o /tmp/t && /tmp/t
+//
+// Case 1 compares the window rule with the engine's shared policy (ai/playerbot/policy/rpg/ZoneMigratePolicy.h); that
+// include is the test's own, the pure header itself stays core- and engine-free.
+#include "host/TbAltLevelZonePure.h"
+
+#include "ai/playerbot/policy/rpg/ZoneMigratePolicy.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace pure = tbhost::altlevelzone::pure;
+
+namespace
+{
+int g_checks = 0;
+int g_failed = 0;
+
+void Check(bool ok, char const* what, int a = 0, int b = 0, int c = 0)
+{
+    ++g_checks;
+    if (ok)
+        return;
+    ++g_failed;
+    std::printf("FAIL: %s (%d, %d, %d)\n", what, a, b, c);
+}
+
+pure::Spot MakeSpot(std::uint32_t safeLoc, std::uint32_t zone, std::int32_t level, std::uint8_t homeMask,
+    bool capital, float x = 0.0f)
+{
+    pure::Spot spot;
+    spot.safeLoc = safeLoc;
+    spot.zone = zone;
+    spot.level = level;
+    spot.map = 0;
+    spot.x = x;
+    spot.y = 0.0f;
+    spot.z = 0.0f;
+    spot.homeMask = homeMask;
+    spot.capital = capital;
+    spot.name = "zone";
+    return spot;
+}
+
+// rnd(n) from a script: each call returns the next value, and a value >= n wraps.
+struct ScriptedRnd
+{
+    std::vector<std::size_t> values;
+    std::size_t next = 0;
+    std::size_t operator()(std::size_t n)
+    {
+        std::size_t const v = next < values.size() ? values[next++] : 0;
+        return n ? v % n : 0;
+    }
+};
+
+void InWindowMatchesTheSharedRule()
+{
+    for (std::int32_t bot = 1; bot <= 60; ++bot)
+        for (std::int32_t zone = -1; zone <= 70; ++zone)
+            for (int capital = 0; capital <= 1; ++capital)
+                Check(pure::InWindow(zone, bot, pure::kNearWindow, capital != 0) ==
+                          ai::LevelFittingTeleportAllowsZone(zone, bot, capital != 0),
+                    "InWindow matches LevelFittingTeleportAllowsZone", bot, zone, capital);
+}
+
+void WhySkip()
+{
+    Check(pure::WhySkip(9, 6, false) == pure::Skip::BelowMinLevel, "level 9 is below the minimum");
+    Check(pure::WhySkip(30, 0, false) == pure::Skip::UnknownZoneLevel, "zone 0 is unknown");
+    Check(pure::WhySkip(30, -1, false) == pure::Skip::UnknownZoneLevel, "zone -1 is unknown");
+    Check(pure::WhySkip(30, 28, false) == pure::Skip::InBand, "level 30 in a level 28 zone is in band");
+    Check(pure::WhySkip(30, 28, true) == pure::Skip::None, "a capital never fits");
+    Check(pure::WhySkip(30, 6, false) == pure::Skip::None, "level 30 in a level 6 zone moves");
+    Check(pure::WhySkip(10, 15, false) == pure::Skip::InBand, "level 10 at the window edge is in band");
+}
+
+void EnemyHome()
+{
+    Check(pure::EnemyHome(pure::kAreaTeamAlly, pure::Team::Horde), "ally home is enemy to Horde");
+    Check(!pure::EnemyHome(pure::kAreaTeamAlly, pure::Team::Alliance), "ally home is not enemy to Alliance");
+    Check(pure::EnemyHome(pure::kAreaTeamHorde, pure::Team::Alliance), "horde home is enemy to Alliance");
+    Check(!pure::EnemyHome(pure::kAreaTeamHorde, pure::Team::Horde), "horde home is not enemy to Horde");
+    Check(!pure::EnemyHome(0, pure::Team::Horde), "no home mask is never enemy");
+    Check(!pure::EnemyHome(pure::kAreaTeamAlly | pure::kAreaTeamHorde, pure::Team::Horde), "any mask is never enemy");
+    Check(!pure::EnemyHome(pure::kAreaTeamAlly | pure::kAreaTeamHorde, pure::Team::Alliance), "any mask is never enemy");
+}
+
+void Improves()
+{
+    Check(pure::Improves(28, 30, 6, false), "level 28 improves on zone 6 for a level 30 bot");
+    Check(!pure::Improves(5, 30, 6, false), "level 5 is further from 30 than zone 6");
+    Check(!pure::Improves(54, 30, 6, false), "equal distance is no improvement");
+    Check(pure::Improves(5, 30, 6, true), "a capital is infinitely far");
+}
+
+void Candidates()
+{
+    std::vector<pure::Spot> spots{
+        MakeSpot(100, 11, 20, pure::kAreaTeamAlly, false),   // own faction home
+        MakeSpot(101, 21, 20, pure::kAreaTeamHorde, false),  // enemy home
+        MakeSpot(102, 31, 20, 0, true),                      // capital
+        MakeSpot(103, 41, 45, 0, false),                     // out of the near window
+        MakeSpot(104, 51, 22, 0, false),                     // fits
+    };
+    std::vector<std::size_t> const ally = pure::Candidates(spots, 20, pure::kNearWindow, pure::Team::Alliance);
+    Check(ally.size() == 2, "Alliance level 20 gets the ally home and the fitting spot only", int(ally.size()));
+    Check(ally.size() == 2 && ally[0] == 0 && ally[1] == 4, "candidate order is table order");
+    std::vector<std::size_t> const horde = pure::Candidates(spots, 20, pure::kNearWindow, pure::Team::Horde);
+    Check(horde.size() == 2, "Horde level 20 gets the horde home and the fitting spot only", int(horde.size()));
+    Check(horde.size() == 2 && horde[0] == 1 && horde[1] == 4, "horde candidate order is table order");
+}
+
+void AttemptOrder()
+{
+    std::vector<pure::Spot> spots;
+    for (std::uint32_t zone = 0; zone < 3; ++zone)
+        for (std::uint32_t i = 0; i < 2; ++i)
+            spots.push_back(MakeSpot(zone * 10 + i, 100 + zone, 20, 0, false));
+    std::vector<std::size_t> cand;
+    for (std::size_t i = 0; i < spots.size(); ++i)
+        cand.push_back(i);
+
+    ScriptedRnd shuffle;
+    shuffle.values = {2, 1, 0, 1, 0}; // two swaps that keep the order, then spot 0 of zone 0, spot 1 of zone 1, spot 0 of zone 2
+    std::vector<std::size_t> const order = pure::AttemptOrder(spots, cand, shuffle);
+    Check(order.size() == 3, "one spot per zone", int(order.size()));
+    if (order.size() == 3)
+    {
+        Check(spots[order[0]].zone == 100 && spots[order[1]].zone == 101 && spots[order[2]].zone == 102,
+            "the zone order is the table order when rnd keeps it");
+        Check(order[0] == 0 && order[1] == 3 && order[2] == 4, "the rnd picks the spot inside each zone");
+    }
+
+    ScriptedRnd again;
+    again.values = {2, 1, 0, 1, 0};
+    std::vector<std::size_t> const repeat = pure::AttemptOrder(spots, cand, again);
+    Check(repeat == order, "the same rnd gives the same order");
+
+    std::vector<pure::Spot> many;
+    for (std::uint32_t zone = 0; zone < 12; ++zone)
+        many.push_back(MakeSpot(zone, 200 + zone, 20, 0, false));
+    std::vector<std::size_t> manyCand;
+    for (std::size_t i = 0; i < many.size(); ++i)
+        manyCand.push_back(i);
+    ScriptedRnd zero;
+    Check(pure::AttemptOrder(many, manyCand, zero).size() == pure::kMaxAttempts,
+        "twelve zones give at most kMaxAttempts entries");
+
+    Check(pure::AttemptOrder(spots, {}, zero).empty(), "no candidates give no attempts");
+}
+
+void WideWindowPass()
+{
+    std::vector<pure::Spot> spots{MakeSpot(100, 11, 37, 0, false)};
+    Check(pure::Candidates(spots, 30, pure::kNearWindow, pure::Team::Alliance).empty(), "distance 7 is outside +-5");
+    std::vector<std::size_t> const wide = pure::Candidates(spots, 30, pure::kWideWindow, pure::Team::Alliance);
+    Check(wide.size() == 1 && wide[0] == 0, "distance 7 is inside +-8");
+}
+
+void UncoveredLevels()
+{
+    std::vector<pure::Spot> spots{MakeSpot(100, 11, 10, 0, false), MakeSpot(101, 21, 20, 0, false),
+        MakeSpot(102, 31, 30, 0, false), MakeSpot(103, 41, 40, 0, false)};
+    std::vector<int> const uncovered = pure::UncoveredLevels(spots, pure::Team::Alliance);
+    std::vector<int> expected;
+    for (int level = 46; level <= 60; ++level)
+        expected.push_back(level);
+    Check(uncovered == expected, "levels 46..60 are uncovered when the highest spot is 40");
+    Check(std::set<int>(uncovered.begin(), uncovered.end()).count(45) == 0, "level 45 is covered by the level 40 spot");
+}
+
+void ReasonText()
+{
+    pure::Reason const all[] = {pure::Reason::Ok, pure::Reason::Disabled, pure::Reason::BelowMinLevel,
+        pure::Reason::Dead, pure::Reason::Teleporting, pure::Reason::InCombat, pure::Reason::InFlight,
+        pure::Reason::GroupedWithPlayer, pure::Reason::Instance, pure::Reason::UnknownZoneLevel, pure::Reason::InBand,
+        pure::Reason::NoSpot, pure::Reason::TeleportFailed};
+    char const* expected[] = {"ok", "disabled", "below-min-level", "dead", "teleporting", "in-combat", "in-flight",
+        "grouped-with-player", "instance", "unknown-zone-level", "in-band", "no-spot", "teleport-failed"};
+    Check(sizeof(all) / sizeof(all[0]) == 13 && sizeof(expected) / sizeof(expected[0]) == 13, "13 reasons");
+    std::set<std::string> words;
+    for (std::size_t i = 0; i < sizeof(all) / sizeof(all[0]); ++i)
+    {
+        std::string const text = pure::ReasonText(all[i]);
+        Check(text == expected[i], "reason word", int(i));
+        words.insert(text);
+    }
+    Check(words.size() == 13, "every reason word is unique");
+}
+
+} // namespace
+
+int main()
+{
+    InWindowMatchesTheSharedRule();
+    WhySkip();
+    EnemyHome();
+    Improves();
+    Candidates();
+    AttemptOrder();
+    WideWindowPass();
+    UncoveredLevels();
+    ReasonText();
+    std::printf("test_alt_level_zone_pure: %d checks passed\n", g_checks - g_failed);
+    return g_failed ? 1 : 0;
+}

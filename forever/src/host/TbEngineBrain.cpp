@@ -300,6 +300,24 @@ uint32 DuelMinimumLevel()
     return g_configReady ? sPlayerbotAIConfig.botAcceptDuelMinimumLevel : 10;
 }
 
+bool TryGetValidatedAreaLevel(uint32 areaId, int32& level)
+{
+    return sTravelMgr.TryGetValidatedAreaLevel(areaId, level);
+}
+
+bool AvoidHostileTowns()
+{
+    // The member's in-class default is the key's default (true); the gate keeps the answer honest before any read.
+    return !g_configReady || sPlayerbotAIConfig.avoidHostileTowns;
+}
+
+bool IsGuardedHostileTownFor(Player const* bot, uint32 mapId, float x, float y, float z, float radius)
+{
+    if (!bot)
+        return false;
+    return ai::WorldPosition(mapId, x, y, z).IsGuardedHostileTownFor(bot, radius, false);
+}
+
 std::string ServerBotsJson()
 {
     if (!g_configReady)
@@ -815,6 +833,9 @@ std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
 float BotXpRate() { return 1.0f; }
 uint32 DuelMinimumLevel() { return 10; }
+bool TryGetValidatedAreaLevel(uint32, int32&) { return false; }
+bool AvoidHostileTowns() { return true; }
+bool IsGuardedHostileTownFor(Player const*, uint32, float, float, float, float) { return false; }
 bool RunAction(Player*, char const*, char const*) { return false; }
 void DumpActionCounts() {}
 }

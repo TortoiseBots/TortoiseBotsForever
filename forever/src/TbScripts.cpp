@@ -150,6 +150,9 @@
 #include "host/TbAddonOrders.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/TbAutogear.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/TbHostAltLevelZone.h"
+#endif
 
 using namespace Trinity::ChatCommands;
 using TortoiseBots::BotMgr;
@@ -302,6 +305,7 @@ public:
         TortoiseBots::tbtext::LoadConfig();        // #43: TortoiseBots.Texts.Localize
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::raidchat::LoadConfig();      // the raid chat switch, its triggers and its limits (off by default)
+        tbhost::altlevelzone::LoadConfig();        // TortoiseBots.AltBots.LevelZone
 #endif
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
         TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
@@ -397,6 +401,10 @@ public:
         TortoiseBots::raidcons::BuildIndex();
         // #20: the boss -> school table, every row checked against its evidence spell's school.
         TortoiseBots::resistgear::BuildIndex();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // The alt level-zone spots, every row checked against the safe-loc, map and area stores now that they answer.
+        tbhost::altlevelzone::BuildIndex();
+#endif
         // #20: every stored resist-gear hold (a crash or a restart while a set was on), and a restore for a bot already in the world.
         TortoiseBots::resistgear::LoadAtStartup();
         // The class quests' spells, once, from the loaded quest store; a quest reload rebuilds it.

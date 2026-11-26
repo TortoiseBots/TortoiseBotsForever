@@ -9,6 +9,7 @@
 
 #include "TbBotMgr.h"
 #include "host/TbAddonInfoPure.h"
+#include "host/TbHostAltLevelZone.h"
 #include "runtime/AltBotPolicy.h"
 #include "runtime/AltBotService.h"
 #include "runtime/HireLifecycle.h"
@@ -307,8 +308,7 @@ bool Relocate(Player* bot, TortoiseBots::AltBotExitTarget target)
             return ok;
         }
         case TortoiseBots::AltBotExitTarget::LevelZone:
-            // The Turtle C19 scatter has no Forever counterpart: an alt on an ordinary map is already where it should play.
-            return false;
+            return altlevelzone::TryMove(bot);
         case TortoiseBots::AltBotExitTarget::None:
             return false;
     }
@@ -516,6 +516,8 @@ void TryStart(ObjectGuid guid, ObjectGuid queuedOwner)
     TortoiseBots::AltBotExitTarget const target = TortoiseBots::PickAltBotStartExit(DescribeLocation(bot), false);
     if (target == TortoiseBots::AltBotExitTarget::InstanceExit || target == TortoiseBots::AltBotExitTarget::Graveyard)
         Relocate(bot, target);
+    else if (target == TortoiseBots::AltBotExitTarget::None)
+        altlevelzone::TryMove(bot);
 
     Tell(owner, bot->GetName() + " now plays on its own; .bot remove " + bot->GetName() + " logs it out.");
     if (!FreeBagSlots(bot))
