@@ -12,8 +12,7 @@
 #include "playerbot/LootObjectStack.h"
 #include "Maps/PathFinder.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatWL4.h"
-#include "playerbot/TbCompatWL4n.h"
+#include "host/travel/TbTravelNodeCore.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/TravelLegChainPolicy.h"
 #include "playerbot/policy/travel/FlightErrandPolicy.h"
@@ -29,7 +28,8 @@
 #include "runtime/AltBotService.h"
 #include <cstdlib>
 #include <iomanip>
-#include "playerbot/TbCompatW3.h"
+#include "DB2Stores.h"
+#include "Globals/ObjectMgr.h"
 
 using namespace ai;
 
@@ -123,16 +123,16 @@ static bool TakerUnwalkable(Player* bot, Creature* taker)
 {
     PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
-    PathCalculateCompat(path, taker->GetPositionX(), taker->GetPositionY(), taker->GetPositionZ(), false);
+    path.CalculatePath(taker->GetPositionX(), taker->GetPositionY(), taker->GetPositionZ(), false);
 
-    PathType const type = PathType(PathTypeCompat(path));
+    PathType const type = PathType(static_cast<uint32>(path.GetPathType()));
     if (type & PATHFIND_NOT_USING_PATH)
         return false;
 
     if (type & PATHFIND_NOPATH)
         return true;
 
-    G3D::Vector3 const end = PathActualEndCompat(path);
+    G3D::Vector3 const end = path.GetActualEndPosition();
     return taker->GetDistance(end.x, end.y, end.z) > INTERACTION_DISTANCE;
 }
 
@@ -161,7 +161,7 @@ bool MoveToTravelTargetAction::SettleUnreachableTakerHandIn(PlayerbotAI* ai, uin
     if (!TalkToQuestGiverAction::RewardFinishedQuest(ai, quest, taker))
         return false;
 
-    sPlayerbotAIConfig.logEvent(ai, "QuestAutoHandIn", QuestTitleW3(quest),
+    sPlayerbotAIConfig.logEvent(ai, "QuestAutoHandIn", quest->GetLogTitle(),
         std::to_string(questId) + ":" + std::to_string(takerEntry) + ":" + reason);
 
     return true;
@@ -529,8 +529,8 @@ bool MoveToTravelTargetAction::TravelLegChainDue(PlayerbotAI* ai, Player* bot)
     // dungeon or grouped wait stands still by design.
     if (!bot || bot->IsInCombat() || bot->IsInFlight() || bot->IsFlying() ||
         bot->IsMounted() || bot->IsBeingTeleported() || bot->GetTransport() ||
-        bot->InBattleground() || bot->IsInWater() || IsUnderwaterCompat(bot) ||
-        HasMovementFlagCompat(bot, MOVEMENTFLAG_SWIMMING))
+        bot->InBattleground() || bot->IsInWater() || bot->IsUnderWater() ||
+        bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING))
         return false;
     if (bot->GetMap() && bot->GetMap()->IsDungeon())
         return false;
@@ -554,9 +554,8 @@ bool MoveToTravelTargetAction::TravelLegChainDue(PlayerbotAI* ai, Player* bot)
             return false;
 
     Movement::MoveSpline const& spline = *bot->movespline;
-    char const* origin = MoveSplineOriginWL4(spline);
-    bool ownLeg = origin != nullptr && std::strcmp(origin, "DispatchMovement") == 0;
-    return TravelLegChainDecide(ownLeg, MoveSplineTimeElapsedWL4(spline), spline.Initialized(), spline.Finalized())
+    // The core does not keep the spline's name, so no leg is recognised as the action's own.
+    return TravelLegChainDecide(false, spline.timePassed(), spline.Initialized(), spline.Finalized())
         == TravelLegChainVerdict::Chain;
 }
 
@@ -648,23 +647,23 @@ void ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
 
     uint32 const fromNode = sObjectMgr->GetNearestTaxiNode(botLocation.getX(), botLocation.getY(),
         botLocation.getZ(), botLocation.GetMapId(), bot->GetTeam());
-    if (!fromNode || !PlayerTaxiMaskKnowsCompat(bot, fromNode))
+    if (!fromNode || !bot->m_taxi.IsTaximaskNodeKnown(fromNode))
         return;
 
-    TaxiNodesEntry const* fromEntry = TaxiNodeLookupWL4(fromNode);
+    TaxiNodesEntry const* fromEntry = sTaxiNodesStore.LookupEntry(fromNode);
     if (!fromEntry || !fromEntry->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0])
         return;
-    if (TaxiNodeMapIdCompat(fromEntry) != botLocation.GetMapId())
+    if (fromEntry->ContinentID != botLocation.GetMapId())
         return;
 
     uint32 const toNode = sObjectMgr->GetNearestTaxiNode(location.getX(), location.getY(),
         location.getZ(), location.GetMapId(), bot->GetTeam());
     if (!toNode || toNode == fromNode)
         return;
-    if (!PlayerTaxiMaskKnowsCompat(bot, toNode))
+    if (!bot->m_taxi.IsTaximaskNodeKnown(toNode))
         return;
 
-    TaxiNodesEntry const* toEntry = TaxiNodeLookupWL4(toNode);
+    TaxiNodesEntry const* toEntry = sTaxiNodesStore.LookupEntry(toNode);
     if (!toEntry || !toEntry->MountCreatureID[bot->GetTeam() == ALLIANCE ? 1 : 0])
         return;
 
@@ -684,14 +683,14 @@ void ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
     if (!sTravelMgr.TryGetValidatedAreaLevel(destZoneId, destAreaLevel) || destAreaLevel <= 0)
         return;
     AreaTableEntry const* destZone = sAreaTableStore.LookupEntry(destZoneId);
-    bool const destZoneIsCapital = AreaHasFlagsCompat(destZone, AreaFlags::LinkedChat);
+    bool const destZoneIsCapital = destZone && (destZone->Flags[0] & uint32(AreaFlags::LinkedChat)) != 0;
     uint32 const botLevel = bot->GetLevel();
     // Bot's own tile is always resident (the bot stands on it): no vmap load.
     bool const botInCapital = botLocation.HasAreaFlag(AreaFlags::LinkedChat);
     if (!ai::FlightTransportDestinationUsable(botLevel, botInCapital, destAreaLevel, destZoneIsCapital))
         return;
 
-    WorldPosition const landPos(TaxiNodeMapIdCompat(toEntry), TaxiNodeXCompat(toEntry), TaxiNodeYCompat(toEntry), TaxiNodeZCompat(toEntry));
+    WorldPosition const landPos(toEntry->ContinentID, toEntry->Pos.X, toEntry->Pos.Y, toEntry->Pos.Z);
     if (!ai::FlightTransportLegWorthwhile(tripDistance, botLocation.distance(location), landPos.distance(location)))
         return;
 
@@ -722,14 +721,14 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     if (!ReadFlightPlan(ai, fromNode, toNode))
         return false;
 
-    TaxiNodesEntry const* fromEntry = TaxiNodeLookupWL4(fromNode);
-    TaxiNodesEntry const* toEntry = TaxiNodeLookupWL4(toNode);
+    TaxiNodesEntry const* fromEntry = sTaxiNodesStore.LookupEntry(fromNode);
+    TaxiNodesEntry const* toEntry = sTaxiNodesStore.LookupEntry(toNode);
     if (!fromEntry || !toEntry)
     {
         ClearFlightPlan(ai);
         return false;
     }
-    if (!PlayerTaxiMaskKnowsCompat(bot, fromNode) || !PlayerTaxiMaskKnowsCompat(bot, toNode))
+    if (!bot->m_taxi.IsTaximaskNodeKnown(fromNode) || !bot->m_taxi.IsTaximaskNodeKnown(toNode))
     {
         ClearFlightPlan(ai);
         return false;
@@ -740,7 +739,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
         return false;
     }
 
-    WorldPosition const masterPos(TaxiNodeMapIdCompat(fromEntry), TaxiNodeXCompat(fromEntry), TaxiNodeYCompat(fromEntry), TaxiNodeZCompat(fromEntry));
+    WorldPosition const masterPos(fromEntry->ContinentID, fromEntry->Pos.X, fromEntry->Pos.Y, fromEntry->Pos.Z);
     if (masterPos.GetMapId() != botLocation.GetMapId())
     {
         ClearFlightPlan(ai);
@@ -755,7 +754,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     Creature* flightMaster = nullptr;
     for (ObjectGuid guid : npcs)
     {
-        flightMaster = FlightMasterIfCanInteractCompat(bot, guid);
+        flightMaster = bot->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_FLIGHTMASTER, UNIT_NPC_FLAG_2_NONE);
         if (flightMaster)
             break;
     }
@@ -772,7 +771,7 @@ static bool TryBoardFlightToTarget(PlayerbotAI* ai, Player* bot, TravelTarget* t
     }
     ai::BotInstantFlightFinish(bot, { fromNode, toNode });
 
-    sPlayerbotAIConfig.logEvent(ai, "TaxiFlight", TaxiNodeNameWL4(fromEntry), TaxiNodeNameWL4(toEntry));
+    sPlayerbotAIConfig.logEvent(ai, "TaxiFlight", fromEntry->Name[LOCALE_enUS], toEntry->Name[LOCALE_enUS]);
     ClearFlightPlan(ai);
     return true;
 }
@@ -813,8 +812,8 @@ bool MoveToTravelTargetAction::TryStepTowardTarget(WorldPosition const& location
     float const baseAngle = botPos.getAngleTo(location);
     for (int attempt = 0; attempt < 2; ++attempt)
     {
-        float const angle = baseAngle + (RandNormCompat() - 0.5f) * M_PI_F;
-        float const reach = std::min(gap, 40.0f + RandNormCompat() * 40.0f);
+        float const angle = baseAngle + (rand_norm() - 0.5f) * M_PI_F;
+        float const reach = std::min(gap, 40.0f + rand_norm() * 40.0f);
         WorldPosition stone(bot->GetMapId(), botPos.getX() + cos(angle) * reach, botPos.getY() + sin(angle) * reach, botPos.getZ());
         if (!stone.ClosestCorrectPoint(10.0f, 30.0f, bot->GetInstanceId()))
             continue;
@@ -869,7 +868,7 @@ bool MoveToTravelTargetAction::TryMesaLift(WorldPosition const& location, float&
     uint32 goalZone = 0;
     if (botZone == ai::kBarrensZone || botZone == ai::kThousandNeedlesZone)
         if (AreaTableEntry const* area = location.GetArea())
-            goalZone = AreaZoneIdCompat(area) ? AreaZoneIdCompat(area) : AreaIdWL4(area);
+            goalZone = area->ParentAreaID ? area->ParentAreaID : area->ID;
     ai::MesaLiftPick const pick = ai::MesaLiftFor(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), botZone,
         location.GetMapId(), location.getX(), location.getY(), location.getZ(), goalZone);
     if (pick.dir == ai::MesaLiftDir::None || !MayRideLift(ai, bot))
@@ -934,9 +933,10 @@ bool MoveToTravelTargetAction::TryMesaLift(WorldPosition const& location, float&
     }
 
     ai->StopMoving();
-    LiftSetTransportWL4(bot, carObject->GetGUID(), now);
+    bot->m_movementInfo.transport.guid = carObject->GetGUID();
+    bot->m_movementInfo.transport.pos.Relocate(0.0f, 0.0f, 0.0f, bot->GetOrientation());
+    bot->m_movementInfo.transport.time = now;
     bot->GetMap()->PlayerRelocation(bot, car.x, car.y, car.z + ai::LiftCarOffset(car, now), bot->GetOrientation());
-    SendHeartBeatCompat(bot);
 
     rideLift = pick.lift;
     rideMapId = bot->GetMapId();
@@ -960,7 +960,7 @@ bool MoveToTravelTargetAction::ContinueMesaLiftRide()
     uint32 const now = WorldTimer::getMSTime();
     float const carZ = car.z + ai::LiftCarOffset(car, now);
     bool const arrived = ai::LiftParkedLeft(car, now, rideToTop) > 0;
-    bool const onCar = LiftTransportGuidWL4(bot) == rideCarGuid;
+    bool const onCar = bot->m_movementInfo.transport.guid == rideCarGuid;
     bool const placeable = bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMapId() == rideMapId;
     bool const abort = !onCar || !placeable || !bot->IsAlive();
 
@@ -976,14 +976,13 @@ bool MoveToTravelTargetAction::ContinueMesaLiftRide()
         fabs(carZ - ai::LiftLevelZ(car, true)) < fabs(carZ - ai::LiftLevelZ(car, false));
     if (onCar)
     {
-        LiftClearTransportWL4(bot);
+        bot->m_movementInfo.ResetTransport();
     }
     if (placeable)
     {
         // Off the car where it stands, then walk onto the station floor.
         float const levelZ = ai::LiftLevelZ(car, top);
         bot->GetMap()->PlayerRelocation(bot, car.x, car.y, levelZ, bot->GetOrientation());
-        SendHeartBeatCompat(bot);
         WorldPosition off(bot->GetMapId(), car.x, car.y, levelZ);
         if (off.isMmapLoaded(bot->GetInstanceId()) && off.ClosestCorrectPoint(8.0f, 6.0f, bot->GetInstanceId()))
         {
@@ -1056,9 +1055,6 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     WorldPosition botLocation(bot);
     WorldPosition location = *target->getPosition();
 
-    if (LeaveDeeprunTram(ai, bot, location))
-        return true;
-
     // Decide-once flight plan (items 4-5): when the stored plan names a
     // flight, steer to the flight master as the intermediate move target
     // until inside interaction range, then board. The walk below aims at the
@@ -1077,9 +1073,9 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         if (TryBoardFlightToTarget(ai, bot, target, botLocation, location))
             return true;
 
-        TaxiNodesEntry const* stageEntry = TaxiNodeLookupWL4(planFrom);
-        if (!stageEntry || TaxiNodeMapIdCompat(stageEntry) != botLocation.GetMapId() ||
-            !PlayerTaxiMaskKnowsCompat(bot, planFrom))
+        TaxiNodesEntry const* stageEntry = sTaxiNodesStore.LookupEntry(planFrom);
+        if (!stageEntry || stageEntry->ContinentID != botLocation.GetMapId() ||
+            !bot->m_taxi.IsTaximaskNodeKnown(planFrom))
         {
             // Stale plan (unlearned node, cross-map master): drop it so the
             // walk below resumes toward the final destination.
@@ -1087,10 +1083,10 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         }
         else
         {
-            x = TaxiNodeXCompat(stageEntry);
-            y = TaxiNodeYCompat(stageEntry);
-            z = TaxiNodeZCompat(stageEntry);
-            mapId = TaxiNodeMapIdCompat(stageEntry);
+            x = stageEntry->Pos.X;
+            y = stageEntry->Pos.Y;
+            z = stageEntry->Pos.Z;
+            mapId = stageEntry->ContinentID;
         }
         hasFlightPlan = ReadFlightPlan(ai, planFrom, planTo);
     }
@@ -1110,7 +1106,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             if (!member->IsAlive())
                 continue;
 
-            if (!IsMovingCompat(member))
+            if (!member->isMoving())
                 continue;
 
             if (PlayerbotAIStorage::Instance().GetAI(member) &&
@@ -1262,7 +1258,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
 
     // A step toward the target (TryStepTowardTarget) is still walking: let it finish
     // instead of clearing it with a move that already found no route.
-    if (IsMovingCompat(bot) && AI_VALUE2(time_t, "manual time", "travel step until") > time(0))
+    if (bot->isMoving() && AI_VALUE2(time_t, "manual time", "travel step until") > time(0))
         return true;
 
     TravelNodeMap::LastRouteFail().clear();
@@ -1320,8 +1316,8 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             {
                 PathGenerator probe(bot);
                 WorldPosition::ExcludeSteepSlopes(probe);
-                PathCalculateCompat(probe, location.getX(), location.getY(), location.getZ(), false);
-                pathTag = TravelMoveFailPathTag((uint32_t)PathTypeCompat(probe));
+                probe.CalculatePath(location.getX(), location.getY(), location.getZ(), false);
+                pathTag = TravelMoveFailPathTag((uint32_t)static_cast<uint32>(probe.GetPathType()));
             }
             // A guild-order farm trip the mesh cannot reach says so about that
             // target point: the planner leaves the zone out once another point
@@ -1330,7 +1326,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             if (purpose == "guild order" && TortoiseBots::GuildOrders::TravelPathUnreachable(pathTag))
             {
                 AreaTableEntry const* area = location.GetArea();
-                uint32_t const zoneId = area ? (AreaZoneIdCompat(area) ? AreaZoneIdCompat(area) : AreaIdWL4(area)) : 0;
+                uint32_t const zoneId = area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
                 if (zoneId)
                     TortoiseBots::GuildOrders::NoteFarmZoneTargetFailed(bot->GetGUID().GetCounter(), zoneId,
                         location.GetMapId(), location.getX(), location.getY(), location.getZ());
@@ -1508,9 +1504,9 @@ bool MoveToTravelTargetAction::isUseful()
     // same turn instead of waiting for the leg to end (~3 s still on a busy
     // realm). Pure walk legs only: the helper refuses combat, flight paths,
     // mounts, swimming, transports, dungeon and group-wait moves.
-    bool const legChainDue = IsMovingCompat(bot) && TravelLegChainDue(ai, bot);
+    bool const legChainDue = bot->isMoving() && TravelLegChainDue(ai, bot);
     if (MEM_AI_VALUE(WorldPosition, "current position")->LastChangeDelay() < 10)
-        if (IsMovingCompat(bot) && !legChainDue)
+        if (bot->isMoving() && !legChainDue)
             return false;
 
     if (!AI_VALUE(bool, "can move around"))

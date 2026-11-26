@@ -300,7 +300,7 @@ namespace ai
 	{
 	public:
 		ZoneTravelDestination(TravelDestinationPurpose purpose, uint32 /*id*/, int32 entry) : EntryTravelDestination(purpose, entry) {
-			SetExpireFast(); SetCooldownShort(); if (auto area = GetArea()) { title = AreaNameCompat(area); level = AreaLevelCompat(area); }
+			SetExpireFast(); SetCooldownShort(); if (auto area = GetArea()) { title = area->AreaName[LOCALE_enUS]; level = area->ExplorationLevel; }
 		}
 	protected:
 		virtual std::string getZoneName() const { return title; }
