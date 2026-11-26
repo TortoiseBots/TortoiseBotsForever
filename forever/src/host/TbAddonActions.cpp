@@ -221,7 +221,7 @@ void HandleToggle(Player* requester, player::Caller const& caller, std::uint32_t
     tactics::ToggleOp const op = tactics::ParseToggle(mode, ok);
     if (!ok)
     {
-        addon::Err(requester, intent, "invalid", "aoe|loot|auto cc [on|off|status], sap [on|off] [bot]");
+        ReplyErr(requester, intent, "invalid", "aoe|loot|auto cc [on|off|status], sap [on|off] [bot]");
         return;
     }
 
@@ -231,7 +231,7 @@ void HandleToggle(Player* requester, player::Caller const& caller, std::uint32_t
         Player* bot = FindTacticalBot(requester, caller, bnet, named);
         if (!bot)
         {
-            addon::Err(requester, intent, "no-bot", "Unknown or uncontrollable bot name for " + intent + ".");
+            ReplyErr(requester, intent, "no-bot", "Unknown or uncontrollable bot name for " + intent + ".");
             return;
         }
         targets.push_back(bot);
@@ -241,7 +241,7 @@ void HandleToggle(Player* requester, player::Caller const& caller, std::uint32_t
         targets = scope;
     if (targets.empty())
     {
-        addon::Err(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
+        ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
             hadCandidates ? "you may not order those bots" : "No live owned party bots are controllable.");
         return;
     }
@@ -273,16 +273,16 @@ void HandleToggle(Player* requester, player::Caller const& caller, std::uint32_t
     }
     if (intent == "sap" && !eligible)
     {
-        addon::Err(requester, intent, "no-rogue", "No rogue bot in scope: name, select or group a rogue bot.");
+        ReplyErr(requester, intent, "no-rogue", "No rogue bot in scope: name, select or group a rogue bot.");
         return;
     }
     if (states.empty())
     {
-        addon::Err(requester, intent, firstCode.empty() ? "failed" : firstCode,
+        ReplyErr(requester, intent, firstCode.empty() ? "failed" : firstCode,
             firstDetail.empty() ? "No scoped bot accepted the toggle." : firstDetail);
         return;
     }
-    addon::Ack(requester, intent, ScopeName(single && targets.size() == 1, targets.front()->GetName()),
+    ReplyAck(requester, intent, ScopeName(single && targets.size() == 1, targets.front()->GetName()),
         static_cast<uint32>(states.size()), tactics::AggregateState(states));
 }
 
@@ -309,7 +309,7 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
     }
     if (!unit)
     {
-        addon::Err(requester, intent, "no-target",
+        ReplyErr(requester, intent, "no-target",
             "Select a live enemy target, or put that raid icon on one first: the crowd-control mark needs a unit.");
         return;
     }
@@ -321,7 +321,7 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
         bot = FindTacticalBot(requester, caller, bnet, botToken);
         if (!bot)
         {
-            addon::Err(requester, intent, "no-bot", "Unknown or uncontrollable bot name for cc assignment.");
+            ReplyErr(requester, intent, "no-bot", "Unknown or uncontrollable bot name for cc assignment.");
             return;
         }
     }
@@ -329,7 +329,7 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
         bot = selectedBot;
     else if (scope.empty())
     {
-        addon::Err(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
+        ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
             hadCandidates ? "you may not order those bots" : "No live owned party bots are controllable.");
         return;
     }
@@ -339,7 +339,7 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
         bot = tactics::PickCcPlayer(scope, unit, std::string(), requester, family, reasons);
         if (!bot)
         {
-            addon::Err(requester, intent, "no-cc",
+            ReplyErr(requester, intent, "no-cc",
                 reasons.empty() ? "No owned bot can crowd-control that target." : reasons);
             return;
         }
@@ -348,11 +348,11 @@ void HandleCcMark(Player* requester, player::Caller const& caller, std::uint32_t
     std::string code, detail;
     if (!h8::ApplyCcOrder(requester, bot, mark, unit->GetGUID(), family, code, &detail))
     {
-        addon::Err(requester, intent, code.empty() ? "failed" : code,
+        ReplyErr(requester, intent, code.empty() ? "failed" : code,
             detail.empty() ? "The crowd-control mark did not take." : detail);
         return;
     }
-    addon::Ack(requester, intent, ScopeName(!botToken.empty() || selectedBot == bot, bot->GetName()), 1, bot->GetName());
+    ReplyAck(requester, intent, ScopeName(!botToken.empty() || selectedBot == bot, bot->GetName()), 1, bot->GetName());
 }
 
 // One queued order per scope bot (`.tb order`'s verbs through h3::QueueOrder);
@@ -482,7 +482,7 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
     {
         if (!tactics::Enabled())
         {
-            addon::Err(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");
+            ReplyErr(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");
             return;
         }
         HandleToggle(requester, caller, bnet, intent, parsed.option, scope, single, hadCandidates);
