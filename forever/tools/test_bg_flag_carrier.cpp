@@ -14,7 +14,7 @@
 // The two aura sites in the module (pinned by forever/tools/test_bg2_wiring.py):
 //   ai/playerbot/strategy/values/EnemyPlayerValue.cpp  candidate.isFlagCarrier = enemy->HasAura(enemyCarrierAura)   (the enemy carrier)
 //                                                      victim->HasAura(ownCarrierAura)                            (an enemy hitting OUR carrier)
-//   forever/src/compat/TbCompat_BG.h                    BgFlagCarrierCompat walks the match for the side's carrier aura
+//   ai/playerbot/strategy/values/PvpValues.cpp           BgFlagCarrier walks the match for the side's carrier aura
 // The live row still needs a real flag pickup in a match (row 4, PR body): a GM-placed aura is not the core's cast.
 #include "ai/playerbot/policy/bg/BgIds.h"
 

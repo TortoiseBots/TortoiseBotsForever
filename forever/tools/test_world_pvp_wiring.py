@@ -11,7 +11,7 @@ compiles those files into the Forever slice, registers their keys and adds the h
   * the slice factory gives every bot `pvp`;
   * the host rolls the role per bot and sets the /pvp preference at login, for free bots only (hires and owned bots
     have a master, so they never reach the policy);
-  * the seek target test still refuses an unflagged player, and the compat pair keeps the Turtle challenge rule.
+  * the seek target test still refuses an unflagged player, and the challenge rule stays on the Turtle side.
 
 Run: python3 -m unittest forever/tools/test_world_pvp_wiring.py
 """
@@ -34,7 +34,6 @@ TICK = "forever/src/TbBotMgr.cpp"
 BRAIN = "forever/src/host/TbEngineBrain.cpp"
 LOGIN = "forever/src/TbScripts.cpp"
 SEEK = "ai/playerbot/strategy/values/WorldPvpSeekChecks.cpp"
-FOREVER_COMPAT = "forever/src/compat/TbCompat_PvP.h"
 TURTLE_COMPAT = "ai/cmangos-compat-pvp.h"
 
 SOURCES = [
@@ -141,9 +140,8 @@ class TargetRules(unittest.TestCase):
 
     def test_the_challenge_rule_stays_on_the_turtle_side(self):
         self.assertIn("HasChallenge(CHALLENGE_HARDCORE)", read(TURTLE_COMPAT))
-        self.assertIn("HasPvpChallengeModeCompat", read(FOREVER_COMPAT))
-        forever = read(FOREVER_COMPAT)
-        self.assertIn("return false;", forever)  # no challenge modes on this core
+        # ForeverCore has no challenge modes, so no player carries one and the seek test has no such refusal.
+        self.assertNotIn("HasPvpChallengeMode", read(SEEK))
 
 
 if __name__ == "__main__":
