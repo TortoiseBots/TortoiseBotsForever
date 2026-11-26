@@ -4,7 +4,7 @@
 //
 // The reply (forever/docs/TB-COMMANDS.md, section 25) is `snapshot-begin`, then per bot one `bot` header, one `talent`
 // row per spent talent and one `item` row per worn slot, then `snapshot-end`. A party answers at most `limit` bots a
-// call (default 5, up to 10), one page at a time.
+// call (default 5, up to 10), one page at a time, and at most kMaxReplyRows records a reply.
 #pragma once
 
 #include <algorithm>
@@ -26,6 +26,13 @@ constexpr std::uint32_t kDefaultLimit = 5;
 constexpr std::uint32_t kMaxLimit = 10;
 constexpr std::uint32_t kMaxPage = 1000;
 
+// `limit=` bounds the bots of a page, not the records a bot's trait config can produce: a malformed, duplicated or
+// future-expanded config would otherwise make one reply unbounded. A reply shows at most this many records in all — the
+// bot headers, the talent rows and the item rows — and stops adding bots when no record slot remains; every record it
+// left out is counted on the end line (`omitted=`, and `trunc=yes`). Ten bots of the largest builds hold 640 records (a
+// header, at most 44 distinct talents and 19 worn slots each), so the budget leaves headroom above that.
+constexpr std::uint32_t kMaxReplyRows = 700;
+
 struct Paging
 {
     std::uint32_t limit = kDefaultLimit;
@@ -45,6 +52,18 @@ struct Page
     bool more = false;
 };
 Page Slice(std::size_t count, Paging const& paging);
+
+// What one bot adds to a reply with `remaining` record slots left: its header, then its talent rows, then its item rows,
+// in the order the reply writes them. A bot with no slot left shows nothing and counts as omitted, header included, so
+// the budget bounds every record kind. The header's `talents=`/`items=` count only the rows that follow it.
+struct BotRows
+{
+    bool shown = false;
+    std::size_t talents = 0;
+    std::size_t items = 0;
+    std::size_t omitted = 0;
+};
+BotRows FitBot(std::size_t talentCount, std::size_t itemCount, std::size_t remaining);
 
 // The item's stats in the grammar's list-of-pairs form (`type:value;type:value`), zero values dropped, the item's own
 // order kept. A type repeated on one item keeps every row, as the client shows them.
@@ -130,6 +149,23 @@ inline Page Slice(std::size_t count, Paging const& paging)
     page.end = std::min(count, page.begin + paging.limit);
     page.more = page.end < count;
     return page;
+}
+
+inline BotRows FitBot(std::size_t talentCount, std::size_t itemCount, std::size_t remaining)
+{
+    BotRows rows;
+    if (remaining == 0)
+    {
+        rows.omitted = 1 + talentCount + itemCount;
+        return rows;
+    }
+    rows.shown = true;
+    --remaining;
+    rows.talents = std::min(talentCount, remaining);
+    remaining -= rows.talents;
+    rows.items = std::min(itemCount, remaining);
+    rows.omitted = (talentCount - rows.talents) + (itemCount - rows.items);
+    return rows;
 }
 
 inline std::vector<std::vector<std::string>> StatPairs(std::vector<std::pair<std::uint32_t, std::int32_t>> const& stats)

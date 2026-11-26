@@ -1364,7 +1364,8 @@ address is the shared one WITH control required: a bot the caller owns, or one i
 (`not-a-bot`), and the command does not accept the sender's own character either — it reads bots.
 
 The reply is `snapshot-begin #token`, then for each bot of the page one header, its talent rows, its item rows, and
-`snapshot-end count=<lines> records=<records> bots=<n> matched=<n> page=<n> limit=<n> more=yes|no target=<label> #token`.
+`snapshot-end count=<lines> records=<records> bots=<n> matched=<n> page=<n> limit=<n> more=yes|no omitted=<n> trunc=yes|no
+target=<label> #token`.
 
 | Line | Keys, in this order |
 |---|---|
@@ -1389,7 +1390,14 @@ item given by a player and a piece worn since an earlier session are not tracked
 
 Bounded: a page holds at most ten bots (`limit=`, default five) and pages count from 1 (`page=`); `more=yes` says a
 further page follows, and `matched` is the whole addressed set. Paging applies to any address: for a single bot `page=1`
-shows it, and a page past the end is an empty page, not an error. Example:
+shows it, and a page past the end is an empty page, not an error.
+
+The reply is bounded as a whole too: at most 700 records in all — the bot headers included — whatever the trait configs
+hold. A record past that budget is left out rather than sent, and the reply stops adding bots when no record slot is
+left: `bots=` counts the bots it showed, so a cut page can show fewer than `limit=`. `omitted=` counts every record the
+reply left out (a bot it did not reach contributes its header and all its rows) and `trunc=yes` says it was cut (a
+complete answer says `omitted=0 trunc=no`); `talents=` and `items=` on a header count only the rows that follow it. A cut
+reply is reported, never silently shortened. Example:
 
 ```
 snapshot-begin #b1
@@ -1398,7 +1406,7 @@ talent bot=Mtank id=127 kind=talent spell=772 rank=3 max=3 tab=0 name=Improved%2
 talent bot=Mtank id=130 kind=talent spell=16462 rank=1 max=5 tab=0 name=Deflection
 item bot=Mtank slot=0 item=1029 ilvl=30 req=0 quality=2 enchant=0 temp=0 bonus=0 stats=5:5;7:6 source=spawn
 item bot=Mtank slot=4 item=6502 ilvl=25 req=20 quality=2 enchant=0 temp=0 bonus=0 stats=3:2;7:3 source=unknown
-snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no target=Mtank #b1
+snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no omitted=0 trunc=no target=Mtank #b1
 ```
 
 The bench takes a snapshot (one `page=` at a time over `party`) and reads the rows into its file. The command is

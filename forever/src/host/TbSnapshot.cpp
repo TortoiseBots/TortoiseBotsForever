@@ -70,6 +70,9 @@ bool HandleSnapshot(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return h3::Fail(handler, args, "snapshot", code, detail);
 
     Page const page = Slice(who.bots.size(), paging);
+    std::size_t rowsLeft = kMaxReplyRows;
+    std::size_t omittedRows = 0;
+    std::size_t botsShown = 0;
     h3::Reply reply(handler, args, "snapshot");
     reply.Begin();
     for (size_t index = page.begin; index < page.end; ++index)
@@ -82,15 +85,26 @@ bool HandleSnapshot(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                 ++items;
 
+        // The reply's own budget, not the config, decides what a bot contributes: a bot for which no record slot is
+        // left adds nothing at all, a header says only the rows that follow it, and every record the budget left out is
+        // counted on the end line.
+        BotRows const rows = FitBot(spent.size(), items, rowsLeft);
+        rowsLeft -= (rows.shown ? 1 : 0) + rows.talents + rows.items;
+        omittedRows += rows.omitted;
+        if (!rows.shown)
+            continue;
+        ++botsShown;
+
         h3::Rec head("bot");
         Spec const spec = ReadSpec(bot);
         head.S("name", bot->GetName()).S("class", ClassWord(bot->GetClass())).S("spec", spec.name)
             .S("spec_src", spec.src)
-            .N("level", bot->GetLevel()).N("talents", spent.size()).N("items", items);
+            .N("level", bot->GetLevel()).N("talents", rows.talents).N("items", rows.items);
         reply.Line(head);
 
-        for (talents::SpentTalent const& talent : spent)
+        for (std::size_t t = 0; t < rows.talents; ++t)
         {
+            talents::SpentTalent const& talent = spent[t];
             h3::Rec rec("talent");
             rec.S("bot", bot->GetName()).N("id", talent.id).S("kind", KindWord(talent.fromTalentTable))
                 .N("spell", talent.spellId).N("rank", talent.rank).N("max", talent.maxRank)
@@ -98,11 +112,13 @@ bool HandleSnapshot(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             reply.Line(rec);
         }
 
-        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        std::size_t written = 0;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END && written < rows.items; ++slot)
         {
             Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
             if (!item)
                 continue;
+            ++written;
 
             // The item instance, not its template: a bonus list or a random suffix changes the level, the required level,
             // the quality and every stat the client shows, and only the instance knows them.
@@ -131,8 +147,9 @@ bool HandleSnapshot(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
 
     h3::Rec end("snapshot");
-    end.N("bots", page.end - page.begin).N("matched", who.bots.size()).N("page", paging.page).N("limit", paging.limit)
-        .B("more", page.more).P("target", h3::LabelParts(who.label));
+    end.N("bots", botsShown).N("matched", who.bots.size()).N("page", paging.page).N("limit", paging.limit)
+        .B("more", page.more).N("omitted", omittedRows).B("trunc", omittedRows != 0)
+        .P("target", h3::LabelParts(who.label));
     reply.End(end);
     return true;
 }

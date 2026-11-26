@@ -18,6 +18,9 @@ matching check red:
   order-swapped      the item line's keys stay in their published order
   unpaged            the reply walks only the page the pure rule chose
   replaced-piece     a slot the kit's piece was replaced in answers `unknown` again, even by the same entry
+  unbounded-rows     a reply stops at its own row budget, not at what the trait config holds
+  headers-unbudgeted a bot header is charged to the same budget as its rows
+  row-budget-raised  the row budget is a hard one, not a number the config can pass
 """
 import os
 import pathlib
@@ -118,9 +121,16 @@ def check_paging(cpp, pure=None):
     assert "Slice(who.bots.size(), paging)" in cpp, "the page must be the pure slice of the addressed bots"
     assert 'args.w[1].compare(0, 6, "limit=") != 0' in cpp and 'args.w[1].compare(0, 5, "page=") != 0' in cpp, \
         "`party limit=` must read the caller's bots, not take `limit=` for a leader's name"
+    assert "FitBot(spent.size(), items, rowsLeft)" in cpp, "a bot must be planned against the reply-wide budget"
+    assert "(rows.shown ? 1 : 0) + rows.talents + rows.items" in cpp, \
+        "the header must be charged to the same budget as its rows"
+    assert "written < rows.items" in cpp, "the item loop must stop at the rows the budget allows"
+    assert 'N("bots", botsShown)' in cpp, "`bots=` must count the bots the reply showed"
+    assert "omittedRows != 0" in cpp, "a reply the budget cut must say trunc=yes"
     if pure is not None:
         assert "kDefaultLimit = 5;" in pure and "kMaxLimit = 10;" in pure, "the limits moved"
         assert "kMaxPage = 1000;" in pure, "the page bound moved"
+        assert "kMaxReplyRows = 700;" in pure, "the reply-wide row budget moved"
 
 
 def block_keys(source, start, end):
@@ -146,7 +156,8 @@ def check_key_order(cpp):
         f"the item key order changed: {item}"
 
     end = block_keys(cpp, 'Rec end("snapshot");', 'reply.End(end);')
-    assert end == ["bots", "matched", "page", "limit", "more", "target"], f"the end key order changed: {end}"
+    assert end == ["bots", "matched", "page", "limit", "more", "omitted", "trunc", "target"], \
+        f"the end key order changed: {end}"
 
 
 def check_origin(origin):
@@ -159,11 +170,12 @@ def check_origin(origin):
 def check_docs(tb_doc, play_doc, play_index, admin):
     assert ".tb snapshot" in tb_doc, "forever/docs/TB-COMMANDS.md does not document .tb snapshot"
     for token in ("snapshot-begin", "snapshot-end", "bot name=", "spec_src=", "talent bot=", "kind=", "item bot=",
-                  "temp=", "bonus=", "source=", "limit=", "page=", "more="):
+                  "temp=", "bonus=", "source=", "limit=", "page=", "more=", "omitted=", "trunc="):
         assert token in tb_doc, f"TB-COMMANDS.md is missing {token}"
     assert play_doc.is_file(), "docs/play/commands/bot-snapshot.md is missing"
     text = read(play_doc)
-    for token in (".tb snapshot", "talent", "enchant", "spec_src=", "kind=", "temp=", "bonus=", "source=", "limit="):
+    for token in (".tb snapshot", "talent", "enchant", "spec_src=", "kind=", "temp=", "bonus=", "source=", "limit=",
+                  "omitted=", "trunc="):
         assert token in text, f"bot-snapshot.md is missing {token}"
     assert ".tb snapshot" in play_index, "the commands index does not name .tb snapshot"
     assert ".tb snapshot" in admin, "the admin-commands table does not name .tb snapshot"
@@ -230,6 +242,7 @@ PURE_MUTANTS = [
     ("tab-sentinel", "return tab < 0 ? std::string() : std::to_string(tab);", "return std::to_string(tab);"),
     ("kind-word", 'return fromTalentTable ? "talent" : "node";', 'return "talent";'),
     ("spec-source", 'return ownPick ? "bot" : "class";', 'return "bot";'),
+    ("row-budget-raised", "constexpr std::uint32_t kMaxReplyRows = 700;", "constexpr std::uint32_t kMaxReplyRows = 100000;"),
 ]
 
 
@@ -263,6 +276,8 @@ def run_mutations():
         ("template-stats", "int32(std::lround(item->GetItemStatValue(i, bot)))",
          "int32(item->GetTemplate()->GetStatPercentEditor(i))", check_reads),
         ("unpaged", "Slice(who.bots.size(), paging)", "Page{0, who.bots.size(), false}", check_paging),
+        ("unbounded-rows", "FitBot(spent.size(), items, rowsLeft)", "BotRows{true, spent.size(), items, 0}", check_paging),
+        ("headers-unbudgeted", "(rows.shown ? 1 : 0) + rows.talents + rows.items", "rows.talents + rows.items", check_paging),
     ]
     for name, original, mutant, check in cpp_mutants:
         if cpp.count(original) != 1:

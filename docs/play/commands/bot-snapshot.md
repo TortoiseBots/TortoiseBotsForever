@@ -31,7 +31,10 @@ owns or one in a party it leads; the console may read any bot. Another player's 
 reads bots only — and the answer carries no name it was not allowed to read.
 
 A page holds at most ten bots: `limit=` (default five) and `page=` (from 1) walk a large party, and the end line says
-whether another page follows. A single bot answers on page 1.
+whether another page follows. A single bot answers on page 1. A reply is also bounded as a whole — at most 700 records in
+all, the `bot` lines included — so a bot whose talent config holds more can never flood the session: the reply then stops
+adding bots, `bots=` counts the ones it showed, the end line counts every record left out (`omitted=`) and says `trunc=yes`
+when that happened (`omitted=0 trunc=no` otherwise), and each `bot` line counts only the rows that follow it.
 
 ## The answer
 
@@ -59,7 +62,7 @@ talent bot=Mtank id=127 kind=talent spell=772 rank=3 max=3 tab=0 name=Improved%2
 talent bot=Mtank id=130 kind=talent spell=16462 rank=1 max=5 tab=0 name=Deflection
 item bot=Mtank slot=0 item=1029 ilvl=30 req=0 quality=2 enchant=0 temp=0 bonus=0 stats=5:5;7:6 source=spawn
 item bot=Mtank slot=4 item=6502 ilvl=25 req=20 quality=2 enchant=0 temp=0 bonus=0 stats=3:2;7:3 source=unknown
-snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no target=Mtank #b1
+snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no omitted=0 trunc=no target=Mtank #b1
 ```
 
 `source` says what the module knows, and never guesses. Only the generated spawn kit is tracked: `spawn` is the piece the

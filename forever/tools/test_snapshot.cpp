@@ -84,6 +84,49 @@ int main()
     ParseBad({"page=2", "page=2"}, 0, "bad-argument");
     ParseBad({"page=2", "extra"}, 0, "unexpected-argument");
 
+    // ---- the whole reply is bounded: `limit=` caps the bots, not the records one bot's config can produce ----
+    static_assert(kMaxReplyRows >= 10 * (1 + 44 + 19),
+        "a ten-bot page of the largest build, its headers and every worn slot fits");
+    {
+        // An oversized talent vector stops at the row budget, not at whatever the config holds. The bot's own header is
+        // a record too, so one fewer talent row fits.
+        BotRows const rows = FitBot(5000, 0, kMaxReplyRows);
+        assert(rows.shown);
+        assert(rows.talents == kMaxReplyRows - 1);
+        assert(rows.items == 0);
+        assert(rows.omitted == 5000 - (kMaxReplyRows - 1));
+    }
+    {
+        // Talent rows come first, then item rows; whatever does not fit is counted as omitted.
+        BotRows const rows = FitBot(3, 4, 5);   // header + 3 talents + 1 item
+        assert(rows.shown && rows.talents == 3 && rows.items == 1 && rows.omitted == 3);
+    }
+    {
+        // No record slot left: the bot contributes even no header, and its header and rows are all omissions.
+        BotRows const rows = FitBot(3, 4, 0);
+        assert(!rows.shown && rows.talents == 0 && rows.items == 0 && rows.omitted == 1 + 3 + 4);
+    }
+    {
+        BotRows const rows = FitBot(3, 4, 100);
+        assert(rows.shown && rows.talents == 3 && rows.items == 4 && rows.omitted == 0);
+    }
+    {
+        // Ten bots whose configs each hold 5,000 talents: the emitted records, headers included, never pass the budget,
+        // and every record the reply left out is counted exactly once.
+        std::size_t left = kMaxReplyRows, emitted = 0, omitted = 0;
+        for (int bot = 0; bot < 10; ++bot)
+        {
+            BotRows const rows = FitBot(5000, 19, left);
+            std::size_t const used = (rows.shown ? 1 : 0) + rows.talents + rows.items;
+            emitted += used;
+            omitted += rows.omitted;
+            left -= used;
+        }
+        assert(emitted == kMaxReplyRows);
+        assert(left == 0);
+        assert(omitted == 10 * (1 + 5000 + 19) - emitted);
+    }
+
     // ---- the page a call shows ----
     {
         Page const p = Slice(0, Paging{});
