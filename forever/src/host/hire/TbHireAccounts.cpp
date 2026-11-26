@@ -94,7 +94,7 @@ bool HireAccountHasRoom(std::uint32_t accountId)
 {
     if (!accountId)
         return false;
-    std::vector<PoolCoreCharacter> characters;
+    std::vector<TbPoolDb::CoreCharacter> characters;
     if (!TbPoolDb::AccountCharacters(accountId, characters))
         return false;
     return pure::HasRoom(std::uint32_t(characters.size()));

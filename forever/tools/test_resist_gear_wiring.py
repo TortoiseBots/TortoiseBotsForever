@@ -77,7 +77,7 @@ HOLD_STATE_SQL = "forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql"
 HOLD_BOSS_SQL = "forever/sql/characters/2026_11_25_10_tb_resist_hold_boss.sql"
 HOST_CHECK = "forever/tools/resist_gear_host_check.cpp"
 HOST_FAKES = "forever/tools/resist_gear_host_fakes"
-CHAR_STORE = "forever/src/compat/TbCompat_CharStore.h"
+CHAR_STORE = "forever/src/host/TbCharStore.h"
 RESIST_DATA = "forever/src/host/data/TbResistData.gen.h"
 ARM_POLICY = "ai/playerbot/policy/raid/ResistArmPolicy.h"
 STRATEGY_H = "ai/playerbot/strategy/generic/ResistGearStrategy.h"
@@ -168,9 +168,9 @@ def check_hold_wiring(host_cpp_text, scripts_text):
     if "ai::ShouldRetryHold(" not in update:
         raise AssertionError("Update does not ask ShouldRetryHold: a held set would be taken off by the world tick")
     if "CharacterDatabase." in code:
-        raise AssertionError("%s makes a direct characters-database call; use the guarded helpers of compat/TbCompat_CharStore.h" % HOST_CPP)
-    for helper in ("CharacterSchemaColumnCountCompat(", "CharacterQueryGuardedCompat(", "CharacterExecuteGuardedCompat(",
-                   "CharacterTransactGuardedCompat("):
+        raise AssertionError("%s makes a direct characters-database call; use the guarded helpers of host/TbCharStore.h" % HOST_CPP)
+    for helper in ("TbCharStore::ColumnCount(", "TbCharStore::Query(", "TbCharStore::Execute(",
+                   "TbCharStore::Transaction("):
         if helper not in code:
             raise AssertionError("%s does not use %s (the store must stay behind the schema guard)" % (HOST_CPP, helper))
     if "tortoise_bots_resist_hold" not in code:
@@ -200,7 +200,7 @@ def check_off_is_inert(host_cpp_text):
     if "ReadStoredHold(" in login:
         raise AssertionError("RecoverLogin queries the store; a login must read the startup snapshot only")
     ensure = function_body(code, "bool EnsureStore(bool mayCreate)")
-    if "if (mayCreate)" not in ensure or "CharacterExecuteGuardedCompat(kHoldCreate)" not in ensure:
+    if "if (mayCreate)" not in ensure or "TbCharStore::Execute(kHoldCreate)" not in ensure:
         raise AssertionError("EnsureStore does not keep the CREATE behind mayCreate")
 
 
@@ -267,7 +267,7 @@ def check_old_table_shape_is_logged_once(host_cpp_text):
     """Issue #314: the five-column table (the state migration not applied) is reported once, with the feature off too."""
     code = code_only(host_cpp_text)
     ensure = function_body(code, "bool EnsureStore(bool mayCreate)")
-    if "CharacterSchemaColumnCountCompat(" not in ensure:
+    if "TbCharStore::ColumnCount(" not in ensure:
         raise AssertionError("EnsureStore counts the hold's columns; the yes/no answer cannot tell 'no table' from the old shape")
     if "2026_11_25_00_tb_resist_hold_state.sql" not in ensure:
         raise AssertionError("the old-shape line does not name the state migration")

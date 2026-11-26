@@ -201,11 +201,11 @@ def check_row_on_both_paths():
     # One statement per tick: FlagCharacter only queues the key, FlushFlags builds the VALUES list and issues it.
     flag = body_after(host, "void FlagCharacter(State& s")
     flag = flag[:flag.find("\nvoid FlushFlags(")]
-    if "CharacterExecuteGuardedCompat(" in flag or "INSERT" in flag:
+    if "TbCharStore::Execute(" in flag or "INSERT" in flag:
         raise AssertionError("FlagCharacter writes its own row; it must queue for the tick's one statement")
     flush = body_after(host, "void FlushFlags(")
     flush = flush[:flush.find("\nPlayer* ConnectedPlayer(")]
-    if flush.count("CharacterExecuteGuardedCompat(") != 1:
+    if flush.count("TbCharStore::Execute(") != 1:
         raise AssertionError("each tick must issue exactly one characters-store statement for its rows")
     if "VALUES " not in flush or 'sql += ", "' not in flush:
         raise AssertionError("FlushFlags does not build one multi-row VALUES list")
@@ -300,7 +300,8 @@ def check_no_raw_db():
         hits = [text.count("\n", 0, m.start()) + 1 for m in DIRECT.finditer(text)]
         if hits:
             found[str(path.relative_to(ROOT))] = hits
-    allowed = {"forever/src/compat/TbCompat_S5.h", "forever/src/compat/TbCompat_CharStore.h",
+    allowed = {"forever/src/compat/TbCompat_S5.h", "forever/src/host/TbCharStore.h",
+               "forever/src/host/TbSqlNames.h",
                "forever/src/compat/TbCompat_Unported.h", "forever/src/compat/TbCompat_WL4n.h",
                "forever/src/TbBotMgr.cpp"}
     extra = {k: v for k, v in found.items() if k not in allowed}

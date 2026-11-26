@@ -11,12 +11,14 @@
 #include <string>
 #include <vector>
 
-inline bool CharacterSchemaHasCompat(std::string const&, std::set<std::string> const&)
+namespace TbCharStore
+{
+inline bool HasColumns(std::string const&, std::set<std::string> const&)
 {
     return fakeworld::schemaAvailable;
 }
 
-inline QueryResult CharacterQueryGuardedCompat(std::string const& sql)
+inline QueryResult Query(std::string const& sql)
 {
     fakeworld::executed.push_back(sql);
     if (sql.find("`tortoise_bots_player_flag`") == std::string::npos)
@@ -25,7 +27,7 @@ inline QueryResult CharacterQueryGuardedCompat(std::string const& sql)
     return QueryResult(std::move(rows));
 }
 
-namespace fakeworld
+namespace detail
 {
 inline uint64 FirstNumber(std::string const& text, std::size_t from)
 {
@@ -37,9 +39,9 @@ inline uint64 FirstNumber(std::string const& text, std::size_t from)
         value = value * 10 + static_cast<uint64>(text[at++] - '0');
     return value;
 }
-} // namespace fakeworld
+} // namespace detail
 
-inline void CharacterExecuteGuardedCompat(std::string const& sql)
+inline void Execute(std::string const& sql)
 {
     fakeworld::executed.push_back(sql);
     if (sql.rfind("INSERT IGNORE", 0) == 0)
@@ -47,7 +49,7 @@ inline void CharacterExecuteGuardedCompat(std::string const& sql)
         std::size_t at = sql.find("VALUES");
         while (at != std::string::npos && (at = sql.find('(', at)) != std::string::npos)
         {
-            uint64 const guid = fakeworld::FirstNumber(sql, at + 1);
+            uint64 const guid = detail::FirstNumber(sql, at + 1);
             if (guid)
                 fakeworld::storedFlags.insert(guid);
             ++at;
@@ -57,6 +59,7 @@ inline void CharacterExecuteGuardedCompat(std::string const& sql)
     {
         std::size_t const at = sql.find("`guid` =");
         if (at != std::string::npos)
-            fakeworld::storedFlags.erase(fakeworld::FirstNumber(sql, at + 8));
+            fakeworld::storedFlags.erase(detail::FirstNumber(sql, at + 8));
     }
 }
+} // namespace TbCharStore

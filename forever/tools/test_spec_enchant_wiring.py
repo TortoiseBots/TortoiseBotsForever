@@ -72,7 +72,7 @@ class TestSpecEnchantWiring(unittest.TestCase):
 
     def test_reader_reads_once_through_the_schema_guard(self):
         reader = read(READER)
-        self.assertIn("WorldQueryCompat(", reader)
+        self.assertIn("TbSqlNames::Query(", reader)
         self.assertIn("FROM `ai_playerbot_spec_enchant`", reader)
         self.assertEqual(reader.count("FROM `ai_playerbot_spec_enchant`"), 1, "one read, at startup")
         self.assertIn("std::lock_guard", reader)

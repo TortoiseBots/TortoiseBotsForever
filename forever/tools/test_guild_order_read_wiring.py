@@ -59,7 +59,7 @@ class TestGuildOrderReadWiring(unittest.TestCase):
 
     def test_item_index_reads_world_data_through_the_guard(self):
         reads = read("forever/src/host/TbHostGuildOrderRead.cpp")
-        self.assertIn("WorldQueryCompat", reads)
+        self.assertIn("TbSqlNames::Query", reads)
         self.assertIn("gameobject_loot_template", reads)
         self.assertIn("reference_loot_template", reads)
         self.assertIn("Player::GetClassicProfessionSkill", reads)

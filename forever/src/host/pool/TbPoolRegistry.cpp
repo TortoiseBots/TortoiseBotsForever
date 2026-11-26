@@ -701,11 +701,11 @@ bool CharacterOwner(std::string const& name, bool& found, std::uint64_t& guid, s
 
 bool AccountCharacters(std::uint32_t accountId, std::vector<OwnedCharacter>& out)
 {
-    std::vector<PoolCoreCharacter> rows;
+    std::vector<TbPoolDb::CoreCharacter> rows;
     out.clear();
     if (!TbPoolDb::AccountCharacters(accountId, rows))
         return false;
-    for (PoolCoreCharacter& row : rows)
+    for (TbPoolDb::CoreCharacter& row : rows)
     {
         OwnedCharacter character;
         character.guid = row.guid;
