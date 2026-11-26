@@ -11,9 +11,14 @@ bool ReadyCheckAction::Execute(Event& event)
     if (!bot || !bot->IsInWorld())
         return false;
 
-    // The initiator of the check (the event's owner) or, for a manual order, the master. TB answers and reports to the
-    // requester the packet named; a bot asking itself is no requester.
-    Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
+    // The initiator of the check (the event's owner) or, for a manual order, the master. An incoming check whose
+    // initiator has left the party carries no owner, so its report goes to nobody rather than to the bot's master; a bot
+    // asking itself is no requester.
+    WorldPacket& packet = event.GetPacket();
+    bool const fromCore = !packet.empty() && packet.GetOpcode() == SMSG_READY_CHECK_STARTED;
+    Player* requester = event.GetOwner();
+    if (!requester && !fromCore)
+        requester = GetMaster();
     if (requester == bot)
         requester = nullptr;
 
@@ -28,6 +33,7 @@ bool ReadyCheckAction::Execute(Event& event)
     facts.hasMana = bot->GetPowerType() == POWER_MANA;
     facts.manaPct = facts.hasMana ? AI_VALUE2(uint8, "mana", "self target") : 0;
     facts.requesterKnown = requester && requester->IsInWorld();
+    facts.requesterSameMap = facts.requesterKnown && bot->IsInMap(requester);
     facts.requesterYards = facts.requesterKnown ? bot->GetDistance2d(requester) : 0.0f;
     facts.hunter = bot->GetClass() == CLASS_HUNTER;
     Pet* const pet = bot->GetPet();
@@ -41,7 +47,7 @@ bool ReadyCheckAction::Execute(Event& event)
     // A packet event is the core's own SMSG_READY_CHECK_STARTED, whose first field is the group category the check runs
     // in (PartyPackets.cpp:423-431); a manual order carries no packet and answers the bot's own party.
     int8 partyIndex = -1;
-    if (WorldPacket& packet = event.GetPacket(); !packet.empty() && packet.GetOpcode() == SMSG_READY_CHECK_STARTED)
+    if (fromCore)
     {
         packet.rpos(0);
         packet >> partyIndex;

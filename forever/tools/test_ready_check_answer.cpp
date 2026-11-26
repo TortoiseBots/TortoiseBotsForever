@@ -99,6 +99,15 @@ int main()
         f.requesterYards = 500.0f;
         f.requesterKnown = false;
         CHECK(Judge(f).ready, "no requester: the distance is not checked");
+        // Coordinates across maps can coincide while the two players cannot see each other; the core's GetDistance2d
+        // reads positions only, so the action carries the map comparison into the fact.
+        f = Ready();
+        f.requesterYards = 0.0f;
+        f.requesterSameMap = false;
+        CHECK(!Judge(f).ready, "a requester on another map is not ready");
+        CHECK((Judge(f).failed & kDistance) != 0, "distance flag set across maps");
+        f.requesterSameMap = true;
+        CHECK(Judge(f).ready, "the same position on the same map is ready");
     }
 
     // 6. A hunter needs its pet, and the pet must not be unhappy (TB's HunterChecker). TB's ammo half does not
@@ -192,26 +201,65 @@ int main()
         CHECK(ColourOf(50.1f) == "|cffffff00", "above 50 is yellow");
     }
 
-    // 11. The answer packet bytes. ReadyCheckResponseClient::Read (ForeverCore
-    //     src/server/game/Server/Packets/PartyPackets.cpp:433-439) reads 1 bit for OptionalInit(PartyIndex), 1 bit
-    //     for IsReady, flushes the bits, then the uint8 PartyIndex: the first byte carries both bits (bit 0 = the
-    //     index is present, bit 1 = ready), the second the index.
+    // 11. The answer packet bytes. ByteBuffer::WriteBit fills a byte from the most significant bit down (ForeverCore
+    //     src/server/shared/Packets/ByteBuffer.h:159-171: `--_bitpos` from 8, `1 << _bitpos`) and ReadBit takes bit 7
+    //     first (:175-184: `(_curbitval >> (8 - ++_bitpos)) & 1`). ReadyCheckResponseClient::Read (PartyPackets.cpp:
+    //     433-439) reads PartyIndex present with the first bit, IsReady with the second, then the uint8 index. So bit
+    //     7 carries "index present" and bit 6 "ready", not bit 0 and bit 1.
     {
         std::array<uint8_t, 2> const ready = AnswerPayload(true, 0);
-        CHECK(ready[0] == 0x03, "ready: index present + ready bit");
+        CHECK(ready[0] == 0xC0, "ready: index present (bit 7) + ready (bit 6)");
         CHECK(ready[1] == 0x00, "party index 0");
         std::array<uint8_t, 2> const notReady = AnswerPayload(false, 1);
-        CHECK(notReady[0] == 0x01, "not ready: index present, ready bit clear");
+        CHECK(notReady[0] == 0x80, "not ready: index present, ready bit clear");
         CHECK(notReady[1] == 0x01, "party index 1");
     }
 
-    // 12. The answer bits travel in the core's own order: a reader that takes bit 0 as "index present" and bit 1 as
-    //     "ready" sees what the writer put there.
+    // 12. Both verdicts and both group categories decode the way the core's reader does: two MSB-first bits, then the
+    //     index byte.
     {
-        std::array<uint8_t, 2> const payload = AnswerPayload(false, 0);
-        bool const hasIndex = (payload[0] & 0x01) != 0;
-        bool const isReady = (payload[0] & 0x02) != 0;
-        CHECK(hasIndex && !isReady, "the core's two bits read back");
+        for (uint8_t index = 0; index <= 1; ++index)
+        {
+            for (int verdict = 0; verdict <= 1; ++verdict)
+            {
+                bool const ready = verdict == 1;
+                std::array<uint8_t, 2> const payload = AnswerPayload(ready, index);
+                uint8_t bitPos = 0;
+                bool const hasIndex = ((payload[0] >> (8 - ++bitPos)) & 1) != 0;  // ByteBuffer::ReadBit, first bit
+                bool const isReady = ((payload[0] >> (8 - ++bitPos)) & 1) != 0;   // second bit
+                CHECK(hasIndex, "the core reads the party index as present");
+                CHECK(isReady == ready, "the core reads the verdict");
+                CHECK(payload[1] == index, "then the index byte");
+            }
+        }
+    }
+
+    // 13. The pending starts the session keeps for the engine's poll: one per group category, so a home and an
+    //     instance check that both arrive before the bot's turn are both answered, and a newer check in one category
+    //     replaces the older unanswered one.
+    {
+        struct StubStart
+        {
+            int8_t partyIndex;
+            uint64_t party;
+        };
+        PendingStarts<StubStart> pending;
+        CHECK(pending.Empty(), "nothing pending at first");
+        pending.Add({ 0, 10 });
+        pending.Add({ 1, 20 });
+        StubStart out{};
+        CHECK(pending.Take(out) && out.partyIndex == 0 && out.party == 10, "the home check is taken first");
+        CHECK(pending.Take(out) && out.partyIndex == 1 && out.party == 20, "the instance check is still there");
+        CHECK(!pending.Take(out), "the queue is empty after both");
+        pending.Add({ 0, 11 });
+        pending.Add({ 0, 12 });
+        CHECK(pending.Take(out) && out.party == 12, "a second check in one category replaces the unanswered first");
+        CHECK(pending.Empty(), "the replaced check is gone");
+        pending.Add({ 0, 30 });
+        pending.Add({ 1, 31 });
+        pending.Add({ 2, 32 });
+        CHECK(pending.Take(out) && out.party == 31, "the queue is capped, the oldest is dropped");
+        CHECK(pending.Take(out) && out.party == 32, "the two newest stay");
     }
 
     if (g_failures == 0)

@@ -116,18 +116,25 @@ void BotSession::CaptureReadyCheckStart(WorldPacket const& packet)
         return;
     }
     std::lock_guard<std::mutex> lock(_readyCheckLock);
-    _readyCheckStart = start;
-    _hasReadyCheckStart = true;
+    _readyCheckStarts.Add(start);
+    _hasReadyCheckStart.store(true, std::memory_order_relaxed);
 }
 
 bool BotSession::TakeReadyCheckStart(ReadyCheckStart& out)
 {
     std::lock_guard<std::mutex> lock(_readyCheckLock);
-    if (!_hasReadyCheckStart)
+    if (!_readyCheckStarts.Take(out))
+    {
+        _hasReadyCheckStart.store(false, std::memory_order_relaxed);
         return false;
-    out = _readyCheckStart;
-    _hasReadyCheckStart = false;
+    }
+    _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
     return true;
+}
+
+bool BotSession::HasReadyCheckStart() const
+{
+    return _hasReadyCheckStart.load(std::memory_order_relaxed);
 }
 
 void BotSession::CaptureCastResult(WorldPacket const& packet)

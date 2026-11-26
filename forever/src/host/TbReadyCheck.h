@@ -4,7 +4,7 @@
 // The shapes, and where they come from:
 //   * incoming: the core broadcasts SMSG_READY_CHECK_STARTED to every member's session (Group::StartReadyCheck,
 //     ForeverCore src/server/game/Groups/Group.cpp:1472-1494); a bot's session has no socket, so TbBotSession.cpp keeps
-//     the newest one and the engine's "ready check" trigger takes it through Poll below.
+//     the unanswered ones and the engine's "ready check" trigger takes them through Poll below.
 //   * answer: CMSG_READY_CHECK_RESPONSE as the core's reader expects it (ReadyCheckResponseClient::Read,
 //     src/server/game/Server/Packets/PartyPackets.cpp:433-439) into WorldSession::HandleReadyCheckResponseOpcode
 //     (GroupHandler.cpp:607-615), the call a client's packet ends in.
@@ -69,9 +69,11 @@ namespace tbhost
 {
 namespace readycheck
 {
-// The poll of the engine's "ready check" trigger (WorldPacketTrigger::Check calls PollPacketEventCompat). Takes the
-// start the core sent to this bot's session, once, and raises the trigger with the packet a real client would have
-// received plus the initiator as the event's owner. A check that already ended is dropped, not answered late.
+// The poll of the engine's "ready check" trigger (WorldPacketTrigger::Check calls PollPacketEventCompat). Takes one
+// start the core sent to this bot's session and raises the trigger with the packet a real client would have received
+// plus the initiator as the event's owner. A start whose check has already ended, or whose party is not the one the
+// check was sent for, is dropped, not answered late in another group; the next start, if any, is taken on the next
+// poll. So a home and an instance check that both arrived before the bot's turn are answered, one per turn.
 //
 // The packet is built in ReadyCheckStarted::Write's order (ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:
 // 423-431): int8 PartyIndex, PartyGUID, InitiatorGUID, Duration (WorldPackets::Duration<Milliseconds>, whose writer
@@ -79,25 +81,30 @@ namespace readycheck
 template <class TriggerType>
 inline void Poll(Player* bot, TriggerType& trigger)
 {
-    // The cheap exit of every tick: a bot in no group has no check to answer, and most free bots are ungrouped.
-    if (!bot || !bot->IsInWorld() || !bot->GetGroup())
+    // The cheap exit of every tick, before the lock or a group lookup: most bots have no pending check.
+    if (!bot || !bot->IsInWorld())
         return;
     auto* session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
-    if (!session)
+    if (!session || !session->HasReadyCheckStart())
         return;
     TortoiseBots::ReadyCheckStart start;
-    if (!session->TakeReadyCheckStart(start))
+    while (session->TakeReadyCheckStart(start))
+    {
+        Group* group = TortoiseBots::readycheck::GroupOf(bot, start.partyIndex);
+        if (!group || group->GetGUID() != start.party || !group->IsReadyCheckStarted())
+            continue;
+        WorldPacket event(SMSG_READY_CHECK_STARTED);
+        event << int8(group->GetGroupCategory());
+        event << start.party;
+        event << start.initiator;
+        event << start.durationMs;
+        Player* initiator = start.initiator.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(start.initiator);
+        // The report goes to the player who started the check only while that player is still in the party.
+        if (initiator && !group->IsMember(start.initiator))
+            initiator = nullptr;
+        trigger.ExternalEvent(event, initiator);
         return;
-    Group* group = TortoiseBots::readycheck::GroupOf(bot, start.partyIndex);
-    if (!group || !group->IsReadyCheckStarted())
-        return;
-    WorldPacket event(SMSG_READY_CHECK_STARTED);
-    event << int8(group->GetGroupCategory());
-    event << start.party;
-    event << start.initiator;
-    event << start.durationMs;
-    Player* initiator = start.initiator.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(start.initiator);
-    trigger.ExternalEvent(event, initiator);
+    }
 }
 } // namespace readycheck
 } // namespace tbhost

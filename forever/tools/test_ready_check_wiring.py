@@ -81,8 +81,11 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn('StockOf("Food", f.food, 20)', self.pure)
         self.assertIn('StockOf("Mp", f.manaPotions, 5)', self.pure)
         self.assertIn('StockOf("Water", f.water, 20)', self.pure)
-        # The answer bits: PartyIndex present (bit 0) and IsReady (bit 1), then the index byte.
-        self.assertIn("0x01 | (ready ? 0x02 : 0x00)", self.pure)
+        # The answer bits: PartyIndex present in bit 7 and IsReady in bit 6 (the core's byte is filled MSB-first),
+        # then the index byte.
+        self.assertIn("0x80 | (ready ? 0x40 : 0x00)", self.pure)
+        # The session's pending starts: one per group category, tested in the unit.
+        self.assertIn("PendingStarts", self.pure)
 
     # 2. The answer packet is the core's own client packet path, not a hand-built server packet.
     def test_answer_goes_through_the_core(self):
@@ -106,6 +109,8 @@ class ReadyCheckWiring(unittest.TestCase):
     def test_session_captures_the_start(self):
         self.assertIn("struct ReadyCheckStart", self.session_h)
         self.assertIn("TakeReadyCheckStart", self.session_h)
+        self.assertIn("HasReadyCheckStart", self.session_h)
+        self.assertIn("PendingStarts<ReadyCheckStart>", self.session_h)
         self.assertIn("SMSG_READY_CHECK_STARTED", self.session_cpp)
         self.assertIn("CaptureReadyCheckStart", self.session_cpp)
         # PartyIndex, PartyGUID, InitiatorGUID, Duration (int64): the writer's order, cited.
@@ -130,8 +135,18 @@ class ReadyCheckWiring(unittest.TestCase):
             self.assertIn(token, self.hdr, f"TbReadyCheck.h missing {token}")
         # The check's own group category reaches the answer, so an instance party's check is answered too.
         self.assertIn("GetGroup(Optional<uint8>(uint8(partyIndex)))", self.hdr)
+        # A start is answered only in the group it was sent for, and a finished or replaced check is dropped, not
+        # answered late in whatever group the bot is in now.
+        self.assertIn("group->GetGUID() != start.party", self.hdr)
+        self.assertIn("IsMember(start.initiator)", self.hdr)
+        self.assertIn("HasReadyCheckStart()", self.hdr)
+        # The poll does not stop at a missing current group before it clears the session's start.
+        self.assertNotIn("!bot->GetGroup()", self.hdr)
         self.assertIn("SMSG_READY_CHECK_STARTED", self.action)
         self.assertIn("packet >> partyIndex", self.action)
+        # An incoming check whose initiator left reports to nobody: only a manual order falls back to the master.
+        self.assertIn("bool const fromCore = !packet.empty()", self.action)
+        self.assertIn("if (!requester && !fromCore)", self.action)
         self.assertIn('if (name == "ready check")', self.compat)
         self.assertIn("tbhost::readycheck::Poll(bot, trigger)", self.compat)
 
@@ -146,7 +161,8 @@ class ReadyCheckWiring(unittest.TestCase):
         for token in ("AI_VALUE2(uint8, \"health\", \"self target\")", '"mana"', "item count",
                       '"food"', '"water"', '"healing potion"', '"mana potion"',
                       "sPlayerbotAIConfig.almostFullHealth", "sPlayerbotAIConfig.mediumHealth",
-                      "sPlayerbotAIConfig.sightDistance", "GetHappinessState", "readycheck::Answer"):
+                      "sPlayerbotAIConfig.sightDistance", "GetHappinessState", "IsInMap",
+                      "readycheck::Answer"):
             self.assertIn(token, self.action, f"ReadyCheckAction.cpp missing {token}")
         self.assertIn("class ReadyCheckAction", read(ACTION_H))
 
@@ -193,7 +209,9 @@ class ReadyCheckWiring(unittest.TestCase):
             "no water is not ready for a mana user",
             "a dead bot is not ready",
             "TB's readiness report line",
-            "index present + ready bit",
+            "index present (bit 7) + ready (bit 6)",
+            "a requester on another map is not ready",
+            "one per group category",
         ):
             self.assertIn(case, unit, f"missing case {case}")
 

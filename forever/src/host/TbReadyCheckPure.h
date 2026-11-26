@@ -4,7 +4,7 @@
 //
 // Standard library only, so forever/tools/test_ready_check_answer.cpp compiles it without a game header. The engine
 // action reads the facts and the host (forever/src/host/TbReadyCheck.cpp) sends the answer through the core's own
-// ready-check response handler; the two rules here are the parts both sides share.
+// ready-check response handler; the pending-start queue here is the shape the session keeps until that handler runs.
 //
 // What ForeverCore does not have, so what is not checked: TB's ammo half of HunterChecker (the core has no ammo item,
 // the ranged slot is the weapon itself) and TB's `has mana` read on a class whose power is not mana (the host passes
@@ -12,9 +12,11 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -52,6 +54,7 @@ struct Facts
     bool hasMana = false;            // TB's `has mana` of the bot's own power type
     uint32_t manaPct = 0;
     bool requesterKnown = false;     // a real requester to measure to; a manual order has none
+    bool requesterSameMap = true;    // the requester is on the bot's map (GetDistance2d ignores maps)
     float requesterYards = 0.0f;
     bool hunter = false;
     bool hasPet = false;
@@ -77,7 +80,7 @@ inline Verdict Judge(Facts const& f, Limits const& limits = Limits())
         v.failed |= kHealth;
     if (f.hasMana && f.manaPct <= limits.mediumHealthPct)
         v.failed |= kMana;
-    if (f.requesterKnown && f.requesterYards > limits.sightYards)
+    if (f.requesterKnown && (!f.requesterSameMap || f.requesterYards > limits.sightYards))
         v.failed |= kDistance;
     if (f.hunter && (!f.hasPet || f.petUnhappy))
         v.failed |= kPet;
@@ -155,13 +158,53 @@ inline std::string ReportLine(Facts const& f)
 
 // The CMSG_READY_CHECK_RESPONSE payload. ReadyCheckResponseClient::Read (ForeverCore
 // src/server/game/Server/Packets/PartyPackets.cpp:433-439) reads 1 bit for OptionalInit(PartyIndex), 1 bit for
-// IsReady, flushes the bits, then the uint8 PartyIndex; ByteBuffer::WriteBits fills a byte from the least significant
-// bit, so the first byte carries both (bit 0: the index is present, bit 1: ready) and the second is the index.
+// IsReady, then the uint8 PartyIndex; ByteBuffer fills a byte from the most significant bit down (WriteBit:
+// src/server/shared/Packets/ByteBuffer.h:159-171; ReadBit reads bit 7 first, :175-184). The first byte therefore
+// carries both bits with the index present in bit 7 and ready in bit 6; the second byte is the index.
 inline std::array<uint8_t, 2> AnswerPayload(bool ready, uint8_t partyIndex)
 {
-    uint8_t const bits = uint8_t(0x01 | (ready ? 0x02 : 0x00));
+    uint8_t const bits = uint8_t(0x80 | (ready ? 0x40 : 0x00));
     return { bits, partyIndex };
 }
+
+// The ready checks a bot's session holds for the engine's poll: at most one per group category (a newer check in the
+// same category replaces the one not answered yet) and kMax in all. The engine's trigger raises one event per bot
+// turn, so an instance check that arrives in the same turn as a home check waits instead of being overwritten.
+template <typename Start>
+class PendingStarts
+{
+public:
+    static constexpr size_t kMax = 2;
+
+    void Add(Start const& next)
+    {
+        for (Start& held : _starts)
+        {
+            if (held.partyIndex == next.partyIndex)
+            {
+                held = next;
+                return;
+            }
+        }
+        if (_starts.size() >= kMax)
+            _starts.erase(_starts.begin());
+        _starts.push_back(next);
+    }
+
+    bool Take(Start& out)
+    {
+        if (_starts.empty())
+            return false;
+        out = _starts.front();
+        _starts.erase(_starts.begin());
+        return true;
+    }
+
+    bool Empty() const { return _starts.empty(); }
+
+private:
+    std::vector<Start> _starts;
+};
 
 } // namespace readycheck
 } // namespace TortoiseBots

@@ -6,6 +6,8 @@
 
 #include "ObjectGuid.h"
 #include "WorldSession.h"
+
+#include "host/TbReadyCheckPure.h"
 #include <atomic>
 #include <cstdint>
 #include <deque>
@@ -40,7 +42,7 @@ struct CastResult
 
 // A ready check the core started in the bot's party, copied out of the SMSG_READY_CHECK_STARTED the bot's session was
 // sent (Party::ReadyCheckStarted::Write, ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:423-431). Bots
-// have no client, so the session keeps the newest one for the host's trigger poll; the engine's answer path is
+// have no client, so the session keeps the unanswered ones for the host's trigger poll; the engine's answer path is
 // forever/src/host/TbReadyCheck.h. World thread only on the read side.
 struct ReadyCheckStart
 {
@@ -131,9 +133,12 @@ public:
         BotSession const* _previous;
     };
 
-    // The newest ready check the core sent to this session, taken (and cleared) by the host's trigger poll. False when
-    // there is none. The packet arrives on whatever thread the core broadcast it from; the read runs on the world thread.
+    // One ready check the core sent to this session, oldest first; one per group category is kept, so a home and an
+    // instance check both waiting for the bot's turn are both answered. False when there is none. The packet arrives on
+    // whatever thread the core broadcast it from; the take runs on the world thread.
     bool TakeReadyCheckStart(ReadyCheckStart& out);
+    // The cheap tick exit: true while a start is waiting, without taking the lock.
+    bool HasReadyCheckStart() const;
 
 private:
     void AcknowledgeTeleports();
@@ -147,9 +152,9 @@ private:
     bool _logoutRequested = false;
     bool _sawPlayer = false;
 
-    mutable std::mutex _readyCheckLock;                 // guards _readyCheckStart and _hasReadyCheckStart
-    ReadyCheckStart _readyCheckStart;
-    bool _hasReadyCheckStart = false;
+    mutable std::mutex _readyCheckLock;                 // guards _readyCheckStarts; _hasReadyCheckStart mirrors it
+    readycheck::PendingStarts<ReadyCheckStart> _readyCheckStarts;
+    std::atomic<bool> _hasReadyCheckStart{ false };
 
     std::atomic<bool> _castResultSink{ false };
     mutable std::mutex _castResultLock;                 // guards _castResults and the counters below
