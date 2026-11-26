@@ -1,0 +1,672 @@
+// Raid chat calls: a narrow, opt-in exception to the module's silence in group chat. A bot says one of six
+// lines ("Living Bomb on me!", "Polymorph on the {rt4} sheep. Don't break it.") to its party or raid, and only while
+// a real player is in that group to read it. The rules (rate limits, the crowd-control set, the wipe test) are in
+// TbRaidChatPure.h; this file only translates game state into them.
+//
+// Two of the three hooks run on a map thread, so they queue a plain event (guids and numbers) and the world tick
+// sends it: the rate-limit state and the packet broadcast stay on the world thread.
+#include "host/TbHostRaidChat.h"
+#include "host/TbRaidChatPure.h"
+#include "host/TbText.h"
+
+#include "playerbot/BombRunoutPolicy.h"
+
+#include "ChatPackets.h"
+#include "Config.h"
+#include "Creature.h"
+#include "DB2Stores.h"
+#include "Group.h"
+#include "Log.h"
+#include "Map.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
+#include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "Spell.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
+#include "World.h"
+#include "WorldSession.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace raidchat
+{
+namespace
+{
+std::int64_t constexpr kTickMs = 1000;
+std::int64_t constexpr kCcConfirmMs = 1500;
+std::int64_t constexpr kStateIdleMs = 600000;
+std::size_t constexpr kMaxCcTracksPerBot = 2;
+std::size_t constexpr kMaxPendingCc = 64;
+std::size_t constexpr kMaxPendingDeaths = 32;
+std::uint8_t constexpr kStatePruneTicks = 60;
+
+// The five switches are read on a map thread by the two hooks; LoadConfig writes them on the world thread.
+std::atomic<bool> s_enabled{false};
+std::atomic<bool> s_bombs{true};
+std::atomic<bool> s_charm{true};
+std::atomic<bool> s_cc{true};
+std::atomic<bool> s_boss{true};
+
+pure::Limits s_limits;
+std::vector<std::uint32_t> s_bombIds;   // the ids that exist on this core, bit i of BotState::bombBits
+std::unordered_set<std::uint32_t> s_optOut;
+std::uint64_t s_sent[pure::kEventCount] = {};
+std::uint64_t s_dropped[static_cast<std::size_t>(pure::Verdict::WipeGap) + 1] = {};
+
+struct CcTrack
+{
+    ObjectGuid target;
+    std::uint32_t spellId = 0;
+    std::int64_t castMs = 0;
+    bool confirmed = false;
+    std::int32_t maxDurationMs = 0;
+};
+
+struct BotState
+{
+    pure::BotLog log;
+    std::uint64_t bombBits = 0;
+    bool charmed = false;
+    std::vector<CcTrack> cc;
+    std::int64_t touchedMs = 0;
+};
+
+struct GroupState
+{
+    pure::GroupLog log;
+    std::int64_t touchedMs = 0;
+};
+
+std::unordered_map<ObjectGuid, BotState> s_bots;
+std::unordered_map<ObjectGuid, GroupState> s_groups;
+
+// A cast and a death reach the module on a map thread; the tick takes them here.
+struct PendingCc
+{
+    ObjectGuid bot;
+    ObjectGuid target;
+    std::uint32_t spellId = 0;
+    std::int64_t castMs = 0;
+    std::int32_t maxDurationMs = 0;
+};
+
+struct PendingDeath
+{
+    ObjectGuid group;
+    ObjectGuid speaker;
+    pure::Event event = pure::Event::BossDown;
+    std::uint64_t subject = 0;
+};
+
+std::mutex s_pendingLock;
+std::vector<PendingCc> s_pendingCc;
+std::vector<PendingDeath> s_pendingDeaths;
+
+std::int64_t s_tickAccumMs = 0;
+std::uint8_t s_tickCount = 0;
+
+std::int64_t NowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+bool IsBotPlayer(Player* player)
+{
+    WorldSession* session = player ? player->GetSession() : nullptr;
+    return session != nullptr && session->IsBot();
+}
+
+// A real player who has not opted out: the audience a bot line needs.
+bool CountsAsAudience(Player* player)
+{
+    if (!player || !player->IsInWorld())
+        return false;
+    WorldSession* session = player->GetSession();
+    if (!session || session->IsBot())
+        return false;
+    return !OptedOut(session->GetBattlenetAccountId());
+}
+
+// The map thread cannot read the opt-out set safely, so it only asks whether any real player is in the group; the
+// world tick re-checks the audience before it sends.
+bool HasRealPlayer(Group* group)
+{
+    if (!group)
+        return false;
+    for (GroupReference const& ref : group->GetMembers())
+    {
+        Player* member = ref.GetSource();
+        WorldSession* session = member ? member->GetSession() : nullptr;
+        if (session && !session->IsBot())
+            return true;
+    }
+    return false;
+}
+
+bool EligibleGroup(Group* group, Player*& localeReceiver)
+{
+    localeReceiver = nullptr;
+    if (!group)
+        return false;
+    Player* leader = ObjectAccessor::FindConnectedPlayer(group->GetLeaderGUID());
+    if (leader && leader->GetGroup() == group && CountsAsAudience(leader))
+        localeReceiver = leader;
+    for (GroupReference const& ref : group->GetMembers())
+    {
+        Player* member = ref.GetSource();
+        if (!CountsAsAudience(member))
+            continue;
+        if (!localeReceiver)
+            localeReceiver = member;
+    }
+    return localeReceiver != nullptr;
+}
+
+Player* FirstBotOnMap(Group* group, Map* map)
+{
+    for (GroupReference const& ref : group->GetMembers())
+    {
+        Player* member = ref.GetSource();
+        if (!member || !member->IsInWorld() || member->GetMap() != map)
+            continue;
+        if (IsBotPlayer(member))
+            return member;
+    }
+    return nullptr;
+}
+
+std::string SpellName(std::uint32_t spellId, std::uint8_t locale)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!info || !info->SpellName)
+        return std::to_string(spellId);
+    LocaleConstant const wanted = locale < TOTAL_LOCALES ? static_cast<LocaleConstant>(locale) : LOCALE_enUS;
+    char const* name = (*info->SpellName)[wanted];
+    if (!name || !*name)
+        name = (*info->SpellName)[LOCALE_enUS];
+    return name ? std::string(name) : std::to_string(spellId);
+}
+
+std::string CreatureName(Creature* creature, std::uint8_t locale)
+{
+    std::string name = tbtext::CreatureName(creature->GetEntry(), locale);
+    if (name.empty())
+        name = creature->GetName();
+    return name;
+}
+
+BotState& StateOf(ObjectGuid guid, std::int64_t now)
+{
+    BotState& state = s_bots[guid];
+    state.touchedMs = now;
+    return state;
+}
+
+GroupState& GroupStateOf(Group* group, std::int64_t now)
+{
+    GroupState& state = s_groups[group->GetGUID()];
+    state.touchedMs = now;
+    return state;
+}
+
+void ClearState()
+{
+    s_bots.clear();
+    s_groups.clear();
+    std::fill_n(s_sent, pure::kEventCount, 0);
+    std::fill_n(s_dropped, static_cast<std::size_t>(pure::Verdict::WipeGap) + 1, 0);
+    s_tickAccumMs = 0;
+    s_tickCount = 0;
+    std::lock_guard<std::mutex> lock(s_pendingLock);
+    s_pendingCc.clear();
+    s_pendingDeaths.clear();
+}
+
+void Say(Player* bot, Group* group, pure::Event event, std::uint64_t subject, std::vector<std::string> args,
+    Player* localeReceiver, std::int64_t now)
+{
+    if (!bot || !group || !localeReceiver)
+        return;
+    Map* map = bot->GetMap();
+    if (!map || map->IsBattlegroundOrArena())
+        return;
+    BotState& botState = StateOf(bot->GetGUID(), now);
+    GroupState& groupState = GroupStateOf(group, now);
+    pure::Verdict const verdict = pure::Check(botState.log, groupState.log, event, subject, now, s_limits);
+    if (verdict != pure::Verdict::Send)
+    {
+        ++s_dropped[static_cast<std::size_t>(verdict)];
+        return;
+    }
+    std::string const text = tbtext::For(localeReceiver, pure::EventKey(event), args);
+    if (text.empty())
+        return;
+    WorldPackets::Chat::Chat packet;
+    packet.Initialize(group->isRaidGroup() ? CHAT_MSG_RAID : CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, nullptr, text);
+    group->BroadcastPacket(packet.Write(), true);
+    pure::Record(botState.log, groupState.log, event, subject, now, s_limits);
+    ++s_sent[static_cast<std::size_t>(event)];
+    TC_LOG_DEBUG("tortoisebots", "raid chat {}: {} {}", bot->GetName(), pure::EventKey(event), subject);
+}
+
+std::vector<std::string> CcArgs(Group* group, Player* localeReceiver, std::uint32_t spellId, Creature* target)
+{
+    std::uint8_t const locale = tbtext::LocaleOf(localeReceiver);
+    int slot = -1;
+    for (std::uint8_t symbol = 0; symbol < TARGET_ICONS_COUNT; ++symbol)
+    {
+        if (group->GetTargetIcon(symbol) == target->GetGUID())
+        {
+            slot = symbol;
+            break;
+        }
+    }
+    return { SpellName(spellId, locale), pure::IconToken(slot), CreatureName(target, locale) };
+}
+
+void WriteCcTracks(Player* bot, BotState& state, Group* group, Player* localeReceiver, std::int64_t now)
+{
+    Map* map = bot->GetMap();
+    for (std::size_t index = 0; index < state.cc.size();)
+    {
+        CcTrack& track = state.cc[index];
+        Creature* target = map ? map->GetCreature(track.target) : nullptr;
+        if (!target)
+        {
+            state.cc.erase(state.cc.begin() + index);
+            continue;
+        }
+        bool const present = target->HasAura(track.spellId, bot->GetGUID());
+        if (!track.confirmed)
+        {
+            if (present)
+            {
+                track.confirmed = true;
+                Say(bot, group, pure::Event::CcApplied, target->GetGUID().GetCounter(),
+                    CcArgs(group, localeReceiver, track.spellId, target), localeReceiver, now);
+            }
+            else if (now - track.castMs > kCcConfirmMs)
+            {
+                state.cc.erase(state.cc.begin() + index);
+                continue;
+            }
+            if (!track.confirmed)
+            {
+                ++index;
+                continue;
+            }
+        }
+        if (pure::CcBrokeEarly(present, target->IsAlive(), target->IsInCombat(), now - track.castMs, track.maxDurationMs))
+        {
+            Say(bot, group, pure::Event::CcBroke, target->GetGUID().GetCounter(),
+                CcArgs(group, localeReceiver, track.spellId, target), localeReceiver, now);
+            state.cc.erase(state.cc.begin() + index);
+            continue;
+        }
+        if (!present)
+        {
+            state.cc.erase(state.cc.begin() + index);
+            continue;
+        }
+        ++index;
+    }
+}
+
+void RunBotTick(Player* bot, Group* group, Player* localeReceiver, std::int64_t now)
+{
+    BotState& state = StateOf(bot->GetGUID(), now);
+    if (!bot->IsAlive())
+    {
+        state.bombBits = 0;
+        state.charmed = false;
+        state.cc.clear();
+        return;
+    }
+    if (s_bombs)
+    {
+        std::uint64_t bits = 0;
+        std::uint8_t const locale = tbtext::LocaleOf(localeReceiver);
+        for (std::size_t index = 0; index < s_bombIds.size(); ++index)
+        {
+            std::uint32_t const spellId = s_bombIds[index];
+            if (!bot->HasAura(spellId))
+                continue;
+            bits |= 1ull << index;
+            if (state.bombBits & (1ull << index))
+                continue;
+            Say(bot, group, pure::Event::Bomb, spellId, { SpellName(spellId, locale) }, localeReceiver, now);
+        }
+        state.bombBits = bits;
+    }
+    if (s_charm)
+    {
+        bool const charmed = bot->IsCharmed() && bot->GetCharmerGUID().IsCreatureOrVehicle();
+        if (charmed && !state.charmed)
+            Say(bot, group, pure::Event::Charmed, 0, {}, localeReceiver, now);
+        state.charmed = charmed;
+    }
+    if (s_cc)
+        WriteCcTracks(bot, state, group, localeReceiver, now);
+}
+
+void DrainPending(std::int64_t now)
+{
+    std::vector<PendingCc> casts;
+    std::vector<PendingDeath> deaths;
+    {
+        std::lock_guard<std::mutex> lock(s_pendingLock);
+        casts.swap(s_pendingCc);
+        deaths.swap(s_pendingDeaths);
+    }
+    if (s_cc)
+    {
+        for (PendingCc const& cast : casts)
+        {
+            Player* bot = ObjectAccessor::FindConnectedPlayer(cast.bot);
+            if (!bot || !bot->IsInWorld())
+                continue;
+            Group* group = bot->GetGroup();
+            Player* localeReceiver = nullptr;
+            if (!EligibleGroup(group, localeReceiver))
+                continue;
+            BotState& state = StateOf(bot->GetGUID(), now);
+            if (state.cc.size() >= kMaxCcTracksPerBot)
+                state.cc.erase(state.cc.begin());
+            state.cc.push_back({ cast.target, cast.spellId, cast.castMs, false, cast.maxDurationMs });
+        }
+    }
+    if (!s_boss)
+        return;
+    for (PendingDeath const& death : deaths)
+    {
+        Player* speaker = ObjectAccessor::FindConnectedPlayer(death.speaker);
+        if (!speaker || !speaker->IsInWorld())
+            continue;
+        Group* group = speaker->GetGroup();
+        Player* localeReceiver = nullptr;
+        if (!group || group->GetGUID() != death.group || !EligibleGroup(group, localeReceiver))
+            continue;
+        std::vector<std::string> args;
+        if (death.event == pure::Event::BossDown)
+            args.push_back(tbtext::CreatureName(static_cast<std::uint32_t>(death.subject), tbtext::LocaleOf(localeReceiver)));
+        Say(speaker, group, death.event, death.subject, args, localeReceiver, now);
+    }
+}
+
+void PruneState(std::int64_t now)
+{
+    for (auto it = s_bots.begin(); it != s_bots.end();)
+    {
+        if (now - it->second.touchedMs > kStateIdleMs)
+            it = s_bots.erase(it);
+        else
+            ++it;
+    }
+    for (auto it = s_groups.begin(); it != s_groups.end();)
+    {
+        if (now - it->second.touchedMs > kStateIdleMs)
+            it = s_groups.erase(it);
+        else
+            ++it;
+    }
+}
+
+void Tick(std::int64_t now)
+{
+    if (++s_tickCount >= kStatePruneTicks)
+    {
+        s_tickCount = 0;
+        PruneState(now);
+    }
+    DrainPending(now);
+    std::unordered_set<ObjectGuid> visitedGroups;
+    for (auto const& itr : sWorld->GetAllSessions())
+    {
+        WorldSession* session = itr.second;
+        Player* player = session ? session->GetPlayer() : nullptr;
+        if (!player || !player->IsInWorld() || session->IsBot())
+            continue;
+        Group* group = player->GetGroup();
+        if (!group || !visitedGroups.insert(group->GetGUID()).second)
+            continue;
+        Player* localeReceiver = nullptr;
+        if (!EligibleGroup(group, localeReceiver))
+            continue;
+        for (GroupReference const& ref : group->GetMembers())
+        {
+            Player* member = ref.GetSource();
+            if (!member || !member->IsInWorld() || !IsBotPlayer(member))
+                continue;
+            RunBotTick(member, group, localeReceiver, now);
+        }
+    }
+}
+
+void QueueDeath(ObjectGuid group, ObjectGuid speaker, pure::Event event, std::uint64_t subject)
+{
+    std::lock_guard<std::mutex> lock(s_pendingLock);
+    if (s_pendingDeaths.size() < kMaxPendingDeaths)
+        s_pendingDeaths.push_back({ group, speaker, event, subject });
+}
+
+class RaidChatWorldScript final : public WorldScript
+{
+public:
+    RaidChatWorldScript() : WorldScript("tortoisebots_raidchat_tick") { }
+
+    void OnUpdate(std::uint32_t diff) override
+    {
+        if (!s_enabled)
+            return;
+        s_tickAccumMs += static_cast<std::int64_t>(diff);
+        if (s_tickAccumMs < kTickMs)
+            return;
+        s_tickAccumMs %= kTickMs;
+        Tick(NowMs());
+    }
+};
+
+class RaidChatPlayerScript final : public PlayerScript
+{
+public:
+    RaidChatPlayerScript() : PlayerScript("tortoisebots_raidchat_player") { }
+
+    void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
+    {
+        if (!s_enabled)
+            return;
+        if (!s_cc || !player || !spell || spell->IsTriggered() || !IsBotPlayer(player))
+            return;
+        SpellInfo const* info = spell->GetSpellInfo();
+        if (!info || !pure::IsCalledOutCc(info->GetAllEffectsMechanicMask(), info->Mechanic))
+            return;
+        Unit* target = spell->m_targets.GetUnitTarget();
+        Creature* creature = target ? target->ToCreature() : nullptr;
+        if (!creature || !player->IsHostileTo(creature))
+            return;
+        Group* group = player->GetGroup();
+        if (!HasRealPlayer(group))
+            return;
+        PendingCc cast{ player->GetGUID(), creature->GetGUID(), info->Id, NowMs(), info->GetMaxDuration() };
+        std::lock_guard<std::mutex> lock(s_pendingLock);
+        if (s_pendingCc.size() < kMaxPendingCc)
+            s_pendingCc.push_back(cast);
+    }
+};
+
+class RaidChatUnitScript final : public UnitScript
+{
+public:
+    RaidChatUnitScript() : UnitScript("tortoisebots_raidchat_unit") { }
+
+    void OnUnitDeath(Unit* victimUnit, Unit* killer) override
+    {
+        if (!s_enabled)
+            return;
+        if (!s_boss || !victimUnit)
+            return;
+        if (Creature* victim = victimUnit->ToCreature())
+        {
+            if (!victim->IsDungeonBoss() && !victim->isWorldBoss())
+                return;
+            Player* owner = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            Group* group = owner ? owner->GetGroup() : nullptr;
+            if (!HasRealPlayer(group))
+                return;
+            Player* speaker = FirstBotOnMap(group, victim->GetMap());
+            if (speaker)
+                QueueDeath(group->GetGUID(), speaker->GetGUID(), pure::Event::BossDown, victim->GetEntry());
+            return;
+        }
+        Player* victim = victimUnit->ToPlayer();
+        if (!victim)
+            return;
+        Map* map = victim->GetMap();
+        Group* group = victim->GetGroup();
+        if (!map || !map->Instanceable() || !HasRealPlayer(group))
+            return;
+        std::uint32_t onMap = 0;
+        std::uint32_t dead = 0;
+        for (GroupReference const& ref : group->GetMembers())
+        {
+            Player* member = ref.GetSource();
+            if (!member || !member->IsInWorld())
+                continue;
+            Map* memberMap = member->GetMap();
+            if (!memberMap || memberMap->GetId() != map->GetId() || memberMap->GetInstanceId() != map->GetInstanceId())
+                continue;
+            ++onMap;
+            if (!member->IsAlive())
+                ++dead;
+        }
+        if (!pure::IsWipe(onMap, dead))
+            return;
+        Player* speaker = FirstBotOnMap(group, map);
+        if (speaker)
+            QueueDeath(group->GetGUID(), speaker->GetGUID(), pure::Event::Wipe, map->GetId());
+    }
+};
+
+void AppendIds(std::string& out, std::vector<std::uint32_t> const& ids)
+{
+    if (ids.empty())
+    {
+        out += "none";
+        return;
+    }
+    for (std::size_t index = 0; index < ids.size(); ++index)
+    {
+        if (index)
+            out += " ";
+        out += std::to_string(ids[index]);
+    }
+}
+} // namespace
+
+void LoadConfig()
+{
+    s_bombs = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Bombs", true);
+    s_charm = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Charm", true);
+    s_cc = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.CrowdControl", true);
+    s_boss = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Boss", true);
+    s_limits.botGapMs = std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.BotCooldownSeconds", 8), 2, 120) * 1000;
+    s_limits.groupGapMs = std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.GroupGapSeconds", 3), 1, 30) * 1000;
+    s_limits.groupPerMinute = static_cast<std::uint32_t>(std::clamp<std::int32_t>(sConfigMgr->GetIntDefault("TortoiseBots.RaidChat.GroupPerMinute", 6), 1, 30));
+
+    // The list carries a Turtle id; on a core without it the id is simply not watched.
+    s_bombIds.clear();
+    std::vector<std::uint32_t> missing;
+    for (std::uint32_t const spellId : ai::kRaidBombSpellIds)
+    {
+        if (sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+            s_bombIds.push_back(spellId);
+        else
+            missing.push_back(spellId);
+    }
+
+    bool const enabled = sConfigMgr->GetBoolDefault("TortoiseBots.RaidChat.Enable", false);
+    s_enabled = enabled;
+    if (!enabled)
+        ClearState();
+
+    std::string known;
+    AppendIds(known, s_bombIds);
+    std::string unknown;
+    AppendIds(unknown, missing);
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: raid chat {}; bomb ids known here: {}; missing: {}",
+        enabled ? "on" : "off", known, unknown);
+}
+
+void AddScripts()
+{
+    new RaidChatWorldScript();
+    new RaidChatPlayerScript();
+    new RaidChatUnitScript();
+}
+
+bool Enabled()
+{
+    return s_enabled;
+}
+
+void SetOptOut(std::uint32_t bnet, bool optOut)
+{
+    if (!bnet)
+        return;
+    if (optOut)
+        s_optOut.insert(bnet);
+    else
+        s_optOut.erase(bnet);
+}
+
+bool OptedOut(std::uint32_t bnet)
+{
+    return bnet != 0 && s_optOut.count(bnet) != 0;
+}
+
+std::string StatusLine()
+{
+    std::string line = "raidchat: enabled=" + std::to_string(s_enabled ? 1 : 0);
+    line += " bombs=" + std::to_string(s_bombs ? 1 : 0);
+    line += " charm=" + std::to_string(s_charm ? 1 : 0);
+    line += " cc=" + std::to_string(s_cc ? 1 : 0);
+    line += " boss=" + std::to_string(s_boss ? 1 : 0);
+    line += " bomb_ids=";
+    AppendIds(line, s_bombIds);
+    line += " sent=";
+    for (std::size_t event = 0; event < pure::kEventCount; ++event)
+    {
+        if (event)
+            line += ",";
+        line += pure::EventKey(static_cast<pure::Event>(event));
+        line += ":" + std::to_string(s_sent[event]);
+    }
+    line += " dropped=";
+    for (std::size_t verdict = static_cast<std::size_t>(pure::Verdict::BotGap);
+        verdict <= static_cast<std::size_t>(pure::Verdict::WipeGap); ++verdict)
+    {
+        if (verdict != static_cast<std::size_t>(pure::Verdict::BotGap))
+            line += ",";
+        line += pure::VerdictKey(static_cast<pure::Verdict>(verdict));
+        line += ":" + std::to_string(s_dropped[verdict]);
+    }
+    line += " groups=" + std::to_string(s_groups.size());
+    return line;
+}
+
+} // namespace raidchat
+} // namespace TortoiseBots

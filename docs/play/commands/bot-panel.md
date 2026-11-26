@@ -70,6 +70,14 @@ The addon's `features` request adds `features all <text>`, a search of the `Tort
 
 The pool bots' quest-group offers (`TortoiseBots.World.QuestGroupOffer`). `off` stops every bot from offering you a group for your quest mob, for your whole Battle.net account, until the server restarts; `on` restores them. `status`, or the bare word, prints your setting and the server switch. The setting lives in RAM: a logout keeps it, a server restart clears it. The command answers even when `TortoiseBots.Player.Commands = 0`. Declining or ignoring one invite already silences the offers for that login session.
 
+### `.bot raidchat`
+
+```text
+.bot raidchat off|on|status
+```
+
+The bots' mechanic calls in party and raid chat (`TortoiseBots.RaidChat.Enable`). `off` stops every bot from calling out a bomb on it, a charm, its crowd control, a boss kill or a wipe in your groups, for your whole Battle.net account, until the server restarts; `on` restores them. `status`, or the bare word, prints your setting and the server switch. A group keeps hearing the calls while at least one real player in it has not opted out. The setting lives in RAM: a logout keeps it, a server restart clears it. The command answers even when `TortoiseBots.Player.Commands = 0`.
+
 ### `.bot help`
 
 ```text
