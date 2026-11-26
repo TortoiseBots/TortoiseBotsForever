@@ -26,6 +26,7 @@
 // The engine config's names (and the `sLog` proxy) come from the legacy prelude; the core headers are read before the shim.
 #include "compat/botpch_forever.h"
 
+#include "compat/TbCompat_CharStore.h"
 #include "host/TbHostGuild.h"
 
 #include "CharacterCache.h"
@@ -58,6 +59,8 @@ constexpr std::int64_t kRetryAfterFailedMs = 600000;
 struct State
 {
     std::uint32_t elapsedMs = kPassMs;      // the first pass runs on the first tick
+    std::uint32_t passes = 0;               // the character database's size is read on every tenth pass (ten minutes)
+    std::uint64_t characterDbBytes = 0;
     bool configTried = false;
     std::int64_t lastAttemptAt = 0;         // the last StartLineage that was accepted
     bool ceilingLogged = false;
@@ -346,9 +349,13 @@ void Update(std::uint32_t diff)
 
     PoolScheduler::LadderSettings const ladder = PoolScheduler::LadderConfig();
     int64_t const now = UnixNow();
+    // The characters database's size, every tenth pass (ten minutes): one information_schema read, TB's cadence.
+    if (s.passes++ % 10 == 0)
+        (void)CharacterDatabaseBytesCompat(s.characterDbBytes);
     std::vector<PoolBot> const bots = SnapshotBots(ladder.maxLevel);
     Health health;
     FillHealth(health, ladder, bots, now);
+    health.characterDbBytes = s.characterDbBytes;
     s.health = health;
 
     JoinPendingGuilds();

@@ -466,6 +466,7 @@ std::string BuildPoolHealth()
        << ",\"alts_horde\":" << health.altsHorde
        << ",\"oldest_sixty_unseen_sec\":" << health.oldestSixtyUnseenSec
        << ",\"sixty_cycle_sec\":" << health.sixtyCycleSec
+       << ",\"character_db_bytes\":" << health.characterDbBytes
        << ",\"bands\":[";
     for (std::size_t i = 0; i < health.bands.size(); ++i)
     {

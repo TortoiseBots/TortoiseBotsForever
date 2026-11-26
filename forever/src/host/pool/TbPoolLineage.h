@@ -44,7 +44,7 @@ struct Health
     std::uint32_t sixty = 0;     // at the level cap
     std::uint32_t lowPool = 0;   // below the cap (what the lineages keep in stock)
     std::uint64_t lowWanted = 0; // LineageLowBandReserve times the low bands' online target
-    std::uint64_t ceiling = 0;   // LineagePoolCeiling times the online target
+    std::uint64_t ceiling = 0;   // LineagePoolCeiling times the online target, or the pool's hard cap
     bool ceilingReached = false;
     std::uint32_t perHour = 0;
     std::uint32_t alts = 0;
@@ -53,6 +53,7 @@ struct Health
     std::uint32_t altsHorde = 0;
     std::int64_t oldestSixtyUnseenSec = 0;   // the level 60 offline longest
     std::int64_t sixtyCycleSec = 0;          // the expected turn of a level 60 through the ladder
+    std::uint64_t characterDbBytes = 0;      // the characters database's size, read every 10 passes (0 = no answer yet)
     std::vector<Band> bands;
 };
 
