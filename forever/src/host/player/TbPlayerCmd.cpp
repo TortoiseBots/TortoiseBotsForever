@@ -5,6 +5,7 @@
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerOps.h"
 #include "host/player/TbUpkeep.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -231,6 +232,16 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot stay <bot> - stand where it is");
     Say(player, "TortoiseBots: help: .bot attack <bot> - attack your selected target");
     Say(player, "TortoiseBots: help: .bot flee <bot> - run from the fight");
+    Say(player, "TortoiseBots: help: .bot action <intent> - TB's party orders (attack, pull, stance, engage, sell, repair, rest, use, trade, ...)");
+    Say(player, "TortoiseBots: help: .bot guard <bot> - hold the spot it stands on");
+    Say(player, "TortoiseBots: help: .bot free <bot> - let it move on its own");
+    Say(player, "TortoiseBots: help: .bot interrupt <bot> - it interrupts your selected caster");
+    Say(player, "TortoiseBots: help: .bot pullback - the tank opens from range and returns to you");
+    Say(player, "TortoiseBots: help: .bot repair | .bot sell | .bot rest (also drink, eat) - the camp chores at a nearby vendor");
+    Say(player, "TortoiseBots: help: .bot formation [bot] <default|melee|queue|chaos|circle|line|shield|arrow|near|far> - party formation");
+    Say(player, "TortoiseBots: help: .bot strategy <+/-/~>name[,name...] [@tank|@heal|@dps|@melee|@ranged|bot] | reset - the bot's strategies");
+    Say(player, "TortoiseBots: help: .bot use [bot] - the nearest usable object is used for you");
+    Say(player, "TortoiseBots: help: .bot trade [bot] - open a trade window with the bot");
     Say(player, "TortoiseBots: help: .bot stats - your bot fleet in one line");
     Say(player, "TortoiseBots: help: .bot stats <bot> - its level, class, health, mana, money, zone and movement");
     Say(player, "TortoiseBots: help: .bot version - module version and credits");
@@ -780,6 +791,19 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
     return facts;
 }
 
+Verdict CallerVerdict(Player* requester, Player* bot, Tier tier)
+{
+    WorldSession* session = requester ? requester->GetSession() : nullptr;
+    if (!session)
+        return Verdict::NotYours;
+    OwnerScope const scope = ScopeOf(requester);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return Decide(caller, FactsOf(requester, bot, scope), tier);
+}
+
 void LoadConfig()
 {
     s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
@@ -827,6 +851,21 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleLogout(player, caller, scope, AfterFirstWord(rest));
     if (verb == "follow" || verb == "stay" || verb == "attack" || verb == "flee")
         return HandleOrderVerb(player, caller, scope, verb, AfterFirstWord(rest));
+    if (verb == "action")
+        return playerops::HandleAction(player, AfterFirstWord(rest));
+    if (verb == "guard" || verb == "free" || verb == "interrupt" || verb == "pullback" || verb == "repair" ||
+        verb == "sell" || verb == "rest" || verb == "drink" || verb == "eat")
+        return playerops::HandleOrder(player, verb, AfterFirstWord(rest));
+    if (verb == "formation")
+        return playerops::HandleFormation(player, AfterFirstWord(rest));
+    if (verb == "strategy")
+        return playerops::HandleStrategy(player, AfterFirstWord(rest));
+    if (verb == "use")
+        return playerops::HandleUse(player, AfterFirstWord(rest));
+    if (verb == "trade")
+        return playerops::HandleTrade(player, AfterFirstWord(rest));
+    if (verb == "downtime")
+        return playerops::HandleDowntime(player, AfterFirstWord(rest));
     if (verb == "maintenance")
         return HandleMaintenance(player, caller, scope, AfterFirstWord(rest));
     if (verb == "totem")
@@ -898,6 +937,7 @@ namespace player
 void LoadConfig() { }
 void AddScripts() { }
 bool Dispatch(Player*, std::string_view) { return false; }
+Verdict CallerVerdict(Player*, Player*, Tier) { return Verdict::NotYours; }
 bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
 void SetReplySink(std::vector<std::string>*) { }
 bool CaptureReply(std::string const&) { return false; }
