@@ -378,6 +378,8 @@ enum class ExecKind
     FocusSkull,
     ComeAt,
     CcClear,
+    UseObject,   // the nearest usable object to the requester, used by one scoped bot (the object task engine)
+    TradeWindow, // the trade window with the selected (or named) bot
     Unsupported,
 };
 
@@ -391,6 +393,10 @@ inline ExecKind Classify(std::string_view intent)
         return ExecKind::ComeAt;
     if (intent == "cc clear" || (intent.size() > 9 && intent.compare(0, 9, "cc clear ") == 0))
         return ExecKind::CcClear;
+    if (intent == "use")
+        return ExecKind::UseObject;
+    if (intent == "trade")
+        return ExecKind::TradeWindow;
     if (intent == "attack" || intent == "stop" || intent == "follow" || intent == "stay" || intent == "flee" ||
         intent == "guard" || intent == "stance" || intent == "engage" || intent == "rebuff" || intent == "pull" ||
         intent == "pullback" || intent == "end pull" || intent == "free" || intent == "release" || intent == "repair" ||
@@ -405,15 +411,11 @@ inline std::string WhyUnsupported(std::string_view intent)
     if (intent.compare(0, 3, "cc ") == 0)
         return "party cc pick needs the M4 order work (open PR #208)";
     if (intent.compare(0, 5, "raid ") == 0)
-        return "raid tactics are not ported to Forever";
+        return "raid tactics are not in the Forever build (the boss rules, dungeon strategies and the douse/tank-face actions are not in the slice)";
     if (intent == "aoe" || intent == "auto cc" || intent == "sap" || intent == "loot")
         return "behaviour toggles need the M3 order work (open PR #205)";
     if (intent == "corpse run")
         return "corpse run needs the M3 order work (open PR #205)";
-    if (intent == "trade")
-        return "trade has no Forever order";
-    if (intent == "use")
-        return "use-object has no Forever order (commander task machinery absent)";
     if (intent == "ready")
         return "ready check is not ported to Forever";
     return "no Forever implementation";
@@ -422,7 +424,8 @@ inline std::string WhyUnsupported(std::string_view intent)
 // The h3 order the intent queues (TbOrders.cpp verbs). `option` is the parsed
 // option: stance word, engage/pull seconds text, else empty. Name kept cases:
 // learn trains, drink/eat rest, hold/comestay come to the requester, end pull
-// aborts, focus skull marks and burns.
+// aborts, focus skull marks and burns, free is the free-move shortcut (h3
+// `freemove`; h3 `free` is the whole kit reset on `.tb order`).
 struct OrderMap
 {
     std::string verb;
@@ -442,6 +445,8 @@ inline OrderMap MapToOrder(std::string_view intent, std::string_view option = {}
         out.verb = "endpull";
     else if (intent == "focus skull")
         out.verb = "focus";
+    else if (intent == "free")
+        out.verb = "freemove";
     else
         out.verb = std::string(intent);
     if (intent == "stance" || intent == "engage" || intent == "pull" || intent == "pullback")
@@ -456,7 +461,7 @@ inline std::vector<std::string> const& SupportedIntents()
     static std::vector<std::string> const intents = {
         "attack", "stop", "follow", "stay", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "pull",
         "pullback", "end pull", "come", "hold", "comestay", "free", "focus skull", "cc clear", "release", "repair",
-        "sell", "learn", "rest", "drink", "eat",
+        "sell", "learn", "rest", "drink", "eat", "trade", "use",
     };
     return intents;
 }

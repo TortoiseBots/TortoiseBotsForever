@@ -237,6 +237,18 @@ bool Preflight(Player* bot, h3::OrderSpec const& spec, std::string& code, std::s
         }
         return true;
     }
+    if (verb == "freemove")
+    {
+        if (!need("free chat shortcut"))
+            return false;
+        if (!ai->GetAiObjectContext()->GetStrategy("free"))
+        {
+            code = "strategy-not-registered:free";
+            detail = "the `free` strategy is not registered in this build";
+            return false;
+        }
+        return true;
+    }
     if (verb == "stance")
     {
         if (!need("stance"))
@@ -608,6 +620,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, std::string const& verb, std::stri
     }
     if (verb == "guard")
         return act("guard chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:guard";
+    if (verb == "freemove")
+        return act("free chat shortcut", ai::Event("tb order", std::string(), requester)) ? "ok" : "fail:free";
     if (verb == "stance")
     {
         std::string word;
