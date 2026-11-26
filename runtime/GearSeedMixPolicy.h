@@ -5,8 +5,8 @@
 // range of slots that may take one quality above the floor:
 //
 //   levels 5-9    white, 0-1 green
-//   levels 10-14  white, 1-2 green
-//   levels 15-19  white, 2-3 green
+//   levels 10-14  white, 3-5 green
+//   levels 15-19  white, 5-8 green
 //   levels 20-29  green, 0-2 blue
 //   levels 30-49  green, 3-5 blue
 //   levels 50-60  green, 6-9 blue
@@ -14,8 +14,9 @@
 // The count is rolled per bot inside the band. The upgraded slots are picked at random among the slots that really
 // have a candidate of the upgraded quality, so a level-20 kit never spends its blues on an empty trinket slot and two
 // bots of one level do not wear the same qualities on the same slots. Each slot then picks among the best-fitting
-// candidates (top five, or everything within 85% of the best score, whichever is wider). A slot at the green floor with
-// nothing green falls back to white (level 20 and up) instead of staying empty. Epics are never part of the mix.
+// candidates (top five, or everything within 85% of the best score, whichever is wider; a zero-score white pool is
+// capped at five so the pick is never the whole list). A slot at the green floor with nothing green falls back to
+// white (level 20 and up) instead of staying empty. Epics are never part of the mix.
 //
 // Pure and core-free, with the random source injected, so tools/test_gear_seed_mix_policy.cpp exercises the rolls
 // deterministically.
@@ -61,9 +62,9 @@ inline GearSeedQualityPlan SeedQualityPlan(std::uint32_t level)
     if (level < 10)
         low = 0, high = 1;
     else if (level < 15)
-        low = 1, high = 2;
+        low = 3, high = 5;
     else if (level < 20)
-        low = 2, high = 3;
+        low = 5, high = 8;
     else if (level < 30)
         low = 0, high = 2;
     else if (level < 50)
@@ -104,6 +105,10 @@ inline std::uint32_t SeedCandidatePickCount(std::vector<std::uint32_t> const& so
     if (sortedScores.empty())
         return 0;
     std::uint32_t const best = sortedScores.front();
+    // Whites mostly score 0: a zero best would make the whole list one window and the pick uniformly random across
+    // the band, so it is capped at the five best-fitting entries like a scored list.
+    if (best == 0)
+        return std::min<std::uint32_t>(kSeedCandidateWindow, static_cast<std::uint32_t>(sortedScores.size()));
     std::uint32_t const floor = best - (best * (100 - kSeedCandidateScorePercent)) / 100;
     std::size_t window = 0;
     while (window < sortedScores.size() && (window < kSeedCandidateWindow || sortedScores[window] >= floor))

@@ -20,6 +20,7 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 
 #include "compat/botpch_forever.h"
 #include "host/gear/TbGearOrigin.h"
+#include "host/gear/TbGearPoolPure.h"
 #include "host/gear/TbGearSourceTier.h"
 #include "host/TbSpecEnchant.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -278,10 +279,10 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
     uint32 const level = levelArg > 0 ? std::clamp<uint32>(levelArg, 1, 60) : std::clamp<uint32>(target->GetLevel(), 1, 60);
     uint8 const maxQuality = ai::TargetMaxQualityForLevel(level);
     uint8 const minQuality = static_cast<uint8>(TortoiseBots::GearQualityFloor(level, false));
-    // The owner's pool-bot ceiling (GearItemLevelCapPolicy.h): level + RandomGearMaxItemLevelAboveLevel, never above
-    // RandomGearMaxLevel. A pool bot never wears generated gear above what its own level could have earned.
-    uint32 const maxItemLevel = TortoiseBots::GearItemLevelCap(level,
-        sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel, sPlayerbotAIConfig.randomGearMaxLevel);
+    // Gear of the bot's own level (TbGearPoolPure.h): item level = required level + 5 on Forever, so a level-15 bot
+    // targets item level 12..20. A slot with nothing in the band widens down to its bracket floor.
+    PoolIlvlWindow const win = PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel,
+        sPlayerbotAIConfig.randomGearMaxLevel);
     bool const canDualWield = target->CanDualWield();
 
     outcome.ok = true;
@@ -322,17 +323,29 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
         }
 
         bool const allowTwoHand = slot != EQUIPMENT_SLOT_MAINHAND || !keepWornOffhand;
-        std::vector<ai::GearItemCandidate> ranked = ai::FilterCandidatesForSlot(
-            Index().bySlot[slot], playerClass, canonicalSpec, level, slot, maxQuality, canDualWield, mainHandIsTwoHanded,
-            alreadyPicked);
-        ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
-            [minQuality, maxItemLevel](ai::GearItemCandidate const& c)
-            {
-                return c.quality < minQuality || c.itemLevel > maxItemLevel || !SourceGateAllows(c.itemId);
-            }), ranked.end());
-        if (!allowTwoHand)
+        uint32 curMin = win.minIlvl;
+        std::vector<ai::GearItemCandidate> ranked;
+        for (;;)
+        {
+            ranked = ai::FilterCandidatesForSlot(
+                Index().bySlot[slot], playerClass, canonicalSpec, level, slot, maxQuality, canDualWield,
+                mainHandIsTwoHanded, alreadyPicked);
             ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
-                [](ai::GearItemCandidate const& c) { return c.inventoryType == INVTYPE_2HWEAPON; }), ranked.end());
+                [minQuality, curMin, &win, level](ai::GearItemCandidate const& c)
+                {
+                    return c.quality < minQuality || c.itemLevel < curMin || c.itemLevel > win.maxIlvl ||
+                        !SourceGateAllowsAtLevel(c.itemId, level);
+                }), ranked.end());
+            if (!allowTwoHand)
+                ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
+                    [](ai::GearItemCandidate const& c) { return c.inventoryType == INVTYPE_2HWEAPON; }), ranked.end());
+            if (!ranked.empty())
+                break;
+            uint32 const widened = PoolWindowWidenedMin(curMin, ai::LevelBracketForLevel(level).minItemLevel);
+            if (widened == curMin)
+                break;
+            curMin = widened;
+        }
 
         if (ranked.empty())
         {
@@ -480,8 +493,10 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
         specId = sRandomItemMgr.GetFallbackSpecId(playerClass);
     std::string const canonicalSpec = ai::CanonicalSpecName(playerClass, sRandomItemMgr.GetSpecName(specId));
 
-    uint32 const maxItemLevel = TortoiseBots::GearItemLevelCap(level,
-        sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel, sPlayerbotAIConfig.randomGearMaxLevel);
+    // Gear of the bot's own level (TbGearPoolPure.h): item level = required level + 5 on Forever, so a level-15 bot
+    // targets item level 12..20. A slot with nothing in the band widens down to its bracket floor.
+    PoolIlvlWindow const win = PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel,
+        sPlayerbotAIConfig.randomGearMaxLevel);
     bool const canDualWield = target->CanDualWield();
 
     TortoiseBots::GearSeedQualityPlan const plan = TortoiseBots::SeedQualityPlan(level);
@@ -508,9 +523,10 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
             Index().bySlot[slot], playerClass, canonicalSpec, level, slot, plan.upgradedQuality, canDualWield,
             mainHandIsTwoHanded);
         pool.erase(std::remove_if(pool.begin(), pool.end(),
-            [&plan, maxItemLevel](ai::GearItemCandidate const& c)
+            [&plan, &win, level](ai::GearItemCandidate const& c)
             {
-                return c.quality < plan.baseQuality || c.itemLevel > maxItemLevel || !SourceGateAllows(c.itemId) ||
+                return c.quality < plan.baseQuality || c.itemLevel > win.maxIlvl ||
+                    !SourceGateAllowsAtLevel(c.itemId, level) ||
                     GearBlacklistBlocks(sPlayerbotAIConfig.randomGearBlacklist, c.itemId);
             }), pool.end());
         if (!pool.empty())
@@ -537,31 +553,43 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
             continue;
         }
 
-        auto fitting = [&](uint8 qualityCap, uint8 qualityFloor)
+        auto fitting = [&](uint8 qualityCap, uint8 qualityFloor, uint32 minIlvl)
         {
             std::vector<ai::GearItemCandidate> out = ai::FilterCandidatesForSlot(
                 Index().bySlot[slot], playerClass, canonicalSpec, level, slot, qualityCap, canDualWield,
                 mainHandIsTwoHanded, alreadyPicked);
             out.erase(std::remove_if(out.begin(), out.end(),
-                [qualityFloor, maxItemLevel](ai::GearItemCandidate const& c)
+                [qualityFloor, minIlvl, &win, level](ai::GearItemCandidate const& c)
                 {
-                    return c.quality < qualityFloor || c.itemLevel > maxItemLevel || !SourceGateAllows(c.itemId) ||
+                    return c.quality < qualityFloor || c.itemLevel < minIlvl || c.itemLevel > win.maxIlvl ||
+                        !SourceGateAllowsAtLevel(c.itemId, level) ||
                         GearBlacklistBlocks(sPlayerbotAIConfig.randomGearBlacklist, c.itemId);
                 }), out.end());
             return out;
         };
 
-        std::vector<ai::GearItemCandidate> ranked = fitting(maxQuality, plan.baseQuality);
-        if (ranked.empty() && maxQuality > plan.baseQuality)
+        uint32 curMin = win.minIlvl;
+        std::vector<ai::GearItemCandidate> ranked;
+        for (;;)
         {
-            maxQuality = plan.baseQuality;   // the upgrade slot lost its candidate to an earlier pick
-            ranked = fitting(maxQuality, plan.baseQuality);
-        }
-        if (ranked.empty() && fallbackQuality < plan.baseQuality)
-        {
-            // Nothing at the green floor: a level-20 slot takes white instead of staying empty.
-            maxQuality = fallbackQuality;
-            ranked = fitting(maxQuality, fallbackQuality);
+            ranked = fitting(maxQuality, plan.baseQuality, curMin);
+            if (ranked.empty() && maxQuality > plan.baseQuality)
+            {
+                maxQuality = plan.baseQuality;   // the upgrade slot lost its candidate to an earlier pick
+                ranked = fitting(maxQuality, plan.baseQuality, curMin);
+            }
+            if (ranked.empty() && fallbackQuality < plan.baseQuality)
+            {
+                // Nothing at the green floor: a level-20 slot takes white instead of staying empty.
+                maxQuality = fallbackQuality;
+                ranked = fitting(maxQuality, fallbackQuality, curMin);
+            }
+            if (!ranked.empty())
+                break;
+            uint32 const widened = PoolWindowWidenedMin(curMin, ai::LevelBracketForLevel(level).minItemLevel);
+            if (widened == curMin)
+                break;
+            curMin = widened;
         }
 
         if (ranked.empty())
@@ -722,7 +750,7 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
         std::vector<ai::GearItemCandidate> ranked = ai::FilterCandidatesForSlot(
             Index().bySlot[slot], playerClass, canonicalSpec, level, slot, maxQuality, canDualWield, mainHandIsTwoHanded, alreadyPicked);
         ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
-            [](ai::GearItemCandidate const& c) { return !SourceGateAllows(c.itemId); }), ranked.end());
+            [level](ai::GearItemCandidate const& c) { return !SourceGateAllowsAtLevel(c.itemId, level); }), ranked.end());
         for (ai::GearItemCandidate& c : ranked)
         {
             if (ItemPrototype const* proto = tbcompat::ItemProto(c.itemId))
@@ -744,7 +772,7 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                 if (it == Index().byId.end())
                     continue;
                 ai::GearItemCandidate cand = it->second;
-                if (!SourceGateAllows(cand.itemId))
+                if (!SourceGateAllowsAtLevel(cand.itemId, level))
                     continue;
                 if (!ai::CandidateFitsSlotPolicy(cand, playerClass, canonicalSpec, level, slot, maxQuality, canDualWield, mainHandIsTwoHanded))
                     continue;

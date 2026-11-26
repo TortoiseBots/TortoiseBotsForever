@@ -251,7 +251,7 @@ void RunAutogearPass(Player* target,
                 continue;
             if (!ai::CandidateFitsSlotPolicy(c, playerClass, canonicalSpec, level, slot, static_cast<uint8>(maxQuality), canDualWield, mainHandIsTwoHanded))
                 continue;
-            if (!gear::SourceGateAllows(c.itemId))
+            if (!gear::SourceGateAllowsAtLevel(c.itemId, level))
                 continue;
             if (std::find(alreadyPicked.begin(), alreadyPicked.end(), c.itemId) != alreadyPicked.end())
                 continue;
