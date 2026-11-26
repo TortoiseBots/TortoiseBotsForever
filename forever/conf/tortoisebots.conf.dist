@@ -339,6 +339,70 @@ TortoiseBots.World.Auction = 0
 TortoiseBots.World.GroupQuests = 1
 
 #
+#    TortoiseBots.World.QuestGroupOffer
+#        Description: A pool bot that fights the same creature a real player's open quest still needs offers him a party:
+#                     a party invite and one whisper ("We're both after <creature>. Want to group up? (.bot offers off stops
+#                     these)"). The bot must be of his faction, within RangeYd and within five levels; the player must be
+#                     ungrouped, alive, not on a taxi, not DND, not in GM mode and not ignoring the bot, and on a
+#                     non-instance map. If he accepts, the bot follows and fights for him. It leaves the party with "Got
+#                     what I needed, thanks!" when the bot's need ends or MaxMinutes pass, and silently when he leaves the
+#                     party, changes map, enters an instance or stays over 200 yards away for 120 s. A declined or
+#                     ignored invite ends every bot's offers to him for the rest of that login session; an accepted one
+#                     only waits PlayerCooldownMin before the next. `.bot offers off` stops all offers to his Battle.net
+#                     account until the server restarts (`.bot offers on` restores them). Only pool bots offer; owned
+#                     bots, hires, run members, battleground bots and bots with a master never do. 0 = no offer is made
+#                     and no memory is kept.
+#        Default:     0
+#
+
+TortoiseBots.World.QuestGroupOffer = 0
+
+#
+#    TortoiseBots.World.QuestGroupOffer.RangeYd
+#        Description: How near the pool bot must be to the player when it offers, in yards (10-60).
+#        Default:     30
+#
+
+TortoiseBots.World.QuestGroupOffer.RangeYd = 30
+
+#
+#    TortoiseBots.World.QuestGroupOffer.PlayerCooldownMin
+#        Description: After an accepted offer has ended, how many minutes pass before any bot offers that player again
+#                     (5-240). A declined or expired invite ends the offers for the rest of the login session instead.
+#        Default:     30
+#
+
+TortoiseBots.World.QuestGroupOffer.PlayerCooldownMin = 30
+
+#
+#    TortoiseBots.World.QuestGroupOffer.BotCooldownMin
+#        Description: After one bot makes an offer (whatever its outcome), how many minutes pass before that same bot
+#                     offers again (1-120).
+#        Default:     10
+#
+
+TortoiseBots.World.QuestGroupOffer.BotCooldownMin = 10
+
+#
+#    TortoiseBots.World.QuestGroupOffer.InviteExpireSec
+#        Description: How long an unaccepted invite stands before it is taken down and counts as declined for the rest of
+#                     the login session, in seconds (20-120). The offer is announced once; nothing is repeated while the
+#                     invite stands.
+#        Default:     60
+#
+
+TortoiseBots.World.QuestGroupOffer.InviteExpireSec = 60
+
+#
+#    TortoiseBots.World.QuestGroupOffer.MaxMinutes
+#        Description: The longest a quest buddy stays grouped with its player, in minutes (5-120); after this it leaves the
+#                     party and returns to the pool.
+#        Default:     30
+#
+
+TortoiseBots.World.QuestGroupOffer.MaxMinutes = 30
+
+#
 #    TortoiseBots.World.PoolShareMobs
 #        Description: Pool bots (no owner, no master, still playing free) leave the camps and quest mobs of real players
 #                     who are working them. A player is working when he has the mob tagged, has been fighting at that
@@ -968,3 +1032,14 @@ TortoiseBots.AutoFood = 1
 TortoiseBots.RaidConsumables = 0
 TortoiseBots.RaidConsumables.Dungeons = 0
 TortoiseBots.RaidConsumables.FreeForOwned = 0
+
+#    --- Texts ---
+#
+#    TortoiseBots.Texts.Localize
+#        Description: Send module whispers in the receiving player's client language when the checked-in catalog has a
+#                     translation (esMX falls back to esES, zhTW to zhCN, missing or unknown to enUS). 0 = English
+#                     everywhere (today's text). Players may opt into English with `.bot language en`.
+#        Default:     0
+#
+
+TortoiseBots.Texts.Localize = 0

@@ -24,6 +24,8 @@
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
+#include "host/run/TbRun.h"                 // #313 (c): a live run's member or leader holds the Dungeon lease
+#include "runtime/AbandonedInstancePolicy.h" // ... DungeonCrewActivity
 #include "TbBotMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -95,7 +97,10 @@ struct RegisterHold
 BotActivity BotActivityLeaseManager::GetActivity(uint32_t guidLow) const
 {
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
-    if (TortoiseBots::h3::CommanderGuid(guid).IsEmpty())
+    // Issue #313 (c): a live run's member or leader holds the Dungeon lease even without a commander entry of its own (the run's
+    // leader has none, and a member's can be missing for the second the engine repairs it). The abandoned-instance sweep reads
+    // this lease as `dungeonCrew` and leaves such a bot alone: the run's binding is what keeps it inside the instance.
+    if (!DungeonCrewActivity(!TortoiseBots::h3::CommanderGuid(guid).IsEmpty(), TortoiseBots::run::LiveRunMember(guid)))
         return BotActivity::Idle;
     Player* bot = ObjectAccessor::FindPlayer(guid);
     if (bot && !BotMgr::Instance().ReleaseHasEntrance(bot))

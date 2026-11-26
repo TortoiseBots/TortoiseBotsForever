@@ -40,6 +40,7 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 ### Destruction
 - Defaults to *Curse of the Elements* once trained, *Curse of Agony* before that (gated by the spellbook, no level check in the bot). The curse outranks *Immolate*, so the curse — not Immolate — lands first.
 - Delivers burst damage using *Conflagrate* (only while Immolate ticks with 7 seconds or less left) and *Shadowburn*.
+- Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range, the current target has at least 30% health and that mob at least 40%, carries no crowd control and no Agony or Doom of this warlock; it never recasts while a Bane is already out. Curses share one slot, so the *Curse of Agony* spread leaves a Bane in place.
 - Casts *Incinerate* as the primary nuke (extra damage while Immolate ticks) and *Shadow Bolt* before Incinerate is learned and against fire-immune enemies. Channels *Rain of Fire* on packs of 3 or more clustered enemies. *Shadowburn* fires through the shared warlock rotation on dying targets.
 - Cancels *Rain of Fire* channels if fewer than 2 enemies remain in the target area, or a mob under the party's crowd control stands in it.
 
@@ -57,9 +58,9 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 ## Custom abilities
 
 - **Rain of Fire:** channels pause during [party threat back-off](overview.md#shared-bot-behaviors) if the warlock holds 50% or more tank threat.
-- **Dark Pact:** Not on ForeverCore yet.
-- **Dark Harvest:** Not on ForeverCore yet.
-- **Power Overwhelming:** Not on ForeverCore yet.
+- **Dark Pact:** Not on ForeverCore yet (the Forever build compiles the row out).
+- **Dark Harvest:** Not on ForeverCore yet (the Forever build compiles the row out).
+- **Power Overwhelming:** Not on ForeverCore yet (the Forever build compiles the row out).
 
 ---
 
@@ -75,7 +76,7 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 - **Pet Entry:** In a party the demon is held about 2 seconds for the tank to build a lead; a mob already on the warlock, an enemy player, a tankless party, and an explicit `pet attack` order send it in at once. Crowd-controlled and immune targets are never attacked.
 - **Healthstones & Soulstones:** Creates Healthstones out of combat and uses them in combat. Stores one Soulstone out of combat, prioritizing the party healer, then the tank, then the leader. Each warlock keeps one stone up at a time; a second warlock stones the next target. You can order a Healthstone with `.bot service <Name> conjure healthstone` and trade it through the addon.
 - **Weapon Stones & Buffs:** Conjures and carries *Spellstones* (Affliction/Demonology) or *Firestones* (Destruction) in bags. Maintains *Demon Armor* (*Demon Skin* fallback) and *Unending Breath* on self and party while swimming.
-- **Curse Overrides:** Defaults to spec-appropriate curses (*Curse of Agony* or *Curse of the Elements*; second warlocks in raids cover *Recklessness* over Shadow). Players can order one curse per warlock with [`.bot choice <bot> curse <shadow|weakness|elements|agony|doom|tongues|exhaustion|recklessness|auto>`](../play/commands/bot-panel.md#bot-choice) (GameMasters can also use `.tb strategy`). Exhaustion snares runners. Curse claims prevent duplicate picks on the main curse rows.
+- **Curse Overrides:** Defaults to spec-appropriate curses (*Curse of Agony* or *Curse of the Elements*; second warlocks in raids cover *Recklessness* over Shadow). On Forever *Curse of Doom* is named *Bane of Doom*; the bot answers to the Classic name, so the `doom` order and the *Curse of Doom* rows cast it as before. Players can order one curse per warlock with [`.bot choice <bot> curse <shadow|weakness|elements|agony|doom|tongues|exhaustion|recklessness|auto>`](../play/commands/bot-panel.md#bot-choice) (GameMasters can also use `.tb strategy`). Exhaustion snares runners. Curse claims prevent duplicate picks on the main curse rows.
 - **Crowd Control:** Casts *Fear* on assigned CC marks (skipping undead, mechanical, or already controlled targets; off in dungeons, raids, and real-player groups, and the `aoe fear` override is not registered on ForeverCore yet) and *Banish* on Demons and Elementals. Area spells avoid targets near CC marks.
 
 ---

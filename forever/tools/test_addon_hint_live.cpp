@@ -20,14 +20,30 @@
 #include "Player.h"
 
 #include "host/TbHostAddonHint.h"
+#include "host/TbText.h"
+#include "host/TbTextCatalog.h"
+#include "host/TbTextPure.h"
 
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <string>
 #include <thread>
+
+namespace TortoiseBots
+{
+namespace tbtext
+{
+std::string For(Player const*, std::string_view key, std::vector<std::string> const& args)
+{
+    TextRow const* row = Find(kTextRows, std::size(kTextRows), key);
+    return row ? Fill(Pick(*row, 0), args) : std::string(key);
+}
+} // namespace tbtext
+} // namespace TortoiseBots
 
 static int failures = 0;
 #define CHECK(cond) do { if (!(cond)) { std::printf("FAIL line %d: %s\n", __LINE__, #cond); ++failures; } } while (0)

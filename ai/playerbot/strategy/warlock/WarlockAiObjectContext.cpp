@@ -256,6 +256,7 @@ namespace ai
                 creators["no curse"] = [](PlayerbotAI* ai) { return new NoCurseTrigger(ai); };
                 creators["no curse on attacker"] = [](PlayerbotAI* ai) { return new NoCurseOnAttackerTrigger(ai); };
                 creators["conflagrate"] = [](PlayerbotAI* ai) { return new ConflagrateTrigger(ai); };
+                creators["bane of havoc"] = [](PlayerbotAI* ai) { return new BaneOfHavocTrigger(ai); };
                 creators["demonic sacrifice"] = [](PlayerbotAI* ai) { return new DemonicSacrificeTrigger(ai); };
                 creators["no imp"] = [](PlayerbotAI* ai) { return new NoImpTrigger(ai); };
                 creators["no voidwalker"] = [](PlayerbotAI* ai) { return new NoVoidwalkerTrigger(ai); };
@@ -347,6 +348,7 @@ namespace ai
                 creators["fear"] = [](PlayerbotAI* ai) { return new CastFearAction(ai); };
                 creators["fear on cc"] = [](PlayerbotAI* ai) { return new CastFearOnCcAction(ai); };
                 creators["conflagrate"] = [](PlayerbotAI* ai) { return new CastConflagrateAction(ai); };
+                creators["bane of havoc"] = [](PlayerbotAI* ai) { return new CastBaneOfHavocAction(ai); };
                 creators["amplify curse"] = [](PlayerbotAI* ai) { return new CastAmplifyCurseAction(ai); };
                 creators["shadowburn"] = [](PlayerbotAI* ai) { return new CastShadowburnAction(ai); };
                 creators["death coil"] = [](PlayerbotAI* ai) { return new CastDeathCoilAction(ai); };

@@ -98,8 +98,12 @@ class Wiring(unittest.TestCase):
 
     def test_no_account_identity_in_a_reply(self):
         # The account id is read for ownership (the pure Caller); it never reaches the text a player sees, and neither does an
-        # account name or the owner's other characters.
+        # account name or the owner's other characters. The one mention is `.bot offers` refusing a session with no Battle.net
+        # identity at all: the line names neither an id nor a name.
+        no_account = 'Refuse(player, "offers", "no-account", "no Battle.net account on this session");'
         for line in self.cpp.splitlines():
+            if no_account in line:
+                continue
             if "Say(" in line or "Refuse(player" in line or '"TortoiseBots: "' in line:
                 self.assertNotIn("account", line)
                 self.assertNotIn("AccountMgr", line)
@@ -227,7 +231,7 @@ class Wiring(unittest.TestCase):
 
     def test_login_owned_skips_account_rule_only_for_owner(self):
         mgr = read(SRC / "TbBotMgr.cpp")
-        login = function_body(mgr, r"std::string BotMgr::Login\(ObjectGuid characterGuid, ObjectGuid master, bool free, bool pool, bool owned, bool engine\)")
+        login = function_body(mgr, r"std::string BotMgr::Login\(ObjectGuid characterGuid, ObjectGuid master, bool free, bool pool, bool owned, bool engine, bool allowRaid\)")
         self.assertIn("if (AccountHasBot(accountId))", login)
         # The owner (the master) must be in the world now, with a Battle.net account; fail closed otherwise.
         self.assertIn("ObjectAccessor::FindPlayer(master)", login)

@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Wiring pins and mutations for bot text localization (#43).
+
+Run:
+  python3 -m unittest forever/tools/test_text_wiring.py
+  TEXT_MUTATE=1 python3 -m unittest forever/tools/test_text_wiring.py
+"""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "forever" / "src"
+HOST = SRC / "host"
+PLAYER = HOST / "player"
+CONF = ROOT / "forever" / "conf" / "tortoisebots.conf.dist"
+SLICE_STUBS = SRC / "slice" / "SliceLinkStubs.cpp"
+TB_DOCS = ROOT / "forever" / "docs" / "TB-COMMANDS.md"
+UNPORTED_DOCS = ROOT / "forever" / "docs" / "UNPORTED.md"
+FEATURES_DOCS = ROOT / "docs" / "play" / "features.md"
+CFG_DOCS = ROOT / "docs" / "server" / "configuration.md"
+PURE_TEST = ROOT / "forever" / "tools" / "test_text_pure.cpp"
+
+
+def read(path):
+    return Path(path).read_text(encoding="utf-8", errors="replace") if Path(path).exists() else ""
+
+
+def strip_comments(text):
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def function_body(source, signature_regex):
+    m = re.search(signature_regex, source)
+    if not m:
+        raise AssertionError(f"function not found: {signature_regex}")
+    start = source.index("{", m.end() - 1 if source[m.end() - 1] == "{" else m.end())
+    depth = 0
+    for i in range(start, len(source)):
+        if source[i] == "{":
+            depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:i + 1]
+    raise AssertionError(f"unbalanced braces in {signature_regex}")
+
+
+def catalog_keys(catalog_text):
+    return set(re.findall(r'\{\s*"([^"]+)"\s*,\s*\{', strip_comments(catalog_text)))
+
+
+def check_catalog_keys(catalog_text, src_texts):
+    keys = catalog_keys(catalog_text)
+    if not keys:
+        raise AssertionError("TbTextCatalog.h defines no catalog keys")
+    call_re = re.compile(r'tbtext::(?:Whisper|For)\s*\([^;]*?,\s*"([^"]+)"')
+    for rel, text in src_texts.items():
+        clean = strip_comments(text)
+        for m in call_re.finditer(clean):
+            key = m.group(1)
+            if key not in keys:
+                raise AssertionError(f"{rel}: key {key!r} is missing from TbTextCatalog.h")
+
+
+def check_locale_of(tbtext_cpp):
+    clean = strip_comments(tbtext_cpp)
+    body = function_body(clean, r"uint8_t\s+LocaleOf\s*\([^)]*\)\s*\{")
+    for pin in (
+        "GetSessionDbLocaleIndex()",
+        "IsKnownBot(",
+        "English(",
+        "LOCALE_enUS",
+    ):
+        if pin not in body:
+            raise AssertionError(f"LocaleOf lost `{pin}`")
+    if not re.search(r"if\s*\(\s*!s_localize", body) and "s_localize" not in body:
+        raise AssertionError("LocaleOf must check s_localize")
+
+
+def check_no_db_or_network(texts):
+    forbidden = re.compile(r"\b(?:Database|Query|Execute|http|curl|socket)\b", re.I)
+    for name, text in texts.items():
+        clean = strip_comments(text)
+        m = forbidden.search(clean)
+        if m:
+            raise AssertionError(f"{name} contains forbidden token `{m.group(0)}`")
+
+
+def check_pure_core_free(pure_h):
+    clean = strip_comments(pure_h)
+    for forbidden in ("Player.h", "Config.h", "ObjectMgr.h", "WorldSession.h", "Common.h", "Define.h"):
+        if forbidden in clean:
+            raise AssertionError(f"TbTextPure.h must stay core-free (includes {forbidden})")
+
+
+def check_defaults(tbtext_cpp, conf_text, addon_info_text):
+    clean = strip_comments(tbtext_cpp)
+    if 'GetBoolDefault("TortoiseBots.Texts.Localize", false)' not in clean:
+        raise AssertionError("TbText.cpp LoadConfig must read TortoiseBots.Texts.Localize defaulting to false")
+    if "bool s_localize = false;" not in clean:
+        raise AssertionError("TbText.cpp must initialize s_localize = false")
+    if re.search(r"^TortoiseBots\.Texts\.Localize\s*=\s*0$", conf_text, re.M) is None:
+        raise AssertionError("tortoisebots.conf.dist must set TortoiseBots.Texts.Localize = 0")
+    block = re.search(r"#\s+TortoiseBots\.Texts\.Localize\n(.*?)\n\n", conf_text, re.S)
+    if not block or not re.search(r"Default:\s+0\b", block.group(1)):
+        raise AssertionError("tortoisebots.conf.dist must state Default: 0 for TortoiseBots.Texts.Localize")
+    if not re.search(
+        r'\{\s*"texts-localize",\s*"TortoiseBots\.Texts\.Localize",\s*true,\s*0,\s*"Bot whispers in your language"\s*\}',
+        strip_comments(addon_info_text),
+    ):
+        raise AssertionError("TbAddonInfo.cpp kFeatures must carry the off-by-default texts-localize row")
+
+
+def check_commands_registered(scripts_cpp, player_cmd_cpp):
+    scripts = strip_comments(scripts_cpp)
+    if "tbtext::LoadConfig();" not in scripts:
+        raise AssertionError("TbScripts.cpp must call tbtext::LoadConfig()")
+    link_pos = scripts.find('{ "link",')
+    text_pos = scripts.find('{ "text",')
+    if link_pos < 0 or text_pos < 0 or text_pos < link_pos:
+        raise AssertionError("TbScripts.cpp must register `{ \"text\", HandleText, ... }` after `link`")
+    if not re.search(
+        r'\{\s*"text"\s*,\s*HandleText\s*,\s*rbac::RBAC_PERM_COMMAND_GM\s*,\s*Console::No\s*\}',
+        scripts,
+    ):
+        raise AssertionError("TbScripts.cpp `.tb text` row does not match RBAC_PERM_COMMAND_GM, Console::No")
+    if "tbtext::Whisper(" not in scripts:
+        raise AssertionError("TbScripts.cpp HandleText must dispatch via tbtext::Whisper")
+
+    pcmd = strip_comments(player_cmd_cpp)
+    dispatch = function_body(pcmd, r"bool\s+Dispatch\s*\(\s*Player\*\s*player\s*,\s*std::string_view\s+rest\s*\)\s*\{")
+    features_at = dispatch.find('verb == "features"')
+    lang_at = dispatch.find('verb == "language"')
+    gate_at = dispatch.find("!s_commands && !caller.gm")
+    if features_at < 0 or lang_at < 0 or gate_at < 0:
+        raise AssertionError("TbPlayerCmd.cpp Dispatch missing features, language, or s_commands gate")
+    if not (features_at < lang_at < gate_at):
+        raise AssertionError("TbPlayerCmd.cpp `.bot language` must sit after `features` and before `!s_commands && !caller.gm`")
+    if ".bot language auto|en|status" not in pcmd:
+        raise AssertionError("TbPlayerCmd.cpp missing `.bot language` help line")
+
+
+def check_engine_untouched(stubs_cpp):
+    clean = strip_comments(stubs_cpp)
+    body = function_body(clean, r"std::string\s+PlayerbotTextMgr::GetBotText\s*\(\s*std::string\s*\)\s*\{")
+    if "return std::string();" not in body:
+        raise AssertionError("SliceLinkStubs.cpp PlayerbotTextMgr::GetBotText(std::string) must still return empty string")
+
+
+def check_r2_sites(src_texts):
+    # Every module whisper site in R2 routes through tbtext.
+    guild_join = strip_comments(src_texts["forever/src/host/TbHostGuildJoin.cpp"])
+    if "bot->Whisper(" in guild_join or "tbtext::Whisper(" not in guild_join:
+        raise AssertionError("TbHostGuildJoin.cpp must route all whispers through tbtext::Whisper")
+    ritual = strip_comments(src_texts["forever/src/host/TbHostRitualFill.cpp"])
+    if "bot->Whisper(" in ritual or 'tbtext::Whisper(bot, initiator, "tb_ritual_using"' not in ritual:
+        raise AssertionError("TbHostRitualFill.cpp must route its whisper through tbtext::Whisper")
+    enchant = strip_comments(src_texts["forever/src/host/TbHostGuildOrderEnchant.cpp"])
+    if "bot->Whisper(" in enchant or "tbtext::Whisper(" not in enchant:
+        raise AssertionError("TbHostGuildOrderEnchant.cpp must route all whispers through tbtext::Whisper")
+    hint = strip_comments(src_texts["forever/src/host/TbHostAddonHint.cpp"])
+    if "tbtext::For(" not in hint:
+        raise AssertionError("TbHostAddonHint.cpp must localize its hint via tbtext::For")
+
+
+def check_docs(tb_docs, unported_docs, features_docs, cfg_docs):
+    for needle in (".tb text", ".bot language", "Bot texts and languages"):
+        if needle not in tb_docs:
+            raise AssertionError(f"TB-COMMANDS.md missing `{needle}`")
+    if "TortoiseBots.Texts.Localize" not in features_docs:
+        raise AssertionError("docs/play/features.md missing TortoiseBots.Texts.Localize")
+    if "TortoiseBots.Texts.Localize" not in cfg_docs:
+        raise AssertionError("docs/server/configuration.md missing TortoiseBots.Texts.Localize")
+    if "tbtext::Whisper" not in unported_docs and "module whispers" not in unported_docs.lower():
+        raise AssertionError("forever/docs/UNPORTED.md must note module whispers vs engine BOT_TEXT")
+
+
+def run_pure_cpp(pure_h_text, catalog_h_text):
+    gxx = shutil.which("g++")
+    if not gxx:
+        return True, "skipped (no g++)"
+    with tempfile.TemporaryDirectory(prefix="text-pure-") as tmp:
+        host_dir = Path(tmp) / "host"
+        host_dir.mkdir(parents=True)
+        (host_dir / "TbTextPure.h").write_text(pure_h_text, encoding="utf-8")
+        (host_dir / "TbTextCatalog.h").write_text(catalog_h_text, encoding="utf-8")
+        (host_dir / "TbQuestOfferPure.h").write_text(read(HOST / "TbQuestOfferPure.h"), encoding="utf-8")
+        exe = Path(tmp) / "test_text_pure"
+        built = subprocess.run(
+            [gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", tmp, str(PURE_TEST), "-o", str(exe)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if built.returncode != 0:
+            return False, built.stdout + built.stderr
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+        return ran.returncode == 0, ran.stdout + ran.stderr
+
+
+class TextWiring(unittest.TestCase):
+    def setUp(self):
+        self.pure_h = read(HOST / "TbTextPure.h")
+        self.catalog_h = read(HOST / "TbTextCatalog.h")
+        self.tbtext_h = read(HOST / "TbText.h")
+        self.tbtext_cpp = read(HOST / "TbText.cpp")
+        self.scripts_cpp = read(SRC / "TbScripts.cpp")
+        self.player_cmd_cpp = read(PLAYER / "TbPlayerCmd.cpp")
+        self.addon_info_cpp = read(HOST / "TbAddonInfo.cpp")
+        self.conf_text = read(CONF)
+        self.stubs_cpp = read(SLICE_STUBS)
+        self.src_texts = {
+            str(p.relative_to(ROOT)).replace(os.sep, "/"): p.read_text(encoding="utf-8", errors="replace")
+            for p in list(SRC.rglob("*.cpp")) + list(SRC.rglob("*.h"))
+        }
+
+    def test_pure_test_builds_and_passes(self):
+        ok, out = run_pure_cpp(self.pure_h, self.catalog_h)
+        self.assertTrue(ok, out)
+
+    def test_catalog_keys_exist_for_every_call(self):
+        check_catalog_keys(self.catalog_h, self.src_texts)
+
+    def test_locale_of_reads_session_locale_and_gates(self):
+        check_locale_of(self.tbtext_cpp)
+
+    def test_no_db_or_network_calls(self):
+        check_no_db_or_network({
+            "TbTextPure.h": self.pure_h,
+            "TbTextCatalog.h": self.catalog_h,
+            "TbText.h": self.tbtext_h,
+            "TbText.cpp": self.tbtext_cpp,
+        })
+
+    def test_pure_header_is_core_free(self):
+        check_pure_core_free(self.pure_h)
+
+    def test_defaults_off_and_synced(self):
+        check_defaults(self.tbtext_cpp, self.conf_text, self.addon_info_cpp)
+
+    def test_commands_and_config_registered(self):
+        check_commands_registered(self.scripts_cpp, self.player_cmd_cpp)
+
+    def test_engine_bot_text_stub_untouched(self):
+        check_engine_untouched(self.stubs_cpp)
+
+    def test_r2_whispers_wired(self):
+        check_r2_sites(self.src_texts)
+
+    def test_docs_updated(self):
+        check_docs(read(TB_DOCS), read(UNPORTED_DOCS), read(FEATURES_DOCS), read(CFG_DOCS))
+
+
+@unittest.skipUnless(os.environ.get("TEXT_MUTATE") == "1", "mutations run with TEXT_MUTATE=1")
+class Mutations(unittest.TestCase):
+    def test_default_on_caught(self):
+        tbtext_cpp = read(HOST / "TbText.cpp")
+        conf_text = read(CONF)
+        addon_info = read(HOST / "TbAddonInfo.cpp")
+        mutated = tbtext_cpp.replace('GetBoolDefault("TortoiseBots.Texts.Localize", false)',
+                                     'GetBoolDefault("TortoiseBots.Texts.Localize", true)', 1)
+        self.assertNotEqual(mutated, tbtext_cpp)
+        with self.assertRaises(AssertionError):
+            check_defaults(mutated, conf_text, addon_info)
+
+    def test_locale_ignored_caught(self):
+        tbtext_cpp = read(HOST / "TbText.cpp")
+        anchor = "return static_cast<uint8_t>(session->GetSessionDbLocaleIndex());"
+        self.assertIn(anchor, tbtext_cpp)
+        mutated = tbtext_cpp.replace(anchor, "return 3;", 1)
+        with self.assertRaises(AssertionError):
+            check_locale_of(mutated)
+
+    def test_no_fallback_caught(self):
+        if not shutil.which("g++"):
+            self.skipTest("no g++")
+        pure_h = read(HOST / "TbTextPure.h")
+        catalog_h = read(HOST / "TbTextCatalog.h")
+        anchor = "return row.cell[0] ? std::string_view(row.cell[0]) : std::string_view();"
+        self.assertIn(anchor, pure_h)
+        mutated = pure_h.replace(anchor, 'return std::string_view("");', 1)
+        ok, _ = run_pure_cpp(mutated, catalog_h)
+        self.assertFalse(ok, "no-fallback mutation survived test_text_pure")
+
+    def test_db_call_caught(self):
+        tbtext_cpp = read(HOST / "TbText.cpp")
+        mutated = tbtext_cpp + "\nstatic void BadMutant() { CharacterDatabase.Query(\"SELECT 1\"); }\n"
+        with self.assertRaises(AssertionError):
+            check_no_db_or_network({"TbText.cpp": mutated})
+
+
+if __name__ == "__main__":
+    unittest.main()

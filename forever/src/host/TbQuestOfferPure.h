@@ -8,6 +8,7 @@
 // The player sees: a pool bot of his faction, within +/-5 levels and 30 yd, that fights the same quest mob,
 // invites him and whispers "We're both after <creature>. Want to group up?". New behaviour is off by default.
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -47,6 +48,30 @@ inline constexpr int32_t kLevelWindow = 5;
 inline constexpr float kFarDistanceYd = 200.0f;
 inline constexpr uint32_t kFarReleaseSec = 120;
 
+// TortoiseBots.World.QuestGroupOffer.*: the switch and the five numbers, defaulted to the spec's values. The host reads them
+// with sConfigMgr in BotMgr::LoadConfig, clamps them through ClampQuestOfferConfig, and keeps the switch OFF until the live
+// rows prove the feature.
+struct QuestOfferConfig
+{
+    bool enabled = false;
+    uint32_t rangeYd = kDefaultRangeYd;
+    uint32_t playerCooldownMin = kDefaultPlayerCooldownMin;
+    uint32_t botCooldownMin = kDefaultBotCooldownMin;
+    uint32_t inviteExpireSec = kDefaultInviteExpireSec;
+    uint32_t maxMinutes = kDefaultMaxMinutes;
+};
+
+// The config the host runs with: every number clamped to its documented range.
+inline QuestOfferConfig ClampQuestOfferConfig(QuestOfferConfig config)
+{
+    config.rangeYd = std::clamp(config.rangeYd, kMinRangeYd, kMaxRangeYd);
+    config.playerCooldownMin = std::clamp(config.playerCooldownMin, kMinPlayerCooldownMin, kMaxPlayerCooldownMin);
+    config.botCooldownMin = std::clamp(config.botCooldownMin, kMinBotCooldownMin, kMaxBotCooldownMin);
+    config.inviteExpireSec = std::clamp(config.inviteExpireSec, kMinInviteExpireSec, kMaxInviteExpireSec);
+    config.maxMinutes = std::clamp(config.maxMinutes, kMinMaxMinutes, kMaxMaxMinutes);
+    return config;
+}
+
 // The whisper and the line the bot says when it releases (SPEC player-visible text).
 inline constexpr char const* kReleaseLine = "Got what I needed, thanks!";
 
@@ -54,7 +79,7 @@ inline std::string OfferLine(std::string_view creatureName)
 {
     std::string out = "We're both after ";
     out.append(creatureName);
-    out += ". Want to group up?";
+    out += ". Want to group up? (.bot offers off stops these)";
     return out;
 }
 
@@ -63,6 +88,7 @@ inline std::string OfferLine(std::string_view creatureName)
 struct PlayerFacts
 {
     bool isReal = false;          // !IsKnownBot
+    bool optedOut = false;        // `.bot offers off` on this Battle.net account
     bool alive = false;
     bool inGroup = false;
     bool hasPendingInvite = false;
@@ -71,19 +97,24 @@ struct PlayerFacts
     bool ignoresBot = false;
     bool instanceableMap = false; // dungeons and battlegrounds never offer
     bool needsTarget = false;     // an incomplete MONSTER objective or quest loot for the remembered entry
+    bool gm = false;              // GM mode is on
     uint32_t faction = 0;
     uint8_t level = 0;
 };
 
 // The player is offered to only when he is a real, living, ungrouped, free player on a non-instance map,
-// needs the target himself, and does not shut the bot out (DND, taxi, ignore).
+// needs the target himself, and does not shut the bot out (opted out, DND, taxi, ignore, GM mode).
 inline bool PlayerEligible(PlayerFacts const& player, uint32_t botFaction)
 {
-    if (!player.isReal || !player.alive)
+    if (!player.isReal)
+        return false;
+    if (player.optedOut)
+        return false;
+    if (!player.alive)
         return false;
     if (player.inGroup || player.hasPendingInvite)
         return false;
-    if (player.dnd || player.onTaxi || player.ignoresBot)
+    if (player.dnd || player.onTaxi || player.ignoresBot || player.gm)
         return false;
     if (player.instanceableMap)
         return false;
@@ -103,6 +134,9 @@ struct BotFacts
     bool pool = false;
     bool free = false;
     bool owned = false;
+    bool inRun = false;
+    bool hireAccount = false;
+    bool inBattleground = false;
     bool hasMaster = false;
     bool hasBrain = false;
     bool alive = false;
@@ -117,12 +151,13 @@ struct BotFacts
 
 // The bot offers only while it is a free, unowned pool bot with a brain and no group or invite; it is alive,
 // of the player's faction, level-close, needs the same entry, is out of combat or fighting that entry, and is
-// within range.
+// within range. A run member, a hire and a battleground bot never offer.
 inline bool BotEligible(BotFacts const& bot, PlayerFacts const& player, uint32_t targetEntry)
 {
     if (!targetEntry)
         return false;
-    if (!bot.pool || !bot.free || bot.owned || bot.hasMaster || !bot.hasBrain)
+    if (!bot.pool || !bot.free || bot.owned || bot.inRun || bot.hireAccount || bot.inBattleground || bot.hasMaster ||
+        !bot.hasBrain)
         return false;
     if (!bot.alive || bot.inGroup || bot.hasInvite)
         return false;
@@ -182,9 +217,15 @@ struct PendingInvite
 struct OfferRecord
 {
     bool hasOffered = false;
+    bool refused = false;   // declined or expired: no more offer this login session
     uint64_t lastOfferSec = 0;
     PendingInvite invite;
 };
+
+inline bool MayOffer(OfferRecord const& r, uint64_t nowSec, uint32_t cooldownMin)
+{
+    return !r.refused && CooldownOk(nowSec, r.lastOfferSec, r.hasOffered, cooldownMin);
+}
 
 // The bot's own offer memory: one offer per BotCooldownMin, independent of the player's.
 struct BotOfferRecord
@@ -221,11 +262,40 @@ inline bool InviteExpired(PendingInvite const& invite, uint64_t nowSec, uint32_t
     return nowSec - invite.startedSec >= uint64_t(expireSec);
 }
 
-// Ends the invite (expiry, refusal or accept); the offer time stays so the player cooldown runs from it.
-inline OfferRecord EndInvite(OfferRecord record, uint64_t /*nowSec*/)
+// Ends the invite (expiry, refusal or accept); the offer time stays so the player cooldown runs from it. A declined
+// or expired invite also refuses the player for the rest of the login session; an accept or a bot that vanished
+// leaves the refusal as it was.
+enum class InviteOutcome : uint8_t
 {
+    Accepted,
+    Declined,
+    Expired,
+    Gone,
+};
+
+inline OfferRecord EndInvite(OfferRecord record, uint64_t /*nowSec*/, InviteOutcome outcome)
+{
+    if (outcome == InviteOutcome::Declined || outcome == InviteOutcome::Expired)
+        record.refused = true;
     record.invite = PendingInvite{};
     return record;
+}
+
+// One player object the scan found in the accessor. A real player between maps (loading screen, teleport) is listed but
+// not in the world: he is still logged in, so his memory (a decline, the cooldown, a standing invite) keeps and only his
+// processing waits for the next scan.
+enum class SeenPlayer : uint8_t
+{
+    Skip,     // no session, a bot session or a known bot: not a real player
+    Loading,  // a real player off the world: keep his memory, do nothing this scan
+    Process,  // a real player in the world: run the pass for him
+};
+
+inline SeenPlayer ClassifySeenPlayer(bool hasSession, bool botSession, bool knownBot, bool inWorld)
+{
+    if (!hasSession || botSession || knownBot)
+        return SeenPlayer::Skip;
+    return inWorld ? SeenPlayer::Process : SeenPlayer::Loading;
 }
 
 // The player's GetVictim() entry, remembered for 20 s after the last sighting so a target that flickers
@@ -317,6 +387,13 @@ inline ReleaseReason ShouldRelease(ReleaseFacts const& facts)
     if (facts.groupedSec >= uint64_t(facts.maxMinutes) * 60u)
         return ReleaseReason::MaxMinutes;
     return ReleaseReason::None;
+}
+
+// The bot says its line only when the pairing ends on its own terms (its need ended, or MaxMinutes ran out); every
+// other release is silent.
+inline bool ReleaseSaysLine(ReleaseReason r)
+{
+    return r == ReleaseReason::NeedEnded || r == ReleaseReason::MaxMinutes;
 }
 
 } // namespace quest_offer

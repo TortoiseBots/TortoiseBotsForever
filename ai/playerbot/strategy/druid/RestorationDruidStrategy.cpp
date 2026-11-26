@@ -297,9 +297,13 @@ void RestorationDruidBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
     // except while the opt-in offdps kit is running (donor "no healer dps
     // strategy" gate): otherwise exit/re-enter livelocks, tick N shifting
     // out for a nuke and tick N+1 shifting back before it casts.
+#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
+    // No Forever class learns Tree of Life Form (439733 has no skill-line row);
+    // the Forever resto druid heals from caster form.
     triggers.push_back(new TriggerNode(
         "tree form and no offdps",
         NextAction::array(0, new NextAction("tree form", ACTION_HIGH), NULL)));
+#endif
 }
 
 void RestorationDruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

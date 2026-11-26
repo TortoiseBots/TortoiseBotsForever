@@ -135,6 +135,12 @@ namespace ai
         CastIceLanceAction(PlayerbotAI* ai) : CastSpellAction(ai, "ice lance") {}
     };
 
+    class CastArcaneBarrageAction : public CastSpellAction
+    {
+    public:
+        CastArcaneBarrageAction(PlayerbotAI* ai) : CastSpellAction(ai, "arcane barrage") {}
+    };
+
 	class CastBlizzardAction : public CastSpellAction
 	{
 	public:

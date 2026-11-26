@@ -124,6 +124,9 @@
 #include "host/TbIgnore.h"
 #include "host/TbLosQuery.h"     // #308: `.tb los <a> <b> [map=<id>]`, the server line-of-sight query
 #include "host/TbChatLinkCmd.h"
+#include "host/TbText.h"
+#include "host/TbTextCatalog.h"
+#include "host/TbTextPure.h"
 #include "host/TbHostLfgFill.h"
 #include "host/chat/TbChatCmd.h"
 #include "host/chat/TbChatIn.h"
@@ -293,6 +296,7 @@ public:
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
         TortoiseBots::player::LoadConfig();        // R1: the `.bot` keys (TortoiseBots.Player.Commands, MaxBots)
+        TortoiseBots::tbtext::LoadConfig();        // #43: TortoiseBots.Texts.Localize
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
         TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
     }
@@ -860,6 +864,7 @@ public:
             { "los",    TortoiseBots::losq::HandleLos,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #308: `.tb los <a> <b> [map=<id>]` (host/TbLosQuery.cpp)
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "link",   TortoiseBots::chatlink::HandleLink, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S1-R1: `.tb link <text> [#token]` (host/TbChatLinkCmd.cpp, both builds)
+            { "text",   HandleText, rbac::RBAC_PERM_COMMAND_GM, Console::No },
             { "hear",   TortoiseBots::chatin::HandleHear, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },     // S1-R2: `.tb hear <bot> <sender> whisper|party <text> [#token]` (host/chat/TbChatCmd.cpp, engine build)
             { "pushback", HandlePushback, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "knock",  TortoiseBots::kb::HandleKnock, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S3: `.tb knock <bot> <speedXY> <speedZ>`
@@ -2118,6 +2123,35 @@ public:
             stats.empty() ? "none" : stats.c_str(), spells.empty() ? "none" : spells.c_str(),
             uint32(proto->HolyRes), uint32(proto->FireRes), uint32(proto->NatureRes), uint32(proto->FrostRes),
             uint32(proto->ShadowRes), uint32(proto->ArcaneRes));
+        return true;
+    }
+
+    // .tb text <bot> <key> [arg1 ...]: sends one catalog whisper from <bot> to the caller (#43).
+    static bool HandleText(ChatHandler* handler, Tail args)
+    {
+        auto refuse = [&](char const* code, char const* msg)
+        {
+            handler->PSendSysMessage("TortoiseBots: text: refused %s: %s", code, msg);
+            handler->SetSentErrorMessage(true);
+            return false;
+        };
+        Player* caller = Caller(handler);
+        if (!caller)
+            return refuse("no-player", "this command requires an in-game player");
+        std::vector<std::string> const words = WordsOf(args);
+        if (words.size() < 2)
+            return refuse("usage", ".tb text <bot> <key> [arg1 ...]");
+        ObjectGuid const guid = GuidByName(words[0]);
+        Player* bot = guid.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(guid);
+        if (!bot || !bot->IsInWorld() || !BotMgr::Instance().IsBot(guid))
+            return refuse("not-found", "no such online bot");
+        std::string const& key = words[1];
+        if (!TortoiseBots::tbtext::Find(TortoiseBots::tbtext::kTextRows, std::size(TortoiseBots::tbtext::kTextRows), key))
+            return refuse("unknown-key", "no such text key");
+        std::vector<std::string> textArgs(words.begin() + 2, words.end());
+        TortoiseBots::tbtext::Whisper(bot, caller, key, textArgs);
+        handler->PSendSysMessage("TortoiseBots: text %s: ok %s %s", bot->GetName().c_str(),
+            TortoiseBots::tbtext::LocaleTag(TortoiseBots::tbtext::LocaleOf(caller)), key.c_str());
         return true;
     }
 

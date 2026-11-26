@@ -18,6 +18,12 @@ namespace ai
     // leadKeyed: the held bots' window is the run leader's lead-keyed kind (released on the tank's lead, PullLeadReleaseReason; joinDelaySeconds is its minimum).
     // windowSecondsOverride: the window length when not the pullback default (pullBackMaxReturnTime + join delay).
 
+    // The healer's stand for a pull (issue #313): DungeonRun::kHealerBackYd behind the lead bot's spot, on the line from the pull target through it - on
+    // the ground, in the lead bot's sight and with a navmesh path for the healer; half the distance when that does not fit. False: no point fits (the caller
+    // holds the healer on the lead bot's own spot). Shared by the run leader's chat pull (commands/Commander.cpp HealerPullStand) and the command layer's
+    // PausePartyDpsForPull.
+    bool FindPullHealerStand(Player* lead, Unit* target, Player* healer, float& x, float& y, float& z);
+
     class PullRequestAction : public ChatCommandAction
     {
     public:

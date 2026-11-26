@@ -54,6 +54,15 @@ inline bool AbandonedInstanceGraceElapsed(std::int64_t firstSeenSec, std::int64_
     return static_cast<std::uint64_t>(nowSec - firstSeenSec) >= graceSec;
 }
 
+// The host's lease answer (BotActivityLeaseManager::GetActivity): a commanded bot AND a live run's member or leader hold the
+// Dungeon lease, and the abandoned-instance sweep leaves a Dungeon crew alone (AbandonedInstanceFacts::dungeonCrew). A run's
+// leader has no commander entry of its own, and a member's can be missing for a second while the engine repairs it: the run's
+// own binding is what keeps either inside the instance (issue #313 (c)).
+inline bool DungeonCrewActivity(bool commanded, bool runMember)
+{
+    return commanded || runMember;
+}
+
 struct OrphanedBotGroupFacts
 {
     bool isHeadless = false;

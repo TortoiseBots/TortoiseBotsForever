@@ -11,6 +11,7 @@
 #include "ai/playerbot/policy/death/GhostRescuePolicy.h"   // W1: when a ghost may be rescued (core-free)
 #include "ai/playerbot/policy/world/FreeMapCapPolicy.h"     // F-population: the per-map free-bot cap (core-free)
 #include "ai/playerbot/policy/world/PoolShareMobsPolicy.h"  // #24: pool bots leave camps to real players (core-free)
+#include "host/TbQuestOfferPure.h"                          // #42: the quest-target group offer (core-free)
 #include <cstdint>
 #include <map>
 #include <set>
@@ -108,6 +109,15 @@ public:
 
     // #24: TortoiseBots.World.PoolShareMobs.*, read and clamped by LoadConfig; the host table (host/TbHostShareMobs.cpp) reads it.
     world::ShareMobsConfig GetShareMobsConfig() const { return _shareMobs; }
+
+    // #42: TortoiseBots.World.QuestGroupOffer.*, read and clamped by LoadConfig; the host service (host/TbHostQuestOffer.cpp) reads it.
+    tbhost::quest_offer::QuestOfferConfig GetQuestOfferConfig() const { return _questOfferConfig; }
+    // #42: the bot's engine brain is up (the host's BotFacts::hasBrain; a bot without one is not offered).
+    bool HasBrain(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.brain != nullptr; }
+    // #42: the player accepted the offer: the bot is bound to him as his quest buddy (it follows and fights for him).
+    bool BindQuestBuddy(ObjectGuid botGuid, ObjectGuid playerGuid);
+    // #42: the buddy leaves the player's group and plays the pool's free kit again. The caller removes it from the party first.
+    void ReturnToFreeKit(ObjectGuid botGuid);
 
     // W0 (D2): a bot of this manager (pool or not, loading or in the world) sits on that account. One session per account is
     // the rule, so the scheduler counts the account as online and a second bot of it is refused.
@@ -315,6 +325,8 @@ private:
         // the pool's count and is never logged out by the pool.
         bool pool = false;
         bool owned = false;            // D-3: an owner's alt (`.bot add`): logs out with its owner, may share the owner's game accounts
+        // #42: a pool bot bound to a real player met on the same quest mob; it leaves the group and the binding together.
+        bool questBuddy = false;
         uint32 ownerBnet = 0;          // D-3: the ADDING owner's Battle.net account at login (the cap and the sharing rule key on it)
         uint32 characterBnet = 0;      // TBF-B1 finding 5: the character's own game account's Battle.net id (the API's `owner`), from its session
         uint32 kills = 0;
@@ -406,6 +418,7 @@ private:
     uint32 _masterGraceMs = 300000;   // TortoiseBots.Slice.MasterGraceSeconds
     world::FreeMapCaps _freeMapCaps;  // F-population: TortoiseBots.Free.MaxPerMap.* (dungeon 5, raids 10/20/40, 0 = no cap)
     world::ShareMobsConfig _shareMobs;  // #24: TortoiseBots.World.PoolShareMobs.* (off until the live rows prove it)
+    tbhost::quest_offer::QuestOfferConfig _questOfferConfig;  // #42: TortoiseBots.World.QuestGroupOffer.* (off until the live rows prove it)
     // Tick budget (runtime/AdaptiveBudget.h): the controller moves the effective
     // pool/combat ceilings each pass from the measured previous world tick. The
     // configured values stay the hard maximum; 0 in either means no budget.

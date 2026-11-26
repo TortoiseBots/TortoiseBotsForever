@@ -72,6 +72,14 @@ void ArmsWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "overpower",
         NextAction::array(0, new NextAction("overpower", ACTION_HIGH), NULL)));
 
+    // Forever's kill-window strike: only a kill opens the 402975 aura, and the
+    // free hit plus heal outranks the plain rotation but never the execute.
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    triggers.push_back(new TriggerNode(
+        "victory rush",
+        NextAction::array(0, new NextAction("victory rush", ACTION_HIGH + 1), NULL)));
+#endif
+
     triggers.push_back(new TriggerNode(
         "instant slam",
         NextAction::array(0, new NextAction("slam", ACTION_HIGH + 2), NULL)));
@@ -276,7 +284,7 @@ void ArmsWarriorBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "feared",
-        NextAction::array(0, new NextAction("berserker rage", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("berserker rage fear", ACTION_INTERRUPT), NULL)));
 
 }
 
