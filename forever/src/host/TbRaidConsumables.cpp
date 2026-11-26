@@ -23,7 +23,9 @@
 #include "SharedDefines.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbItemPrototype.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "compat/TbSpellEntry.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -213,15 +215,15 @@ void BuildIndex()
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: a custom item id is not listed", uint32(source.item), source.note);
             continue;
         }
-        ItemPrototype const* item = tbcompat::ItemProto(source.item);
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(source.item);
         if (!item)
         {
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: the item is not in the item store", uint32(source.item), source.note);
             continue;
         }
         bool listsSpell = false;
-        for (std::uint32_t slot = 0; slot < MAX_ITEM_PROTO_SPELLS; ++slot)
-            if (item->Spells[slot].SpellId == source.spell)
+        for (ItemEffectEntry const* effect : item->Effects)
+            if (tbhost::GetItemEffectSpellId(effect) == source.spell)
             {
                 listsSpell = true;
                 break;

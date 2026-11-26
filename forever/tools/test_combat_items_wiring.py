@@ -81,7 +81,7 @@ class TestCombatItemsWiring(unittest.TestCase):
         # the PvP "do not spend it" branch starts the item's own cooldowns through SpellHistory.
         cast = read("forever/src/host/TbItemCast.h")
         self.assertIn("if (!itemUsed)", cast)
-        self.assertIn("bot->CastItemUseSpell(itemUsed, spellData.SpellId, targets", cast)
+        self.assertIn("bot->CastItemUseSpell(itemUsed, spellId, targets", cast)
         unported = read("forever/src/compat/TbCompat_Unported.h")
         cooldown = unported.split("AddSpellAndCategoryCooldownsCompat")[1].split("}")[0]
         self.assertIn("StartCooldown", cooldown)

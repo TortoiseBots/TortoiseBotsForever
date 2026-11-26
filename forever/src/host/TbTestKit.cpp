@@ -4,7 +4,7 @@
 #include "host/TbH3.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
-#include "compat/TbItemPrototype.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/cmd/TbReplacePure.h"
 #include "host/cmd/TbStartOutfit.h"
 #include "host/cmd/TbTestTargetPure.h"
@@ -545,18 +545,15 @@ bool HandleStatCensus(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     for (auto const& [entry, tpl] : sObjectMgr->GetItemTemplateStore())
     {
         ++templates;
-        ItemPrototype const* proto = tbcompat::ItemProto(entry);
-        if (!proto)
-            continue;
         bool any = false;
         std::set<int32> seenOnItem;
         for (uint32 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
         {
-            int32 const statVal = proto->ItemStat[i].ItemStatValue;
+            int32 const statVal = tbhost::GetBaseStatValue(&tpl, i);
             if (statVal == 0)
                 continue;
             any = true;
-            int32 const statType = int32(proto->ItemStat[i].ItemStatType);
+            int32 const statType = int32(tpl.GetStatModifierBonusStat(i));
             StatStat& st = byId[statType];
             if (seenOnItem.insert(statType).second)
                 ++st.items;

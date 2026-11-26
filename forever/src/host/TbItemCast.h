@@ -34,7 +34,7 @@ struct ItemSpellUse
 // refused item is not an error line per tick; the in-tick refusal slot is cleared before the cast and only a refusal OF
 // THIS spell is taken as the item's answer.
 template <class AiType>
-inline ItemSpellUse CastItemSpell(AiType* ai, Player* bot, _ItemSpell const& spellData, uint32 itemId, uint8 successCasts,
+inline ItemSpellUse CastItemSpell(AiType* ai, Player* bot, uint32 spellId, uint32 itemId, uint8 successCasts,
     Item* itemUsed, Unit* unit, GameObject* gameObject, Item* item, bool foodOrDrink)
 {
     ItemSpellUse out;
@@ -54,7 +54,7 @@ inline ItemSpellUse CastItemSpell(AiType* ai, Player* bot, _ItemSpell const& spe
     bool onUseEffect = false;
     if (!tpl->HasFlag(ITEM_FLAG_LEGACY))
         for (ItemEffectEntry const* effect : itemUsed->GetEffects())
-            if (effect->SpellID == int32(spellData.SpellId) && effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE)
+            if (effect->SpellID == int32(spellId) && effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE)
                 onUseEffect = true;
     if (!onUseEffect)
         return out;
@@ -63,7 +63,7 @@ inline ItemSpellUse CastItemSpell(AiType* ai, Player* bot, _ItemSpell const& spe
     if (!session)
         return out;
 
-    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
+    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     int32 const castTimeMs = coreSpell ? coreSpell->CalcCastTime() : 0;
     bool const channeled = coreSpell && coreSpell->IsChanneled();
     if (TortoiseBots::ShouldStopMovingForItemCast(foodOrDrink, castTimeMs, channeled))
@@ -88,27 +88,34 @@ inline ItemSpellUse CastItemSpell(AiType* ai, Player* bot, _ItemSpell const& spe
             break;
     }
 
-    bot->CastItemUseSpell(itemUsed, spellData.SpellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
+    bot->CastItemUseSpell(itemUsed, spellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
     // itemUsed may be gone now (the last of a stack is consumed by the cast): not touched again.
 
     // Only a refusal OF THIS spell is the item's: the in-tick slot may hold the failure of an earlier, interrupted cast,
     // which is not this item's answer and is left out (the checks below read what the cast really did).
     TortoiseBots::CastResult refusal;
-    if (session->TakeInTickRefusal(refusal) && refusal.spellId == spellData.SpellId)
+    if (session->TakeInTickRefusal(refusal) && refusal.spellId == spellId)
     {
         ai->NoteCastCheckFail(SpellCastResult(refusal.reason));
         return out;
     }
 
     bool const started = bot->GetItemCount(itemId) < countBefore || bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) ||
-        bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL) || bot->HasAura(spellData.SpellId) ||
-        (bot->GetSpellHistory() && bot->GetSpellHistory()->HasCooldown(spellData.SpellId));
+        bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL) || bot->HasAura(spellId) ||
+        (bot->GetSpellHistory() && bot->GetSpellHistory()->HasCooldown(spellId));
     if (!started)
         return out;
 
     out.cast = true;
     out.castDuration = TortoiseBots::ItemCastDurationMs(foodOrDrink, castTimeMs, channeled, coreSpell ? coreSpell->GetDuration() : 0);
     return out;
+}
+
+template <class AiType>
+inline ItemSpellUse CastItemSpell(AiType* ai, Player* bot, _ItemSpell const& spellData, uint32 itemId, uint8 successCasts,
+    Item* itemUsed, Unit* unit, GameObject* gameObject, Item* item, bool foodOrDrink)
+{
+    return CastItemSpell(ai, bot, spellData.SpellId, itemId, successCasts, itemUsed, unit, gameObject, item, foodOrDrink);
 }
 
 // The item's first on-use spell cast onto a unit target (e.g. a soulstone).

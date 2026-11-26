@@ -25,7 +25,7 @@
 #include "Player.h"
 
 #include "host/TbCharStore.h"
-#include "compat/TbItemPrototype.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "compat/TbSpellEntry.h"
 #include "host/data/TbResistData.gen.h"
 #include "TbBotMgr.h"
@@ -138,19 +138,7 @@ int32 SchoolResistance(Item* item, int school)
 {
     if (!item)
         return 0;
-    ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
-    if (!proto)
-        return 0;
-    switch (school)
-    {
-        case 1: return proto->HolyRes;
-        case 2: return proto->FireRes;
-        case 3: return proto->NatureRes;
-        case 4: return proto->FrostRes;
-        case 5: return proto->ShadowRes;
-        case 6: return proto->ArcaneRes;
-        default: return 0;
-    }
+    return tbhost::GetItemResistance(item->GetTemplate(), uint32(school));
 }
 
 // The equipment position of a slot (bag 0 = the equipment the player wears).

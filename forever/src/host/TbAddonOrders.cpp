@@ -12,7 +12,9 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/TbItemPrototype.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "World.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbH3.h"
 #include "host/TbHostGuild.h"
@@ -112,8 +114,8 @@ std::string BotName(std::uint32_t guidLow)
 
 std::string ItemName(std::uint32_t itemId)
 {
-    if (ItemPrototype const* proto = tbcompat::ItemProto(itemId))
-        return proto->Name1;
+    if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemId))
+        return tpl->GetName(sWorld->GetDefaultDbcLocale());
     return "?";
 }
 

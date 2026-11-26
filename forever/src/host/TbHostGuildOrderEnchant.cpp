@@ -20,7 +20,8 @@
 #include "host/TbHostGuildOrders.h"
 #include "host/TbText.h"
 
-#include "compat/TbItemPrototype.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
 #include "playerbot/GuildOrderEnchants.h"
 #include "playerbot/policy/guild/EnchantGatherPolicy.h"
 #include "playerbot/policy/guild/EnchantTradePolicy.h"
@@ -441,7 +442,7 @@ void HandleEnchantTrade(Player* bot, Player* giver, uint32_t botGuidLow, Session
 
     if (parked)
     {
-        if (ItemPrototype const* proto = tbcompat::ItemProto(parked->GetEntry()))
+        if (ItemTemplate const* tpl = parked->GetTemplate())
         {
             if (SpellInfo const* spell = sSpellMgr->GetSpellInfo(record.itemId, DIFFICULTY_NONE))
             {
@@ -452,7 +453,7 @@ void HandleEnchantTrade(Player* bot, Player* giver, uint32_t botGuidLow, Session
                 facts.itemTarget = true;
                 facts.spellId = record.itemId;
                 EnchantTargetItem item;
-                item.itemClass = proto->Class;
+                item.itemClass = tpl->GetClass();
                 item.subClass = proto->SubClass;
                 item.inventoryType = proto->InventoryType;
                 tradeState.fitsEnchant = EnchantFitsItem(facts, item);
