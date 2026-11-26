@@ -61,8 +61,8 @@ void StatsAction::ListPower(std::ostringstream& out)
 
         if (power)
         {
-            ItemPrototype const* proto = GetItemProtoCompat(item);
-            qualityCount[proto->Quality]++;
+            ItemTemplate const* proto = item->GetTemplate();
+            qualityCount[proto->GetQuality()]++;
 
         }
     }
@@ -95,8 +95,8 @@ void StatsAction::ListBagSlots(std::ostringstream &out)
         const Bag* const pBag = (Bag*) bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
         if (pBag)
         {
-            ItemPrototype const* pBagProto = GetItemProtoCompat(pBag);
-            if (pBagProto->Class == ITEM_CLASS_CONTAINER && pBagProto->SubClass == ITEM_SUBCLASS_CONTAINER)
+            ItemTemplate const* pBagProto = pBag->GetTemplate();
+            if (pBagProto->GetClass() == ITEM_CLASS_CONTAINER && pBagProto->GetSubClass() == ITEM_SUBCLASS_CONTAINER)
             {
                 total += pBag->GetBagSize();
                 totalfree += pBag->GetFreeSlots();

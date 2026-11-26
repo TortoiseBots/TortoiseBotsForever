@@ -23,7 +23,7 @@
 #include "host/TbPet.h"
 #include "host/TbAddonAi.h"
 #include "host/hire/TbHireRecruiter.h"
-#include "compat/TbItemPrototype.h"
+#include "host/TbItemTemplateHelpers.h"
 #ifdef TORTOISEBOTS_SLICE1      // the engine's unported-feature counters exist only in the build that has the engine (R9)
 #include "host/TbPetFactory.h"
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
@@ -374,9 +374,6 @@ public:
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
-        // The item store is loaded by now (World.cpp:1625, and item_classic_block at :1631); fill every mirror once so the
-        // bot brain looks items up without a lock (TbItemPrototype.cpp).
-        tbcompat::FillAll();
         TortoiseBots::Dashboard::WriteItemsFile();
         // The spell store is loaded too (World.cpp:1487). This hook is what tells the mirror so: it answers 0 and null
         // without touching the store until the flag is set, so a lookup from any earlier hook cannot index a half-loaded
@@ -2091,38 +2088,53 @@ public:
         return true;
     }
 
-    // .tb item <entry>: what the item mirror (TbItemPrototype.h) holds for one item, for comparing it with the database.
+    // .tb item <entry>: what the core item template and helpers hold for one item, for comparing it with the database.
     static bool HandleItem(ChatHandler* handler, uint32 entry)
     {
-        ItemPrototype const* proto = tbcompat::ItemProto(entry);
-        if (!proto)
+        ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(entry);
+        if (!tpl)
             return Fail(handler, "item " + std::to_string(entry) + " does not exist.");
 
-        if (proto->Incomplete)
-            handler->PSendSysMessage("TortoiseBots: INCOMPLETE: %s", proto->IncompleteReason.c_str());
+        std::string incompleteReason;
+        if (!tbhost::CheckItemCompleteness(tpl, &incompleteReason))
+            handler->PSendSysMessage("TortoiseBots: INCOMPLETE: %s", incompleteReason.c_str());
 
+        uint32 const bagFamily = tpl->GetBagFamily();
         handler->PSendSysMessage("TortoiseBots: item %u \"%s\": class %u/%u, quality %u, inventory %u, item level %u, required level %u, buy %u sell %u, bag family %u (mask 0x%X).",
-            proto->ItemId, proto->Name1.c_str(), proto->Class, proto->SubClass, proto->Quality, proto->InventoryType,
-            proto->ItemLevel, proto->RequiredLevel, proto->BuyPrice, proto->SellPrice, proto->BagFamily, proto->BagFamilyMask);
+            tpl->GetId(), tpl->GetDefaultLocaleName(), tpl->GetClass(), tpl->GetSubClass(), tpl->GetQuality(), uint32(tpl->GetInventoryType()),
+            tpl->GetBaseItemLevel(), tbhost::GetItemRequiredLevel(tpl), tpl->GetBuyPrice(), tpl->GetSellPrice(), bagFamily, bagFamily);
+
+        uint32 const blockBase = sObjectMgr->GetItemClassicBlock(tpl->GetId());
+        uint32 const blockStat = uint32(std::max<int32>(0, tbhost::GetItemStatTotal(tpl, ITEM_MOD_BLOCK_VALUE)));
+        float minDamage = 0.0f;
+        float maxDamage = 0.0f;
+        tbhost::GetSafeItemDamage(tpl, minDamage, maxDamage);
         handler->PSendSysMessage("TortoiseBots: armor %u, block %u (base %u + stat %u, not added), damage %.1f-%.1f type %u, delay %u, bonding %u, max stack %u, durability %u.",
-            uint32(proto->Armor), proto->Block, proto->BlockBase, proto->BlockStat, proto->Damage[0].DamageMin, proto->Damage[0].DamageMax,
-            proto->Damage[0].DamageType, proto->Delay, proto->Bonding, proto->Stackable, proto->MaxDurability);
+            tpl->GetArmor(tpl->GetBaseItemLevel()), blockBase, blockBase, blockStat, minDamage, maxDamage,
+            tpl->GetDamageType(), tpl->GetDelay(), uint32(tpl->GetBonding()), tbhost::GetItemStackable(tpl), tpl->MaxDurability);
 
         std::string stats;
         for (uint32 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
-            if (proto->ItemStat[i].ItemStatValue)
-                stats += (stats.empty() ? "" : ", ") + std::to_string(proto->ItemStat[i].ItemStatType) + ":" + std::to_string(proto->ItemStat[i].ItemStatValue);
+        {
+            int32 const statVal = tbhost::GetBaseStatValue(tpl, i);
+            if (statVal)
+                stats += (stats.empty() ? "" : ", ") + std::to_string(uint32(tpl->GetStatModifierBonusStat(i))) + ":" + std::to_string(statVal);
+        }
 
         std::string spells;
-        for (uint32 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
-            if (proto->Spells[i].SpellId)
-                spells += (spells.empty() ? "" : ", ") + std::to_string(proto->Spells[i].SpellId) +
-                    " (trigger " + std::to_string(proto->Spells[i].SpellTrigger) + ", charges " + std::to_string(proto->Spells[i].SpellCharges) + ", category " + std::to_string(proto->Spells[i].SpellCategory) + ")";
+        for (ItemEffectEntry const* effect : tpl->Effects)
+        {
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+            if (spellId)
+                spells += (spells.empty() ? "" : ", ") + std::to_string(spellId) +
+                    " (trigger " + std::to_string(effect->TriggerType) + ", charges " + std::to_string(effect->Charges) + ", category " + std::to_string(tbhost::GetItemEffectCategory(effect)) + ")";
+        }
 
         handler->PSendSysMessage("TortoiseBots: stats %s; spells %s; resistances %u/%u/%u/%u/%u/%u.",
             stats.empty() ? "none" : stats.c_str(), spells.empty() ? "none" : spells.c_str(),
-            uint32(proto->HolyRes), uint32(proto->FireRes), uint32(proto->NatureRes), uint32(proto->FrostRes),
-            uint32(proto->ShadowRes), uint32(proto->ArcaneRes));
+            uint32(tbhost::GetItemResistance(tpl, SPELL_SCHOOL_HOLY)), uint32(tbhost::GetItemResistance(tpl, SPELL_SCHOOL_FIRE)),
+            uint32(tbhost::GetItemResistance(tpl, SPELL_SCHOOL_NATURE)), uint32(tbhost::GetItemResistance(tpl, SPELL_SCHOOL_FROST)),
+            uint32(tbhost::GetItemResistance(tpl, SPELL_SCHOOL_SHADOW)), uint32(tbhost::GetItemResistance(tpl, SPELL_SCHOOL_ARCANE)));
         return true;
     }
 

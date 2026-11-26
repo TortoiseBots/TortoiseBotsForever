@@ -648,8 +648,8 @@ bool StoreLootAction::Execute(Event& event)
         {
             if (!TortoiseBots::RemoteCommander::LootItemWanted(orderedItem, itemid))
                 continue;
-            ItemPrototype const* orderedProto = GetItemProtoByIdCompat(itemid);
-            if (!orderedProto || (orderedProto->MaxCount > 0 && bot->HasItemCount(itemid, orderedProto->MaxCount, true)))
+            ItemTemplate const* orderedProto = sObjectMgr->GetItemTemplate(itemid);
+            if (!orderedProto || (orderedProto->GetMaxCount() > 0 && bot->HasItemCount(itemid, orderedProto->GetMaxCount(), true)))
                 continue;
         }
         else if (!ai::ShouldSkipLootFilter((uint32)internalLootType, guid.IsGameObject(), gatherSkill) &&
@@ -683,7 +683,7 @@ bool StoreLootAction::Execute(Event& event)
             continue;
         }
 
-        ItemPrototype const *proto = sItemStorage.LookupEntry<ItemPrototype>(itemid);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid);
         if (!proto)
             continue;
 
@@ -720,8 +720,8 @@ bool StoreLootAction::Execute(Event& event)
         }
         sLog.outDebug("[BOT LOOT] %s: take item=%u x%u", (bot->GetName()).c_str(), itemid, itemcount);
 
-        if (proto->Quality > ITEM_QUALITY_NORMAL && !urand(0, 50) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXT_EMOTE_CHEER);
-        if (proto->Quality >= ITEM_QUALITY_RARE && !urand(0, 1) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXT_EMOTE_CHEER);
+        if (proto->GetQuality() > ITEM_QUALITY_NORMAL && !urand(0, 50) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXT_EMOTE_CHEER);
+        if (proto->GetQuality() >= ITEM_QUALITY_RARE && !urand(0, 1) && ai->HasStrategy("emote", BotState::BOT_STATE_NON_COMBAT)) ai->PlayEmote(TEXT_EMOTE_CHEER);
 
         if (requester && (ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT) || (requester->GetMapId() != bot->GetMapId() || WorldPosition(requester).sqDistance2d(bot) > (sPlayerbotAIConfig.sightDistance * sPlayerbotAIConfig.sightDistance))))
         {
@@ -730,11 +730,11 @@ bool StoreLootAction::Execute(Event& event)
             ai->TellPlayerNoFacing(requester, BOT_TEXT2("loot_command", args), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
 
-        sPlayerbotAIConfig.logEvent(ai, "StoreLootAction", proto->Name1, std::to_string(proto->ItemId),
-            lootSourceType, lootSourceName, std::to_string(proto->Quality));
+        sPlayerbotAIConfig.logEvent(ai, "StoreLootAction", proto->GetDefaultLocaleName(), std::to_string(proto->GetId()),
+            lootSourceType, lootSourceName, std::to_string(proto->GetQuality()));
 
         if (gatherSkill != SKILL_NONE)
-            sPlayerbotAIConfig.logEvent(ai, "GatherLoot", std::to_string(gatherSkill), std::to_string(proto->ItemId));
+            sPlayerbotAIConfig.logEvent(ai, "GatherLoot", std::to_string(gatherSkill), std::to_string(proto->GetId()));
     }
 
     // The open paid out: forget the attempts OpenLootAction counted on this object, so a
@@ -802,7 +802,7 @@ bool StoreLootAction::IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *a
     if (false)
         return false;
 
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemQualifier.GetId());
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemQualifier.GetId());
     if (!proto)
         return false;
 
@@ -821,11 +821,11 @@ bool StoreLootAction::IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *a
     if (skipItems.find(itemQualifier.GetId()) != skipItems.end())
         return false;
 
-    uint32 max = proto->MaxCount;
+    uint32 max = proto->GetMaxCount();
     if (max > 0 && ai->GetBot()->HasItemCount(itemQualifier.GetId(), max, true))
         return false;
 
-    if (proto->StartQuest)
+    if (proto->GetStartQuest())
     {
         if (sPlayerbotAIConfig.syncQuestWithPlayer)
             return false; //Quest is autocomplete for the bot so no item needed.
@@ -852,7 +852,7 @@ bool StoreLootAction::IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *a
                 if (ai->GetMaster() && sPlayerbotAIConfig.syncQuestWithPlayer)
                     return false; //Quest is autocomplete for the bot so no item needed.
 
-                if (AI_VALUE2(uint32, "item count", proto->Name1) >= questItemCount)
+                if (AI_VALUE2(uint32, "item count", proto->GetDefaultLocaleName()) >= questItemCount)
                     return false;
             }
         }

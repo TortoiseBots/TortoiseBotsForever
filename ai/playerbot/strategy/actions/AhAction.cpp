@@ -11,6 +11,7 @@
 #include "playerbot/ChatLinkScan.h"
 #include "host/TbAhHelpers.h"
 #include "runtime/policy/ah/AhSellPolicy.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/TbHostAuction.h"
 #include "AuctionHouseMgr.h"
 
@@ -65,12 +66,12 @@ bool MatchesItemQuery(Item* item, std::string const& query)
     std::string const q = TrimCopy(query);
     if (q.empty() || q == "vendor" || q == "all")
         return true;
-    ItemPrototype const* proto = GetItemProtoCompat(item);
+    ItemTemplate const* proto = item->GetTemplate();
     if (!proto)
         return false;
     if (std::all_of(q.begin(), q.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
-        return proto->ItemId == static_cast<uint32>(std::stoul(q));
-    return LowerCopy(proto->Name1).find(LowerCopy(q)) != std::string::npos;
+        return proto->GetId() == static_cast<uint32>(std::stoul(q));
+    return LowerCopy(proto->GetDefaultLocaleName()).find(LowerCopy(q)) != std::string::npos;
 }
 } // namespace
 
@@ -138,38 +139,39 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         if (!item || !MatchesItemQuery(item, itemFilter))
             continue;
 
-        ItemPrototype const* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item->GetTemplate();
         if (!proto)
             continue;
 
         RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
         ItemUsage const usage = AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
         bool const isUpgrade = (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP);
-        bool const isCommodity = proto->Stackable > 1;
+        uint32 const stackable = tbhost::GetItemStackable(proto);
+        bool const isCommodity = stackable > 1;
         uint32 const count = item->GetCount();
         uint64 const deposit = tbhost::ah::GetDeposit(bot, auctioneer, item, count, kAhDefaultRunTimeMinutes, isCommodity);
-        std::vector<tbhost::ah::AhListingView> const market = tbhost::ah::QueryMarketByItemId(bot, auctioneer, proto->ItemId);
+        std::vector<tbhost::ah::AhListingView> const market = tbhost::ah::QueryMarketByItemId(bot, auctioneer, proto->GetId());
 
         AhSellInput in;
-        in.itemId = proto->ItemId;
-        in.itemClass = proto->Class;
-        in.maxStackSize = proto->Stackable;
+        in.itemId = proto->GetId();
+        in.itemClass = proto->GetClass();
+        in.maxStackSize = stackable;
         in.count = count;
-        in.vendorSellPrice = proto->SellPrice;
+        in.vendorSellPrice = proto->GetSellPrice();
         in.depositTotal = deposit;
         in.marketLowestUnitPrice = LowestMarketUnitPrice(market);
-        in.unitValue = tbhost::ah::UnitValue(GetItemTemplateCompat(proto));
+        in.unitValue = tbhost::ah::UnitValue(proto);
         in.freeMoneyForAh = freeMoney;
         in.soulbound = item->IsSoulBound();
         in.equipped = item->IsEquipped();
-        in.conjured = (proto->Flags & ITEM_FLAG_CONJURED) != 0;
+        in.conjured = proto->HasFlag(ITEM_FLAG_CONJURED);
         in.nonEmptyBag = item->IsNotEmptyBag();
         in.isW6aUpgrade = isUpgrade;
-        in.blacklisted = AhItemSellBlacklisted(proto->ItemId, sPlayerbotAIConfig.ahSellBlacklist);
-        in.reservedTradeGood = tbhost::ah::IsTradeGoodReserved(bot, proto->ItemId, proto->Class);
+        in.blacklisted = AhItemSellBlacklisted(proto->GetId(), sPlayerbotAIConfig.ahSellBlacklist);
+        in.reservedTradeGood = tbhost::ah::IsTradeGoodReserved(bot, proto->GetId(), proto->GetClass());
         in.explicitItem = isExplicitSell;
         in.isUsageAh = (usage == ItemUsage::ITEM_USAGE_AH);
-        in.isProfessionTool = IsAhProfessionTool(proto->ItemId, ItemUsageValue::IsCraftingTool(proto->ItemId));
+        in.isProfessionTool = IsAhProfessionTool(proto->GetId(), ItemUsageValue::IsCraftingTool(proto->GetId()));
         in.worldAuctionEnabled = tbhost::ah::IsWorldAuctionEnabled();
 
         AhSellDecision const decision = DecideAhSell(in);
@@ -246,10 +248,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         candidates.reserve(raw.size());
         for (tbhost::ah::AhListingView const& l : raw)
         {
-            ItemPrototype const* proto = GetItemProtoByIdCompat(l.itemId);
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(l.itemId);
             if (!proto)
                 continue;
-            candidates.push_back({ l.itemId, proto->Name1 });
+            candidates.push_back({ l.itemId, proto->GetDefaultLocaleName() });
         }
         AhResolveItemResult const resolved = ResolveAhBuyItemId(query, candidates);
         if (!resolved.ok)
@@ -283,10 +285,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         if (l.isOwn || l.unitPrice == 0)
             continue;
 
-        ItemPrototype const* proto = GetItemProtoByIdCompat(l.itemId);
-        uint64 const unitValue = proto ? tbhost::ah::UnitValue(GetItemTemplateCompat(proto)) : 0;
-        uint64 const buyPrice = proto ? proto->BuyPrice : 0;
-        uint64 const sellPrice = proto ? proto->SellPrice : 0;
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(l.itemId);
+        uint64 const unitValue = proto ? tbhost::ah::UnitValue(proto) : 0;
+        uint64 const buyPrice = proto ? proto->GetBuyPrice() : 0;
+        uint64 const sellPrice = proto ? proto->GetSellPrice() : 0;
 
         AhBuyInput in;
         in.auctionId = l.auctionId;
@@ -364,8 +366,8 @@ bool AhCancelAction::ExecuteCommand(Player* requester, std::string text, Unit* a
             continue;
         if (!cancelAll && !targetId)
         {
-            ItemPrototype const* proto = GetItemProtoByIdCompat(o.itemId);
-            if (!proto || LowerCopy(proto->Name1).find(LowerCopy(target)) == std::string::npos)
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(o.itemId);
+            if (!proto || LowerCopy(proto->GetDefaultLocaleName()).find(LowerCopy(target)) == std::string::npos)
                 continue;
         }
         std::string failReason;
@@ -471,7 +473,7 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                 continue;
 
             auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, "IsMoreProfitableToSellToAHThanToVendor", ai);
-            bool isMoreProfitableToSellToAHThanToVendor = ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(GetItemProtoCompat(item), bot);
+            bool isMoreProfitableToSellToAHThanToVendor = ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(item->GetTemplate(), bot);
             pmo.reset();
 
             if (!isMoreProfitableToSellToAHThanToVendor)
@@ -485,9 +487,9 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
             if (deposit > freeMoney)
                 return false;
 
-            const ItemPrototype* proto = GetItemProtoCompat(item);
+            const ItemTemplate* proto = item->GetTemplate();
 
-            if (!pricePerItemCache[proto->ItemId])
+            if (!pricePerItemCache[proto->GetId()])
             {
                 uint32 pricePerItem = ItemUsageValue::DesiredPricePerItem(bot, proto, item->GetCount(), urand(40, 60));
                 if (!pricePerItem)
@@ -498,10 +500,10 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                 }
                 if (!pricePerItem)
                     pricePerItem = 1;
-                pricePerItemCache[proto->ItemId] = pricePerItem;
+                pricePerItemCache[proto->GetId()] = pricePerItem;
             }
 
-            bool didPost = PostItem(requester, item, pricePerItemCache[proto->ItemId] * item->GetCount(), auctioneer, time);
+            bool didPost = PostItem(requester, item, pricePerItemCache[proto->GetId()] * item->GetCount(), auctioneer, time);
 
             if (didPost)
             {
@@ -535,10 +537,10 @@ bool AhAction::PostItem(Player* requester, Item* item, uint32 price, Unit* aucti
 {
     // The order protected set bypasses usage lists on explicit posts: never
     // hand over the order item, the supply item or a known-recipe reagent.
-    if (item && bot->GetGuildId() && GuildOrderConsumesItem(bot, GetItemProtoCompat(item)->ItemId))
+    if (item && bot->GetGuildId() && GuildOrderConsumesItem(bot, item->GetEntry()))
         return false;
     ObjectGuid itemGuid = item->GetGUID();
-    ItemPrototype const* proto = GetItemProtoCompat(item);
+    ItemTemplate const* proto = item->GetTemplate();
 
     ItemQualifier itemQualifier(item);
 
@@ -556,7 +558,7 @@ bool AhAction::PostItem(Player* requester, Item* item, uint32 price, Unit* aucti
     if (bot->GetItemByGuid(itemGuid))
         return false;
 
-    sPlayerbotAIConfig.logEvent(ai, "AhAction", proto->Name1, std::to_string(proto->ItemId));
+    sPlayerbotAIConfig.logEvent(ai, "AhAction", proto->GetDefaultLocaleName(), std::to_string(proto->GetId()));
 
     std::ostringstream out;
     out << "Posting " << ChatHelper::formatItem(itemQualifier, cnt) << " for " << ChatHelper::formatMoney(price) << " to the AH";
@@ -657,7 +659,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             case ItemUsage::ITEM_USAGE_AH:
             {
                 auto pmo = sPerformanceMonitor.start(PERF_MON_VALUE, "IsWorthBuyingFromAhToResellAtAH", ai);
-                bool isWorthBuyingFromAhToResellAtAH = ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(GetItemProtoByIdCompat(auction->itemTemplate), totalCost, AuctionItemCount(auction));
+                bool isWorthBuyingFromAhToResellAtAH = ItemUsageValue::IsWorthBuyingFromAhToResellAtAH(sObjectMgr->GetItemTemplate(auction->itemTemplate), totalCost, AuctionItemCount(auction));
                 pmo.reset();
 
                 if (!isWorthBuyingFromAhToResellAtAH)
@@ -667,7 +669,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             }
             case ItemUsage::ITEM_USAGE_VENDOR:
                 //basically if AH price is lower than vendor sell price then it's worth it
-                if (totalCost / auctionItemCount >= (int32)GetItemProtoByIdCompat(auction->itemTemplate)->SellPrice)
+                if (totalCost / auctionItemCount >= (int32)sObjectMgr->GetItemTemplate(auction->itemTemplate)->GetSellPrice())
                     continue;
                 power = 1000;
                 break;
@@ -766,15 +768,16 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         if (curAuction.owner == bot->GetGUID().GetCounter() || curAuction.ownerAccount == bot->GetSession()->GetAccountId())
             continue;
 
-        ItemPrototype const* proto = GetItemProtoByIdCompat(curAuction.itemTemplate);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(curAuction.itemTemplate);
 
         if (!proto)
             continue;
 
-        if(proto->Name1.empty())
+        char const* name = proto->GetDefaultLocaleName();
+        if (!name || !*name)
             continue;
 
-        if (!strstri(proto->Name1, text.c_str()))
+        if (!strstri(name, text.c_str()))
             continue;
 
         // A clone carries the base item's name, so the search can match one.
@@ -839,13 +842,13 @@ bool AhBidAction::BidItem(Player* requester, AuctionEntry* auction, uint32 price
     if (!count)
         return false;
 
-    ItemPrototype const* proto = GetItemProtoByIdCompat(auction->itemTemplate);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(auction->itemTemplate);
 
     bot->GetSession()->HandleAuctionPlaceBid(packet);
 
     if (bot->GetMoney() < oldMoney)
     {
-        sPlayerbotAIConfig.logEvent(ai, "AhBidAction", proto->Name1, std::to_string(proto->ItemId));
+        sPlayerbotAIConfig.logEvent(ai, "AhBidAction", proto->GetDefaultLocaleName(), std::to_string(proto->GetId()));
         std::ostringstream out;
         if (isBuyout)
         {
@@ -905,8 +908,9 @@ bool AhCancelAction::ExecuteCommand(Player* requester, std::string text, Unit* a
             continue;
         }
 
-        ItemPrototype const* proto = GetItemProtoByIdCompat(entry->itemTemplate);
-        if (proto && !proto->Name1.empty() && strstri(proto->Name1, text.c_str()))
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry->itemTemplate);
+        char const* name = proto ? proto->GetDefaultLocaleName() : nullptr;
+        if (name && *name && strstri(name, text.c_str()))
         {
             toCancel.push_back(entry);
         }
@@ -935,7 +939,7 @@ bool AhCancelAction::CancelAuctionEntry(Player* requester, AuctionEntry* auction
 
     uint32 auctionId = auction->Id;
     uint32 itemTemplate = auction->itemTemplate;
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemTemplate);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemTemplate);
 
     WorldPacket packet;
     packet << auctioneer->GetGUID();
@@ -947,7 +951,7 @@ bool AhCancelAction::CancelAuctionEntry(Player* requester, AuctionEntry* auction
     AuctionHouseObject* ahObj = ahEntry ? AuctionMgrW3().GetAuctionsMap(ahEntry) : nullptr;
     if (ahObj && !ahObj->GetAuction(auctionId))
     {
-        std::string itemName = proto ? proto->Name1 : "Item";
+        std::string itemName = proto ? proto->GetDefaultLocaleName() : "Item";
         std::ostringstream out;
         out << "Cancelled auction for " << itemName << " (id: " << auctionId << ", returned via mail)";
         ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);

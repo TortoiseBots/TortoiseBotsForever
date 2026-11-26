@@ -632,7 +632,8 @@ public:
 
     void InventoryIterateItems(IterateItemsVisitor* visitor, IterateItemsMask mask);
     void InventoryTellItems(Player* player, std::map<uint32, int> items, std::map<uint32, bool> soulbound);
-    void InventoryTellItem(Player* player, ItemPrototype const* proto, int count, bool soulbound);
+    void InventoryTellItem(Player* player, ItemTemplate const* tpl, int count, bool soulbound);
+    void InventoryTellItem(Player* player, ItemPrototype const* proto, int count, bool soulbound) { InventoryTellItem(player, proto ? proto->Template : nullptr, count, soulbound); }
     std::list<Item*> InventoryParseItems(std::string text, IterateItemsMask mask);
     uint32 InventoryGetItemCount(FindItemVisitor* visitor, IterateItemsMask mask);
     std::string InventoryParseOutfitName(std::string outfit);

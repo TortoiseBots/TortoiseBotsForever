@@ -25,7 +25,7 @@ CONF = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 KEYS_DOC = (ROOT / "docs/server/config-keys.md").read_text()
 SETTINGS_DOC = (ROOT / "docs/server/settings/world-population.md").read_text()
 
-GATE_CONDITION = "TortoiseBots::GearEffectiveRequiredLevel(levelProto->RequiredLevel, levelProto->ItemLevel) > bot->GetLevel()"
+GATE_CONDITION = "TortoiseBots::GearEffectiveRequiredLevel(tbhost::GetItemRequiredLevel(proto), proto->GetBaseItemLevel()) > bot->GetLevel()"
 
 
 def organic_gate(action_src):
@@ -50,8 +50,8 @@ def check_gate(action_src):
         "tbs_poolgear::IsHired(bot)",
         "false,",
         "ai->HasRealPlayerMaster()",
-        "ItemPrototype const* levelProto = GetItemProtoCompat(item);",
-        "levelProto->Class == ITEM_CLASS_WEAPON || levelProto->Class == ITEM_CLASS_ARMOR",
+        "ItemTemplate const* proto = item->GetTemplate();",
+        "proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR",
         GATE_CONDITION,
         "continue;",
     ):
@@ -105,7 +105,7 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
             "TortoiseBots::BotMgr::Instance().IsPoolBot(bot->GetGUID())",
             "TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())",
             "ai->HasRealPlayerMaster()",
-            "GearEffectiveRequiredLevel(itemProto->RequiredLevel, itemProto->ItemLevel) > bot->GetLevel()",
+            "GearEffectiveRequiredLevel(tbhost::GetItemRequiredLevel(itemProto), itemProto->GetBaseItemLevel()) > bot->GetLevel()",
         ):
             self.assertIn(needle, gate)
 

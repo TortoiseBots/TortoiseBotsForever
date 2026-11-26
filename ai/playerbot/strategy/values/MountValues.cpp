@@ -1,4 +1,5 @@
 #include "MountValues.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/ChatHelper.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "BudgetValues.h"
@@ -142,15 +143,16 @@ uint32 MountValue::GetSpeedFor(Player* bot, uint32 riderSpeed) const
 
 uint32 MountValue::GetMountSpell(uint32 itemId)
 {
-    const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
     if (!proto)
         return 0;
 
-    for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; j++)
+    for (ItemEffectEntry const* effect : proto->Effects)
     {
-        if (IsMountSpell(proto->Spells[j].SpellId))
-            return proto->Spells[j].SpellId;
+        uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
+        if (IsMountSpell(effectSpellId))
+            return effectSpellId;
     }
 
     return 0;
@@ -218,7 +220,7 @@ uint32 MountValue::GetMountItem(uint32 spellId)
 uint32 MountValue::GetItemId() const
 {
     if (proto)
-        return proto->ItemId;
+        return proto->GetId();
     return GetMountItem(spellId);
 }
 
@@ -232,23 +234,23 @@ bool MountValue::IsAllowedFor(Player* bot) const
     if (spellId == MountShopPolicy::TurtleMountSpell)
         return true;
 
-    ItemPrototype const* itemProto = proto;
+    ItemTemplate const* itemProto = proto;
     if (!itemProto)
     {
         auto itr = CollectionItemBySpell().find(spellId);
         if (itr != CollectionItemBySpell().end())
-            itemProto = GetItemProtoByIdCompat(itr->second);
+            itemProto = sObjectMgr->GetItemTemplate(itr->second);
     }
 
     // Spell-only mounts (class mounts, forms, donor spells) have no item to classify.
     if (!itemProto)
         return true;
 
-    if (LootMountItems().count(itemProto->ItemId))
+    if (LootMountItems().count(itemProto->GetId()))
         return false;
 
     // Strict own-race racial vendor mount check
-    return MountShopPolicy::IsRacialMountAllowed(bot->GetRace(), bot->GetLevel(), itemProto->ItemId);
+    return MountShopPolicy::IsRacialMountAllowed(bot->GetRace(), bot->GetLevel(), itemProto->GetId());
 }
 
 bool MountValue::IsValidLocation(Player* bot)
@@ -343,16 +345,12 @@ std::vector<MountValue> FullMountListValue::Calculate()
 {
     std::vector<MountValue> mounts;
 
-    for (uint32 id = 0; id < sItemStorage.GetMaxEntry(); ++id)
+    for (auto const& [id, tpl] : sObjectMgr->GetItemTemplateStore())
     {
-        ItemPrototype const* pProto = sItemStorage.LookupEntry<ItemPrototype>(id);
-        if (!pProto)
+        if (!MountValue::GetMountSpell(tpl.GetId()))
             continue;
 
-        if (!MountValue::GetMountSpell(pProto->ItemId))
-            continue;
-
-        mounts.push_back(MountValue(pProto));
+        mounts.push_back(MountValue(&tpl));
     }
 
     for (uint32 id = 0; id < sSpellTemplate.GetMaxEntry(); ++id)

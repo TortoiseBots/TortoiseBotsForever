@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "QuestValues.h"
 #include "SharedValueContext.h"
 #include "ItemUsageValue.h"
@@ -752,14 +753,14 @@ bool CanUseItemOn::Calculate()
 	else if (guidP.IsGameObject())
 		gameObject = guidP.GetGameObject(bot->GetInstanceId());
 
-	ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
+	ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
 	if (!proto)
 		return false;
 
 	bool tryRandomCast = !urand(0, 20);
 
-	uint32 spellId = proto->Spells[0].SpellId;
+	uint32 spellId = tbhost::GetItemEffectSpellId(tbhost::GetItemEffectBySlot(proto, 0));
 	if (spellId)
 	{
 		SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(spellId);

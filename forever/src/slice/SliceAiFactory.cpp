@@ -226,8 +226,8 @@ bool HasTankSignal(Player const* player)
             if (player->GetShapeshiftForm() == FORM_DEFENSIVE_STANCE)
                 return true;
             Item const* offhand = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
-            ItemPrototype const* proto = offhand ? GetItemProtoCompat(offhand) : nullptr;
-            return proto && proto->Class == ITEM_CLASS_ARMOR && proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD;
+            ItemTemplate const* tpl = offhand ? offhand->GetTemplate() : nullptr;
+            return tpl && tpl->GetClass() == ITEM_CLASS_ARMOR && tpl->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD;
         }
         default:
             return false;

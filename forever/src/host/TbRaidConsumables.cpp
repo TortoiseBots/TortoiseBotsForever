@@ -25,7 +25,9 @@
 #include "SpellMgr.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbItemPrototype.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "host/TbItemTemplateHelpers.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/AiFactory.h"
@@ -78,7 +80,6 @@ std::vector<Row> rows;
 std::vector<ai::raidcons::RowView> indexViews;   // `rows` as the pure rules ask for them, rebuilt when the index is
 std::vector<std::uint32_t> weaponEnchants;       // the weapon rows' enchant ids: what counts as the slot being held
 bool indexBuilt = false;
-bool unbuiltLogged = false;   // the "store is not ready" line once per process (`.tb state` asks six times a bot)
 
 // A classic item id. A Turtle custom consumable (250000+) must be named here before the table may use it, so a typo in
 // a large id is dropped at boot instead of naming an unrelated custom item.
@@ -186,7 +187,6 @@ void BuildIndex()
     indexViews.clear();
     weaponEnchants.clear();
     indexBuilt = false;
-    (void)unbuiltLogged;
 
     for (std::size_t i = 0; i < tbdata::raidcons::kConsumableCount; ++i)
     {
@@ -203,15 +203,15 @@ void BuildIndex()
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: a custom item id is not listed", uint32(source.item), source.note);
             continue;
         }
-        ItemPrototype const* item = tbcompat::ItemProto(source.item);
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(source.item);
         if (!item)
         {
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: the item is not in the item store", uint32(source.item), source.note);
             continue;
         }
         bool listsSpell = false;
-        for (std::uint32_t slot = 0; slot < MAX_ITEM_PROTO_SPELLS; ++slot)
-            if (item->Spells[slot].SpellId == source.spell)
+        for (ItemEffectEntry const* effect : item->Effects)
+            if (tbhost::GetItemEffectSpellId(effect) == source.spell)
             {
                 listsSpell = true;
                 break;

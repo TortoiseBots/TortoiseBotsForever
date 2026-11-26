@@ -41,7 +41,8 @@ namespace ai
         static std::string formatQuest(Quest const* quest);
 
         static std::string formatItem(ItemQualifier& itemQualifier, int count = 0, int total = 0);
-        static std::string formatItem(ItemPrototype const * proto, int count = 0, int total = 0);
+        static std::string formatItem(ItemTemplate const* tpl, int count = 0, int total = 0);
+        static std::string formatItem(ItemPrototype const* proto, int count = 0, int total = 0) { return formatItem(proto ? proto->Template : nullptr, count, total); }
         static std::string formatItem(Item* item, int count = 0, int total = 0);
         static std::string formatQItem(uint32 itemId);
         static std::string formatSlot(uint8 slotId);

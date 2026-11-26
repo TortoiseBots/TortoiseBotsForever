@@ -393,7 +393,8 @@ bool PlayerbotAI::GetSpellRange(std::string name, float* maxRange, float* minRan
                 {
                     if (Item* rangedWeapon = bot->GetWeaponForAttack(RANGED_ATTACK))
                     {
-                        spellMaxRange *= GetItemProtoCompat(rangedWeapon)->RangedModRange * 0.01f;
+                        if (ItemTemplate const* tpl = rangedWeapon->GetTemplate())
+                            spellMaxRange *= tpl->GetRangedModRange() * 0.01f;
                     }
                 }
 
@@ -2272,23 +2273,14 @@ bool PlayerbotAI::HasSpellItems(uint32 spellId, const Item* castItem) const
                     // if CastItem is also spell reagent
                     if (castItem && castItem->GetEntry() == itemid)
                     {
-                        const ItemPrototype* proto = GetItemProtoCompat(castItem);
-                        if (!proto)
-                        {
+                        if (!castItem->GetTemplate())
                             return false;
-                        }
 
-                        for (uint8 s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
+                        for (ItemEffectEntry const* effect : castItem->GetEffects())
                         {
                             // CastItem will be used up and does not count as reagent
-                            int32 charges = 0;
-                            for (ItemEffectEntry const* effect : castItem->GetEffects())
-                                if (effect && effect->LegacySlotIndex == s)
-                                {
-                                    charges = castItem->GetSpellCharges(effect);
-                                    break;
-                                }
-                            if (proto->Spells[s].SpellCharges < 0 && abs(charges) < 2)
+                            if (effect && effect->LegacySlotIndex < MAX_ITEM_PROTO_SPELLS &&
+                                effect->Charges < 0 && abs(castItem->GetSpellCharges(effect)) < 2)
                             {
                                 ++itemcount;
                                 break;

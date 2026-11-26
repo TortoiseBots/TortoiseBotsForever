@@ -280,7 +280,7 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
     for name, src in (("TbCompat_Unported.h", compat_f_unported),):
         if "ItemProtoFitsSlotCompat(" not in code_only(src):
             raise AssertionError(name + " lacks ItemProtoFitsSlotCompat")
-    if "slot == EquipSlotOfProtoCompat(bot, proto)" not in code_only(itemvisitors):
+    if "slot == NULL_SLOT" not in code_only(itemvisitors):
         raise AssertionError("ItemVisitors must compare its slot with the first eligible slot")
     if "ItemProtoFitsSlotCompat(" in code_only(itemvisitors):
         raise AssertionError("ItemVisitors must not use the slot-hint helper for its first-slot listing")
@@ -428,7 +428,7 @@ class ChatInWiring(unittest.TestCase):
             # the mark drops the setter call
             (27, RTI.replace("SetTargetIcon(uint8(index), target->GetGUID(), bot->GetGUID());", "")),
             # the listing back to the slot-hint helper (a ring's first slot answers for its second one)
-            (28, ITEMVISITORS.replace("slot == EquipSlotOfProtoCompat(bot, proto)",
+            (28, ITEMVISITORS.replace("slot == NULL_SLOT",
                                       "ItemProtoFitsSlotCompat(bot, proto, slot)")),
             # the first-slot helper gone from the Forever side (ItemVisitors would not compile there)
             (29, COMPAT_F_UNPORTED.replace("ItemProtoFitsSlotCompat(Player* /*bot*/, ItemPrototype const* /*proto*/, uint32 /*slot*/)",

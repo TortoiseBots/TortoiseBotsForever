@@ -428,8 +428,8 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 
         if ((cInfo ? uint32(cInfo->npcflag) : 0) & UNIT_NPC_FLAG_VENDOR && QuestObjectiveItemId(objectiveQuest, GetObjective()))
         {
-            ItemPrototype const* proto = GetItemProtoByIdCompat(QuestObjectiveItemId(objectiveQuest, GetObjective()));
-            if (QuestObjectiveItemCount(objectiveQuest, GetObjective()) * proto->BuyPrice > info.GetMoney()) //Need more money.
+            ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(QuestObjectiveItemId(objectiveQuest, GetObjective()));
+            if (tpl && QuestObjectiveItemCount(objectiveQuest, GetObjective()) * tpl->GetBuyPrice() > info.GetMoney()) //Need more money.
                 return false;
 
             skipKillableCheck = true;
@@ -555,7 +555,7 @@ std::string QuestObjectiveTravelDestination::GetTitle() const {
     std::ostringstream out;
 
     if (QuestObjectiveItemCount(GetQuestTemplate(), GetObjective()) > 0)
-        out << "loot " << ChatHelper::formatItem(GetItemProtoByIdCompat(QuestObjectiveItemId(GetQuestTemplate(), GetObjective())), 0, 0) << " from";
+        out << "loot " << ChatHelper::formatItem(sObjectMgr->GetItemTemplate(QuestObjectiveItemId(GetQuestTemplate(), GetObjective())), 0, 0) << " from";
     else if (GetEntry() > 0)
         out << "kill";
     else

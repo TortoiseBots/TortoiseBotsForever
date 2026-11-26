@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "ListSpellsAction.h"
 #include "DB2Stores.h"
 #include "playerbot/strategy/ItemVisitors.h"
@@ -158,7 +159,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
             uint32 reagentsRequired = pSpellInfo->ReagentCount[x] < 0 ? 0u : uint32(pSpellInfo->ReagentCount[x]);
             if (itemid)
             {
-                ItemPrototype const* proto = GetItemProtoByIdCompat(itemid);
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid);
                 if (proto)
                 {
                     if (first) { materials << ": "; first = false; }
@@ -195,14 +196,15 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
             {
                 if (effects[i].Effect == SPELL_EFFECT_CREATE_ITEM)
                 {
-                    ItemPrototype const* proto = GetItemProtoByIdCompat(effects[i].ItemType);
+                    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(effects[i].ItemType);
                     if (proto)
                     {
                         if (craftCount)
                             out << "|cffffff00(x" << craftCount << ")|r ";
                         out << chat->formatItem(proto);
 
-                        if ((minLevel || maxLevel) && (!proto->RequiredLevel || (int)proto->RequiredLevel < minLevel || (int)proto->RequiredLevel > maxLevel))
+                        uint32 const reqLevel = tbhost::GetItemRequiredLevel(proto);
+                        if ((minLevel || maxLevel) && (!reqLevel || (int)reqLevel < minLevel || (int)reqLevel > maxLevel))
                         {
                             filtered = true;
                             break;

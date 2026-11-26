@@ -443,8 +443,8 @@ static void CountBagSlots(Player* bot, uint32& used, uint32& total)
         Bag const* pBag = (Bag const*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
         if (pBag)
         {
-            ItemPrototype const* pBagProto = GetItemProtoCompat(pBag);
-            if (pBagProto && pBagProto->Class == ITEM_CLASS_CONTAINER && pBagProto->SubClass == ITEM_SUBCLASS_CONTAINER)
+            ItemTemplate const* pBagProto = pBag->GetTemplate();
+            if (pBagProto && pBagProto->GetClass() == ITEM_CLASS_CONTAINER && pBagProto->GetSubClass() == ITEM_SUBCLASS_CONTAINER)
             {
                 total += pBag->GetBagSize();
                 uint32 const free = pBag->GetFreeSlots();
@@ -463,9 +463,9 @@ static uint32 SellableVendorSlots(PlayerbotAI* ai)
 
     for (Item* item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_VENDOR)))
     {
-        ItemPrototype const* proto = item ? GetItemProtoCompat(item) : nullptr;
+        ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
 
-        if (proto && proto->SellPrice > 0)
+        if (proto && proto->GetSellPrice() > 0)
             sellable++;
     }
 
@@ -520,9 +520,9 @@ static bool OutOfRations(PlayerbotAI* ai)
 
     for (Item* item : AI_VALUE2(std::list<Item*>, "inventory items", "inventory"))
     {
-        ItemPrototype const* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
 
-        if (!proto || proto->Class != ITEM_CLASS_CONSUMABLE || bot->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+        if (!proto || proto->GetClass() != ITEM_CLASS_CONSUMABLE || bot->CanUseItem(proto) != EQUIP_ERR_OK)
             continue;
 
         if (ItemUsageValue::IsHpFoodOrDrink(proto))
@@ -635,9 +635,9 @@ bool ai::SellableStockWorthAVendorTrip(PlayerbotAI* ai)
     uint32 sellableCount = 0;
     for (Item* item : SellAction::VendorSaleStock(ai))
     {
-        ItemPrototype const* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item->GetTemplate();
 
-        sellValue += proto->SellPrice * item->GetCount();
+        sellValue += proto->GetSellPrice() * item->GetCount();
         sellableCount += item->GetCount();
     }
 
