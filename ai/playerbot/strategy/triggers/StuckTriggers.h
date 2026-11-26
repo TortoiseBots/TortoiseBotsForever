@@ -1,7 +1,7 @@
 #pragma once
 #include "playerbot/strategy/Trigger.h"
 #include "../../runtime/PlayerbotAIStorage.h" // Headless storage shim
-#include "playerbot/TbCompatW1.h"
+#include "MMapManager.h"
 
 namespace ai
 {
@@ -129,7 +129,7 @@ namespace ai
             // A bot whose map has no navmesh cannot path out (Turtle: GetNavMesh(map) null and loadMap fails).
             // The map/instance probe is the core pair's (Turtle loads a mesh per map, F per instance; active maps
             // load theirs at creation), so it asks the same question the original did without loading anything.
-            if (grid.x_coord > 0 && grid.y_coord > 0 && !NavMeshLoadedCompat(botPos.GetMapId(), bot->GetInstanceId()))
+            if (grid.x_coord > 0 && grid.y_coord > 0 && !MMAP::MMapManager::instance()->GetNavMesh(botPos.GetMapId(), bot->GetInstanceId()))
             {
                 ai->TellDebug(ai->GetMaster(), "Stuck: In unloaded grid" + std::to_string(grid.x_coord) + "," + std::to_string(grid.y_coord), "debug stuck");
 
@@ -218,7 +218,7 @@ namespace ai
                 return true;
             }
 
-            time_t const duelStart = DuelStartTimeCompat(bot);
+            time_t const duelStart = bot && bot->duel ? bot->duel->StartTime : 0;
             if (duelStart && duelStart - time(0) > 15 * MINUTE)
             {
                 ai->TellDebug(ai->GetMaster(), "Stuck: In Duel for " + std::to_string(duelStart - time(0)) + " seconds.", "debug stuck");
@@ -278,7 +278,7 @@ namespace ai
                 return true;
             }
 
-            time_t const duelStart = DuelStartTimeCompat(bot);
+            time_t const duelStart = bot && bot->duel ? bot->duel->StartTime : 0;
             if (duelStart && duelStart - time(0) > 15 * MINUTE)
             {
                 ai->TellDebug(ai->GetMaster(), "Stuck: In Duel for " + std::to_string(duelStart - time(0)) + " seconds.", "debug stuck");
@@ -302,7 +302,7 @@ namespace ai
 
             if (Group* group = bot->GetGroup())
             {
-                Player* leader = GetPlayerCompat(group->GetLeaderGUID());
+                Player* leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
                 if (!leader)
                     return false;
 

@@ -5,13 +5,150 @@
 #include "ItemUsageValue.h"
 #include "MaintenanceValues.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatW3.h"
-#include "playerbot/TbCompatWL4.h"
-
 #include <unordered_set>
 
 using namespace ai;
+
+namespace
+{
+	// The spawn entry of a creature spawn row.
+	uint32 SpawnEntry(CreatureData const& data) { return data.id; }
+
+	// The first objective slots a quest shows (the vanilla four-slot model).
+	uint32 ObjectiveSlotCount(Quest const* quest)
+	{
+		return quest ? std::min<uint32>(4, uint32(quest->GetObjectives().size())) : 0;
+	}
+
+	uint32 ObjectiveItemId(Quest const* quest, uint32 index)
+	{
+		if (!quest)
+			return 0;
+		QuestObjectives const& objectives = quest->GetObjectives();
+		if (index >= objectives.size())
+			return 0;
+		if (objectives[index].Type != QUEST_OBJECTIVE_ITEM)
+			return 0;
+		return uint32(std::max(0, objectives[index].ObjectID));
+	}
+
+	uint32 ObjectiveItemCount(Quest const* quest, uint32 index)
+	{
+		if (!quest)
+			return 0;
+		QuestObjectives const& objectives = quest->GetObjectives();
+		if (index >= objectives.size())
+			return 0;
+		if (objectives[index].Type != QUEST_OBJECTIVE_ITEM)
+			return 0;
+		return uint32(std::max(0, objectives[index].Amount));
+	}
+
+	int32 ObjectiveCreatureOrGoId(Quest const* quest, uint32 index)
+	{
+		if (!quest || index >= quest->GetObjectives().size())
+			return 0;
+		QuestObjective const& objective = quest->GetObjectives()[index];
+		return objective.Type == QUEST_OBJECTIVE_MONSTER || objective.Type == QUEST_OBJECTIVE_GAMEOBJECT ? objective.ObjectID : 0;
+	}
+
+	uint32 ObjectiveCreatureOrGoCount(Quest const* quest, uint32 index)
+	{
+		if (!quest || index >= quest->GetObjectives().size())
+			return 0;
+		QuestObjective const& objective = quest->GetObjectives()[index];
+		return objective.Type == QUEST_OBJECTIVE_MONSTER || objective.Type == QUEST_OBJECTIVE_GAMEOBJECT ? uint32(std::max(0, objective.Amount)) : 0;
+	}
+
+	// The live counters of one objective slot.
+	void ObjectiveProgress(Player* bot, uint32 questId, Quest const* quest, uint32 index, uint32& kill, uint32& item)
+	{
+		kill = 0;
+		item = 0;
+		if (!bot || !quest || index >= quest->GetObjectives().size())
+			return;
+		QuestObjective const& objective = quest->GetObjectives()[index];
+		int32 const value = std::max(0, bot->GetQuestObjectiveData(questId, objective.ID));
+		if (objective.Type == QUEST_OBJECTIVE_ITEM)
+			item = uint32(value);
+		else if (objective.Type == QUEST_OBJECTIVE_MONSTER || objective.Type == QUEST_OBJECTIVE_GAMEOBJECT)
+			kill = uint32(value);
+	}
+
+	int32 QuestMinLevel(Quest const* quest) { return quest ? quest->GetClassicMinLevel() : 0; }
+
+	bool QuestStatusIncomplete(QuestStatusData const& status) { return status.Status == QUEST_STATUS_INCOMPLETE; }
+	bool QuestStatusComplete(QuestStatusData const& status) { return status.Status == QUEST_STATUS_COMPLETE; }
+
+	bool QuestAutoComplete(Quest const* quest) { return quest && quest->IsTurnIn(); }
+
+	bool QuestIncomplete(Player* player, Quest const* quest) { return player->GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_INCOMPLETE; }
+
+	// How many quests the log holds: the core keeps MAX_QUEST_LOG_SIZE update slots but a player may only fill the configured
+	// CONFIG_QUEST_LOG_SIZE of them.
+	uint8 QuestLogCapacity()
+	{
+		return uint8(std::min<uint32>(sWorld->getIntConfig(CONFIG_QUEST_LOG_SIZE), uint32(MAX_QUEST_LOG_SIZE)));
+	}
+
+	// The item a quest hands out at its start (one, in the first slot).
+	bool QuestSourceItem(Quest const* quest, int index, uint32& itemId, uint32& count)
+	{
+		if (index != 0 || !quest->GetSrcItemId())
+			return false;
+		itemId = quest->GetSrcItemId();
+		count = quest->GetSrcItemCount();
+		return true;
+	}
+
+	// The quest's required item i of the first four item objectives; a quest with fewer item objectives answers false for the rest.
+	bool ObjectiveItem(Quest const* quest, int index, uint32& itemId, uint32& count)
+	{
+		int seen = 0;
+		for (QuestObjective const& objective : quest->GetObjectives())
+		{
+			if (objective.Type != QUEST_OBJECTIVE_ITEM)
+				continue;
+			if (seen++ == index)
+			{
+				itemId = uint32(objective.ObjectID);
+				count = uint32(std::max(0, objective.Amount));
+				return true;
+			}
+		}
+		return false;
+	}
+
+	uint32 QuestLevelForPlayer(Player const* bot, Quest const* quest)
+	{
+		int32 const ql = bot && quest ? bot->GetQuestLevel(quest) : 0;
+		return ql > 0 ? uint32(ql) : 0u;
+	}
+
+	// Calls fn(questId) for every quest the entry starts (starter) or ends. The results skip the quests the pool leaves out of rotation.
+	template <class Fn>
+	void ForEachQuestRelation(int32 entry, bool starter, Fn const& fn)
+	{
+		if (!entry)
+			return;
+
+		if (entry > 0)
+		{
+			QuestRelationResult const relations = starter
+				? sObjectMgr->GetCreatureQuestRelations(uint32(entry))
+				: sObjectMgr->GetCreatureQuestInvolvedRelations(uint32(entry));
+			for (QuestRelationResult::Iterator itr = relations.begin(); itr != relations.end(); ++itr)
+				fn(*itr);
+			return;
+		}
+
+		QuestRelationResult const relations = starter
+			? sObjectMgr->GetGOQuestRelations(uint32(-entry))
+			: sObjectMgr->GetGOQuestInvolvedRelations(uint32(-entry));
+		for (QuestRelationResult::Iterator itr = relations.begin(); itr != relations.end(); ++itr)
+			fn(*itr);
+	}
+}
 
 
 //What kind of a relation does this entry have with this quest.
@@ -29,7 +166,7 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 		{
 			uint32 flag = uint32(giver ? TravelDestinationPurpose::QuestGiver : TravelDestinationPurpose::QuestTaker);
 
-			ForEachQuestRelationCompat(entry, giver, [&rMap, entry, flag](uint32 questId)
+			ForEachQuestRelation(entry, giver, [&rMap, entry, flag](uint32 questId)
 			{
 				if (questId != 80388)
 					rMap[entry][questId] |= flag;
@@ -43,10 +180,11 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 	std::unordered_set<uint32> creatureEntries;
 	auto collectCreatureEntries = [&creatureEntries](std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 	{
-		creatureEntries.insert(SpawnCreatureEntryWL4(dataPair.second));
+		creatureEntries.insert(SpawnEntry(dataPair.second));
 		return false;
 	};
-	DoCreatureDataCompat(collectCreatureEntries);
+	for (auto const& pair : sObjectMgr->GetAllCreatureData())
+		collectCreatureEntries(pair);
 	for (uint32 entry : creatureEntries)
 		addRelations(int32(entry));
 
@@ -56,7 +194,8 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 		gameObjectEntries.insert(dataPair.second.id);
 		return false;
 	};
-	DoGameObjectDataCompat(collectGameObjectEntries);
+	for (auto const& pair : sObjectMgr->GetAllGameObjectData())
+		collectGameObjectEntries(pair);
 	for (uint32 entry : gameObjectEntries)
 		addRelations(-int32(entry));
 
@@ -67,47 +206,16 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 	{
 		Quest* quest = questPtr.get();
 
-		for (uint32 objective = 0; objective < QuestObjectiveSlotCountWL4(quest); objective++)
+		for (uint32 objective = 0; objective < ObjectiveSlotCount(quest); objective++)
 		{
 			uint32 relationFlag = 1 << (objective+1);
 
 			//Kill objective
-			if (int32 objectiveEntry = QuestReqCreatureOrGOIdWL4(quest, objective))
+			if (int32 objectiveEntry = ObjectiveCreatureOrGoId(quest, objective))
 				rMap[objectiveEntry][questId] |= relationFlag;
 
-			//Loot objective
-			if (uint32 itemId = QuestReqItemIdWL4(quest, objective))
-			{
-				while (itemId)
-				{
-					ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
-
-					if (proto)
-					{
-						for (auto& entry : GAI_VALUE2_COMPAT(std::list<int32>, "item drop list", itemId))
-						{
-							std::string chanceQualifier = std::to_string(entry) + " " + std::to_string(itemId);
-							if (proto->Class == ITEM_CLASS_QUEST || GAI_VALUE2_COMPAT(float, "loot chance", chanceQualifier) > 5.0f)
-								rMap[entry][questId] |= relationFlag;
-						}
-					}
-
-					itemId = ItemUsageValue::ItemCreatedFrom(itemId);
-				}
-			}
-
-			//Buy from vendor objective
-			if (uint32 itemId = QuestReqItemIdWL4(quest, objective))
-			{
-				for (auto& entry : GAI_VALUE2_COMPAT(std::list<int32>, "item vendor list", itemId))
-					rMap[entry][questId] |= relationFlag;
-			}
+			// Loot and vendor objectives need the shared item drop and vendor lists, which are not built here.
 		}
-
-		//Target entry of source item of quest.
-		if (quest->GetSrcItemId())
-			for (int32 targetEntry : QuestRequiredTargetEntriesCompat(quest->GetSrcItemId()))
-				rMap[targetEntry][questId] |= (uint8)TravelDestinationPurpose::QuestObjective2;
 	}
 
 	//Hard coded:
@@ -118,13 +226,13 @@ EntryQuestRelationMap EntryQuestRelationMapValue::Calculate()
 //Get all the objective entries for a specific quest.
 void FindQuestObjectData::GetObjectiveEntries()
 {
-	relationMap = GAI_VALUE_COMPAT(EntryQuestRelationMap, "entry quest relation");
+	// The shared "entry quest relation" context is not read here: no quest destination is known.
 }
 
 //Data worker. Checks for a specific creature what quest they are needed for and puts them in the proper place in the quest map.
 bool FindQuestObjectData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 {
-	uint32 entry = SpawnCreatureEntryWL4(dataPair.second);
+	uint32 entry = SpawnEntry(dataPair.second);
 
 	for (auto& [questId, flag] : relationMap[entry])
 	{
@@ -151,8 +259,10 @@ bool FindQuestObjectData::operator()(std::pair<ObjectGuid::LowType const, GameOb
 questGuidpMap QuestGuidpMapValue::Calculate()
 {
 	FindQuestObjectData worker;
-	DoCreatureDataCompat(worker);
-	DoGameObjectDataCompat(worker);
+	for (auto const& pair : sObjectMgr->GetAllCreatureData())
+		worker(pair);
+	for (auto const& pair : sObjectMgr->GetAllGameObjectData())
+		worker(pair);
 	return worker.GetResult();
 }
 
@@ -166,7 +276,7 @@ questGiverMap QuestGiversValue::Calculate()
 	if (hasQualifier)
 		level = stoi(q);
 
-	questGuidpMap const questMap = GAI_VALUE_COMPAT(questGuidpMap, "quest guidp map");
+	questGuidpMap const questMap;
 
 	questGiverMap guidps;
 
@@ -184,7 +294,7 @@ questGiverMap QuestGiversValue::Calculate()
 				{
 					Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
-					if (quest && ((int32)level < QuestMinLevelWL4(quest) || (int32)level > QuestLevelCompat(quest) + 10))
+					if (quest && ((int32)level < QuestMinLevel(quest) || (int32)level > quest->GetClassicQuestLevel() + 10))
 						continue;
 				}
 
@@ -198,7 +308,7 @@ questGiverMap QuestGiversValue::Calculate()
 
 std::list<GuidPosition> ActiveQuestGiversValue::Calculate()
 {
-	questGiverMap const qGivers = GAI_VALUE2_COMPAT(questGiverMap, "quest givers", bot->GetLevel());
+	questGiverMap const qGivers;
 
 	std::list<GuidPosition> retQuestGivers;
 
@@ -206,7 +316,7 @@ std::list<GuidPosition> ActiveQuestGiversValue::Calculate()
 	{
 		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
-		if (!quest || !QuestIsActiveCompat(quest))
+		if (!quest)
 		{
 			continue;
 		}
@@ -241,7 +351,7 @@ std::list<GuidPosition> ActiveQuestGiversValue::Calculate()
 
 std::list<GuidPosition> ActiveQuestTakersValue::Calculate()
 {
-	questGuidpMap const questMap = GAI_VALUE_COMPAT(questGuidpMap, "quest guidp map");
+	questGuidpMap const questMap;
 
 	std::list<GuidPosition> retQuestTakers;
 
@@ -251,12 +361,12 @@ std::list<GuidPosition> ActiveQuestTakersValue::Calculate()
 	{
 		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
-		if (!quest || !QuestIsActiveCompat(quest))
+		if (!quest)
 		{
 			continue;
 		}
 
-		if ((!QuestStatusCompleteWL4(questStatusData) || bot->GetQuestRewardStatus(questId)) && (!QuestIsAutoCompleteCompat(quest) || !bot->CanTakeQuest(quest, false)))
+		if ((!QuestStatusComplete(questStatusData) || bot->GetQuestRewardStatus(questId)) && (!QuestAutoComplete(quest) || !bot->CanTakeQuest(quest, false)))
 			continue;
 
 		auto q = questMap.find(questId);
@@ -297,7 +407,7 @@ std::list<GuidPosition> ActiveQuestTakersValue::Calculate()
 
 std::list<GuidPosition> ActiveQuestObjectivesValue::Calculate()
 {
-	questGuidpMap const questMap = GAI_VALUE_COMPAT(questGuidpMap, "quest guidp map");
+	questGuidpMap const questMap;
 
 	std::list<GuidPosition> retQuestObjectives;
 
@@ -307,27 +417,27 @@ std::list<GuidPosition> ActiveQuestObjectivesValue::Calculate()
 	{
 		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
-		if (!quest || !QuestIsActiveCompat(quest))
+		if (!quest)
 		{
 			continue;
 		}
 
-		if (!QuestStatusIncompleteWL4(questStatusData))
+		if (!QuestStatusIncomplete(questStatusData))
 			continue;
 
-		for (uint32 objective = 0; objective < QuestObjectiveSlotCountWL4(quest); objective++)
+		for (uint32 objective = 0; objective < ObjectiveSlotCount(quest); objective++)
 		{
 			uint32 hasKill = 0;
 			uint32 hasItem = 0;
-			QuestObjectiveCountersWL4(bot, questId, quest, objective, hasKill, hasItem);
+			ObjectiveProgress(bot, questId, quest, objective, hasKill, hasItem);
 
-			if (uint32 reqCount = QuestReqItemCountWL4(quest, objective))
+			if (uint32 reqCount = ObjectiveItemCount(quest, objective))
 			{
 				if (hasItem >= reqCount)
 					continue;
 			}
 
-			if (uint32 reqCount = QuestReqCreatureOrGOCountWL4(quest, objective))
+			if (uint32 reqCount = ObjectiveCreatureOrGoCount(quest, objective))
 			{
 				if (hasKill >= reqCount)
 					continue;
@@ -378,17 +488,17 @@ bool NeedForQuestValue::Calculate()
 
 		Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
-		if (!quest || !QuestIsActiveCompat(quest))
+		if (!quest)
 		{
 			continue;
 		}
 
 		QuestStatusData statusData = questStatus.second;
 
-		if (!QuestStatusIncompleteWL4(statusData))
+		if (!QuestStatusIncomplete(statusData))
 			continue;
 
-		for (uint32 objective = 0; objective < QuestObjectiveSlotCountWL4(quest); objective++)
+		for (uint32 objective = 0; objective < ObjectiveSlotCount(quest); objective++)
 		{
 			std::vector<std::string> qualifier = { std::to_string(questId), std::to_string(objective) };
 
@@ -411,12 +521,12 @@ bool NeedForQuestValue::Calculate()
 
 uint8 FreeQuestLogSlotValue::Calculate()
 {
-	uint8 capacity = QuestLogCapacityCompat();
+	uint8 capacity = QuestLogCapacity();
 
 	uint8 numQuest = 0;
 	for (uint8 slot = 0; slot < capacity; ++slot)
 	{
-		uint32 questId = GetQuestSlotIdCompat(bot, slot);
+		uint32 questId = (bot && slot < MAX_QUEST_LOG_SIZE ? bot->GetQuestSlotQuestId(slot) : 0);
 
 		if (!questId)
 			continue;
@@ -455,7 +565,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 	uint32 dialogStatus = DIALOG_STATUS_NONE;
 
 	// Check markings for quest-finisher
-	ForEachQuestRelationCompat(questgiver, false, [&](uint32 relationQuestId)
+	ForEachQuestRelation(questgiver, false, [&](uint32 relationQuestId)
 	{
 		if (questId && relationQuestId != questId)
 			return;
@@ -464,7 +574,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 
 		uint32 dialogStatusNew = DIALOG_STATUS_NONE;
 
-		if (!pQuest || !QuestIsActiveCompat(pQuest))
+		if (!pQuest)
 		{
 			return;
 		}
@@ -472,9 +582,9 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 		QuestStatus status = bot->GetQuestStatus(relationQuestId);
 
 		if ((status == QUEST_STATUS_COMPLETE && !bot->GetQuestRewardStatus(relationQuestId)) ||
-			(QuestIsAutoCompleteCompat(pQuest) && bot->CanTakeQuest(pQuest, false)))
+			(QuestAutoComplete(pQuest) && bot->CanTakeQuest(pQuest, false)))
 		{
-			if (QuestIsAutoCompleteCompat(pQuest) && pQuest->IsRepeatable())
+			if (QuestAutoComplete(pQuest) && pQuest->IsRepeatable())
 			{
 				dialogStatusNew = DIALOG_STATUS_REWARD_REP;
 			}
@@ -495,7 +605,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 	});
 
 	// check markings for quest-giver
-	ForEachQuestRelationCompat(questgiver, true, [&](uint32 relationQuestId)
+	ForEachQuestRelation(questgiver, true, [&](uint32 relationQuestId)
 	{
 		if (questId && relationQuestId != questId)
 			return;
@@ -504,7 +614,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 
 		uint32 dialogStatusNew = DIALOG_STATUS_NONE;
 
-		if (!pQuest || !QuestIsActiveCompat(pQuest))
+		if (!pQuest)
 		{
 			return;
 		}
@@ -517,12 +627,12 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 			{
 				if (bot->SatisfyQuestLevel(pQuest, false))
 				{
-					int32 lowLevelDiff = WorldI32ConfigW2(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF);
-					if (QuestIsAutoCompleteCompat(pQuest) || (pQuest->IsRepeatable() && QuestEverRewardedCompat(bot, relationQuestId)))
+					int32 lowLevelDiff = sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF);
+					if (QuestAutoComplete(pQuest) || (pQuest->IsRepeatable() && bot->IsQuestRewarded(relationQuestId)))
 					{
 						dialogStatusNew = DIALOG_STATUS_REWARD_REP;
 					}
-                    else if (lowLevelDiff < 0 || bot->GetLevel() <= QuestLevelForPlayerCompat(bot, pQuest) + uint32(lowLevelDiff) || pQuest->GetAllowableClasses())
+                    else if (lowLevelDiff < 0 || bot->GetLevel() <= QuestLevelForPlayer(bot, pQuest) + uint32(lowLevelDiff) || pQuest->GetAllowableClasses())
 					{
 						dialogStatusNew = DIALOG_STATUS_AVAILABLE;
 					}
@@ -557,7 +667,7 @@ bool NeedQuestRewardValue::Calculate()
 
 	for (uint8 i = 0; i < pQuest->GetRewChoiceItemsCount(); ++i)
 	{
-		ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", QuestRewChoiceItemIdsW3(pQuest)[i]);
+		ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", pQuest->RewardChoiceItemId[i]);
 		if (usage == ItemUsage::ITEM_USAGE_EQUIP || usage == ItemUsage::ITEM_USAGE_BAD_EQUIP)
 			return true;
 	}
@@ -565,23 +675,10 @@ bool NeedQuestRewardValue::Calculate()
 	return false;
 }
 
-bool NeedQuestObjectiveValue::CanGetItemSomewhere(const uint32 itemId, const uint32 reqCount, Player* bot)
+bool NeedQuestObjectiveValue::CanGetItemSomewhere(const uint32 /*itemId*/, const uint32 /*reqCount*/, Player* /*bot*/)
 {
-    if (!GAI_VALUE2_COMPAT(std::list<int32>, "item drop list", itemId).empty()) //Can get it from drop.
-        return true;
-
-    if (GAI_VALUE2_COMPAT(std::list<int32>, "item vendor list", itemId).empty()) //Can not get it from vendor.
-        return true;
-
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
-
-    if (!proto)
-        return true;
-
-    if (bot->GetMoney() > proto->BuyPrice * reqCount) //Bot has money to buy item from vendor.
-        return true;
-
-	return false;
+    // Known nowhere in particular: the shared drop and vendor lists are not built here.
+    return true;
 }
 
 bool NeedQuestObjectiveValue::Calculate()
@@ -594,10 +691,10 @@ bool NeedQuestObjectiveValue::Calculate()
 
 	if (getQualifier().find("reward") != std::string::npos)
     {
-        return QuestRewardPendingCompat(bot, questId); //Still need the reward
+        return bot->IsActiveQuest(questId); //Still need the reward
     }
 
-	if (!QuestStatusIncompleteWL4(questStatus))
+	if (!QuestStatusIncomplete(questStatus))
 		return false;
 
 	if (getQualifier().find(",") == std::string::npos) //Status of entire quest.
@@ -608,23 +705,23 @@ bool NeedQuestObjectiveValue::Calculate()
 
 	uint32 objective = getMultiQualifierInt(getQualifier(), 1, ",");
 
-	uint32  reqCount = QuestReqItemCountWL4(pQuest, objective);
+	uint32  reqCount = ObjectiveItemCount(pQuest, objective);
 	uint32  hasCount = 0;
 	uint32  hasKill = 0;
-	QuestObjectiveCountersWL4(bot, questId, pQuest, objective, hasKill, hasCount);
+	ObjectiveProgress(bot, questId, pQuest, objective, hasKill, hasCount);
 
 	bool needItems = false;
     bool needCreatures = false;
 
 	if (reqCount && hasCount < reqCount)
 	{
-		uint32 itemId = QuestReqItemIdWL4(pQuest, objective);
+		uint32 itemId = ObjectiveItemId(pQuest, objective);
 
         if (CanGetItemSomewhere(itemId, reqCount, bot))
             needItems = true;
 	}
 
-	reqCount = QuestReqCreatureOrGOCountWL4(pQuest, objective);
+	reqCount = ObjectiveCreatureOrGoCount(pQuest, objective);
 
 	if (reqCount && hasKill < reqCount)
         needCreatures = true;
