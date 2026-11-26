@@ -67,7 +67,9 @@ namespace
         Creature* creature = unit ? unit->ToCreature() : nullptr;
         if (!creature || !creature->GetCreatureTemplate())
             return false;
-        return creature->isWorldBoss() || creature->GetCreatureClassification() != CreatureClassifications::Normal;
+        CreatureClassifications const rank = creature->GetCreatureClassification();
+        return creature->isWorldBoss() || rank == CreatureClassifications::Elite ||
+            rank == CreatureClassifications::RareElite || rank == CreatureClassifications::Rare;
     }
 
     // The tank's pack fire rows (Fire Nova, Magma) are automatic rows: they
