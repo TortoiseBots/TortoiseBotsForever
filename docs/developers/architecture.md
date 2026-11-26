@@ -39,7 +39,7 @@ flowchart TD
     BotMgr --> Host
 ```
 
-For ForeverCore, the module is built by this repository's root CMake (`BUILD_TORTOISEBOTS=1`); the Turtle core ignores that file and collects `src/` through `TortoiseBots.cmake` instead. The legacy bot engine is a separate option, `TORTOISEBOTS_SLICE1`, which adds the `ai/playerbot` files listed in `forever/SLICE-W4.txt`.
+The module is built by this repository's root CMake (`BUILD_TORTOISEBOTS=1`). The bot engine is a separate option, `TORTOISEBOTS_SLICE1`, which adds the `ai/playerbot` files listed in `forever/SLICE-W4.txt`.
 
 ## The four invariants
 
@@ -54,9 +54,7 @@ The build also refuses to configure with the core's own PlayerbotV2 module enabl
 
 ## 1. Optional module
 
-`CMakeLists.txt` is for ForeverCore only. It declares `BUILD_TORTOISEBOTS` (default off) and returns immediately when it is off. The module target is a static library built from `forever/src`; the slice build adds the legacy engine files from `forever/SLICE-W4.txt`, the replaced factory/context sources, and the shared trace, decision-capture and combat-monitor runtime units.
-
-The Turtle build path still exists in the repository (`TortoiseBots.cmake`, `src/`, `host/`, `runtime/`), but it is not what this documentation describes: those host adapters are not compiled into the Forever module.
+`CMakeLists.txt` declares `BUILD_TORTOISEBOTS` (default off) and returns immediately when it is off. The module target is a static library built from `forever/src`; the slice build adds the engine files from `forever/SLICE-W4.txt`, the replaced factory/context sources, and the trace, decision-capture and combat-monitor runtime units.
 
 ## 2. No bot AI in the core
 
