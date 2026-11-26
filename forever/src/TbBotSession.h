@@ -38,6 +38,18 @@ struct CastResult
     bool injected = false;  // `.tb castfail` / `.tb pushback`, not the core
 };
 
+// A ready check the core started in the bot's party, copied out of the SMSG_READY_CHECK_STARTED the bot's session was
+// sent (Party::ReadyCheckStarted::Write, ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:423-431). Bots
+// have no client, so the session keeps the newest one for the host's trigger poll; the engine's answer path is
+// forever/src/host/TbReadyCheck.h. World thread only on the read side.
+struct ReadyCheckStart
+{
+    int8_t partyIndex = 0;  // the group category the check runs in (0 the home party, 1 the instance party)
+    ObjectGuid party;       // the party it runs in
+    ObjectGuid initiator;   // the player who started it
+    int64_t durationMs = 0; // how long the core gives the members to answer
+};
+
 // What `.tb where` prints for a bot.
 struct CastResultCounts
 {
@@ -119,16 +131,25 @@ public:
         BotSession const* _previous;
     };
 
+    // The newest ready check the core sent to this session, taken (and cleared) by the host's trigger poll. False when
+    // there is none. The packet arrives on whatever thread the core broadcast it from; the read runs on the world thread.
+    bool TakeReadyCheckStart(ReadyCheckStart& out);
+
 private:
     void AcknowledgeTeleports();
     void CaptureCastResult(WorldPacket const& packet);
     void CaptureSpellDelay(WorldPacket const& packet);
+    void CaptureReadyCheckStart(WorldPacket const& packet);
 
     std::function<void()> _teleportAckHook;
     ObjectGuid _characterGuid;
     bool _loginPending = false;
     bool _logoutRequested = false;
     bool _sawPlayer = false;
+
+    mutable std::mutex _readyCheckLock;                 // guards _readyCheckStart and _hasReadyCheckStart
+    ReadyCheckStart _readyCheckStart;
+    bool _hasReadyCheckStart = false;
 
     std::atomic<bool> _castResultSink{ false };
     mutable std::mutex _castResultLock;                 // guards _castResults and the counters below

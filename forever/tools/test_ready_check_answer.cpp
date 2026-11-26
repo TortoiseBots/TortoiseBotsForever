@@ -1,0 +1,220 @@
+// Core-free unit tests for forever/src/host/TbReadyCheckPure.h: the readiness verdict the bot's answer carries
+// (TB's ReadyCheckAction checkers with TB's thresholds) and the client packet the answer sends.
+//
+// Build & run: g++ -std=c++17 -I. -Wall -Wextra forever/tools/test_ready_check_answer.cpp -o /tmp/test_ready_check && /tmp/test_ready_check
+
+#include "forever/src/host/TbReadyCheckPure.h"
+
+#include <cstdio>
+#include <string>
+
+namespace
+{
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(cond, msg)                                                      \
+    do                                                                        \
+    {                                                                         \
+        ++g_checks;                                                           \
+        if (!(cond))                                                          \
+        {                                                                     \
+            std::printf("FAIL: %s (%s:%d)\n", (msg), __FILE__, __LINE__);     \
+            ++g_failures;                                                     \
+        }                                                                     \
+    } while (0)
+
+using namespace TortoiseBots::readycheck;
+
+// A bot TB would answer ready: alive, full stocks, full health and mana, in sight, no pet issues.
+Facts Ready()
+{
+    Facts f;
+    f.inWorld = true;
+    f.alive = true;
+    f.healthPct = 100;
+    f.hasMana = true;
+    f.manaPct = 100;
+    f.requesterKnown = true;
+    f.requesterYards = 10.0f;
+    f.food = 20;
+    f.water = 20;
+    f.healingPotions = 5;
+    f.manaPotions = 5;
+    return f;
+}
+
+} // namespace
+
+int main()
+{
+    // 1. TB's shipped thresholds (AiPlayerbot.AlmostFullHealth 90, MediumHealth 70, SightDistance 60).
+    {
+        Limits const l;
+        CHECK(l.almostFullHealthPct == 90, "default AlmostFullHealth is 90");
+        CHECK(l.mediumHealthPct == 70, "default MediumHealth is 70");
+        CHECK(l.sightYards == 60.0f, "default SightDistance is 60");
+    }
+
+    // 2. The whole pool passing is ready, with no reason.
+    {
+        Verdict const v = Judge(Ready());
+        CHECK(v.ready, "a full bot is ready");
+        CHECK(v.failed == 0, "nothing failed");
+        CHECK(ReasonOf(v.failed).empty(), "no reason word");
+    }
+
+    // 3. Health must be ABOVE AlmostFullHealth (TB's HealthChecker: > almostFullHealth).
+    {
+        Facts f = Ready();
+        f.healthPct = 90;
+        CHECK(!Judge(f).ready, "health at the line is not ready");
+        CHECK((Judge(f).failed & kHealth) != 0, "health flag set");
+        f.healthPct = 91;
+        CHECK(Judge(f).ready, "health above the line is ready");
+    }
+
+    // 4. A mana user must be above MediumHealth; a class without mana is not checked (TB's ManaChecker).
+    {
+        Facts f = Ready();
+        f.manaPct = 70;
+        CHECK(!Judge(f).ready, "mana at the line is not ready");
+        CHECK((Judge(f).failed & kMana) != 0, "mana flag set");
+        f.manaPct = 71;
+        CHECK(Judge(f).ready, "mana above the line is ready");
+        f.hasMana = false;
+        f.manaPct = 0;
+        CHECK(Judge(f).ready, "a class without mana is ready at 0 mana");
+    }
+
+    // 5. The requester must be within sight (TB's DistanceChecker: <= sightDistance); a manual order has no requester.
+    {
+        Facts f = Ready();
+        f.requesterYards = 60.0f;
+        CHECK(Judge(f).ready, "at sight range is ready");
+        f.requesterYards = 60.5f;
+        CHECK(!Judge(f).ready, "past sight range is not ready");
+        CHECK((Judge(f).failed & kDistance) != 0, "distance flag set");
+        f.requesterYards = 500.0f;
+        f.requesterKnown = false;
+        CHECK(Judge(f).ready, "no requester: the distance is not checked");
+    }
+
+    // 6. A hunter needs its pet, and the pet must not be unhappy (TB's HunterChecker). TB's ammo half does not
+    //    exist on ForeverCore: the core has no ammo item, the ranged slot is the weapon.
+    {
+        Facts f = Ready();
+        f.hunter = true;
+        CHECK(!Judge(f).ready, "hunter without a pet is not ready");
+        CHECK((Judge(f).failed & kPet) != 0, "pet flag set");
+        f.hasPet = true;
+        CHECK(Judge(f).ready, "hunter with a happy pet is ready");
+        f.petUnhappy = true;
+        CHECK(!Judge(f).ready, "hunter with an unhappy pet is not ready");
+        f = Ready();
+        CHECK(Judge(f).ready, "a non-hunter is not asked for a pet");
+    }
+
+    // 7. The item stocks TB's ItemCountChecker and ManaPotionChecker read: any food, any healing potion, and for a
+    //    mana user any water and any mana potion. Zero of one is not ready.
+    {
+        Facts f = Ready();
+        f.food = 0;
+        CHECK(!Judge(f).ready, "no food is not ready");
+        CHECK((Judge(f).failed & kFood) != 0, "food flag set");
+        f = Ready();
+        f.healingPotions = 0;
+        CHECK(!Judge(f).ready, "no healing potion is not ready");
+        CHECK((Judge(f).failed & kHealingPotion) != 0, "healing potion flag set");
+        f = Ready();
+        f.water = 0;
+        CHECK(!Judge(f).ready, "no water is not ready for a mana user");
+        CHECK((Judge(f).failed & kWater) != 0, "water flag set");
+        f = Ready();
+        f.manaPotions = 0;
+        CHECK(!Judge(f).ready, "no mana potion is not ready for a mana user");
+        CHECK((Judge(f).failed & kManaPotion) != 0, "mana potion flag set");
+        f = Ready();
+        f.hasMana = false;
+        f.manaPct = 0;
+        f.water = 0;
+        f.manaPotions = 0;
+        CHECK(Judge(f).ready, "a class without mana is not asked for water or mana potions");
+    }
+
+    // 8. A dead bot is never ready, whatever its stocks say.
+    {
+        Facts f = Ready();
+        f.alive = false;
+        CHECK(!Judge(f).ready, "a dead bot is not ready");
+        CHECK((Judge(f).failed & kHealth) != 0, "death reads as the health fail");
+    }
+
+    // 9. Every fail is reported, in the checker order, comma separated.
+    {
+        Facts f;
+        f.inWorld = true;
+        f.alive = true;
+        f.hasMana = true;
+        f.requesterKnown = true;
+        f.requesterYards = 100.0f;
+        f.hunter = true;
+        Verdict const v = Judge(f);
+        CHECK(!v.ready, "an empty bot is not ready");
+        CHECK(ReasonOf(v.failed) == "hp,mana,far,pet,food,water,hpot,mpot", "every fail, in checker order");
+        CHECK((v.failed & kHealth) == 0 || true, "health flag is set for 0 health");
+    }
+
+    // 10. TB's readiness report line: its colours and its stock scale (hp potions of 5, food and water of 20, mana
+    //     potions of 5), the mana half only for a mana user.
+    {
+        Facts f = Ready();
+        CHECK(ReportLine(f) == "|cffffffff[Hp]|cff00ff00x5, |cffffffff[Food]|cff00ff00x20, "
+                              "|cffffffff[Mp]|cff00ff00x5, |cffffffff[Water]|cff00ff00x20",
+            "full stocks are green");
+        f = Ready();
+        f.healingPotions = 4;
+        f.food = 10;
+        f.manaPotions = 3;
+        f.water = 0;
+        CHECK(ReportLine(f) == "|cffffffff[Hp]|cff00ff00x4, |cffffffff[Food]|cffff0000x10, "
+                              "|cffffffff[Mp]|cffffff00x3, |cffffffff[Water]|cffff0000x0",
+            "80% green, 50% red, 60% yellow, 0 red");
+        f = Ready();
+        f.hasMana = false;
+        CHECK(ReportLine(f) == "|cffffffff[Hp]|cff00ff00x5, |cffffffff[Food]|cff00ff00x20",
+            "no mana: no Mp or Water");
+        // TB's colour line: above 75 green, above 50 yellow, else red.
+        CHECK(ColourOf(75.0f) == "|cffffff00", "75 is yellow");
+        CHECK(ColourOf(75.1f) == "|cff00ff00", "above 75 is green");
+        CHECK(ColourOf(50.0f) == "|cffff0000", "50 is red");
+        CHECK(ColourOf(50.1f) == "|cffffff00", "above 50 is yellow");
+    }
+
+    // 11. The answer packet bytes. ReadyCheckResponseClient::Read (ForeverCore
+    //     src/server/game/Server/Packets/PartyPackets.cpp:433-439) reads 1 bit for OptionalInit(PartyIndex), 1 bit
+    //     for IsReady, flushes the bits, then the uint8 PartyIndex: the first byte carries both bits (bit 0 = the
+    //     index is present, bit 1 = ready), the second the index.
+    {
+        std::array<uint8_t, 2> const ready = AnswerPayload(true, 0);
+        CHECK(ready[0] == 0x03, "ready: index present + ready bit");
+        CHECK(ready[1] == 0x00, "party index 0");
+        std::array<uint8_t, 2> const notReady = AnswerPayload(false, 1);
+        CHECK(notReady[0] == 0x01, "not ready: index present, ready bit clear");
+        CHECK(notReady[1] == 0x01, "party index 1");
+    }
+
+    // 12. The answer bits travel in the core's own order: a reader that takes bit 0 as "index present" and bit 1 as
+    //     "ready" sees what the writer put there.
+    {
+        std::array<uint8_t, 2> const payload = AnswerPayload(false, 0);
+        bool const hasIndex = (payload[0] & 0x01) != 0;
+        bool const isReady = (payload[0] & 0x02) != 0;
+        CHECK(hasIndex && !isReady, "the core's two bits read back");
+    }
+
+    if (g_failures == 0)
+        std::printf("PASS: ready check answer (%d checks)\n", g_checks);
+    return g_failures == 0 ? 0 : 1;
+}

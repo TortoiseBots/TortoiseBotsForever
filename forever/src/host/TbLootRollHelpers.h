@@ -9,6 +9,7 @@
 
 #include "host/TbLootHelpers.h"
 #include "host/TbQuestActionHelpers.h"
+#include "host/TbReadyCheck.h"
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollVote.h"
 
@@ -33,13 +34,19 @@ inline void PollItemPush(Player* bot, tbhost::loot::BotLootMemo& memo, TriggerTy
     tbhost::loot::PollItemPush(bot, memo, trigger);
 }
 
-// The events a bot's trigger asks for by name; the quest share one is answered by the quest helpers.
+// The events a bot's trigger asks for by name; the quest share one is answered by the quest helpers, the ready check
+// one by the host's session capture (host/TbReadyCheck.h).
 template <class TriggerType>
 inline void PollPacketEventCompat(Player* bot, std::string const& name, TriggerType& trigger)
 {
     if (name == "quest share")
     {
         PollQuestShareCompat(bot, trigger);
+        return;
+    }
+    if (name == "ready check")
+    {
+        tbhost::readycheck::Poll(bot, trigger);
         return;
     }
     tbhost::loot::PollPacketEvent(bot, name, trigger);

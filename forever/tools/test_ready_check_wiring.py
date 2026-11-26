@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Wiring pins for the ready check (TBF #355): the bot answers the core's party ready check and reports readiness.
+
+The behaviour is TB's ReadyCheckAction, ported natively (no compat opcode layer): the core broadcasts
+SMSG_READY_CHECK_STARTED to every member's session, the bot's session keeps it (forever/src/TbBotSession.cpp), the
+engine's "ready check" trigger takes it through host/TbReadyCheck.h, and the action answers with
+CMSG_READY_CHECK_RESPONSE through the core's own handler. The pure rule (checkers, thresholds, report line and the
+answer bits) is forever/src/host/TbReadyCheckPure.h, exercised by test_ready_check_answer.cpp below.
+
+Run:
+  python3 -m unittest forever/tools/test_ready_check_wiring.py
+"""
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "forever" / "src"
+HOST = SRC / "host"
+TOOLS = ROOT / "forever" / "tools"
+PURE = HOST / "TbReadyCheckPure.h"
+HDR = HOST / "TbReadyCheck.h"
+IMPL = HOST / "TbReadyCheck.cpp"
+SESSION_H = SRC / "TbBotSession.h"
+SESSION_CPP = SRC / "TbBotSession.cpp"
+COMPAT = SRC / "compat" / "TbCompat_S9.h"
+ACTION_H = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "ReadyCheckAction.h"
+ACTION_CPP = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "ReadyCheckAction.cpp"
+SLICE_LIST = ROOT / "forever" / "SLICE-W4.txt"
+GEN = TOOLS / "slice_gen_context.py"
+CTX = SRC / "slice" / "SliceAiObjectContext.cpp"
+ADDON_PURE = HOST / "TbAddonActionsPure.h"
+ADDON_CPP = HOST / "TbAddonActions.cpp"
+UNIT = TOOLS / "test_ready_check_answer.cpp"
+
+
+def read(path):
+    return Path(path).read_text()
+
+
+class ReadyCheckWiring(unittest.TestCase):
+    def setUp(self):
+        self.pure = read(PURE)
+        self.hdr = read(HDR)
+        self.impl = read(IMPL)
+        self.session_h = read(SESSION_H)
+        self.session_cpp = read(SESSION_CPP)
+        self.compat = read(COMPAT)
+        self.action = read(ACTION_CPP)
+        self.ctx = read(CTX)
+        self.gen = read(GEN)
+        self.addon_pure = read(ADDON_PURE)
+        self.addon_cpp = read(ADDON_CPP)
+
+    # 1. The rule TB's checkers carry: its three thresholds, one flag per checker, the report line and the answer bits.
+    def test_pure_rule_is_tb(self):
+        for token in (
+            "almostFullHealthPct = 90",
+            "mediumHealthPct = 70",
+            "sightYards = 60.0f",
+            "kHealth",
+            "kMana",
+            "kDistance",
+            "kPet",
+            "kFood",
+            "kWater",
+            "kHealingPotion",
+            "kManaPotion",
+            "ColourOf",
+            "ReportLine",
+            "AnswerPayload",
+        ):
+            self.assertIn(token, self.pure, f"TbReadyCheckPure.h missing {token}")
+        # TB's colours: above 75 green, above 50 yellow, else red.
+        self.assertIn('percent > 75.0f', self.pure)
+        self.assertIn('percent > 50.0f', self.pure)
+        # The item scale TB used for the report (hp potions of 5, food and water of 20, mana potions of 5).
+        self.assertIn('StockOf("Hp", f.healingPotions, 5)', self.pure)
+        self.assertIn('StockOf("Food", f.food, 20)', self.pure)
+        self.assertIn('StockOf("Mp", f.manaPotions, 5)', self.pure)
+        self.assertIn('StockOf("Water", f.water, 20)', self.pure)
+        # The answer bits: PartyIndex present (bit 0) and IsReady (bit 1), then the index byte.
+        self.assertIn("0x01 | (ready ? 0x02 : 0x00)", self.pure)
+
+    # 2. The answer packet is the core's own client packet path, not a hand-built server packet.
+    def test_answer_goes_through_the_core(self):
+        for token in (
+            "AnswerPayload",
+            "CMSG_READY_CHECK_RESPONSE",
+            "ReadyCheckResponseClient",
+            "HandleReadyCheckResponseOpcode",
+            "group->IsReadyCheckStarted()",
+            "GetGroupCategory()",
+            "ReportLine",
+            "Whisper",
+        ):
+            self.assertIn(token, self.impl, f"TbReadyCheck.cpp missing {token}")
+        self.assertIn('#include "PartyPackets.h"', self.impl)
+        # The byte layout is pinned to the core's reader and writer in the comments the reviewer follows.
+        for cite in ("PartyPackets.cpp:433-439", "GroupHandler.cpp:607-615", "Group.cpp:1472-1494"):
+            self.assertIn(cite, self.hdr + self.impl)
+
+    # 3. The bot session keeps the packet the core sent it; the fields are read in the core writer's order.
+    def test_session_captures_the_start(self):
+        self.assertIn("struct ReadyCheckStart", self.session_h)
+        self.assertIn("TakeReadyCheckStart", self.session_h)
+        self.assertIn("SMSG_READY_CHECK_STARTED", self.session_cpp)
+        self.assertIn("CaptureReadyCheckStart", self.session_cpp)
+        # PartyIndex, PartyGUID, InitiatorGUID, Duration (int64): the writer's order, cited.
+        self.assertIn("start.partyIndex >> start.party >> start.initiator >> start.durationMs", self.session_cpp)
+        self.assertIn("PartyPackets.cpp:423-431", self.session_cpp)
+        # The packet may arrive on any sending thread; the keep and the take are locked.
+        self.assertIn("std::lock_guard<std::mutex> lock(_readyCheckLock)", self.session_cpp)
+        self.assertIn("_readyCheckLock", self.session_h)
+
+    # 4. The trigger's poll hands the start over, once, and drops a check that already ended.
+    def test_poll_raises_the_engine_trigger(self):
+        for token in (
+            "namespace tbhost",
+            "Poll(Player* bot, TriggerType& trigger)",
+            "TakeReadyCheckStart",
+            "IsReadyCheckStarted()",
+            "ExternalEvent(event, initiator)",
+            "SMSG_READY_CHECK_STARTED",
+            "FindConnectedPlayer",
+            "GroupOf(bot, start.partyIndex)",
+        ):
+            self.assertIn(token, self.hdr, f"TbReadyCheck.h missing {token}")
+        # The check's own group category reaches the answer, so an instance party's check is answered too.
+        self.assertIn("GetGroup(Optional<uint8>(uint8(partyIndex)))", self.hdr)
+        self.assertIn("SMSG_READY_CHECK_STARTED", self.action)
+        self.assertIn("packet >> partyIndex", self.action)
+        self.assertIn('if (name == "ready check")', self.compat)
+        self.assertIn("tbhost::readycheck::Poll(bot, trigger)", self.compat)
+
+    # 5. The engine action is the one path: the trigger's action and `.bot action ready` both run it.
+    def test_engine_action_and_registry(self):
+        self.assertIn('creators["ready check"]', self.ctx)
+        self.assertIn("new ReadyCheckAction(ai)", self.ctx)
+        self.assertIn("new WorldPacketTrigger(ai, \"ready check\")", self.ctx)
+        self.assertIn('"action": "ready check"', self.gen)
+        self.assertIn('"trigger": "ready check"', self.gen)
+        self.assertIn("ai/playerbot/strategy/actions/ReadyCheckAction.cpp", read(SLICE_LIST))
+        for token in ("AI_VALUE2(uint8, \"health\", \"self target\")", '"mana"', "item count",
+                      '"food"', '"water"', '"healing potion"', '"mana potion"',
+                      "sPlayerbotAIConfig.almostFullHealth", "sPlayerbotAIConfig.mediumHealth",
+                      "sPlayerbotAIConfig.sightDistance", "GetHappinessState", "readycheck::Answer"):
+            self.assertIn(token, self.action, f"ReadyCheckAction.cpp missing {token}")
+        self.assertIn("class ReadyCheckAction", read(ACTION_H))
+
+    # 6. `.bot action ready` and the addon's ready button reach that same action.
+    def test_addon_and_player_paths(self):
+        self.assertIn("if (intent == \"ready\")", self.addon_pure)
+        self.assertIn("ExecKind::ReadyCheck", self.addon_pure)
+        self.assertIn('"ready"', self.addon_pure.split("static std::vector<std::string> const intents")[1])
+        self.assertNotIn("MSG_RAID_READY_CHECK", self.addon_pure)
+        self.assertIn("readycheck::Run", self.addon_cpp)
+        self.assertIn("ExecKind::ReadyCheck", self.addon_cpp)
+        # Run goes through the engine's own action, so a manual word and a real check cannot drift.
+        self.assertIn('DoSpecificAction("ready check"', self.impl)
+
+    # 7. The rule reads nothing from the database and no world scan (the gate also runs the schema guard test).
+    def test_no_database_or_grid_scan(self):
+        for text in (self.pure, self.hdr, self.impl, self.action):
+            for banned in ("SELECT ", "Query(", "CharacterDatabase", "WorldDatabase", "sObjectMgr",
+                           "Cell::Visit", "VisitAllObjects", "GetCreatureListWithEntryInGrid"):
+                self.assertNotIn(banned, text, f"ready check code must not use {banned}")
+
+    # 8. The pure unit builds and passes.
+    def test_pure_unit_builds_and_passes(self):
+        build = tempfile.mkdtemp(prefix="ready-check-wiring-")
+        binary = os.path.join(build, "test_ready_check_answer")
+        subprocess.run(
+            ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
+             "-I", str(ROOT), str(UNIT), "-o", binary],
+            check=True, cwd=str(ROOT),
+        )
+        run = subprocess.run([binary], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("PASS: ready check answer", run.stdout)
+
+    # 9. The named cases a reviewer looks for are in the unit.
+    def test_unit_names_the_cases(self):
+        unit = read(UNIT)
+        for case in (
+            "AlmostFullHealth",
+            "mana at the line",
+            "past sight range",
+            "hunter without a pet",
+            "no food is not ready",
+            "no water is not ready for a mana user",
+            "a dead bot is not ready",
+            "TB's readiness report line",
+            "index present + ready bit",
+        ):
+            self.assertIn(case, unit, f"missing case {case}")
+
+
+if __name__ == "__main__":
+    unittest.main()

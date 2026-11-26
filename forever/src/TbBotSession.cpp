@@ -78,19 +78,56 @@ bool BotSession::BeginLogin(ObjectGuid characterGuid)
 void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // Everything is dropped except the packets that tell the bot about its own cast bar. The opcode test comes first and costs
-    // a few compares for every other packet; only a matching packet is copied and read.
-    if (packet && _castResultSink.load(std::memory_order_relaxed))
+    // Everything is dropped except the packets that tell the bot about its own cast bar and the ready check its party
+    // was sent. The opcode test comes first and costs a few compares for every other packet; only a matching packet is
+    // copied and read.
+    if (packet)
     {
         uint32 const opcode = packet->GetOpcode();
-        if (opcode == SMSG_SPELL_DELAYED)
-            CaptureSpellDelay(*packet);
-        else if (opcode == SMSG_SPELL_FAILURE || opcode == SMSG_CAST_FAILED)
-            CaptureCastResult(*packet);
+        if (_castResultSink.load(std::memory_order_relaxed))
+        {
+            if (opcode == SMSG_SPELL_DELAYED)
+                CaptureSpellDelay(*packet);
+            else if (opcode == SMSG_SPELL_FAILURE || opcode == SMSG_CAST_FAILED)
+                CaptureCastResult(*packet);
+        }
+        if (opcode == SMSG_READY_CHECK_STARTED)
+            CaptureReadyCheckStart(*packet);
     }
 #else
     (void)packet;
 #endif
+}
+
+void BotSession::CaptureReadyCheckStart(WorldPacket const& packet)
+{
+    // PartyPackets.cpp:423-431 writes PartyIndex (int8), PartyGUID, InitiatorGUID, then Duration, whose writer sends the
+    // underlying int64 (PacketUtilities.h:340-344; the field is WorldPackets::Duration<Milliseconds> with the default
+    // int64 underlying type). Read in that order; the party index is the group category the answer must name.
+    ReadyCheckStart start;
+    try
+    {
+        WorldPacket in(packet);
+        in.rpos(0);
+        in >> start.partyIndex >> start.party >> start.initiator >> start.durationMs;
+    }
+    catch (ByteBufferException const&)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    _readyCheckStart = start;
+    _hasReadyCheckStart = true;
+}
+
+bool BotSession::TakeReadyCheckStart(ReadyCheckStart& out)
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    if (!_hasReadyCheckStart)
+        return false;
+    out = _readyCheckStart;
+    _hasReadyCheckStart = false;
+    return true;
 }
 
 void BotSession::CaptureCastResult(WorldPacket const& packet)
