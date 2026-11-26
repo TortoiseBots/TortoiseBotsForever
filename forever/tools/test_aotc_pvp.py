@@ -7,16 +7,20 @@ A small synthetic fixture stands in for recv.py's dumps: one default talent dump
 EU PvP) whose pick rates differ per ruleset and per level group, plus PvP gear and enchant dumps. The checks prove
 that the default files stay as they were (no ruleset column, no PvP rows), that PvP rows carry their ruleset, that
 the diff compares level 60 (not all levels) and weights the rulesets by eligible characters rather than averaging
-their rates, that the threshold is configurable in both directions, and that a PvP dump without its ruleset field
-is skipped instead of being filed as PvP.
+their rates, that the threshold is configurable in both directions, and that a PvP dump is skipped instead of being
+filed as PvP when its ruleset field is missing, names a Normal or Roleplay realm, or its file name carries another
+ruleset. Every file the test writes lives in a temporary directory, so a read-only checkout is enough to run it.
 """
+import sys
+
+sys.dont_write_bytecode = True  # a read-only checkout must work: nothing is written next to the sources
+
 import csv
 import importlib.util
 import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -230,6 +234,51 @@ def main():
               'a PvP-only raw directory leaves the existing all-realm CSV alone')
         check('Piercing Howl' in open(os.path.join(out4, 'pvp-talent-diff.md'), encoding='utf-8').read(),
               'and the diff compares against that existing file')
+
+        # only the four PvP rulesets are accepted, and a dump's name must carry its ruleset
+        raw5 = os.path.join(base, 'raw5')
+        shutil.copytree(raw, raw5)
+        for name in ('talents_pvp_warrior_arms_us-pvp.json', 'talents_pvp_warrior_arms_eu-pvp.json',
+                     'gear_pvp_warrior_arms_us-pvp.json', 'enchants_pvp_warrior_arms_us-pvp.json'):
+            os.remove(os.path.join(raw5, name))
+        write_json(raw5, 'talents_pvp_warrior_arms_us-normal.json',
+                   dict(json.load(open(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), encoding='utf-8')), ruleset='US Normal'))
+        write_json(raw5, 'talents_pvp_warrior_arms_eu-roleplay.json',
+                   dict(json.load(open(os.path.join(raw, 'talents_pvp_warrior_arms_eu-pvp.json'), encoding='utf-8')), ruleset='EU Roleplay'))
+        out5 = os.path.join(base, 'out5')
+        run = subprocess.run([sys.executable, CONVERT, raw5, out5, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with Normal and Roleplay dumps does not fail')
+        check(not os.path.exists(os.path.join(out5, 'talent-picks-pvp.csv')),
+              'Normal and Roleplay dumps write no PvP rows')
+        check('is not one of US PvP, EU PvP, KR PvP, TW PvP' in run.stdout, 'the run says why a Normal dump was skipped')
+        check(not os.path.exists(os.path.join(out5, 'pvp-talent-diff.md')), 'and no diff')
+
+        # a dump whose file name names another ruleset is refused too
+        raw6 = os.path.join(base, 'raw6')
+        shutil.copytree(raw, raw6)
+        for name in ('talents_pvp_warrior_arms_us-pvp.json', 'talents_pvp_warrior_arms_eu-pvp.json',
+                     'gear_pvp_warrior_arms_us-pvp.json', 'enchants_pvp_warrior_arms_us-pvp.json'):
+            os.remove(os.path.join(raw6, name))
+        write_json(raw6, 'talents_pvp_warrior_arms_kr-pvp.json',
+                   dict(json.load(open(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), encoding='utf-8')), ruleset='US PvP'))
+        out6 = os.path.join(base, 'out6')
+        run = subprocess.run([sys.executable, CONVERT, raw6, out6, trees], capture_output=True, text=True)
+        check(run.returncode == 0, 'a run with a mismatched dump name does not fail')
+        check(not os.path.exists(os.path.join(out6, 'talent-picks-pvp.csv')), 'a dump named for another ruleset is skipped')
+        check('file name does not end with the ruleset us-pvp' in run.stdout, 'the run names the file-name mismatch')
+
+        # an accepted dump's label is written in its canonical form
+        raw7 = os.path.join(base, 'raw7')
+        shutil.copytree(raw, raw7)
+        for name in ('talents_pvp_warrior_arms_us-pvp.json', 'talents_pvp_warrior_arms_eu-pvp.json',
+                     'gear_pvp_warrior_arms_us-pvp.json', 'enchants_pvp_warrior_arms_us-pvp.json'):
+            os.remove(os.path.join(raw7, name))
+        write_json(raw7, 'talents_pvp_warrior_arms_tw-pvp.json',
+                   dict(json.load(open(os.path.join(raw, 'talents_pvp_warrior_arms_us-pvp.json'), encoding='utf-8')), ruleset='tw pvp'))
+        out7 = os.path.join(base, 'out7')
+        run_convert(convert, raw7, out7, trees)
+        rows7 = read_csv(os.path.join(out7, 'talent-picks-pvp.csv'))
+        check(rows7 and set(r['ruleset'] for r in rows7) == {'TW PvP'}, 'a lower-case ruleset is written canonically')
 
         # the command line the README gives
         out3 = os.path.join(base, 'out3')

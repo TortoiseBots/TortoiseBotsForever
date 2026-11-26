@@ -55,9 +55,14 @@ the check. Only the owner does this, in a browser they use normally.
 
 ### PvP realms (PvP pass)
 
-The same receiver and the same console. For each PvP option of the "Region and ruleset" filter the script opens a
-freshly loaded page, selects that ruleset alone (it switches the site's other realm types off), waits for the
-filtered numbers and reads the page.
+The same receiver and the same console. For each of the four PvP options of the "Region and ruleset" filter (US PvP,
+EU PvP, KR PvP, TW PvP) the script opens a freshly loaded page, selects that ruleset alone (it switches the site's
+other realm types off) and then proves the numbers on the page belong to it before reading them: the result rows
+must change after the selection, or the page must name that ruleset while it already showed only it. Each talent
+level group and each gear or enchant tab is checked the same way (its rows change when switched, or the tab already
+reports itself selected and the page names no other ruleset). A page that cannot be proven is logged with `ERR` and
+is not posted, so a slow, failed or changed site shows up as missing PvP files, never as all-realm numbers filed as
+PvP.
 
 1. Start `recv.py <raw-dir>` as above. You can reuse the raw directory of the default pass: the PvP dumps have their
    own names (`talents_pvp_<class>_<spec>_<ruleset>.json`, `gear_pvp_*`, `enchants_pvp_*`).
@@ -69,15 +74,19 @@ filtered numbers and reads the page.
      with the receiver running, call `window.__aotcPvp({rulesets: ['US PvP']})` in the same tab (the script is still
      loaded), or `window.__aotcPvp({rulesets: ['EU PvP'], kinds: ['talents']})` for talents only. `kinds` takes
      `talents`, `gear` and `enchants`.
+   - Only those four PvP labels are accepted: `window.__aotcPvp({rulesets: ['US Normal']})` logs an `ERR` and runs
+     nothing, so a Normal or Roleplay realm can never end up in a PvP file.
    - A page whose log line starts with `ERR` was not posted. That is deliberate: if the filter or its selected state
-     cannot be read, the script skips the page instead of filing all-realm numbers as PvP. The log names what the
-     filter offered, so a changed filter label is easy to see.
+     cannot be read, if the numbers do not change, or if the page names another ruleset, the script skips the page
+     instead of filing all-realm numbers as PvP. The log says which of those it saw, and names what the filter
+     offered, so a changed filter label is easy to see.
    - If the gear or enchant pages have no ruleset filter, the log says so once and those two files are not written.
 3. Run the same convert command as above. A raw directory that holds only PvP dumps is fine: the all-realm files are
    left as they are, and the PvP rows are compared against the `talent-picks.csv` already in `forever/data/aotc`.
    The pass writes `talent-picks-pvp.csv`, `gear-pvp.csv`, `enchants-pvp.csv` (when those dumps exist) and
-   `pvp-talent-diff.md` into `forever/data/aotc`. The diff uses level 60 and calls a talent different at more than
-   15 percentage points; `--pvp-threshold 10` changes that, and `--pvp-levels all` compares the all-level data
-   instead.
+   `pvp-talent-diff.md` into `forever/data/aotc`. A PvP dump whose `ruleset` is not one of the four PvP labels, or
+   whose file name does not end with its own ruleset (`…_us-pvp.json`), is printed and skipped. The diff uses level
+   60 and calls a talent different at more than 15 percentage points; `--pvp-threshold 10` changes that, and
+   `--pvp-levels all` compares the all-level data instead.
 4. Read `pvp-talent-diff.md` before anything uses it: a talent near the threshold with few PvP characters is weak
    evidence, and the `PvP chars` and `PvP rulesets` columns say how much data stands behind the row.

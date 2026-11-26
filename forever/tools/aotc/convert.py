@@ -4,10 +4,12 @@ Usage: python3 -I convert.py <raw-dir> <out-dir> <talent-trees-csv> [--pvp-thres
 
 A default pass writes talents_<class>_<spec>.json, gear_<class>_<spec>.json and the rest; a PvP pass writes
 talents_pvp_<class>_<spec>_<ruleset>.json and, when those pages carry the filter, gear_pvp_*.json and
-enchants_pvp_*.json, each with a `ruleset` field. PvP talent rows go to talent-picks-pvp.csv with a ruleset
-column, and pvp-talent-diff.md lists, per spec, the talents whose level-60 pick rate on the PvP rulesets
-(all four together, weighted by characters) differs from the all-realm data by more than the threshold
-(--pvp-levels picks another level group).
+enchants_pvp_*.json, each with a `ruleset` field. Only the four PvP rulesets (US/EU/KR/TW PvP) are accepted, and a
+dump's file name must end with its own ruleset; anything else (a Normal or Roleplay realm, a mismatched name) is
+skipped and printed, never filed as PvP. PvP talent rows go to talent-picks-pvp.csv with a ruleset column, and
+pvp-talent-diff.md lists, per spec, the talents whose level-60 pick rate on the PvP rulesets (all four together,
+weighted by characters) differs from the all-realm data by more than the threshold (--pvp-levels picks another
+level group).
 """
 import argparse
 import csv
@@ -16,6 +18,7 @@ import re
 import sys
 from pathlib import Path
 
+PVP_RULESETS = ['US PvP', 'EU PvP', 'KR PvP', 'TW PvP']
 BRACKETS = ['10–19', '20–29', '30–39', '40–49', '50–59', '60', 'All levels']
 BR_OUT = {'10–19': '10-19', '20–29': '20-29', '30–39': '30-39', '40–49': '40-49', '50–59': '50-59', '60': '60', 'All levels': 'all'}
 
@@ -57,12 +60,29 @@ def pvp_dumps(raw, prefix):
     return sorted(raw.glob(f'{prefix}_pvp_*.json'))
 
 
+def slug(s):
+    """The file-name form of a ruleset label, as scrape.js builds it (US PvP -> us-pvp)."""
+    return re.sub(r'[^a-z0-9]+', '-', s.lower()).strip('-')
+
+
 def ruleset_of(dump, path):
-    """The dump's `ruleset`; a PvP dump without one is skipped, never filed as PvP."""
+    """The dump's canonical PvP ruleset, or '' when the dump must be skipped.
+
+    Only the four PvP rulesets are valid, and the file name must carry the same ruleset: a dump labelled Normal or
+    Roleplay, or one whose name says another ruleset, is printed and left out of every PvP file.
+    """
     ruleset = (dump.get('ruleset') or '').strip()
     if not ruleset:
         print(f'{path.name}: no ruleset field, skipped')
-    return ruleset
+        return ''
+    canon = {norm(r): r for r in PVP_RULESETS}.get(norm(ruleset))
+    if not canon:
+        print(f'{path.name}: ruleset {ruleset!r} is not one of {", ".join(PVP_RULESETS)}, skipped')
+        return ''
+    if not path.stem.endswith('_' + slug(canon)):
+        print(f'{path.name}: file name does not end with the ruleset {slug(canon)}, skipped')
+        return ''
+    return canon
 
 
 def talent_rows(d, ours, ruleset=None):

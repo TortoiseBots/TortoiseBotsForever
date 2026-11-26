@@ -6,17 +6,21 @@
 // groups), stat priority, gear and enchants.
 // PvP pass: set `window.__aotcPvpOnly = 1` before pasting (or call `window.__aotcPvp({...})` in the same tab) and it
 // reads the same talent, gear and enchant pages with one PvP option of the "Region and ruleset" filter selected at a
-// time, posting each result with a `ruleset` field. Steps and timings: forever/data/aotc/README.md, "Refreshing".
+// time, posting each result with a `ruleset` field. Every PvP capture is checked before it is posted: the results
+// must refresh (or the page must name the requested ruleset) and the filter must still hold that ruleset alone.
+// A page that cannot be checked is skipped and logged, never filed as PvP. Steps: forever/data/aotc/README.md.
 (() => {
 const SPECS = {paladin:['retribution','protection','holy'], druid:['feral','restoration','balance'], warrior:['protection','fury','arms'],
   shaman:['enhancement','restoration','elemental'], hunter:['beast-mastery','marksmanship','survival'], priest:['shadow','holy','discipline'],
   rogue:['combat','subtlety','assassination'], mage:['frost','arcane','fire'], warlock:['affliction','demonology','destruction']};
 const PVP_RULESETS = ['US PvP', 'EU PvP', 'KR PvP', 'TW PvP'];
+const PAGE_KINDS = ['talents', 'gear', 'enchants'];
 const TALENT_COLS = 'name,spell,row,col,pct,chars,eligible,usualRank,maxRank';
+const POLL_MS = 500, SCOPE_WAIT_MS = 10000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const post = (n, o) => fetch('http://127.0.0.1:8799/' + n, {method: 'POST', body: JSON.stringify(o)});
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-const log = m => window.__aotcLog.push(m);
+const log = m => { if (typeof window !== 'undefined' && window.__aotcLog) window.__aotcLog.push(m); };
 async function frame(path) {
   const f = document.createElement('iframe');
   f.style.cssText = 'width:1200px;height:900px;position:fixed;left:-3000px;top:0';
@@ -47,25 +51,37 @@ function grabTalents(doc) {
     .map(t => t.match(/^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+) of/)).filter(Boolean).map(m => [m[1], +m[2], +m[3].replace(/,/g, '')]);
   return {trees, splits};
 }
-// One talent dump: every level group of the page as it stands (already filtered to a ruleset when given).
-async function talentData(f, path, cls, spec, ruleset) {
+// One talent dump: every level group of the page as it stands (already filtered to a ruleset when given). With a
+// ruleset each level group must be shown for that ruleset before it is read; an unverified group drops the page.
+async function talentData(f, path, cls, spec, ruleset, guard) {
   const doc = f.contentDocument;
   const out = {url: path, cls, spec, cols: TALENT_COLS, brackets: {}};
   if (ruleset) out.ruleset = ruleset;
-  for (const b of doc.querySelectorAll('[role=group][aria-label="Talent level"] button')) {
-    b.click(); await sleep(2000); out.brackets[b.textContent.trim()] = grabTalents(doc);
+  for (const b of [...doc.querySelectorAll('[role=group][aria-label="Talent level"] button')]) {
+    const group = b.textContent.trim();
+    if (ruleset) {
+      const seen = await readAfterActivate(doc, b, guard, ruleset);
+      if (seen.verdict !== 'ok') throw new Error('level group "' + group + '" not shown for ' + ruleset + ' (' + refusal(seen) + ')');
+    } else {
+      b.click(); await sleep(2000);
+    }
+    out.brackets[group] = grabTalents(doc);
   }
   f.remove();
   return out;
 }
 // The "Region and ruleset" filter. The site draws it as a popover of toggles on some views and as an inline list
-// on others, so its options are found by their label text ("US PvP", "EU Normal", ...), not by markup. The script
-// never guesses: when the filter is absent or its selection cannot be read, the page is skipped and logged, so
-// all-realm numbers never end up in the PvP files.
+// on others, so its options are found by their label text ("US PvP", "EU Normal", ...), not by markup.
 const OPTION_RE = /^(?:region and ruleset\s*:?\s*)?(?:([A-Z]{2})\s*[-\u2013\u00b7]?\s*(PvP|Normal|Roleplay)|(PvP|Normal|Roleplay)\s*\(?([A-Z]{2})\)?)(?:\s*\(\d[\d,.% ]*\))?$/i;
+const MENTION_RE = /(US|EU|KR|TW)\s*[-\u2013\u00b7]?\s*(PvP|Normal|Roleplay)/gi;
+const ROW_RE = /^.*: (<?[\d.]+)%, ([\d,]+) of ([\d,]+) characters$/;
 const OPTION_SEL = 'button,[role=option],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=radio],[role=checkbox],[aria-checked],[aria-pressed],label,input[type=checkbox],input[type=radio]';
 const TRIGGER_SEL = 'button,[role=combobox],[role=button],summary,[aria-haspopup]';
 const title = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+function optionLabelOf(m) {
+  const rule = title(m[2] || m[3]);
+  return (m[1] || m[4]).toUpperCase() + ' ' + (rule === 'Pvp' ? 'PvP' : rule);
+}
 function rulesetOptions(doc) {
   const found = [];
   for (const el of doc.querySelectorAll(OPTION_SEL)) {
@@ -73,8 +89,7 @@ function rulesetOptions(doc) {
     const m = text.match(OPTION_RE); if (!m) continue;
     // a <label> wraps its input and is the control that receives the click; keep one entry per control
     const w = el.closest('label') || el;
-    const rule = title(m[2] || m[3]);
-    const label = (m[1] || m[4]).toUpperCase() + ' ' + (rule === 'Pvp' ? 'PvP' : rule);
+    const label = optionLabelOf(m);
     if (!found.some(o => o.w === w)) found.push({w, label});
   }
   return found;
@@ -93,7 +108,7 @@ async function openRulesets(doc) {
   }
   return opts;
 }
-// true/false when the control states it, null when it does not (then the page is skipped, never guessed).
+// true/false when the control states it, null when it does not (then no capture is accepted on that alone).
 function optionState(w) {
   const own = w.matches('input') ? [w] : [...w.querySelectorAll('input[type=checkbox],input[type=radio]')];
   if (own.length === 1) return own[0].checked;
@@ -108,36 +123,150 @@ function optionState(w) {
 }
 const radioLike = w => w.matches('input[type=radio],[role=radio],[role=menuitemradio]') ||
   !!w.querySelector('input[type=radio],[role=radio],[role=menuitemradio]');
+// Only the four PvP rulesets are valid scopes; a Normal or Roleplay realm is refused, never filed as PvP.
+function canonRuleset(s) {
+  if (s == null) return null;
+  const m = String(s).trim().replace(/\s+/g, ' ').match(/^(US|EU|KR|TW)\s*[-\u2013\u00b7]?\s*(PvP|Normal|Roleplay)$/i);
+  if (!m || m[2].toLowerCase() !== 'pvp') return null;
+  return m[1].toUpperCase() + ' PvP';
+}
+function canonRulesets(asked) {
+  const out = [];
+  for (const r of asked) {
+    const c = canonRuleset(r);
+    if (!c) return {error: String(r)};
+    if (!out.includes(c)) out.push(c);
+  }
+  return {rulesets: out};
+}
+// The result rows themselves (percentages and counts), never the filter controls: the talent grid labels, else the
+// gear and enchant list rows. This is what a refresh is judged by.
+function resultRows(doc, guard) {
+  const root = doc.querySelector('article') || doc.body;
+  if (!root) return [];
+  const widgets = (guard && guard.widgets) || [];
+  // a control or anything that carries one (a popover wrapper) is not a result row
+  const inFilter = el => widgets.some(w => w === el || w.contains(el) || el.contains(w));
+  const grid = [...root.querySelectorAll('a[data-wowhead][aria-label]')]
+    .filter(a => !inFilter(a)).map(a => (a.getAttribute('aria-label') || '').trim()).filter(t => t.includes('%'));
+  if (grid.length) return grid;
+  return [...root.querySelectorAll('span.sr-only')].filter(s => !inFilter(s))
+    .map(s => s.textContent.trim()).filter(t => ROW_RE.test(t));
+}
+// A ruleset name the page shows for its results (a chip or heading in the results area), with the filter's own
+// controls left out. Empty means the page shows no scope label, so only a result refresh can vouch for the scope.
+function scopeLabels(doc, guard) {
+  const root = doc.querySelector('article') || doc.body;
+  if (!root) return [];
+  const g = guard || {};
+  const trig = g.trigger || filterTrigger(doc);
+  const widgets = g.widgets || [];
+  const inFilter = el => widgets.some(w => w === el || w.contains(el) || el.contains(w)) ||
+    (trig && (trig === el || trig.contains(el))) || !!el.closest('[role=menu],[role=listbox],[role=dialog]');
+  const out = new Set();
+  for (const el of root.querySelectorAll('*')) {
+    if (inFilter(el)) continue;
+    const raw = (el.getAttribute && el.getAttribute('aria-label')) || el.textContent || '';
+    const text = raw.trim();
+    if (!text || text.length > 32) continue;
+    for (const m of text.matchAll(MENTION_RE)) out.add(optionLabelOf(m));
+  }
+  return [...out];
+}
+// The one decision a capture makes:
+//   mismatch - the page names a different ruleset, or more than one;
+//   wait     - nothing proves the rows were rendered for `want` yet;
+//   ok       - the rows are non-empty and either changed after the selection, or the page was already showing
+//              exactly that scope before anything was touched and names it, or the control this read is for was
+//              already selected (its rows are the page's own render) and the page names no other scope.
+function scopeVerdict(o) {
+  const want = String(o.want).toLowerCase();
+  const labels = (o.labels || []).map(l => String(l).toLowerCase());
+  if (labels.length && !(labels.length === 1 && labels[0] === want)) return 'mismatch';
+  if (!o.rowsNow || !o.rowsNow.length) return 'wait';
+  const before = o.rowsBefore || [];
+  if (before.join('\n') !== o.rowsNow.join('\n')) return 'ok';
+  if (o.controlActive === true) return 'ok';
+  return labels.length === 1 && o.alreadyScoped === true ? 'ok' : 'wait';
+}
+// The filter must still hold `want` alone. When its options are no longer in the page (the popover is closed and
+// unmounted) there is nothing to read, and the label or refresh check carries the capture.
+function filterStateOk(doc, want) {
+  const opts = rulesetOptions(doc);
+  if (!opts.length) return true;
+  const target = opts.find(o => o.label.toLowerCase() === want.toLowerCase());
+  if (!target || optionState(target.w) !== true) return false;
+  return !opts.some(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
+}
+// Polls until the result rows prove the requested scope, the page names another scope, or the wait runs out.
+async function awaitScopedResults(read, want, o = {}) {
+  const pollMs = o.pollMs || POLL_MS;
+  const waitMs = o.waitMs === undefined ? SCOPE_WAIT_MS : o.waitMs;
+  const wait = o.sleep || sleep;
+  let labels = [];
+  for (let waited = 0; ; waited += pollMs) {
+    const state = read();
+    labels = state.labels || [];
+    const verdict = scopeVerdict({rowsBefore: o.rowsBefore, rowsNow: state.rows, labels, want,
+      alreadyScoped: o.alreadyScoped, controlActive: o.controlActive});
+    if (verdict !== 'wait') return {verdict, labels};
+    if (waited >= waitMs) return {verdict: 'timeout', labels};
+    await wait(pollMs);
+  }
+}
+// Selects `want` alone and does not return until the results are shown for it. Returns {ok:true, guard} or
+// {ok:false, noFilter}; every refusal is logged with what the page offered or currently shows.
 async function applyRuleset(doc, want) {
   const where = doc.location.pathname;
-  // the numbers as the page shows them: visible text plus the aria-labels the grid and lists carry
-  const shown = () => {
-    const a = doc.querySelector('article'); if (!a) return '';
-    return [...a.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label')).join('\n') + '\n' + a.textContent;
-  };
-  const before = shown();
+  if (!canonRuleset(want)) { log('ERR ' + want + ' is not a PvP ruleset'); return {ok: false}; }
   const opts = await openRulesets(doc);
-  if (!opts.length) { log('ERR no "Region and ruleset" filter on ' + where); return false; }
-  const target = opts.find(o => o.label.toLowerCase() === want.toLowerCase());
-  if (!target) { log('ERR filter has no ' + want + ' (found: ' + opts.map(o => o.label).join(', ') + ')'); return false; }
-  if (optionState(target.w) === null) { log('ERR cannot read the filter state on ' + where); return false; }
-  if (optionState(target.w) !== true) { target.w.click(); await sleep(1500); }
-  // one ruleset at a time: switch every other selected option off (a radio group does that itself). The
-  // option list is read again after each click, because the page may redraw the controls.
-  if (!radioLike(target.w)) for (let guard = 0; guard < 20; guard++) {
-    const on = (await openRulesets(doc)).filter(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
-    if (!on.length) break;
-    on[0].w.click(); await sleep(600);
+  if (!opts.length) {
+    const noFilter = !filterTrigger(doc);
+    log('ERR no "Region and ruleset" filter on ' + where);
+    return {ok: false, noFilter};
   }
-  const now = (await openRulesets(doc)).find(o => o.label.toLowerCase() === want.toLowerCase());
-  if (!now || optionState(now.w) !== true) { log('ERR ' + want + ' does not read as selected on ' + where); return false; }
-  const others = (await openRulesets(doc)).filter(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
-  if (others.length) { log('ERR could not switch off ' + others.map(o => o.label).join(', ') + ' on ' + where); return false; }
+  const guard = {widgets: opts.map(o => o.w), trigger: filterTrigger(doc)};
+  const target = opts.find(o => o.label.toLowerCase() === want.toLowerCase());
+  if (!target) { log('ERR filter has no ' + want + ' on ' + where + ' (found: ' + opts.map(o => o.label).join(', ') + ')'); return {ok: false}; }
+  if (optionState(target.w) === null) { log('ERR cannot read the filter state on ' + where); return {ok: false}; }
+  const alreadyScoped = optionState(target.w) === true &&
+    !opts.some(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
+  const before = resultRows(doc, guard);
+  if (!alreadyScoped) {
+    if (optionState(target.w) !== true) { target.w.click(); await sleep(1000); }
+    // one ruleset at a time: switch every other selected option off (a radio group does that itself). The option
+    // list is read again after each click, because the page may redraw the controls.
+    if (!radioLike(target.w)) for (let guard2 = 0; guard2 < 20; guard2++) {
+      const on = (await openRulesets(doc)).filter(o => o.label.toLowerCase() !== want.toLowerCase() && optionState(o.w) === true);
+      if (!on.length) break;
+      on[0].w.click(); await sleep(600);
+    }
+  }
+  if (!filterStateOk(doc, want)) { log('ERR could not switch every other realm type off on ' + where); return {ok: false}; }
   doc.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-  await sleep(2500);  // let the page fetch and redraw the filtered numbers
-  // the numbers should have moved; if not, the owner sees it instead of trusting an empty or stale page
-  if (shown() === before) log('note: the page numbers did not change after selecting ' + want + ' on ' + where);
-  return true;
+  const seen = await awaitScopedResults(
+    () => ({rows: resultRows(doc, guard), labels: scopeLabels(doc, guard)}), want, {rowsBefore: before, alreadyScoped});
+  if (seen.verdict !== 'ok') {
+    log('ERR cannot verify the results are for ' + want + ' on ' + where +
+      (seen.verdict === 'mismatch' ? ' (the page names ' + seen.labels.join(', ') + ')' : ' (the results did not refresh)'));
+    return {ok: false};
+  }
+  return {ok: true, guard};
+}
+// What a refused capture says: another page scope, or the way the wait ended.
+const refusal = seen => seen.verdict === 'mismatch' ? 'the page names ' + seen.labels.join(', ') : seen.verdict;
+// Switches a level group or population and waits for its rows, for a capture already scoped to `want`.
+async function readAfterActivate(doc, control, guard, want) {
+  const was = optionState(control);
+  const before = resultRows(doc, guard);
+  if (was !== true) control.click();
+  const seen = await awaitScopedResults(
+    () => ({rows: resultRows(doc, guard), labels: scopeLabels(doc, guard)}), want,
+    {rowsBefore: before, alreadyScoped: was === true, controlActive: was === true});
+  if (seen.verdict !== 'ok') return seen;
+  if (!filterStateOk(doc, want)) return {verdict: 'scope-lost', labels: seen.labels};
+  if (optionState(control) === false) return {verdict: 'control-not-selected', labels: seen.labels};
+  return seen;
 }
 // Gear and enchant lists: rows "<name>: <pct>%, <n> of <N> characters" under one H2 per slot.
 function listRows(doc) {
@@ -155,18 +284,24 @@ function listRows(doc) {
   }
   return out;
 }
-// One gear or enchant dump: both populations of the page as it stands.
-async function listData(f, path, cls, spec, kind, ruleset) {
+// One gear or enchant dump: both populations of the page as it stands, each switched and checked for `ruleset`.
+async function listData(f, path, cls, spec, kind, ruleset, guard) {
   const doc = f.contentDocument;
   const out = {url: path, cls, spec, kind, pops: {}};
   if (ruleset) out.ruleset = ruleset;
   for (const b of [...doc.querySelectorAll('button')].filter(b => /^(Best geared|All level 60)/.test(b.textContent.trim()))) {
-    b.click(); await sleep(2000);
+    const pop = b.textContent.trim().startsWith('Best') ? 'best_geared' : 'all_60';
+    if (ruleset) {
+      const seen = await readAfterActivate(doc, b, guard, ruleset);
+      if (seen.verdict !== 'ok') throw new Error('population "' + b.textContent.trim() + '" not shown for ' + ruleset + ' (' + refusal(seen) + ')');
+    } else {
+      b.click(); await sleep(2000);
+    }
     for (let k = 0; k < 3; k++) {
       const more = [...doc.querySelectorAll('button')].filter(x => /^Show more$/.test(x.textContent.trim()));
       if (!more.length) break; more.forEach(x => x.click()); await sleep(1200);
     }
-    out.pops[b.textContent.trim().startsWith('Best') ? 'best_geared' : 'all_60'] = listRows(doc);
+    out.pops[pop] = listRows(doc);
   }
   f.remove();
   return out;
@@ -212,41 +347,67 @@ async function textPage(path, name) {
   const f = await frame(path);
   await post(name, {path, text: f.contentDocument.querySelector('article,main').innerText}); f.remove();
 }
-// PvP mode: the same pages with one "Region and ruleset" PvP option selected. A page that shows no filter is
-// logged and skipped, and the first gear (or enchant) page without the filter stops that kind for the whole pass.
-async function talentsPvp(cls, spec, ruleset) {
+// PvP mode: the same pages with one "Region and ruleset" PvP option selected. A page whose results cannot be shown
+// to belong to that ruleset is logged and skipped; the first page without a filter stops that kind for the pass.
+async function talentsPvp(cls, spec, ruleset, skip) {
   const path = '/forever/talents/' + cls + '/' + spec;
-  const f = await frame(path); const doc = f.contentDocument;
-  if (!await applyRuleset(doc, ruleset)) { f.remove(); throw new Error('ruleset filter not usable on ' + path); }
-  const out = await talentData(f, path, cls, spec, ruleset);
-  await post('talents_pvp_' + cls + '_' + spec + '_' + slug(ruleset), out);
+  const f = await frame(path);
+  const got = await applyRuleset(f.contentDocument, ruleset);
+  if (!got.ok) {
+    f.remove();
+    if (got.noFilter) {
+      skip.talents = true;
+      log('note: talent pages have no "Region and ruleset" filter; PvP talents not collected');
+    }
+    throw new Error('ruleset ' + ruleset + ' not applied on ' + path);
+  }
+  try {
+    await post('talents_pvp_' + cls + '_' + spec + '_' + slug(ruleset), await talentData(f, path, cls, spec, ruleset, got.guard));
+  } catch (e) { f.remove(); throw e; }
 }
 async function listPagePvp(cls, spec, kind, ruleset, skip) {
   if (skip[kind]) return;
   const path = '/forever/' + cls + '/' + spec + '/' + kind;
-  const f = await frame(path); const doc = f.contentDocument;
-  if (!await applyRuleset(doc, ruleset)) {
-    skip[kind] = true; log('note: ' + kind + ' pages have no usable ruleset filter; PvP ' + kind + ' not collected');
-    f.remove(); throw new Error('ruleset filter not usable on ' + path);
+  const f = await frame(path);
+  const got = await applyRuleset(f.contentDocument, ruleset);
+  if (!got.ok) {
+    f.remove();
+    if (got.noFilter) {
+      skip[kind] = true;
+      log('note: ' + kind + ' pages have no "Region and ruleset" filter; PvP ' + kind + ' not collected');
+    }
+    throw new Error('ruleset ' + ruleset + ' not applied on ' + path);
   }
-  const out = await listData(f, path, cls, spec, kind, ruleset);
-  await post(kind + '_pvp_' + cls + '_' + spec + '_' + slug(ruleset), out);
+  try {
+    await post(kind + '_pvp_' + cls + '_' + spec + '_' + slug(ruleset), await listData(f, path, cls, spec, kind, ruleset, got.guard));
+  } catch (e) { f.remove(); throw e; }
 }
 async function pvpPass(o = {}) {
-  const rulesets = o.rulesets || PVP_RULESETS;
-  const kinds = o.kinds || ['talents', 'gear', 'enchants'];
+  const asked = Array.isArray(o.rulesets) && o.rulesets.length ? o.rulesets : PVP_RULESETS;
+  const valid = canonRulesets(asked);
+  if (valid.error) {
+    log('ERR "' + valid.error + '" is not a PvP ruleset; accepted: ' + PVP_RULESETS.join(', ') + '; PvP pass not run');
+    return;
+  }
+  const kinds = o.kinds || PAGE_KINDS;
+  const badKind = kinds.find(k => !PAGE_KINDS.includes(k));
+  if (badKind) { log('ERR unknown page kind "' + badKind + '" (accepted: ' + PAGE_KINDS.join(', ') + '); PvP pass not run'); return; }
   const classes = o.classes || Object.keys(SPECS);
+  const specs = o.specs || null;
   const skip = {};
-  for (const ruleset of rulesets) {
+  for (const ruleset of valid.rulesets) {
     log('PVP start ' + ruleset);
-    for (const c of classes) for (const s of SPECS[c] || []) for (const kind of kinds) {
-      if (skip[kind]) continue;
-      try {
-        if (kind === 'talents') await talentsPvp(c, s, ruleset);
-        else await listPagePvp(c, s, kind, ruleset, skip);
-        log('ok pvp ' + kind + ' ' + c + ' ' + s + ' ' + ruleset);
-      } catch (e) { log('ERR pvp ' + kind + ' ' + c + ' ' + s + ' ' + ruleset + ' ' + e); }
-      await sleep(1000);
+    for (const c of classes) for (const s of SPECS[c] || []) {
+      if (specs && !specs.includes(s)) continue;
+      for (const kind of kinds) {
+        if (skip[kind]) continue;
+        try {
+          if (kind === 'talents') await talentsPvp(c, s, ruleset, skip);
+          else await listPagePvp(c, s, kind, ruleset, skip);
+          log('ok pvp ' + kind + ' ' + c + ' ' + s + ' ' + ruleset);
+        } catch (e) { log('ERR pvp ' + kind + ' ' + c + ' ' + s + ' ' + ruleset + ' ' + e); }
+        await sleep(1000);
+      }
     }
     log('PVP done ' + ruleset);
   }
@@ -264,11 +425,17 @@ async function defaultPass() {
     }
   log('DONE');
 }
-window.__aotcLog = [];
-window.__aotcPvp = (o = {}) => pvpPass(o);
-window.__aotcDefault = () => defaultPass();
-// `__aotcPvpOnly` starts the PvP pass instead of the default one: set it before pasting, or object to narrow it
-// (e.g. `window.__aotcPvpOnly = {rulesets: ['US PvP'], kinds: ['talents']}`).
-if (window.__aotcPvpOnly) pvpPass(typeof window.__aotcPvpOnly === 'object' ? window.__aotcPvpOnly : {});
-else defaultPass();
+// Under node the scope rules are exported for forever/tools/aotc/scope_check.js; in the browser the pass starts.
+if (typeof window !== 'undefined') {
+  window.__aotcLog = [];
+  window.__aotcPvp = (o = {}) => pvpPass(o);
+  window.__aotcDefault = () => defaultPass();
+  // `__aotcPvpOnly` starts the PvP pass instead of the default one: set it before pasting, or object to narrow it
+  // (e.g. `window.__aotcPvpOnly = {rulesets: ['US PvP'], kinds: ['talents']}`).
+  if (window.__aotcPvpOnly) pvpPass(typeof window.__aotcPvpOnly === 'object' ? window.__aotcPvpOnly : {});
+  else defaultPass();
+} else if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {PVP_RULESETS, PAGE_KINDS, canonRuleset, canonRulesets, rulesetSlug: slug,
+    scopeVerdict, awaitScopedResults, optionLabelOf, OPTION_RE};
+}
 })();
