@@ -16,6 +16,7 @@
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlayerLed.h"
 #include "host/run/TbRunPlayerLedPure.h"
+#include "host/run/TbRunRaidPure.h"
 #include "host/run/TbRunRolesPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/run/TbRunStands.h"
@@ -24,9 +25,11 @@
 #include "runtime/SystemRunPolicy.h"
 #include "slice/SliceHybridPolicy.h"
 
+#include "DB2Stores.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "Log.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
@@ -148,6 +151,29 @@ void LogRunTank(Player* tank, bool roleSetNow)
         return;
     sLog.outString("TortoiseBots run: tank %s (role %s, AI IsTank %s)", tank->GetName().c_str(),
         roleSetNow ? "set by run start" : "already tank", PlayerbotAI::IsTank(tank) ? "yes" : "no");
+}
+
+// #351: one line for a raid run, after the tank's, with the roles counted the way the raid's own rules count them (after the role commit:
+// the leader is the one named main tank, a `.tb role <bot> tank` member stays a tank, every other automatic tank was set dps).
+void LogRunRaid(Player* leader, std::vector<Player*> const& members)
+{
+    if (!leader)
+        return;
+    uint32 tanks = 0, healers = 0;
+    auto count = [&](Player* bot)
+    {
+        if (!bot)
+            return;
+        if (IsTankMember(bot))
+            ++tanks;
+        else if (PlayerbotAI::IsHeal(bot))
+            ++healers;
+    };
+    count(leader);
+    for (Player* member : members)
+        count(member);
+    sLog.outString("TortoiseBots run: %s raid run, %u members (%u tanks, %u healers)", leader->GetName().c_str(), unsigned(1 + members.size()),
+        unsigned(tanks), unsigned(healers));
 }
 }
 
@@ -296,6 +322,10 @@ h3::Rec RunRecord(RunRec const& rec, uint32 nowMs)
     out.S("lead", rec.leaderName).S("plan", rec.planName).N("run", int64(rec.runId)).S("state", state);
     if (IsPlayerLed(rec))
         out.S("mode", "player").S("commander", rec.commanderName);
+    // #351: a raid run's record says which group it is and how many bots it takes (the leader is not in `bound`). A party record carries no
+    // such key, so its bytes stay what they were.
+    if (rec.raid)
+        out.S("group", "raid").N("members", int64(1 + rec.bound.size()));
     out.N("step", int64(std::min(rec.run.step, steps))).N("steps", int64(steps));
     // Where the run stands: the leg and kind of the step it is on (absent once it is past the last step: nothing is "current" then).
     if (plan && rec.run.step < steps)
@@ -1591,8 +1621,39 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     Group* group = leader->GetGroup();
     if (!group || group->GetLeaderGUID() != leader->GetGUID())
         return refuse("not-leader", name + " does not lead a party");
-    if (group->isRaidGroup())
-        return refuse("group-raid", name + " leads a raid group: a run needs a party");
+    // #351: a raid group may start a run of its own. The knob is read once, here: a conf reload mid-run changes nothing for a running run.
+    raidrun::GroupObs kind;
+    kind.knobOn = sPlayerbotAIConfig.dungeonRunRaid;
+    kind.isRaid = group->isRaidGroup();
+    kind.isBg = group->isBGGroup();
+    kind.members = uint32(group->GetMembersCount());
+    if (MapEntry const* entry = sMapStore.LookupEntry(plan->map))
+        kind.mapIsRaid = entry->IsRaid();       // an unknown map is no raid instance
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = InWorld(slot.guid);
+        if (member && member->GetTeam() != leader->GetTeam())
+        {
+            kind.mixedFaction = true;           // offline members are judged by the member loop below (`not-bot`), as a party's are
+            break;
+        }
+    }
+    raidrun::Verdict const verdict = raidrun::CheckGroupKind(kind, name, plan->map);
+    switch (verdict.refusal)
+    {
+        case raidrun::Refusal::None:
+            break;
+        case raidrun::Refusal::Bg:
+            return refuse("group-bg", verdict.detail);
+        case raidrun::Refusal::Raid:
+            return refuse("group-raid", verdict.detail);
+        case raidrun::Refusal::TooLarge:
+            return refuse("group-too-large", verdict.detail);
+        case raidrun::Refusal::RaidMap:
+            return refuse("raid-map", verdict.detail);
+        case raidrun::Refusal::MixedFaction:
+            return refuse("mixed-faction", verdict.detail);
+    }
     if (RunRec* old = Find(leader->GetGUID()); old && !Ended(*old))
         return refuse("already-running", name + " already has a run (.tb run status " + name + ")");
     if (leader->GetMapId() != plan->map)
@@ -1657,6 +1718,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         RestoreStartRoles(changes, "refusal");
         return refuse("no-plan", "the run could not be created");
     }
+    rec->raid = verdict.raidRun;
     for (Player* member : others)
         if (!BindMember(*rec, member, leader))
         {
@@ -1679,6 +1741,8 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", int32(fromStep), plan->name);
     LogRunTank(leader, tankRoleSet);
+    if (rec->raid)
+        LogRunRaid(leader, others);
     out.rec = rec;
     return out;
 }

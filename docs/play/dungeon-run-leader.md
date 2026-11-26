@@ -30,7 +30,7 @@ The command is a GameMaster command: in game, on the console, over remote access
 .tb run decisions <leader|run> [since=<seq>] [limit=<n>]
 ```
 
-`start` refuses a leader that is not a host bot leading a party (a raid group is refused; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
+`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
 
 ### Reloading the plans (`.tb plan reload`)
 
@@ -279,7 +279,7 @@ The run protects itself with these rules:
 - Risky fear families (`AiPlayerbot.DungeonRunAutoCcRisky`) are **Not on ForeverCore yet**.
 - `AiPlayerbot.DungeonRunNearWipeStopParty` gives parties the near-wipe stop too (raid default).
 - `AiPlayerbot.DungeonRunPackClearMarginYd` (default 10) is the pack-clear band, and `AiPlayerbot.DungeonRunPackClearRepulls` (default 3) the repulls before pausing.
-- The raid healer-guard (`AiPlayerbot.DungeonRunRaidHealerGuard`) is **Not on ForeverCore yet** (a run never leads a raid).
+- The raid healer-guard (`AiPlayerbot.DungeonRunRaidHealerGuard`) is **Not on ForeverCore yet** (a raid run reads no guard: pathing and trash only).
 
 Retreat at 2 dead is opt-in with `AiPlayerbot.DungeonRunRetreatAt2Dead = 1` (default `0`), see the [dungeon and raid settings](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunretreatat2dead).
 Walk back to the stand after every guarded fight is opt-in with `AiPlayerbot.DungeonRunWalkBackAfterWonFight = 1` (default `0`). `DungeonRunWalkBackRescue` and `DungeonRunDryWalk` are hard-coded off on ForeverCore (the settings have no effect).
@@ -360,7 +360,8 @@ Staying away from the dungeon instance for over `AiPlayerbot.DungeonRunPlayerLed
 
 ### Raids
 
-A run is a party feature. A raid group is refused at start (`group-raid`), so the run never leads a raid. Raid fights and their tactics belong to the bots' own combat AI and to the raid material outside the run.
+A run is a party feature by default. A raid group is refused at start (`group-raid`) on the Turtle core, and so is everything but a party on the ForeverCore build until `AiPlayerbot.DungeonRunRaid = 1` (
+`group-bg`, `group-too-large`, `raid-map`, `mixed-faction` are the other group refusals). On the ForeverCore build with that key on, a raid group starts a run of its own on a raid map: up to 40 members, the leader the one main tank, the raid's regroup, wipe level, rest floor and near-wipe stop, and pathing and trash only (no raid boss rules, no off-tank guard order, no healer guard, no per-subgroup pulls). Raid fights and their tactics belong to the bots' own combat AI and to the raid material outside the run.
 
 ### Plans on the server
 

@@ -141,7 +141,7 @@ Status: filled = read from the core; config = copied from `aiplayerbot.conf`; fo
 | `total` | filled | the lead's group slots: a slot with no player in the world counts dead and 1000 yd away |
 | `alive` | filled | the lead's group slots: a slot with no player in the world counts dead and 1000 yd away |
 | `dead` | filled | the lead's group slots: a slot with no player in the world counts dead and 1000 yd away |
-| `raid` | forced | raid.on stays false: a bot-led party is no raid binding (DungeonRunRaid not read) |
+| `raid` | filled | a raid run only (`RunRec::raid` and the group still a raid): `RollUpRaid` sets `raid.on`, the tank/healer totals, the raid rest floor and the near-wipe stop; every other raid sub-rule is forced off |
 | `linkedDeath` | config | PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read |
 | `nearWipeStopCount` | config | PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read |
 | `nearWipeStopWindowMs` | config | PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*), copied once per read |

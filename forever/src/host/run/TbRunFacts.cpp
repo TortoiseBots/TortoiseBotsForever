@@ -289,9 +289,12 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
 
 // ---- the party ----
 // Slots of the lead's group as PartyEntry rows (the lead first). A slot that is not a host bot is a real player: it goes to Facts::players.
-void ReadParty(Ctx& c, Facts& f, bool& playerInGroup)
+// #351: a raid run reads the same rows plus the raid's shape (RollUpRaid); the raid is the run's own flag AND the group as it is now, so a
+// raid the core turned back into a party reads the party rules again.
+void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
 {
     Player* const lead = c.lead;
+    bool const raidRun = c.rec->raid && lead->GetGroup() && lead->GetGroup()->isRaidGroup();
     std::vector<fx::PartyEntry> party;
     std::vector<ObjectGuid> order;
     std::vector<std::string> names;
@@ -337,15 +340,19 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup)
             continue;
         }
         e.alive = bot->IsAlive();
+        e.tank = IsTankMember(bot);
         if (!e.alive)
         {
+            // A dead member still has a role: the raid's tank and healer totals and its core-down test count it (RollUpParty ignores both
+            // on a dead row, so a party's facts stay what they were).
+            e.healer = PlayerbotAI::IsHeal(bot);
             party.push_back(e);
             continue;
         }
         bool const sameMap = bot->GetMap() == lead->GetMap();
         e.inCombat = MemberInCombat(bot);
         e.healer = PlayerbotAI::IsHeal(bot);
-        e.dps = !e.healer && !IsTankMember(bot);
+        e.dps = !e.healer && !e.tank;
         uint8 const cls = bot->GetClass();
         e.canResurrect = cls == CLASS_PRIEST || cls == CLASS_PALADIN || cls == CLASS_SHAMAN;
         e.healthPct = bot->GetMaxHealth() ? uint32(uint64(bot->GetHealth()) * 100 / bot->GetMaxHealth()) : 100;
@@ -363,9 +370,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup)
         m.y = bot->GetPositionY();
         m.z = bot->GetPositionZ();
         m.healer = e.healer;
-        m.tank = IsTankMember(bot);
+        m.tank = e.tank;
         // The pull's healer gate (DungeonRun::HealerOutOfReach): a healer's sight line to the lead bot, read fresh each tick (one LOS query a healer).
-        m.healerSight = bot == lead || (e.healer && sameMap && IsWithinLOSInMapCompat(bot, lead));
+        // A raid run reads none: HealerOutOfReach returns early on raid.on, so the gate's one query a healer would answer nothing.
+        m.healerSight = bot == lead || raidRun || (e.healer && sameMap && IsWithinLOSInMapCompat(bot, lead));
         m.core = m.tank || m.healer;
         m.level = bot->GetLevel();
         // G8: the run's crowd control is a mage's Polymorph only (see RunCcHeld). No other class carries a family and no Sap is ordered (canSap stays false: a
@@ -405,6 +413,8 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup)
                 break;
             }
     fx::RollUpParty(f, party);
+    if (raidRun)
+        fx::RollUpRaid(f, party, cfg);
 }
 
 // Both objects stand on the SAME Map object (the same instance of the same map): a null map (not placed, teleporting) is never "the same". GetMapId() alone
@@ -1308,7 +1318,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         return readable;
     };
     c.state = &StateOf(rec.leader);
-    fx::ApplyConfig(f, ReadConfig());
+    fx::Config const cfg = ReadConfig();
+    fx::ApplyConfig(f, cfg);
     c.lead = ObjectAccessor::FindPlayer(rec.leader);
     if (!InWorldPlayer(c.lead) || !rec.run.plan)
     {
@@ -1319,7 +1330,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     }
     c.map = c.lead->GetMap();
     bool playerInGroup = false;
-    ReadParty(c, f, playerInGroup);
+    ReadParty(c, f, playerInGroup, cfg);
     if (f.dead > 0)
         ReadRezRoster(c, f);
     ReadLead(c, f);

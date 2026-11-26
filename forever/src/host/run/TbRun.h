@@ -67,6 +67,9 @@ struct RunRec
     ObjectGuid commander;
     std::string commanderName;
     PlayerLed::State pl;
+    // #351: a raid run (AiPlayerbot.DungeonRunRaid at its start, a raid group on a raid map). Read once, at the start: a group the core
+    // turned back into a party mid-run reads the party rules again (the facts test the group, not this flag alone).
+    bool raid = false;
     DungeonRun::Run run;        // the Turtle run: state Running|Paused|Done, phase Begin..Hold, the step index, the note
     uint32 startedMs = 0;       // GameTime::GetGameTimeMS() at the start
     uint32 runId = 0;           // TBF-B1 review finding 3: a monotonic id per record (Create assigns it). The provider's run cursor
@@ -202,7 +205,7 @@ void DropPendingCc(std::string const& botName);
 
 struct StartOutcome
 {
-    std::string code;           // empty = started; else not-bot not-leader group-raid player-in-group not-tank no-engine wrong-map already-running not-commanded bind-failed no-plan bags loot-method
+    std::string code;           // empty = started; else not-bot not-leader group-raid group-bg group-too-large raid-map mixed-faction player-in-group not-tank no-engine wrong-map already-running not-commanded bind-failed no-plan bags loot-method
     std::string detail;
     RunRec* rec = nullptr;
 };

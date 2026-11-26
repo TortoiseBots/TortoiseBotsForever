@@ -21,7 +21,7 @@ relates_to:
 | Key | Default | Type | Wired | Consumed by |
 | :--- | :--- | :--- | :--- | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbOrders.cpp`, `runtime/RemoteCommanderPolicy.h` |
-| `AiPlayerbot.DungeonRunRaid` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
+| `AiPlayerbot.DungeonRunRaid` | `0` | bool | yes | `forever/src/host/run/TbRun.cpp` |
 | `AiPlayerbot.DungeonRunRaidBossRules` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RaidHealerSeatsByClass` | `0` | bool | yes | `forever/src/host/TbRaidLayout.cpp` |
 | `AiPlayerbot.RaidTankHealerAssist` | `0` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` |

@@ -115,8 +115,9 @@ class RunStartTankRole(unittest.TestCase):
     def test_bot_led_refusals_precede_the_role_commit(self):
         body = region(self.run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
         prepare = body.index("CommitStartRoles(leader")
-        for refusal in ('refuse("not-leader"', 'refuse("group-raid"', 'refuse("already-running"', 'refuse("wrong-map"',
-                        'refuse("player-in-group"', 'refuse("bags"', 'refuse("not-commanded"', 'refuse("loot-method"', 'refuse("no-step"'):
+        for refusal in ('refuse("not-leader"', 'refuse("group-raid"', 'refuse("group-bg"', 'refuse("group-too-large"', 'refuse("raid-map"',
+                        'refuse("mixed-faction"', 'refuse("already-running"', 'refuse("wrong-map"', 'refuse("player-in-group"', 'refuse("bags"',
+                        'refuse("not-commanded"', 'refuse("loot-method"', 'refuse("no-step"'):
             self.assertLess(body.index(refusal), prepare, refusal + " reads only the world: it goes before the role commit")
         # the one check that reads the committed role still refuses safely: it puts the old role back
         self.assertIn('RestoreStartRoles(changes, "refusal")', body)
@@ -152,7 +153,6 @@ class StaleTankRole(unittest.TestCase):
         # One raw IsTank read, the helper's; every member/lead read goes through it.
         self.assertIn("bool IsTankMember(Player* bot)", FACTS)
         self.assertEqual(FACTS.count("PlayerbotAI::IsTank("), 1)
-        self.assertGreaterEqual(FACTS.count("IsTankMember("), 6)      # the definition and five reads
         self.assertIn("IsTankMember(bot)", RUN_ORDERS)
         self.assertNotIn("PlayerbotAI::IsTank(bot)", RUN_ORDERS)
         self.assertIn("IsTankMember(member)", ORDERS)

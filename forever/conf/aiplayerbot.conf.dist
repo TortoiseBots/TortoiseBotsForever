@@ -11,6 +11,9 @@
 # AiPlayerbot.DungeonSelfClear  (bool, PlayerbotAIConfig.cpp:133)
 AiPlayerbot.DungeonSelfClear = 1
 
+# AiPlayerbot.DungeonRunRaid  (bool, PlayerbotAIConfig.cpp:134)
+AiPlayerbot.DungeonRunRaid = 0
+
 # AiPlayerbot.RaidHealerSeatsByClass  (bool, PlayerbotAIConfig.cpp:136)
 AiPlayerbot.RaidHealerSeatsByClass = 0
 
