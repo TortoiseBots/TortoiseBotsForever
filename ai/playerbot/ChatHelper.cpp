@@ -370,7 +370,7 @@ std::vector<uint32> ChatHelper::parseItemsUnordered(const std::string& text, boo
         if (isNumeric(itemStr.c_str()))
         {
             uint32 itemID = 0;
-            if (ai::chatlink::ParseUnsigned(itemStr, itemID) && (!validate || GetItemProtoByIdCompat(itemID) != nullptr))
+            if (ai::chatlink::ParseUnsigned(itemStr, itemID) && (!validate || sObjectMgr->GetItemTemplate(itemID) != nullptr))
             {
                 itemIds.push_back(itemID);
             }
@@ -499,17 +499,16 @@ std::string ChatHelper::formatSpell(SpellEntry const *sInfo)
 std::string ChatHelper::formatItem(ItemQualifier& itemQualifier, int count, int total)
 {
     char color[32];
-    ItemPrototype const* proto = itemQualifier.GetProto();
-    sprintf(color, "%x", ItemQualityColors[proto->Quality]);
+    ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemQualifier.GetId());
+    sprintf(color, "%x", ItemQualityColors[tpl ? tpl->GetQuality() : 0]);
 
     std::ostringstream out;
     int loc_idx = sPlayerbotTextMgr.GetLocalePriority();
-    std::string name = proto->Name1;
-    if (loc_idx >= 0)
-        if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemQualifier.GetId()))
-            if (char const* localName = tpl->GetName(LocaleConstant(loc_idx)))
-                if (*localName)
-                    name = localName;
+    std::string name = tpl ? tpl->GetName(sWorld->GetDefaultDbcLocale()) : "";
+    if (loc_idx >= 0 && tpl)
+        if (char const* localName = tpl->GetName(LocaleConstant(loc_idx)))
+            if (*localName)
+                name = localName;
 
     // No random-property suffix on this core (item bonus lists replaced ItemRandomProperties.dbc).
 
@@ -525,9 +524,9 @@ std::string ChatHelper::formatItem(ItemQualifier& itemQualifier, int count, int 
     return out.str();
 }
 
-std::string ChatHelper::formatItem(ItemPrototype const* proto, int count, int total)
+std::string ChatHelper::formatItem(ItemTemplate const* tpl, int count, int total)
 {
-    ItemQualifier ItemQualifier(proto->ItemId);
+    ItemQualifier ItemQualifier(tpl ? tpl->GetId() : 0);
     return formatItem(ItemQualifier, count, total);
 }
 

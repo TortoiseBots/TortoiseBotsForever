@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "RandomItemMgr.h"
 #include "../../runtime/policy/provision/GearBlacklistPolicy.h"
@@ -122,12 +123,12 @@ void RandomItemMgr::LoadWeightScales()
     }
 }
 
-bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemPrototype const* proto)
+bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemTemplate const* tpl)
 {
-    if (!proto)
+    if (!tpl)
         return false;
 
-    if (ai::IsArmorExemptFromMaterialGate(proto->InventoryType))
+    if (ai::IsArmorExemptFromMaterialGate(uint32(tpl->GetInventoryType())))
         return true;
 
     if (!spec)
@@ -136,30 +137,30 @@ bool RandomItemMgr::ShouldEquipArmorForSpec(uint8 playerclass, uint8 spec, ItemP
     if (!m_weightScales[spec].info.id)
         return false;
 
-    return ai::SpecArmorSubClassAllowed(playerclass, m_weightScales[spec].info.name, proto->InventoryType, proto->SubClass);
+    return ai::SpecArmorSubClassAllowed(playerclass, m_weightScales[spec].info.name, uint32(tpl->GetInventoryType()), tpl->GetSubClass());
 }
 
-bool RandomItemMgr::CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemPrototype const* proto)
+bool RandomItemMgr::CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemTemplate const* tpl)
 {
-    if (proto->InventoryType == INVTYPE_TABARD)
+    if (tpl->GetInventoryType() == INVTYPE_TABARD)
         return true;
 
     if ((clazz == CLASS_WARRIOR || clazz == CLASS_PALADIN || clazz == CLASS_SHAMAN)
-            && proto->SubClass == ITEM_SUBCLASS_ARMOR_SHIELD)
+            && tpl->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD)
         return true;
 
     if ((clazz == CLASS_WARRIOR || (clazz == CLASS_PALADIN && spec != 4)) && level >= 40)
     {
-        if (proto->SubClass != ITEM_SUBCLASS_ARMOR_PLATE && proto->InventoryType != INVTYPE_CLOAK)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_ARMOR_PLATE && tpl->GetInventoryType() != INVTYPE_CLOAK)
             return false;
     }
 
     if (((clazz == CLASS_WARRIOR || (clazz == CLASS_PALADIN && spec != 4)) && level < 40) ||
             ((clazz == CLASS_HUNTER || (clazz == CLASS_SHAMAN && spec != 21)) && level >= 40))
     {
-        if (proto->SubClass != ITEM_SUBCLASS_ARMOR_MAIL && proto->InventoryType != INVTYPE_CLOAK)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_ARMOR_MAIL && tpl->GetInventoryType() != INVTYPE_CLOAK)
         {
-            if (spec == 22 && (proto->SubClass == ITEM_SUBCLASS_ARMOR_LEATHER || proto->SubClass == ITEM_SUBCLASS_ARMOR_CLOTH))
+            if (spec == 22 && (tpl->GetSubClass() == ITEM_SUBCLASS_ARMOR_LEATHER || tpl->GetSubClass() == ITEM_SUBCLASS_ARMOR_CLOTH))
                 return true;
 
             return false;
@@ -169,37 +170,28 @@ bool RandomItemMgr::CanEquipArmor(uint8 clazz, uint8 spec, uint32 level, ItemPro
     if (((clazz == CLASS_HUNTER || clazz == CLASS_SHAMAN) && level < 40) ||
             (((clazz == CLASS_DRUID && !(spec == 29 || spec == 31)))  || clazz == CLASS_ROGUE))
     {
-        if (proto->SubClass != ITEM_SUBCLASS_ARMOR_LEATHER && proto->InventoryType != INVTYPE_CLOAK)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_ARMOR_LEATHER && tpl->GetInventoryType() != INVTYPE_CLOAK)
             return false;
     }
 
-    if (proto->Quality <= ITEM_QUALITY_NORMAL)
+    if (tpl->GetQuality() <= ITEM_QUALITY_NORMAL)
         return true;
 
     return true;
-
-    //uint8 sp = 0, ap = 0, tank = 0;
-    //for (int j = 0; j < MAX_ITEM_PROTO_STATS; ++j)
-    //{
-    //    // for ItemStatValue != 0
-    //    if(!proto->ItemStat[j].ItemStatValue)
-    //        continue;
-
-    //    AddItemStats(proto->ItemStat[j].ItemStatType, sp, ap, tank);
-    //}
-
-    //return CheckItemStats(clazz, sp, ap, tank);
 }
 
-bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclass, uint8 spec, ItemPrototype const* proto, bool canDualWield)
+bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield)
 {
+    if (!tpl)
+        return false;
+
     EquipmentSlots slot_mh = EQUIPMENT_SLOT_START;
     EquipmentSlots slot_oh = EQUIPMENT_SLOT_START;
     EquipmentSlots slot_rh = EQUIPMENT_SLOT_START;
     for (std::map<EquipmentSlots, std::set<InventoryType> >::iterator i = viableSlots.begin(); i != viableSlots.end(); ++i)
     {
         std::set<InventoryType> slots = viableSlots[(EquipmentSlots)i->first];
-        if (slots.find((InventoryType)proto->InventoryType) != slots.end())
+        if (slots.find(tpl->GetInventoryType()) != slots.end())
         {
             if (i->first == EQUIPMENT_SLOT_MAINHAND)
                 slot_mh = i->first;
@@ -423,31 +415,34 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
 
     if (slot_mh == EQUIPMENT_SLOT_MAINHAND)
     {
-        return mh_weapons.find(proto->SubClass) != mh_weapons.end();
+        return mh_weapons.find(tpl->GetSubClass()) != mh_weapons.end();
     }
     if (slot_oh == EQUIPMENT_SLOT_OFFHAND)
     {
-        return oh_weapons.find(proto->SubClass) != oh_weapons.end();
+        return oh_weapons.find(tpl->GetSubClass()) != oh_weapons.end();
     }
     if (slot_rh == EQUIPMENT_SLOT_RANGED)
     {
-        return r_weapons.find(proto->SubClass) != r_weapons.end();
+        return r_weapons.find(tpl->GetSubClass()) != r_weapons.end();
     }
 
     return false;
 }
 
-bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, ItemPrototype const* proto, bool canDualWield)
+bool RandomItemMgr::ShouldEquipWeaponForSpec(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, bool canDualWield)
 {
-    return ShouldEquipWeaponForSpec(nullptr, playerclass, spec, proto, canDualWield);
+    return ShouldEquipWeaponForSpec(nullptr, playerclass, spec, tpl, canDualWield);
 }
 
-bool RandomItemMgr::ShouldEquipWeaponForSlot(Player const* bot, uint8 playerclass, uint8 spec, ItemPrototype const* proto, uint8 slot, bool canDualWield)
+bool RandomItemMgr::ShouldEquipWeaponForSlot(Player const* bot, uint8 playerclass, uint8 spec, ItemTemplate const* tpl, uint8 slot, bool canDualWield)
 {
+    if (!tpl)
+        return false;
+
     // Shield specs and dual-wield/slot-constrained classes have a slot-aware
     // policy; every other class keeps the plain any-slot answer (fail-open).
     if (playerclass != CLASS_WARRIOR && playerclass != CLASS_PALADIN && playerclass != CLASS_SHAMAN && playerclass != CLASS_HUNTER)
-        return ShouldEquipWeaponForSpec(bot, playerclass, spec, proto, canDualWield);
+        return ShouldEquipWeaponForSpec(bot, playerclass, spec, tpl, canDualWield);
 
     if (!spec)
         spec = static_cast<uint8>(GetFallbackSpecId(playerclass));
@@ -459,82 +454,82 @@ bool RandomItemMgr::ShouldEquipWeaponForSlot(Player const* bot, uint8 playerclas
     // standalone test); the scale id maps back to the spec name it loaded.
     // Non-tank shaman specs stay fail-open inside the policy.
     return ai::SpecWeaponAllowed(playerclass, m_weightScales[spec].info.name,
-        proto->Class, proto->SubClass, slot, canDualWield);
+        tpl->GetClass(), tpl->GetSubClass(), slot, canDualWield);
 }
 
-bool RandomItemMgr::ShouldEquipWeaponForSlot(uint8 playerclass, uint8 spec, ItemPrototype const* proto, uint8 slot, bool canDualWield)
+bool RandomItemMgr::ShouldEquipWeaponForSlot(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, uint8 slot, bool canDualWield)
 {
-    return ShouldEquipWeaponForSlot(nullptr, playerclass, spec, proto, slot, canDualWield);
+    return ShouldEquipWeaponForSlot(nullptr, playerclass, spec, tpl, slot, canDualWield);
 }
 
-bool RandomItemMgr::CanEquipWeapon(uint8 clazz, ItemPrototype const* proto)
+bool RandomItemMgr::CanEquipWeapon(uint8 clazz, ItemTemplate const* tpl)
 {
     switch (clazz)
     {
     case CLASS_PRIEST:
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_WAND &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE)
             return false;
         break;
     case CLASS_MAGE:
     case CLASS_WARLOCK:
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_WAND &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD)
             return false;
         break;
     case CLASS_WARRIOR:
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_GUN &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_BOW &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_AXE &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_AXE2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_THROWN)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_GUN &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_BOW &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)
             return false;
         break;
     case CLASS_PALADIN:
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD)
             return false;
         break;
     case CLASS_SHAMAN:
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF)
             return false;
         break;
     case CLASS_DRUID:
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_DAGGER &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_STAFF)
             return false;
         break;
     case CLASS_HUNTER:
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_AXE2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD2 &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_GUN &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_BOW)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD2 &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_GUN &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_BOW)
             return false;
         break;
     case CLASS_ROGUE:
-        if (proto->SubClass != ITEM_SUBCLASS_WEAPON_DAGGER &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_SWORD &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_MACE &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_GUN &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_BOW &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_THROWN &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_FIST_WEAPON &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_AXE)
+        if (tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_DAGGER &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_SWORD &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_MACE &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_GUN &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_BOW &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_FIST_WEAPON &&
+                tpl->GetSubClass() != ITEM_SUBCLASS_WEAPON_AXE)
             return false;
         break;
     }
@@ -542,8 +537,14 @@ bool RandomItemMgr::CanEquipWeapon(uint8 clazz, ItemPrototype const* proto)
     return true;
 }
 
-uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPrototype const* proto, ItemSpecType& itSpec)
+uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, ItemSpecType& itSpec)
 {
+    if (!tpl)
+    {
+        itSpec = ITEM_SPEC_NONE;
+        return 0;
+    }
+
     uint32 specType = ITEM_SPEC_NONE;
     uint32 statWeight = 0;
     uint32 spellPower = 0;
@@ -559,19 +560,19 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     bool noCaster = (Classes)playerclass == CLASS_WARRIOR || (Classes)playerclass == CLASS_ROGUE || (Classes)playerclass == CLASS_HUNTER || ai::SpecScoresAsNonCaster(spec);
     bool hasMana = !((Classes)playerclass == CLASS_WARRIOR || (Classes)playerclass == CLASS_ROGUE);
 
-    if ((Classes)playerclass == CLASS_HUNTER && proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
-        return (uint32)proto->ItemLevel;
+    if ((Classes)playerclass == CLASS_HUNTER && tpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)
+        return tpl->GetBaseItemLevel();
 
     //check relicts
-    if (proto->InventoryType == INVTYPE_RELIC)
+    if (tpl->GetInventoryType() == INVTYPE_RELIC)
     {
-        if (playerclass == CLASS_PALADIN && proto->SubClass != ITEM_SUBCLASS_ARMOR_LIBRAM)
+        if (playerclass == CLASS_PALADIN && tpl->GetSubClass() != ITEM_SUBCLASS_ARMOR_LIBRAM)
             return 0;
 
-        if (playerclass == CLASS_DRUID && proto->SubClass != ITEM_SUBCLASS_ARMOR_IDOL)
+        if (playerclass == CLASS_DRUID && tpl->GetSubClass() != ITEM_SUBCLASS_ARMOR_IDOL)
             return 0;
 
-        if (playerclass == CLASS_SHAMAN && proto->SubClass != ITEM_SUBCLASS_ARMOR_TOTEM)
+        if (playerclass == CLASS_SHAMAN && tpl->GetSubClass() != ITEM_SUBCLASS_ARMOR_TOTEM)
             return 0;
 
         if (playerclass == CLASS_WARRIOR
@@ -582,27 +583,28 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             || playerclass == CLASS_WARLOCK)
             return 0;
 
-        return proto->Quality + proto->ItemLevel;
+        return tpl->GetQuality() + tpl->GetBaseItemLevel();
     }
 
+    uint32 const itemId = tpl->GetId();
     bool isWhitelist = TortoiseBots::GearWhitelistApplies(sPlayerbotAIConfig.randomGearBlacklist,
-        std::find(sPlayerbotAIConfig.randomGearWhitelist.begin(), sPlayerbotAIConfig.randomGearWhitelist.end(), proto->ItemId) != sPlayerbotAIConfig.randomGearWhitelist.end(),
-        proto->ItemId);
+        std::find(sPlayerbotAIConfig.randomGearWhitelist.begin(), sPlayerbotAIConfig.randomGearWhitelist.end(), itemId) != sPlayerbotAIConfig.randomGearWhitelist.end(),
+        itemId);
 
     // No honor ranks on this core, so no item is whitelisted for one.
 
     // whitelist the ONLY feral Off Hand in vanilla
-    if ((spec == 30 || spec == 32) && proto->ItemId == 13385)
+    if ((spec == 30 || spec == 32) && itemId == 13385)
         isWhitelist = true;
 
     // whitelist atiesh
-    if (playerclass == CLASS_MAGE && proto->ItemId == 22589)
+    if (playerclass == CLASS_MAGE && itemId == 22589)
         isWhitelist = true;
-    if (playerclass == CLASS_WARLOCK && proto->ItemId == 22630)
+    if (playerclass == CLASS_WARLOCK && itemId == 22630)
         isWhitelist = true;
-    if (playerclass == CLASS_PRIEST && proto->ItemId == 22631)
+    if (playerclass == CLASS_PRIEST && itemId == 22631)
         isWhitelist = true;
-    if (playerclass == CLASS_DRUID && proto->ItemId == 22632)
+    if (playerclass == CLASS_DRUID && itemId == 22632)
         isWhitelist = true;
 
     // check basic item stats
@@ -613,11 +615,8 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         int32 val = 0;
         std::string weightName = "";
 
-        //if (j >= proto->StatsCount)
-        //    continue;
-
-        statType = proto->ItemStat[j].ItemStatType;
-        val = proto->ItemStat[j].ItemStatValue;
+        statType = uint32(tpl->GetStatModifierBonusStat(j));
+        val = tbhost::GetBaseStatValue(tpl, j);
 
         if (val == 0)
             continue;
@@ -703,25 +702,20 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
     // check defensive stats
     uint32 defenseStats = 0;
-    defenseStats += CalculateSingleStatWeight(playerclass, spec, "block", proto->Block);
-    defenseStats += CalculateSingleStatWeight(playerclass, spec, "armor", proto->Armor);
+    defenseStats += CalculateSingleStatWeight(playerclass, spec, "block", sObjectMgr->GetItemClassicBlock(itemId));
+    defenseStats += CalculateSingleStatWeight(playerclass, spec, "armor", int32(tpl->GetArmor(tpl->GetBaseItemLevel())));
 
     // check weapon dps
-    if (proto->IsWeapon())
+    if (tpl->IsWeapon())
     {
-        WeaponAttackType attType = BASE_ATTACK;
-
-        uint32 dps = 0;
-
-        for (int i = 0; i < MAX_ITEM_PROTO_DAMAGES; i++)
+        float minDmg = 0.0f;
+        float maxDmg = 0.0f;
+        if (tbhost::GetSafeItemDamage(tpl, minDmg, maxDmg) && maxDmg > 0.0f && tpl->GetDelay() > 0)
         {
-            if (proto->Damage[i].DamageMax == 0)
-                break;
-
-            dps = (proto->Damage[i].DamageMin + proto->Damage[i].DamageMax) / (float)(proto->Delay / 1000.0f) / 2;
+            uint32 const dps = uint32((minDmg + maxDmg) / (float)(tpl->GetDelay() / 1000.0f) / 2);
             if (dps)
             {
-                if (proto->IsRangedWeapon())
+                if (tpl->IsRangedWeapon())
                     statWeight += CalculateSingleStatWeight(playerclass, spec, "rgddps", dps);
                 else
                     statWeight += CalculateSingleStatWeight(playerclass, spec, "mledps", dps);
@@ -737,18 +731,19 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     uint32 auraHealStatWeight = 0;
     uint32 auraDamageStatWeight = 0;
     bool isFeral = false;
-    for (const auto& spellData : proto->Spells)
+    for (ItemEffectEntry const* effect : tpl->Effects)
     {
+        uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
         // no spell
-        if (!spellData.SpellId)
+        if (!effectSpellId)
             continue;
 
         // apply only at-equip spells for weapons, on use/hit for armor
-        if (!(spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_EQUIP || (!proto->IsWeapon() && proto->InventoryType != INVTYPE_HOLDABLE && (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC))))
+        if (!(effect->TriggerType == ITEM_SPELLTRIGGER_ON_EQUIP || (!tpl->IsWeapon() && tpl->GetInventoryType() != INVTYPE_HOLDABLE && (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE || effect->TriggerType == ITEM_SPELLTRIGGER_ON_PROC))))
             continue;
 
         // check if it is valid spell
-        SpellEntry const* spellproto = GetSpellEntryCompat(spellData.SpellId);
+        SpellEntry const* spellproto = GetSpellEntryCompat(effectSpellId);
         if (!spellproto)
             continue;
 
@@ -838,7 +833,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                     std::string SpellName = spellproto->SpellName[0];
                     if (SpellName.find("Attack Power - Feral") != std::string::npos)
                         isFeral = true;
-                    if (!isWhitelist && isFeral && (playerclass != CLASS_DRUID && playerclass != CLASS_WARRIOR && playerclass != CLASS_PALADIN && proto->IsWeapon()))
+                    if (!isWhitelist && isFeral && (playerclass != CLASS_DRUID && playerclass != CLASS_WARRIOR && playerclass != CLASS_PALADIN && tpl->IsWeapon()))
                         return 0;
 
                     effectAuraApStatWeight += CalculateSingleStatWeight(playerclass, spec, isFeral ? "feratkpwr" : "atkpwr", spellproto->EffectBasePoints[j] + 1);
@@ -849,7 +844,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 if (!hasAP && spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_RANGED_ATTACK_POWER)
                 {
                     // filter non ranged classes
-                    if (playerclass == CLASS_SHAMAN || (!proto->IsRangedWeapon() && playerclass != CLASS_HUNTER))
+                    if (playerclass == CLASS_SHAMAN || (!tpl->IsRangedWeapon() && playerclass != CLASS_HUNTER))
                         return 0;
 
                     hasAP = true;
@@ -933,19 +928,19 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         // different stat weight based on trigger
         float coverage = 1;
 
-        if (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
+        if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE)
         {
-            if (spellData.SpellCooldown != 0)
+            if (effect->CoolDownMSec != 0)
             {
                 int32 spellDuration = GetSpellDuration(spellproto);
-                coverage = static_cast<float>(spellDuration) / spellData.SpellCooldown;
+                coverage = static_cast<float>(spellDuration) / effect->CoolDownMSec;
             }
             else
             {
                 coverage = 0.17f; //Most often trinkets have 20 seconds buff with 2 minute cooldown which means ~17%
             }
         }
-        else if (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC)
+        else if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_PROC)
         {
             float averageItemDelay = 2.43f;
             coverage = (static_cast<float>(spellproto->procChance) / 100) * (static_cast<float>(GetSpellDuration(spellproto)) / averageItemDelay);
@@ -966,7 +961,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     }
 
     // skip all 1h Maces for feral druids if they have no feral AP
-    if (!isWhitelist && !isFeral && playerclass == CLASS_DRUID && proto->IsWeapon() && proto->SubClass == ITEM_SUBCLASS_WEAPON_MACE && (spec == 30 || spec == 32))
+    if (!isWhitelist && !isFeral && playerclass == CLASS_DRUID && tpl->IsWeapon() && tpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_MACE && (spec == 30 || spec == 32))
         return 0;
 
     statWeight += auraStatWeight;
@@ -991,10 +986,10 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
 
     // limit speed for tank weapons
-    if (!isWhitelist && spec == 3 && proto->IsWeapon() && proto->Delay > 2300)
+    if (!isWhitelist && spec == 3 && tpl->IsWeapon() && tpl->GetDelay() > 2300)
         return 0;
 
-    if (!isWhitelist && spec == 5 && proto->IsWeapon() && proto->Delay > 2400)
+    if (!isWhitelist && spec == 5 && tpl->IsWeapon() && tpl->GetDelay() > 2400)
         return 0;
 
     // check for caster item
@@ -1015,7 +1010,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         if (!isWhitelist && /*(spec != 6 && spec != 21) && */!spellHeal && isHealingItem && !isSpellDamageItem)
             return 0;
 
-        if (!isWhitelist && (spec != 6 && spec != 21) && !noCaster && isSpellDamageItem && !spellPower && !(spellDamage && spellHealing && proto->IsWeapon() && proto->InventoryType == INVTYPE_WEAPONMAINHAND))
+        if (!isWhitelist && (spec != 6 && spec != 21) && !noCaster && isSpellDamageItem && !spellPower && !(spellDamage && spellHealing && tpl->IsWeapon() && tpl->GetInventoryType() == INVTYPE_WEAPONMAINHAND))
             return 0;
 
         bool playerCaster = false;
@@ -1067,7 +1062,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
     return statWeight;
 }
 
-uint32 RandomItemMgr::CalculateRandomEnchantId(uint8 playerclass, uint8 spec, ItemPrototype const* proto)
+uint32 RandomItemMgr::CalculateRandomEnchantId(uint8 playerclass, uint8 spec, ItemTemplate const* tpl)
 {
     // Random-property ids have no source on this core (item bonus lists replaced the 1.12 DBC).
     return 0;
@@ -1221,7 +1216,7 @@ uint32 RandomItemMgr::CalculateRandomPropertyWeight(uint8 /*playerclass*/, uint8
 uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier)
 {
     ItemSpecType itSpec;
-    uint32 weight = CalculateStatWeight(player->GetClass(), GetPlayerSpecId(player), qualifier.GetProto(), itSpec);
+    uint32 weight = CalculateStatWeight(player->GetClass(), GetPlayerSpecId(player), sObjectMgr->GetItemTemplate(qualifier.GetId()), itSpec);
     if(qualifier.GetEnchantId())
         weight += CalculateEnchantWeight(player->GetClass(), GetPlayerSpecId(player), qualifier.GetEnchantId());
     if (qualifier.GetRandomPropertyId())

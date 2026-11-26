@@ -138,8 +138,8 @@ static bool CollectCommonChestLoot(LootTemplateAccess const* access, std::vector
         }
         if (!row.itemid)
             return true;
-        ItemPrototype const* proto = GetItemProtoByIdCompat(row.itemid);
-        if (!proto || proto->Quality > ITEM_QUALITY_NORMAL)
+        ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(row.itemid);
+        if (!tpl || tpl->GetQuality() > ITEM_QUALITY_NORMAL)
             return false;
         items.push_back(row.itemid);
         return true;
