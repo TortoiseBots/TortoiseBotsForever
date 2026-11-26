@@ -4094,9 +4094,11 @@ bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVet
     WorldPosition const botPos(bot);
     float const startDistance = sServerFacade.getDistance2d(bot, target);
     // The leash (FleeTrailPointLeashed): the nearest living tank of the group on this map, not the bot itself.
+    // Dungeons only (the general flee calls this in the open world too): there no tank is looked for.
     bool tankKnown = false;
     float tankX = 0.0f, tankY = 0.0f, tankYd = 0.0f;
-    if (Group* group = bot->GetGroup())
+    Map* const leashMap = bot->GetMap();
+    if (Group* group = leashMap && leashMap->IsDungeon() ? bot->GetGroup() : nullptr)
         for (Player* member : LiveGroupMembers(group))
         {
             if (!member || member == bot || !sServerFacade.IsAlive(member) || member->GetMapId() != bot->GetMapId() ||

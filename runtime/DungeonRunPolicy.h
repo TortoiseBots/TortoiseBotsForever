@@ -1695,6 +1695,9 @@ struct Facts
     // legacy caller, keep the ground rule alone when it is not read).
     bool directJoinSupported = false;
     std::vector<std::string> deadNames; // the dead bots (ghosts too), the lead bot too
+    // The members in deadNames only because they are not in the world on a map (logging in or out, teleporting,
+    // loading): MemberDeathLoopTick does not count them as deaths.
+    std::vector<std::string> absentNames;
     // The lead bot has a navmesh path back to the run's anchor (Run::anchor*).
     // Read lazily: only on a tick after the policy asked for it
     // (Run::anchorPathWanted, set when a gather needs the answer).
@@ -2124,6 +2127,7 @@ inline bool FrozenMember(const Facts& f, const std::string& name)
 // Task A5: declared here (used from the first gate), defined next to PartyDead.
 inline std::uint32_t WipeDead(const Facts& f);
 inline bool WipeLevel(const Facts& f, std::uint32_t dead);
+inline std::uint32_t PartyDead(const Facts& f);
 inline bool PartyGathered(const Facts& f);
 
 // A bot's own stand point in a hold (HoldStands): the glue walks it there and
@@ -4230,8 +4234,11 @@ inline void NoteDeadSeen(Run& r, const Facts& f)
 // out (each gather restarts it), and WaitForFallen's regroups are not counted against kAutoRegroupsPerStep. Each
 // member's deaths at the current step are counted (a name new in Facts::deadNames); the same member dead
 // kMemberDeathsPerStep times there pauses the run with its name, before another revive sends it the same way. The
-// lead bot's own deaths and wipes keep their bounds (LeadRevivedAway, kAutoRegroupsPerStep), so the pause waits for
-// a tick with the lead bot alive. The counts start over at another step and on a resume. True: the run paused.
+// lead bot's own deaths and wipes keep their bounds (LeadRevivedAway, kAutoRegroupsPerStep): a death seen with the
+// lead bot down or the party at the wipe level is not counted, and the pause waits for a tick with the lead bot
+// alive. A member out of the world (Facts::absentNames: teleporting, loading) is not dead: never counted, never
+// named. The pause waits for the fight to end, as the near-wipe stop does. The counts start over at another step
+// and on a resume. True: the run paused.
 inline bool MemberDeathLoopTick(Run& r, const Facts& f)
 {
     if (r.stepDeathsStep != r.step)
@@ -4239,14 +4246,21 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f)
         r.stepDeaths.clear();
         r.stepDeathsStep = r.step;
     }
-    for (const std::string& name : f.deadNames)
-        if (!r.deadLastTick.count(name))
-            ++r.stepDeaths[name];
+    std::unordered_set<std::string> const absent(f.absentNames.begin(), f.absentNames.end());
+    bool const wipe = !f.leadAlive || WipeLevel(f, PartyDead(f)) || (f.total > 0 && f.alive == 0);
+    if (!wipe)
+        for (const std::string& name : f.deadNames)
+            if (!absent.count(name) && !r.deadLastTick.count(name))
+                ++r.stepDeaths[name];
     r.deadLastTick = std::unordered_set<std::string>(f.deadNames.begin(), f.deadNames.end());
     if (!f.leadAlive)
         return false;
+    if (f.anyInCombat && !(f.staleCombat && r.staleMs > kStaleCombatGraceMs))
+        return false;
     for (const std::string& name : f.deadNames)
     {
+        if (absent.count(name))
+            continue;
         auto it = r.stepDeaths.find(name);
         if (it == r.stepDeaths.end() || it->second < kMemberDeathsPerStep)
             continue;

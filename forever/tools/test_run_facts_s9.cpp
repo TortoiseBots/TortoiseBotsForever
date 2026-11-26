@@ -147,6 +147,21 @@ void Read(Facts& f, World& w, Run& r, float x, float y)
     fx::ReadStepFacts(f, r, lead, probe, w);
 }
 
+// #312's review: a member out of the world is in deadNames (the run waits for it) and in absentNames (the death-loop
+// count skips it); a dead member in the world is in deadNames only.
+void TestAbsentMember()
+{
+    Facts f;
+    std::vector<fx::PartyEntry> party(3);
+    party[0].name = "Mtank"; party[0].present = party[0].alive = true; party[0].isLead = true;
+    party[1].name = "Mmage"; party[1].present = false; party[1].alive = true; // teleporting
+    party[2].name = "Mdps"; party[2].present = true; party[2].alive = false;
+    fx::RollUpParty(f, party);
+    CHECK(f.dead == 2 && f.alive == 1);
+    CHECK((f.deadNames == std::vector<std::string>{"Mmage", "Mdps"}));
+    CHECK((f.absentNames == std::vector<std::string>{"Mmage"}));
+}
+
 Run At(ai::DungeonPlan const* plan, std::size_t step)
 {
     return Start(plan, step);
@@ -417,6 +432,7 @@ int main()
         return 2;
     }
     TestObjectState();
+    TestAbsentMember();
     TestWaitObject(plan);
     TestWaitClear(plan);
     TestOpenAndCarrier(plan);

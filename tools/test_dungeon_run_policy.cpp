@@ -4684,6 +4684,82 @@ static void TestMemberDeathLoopPauses()
     }
 }
 
+// #312's review: a member dead for several ticks is one death; deaths at the wipe level, and a member out of the
+// world (teleporting, loading), are not counted; the pause waits for the fight to end.
+static void TestMemberDeathLoopEdges()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80)};
+    {
+        // Dead for several ticks, still running: one death; two more short ones make the third.
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.deadNames = {"Mage"};
+        f.dead = 1;
+        f.alive = 4;
+        for (int i = 0; i < 6; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running);
+        CHECK(r.note.find("a death loop") == std::string::npos);
+        f.deadNames.clear();
+        f.dead = 0;
+        f.alive = 5;
+        Tick(r, f);
+        MemberDies(r, f, "Mage");
+        CHECK(r.state == State::Running);
+        MemberDies(r, f, "Mage");
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("a death loop: Mage died 3 times at this step") == 0);
+    }
+    {
+        // One death of its own plus two near wipes: one counted death.
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        MemberDies(r, f, "Mage");
+        for (int i = 0; i < 2; ++i)
+        {
+            f.deadNames = {"Mage", "Healer", "Rogue"};
+            f.dead = 3;
+            f.alive = 2;
+            Tick(r, f);
+            f.deadNames.clear();
+            f.dead = 0;
+            f.alive = 5;
+            Tick(r, f);
+        }
+        CHECK(r.note.find("a death loop") == std::string::npos);
+    }
+    {
+        // A member out of the world three times, then one real death: one counted death.
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.absentNames = {"Mage"};
+        for (int i = 0; i < 3; ++i)
+            MemberDies(r, f, "Mage");
+        f.absentNames.clear();
+        MemberDies(r, f, "Mage");
+        CHECK(r.state == State::Running);
+        CHECK(r.note.find("a death loop") == std::string::npos);
+    }
+    {
+        // The third death in a fight: the pause waits for the fight to end.
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        MemberDies(r, f, "Mage");
+        MemberDies(r, f, "Mage");
+        f.deadNames = {"Mage"};
+        f.dead = 1;
+        f.alive = 4;
+        f.anyInCombat = true;
+        Tick(r, f);
+        CHECK(r.note.find("a death loop") == std::string::npos);
+        f.anyInCombat = false;
+        Tick(r, f);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("a death loop: Mage died 3 times at this step") == 0);
+    }
+}
+
 // A dead lead bot whose party cannot raise it does not spin: the regroup sends `revive party` and its own revive
 // clock (kRegroupReviveMs) ends in the pause a resume rescues from.
 static void TestDeadLeadPausesOnTheRegroupsRevive()
@@ -38209,6 +38285,7 @@ int main()
     TestHopNeverPullsAnEventUnit();
     TestWipeAndLeadDeathPause();
     TestMemberDeathLoopPauses();
+    TestMemberDeathLoopEdges();
     TestDeadLeadPausesOnTheRegroupsRevive();
     TestFewDeadReviveBeforePull();
     TestFewDeadRuleSkipsEvents();
