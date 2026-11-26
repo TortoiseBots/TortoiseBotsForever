@@ -302,7 +302,7 @@ relates_to:
 | `AiPlayerbot.AhBot.ListProportion.ListMultipliedItemIDs` | `2589:10,2592:10,4306:10,4338:10,14047:10,2318:10,2319:10,4234:10,4304:10,8170:10,2770:10,2771:10,2772:10,2775:10,2776:10,3858:10,7911:10,10620:10,2835:10,2836:10,2838:10,12365:10,7912:10,765:10,785:10,2447:10,2449:10,2450:10,2452:10,2453:10,3355:10,3356:10,3357:10,3358:10,3369:10,3818:10,3819:10,3820:10,3821:10,4625:10,8153:10,8831:10,8836:10,8838:10,8839:10,8845:10,8846:10,13463:10,13464:10,13465:10,13466:10,13467:10,13468:10,10938:10,10939:10,10940:10,10978:10,10998:10,11082:10,11084:10,11128:10,11134:10,11135:10,11138:10,11139:10,11174:10,11175:10,11177:10,11178:10,14343:10,16202:10,16203:10,16204:10,774:10,818:10,1206:10,1210:10,1529:10,1705:10,3864:10,7909:10,7910:10,12361:10,12364:10,12799:10,12800:10,118:5,858:5,929:5,2455:5,2456:5,3827:5,3928:5,6149:5,13443:5,13446:5,18253:5` | string | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.AhBot.RespectContentPhase` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.Enabled` | `1` | bool | yes | `ai/playerbot/ActionLogPolicy.h`, `ai/playerbot/BotActionLog.cpp`, `ai/playerbot/BotInstantFlightPolicy.h` +63 more |
-| `AiPlayerbot.ShowProgressBars` | `1` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:694`) |
+| `AiPlayerbot.ShowProgressBars` | `1` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:690`) |
 | `AiPlayerbot.GlobalCooldown` | `1500` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +8 more |
 | `AiPlayerbot.MaxWaitForMove` | `3000` | int | yes | `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` +1 more |
 | `AiPlayerbot.ExpireActionTime` | `5000` | int | yes | `ai/playerbot/strategy/Queue.cpp` |
@@ -317,7 +317,7 @@ relates_to:
 | `AiPlayerbot.ReturnDelay` | `7000` | int | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/generic/FleeStrategy.cpp`, `ai/playerbot/strategy/triggers/GenericTriggers.h` |
 | `AiPlayerbot.LootDelayDelay` | `1000` | int | yes | `ai/playerbot/strategy/actions/LootAction.cpp` |
 | `AiPlayerbot.FarDistance` | `20.0` | float | yes | `ai/playerbot/strategy/actions/CheckMountStateAction.cpp`, `ai/playerbot/strategy/actions/EmoteAction.cpp`, `ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp` +2 more |
-| `AiPlayerbot.SightDistance` | `60.0` | float | yes | `ai/cmangos-compat-bg.h`, `ai/playerbot/DungeonFollowStallPolicy.h`, `ai/playerbot/PlayerbotAI.cpp` +57 more |
+| `AiPlayerbot.SightDistance` | `60.0` | float | yes | `ai/playerbot/DungeonFollowStallPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIChat.cpp` +56 more |
 | `AiPlayerbot.SpellDistance` | `26.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +9 more |
 | `AiPlayerbot.ShootDistance` | `26.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.HealDistance` | `30.0` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/PlayerbotAI.cpp` |
@@ -427,7 +427,7 @@ relates_to:
 | `AiPlayerbot.RandomBotStallRelogMinutes` | `45` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.MinRandomBotRandomizeTime` | `21600` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.MaxRandomBotRandomizeTime` | `config.GetIntDefault("AiPlayerbot.MaxRandomRandomizeTime", 24 * 3600)` | int | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.MaxRandomRandomizeTime` | `86400` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:861`) |
+| `AiPlayerbot.MaxRandomRandomizeTime` | `86400` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:857`) |
 | `AiPlayerbot.MinRandomBotChangeStrategyTime` | `1800` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.MaxRandomBotChangeStrategyTime` | `7200` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.PinnedBots` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
@@ -470,7 +470,7 @@ relates_to:
 | `AiPlayerbot.RandomBotAutoCreate` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.EnableRandomTeleports` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RandomBotEvenStartZones` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.RandomBotFactionRatio` | `50` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:955`) |
+| `AiPlayerbot.RandomBotFactionRatio` | `50` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:951`) |
 | `AiPlayerbot.RandomBotStartZoneWeights` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.RandomBotNameStyleWeights` | `55,20,25` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `runtime/BotNameService.cpp` |
 | `AiPlayerbot.RandomBotNamesFile` | *(empty)* | string | yes | `runtime/BotNameService.cpp` |
@@ -494,7 +494,7 @@ relates_to:
 | `AiPlayerbot.StuckTravelTeleport` | `1` | bool | yes | `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` |
 | `AiPlayerbot.GuildOrderAuctionVisits` | `3` | int | yes | `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` |
 | `AiPlayerbot.BotQuestLogUpkeep` | `1` | bool | yes | `ai/playerbot/strategy/actions/AcceptQuestAction.cpp`, `ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp`, `ai/playerbot/strategy/actions/DropQuestAction.cpp` +3 more |
-| `AiPlayerbot.LeaveOutgrownZones` | `1` | bool | yes | `ai/cmangos-compat-wl4.h`, `ai/playerbot/TravelMgr.cpp`, `forever/src/compat/TbCompat_WL4.cpp` +1 more |
+| `AiPlayerbot.LeaveOutgrownZones` | `1` | bool | yes | `ai/playerbot/TravelMgr.cpp`, `forever/src/compat/TbCompat_WL4.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.VendorBatchMinCount` | `8` | int | yes | `ai/playerbot/strategy/values/MaintenanceValues.cpp` |
 | `AiPlayerbot.VendorBatchMinBagSpace` | `60` | int | yes | `ai/playerbot/strategy/values/MaintenanceValues.cpp` |
 | `AiPlayerbot.LowLevelVendorBatchMinCount` | `3` | int | yes | `ai/playerbot/strategy/values/MaintenanceValues.cpp` |
@@ -613,7 +613,7 @@ relates_to:
 | `AiPlayerbot.CombatMonitor` | `0` | bool | yes | `forever/src/host/cmd/TbCmdCombat.cpp` |
 | `AiPlayerbot.CombatTimeline` | `0` | bool | yes | `runtime/CombatMonitorService.cpp` |
 | `AiPlayerbot.RaidBossDiagnostics` | `0` | bool | yes | `ai/playerbot/CastCancelLog.cpp`, `ai/playerbot/PlayerbotAIPackets.cpp` |
-| `AiPlayerbot.AllowedLogFiles` | `bot_events.csv,deaths.csv` | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1359`) |
+| `AiPlayerbot.AllowedLogFiles` | `bot_events.csv,deaths.csv` | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1355`) |
 | `AiPlayerbot.LogRetentionDays` | `3` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.UpdateCheck` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DebugFilter` | `add gathering loot,check values,emote,check mount state,jump` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
@@ -635,7 +635,7 @@ relates_to:
 | `AiPlayerbot.GuildOrderBankGold` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.GuildOrderPlayerBuy` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.GuildOrderSubOrders` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1422`) |
+| `AiPlayerbot.GuildOrderSubOrderDepth` | `3` | int | yes | the config accessor (`PlayerbotAIConfig.cpp:1418`) |
 | `AiPlayerbot.GuildOrderBotRank` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.botActiveAlone` | `10` | int | yes | `ai/playerbot/PlayerbotAIActivity.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.RandombotsWalkingRPG` | `0` | bool | yes | `ai/playerbot/strategy/actions/MoveToRpgTargetAction.cpp` |
@@ -667,13 +667,13 @@ relates_to:
 | `AiPlayerbot.ActionCountsLog` | `0` | bool | yes | `ai/playerbot/BotDiagnostics.cpp` |
 | `AiPlayerbot.HealerDiagnostics` | `0` | bool | yes | `ai/playerbot/HealerDiagnostics.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h` |
 | `AiPlayerbot.BotLogFile` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1466`) |
+| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1462`) |
 | `AiPlayerbot.EnableOffSpecStrategies` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.UseWanderAsDefaultFollowStrategy` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DefaultFormation` | `chaos` | string | yes | `ai/playerbot/strategy/values/Formations.cpp` |
 | `AiPlayerbot.GuildMaxBotLimit` | `1000` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.BotAcceptDuelMinimumLevel` | `10` | int | yes | `forever/src/host/TbEngineBrain.cpp` |
-| `AiPlayerbot.RandomBotFormGuild` | `0` | bool | yes | `ai/cmangos-compat-wl4.h`, `ai/playerbot/strategy/actions/GuildCreateActions.h`, `ai/playerbot/strategy/generic/RpgStrategy.cpp` |
+| `AiPlayerbot.RandomBotFormGuild` | `0` | bool | yes | `ai/playerbot/strategy/actions/GuildCreateActions.h`, `ai/playerbot/strategy/generic/RpgStrategy.cpp` |
 | `AiPlayerbot.BoostFollow` | `1` | bool | yes | `ai/playerbot/strategy/actions/FollowActions.cpp` |
 | `AiPlayerbot.RaidFollowWedge` | `0` | bool | yes | `ai/playerbot/strategy/values/Formations.cpp` |
 | `AiPlayerbot.DungeonFollowHoldBeforePacks` | `0` | bool | yes | `ai/playerbot/strategy/actions/FollowActions.cpp` |
@@ -715,7 +715,7 @@ relates_to:
 | `AiPlayerbot.PetAutoTrainAlts` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.AutoDoQuests` | `1` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbEngineBrain.cpp`, `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.AutoShareConjuredOnTrade` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.GenerateTravelNodes` | `1` | bool | yes | `ai/cmangos-compat-wl4.h`, `ai/playerbot/TravelNode.cpp`, `forever/src/compat/TbCompat_WL4.cpp` |
+| `AiPlayerbot.GenerateTravelNodes` | `1` | bool | yes | `ai/playerbot/TravelNode.cpp`, `forever/src/compat/TbCompat_WL4.cpp` |
 | `AiPlayerbot.GenerateFishLocations` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/TravelMgr.cpp` |
 | `AiPlayerbot.AsyncTravelPartitions` | `0` | bool | yes | `ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp` |
 | `AiPlayerbot.SyncAltLevelToMaster` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp` |
