@@ -391,6 +391,12 @@ RequestCooldowns& RequestTimes()
     return times;
 }
 
+InviteLedger& Ledger()
+{
+    static InviteLedger ledger;
+    return ledger;
+}
+
 // The guild's side as the asker has to match it: a bot in the guild is of the guild's faction.
 char const* GuildSideWord(Player* bot)
 {
@@ -426,7 +432,7 @@ Player* PickInviter(Player* bot, uint64_t guildId, Guild* guild)
 
 // The one whisper a request is answered with; empty for the silent and not-handled verdicts.
 std::string RequestAnswer(RequestVerdict verdict, std::string const& guildName, char const* side,
-    Player* inviter, Player* bot)
+    Player* inviter, Player* bot, std::uint32_t minLevel)
 {
     switch (verdict)
     {
@@ -434,7 +440,10 @@ std::string RequestAnswer(RequestVerdict verdict, std::string const& guildName, 
         case RequestVerdict::NotBotRun: return "My guild does not take members this way.";
         case RequestVerdict::AlreadyInGuild: return "You are already in a guild.";
         case RequestVerdict::WrongFaction: return std::string("We only take ") + side + " members.";
+        case RequestVerdict::TooLow: return "We take members from level " + std::to_string(minLevel) + ".";
+        case RequestVerdict::DeclinedRecently: return "You turned down our invite; ask again in a few minutes.";
         case RequestVerdict::Full: return "Our guild is full.";
+        case RequestVerdict::GuildBusy: return "We have sent many invites lately; try again in a few minutes.";
         case RequestVerdict::NoOfficer: return "No officer of " + guildName + " is online, try later.";
         case RequestVerdict::Invite:
             if (!inviter || inviter == bot)
@@ -516,27 +525,31 @@ bool HandleJoinRequest(Player* bot, Player* asker, std::string const& text)
         return false;
 
     // One handled request per asker per cooldown, keyed by the asker's guid counter; a repeat inside it is handled
-    // silently, and either way the line never joins the inbox (also for an owner).
+    // silently without logging, and either way the line never joins the inbox (also for an owner).
     uint32_t const askerKey = asker->GetGUID().GetCounter();
     uint32_t const nowMs = GameTime::GetGameTimeMS();
     facts.rateLimited = !RequestTimes().Admit(askerKey, nowMs);
     if (facts.rateLimited)
     {
-        TC_LOG_INFO("tortoisebots", "[W9] guild-request bot={} from={} guild={} inviter=- result=silent",
-            bot->GetName(), asker->GetName(), bot->GetGuildId());
         return true;
     }
+
+    Ledger().Resolve(askerKey, asker->GetGuildId(), asker->GetGuildIdInvited(), nowMs);
 
     uint64_t const guildId = bot->GetGuildId();
     Guild* guild = guildId ? sGuildMgr->GetGuildById(guildId) : nullptr;
     facts.botInGuild = guild != nullptr;
     facts.askerInGuild = asker->GetGuildId() != 0;
+    facts.askerLevel = asker->GetLevel();
+    facts.minLevel = mgr.GuildAcceptPlayersMinLevel();
     if (guild)
     {
         facts.guildBotRun = tbhost::guild::IsPoolCharacter(guild->GetLeaderGUID());
         facts.sameTeam = static_cast<uint32_t>(bot->GetTeam()) == asker->GetTeam();
         facts.twoSideGuilds = sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD);
+        facts.declinedRecently = Ledger().DeclinedRecently(askerKey, guildId, nowMs);
         facts.memberCount = guild->GetMembersCount();
+        facts.guildBusy = Ledger().GuildBusy(guildId, nowMs);
     }
 
     // The inviter is looked for only once every other check passed; the pure policy keeps its NoOfficer verdict for
@@ -565,13 +578,14 @@ bool HandleJoinRequest(Player* bot, Player* asker, std::string const& text)
             Tell(bot, asker, InviteRefusalAnswer(outcome, guildName, side, inviter->GetName()));
             return true;
         }
-        Tell(bot, asker, RequestAnswer(RequestVerdict::Invite, guildName, side, inviter, bot));
+        Ledger().RecordInvite(askerKey, guildId, nowMs);
+        Tell(bot, asker, RequestAnswer(RequestVerdict::Invite, guildName, side, inviter, bot, facts.minLevel));
         TC_LOG_INFO("tortoisebots", "[W9] guild-request bot={} from={} guild={} inviter={} result=invited",
             bot->GetName(), asker->GetName(), guildId, inviter->GetName());
         return true;
     }
 
-    Tell(bot, asker, RequestAnswer(verdict, guildName, side, nullptr, bot));
+    Tell(bot, asker, RequestAnswer(verdict, guildName, side, nullptr, bot, facts.minLevel));
     TC_LOG_INFO("tortoisebots", "[W9] guild-request bot={} from={} guild={} inviter=- result={}",
         bot->GetName(), asker->GetName(), guildId, RequestCode(verdict));
     return true;

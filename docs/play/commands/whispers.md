@@ -189,7 +189,10 @@ The bot sends the core's normal guild invite: itself when it is a free bot whose
 | `Sent you an invite to <Guild>.` | The whispered bot sent it. |
 | `I asked <Officer> to invite you to <Guild>.` | Another online bot of the guild sent it. |
 | `You are already in a guild.` | You are in a guild. |
+| `We take members from level <N>.` | Your character is below `TortoiseBots.World.GuildAcceptPlayers.MinLevel` (default `10`). |
+| `You turned down our invite; ask again in a few minutes.` | You turned down or dropped an invite from that guild inside the last 10 minutes. |
 | `Our guild is full.` | The guild holds 1000 members. |
+| `We have sent many invites lately; try again in a few minutes.` | That guild has already sent 5 accepted invites in the last 10 minutes. |
 | `We only take <Alliance\|Horde> members.` | You are on the other side and two-side guild interaction is off. |
 | `No officer of <Guild> is online, try later.` | No online bot of the guild may invite. |
 | `I am not in a guild.` | The whispered bot is in no guild. |
@@ -197,7 +200,7 @@ The bot sends the core's normal guild invite: itself when it is a free bot whose
 | `You are ignoring <name>, so the invite cannot reach you.` / `You already have a guild invite; accept or decline it first.` / `No one in <Guild> can invite you right now, try later.` | The core refused the invite for that reason. |
 | `I cannot find you right now.` / `I could not invite you right now.` | The core could not deliver the invite (you left the world, or another refusal). |
 
-One handled request per player per 20 seconds; a repeat inside that window is answered silently. A handled request never reaches the bot's AI command list. A guild invite does not make the bot your companion; it keeps its own life, as [Getting started](../getting-started.md#guilds) explains.
+One handled request per player per 20 seconds; a repeat inside that window is answered silently. Declining an invite (including logging out with the invite open) starts a 10-minute cooldown before that guild will invite you again, and each guild sends at most 5 accepted invites per 10 minutes. A handled request never reaches the bot's AI command list. A guild invite does not make the bot your companion; it keeps its own life, as [Getting started](../getting-started.md#guilds) explains.
 
 ## Not on ForeverCore yet
 

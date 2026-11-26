@@ -320,6 +320,318 @@ void RequestCooldownsPruned()
     assert(!cooldowns.Admit(7, 5000 + kRequestPruneMs + 1));
 }
 
+void TooLowRefused()
+{
+    {
+        RequestFacts facts = Ready();
+        facts.askerLevel = 9;
+        facts.minLevel = 10;
+        assert(DecideRequest(facts) == RequestVerdict::TooLow);
+    }
+    {
+        RequestFacts facts = Ready();
+        facts.askerLevel = 10;
+        facts.minLevel = 10;
+        assert(DecideRequest(facts) == RequestVerdict::Invite);
+    }
+    {
+        RequestFacts facts = Ready();
+        facts.askerLevel = 1;
+        facts.minLevel = 0;
+        assert(DecideRequest(facts) == RequestVerdict::Invite);
+    }
+    // TooLow beats DeclinedRecently, Full, GuildBusy, and NoOfficer.
+    {
+        RequestFacts facts = Ready();
+        facts.askerLevel = 5;
+        facts.minLevel = 10;
+        facts.declinedRecently = true;
+        facts.memberCount = GuildMemberLimit;
+        facts.guildBusy = true;
+        facts.inviterFound = false;
+        assert(DecideRequest(facts) == RequestVerdict::TooLow);
+    }
+    // WrongFaction and AlreadyInGuild beat TooLow.
+    {
+        RequestFacts facts = Ready();
+        facts.askerLevel = 5;
+        facts.minLevel = 10;
+        facts.sameTeam = false;
+        assert(DecideRequest(facts) == RequestVerdict::WrongFaction);
+    }
+    {
+        RequestFacts facts = Ready();
+        facts.askerLevel = 5;
+        facts.minLevel = 10;
+        facts.askerInGuild = true;
+        assert(DecideRequest(facts) == RequestVerdict::AlreadyInGuild);
+    }
+}
+
+void DeclinedRecentlyOrder()
+{
+    {
+        RequestFacts facts = Ready();
+        facts.declinedRecently = true;
+        assert(DecideRequest(facts) == RequestVerdict::DeclinedRecently);
+    }
+    // Beats Full, GuildBusy, NoOfficer.
+    {
+        RequestFacts facts = Ready();
+        facts.declinedRecently = true;
+        facts.memberCount = GuildMemberLimit;
+        facts.guildBusy = true;
+        facts.inviterFound = false;
+        assert(DecideRequest(facts) == RequestVerdict::DeclinedRecently);
+    }
+    // TooLow beats it.
+    {
+        RequestFacts facts = Ready();
+        facts.askerLevel = 9;
+        facts.minLevel = 10;
+        facts.declinedRecently = true;
+        assert(DecideRequest(facts) == RequestVerdict::TooLow);
+    }
+}
+
+void GuildBusyOrder()
+{
+    {
+        RequestFacts facts = Ready();
+        facts.guildBusy = true;
+        assert(DecideRequest(facts) == RequestVerdict::GuildBusy);
+    }
+    // Full beats GuildBusy.
+    {
+        RequestFacts facts = Ready();
+        facts.memberCount = GuildMemberLimit;
+        facts.guildBusy = true;
+        assert(DecideRequest(facts) == RequestVerdict::Full);
+    }
+    // GuildBusy beats NoOfficer.
+    {
+        RequestFacts facts = Ready();
+        facts.guildBusy = true;
+        facts.inviterFound = false;
+        assert(DecideRequest(facts) == RequestVerdict::GuildBusy);
+    }
+}
+
+void LedgerDecline()
+{
+    std::uint64_t const G = 101;
+    std::uint64_t const H = 202;
+    std::uint32_t const t = 5000;
+    InviteLedger ledger;
+
+    ledger.RecordInvite(7, G, t);
+    assert(ledger.PendingCount() == 1);
+    ledger.Resolve(7, 0, 0, t + 1000);
+    assert(ledger.PendingCount() == 0);
+    assert(ledger.DeclineCount() == 1);
+
+    assert(ledger.DeclinedRecently(7, G, t + 1000));
+    assert(!ledger.DeclinedRecently(7, H, t + 1000));
+    assert(!ledger.DeclinedRecently(8, G, t + 1000));
+    assert(ledger.DeclinedRecently(7, G, t + 1000 + kDeclineCooldownMs - 1));
+    assert(!ledger.DeclinedRecently(7, G, t + 1000 + kDeclineCooldownMs));
+}
+
+void LedgerStillOpenAndJoined()
+{
+    std::uint64_t const G = 101;
+    std::uint64_t const H = 202;
+    std::uint32_t const t = 5000;
+
+    // Still invited to G -> keeps pending and records no decline.
+    {
+        InviteLedger ledger;
+        ledger.RecordInvite(7, G, t);
+        ledger.Resolve(7, 0, G, t + 2000);
+        assert(ledger.PendingCount() == 1);
+        assert(ledger.DeclineCount() == 0);
+        assert(!ledger.DeclinedRecently(7, G, t + 2000));
+    }
+    // Joined G -> erases pending and records no decline.
+    {
+        InviteLedger ledger;
+        ledger.RecordInvite(7, G, t);
+        ledger.Resolve(7, G, 0, t + 2000);
+        assert(ledger.PendingCount() == 0);
+        assert(ledger.DeclineCount() == 0);
+        assert(!ledger.DeclinedRecently(7, G, t + 2000));
+    }
+    // Invited by another guild H -> decline of G.
+    {
+        InviteLedger ledger;
+        ledger.RecordInvite(7, G, t);
+        ledger.Resolve(7, 0, H, t + 2000);
+        assert(ledger.PendingCount() == 0);
+        assert(ledger.DeclineCount() == 1);
+        assert(ledger.DeclinedRecently(7, G, t + 2000));
+    }
+}
+
+void LedgerGuildBusy()
+{
+    std::uint64_t const G = 101;
+    std::uint64_t const H = 202;
+    std::uint32_t const t = 10000;
+    InviteLedger ledger;
+
+    for (std::uint32_t i = 0; i < 5; ++i)
+        ledger.RecordInvite(i + 1, G, t + i);
+
+    assert(ledger.GuildBusy(G, t + 4));
+    assert(!ledger.GuildBusy(H, t + 4));
+    assert(!ledger.GuildBusy(G, t + kGuildInviteWindowMs));
+
+    // A 6th record keeps the stamps at 5 (oldest `t` dropped, `t + 1 .. t + 5` remain).
+    ledger.RecordInvite(6, G, t + 5);
+    assert(ledger.GuildBusy(G, t + kGuildInviteWindowMs));
+    assert(!ledger.GuildBusy(G, t + 1 + kGuildInviteWindowMs));
+}
+
+void LedgerPruned()
+{
+    std::uint64_t const G = 101;
+    std::uint32_t const t = 0xFFFFF000u;
+    InviteLedger ledger;
+
+    ledger.RecordInvite(1, G, t);
+    assert(ledger.PendingCount() == 1);
+    assert(ledger.GuildCount() == 1);
+
+    // Pending older than kPendingInviteKeepMs is pruned on Resolve for another asker;
+    // guild stamps older than kGuildInviteWindowMs are also pruned and the guild erased.
+    ledger.Resolve(2, 0, 0, t + kPendingInviteKeepMs);
+    assert(ledger.PendingCount() == 0);
+    assert(ledger.GuildCount() == 0);
+
+    // Decline pruned after 10 min across the wrap boundary.
+    ledger.RecordInvite(3, G, t);
+    ledger.Resolve(3, 0, 0, t + 1000u);
+    assert(ledger.DeclineCount() == 1);
+    assert(ledger.DeclinedRecently(3, G, t + 1000u + kDeclineCooldownMs - 1u));
+    ledger.Resolve(4, 0, 0, t + 1000u + kDeclineCooldownMs);
+    assert(ledger.DeclineCount() == 0);
+}
+
+void PrecheckOrder()
+{
+    using tbhost::guild::ClassifyInvitePrecheck;
+    using tbhost::guild::InviteOutcome;
+    using tbhost::guild::InvitePrecheckFacts;
+
+    auto ready = []()
+    {
+        InvitePrecheckFacts f;
+        f.targetFound = true;
+        f.sameTeam = true;
+        f.inviterHasRight = true;
+        return f;
+    };
+
+    assert(ClassifyInvitePrecheck(ready()) == InviteOutcome::Ok);
+
+    // Single failures.
+    {
+        auto f = ready();
+        f.targetFound = false;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetNotFound);
+    }
+    {
+        auto f = ready();
+        f.targetIgnoring = true;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetIgnoring);
+    }
+    {
+        auto f = ready();
+        f.sameTeam = false;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::WrongFaction);
+    }
+    {
+        auto f = ready();
+        f.targetInGuild = true;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetInGuild);
+    }
+    {
+        auto f = ready();
+        f.targetInvited = true;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetAlreadyInvited);
+    }
+    {
+        auto f = ready();
+        f.inviterHasRight = false;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::NoInviteRight);
+    }
+
+    // Precedence pairs matching Guild::HandleInviteMember (Guild.cpp:1706-1748).
+    {
+        auto f = ready();
+        f.targetFound = false;
+        f.targetIgnoring = true;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetNotFound);
+    }
+    {
+        auto f = ready();
+        f.targetIgnoring = true;
+        f.sameTeam = false;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetIgnoring);
+    }
+    {
+        auto f = ready();
+        f.sameTeam = false;
+        f.twoSideGuilds = false;
+        f.targetInGuild = true;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::WrongFaction);
+
+        f.twoSideGuilds = true;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetInGuild);
+        f.targetInGuild = false;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::Ok);
+    }
+    {
+        auto f = ready();
+        f.targetInGuild = true;
+        f.targetInvited = true;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetInGuild);
+    }
+    {
+        auto f = ready();
+        f.targetInvited = true;
+        f.inviterHasRight = false;
+        assert(ClassifyInvitePrecheck(f) == InviteOutcome::TargetAlreadyInvited);
+    }
+}
+
+void PoolAccountCacheBounded()
+{
+    PoolAccountCache cache;
+    bool verdict = true;
+    assert(!cache.Find(1, verdict));
+
+    cache.Store(1, false);
+    assert(cache.Find(1, verdict) && !verdict);
+
+    for (std::uint32_t id = 2; id <= kPoolAccountCacheMax; ++id)
+        cache.Store(id, (id % 2) == 0);
+    assert(cache.Size() == kPoolAccountCacheMax);
+
+    for (std::uint32_t id = 1; id <= kPoolAccountCacheMax; ++id)
+    {
+        bool v = false;
+        assert(cache.Find(id, v));
+        assert(v == (id == 1 ? false : (id % 2) == 0));
+    }
+
+    // Storing the 4097th clears the map first, leaving Size() == 1.
+    cache.Store(kPoolAccountCacheMax + 1, true);
+    assert(cache.Size() == 1);
+    assert(!cache.Find(1, verdict));
+    assert(cache.Find(kPoolAccountCacheMax + 1, verdict) && verdict);
+}
+
 void Codes()
 {
     assert(std::strcmp(RequestCode(RequestVerdict::Invite), "invited") == 0);
@@ -327,13 +639,18 @@ void Codes()
     assert(std::strcmp(RequestCode(RequestVerdict::NotBotRun), "not-bot-run") == 0);
     assert(std::strcmp(RequestCode(RequestVerdict::AlreadyInGuild), "already-in-guild") == 0);
     assert(std::strcmp(RequestCode(RequestVerdict::WrongFaction), "wrong-faction") == 0);
+    assert(std::strcmp(RequestCode(RequestVerdict::TooLow), "too-low") == 0);
+    assert(std::strcmp(RequestCode(RequestVerdict::DeclinedRecently), "declined-recently") == 0);
     assert(std::strcmp(RequestCode(RequestVerdict::Full), "full") == 0);
+    assert(std::strcmp(RequestCode(RequestVerdict::GuildBusy), "guild-busy") == 0);
     assert(std::strcmp(RequestCode(RequestVerdict::NoOfficer), "no-officer") == 0);
     assert(std::strcmp(RequestCode(RequestVerdict::Silent), "silent") == 0);
     assert(std::strcmp(RequestCode(RequestVerdict::NotHandled), "not-handled") == 0);
     for (RequestVerdict verdict : { RequestVerdict::NotHandled, RequestVerdict::Silent, RequestVerdict::NotInGuild,
                                     RequestVerdict::NotBotRun, RequestVerdict::AlreadyInGuild,
-                                    RequestVerdict::WrongFaction, RequestVerdict::Full, RequestVerdict::NoOfficer,
+                                    RequestVerdict::WrongFaction, RequestVerdict::TooLow,
+                                    RequestVerdict::DeclinedRecently, RequestVerdict::Full,
+                                    RequestVerdict::GuildBusy, RequestVerdict::NoOfficer,
                                     RequestVerdict::Invite })
         assert(RequestCode(verdict) && RequestCode(verdict)[0] != '\0');
 }
@@ -347,12 +664,21 @@ int main()
     AlreadyInGuildBeatsEverythingButBotRun();
     NonBotRunGuildRefused();
     WrongFactionUnlessTwoSide();
+    TooLowRefused();
+    DeclinedRecentlyOrder();
+    GuildBusyOrder();
     FullAtLimit();
     NoOfficer();
     CooldownSilent();
     InviterPicking();
     InviteRefusalsAnswered();
     RequestCooldownsPruned();
+    LedgerDecline();
+    LedgerStillOpenAndJoined();
+    LedgerGuildBusy();
+    LedgerPruned();
+    PrecheckOrder();
+    PoolAccountCacheBounded();
     Codes();
     return 0;
 }

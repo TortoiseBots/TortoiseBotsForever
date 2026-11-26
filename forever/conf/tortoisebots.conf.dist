@@ -435,14 +435,26 @@ TortoiseBots.World.GuildForming = 0
 #                     "inv me to guild". The bot that may invite sends the core's normal guild invite, or asks an
 #                     online officer bot of the same guild to send it, and the player gets one short whisper: the
 #                     invite, or why not (already in a guild, our guild is full, other faction, no officer online).
-#                     One request per player per 20 seconds (repeats are answered silently). A guild led by a
-#                     character of a player's own account is not bot-run and never invites this way.
+#                     One request per player per 20 seconds (repeats are answered silently). Players below
+#                     TortoiseBots.World.GuildAcceptPlayers.MinLevel are refused with the minimum level. A player
+#                     who declines an invite is refused by that guild for 10 minutes. Each guild sends at most
+#                     5 accepted invites per 10 minutes. A guild led by a character of a player's own account is
+#                     not bot-run and never invites this way.
 #                     Off by default: a server turns this on by setting it to 1.
 #                     Effective only with TortoiseBots.World.Guilds = 1.
 #        Default:     0
 #
 
 TortoiseBots.World.GuildAcceptPlayers = 0
+
+#
+#    TortoiseBots.World.GuildAcceptPlayers.MinLevel
+#        Description: The lowest level a player must have to be invited by a bot-run guild through
+#                     TortoiseBots.World.GuildAcceptPlayers. A lower player is told the level. 1 = no minimum.
+#        Default:     10
+#
+
+TortoiseBots.World.GuildAcceptPlayers.MinLevel = 10
 
 #
 #    TortoiseBots.World.GuildOrderBotRank

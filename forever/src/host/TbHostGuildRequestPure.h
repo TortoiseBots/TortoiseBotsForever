@@ -1,22 +1,26 @@
 #pragma once
 
-// The other direction of guild participation (TBF #30): a guildless player whispers a bot of a bot-run guild and asks
-// for an invite. Core-free: every fact is passed in, so forever/tools/test_guild_request_pure.cpp proves the phrases,
-// the order of the checks and the rate limit without the server. The driver that fills the facts is
-// host/TbHostGuildJoin.cpp (HandleJoinRequest).
+// The other direction of guild participation (TBF #30, round 2): a guildless player whispers a bot of a bot-run
+// guild and asks for an invite. Core-free: every fact is passed in, so forever/tools/test_guild_request_pure.cpp
+// proves the phrases, the order of the checks, the rate limit, the invite ledger and the pool account cache without
+// the server. The driver that fills the facts is host/TbHostGuildJoin.cpp (HandleJoinRequest).
 //
 // A request is answered only in a guild whose leader is a pool character (a player's own guild led by an owned alt is
-// not bot-run) and only when the guild has room below the same 1000-member limit free bots use for themselves
-// (host/TbHostGuildJoinPure.h). One handled request per asker per cooldown, so a player who repeats the line is not
-// whispered at every time.
+// not bot-run), when the asker meets the minimum level and has not recently declined the guild, when the guild has
+// room below the same 1000-member limit free bots use for themselves (host/TbHostGuildJoinPure.h) and has not hit its
+// sliding-window invite cap. One handled request per asker per cooldown; repeats inside the window are handled
+// silently without logging.
 
 #include "host/TbHostGuildInvitePure.h"   // InviteOutcome: the invite seam's refusal codes
 #include "host/TbHostGuildJoinPure.h"   // GuildMemberLimit: one limit for accepting and for inviting
 
 #include <cstdint>
+#include <deque>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace tbhost
@@ -24,21 +28,31 @@ namespace tbhost
 namespace guildjoin
 {
 
-// One handled request per asker; a repeat inside the window is handled silently (no whisper).
+// One handled request per asker; a repeat inside the window is handled silently (no whisper, no log).
 inline constexpr std::uint32_t kRequestCooldownMs = 20000;
 // A cooldown entry older than this is pruned when another request is recorded, so the map does not grow with players.
 inline constexpr std::uint32_t kRequestPruneMs = 60000;
 
+inline constexpr std::uint32_t kDeclineCooldownMs = 600000;    // 10 min: (asker, guild) after a declined invite
+inline constexpr std::uint32_t kPendingInviteKeepMs = 1800000; // 30 min: an unresolved invite record is dropped after this
+inline constexpr std::uint32_t kGuildInviteWindowMs = 600000;  // 10 min sliding window per guild
+inline constexpr std::size_t   kGuildInvitesPerWindow = 5;     // invites the core accepted, per guild per window
+inline constexpr std::size_t   kPoolAccountCacheMax = 4096;
+inline constexpr std::uint32_t kDefaultMinLevel = 10;
+
 enum class RequestVerdict
 {
-    NotHandled,     // the key is off or the line is not one of the phrases: the line goes on to the inbox
-    Silent,         // a handled request inside the asker's cooldown: no answer
-    NotInGuild,     // the whispered bot is in no guild
-    NotBotRun,      // the guild's leader is not a pool character
-    AlreadyInGuild, // the asker is in a guild
-    WrongFaction,   // other side, two-side guilds off
-    Full,           // the guild reached the member limit
-    NoOfficer,      // no online bot of the guild may invite
+    NotHandled,       // the key is off or the line is not one of the phrases: the line goes on to the inbox
+    Silent,           // a handled request inside the asker's cooldown: no answer
+    NotInGuild,       // the whispered bot is in no guild
+    NotBotRun,        // the guild's leader is not a pool character
+    AlreadyInGuild,   // the asker is in a guild
+    WrongFaction,     // other side, two-side guilds off
+    TooLow,           // asker level below configured minimum
+    DeclinedRecently, // (asker, guild) inside kDeclineCooldownMs
+    Full,             // the guild reached the member limit
+    GuildBusy,        // guild hit kGuildInvitesPerWindow inside kGuildInviteWindowMs
+    NoOfficer,        // no online bot of the guild may invite
     Invite,
 };
 
@@ -52,12 +66,16 @@ struct RequestFacts
     bool askerInGuild = false;
     bool sameTeam = true;
     bool twoSideGuilds = false;
+    std::uint32_t askerLevel = 0;
+    std::uint32_t minLevel = 0;        // TooLow when askerLevel < minLevel
+    bool declinedRecently = false;    // (asker, bot's guild) inside kDeclineCooldownMs
     std::uint32_t memberCount = 0;
+    bool guildBusy = false;           // the bot's guild sent kGuildInvitesPerWindow invites inside kGuildInviteWindowMs
     bool inviterFound = false;
 };
 
 // The order is the spec's: off or not a phrase (not ours) -> cooldown (silent) -> the bot's guild, its kind, the
-// asker's own guild, the sides, the member limit, an inviter.
+// asker's own guild, the sides, minimum level, recent decline, the member limit, per-guild rate limit, an inviter.
 inline RequestVerdict DecideRequest(RequestFacts const& facts)
 {
     if (!facts.featureOn || !facts.isRequest)
@@ -72,8 +90,14 @@ inline RequestVerdict DecideRequest(RequestFacts const& facts)
         return RequestVerdict::AlreadyInGuild;
     if (!facts.sameTeam && !facts.twoSideGuilds)
         return RequestVerdict::WrongFaction;
+    if (facts.askerLevel < facts.minLevel)
+        return RequestVerdict::TooLow;
+    if (facts.declinedRecently)
+        return RequestVerdict::DeclinedRecently;
     if (facts.memberCount >= GuildMemberLimit)
         return RequestVerdict::Full;
+    if (facts.guildBusy)
+        return RequestVerdict::GuildBusy;
     if (!facts.inviterFound)
         return RequestVerdict::NoOfficer;
     return RequestVerdict::Invite;
@@ -113,6 +137,126 @@ public:
 
 private:
     std::unordered_map<std::uint32_t, std::uint32_t> _times;
+};
+
+// Tracks accepted guild invites per asker (for lazy decline detection) and sliding-window invite stamps per guild.
+class InviteLedger
+{
+public:
+    // Settle the asker's pending invite, if any: joined -> erase; still invited to that guild -> keep; otherwise
+    // erase and record a decline of (asker, that guild) at nowMs. Also prunes: pending older than
+    // kPendingInviteKeepMs, declines older than kDeclineCooldownMs, guild stamps older than kGuildInviteWindowMs
+    // (and a guild with no stamps left is erased).
+    void Resolve(std::uint32_t asker, std::uint64_t askerGuildId, std::uint64_t askerInvitedId, std::uint32_t nowMs)
+    {
+        for (auto it = _pending.begin(); it != _pending.end();)
+        {
+            if (std::uint32_t(nowMs - it->second.sentMs) >= kPendingInviteKeepMs)
+                it = _pending.erase(it);
+            else
+                ++it;
+        }
+
+        if (auto it = _pending.find(asker); it != _pending.end())
+        {
+            std::uint64_t const pendingGuild = it->second.guildId;
+            if (askerGuildId == pendingGuild)
+            {
+                _pending.erase(it);
+            }
+            else if (askerInvitedId != pendingGuild)
+            {
+                _pending.erase(it);
+                _declines[{ asker, pendingGuild }] = nowMs;
+            }
+        }
+
+        for (auto it = _declines.begin(); it != _declines.end();)
+        {
+            if (std::uint32_t(nowMs - it->second) >= kDeclineCooldownMs)
+                it = _declines.erase(it);
+            else
+                ++it;
+        }
+
+        for (auto it = _guildStamps.begin(); it != _guildStamps.end();)
+        {
+            auto& stamps = it->second;
+            while (!stamps.empty() && std::uint32_t(nowMs - stamps.front()) >= kGuildInviteWindowMs)
+                stamps.pop_front();
+            if (stamps.empty())
+                it = _guildStamps.erase(it);
+            else
+                ++it;
+        }
+    }
+
+    bool DeclinedRecently(std::uint32_t asker, std::uint64_t guildId, std::uint32_t nowMs) const
+    {
+        auto const it = _declines.find({ asker, guildId });
+        if (it == _declines.end())
+            return false;
+        return std::uint32_t(nowMs - it->second) < kDeclineCooldownMs;
+    }
+
+    bool GuildBusy(std::uint64_t guildId, std::uint32_t nowMs) const
+    {
+        auto const it = _guildStamps.find(guildId);
+        if (it == _guildStamps.end())
+            return false;
+        std::size_t active = 0;
+        for (std::uint32_t const stamp : it->second)
+        {
+            if (std::uint32_t(nowMs - stamp) < kGuildInviteWindowMs)
+                ++active;
+        }
+        return active >= kGuildInvitesPerWindow;
+    }
+
+    void RecordInvite(std::uint32_t asker, std::uint64_t guildId, std::uint32_t nowMs)
+    {
+        _pending[asker] = Pending{ guildId, nowMs };
+        auto& stamps = _guildStamps[guildId];
+        stamps.push_back(nowMs);
+        while (stamps.size() > kGuildInvitesPerWindow)
+            stamps.pop_front();
+    }
+
+    std::size_t PendingCount() const { return _pending.size(); }
+    std::size_t DeclineCount() const { return _declines.size(); }
+    std::size_t GuildCount() const { return _guildStamps.size(); }
+
+private:
+    struct Pending { std::uint64_t guildId; std::uint32_t sentMs; };
+    std::unordered_map<std::uint32_t, Pending> _pending;
+    std::map<std::pair<std::uint32_t, std::uint64_t>, std::uint32_t> _declines;
+    std::unordered_map<std::uint64_t, std::deque<std::uint32_t>> _guildStamps;
+};
+
+// Bounded cache of accountId -> is-pool-account verdict for IsPoolCharacter's AccountMgr::GetName fallback.
+class PoolAccountCache
+{
+public:
+    bool Find(std::uint32_t accountId, bool& verdict) const
+    {
+        auto const it = _verdicts.find(accountId);
+        if (it == _verdicts.end())
+            return false;
+        verdict = it->second;
+        return true;
+    }
+
+    void Store(std::uint32_t accountId, bool verdict)
+    {
+        if (_verdicts.size() >= kPoolAccountCacheMax)
+            _verdicts.clear();
+        _verdicts[accountId] = verdict;
+    }
+
+    std::size_t Size() const { return _verdicts.size(); }
+
+private:
+    std::unordered_map<std::uint32_t, bool> _verdicts;
 };
 
 // One guild member as the inviter choice sees it.
@@ -163,7 +307,10 @@ inline char const* RequestCode(RequestVerdict verdict)
         case RequestVerdict::NotBotRun: return "not-bot-run";
         case RequestVerdict::AlreadyInGuild: return "already-in-guild";
         case RequestVerdict::WrongFaction: return "wrong-faction";
+        case RequestVerdict::TooLow: return "too-low";
+        case RequestVerdict::DeclinedRecently: return "declined-recently";
         case RequestVerdict::Full: return "full";
+        case RequestVerdict::GuildBusy: return "guild-busy";
         case RequestVerdict::NoOfficer: return "no-officer";
         case RequestVerdict::Invite: return "invited";
     }
