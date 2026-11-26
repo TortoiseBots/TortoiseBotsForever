@@ -27,8 +27,8 @@
 #include "Player.h"
 
 #include "TbBotMgr.h"
+#include "SpellMgr.h"
 #include "compat/TbItemPrototype.h"
-#include "compat/TbSpellEntry.h"
 #include "host/data/TbResistData.gen.h"
 #include "ai/playerbot/policy/raid/ResistArmPolicy.h"
 
@@ -171,14 +171,16 @@ void UnloadCreature(Creature* creature)
         it = it->second == creature ? store.erase(it) : std::next(it);
 }
 
-// The generated table checked against a spell mirror that agrees with every row: the index the boss facts need.
+// The generated table checked against sSpellMgr agreeing with every row: the index the boss facts need.
 void SeedSpellMirror()
 {
-    tbcompat::SpellProtoTable().clear();
+    sSpellMgr->Table().clear();
     for (size_t i = 0; i < tbdata::resist::kResistRowCount; ++i)
     {
         tbdata::resist::BossResistRow const& row = tbdata::resist::kBossResist[i];
-        tbcompat::SpellProtoTable()[row.evidenceSpell].School = uint32(row.school);
+        SpellInfo& info = sSpellMgr->Table()[row.evidenceSpell];
+        info.Id = row.evidenceSpell;
+        info.SchoolMask = 1u << uint32(row.school);
     }
     R::BuildIndex();
 }
