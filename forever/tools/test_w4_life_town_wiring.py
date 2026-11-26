@@ -97,7 +97,7 @@ class VendorValues(unittest.TestCase):
 class NearbyService(unittest.TestCase):
     def test_the_fail_park_key_is_the_shared_guid_key(self):
         service = read(SERVICE)
-        self.assertIn("uint64_t const npcGuid = GuidKeyCompat(target);", service)
+        self.assertIn("uint64_t const npcGuid = tbhost::GuidKey(target);", service)
         self.assertNotIn("target.GetRawValue()", service)
 
     def test_the_four_verbs_dispatch_through_the_existing_actions(self):

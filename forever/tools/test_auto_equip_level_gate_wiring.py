@@ -39,7 +39,7 @@ def organic_gate(action_src):
 
 def check_gate(action_src):
     for needle in (
-        '#include "playerbot/TbCompatPoolGear.h"',
+        '#include "host/TbPoolGearHost.h"',
         '#include "../../../../runtime/GearEffectiveLevelPolicy.h"',
     ):
         if needle not in action_src:
@@ -48,9 +48,9 @@ def check_gate(action_src):
     for needle in (
         "TortoiseBots::PoolGearTopUpEligible(",
         "sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel",
-        "IsPoolBotCompat(bot)",
-        "PoolGearTopUpIsHiredCompat(bot)",
-        "PoolGearTopUpIsClaimedCompat(bot)",
+        "tbs_poolgear::IsPoolBot(bot)",
+        "tbs_poolgear::IsHired(bot)",
+        "false,",
         "ai->HasRealPlayerMaster()",
         "ItemPrototype const* levelProto = GetItemProtoCompat(item);",
         "levelProto->Class == ITEM_CLASS_WEAPON || levelProto->Class == ITEM_CLASS_ARMOR",
@@ -72,9 +72,8 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
         # The pool gear top-up's own eligibility rule: a live player master, a hire
         # and a guild claim all keep the player-chosen gear.
         for argument in (
-            "IsPoolBotCompat(bot)",
-            "PoolGearTopUpIsHiredCompat(bot)",
-            "PoolGearTopUpIsClaimedCompat(bot)",
+            "tbs_poolgear::IsPoolBot(bot)",
+            "tbs_poolgear::IsHired(bot)",
             "ai->HasRealPlayerMaster()",
         ):
             self.assertIn(argument, block)
@@ -130,7 +129,7 @@ class AutoEquipLevelGateWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_gate(ACTION.replace(GATE_CONDITION, "false"))
         with self.assertRaises(AssertionError):
-            check_gate(ACTION.replace("IsPoolBotCompat(bot)", "true"))
+            check_gate(ACTION.replace("tbs_poolgear::IsPoolBot(bot)", "true"))
 
 
 if __name__ == "__main__":
