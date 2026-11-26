@@ -1,7 +1,6 @@
-// The ini reader behind `Config` (TbCompat_Config.h). The rules are those of ACE 7.1.2's ACE_Ini_ImpExp::import_config
-// feeding an ACE_Configuration_Heap, which is what the Turtle class (src/shared/Config/Config.cpp) uses. Each rule below
-// was observed by running ACE's importer on a crafted file and compared with this parser on the same files (the repository
-// has no unit-test place for forever/ code, so the harness is described in forever/docs/SLICE1-R3-NOTES.md, not shipped).
+// The ini reader of the bot engine (host/TbIniConfig.h). The rules are those of ACE 7.1.2's ACE_Ini_ImpExp::import_config
+// feeding an ACE_Configuration_Heap, which is what the classic core's Config class used. Each rule below was observed by
+// running ACE's importer on a crafted file and compared with this parser on the same files.
 //
 //   file        opened with fopen; a file that cannot be opened is rc -1. An empty file, or one with only comments, is ok.
 //   lines       read in chunks of at most 4095 characters (a longer line arrives as several lines: the first part is read as
@@ -26,7 +25,7 @@
 //     "[CONF]" is rc -3 in ACE 7.1.2, while "[COnf]" is accepted as the same section); here both are accepted.
 //   * GetRootSections / GetKeys / GetSections on a store that holds nothing return an empty list (the Turtle class
 //     dereferences a null pointer).
-#include "TbCompat_Config.h"
+#include "host/TbIniConfig.h"
 
 #include <cctype>
 #include <cstdio>
@@ -57,7 +56,7 @@ namespace
     }
 }
 
-struct TbLegacyConfig::Section
+struct TbIniConfig::Section
 {
     struct Value
     {
@@ -103,11 +102,11 @@ struct TbLegacyConfig::Section
     }
 };
 
-TbLegacyConfig::TbLegacyConfig() = default;
-TbLegacyConfig::~TbLegacyConfig() = default;
+TbIniConfig::TbIniConfig() = default;
+TbIniConfig::~TbIniConfig() = default;
 
 // A section path: '\' and '/' separate the levels; an empty level is skipped. `root` is the unnamed top.
-TbLegacyConfig::Section* TbLegacyConfig::FindSection(Section* root, char const* path, bool create)
+TbIniConfig::Section* TbIniConfig::FindSection(Section* root, char const* path, bool create)
 {
     Section* current = root;
     std::string level;
@@ -132,7 +131,7 @@ TbLegacyConfig::Section* TbLegacyConfig::FindSection(Section* root, char const* 
 }
 
 // Reads `file` into a fresh tree. Returns ACE's code; on a non-zero code `out` holds what was read before the bad line.
-int TbLegacyConfig::Import(char const* file, std::unique_ptr<Section>& out) const
+int TbIniConfig::Import(char const* file, std::unique_ptr<Section>& out) const
 {
     out = std::make_unique<Section>();
     FILE* in = std::fopen(file, "r");
@@ -194,13 +193,13 @@ int TbLegacyConfig::Import(char const* file, std::unique_ptr<Section>& out) cons
     return 0;
 }
 
-bool TbLegacyConfig::SetSource(char const* file)
+bool TbIniConfig::SetSource(char const* file)
 {
     mFilename = file;
     return Reload();
 }
 
-bool TbLegacyConfig::Reload()
+bool TbIniConfig::Reload()
 {
     std::lock_guard<std::mutex> guard(m_configLock);
     std::unique_ptr<Section> fresh;
@@ -213,7 +212,7 @@ bool TbLegacyConfig::Reload()
     return false;
 }
 
-bool TbLegacyConfig::GetValueHelper(char const* name, std::string& result)
+bool TbIniConfig::GetValueHelper(char const* name, std::string& result)
 {
     std::lock_guard<std::mutex> guard(m_configLock);
     if (!mConf)
@@ -229,7 +228,7 @@ bool TbLegacyConfig::GetValueHelper(char const* name, std::string& result)
     return false;
 }
 
-std::string TbLegacyConfig::GetStringDefaultInSection(char const* name, char const* section, char const* def)
+std::string TbIniConfig::GetStringDefaultInSection(char const* name, char const* section, char const* def)
 {
     std::lock_guard<std::mutex> guard(m_configLock);
     if (!mConf)
@@ -241,13 +240,13 @@ std::string TbLegacyConfig::GetStringDefaultInSection(char const* name, char con
     return value ? value->value : std::string(def);
 }
 
-std::string TbLegacyConfig::GetStringDefault(char const* name, char const* def)
+std::string TbIniConfig::GetStringDefault(char const* name, char const* def)
 {
     std::string val;
     return GetValueHelper(name, val) ? val : std::string(def);
 }
 
-bool TbLegacyConfig::GetBoolDefault(char const* name, bool def)
+bool TbIniConfig::GetBoolDefault(char const* name, bool def)
 {
     std::string val;
     if (!GetValueHelper(name, val))
@@ -259,19 +258,19 @@ bool TbLegacyConfig::GetBoolDefault(char const* name, bool def)
            std::strcmp(str, "1") == 0;
 }
 
-int32 TbLegacyConfig::GetIntDefault(char const* name, int32 def)
+int32 TbIniConfig::GetIntDefault(char const* name, int32 def)
 {
     std::string val;
     return GetValueHelper(name, val) ? std::atoi(val.c_str()) : def;
 }
 
-float TbLegacyConfig::GetFloatDefault(char const* name, float def)
+float TbIniConfig::GetFloatDefault(char const* name, float def)
 {
     std::string val;
     return GetValueHelper(name, val) ? static_cast<float>(std::atof(val.c_str())) : def;
 }
 
-float TbLegacyConfig::GetFloatDefault(char const* name, char const* section, float def)
+float TbIniConfig::GetFloatDefault(char const* name, char const* section, float def)
 {
     std::string rawValue = GetStringDefaultInSection(name, section, "invalid");
     if (rawValue == "invalid")
@@ -279,7 +278,7 @@ float TbLegacyConfig::GetFloatDefault(char const* name, char const* section, flo
     return static_cast<float>(std::atof(rawValue.c_str()));
 }
 
-void TbLegacyConfig::GetRootSections(std::vector<std::string>& OutSectionList)
+void TbIniConfig::GetRootSections(std::vector<std::string>& OutSectionList)
 {
     std::lock_guard<std::mutex> guard(m_configLock);
     if (!mConf)
@@ -288,7 +287,7 @@ void TbLegacyConfig::GetRootSections(std::vector<std::string>& OutSectionList)
         OutSectionList.emplace_back(section->name);
 }
 
-void TbLegacyConfig::GetSections(char const* SectionName, std::vector<std::string>& OutSectionList)
+void TbIniConfig::GetSections(char const* SectionName, std::vector<std::string>& OutSectionList)
 {
     std::lock_guard<std::mutex> guard(m_configLock);
     if (!mConf)
@@ -300,7 +299,7 @@ void TbLegacyConfig::GetSections(char const* SectionName, std::vector<std::strin
         OutSectionList.emplace_back(section->name);
 }
 
-void TbLegacyConfig::GetKeys(char const* SectionName, std::vector<std::string>& OutKeysList)
+void TbIniConfig::GetKeys(char const* SectionName, std::vector<std::string>& OutKeysList)
 {
     std::lock_guard<std::mutex> guard(m_configLock);
     if (!mConf)

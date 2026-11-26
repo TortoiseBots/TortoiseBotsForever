@@ -4,7 +4,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_CharStore.h"
+#include "host/TbCharStore.h"
 #include "host/gear/TbGearGen.h"
 
 // PlayerbotAIConfig.h is a legacy header: on ForeverCore the names it uses come from this prelude, which replaces the
@@ -82,10 +82,10 @@ void EnsureStore()
     if (!s.storeTried)
     {
         s.storeTried = true;
-        CharacterExecuteGuardedCompat(kCreate);
+        TbCharStore::Execute(kCreate);
     }
     std::set<std::string> const columns = { "guid", "flag", "set_at" };
-    s.storeReady = CharacterSchemaHasCompat(kTable, columns);
+    s.storeReady = TbCharStore::HasColumns(kTable, columns);
     if (!s.storeReady && !s.storeWarned)
     {
         s.storeWarned = true;
@@ -98,9 +98,8 @@ bool StoredSpawn(uint64_t key)
     State& s = Store();
     if (!s.storeReady)
         return false;
-    QueryResult const result = CharacterQueryGuardedCompat(
-        "SELECT `guid` FROM `tortoise_bots_player_flag` WHERE `guid` = " + std::to_string(key)
-        + " AND `flag` = '" + kFlag + "'");
+    QueryResult const result = TbCharStore::Query("SELECT `guid` FROM `tortoise_bots_player_flag` WHERE `guid` = " + std::to_string(key)
+    + " AND `flag` = '" + kFlag + "'");
     return static_cast<bool>(result);
 }
 
@@ -108,9 +107,8 @@ void MarkSpawned(uint64_t key)
 {
     State& s = Store();
     if (s.storeReady)
-        CharacterExecuteGuardedCompat(
-            "INSERT IGNORE INTO `tortoise_bots_player_flag` (`guid`, `flag`, `set_at`) VALUES ("
-            + std::to_string(key) + ", '" + kFlag + "', " + std::to_string(NowSeconds()) + ")");
+        TbCharStore::Execute("INSERT IGNORE INTO `tortoise_bots_player_flag` (`guid`, `flag`, `set_at`) VALUES ("
+        + std::to_string(key) + ", '" + kFlag + "', " + std::to_string(NowSeconds()) + ")");
     s.done.insert(key);
 }
 

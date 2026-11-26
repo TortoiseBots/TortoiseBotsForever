@@ -6,8 +6,7 @@
 #include "Log.h"
 #include "Player.h" // EQUIPMENT_SLOT_END
 
-#include "compat/TbCompat_S5.h" // the schema guard: a missing table is "no rule", never a core abort
-
+#include "host/TbSqlNames.h"
 #include <array>
 #include <map>
 #include <mutex>
@@ -48,8 +47,7 @@ void LoadSpecEnchants()
     std::size_t skipped = 0;
 
     bool missing = false;
-    QueryResult result = WorldQueryCompat(
-        "SELECT `class_id`, `spec_name`, `slotid`, `spellid`, `min_level` FROM `ai_playerbot_spec_enchant`", &missing);
+    QueryResult result = TbSqlNames::Query("SELECT `class_id`, `spec_name`, `slotid`, `spellid`, `min_level` FROM `ai_playerbot_spec_enchant`", &missing);
     if (missing)
         return; // the schema guard logged the table it could not read
     if (result)

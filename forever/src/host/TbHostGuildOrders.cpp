@@ -13,9 +13,9 @@
 #include "SpellMgr.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_CharStore.h"
+#include "host/TbCharStore.h"
 #include "compat/TbItemPrototype.h"
-#include "compat/TbSqlNames.h"
+#include "host/TbSqlNames.h"
 #include "host/TbH3.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostGuild.h"
@@ -114,7 +114,7 @@ bool EnsureSchema(StoreState& s)
 {
     if (s.available)
         return true;
-    if (!CharacterSchemaHasCompat(kOrderTable, RequiredColumns()))
+    if (!TbCharStore::HasColumns(kOrderTable, RequiredColumns()))
     {
         if (!s.warned)
         {
@@ -131,14 +131,14 @@ QueryResult GuildOrderQueryCompat(std::string const& sql)
 {
     std::string table;
     std::set<std::string> columns;
-    if (!WorldQueryNamesCompat(sql, table, columns) || table != kOrderTable)
+    if (!TbSqlNames::SelectNames(sql, table, columns) || table != kOrderTable)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: guild order query refused: {}", sql);
         return QueryResult();
     }
-    if (!CharacterSchemaHasCompat(table, columns))
+    if (!TbCharStore::HasColumns(table, columns))
         return QueryResult();
-    return CharacterQueryGuardedCompat(sql);
+    return TbCharStore::Query(sql);
 }
 
 std::string EscapeSql(std::string value)

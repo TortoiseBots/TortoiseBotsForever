@@ -16,8 +16,6 @@
 #include "Timer.h"
 #include "Unit.h"
 
-#include "compat/TbCompat_KB.h"
-
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -39,6 +37,23 @@ std::map<ObjectGuid, Record>& Records()
 {
     static std::map<ObjectGuid, Record> records;
     return records;
+}
+
+// Fall damage the core applies for a thrown flight from apexZ to the bot's current position. A bot flies on a spline, so its
+// movement info still holds the spot it was thrown from; Player::HandleFall reads exactly that position and the last fall z,
+// which the core only fills from a client's CMSG_MOVE_FALL_LAND. Put both where the core's own handler would leave them, then
+// let it calculate the damage: same thresholds, safe-fall and rate modifiers as a real player's fall.
+uint32 ChargeFall(Player* bot, float apexZ)
+{
+    if (!bot)
+        return 0;
+    bot->m_movementInfo.pos.Relocate(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation());
+    uint32 const before = bot->GetHealth();
+    bot->SetFallInformation(0, apexZ);
+    bot->HandleFall();
+    // The next fall starts where this one ended (Player::UpdateFallInformationIfNeed's own reset).
+    bot->SetFallInformation(0, bot->GetPositionZ());
+    return before > bot->GetHealth() ? before - bot->GetHealth() : 0;
 }
 
 // The core's liquid read at the bot's feet. A landing in water is a swim start on a client, not CMSG_MOVE_FALL_LAND:
@@ -103,7 +118,7 @@ void Update(Player* bot, engine::Brain* brain)
         case Kind::Land:
             // Not charged when the flight ended somewhere else (a teleport mid-flight) or in liquid: what the core would
             // charge there is a fall the bot did not take.
-            record.falldmg = step.chargesFall ? tbcompat::FallLandCompat(bot, step.apexZ) : 0;
+            record.falldmg = step.chargesFall ? ChargeFall(bot, step.apexZ) : 0;
             TC_LOG_INFO("tortoisebots", "thrown: {} landed at z {:.1f} from apex {:.1f} ({} fall damage{})", bot->GetName(),
                 step.landZ, step.apexZ, record.falldmg, step.chargesFall ? "" : ", not this flight's landing");
             break;

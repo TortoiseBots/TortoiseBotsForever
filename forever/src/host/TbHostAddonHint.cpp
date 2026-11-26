@@ -5,8 +5,7 @@
 #include "host/TbHostAddonHintPure.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_CharStore.h"
-
+#include "host/TbCharStore.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Config.h"
@@ -81,10 +80,10 @@ void EnsureSchema(State& s, bool create)
     if (create && !s.createTried)
     {
         s.createTried = true;
-        CharacterExecuteGuardedCompat(kCreate);
+        TbCharStore::Execute(kCreate);
     }
     std::set<std::string> const columns = { "guid", "flag", "set_at" };
-    s.available = CharacterSchemaHasCompat(kTable, columns);
+    s.available = TbCharStore::HasColumns(kTable, columns);
     if (!s.available && !s.warned)
     {
         s.warned = true;
@@ -117,7 +116,7 @@ void FlushFlags(std::vector<uint64_t> const& batch)
         sql += "(" + std::to_string(key) + ", '" + kFlag + "', " + setAt + ")";
         first = false;
     }
-    CharacterExecuteGuardedCompat(sql);
+    TbCharStore::Execute(sql);
 }
 
 Player* ConnectedPlayer(uint64_t key)
@@ -140,9 +139,8 @@ bool StoredFlag(State& s, uint64_t key)
 {
     if (!s.available)
         return s.flagged.count(key) != 0;
-    QueryResult const result = CharacterQueryGuardedCompat(
-        "SELECT `guid` FROM `tortoise_bots_player_flag` WHERE `guid` = " + std::to_string(key)
-        + " AND `flag` = '" + kFlag + "'");
+    QueryResult const result = TbCharStore::Query("SELECT `guid` FROM `tortoise_bots_player_flag` WHERE `guid` = " + std::to_string(key)
+    + " AND `flag` = '" + kFlag + "'");
     return static_cast<bool>(result);
 }
 
@@ -173,8 +171,7 @@ void LoadAtStartup()
     EnsureSchema(s, true);
     if (!s.available)
         return;
-    QueryResult const result = CharacterQueryGuardedCompat(
-        "SELECT `guid` FROM `tortoise_bots_player_flag` WHERE `flag` = '" + std::string(kFlag) + "'");
+    QueryResult const result = TbCharStore::Query("SELECT `guid` FROM `tortoise_bots_player_flag` WHERE `flag` = '" + std::string(kFlag) + "'");
     if (result)
     {
         do
@@ -346,9 +343,8 @@ bool HandleCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     {
         if (s.available)
         {
-            CharacterExecuteGuardedCompat(
-                "DELETE FROM `tortoise_bots_player_flag` WHERE `guid` = " + std::to_string(key)
-                + " AND `flag` = '" + kFlag + "'");
+            TbCharStore::Execute("DELETE FROM `tortoise_bots_player_flag` WHERE `guid` = " + std::to_string(key)
+            + " AND `flag` = '" + kFlag + "'");
         }
         s.flagged.erase(key);
         s.pending.erase(key);

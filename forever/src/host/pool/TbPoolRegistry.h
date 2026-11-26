@@ -11,7 +11,7 @@
 // A creation row the reconciliation cannot finish becomes `failed`: it is never used, and only `.tb pool prune` (an explicit
 // GM command that re-verifies against the database) removes it or the account it names.
 //
-// Every statement goes through the characters-database guard of compat/TbCompat_WL0.h: a missing table or column is one error
+// Every statement goes through the characters-database guard of host/TbCharStore.h: a missing table or column is one error
 // line and the pool is off (it does less), never the core's abort (MySQLConnection.cpp).
 //
 // The rows are read once per config load, on the world thread. `last_login` / `last_logout` are the scheduler's (round W0-B).
@@ -129,7 +129,7 @@ void Invalidate();
 // reconciliation of unfinished creations uses it before it adopts or removes anything.
 world::PoolAccountCheck CheckAccount(Account const& account);
 
-// The core's own `characters` table, through compat/TbCompat_WL0.h: never the character cache, which can miss a row a
+// The core's own `characters` table, through host/pool/TbPoolDb.h: never the character cache, which can miss a row a
 // queued commit has not written. `false` = the characters database did not answer, which a caller must never read as "no
 // character": it keeps its claim and retries.
 bool CharacterOwner(std::string const& name, bool& found, std::uint64_t& guid, std::uint32_t& accountId);

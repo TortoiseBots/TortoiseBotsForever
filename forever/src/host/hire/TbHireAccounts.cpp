@@ -3,8 +3,7 @@
 
 #include "TbBotMgr.h"
 
-#include "compat/TbCompat_WL0.h"
-
+#include "host/pool/TbPoolDb.h"
 #include "AccountMgr.h"
 #include "Log.h"
 #include "Random.h"
@@ -96,7 +95,7 @@ bool HireAccountHasRoom(std::uint32_t accountId)
     if (!accountId)
         return false;
     std::vector<PoolCoreCharacter> characters;
-    if (!PoolAccountCharactersCompat(accountId, characters))
+    if (!TbPoolDb::AccountCharacters(accountId, characters))
         return false;
     return pure::HasRoom(std::uint32_t(characters.size()));
 }

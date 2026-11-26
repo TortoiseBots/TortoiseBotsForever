@@ -4,8 +4,7 @@
 #include "playerbot/GuildOrderSources.h"
 
 #include "DatabaseEnv.h"
-#include "compat/TbCompat_S5.h"
-
+#include "host/TbSqlNames.h"
 #include "CreatureData.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -60,7 +59,7 @@ void CollectReferenceItems(std::uint32_t lootId, std::uint32_t referenceId,
         return;
     std::string const sql = "SELECT `ItemType`, `Item`, `QuestRequired` FROM `reference_loot_template` WHERE `Entry` = " +
         std::to_string(referenceId);
-    if (QueryResult result = WorldQueryCompat(sql.c_str()))
+    if (QueryResult result = TbSqlNames::Query(sql.c_str()))
     {
         do
         {
@@ -80,7 +79,7 @@ void LoadSkinSources()
 {
     std::unordered_map<std::uint32_t, std::unordered_set<std::uint32_t>> itemsByLootId;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> references; // (skin loot id, reference id)
-    if (QueryResult result = WorldQueryCompat("SELECT `Entry`, `ItemType`, `Item`, `QuestRequired` FROM `skinning_loot_template`"))
+    if (QueryResult result = TbSqlNames::Query("SELECT `Entry`, `ItemType`, `Item`, `QuestRequired` FROM `skinning_loot_template`"))
     {
         do
         {
@@ -104,8 +103,7 @@ void LoadSkinSources()
 
     std::unordered_map<std::uint32_t, std::vector<SkinSource>> byItem;
     std::unordered_set<std::uint32_t> entries;
-    if (QueryResult result = WorldQueryCompat(
-            "SELECT `Entry`, `SkinLootID` FROM `creature_template_difficulty` WHERE `DifficultyID` = 0 AND `SkinLootID` <> 0"))
+    if (QueryResult result = TbSqlNames::Query("SELECT `Entry`, `SkinLootID` FROM `creature_template_difficulty` WHERE `DifficultyID` = 0 AND `SkinLootID` <> 0"))
     {
         do
         {
