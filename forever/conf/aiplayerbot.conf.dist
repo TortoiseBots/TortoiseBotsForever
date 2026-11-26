@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 393 keys, 384 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 314 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 397 keys, 388 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 310 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -495,11 +495,20 @@ AiPlayerbot.LevelLadderMaxLevelShare = 10
 # AiPlayerbot.LevelLadderLogMinutes  (int, PlayerbotAIConfig.cpp:849)
 AiPlayerbot.LevelLadderLogMinutes = 5
 
+# AiPlayerbot.RandomBotLineage  (bool, PlayerbotAIConfig.cpp:850)
+AiPlayerbot.RandomBotLineage = 1
+
+# AiPlayerbot.LineageLowBandReserve  (int, PlayerbotAIConfig.cpp:851)
+AiPlayerbot.LineageLowBandReserve = 2
+
 # AiPlayerbot.LineagePerHour  (int, PlayerbotAIConfig.cpp:852)
 AiPlayerbot.LineagePerHour = 10
 
 # AiPlayerbot.LineagePoolCeiling  (int, PlayerbotAIConfig.cpp:854)
 AiPlayerbot.LineagePoolCeiling = 10
+
+# AiPlayerbot.LineageJoinParentGuild  (bool, PlayerbotAIConfig.cpp:856)
+AiPlayerbot.LineageJoinParentGuild = 1
 
 # AiPlayerbot.MaxRandomRandomizeTime  (int, PlayerbotAIConfig.cpp:861)
 AiPlayerbot.MaxRandomRandomizeTime = 86400
@@ -1063,6 +1072,9 @@ AiPlayerbot.BotLogDebug = 0
 
 # AiPlayerbot.DefaultFormation  (string, PlayerbotAIConfig.cpp:1471)
 AiPlayerbot.DefaultFormation = chaos
+
+# AiPlayerbot.GuildMaxBotLimit  (int, PlayerbotAIConfig.cpp:1473)
+AiPlayerbot.GuildMaxBotLimit = 1000
 
 # AiPlayerbot.BotAcceptDuelMinimumLevel  (int, PlayerbotAIConfig.cpp:1475)
 AiPlayerbot.BotAcceptDuelMinimumLevel = 10
