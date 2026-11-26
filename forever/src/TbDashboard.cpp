@@ -6,6 +6,7 @@
 #include "host/TbTalents.h"
 #include "host/TbTalentsPure.h"
 #include "host/pool/TbPoolRegistry.h"
+#include "host/pool/TbPoolLineage.h"
 #include "ai/playerbot/policy/world/PoolCompositionPolicy.h"
 #include "CharacterCache.h"
 #include "Config.h"
@@ -442,6 +443,40 @@ std::string BuildPoolCensus()
     return ss.str();
 }
 
+// The pool's level-band health and its lineages (the lineage pass's once-a-minute snapshot, host/pool/TbPoolLineage.cpp):
+// every pool character per band, the stock the lineages keep below the cap, the alts they rolled and the safety ceiling.
+// Absent while the pool is off or before its first pass.
+std::string BuildPoolHealth()
+{
+    pool::lineage::Health const health = pool::lineage::Snapshot();
+    if (!health.valid)
+        return {};
+    std::ostringstream ss;
+    ss << "{\"lineage\":\"" << (health.on ? 1 : 0) << "\""
+       << ",\"total\":" << health.total
+       << ",\"ceiling\":" << health.ceiling
+       << ",\"ceiling_reached\":\"" << (health.ceilingReached ? 1 : 0) << "\""
+       << ",\"low_pool\":" << health.lowPool
+       << ",\"low_wanted\":" << health.lowWanted
+       << ",\"per_hour\":" << health.perHour
+       << ",\"sixty\":" << health.sixty
+       << ",\"alts\":" << health.alts
+       << ",\"alts_24h\":" << health.alts24h
+       << ",\"alts_alliance\":" << health.altsAlliance
+       << ",\"alts_horde\":" << health.altsHorde
+       << ",\"oldest_sixty_unseen_sec\":" << health.oldestSixtyUnseenSec
+       << ",\"sixty_cycle_sec\":" << health.sixtyCycleSec
+       << ",\"bands\":[";
+    for (std::size_t i = 0; i < health.bands.size(); ++i)
+    {
+        pool::lineage::Band const& band = health.bands[i];
+        ss << (i ? "," : "") << "{\"name\":\"" << Escape(band.name) << "\",\"pool\":" << band.pool
+           << ",\"online\":" << band.online << ",\"target\":" << band.target << '}';
+    }
+    ss << "]}";
+    return ss.str();
+}
+
 void SendServerInfo()
 {
     Sender& s = Get();
@@ -477,6 +512,9 @@ void SendServerInfo()
     std::string const census = BuildPoolCensus();
     if (!census.empty())
         ss << ",\"pool_census\":" << census;
+    std::string const health = BuildPoolHealth();
+    if (!health.empty())
+        ss << ",\"pool\":" << health;
     ss << '}';
     Send(ss.str());
 }

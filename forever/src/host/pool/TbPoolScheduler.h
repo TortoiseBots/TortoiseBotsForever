@@ -53,6 +53,20 @@ std::vector<std::string> Status();
 // is used as-is). The pool adds or logs out bots gradually from the next pass; `.reload config` puts the configured TargetOnline back.
 SwitchResult SetPopulation(std::string const& word);
 
+// The live ladder settings the lineage pass reads (host/pool/TbPoolLineage.cpp): the current online target (including a
+// `.tb pool population` change), the band math, and the session lengths a level 60's turn through the ladder is estimated from.
+struct LadderSettings
+{
+    std::uint32_t targetOnline = 0;
+    std::uint32_t maxLevel = 60;
+    std::uint32_t bandSize = 5;
+    std::uint32_t maxLevelSharePct = 10;
+    bool levelLadder = true;
+    std::int64_t sessionMinMs = 0;
+    std::int64_t sessionMaxMs = 0;
+};
+LadderSettings LadderConfig();
+
 } // namespace PoolScheduler
 } // namespace pool
 } // namespace TortoiseBots

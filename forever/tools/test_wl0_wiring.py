@@ -108,7 +108,7 @@ class Creation(unittest.TestCase):
         use = body.index("BotMgr::Instance().CreateCharacter(")
         self.assertLess(body.index("DeleteCharacterRow(name);", use), body.index("return Step::Retry;", use))
         self.assertNotIn('s.stop = "the core refused to create " + name', body)
-        start = func(CREATE, "CreateStart StartCreate(")
+        start = func(CREATE, "CreateStart StartJob(")
         for text in ("s.retiredRaces = 0;", "s.refusals = 0;", "s.loggedRefusals.clear();", "s.loggedNoRace.clear();"):
             self.assertIn(text, start)
         self.assertEqual(func(CREATE, "void CreateUpdate(").count("s.refusals = 0;"), 2)   # Made and Queued
@@ -143,7 +143,7 @@ class Creation(unittest.TestCase):
         room = func(REG, "std::uint32_t AccountWithRoom(")
         self.assertIn("world::PoolHasRoomForCharacter(std::max(CharactersOnAccount(account.id), present), kCharactersPerAccount)", room)
         self.assertIn("CharactersOnAccountNow(account.id, present)", room)
-        self.assertIn("60000 / rate", func(CREATE, "CreateStart StartCreate("))
+        self.assertIn("60000 / rate", func(CREATE, "CreateStart StartJob("))
         self.assertIn("s.nextMs = s.intervalMs;", func(CREATE, "void CreateUpdate("))
         # One character per tick at most: MakeOne is called once, from the update, and the job never loops inside it.
         self.assertEqual(CREATE.count("MakeOne(s)"), 1)
@@ -160,11 +160,11 @@ class Creation(unittest.TestCase):
         self.assertIn("return s.enabled ? s.createPerMinute : 0;", REG)
         self.assertIn("return s.enabled ? s.maxCharacters : 0;", REG)
         # The create path asks the cap, the allowance and the present size before it starts.
-        start = func(CREATE, "CreateStart StartCreate(")
+        start = func(CREATE, "CreateStart StartJob(")
         self.assertIn("std::uint32_t const cap = MaxCharacters();", start)
         self.assertIn("std::uint32_t const present = PoolCharacters();", start)
         self.assertIn("present == kPoolCountUnknown", start)
-        self.assertIn("world::AllowedPoolCharacters(count, present, cap)", start)
+        self.assertIn("world::AllowedPoolCharacters(asked, present, cap)", start)
         self.assertIn("its cap is {}", start)
         self.assertIn("TortoiseBots.Pool.MaxCharacters", start)
         # And it is enforced while the job runs, too.
@@ -207,9 +207,9 @@ class Creation(unittest.TestCase):
         self.assertIn("world::PoolRowState::Failed", body)
         # At module start and before every create.
         self.assertIn("TortoiseBots::pool::Reconcile();", SCRIPTS)
-        self.assertIn("Reconcile();", func(CREATE, "CreateStart StartCreate("))
+        self.assertIn("Reconcile();", func(CREATE, "CreateStart StartJob("))
         # It runs before the cap check, and never on top of a running job.
-        start = func(CREATE, "CreateStart StartCreate(")
+        start = func(CREATE, "CreateStart StartJob(")
         self.assertLess(start.index("if (s.remaining)"), start.index("Reconcile();"))
         self.assertLess(start.index("Reconcile();"), start.index("MaxCharacters()"))
         # No claim is made while a job runs, so a start cannot touch a row its own job is using.
@@ -485,6 +485,7 @@ class Behaviour(unittest.TestCase):
     def build_and_run(self, tmp, registry, create, gxx, compat=None):
         for rel in ("forever/tools/pool_registry_check.cpp", "forever/src/host/pool/TbPoolRegistry.h",
                     "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolReset.h",
+                    "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
                     "forever/src/host/pool/TbPoolReset.cpp",
                     "forever/src/compat/TbCompat_WL0.h",
                     "forever/src/compat/TbCompat_CharStore.h", "forever/src/compat/TbSqlNames.h",
@@ -503,6 +504,7 @@ class Behaviour(unittest.TestCase):
                         str(tmp / "forever/tools/pool_registry_check.cpp"),
                         str(tmp / "forever/src/host/pool/TbPoolRegistry.cpp"),
                         str(tmp / "forever/src/host/pool/TbPoolCreate.cpp"),
+                        str(tmp / "forever/src/host/pool/TbPoolLineageStore.cpp"),
                         str(tmp / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
                        check=True, capture_output=True, text=True)
         return subprocess.run([str(exe)], capture_output=True, text=True)
@@ -820,8 +822,8 @@ MUTATIONS = {
     ), "create"),
     # (3) the total cap: the request is no longer bounded by the pool's size.
     "cap-not-enforced": ((
-        "    std::uint32_t const allowed = world::AllowedPoolCharacters(count, present, cap);",
-        "    std::uint32_t const allowed = count;",
+        "    std::uint32_t const allowed = world::AllowedPoolCharacters(asked, present, cap);",
+        "    std::uint32_t const allowed = asked;",
     ), "create"),
     # (4) the critical finding: a transient character-cache miss is read as "the character does not exist".
     "reconciliation-decides-from-the-cache": ((
