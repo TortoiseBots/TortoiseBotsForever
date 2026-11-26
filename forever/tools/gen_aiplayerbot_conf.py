@@ -55,6 +55,13 @@ FOREVER_DEFAULTS = {
     "AiPlayerbot.RandomBotStartLevelMin": "1",
     # Forever runs the offline auction-house seller by default (issue #304); the Turtle build keeps TB's off.
     "AiPlayerbot.AhBot.Enabled": "1",
+    # An average PC browses a few hundred listings per house; TB's Turtle default is 3000 (issue #304 follow-up).
+    "AiPlayerbot.AhBot.Alliance.MinItems": "300",
+    "AiPlayerbot.AhBot.Alliance.MaxItems": "300",
+    "AiPlayerbot.AhBot.Horde.MinItems": "300",
+    "AiPlayerbot.AhBot.Horde.MaxItems": "300",
+    "AiPlayerbot.AhBot.Neutral.MinItems": "300",
+    "AiPlayerbot.AhBot.Neutral.MaxItems": "300",
 }
 
 

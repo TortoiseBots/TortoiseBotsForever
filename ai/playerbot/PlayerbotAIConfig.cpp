@@ -307,8 +307,13 @@ bool PlayerbotAIConfig::ReloadDungeonRunKeys()
 // the Forever config is generated with 1 (forever/tools/gen_aiplayerbot_conf.py).
 #if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
 constexpr bool kAhBotEnabledDefault = true;
+// An average PC's client browses a few hundred listings per house without a stutter; the Turtle build keeps TB's 3000.
+constexpr uint32 kAhBotHouseMinItemsDefault = 300;
+constexpr uint32 kAhBotHouseMaxItemsDefault = 300;
 #else
 constexpr bool kAhBotEnabledDefault = false;
+constexpr uint32 kAhBotHouseMinItemsDefault = 3000;
+constexpr uint32 kAhBotHouseMaxItemsDefault = 3000;
 #endif
 
 void PlayerbotAIConfig::LoadAhBotServiceKeys()
@@ -329,16 +334,16 @@ void PlayerbotAIConfig::LoadAhBotServiceKeys()
         ahBotListingExpireTimeInSecondsMin = 900;
         ahBotListingExpireTimeInSecondsMax = 172800;
     }
-    ahBotAllianceMinItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Alliance.MinItems", 3000);
-    ahBotAllianceMaxItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Alliance.MaxItems", 3000);
+    ahBotAllianceMinItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Alliance.MinItems", kAhBotHouseMinItemsDefault);
+    ahBotAllianceMaxItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Alliance.MaxItems", kAhBotHouseMaxItemsDefault);
     if (ahBotAllianceMaxItems < ahBotAllianceMinItems)
         ahBotAllianceMaxItems = ahBotAllianceMinItems;
-    ahBotHordeMinItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Horde.MinItems", 3000);
-    ahBotHordeMaxItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Horde.MaxItems", 3000);
+    ahBotHordeMinItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Horde.MinItems", kAhBotHouseMinItemsDefault);
+    ahBotHordeMaxItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Horde.MaxItems", kAhBotHouseMaxItemsDefault);
     if (ahBotHordeMaxItems < ahBotHordeMinItems)
         ahBotHordeMaxItems = ahBotHordeMinItems;
-    ahBotNeutralMinItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Neutral.MinItems", 3000);
-    ahBotNeutralMaxItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Neutral.MaxItems", 3000);
+    ahBotNeutralMinItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Neutral.MinItems", kAhBotHouseMinItemsDefault);
+    ahBotNeutralMaxItems = (uint32)config.GetIntDefault("AiPlayerbot.AhBot.Neutral.MaxItems", kAhBotHouseMaxItemsDefault);
     if (ahBotNeutralMaxItems < ahBotNeutralMinItems)
         ahBotNeutralMaxItems = ahBotNeutralMinItems;
     ahBotBuyerEnabled = config.GetBoolDefault("AiPlayerbot.AhBot.Buyer.Enabled", false);

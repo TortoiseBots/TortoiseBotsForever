@@ -18,7 +18,7 @@ def read(rel):
         return f.read()
 
 
-def check_seller_wiring(pure, service, scripts, config, sql):
+def check_seller_wiring(pure, service, scripts, config, sql, player_cmd=""):
     # ForeverCore's house ids, not TB's 1.12 ids: 1 neutral, 2 alliance, 6 horde.
     if MUTATE:
         pure = pure.replace("kHouseAlliance = 2", "kHouseAlliance = 1")
@@ -48,15 +48,24 @@ def check_seller_wiring(pure, service, scripts, config, sql):
         raise AssertionError("TbScripts.cpp must route .tb ahbot to the seller")
 
     # On by default on ForeverCore, off on Turtle: the shared call takes the guarded constant, and the
-    # generator ships 1 for the Forever config.
+    # generator ships 1 for the Forever config. The house targets are a few hundred on ForeverCore.
     if "kAhBotEnabledDefault" not in config:
         raise AssertionError("PlayerbotAIConfig.cpp must guard the seller's default")
     if "constexpr bool kAhBotEnabledDefault = true;" not in config:
         raise AssertionError("the ForeverCore default of AiPlayerbot.AhBot.Enabled must be true")
+    if "constexpr uint32 kAhBotHouseMinItemsDefault = 300;" not in config:
+        raise AssertionError("the ForeverCore house target must be a few hundred, not TB's 3000")
 
     # The registry the seller repairs from and the dashboard reads.
     if "tortoise_bots_ahbot_seller" not in sql or "CREATE TABLE IF NOT EXISTS" not in sql:
         raise AssertionError("the seller registry SQL must create tortoise_bots_ahbot_seller")
+
+    # TB's player-facing form: `.bot ah` (alias `ahbot`) with TB's GameMaster gate.
+    for required in ('verb == "ah" || verb == "ahbot"', "tbhost::ahbot::Status()",
+                     "tbhost::ahbot::Reload()", "tbhost::ahbot::Empty()", "tbhost::ahbot::ForceUpdate()",
+                     "caller.gm", "not-admin"):
+        if required not in player_cmd:
+            raise AssertionError(f"TbPlayerCmd.cpp missing {required}")
 
 
 class TestAhBotSellerWiring(unittest.TestCase):
@@ -82,6 +91,7 @@ class TestAhBotSellerWiring(unittest.TestCase):
             read("forever/src/TbScripts.cpp"),
             read("ai/playerbot/PlayerbotAIConfig.cpp"),
             read("forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql"),
+            read("forever/src/host/player/TbPlayerCmd.cpp"),
         )
 
 
@@ -95,6 +105,7 @@ if __name__ == "__main__":
                 read("forever/src/TbScripts.cpp"),
                 read("ai/playerbot/PlayerbotAIConfig.cpp"),
                 read("forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql"),
+                read("forever/src/host/player/TbPlayerCmd.cpp"),
             )
         except AssertionError as error:
             print(f"MUTATION CAUGHT: {error}")

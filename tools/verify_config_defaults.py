@@ -82,6 +82,19 @@ ALLOWLIST = {
     "AiPlayerbot.AhBot.Enabled":
         "default is kAhBotEnabledDefault (PlayerbotAIConfig.cpp): false on Turtle for the shared "
         "template's 0, true on ForeverCore where forever/tools/gen_aiplayerbot_conf.py ships 1",
+    "AiPlayerbot.AhBot.Alliance.MinItems":
+        "default is the guarded kAhBotHouseMinItemsDefault = 300 on ForeverCore (an average client browses a few "
+        "hundred listings) and 3000 on Turtle, which the shared template ships",
+    "AiPlayerbot.AhBot.Alliance.MaxItems":
+        "default is the guarded kAhBotHouseMaxItemsDefault = 300 on ForeverCore and 3000 on Turtle, which the shared template ships",
+    "AiPlayerbot.AhBot.Horde.MinItems":
+        "default is the guarded kAhBotHouseMinItemsDefault = 300 on ForeverCore and 3000 on Turtle, which the shared template ships",
+    "AiPlayerbot.AhBot.Horde.MaxItems":
+        "default is the guarded kAhBotHouseMaxItemsDefault = 300 on ForeverCore and 3000 on Turtle, which the shared template ships",
+    "AiPlayerbot.AhBot.Neutral.MinItems":
+        "default is the guarded kAhBotHouseMinItemsDefault = 300 on ForeverCore and 3000 on Turtle, which the shared template ships",
+    "AiPlayerbot.AhBot.Neutral.MaxItems":
+        "default is the guarded kAhBotHouseMaxItemsDefault = 300 on ForeverCore and 3000 on Turtle, which the shared template ships",
     "AiPlayerbot.MaxRandomBotRandomizeTime":
         "default delegates to AiPlayerbot.MaxRandomRandomizeTime (PlayerbotAIConfig "
         "LoadUpdates), which itself defaults to 86400; the template documents both "
