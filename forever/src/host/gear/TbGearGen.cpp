@@ -68,15 +68,22 @@ bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string
         return true;
     }
 
-    // A contract kit is replaced, not stowed (`.bot regear` on a hire): the caller has already checked that equipping
-    // passes with the worn piece in place, and the hire owns no loot.
+    // A contract kit is replaced, not stowed (`.bot regear` on a hire): the hire owns no loot, but the worn piece is
+    // only destroyed once the new one is known to be equippable with the worn piece still in place, so a refusal never
+    // leaves the slot empty.
+    uint16 dest = 0;
     if (existing && destroyReplaced)
     {
+        if (target->CanEquipNewItem(slot, dest, itemId, true) != EQUIP_ERR_OK)
+        {
+            outStatus = "refused";
+            outCode = "core-refused";
+            return false;
+        }
         target->DestroyItem(existing->GetBagSlot(), existing->GetSlot(), true);
         existing = nullptr;
     }
 
-    uint16 dest = 0;
     if (!existing)
     {
         InventoryResult const res = target->CanEquipNewItem(slot, dest, itemId, false);

@@ -192,6 +192,8 @@ When on, a hire of a class and spec gets a kit drawn from the pieces that are as
 
 - Applies to hire provisioning, `.bot autogear` and `.bot regear`; pool bots, real players' `.autogear` and the GameMaster `.tb gear set` stay deterministic.
 - `.bot autogear` only replaces a worn piece at +10% or better.
+- The two ring slots and the two trinket slots always hold different pieces: a piece the other slot took is not a candidate, and a slot whose tier piece went to the other slot takes the best remaining tier piece instead of keeping its levelled one.
+- `.bot regear` redraws a contract slot that wears its tier item, and a replacement is only destroyed once the new piece is known to fit.
 - The picks are stable across restarts (a hash of the bot's character id), so an automatic pass does not flip a companion's kit back and forth.
 
 With this off every gear path behaves as before and `.bot regear` answers that varied companion gear is off.

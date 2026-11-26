@@ -10,6 +10,7 @@
 //
 // Pure and core-free, so forever/tools/test_gear_variety_pure.cpp exercises it directly.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -138,6 +139,33 @@ inline bool RegearReplaces(bool occupied, std::uint32_t wornEntry, std::uint32_t
     if (wornScore > setBestScore)
         return false;
     return true;
+}
+
+// A tier slot that already wears its table item is skipped, except by a `.bot regear` whose fresh salt draws another
+// piece. A regear that draws nothing else also keeps the worn piece.
+inline bool TierSkipSlot(bool wornTableItem, bool regear, bool havePick)
+{
+    return wornTableItem && (!regear || !havePick);
+}
+
+// The ids a tier slot may wear, best first: the slot's own table item unless another slot of its kind already placed
+// it, then every alternative that is not placed. Rings and trinkets are two slots of one kind, so keeping a placed
+// item here would let both slots take it (a unique-equipped refusal that leaves the levelled piece, or two identical
+// rings). An empty list means the table item is on the other slot and nothing else is free.
+inline std::vector<std::uint32_t> TierSlotItems(std::uint32_t tableId, std::vector<std::uint32_t> const& placed,
+    std::vector<std::uint32_t> const& alternatives)
+{
+    auto const isPlaced = [&placed](std::uint32_t id) {
+        return std::find(placed.begin(), placed.end(), id) != placed.end();
+    };
+    std::vector<std::uint32_t> out;
+    out.reserve(alternatives.size() + 1);
+    if (tableId != 0 && !isPlaced(tableId))
+        out.push_back(tableId);
+    for (std::uint32_t id : alternatives)
+        if (id != tableId && !isPlaced(id))
+            out.push_back(id);
+    return out;
 }
 
 // Automatic pass (autogear, hire re-kit): empty -> cand > 0; else cand*100 >= current*kAutoSwapPercent. A zero-score

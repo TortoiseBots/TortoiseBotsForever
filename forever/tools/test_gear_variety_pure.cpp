@@ -208,6 +208,42 @@ int main()
     CHECK("regear keeps better earned gear", !V::RegearReplaces(true, 701, 120, 100, 700));
     CHECK("regear replaces an obsolete piece", V::RegearReplaces(true, 702, 90, 100, 700));
 
+    // --- Tier slots of one kind (two rings, two trinkets): an item the other slot placed is never a candidate, and a
+    // slot whose table item went to the other slot starts from the best free alternative instead of the levelled kit.
+    {
+        std::vector<uint32_t> const placed;
+        std::vector<uint32_t> const opts = V::TierSlotItems(800, placed, { 801, 802 });
+        CHECK("a free table item leads its slot", opts.size() == 3 && opts[0] == 800 && opts[1] == 801 && opts[2] == 802);
+    }
+    {
+        // FINGER1's row wears ring 800 and drew ring 801; FINGER2's row is ring 801 (the same piece).
+        std::vector<uint32_t> const placed = { 801 };
+        std::vector<uint32_t> const ring2 = V::TierSlotItems(801, placed, { 800, 802 });
+        CHECK("the second ring never lists the first ring's pick", std::find(ring2.begin(), ring2.end(), 801) == ring2.end());
+        CHECK("the second ring starts from the best free ring", ring2.size() == 2 && ring2[0] == 800);
+        CHECK("the two rings hold two different pieces", ring2[0] != 801);
+    }
+    {
+        // TRINKET1 took 810; TRINKET2's table row is 810 and only 811 is left free.
+        std::vector<uint32_t> const placed = { 810 };
+        std::vector<uint32_t> const trinket2 = V::TierSlotItems(810, placed, { 810, 811 });
+        CHECK("the second trinket takes the free table trinket", trinket2.size() == 1 && trinket2[0] == 811);
+    }
+    {
+        std::vector<uint32_t> const placed = { 820, 821 };
+        CHECK("a slot whose table item and alternatives are placed keeps the levelled piece",
+              V::TierSlotItems(820, placed, { 821 }).empty());
+        CHECK("a table item is never repeated from the alternatives", V::TierSlotItems(830, {}, { 830 }) == std::vector<uint32_t>{ 830 });
+    }
+
+    // --- A tier slot wearing its table item: a normal pass keeps it, a regear redraws it, and a regear with no fresh
+    // draw keeps it too.
+    CHECK("a normal pass keeps the worn table item", V::TierSkipSlot(true, false, false));
+    CHECK("a regear redraws the worn table item", !V::TierSkipSlot(true, true, true));
+    CHECK("a regear without a fresh draw keeps the table item", V::TierSkipSlot(true, true, false));
+    CHECK("a slot not wearing the table item always goes on", !V::TierSkipSlot(false, false, false) &&
+        !V::TierSkipSlot(false, true, false));
+
     CHECK("autogear keeps a -9% piece", !V::AutoPassSwap(true, 100, 109));
     CHECK("autogear takes a +10% piece", V::AutoPassSwap(true, 100, 110));
     CHECK("autogear fills an empty slot", V::AutoPassSwap(false, 0, 1));
