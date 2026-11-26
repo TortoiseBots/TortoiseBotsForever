@@ -321,7 +321,7 @@ namespace
 // T reads SkillLineAbility::reqtrainpoints, F keeps the table in classic_pet_spell_training_points (Pet::GetSpellTrainingPoints, Pet.h:122).
 int32 HunterPetSpellCost(uint32 spellId)
 {
-    if (!GetSpellEntryCompat(spellId))
+    if (!sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
         return 1 << 20;
     return int32(Pet::GetSpellTrainingPoints(spellId));
 }
@@ -442,7 +442,7 @@ void PlayerbotFactory::InitPetSpells()
         TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
             [pet](TortoiseBots::PetWantedSpell wanted)
         {
-            if (!GetSpellEntryCompat(wanted.spellId))
+            if (!sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
                 return;
             if (!pet->HasSpell(wanted.spellId))
                 PetLearnSpellCompat(pet, wanted.spellId);

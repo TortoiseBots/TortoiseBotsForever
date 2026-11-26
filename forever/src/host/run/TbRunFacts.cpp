@@ -42,6 +42,7 @@
 #include "Unit.h"
 
 #include "TbBotMgr.h"
+#include "host/TbSpellHelpers.h"
 #include "compat/TbCompat_Unit.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/MoveFailNotePolicy.h"
@@ -482,17 +483,18 @@ void ReadRezRoster(Ctx& c, Facts& f)
         for (size_t i = 0; list && i < 5 && !spellId; ++i)
             if (bot->HasSpell(list[i]))
                 spellId = list[i];
-        SpellEntry const* spell = spellId ? GetSpellEntryCompat(spellId) : nullptr;
-        bool ready = spell && !bot->GetSpellHistory()->HasCooldown(spellId) && !(spell->Category && HasSpellCategoryCooldownCompat(bot, spell->Category));
+        SpellInfo const* spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+        bool ready = spell && !bot->GetSpellHistory()->HasCooldown(spellId) && !(spell->GetCategory() && HasSpellCategoryCooldownCompat(bot, spell->GetCategory()));
         for (uint32 k = 0; ready && k < MAX_SPELL_REAGENTS; ++k)
-            if (spell->Reagent[k] > 0 && !bot->HasItemCount(uint32(spell->Reagent[k]), spell->ReagentCount[k]))
+            if (spell->Reagent[k] > 0 && spell->ReagentCount[k] > 0 && !bot->HasItemCount(uint32(spell->Reagent[k]), uint32(spell->ReagentCount[k])))
                 ready = false;
         if (!ready)
             m.rez = RezClass::None;
         else
         {
             m.mana = bot->GetPower(POWER_MANA);
-            m.rezCost = spell->manaCost ? spell->manaCost : uint32(spell->ManaCostPercentage) * bot->GetCreateMana() / 100;
+            uint32 const manaCost = TbSpellHelpers::ManaCost(spell);
+            m.rezCost = manaCost ? manaCost : TbSpellHelpers::ManaCostPct(spell) * bot->GetCreateMana() / 100;
         }
         if (list)
             if (Spell* casting = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))

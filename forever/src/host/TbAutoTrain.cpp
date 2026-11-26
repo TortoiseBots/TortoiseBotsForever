@@ -3,8 +3,8 @@
 #include "host/TbAutoTrain.h"
 
 #include "host/TbAutoTrainPure.h"
+#include "host/TbSpellChains.h"
 #include "TbBotMgr.h"
-#include "compat/TbSpellEntry.h"
 
 #include "Config.h"
 #include "DB2Stores.h"
@@ -91,7 +91,7 @@ void BuildIndex()
     }
     for (uint8_t cls = CLASS_WARRIOR; cls < MAX_CLASSES; ++cls)
     {
-        std::set<uint32> const lineSpells = tbcompat::ClassLineSpells(cls);
+        std::set<uint32> const lineSpells = TortoiseBots::spells::ClassLineSpells(cls);
         index->lineSpellsByClass[cls].assign(lineSpells.begin(), lineSpells.end());
     }
     std::lock_guard<std::mutex> lock(g_indexMutex);
@@ -141,7 +141,7 @@ uint32_t TeachClassSpells(Player* bot, Tally& out)
                 if (!info)
                     continue;
                 bool const alreadyKnown = bot->HasSpell(spellId);
-                uint32_t const rank = tbcompat::SpellRankOf(spellId);
+                uint32_t const rank = TortoiseBots::spells::RankOf(spellId);
                 if (!alreadyKnown && info->SpellLevel != 0 && info->SpellLevel <= bot->GetLevel()
                     && info->SpellFamilyName == classEntry->SpellClassSet
                     && ShouldSkipRetailChainless(spellId, rank))
@@ -171,7 +171,7 @@ uint32_t TeachClassSpells(Player* bot, Tally& out)
     std::vector<uint32_t> taken;
     for (auto const& [spellId, spell] : bot->GetSpellMap())
     {
-        if (ShouldRemovePostTrain(spellId, tbcompat::SpellRankOf(spellId), knownBefore.count(spellId) != 0))
+        if (ShouldRemovePostTrain(spellId, TortoiseBots::spells::RankOf(spellId), knownBefore.count(spellId) != 0))
             taken.push_back(spellId);
     }
     for (uint32_t spellId : taken)

@@ -20,7 +20,7 @@
 #include "SpellMgr.h"
 #include "Unit.h"
 
-#include "compat/TbSpellEntry.h"        // SpellProto: the mirror the school compares against
+#include "host/TbSpellHelpers.h"
 
 #include <cmath>
 #include <cstddef>
@@ -86,11 +86,11 @@ inline bool ResolveByName(std::string const& name, std::uint32_t& spellId, std::
     });
     if (!best)
         return false;
-    SpellEntry const* const entry = tbcompat::SpellProto(best);
+    SpellInfo const* const entry = sSpellMgr->GetSpellInfo(best, DIFFICULTY_NONE);
     if (!entry)
         return false;
     spellId = entry->Id;
-    school = entry->School;
+    school = TbSpellHelpers::SchoolId(entry->SchoolMask);
     return true;
 }
 } // namespace TbSchoolSwitch
