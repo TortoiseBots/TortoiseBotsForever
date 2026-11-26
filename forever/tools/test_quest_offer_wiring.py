@@ -13,10 +13,16 @@ read the sources and prove the live half stays where the spec puts it:
     only ever considers pool bots;
   * the conf template documents the six keys with their defaults and keeps the switch OFF;
   * the manual names the feature and the key;
+  * `.bot offers on|off|status` answers before the player-commands switch, stores the Battle.net account's opt-out in the
+    host service, and the facts carry both the opt-out and GM mode;
+  * a decline or an expiry ends the offers for the login session (MayOffer), and the release line is only spoken when the
+    bot leaves on its own terms;
+  * the catch-up teleport never moves a quest buddy;
+  * the `.bot features` table carries the switch;
   * slice_gen_context.py --check is still clean and the pure rule test builds with its own g++ line and passes.
 
 Run: python3 -m unittest forever/tools/test_quest_offer_wiring.py
-Mutations: QUEST_OFFER_MUTATE=1 python3 -m unittest forever/tools/test_quest_offer_wiring.py   (every pin must then fail)
+Mutations: QUEST_OFFER_MUTATE=1 python3 -m unittest forever/tools/test_quest_offer_wiring.py
 """
 import os
 import pathlib
@@ -36,8 +42,13 @@ CONF = "forever/conf/tortoisebots.conf.dist"
 CMAKE = "CMakeLists.txt"
 DOC_SETTINGS = "docs/server/settings/world-population.md"
 DOC_SOCIAL = "docs/world/social.md"
+PLAYER_CMD = "forever/src/host/player/TbPlayerCmd.cpp"
+ADDON_INFO = "forever/src/host/TbAddonInfo.cpp"
+DOC_COMMANDS = "forever/docs/TB-COMMANDS.md"
+DOC_FEATURES = "docs/play/features.md"
 
-FILES = (PURE, HOST, HOST_H, MGR, MGR_H, CONF, CMAKE, DOC_SETTINGS, DOC_SOCIAL)
+FILES = (PURE, HOST, HOST_H, MGR, MGR_H, CONF, CMAKE, DOC_SETTINGS, DOC_SOCIAL, PLAYER_CMD, ADDON_INFO,
+         DOC_COMMANDS, DOC_FEATURES)
 
 # The six keys, their documented defaults and the ranges the pure rule clamps to.
 KEYS = [
@@ -90,6 +101,13 @@ def check_pure_is_core_free(src):
         assert symbol in pure, symbol
     assert "std::clamp(config.rangeYd" in pure, "the range is clamped"
     assert "std::clamp(config.playerCooldownMin" in pure and "std::clamp(config.maxMinutes" in pure, "the numbers are clamped"
+    # CHANGE 1, 2, 3 and 5 of the finish: the opt-out, the refusal that lasts the session, the exclusions and the quiet release.
+    assert "bool optedOut = false;" in pure and "if (player.optedOut)" in pure, "the opt-out is a player fact"
+    assert "bool gm = false;" in pure and "player.gm" in pure, "a GM in GM mode is refused"
+    assert "bool refused = false;" in pure and "record.refused = true;" in pure, "a decline is recorded"
+    assert "bool MayOffer(OfferRecord const& r" in pure and "!r.refused" in pure, "the refusal gates the next offer"
+    assert "bool inRun = false;" in pure and "bool hireAccount = false;" in pure and "bool inBattleground = false;" in pure
+    assert "inline bool ReleaseSaysLine(ReleaseReason r)" in pure
 
 
 def check_bot_mgr(src):
@@ -180,6 +198,65 @@ def check_host_service(src):
         assert word not in plain, word
 
 
+def check_optout_command(src):
+    cmd = src[PLAYER_CMD]
+    dispatch = func(cmd, "bool Dispatch(Player* player, std::string_view rest)")
+    offers_branch = 'if (verb == "offers")\n        return HandleOffers(player, AfterFirstWord(rest));'
+    assert offers_branch in dispatch, "`offers` is a verb"
+    assert dispatch.index(offers_branch) < dispatch.index("if (!s_commands"), \
+        "the opt-out works with player commands off"
+    offers = func(cmd, "bool HandleOffers(Player* player, std::string_view tail)")
+    assert "GetBattlenetAccountId()" in offers, "the opt-out is the Battle.net account's"
+    assert 'Refuse(player, "offers", "no-account"' in offers
+    assert 'Refuse(player, "offers", "usage", ".bot offers on|off|status")' in offers
+    assert "SetOptOut(bnet, true)" in offers and "SetOptOut(bnet, false)" in offers
+    assert "OptedOut(bnet)" in offers, "status reads the set"
+    assert "TortoiseBots: offers: off (no bot will offer you a group until you type .bot offers on)" in offers
+    assert "TortoiseBots: offers: on" in offers
+    assert '" feature="' in offers, "status names the config switch"
+    assert "GetQuestOfferConfig().enabled" in offers
+    help_text = func(cmd, "bool HandleHelp(")
+    assert ".bot offers on|off|status" in help_text, "the help names the verb"
+
+
+def check_optout_facts_and_session_rule(src):
+    host = src[HOST]
+    facts = func(host, "PlayerFacts MakePlayerFacts(")
+    assert "facts.optedOut = OptedOut(player->GetSession()->GetBattlenetAccountId());" in facts
+    assert "facts.gm = player->IsGameMaster();" in facts
+    botfacts = func(host, "BotFacts MakeBotFacts(")
+    assert "TortoiseBots::run::BotInRunningRun(bot)" in botfacts, "a bot in a run never offers"
+    assert "TortoiseBots::hire::IsHireAccount(sCharacterCache->GetCharacterAccountIdByGuid(guid))" in botfacts
+    assert "bot->InBattleground()" in botfacts
+    assert '#include "host/run/TbRunHooks.h"' in host and '#include "host/hire/TbHireAccounts.h"' in host
+    assert '#include "CharacterCache.h"' in host
+    assert "MayOffer(memory.offer, nowSec, config.playerCooldownMin)" in func(host, "bool TryOffer(")
+    invite = func(host, "void SuperviseInvite(")
+    for outcome in ("InviteOutcome::Accepted", "InviteOutcome::Expired", "InviteOutcome::Declined", "InviteOutcome::Gone"):
+        assert outcome in invite, outcome
+    assert "InviteOutcome::Gone" in func(host, "void ForgetPlayer(")
+    assert "InviteOutcome::Gone" in func(host, "void ForgetBot(")
+    assert "void SetOptOut(std::uint32_t bnetAccount, bool off)" in host
+    assert "bool OptedOut(std::uint32_t bnetAccount)" in host
+    release = func(host, "void ReleaseBot(")
+    assert "ReleaseSaysLine(reason)" in release, "the release line is the rule's"
+    assert "bot->Whisper(kReleaseLine, LANG_UNIVERSAL, player);" in release
+    assert "ReleaseReason::None" in host, "the silent releases say so"
+
+
+def check_buddy_never_teleports(src):
+    think = func(src[MGR], "void BotMgr::Think(")
+    assert "bot.questBuddy" in think, "the buddy is known in the catch-up chain"
+    assert 'reason = "quest buddy";' in think, "the state line names the reason"
+    assert think.index("bot.questBuddy") < think.index("if (me->IsInCombat() || master->IsInCombat())"), \
+        "the buddy branch comes first in the chain"
+
+
+def check_features_row(src):
+    info = src[ADDON_INFO]
+    assert '{ "quest-group-offer", "TortoiseBots.World.QuestGroupOffer", true, 0, "Quest group offers" },' in info
+
+
 def check_conf(src):
     conf = src[CONF]
     for key, default, _range in KEYS:
@@ -197,6 +274,11 @@ def check_docs(src):
     assert "TortoiseBots.World.QuestGroupOffer" in social
     assert "We're both after" in social, "the player-visible whisper is documented"
     assert "Got what I needed, thanks!" in social, "the release line is documented"
+    assert ".bot offers off" in social, "the opt-out is documented"
+    commands = src[DOC_COMMANDS]
+    assert ".bot offers" in commands, "the command table names the opt-out"
+    features = src[DOC_FEATURES]
+    assert ".bot offers off" in features, "the feature list names the opt-out"
 
 
 def check_ranges_are_wired(src):
@@ -240,6 +322,18 @@ class QuestOfferWiring(unittest.TestCase):
 
     def test_the_manual_names_the_feature(self):
         check_docs(sources())
+
+    def test_the_optout_command_is_dispatched_first(self):
+        check_optout_command(sources())
+
+    def test_the_optout_reaches_the_facts_and_the_session_rule(self):
+        check_optout_facts_and_session_rule(sources())
+
+    def test_a_quest_buddy_never_catch_up_teleports(self):
+        check_buddy_never_teleports(sources())
+
+    def test_the_features_row_names_the_switch(self):
+        check_features_row(sources())
 
     def test_every_documented_range_is_the_pure_rule(self):
         check_ranges_are_wired(sources())
@@ -349,6 +443,35 @@ class QuestOfferMutations(unittest.TestCase):
     def test_owned_bots_considered(self):
         overrides = {HOST: (ROOT / HOST).read_text().replace("manager.IsPoolBot(guid)", "manager.IsBot(guid)")}
         self.assertFails(check_host_service, sources(overrides))
+
+    def test_opt_out_ignored(self):
+        pure = (ROOT / PURE).read_text().replace("    if (player.optedOut)\n        return false;\n", "")
+        host = (ROOT / HOST).read_text().replace(
+            "    facts.optedOut = OptedOut(player->GetSession()->GetBattlenetAccountId());\n",
+            "    facts.optedOut = false;\n")
+        self.assertFails(check_pure_is_core_free, sources({PURE: pure}))
+        self.assertFails(check_optout_facts_and_session_rule, sources({HOST: host}))
+
+    def test_decline_not_final(self):
+        pure = (ROOT / PURE).read_text().replace(
+            "    if (outcome == InviteOutcome::Declined || outcome == InviteOutcome::Expired)\n"
+            "        record.refused = true;\n", "")
+        self.assertFails(check_pure_is_core_free, sources({PURE: pure}))
+
+    def test_buddy_teleports(self):
+        import re
+        text = (ROOT / MGR).read_text()
+        mgr, count = re.subn(
+            r"(bool wanted = true;\n)        if \(bot\.questBuddy\)\n        \{.*?\n        \}\n        else if \(me->IsInCombat\(\)",
+            r"\1        if (me->IsInCombat()", text, count=1, flags=re.S)
+        assert count == 1, "the buddy branch was found"
+        self.assertFails(check_buddy_never_teleports, sources({MGR: mgr}))
+
+    def test_release_always_speaks(self):
+        host = (ROOT / HOST).read_text().replace(
+            "    if (ReleaseSaysLine(reason) && player && player->IsInWorld())",
+            "    if (player && player->IsInWorld())")
+        self.assertFails(check_optout_facts_and_session_rule, sources({HOST: host}))
 
 
 if __name__ == "__main__":

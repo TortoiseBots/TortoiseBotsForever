@@ -4,6 +4,7 @@
 #include "host/TbHostQuestOffer.h"
 #include "host/TbQuestOfferPure.h"
 
+#include "CharacterCache.h"
 #include "Creature.h"
 #include "CreatureData.h"
 #include "Group.h"
@@ -19,6 +20,8 @@
 #include "TbBotMgr.h"
 #include "World.h"
 #include "WorldSession.h"
+#include "host/hire/TbHireAccounts.h"
+#include "host/run/TbRunHooks.h"
 
 #include <cstddef>
 #include <ctime>
@@ -74,6 +77,14 @@ std::unordered_map<std::uint32_t, BotOfferRecord>& BotOffers()
 {
     static std::unordered_map<std::uint32_t, BotOfferRecord> offers;
     return offers;
+}
+
+// Keyed by Battle.net account id: the accounts that typed `.bot offers off`. RAM only, erased by `.bot offers on` alone: a
+// logout, `Stop()` and a bot's churn leave it in place, so the opt-out lasts until the server restarts.
+std::unordered_set<std::uint32_t>& OptOuts()
+{
+    static std::unordered_set<std::uint32_t> optedOut;
+    return optedOut;
 }
 
 std::uint32_t g_elapsedMs = 0;
@@ -164,6 +175,7 @@ PlayerFacts MakePlayerFacts(Player* player, std::uint32_t entry, std::uint32_t l
 {
     PlayerFacts facts;
     facts.isReal = true;
+    facts.optedOut = OptedOut(player->GetSession()->GetBattlenetAccountId());
     facts.alive = player->IsAlive();
     facts.inGroup = player->GetGroup() != nullptr;
     facts.hasPendingInvite = player->GetGroupInvite() != nullptr;
@@ -173,6 +185,7 @@ PlayerFacts MakePlayerFacts(Player* player, std::uint32_t entry, std::uint32_t l
     Map* map = player->GetMap();
     facts.instanceableMap = map && map->Instanceable();
     facts.needsTarget = NeedsCreature(player, entry, lootId);
+    facts.gm = player->IsGameMaster();
     facts.faction = player->GetTeam();
     facts.level = player->GetLevel();
     return facts;
@@ -189,6 +202,9 @@ BotFacts MakeBotFacts(Player* bot, Player* player, std::uint32_t entry, std::uin
     facts.pool = manager.IsPoolBot(guid);
     facts.free = manager.IsFreeBot(guid);
     facts.owned = manager.IsOwnedBot(guid);
+    facts.inRun = TortoiseBots::run::BotInRunningRun(bot);
+    facts.hireAccount = TortoiseBots::hire::IsHireAccount(sCharacterCache->GetCharacterAccountIdByGuid(guid));
+    facts.inBattleground = bot->InBattleground();
     facts.hasMaster = !manager.MasterOf(guid).IsEmpty();
     facts.hasBrain = manager.HasBrain(guid);
     facts.alive = bot->IsAlive();
@@ -270,9 +286,9 @@ void ClearInviteFor(Player* player)
         player->UninviteFromGroup();
 }
 
-// The player left the group or the group is gone: the bot leaves the player's party, says its line while the player is
-// still there, and goes back to the pool kit.
-void ReleaseBot(Buddy const& buddy, Player* bot, Player* player)
+// The pairing ended: the bot leaves the player's party and goes back to the pool kit. It says its line only when its own
+// need ended or MaxMinutes ran out and the player is still there; every other release is silent.
+void ReleaseBot(Buddy const& buddy, Player* bot, Player* player, ReleaseReason reason)
 {
     ObjectGuid const botGuid = PlayerGuid(buddy.botGuidLow);
     if (!bot)
@@ -281,7 +297,7 @@ void ReleaseBot(Buddy const& buddy, Player* bot, Player* player)
         return;
     if (bot->GetGroup())
         bot->RemoveFromGroup(GROUP_REMOVEMETHOD_LEAVE);
-    if (player && player->IsInWorld())
+    if (ReleaseSaysLine(reason) && player && player->IsInWorld())
         bot->Whisper(kReleaseLine, LANG_UNIVERSAL, player);
     BotMgr::Instance().ReturnToFreeKit(botGuid);
 }
@@ -295,7 +311,7 @@ void SuperviseInvite(Player* player, std::uint64_t playerKey, PlayerMemory& memo
     Player* bot = BotMgr::Instance().FindBot(botGuid);
     if (!bot)
     {
-        memory.offer = EndInvite(memory.offer, nowSec);
+        memory.offer = EndInvite(memory.offer, nowSec, InviteOutcome::Gone);
         return;
     }
 
@@ -319,7 +335,7 @@ void SuperviseInvite(Player* player, std::uint64_t playerKey, PlayerMemory& memo
             // The binding could not be made: do not leave a bot in a party it does not play for.
             bot->RemoveFromGroup(GROUP_REMOVEMETHOD_LEAVE);
         }
-        memory.offer = EndInvite(memory.offer, nowSec);
+        memory.offer = EndInvite(memory.offer, nowSec, InviteOutcome::Accepted);
         return;
     }
 
@@ -329,13 +345,13 @@ void SuperviseInvite(Player* player, std::uint64_t playerKey, PlayerMemory& memo
         // A created group whose accept left the bot alone in it (the core refused the add) would otherwise stay.
         if (bot->GetGroup())
             bot->RemoveFromGroup(GROUP_REMOVEMETHOD_LEAVE);
-        memory.offer = EndInvite(memory.offer, nowSec);
+        memory.offer = EndInvite(memory.offer, nowSec, InviteOutcome::Expired);
         return;
     }
 
     // Declined: the core deletes the group of an unaccepted invite and clears both pointers.
     if (!bot->GetGroupInvite() && !bot->GetGroup())
-        memory.offer = EndInvite(memory.offer, nowSec);
+        memory.offer = EndInvite(memory.offer, nowSec, InviteOutcome::Declined);
 }
 
 // One quest buddy: ShouldRelease on the facts, then the release.
@@ -373,7 +389,7 @@ void SuperviseBuddy(Player* player, std::uint64_t playerKey, Buddy& buddy, Quest
     if (reason == ReleaseReason::None)
         return;
 
-    ReleaseBot(buddy, bot, player);
+    ReleaseBot(buddy, bot, player, reason);
     Buddies().erase(playerKey);
     TC_LOG_INFO("tortoisebots", "#42: {} left the group of {} ({}), back to the pool",
         bot->GetName(), player->GetName(), ReleaseReasonName(reason));
@@ -392,7 +408,7 @@ bool TryOffer(Player* player, PlayerMemory& memory, QuestOfferConfig const& conf
     // The faction argument is the player's own: PlayerEligible only compares it with the bot's here.
     if (!PlayerEligible(facts, facts.faction))
         return false;
-    if (!CooldownOk(nowSec, memory.offer.lastOfferSec, memory.offer.hasOffered, config.playerCooldownMin))
+    if (!MayOffer(memory.offer, nowSec, config.playerCooldownMin))
         return false;
 
     auto const found = bots.find(player->GetMapId());
@@ -509,7 +525,7 @@ void Scan(QuestOfferConfig const& config)
             ++it;
             continue;
         }
-        ReleaseBot(it->second, nullptr, nullptr);
+        ReleaseBot(it->second, nullptr, nullptr, ReleaseReason::None);
         it = Buddies().erase(it);
     }
 
@@ -544,7 +560,7 @@ void Stop()
     for (auto const& [playerKey, buddy] : Buddies())
     {
         Player* player = ObjectAccessor::FindPlayer(PlayerGuid(playerKey));
-        ReleaseBot(buddy, nullptr, player);
+        ReleaseBot(buddy, nullptr, player, ReleaseReason::None);
     }
     Players().clear();
     Buddies().clear();
@@ -552,6 +568,21 @@ void Stop()
     g_elapsedMs = 0;
 }
 } // namespace
+
+void SetOptOut(std::uint32_t bnetAccount, bool off)
+{
+    if (!bnetAccount)
+        return;
+    if (off)
+        OptOuts().insert(bnetAccount);
+    else
+        OptOuts().erase(bnetAccount);
+}
+
+bool OptedOut(std::uint32_t bnetAccount)
+{
+    return bnetAccount != 0 && OptOuts().count(bnetAccount) != 0;
+}
 
 void Tick(std::uint32_t diff)
 {
@@ -581,13 +612,13 @@ void ForgetPlayer(ObjectGuid guid)
         if (it->second.offer.invite.active)
         {
             ClearInvite(it->second.offer.invite);
-            it->second.offer = EndInvite(it->second.offer, NowSec());
+            it->second.offer = EndInvite(it->second.offer, NowSec(), InviteOutcome::Gone);
         }
         Players().erase(it);
     }
     if (auto it = Buddies().find(playerKey); it != Buddies().end())
     {
-        ReleaseBot(it->second, nullptr, nullptr);   // the player is leaving: no line reaches him
+        ReleaseBot(it->second, nullptr, nullptr, ReleaseReason::None);   // the player is leaving: no line reaches him
         Buddies().erase(it);
     }
 }
@@ -607,7 +638,7 @@ void ForgetBot(ObjectGuid guid)
         ClearInvite(memory.offer.invite);
         if (Player* player = ObjectAccessor::FindPlayer(PlayerGuid(playerKey)))
             ClearInviteFor(player);
-        memory.offer = EndInvite(memory.offer, NowSec());
+        memory.offer = EndInvite(memory.offer, NowSec(), InviteOutcome::Gone);
     }
 
     for (auto it = Buddies().begin(); it != Buddies().end();)

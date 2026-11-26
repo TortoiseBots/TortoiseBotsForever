@@ -29,5 +29,10 @@ void ForgetPlayer(ObjectGuid guid);
 // A bot left the world: its invite and its offer cooldown go with it.
 void ForgetBot(ObjectGuid guid);
 
+// `.bot offers on|off`: the Battle.net account's opt-out from every offer. RAM only, kept across logouts and Stop() until
+// the server restarts; account 0 (no Battle.net account) is never stored.
+void SetOptOut(std::uint32_t bnetAccount, bool off);
+bool OptedOut(std::uint32_t bnetAccount);
+
 } // namespace quest_offer
 } // namespace tbhost

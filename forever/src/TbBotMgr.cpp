@@ -2210,7 +2210,21 @@ void BotMgr::Think(Bot& bot, Player* me)
         bool const masterInInstance = master->GetMap()->Instanceable();
         std::string reason;
         bool wanted = true;
-        if (me->IsInCombat() || master->IsInCombat())
+        if (bot.questBuddy)
+        {
+            // #42: a quest buddy follows its player on foot. A catch-up teleport would break the party it accepted, so this
+            // branch diverts before any other cause, and the block is recorded for `.tb state` (a map change releases it).
+            reason = "quest buddy";
+            wanted = false;
+            if (sameMap)
+            {
+                bot.followBlocked = true;
+                bot.followBlockedMap = master->GetMapId();
+                bot.followBlockedInstance = master->GetInstanceId();
+                bot.followBlockedWhy = reason;
+            }
+        }
+        else if (me->IsInCombat() || master->IsInCombat())
             reason = "in combat";
         else if (!me->IsAlive() || !master->IsAlive())
             reason = "dead";
