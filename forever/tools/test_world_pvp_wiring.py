@@ -9,8 +9,8 @@ compiles those files into the Forever slice, registers their keys and adds the h
   * the five sources are on the slice list and the stubs are gone;
   * every key is in the generator and the generated context registers it with the full build's own creator;
   * the slice factory gives every bot `pvp`;
-  * the host rolls the role per bot and sets the /pvp preference at login, for free bots only (hires and owned bots
-    have a master, so they never reach the policy);
+  * the host rolls the role per bot and sets the /pvp preference at login, for free pool bots only (a hire has a
+    master, and an owned alt playing on its own keeps the player's PvP choice);
   * the seek target test still refuses an unflagged player, and the compat pair keeps the Turtle challenge rule.
 
 Run: python3 -m unittest forever/tools/test_world_pvp_wiring.py
@@ -113,10 +113,10 @@ class Host(unittest.TestCase):
         self.assertIn("tbhost::worldpvp::OnBotLogin(player);", text)
         self.assertLess(text.index("#if defined(TORTOISEBOTS_SLICE1)"), text.index("worldpvp::OnBotLogin"))
 
-    def test_only_free_bots_are_considered(self):
+    def test_only_free_pool_bots_are_considered(self):
         text = read(HOST)
-        # A master binding clears `free`, so a hire or an owned bot is never eligible.
-        self.assertIn("IsFreeBot", text)
+        # A master binding clears `free` for hires, and an owned alt playing on its own keeps the player's PvP choice.
+        self.assertIn("IsFreePoolBot", text)
         self.assertIn("WorldPvpSeekEligible", text)
         self.assertIn("PoolBotInPvpFlaggedShare", text)
 
@@ -127,7 +127,7 @@ class Host(unittest.TestCase):
         # A kit rebuild drops a strategy the kit does not name: the granted role is put back by the rebuild hook, not
         # every tick (so a player's own `nc -world pvp` is not undone at once).
         self.assertIn("role=regrant", text)
-        self.assertIn("IsFreeBot", text)
+        self.assertIn("IsFreePoolBot", text)
         brain = read(BRAIN)
         self.assertIn("tbhost::worldpvp::ApplyGrantedRole(bot);", brain)
         self.assertIn("tbhost::worldpvp::ApplyGrantedRole(brain->bot);", brain)

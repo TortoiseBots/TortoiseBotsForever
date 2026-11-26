@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 393 keys, 384 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 314 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 395 keys, 386 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 312 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -581,6 +581,12 @@ AiPlayerbot.LogValuesPerTick = 0
 
 # AiPlayerbot.FleeingEnabled  (bool, PlayerbotAIConfig.cpp:942)
 AiPlayerbot.FleeingEnabled = 1
+
+# AiPlayerbot.AltBots  (bool, PlayerbotAIConfig.cpp:944)
+AiPlayerbot.AltBots = 0
+
+# AiPlayerbot.AltBotsLogoutWithOwner  (bool, PlayerbotAIConfig.cpp:945)
+AiPlayerbot.AltBotsLogoutWithOwner = 0
 
 # AiPlayerbot.BombRunoutDistance  (float, PlayerbotAIConfig.cpp:946)
 AiPlayerbot.BombRunoutDistance = 30.0

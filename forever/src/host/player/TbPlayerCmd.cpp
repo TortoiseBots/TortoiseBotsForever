@@ -11,6 +11,7 @@
 
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbHostAltBots.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/cmd/TbCmdBinding.h"
@@ -237,8 +238,9 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot features - the server's player-facing switches");
     Say(player, "TortoiseBots: help: .bot summon <bot> - bring it to your side (its master only; a short per-bot wait)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
-    Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party)");
+    Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
     Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
+    Say(player, "TortoiseBots: help: .bot alts - your alts playing on their own, and what they did since your last logout");
     Say(player, "TortoiseBots: help: .bot maintenance <bot> - refresh your bot's kit and repair (when enabled)");
     Say(player, "TortoiseBots: help: .bot totem <bot|party> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | mode <auto|prepull|manual> | status - a shaman's totems, until logout");
     Say(player, "TortoiseBots: help: .bot behavior <bot|party> <loot|aoe|autocc|savemana|boost|threat|potions|mimic|spread|hold|noblink|offheal|offdps> <on|off> | status - behaviour toggles, until logout");
@@ -403,7 +405,9 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
         return true;
     }
     ObjectGuid const guid = entry->Guid;
-    if (ObjectAccessor::FindConnectedPlayer(guid))
+    Player* online = ObjectAccessor::FindConnectedPlayer(guid);
+    bool const takeBack = online && BotMgr::Instance().IsBot(guid) && tbhost::altbots::IsAutonomous(guid);
+    if (online && !takeBack)
     {
         Refuse(player, "add", "already-online", "that character is already in the world");
         return true;
@@ -411,6 +415,18 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
     if (Group* group = player->GetGroup(); group && group->GetLeaderGUID() != player->GetGUID())
     {
         Refuse(player, "add", "not-leader", "you are in a group led by someone else");
+        return true;
+    }
+    if (takeBack)
+    {
+        // An owned alt playing on its own comes back as a companion without a relog (TB TakeBack).
+        std::string const error = tbhost::altbots::TakeBack(player, online, caller.gm);
+        if (!error.empty())
+        {
+            Refuse(player, "add", "takeback-refused", error);
+            return true;
+        }
+        Say(player, "TortoiseBots: add " + entry->Name + ": ok taken back into your party");
         return true;
     }
     std::uint32_t const gameAccount = entry->AccountId;
@@ -431,6 +447,21 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
         return true;
     }
     Say(player, "TortoiseBots: add " + entry->Name + ": ok queued for login; it joins your party");
+    return true;
+}
+
+bool HandleAlts(Player* player)
+{
+    if (!player || !player->GetSession())
+        return true;
+    auto const lines = tbhost::altbots::AwayLines(player->GetSession()->GetBattlenetAccountId());
+    if (lines.empty())
+    {
+        Say(player, "TortoiseBots: alts: no alt of yours is playing on its own.");
+        return true;
+    }
+    for (auto const& line : lines)
+        Say(player, line.second);
     return true;
 }
 
@@ -825,6 +856,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleAdd(player, caller, scope, AfterFirstWord(rest));
     if (verb == "logout" || verb == "remove")
         return HandleLogout(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "alts")
+        return HandleAlts(player);
     if (verb == "follow" || verb == "stay" || verb == "attack" || verb == "flee")
         return HandleOrderVerb(player, caller, scope, verb, AfterFirstWord(rest));
     if (verb == "maintenance")

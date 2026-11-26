@@ -150,15 +150,16 @@ std::uint32_t TableWeaponEnchant(Player* bot)
 }
 
 // A player's bot — an owned alt, a hire, anything bound to a real player — rather than a pool bot or a server-run free
-// bot. The master is the binding (`.bot add`, a hire); a bot with neither a master nor free mode fails closed as owned,
-// so a test login never gets something for free that an owner would pay for.
+// bot. The master is the binding (`.bot add`, a hire); an owned alt keeps that binding while it plays on its own (free
+// mode, no master), and a bot with neither fails closed as owned, so a test login never gets something for free that an
+// owner would pay for.
 bool PlayerBound(Player* bot)
 {
     ObjectGuid const guid = bot->GetGUID();
     BotMgr& mgr = BotMgr::Instance();
     if (mgr.IsPoolBot(guid))
         return false;
-    if (mgr.MasterOf(guid) != ObjectGuid::Empty)
+    if (mgr.IsOwnedBot(guid) || mgr.MasterOf(guid) != ObjectGuid::Empty)
         return true;
     return !mgr.IsFreeBot(guid);
 }

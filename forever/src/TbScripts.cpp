@@ -47,6 +47,7 @@
 #include "host/hire/TbHireProvision.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
+#include "host/TbHostAltBots.h"
 #include "host/TbHostRitualFill.h"
 #include "runtime/PassingBuffsService.h"
 #include "runtime/HireLifecycle.h"
@@ -81,6 +82,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SpellMgr.h"
@@ -172,6 +174,17 @@ ObjectGuid GuidByName(std::string name)
     if (!normalizePlayerName(name))
         return ObjectGuid::Empty;
     return sCharacterCache->GetCharacterGuidByName(name);
+}
+
+// An alt playing on its own keeps its talent points for its player (TB B12): the automatic sync skips it.
+bool TalentsKeptForOwner(Player* player)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    return player && tbhost::altbots::IsAutonomous(player->GetGUID());
+#else
+    (void)player;
+    return false;
+#endif
 }
 
 // The word `.tb castlog` prints for a queued cast result.
@@ -419,6 +432,8 @@ public:
 #ifdef TORTOISEBOTS_SLICE1
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().Update(diff);
+        // Alt-bots: the queued group leaves and the alone-in-instance sweep (host/TbHostAltBots.cpp).
+        tbhost::altbots::Update();
 #endif
         TortoiseBots::pool::Reset::Update(diff);   // the startup reset, one step and at most one deletion per tick
 #ifdef TORTOISEBOTS_SLICE1
@@ -510,7 +525,12 @@ public:
     void OnUnitDeath(Unit* victim, Unit* /*killer*/) override
     {
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
+        {
             TortoiseBots::cmd::NoteDeath(victim->ToPlayer());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            tbhost::altbots::OnDeath(victim->ToPlayer());
+#endif
+        }
     }
 };
 
@@ -526,6 +546,8 @@ public:
     {
 #ifdef TORTOISEBOTS_SLICE1
         TortoiseBots::HireLifecycle::Instance().OnGroupMemberRemoved(group, guid);
+        // An owned alt that just left its owner's party plays on its own (deferred: this hook runs before the member is out).
+        tbhost::altbots::QueueGroupLeave(guid);
 #endif
         TortoiseBots::cmd::NoteGroupRemove(group, guid);
         TortoiseBots::h3::NoteLayoutMemberLeft(group, guid);
@@ -535,6 +557,7 @@ public:
     {
 #ifdef TORTOISEBOTS_SLICE1
         TortoiseBots::HireLifecycle::Instance().OnGroupDisband(group);
+        tbhost::altbots::QueueGroupDisband(group);
 #endif
         TortoiseBots::cmd::NoteGroupDisband(group);
         TortoiseBots::h3::ForgetLayout(group);
@@ -553,7 +576,15 @@ public:
             BotMgr::Instance().NoteKill(killer->GetGUID());   // W1 `kills=`
     }
     void OnPlayerKilledByCreature(Creature* killer, Player* killed) override { TortoiseBots::Dashboard::OnKilledByCreature(killer, killed); }
-    void OnQuestStatusChange(Player* player, uint32 questId) override { TortoiseBots::Dashboard::OnQuestStatusChange(player, questId); }
+    void OnQuestStatusChange(Player* player, uint32 questId) override
+    {
+        TortoiseBots::Dashboard::OnQuestStatusChange(player, questId);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // An alt's away summary counts the quests it finished while it played on its own (TB OnPlayerCompleteQuest).
+        if (player && player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
+            tbhost::altbots::OnQuestCompleted(player);
+#endif
+    }
     void OnLootItem(Player* player, Item* item) override { TortoiseBots::Dashboard::OnLootItem(player, item); }
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override { TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr); }
@@ -612,7 +643,8 @@ public:
             // the spell and the core then refuses the off hand.
             tbhost::skillspells::Sync(player, "login");
             TortoiseBots::questspells::Sync(player, "login");
-            TortoiseBots::talents::Sync(player, "login");
+            if (!TalentsKeptForOwner(player))
+                TortoiseBots::talents::Sync(player, "login");
             TortoiseBots::autoprofs::Sync(player, "login");
             TortoiseBots::autotools::Sync(player, "login");
             TortoiseBots::autohunterpet::Sync(player, "login");
@@ -631,6 +663,9 @@ public:
 #endif
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::addonhint::NoteLogin(player);   // a real player whose client has not spoken TBM yet
+        // An alt that logged out because its player came back greets that player with its summary; the rest answer the last
+        // logout's away window (host/TbHostAltBots.cpp).
+        tbhost::altbots::OnOwnerLogin(player);
 #endif
     }
 
@@ -647,7 +682,8 @@ public:
             tbhost::autotrain::Sync(player, "level");
             tbhost::skillspells::Sync(player, "level");
             TortoiseBots::questspells::Sync(player, "level");
-            TortoiseBots::talents::Sync(player, "level");
+            if (!TalentsKeptForOwner(player))
+                TortoiseBots::talents::Sync(player, "level");
             TortoiseBots::autoprofs::Sync(player, "level");
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
@@ -689,6 +725,12 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::ritualfill::NoteLogout(player);   // #14: a bot's ritual-fill hold (and the targets it started) goes with it
         TortoiseBots::addonhint::Forget(player->GetGUID());   // a login is one session: nothing pends across it
+        // An alt session ends here (summary to its owner); its owner's logout snapshots the away baselines and may log the
+        // alts out with it (AiPlayerbot.AltBotsLogoutWithOwner).
+        if (BotMgr::Instance().IsBot(player->GetGUID()))
+            tbhost::altbots::OnBotLogout(player);
+        else
+            tbhost::altbots::OnOwnerLogout(player);
 #endif
         // #20: the pieces the bot's own are due back before the Player is deleted (the hold map is host state: it must not leak).
         TortoiseBots::resistgear::Restore(player, "logout");
