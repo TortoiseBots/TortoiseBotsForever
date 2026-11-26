@@ -223,7 +223,7 @@ def check_state_gates(src):
     code = code_only(src[ACTION_CPP])
     assert "bot->IsInCombat()" in code
     assert "bot->IsAlive()" in code
-    assert "bot->IsNonMeleeSpellCasted(" in code
+    assert "bot->IsNonMeleeSpellCast(" in code
     # The due list itself refuses combat, death, the wrong map and a group without a real player.
     body = func(code_only(src[HOST]), "std::vector<std::string> MissingCategories(Player* bot)")
     assert "!bot->IsAlive() || bot->IsInCombat()" in body

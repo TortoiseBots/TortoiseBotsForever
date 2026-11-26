@@ -100,7 +100,7 @@ class D4Wiring(unittest.TestCase):
         possible = body(F_HEADER, "SelfResurrectPossibleCompat")
         self.assertIn("SelfResSpells.empty()", possible)
         self.assertIn("HasAuraType(SPELL_AURA_PREVENT_RESURRECTION)", possible)
-        self.assertIn("sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE)", possible)
+        self.assertIn("sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE)", possible)
         res = body(F_HEADER, "SelfResurrectCompat")
         self.assertIn("WorldPackets::Spells::SelfRes packet{ WorldPacket(CMSG_SELF_RES) };", res)
         self.assertIn("packet.SpellID = spellId;", res)

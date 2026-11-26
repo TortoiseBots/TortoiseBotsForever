@@ -63,7 +63,7 @@ class RollWonWiring(unittest.TestCase):
         order = ["p >> lootGuid;", "p >> slot;", "p >> itemId;", "p >> randomPropertyId;", "p >> winner;"]
         for i in range(len(order) - 1):
             self.assertLess(action.index(order[i]), action.index(order[i + 1]))
-        self.assertIn("if (winner != bot->getObjectGuid())", action)
+        self.assertIn("if (winner != bot->GetGUID())", action)
         host = HOST_CPP.read_text()
         event = host[host.index("WorldPacket event;"):]
         event = event[:event.index("raiseEvent(event);")]

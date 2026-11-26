@@ -170,7 +170,7 @@ def check_instance_order(cpp):
     assert "out.state.instanceId = unit->GetInstanceId();" in cpp, "a resolved unit must carry its instance id"
     assert "a.state.instanceId = b.state.instanceId;" in cpp, "a position must inherit its unit side's instance"
     assert "b.state.instanceId = a.state.instanceId;" in cpp, "a position must inherit its unit side's instance"
-    assert "return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));" in cpp, \
+    assert "return sMapMgr->FindMap(mapId, FirstInstanceIdCompat(mapId));" in cpp, \
         "a position-position query is answered on the map's first loaded instance"
     assert "side.state.instanceId = map->GetInstanceId();" in cpp, "a position takes the loaded copy's instance"
     assert 'rec.N("same_map", SamePlace(a.state, b.state) ? 1 : 0);' in cpp, \

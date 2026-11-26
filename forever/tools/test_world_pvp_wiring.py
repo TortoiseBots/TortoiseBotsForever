@@ -101,7 +101,7 @@ class Kits(unittest.TestCase):
         block = text[start:text.index("void AiFactory::AddDefaultNonCombatStrategies", start)]
         self.assertIn('combatEngine->addStrategy("pvp");', block)
         # TB gives it inside and outside a battleground alike.
-        self.assertLess(block.index('addStrategy("pvp")'), block.index('if (!player->InBattleGround())'))
+        self.assertLess(block.index('addStrategy("pvp")'), block.index('if (!player->InBattleground())'))
 
 
 class Host(unittest.TestCase):

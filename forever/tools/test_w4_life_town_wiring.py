@@ -64,7 +64,7 @@ class Pair(unittest.TestCase):
 
     def test_forever_answers_no_vendor_template_list(self):
         core = read(W2_F)
-        self.assertRegex(core, r"inline uint32 VendorTemplateIdCompat\(CreatureInfo const\*\)\s*\{\s*return 0;")
+        self.assertRegex(core, r"inline uint32 VendorTemplateIdCompat\(CreatureTemplate const\*\)\s*\{\s*return 0;")
         self.assertRegex(core, r"inline VendorItemData const\* VendorTemplateItemsCompat\(uint32\)\s*\{\s*return nullptr;")
 
     def test_turtle_reads_the_core_template_rows(self):

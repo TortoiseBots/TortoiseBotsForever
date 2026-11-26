@@ -281,11 +281,9 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
     if "any real member of the bot's raid" not in hook_cpp:
         raise AssertionError("the ownership comment must say a real raid member may whisper any bot in the raid")
 
-    # ---- the mark: the legacy tree calls getObjectGuid() (the F shim maps it), not the ForeverCore spelling ----
-    if "SetTargetIconCompat(group, index, target->getObjectGuid(), bot->getObjectGuid());" not in code_only(rti):
-        raise AssertionError("RtiAction must pass both guids through getObjectGuid()")
-    if "bot->GetGUID()" in code_only(rti):
-        raise AssertionError("RtiAction still names the ForeverCore-only GetGUID()")
+    # ---- the mark: both guids go through GetGUID() ----
+    if "SetTargetIconCompat(group, index, target->GetGUID(), bot->GetGUID());" not in code_only(rti):
+        raise AssertionError("RtiAction must pass both guids through GetGUID()")
 
     # ---- the slot filter: the hint is the caller's slot (ListSpells), and the first-slot form is the S9 helper (ItemVisitors) ----
     for name, src in (("TbCompat_Unported.h", compat_f_unported), ("ai/cmangos-compat-unported.h", compat_t_unported)):
@@ -440,8 +438,8 @@ class ChatInWiring(unittest.TestCase):
             (22, HELP.replace('#include "playerbot/TbCompatCH.h"', '#include "ChatActionContext.h"')),
             # the compat helper gone from the Turtle side
             (25, COMPAT_T.replace("inline uint32 RestXPCompat(Player const* player)", "inline uint32 RestXPCompatX(Player const* player)")),
-            # the mark back to the ForeverCore spelling (the Turtle tree has no GetGUID())
-            (27, RTI.replace("bot->getObjectGuid());", "bot->GetGUID());")),
+            # the mark drops the setter call
+            (27, RTI.replace("SetTargetIconCompat(group, index, target->GetGUID(), bot->GetGUID());", "")),
             # the listing back to the slot-hint helper (a ring's first slot answers for its second one)
             (28, ITEMVISITORS.replace("slot == EquipSlotOfProtoCompat(bot, proto)",
                                       "ItemProtoFitsSlotCompat(bot, proto, slot)")),

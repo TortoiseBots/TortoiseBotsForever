@@ -87,7 +87,7 @@ class TaskModule(unittest.TestCase):
     def test_a_chest_cast_extends_the_act_budget(self):
         body = func(TASKS, "ActResult BeginLootAct(")
         execute = body.index("openLoot->Execute(")
-        self.assertIn("GetCastedTime()", body)
+        self.assertIn("GetTimer()", body)
         self.assertLess(execute, body.index("NoteActCast("))
         self.assertLess(body.index("NoteActCast("), body.index("return Started();", execute))
         self.assertIn("inline void NoteActCast(", PURE)

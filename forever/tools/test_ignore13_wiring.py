@@ -63,13 +63,13 @@ def check_wiring(scripts, ignore_h, ignore_cpp, compat_f, compat_t,
     # The engine honours the list: every target pick skips it, area spells and
     # the two swing-splash buffs spare it. Turtle behaviour is unchanged (the
     # twin answers false there).
-    if "IsIgnoredMobCompat(player, target->getObjectGuid())" not in isvalid:
+    if "IsIgnoredMobCompat(player, target->GetGUID())" not in isvalid:
         raise AssertionError("PossibleAttackTargetsValue::IsValid must refuse ignored mobs")
-    if "IsIgnoredMobCompat(bot, unit->GetObjectGuid())" not in rti:
+    if "IsIgnoredMobCompat(bot, unit->GetGUID())" not in rti:
         raise AssertionError("RtiTargetValue::CalculateMark must skip ignored mobs")
     if "IsIgnoredMobCompat(bot, guid)" not in dps:
         raise AssertionError("DpsTargetValue runner finish must skip ignored mobs")
-    if "IsIgnoredMobCompat(bot, unit->getObjectGuid())" not in grind:
+    if "IsIgnoredMobCompat(bot, unit->GetGUID())" not in grind:
         raise AssertionError("GrindTargetValue must skip ignored mobs")
     if "bool IgnoredMobNear(WorldObject* blastCenter, float blastRadius);" not in tval_h:
         raise AssertionError("TargetValue.h must declare CcGuard::IgnoredMobNear")
@@ -112,7 +112,7 @@ class IgnoreWiring(unittest.TestCase):
                          CC, ISVALID, RTI, DPS, GRIND, TVAL_H, TVAL_CPP, CAST, WARRIOR, ROGUE, DOCS, POLICY)
         with self.assertRaises(AssertionError):
             check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, COMPAT_T, SHIM_F, SHIM_T, H3, ORDERS, CC,
-                         ISVALID.replace("IsIgnoredMobCompat(player, target->getObjectGuid())", "false"),
+                         ISVALID.replace("IsIgnoredMobCompat(player, target->GetGUID())", "false"),
                          RTI, DPS, GRIND, TVAL_H, TVAL_CPP, CAST, WARRIOR, ROGUE, DOCS, POLICY)
         with self.assertRaises(AssertionError):
             check_wiring(SCRIPTS, IGNORE_H, IGNORE_CPP, COMPAT_F, COMPAT_T, SHIM_F, SHIM_T, H3, ORDERS, CC,
