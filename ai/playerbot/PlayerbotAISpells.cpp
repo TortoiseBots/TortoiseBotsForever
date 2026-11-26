@@ -2328,4 +2328,13 @@ SchoolCast SchoolSwitchCasts(PlayerbotAI* ai, Unit* target, std::string const& s
     return kSchoolCastMain;
 #endif
 }
+
+bool SchoolSwitchOn()
+{
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    return TortoiseBots::school::Enabled();
+#else
+    return false;
+#endif
+}
 }

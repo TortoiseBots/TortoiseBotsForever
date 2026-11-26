@@ -1284,15 +1284,21 @@ an aura or data-row immunity the rotation's own template-mask gate cannot see), 
 fallback, a row the boot log skipped (for example a name the spell store disagrees with), a spec with no rows (every healer
 and melee spec), the Turtle build and the key at `0` all leave the bot exactly as it was.
 
+While the switch is on the filler keeps a queue turn of its own: a kit row for the same spell (the mage's Fireball debuff row,
+the frost mage's Frostbolt row, the warlock's Nightfall row) runs on its own and cannot consume the filler's, so a row that
+cannot land costs only its own attempt and the filler still casts the picked fallback in the same tick. With the key at `0`
+the two are one queue entry again, exactly as before the switch.
+
 Known limit: only the filler switches. Other spells of the same school in the kit (a shadow priest's Mind Blast and Shadow
 Word: Pain, a balance druid's Insect Swarm, an elemental shaman's Earth Shock, and the rest) still cast into an aura or data-row
 immunity the template-mask gate cannot see; they keep their normal priorities and their casts.
 
-Known limit: the frost mage's filler almost never gets the turn. Its Frostbolt row (`ACTION_NORMAL + 1`, fired whenever
-Frostbolt can be cast at all) outbids the filler's default row every tick, so a frost mage casts plain Frostbolt into a
-frost-vulnerable target and rarely switches school; only an immunity the row's own cast check refuses gets the filler there.
-The fire mage's Fireball debuff row sits in the same tier, so against a frost-vulnerable target that mage alternates Fireball
-and Frostbolt instead of switching outright.
+Known limit: the filler gets only the ticks its kit's own row for the main spell leaves it. The frost mage's Frostbolt row
+(`ACTION_NORMAL + 1`, fired whenever Frostbolt can be cast at all) takes them all, so a frost mage casts plain Frostbolt into a
+frost-vulnerable target and switches school only when that row is off or cannot land. The fire mage's Fireball debuff row sits
+in the same tier, so against a frost-vulnerable target that mage alternates Fireball (the row, while the burn is missing) and
+Frostbolt (the filler, while the burn ticks); against a fire-immune target the row can never land, and the filler casts
+Frostbolt every time it gets the turn.
 
 To watch it live, the observability combat log's `spell_go` for the bot carries the fallback's own spell name (`Frostbolt`
 from a fire mage against the Death Talon frost vulnerability, `Fireball` from a frost mage against a frost-immune Water

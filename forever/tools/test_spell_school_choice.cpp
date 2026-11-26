@@ -234,20 +234,40 @@ void TheFillerRowIsTheOnlyRowWithAFillerName()
     CHECK(P::SchoolFillerBase("fireball filler extra").empty());
 }
 
-void TheFillerRowSharesThePlainSpellsQueueEntry()
+void TheFillerKeepsItsTurnAgainstAnImmuneTarget()
 {
-    // One queue entry per spell: the filler row and the plain row of the same spell are the same entry, so a queue holding
-    // both keeps one basket (as dev's merge by name did). Only the filler row's own name carries the suffix.
-    CHECK(P::QueueEntryName("shadow bolt filler") == "shadow bolt");
-    CHECK(P::QueueEntryName("shadow bolt") == "shadow bolt");
-    CHECK(P::QueueEntryName("mind flay filler") == "mind flay");
-    CHECK(P::QueueEntryName("arcane missiles filler") == "arcane missiles");
-    CHECK(P::QueueEntryName("fireball") == "fireball");
-    CHECK(P::QueueEntryName("filler") == "filler");
-    CHECK(P::QueueEntryName(" filler") == " filler");
-    CHECK(P::QueueEntryName("fireball filler extra") == "fireball filler extra");
-    CHECK(P::QueueEntryName("") == "");
-    CHECK(P::QueueEntryName(std::string("shadow bolt filler")) == std::string_view("shadow bolt"));
+    // With the switch off a kit's filler row is the plain row's cast, so one queue entry holds both ("shadow bolt filler" and
+    // "shadow bolt"), as dev's merge by name did: a plain row that failed this tick does not leave the filler retrying the same
+    // spell. Only the filler row's own name carries the suffix.
+    CHECK(P::QueueEntry("shadow bolt filler", false) == "shadow bolt");
+    CHECK(P::QueueEntry("shadow bolt", false) == "shadow bolt");
+    CHECK(P::QueueEntry("mind flay filler", false) == "mind flay");
+    CHECK(P::QueueEntry("arcane missiles filler", false) == "arcane missiles");
+    CHECK(P::QueueEntry("fireball", false) == "fireball");
+    CHECK(P::QueueEntry("filler", false) == "filler");
+    CHECK(P::QueueEntry(" filler", false) == " filler");
+    CHECK(P::QueueEntry("fireball filler extra", false) == "fireball filler extra");
+    CHECK(P::QueueEntry("", false) == "");
+    CHECK(P::QueueEntry(std::string("shadow bolt filler"), false) == std::string_view("shadow bolt"));
+
+    // With it on the filler is a different cast (it may cast another school's nuke), so it keeps its own entry.
+    CHECK(P::QueueEntry("shadow bolt filler", true) == "shadow bolt filler");
+    CHECK(P::QueueEntry("fireball filler", true) == "fireball filler");
+    CHECK(P::QueueEntry("fireball", true) == "fireball");
+    CHECK(P::QueueEntry("fireball filler extra", true) == "fireball filler extra");
+
+    // The tick this case is about: a fire mage against a fire-immune target. The plain Fireball row (the debuff row,
+    // ACTION_NORMAL + 1) is queued and cannot land, so with the switch on the two entries differ and the plain row's refusal
+    // leaves the filler its turn; its own answer for the same target is the fallback, so the filler casts Frostbolt.
+    P::SchoolState state = Plain();
+    state.immuneMask = Bit(Fire);
+    CHECK(P::QueueEntry("fireball filler", true) != P::QueueEntry("fireball", true));
+    CHECK(P::PickSchool(state, MageFire, Fire, 10) == Frost);
+    CHECK(P::CastChoice(true, true) == P::kSchoolCastFallback);
+
+    // With the switch off the two requests share one entry, the plain row owns it and no filler action is chosen at all: the
+    // tick that failed live.
+    CHECK(P::QueueEntry("fireball filler", false) == P::QueueEntry("fireball", false));
 }
 
 void GainIsTheMainSchoolsPercentPlusMin()
@@ -286,7 +306,7 @@ int main()
     TheChoiceTakesTheMainNukesOwnSlot();
     TheMemoLastsAQuarterSecond();
     TheFillerRowIsTheOnlyRowWithAFillerName();
-    TheFillerRowSharesThePlainSpellsQueueEntry();
+    TheFillerKeepsItsTurnAgainstAnImmuneTarget();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

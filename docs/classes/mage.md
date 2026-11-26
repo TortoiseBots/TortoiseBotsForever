@@ -42,7 +42,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - Consumes *Presence of Mind* with instant *Pyroblast*.
 - Uses *Fire Blast* as an instant finishing blow below 20% target health.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
-- Automatically falls back to *Frostbolt* when facing fire-immune enemies (via the generic school-immunity veto).
+- Automatically falls back to *Frostbolt* when facing fire-immune enemies with the [spell-school switch](../../forever/docs/TB-COMMANDS.md#the-cast-48) on: the Fireball row cannot land, so the filler casts the switch's pick (*Frostbolt*) in its own turn. With the key at its default 0 the template-immunity gate only vetoes *Fireball*, and the bot waits.
+- Against a target that takes extra damage from *Frostbolt* it alternates *Fireball* (the debuff row, while the burn is missing) and *Frostbolt* (the filler, while the burn ticks), so a live vulnerability is used whenever the burn does not need refreshing.
 
 ### Arcane Mage
 - Casts *Arcane Blast* as the primary filler (short cast, 15% base mana, and its cost climbs with each stack of its own buff); falls back to *Arcane Missiles* while the blast is not learned yet or out of mana reach.

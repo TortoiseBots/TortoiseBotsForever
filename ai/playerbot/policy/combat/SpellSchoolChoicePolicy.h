@@ -91,20 +91,25 @@ namespace ai
     // and so casts exactly what it always cast.
     constexpr char const* kSchoolFillerSuffix = " filler";
 
-    // The queue entry a row name belongs to: a kit's filler row is the plain row of the same spell, so one queue holds one
-    // entry for the two ("shadow bolt filler" and "shadow bolt"), as the name merge did before the filler existed.
-    inline std::string_view QueueEntryName(std::string_view name)
+    // The queue entry a row name belongs to. With the switch off a kit's filler row is the plain row of the same spell, so one
+    // queue holds one entry for the two ("shadow bolt filler" and "shadow bolt"), as the name merge did before the filler row
+    // existed. With it on the filler is a different cast: it may cast another school's nuke, so it keeps its own entry, and a
+    // plain row that cannot land (an immune main school) cannot consume the filler's turn by owning the shared entry.
+    inline std::string_view QueueEntry(std::string_view name, bool switchOn)
     {
+        if (switchOn)
+            return name;
         std::string_view const suffix = kSchoolFillerSuffix;
         if (name.size() > suffix.size() && name.substr(name.size() - suffix.size()) == suffix)
             return name.substr(0, name.size() - suffix.size());
         return name;
     }
 
-    // The plain action name behind a filler row name, "" when `name` is not one.
+    // The plain action name behind a filler row name, "" when `name` is not one. The engine builds the filler row's node from
+    // that plain node (its alternatives, its prerequisites) whether or not the switch is on.
     inline std::string SchoolFillerBase(std::string const& name)
     {
-        std::string_view const base = QueueEntryName(name);
+        std::string_view const base = QueueEntry(name, false);
         return (base.size() == name.size()) ? std::string() : std::string(base);
     }
 

@@ -26,4 +26,9 @@ namespace ai
     // immune); otherwise the main spell stays, as the switch did not exist. While the target is immune to the main school and
     // no fallback can take the tick, the answer is kSchoolStepAside: that cast could not land, and the kit's other rows decide.
     SchoolCast SchoolSwitchCasts(PlayerbotAI* ai, Unit* target, std::string const& spellName, std::string& fallback);
+
+    // Whether the switch is on for this build and config. With it on a kit's filler row casts a different spell from its plain
+    // row, so the queue keeps the filler its own entry; with it off the two are one cast and share one entry, as dev's merge by
+    // name had them. Asked by Queue::Push, which must not depend on a host header.
+    bool SchoolSwitchOn();
 }

@@ -4,6 +4,7 @@
 #include "Queue.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/SchoolSwitchCast.h"
 #include "playerbot/policy/combat/SpellSchoolChoicePolicy.h"
 
 #include <algorithm>
@@ -15,16 +16,18 @@ void Queue::Push(ActionBasket *action)
 {
 	if (action)
     {
-        // One entry per spell: a kit's school-switch filler row is queued as "<spell> filler" but is the plain "<spell>"
-        // row's spell, and dev merged the two by name. Left as two baskets the filler gets one more try after a plain row
-        // that failed this tick, because its event carries a different backoff key. Nothing here asks the switch.
+        // One entry per spell. With the switch off a kit's school-switch filler row is the plain "<spell>" row's cast, so the
+        // two share its entry as dev's merge by name had them (a plain row that failed this tick does not leave the filler
+        // retrying the same spell). With it on the filler may cast another school's nuke, so it keeps its own entry: the plain
+        // row owns only its own basket, and when it cannot land (an immune main school) the filler still gets its turn.
         std::string const name = action->getAction()->getName();
-        std::string_view const entry = QueueEntryName(name);
+        bool const switchOn = SchoolSwitchOn();
+        std::string_view const entry = QueueEntry(name, switchOn);
         for (std::list<ActionBasket*>::iterator iter = actions.begin(); iter != actions.end(); iter++)
         {
             ActionBasket* basket = *iter;
             std::string const basketName = basket->getAction()->getName();
-            if (entry != QueueEntryName(basketName))
+            if (entry != QueueEntry(basketName, switchOn))
             {
                 continue;
             }
