@@ -4,17 +4,22 @@ Statistics from aotc.gg, which reads the official WoW Forever armory. They show 
 Forever trees and items, not on Turtle 1.18.1. Use them as a reference for bot behaviour on ForeverCore. The core's own
 data (DB2 and the world database) still wins when the two disagree.
 
-All numbers cover every region and realm type. "60" means level 60 characters. A spec on aotc.gg is the tree that
-holds the most points.
+The files without a `pvp` in their name cover every region and realm type. The `pvp` files are the same pages read
+with only one PvP ruleset of the site's "Region and ruleset" filter selected at a time (US PvP, EU PvP, KR PvP,
+TW PvP), so they show where PvP-realm players build and gear differently. "60" means level 60 characters. A spec on
+aotc.gg is the tree that holds the most points.
 
 | File | What |
 |---|---|
 | `talent-picks.csv` | For every spec, level group (`10-19` … `50-59`, `60`, `all`) and talent: the share of characters with enough points who took it (`pick_pct`), the usual rank, the talent's spell id, and its place in the tree (`tab`, `row`, `col`). `our_trait_node`, `our_talent_id` and `our_max_rank` match it to our trees in `talent-trees-70959.csv` (from PR #235) by class and name. All 9,807 rows match. |
+| `talent-picks-pvp.csv` | The same columns as `talent-picks.csv` plus `ruleset` (`US PvP` … `TW PvP`), one set of rows per ruleset. Written by the PvP pass (the file appears with the first PvP pass); the four rulesets together are the PvP sample the diff uses. |
+| `pvp-talent-diff.md` | Per spec, the talents whose level-60 pick rate on the PvP realms differs from `talent-picks.csv` by more than the threshold (15 percentage points unless the compare step is told otherwise). The PvP rate is the four rulesets weighted by eligible characters, and the table shows each talent's all-realm rate, PvP rate, change, character count and how many rulesets contributed. Generated, never edited by hand. |
 | `talent-tree-points.csv` | Average points per tree for every spec and level group. It shows how the points move into each tree while players level. |
 | `talent-splits-60.csv` | The 20 most common point splits (e.g. `12/8/31`) per spec at 60, with share and character count. |
 | `stat-priority-60.csv` | aotc.gg's stat priority per spec at 60: order, stat and weight, highest first. Stats the site marks as about equal share an order number (`about_equal_to_previous` = yes). |
 | `gear-60.csv` | The 20 most worn items per slot, and item-set bonus use (`Set: …` rows), per spec at 60. `population` is `best_geared` (the top-geared characters) or `all_60`. `wowhead_id` is the item id. |
 | `enchants-60.csv` | The most used enchants per slot, per spec at 60, in the same two populations. `wowhead_id` names the item that teaches or applies the enchant (empty for "No enchant"). |
+| `gear-pvp.csv`, `enchants-pvp.csv` | The gear and enchant pages read per PvP ruleset, in the columns of `gear-60.csv` and `enchants-60.csv` plus `ruleset`. Only written when those pages carry the same filter; a pass logs a note and skips them when they do not. |
 | `spec-population.csv` | The share of each spec among a class's level 60 characters. |
 | `census-classes.csv` | Every class: characters tracked, Alliance and Horde counts, characters at 60 and their share of the class. |
 | `census-races.csv` | Every race: faction, share of its faction, share of female characters. |
@@ -36,11 +41,43 @@ holds the most points.
 ## Refreshing
 
 The site blocks plain HTTP clients with a bot check, so read it from a normal browser and do not try to get around
-the check.
+the check. Only the owner does this, in a browser they use normally.
+
+### All realms (default pass)
 
 1. `python3 -I forever/tools/aotc/recv.py <raw-dir>`: a small receiver on 127.0.0.1:8799 that saves each page as JSON.
+   Leave it running for the whole pass.
 2. Open any `https://www.aotc.gg/forever/...` page, paste `forever/tools/aotc/scrape.js` into the DevTools console and
-   keep the tab in front. About an hour; `window.__aotcLog` ends with `DONE`.
+   keep the tab in front. About an hour; `window.__aotcLog` shows one `ok` line per page and ends with `DONE`.
 3. `python3 -I forever/tools/aotc/convert.py <raw-dir> forever/data/aotc forever/data/waterys/talent-trees-70959.csv`
-   writes the CSV files. It also writes `talent-unmatched.csv`, which lists talents not found in our trees. That file
-   should be empty; do not commit it.
+   writes every CSV file above. It also writes `talent-unmatched.csv`, which lists talents not found in our trees.
+   That file should be empty; do not commit it.
+
+### PvP realms (PvP pass)
+
+The same receiver and the same console. For each PvP option of the "Region and ruleset" filter the script opens a
+freshly loaded page, selects that ruleset alone (it switches the site's other realm types off), waits for the
+filtered numbers and reads the page.
+
+1. Start `recv.py <raw-dir>` as above. You can reuse the raw directory of the default pass: the PvP dumps have their
+   own names (`talents_pvp_<class>_<spec>_<ruleset>.json`, `gear_pvp_*`, `enchants_pvp_*`).
+2. Open any `https://www.aotc.gg/forever/...` page, type `window.__aotcPvpOnly = 1` in the DevTools console, then paste
+   `forever/tools/aotc/scrape.js`. Keep the tab in front. `window.__aotcLog` starts with `PVP start US PvP`, then one
+   `ok pvp ...` line per page and ruleset, and ends with `DONE PVP`.
+   - About 10–15 minutes per ruleset for the talent grids (27 specs x 7 level groups), plus about 15–20 minutes per
+     ruleset for gear and enchants. The whole pass is about two hours, so it is fine to run it one ruleset at a time:
+     with the receiver running, call `window.__aotcPvp({rulesets: ['US PvP']})` in the same tab (the script is still
+     loaded), or `window.__aotcPvp({rulesets: ['EU PvP'], kinds: ['talents']})` for talents only. `kinds` takes
+     `talents`, `gear` and `enchants`.
+   - A page whose log line starts with `ERR` was not posted. That is deliberate: if the filter or its selected state
+     cannot be read, the script skips the page instead of filing all-realm numbers as PvP. The log names what the
+     filter offered, so a changed filter label is easy to see.
+   - If the gear or enchant pages have no ruleset filter, the log says so once and those two files are not written.
+3. Run the same convert command as above. A raw directory that holds only PvP dumps is fine: the all-realm files are
+   left as they are, and the PvP rows are compared against the `talent-picks.csv` already in `forever/data/aotc`.
+   The pass writes `talent-picks-pvp.csv`, `gear-pvp.csv`, `enchants-pvp.csv` (when those dumps exist) and
+   `pvp-talent-diff.md` into `forever/data/aotc`. The diff uses level 60 and calls a talent different at more than
+   15 percentage points; `--pvp-threshold 10` changes that, and `--pvp-levels all` compares the all-level data
+   instead.
+4. Read `pvp-talent-diff.md` before anything uses it: a talent near the threshold with few PvP characters is weak
+   evidence, and the `PvP chars` and `PvP rulesets` columns say how much data stands behind the row.
