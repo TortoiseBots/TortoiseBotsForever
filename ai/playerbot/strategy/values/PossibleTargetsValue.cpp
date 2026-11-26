@@ -5,9 +5,9 @@
 #include "FreeMoveValues.h"
 
 #include "playerbot/ServerFacade.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 #include "SpellInfo.h"
 #include "host/TbGridHelpers.h"
 #include "host/TbGuidKey.h"

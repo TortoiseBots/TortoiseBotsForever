@@ -1,7 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
-#include "CombatStrategy.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/BossTacticsFiveManPolicy.h"
 #endif

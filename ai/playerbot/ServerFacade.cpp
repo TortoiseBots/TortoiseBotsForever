@@ -3,9 +3,9 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
-#include "Database/DBCStore.h"
+#include "DB2Store.h"
 
-#include "Database/DatabaseEnv.h"
+#include "DatabaseEnv.h"
 #include "PlayerbotAI.h"
 
 #include "ChaseMovementGenerator.h"

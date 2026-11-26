@@ -175,10 +175,9 @@ if(TORTOISEBOTS_SLICE1)
     set_source_files_properties(${TB_SLICE_LEGACY} PROPERTIES COMPILE_OPTIONS "-include;${TB_SLICE_PREINCLUDE}")
   endif()
 
-  # forever/compat and forever/src/compat first, the legacy include folders AFTER the core's own (-idirafter),
+  # forever/src/compat first, the legacy include folders AFTER the core's own (-idirafter),
   # so a legacy header never shadows a core header of the same name.
   target_include_directories(tortoisebots PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/forever/compat
     ${CMAKE_CURRENT_SOURCE_DIR}/forever/src/compat)
   set(TB_SLICE_OLD_DIRS
     ai ai/playerbot ai/playerbot/strategy ai/playerbot/strategy/actions ai/playerbot/strategy/triggers

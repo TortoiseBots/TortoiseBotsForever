@@ -4,7 +4,7 @@
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
 #include "WorldPosition.h"
-#include "AuctionHouse/AuctionHouseMgr.h"
+#include "AuctionHouseMgr.h"
 
 #include <list>
 #include <map>

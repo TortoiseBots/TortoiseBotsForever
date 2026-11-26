@@ -5,10 +5,10 @@
 #include "PlayerbotAIBase.h"
 #include "playerbot/AiFactory.h"
 #ifdef CMANGOS
-#include "Objects/Player.h"
+#include "Player.h"
 #endif
 #ifdef MANGOS
-#include "Objects/Player.h"
+#include "Player.h"
 #endif
 #include "strategy/values/ItemUsageValue.h"
 #include "playerbot/policy/raid/RaidQuestChainPolicy.h"

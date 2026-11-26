@@ -26,7 +26,7 @@
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
-#include "Threat/ThreatManager.h"
+#include "ThreatManager.h"
 
 namespace TortoiseBots {
 

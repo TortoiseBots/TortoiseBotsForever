@@ -5,7 +5,7 @@
 #include "playerbot/strategy/NamedObjectContext.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/TravelNode.h"
-#include "Movement/WaypointMovementGenerator.h"
+#include "WaypointMovementGenerator.h"
 #include "playerbot/strategy/values/HazardsValue.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "../../policy/loot/CreatureAuraKeepoutPolicy.h"

@@ -6,7 +6,7 @@
 
 #include "DatabaseEnv.h"
 
-#include "Maps/MoveMap.h"   // MMAP::MMapManager: the navmesh and per-tile probe of the generator
+#include "MMapManager.h"   // MMAP::MMapManager: the navmesh and per-tile probe of the generator
 #include "Maps/TerrainMgr.h"
 #include "DB2Stores.h"
 #include "compat/TbCompat_S5.h"   // WorldQueryCompat: the single-table SELECT guard (backticked table and column names)

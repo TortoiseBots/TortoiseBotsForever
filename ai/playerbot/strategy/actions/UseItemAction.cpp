@@ -14,7 +14,7 @@
 #include "../../runtime/PlayerbotAIStorage.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
-#include "Database/DBCStore.h"
+#include "DB2Store.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/TravelMgr.h"

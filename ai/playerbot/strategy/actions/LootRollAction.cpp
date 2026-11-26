@@ -16,8 +16,8 @@
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/policy/provision/GatherToolPolicy.h"
 #include "playerbot/GroupMembers.h"
-#include "Group/Group.h"
-#include "Maps/Map.h"
+#include "Group.h"
+#include "Map.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/TbCompatW2.h"
 using namespace ai;

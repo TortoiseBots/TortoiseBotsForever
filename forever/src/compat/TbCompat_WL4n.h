@@ -10,7 +10,7 @@
 #include <memory>
 #include <string>
 
-#include "Maps/MoveMap.h" // MMapManager: the navmesh and per-tile probe of the generator
+#include "MMapManager.h" // MMapManager: the navmesh and per-tile probe of the generator
 #include "TbCompat_S5.h" // WorldQueryCompat: the single-table SELECT guard (backticked table and column names)
 #include "TbCompat_W3.h" // LegacyFormatW3: printf formatting for the saver's INSERT/UPDATE statements
 #include "TbCompat_WL4.h" // CreatureLevelMaxWL4: the classic creature level (round A2)

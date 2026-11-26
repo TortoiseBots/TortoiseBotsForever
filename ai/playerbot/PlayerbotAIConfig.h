@@ -3,12 +3,12 @@
 #include <array>
 #include <string>
 #include <unordered_set>
-#include "Config/Config.h"
+#include "TbCompat_Config.h"
 #include "Talentspec.h"
 #include "ActionLogPolicy.h"
 #include "LogFileRotation.h"
 #include "SharedDefines.h"
-#include "SystemConfig.h"
+#include "GitRevision.h"
 
 class Player;
 class ChatHandler;

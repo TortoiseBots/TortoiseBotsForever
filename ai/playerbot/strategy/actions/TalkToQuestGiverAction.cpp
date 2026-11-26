@@ -1,4 +1,4 @@
-#include "Config/Config.h"
+#include "TbCompat_Config.h"
 #include <utility>
 
 #include "playerbot/playerbot.h"

@@ -13,7 +13,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #else
 #include "../ai/playerbot/PlayerbotAIConfig.h"
-#include "Database/DatabaseEnv.h"
+#include "DatabaseEnv.h"
 #include "Log.h"
 #include "TbCompat_S5.h"   // WorldQueryCompat: the timeline watch table is optional on a database without it
 #endif

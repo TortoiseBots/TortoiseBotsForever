@@ -4,7 +4,7 @@
 #include "PlayerbotAIConfig.h"
 #include "ServerFacade.h"
 #include "strategy/Engine.h"
-#include "Movement/MotionMaster.h"
+#include "MotionMaster.h"
 #include <iomanip>
 #include <sstream>
 

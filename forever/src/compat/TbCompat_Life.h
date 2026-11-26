@@ -8,7 +8,7 @@
 // the 1.12 trainer tables directly.
 #pragma once
 
-#include "AI/CreatureAI.h"
+#include "CreatureAI.h"
 #include "DataStores/DB2Structure.h"
 #include "Entities/Creature/Creature.h"
 #include "Entities/Creature/CreatureData.h"

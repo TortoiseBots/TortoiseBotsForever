@@ -30,7 +30,7 @@
 #include "Entities/Creature/GossipDef.h"
 #include "Entities/Player/Player.h"
 #include "Globals/ObjectMgr.h"
-#include "Maps/Map.h"
+#include "Map.h"
 #include "Quests/QuestDef.h"
 #include "TbCompat_S5.h"   // WorldQueryCompat: a missing module table answers no rows, never an abort
 #include "World/World.h"

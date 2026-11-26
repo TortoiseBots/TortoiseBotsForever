@@ -11,7 +11,7 @@
 #include "Entities/Creature/GossipDef.h"
 #include "Globals/ObjectMgr.h"
 #include "Log.h"
-#include "Maps/Map.h"
+#include "Map.h"
 #include "Maps/TerrainMgr.h"
 #include "Quests/QuestDef.h"
 #include "Timer.h"

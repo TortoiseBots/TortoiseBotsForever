@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Objects/Player.h"
+#include "Player.h"
 #include "World.h"
 static inline uint32 GetTotalTalentPoints_TB(Player* bot) { return TotalTalentPointsCompat(bot); }
 

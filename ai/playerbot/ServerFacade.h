@@ -2,15 +2,15 @@
 #define _ServerFacade_H
 
 #include "Common.h"
-#include "Objects/Unit.h"
-#include "Objects/Player.h"
+#include "Unit.h"
+#include "Player.h"
 #ifdef CMANGOS
-#include "Objects/GameObject.h"
+#include "GameObject.h"
 #endif
 #ifdef MANGOS
-#include "Objects/GameObject.h"
+#include "GameObject.h"
 #endif
-#include "Battlegrounds/BattleGroundMgr.h"
+#include "BattlegroundMgr.h"
 #include "TerrainMgr.h"
 #include "PlayerbotAIBase.h"
 #include "playerbot/PlayerbotAIConfig.h"

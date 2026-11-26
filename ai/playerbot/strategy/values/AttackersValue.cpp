@@ -5,10 +5,10 @@
 #include "EnemyPlayerValue.h"
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
-#include "Movement/spline/MoveSpline.h"
+#include "MoveSpline.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "playerbot/CharmYieldPolicy.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 #include "runtime/RunReleaseHold.h"
 #include "host/TbGridHelpers.h"
 

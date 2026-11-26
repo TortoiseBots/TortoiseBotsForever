@@ -10,9 +10,9 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/travel/TravelInstancePolicy.h"
 
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 
 #include "playerbot/strategy/actions/DestroyItemAction.h"
 #include "../../policy/loot/LootWindowPolicy.h"

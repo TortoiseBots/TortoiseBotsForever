@@ -6,7 +6,7 @@
 #include "MovementActions.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
-#include "Maps/Map.h"
+#include "Map.h"
 #include "Phasing/PhasingHandler.h"
 #include "playerbot/PullStartPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -22,7 +22,7 @@
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/BossTacticsStand.h"
-#include "AI/CreatureAI.h"
+#include "CreatureAI.h"
 #include <cstdio>
 #include <ctime>
 

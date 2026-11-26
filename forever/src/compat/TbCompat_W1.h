@@ -13,7 +13,7 @@
 #include "Globals/ObjectMgr.h"
 #include "Grids/Cells/CellImpl.h"
 #include "Grids/Notifiers/GridNotifiers.h"
-#include "Maps/Map.h"
+#include "Map.h"
 #include "MiscPackets.h"          // WorldPackets::Misc::ReclaimCorpse
 #include "NPCPackets.h"            // WorldPackets::NPC::SpiritHealerActivate
 #include "host/TbHostShareMobs.h"  // #24: the real-player table and the pool-share rule (PoolShareMobsPolicy.h)

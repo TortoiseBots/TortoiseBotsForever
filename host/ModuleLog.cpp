@@ -1,6 +1,6 @@
 #include "ModuleLog.h"
 
-#include "Config/Config.h"
+#include "TbCompat_Config.h"
 
 namespace TortoiseBots {
 

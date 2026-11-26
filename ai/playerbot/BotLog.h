@@ -13,7 +13,7 @@
 //
 
 #include "Log.h"
-#include "Platform/Define.h"
+#include "Define.h"
 #include <cstdio>
 #include <mutex>
 

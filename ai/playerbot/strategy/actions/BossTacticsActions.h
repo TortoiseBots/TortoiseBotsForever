@@ -5,7 +5,7 @@
 #include "playerbot/CombatSpreadPolicy.h"
 #include "playerbot/ProtectionPotionPolicy.h"
 #include "playerbot/HealReservePolicy.h"
-#include "Objects/DynamicObject.h"
+#include "DynamicObject.h"
 #include "playerbot/BossTacticsStand.h"
 #include "ChangeStrategyAction.h"
 #include "AttackAction.h"

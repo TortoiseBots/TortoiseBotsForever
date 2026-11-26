@@ -18,7 +18,7 @@
 #include "strategy/values/PositionValue.h"
 #include "LootObjectStack.h"
 #include "BotActionLog.h"
-#include "Spells/SpellMgr.h"
+#include "SpellMgr.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbSpellHelpers.h"
 #include "playerbot/strategy/values/MountValues.h"

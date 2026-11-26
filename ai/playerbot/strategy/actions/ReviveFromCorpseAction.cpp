@@ -8,7 +8,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/DeadValues.h"
 #include "playerbot/policy/death/SafeRevivePolicy.h"
-#include "Database/DBCStructure.h"
+#include "DB2Structure.h"
 #include "playerbot/policy/dungeon/GhostStallPolicy.h"
 #include "playerbot/policy/travel/GraveyardTeleportPolicy.h"
 #include "playerbot/CorpseEntrancePolicy.h"
@@ -16,7 +16,7 @@
 #include "NPCPackets.h"
 #include "DB2Stores.h"
 #include "Globals/ObjectMgr.h"
-#include "Maps/Map.h"
+#include "Map.h"
 #include "Phasing/PhasingHandler.h"
 #include "TbBotMgr.h"
 

@@ -12,7 +12,7 @@
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "PossibleAttackTargetsValue.h"
 #include "RtiTargetValue.h"
-#include "Objects/Unit.h"
+#include "Unit.h"
 #include "LastMovementValue.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "compat/TbCombatClockPure.h"

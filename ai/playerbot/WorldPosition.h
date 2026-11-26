@@ -4,9 +4,9 @@
 #include "ObjectMgr.h"
 #include "DB2Stores.h"
 #include "TerrainMgr.h"
-#include "Spells/SpellMgr.h"
+#include "SpellMgr.h"
 #include "World.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 #include <cstddef>
 #include <atomic>
 #include <mutex>
