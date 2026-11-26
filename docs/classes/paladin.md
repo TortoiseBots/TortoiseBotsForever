@@ -40,9 +40,10 @@ Paladins provide resilient group utility, customizable auras, coordinated blessi
 - Has no taunt on ForeverCore: *Hand of Reckoning* exists only as a runecarving glove rune (the Libram of Justice grants the engraving), and *Righteous Defense* does not exist here, so the tank holds threat with damage and *Judgement* and cannot pull a mob off a party member.
 - Drops *Consecration* against 3 or more attackers in melee reach while above medium mana (40% default), or against 2 at 70%+ mana.
 - Keeps *Holy Shield* active on cooldown for block rating and reflective holy damage.
-- On Forever, presses *Hammer of the Righteous* on cooldown while the target is in melee and mana is at or above the low-mana floor: a class-line holy-damage hit on the target and the enemies around it, the tank's threat button.
+- On Forever, presses *Hammer of the Righteous* on cooldown while the target is in melee and mana is at or above the low-mana floor: a class-line holy-damage hit on the target and the enemies around it, the tank's threat button. It shares its client cooldown category with *Holy Strike*, and a *Holy Strike* cast starts its 10 s category cooldown, so the two cannot share the slot: the strike slot holds the hammer when the bot knows it, and *Holy Strike* only for a bot that does not (below level 40, or before the class line teaches it).
 - On Forever, adds *Swift Judgement* beside *Judgement* in the same 10-yard band, listed first so it wins the tie: a second judgement on its own cooldown that needs a Seal up but neither shares Judgement's cooldown nor spends the Seal.
 - On Forever, *Templar's Bulwark* replaces *Bulwark of the Righteous*: below the low-health line in combat it casts the self absorb (a share of max health) and stands down while *Forbearance* is up, so the paladin never queues a cast the core will refuse. *Bulwark of the Righteous* is not on Forever.
+- The automated `.tb train` pass does not apply *Templar's Bulwark*, *Hammer of the Righteous* or *Oath of Light*: the class-line pass keys the line by spell family and spell level, and these rows have one or the other missing (*Templar's Bulwark* and *Hammer of the Righteous* carry no paladin spell family, *Templar's Bulwark* and *Oath of Light* no spell level), so a paladin bot needs `.tb learn <bot> 1311015 1328548 407632` (the same way a warrior needs it for *Victory Rush*) before those rows can fire. The class spell lists are not the module's to change.
 - Judges *Seal of Righteousness* on the primary target for sustained threat.
 
 ### Retribution (Melee DPS)
@@ -68,7 +69,7 @@ When enabled, paladin bots coordinate to maintain *Judgement of Wisdom* and *Jud
 
 ## Custom abilities
 
-- **Holy Strike:** Forever's paladin melee strike, used by Retribution and Protection.
+- **Holy Strike:** Forever's paladin melee strike, the Retribution strike and Protection's strike below level 40 (or before the bot learns *Hammer of the Righteous*; the two share one cooldown category).
 - **The Art of War:** a proc that lets *Exorcism* hit any enemy instead of only Undead and Demons.
 - **Templar's Bulwark:** Forever's Bulwark, a self absorb worth a share of max health that also applies *Forbearance*; the Protection tank uses it below the low-health line. **Bulwark of the Righteous:** Not on ForeverCore yet.
 - **Crusader Aura:** Not on ForeverCore yet.

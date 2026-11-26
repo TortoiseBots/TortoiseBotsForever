@@ -144,6 +144,20 @@ namespace ai
     CD_TRIGGER(HolyStrikeTrigger, "holy strike");
     CD_TRIGGER(BulwarkTrigger, "bulwark of the righteous");
 
+    // Forever Protection: Hammer of the Righteous and Holy Strike share client
+    // cooldown category 2404, and a Holy Strike cast starts its 10 s category
+    // cooldown - the same cooldown the hammer's readiness reads, so with both
+    // rows live the hammer is never ready. The strike slot holds the hammer when
+    // the bot knows it and Holy Strike otherwise (below level 40, or a bot whose
+    // class line has not taught it yet).
+    class HolyStrikeFallbackTrigger : public SpellNoCooldownTrigger
+    {
+    public:
+        HolyStrikeFallbackTrigger(PlayerbotAI* ai) : SpellNoCooldownTrigger(ai, "holy strike") {}
+        std::string getName() override { return "holy strike fallback"; }
+        bool IsActive() override;
+    };
+
     // Forever Protection: Hammer of the Righteous is the class-line holy
     // threat button; Swift Judgement is the second judgement, on its own
     // cooldown and without spending the Seal.

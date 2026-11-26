@@ -87,9 +87,20 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "prot seal of righteousness",
         NextAction::array(0, new NextAction("seal of righteousness", ACTION_NORMAL + 2), NULL)));
 
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    // The strike slot holds one of the two: they share client cooldown
+    // category 2404, so a Holy Strike cast makes the hammer unready for its
+    // 10 s category cooldown and the hammer row could never fire. Fall back to
+    // Holy Strike for a bot that does not know the hammer (below 40, or before
+    // the class line teaches it).
+    triggers.push_back(new TriggerNode(
+        "holy strike fallback",
+        NextAction::array(0, new NextAction("holy strike", ACTION_NORMAL + 1), NULL)));
+#else
     triggers.push_back(new TriggerNode(
         "holy strike",
         NextAction::array(0, new NextAction("holy strike", ACTION_NORMAL + 1), NULL)));
+#endif
 
 #if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     // Same band as Judgement, listed first so it wins the tie: its own

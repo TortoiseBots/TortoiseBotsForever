@@ -629,6 +629,14 @@ bool HammerOfTheRighteousTrigger::IsActive()
     return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
 }
 
+bool HolyStrikeFallbackTrigger::IsActive()
+{
+    if (ai->HasSpell("hammer of the righteous"))
+        return false;
+
+    return SpellNoCooldownTrigger::IsActive();
+}
+
 bool SwiftJudgementTrigger::IsActive()
 {
     if (!SpellCanBeCastedTrigger::IsActive())
