@@ -871,7 +871,7 @@ void RunTraceService::Sample()
         m.inCombat = unit->IsInCombat();
         Creature* creature = unit->ToCreature();
         m.evading = creature && creature->IsInEvadeMode();
-        m.cc = unit->HasUnitState(UNIT_STAT_STUNNED | UNIT_STAT_CONFUSED | UNIT_STAT_FLEEING | UNIT_STAT_ROOT);
+        m.cc = unit->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_ROOT);
         if (unit->IsInCombat() && unit->CanHaveThreatList())
         {
             std::vector<std::pair<float, uint64_t>> entries;

@@ -998,7 +998,7 @@ namespace ai
             // fear breaks) or a snared party member needing the slow.
             Unit* target = AI_VALUE(Unit*, "current target");
             if (target && sServerFacade.IsAlive(target) &&
-                target->HasUnitState(UNIT_STAT_FLEEING | UNIT_STAT_CONFUSED))
+                target->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED))
                 return true;
             return AI_VALUE(Unit*, "party member to remove roots") != nullptr;
         }

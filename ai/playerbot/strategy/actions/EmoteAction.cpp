@@ -63,11 +63,11 @@ void EmoteActionBase::InitEmotes()
 
     textEmotes["bored"] = TEXTEMOTE_BORED;
     textEmotes["bye"] = TEXTEMOTE_BYE;
-    textEmotes["cheer"] = TEXTEMOTE_CHEER;
+    textEmotes["cheer"] = TEXT_EMOTE_CHEER;
     textEmotes["congratulate"] = TEXTEMOTE_CONGRATULATE;
     textEmotes["hello"] = TEXTEMOTE_HELLO;
-    textEmotes["no"] = TEXTEMOTE_NO;
-    textEmotes["nod"] = TEXTEMOTE_NOD; // yes
+    textEmotes["no"] = TEXT_EMOTE_NO;
+    textEmotes["nod"] = TEXT_EMOTE_NOD; // yes
     textEmotes["sigh"] = TEXTEMOTE_SIGH;
     textEmotes["thank"] = TEXTEMOTE_THANK;
     textEmotes["welcome"] = TEXTEMOTE_WELCOME; // you are welcome
@@ -252,7 +252,7 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
     case TEXTEMOTE_GROVEL:
     case TEXTEMOTE_PLEAD:
         emoteId = EMOTE_ONESHOT_NO;
-        textEmote = TEXTEMOTE_NO;
+        textEmote = TEXT_EMOTE_NO;
         break;
     case TEXTEMOTE_BITE:
     case TEXTEMOTE_POKE:
@@ -264,7 +264,7 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
         break;
     case TEXTEMOTE_BORED:
         emoteId = EMOTE_ONESHOT_NO;
-        textEmote = TEXTEMOTE_NO;
+        textEmote = TEXT_EMOTE_NO;
         break;
     case TEXTEMOTE_BOW:
     case TEXTEMOTE_CURTSEY:
@@ -277,9 +277,9 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
         textEmote = TEXTEMOTE_EAT;
         break;
     case TEXTEMOTE_AGREE:
-    case TEXTEMOTE_NOD:
+    case TEXT_EMOTE_NOD:
         emoteId = EMOTE_ONESHOT_EXCLAMATION;
-        textEmote = TEXTEMOTE_NOD;
+        textEmote = TEXT_EMOTE_NOD;
         break;
     case TEXTEMOTE_AMAZE:
     case TEXTEMOTE_COWER:
@@ -399,9 +399,9 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
     case TEXTEMOTE_WINK:
         //case TEXTEMOTE_CHARM:
         emoteId = EMOTE_ONESHOT_NO;
-        textEmote = TEXTEMOTE_NO;
+        textEmote = TEXT_EMOTE_NO;
         break;
-    case TEXTEMOTE_NO:
+    case TEXT_EMOTE_NO:
     case TEXTEMOTE_VETO:
     case TEXTEMOTE_DISAGREE:
     case TEXTEMOTE_DOUBT:
@@ -433,7 +433,7 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
         //case TEXTEMOTE_CHARGE:
         //case TEXTEMOTE_FLEE:
         //case TEXTEMOTE_ATTACKMYTARGET:
-    case TEXTEMOTE_OPENFIRE:
+    case TEXT_EMOTE_OPENFIRE:
     case TEXTEMOTE_ENCOURAGE:
     case TEXTEMOTE_ENEMY:
         //case TEXTEMOTE_CHALLENGE:
@@ -460,12 +460,12 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
         textEmote = TEXTEMOTE_BOW;
         break;
     case TEXTEMOTE_VICTORY:
-    case TEXTEMOTE_CHEER:
+    case TEXT_EMOTE_CHEER:
     case TEXTEMOTE_TOAST:
         //case TEXTEMOTE_HIGHFIVE:
         //case TEXTEMOTE_DING:
         emoteId = EMOTE_ONESHOT_CHEER;
-        textEmote = TEXTEMOTE_CHEER;
+        textEmote = TEXT_EMOTE_CHEER;
         break;
     case TEXTEMOTE_COLD:
     case TEXTEMOTE_SHIVER:
@@ -830,7 +830,7 @@ uint32 TalkAction::GetRandomEmote(Unit* unit, bool textEmote)
             types.push_back(TEXTEMOTE_CRY);
             types.push_back(TEXTEMOTE_LAUGH);
             types.push_back(TEXTEMOTE_POINT);
-            types.push_back(TEXTEMOTE_CHEER);
+            types.push_back(TEXT_EMOTE_CHEER);
             types.push_back(TEXTEMOTE_SHY);
             types.push_back(TEXTEMOTE_JOKE);
         }
@@ -1063,7 +1063,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_CHEER)
+    else if (emote == TEXT_EMOTE_CHEER)
     {
         switch (Race)
         {
@@ -1085,7 +1085,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_OPENFIRE)
+    else if (emote == TEXT_EMOTE_OPENFIRE)
     {
         switch (Race)
         {
@@ -1127,7 +1127,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_NOD)
+    else if (emote == TEXT_EMOTE_NOD)
     {
         switch (Race)
         {
@@ -1152,7 +1152,7 @@ uint32 EmoteActionBase::GetNumberOfEmoteVariants(TextEmotes emote, uint8 Race, u
         }
         }
     }
-    else if (emote == TEXTEMOTE_NO)
+    else if (emote == TEXT_EMOTE_NO)
     {
         switch (Race)
         {

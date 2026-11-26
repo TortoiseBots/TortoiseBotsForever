@@ -221,11 +221,11 @@ namespace ai
                     Unit* const targetVictim = target->GetVictim();
                     Player* const victimOwner = targetVictim ? targetVictim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
                     bool const onOurGroup = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
-                    if (RangedReachWaitsForTarget(target->m_movementInfo.HasMovementFlag(MOVEFLAG_MASK_MOVING), onOurGroup))
+                    if (RangedReachWaitsForTarget(target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING), onOurGroup))
                         return false;
                 }
 
-                if (MoveStyleValue::WaitForEnemy(ai) && target->m_movementInfo.HasMovementFlag(MOVEFLAG_MASK_MOVING) &&
+                if (MoveStyleValue::WaitForEnemy(ai) && target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING) &&
                         sServerFacade.isInFront(target, bot, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT) &&
                         sServerFacade.IsDistanceGreaterThan(distanceToTarget, sPlayerbotAIConfig.tooCloseDistance))
                 {
@@ -281,7 +281,7 @@ namespace ai
                     // A creature that is running (feared or fleeing at low health) is a live fight,
                     // not a stuck spot: the bot keeps after it instead of abandoning a nearly dead
                     // mob and blacklisting its kind.
-                    bool const runner = target->HasUnitState(UNIT_STAT_FLEEING | UNIT_STAT_CONFUSED);
+                    bool const runner = target->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED);
                     // A creature in sight that is hitting one of us - the bot, its master, a group
                     // member or one of their pets - is a live fight, not a stuck spot, the same as
                     // one hitting the bot. In a party it often turns to the mage or healer, and the

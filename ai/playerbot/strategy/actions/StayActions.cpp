@@ -16,7 +16,7 @@ bool StayActionBase::Stay(Player* requester)
 
     MotionMaster &mm = *bot->GetMotionMaster();
 #ifdef CMANGOS
-	if (mm.GetCurrentMovementGeneratorType() == TAXI_MOTION_TYPE || bot->IsInFlight())
+	if (mm.GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE || bot->IsInFlight())
 #endif
 #ifdef MANGOS
 	if (mm.GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE || bot->IsFlying())
@@ -40,8 +40,8 @@ bool StayActionBase::Stay(Player* requester)
         return true;
 
     ai->StopMoving();
-    bot->ClearUnitState(UNIT_STAT_CHASE);
-    bot->ClearUnitState(UNIT_STAT_FOLLOW);
+    bot->ClearUnitState(UNIT_STATE_CHASE);
+    bot->ClearUnitState(UNIT_STATE_FOLLOW);
 
     return true;
 }

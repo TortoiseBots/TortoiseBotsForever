@@ -971,13 +971,13 @@ Team ChatHelper::parseTeam(const std::string& text)
     {
         int32 value = 0;
         if (!ai::chatlink::ParseSigned(text, value))
-            return TEAM_BOTH_ALLOWED;
+            return TEAM_OTHER;
         uint8 team = static_cast<uint32>(value);
         if (team == ALLIANCE || team == HORDE)
             return (Team)team;
     }
 
-    return TEAM_BOTH_ALLOWED;
+    return TEAM_OTHER;
 }
 
 std::string ChatHelper::formatTeam(Team team)

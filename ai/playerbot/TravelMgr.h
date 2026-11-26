@@ -103,7 +103,7 @@ namespace ai
 	private:
 		WorldPosition position;
 		WorldPosition homebind;
-		Team team = TEAM_NONE;
+		Team team = TEAM_OTHER;
 		uint32 level = 0;
 		uint32 identitySeed = 0;
 		uint32 orderItemId = 0;

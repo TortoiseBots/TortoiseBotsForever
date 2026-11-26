@@ -829,7 +829,7 @@ bool SuccessorWhiteCapTrigger::IsActive()
     // the swing only, and the reverse interrupts the auto-repeat only.
     Spell* const autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
     const bool repeating = autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo);
-    const bool meleeOnSuccessor = bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING) && bot->GetVictim() == target;
+    const bool meleeOnSuccessor = bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && bot->GetVictim() == target;
     // Compare the guid the cast holds: its cached unit-target pointer can point at a unit the map freed this tick.
     const bool autoRepeatOnSuccessor = repeating && autoRepeat->m_targets.GetUnitTargetGUID() == target->GetGUID();
     const bool whiteRunning = SuccessorWhiteOnTarget(meleeOnSuccessor, true, autoRepeatOnSuccessor, true);
@@ -866,7 +866,7 @@ bool ThreatResetWhiteStopTrigger::IsActive()
         return false;
     Spell* const autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
     const bool repeating = autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo);
-    const bool meleeOnTarget = bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING) && bot->GetVictim() == target;
+    const bool meleeOnTarget = bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && bot->GetVictim() == target;
     // Compare the guid the cast holds: its cached unit-target pointer can point at a unit the map freed this tick.
     const bool autoRepeatOnTarget = repeating && autoRepeat->m_targets.GetUnitTargetGUID() == target->GetGUID();
     const SuccessorWhiteStops stops = SuccessorWhiteStopsOf(true, meleeOnTarget, autoRepeatOnTarget);
@@ -1681,12 +1681,12 @@ bool CorpseNearTrigger::IsActive()
 
 bool IsFallingTrigger::IsActive()
 {
-    return HasMovementFlagCompat(bot, MOVEFLAG_JUMPING);
+    return HasMovementFlagCompat(bot, MOVEMENTFLAG_FALLING);
 }
 
 bool IsFallingFarTrigger::IsActive()
 {
-    return HasMovementFlagCompat(bot, MOVEFLAG_FALLINGFAR);
+    return HasMovementFlagCompat(bot, MOVEMENTFLAG_FALLING_FAR);
 }
 
 bool HasAreaDebuffTrigger::IsActive()

@@ -530,7 +530,7 @@ bool MoveToTravelTargetAction::TravelLegChainDue(PlayerbotAI* ai, Player* bot)
     if (!bot || bot->IsInCombat() || bot->IsInFlight() || bot->IsFlying() ||
         bot->IsMounted() || bot->IsBeingTeleported() || bot->GetTransport() ||
         bot->InBattleground() || bot->IsInWater() || IsUnderwaterCompat(bot) ||
-        HasMovementFlagCompat(bot, MOVEFLAG_SWIMMING))
+        HasMovementFlagCompat(bot, MOVEMENTFLAG_SWIMMING))
         return false;
     if (bot->GetMap() && bot->GetMap()->IsDungeon())
         return false;

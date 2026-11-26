@@ -21,11 +21,11 @@ namespace ai
         for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
         {
             uint32 target = spellInfo->EffectImplicitTargetA[i];
-            if (target == TARGET_ENUM_UNITS_ENEMY_AOE_AT_SRC_LOC ||
-                target == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DEST_LOC ||
-                target == TARGET_ENUM_UNITS_ENEMY_IN_CONE_24 ||
-                target == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DYNOBJ_LOC ||
-                target == TARGET_ENUM_UNITS_ENEMY_WITHIN_CASTER_RANGE)
+            if (target == TARGET_UNIT_SRC_AREA_ENEMY ||
+                target == TARGET_UNIT_DEST_AREA_ENEMY ||
+                target == TARGET_UNIT_CONE_ENEMY_24 ||
+                target == TARGET_DEST_DYNOBJ_ENEMY ||
+                target == TARGET_DEST_CASTER_UNK_36)
                 return true;
             if (spellInfo->EffectChainTarget[i] > 1)
                 return true;
@@ -52,12 +52,12 @@ namespace ai
             uint32 const targetA = spellInfo->EffectImplicitTargetA[i];
             uint32 const targetB = spellInfo->EffectImplicitTargetB[i];
             uint32 const enemyArea =
-                (targetA == TARGET_ENUM_UNITS_ENEMY_AOE_AT_SRC_LOC || targetA == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DEST_LOC ||
-                 targetA == TARGET_ENUM_UNITS_ENEMY_IN_CONE_24 || targetA == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DYNOBJ_LOC ||
-                 targetA == TARGET_ENUM_UNITS_ENEMY_WITHIN_CASTER_RANGE) ? targetA :
-                (targetB == TARGET_ENUM_UNITS_ENEMY_AOE_AT_SRC_LOC || targetB == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DEST_LOC ||
-                 targetB == TARGET_ENUM_UNITS_ENEMY_IN_CONE_24 || targetB == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DYNOBJ_LOC ||
-                 targetB == TARGET_ENUM_UNITS_ENEMY_WITHIN_CASTER_RANGE) ? targetB : 0;
+                (targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY ||
+                 targetA == TARGET_UNIT_CONE_ENEMY_24 || targetA == TARGET_DEST_DYNOBJ_ENEMY ||
+                 targetA == TARGET_DEST_CASTER_UNK_36) ? targetA :
+                (targetB == TARGET_UNIT_SRC_AREA_ENEMY || targetB == TARGET_UNIT_DEST_AREA_ENEMY ||
+                 targetB == TARGET_UNIT_CONE_ENEMY_24 || targetB == TARGET_DEST_DYNOBJ_ENEMY ||
+                 targetB == TARGET_DEST_CASTER_UNK_36) ? targetB : 0;
             float effectRadius = 0.0f;
             if (SpellRadiusEntry const* radiusEntry = sSpellRadiusStore.LookupEntry(spellInfo->EffectRadiusIndex[i]))
                 effectRadius = radiusEntry->Radius;
@@ -66,9 +66,9 @@ namespace ai
                 area = true;
                 // The pair goes together: the widest effect decides both the radius and where it is centred, so a
                 // spell with a destination area and a caster-centred one is judged at the right place.
-                bool const atDest = (enemyArea == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DEST_LOC ||
-                    enemyArea == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DYNOBJ_LOC) && targetA != TARGET_LOCATION_CASTER_SRC &&
-                    targetA != TARGET_LOCATION_CASTER_DEST;
+                bool const atDest = (enemyArea == TARGET_UNIT_DEST_AREA_ENEMY ||
+                    enemyArea == TARGET_DEST_DYNOBJ_ENEMY) && targetA != TARGET_SRC_CASTER &&
+                    targetA != TARGET_DEST_CASTER;
                 if (effectRadius <= 0.0f)
                     if (SpellRangeEntry const* rangeEntry = sSpellRangeStore.LookupEntry(spellInfo->rangeIndex))
                         effectRadius = SpellRangeMax(rangeEntry);
@@ -78,7 +78,7 @@ namespace ai
                     atTarget = atDest;
                 }
             }
-            else if (targetA == TARGET_UNIT_ENEMY && spellInfo->EffectChainTarget[i] > 1)
+            else if (targetA == TARGET_UNIT_TARGET_ENEMY && spellInfo->EffectChainTarget[i] > 1)
             {
                 area = true;
                 float const chainRadius = spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MELEE ?

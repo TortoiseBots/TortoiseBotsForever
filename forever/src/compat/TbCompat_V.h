@@ -16,11 +16,6 @@
 // T UNIT_STAT_CAN_NOT_REACT = STUNNED | FEIGN_DEATH | CONFUSED | FLEEING (UnitDefines.h); the same union of the F bits
 // TbCompat_Names.h maps (FEIGN_DEATH is F's DIED).
 #define UNIT_STAT_CAN_NOT_REACT (UNIT_STATE_STUNNED | UNIT_STATE_DIED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING)
-// T's untargetable flag is the "not selectable" bit (cmangos-compat-shim.h:1013 aliases it), F's is UNIT_FLAG_UNINTERACTIBLE
-// (UnitDefines.h:191, 0x02000000), the same bit forever-compat-shim.h:254 already names UNIT_FLAG_NOT_SELECTABLE.
-#ifndef UNIT_FLAG_UNTARGETABLE
-#define UNIT_FLAG_UNTARGETABLE UNIT_FLAG_UNINTERACTIBLE
-#endif
 
 // The guid on a raid target icon slot (0..7), empty when the slot is unset. T Group.h returns the raw uint64 of the guid, F Group.h:365
 // returns the ObjectGuid.

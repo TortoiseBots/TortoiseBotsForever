@@ -611,7 +611,7 @@ bool AttackersValue::IsRunningMob(Unit* unit)
 {
     if (!unit)
         return false;
-    if (unit->HasUnitState(UNIT_STAT_FLEEING))
+    if (unit->HasUnitState(UNIT_STATE_FLEEING))
         return true;
     switch (unit->GetMotionMaster()->GetCurrentMovementGeneratorType())
     {

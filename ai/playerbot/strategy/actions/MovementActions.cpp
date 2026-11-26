@@ -491,7 +491,7 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk)
 {
     if (!ai->CanMove() || !endPos.isValid() || endPos.GetMapId() != bot->GetMapId() ||
         bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || !bot->IsAlive() ||
-        bot->IsInWater() || IsUnderwaterCompat(bot) || HasMovementFlagCompat(bot, MOVEFLAG_SWIMMING) ||
+        bot->IsInWater() || IsUnderwaterCompat(bot) || HasMovementFlagCompat(bot, MOVEMENTFLAG_SWIMMING) ||
         sServerFacade.IsUnderwater(bot))
         return false;
 
@@ -1040,7 +1040,7 @@ std::string MovementAction::GetFailNote()
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     bool const tried = lastMove.moveTries != failNoteMark;
     return MoveFailNote(MoveFailNoteReason(failNoteMark, lastMove.moveTries, MoveFailReasonName(lastMove.moveFailReason)),
-        bot->IsInWater(), IsUnderwaterCompat(bot), HasMovementFlagCompat(bot, MOVEFLAG_SWIMMING), tried ? lastMove.movePathType : 0);
+        bot->IsInWater(), IsUnderwaterCompat(bot), HasMovementFlagCompat(bot, MOVEMENTFLAG_SWIMMING), tried ? lastMove.movePathType : 0);
 }
 
 std::atomic<uint32_t> MovementAction::routeReuseCount{ 0 };
@@ -1295,7 +1295,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // until they reload. Leftover flags are cleared before the next tick's
     // moves are dispatched (PlayerbotAI::DoNextAction); the master's walking is
     // mimicked only through the walkDistance gate above.
-    ForcedMovement moveMode = ai::WalkModePolicy::DispatchWalks(masterWalking, bot->m_movementInfo.HasMovementFlag(MOVEFLAG_WALK_MODE)) ? FORCED_MOVEMENT_WALK : FORCED_MOVEMENT_RUN;
+    ForcedMovement moveMode = ai::WalkModePolicy::DispatchWalks(masterWalking, bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING)) ? FORCED_MOVEMENT_WALK : FORCED_MOVEMENT_RUN;
 
     std::vector<WorldPosition> path = movePath.GetPointPath();
 
@@ -1395,7 +1395,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // it still runs.
     LastMovement& replayLog = AI_VALUE(LastMovement&, "last movement");
     if (!hazardRewrote && ai::RouteReplayApplies(hazardRewrote,
-            bot->IsInWater() || IsUnderwaterCompat(bot) || HasMovementFlagCompat(bot, MOVEFLAG_SWIMMING) ||
+            bot->IsInWater() || IsUnderwaterCompat(bot) || HasMovementFlagCompat(bot, MOVEMENTFLAG_SWIMMING) ||
             sServerFacade.IsUnderwater(bot)))
     {
         std::vector<WorldPosition> replayPath;
@@ -1657,7 +1657,7 @@ static bool SwimHandoffLegClear(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
 MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPosition& startPos, const WorldPosition& endPos,
     TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets)
 {
-    if (!(bot->IsInWater() || IsUnderwaterCompat(bot) || HasMovementFlagCompat(bot, MOVEFLAG_SWIMMING)))
+    if (!(bot->IsInWater() || IsUnderwaterCompat(bot) || HasMovementFlagCompat(bot, MOVEMENTFLAG_SWIMMING)))
         return SwimHandoffResult::NotTaken;
     // Round 1 (a): a follow that holds before packs keeps the old behaviour: never hand off.
     if (packHold != nullptr)
@@ -2175,7 +2175,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     {
         if (Unit* master = ai->GetMaster())
         {
-            if (sServerFacade.IsFriendlyTo(bot, master) && master->m_movementInfo.HasMovementFlag(MOVEFLAG_WALK_MODE) && sServerFacade.GetDistance2d(bot, master) < sPlayerbotAIConfig.walkDistance
+            if (sServerFacade.IsFriendlyTo(bot, master) && master->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING) && sServerFacade.GetDistance2d(bot, master) < sPlayerbotAIConfig.walkDistance
                 && ai->GetState() != BotState::BOT_STATE_COMBAT)
             {
                 masterWalking = true;
@@ -2183,7 +2183,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         }
     }
 
-    bool generatePath = !noPath && !bot->IsFlying() && !HasMovementFlagCompat(bot, MOVEFLAG_SWIMMING) && !bot->IsInWater() && !sServerFacade.IsUnderwater(bot);
+    bool generatePath = !noPath && !bot->IsFlying() && !HasMovementFlagCompat(bot, MOVEMENTFLAG_SWIMMING) && !bot->IsInWater() && !sServerFacade.IsUnderwater(bot);
 
 
 
@@ -2652,12 +2652,12 @@ void MovementAction::UpdateMovementState()
 {
     if (bot->IsInWater() || sServerFacade.IsUnderwater(bot))
     {
-		bot->m_movementInfo.AddMovementFlag(MOVEFLAG_SWIMMING);
+		bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
         UpdateSpeedCompat(bot, MOVE_SWIM, true);
     }
     else
     {
-		bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_SWIMMING);
+		bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
         UpdateSpeedCompat(bot, MOVE_SWIM, true);
     }
 
@@ -6314,7 +6314,7 @@ bool JumpAction::DoJump(const WorldPosition &dest, const WorldPosition& highestP
     // send move packet before jump
     if (!jumpInPlace && !slowJump)
     {
-        bot->m_movementInfo.AddMovementFlag(jumpBackward ? MOVEFLAG_BACKWARD : MOVEFLAG_FORWARD);
+        bot->m_movementInfo.AddMovementFlag(jumpBackward ? MOVEMENTFLAG_BACKWARD : MOVEMENTFLAG_FORWARD);
         WorldPacket move(jumpBackward ? MSG_MOVE_START_BACKWARD : MSG_MOVE_START_FORWARD);
 // write packet info
         move << bot->m_movementInfo;
@@ -6336,7 +6336,7 @@ bool JumpAction::DoJump(const WorldPosition &dest, const WorldPosition& highestP
     sLog.outDetail("%s: Jump x: %f, y: %f, z: %f, time: %f, dist: %f, inPlace: %u, landTime: %u, curTime: %u", CStrCompat(bot->GetName()), landing.getX(), landing.getY(), landing.getZ(), timeToLand, distanceToLand, jumpInPlace, jumpTime, curTime);
 
     // send jump packet
-    bot->m_movementInfo.AddMovementFlag(MOVEFLAG_JUMPING);
+    bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_FALLING);
 
     // client doesn't seem to show proper bigger jump with faster than real speeds
     if (vSpeed > (7.96f * 1.3f) || hSpeed > (bot->GetSpeed(MOVE_RUN) * 1.3f))
@@ -6361,7 +6361,7 @@ bool JumpAction::DoJump(const WorldPosition &dest, const WorldPosition& highestP
     // send move packet after jump
     if (!jumpInPlace && slowJump)
     {
-        bot->m_movementInfo.AddMovementFlag(jumpBackward ? MOVEFLAG_BACKWARD : MOVEFLAG_FORWARD);
+        bot->m_movementInfo.AddMovementFlag(jumpBackward ? MOVEMENTFLAG_BACKWARD : MOVEMENTFLAG_FORWARD);
         bot->m_movementInfo.jump.xyspeed = hSpeed;
         WorldPacket move(jumpBackward ? MSG_MOVE_START_BACKWARD : MSG_MOVE_START_FORWARD);
         // write packet info

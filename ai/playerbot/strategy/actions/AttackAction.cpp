@@ -279,7 +279,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
     }
 
     MotionMaster &mm = *bot->GetMotionMaster();
-	if (mm.GetCurrentMovementGeneratorType() == TAXI_MOTION_TYPE || (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f))
+	if (mm.GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE || (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f))
     {
         SC_LOG("attack-cmd FAIL bot=%s — taxi/flying", CStrCompat(bot ? bot->GetName() : "(null)"));
         if (verbose)
@@ -364,7 +364,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             // Automatic callers keep the raw result: a success ends the engine
             // tick, and some (razorgore engage) rely on the false as a guard.
             const bool alreadyAttacking = acceptCurrentVictim && TortoiseBots::IsAlreadyAttackingTarget(
-                bot->GetVictim() == target, meleeEval, bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING));
+                bot->GetVictim() == target, meleeEval, bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING));
             result = alreadyAttacking || bot->Attack(target, meleeEval);
             if (!result && bot->GetVictim() == target)
             {

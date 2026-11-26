@@ -78,7 +78,7 @@ void ai::LogCastCancelNonMelee(PlayerbotAI* ai, const char* site, bool withDelay
     for (const CurrentSpellTypes slot : { CURRENT_GENERIC_SPELL, CURRENT_AUTOREPEAT_SPELL })
     {
         Spell* const cast = bot->GetCurrentSpell(slot);
-        if (cast && GetSpellEntryCompat(cast->m_spellInfo) && (withDelayed || cast->getState() != SPELL_STATE_DELAYED))
+        if (cast && GetSpellEntryCompat(cast->m_spellInfo) && (withDelayed || cast->getState() != SPELL_STATE_LAUNCHED))
             LogCastCancel(ai, site, slot, movedYd);
     }
     if (Spell* const channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))

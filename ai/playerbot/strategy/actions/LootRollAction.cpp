@@ -116,7 +116,7 @@ namespace
                 continue;
             if (!(spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_EQUIP ||
                   (!proto->IsWeapon() && proto->InventoryType != INVTYPE_HOLDABLE &&
-                   (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_CHANCE_ON_HIT))))
+                   (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC))))
                 continue;
 
             SpellEntry const* spellproto = GetSpellEntryCompat(spellData.SpellId);
@@ -135,12 +135,12 @@ namespace
                     auraName == SPELL_AURA_MOD_HEALING_DONE ||
                     auraName == SPELL_AURA_MOD_SPELL_HIT_CHANCE ||
                     auraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE ||
-                    auraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL ||
+                    auraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE ||
                     auraName == SPELL_AURA_MOD_TARGET_RESISTANCE)
                 {
                     summary.spell += points;
                 }
-                else if (auraName == SPELL_AURA_MOD_SHIELD_BLOCKVALUE ||
+                else if (auraName == SPELL_AURA_MOD_SHIELD_BLOCKVALUE_PCT ||
                          auraName == SPELL_AURA_MOD_PARRY_PERCENT ||
                          auraName == SPELL_AURA_MOD_DODGE_PERCENT ||
                          auraName == SPELL_AURA_MOD_BLOCK_PERCENT)
@@ -359,7 +359,7 @@ bool RollAction::Execute(Event& event)
         return false;
     }
 
-    BotRollVote vote = ROLL_NOT_VALID;
+    BotRollVote vote = MAX_ROLL_TYPE;
 
     if (type.find("need") == 0)
         vote = ROLL_NEED;
@@ -383,7 +383,7 @@ bool RollAction::Execute(Event& event)
             continue;
 
         BotRollVote doVote = vote;
-        if (doVote == ROLL_NOT_VALID) //Auto
+        if (doVote == MAX_ROLL_TYPE) //Auto
         {
             rolledItems += RollWithEtiquette(roll.first, roll.second);
             continue;
@@ -512,7 +512,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
                 usage == ItemUsage::ITEM_USAGE_NONE)
             {
                 ai::LootRollVote recipeVote = ai::RecipeRollVote(canLearn,
-                    itemProto->Bonding == BIND_WHEN_PICKED_UP);
+                    itemProto->Bonding == BIND_ON_ACQUIRE);
                 needVote = recipeVote == ai::LootRollVote::Need ? ROLL_NEED :
                     recipeVote == ai::LootRollVote::Greed ? ROLL_GREED : ROLL_PASS;
             }
@@ -520,7 +520,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
         // Class-token gate: epic junk-class tokens are NEEDed only by a
         // class in their AllowableClass mask (donor CanBotUseToken; empty
         // mask is unrestricted).
-        else if (poolRoll && itemProto->Class == ITEM_CLASS_JUNK &&
+        else if (poolRoll && itemProto->Class == ITEM_CLASS_MISCELLANEOUS &&
             itemProto->Quality == ITEM_QUALITY_EPIC)
         {
             needVote = ai::TokenUsableByClass(itemProto->AllowableClass, bot->GetClassMask()) ?

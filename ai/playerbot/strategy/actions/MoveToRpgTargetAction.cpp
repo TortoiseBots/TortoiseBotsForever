@@ -150,7 +150,7 @@ bool MoveToRpgTargetAction::Execute(Event& event)
 
 	if (sPlayerbotAIConfig.RandombotsWalkingRPG)
         if (!IsOutdoorsCompat(bot))
-            bot->m_movementInfo.AddMovementFlag(MOVEFLAG_WALK_MODE);
+            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_WALKING);
 
     float angle;
     float distance = 1.0f;

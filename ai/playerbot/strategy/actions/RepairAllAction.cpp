@@ -21,7 +21,7 @@ bool RepairAllAction::Execute(Event& event)
         if(bot->HasUnitState(UNIT_STAT_DIED))
 #endif
 #ifdef CMANGOS
-        if (bot->HasUnitState(UNIT_STAT_FEIGN_DEATH))
+        if (bot->HasUnitState(UNIT_STATE_DIED))
 #endif
             RemoveFeignDeathCompat(bot);
 

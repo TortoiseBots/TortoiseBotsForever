@@ -446,7 +446,7 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                     // No room for the ammo/shards, or a quiver with no free
                     // slot (GetSmallestBagSlot returned 0): fail loudly so
                     // the owner sees it once per attempt, not silently.
-                    bot->SendEquipError(EQUIP_ERR_INVENTORY_FULL, item, nullptr);
+                    bot->SendEquipError(EQUIP_ERR_INV_FULL, item, nullptr);
                     RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
                     if (oldItem)
                         RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(oldItem).GetQualifier());
@@ -477,7 +477,7 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
             }
             else
             {
-                bot->SendEquipError(EQUIP_ERR_INVENTORY_FULL, item, nullptr);
+                bot->SendEquipError(EQUIP_ERR_INV_FULL, item, nullptr);
             }
         }
 

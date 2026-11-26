@@ -18,10 +18,6 @@
 #include "ReputationMgr.h"
 #include "CharmInfo.h"
 
-// cmangos called the taxi flight motion TAXI_MOTION_TYPE; the Turtle shim maps it to FLIGHT_MOTION_TYPE (cmangos-compat-shim.h:513),
-// the same value 7 on both cores (T MotionMaster.h:37-58, F MovementDefines.h:42).
-#define TAXI_MOTION_TYPE FLIGHT_MOTION_TYPE
-
 // Item spell trigger "use without an equip cooldown" (T ItemPrototype.h:52, value 5). ForeverCore's item effects have no such
 // trigger (F ItemTemplate.h:126-133: 5 is ON_PICKUP, a different thing), and the item mirror hands F's trigger numbers through
 // (TbItemPrototype.cpp:325), so a comparison with this name has to be false for every item: the value is not an F trigger number.

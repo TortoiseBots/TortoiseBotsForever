@@ -25,7 +25,7 @@ bool WhoAction::Execute(Event& event)
     if (!owner->IsInWorld())
         return false;
 
-    if (owner->HasUnitState(UNIT_STAT_STUNNED))
+    if (owner->HasUnitState(UNIT_STATE_STUNNED))
         return false;
 
     if (!GetPlayerCompat(owner->GetGUID()))

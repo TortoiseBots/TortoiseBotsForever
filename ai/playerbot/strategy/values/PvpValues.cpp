@@ -18,7 +18,7 @@ std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*> BgMastersVa
 
     std::vector<uint32> entries;
     std::map<Team, std::map<BattlegroundTypeId, std::list<uint32>>> battleMastersCache = sRandomBotFacade.GetBattleMastersCache();
-    entries.insert(entries.end(), battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId].begin(), battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId].end());
+    entries.insert(entries.end(), battleMastersCache[TEAM_OTHER][bgTypeId].begin(), battleMastersCache[TEAM_OTHER][bgTypeId].end());
     entries.insert(entries.end(), battleMastersCache[ALLIANCE][bgTypeId].begin(), battleMastersCache[ALLIANCE][bgTypeId].end());
     entries.insert(entries.end(), battleMastersCache[HORDE][bgTypeId].begin(), battleMastersCache[HORDE][bgTypeId].end());
 
@@ -147,7 +147,7 @@ BattlegroundTypeId RpgBgTypeValue::Calculate()
 
             std::map<Team, std::map<BattlegroundTypeId, std::list<uint32>>> battleMastersCache = sRandomBotFacade.GetBattleMastersCache();
 
-            for (auto& entry : battleMastersCache[TEAM_BOTH_ALLOWED][bgTypeId])
+            for (auto& entry : battleMastersCache[TEAM_OTHER][bgTypeId])
                 if (entry == guidPosition.GetEntry())
                     return bgTypeId;
 

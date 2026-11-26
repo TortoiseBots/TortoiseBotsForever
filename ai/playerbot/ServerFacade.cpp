@@ -209,7 +209,7 @@ float ServerFacade::GetChaseOffset(Unit* target)
 bool ServerFacade::isMoving(Unit *unit)
 {
 #ifdef MANGOS
-    return unit->m_movementInfo.HasMovementFlag(MOVEFLAG_MASK_MOVING);
+    return unit->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING);
 #endif
 #ifdef CMANGOS
     return !unit->IsStopped();

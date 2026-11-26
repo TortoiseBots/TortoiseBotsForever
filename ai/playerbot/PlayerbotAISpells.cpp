@@ -64,8 +64,8 @@ SpellCastResult CheckSpellPower(SpellEntry const* spellInfo, Unit* caster, Item*
 // The diminishing groups a stun lands in (SpellEntry::GetDiminishingReturnsGroup).
 bool IsStunDiminishingGroup(DiminishingGroup group)
 {
-    return group == DIMINISHING_CONTROL_STUN || group == DIMINISHING_TRIGGER_STUN ||
-        group == DIMINISHING_KIDNEYSHOT;
+    return group == DIMINISHING_STUN || group == DIMINISHING_TRIGGER_STUN ||
+        group == DIMINISHING_KIDNEY_SHOT;
 }
 
 // The target's stun diminishing return is at immune: a stun there lands for
@@ -779,7 +779,7 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
             uint32 castTime = GetSpellCastTime(spellInfo, bot);
             bool spellNeedsStandStill = castTime > 0 ||
                 (IsChanneledSpell(spellInfo) && GetSpellDuration(spellInfo) > 0);
-            if (ai::CastStartBlockedByMove(bot->m_movementInfo.HasMovementFlag(MOVEFLAG_MASK_MOVING),
+            if (ai::CastStartBlockedByMove(bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING),
                 !bot->movespline->Finalized(), spellNeedsStandStill))
             {
                 if (checkResult)
@@ -1616,8 +1616,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     if (bot->IsFlying() || bot->IsInFlight())
         return false;
 
-    bot->ClearUnitState(UNIT_STAT_CHASE);
-    bot->ClearUnitState(UNIT_STAT_FOLLOW);
+    bot->ClearUnitState(UNIT_STATE_CHASE);
+    bot->ClearUnitState(UNIT_STATE_FOLLOW);
 
     bool failWithDelay = false;
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)

@@ -516,8 +516,8 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
 
 
         // add moveflags
-        bot->m_movementInfo.SetMovementFlags(MOVEFLAG_JUMPING);
-        bot->m_movementInfo.AddMovementFlag(MOVEFLAG_BACKWARD);
+        bot->m_movementInfo.SetMovementFlags(MOVEMENTFLAG_FALLING);
+        bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_BACKWARD);
 
         // send ack
         UnportedBlockCompat(tbcompat::Feature::PacketHandlerTables, [&](auto* player)

@@ -25,7 +25,7 @@ bool MeleeAction::isUseful()
     // A bot that turned away still runs melee, which faces the target again.
     Unit* target = GetTarget();
     if (target && bot->GetVictim() == target &&
-        TortoiseBots::IsAlreadyAttackingTarget(true, ArmsMeleeSwing(), bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING)) &&
+        TortoiseBots::IsAlreadyAttackingTarget(true, ArmsMeleeSwing(), bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING)) &&
         sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
         return false;
     return true;

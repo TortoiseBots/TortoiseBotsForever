@@ -130,8 +130,6 @@ inline DiminishingGroup DiminishingGroupOfSpellCompat(SpellEntry const* spell, b
 {
     return GetSpellInfoCompat(spell)->GetDiminishingReturnsGroupForSpell();
 }
-#define DIMINISHING_CONTROL_STUN DIMINISHING_STUN
-#define DIMINISHING_KIDNEYSHOT DIMINISHING_KIDNEY_SHOT
 
 // ---------------------------------------------------------------------------------------------------------------
 // Teleports and logout the bot acknowledges for itself, through the core's own handlers (the way forever/src/TbBotSession.cpp does
@@ -273,7 +271,6 @@ inline ReputationRank FactionReactionCompat(FactionTemplateEntry const* thisTemp
 #ifndef countof
 #define countof(array) (sizeof(array) / sizeof((array)[0]))
 #endif
-#define SPELL_AURA_OBS_MOD_MANA SPELL_AURA_OBS_MOD_POWER
 
 // A player by guid, also when it is connected but not in the world yet. T ObjectAccessor::FindPlayerNotInWorld; F FindConnectedPlayer
 // (ObjectAccessor.h:87, the call the shim's own FindPlayerNotInWorld member makes).

@@ -64,10 +64,6 @@ inline ObjectGuid GuidReadCompat(std::istream& in)
 // ---------------------------------------------------------------------------------------------------------------
 // Names for constants and settings.
 // ---------------------------------------------------------------------------------------------------------------
-// "Either team", the value ChatHelper::parseTeam returns for an unknown word. T SharedDefines maps it to team 0 in the shim
-// (ai/cmangos-compat-shim.h:173); F's name for team 0 is TEAM_OTHER and R3 made TEAM_NONE mean it.
-#define TEAM_BOTH_ALLOWED TEAM_NONE
-
 // Server settings by their Turtle names (T World.h eConfig*Values, F World.h WorldIntConfigs/WorldBoolConfigs).
 inline bool WorldBoolConfigCompat(WorldBoolConfigs index) { return sWorld->getBoolConfig(index); }
 

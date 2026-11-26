@@ -611,5 +611,5 @@ bool HolyMeleeWeaveAttackTrigger::IsActive()
         return false;
     if (!bot->IsWithinMeleeRange(target))
         return false;
-    return bot->GetVictim() != target || !bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING);
+    return bot->GetVictim() != target || !bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
 }

@@ -53,7 +53,7 @@ bool PossibleRpgTargetsValue::AcceptUnit(Unit* unit)
     if (sServerFacade.IsHostileTo(unit, bot) || dynamic_cast<Player*>(unit))
         return false;
 
-	if (UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_SPIRITHEALER))
+	if (UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_SPIRIT_HEALER))
 		return false;
 
     for (std::vector<uint32>::iterator i = allowedNpcFlags.begin(); i != allowedNpcFlags.end(); ++i)

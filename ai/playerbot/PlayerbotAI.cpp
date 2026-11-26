@@ -365,7 +365,7 @@ bool PlayerbotAI::HasSeatedMeal(bool drink) const
         for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
         {
             uint32 const aura = spell->EffectApplyAuraName[i];
-            if (drink ? (aura == SPELL_AURA_OBS_MOD_MANA || aura == SPELL_AURA_MOD_POWER_REGEN) :
+            if (drink ? (aura == SPELL_AURA_OBS_MOD_POWER || aura == SPELL_AURA_MOD_POWER_REGEN) :
                 (aura == SPELL_AURA_OBS_MOD_HEALTH || aura == SPELL_AURA_MOD_REGEN))
                 return true;
         }
@@ -624,14 +624,14 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         // normal landing
         if (!fallAfterJump)
         {
-            bot->m_movementInfo.AddMovementFlag(MOVEFLAG_FALLINGFAR);
+            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_FALLING_FAR);
 #if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
             // Turtle's bot is its own client: the stop and land packets are what ends the jump there.
             WorldPacket stop(MSG_MOVE_STOP);
             stop << bot->m_movementInfo;
             QueuePacket(stop);
 #endif
-            bot->m_movementInfo.SetMovementFlags(MOVEFLAG_NONE);
+            bot->m_movementInfo.SetMovementFlags(MOVEMENTFLAG_NONE);
             bot->m_movementInfo.jump = MovementInfo::JumpInfo();
 #if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
             WorldPacket land(MSG_MOVE_FALL_LAND);
@@ -655,7 +655,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         else
         {
             //bot->SetFallInformation(0, MovementPosCompat(bot->m_movementInfo).z);
-            bot->m_movementInfo.AddMovementFlag(MOVEFLAG_JUMPING);
+            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_FALLING);
             // simulate falling
             float landingHeight = MovementPosCompat(bot->m_movementInfo).z;
             bot->UpdateAllowedPositionZ(MovementPosCompat(bot->m_movementInfo).x, MovementPosCompat(bot->m_movementInfo).y, landingHeight);
@@ -1019,7 +1019,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     {
         // Update the delay with the spell cast time
         Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (currentSpell && (currentSpell->getState() == SPELL_STATE_CASTING) && (currentSpell->GetTimer() > 0U))
+        if (currentSpell && (currentSpell->getState() == SPELL_STATE_CHANNELING) && (currentSpell->GetTimer() > 0U))
         {
             SetAIInternalUpdateDelay(currentSpell->GetTimer() + sPlayerbotAIConfig.reactDelay + WorldAverageDiffCompat());
 
@@ -1096,7 +1096,7 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
                     cast.remainingMs = spell->GetTimer();
                     // A channel counts its duration down, while GetCastTime() holds the pre-channel cast time
                     // (usually 0); a cast bar counts its cast time down.
-                    cast.totalMs = cast.state == SPELL_STATE_CASTING && GetSpellEntryCompat(spell->m_spellInfo)
+                    cast.totalMs = cast.state == SPELL_STATE_CHANNELING && GetSpellEntryCompat(spell->m_spellInfo)
                         ? GetSpellEntryCompat(spell->m_spellInfo)->CalculateDuration(bot) : spell->GetCastTime();
                     cast.isHeal = ReactionCastIsHeal(GetSpellEntryCompat(spell->m_spellInfo));
                 }
@@ -3332,8 +3332,8 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     // walk/run change with the pre-launch mode restored last, so a run spline
     // launched on walk flags leaves watching clients walking until they
     // reload). Clear it before any move of the new tick is dispatched.
-    if (bot->m_movementInfo.HasMovementFlag(MOVEFLAG_WALK_MODE))
-        bot->m_movementInfo.RemoveMovementFlag(MOVEFLAG_WALK_MODE);
+    if (bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING))
+        bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
     SC_PHASE("DoNextAction.engineDoNextAction", bot ? CStrCompat(bot->GetName()) : "(null)");
     currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
@@ -4105,7 +4105,7 @@ bool PlayerbotAI::DoSpecificAction(const std::string& name, Event event, bool si
                 {
                     if (!silent)
                     {
-                        PlaySound(TEXTEMOTE_NOD);
+                        PlaySound(TEXT_EMOTE_NOD);
                     }
 
                     return true;
@@ -4118,7 +4118,7 @@ bool PlayerbotAI::DoSpecificAction(const std::string& name, Event event, bool si
                         std::ostringstream out;
                         out << name << ": impossible";
                         TellError(requester, out.str());
-                        PlaySound(TEXTEMOTE_NO);
+                        PlaySound(TEXT_EMOTE_NO);
                     }
 
                     return false;
@@ -4131,7 +4131,7 @@ bool PlayerbotAI::DoSpecificAction(const std::string& name, Event event, bool si
                         std::ostringstream out;
                         out << name << ": useless";
                         TellError(requester, out.str());
-                        PlaySound(TEXTEMOTE_NO);
+                        PlaySound(TEXT_EMOTE_NO);
                     }
 
                     return false;
@@ -4942,7 +4942,7 @@ void PlayerbotAI::_fillGearScoreData(Player *player, Item* item, std::vector<uin
             break;
         case INVTYPE_WEAPON:
         case INVTYPE_WEAPONMAINHAND:
-            (*gearScore)[SLOT_MAIN_HAND] = std::max((*gearScore)[SLOT_MAIN_HAND], level);
+            (*gearScore)[EQUIPMENT_SLOT_MAINHAND] = std::max((*gearScore)[EQUIPMENT_SLOT_MAINHAND], level);
             break;
         case INVTYPE_SHIELD:
         case INVTYPE_WEAPONOFFHAND:
@@ -5846,7 +5846,7 @@ bool PlayerbotAI::CanMove(bool ignoreReturnHold)
     {
         return false;
     }
-    if (bot->HasUnitState(UNIT_STAT_STUNNED))
+    if (bot->HasUnitState(UNIT_STATE_STUNNED))
     {
         return false;
     }
@@ -5887,7 +5887,7 @@ bool PlayerbotAI::CanMove(bool ignoreReturnHold)
     MovementGeneratorType currentMotion = mm.GetCurrentMovementGeneratorType();
 
 #ifdef CMANGOS
-    if (currentMotion == TAXI_MOTION_TYPE)
+    if (currentMotion == FLIGHT_MOTION_TYPE)
     {
         return false;
     }
@@ -5943,7 +5943,7 @@ bool PlayerbotAI::PlayAttackEmote(float chanceMultiplier)
     if ((float)urand(0, 10000) * chanceMultiplier < sPlayerbotAIConfig.attackEmoteChance * 10000.0f && bot->IsInCombat())
     {
         std::vector<uint32> sounds;
-        sounds.push_back(TEXTEMOTE_OPENFIRE);
+        sounds.push_back(TEXT_EMOTE_OPENFIRE);
         sounds.push_back(305);
         sounds.push_back(307);
         PlaySound(sounds[urand(0, sounds.size() - 1)]);

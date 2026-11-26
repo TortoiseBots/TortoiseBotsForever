@@ -176,7 +176,7 @@ bool PossibleAttackTargetsValue::HasBreakableCC(Unit* target, Player* player)
 bool PossibleAttackTargetsValue::HasUnBreakableCC(Unit* target, Player* player)
 {
     if (IsViscidusShatterTarget(player, target)) return false;
-    if (target->HasUnitState(UNIT_STAT_STUNNED))
+    if (target->HasUnitState(UNIT_STATE_STUNNED))
     {
         return true;
     }

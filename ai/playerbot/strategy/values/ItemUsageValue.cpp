@@ -430,7 +430,7 @@ ItemUsage ItemUsageValue::Calculate()
         return ItemUsage::ITEM_USAGE_KEEP;
 
     //DISENCHANT
-    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Bonding != BIND_WHEN_PICKED_UP &&
+    if ((proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON) && proto->Bonding != BIND_ON_ACQUIRE &&
         ai->HasSkill(SKILL_ENCHANTING) && proto->Quality >= ITEM_QUALITY_UNCOMMON)
     {
         if (ItemDisenchantIdCompat(proto))
@@ -611,7 +611,7 @@ if ((proto->Class == ITEM_CLASS_PROJECTILE ||
         if(!item)
             return ItemUsage::ITEM_USAGE_AH;   //We can't determine if this item is soulboud (yet) or broken so we assume we can AH this.
 
-        bool soulBound = (proto->Bonding == BIND_WHEN_EQUIPPED) && item->IsSoulBound();
+        bool soulBound = (proto->Bonding == BIND_ON_EQUIP) && item->IsSoulBound();
 
         if (soulBound)
             return sellUsage; //Item is soulbound so can't AH.
@@ -2018,7 +2018,7 @@ bool ItemUsageValue::AreCurrentAHListingsTooCheap(ItemPrototype const* proto)
 
 bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const* proto, Player* bot)
 {
-    if (proto->Bonding == ItemBondingType::BIND_WHEN_PICKED_UP)
+    if (proto->Bonding == ItemBondingType::BIND_ON_ACQUIRE)
     {
         return false;
     }
@@ -2149,7 +2149,7 @@ bool ItemUsageValue::IsMoreProfitableToSellToAHThanToVendor(ItemPrototype const*
 
 bool ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(ItemPrototype const* proto, bool isLimitedSupply)
 {
-    if (proto->Bonding == ItemBondingType::BIND_WHEN_PICKED_UP)
+    if (proto->Bonding == ItemBondingType::BIND_ON_ACQUIRE)
     {
         return false;
     }

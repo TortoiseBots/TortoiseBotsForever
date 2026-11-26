@@ -786,8 +786,8 @@ namespace ai
                     return true;
                 }
 
-                bot->ClearUnitState(UNIT_STAT_CHASE);
-                bot->ClearUnitState(UNIT_STAT_FOLLOW);
+                bot->ClearUnitState(UNIT_STATE_CHASE);
+                bot->ClearUnitState(UNIT_STATE_FOLLOW);
 
                 if (ai->GetBot()->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
                 {
@@ -889,8 +889,8 @@ namespace ai
                     return true;
                 }
 
-                bot->ClearUnitState(UNIT_STAT_CHASE);
-                bot->ClearUnitState(UNIT_STAT_FOLLOW);
+                bot->ClearUnitState(UNIT_STATE_CHASE);
+                bot->ClearUnitState(UNIT_STATE_FOLLOW);
 
                 if (ai->GetBot()->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
                 {

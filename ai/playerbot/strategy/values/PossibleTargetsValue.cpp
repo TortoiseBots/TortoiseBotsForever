@@ -85,7 +85,7 @@ bool PossibleTargetsValue::IsFriendly(Unit* target, Player* player)
 bool PossibleTargetsValue::IsAttackable(Unit* target, Player* player)
 {
     return !HasUnitFlagCompat(target, UNIT_FLAG_NOT_ATTACKABLE_1) &&
-           !HasUnitFlagCompat(target, UNIT_FLAG_UNTARGETABLE) &&
+           !HasUnitFlagCompat(target, UNIT_FLAG_UNINTERACTIBLE) &&
            !HasUnitFlagCompat(target, UNIT_FLAG_UNINTERACTIBLE) &&
            !target->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION);
 }
