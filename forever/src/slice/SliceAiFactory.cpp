@@ -86,6 +86,7 @@
 #include "SliceHybridPolicy.h"
 #include "SliceSpecPolicy.h"
 #include "playerbot/policy/world/FreeKitPolicy.h"
+#include "host/TbRaidConsumables.h"
 #include "SliceMissingKeyGuard.h"
 
 // Slice 10: the role policy (SliceHybridPolicy.h) names the core's classes by number so it stays core-free; these are the ids it means.
@@ -512,6 +513,14 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
 {
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });
     nonCombatEngine->addStrategy("dungeon");
+    // #22 round 2: the raid-consumables row, only when an operator turned the key on (TortoiseBots.RaidConsumables 1 or 2).
+    // A scope guard, so it lands after whichever class kit the switches below return with. The trigger gates everything else
+    // (mode, map, group with a real player, alive, out of combat, due category, once per 3 s), so adding the strategy to every
+    // bot costs one cheap check per three seconds and does nothing while the key is 0.
+    AtScopeExit const raidConsumablesKit([&] {
+        if (nonCombatEngine && TortoiseBots::raidcons::Enabled())
+            nonCombatEngine->addStrategy("raid consumables");
+    });
     if (nonCombatEngine)
     {
         nonCombatEngine->addStrategy("maintenance");

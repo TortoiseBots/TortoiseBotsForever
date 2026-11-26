@@ -450,3 +450,8 @@ ai/playerbot/strategy/actions/PoolGearTopUpAction.cpp
 # because their triggers never fire here (no legacy packet handler table, no emote poll).
 ai/playerbot/strategy/actions/EmoteAction.cpp
 ai/playerbot/BossStandMgr.cpp
+
+# Issue #22 round 2 (raid consumables): the non-combat strategy that keeps a raiding bot's buffs up and its one action.
+# The due trigger is header-only (ai/playerbot/strategy/triggers/RaidConsumableTrigger.h), so it needs no line.
+ai/playerbot/strategy/generic/RaidConsumablesStrategy.cpp
+ai/playerbot/strategy/actions/RaidConsumableAction.cpp
