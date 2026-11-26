@@ -86,8 +86,8 @@ Every structured line starts with `TBM:`. The ones the Forever server sends:
 | :--- | :--- |
 | `VERSION`, `PROTO`, `LATEST`, `VERBS_*`, `CAPS`, `TRANSPORT` | Handshake: module version, protocol level and minimum addon level, update-check result (`-` when unknown), advertised verbs, capabilities and the command channel. |
 | `ROSTER_BEGIN`, `ROSTER`, `ROSTER_END` | The roster: one row per owned character (`guid`, name, class id, state, grouped, location, class name). A hired companion is not a row (its Logout would delete it); `BOTSTATE` still names it, so the bot panels work. |
-| `ALTBOTS` | Comma-separated owned bots playing on their own (free mode). |
-| `ALTSUM`, `ALTSUM_END` | One summary line per such bot, then the count. |
+| `ALTBOTS` | Comma-separated alts of yours playing on their own (`AiPlayerbot.AltBots`). |
+| `ALTSUM`, `ALTSUM_END` | One away-summary line per such alt (level, gold, quests, deaths, equipped upgrades, zone), then the count. |
 | `CC_ASSIGN_BEGIN`, `CC_ASSIGN`, `CC_ASSIGN_END` | The party bots holding a crowd-control mark. |
 | `CLAIMED_BEGIN`, `CLAIMED_END` | The claimed guild-bot snapshot. The Forever build keeps no guild-bot store, so the pair is always empty. |
 | `BOTSTATE_BEGIN`, `BOTSTATE`, `BOTSTATE_END` | The party bots' movement and behaviour state (`move=follow\|stay\|free\|...`, `sap=<on|off>`, class toggles and active specs). |
