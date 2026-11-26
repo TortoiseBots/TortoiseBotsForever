@@ -25,6 +25,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
 | [`.bot summon`](#summon) | owner, hirer or GM | Brings a bot to your side. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
+| [`.bot goto`](#go-to) | owner or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, bandages and ammo, repairs and saves. |
 | [`.bot autogear`](#gearing) | owner | Equips better gear up to a quality or item-level cap. |
 | [`.bot regear`](#gearing) | owner or GM | Re-rolls a companion's gear within the same strength. |
@@ -140,6 +141,31 @@ A free bot has no master and runs the free kit: grind, loot, corpse-run, gatheri
 - A raised bot is marked `practice` in `.tb state` until its next combat ends (the same mark `.tb revive` sets), so test scoring knows the raise.
 - Test servers may set `TortoiseBots.Player.ReviveTestMode = 1`: a non-GameMaster caller may then raise while dead, in combat and without the per-bot wait. Ownership, the run, hardcore and battleground rules still apply. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
 - This is not `.bot cmd revive` (release and run back to the corpse) and not the whisper `revive` (the spirit healer, with resurrection sickness): it is the instant raise.
+
+## Go to
+
+```text
+.bot goto <CharacterName>
+```
+
+The reverse trip: you are taken to one of your own bots. It uses the same teleport as `.bot summon` and `.tb tele`, with the
+source and destination swapped, so the map, instance rules and refusal codes are the same ones (`dead`, `in-combat`, `in-flight`,
+`teleporting`, `already-on-map`, `not-in-group`, `teleport-refused`, and the instance's own entry answer). Going into a dungeon or
+raid needs the bot to be in your group and the instance's own entry rule to pass; the teleport never bypasses it.
+
+- It is off until the server sets `AiPlayerbot.PlayerGotoOwnBot = 1` (`0` by default), because some servers consider it a free
+  teleport.
+- You may go only to your own bots (the same ownership `.bot summon` uses), including a hire whose master you are. A bot inside a
+  running dungeon run is refused.
+- You must be alive, out of combat, not on a taxi and not being teleported; the trip is never into or out of a battleground. Those
+  refusals come first; then the wait and the fee.
+- The wait is `AiPlayerbot.PlayerGotoOwnBotCooldown` in seconds (`0` = no wait, capped at 3600), per character, and only a trip whose
+  teleport started counts against it.
+- The fee is `AiPlayerbot.PlayerGotoOwnBotCostCopper` in copper (`0` = free, 10000 = one gold), charged only after the teleport
+  started; a GameMaster pays nothing and is not held by the wait.
+- Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `in-run`, `usage`, `disabled`, `in-combat`, `dead`, `in-flight`,
+  `teleporting`, `battleground`, `on-cooldown`, `poor`, plus the shared teleport's.
+- The addon's "Go to" menu entry is not part of this build yet: type the command in chat.
 
 ## Maintenance
 

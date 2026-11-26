@@ -702,6 +702,11 @@ public:
     // minutes). An uninvite/invite cycle inside the window is refused, so it
     // cannot be macroed into a free in-combat rez/repair.
     uint32 ownedBotSummonCooldown = 300;
+    // `.bot goto <bot>` (issue #31): off by default; the wait between two trips of the same character in seconds (0 = none)
+    // and the fee in copper (0 = free).
+    bool playerGotoOwnBot = false;
+    uint32 playerGotoOwnBotCooldown = 0;
+    uint32 playerGotoOwnBotCostCopper = 0;
     // Issue #884: remote commander. A GM or the owner of every bot binds a
     // bot-only group of up to five to themselves (`.bot commander bind`) and
     // leads it from anywhere with GUID-targeted orders (`.bot cmd`). Off by

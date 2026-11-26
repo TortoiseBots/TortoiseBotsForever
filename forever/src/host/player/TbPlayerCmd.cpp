@@ -6,6 +6,7 @@
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
+#include "host/player/TbPlayerGotoPure.h"
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbPlayerReviveRulePure.h"
 #include "host/player/TbUpkeep.h"
@@ -53,6 +54,7 @@
 #include "host/hire/TbHire.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/HireLifecycle.h"
 
 #include <algorithm>
@@ -270,6 +272,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot raidchat off|on|status - stop or restore the bots' party/raid mechanic calls for you (until the server restarts)");
     Say(player, "TortoiseBots: help: .bot summon <bot> - bring your own bot or your hire to your side (a short per-bot wait; not in a battleground)");
     Say(player, "TortoiseBots: help: .bot revive <bot|all> [here] - raise a dead bot of yours with full health and mana (out of combat; a short per-bot wait)");
+    Say(player, "TortoiseBots: help: .bot goto <bot> - travel to one of your own bots (the server's switch, wait and fee apply)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
     Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
     Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
@@ -1042,6 +1045,84 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
     return true;
 }
 
+namespace
+{
+// AiPlayerbot.PlayerGotoOwnBotCooldown: when each caller last travelled, per character guid, in this process only (world thread
+// only, like the summon stamps). A restart forgets the waits, which is right for a courtesy cooldown.
+std::unordered_map<std::uint64_t, std::uint64_t>& GotoStamps()
+{
+    static std::unordered_map<std::uint64_t, std::uint64_t> stamps;
+    return stamps;
+}
+
+std::uint64_t GotoStampOf(std::uint64_t guid)
+{
+    auto const it = GotoStamps().find(guid);
+    return it == GotoStamps().end() ? 0 : it->second;
+}
+}
+
+// `.bot goto <bot>` (issue #31): the caller travels to one of its own bots. Source and destination are the reverse of `.bot summon`,
+// so every map, instance, party and core entry rule stays TeleportBotNextTo's. Who may go to which bot, the switch, the caller's
+// own state, the battleground rule, the wait and the fee are the pure rule's (TbPlayerGotoPure.h).
+bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::string_view const name = FirstWord(tail);
+    if (name.empty())
+    {
+        Refuse(player, "goto", "usage", ".bot goto <bot>");
+        return true;
+    }
+    Player* bot = nullptr;
+    std::string code;
+    if (!ResolveBot(name, bot, code))
+    {
+        Refuse(player, "goto", code.c_str(), code == "not-found" ? "no such online bot" : "that character is not a bot");
+        return true;
+    }
+    BotFacts const facts = FactsOf(player, bot, scope);
+    std::uint64_t const nowMs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    GotoFacts in;
+    in.ownership = Decide(caller, facts, Tier::Owner);   // the same owner rule `.bot summon` uses (and its run refusal)
+    // A hire stands on a module hire account, so the account test alone never sees it as the hirer's: its master's binding does.
+    in.hiredByCaller = facts.master != 0 && facts.master == caller.guid && HireLifecycle::Instance().IsHired(bot->GetGUID());
+    in.enabled = sPlayerbotAIConfig.playerGotoOwnBot;
+    in.inCombat = player->IsInCombat();
+    in.dead = !player->IsAlive();
+    in.inFlight = player->IsInFlight();
+    in.teleporting = player->IsBeingTeleported();
+    in.playerInBattleground = player->InBattleground();
+    in.botInBattleground = bot->InBattleground();
+    std::uint32_t left = 0;
+    if (SummonCooldownLeft(nowMs, GotoStampOf(player->GetGUID().GetCounter()), sPlayerbotAIConfig.playerGotoOwnBotCooldown,
+            caller.gm, left))
+        in.cooldownLeftS = left;
+    in.costCopper = caller.gm ? 0 : sPlayerbotAIConfig.playerGotoOwnBotCostCopper;
+    in.money = player->GetMoney();
+    GotoRefusal const refusal = DecideGoto(in);
+    if (refusal != GotoRefusal::None)
+    {
+        Refuse(player, "goto", CodeOf(refusal), TextOf(refusal, in));
+        return true;
+    }
+    h3::Rec rec("goto");
+    bool const started = h4::TeleportBotNextTo(player, bot, false, rec);
+    if (!started)
+    {
+        std::string refusal, text;
+        TeleportRefusal(rec, refusal, text);
+        Refuse(player, "goto", refusal.c_str(), text);
+        return true;
+    }
+    GotoStamps()[player->GetGUID().GetCounter()] = nowMs;   // stamped only by a teleport that started
+    if (in.costCopper)
+        player->ModifyMoney(-static_cast<int64>(in.costCopper));
+    std::string cost = in.costCopper ? "; it costs " + CopperText(in.costCopper) : std::string();
+    Say(player, "TortoiseBots: goto " + bot->GetName() + ": ok started" + cost);
+    return true;
+}
+
 // TB's `.bot version` / `.bot about` / `.bot credits` (commands/Info.cpp HandleVersion): the build id, the
 // addon version line and the author notice NOTICE.md requires.
 bool HandleVersion(Player* player)
@@ -1446,6 +1527,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleSummon(player, caller, scope, AfterFirstWord(rest));
     if (verb == "revive")
         return HandleRevive(player, caller, scope, AfterFirstWord(rest));
+    if (verb == "goto")
+        return HandleGoto(player, caller, scope, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
     if (verb == "ah" || verb == "ahbot")

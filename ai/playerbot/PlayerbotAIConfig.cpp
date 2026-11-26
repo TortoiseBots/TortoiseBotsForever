@@ -1175,6 +1175,13 @@ bool PlayerbotAIConfig::Initialize()
     ownedBotSummonCooldown = static_cast<uint32>(config.GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300));
     if (ownedBotSummonCooldown > 3600)
         ownedBotSummonCooldown = 3600;
+    // Issue #31: `.bot goto <bot>`, off by default (a free teleport on some servers); the per-character wait in seconds
+    // (0 = none, capped like the summon wait) and the fee in copper (0 = free).
+    playerGotoOwnBot = config.GetBoolDefault("AiPlayerbot.PlayerGotoOwnBot", false);
+    playerGotoOwnBotCooldown = static_cast<uint32>(std::clamp<int32>(
+        config.GetIntDefault("AiPlayerbot.PlayerGotoOwnBotCooldown", 0), 0, 3600));
+    playerGotoOwnBotCostCopper = static_cast<uint32>(std::clamp<int32>(
+        config.GetIntDefault("AiPlayerbot.PlayerGotoOwnBotCostCopper", 0), 0, 1000000000));
     // Remote commander: the outside commander protocol (off by default).
     remoteCommander = config.GetBoolDefault("AiPlayerbot.RemoteCommander", false);
     // Issue #884, phase 2: the commander's TBM:VIEW feed period (250..60000 ms).
