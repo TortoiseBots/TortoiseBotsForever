@@ -213,6 +213,11 @@ void TheMemoLastsAQuarterSecond()
 
     // The engine's millisecond counter wraps; a reading from just before the wrap is still fresh just after it.
     CHECK(P::MemoFresh(7, 23, 0xFFFFFFE0u, 7, 23, 0x00000010u));   // 48 ms across the wrap
+
+    // The key is the whole unit identity, not the guid counter: a player and a creature (or two creatures of different
+    // generators) share the counter, and the answer names a spell to cast at THAT unit.
+    CHECK(!P::MemoFresh(0x0000000100000005ull, 23, 1000, 0x0000000200000005ull, 23, 1010));
+    CHECK(P::MemoFresh(0x0000000100000005ull, 23, 1000, 0x0000000100000005ull, 23, 1010));
 }
 
 void TheFillerRowIsTheOnlyRowWithAFillerName()

@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -43,6 +44,14 @@ struct Index
     std::uint32_t resolved = 0;
     std::uint32_t skipped = 0;
 };
+
+// The memo's key of a unit: a guid is 128 bits (ObjectGuid.h) and has no raw 64-bit value, so the key is the core's own
+// std::hash<ObjectGuid> (FNV-1a), the same key GuidKeyCompat gives the engine (compat/TbCompat_Unit.h, which needs the slice's
+// pre-included core set and is not included here), 0 for the empty guid.
+std::uint64_t UnitGuidKey(ObjectGuid const& guid)
+{
+    return guid.IsEmpty() ? 0 : std::uint64_t(std::hash<ObjectGuid>()(guid));
+}
 
 std::atomic<bool> g_enabled{ false };
 std::atomic<int> g_minGainPct{ 10 };
@@ -95,14 +104,14 @@ struct PickAnswer
 
 struct PickCacheEntry
 {
-    std::uint32_t target = 0;
+    std::uint64_t target = 0;
     int talentSpec = 0;
     std::uint32_t atMs = 0;
     PickAnswer answer;
 };
 
 std::mutex g_pickMutex;
-std::map<std::uint32_t, PickCacheEntry> g_picks;   // bot guid counter -> its last answer
+std::map<std::uint64_t, PickCacheEntry> g_picks;   // bot guid -> its last answer
 
 void ClearPicks()
 {
@@ -142,8 +151,8 @@ PickAnswer CachedPick(Player const* bot, Unit const* target, int talentSpec)
     PickAnswer answer;
     if (!Enabled() || !bot || !target || !SpecHasRows(talentSpec))
         return answer;
-    std::uint32_t const botKey = bot->GetGUID().GetCounter();
-    std::uint32_t const targetKey = target->GetGUID().GetCounter();
+    std::uint64_t const botKey = UnitGuidKey(bot->GetGUID());
+    std::uint64_t const targetKey = UnitGuidKey(target->GetGUID());
     std::uint32_t const now = getMSTime();
 
     {

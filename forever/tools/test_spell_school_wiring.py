@@ -145,6 +145,10 @@ def check_host_hands_out_the_rows_spell(s):
     cache = function_body(s["host_cpp"], "PickAnswer CachedPick(Player const* bot, Unit const* target, int talentSpec)")
     assert "g_picks" in cache and "ai::MemoFresh(" in cache, \
         "the pick is memoised per bot and answered from the memo while it is fresh"
+    assert "UnitGuidKey(target->GetGUID())" in cache and "GetCounter()" not in cache, \
+        "the memo key is the unit's whole guid: its counter repeats across players, creatures and their guid generators"
+    assert "std::map<std::uint64_t, PickCacheEntry> g_picks" in s["host_cpp"] and "std::uint64_t target = 0;" in s["host_cpp"], \
+        "a memo entry keeps the 64-bit ids it was made for"
     assert "ComputePick(bot, target, talentSpec)" in cache, "a cache miss asks the one true computation"
     assert ">= ai::kSchoolMemoMs" in cache, "the prune uses the same lifetime the freshness test does"
     compute = function_body(s["host_cpp"], "PickAnswer ComputePick(Player const* bot, Unit const* target, int talentSpec)")
@@ -376,6 +380,7 @@ MUTATIONS = {
     "memo_expiry": ("policy", "nowMs - entryAtMs < kSchoolMemoMs", "true"),
     "host_row_name": ("host_cpp", "spec.spellName[row.school] = row.spell;", 'spec.spellName[row.school] = "";'),
     "memo_used": ("host_cpp", "ai::MemoFresh(", "false ||"),
+    "memo_key_guid": ("host_cpp", "UnitGuidKey(target->GetGUID())", "target->GetGUID().GetCounter()"),
     "early_out_pick": ("host_cpp", "if (!Enabled() || !bot || !target || !SpecHasRows(talentSpec))",
                        "if (!Enabled() || !bot || !target)"),
     "early_out_main": ("host_cpp", "if (!SpecHasRows(talentSpec))\n        return false;\n    char const* const spec",
@@ -430,6 +435,7 @@ CHECKS = {
     "memo_expiry": check_policy_casts_in_the_main_slot,
     "host_row_name": check_host_hands_out_the_rows_spell,
     "memo_used": check_host_hands_out_the_rows_spell,
+    "memo_key_guid": check_host_hands_out_the_rows_spell,
     "early_out_pick": check_host_hands_out_the_rows_spell,
     "early_out_main": check_host_hands_out_the_rows_spell,
     "atomic_index": check_host_hands_out_the_rows_spell,

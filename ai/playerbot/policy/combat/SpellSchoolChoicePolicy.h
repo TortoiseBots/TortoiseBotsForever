@@ -180,10 +180,11 @@ namespace ai
     // that to one reading while a changing aura ("gone -> back to normal") is seen within it.
     constexpr std::uint32_t kSchoolMemoMs = 250;
 
-    // A memo made for `entryTarget` and `entryTalentSpec` at `entryAtMs` still answers this target and spec. The subtraction is
-    // unsigned, so it stays right across the engine's millisecond counter wrap (the fresh interval is short).
-    inline bool MemoFresh(std::uint32_t entryTarget, int entryTalentSpec, std::uint32_t entryAtMs,
-        std::uint32_t target, int talentSpec, std::uint32_t nowMs)
+    // A memo made for `entryTarget` and `entryTalentSpec` at `entryAtMs` still answers this target and spec. Both ids are the
+    // unit's whole guid value: the low 32 bits alone repeat across a player, a creature and each guid generator. The subtraction
+    // is unsigned, so it stays right across the engine's millisecond counter wrap (the fresh interval is short).
+    inline bool MemoFresh(std::uint64_t entryTarget, int entryTalentSpec, std::uint32_t entryAtMs,
+        std::uint64_t target, int talentSpec, std::uint32_t nowMs)
     {
         return entryTarget == target && entryTalentSpec == talentSpec && nowMs - entryAtMs < kSchoolMemoMs;
     }
