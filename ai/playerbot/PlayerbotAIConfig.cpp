@@ -1173,6 +1173,9 @@ bool PlayerbotAIConfig::Initialize()
     if (ownedBotAutogearQualityCap > 5)
         ownedBotAutogearQualityCap = 5;
     ownedBotAutogearIlvlCap = static_cast<uint32>(config.GetIntDefault("AiPlayerbot.OwnedBotAutogearIlvlCap", 0));
+    variedCompanionGear = config.GetBoolDefault("AiPlayerbot.VariedCompanionGear", false);
+    companionRegearCooldown = static_cast<uint32>(std::clamp<int32>(
+        config.GetIntDefault("AiPlayerbot.CompanionRegearCooldown", 300), 0, 86400));
     playerAutogearForAll = config.GetBoolDefault("AiPlayerbot.PlayerAutogearForAll", false);
     ownedBotSummonWhenGroup = config.GetBoolDefault("AiPlayerbot.OwnedBotSummonWhenGroup", false);
     ownedBotSummonAllowInCombat = config.GetBoolDefault("AiPlayerbot.OwnedBotSummonAllowInCombat", false);

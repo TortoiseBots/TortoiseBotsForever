@@ -20,18 +20,20 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 
 #include "compat/botpch_forever.h"
 #include "host/gear/TbGearOrigin.h"
+#include "host/gear/TbGearPoolPure.h"
 #include "host/gear/TbGearSourceTier.h"
+#include "host/gear/TbGearVarietyPure.h"
 #include "host/TbSpecEnchant.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
-#include "runtime/GearItemLevelCapPolicy.h"
 #include "runtime/GearSeedMixPolicy.h"
 #include "runtime/GearSeedQualityPolicy.h"
 #include "runtime/policy/provision/GearBlacklistPolicy.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <unordered_map>
 
 namespace TortoiseBots
@@ -55,7 +57,8 @@ GearIndexState& Index()
     return s;
 }
 
-bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string& outStatus, std::string& outCode)
+bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string& outStatus, std::string& outCode,
+    bool destroyReplaced = false)
 {
     Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     if (existing && existing->GetEntry() == itemId)
@@ -65,7 +68,22 @@ bool EquipCandidateInSlot(Player* target, uint8 slot, uint32 itemId, std::string
         return true;
     }
 
+    // A contract kit is replaced, not stowed (`.bot regear` on a hire): the hire owns no loot, but the worn piece is
+    // only destroyed once the new one is known to be equippable with the worn piece still in place, so a refusal never
+    // leaves the slot empty.
     uint16 dest = 0;
+    if (existing && destroyReplaced)
+    {
+        if (target->CanEquipNewItem(slot, dest, itemId, true) != EQUIP_ERR_OK)
+        {
+            outStatus = "refused";
+            outCode = "core-refused";
+            return false;
+        }
+        target->DestroyItem(existing->GetBagSlot(), existing->GetSlot(), true);
+        existing = nullptr;
+    }
+
     if (!existing)
     {
         InventoryResult const res = target->CanEquipNewItem(slot, dest, itemId, false);
@@ -278,10 +296,10 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
     uint32 const level = levelArg > 0 ? std::clamp<uint32>(levelArg, 1, 60) : std::clamp<uint32>(target->GetLevel(), 1, 60);
     uint8 const maxQuality = ai::TargetMaxQualityForLevel(level);
     uint8 const minQuality = static_cast<uint8>(TortoiseBots::GearQualityFloor(level, false));
-    // The owner's pool-bot ceiling (GearItemLevelCapPolicy.h): level + RandomGearMaxItemLevelAboveLevel, never above
-    // RandomGearMaxLevel. A pool bot never wears generated gear above what its own level could have earned.
-    uint32 const maxItemLevel = TortoiseBots::GearItemLevelCap(level,
-        sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel, sPlayerbotAIConfig.randomGearMaxLevel);
+    // Gear of the bot's own level (TbGearPoolPure.h): item level = required level + 5 on Forever, so a level-15 bot
+    // targets item level 12..20. A slot with nothing in the band widens down to its bracket floor.
+    PoolIlvlWindow const win = PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel,
+        sPlayerbotAIConfig.randomGearMaxLevel);
     bool const canDualWield = target->CanDualWield();
 
     outcome.ok = true;
@@ -322,17 +340,29 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
         }
 
         bool const allowTwoHand = slot != EQUIPMENT_SLOT_MAINHAND || !keepWornOffhand;
-        std::vector<ai::GearItemCandidate> ranked = ai::FilterCandidatesForSlot(
-            Index().bySlot[slot], playerClass, canonicalSpec, level, slot, maxQuality, canDualWield, mainHandIsTwoHanded,
-            alreadyPicked);
-        ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
-            [minQuality, maxItemLevel](ai::GearItemCandidate const& c)
-            {
-                return c.quality < minQuality || c.itemLevel > maxItemLevel || !SourceGateAllows(c.itemId);
-            }), ranked.end());
-        if (!allowTwoHand)
+        uint32 curMin = win.minIlvl;
+        std::vector<ai::GearItemCandidate> ranked;
+        for (;;)
+        {
+            ranked = ai::FilterCandidatesForSlot(
+                Index().bySlot[slot], playerClass, canonicalSpec, level, slot, maxQuality, canDualWield,
+                mainHandIsTwoHanded, alreadyPicked);
             ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
-                [](ai::GearItemCandidate const& c) { return c.inventoryType == INVTYPE_2HWEAPON; }), ranked.end());
+                [minQuality, curMin, &win, level](ai::GearItemCandidate const& c)
+                {
+                    return c.quality < minQuality || c.itemLevel < curMin || c.itemLevel > win.maxIlvl ||
+                        !SourceGateAllowsAtLevel(c.itemId, level);
+                }), ranked.end());
+            if (!allowTwoHand)
+                ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
+                    [](ai::GearItemCandidate const& c) { return c.inventoryType == INVTYPE_2HWEAPON; }), ranked.end());
+            if (!ranked.empty())
+                break;
+            uint32 const widened = PoolWindowWidenedMin(curMin, ai::LevelBracketForLevel(level).minItemLevel);
+            if (widened == curMin)
+                break;
+            curMin = widened;
+        }
 
         if (ranked.empty())
         {
@@ -480,8 +510,10 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
         specId = sRandomItemMgr.GetFallbackSpecId(playerClass);
     std::string const canonicalSpec = ai::CanonicalSpecName(playerClass, sRandomItemMgr.GetSpecName(specId));
 
-    uint32 const maxItemLevel = TortoiseBots::GearItemLevelCap(level,
-        sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel, sPlayerbotAIConfig.randomGearMaxLevel);
+    // Gear of the bot's own level (TbGearPoolPure.h): item level = required level + 5 on Forever, so a level-15 bot
+    // targets item level 12..20. A slot with nothing in the band widens down to its bracket floor.
+    PoolIlvlWindow const win = PoolGearWindow(level, sPlayerbotAIConfig.randomGearMaxItemLevelAboveLevel,
+        sPlayerbotAIConfig.randomGearMaxLevel);
     bool const canDualWield = target->CanDualWield();
 
     TortoiseBots::GearSeedQualityPlan const plan = TortoiseBots::SeedQualityPlan(level);
@@ -508,9 +540,10 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
             Index().bySlot[slot], playerClass, canonicalSpec, level, slot, plan.upgradedQuality, canDualWield,
             mainHandIsTwoHanded);
         pool.erase(std::remove_if(pool.begin(), pool.end(),
-            [&plan, maxItemLevel](ai::GearItemCandidate const& c)
+            [&plan, &win, level](ai::GearItemCandidate const& c)
             {
-                return c.quality < plan.baseQuality || c.itemLevel > maxItemLevel || !SourceGateAllows(c.itemId) ||
+                return c.quality < plan.baseQuality || c.itemLevel > win.maxIlvl ||
+                    !SourceGateAllowsAtLevel(c.itemId, level) ||
                     GearBlacklistBlocks(sPlayerbotAIConfig.randomGearBlacklist, c.itemId);
             }), pool.end());
         if (!pool.empty())
@@ -537,31 +570,43 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
             continue;
         }
 
-        auto fitting = [&](uint8 qualityCap, uint8 qualityFloor)
+        auto fitting = [&](uint8 qualityCap, uint8 qualityFloor, uint32 minIlvl)
         {
             std::vector<ai::GearItemCandidate> out = ai::FilterCandidatesForSlot(
                 Index().bySlot[slot], playerClass, canonicalSpec, level, slot, qualityCap, canDualWield,
                 mainHandIsTwoHanded, alreadyPicked);
             out.erase(std::remove_if(out.begin(), out.end(),
-                [qualityFloor, maxItemLevel](ai::GearItemCandidate const& c)
+                [qualityFloor, minIlvl, &win, level](ai::GearItemCandidate const& c)
                 {
-                    return c.quality < qualityFloor || c.itemLevel > maxItemLevel || !SourceGateAllows(c.itemId) ||
+                    return c.quality < qualityFloor || c.itemLevel < minIlvl || c.itemLevel > win.maxIlvl ||
+                        !SourceGateAllowsAtLevel(c.itemId, level) ||
                         GearBlacklistBlocks(sPlayerbotAIConfig.randomGearBlacklist, c.itemId);
                 }), out.end());
             return out;
         };
 
-        std::vector<ai::GearItemCandidate> ranked = fitting(maxQuality, plan.baseQuality);
-        if (ranked.empty() && maxQuality > plan.baseQuality)
+        uint32 curMin = win.minIlvl;
+        std::vector<ai::GearItemCandidate> ranked;
+        for (;;)
         {
-            maxQuality = plan.baseQuality;   // the upgrade slot lost its candidate to an earlier pick
-            ranked = fitting(maxQuality, plan.baseQuality);
-        }
-        if (ranked.empty() && fallbackQuality < plan.baseQuality)
-        {
-            // Nothing at the green floor: a level-20 slot takes white instead of staying empty.
-            maxQuality = fallbackQuality;
-            ranked = fitting(maxQuality, fallbackQuality);
+            ranked = fitting(maxQuality, plan.baseQuality, curMin);
+            if (ranked.empty() && maxQuality > plan.baseQuality)
+            {
+                maxQuality = plan.baseQuality;   // the upgrade slot lost its candidate to an earlier pick
+                ranked = fitting(maxQuality, plan.baseQuality, curMin);
+            }
+            if (ranked.empty() && fallbackQuality < plan.baseQuality)
+            {
+                // Nothing at the green floor: a level-20 slot takes white instead of staying empty.
+                maxQuality = fallbackQuality;
+                ranked = fitting(maxQuality, fallbackQuality, curMin);
+            }
+            if (!ranked.empty())
+                break;
+            uint32 const widened = PoolWindowWidenedMin(curMin, ai::LevelBracketForLevel(level).minItemLevel);
+            if (widened == curMin)
+                break;
+            curMin = widened;
         }
 
         if (ranked.empty())
@@ -655,7 +700,8 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
     return outcome;
 }
 
-GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint32 levelArg, int32 qualityArg)
+GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint32 levelArg, int32 qualityArg,
+    VarietyContext const& variety, uint32 slotMask)
 {
     GearSetOutcome outcome;
     if (!target)
@@ -699,11 +745,29 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
     outcome.level = level;
     outcome.maxQuality = maxQuality;
 
+    // Seed from the worn main hand when this pass may not replace it: a masked-out two-hander still rules out filling
+    // the off hand. A main hand in the mask is decided by the draw below.
     bool mainHandIsTwoHanded = false;
+    if ((slotMask & (uint32(1) << EQUIPMENT_SLOT_MAINHAND)) == 0)
+        if (Item* mainHand = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
+            if (ItemTemplate const* tpl = mainHand->GetTemplate())
+                mainHandIsTwoHanded = tpl->GetInventoryType() == INVTYPE_2HWEAPON;
     std::vector<uint32> alreadyPicked;
+    // The pieces of the masked-out slots are the kit's too: a ring they hold is no candidate for another slot.
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        if ((slotMask & (uint32(1) << slot)) == 0)
+            if (Item* kept = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                alreadyPicked.push_back(kept->GetEntry());
+    VarietyBudget varietyBudget;
+    std::vector<uint16> varietyPickedIlvls;
+    std::vector<uint16> varietyBaseIlvls;
 
     for (uint8 slot : ai::GearSetSlotOrder())
     {
+        // A masked-out slot keeps what it wears: a hire's regear redraws its levelled slots without disturbing the
+        // contract pieces the tier pass just placed.
+        if ((slotMask & (uint32(1) << slot)) == 0)
+            continue;
         GearSlotResult res;
         res.slot = slot;
 
@@ -722,7 +786,7 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
         std::vector<ai::GearItemCandidate> ranked = ai::FilterCandidatesForSlot(
             Index().bySlot[slot], playerClass, canonicalSpec, level, slot, maxQuality, canDualWield, mainHandIsTwoHanded, alreadyPicked);
         ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
-            [](ai::GearItemCandidate const& c) { return !SourceGateAllows(c.itemId); }), ranked.end());
+            [level](ai::GearItemCandidate const& c) { return !SourceGateAllowsAtLevel(c.itemId, level); }), ranked.end());
         for (ai::GearItemCandidate& c : ranked)
         {
             if (ItemPrototype const* proto = tbcompat::ItemProto(c.itemId))
@@ -744,7 +808,7 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                 if (it == Index().byId.end())
                     continue;
                 ai::GearItemCandidate cand = it->second;
-                if (!SourceGateAllows(cand.itemId))
+                if (!SourceGateAllowsAtLevel(cand.itemId, level))
                     continue;
                 if (!ai::CandidateFitsSlotPolicy(cand, playerClass, canonicalSpec, level, slot, maxQuality, canDualWield, mainHandIsTwoHanded))
                     continue;
@@ -764,6 +828,51 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
             }
         }
 
+        // Varied companion gear (issue #26): after the list is final, take a hashed pick from the items that are as
+        // good as the best one. Everything else stays behind it as the fallback for a core refusal.
+        std::vector<VarietyItem> varietyItems;
+        uint32 varietyBestScore = 0;
+        size_t varietyPick = 0;
+        if (variety.on && !ranked.empty())
+        {
+            varietyItems.reserve(ranked.size());
+            for (ai::GearItemCandidate const& c : ranked)
+            {
+                ItemTemplate const* tpl = sObjectMgr.GetItemTemplate(c.itemId);
+                varietyItems.push_back({ c.itemId, c.score, c.itemLevel, c.quality, tpl && tpl->GetItemSet() != 0 });
+            }
+            varietyBestScore = varietyItems[0].score;
+            std::vector<size_t> const set = VarietyCandidateSet(varietyItems, kVarietyIlvlBand,
+                kVarietyScorePercent, false);
+            varietyPick = ChooseVaried(varietyItems, set, target->GetGUID().GetCounter(), slot, variety.salt,
+                varietyBudget);
+            if (varietyPick > 0)
+                std::rotate(ranked.begin(), ranked.begin() + std::ptrdiff_t(varietyPick),
+                    ranked.begin() + std::ptrdiff_t(varietyPick + 1));
+        }
+
+        if (variety.on && variety.regear && !varietyItems.empty())
+        {
+            Item* worn = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (worn)
+            {
+                uint32 wornScore = 0;
+                if (ItemPrototype const* proto = tbcompat::ItemProto(worn->GetEntry()))
+                {
+                    ItemSpecType itSpec;
+                    wornScore = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                }
+                if (!RegearReplaces(true, worn->GetEntry(), wornScore, varietyBestScore,
+                        varietyItems[varietyPick].itemId))
+                {
+                    res.itemId = worn->GetEntry();
+                    res.status = "kept";
+                    outcome.slots.push_back(res);
+                    continue;
+                }
+            }
+        }
+
         bool equippedSlot = false;
         std::string lastFailCode = "no-item";
         for (ai::GearItemCandidate const& cand : ranked)
@@ -773,7 +882,7 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                 continue;
 
             std::string status, code;
-            if (EquipCandidateInSlot(target, slot, cand.itemId, status, code))
+            if (EquipCandidateInSlot(target, slot, cand.itemId, status, code, variety.destroyReplaced))
             {
                 res.itemId = cand.itemId;
                 res.itemLevel = cand.itemLevel;
@@ -781,9 +890,23 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                 res.status = status;
                 equippedSlot = true;
                 alreadyPicked.push_back(cand.itemId);
-                if (slot == 15 && cand.inventoryType == INVTYPE_2HWEAPON)
-                    mainHandIsTwoHanded = true;
+                // Follow the main hand both ways: a redraw from a two-hander to a one-hander frees the off hand.
+                if (slot == EQUIPMENT_SLOT_MAINHAND)
+                    mainHandIsTwoHanded = cand.inventoryType == INVTYPE_2HWEAPON;
                 ++outcome.equipped;
+                if (variety.on && !varietyItems.empty())
+                {
+                    VarietyItem picked = varietyItems[0];
+                    for (VarietyItem const& vi : varietyItems)
+                        if (vi.itemId == cand.itemId)
+                        {
+                            picked = vi;
+                            break;
+                        }
+                    VarietyCommit(varietyBudget, varietyItems[0], picked);
+                    varietyPickedIlvls.push_back(picked.itemLevel);
+                    varietyBaseIlvls.push_back(varietyItems[0].itemLevel);
+                }
                 break;
             }
             if (code == "bags-full")
@@ -802,6 +925,12 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
             ++outcome.failed;
         }
         outcome.slots.push_back(res);
+    }
+
+    if (variety.on)
+    {
+        outcome.avgIlvlX10 = MeanItemLevelX10(varietyPickedIlvls.data(), varietyPickedIlvls.size());
+        outcome.baseAvgIlvlX10 = MeanItemLevelX10(varietyBaseIlvls.data(), varietyBaseIlvls.size());
     }
 
     return outcome;

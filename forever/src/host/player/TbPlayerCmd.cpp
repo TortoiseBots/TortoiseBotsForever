@@ -263,6 +263,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
     Say(player, "TortoiseBots: help: .bot alts - your alts playing on their own, and what they did since your last logout");
     Say(player, "TortoiseBots: help: .bot maintenance <bot> - refresh your bot's kit and repair (when enabled)");
+    Say(player, "TortoiseBots: help: .bot regear <bot|all> - re-roll a companion's gear (varied companion gear; needs the switch)");
     Say(player, "TortoiseBots: help: .bot totem <bot|party> <earth|fire|water|air> <totem|auto|none> | set <earth>,<fire>,<water>,<air> | mode <auto|prepull|manual> | status - a shaman's totems, until logout");
     Say(player, "TortoiseBots: help: .bot behavior <bot|party> <loot|aoe|autocc|savemana|boost|threat|potions|mimic|spread|hold|noblink|offheal|offdps> <on|off> | status - behaviour toggles, until logout");
     Say(player, "TortoiseBots: help: .bot blessing <bot|party> <warrior|paladin|hunter|rogue|priest|shaman|mage|warlock|druid> <might|wisdom|kings|salvation|sanctuary|light|auto> | player <name> <blessing|auto> | status - a paladin's blessing orders, until logout");
@@ -1064,6 +1065,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return choice::HandleService(player, caller, scope, AfterFirstWord(rest));
     if (verb == "autogear")
         return autogear::HandleBotAutogear(player, caller.gm, scope, AfterFirstWord(rest));
+    if (verb == "regear")
+        return autogear::HandleBotRegear(player, caller.gm, scope, AfterFirstWord(rest));
     if (verb == "summon")
         return HandleSummon(player, caller, scope, AfterFirstWord(rest));
     if (verb == "stats")
