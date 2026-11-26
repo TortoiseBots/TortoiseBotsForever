@@ -25,19 +25,22 @@ inline std::string Lower(std::string_view text)
 
 // Every `.bot` word the addon sends that the player layer answers. `remove` is the logout alias (the layer prints `logout`
 // lines for both). `follow`/`stay`/`attack`/`flee` ride the `action` verb (f-actions); `roster`/`list`/`alts` ride f-roster;
-// `action`, `cc`, `run`, `features`, `config` ride f-actions/f-info; `invite`/`uninvite`, `role`, `strategy`, `formation`,
-// `downtime`, `command` and the rest have no player-layer handler, so the channel answers those `unsupported` (f-chan).
+// `action`, `cc`, `run`, `features`, `config` ride f-actions/f-info; `invite`/`uninvite`, `role`, `command` and the rest have
+// no player-layer handler, so the channel answers those `unsupported` (f-chan). `formation`, `strategy` and `downtime` are
+// the player entry's own words (host/player/TbPlayerOps.cpp), so the channel passes them through.
 inline bool IsPassthroughVerb(std::string_view verb)
 {
     std::string const word = Lower(verb);
     return word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "stats" ||
-           word == "who" || word == "maintenance" || word == "autogear" || word == "hire";
+           word == "who" || word == "maintenance" || word == "autogear" || word == "hire" || word == "formation" ||
+           word == "strategy" || word == "downtime";
 }
 
 // The advertised TBM:VERBS tokens: one per registered word, sorted. Registering the word advertises the bare verb itself.
 inline std::vector<std::string> PassthroughVerbs()
 {
-    return {"add", "autogear", "hire", "logout", "maintenance", "remove", "stats", "summon", "who"};
+    return {"add", "autogear", "downtime", "formation", "hire", "logout", "maintenance", "remove", "stats", "strategy",
+        "summon", "who"};
 }
 
 // The word the player layer prints for a sent verb (`remove` answers with `logout` lines).

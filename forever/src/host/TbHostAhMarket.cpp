@@ -146,7 +146,8 @@ bool OpenWorldMap(Player* bot)
 SweepCandidateInput BuildCandidate(Player* bot)
 {
     SweepCandidateInput in;
-    in.freeBot = TortoiseBots::BotMgr::Instance().IsFreeBot(bot->GetGUID());
+    // Pool bots only: an owned alt playing on its own never uses the auction house (TB B9).
+    in.freeBot = TortoiseBots::BotMgr::Instance().IsFreePoolBot(bot->GetGUID());
     in.inWorld = bot->IsInWorld();
     in.alive = bot->IsAlive();
     in.inCombat = bot->IsInCombat();

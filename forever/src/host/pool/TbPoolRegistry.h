@@ -1,8 +1,9 @@
 // W0 (FOREVER-W0-W4-SPEC.md, round W0-A, fix round): the pool's registry in the characters database. `tb_pool_account` lists
 // the accounts the module itself created (`TBPOOL0001` ...), `tb_pool_character` the characters on them; only a registered
 // account or character is ever touched (decision D2). The migration is forever/sql/characters/2026_11_20_02_tb_pool_rows.sql
-// (it upgrades the first round's tables and creates the current shape on a database without them), and the module runs the
-// current CREATE TABLE IF NOT EXISTS statements itself, once, when TortoiseBots.Pool.Enable = 1.
+// (it upgrades the first round's tables and creates the current shape on a database without them), the lineage claim columns
+// are forever/sql/characters/2026_11_26_01_tb_pool_lineage_claim.sql, and the module runs the current CREATE TABLE IF NOT EXISTS
+// statements itself, once, when TortoiseBots.Pool.Enable = 1.
 //
 // A row carries what proves it is still about the module's account: the username, the random creation stamp (written as the
 // account's e-mail, the one field `AccountMgr` reads back) and a state. `creating` is written before the account or character
@@ -49,6 +50,11 @@ struct Character
     std::int64_t created = 0;
     std::int64_t lastLogin = 0;
     std::int64_t lastLogout = 0;
+    // The lineage alt this claim makes: the parent that rolled it and the founder of its line (0 = an ordinary pool
+    // character). Written with the claim before the character exists, so a crash between the character and its lineage row
+    // is finished by the reconciliation at the next start.
+    std::uint32_t lineageParent = 0;
+    std::uint32_t lineageFounder = 0;
 };
 
 // One character per pool account (world::kPoolCharactersPerAccount): one session per account means a second character on

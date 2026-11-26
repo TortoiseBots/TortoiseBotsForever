@@ -33,7 +33,7 @@ ArcaneMageStrategy::ArcaneMageStrategy(PlayerbotAI* ai) : MageStrategy(ai)
 
 NextAction** ArcaneMageStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("arcane missiles", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("arcane missiles filler", ACTION_IDLE), NULL);
 }
 
 void ArcaneMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

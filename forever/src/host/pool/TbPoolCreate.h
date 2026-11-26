@@ -46,6 +46,19 @@ void Reconcile();
 // (the message says how many are left). The pool at or over its cap refuses with the size and the key.
 CreateStart StartCreate(std::uint32_t count);
 
+// A lineage alt (host/pool/TbPoolLineage.cpp): the level 1 successor of a level 60 pool character, on a new pool account.
+// The faction and class are the lineage's pick; the race is one of the faction's races that can be the class, and the gender
+// is rolled. The job is one character and otherwise a normal creation (cap, rate, claims, confirmation). The lineage row is
+// recorded when the characters database proves the character exists.
+struct LineageCreate
+{
+    std::uint32_t parentGuid = 0;
+    std::uint32_t founderGuid = 0;
+    std::uint8_t faction = 0;     // 0 Alliance, 1 Horde
+    std::uint8_t klass = 0;
+};
+CreateStart StartLineage(LineageCreate const& request);
+
 struct PruneReport
 {
     bool enabled = false;                 // false: the pool is off, and `lines` says why

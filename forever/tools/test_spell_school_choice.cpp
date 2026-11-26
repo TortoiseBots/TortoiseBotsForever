@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <string>
 
 namespace P = ai;
 
@@ -139,6 +140,136 @@ void PointsGainOnAScaledMainSchool()
     CHECK(P::PickSchool(state, warlock, Shadow, 10) == Fire);
 }
 
+void SpecOfTheCachedTalentSpecValue()
+{
+    // The engine caches the bot's spec as PlayerTalentSpec ((class * 3 - 2) + tab, PlayerbotAI::UpdateTalentSpec). The cast's
+    // trigger and action get that cached value, not the talent scan, so the slot must map back to the kit's tab.
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 22)) == "arcane");      // mage arcane
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 23)) == "fire");        // mage fire
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 24)) == "frost");       // mage frost
+    CHECK(std::string(P::SpecNameOfTalentSpec(9, 25)) == "affliction");  // warlock affliction
+    CHECK(std::string(P::SpecNameOfTalentSpec(9, 27)) == "destruction");
+    CHECK(std::string(P::SpecNameOfTalentSpec(5, 15)) == "shadow");      // priest shadow
+    CHECK(std::string(P::SpecNameOfTalentSpec(11, 31)) == "balance");    // druid balance
+    CHECK(std::string(P::SpecNameOfTalentSpec(7, 19)) == "elemental");   // shaman elemental
+
+    // Not a spec value of this class: invalid, a slot past the third tab, and a value below the class's first slot.
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 0)).empty());
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 25)).empty());
+    CHECK(std::string(P::SpecNameOfTalentSpec(8, 21)).empty());
+
+    // A class with no rows has no spec name, however valid its slot.
+    CHECK(std::string(P::SpecNameOfTalentSpec(1, 1)).empty());   // warrior arms
+    CHECK(std::string(P::SpecNameOfTalentSpec(4, 10)).empty());  // rogue assassination
+}
+
+void SpellNamesMatchLikeTheCsvAndTheAction()
+{
+    // The suppression compares the table's row name with the action's spell name, written in the other case.
+    CHECK(P::SameSpellName("Fireball", "fireball"));
+    CHECK(P::SameSpellName("frostbolt", "Frostbolt"));
+    CHECK(P::SameSpellName("Smite", "smite"));
+    CHECK(P::SameSpellName("Mind Blast", "mind blast"));
+    CHECK(!P::SameSpellName("Fireball", "Frostbolt"));
+    CHECK(!P::SameSpellName("Fireball", "Fireballs"));
+    CHECK(!P::SameSpellName("Fireball", "firebal"));
+
+    // No row means no claim: a null or empty side never matches.
+    CHECK(!P::SameSpellName("", ""));
+    CHECK(!P::SameSpellName("", "fireball"));
+    CHECK(!P::SameSpellName("fireball", ""));
+    CHECK(!P::SameSpellName(nullptr, "fireball"));
+}
+
+void TheChoiceTakesTheMainNukesOwnSlot()
+{
+    // Round 2: the switch adds no row. The main nuke's action asks this, so its answer is only ever "the fallback in my
+    // slot", "my own spell", or, while my school is immune and nothing can replace the cast, "no cast".
+    CHECK(P::CastChoice(false, false) == P::kSchoolCastMain);
+
+    // A vulnerable target with a castable fallback (Death Talon): the fallback takes the filler's turn.
+    CHECK(P::CastChoice(false, true) == P::kSchoolCastFallback);
+
+    // The main school immune is the stronger case; a fallback castable now is still the answer.
+    CHECK(P::CastChoice(true, true) == P::kSchoolCastFallback);
+
+    // The main school immune and the fallback uncastable (cooldown, mana, range): stand the slot down rather than cast into
+    // an immunity; the kit's other rows decide.
+    CHECK(P::CastChoice(true, false) == P::kSchoolStepAside);
+}
+
+void TheMemoLastsAQuarterSecond()
+{
+    // One reading per bot per interval: the trigger-equivalent cast, its reach prerequisite and its action log all ask in a
+    // tick, and a target aura that changes the answer must be seen within 250 ms ("aura gone -> back to normal").
+    CHECK(P::kSchoolMemoMs == 250);
+    CHECK(P::MemoFresh(7, 23, 1000, 7, 23, 1000));
+    CHECK(P::MemoFresh(7, 23, 1000, 7, 23, 1249));
+
+    // Expiry: the 250th millisecond is already stale, and a new target or spec never reuses the old answer.
+    CHECK(!P::MemoFresh(7, 23, 1000, 7, 23, 1250));
+    CHECK(!P::MemoFresh(7, 23, 1000, 8, 23, 1010));
+    CHECK(!P::MemoFresh(7, 23, 1000, 7, 24, 1010));
+
+    // The engine's millisecond counter wraps; a reading from just before the wrap is still fresh just after it.
+    CHECK(P::MemoFresh(7, 23, 0xFFFFFFE0u, 7, 23, 0x00000010u));   // 48 ms across the wrap
+
+    // The key is the whole unit identity, not the guid counter: a player and a creature (or two creatures of different
+    // generators) share the counter, and the answer names a spell to cast at THAT unit.
+    CHECK(!P::MemoFresh(0x0000000100000005ull, 23, 1000, 0x0000000200000005ull, 23, 1010));
+    CHECK(P::MemoFresh(0x0000000100000005ull, 23, 1000, 0x0000000100000005ull, 23, 1010));
+}
+
+void TheFillerRowIsTheOnlyRowWithAFillerName()
+{
+    // The switch rewrites one row per kit, the filler, queued as "<spell> filler". The engine derives that row's node from the
+    // plain action's node, so the base name must come back exactly, and no plain action name may look like a filler row.
+    CHECK(P::SchoolFillerBase("shadow bolt filler") == "shadow bolt");
+    CHECK(P::SchoolFillerBase("arcane missiles filler") == "arcane missiles");
+    CHECK(P::SchoolFillerBase("mind blast").empty());
+    CHECK(P::SchoolFillerBase("mind flay").empty());
+    CHECK(P::SchoolFillerBase("filler").empty());
+    CHECK(P::SchoolFillerBase(" filler").empty());
+    CHECK(P::SchoolFillerBase("").empty());
+    CHECK(P::SchoolFillerBase("fireball filler extra").empty());
+}
+
+void TheFillerKeepsItsTurnAgainstAnImmuneTarget()
+{
+    // With the switch off a kit's filler row is the plain row's cast, so one queue entry holds both ("shadow bolt filler" and
+    // "shadow bolt"), as dev's merge by name did: a plain row that failed this tick does not leave the filler retrying the same
+    // spell. Only the filler row's own name carries the suffix.
+    CHECK(P::QueueEntry("shadow bolt filler", false) == "shadow bolt");
+    CHECK(P::QueueEntry("shadow bolt", false) == "shadow bolt");
+    CHECK(P::QueueEntry("mind flay filler", false) == "mind flay");
+    CHECK(P::QueueEntry("arcane missiles filler", false) == "arcane missiles");
+    CHECK(P::QueueEntry("fireball", false) == "fireball");
+    CHECK(P::QueueEntry("filler", false) == "filler");
+    CHECK(P::QueueEntry(" filler", false) == " filler");
+    CHECK(P::QueueEntry("fireball filler extra", false) == "fireball filler extra");
+    CHECK(P::QueueEntry("", false) == "");
+    CHECK(P::QueueEntry(std::string("shadow bolt filler"), false) == std::string_view("shadow bolt"));
+
+    // With it on the filler is a different cast (it may cast another school's nuke), so it keeps its own entry.
+    CHECK(P::QueueEntry("shadow bolt filler", true) == "shadow bolt filler");
+    CHECK(P::QueueEntry("fireball filler", true) == "fireball filler");
+    CHECK(P::QueueEntry("fireball", true) == "fireball");
+    CHECK(P::QueueEntry("fireball filler extra", true) == "fireball filler extra");
+
+    // The tick this case is about: a fire mage against a fire-immune target. The plain Fireball row (the debuff row,
+    // ACTION_NORMAL + 1) is queued and cannot land, so with the switch on the two entries differ and the plain row's refusal
+    // leaves the filler its turn; its own answer for the same target is the fallback, so the filler casts Frostbolt.
+    P::SchoolState state = Plain();
+    state.immuneMask = Bit(Fire);
+    CHECK(P::QueueEntry("fireball filler", true) != P::QueueEntry("fireball", true));
+    CHECK(P::PickSchool(state, MageFire, Fire, 10) == Frost);
+    CHECK(P::CastChoice(true, true) == P::kSchoolCastFallback);
+
+    // With the switch off the two requests share one entry, the plain row owns it and no filler action is chosen at all: the
+    // tick that failed live.
+    CHECK(P::QueueEntry("fireball filler", false) == P::QueueEntry("fireball", false));
+}
+
 void GainIsTheMainSchoolsPercentPlusMin()
 {
     // Warlock: shadow main at 100, Searing Pain (fire) at 150. A 60 point minimum refuses the row, a 50 point one takes it
@@ -170,6 +301,12 @@ int main()
     ImmuneCandidatesAreSkipped();
     PointsGainOnAScaledMainSchool();
     GainIsTheMainSchoolsPercentPlusMin();
+    SpecOfTheCachedTalentSpecValue();
+    SpellNamesMatchLikeTheCsvAndTheAction();
+    TheChoiceTakesTheMainNukesOwnSlot();
+    TheMemoLastsAQuarterSecond();
+    TheFillerRowIsTheOnlyRowWithAFillerName();
+    TheFillerKeepsItsTurnAgainstAnImmuneTarget();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

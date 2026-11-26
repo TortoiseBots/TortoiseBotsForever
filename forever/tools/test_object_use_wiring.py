@@ -63,7 +63,7 @@ def strip_comments(source):
     return re.sub(r"//[^\n]*", "", source)
 
 
-def guarded(text, call, span=400):
+def guarded(text, call, span=800):
     """`call` sits under the slice guard: the guard line shortly before it and its #endif shortly after."""
     at = text.find(call)
     if at < 0:

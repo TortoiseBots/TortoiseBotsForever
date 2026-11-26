@@ -413,6 +413,7 @@ namespace ai
                 creators["chain lightning"] = [](PlayerbotAI* ai) { return new CastChainLightningAction(ai); };
                 creators["chain lightning single"] = [](PlayerbotAI* ai) { return new CastChainLightningSingleAction(ai); };
                 creators["lightning bolt"] = [](PlayerbotAI* ai) { return new CastLightningBoltAction(ai); };
+                creators["lightning bolt filler"] = [](PlayerbotAI* ai) { return (new CastLightningBoltAction(ai))->AsSchoolFiller(); };
                 creators["bloodlust"] = [](PlayerbotAI* ai) { return new CastBloodlustAction(ai); };
                 creators["cure disease"] = [](PlayerbotAI* ai) { return new CastCureDiseaseAction(ai); };
                 creators["cure disease on party"] = [](PlayerbotAI* ai) { return new CastCureDiseaseOnPartyAction(ai); };

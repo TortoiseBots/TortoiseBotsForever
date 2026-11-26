@@ -38,17 +38,27 @@ account. A caller also gets the tactical verbs on a bot it is master of, command
 a real player. A GameMaster (RBAC 371, the `.tb` permission) may use every verb on every bot. A bot in a running dungeon run refuses every
 `.bot` order to everyone, GMs included. Refusals name a stable code and never an account.
 
-The verbs of rounds R1-R3 (`forever/docs/PC-R1-NOTES.md` .. `PC-R3-NOTES.md`; every later verb answers `unknown-verb` until its round):
+The player `.bot` surface (rounds R1-R3 in `forever/docs/PC-R1-NOTES.md` .. `PC-R3-NOTES.md`; the fight/camp verbs and the object, trade, formation and strategy verbs were added with #301):
 
 | Command | What it does |
 |---|---|
 | `.bot` / `.bot help` | the usage rows the caller may use |
 | `.bot who` (aliases `roster`, `list`) | the count, then one line per online bot the caller may order: name, level, class, map id, `follow|stay|free`, `engine|spike`. A GM's `.bot who all` lists every bot |
-| `.bot add <name>` | logs one of the caller's own characters in as a bot (a GM: any character not online); it joins the caller's party. Owner verbs below need it first |
-| `.bot logout <bot>` (alias `remove`) | logs the caller's bot out |
+| `.bot add <name>` | logs one of the caller's own characters in as a bot (a GM: any character not online); it joins the caller's party. Owner verbs below need it first. An alt already playing on its own is taken back into the party instead (refused `takeback-refused` for a stranger) |
+| `.bot logout <bot>` (alias `remove`) | logs the caller's bot out; an alt playing on its own ends its session with its summary |
+| `.bot alts` | one away-summary line per alt of the caller playing on its own (`AiPlayerbot.AltBots`): level, gold, quests, deaths, newly equipped items, zone and what it is doing |
 | `.bot follow <bot> [member]`, `.bot stay <bot>`, `.bot attack <bot>`, `.bot flee <bot>` | tactical orders queued for the bot's engine tick (`attack` reads the caller's selected unit; `flee` runs from the fight) |
+| `.bot guard <bot>`, `.bot free <bot>`, `.bot interrupt <bot>` | queued on the named bot: hold the spot it stands on (`guard chat shortcut`), move on its own again (`free chat shortcut`, the h3 `freemove` order), or interrupt the caller's selected caster (the picked interrupt action is the order's argument). `interrupt` refuses `no-target`, `dead-target`, `not-casting`, `no-interrupt` |
+| `.bot action <intent>` | one intent through the addon's executor (`host/TbAddonActions.cpp`): TB's grammar, dynamic scope and order path, answered in chat with the same `TBM:ACTION_ACK\|<intent>\|<scope>\|<count>\|<detail>` / `TBM:ACTION_ERR\|<intent>\|<code>\|<message>` line the addon gets. `use [bot]` and `trade` act at once; `raid ...`, the behaviour toggles, party CC picks and ready checks refuse with their reason |
+| `.bot use [bot]` | TB's nearest usable object to the caller (`runtime/PlayerUseObjectPolicy.h`) is used by the best scoped bot through the object task engine (`run::tasks::BeginCommander`); the bot and the object are named in the ok line. Refusals: `no-bot`, `not-allowed`, `unavailable`, `unreachable`, and the task engine's lock and reach codes |
+| `.bot trade [bot]` | the trade window with the named bot, or with the selected one (`TbAddonTrade.cpp`'s headless driver). Owner tier; `no-bot`, `not-yours`, `dead`, `busy` |
+| `.bot pullback`, `.bot repair`, `.bot sell`, `.bot rest` (aliases `drink`, `eat`) | TB's camp orders over the dynamic scope: the queued `pullback`, `repair`, `sell` and `rest` verbs (a vendor or trainer the bot's own action finds) |
+| `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | the engine's `formation` action on the named bot or the whole dynamic scope (TB's public word list; the action's own `reset`, `show` and custom names are not player words) |
+| `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]`, `.bot strategy reset` | `ChangeStrategy` in all three engine states over the dynamic scope, one role's bots or one bot, then saved. Every name must be a strategy the scope registers, or nothing changes (`unknown-strategy`); `reset` restores the kit (`host/player/TbPlayerOps.cpp`) |
+| `.bot downtime [bot]` | refused `unsupported`: the bot town errand (`DowntimeService`) is not in the slice |
 | `.bot stats` | TB's fleet line: how many bots the caller may see are online, how many of those the caller owns, and how many run an engine |
 | `.bot stats <bot>` | one line from the bot's own objects: level, class, health %, mana %, money in `g/s/c`, zone id and name, `alive|dead`, and the movement it keeps (`follow|stay|free`) |
+| `.bot ah <status\|reload\|empty\|update>` (alias `.bot ahbot`) | the offline auction-house seller (TBF #304), GameMaster only: `status` prints the seller account, its characters, the item pool, each house's listings against its target and the counters; `reload` re-reads `AiPlayerbot.AhBot.*`, the item pool and prices; `empty` removes every seller listing (a bidder is mailed his money back); `update` runs the expiry sweep and one sell cycle now. The same four verbs live under `.tb ahbot` |
 | `.bot version` (aliases `v`, `about`, `credits`) | the build id, the `TBM:VERSION` line and the author notice (`NOTICE.md`); public metadata, shown even when `TortoiseBots.Player.Commands = 0` |
 | `.bot features` | the server's player-facing switches as chat lines, the same list the addon Info window reads (`host/TbAddonInfo.cpp` kFeatures) |
 | `.bot language auto\|en\|status` | switches module bot whispers for your Battle.net account between your client's language (`auto`) and English (`en`, until server restart), or prints `mode client=<tag> feature=<on\|off>`; works even when `TortoiseBots.Player.Commands = 0` |
@@ -76,7 +86,7 @@ GM's way).
 Replies: `TortoiseBots: help: <row>`, `TortoiseBots: who: <n> bot(s)`, `TortoiseBots: who: <Name> level <n> <class> map <id> <move> <brain>`,
 `TortoiseBots: stats <Bot>: ok level <n> <class>, <hp>% hp, <mana>% mana, <g>g <s>s <c>c, zone <id> <Name>, <alive|dead>, <move>`, and
 `TortoiseBots: <verb> <Bot>: ok <text>` or `TortoiseBots: <verb>: refused <code>: <text>` with the codes `usage`, `unknown-verb`,
-`players-off`, `not-found`, `not-a-bot`, `not-yours`, `in-run`, `not-leader`, `already-online`, `too-many`, `no-selection`,
+`players-off`, `not-found`, `not-a-bot`, `not-yours`, `in-run`, `not-leader`, `already-online`, `too-many`, `takeback-refused`, `no-selection`,
 `not-master`, `in-flight`, `on-cooldown`, `no-account` (`.bot offers` on a session without a Battle.net account). A refusal never
 names an account.
 `TortoiseBots.Player.Commands = 0` refuses players with `players-off`; GMs keep the command. `TortoiseBots.Player.MaxBots` (default 4) caps
@@ -102,7 +112,7 @@ first, and a `set` is validated for every target before the first value changes.
 | `.tb login <character> [master\|free]` | the character joins the world as a bot; follows `master` (from a player: the sender), or `free` = a masterless bot that levels on its own (W1: grind, food, loot, roll, buff; open-world death and corpse run). Without a master and with the engine on (`TortoiseBots.Slice.EngineByDefault`, an owned `.bot`) the bot runs the free kit too; with the engine off it stands, as the spike does for a bot with no master |
 | `.tb free <bot> on\|off` | W1: turns the free kit on or off for a logged-in host bot (on: it must have no master and be in no party; off: a masterless bot stands again). Giving a bot a master (`.tb group`, the commander binding, a run) turns free off by itself. A free bot only starts fights with ordinary hostile or neutral NPCs: never a player or anything a player controls, a quest giver, vendor, trainer, flight master, innkeeper, guard or civilian, a kill that lowers a standing, or a mob another player tapped (it still defends itself) |
 | `.tb logout <character>` | the bot leaves |
-| `.tb group <bot> <master>` / `.tb ungroup <bot>` | the bot joins the master's party (the master leads) / leaves it. A bot that was free stops being free (the free kit and its ghost bookkeeping go). A full party (five) refuses the bot, or with `TortoiseBots.Raid.Enable = 1` becomes a raid first; a raid takes bots up to 40 (`TortoiseBots.Raid.Enable = 0` refuses a raid). A sixth member is refused when the party has a commander binding or a run (both end when it becomes a raid): `<leader>'s party has a commander binding (<bot>): a sixth member would make it a raid and end the binding, so it was not added; .tb raid <leader> converts the party on purpose` |
+| `.tb group <bot> <master>` / `.tb ungroup <bot>` | the bot joins the master's party (the master leads) / leaves it. A bot that was free stops being free (the free kit and its ghost bookkeeping go). An owned alt (`.bot add`) that leaves its owner's party plays on its own when `AiPlayerbot.AltBots` is on (host/TbHostAltBots.cpp). A full party (five) refuses the bot, or with `TortoiseBots.Raid.Enable = 1` becomes a raid first; a raid takes bots up to 40 (`TortoiseBots.Raid.Enable = 0` refuses a raid). A sixth member is refused when the party has a commander binding or a run (both end when it becomes a raid): `<leader>'s party has a commander binding (<bot>): a sixth member would make it a raid and end the binding, so it was not added; .tb raid <leader> converts the party on purpose` |
 | `.tb raid <master>` | converts the master's party to a raid (the core's Group::ConvertToRaid). With `TortoiseBots.Raid.Enable = 1` a host join does this by itself when it would be the sixth member (see `.tb party` and `.tb layout`, section 4) |
 | `.tb engine <character> on\|off` | the bot runs the real engine (PlayerbotAI) or the spike behaviour. A bot with no master has nothing to follow: the engine runs it as a free bot (and that bot may not be in a party). The switch lives until logout; a later `.tb login` takes `TortoiseBots.Slice.EngineByDefault` again |
 | `.tb where <character>` | position, health, money, brain, strategies, target, cast-result counters |
@@ -118,6 +128,7 @@ first, and a `set` is validated for every target before the first value changes.
 | `.tb additem <bot> <item id> [count]`, `.tb removeitem [<character>] <item id> [count]`, `.tb use <bot> <item id> [self]` | items |
 | `.tb spells <bot>`, `.tb spell <id>`, `.tb spellscan`, `.tb item <id>` | what the spell and item mirrors hold |
 | `.tb pool create <n>` / `.tb pool prune [confirm]` / `.tb pool start` / `.tb pool stop` / `.tb pool status` / `.tb pool population <n\|low\|high>` | the bot pool (W0): make n level-1 pool characters at `TortoiseBots.Pool.CreatePerMinute` (a fresh bot's first login then rolls its start level between `AiPlayerbot.RandomBotStartLevelMin` and `.Max`, default 1-60, and gives it one spawn kit at level 5 or above when `TortoiseBots.Pool.GearOnCreate` is on); list (`confirm` = remove) the unfinished creation rows; start the scheduler (target `TortoiseBots.Pool.TargetOnline`, alternating factions, `LoginsPerMinute` per 60 s, sessions and offline times rolled inside the configured ranges); stop it (every pool bot logs out, 5 per second); one status line (`state= target= online= alliance= horde= size= due= logins_60s= drain= last_pass_us=`, plus `capped by accounts: <n>` when the target is above the accounts left to the pool). One session per account, so the pool holds at most one character of each account; a bot that got a master (`.tb group`, a commander binding) leaves the pool's count and is never logged out by it, and its account is out of the pool's reach until the binding ends (a target above the accounts left shows in `capped by accounts`); a lowered target never logs out a dead or fighting bot; `population` changes the online target at runtime (`low`/`high` are the `TortoiseBots.Pool.PopulationLow`/`High` presets, a number is used as-is; the pool adds or logs out bots gradually, and `.reload config` puts the configured target back) |
+| `.tb ahbot status` / `reload` / `empty` / `update` | the offline auction-house seller (TBF #304): one line of account, characters, item pool, per-house listings against targets and counters; re-read the `AiPlayerbot.AhBot.*` keys, item pool and prices; remove every seller listing (a bidder is mailed his money back); run the expiry sweep and one sell cycle now. On by default (`AiPlayerbot.AhBot.Enabled = 1`); it refuses while the core AuctionHouseBot is configured |
 | `.tb guildorder create <bot> <item id> <amount> [farm\|craft\|buy]` / `create <bot> enchant <spell link or id>` / `list` / `cancel <bot>` / `status <bot>` / `work <bot> [id]` / `meet <bot>` / `access [<bot\|guild id>]` / `rank <rank>` / `reassign <bot> <newBot>` | guild orders (W9): the bot farms, crafts or buys the items and delivers them to the guild bank or by mail; `status` shows `done/total` and the step it is on. `create … enchant` places one permanent enchant the bot knows (its Enchanting skill covers it; the giver must be a character) and `meet` is the giver's Meet press, standing in the bot's capital: the bot walks over, takes missing reagents in a materials trade, opens the enchant trade (put the item in the "will not be traded" slot), casts the enchant and confirms it with a whisper (`status` shows `ready`, `coming`, `enchanting`, then `done`). `access` reports the guild's bot rank, the bank tabs that rank may deposit into and whether you may order or change the rank; `rank` (promote+demote right) moves every module-owned bot of your guild to that rank and stores it in `tortoise_bots_guild_bot_rank`; `reassign` moves an order to another guild bot (same permission as giving orders; the target must have no running order) |
 | `.tb guildorder search <bot> <farm\|craft\|buy\|enchant> [cat=<kind>] <text>` / `who [<bot\|guild id>] <craft\|farm\|enchant> <text>` / `preview <bot> <farm\|craft\|buy> <item> <amount>` / `preview <bot> enchant <spell link or id>` / `steps <bot>` | read-only guild order lookups: which orderable items the bot can farm (herb/ore nodes), craft (a known recipe) or buy (AH), which permanent enchants the bot knows (name, slot, required skill, verdict, reagents with bags+mail counts), which online guild bots can make, gather or cast it, what a new order would use and cost (bags, mail, recipe or enchant reagents, AH listing, delivery), and the order's step timeline. `cat=herb\|ore\|leather\|fish\|cloth\|drop\|other`; they never change an order |
 | `.tb craftorder create <bot> <item id> <amount>` / `status <bot>` / `cancel <bot>` | a personal craft order, no guild needed: the crafter bot gets missing reagents (sub-craft, a nearby node that drops them, the auction house within the order's gold cap), keeps a `done/total` counter and mails the items to the ordering character (from the console: to the bot itself) |
@@ -190,6 +201,7 @@ Each bot of the address gets the order QUEUED at once; the engine runs it right 
 | `endpull` (or `end pull`) | - | `end pull` | - |
 | `hold` | - | strategy `+passive` in combat and non-combat (`hold=yes` in the state line) | the strategy is not registered |
 | `free` | - | `ResetStrategies`, movement `follow`, the explicit attack target cleared | - |
+| `freemove` | - | `free chat shortcut`: movement `free`, the bot's holds dropped (what the player's `.bot free` and `action free` queue) | the action or the `free` strategy is not registered |
 | `assist` | a party member's name | one shot: `attack` on what that member is attacking when the order runs | the member is not in the party, or has no attackable victim now |
 | `co` / `nc` | `+name,-name` | `ChangeStrategy(arg, combat / non-combat)`: a debug switch | characters other than letters, digits, space, `+ - , _` |
 | `release` | - | `release` (the dead bot releases its spirit; inside a dungeon the core revives it at the instance's entrance, section 8) | the instance has no entrance point (`no-entrance`: the release is held, never a graveyard outside) |
@@ -1270,11 +1282,11 @@ TortoiseBots: LFG fill: released Mtank (player left)
 tank, healer, dps, dps`, `TortoiseBots: lfg: waiting for Stratholme (39) as dps; need ...; filled ...`,
 `TortoiseBots: lfg: left; released 2 bot(s)`, and a refusal as `TortoiseBots: lfg: refused <code>: <text>`.
 
-## Spell-school switch read-out (#48 round 1)
+## Spell-school switch read-out (#48)
 
 ### `.tb school <bot|party [leader]> [#token]`
 READ ONLY: what the school switch sees of one bot and its current target (the unit it is fighting, else the one it selected).
-The switch itself is round 2; this round only answers the question, so a live test can prove the reads before anything casts.
+It answers the question the bot's own rotation asks; with the key on, the cast below acts on the same answer.
 `school-begin`, one `school` line per bot, `school-end`.
 
 | Key | Meaning |
@@ -1299,6 +1311,50 @@ Config keys (`forever/conf/tortoisebots.conf.dist`): `TortoiseBots.SpellSchool.E
 switches, and no spell name is looked up) and `TortoiseBots.SpellSchool.VulnerableMinPct` (default `10`; how many percentage
 points above the main school's taken percent a fallback school must take before a caster leaves its main school; `0` to
 `1000`).
+
+### The cast (#48)
+
+With `TortoiseBots.SpellSchool.Enable = 1` the five caster kits (mage, warlock, shadow priest, balance druid, elemental shaman)
+switch inside their own rotation: no command, no extra row and no changed priorities. The switch replaces only the filler cast:
+the one default row each kit casts when nothing else applies (the lowest-priority row: Fireball, Frostbolt or Arcane Missiles
+for the mage specs, Shadow Bolt for the three warlock specs, Mind Flay for the shadow priest, Wrath for the balance druid,
+Lightning Bolt for the elemental shaman). Only that row asks the same read-out question the `.tb school` command shows: is the
+target immune to the spec's main school (`school-nukes.csv`'s order-0 spell), or does a fallback the spec knows take at least
+`VulnerableMinPct` percentage points more? The fallback takes the filler's own slot: the row casts the table's spell for the
+picked school (the spec's row for that school), at the bot's best rank of it and with that spell's own range, reach, cooldown
+and power, when the ordinary cast checks accept it now. Otherwise the filler is cast exactly as before, so a fallback on
+cooldown or short of mana never leaves the bot idle.
+
+Every other row keeps the plain action and casts exactly what it always cast, whenever it fired before: upkeep rows (DoTs,
+curses, debuffs), proc rows (Nightfall's Shadow Bolt, the balance eclipse Wrath, Hot Streak), cooldown rows (the shadow
+priest's Mind Blast) and a mage's Fireball debuff row never switch, keep their priorities and still win the tick. A kit's own
+trigger that refuses a cast stays refused (the shadow priest's Mind Blast row is gated on Mind Blast being castable, so against
+a shadow-immune target that row stays off instead of being forced open). When the target is immune to the spec's main school
+and no fallback can take the filler's turn, the filler stands down instead of spending a cast that could not land (this covers
+an aura or data-row immunity the rotation's own template-mask gate cannot see), and the kit's other rows decide. An untrained
+fallback, a row the boot log skipped (for example a name the spell store disagrees with), a spec with no rows (every healer
+and melee spec), the Turtle build and the key at `0` all leave the bot exactly as it was.
+
+While the switch is on the filler keeps a queue turn of its own: a kit row for the same spell (the mage's Fireball debuff row,
+the frost mage's Frostbolt row, the warlock's Nightfall row) runs on its own and cannot consume the filler's, so a row that
+cannot land costs only its own attempt and the filler still casts the picked fallback in the same tick. With the key at `0`
+the two are one queue entry again, exactly as before the switch.
+
+Known limit: only the filler switches. Other spells of the same school in the kit (a shadow priest's Mind Blast and Shadow
+Word: Pain, a balance druid's Insect Swarm, an elemental shaman's Earth Shock, and the rest) still cast into an aura or data-row
+immunity the template-mask gate cannot see; they keep their normal priorities and their casts.
+
+Known limit: the filler gets only the ticks its kit's own row for the main spell leaves it. The frost mage's Frostbolt row
+(`ACTION_NORMAL + 1`, fired whenever Frostbolt can be cast at all) takes them all, so a frost mage casts plain Frostbolt into a
+frost-vulnerable target and switches school only when that row is off or cannot land. The fire mage's Fireball debuff row sits
+in the same tier, so against a frost-vulnerable target that mage alternates Fireball (the row, while the burn is missing) and
+Frostbolt (the filler, while the burn ticks); against a fire-immune target the row can never land, and the filler casts
+Frostbolt every time it gets the turn.
+
+To watch it live, the observability combat log's `spell_go` for the bot carries the fallback's own spell name (`Frostbolt`
+from a fire mage against the Death Talon frost vulnerability, `Fireball` from a frost mage against a frost-immune Water
+Elemental), and the bot action log's `spell=` fields name the same id; `.tb school` keeps showing the school the same tick's
+pick names.
 
 ## 24. Issue #308: the server line of sight, `.tb los <a> <b> [map=<id>]`
 

@@ -1,5 +1,6 @@
 #include "TbBotMgr.h"
 #include "host/TbTickBudgetPure.h"
+#include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
 #include "host/TbHostGroupQuestPure.h"
 #include "host/TbRaidGroupsPure.h"
@@ -345,6 +346,26 @@ std::vector<uint32> BotMgr::BotAccounts() const
     return accounts;
 }
 
+namespace
+{
+bool InFivePlayerInstance(Player* who)
+{
+    return who && who->GetMap() && who->GetMap()->IsDungeon() && !who->GetMap()->IsRaid();
+}
+
+// A join that would turn the party into a raid must not while one of its members is inside a five-player instance: the core
+// credits a raid group with no non-raid quest, so converting would silently stop the dungeon's quests for the party.
+bool PartyInFivePlayerInstance(Group* group)
+{
+    if (!group)
+        return false;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (InFivePlayerInstance(ObjectAccessor::FindConnectedPlayer(slot.guid)))
+            return true;
+    return false;
+}
+}
+
 std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free, bool pool, bool owned, bool engine, bool allowRaid)
 {
     if (!_enabled)
@@ -425,16 +446,18 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
         // has joined yet. A party holds five; with TortoiseBots.Raid.Enable a full party becomes a raid at the join and a raid holds 40.
         uint32 members = 1;
         bool isRaid = false;
+        bool inInstance = false;
         if (Player* leader = ObjectAccessor::FindPlayer(master))
             if (Group* group = leader->GetGroup())
             {
                 isRaid = group->isRaidGroup();
                 members = group->GetMembersCount();
+                inInstance = PartyInFivePlayerInstance(group);
             }
         for (auto const& [guid, other] : _bots)
             if (other.wantParty && other.master == master)
                 ++members;
-        raidgroups::JoinPlan const plan = raidgroups::PlanJoin(_raidsEnabled && allowRaid, isRaid, members);
+        raidgroups::JoinPlan const plan = raidgroups::PlanJoin(_raidsEnabled && allowRaid, isRaid, members, inInstance);
         if (plan.code == "raids-off")
             return _raidsEnabled ? "the master leads a raid and this login keeps 5-man parties (.tb login <bot> <master> joins a raid)"
                                  : "the master leads a raid and TortoiseBots.Raid.Enable is 0: the bot is not logged in";
@@ -443,6 +466,8 @@ std::string BotMgr::Login(ObjectGuid characterGuid, ObjectGuid master, bool free
                                  : Trinity::StringFormat("the party of that master is full ({} members at most; TortoiseBots.Raid.Enable = 1 lets it become a raid)", uint32(MAX_GROUP_SIZE));
         if (plan.code == "raid-full")
             return Trinity::StringFormat("the raid of that master is full ({} members)", uint32(MAX_RAID_SIZE));
+        if (plan.code == "party-in-instance")
+            return "a member of that master's party is inside a five-player instance: a raid group gets no credit for a five-player instance's quests, so the party was left as it is (leave the instance first)";
     }
     if (!bot.session->BeginLogin(characterGuid))
         return "the login could not be started (see the server log)";
@@ -477,8 +502,9 @@ std::string BotMgr::JoinParty(Player* bot, Player* master, bool allowRaid)
 
     Group* group = master->GetGroup();
     // Without TortoiseBots.Raid.Enable the host keeps 5-man parties: a raid is refused even when the bot is already in it. With it, only the
-    // explicit `.tb login`, `.tb group` and `.tb party` (allowRaid) make or fill a raid; the automatic joins (the free-bot quest groups, the
-    // hire flow, a stored commander binding's restore) keep the 5-man refusal, so they never turn a bound or running party into a raid.
+    // explicit `.tb login`, `.tb group`, `.tb party` and `.bot add` under a cap above 4 (allowRaid) make or fill a raid; the automatic joins
+    // (the free-bot quest groups, the hire flow, a stored commander binding's restore) keep the 5-man refusal, so they never turn a bound or
+    // running party into a raid.
     bool const raidsEnabled = Instance().RaidsEnabled() && allowRaid;
     if (group && group->isRaidGroup() && !raidsEnabled)
         return Instance().RaidsEnabled() ? "the master leads a raid and this join keeps 5-man parties (.tb group or .tb party add to a raid)"
@@ -495,13 +521,18 @@ std::string BotMgr::JoinParty(Player* bot, Player* master, bool allowRaid)
         if (!group->IsLeader(master->GetGUID()))
             return "the master is not the leader of its party";
         // Counted here and not through Group::IsFull, which is the raid's 40 for a raid and the party's five otherwise.
-        raidgroups::JoinPlan const plan = raidgroups::PlanJoin(raidsEnabled, group->isRaidGroup(), group->GetMembersCount());
+        // The newcomer is not in the group yet, so its own map counts too: a bot logging in inside a five-player instance must
+        // not turn an outside party into a raid either.
+        bool const inInstance = PartyInFivePlayerInstance(group) || InFivePlayerInstance(bot);
+        raidgroups::JoinPlan const plan = raidgroups::PlanJoin(raidsEnabled, group->isRaidGroup(), group->GetMembersCount(), inInstance);
         if (plan.code == "party-full")
             return Instance().RaidsEnabled()
                 ? Trinity::StringFormat("the party is full ({} members at most; this join keeps 5-man parties: .tb group or .tb party make it a raid)", uint32(MAX_GROUP_SIZE))
                 : Trinity::StringFormat("the party is full ({} members at most; TortoiseBots.Raid.Enable = 1 lets it become a raid)", uint32(MAX_GROUP_SIZE));
         if (plan.code == "raid-full")
             return Trinity::StringFormat("the raid is full ({} members)", uint32(MAX_RAID_SIZE));
+        if (plan.code == "party-in-instance")
+            return "a member of the party is inside a five-player instance: a raid group gets no credit for a five-player instance's quests, so the party was left as it is (leave the instance first)";
         convertFirst = plan.step == raidgroups::JoinStep::ConvertThenAdd;
         // A party with a commander binding or a run ends it when it becomes a raid (End::GroupRaid; a run needs a party): an explicit join
         // does not do that by the way. `.tb raid <leader>` converts on purpose.
@@ -580,6 +611,12 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
     }
     bot.master = master;
     bot.masterAway = false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // An owned alt playing on its own that the owner's account takes back is a companion again (TB OnMasterBound).
+    if (!bot.master.IsEmpty())
+        if (Player* me = bot.session->GetPlayer())
+            tbhost::altbots::OnMasterBound(me, ObjectAccessor::FindPlayer(bot.master));
+#endif
 }
 
 std::string BotMgr::GroupWith(ObjectGuid botGuid, ObjectGuid masterGuid, bool allowRaid)
@@ -1747,7 +1784,13 @@ void BotMgr::Update(uint32 diff)
         {
             bot.ownerLoadingMs += diff;
             if (bot.ownerLoadingMs >= OwnerLoadingLimitMs)
+            {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                // The player is logging in on the alt itself: its session ends as PlayerLogin, not as a removal (TB OnReclaimed).
+                tbhost::altbots::OnOwnerTakingOver(guid);
+#endif
                 bot.session->RequestLogout("the account owner is logging in");
+            }
         }
         else
             bot.ownerLoadingMs = 0;
@@ -1829,6 +1872,9 @@ void BotMgr::Update(uint32 diff)
         // Every bot answers a duel, not only a free one: TB gives the duel strategy to any bot outside a battleground
         // (AiFactory.cpp:1489-1495), and the core's Player::duel is the only signal a socketless session gets.
         tbhost::errands::TickDuelResponse(me);
+        // A player's alt playing on its own is free mode without being a pool bot: the pool's market, guild, capital, upkeep
+        // and PvP behaviour stays off it (TB's B9-B16 + footprint rules), while the leisure kit keeps running.
+        bool const freePool = bot.free && !bot.owned;
         tbhost::prof::TickErrands(me, diff);
         tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);
         if (bot.free)
@@ -1850,9 +1896,9 @@ void BotMgr::Update(uint32 diff)
         // The open-world PvP seek role: rolled at login (the first tick with a brain), re-rolled on the configured
         // interval, stripped as soon as the bot is no longer a free bot of the flagged share.
         tbhost::worldpvp::Tick(me);
-        // A free bot answers an outstanding guild invite, keeps clear of the member limit and (when the
+        // A free pool bot answers an outstanding guild invite, keeps clear of the member limit and (when the
         // founding key is on) founds its own guild. Cheap while no invite stands and forming is off.
-        if (_guildsEnabled && bot.free)
+        if (_guildsEnabled && freePool)
             tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);
         if (me->IsAlive() && !me->IsInCombat() && !me->isMoving() && !me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             tbhost::guild_orders::TickBotOrder(me);
@@ -1864,16 +1910,16 @@ void BotMgr::Update(uint32 diff)
             if (tbhost::prof::AdvanceFreeGatherTimer(guid.GetCounter(), diff))
                 tbhost::prof::TickFreeGather(me);
         }
-        if (bot.free && _capitalErrandsEnabled)
+        if (freePool && _capitalErrandsEnabled)
             tbhost::errands::TickCapitalErrands(me, diff);
-        if (bot.free)
+        if (freePool)
             tbhost::ah_market::Tick(me, diff);
-        if (bot.free && _guildMailEnabled)
+        if (freePool && _guildMailEnabled)
         {
             tbhost::guild_orders::TickDisenchantService(me, diff);
             tbhost::guild_mail::TickGuildMail(me, diff);
         }
-        if (bot.free && (_disenchantUpkeepEnabled || _enchantGearEnabled))
+        if (freePool && (_disenchantUpkeepEnabled || _enchantGearEnabled))
             tbhost::upkeep::TickProfessionUpkeep(me, diff, _disenchantUpkeepEnabled, _enchantGearEnabled);
 #endif
     };
@@ -1948,6 +1994,7 @@ void BotMgr::Update(uint32 diff)
         tbhost::guildjoin::ForgetBot(guid);
         tbhost::thievery::ForgetBot(guid.GetCounter());
         tbhost::sharemobs::ForgetBot(guid.GetCounter());
+        tbhost::altbots::ForgetBot(guid);
 #endif
         if (auto itr = _bots.find(guid); itr != _bots.end())
             DropBrain(itr->second);
@@ -2079,7 +2126,8 @@ void BotMgr::TickQuestGroups(uint32 diff)
     std::vector<tbhost::group_quest::BotQuestCandidate> candidates;
     for (auto const& [guid, bot] : _bots)
     {
-        if (!bot.free || !bot.master.IsEmpty())
+        // Pool/console free bots only: a player's alt playing on its own keeps playing for its owner, not in a bot quest party.
+        if (!bot.free || !bot.master.IsEmpty() || bot.owned)
             continue;
         Player* me = bot.session ? bot.session->GetPlayer() : nullptr;
         if (!me || !me->IsInWorld() || !me->FindMap() || !me->IsAlive() || me->IsInCombat())

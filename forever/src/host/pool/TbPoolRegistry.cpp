@@ -33,9 +33,9 @@ namespace
 char const* const kAccountTable = "tb_pool_account";
 char const* const kCharacterTable = "tb_pool_character";
 char const* const kAccountColumns = "`username`, `account_id`, `stamp`, `state`, `created`";
-char const* const kCharacterColumns = "`name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`";
+char const* const kCharacterColumns = "`name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`, `lineage_parent`, `lineage_founder`";
 char const* const kSelectAccounts = "SELECT `username`, `account_id`, `stamp`, `state`, `created` FROM `tb_pool_account`";
-char const* const kSelectCharacters = "SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout` FROM `tb_pool_character`";
+char const* const kSelectCharacters = "SELECT `name`, `guid`, `account_id`, `race`, `class`, `gender`, `state`, `created`, `last_login`, `last_logout`, `lineage_parent`, `lineage_founder` FROM `tb_pool_character`";
 char const* const kCreateAccountTable =
     "CREATE TABLE IF NOT EXISTS `tb_pool_account` ("
     "`username` varchar(16) NOT NULL,"
@@ -58,6 +58,8 @@ char const* const kCreateCharacterTable =
     "`created` bigint NOT NULL DEFAULT '0',"
     "`last_login` bigint NOT NULL DEFAULT '0',"
     "`last_logout` bigint NOT NULL DEFAULT '0',"
+    "`lineage_parent` int unsigned NOT NULL DEFAULT '0',"
+    "`lineage_founder` int unsigned NOT NULL DEFAULT '0',"
     "PRIMARY KEY (`name`),"
     "UNIQUE KEY `guid` (`guid`)"
     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
@@ -69,6 +71,7 @@ struct State
     bool tableReady = false;
     bool tableWarned = false;
     bool tableTried = false;    // the module's own two CREATEs ran once for this config
+    bool claimColumnsTried = false;   // the one ALTER that adds the lineage claim columns to a table from before them
     bool loadTried = false;
     bool unknownRows = false;       // a ready row the auth database gave no answer for: not stale, not usable, asked again on the next read
     std::uint32_t createPerMinute = 30;
@@ -113,12 +116,24 @@ bool CheckSchema(State& s)
         TbPoolDb::Execute(kCreateCharacterTable);
     }
     std::set<std::string> const accountColumns = { "username", "account_id", "stamp", "state", "created" };
-    std::set<std::string> const characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout" };
+    std::set<std::string> const baseCharacterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout" };
+    std::set<std::string> const claimColumns = { "lineage_parent", "lineage_founder" };
+    // A table from before the lineage claim: add the two columns once (the migration's job; this is the belt-and-braces for a
+    // server that updated the module first). A user who may not ALTER leaves the pool off with the line below.
+    if (!s.claimColumnsTried && TbCharStore::HasColumns(kCharacterTable, baseCharacterColumns) && !TbCharStore::HasColumns(kCharacterTable, claimColumns))
+    {
+        s.claimColumnsTried = true;
+        TbPoolDb::Execute(
+            "ALTER TABLE `tb_pool_character` ADD COLUMN `lineage_parent` int unsigned NOT NULL DEFAULT '0' AFTER `last_logout`, "
+            "ADD COLUMN `lineage_founder` int unsigned NOT NULL DEFAULT '0' AFTER `lineage_parent`");
+    }
+    std::set<std::string> const characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout",
+        "lineage_parent", "lineage_founder" };
     s.tableReady = TbCharStore::HasColumns(kAccountTable, accountColumns) && TbCharStore::HasColumns(kCharacterTable, characterColumns);
     if (!s.tableReady && !s.tableWarned)
     {
         s.tableWarned = true;
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: TortoiseBots.Pool.Enable is on but `{}` or `{}` is missing or lacks a column: the bot pool is off. Apply forever/sql/characters/2026_11_20_01_tb_pool.sql and 2026_11_20_02_tb_pool_rows.sql.",
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: TortoiseBots.Pool.Enable is on but `{}` or `{}` is missing or lacks a column: the bot pool is off. Apply forever/sql/characters/2026_11_20_01_tb_pool.sql, 2026_11_20_02_tb_pool_rows.sql and 2026_11_26_01_tb_pool_lineage_claim.sql.",
             kAccountTable, kCharacterTable);
     }
     return s.tableReady;
@@ -179,6 +194,8 @@ std::vector<Character> ReadCharacters(bool* answered = nullptr)
         row.created = std::int64_t(fields[7].GetUInt64());
         row.lastLogin = std::int64_t(fields[8].GetUInt64());
         row.lastLogout = std::int64_t(fields[9].GetUInt64());
+        row.lineageParent = fields[10].GetUInt32();
+        row.lineageFounder = fields[11].GetUInt32();
         if (!row.name.empty() && row.accountId)
             rows.push_back(std::move(row));
     } while (result->NextRow());
@@ -232,7 +249,8 @@ bool SameAccount(Account const& a, Account const& b)
 bool SameCharacter(Character const& a, Character const& b)
 {
     return a.guid == b.guid && a.name == b.name && a.accountId == b.accountId && a.race == b.race && a.klass == b.klass &&
-        a.gender == b.gender && a.state == b.state && a.created == b.created;
+        a.gender == b.gender && a.state == b.state && a.created == b.created && a.lineageParent == b.lineageParent &&
+        a.lineageFounder == b.lineageFounder;
 }
 
 bool Writable(State& s)
@@ -311,8 +329,9 @@ bool WriteCharacter(Character const& character)
     if (character.name.empty() || !Writable(s))
         return false;
     TbPoolDb::Execute(Trinity::StringFormat(
-        "UPDATE `tb_pool_character` SET `guid` = {}, `state` = {} WHERE `name` = {}",
-        character.guid ? std::to_string(character.guid) : std::string("NULL"), SqlText(world::PoolRowStateText(character.state)), SqlText(character.name)));
+        "UPDATE `tb_pool_character` SET `guid` = {}, `state` = {}, `lineage_parent` = {}, `lineage_founder` = {} WHERE `name` = {}",
+        character.guid ? std::to_string(character.guid) : std::string("NULL"), SqlText(world::PoolRowStateText(character.state)),
+        character.lineageParent, character.lineageFounder, SqlText(character.name)));
     std::vector<Character> const rows = ReadCharacters();
     auto const now = std::find_if(rows.begin(), rows.end(), [&](Character const& row) { return row.name == character.name; });
     if (now == rows.end() || !SameCharacter(*now, character))
@@ -413,6 +432,7 @@ void LoadConfig()
     s.tableReady = false;
     s.tableWarned = false;
     s.tableTried = false;
+    s.claimColumnsTried = false;
     s.loadTried = false;
     s.unknownRows = false;
     s.accounts.clear();
@@ -812,9 +832,10 @@ bool StoreCharacter(Character const& character)
     if (character.name.empty() || !character.accountId || !Writable(s))
         return false;
     TbPoolDb::Execute(Trinity::StringFormat(
-        "INSERT INTO `tb_pool_character` ({}) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {})", kCharacterColumns, SqlText(character.name),
+        "INSERT INTO `tb_pool_character` ({}) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})", kCharacterColumns, SqlText(character.name),
         character.guid ? std::to_string(character.guid) : std::string("NULL"), character.accountId, uint32(character.race), uint32(character.klass),
-        uint32(character.gender), SqlText(world::PoolRowStateText(character.state)), character.created, character.lastLogin, character.lastLogout));
+        uint32(character.gender), SqlText(world::PoolRowStateText(character.state)), character.created, character.lastLogin, character.lastLogout,
+        character.lineageParent, character.lineageFounder));
     std::vector<Character> const rows = ReadCharacters();
     auto const now = std::find_if(rows.begin(), rows.end(), [&](Character const& row) { return row.name == character.name; });
     if (now == rows.end() || !SameCharacter(*now, character))

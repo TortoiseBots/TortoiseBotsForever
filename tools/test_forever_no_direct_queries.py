@@ -33,9 +33,10 @@ GUARD_CALLS = 2
 LEGACY_EXCEPTION = {"forever/src/compat/TbCompat_Unported.h": 2}
 # The characters-database guard of the commander binding store (package P2, forever/docs/CMD-P2-NOTES.md). ForeverCore's abort rule covers every pool,
 # so the store asks information_schema the same way on the characters database; its three raw calls are the probe, one guarded SELECT and one guarded
-# synchronous statement. The store itself makes none, and forever/tools/test_cmd_p2_wiring.py pins where every one of them stands.
+# synchronous statement, plus the one information_schema size read of the pool health panel. The stores themselves make none, and
+# forever/tools/test_cmd_p2_wiring.py pins where every one of them stands.
 CHAR_GUARD_FILE = "forever/src/host/TbCharStore.h"
-CHAR_GUARD_CALLS = 3
+CHAR_GUARD_CALLS = 4
 # W0-A: the core's own prepared statement for the realm's character count (LOGIN_REP_REALM_CHARACTERS, a core table the server cannot run
 # without), appended to the login transaction of a created character exactly as CharacterHandler.cpp does. One call, in BotMgr::CreateCharacter.
 REALM_COUNT_FILE = "forever/src/TbBotMgr.cpp"

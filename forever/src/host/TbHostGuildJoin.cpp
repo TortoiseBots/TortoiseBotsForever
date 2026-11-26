@@ -220,7 +220,7 @@ void FoundGuild(Player* bot)
         {
             if (guid == bot->GetGUID())
                 continue;
-            if (!TortoiseBots::BotMgr::Instance().IsFreeBot(guid))
+            if (!TortoiseBots::BotMgr::Instance().IsFreePoolBot(guid))
                 continue;
             Player* signer = TortoiseBots::BotMgr::Instance().FindBot(guid);
             if (!signer || !signer->IsInWorld() || signer->GetGuildId() != 0 || signer->GetGuildIdInvited() != 0)
@@ -412,7 +412,7 @@ Player* PickInviter(Player* bot, uint64_t guildId, Guild* guild)
         ObjectGuid const& guid = entry.first;
         InviterCandidate candidate;
         candidate.preferred = guid == bot->GetGUID();
-        candidate.bot = mgr.IsFreeBot(guid);
+        candidate.bot = mgr.IsFreePoolBot(guid);
         std::uint8_t rank = 0;
         candidate.canInvite = tbhost::guild::GetMemberRankId(guildId, guid, rank)
             && tbhost::guild::HasAnyRankRight(guildId, guid, GR_RIGHT_INVITE);

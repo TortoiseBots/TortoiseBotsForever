@@ -159,7 +159,7 @@ lfgfill::CandidateFacts FactsOf(Player* bot, std::uint32_t playerTeam, bool clai
     lfgfill::CandidateFacts facts;
     ObjectGuid const guid = bot->GetGUID();
     facts.inWorld = bot->IsInWorld();
-    facts.free = BotMgr::Instance().IsFreeBot(guid);
+    facts.free = BotMgr::Instance().IsFreePoolBot(guid);   // a player's alt is never drafted into a stranger's dungeon
     facts.grouped = bot->GetGroup() != nullptr;
     facts.hasMaster = !BotMgr::Instance().MasterOf(guid).IsEmpty();
     bool away = false, blocked = false, hasBrain = false;

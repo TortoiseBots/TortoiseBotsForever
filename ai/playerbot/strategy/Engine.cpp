@@ -8,6 +8,7 @@
 #include "Engine.h"
 #include "shaman/ShamanTotemCommandPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/policy/combat/SpellSchoolChoicePolicy.h"
 // #include "playerbot/PerformanceMonitor.h" // E2E green
 #include "playerbot/BotActionLog.h"
 #include "playerbot/ForceRebuffPolicy.h"
@@ -673,6 +674,25 @@ ActionNode* Engine::CreateActionNode(const std::string& name)
             if (prototype)
             {
                 break;
+            }
+        }
+
+        // A kit's school-switch filler row ("shadow bolt filler", issue #48) is the plain action's node under its own name,
+        // so its alternatives (wand, Smite) are the plain action's.
+        if (!prototype)
+        {
+            std::string const base = SchoolFillerBase(name);
+            if (!base.empty())
+            {
+                for (std::map<std::string, Strategy*>::iterator i = strategies.begin(); i != strategies.end(); i++)
+                {
+                    std::unique_ptr<ActionNode> plain(i->second->GetAction(base));
+                    if (plain)
+                    {
+                        prototype.reset(new ActionNode(*plain, name));
+                        break;
+                    }
+                }
             }
         }
 

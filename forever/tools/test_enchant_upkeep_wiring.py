@@ -68,7 +68,7 @@ class TestEnchantUpkeepWiring(unittest.TestCase):
         text = botmgr_text()
         self.assertIn("#include \"host/TbHostProfessionUpkeep.h\"", text)
         self.assertIn("TickProfessionUpkeep(me, diff, _disenchantUpkeepEnabled, _enchantGearEnabled)", text)
-        self.assertIn("bot.free && (_disenchantUpkeepEnabled || _enchantGearEnabled)", text)
+        self.assertIn("freePool && (_disenchantUpkeepEnabled || _enchantGearEnabled)", text)
         self.assertIn("tbhost::upkeep::HasActiveUpkeepCast(me)", text)
 
     def test_upkeep_casts_through_the_core(self):

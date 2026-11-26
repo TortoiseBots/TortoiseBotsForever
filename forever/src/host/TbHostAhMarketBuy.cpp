@@ -95,7 +95,7 @@ bool IsBuyerCandidate(Player* bot, Creature*& auctioneer)
 {
     if (!bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->duel != nullptr || bot->isMoving())
         return false;
-    if (!TortoiseBots::BotMgr::Instance().IsFreeBot(bot->GetGUID()))
+    if (!TortoiseBots::BotMgr::Instance().IsFreePoolBot(bot->GetGUID()))
         return false;
     if (bot->GetGroup() != nullptr || !OpenWorldMap(bot) || BusyElsewhere(bot))
         return false;

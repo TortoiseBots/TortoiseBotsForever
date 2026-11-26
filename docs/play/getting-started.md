@@ -45,7 +45,7 @@ Claimed guild bots from the Turtle WoW build are not on ForeverCore: a guild inv
 | 5. Log it out later | **Logout** | `.bot logout <Name>` |
 
 - The bot joins your party when it logs in.
-- Up to four of your own characters can be online as bots at once (`TortoiseBots.Player.MaxBots`). An account can hold only one session, so a character already logged in by a person cannot become a bot.
+- Up to four of your own characters can be online as bots at once by default (`TortoiseBots.Player.MaxBots`; a server may raise it to 39). An account can hold only one session, so a character already logged in by a person cannot become a bot.
 - Want to play the alt yourself? Log into it from the character screen; the bot session ends by itself.
 - `.bot stats` shows the fleet in one line; `.bot stats <Name>` shows one bot's level, class, health, mana, money, zone and whether it follows, stays or is free.
 - A summoned bot arrives next to you only when neither of you is in combat, the bot is alive, and neither of you is on a taxi or being teleported; the same bot has a short wait between summons (`AiPlayerbot.OwnedBotSummonCooldown`, 300 seconds by default).

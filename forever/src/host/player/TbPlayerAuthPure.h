@@ -3,6 +3,7 @@
 // objects is forever/src/host/player/TbPlayerCmd.cpp (`FactsOf`).
 #pragma once
 
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -164,6 +165,20 @@ inline bool ClaimsCommand(std::string_view text, std::string_view& rest)
     while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())))
         rest.remove_prefix(1);
     return true;
+}
+
+// TortoiseBots.Player.MaxBots: the configured value as the owned-login cap, 0..39 (39 is the player's own group plus a full
+// 40-player raid). A value above 39 is clamped; 0 refuses every owned login.
+inline std::uint32_t MaxBotsCap(std::int32_t configured)
+{
+    return static_cast<std::uint32_t>(std::clamp<std::int32_t>(configured, 0, 39));
+}
+
+// Whether `.bot add` may fill a raid: a configured cap above the party's four (five with the player) and the raid feature on.
+// The login path ANDs the answer with its own switch again; at a cap of four or less the party keeps the 5-man refusal.
+inline bool OwnedLoginMayRaid(std::uint32_t maxBots, bool raidsEnabled)
+{
+    return raidsEnabled && maxBots > 4;
 }
 
 // D-3/D-7: an owned login may skip the one-bot-per-account rule only for a character on the owner's Battle.net account and

@@ -13,7 +13,7 @@ ShadowPriestStrategy::ShadowPriestStrategy(PlayerbotAI* ai) : PriestStrategy(ai)
 
 NextAction** ShadowPriestStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("mind flay", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("mind flay filler", ACTION_IDLE), NULL);
 }
 
 void ShadowPriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

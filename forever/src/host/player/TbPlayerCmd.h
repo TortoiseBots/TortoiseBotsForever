@@ -4,6 +4,8 @@
 // Threading: world thread (a chat opcode is PROCESS_THREADUNSAFE; the hook runs inside ChatHandler::ParseCommands).
 #pragma once
 
+#include "host/player/TbPlayerAuthPure.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -22,6 +24,10 @@ bool OwnsGameAccount(OwnerScope const& scope, std::uint32_t gameAccount);
 // (TbChoiceCmd.cpp). `Say` writes one "TortoiseBots: ..." line; `Refuse` the "TortoiseBots: <verb>: refused <code>: <text>" one.
 bool ResolveBot(std::string_view name, Player*& bot, std::string& code);
 BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope);
+// The rule's verdict for one bot with the live facts and the caller's Battle.net account read fresh, the same the
+// `.bot` handlers decide with; the verb files beside the entry (TbPlayerOps.cpp, TbPlayerUse.cpp) use it instead of
+// rebuilding the facts.
+Verdict CallerVerdict(Player* requester, Player* bot, Tier tier);
 void Say(Player* player, std::string const& line);
 void Refuse(Player* player, std::string const& verb, char const* code, std::string const& text);
 // TortoiseBots.Player.Commands and TortoiseBots.Player.MaxBots, read at world config load and on a reload.

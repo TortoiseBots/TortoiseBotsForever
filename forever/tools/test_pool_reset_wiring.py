@@ -143,8 +143,10 @@ class Wiring(unittest.TestCase):
         update = func(SCHED, "bool Update(")
         self.assertIn("Reset::PoolAvailable()", update)
         self.assertIn("s.stopping = Draining(s) != 0;", update)
-        create = func(CREATE, "CreateStart StartCreate(")
+        create = func(CREATE, "CreateStart StartJob(")
         self.assertIn("Reset::PoolAvailable()", create)
+        self.assertIn("CreateStart StartCreate(", CREATE)
+        self.assertIn("CreateStart StartLineage(", CREATE)
         create_tick = func(CREATE, "void CreateUpdate(")
         self.assertIn("Reset::PoolAvailable()", create_tick)
 
@@ -194,6 +196,7 @@ class Behaviour(unittest.TestCase):
                         "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolCreate.cpp",
                         "forever/src/host/pool/TbPoolDb.h", "forever/src/host/TbCharStore.h",
                         "forever/src/host/TbSqlNames.h",
+                        "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
                         "ai/playerbot/policy/world/PoolRegistryPolicy.h",
                         "ai/playerbot/policy/world/PoolCompositionPolicy.h",
                         "ai/playerbot/policy/world/PoolResetSafetyPolicy.h",
@@ -208,6 +211,7 @@ class Behaviour(unittest.TestCase):
                             str(tmp_path / "forever/tools/pool_reset_check.cpp"),
                             str(tmp_path / "forever/src/host/pool/TbPoolRegistry.cpp"),
                             str(tmp_path / "forever/src/host/pool/TbPoolCreate.cpp"),
+                            str(tmp_path / "forever/src/host/pool/TbPoolLineageStore.cpp"),
                             str(tmp_path / "forever/src/host/pool/TbPoolReset.cpp"), "-o", str(exe)],
                            check=True, capture_output=True, text=True)
             out = subprocess.run([str(exe)], capture_output=True, text=True)

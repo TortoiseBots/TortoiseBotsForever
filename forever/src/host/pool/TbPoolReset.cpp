@@ -19,6 +19,7 @@
 #ifdef TORTOISEBOTS_SLICE1
 
 #include "host/pool/TbPoolCreate.h"
+#include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "TbBotMgr.h"
 
@@ -47,7 +48,6 @@ namespace
 // One row of the reset's own state table; "random" is the pool TurtleBots's reset names, kept for the same meaning.
 constexpr char const* kPoolName = "random";
 constexpr char const* kStateTable = "tb_pool_state";
-constexpr char const* kLineageTable = "tb_pool_lineage";
 
 // A session that refuses to close must stop the reset, never become "delete anyway".
 constexpr std::uint32_t kDrainTimeoutMs = 120000;
@@ -984,8 +984,8 @@ void Update(std::uint32_t diff)
             }
             if (s.setting.mode == PoolResetMode::Once)
                 s.applied = s.setting.token;
-            if (TbCharStore::HasColumns(kLineageTable, {}))
-                TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}`", kLineageTable));
+            // The new world has no lineage history: the rows and their memory go with the pool's characters.
+            lineage::store::Reset();
             Invalidate();
             s.phase = Phase::Complete;
             s.maintenance = false;

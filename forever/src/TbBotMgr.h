@@ -49,8 +49,8 @@ public:
     // started (W0): a pool bot is always a free bot, and IsPoolBot answers for the scheduler. `engine` asks for the real brain
     // on a commanded bot that is neither free nor owned (a hire): on a server with TortoiseBots.Slice.EngineByDefault off, every
     // other commanded bot runs the follow-only spike.
-    // allowRaid: the join may make or fill a raid (TortoiseBots.Raid.Enable = 1): only the explicit `.tb login`, `.tb group` and `.tb party` pass
-    // it; every automatic join keeps the 5-man party.
+    // allowRaid: the join may make or fill a raid (TortoiseBots.Raid.Enable = 1): only the explicit `.tb login`, `.tb group`, `.tb party` and a
+    // `.bot add` under a cap above 4 pass it; every automatic join keeps the 5-man party.
     std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false, bool pool = false, bool owned = false,
         bool engine = false, bool allowRaid = false);
 
@@ -91,13 +91,21 @@ public:
     // W1: a free bot has no master and plays the grind/live kit. `.tb free <bot> on|off`; empty string = done, else the reason.
     std::string SetFree(ObjectGuid characterGuid, bool on);
     bool IsFreeBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.free; }
+    // A free bot that is the pool's or a console bot's, never a player's alt playing on its own (an owned bot that left its
+    // owner's party, host/TbHostAltBots). Pool behaviour keyed on free mode asks this, so an alt keeps the player's gear,
+    // gold, guild and PvP flag: auction house, guild mail and joining, capital errands, profession upkeep, world PvP.
+    bool IsFreePoolBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.free && !itr->second.owned; }
 
     // W0: a bot the pool scheduler logged in (Login(..., pool=true)), loading or in the world. The scheduler's own view of its
     // online count and sessions is built from this; `IsFreeBot` tells a pool bot that is still playing free from one that got a
     // master (BindMaster clears `free`, so it leaves the count and is never logged out by the pool).
     bool IsPoolBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.pool; }
-    // D-3: an owner's alt (`.bot add`). Never a free bot, so #24 never applies to one (BotFacts::owned).
+    // D-3: an owner's alt (`.bot add`). #24 never applies to one (BotFacts::owned), and once it plays on its own it is free
+    // mode without being a pool bot (IsFreePoolBot).
     bool IsOwnedBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.owned; }
+    // D-3: the Battle.net account that logged the bot in as its alt (0 when it was not an owned login). The alt-bot session's
+    // owner: `.bot alts`, the owner's logout and taking it back all key on it.
+    uint32 AddingOwnerBnetOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? 0 : itr->second.ownerBnet; }
 
     // #24: TortoiseBots.World.PoolShareMobs.*, read and clamped by LoadConfig; the host table (host/TbHostShareMobs.cpp) reads it.
     world::ShareMobsConfig GetShareMobsConfig() const { return _shareMobs; }
@@ -280,7 +288,7 @@ private:
         bool following = false;
         bool placed = false;         // moved next to the master after login
         bool wantParty = false;      // joins the master's party once both are in the world (Login with a master)
-        bool allowRaid = false;      // that join may make or fill a raid (`.tb login`, with TortoiseBots.Raid.Enable = 1)
+        bool allowRaid = false;      // that join may make or fill a raid (`.tb login`, `.bot add` above a 4 cap; TortoiseBots.Raid.Enable = 1)
         uint32 ownerLoadingMs = 0;   // how long the account's real session has been loading a character
         uint32 thinkMs = 0;
         uint32 lastTurnMs = 0;       // world time of this bot's last pass, so a budgeted bot gets the time since its last turn

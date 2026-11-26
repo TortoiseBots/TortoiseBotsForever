@@ -33,7 +33,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
 | Log one of your own characters in as a bot; it joins your party | Yes | `TortoiseBots.Player.Commands = 1` | [`.bot add`](commands/roster-and-hiring.md#logging-in-and-out) |
-| Up to four of your characters online as bots at once | Yes | `TortoiseBots.Player.MaxBots = 4` | [Roster](commands/roster-and-hiring.md) |
+| Four of your characters online as bots at once by default (up to 39 configured) | Yes | `TortoiseBots.Player.MaxBots = 4` | [Roster](commands/roster-and-hiring.md) |
 | `.bot logout` logs one out | Always | — | [Roster](commands/roster-and-hiring.md) |
 | `.bot who` lists the bots you may order; a GM may add `all` | Always | — | [Inspecting](commands/bot-panel.md) |
 | `.bot stats [bot]` gives one line about the fleet or one bot | Always | — | [Inspecting](commands/bot-panel.md) |
@@ -109,6 +109,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | :--- | :---: | :--- | :--- |
 | A pool of bots that log in and out on a schedule | No | `TortoiseBots.Pool.Enable = 0`, then `.tb pool start` | [Bot pool](../server/bot-pool.md) |
 | New pool characters follow the live game's class, race, gender and spec shares | Yes | `TortoiseBots.Pool.CensusComposition = 1`, `TortoiseBots.Pool.CensusSpec = 1` | [Bot pool](../server/bot-pool.md#what-a-new-character-looks-like) |
+| A level 60 pool bot rolls a level 1 successor of a class its line lacks | Yes | `AiPlayerbot.RandomBotLineage = 1` (+ `LineageLowBandReserve`, `LineagePerHour`, `LineagePoolCeiling`) | [Population settings](../server/settings/world-population.md) |
 | Free bots quest, grind, loot, vendor, repair and train | Always | — | [Living world](../world/living-world.md) |
 | Free bots run capital errands (mail, bank, trainer, auctioneer) and duel at the gates | Yes | `TortoiseBots.World.CapitalErrands = 1` | [Living world](../world/living-world.md) |
 | Free bots fish at a nearby hole | Yes | `TortoiseBots.World.Fishing = 1` | [Professions](../world/living-world.md) |
@@ -165,7 +166,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Bots sell junk and repair at vendors | Always | — | [Economy](../world/economy.md) |
 | Free bots post their own loot at a nearby auctioneer | No | `TortoiseBots.World.Auction = 0` (also needs `AiPlayerbot.AhMarketEnabled = 1`) | [Auction house](../world/economy.md#living-auction-house) |
 | Free bots buy upgrades on the auction house | No | `TortoiseBots.World.Auction = 0` (also needs `AiPlayerbot.AhMarketBuyer = 1`) | [Auction house](../world/economy.md#living-auction-house) |
-| A separate offline auction-house seller (`AiPlayerbot.AhBot.*`) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| A standalone offline auction-house seller that stocks the houses on its own | Yes | `AiPlayerbot.AhBot.Enabled = 1` (default) | [Economy settings](../server/settings/economy.md#aiplayerbotahbotenabled) |
 
 ## Dungeon Fill & Battlegrounds
 
@@ -198,8 +199,8 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Turtle custom raids and dungeons.**
 - **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs and leaving an outgrown zone; a trainer, auction house, mailbox, boss or gathering node is not a travel destination.
 - **Camp spots.**
-- **The offline auction-house seller.** The organic bot market exists, the separate seller service does not.
-- **Lineages and pool adoption.** The Forever pool creates and resets its own characters; it does not adopt old accounts or roll level-1 alts from level 60s.
+- **The offline auction-house buyer.** The seller stocks the houses; no separate account bids on other listings.
+- **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
 - **`Enemy player` battleground roles and AV.** Only WSG and AB are wired.
 
 For the full technical reason and the exact list of `not ported yet` features, see [Known limitations](known-limitations.md).

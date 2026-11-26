@@ -15,6 +15,7 @@
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonRosterPure.h"
 #include "host/TbH3.h"
+#include "host/TbTactics.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/run/TbRunHooks.h"
@@ -173,6 +174,32 @@ void SetBehavior(PlayerbotAI* ai, BehaviorToggle const& toggle, bool enable)
         ToEngineState(toggle.state));
 }
 
+// loot/aoe/autocc also live in the tactical order table (TbTactics.h), which the engine re-enforces every tick: a direct
+// ChangeStrategy would be undone on the bot's next tick, so those three go through the same apply the order surfaces use.
+bool TacticsToggleVerb(std::string_view key, std::string& verb)
+{
+    if (key == "loot" || key == "aoe" || key == "autocc")
+    {
+        verb = std::string(key);
+        return true;
+    }
+    return false;
+}
+
+// Writes one toggle: through the tactics table for the three shared keys, ChangeStrategy for the rest. False with code/detail
+// when the tactics table refused; the caller re-reads the state either way.
+bool WriteBehavior(Player* bot, PlayerbotAI* ai, BehaviorToggle const& toggle, bool enable, std::string& code, std::string& detail)
+{
+    std::string verb;
+    if (!TacticsToggleVerb(toggle.key, verb))
+    {
+        SetBehavior(ai, toggle, enable);
+        return true;
+    }
+    bool state = false;
+    return tactics::ApplyToggle(bot, verb, enable ? tactics::ToggleOp::On : tactics::ToggleOp::Off, state, code, detail);
+}
+
 std::string MovementWord(Player* bot, PlayerbotAI* ai)
 {
     if (ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT))
@@ -315,7 +342,9 @@ void HandleBehavior(Player* requester, std::string_view args)
             PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
             if (!ai || !ClassAllowsToggle(bot->GetClass(), *toggle))
                 continue;
-            SetBehavior(ai, *toggle, parsed.enable);
+            std::string code, detail;
+            if (!WriteBehavior(bot, ai, *toggle, parsed.enable, code, detail))
+                continue;
             sPlayerbotDbStore.Save(ai);
             if (IsBehaviorOn(ai, *toggle) == parsed.enable)
                 ++succeeded;
@@ -342,7 +371,13 @@ void HandleBehavior(Player* requester, std::string_view args)
         return;
     }
 
-    SetBehavior(ai, *toggle, parsed.enable);
+    std::string writeCode, writeDetail;
+    if (!WriteBehavior(bot, ai, *toggle, parsed.enable, writeCode, writeDetail))
+    {
+        addon::Err(requester, parsed.intent, writeCode.empty() ? "failed" : writeCode,
+            writeDetail.empty() ? "This bot does not support that behaviour." : writeDetail);
+        return;
+    }
     sPlayerbotDbStore.Save(ai);
     bool const now = IsBehaviorOn(ai, *toggle);
     if (now != parsed.enable)

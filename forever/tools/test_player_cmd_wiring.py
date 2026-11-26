@@ -201,6 +201,7 @@ class Wiring(unittest.TestCase):
             "leader_real_player_follow_allowed", "leader_bot_not_counted", "gm_any_verb_allowed", "zero_account_never_owner",
             "in_run_refused_even_for_gm", "unknown_verb_is_owner_tier", "claims_bot_not_botany", "claims_case_insensitive",
             "may_login_owned_cap", "may_login_owned_other_account_refused", "may_login_owned_gm_any_account",
+            "max_bots_follows_config", "max_bots_clamped_at_39", "owned_login_may_raid_above_a_party",
             "cooldown_left_and_gm_exempt",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
@@ -209,7 +210,7 @@ class Wiring(unittest.TestCase):
         for line in self.pure.splitlines():
             if line.strip().startswith("#include"):
                 self.assertNotIn('"', line, f"TbPlayerAuthPure.h includes a core header: {line.strip()}")
-        for name in ("TierOf(", "Decide(", "CodeOf(", "ClaimsCommand(", "MayLoginOwned(", "SummonCooldownLeft(", "EncDecode("):
+        for name in ("TierOf(", "Decide(", "CodeOf(", "ClaimsCommand(", "MaxBotsCap(", "OwnedLoginMayRaid(", "MayLoginOwned(", "SummonCooldownLeft(", "EncDecode("):
             self.assertIn(name, self.pure)
             self.assertIn(name.rstrip("("), self.unit, f"the unit test does not cover {name}")
 
@@ -291,12 +292,21 @@ class Wiring(unittest.TestCase):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         self.assertIn("HandleAdd", cmd)
         self.assertIn("MayLoginOwned", cmd)
-        self.assertIn("Login(guid, player->GetGUID(), false, false, true)", cmd)
+        self.assertIn("Login(guid, player->GetGUID(), false, false, true, false, allowRaid)", cmd)
         self.assertIn("not-found", cmd)
         self.assertIn("already-online", cmd)
         self.assertIn("not-leader", cmd)
         self.assertIn("too-many", cmd)
         self.assertIn("queued for login", cmd)
+
+    def test_an_owned_cap_above_a_party_may_fill_a_raid(self):
+        # A configured cap above the party's four lets `.bot add` fill a raid: the fifth owned bot converts the party
+        # (JoinParty's ConvertThenAdd) instead of being refused, and a cap of four keeps today's 5-man refusal.
+        cmd = read(PLAYER / "TbPlayerCmd.cpp")
+        add = function_body(cmd, r"bool HandleAdd\(")
+        self.assertIn("OwnedLoginMayRaid(s_maxBots, BotMgr::Instance().RaidsEnabled())", add)
+        self.assertIn("Login(guid, player->GetGUID(), false, false, true, false, allowRaid)", add)
+        self.assertIn("raidgroups::PlanJoin(_raidsEnabled && allowRaid", read(SRC / "TbBotMgr.cpp"))
 
     def test_logout_handler_present(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")

@@ -38,7 +38,7 @@ ElementalShamanStrategy::ElementalShamanStrategy(PlayerbotAI* ai)
 
 NextAction** ElementalShamanStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("lightning bolt", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("lightning bolt filler", ACTION_IDLE), NULL);
 }
 
 void ElementalShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

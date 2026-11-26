@@ -57,6 +57,18 @@ inline void Execute(std::string const& sql)
     CharacterDatabase.DirectExecute(sql.c_str());
 }
 
+// The characters database's size in bytes (data plus indexes), for the pool health panel: one information_schema read over
+// every table, no module table named. False = the database did not answer; the caller keeps its last value.
+inline bool DatabaseBytes(uint64& bytes)
+{
+    QueryResult result = CharacterDatabase.Query(
+        "SELECT COALESCE(SUM(`data_length` + `index_length`), 0) FROM `information_schema`.`TABLES` WHERE `table_schema` = DATABASE()");
+    if (!result)
+        return false;
+    bytes = result->Fetch()[0].GetUInt64();
+    return true;
+}
+
 // One synchronous transaction of statements (the ai_playerbot_db_store save: DELETE then INSERTs, which must land together).
 // The caller probed the schema first with HasColumns and built every statement from its own literals plus escaped values;
 // like the statement above, none is queued, so a read right after sees the write.
