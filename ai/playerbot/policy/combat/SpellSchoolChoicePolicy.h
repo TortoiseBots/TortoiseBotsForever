@@ -27,6 +27,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace ai
 {
@@ -90,13 +91,21 @@ namespace ai
     // and so casts exactly what it always cast.
     constexpr char const* kSchoolFillerSuffix = " filler";
 
+    // The queue entry a row name belongs to: a kit's filler row is the plain row of the same spell, so one queue holds one
+    // entry for the two ("shadow bolt filler" and "shadow bolt"), as the name merge did before the filler existed.
+    inline std::string_view QueueEntryName(std::string_view name)
+    {
+        std::string_view const suffix = kSchoolFillerSuffix;
+        if (name.size() > suffix.size() && name.substr(name.size() - suffix.size()) == suffix)
+            return name.substr(0, name.size() - suffix.size());
+        return name;
+    }
+
     // The plain action name behind a filler row name, "" when `name` is not one.
     inline std::string SchoolFillerBase(std::string const& name)
     {
-        std::string const suffix = kSchoolFillerSuffix;
-        if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
-            return std::string();
-        return name.substr(0, name.size() - suffix.size());
+        std::string_view const base = QueueEntryName(name);
+        return (base.size() == name.size()) ? std::string() : std::string(base);
     }
 
     inline char const* SchoolWord(int school)

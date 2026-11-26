@@ -233,6 +233,9 @@ namespace ai
         Event getEvent() { return event; }
         bool isSkipPrerequisites() { return skipPrerequisites; }
         void clearSkipPrerequisites() { skipPrerequisites = false; }
+        // The queue entry's request is replaced when a higher-relevance row of the same spell merges into it (Queue::Push).
+        void setAction(ActionNode* action) { this->action = action; }
+        void setSkipPrerequisites(bool skip) { skipPrerequisites = skip; }
         void AmendRelevance(float k) {relevance *= k; }
         void setRelevance(float relevance) { this->relevance = relevance; }
         void setEvent(Event event) { this->event = event; }

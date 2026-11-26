@@ -229,6 +229,22 @@ void TheFillerRowIsTheOnlyRowWithAFillerName()
     CHECK(P::SchoolFillerBase("fireball filler extra").empty());
 }
 
+void TheFillerRowSharesThePlainSpellsQueueEntry()
+{
+    // One queue entry per spell: the filler row and the plain row of the same spell are the same entry, so a queue holding
+    // both keeps one basket (as dev's merge by name did). Only the filler row's own name carries the suffix.
+    CHECK(P::QueueEntryName("shadow bolt filler") == "shadow bolt");
+    CHECK(P::QueueEntryName("shadow bolt") == "shadow bolt");
+    CHECK(P::QueueEntryName("mind flay filler") == "mind flay");
+    CHECK(P::QueueEntryName("arcane missiles filler") == "arcane missiles");
+    CHECK(P::QueueEntryName("fireball") == "fireball");
+    CHECK(P::QueueEntryName("filler") == "filler");
+    CHECK(P::QueueEntryName(" filler") == " filler");
+    CHECK(P::QueueEntryName("fireball filler extra") == "fireball filler extra");
+    CHECK(P::QueueEntryName("") == "");
+    CHECK(P::QueueEntryName(std::string("shadow bolt filler")) == std::string_view("shadow bolt"));
+}
+
 void GainIsTheMainSchoolsPercentPlusMin()
 {
     // Warlock: shadow main at 100, Searing Pain (fire) at 150. A 60 point minimum refuses the row, a 50 point one takes it
@@ -265,6 +281,7 @@ int main()
     TheChoiceTakesTheMainNukesOwnSlot();
     TheMemoLastsAQuarterSecond();
     TheFillerRowIsTheOnlyRowWithAFillerName();
+    TheFillerRowSharesThePlainSpellsQueueEntry();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

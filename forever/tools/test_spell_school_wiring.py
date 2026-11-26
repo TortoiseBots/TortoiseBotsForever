@@ -55,7 +55,9 @@ def sources():
         "seam_h": (ROOT / "ai/playerbot/SchoolSwitchCast.h").read_text(),
         "seam_cpp": (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text(),
         "docs": (FOREVER / "docs" / "TB-COMMANDS.md").read_text(),
+        "class_mage": (ROOT / "docs" / "classes" / "mage.md").read_text(),
         "engine": (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text(),
+        "queue": (ROOT / "ai/playerbot/strategy/Queue.cpp").read_text(),
     }
     for path in FILLER_ROWS:
         out["kit:" + path] = (ROOT / "ai/playerbot/strategy" / path).read_text()
@@ -318,6 +320,36 @@ def check_only_the_filler_swaps(s):
         "the engine builds a filler row's node from the plain action's node"
 
 
+def check_filler_shares_the_plain_entry(s):
+    # A kit's filler row ("<spell> filler") is the same spell as the plain "<spell>" row, so the queue must hold one entry for
+    # the two, exactly as dev's merge by name did. As two baskets, a plain row that fails its Execute this tick leaves the
+    # filler basket behind and it gets one more Execute of the same spell after every other row: its event carries a different
+    # backoff key, so the failure does not suppress it. The merge is not guarded by the switch - with the key at 0 and on the
+    # Turtle build the queue is dev's - and the higher-relevance request owns the entry, so a leftover filler basket can never
+    # cast its switch in place of the plain row that asked this tick.
+    body = function_body(s["queue"], "void Queue::Push(")
+    assert "inline std::string_view QueueEntryName(std::string_view name)" in s["policy"], \
+        "the policy defines the one queue entry name a filler row and its plain row share"
+    assert "std::string_view const entry = QueueEntryName(name);" in body, "Push compares queue entries, not row names"
+    assert "if (entry != QueueEntryName(basketName))" in body, \
+        "one basket per spell: \"shadow bolt filler\" merges into the queued \"shadow bolt\""
+    assert "basket->setAction(action->getAction());" in body, \
+        "when the higher-relevance request is the plain row, its action is the one the entry runs"
+    assert "TORTOISEBOTS_CORE_FOREVER" not in body, \
+        "the merge is unconditional: the key at 0 and the Turtle build keep dev's one-entry queue"
+    assert body.count("actions.push_back(action);") == 1, "only the entry that was not merged is queued"
+    assert body.index("if (entry != QueueEntryName(basketName))") < body.index("actions.push_back(action);"), \
+        "the merge happens before the push"
+
+    # The frost mage's filler almost never runs: its Frostbolt row is castable whenever the spell is, so it outbids the filler
+    # (the default row) every tick and only an immunity the row's own gate refuses lets the filler switch school. The class
+    # page and the command page both state it.
+    assert "Frostbolt row" in s["docs"] and "outbids the filler" in s["docs"], \
+        "the docs must state the frost mage's Frostbolt row keeps the filler from running"
+    assert "immune to frost" in s["class_mage"], \
+        "the mage page must state that only a frost-immune target lets the frost mage's filler switch school"
+
+
 def check_docs_describe_the_cast(s):
     docs = s["docs"]
     block = docs[docs.index("## Spell-school switch read-out (#48)"):]
@@ -376,6 +408,17 @@ MUTATIONS = {
     "filler_row_lost": ("kit:mage/FireMageStrategy.cpp", 'new NextAction("fireball filler", ACTION_IDLE)',
                         'new NextAction("fireball", ACTION_IDLE)'),
     "engine_node": ("engine", "new ActionNode(*plain, name)", "new ActionNode(name)"),
+    # The filler row's own queue entry: two baskets let it retry a plain row's failed cast after every other row.
+    "queue_merge_off": ("queue", "if (entry != QueueEntryName(basketName))", "if (entry != basketName)"),
+    "queue_node_kept": ("queue", "basket->setAction(action->getAction());", ""),
+    "queue_entry_key": ("policy", "inline std::string_view QueueEntryName(std::string_view name)",
+                        "inline std::string_view QueueEntryNameX(std::string_view name)"),
+    "queue_merge_guarded": ("queue", "std::string_view const entry = QueueEntryName(name);",
+                            "#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER\n"
+                            "        std::string_view const entry = QueueEntryName(name);\n#else\n"
+                            "        std::string_view const entry = name;\n#endif"),
+    "docs_frost_limit": ("docs", "outbids the filler", "there is no limit"),
+    "mage_frost_limit": ("class_mage", "immune to frost", "vulnerable to another school"),
 }
 
 CHECKS = {
@@ -401,6 +444,12 @@ CHECKS = {
     "mind_blast_row_swaps": check_only_the_filler_swaps,
     "filler_row_lost": check_only_the_filler_swaps,
     "engine_node": check_only_the_filler_swaps,
+    "queue_merge_off": check_filler_shares_the_plain_entry,
+    "queue_node_kept": check_filler_shares_the_plain_entry,
+    "queue_entry_key": check_filler_shares_the_plain_entry,
+    "queue_merge_guarded": check_filler_shares_the_plain_entry,
+    "docs_frost_limit": check_filler_shares_the_plain_entry,
+    "mage_frost_limit": check_filler_shares_the_plain_entry,
 }
 
 
@@ -425,6 +474,9 @@ class SpellSchoolWiring(unittest.TestCase):
 
     def test_no_school_row_outranks_upkeep(self):
         check_no_school_row_outranks_upkeep(sources())
+
+    def test_filler_shares_the_plain_entry(self):
+        check_filler_shares_the_plain_entry(sources())
 
     def test_action_keeps_the_base_gates(self):
         check_action_keeps_the_base_gates(sources())

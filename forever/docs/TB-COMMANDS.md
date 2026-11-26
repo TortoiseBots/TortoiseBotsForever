@@ -1288,6 +1288,12 @@ Known limit: only the filler switches. Other spells of the same school in the ki
 Word: Pain, a balance druid's Insect Swarm, an elemental shaman's Earth Shock, and the rest) still cast into an aura or data-row
 immunity the template-mask gate cannot see; they keep their normal priorities and their casts.
 
+Known limit: the frost mage's filler almost never gets the turn. Its Frostbolt row (`ACTION_NORMAL + 1`, fired whenever
+Frostbolt can be cast at all) outbids the filler's default row every tick, so a frost mage casts plain Frostbolt into a
+frost-vulnerable target and rarely switches school; only an immunity the row's own cast check refuses gets the filler there.
+The fire mage's Fireball debuff row sits in the same tier, so against a frost-vulnerable target that mage alternates Fireball
+and Frostbolt instead of switching outright.
+
 To watch it live, the observability combat log's `spell_go` for the bot carries the fallback's own spell name (`Frostbolt`
 from a fire mage against the Death Talon frost vulnerability, `Fireball` from a frost mage against a frost-immune Water
 Elemental), and the bot action log's `spell=` fields name the same id; `.tb school` keeps showing the school the same tick's
