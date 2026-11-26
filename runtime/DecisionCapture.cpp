@@ -31,6 +31,7 @@ DecisionCaptureSettings DecisionCaptureSettingsFromConfig()
     settings.totalMiB = sPlayerbotAIConfig.decisionCaptureTotalMiB;
     settings.recordKiB = sPlayerbotAIConfig.decisionCaptureRecordKiB;
     settings.keyframeEvery = sPlayerbotAIConfig.decisionCaptureKeyframeEvery;
+    settings.lastRunMinutes = sPlayerbotAIConfig.decisionCaptureLastRunMinutes;
     return settings;
 }
 

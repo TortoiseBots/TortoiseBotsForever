@@ -97,6 +97,9 @@ bool CheckPartyLeadAccess(ChatHandler* /*handler*/, Player const* /*leader*/, st
 // proof-1 A: the `.tb run` observer guard is an engine-build rule like CheckBotAccess, and in this build it allows like the others.
 bool CheckRunObserverAccess(ChatHandler* /*handler*/, Player const* /*bot*/, std::string& /*code*/, std::string& /*detail*/) { return true; }
 bool CheckRunObserverAccess(ChatHandler* /*handler*/, ObjectGuid /*botGuid*/, std::string& /*code*/, std::string& /*detail*/) { return true; }
+// #318: the frozen finished-run scope is an engine-build rule too (a run exists only there), and this build allows like the checks above.
+DecisionCapture::AccessScope CaptureAccessScope(ObjectGuid /*botGuid*/) { return {}; }
+bool CheckFinishedRunAccess(ChatHandler* /*handler*/, DecisionCapture::AccessScope const& /*scope*/, std::string& /*code*/, std::string& /*detail*/) { return true; }
 // TB-1: `.tb hurt` and `.tb power` (TbScripts.cpp, compiled in both builds) stop at RequireEngine before they ask who the target is, and
 // `.tb role`, `.tb equip` and `.tb learn` are the NotBuilt stubs above, so this rule is never reached here. The symbol has to exist for the
 // option-OFF link all the same; it answers what the real handlers answer without the engine.

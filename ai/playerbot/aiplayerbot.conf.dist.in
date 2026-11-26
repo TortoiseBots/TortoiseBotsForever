@@ -654,6 +654,11 @@ AiPlayerbot.BotGearPresets = prebis=t1 ilvl=63;lkh=t2 ilvl=63;zg=t2 ilvl=63;aq20
 # (clamped to 1..600).
 #AiPlayerbot.DecisionCapture.KeyframeEvery = 60
 
+# How long `.tb run decisions` keeps reading the most recent finished run's
+# rows of a leader, in minutes (clamped to 0..1440; 0 = none). The window also
+# goes when that leader starts the next run; the capture folder keeps its rows.
+#AiPlayerbot.DecisionCapture.LastRunMinutes = 5
+
 # Issue #1012: `.bot cmd gossip <npc entry> <bot> <option>` lets a commanded bot
 # talk to an NPC and pick a gossip option (a commander's own order needs AiPlayerbot.RemoteCommander = 1; the run leader's gossip steps need only AiPlayerbot.DungeonSelfClear = 1). A gossip option can do anything its script says (take money,
 # give items, teleport), so a bot talks only to the creature entries listed

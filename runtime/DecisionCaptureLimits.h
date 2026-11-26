@@ -30,6 +30,10 @@ inline constexpr std::uint32_t kDefaultKeyframeEvery = 60;
 inline constexpr std::uint32_t kMinKeyframeEvery = 1;
 inline constexpr std::uint32_t kMaxKeyframeEvery = 600;
 
+// The read window of the most recent finished run, in minutes (0 = none).
+inline constexpr std::uint32_t kDefaultLastRunMinutes = 5;
+inline constexpr std::uint32_t kMaxLastRunMinutes = 1440;
+
 inline std::uint32_t ClampSegmentMiB(std::int64_t mib)
 {
     if (mib < static_cast<std::int64_t>(kMinSegmentMiB))
@@ -75,6 +79,16 @@ inline std::uint32_t ClampKeyframeEvery(std::int64_t every)
     if (every > static_cast<std::int64_t>(kMaxKeyframeEvery))
         return kMaxKeyframeEvery;
     return static_cast<std::uint32_t>(every);
+}
+
+// 0 keeps no finished window, the high bound is one day.
+inline std::uint32_t ClampLastRunMinutes(std::int64_t minutes)
+{
+    if (minutes < 0)
+        return 0;
+    if (minutes > static_cast<std::int64_t>(kMaxLastRunMinutes))
+        return kMaxLastRunMinutes;
+    return static_cast<std::uint32_t>(minutes);
 }
 
 } // namespace DecisionCapture

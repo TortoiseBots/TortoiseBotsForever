@@ -89,6 +89,7 @@ Off by default and meant for test servers: it writes every tick of a running run
 | `AiPlayerbot.DecisionCapture.TotalMiB` | `4096` | Per folder: the oldest ended captures go past this many MiB, never a running one. |
 | `AiPlayerbot.DecisionCapture.RecordKiB` | `512` | A larger record becomes a stub (64..4096). |
 | `AiPlayerbot.DecisionCapture.KeyframeEvery` | `60` | A full keyframe every this many records (1..600). |
+| `AiPlayerbot.DecisionCapture.LastRunMinutes` | `5` | How long `.tb run decisions` reads the latest finished run's rows (0..1440; `0` = none). |
 
 ## Removed and dead keys
 

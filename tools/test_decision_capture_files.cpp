@@ -171,6 +171,8 @@ DecisionCaptureSettings SmallSettings(std::string const& dir, std::uint32_t tota
     settings.totalMiB = totalMiB;
     settings.recordKiB = 512;
     settings.keyframeEvery = 60;
+    // The finished-run window has its own test; the rest stay idle after End.
+    settings.lastRunMinutes = 0;
     return settings;
 }
 
@@ -617,6 +619,212 @@ void TestSweepMeasuresOffWorldThread()
     registry.Shutdown();
 }
 
+// #318: a finished run's newest rows stay readable for a bounded time, so a
+// reader that asks a moment after the run ends still gets its last decisions.
+void TestFinishedWindow()
+{
+    std::string const dir = (Root() / "finished-window").string();
+    DecisionCaptureSettings settings = SmallSettings(dir, 1);
+    settings.lastRunMinutes = 5;
+    std::uint64_t now = kStart;
+    DecisionCaptureRegistry registry(settings, {}, [&now] { return now; });
+
+    // The host freezes who owns the run when it starts (#318); the window
+    // carries that copy, never the leader's live state at read time.
+    DecisionCapture::AccessScope owner;
+    owner.resolved = true;
+    owner.master = {7, 1};
+    owner.chainEndsAtPlayer = true;
+    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", now, 42, owner);
+    CHECK(!id.empty());
+    CHECK(!registry.Finished(1));
+    Run run;
+    Facts facts;
+    for (int i = 0; i < 3; ++i)
+    {
+        ++run.step;
+        now += kTickMs;
+        registry.BeforeTick(1, run, facts, 1000);
+        registry.AfterTick(1, run, "walk");
+    }
+    registry.End(1, "stopped");
+    CHECK(!registry.Active());
+
+    // The rows outlive the run for the window, under the same id, and say the
+    // run has ended; the last tick's decision is the newest row.
+    DecisionCapture::RowLog const* rows = registry.Rows(1);
+    CHECK(rows != nullptr);
+    CHECK(rows->Size() == 3);
+    CHECK(rows->Newest() == 3);
+    CHECK(registry.CaptureId(1) == id);
+    CHECK(registry.Finished(1));
+    // The window names its run, so the read can find it after the run record
+    // is gone (a leader who left the world): by name in any case, or by id.
+    DecisionCaptureRegistry::FinishedRun found;
+    CHECK(registry.FindFinished("fionaa", found));
+    CHECK(found.leaderRaw == 1);
+    CHECK(found.leaderName == "Fionaa");
+    CHECK(found.planName == "zul_gurub");
+    CHECK(found.runId == 42);
+    CHECK(found.captureId == id);
+    CHECK(found.rows != nullptr && found.rows->Size() == 3);
+    CHECK(found.access.resolved);
+    CHECK(found.access.master.low == 7 && found.access.master.high == 1);
+    CHECK(found.access.chainEndsAtPlayer);
+    DecisionCapture::AccessScope kept;
+    CHECK(registry.FinishedScope(1, kept));
+    CHECK(kept.resolved && kept.master.low == 7 && kept.chainEndsAtPlayer);
+    DecisionCaptureRegistry::FinishedRun byId;
+    CHECK(registry.FindFinished("42", byId));
+    CHECK(byId.leaderRaw == 1);
+    CHECK(!registry.FindFinished("ghost", byId));
+    CHECK(!registry.FindFinished("43", byId));
+    // Another leader whose capture never ran has nothing.
+    CHECK(registry.Rows(2) == nullptr);
+    CHECK(!registry.Finished(2));
+    CHECK(registry.CaptureId(2).empty());
+
+    // Right up to the bound the window answers; a millisecond later it does not.
+    now += 5ull * 60ull * 1000ull - 1;
+    CHECK(registry.Rows(1) != nullptr);
+    CHECK(registry.Finished(1));
+    now += 1;
+    CHECK(registry.Rows(1) == nullptr);
+    CHECK(!registry.Finished(1));
+    CHECK(registry.CaptureId(1).empty());
+    CHECK(!registry.FindFinished("Fionaa", found));
+
+    // The next run of the same leader replaces a kept window at once.
+    DecisionCapture::AccessScope secondOwner;
+    secondOwner.resolved = true;
+    secondOwner.master = {9, 1};
+    std::string const second = registry.Begin(1, "Fionaa", "zul_gurub", now, 43, secondOwner);
+    CHECK(!second.empty());
+    CHECK(!registry.Finished(1));
+    CHECK(registry.CaptureId(1) == second);
+    CHECK(registry.Rows(1) != nullptr);
+    CHECK(registry.Rows(1)->Empty());
+    CHECK(!registry.FindFinished("42", found));
+    registry.End(1, "stopped");
+    CHECK(registry.Finished(1));
+    CHECK(registry.CaptureId(1) == second);
+    CHECK(registry.FindFinished("43", found));
+    CHECK(found.rows != nullptr && found.rows->Empty());
+    CHECK(found.access.master.low == 9);
+
+    for (int attempt = 0; attempt < 400 && registry.HasWork(); ++attempt)
+    {
+        // Cross the second window's bound, then let the writers flush.
+        if (attempt == 0)
+            now += 5ull * 60ull * 1000ull;
+        registry.Update();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(!registry.HasWork());
+    CHECK(registry.Rows(1) == nullptr);
+    registry.Shutdown();
+}
+
+// LastRunMinutes = 0 keeps no finished window: the rows leave with the capture.
+void TestFinishedWindowOff()
+{
+    std::string const dir = (Root() / "finished-window-off").string();
+    DecisionCaptureRegistry registry(SmallSettings(dir, 1));
+    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", kStart);
+    CHECK(!id.empty());
+    registry.End(1, "stopped");
+    CHECK(registry.Rows(1) == nullptr);
+    CHECK(!registry.Finished(1));
+    CHECK(registry.CaptureId(1).empty());
+    DecisionCaptureRegistry::FinishedRun found;
+    CHECK(!registry.FindFinished("Fionaa", found));
+    WaitRegistryIdle(registry);
+    registry.Shutdown();
+}
+
+// A capture begun without an owner scope (a path that resolves none) keeps its
+// rows for its live key only: after the run record is gone there is no name or
+// run id to address it by, so no read can fall back to an empty scope.
+void TestFinishedWindowWithoutOwnerIsNotAddressable()
+{
+    std::string const dir = (Root() / "finished-ownerless").string();
+    DecisionCaptureSettings settings = SmallSettings(dir, 1);
+    settings.lastRunMinutes = 5;
+    DecisionCaptureRegistry registry(settings);
+    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", kStart, 7);
+    CHECK(!id.empty());
+    Run run;
+    Facts facts;
+    ++run.step;
+    registry.BeforeTick(1, run, facts, 1000);
+    registry.AfterTick(1, run, "walk");
+    registry.End(1, "stopped");
+
+    DecisionCaptureRegistry::FinishedRun found;
+    CHECK(!registry.FindFinished("Fionaa", found));
+    CHECK(!registry.FindFinished("7", found));
+    DecisionCapture::AccessScope kept;
+    CHECK(registry.FinishedScope(1, kept));
+    CHECK(!kept.resolved);
+    // The live read path, which still authorizes against the leader, answers.
+    CHECK(registry.Rows(1) != nullptr);
+    CHECK(registry.Finished(1));
+    registry.Shutdown();
+}
+
+// #318: the kept windows are one cache and bounded as a whole, oldest first, so
+// a day of finished runs across a fleet cannot grow the world thread without
+// bound while LastRunMinutes is large.
+void TestFinishedWindowsStayWithinBudget()
+{
+    std::string const dir = (Root() / "finished-budget").string();
+    DecisionCaptureSettings settings = SmallSettings(dir, 4);
+    settings.lastRunMinutes = 60;
+    std::uint64_t now = kStart;
+    std::size_t const budget = 16 * 1024;
+    DecisionCaptureRegistry registry(settings, {}, [&now] { return now; }, budget);
+    std::vector<std::string> logged;
+    registry.SetLog([&logged](std::string const& line) { logged.push_back(line); });
+
+    constexpr std::uint64_t kLeaders = 40;
+    for (std::uint64_t key = 1; key <= kLeaders; ++key)
+    {
+        DecisionCapture::AccessScope owner;
+        owner.resolved = true;
+        owner.master = {key, 1};
+        std::string const id = registry.Begin(key, "Leader" + std::to_string(key), "zul_gurub", now,
+            static_cast<std::uint32_t>(key), owner);
+        CHECK(!id.empty());
+        Run run;
+        Facts facts;
+        for (int i = 0; i < 2; ++i)
+        {
+            ++run.step;
+            now += kTickMs;
+            registry.BeforeTick(key, run, facts, 1000);
+            registry.AfterTick(key, run, "walk");
+        }
+        registry.End(key, "stopped");
+        CHECK(registry.FinishedBytes() <= budget);
+    }
+    CHECK(registry.FinishedWindows() < kLeaders);
+    CHECK(registry.FinishedEvicted() > 0);
+    // Deterministic oldest-first: the newest window answers, the first is gone.
+    DecisionCaptureRegistry::FinishedRun found;
+    CHECK(registry.FindFinished("Leader" + std::to_string(kLeaders), found));
+    CHECK(found.leaderRaw == kLeaders);
+    CHECK(!registry.FindFinished("Leader1", found));
+    CHECK(!registry.FindFinished("1", found));
+    // Every eviction is logged, so a reader losing a window can see why.
+    std::size_t loggedEvictions = 0;
+    for (std::string const& line : logged)
+        if (line.find("finished window evicted") != std::string::npos)
+            ++loggedEvictions;
+    CHECK(loggedEvictions == registry.FinishedEvicted());
+    registry.Shutdown();
+    CHECK(registry.FinishedWindows() == 0);
+}
+
 void TestWriterFailureStatus()
 {
     std::string const dir = (Root() / "writer-failure").string();
@@ -993,6 +1201,10 @@ int main()
     TestRetentionKeepsForeignFolders();
     TestRetentionKeepsSymlinks();
     TestSweepMeasuresOffWorldThread();
+    TestFinishedWindow();
+    TestFinishedWindowOff();
+    TestFinishedWindowWithoutOwnerIsNotAddressable();
+    TestFinishedWindowsStayWithinBudget();
     TestWriterFailureStatus();
     TestShutdownLeavesIncomplete();
     TestRotationOpenFailureMarksFailed();

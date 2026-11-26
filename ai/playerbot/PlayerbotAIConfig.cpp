@@ -1194,6 +1194,8 @@ bool PlayerbotAIConfig::Initialize()
         config.GetIntDefault("AiPlayerbot.DecisionCapture.RecordKiB", 512));
     decisionCaptureKeyframeEvery = TortoiseBots::DecisionCapture::ClampKeyframeEvery(
         config.GetIntDefault("AiPlayerbot.DecisionCapture.KeyframeEvery", 60));
+    decisionCaptureLastRunMinutes = TortoiseBots::DecisionCapture::ClampLastRunMinutes(
+        config.GetIntDefault("AiPlayerbot.DecisionCapture.LastRunMinutes", 5));
     {
         // Issue #1012: the NPCs `.bot cmd gossip` may talk to. Empty (the default) = off.
         std::string const gossipText = config.GetStringDefault("AiPlayerbot.BotGossipNpcs", "");

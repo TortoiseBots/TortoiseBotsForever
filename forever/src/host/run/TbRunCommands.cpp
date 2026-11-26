@@ -2,6 +2,7 @@
 #include "host/run/TbRunCommands.h"
 
 #include "Chat.h"
+#include "CharacterCache.h"
 
 #include <cctype>
 #include <string>
@@ -234,7 +235,12 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
     // ---- the verbs that name an existing run ----
     RunRec* rec = verb == "decisions" ? RunByArg(leaderName) : RunByName(leaderName);
-    if (!rec)
+    // #318: a finished run whose record is gone (its leader left the world
+    // removes it) stays readable through the capture's kept window.
+    DecisionCaptureRegistry::FinishedRun finished;
+    bool const finishedOnly = !rec && verb == "decisions" &&
+        DecisionCaptureService::Instance().FindFinished(leaderName, finished);
+    if (!rec && !finishedOnly)
     {
         // #307 keeps its own message: the word may be a run id, not a name.
         if (verb == "decisions")
@@ -245,10 +251,33 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     // ---- decisions (#307): the read path over the capture the run's tick writes ----
     if (verb == "decisions")
     {
+        // The leader's guid, from the run record or (a removed record) from the
+        // character cache by the name the kept window stored. The cache's guid
+        // must be the character the window belongs to, or the name is refused
+        // rather than read with an empty guid (which the access check allows).
+        ObjectGuid leader;
+        if (rec)
+            leader = rec->leader;
+        else
+        {
+            leader = sCharacterCache ? sCharacterCache->GetCharacterGuidByName(finished.leaderName) : ObjectGuid();
+            if (leader.IsEmpty() || CaptureKey(leader) != finished.leaderRaw)
+                return Fail(handler, args, "run", "no-run", leaderName + " has no run and no readable finished capture (.tb run status all shows the runs)");
+        }
+        std::uint64_t const captureKey = rec ? CaptureKey(rec->leader) : finished.leaderRaw;
+        // #318: a kept window is authorized against the ownership scope frozen
+        // when the run started. The live check derives it from the leader's
+        // current commander and party, which are gone once the leader left the
+        // world, so it would allow an unrelated reader; a live capture keeps
+        // that live check unchanged.
+        DecisionCapture::AccessScope frozen;
+        bool const frozenRows = DecisionCaptureService::Instance().FinishedScope(captureKey, frozen);
         // The same shared check the run's controlling verbs use (console, a GM,
         // the run's owner or observer): a reader may not see more than the run.
         std::string code, detail;
-        if (!h3::CheckRunObserverAccess(handler, rec->leader, code, detail))
+        bool const allowed = frozenRows ? h3::CheckFinishedRunAccess(handler, frozen, code, detail)
+                                        : h3::CheckRunObserverAccess(handler, leader, code, detail);
+        if (!allowed)
             return Fail(handler, args, "run", code, detail);
         // The capture's own toggle is the feature's: no second key, and off is
         // a refusal that names it.
@@ -256,26 +285,33 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             return Fail(handler, args, "run", "capture-off", "the decision capture is off: AiPlayerbot.DecisionCapture.Enabled = 0 (set it to 1 and restart the server: the keys are read when the config loads)");
         // A player-led run asks for no capture at all (TbRun.h, Create): say
         // that, rather than a capture that never had a row.
-        if (IsPlayerLed(*rec))
+        if (rec && IsPlayerLed(*rec))
             return Fail(handler, args, "run", "no-capture", "this is a player-led run: the capture records the leader policy's ticks, and a player-led run does not tick it (a bot-led run does)");
-        std::uint64_t const captureKey = CaptureKey(rec->leader);
         DecisionCapture::RowLog const* rows = DecisionCaptureService::Instance().Rows(captureKey);
         if (!rows)
         {
             std::string const& captureError = DecisionCaptureService::Instance().lastError();
             return Fail(handler, args, "run", "no-capture", captureError.empty()
-                ? std::string("this run has no live capture: a player-led run is not captured, and a stopped run's window leaves with its capture (the capture folder keeps its rows)")
+                ? std::string("this run has no decision rows to read: a player-led run is not captured, and a finished run's rows are kept for AiPlayerbot.DecisionCapture.LastRunMinutes after it ends (0 = not at all), until the leader's next run; the capture folder keeps them")
                 : "the capture could not start: " + captureError);
         }
         DecisionCapture::Page const page = DecisionCapture::Select(rows->Rows(), since, std::size_t(limit));
+        std::uint32_t const runId = rec ? rec->runId : finished.runId;
+        std::string const leadName = rec ? rec->leaderName : finished.leaderName;
+        std::string const planName = rec ? rec->planName : finished.planName;
+        bool const ended = frozenRows;
         Reply reply(handler, args, "run");
         reply.Begin();
         {
             // The one header line: which capture, how many rows, and the cursor.
+            // #318: `ended=yes` says the rows are the most recent finished
+            // run's window, not a live capture's.
             Rec head("decisions");
-            head.N("run", int64(rec->runId)).S("lead", rec->leaderName).S("plan", rec->planName)
+            head.N("run", int64(runId)).S("lead", leadName).S("plan", planName)
                 .S("capture", DecisionCaptureService::Instance().CaptureId(captureKey))
                 .N("count", int64(page.count)).N("since", int64(since)).N("next", int64(page.next)).B("more", page.more);
+            if (ended)
+                head.B("ended", true);
             reply.Line(head);
         }
         // One row per line, oldest first, the keys in one fixed order
@@ -295,7 +331,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             reply.Line(out);
         }
         Rec end("run");
-        end.S("verb", "decisions").N("run", int64(rec->runId)).N("count", int64(page.count))
+        end.S("verb", "decisions").N("run", int64(runId)).N("count", int64(page.count))
             .N("next", int64(page.next)).B("more", page.more);
         reply.End(end);
         return true;

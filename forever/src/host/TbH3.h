@@ -14,6 +14,7 @@
 #include "ChatCommand.h"
 #include "Define.h"
 #include "ObjectGuid.h"
+#include "runtime/DecisionCaptureAccess.h"
 #include <cctype>
 #include <string>
 #include <string_view>
@@ -201,6 +202,13 @@ bool CheckPartyLeadAccess(ChatHandler* handler, Player const* leader, std::strin
 // refuses, a GM whose commander chain from the bot reaches no real player may still control the run. Both is empty on an allowed answer.
 bool CheckRunObserverAccess(ChatHandler* handler, Player const* bot, std::string& code, std::string& detail);
 bool CheckRunObserverAccess(ChatHandler* handler, ObjectGuid botGuid, std::string& code, std::string& detail);
+// #318: the ownership scope frozen for a run's decision rows when it starts (the same subject CheckRunObserverAccess reads
+// live), so `.tb run decisions` keeps the run's boundary after the leader left the world and its run record is gone.
+DecisionCapture::AccessScope CaptureAccessScope(ObjectGuid botGuid);
+// #318: a finished window's read boundary over that frozen scope (guard::CheckFrozenAccess plus the GM-observer exemption of
+// CheckRunObserverAccess). Both strings are empty on an allowed answer.
+bool CheckFinishedRunAccess(ChatHandler* handler, DecisionCapture::AccessScope const& scope, std::string& code,
+    std::string& detail);
 
 // TB-1: the character a test-kit command changes: a host bot, or the sender's own character; another real player's character is refused. An empty `name`
 // means the sender (the no-name form of `.tb role`, `.tb equip`, `.tb learn`, `.tb hurt`, `.tb power`). On a refusal `code`/`detail` say why and it returns null.

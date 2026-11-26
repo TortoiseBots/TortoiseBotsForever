@@ -741,6 +741,10 @@ public:
     uint32 decisionCaptureRecordKiB = 512;
     // A full keyframe every this many records (1..600).
     uint32 decisionCaptureKeyframeEvery = 60;
+    // How long `.tb run decisions` keeps reading the most recent finished
+    // run's rows, in minutes (0..1440; 0 = no finished window). The window
+    // also goes when the same leader starts the next run.
+    uint32 decisionCaptureLastRunMinutes = 5;
     // Issue #1012: creature entries a commanded bot may talk to with `.bot cmd
     // gossip` (AiPlayerbot.BotGossipNpcs). Empty by default: the order is off.
     std::set<uint32> botGossipNpcs;

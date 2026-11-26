@@ -18,6 +18,7 @@
 // test drives the same path without the game; SettingsFromConfig and the
 // singleton live in DecisionCapture.cpp.
 
+#include "DecisionCaptureAccess.h"
 #include "DecisionCaptureFiles.h"
 
 #include <algorithm>
@@ -35,6 +36,11 @@
 namespace TortoiseBots
 {
 
+// The aggregate memory bound of the finished windows kept for reading (#318):
+// every leader's window together, the oldest going first past it. Not a config
+// key: it is the bound behind LastRunMinutes, and a test injects a smaller one.
+inline constexpr std::size_t kFinishedWindowBudgetBytes = 32ull * 1024ull * 1024ull;
+
 struct DecisionCaptureSettings
 {
     bool enabled = false;
@@ -46,6 +52,9 @@ struct DecisionCaptureSettings
     std::uint32_t totalMiB = 4096;
     std::uint32_t recordKiB = 512;
     std::uint32_t keyframeEvery = 60;
+    // #318: minutes the most recent finished run's rows stay readable to
+    // `.tb run decisions` (0 = no finished window).
+    std::uint32_t lastRunMinutes = 5;
 };
 
 // Reads AiPlayerbot.DecisionCapture.* once, at construction (config load).
@@ -57,14 +66,21 @@ public:
     // The one full measurement of the capture folder (ScanCaptureFolders by
     // default); tests inject a scanner to record when and where it runs.
     using CaptureFolderScan = std::function<std::vector<CaptureFolderState>(std::string const& root)>;
+    // Unix milliseconds; tests inject a clock so the finished window's bound
+    // can be crossed without waiting.
+    using Clock = std::function<std::uint64_t()>;
 
-    explicit DecisionCaptureRegistry(DecisionCaptureSettings settings, CaptureFolderScan scan = {});
+    explicit DecisionCaptureRegistry(DecisionCaptureSettings settings, CaptureFolderScan scan = {}, Clock clock = {},
+        std::size_t finishedBudgetBytes = kFinishedWindowBudgetBytes);
     ~DecisionCaptureRegistry();
 
     // "" when off or when the folder cannot be made (`lastError()` says why),
     // otherwise the capture id. A capture this commander still has ends first.
+    // `access` is the ownership scope the host froze at run start; a capture
+    // begun without one keeps its rows for the live read only.
     std::string Begin(std::uint64_t commanderRaw, std::string const& commander,
-        std::string const& planName, std::uint64_t nowUnixMs);
+        std::string const& planName, std::uint64_t nowUnixMs, std::uint32_t runId = 0,
+        DecisionCapture::AccessScope access = {});
     void BeforeTick(std::uint64_t commanderRaw, DungeonRun::Run const& run, DungeonRun::Facts const& facts,
         std::uint32_t dt);
     void AfterTick(std::uint64_t commanderRaw, DungeonRun::Run const& run, std::string const& order);
@@ -82,16 +98,49 @@ public:
     bool Active() const { return !captures_.empty(); }
     // A finished capture whose writers are still flushing is not active, but
     // its sink must stay alive and be polled.
-    bool HasWork() const { return !captures_.empty() || !retired_.empty() || totalCapPending_; }
+    bool HasWork() const
+    {
+        return !captures_.empty() || !retired_.empty() || totalCapPending_ || !finished_.empty();
+    }
     std::string const& lastError() const { return lastError_; }
     DecisionCaptureSettings const& settings() const { return settings_; }
 
-    // Ticket #307: the read path over a LIVE capture. The bounded window of its
-    // newest decision rows (null when this commander has no capture) and the
-    // capture's id for the reply ("" when there is none). World thread, like
-    // every entry point above.
+    // Ticket #307: the read path over a capture. The bounded window of its
+    // newest decision rows (null when this commander has neither a live
+    // capture nor a finished one kept) and the capture's id for the reply ("").
+    // Ticket #318: after a run ends, its rows stay readable for
+    // LastRunMinutes or until the same leader starts the next run, whichever
+    // comes first; Finished() says the rows are that finished window. World
+    // thread, like every entry point above.
     DecisionCapture::RowLog const* Rows(std::uint64_t commanderRaw) const;
     std::string CaptureId(std::uint64_t commanderRaw) const;
+    bool Finished(std::uint64_t commanderRaw) const;
+    // #318: the ownership scope frozen for that finished window. The read
+    // command authorizes against it, never against the live leader, whose
+    // commander state is gone once it left the world.
+    bool FinishedScope(std::uint64_t commanderRaw, DecisionCapture::AccessScope& out) const;
+    // #318: the kept windows now, their measured bytes and how many the budget
+    // has evicted since start (the log names each eviction).
+    std::size_t FinishedWindows() const { return finished_.size(); }
+    std::size_t FinishedBytes() const;
+    std::size_t FinishedEvicted() const { return finishedEvicted_; }
+
+    // #318: a finished window's identity, so the read command can answer after
+    // the run record is gone (a leader who left the world removes it). `rows`
+    // points into the window and is valid until the next registry call.
+    struct FinishedRun
+    {
+        std::uint64_t leaderRaw = 0;
+        std::string leaderName;
+        std::string planName;
+        std::uint32_t runId = 0;
+        std::string captureId;
+        DecisionCapture::AccessScope access;
+        DecisionCapture::RowLog const* rows = nullptr;
+    };
+    // Fills `out` from the newest finished window a leader's name (any case) or
+    // a run id names; false when none matches or the window has expired.
+    bool FindFinished(std::string const& word, FinishedRun& out) const;
 
 private:
     struct Capture
@@ -99,6 +148,11 @@ private:
         std::unique_ptr<FileSink> sink;
         std::unique_ptr<DecisionCapture::Recorder> recorder;
         std::uint32_t map = 0;
+        // #318: what the finished window names after the run record is gone.
+        std::uint32_t runId = 0;
+        std::string commander;
+        std::string planName;
+        DecisionCapture::AccessScope access;
     };
 
     // What the total cap knows about one folder on disk without measuring it
@@ -109,6 +163,36 @@ private:
         std::uint64_t startedUnixMs = 0;
         bool deletable = false;
     };
+
+    // #318: the most recent finished run's read window. The rows are moved out
+    // of the live window at End (the recorder dies with the capture); the
+    // folder stays the durable copy.
+    struct FinishedWindow
+    {
+        DecisionCapture::RowLog rows;
+        std::string captureId;
+        std::uint64_t expiresUnixMs = 0;
+        std::string leaderName;
+        std::string planName;
+        std::uint32_t runId = 0;
+        DecisionCapture::AccessScope access;
+        // Insertion order, the budget's oldest-first eviction key (a millisecond
+        // clock alone ties windows that end in the same tick).
+        std::uint64_t order = 0;
+
+        // The budget's measure of this window: its rows, its own strings and
+        // the struct itself, so many empty windows still count.
+        std::size_t Bytes() const
+        {
+            return sizeof(FinishedWindow) + captureId.capacity() + leaderName.capacity() + planName.capacity() +
+                DecisionCapture::RowLogBytes(rows);
+        }
+    };
+
+    std::uint64_t Now() const;
+    FinishedWindow const* FinishedFor(std::uint64_t commanderRaw) const;
+    // Drops the oldest windows until the kept ones fit the aggregate budget.
+    void TrimFinished();
 
     std::string SettingsJson() const;
     void SinkSettings(FileLimits& file, DecisionCapture::Limits& recorder) const;
@@ -122,10 +206,19 @@ private:
     // Finished captures whose writers still flush: their sinks must outlive
     // End() so Poll() can collect the final counts.
     std::vector<std::unique_ptr<FileSink>> retired_;
+    // #318: per leader, the finished run's rows while LastRunMinutes says they
+    // may be read; pruned by Update, dropped by the leader's next Begin, and
+    // evicted oldest-first past kFinishedWindowBudgetBytes in all.
+    std::unordered_map<std::uint64_t, FinishedWindow> finished_;
+    // #318: the finished windows' aggregate bound and the eviction ledger.
+    std::size_t finishedBudgetBytes_ = kFinishedWindowBudgetBytes;
+    std::uint64_t finishedOrder_ = 0;
+    std::size_t finishedEvicted_ = 0;
     // Every folder the cap knows, measured at service start and kept from the
     // segment writers after that; the sweep never walks the tree.
     std::unordered_map<std::string, FolderRecord> folders_;
     std::future<std::vector<CaptureFolderState>> scan_;
+    Clock clock_;
     bool totalCapPending_ = false;
     bool shuttingDown_ = false;
     CaptureLog log_;
@@ -144,8 +237,9 @@ inline std::uint64_t DecisionCaptureMiB(std::uint32_t mib)
     return static_cast<std::uint64_t>(mib) * 1024ull * 1024ull;
 }
 
-inline DecisionCaptureRegistry::DecisionCaptureRegistry(DecisionCaptureSettings settings, CaptureFolderScan scan)
-    : settings_(std::move(settings))
+inline DecisionCaptureRegistry::DecisionCaptureRegistry(DecisionCaptureSettings settings, CaptureFolderScan scan,
+    Clock clock, std::size_t finishedBudgetBytes)
+    : settings_(std::move(settings)), finishedBudgetBytes_(finishedBudgetBytes), clock_(std::move(clock))
 {
     // The only full measurement of the capture folder: off this thread, once,
     // because the world thread must not walk the tree. Update() folds the
@@ -185,7 +279,8 @@ inline std::string DecisionCaptureRegistry::SettingsJson() const
     return "{\"segmentMiB\":" + std::to_string(settings_.segmentMiB) + ",\"captureMiB\":" +
            std::to_string(settings_.captureMiB) + ",\"totalMiB\":" + std::to_string(settings_.totalMiB) +
            ",\"recordKiB\":" + std::to_string(settings_.recordKiB) + ",\"keyframeEvery\":" +
-           std::to_string(settings_.keyframeEvery) + "}";
+           std::to_string(settings_.keyframeEvery) + ",\"lastRunMinutes\":" +
+           std::to_string(settings_.lastRunMinutes) + "}";
 }
 
 inline void DecisionCaptureRegistry::SinkSettings(FileLimits& file, DecisionCapture::Limits& recorder) const
@@ -201,10 +296,13 @@ inline void DecisionCaptureRegistry::SinkSettings(FileLimits& file, DecisionCapt
 }
 
 inline std::string DecisionCaptureRegistry::Begin(std::uint64_t commanderRaw, std::string const& commander,
-    std::string const& planName, std::uint64_t nowUnixMs)
+    std::string const& planName, std::uint64_t nowUnixMs, std::uint32_t runId,
+    DecisionCapture::AccessScope access)
 {
     lastError_.clear();
     End(commanderRaw, "restarted");
+    // #318: the leader's next run takes over the read path at once.
+    finished_.erase(commanderRaw);
     if (!settings_.enabled)
         return std::string();
     if (settings_.dir.empty())
@@ -247,6 +345,10 @@ inline std::string DecisionCaptureRegistry::Begin(std::uint64_t commanderRaw, st
     capture.sink = std::move(sink);
     capture.recorder = std::make_unique<DecisionCapture::Recorder>(
         std::move(header), recorderLimits, *capture.sink);
+    capture.runId = runId;
+    capture.commander = commander;
+    capture.planName = planName;
+    capture.access = access;
     captures_.emplace(commanderRaw, std::move(capture));
     // At capture open only ended captures may go; a running one is never cut
     // for a capture that just started.
@@ -267,7 +369,7 @@ inline void DecisionCaptureRegistry::BeforeTick(std::uint64_t commanderRaw, Dung
         capture.map = map;
         capture.sink->SetMap(map);
     }
-    capture.recorder->BeforeTick(run, facts, dt, DecisionCaptureNowUnixMs());
+    capture.recorder->BeforeTick(run, facts, dt, Now());
 }
 
 inline void DecisionCaptureRegistry::AfterTick(std::uint64_t commanderRaw, DungeonRun::Run const& run,
@@ -284,7 +386,24 @@ inline void DecisionCaptureRegistry::End(std::uint64_t commanderRaw, std::string
     auto it = captures_.find(commanderRaw);
     if (it == captures_.end())
         return;
-    it->second.sink->Finish(*it->second.recorder, DecisionCaptureNowUnixMs(), reason);
+    std::uint64_t const now = Now();
+    it->second.sink->Finish(*it->second.recorder, now, reason);
+    // #318: the run has ended; its newest rows stay readable for the bounded
+    // window, so a reader that asks just after the last tick still gets them.
+    if (settings_.lastRunMinutes > 0)
+    {
+        FinishedWindow window;
+        window.rows = it->second.recorder->TakeRows();
+        window.captureId = it->second.sink->CaptureId();
+        window.expiresUnixMs = now + static_cast<std::uint64_t>(settings_.lastRunMinutes) * 60ull * 1000ull;
+        window.leaderName = it->second.commander;
+        window.planName = it->second.planName;
+        window.runId = it->second.runId;
+        window.access = it->second.access;
+        window.order = ++finishedOrder_;
+        finished_[commanderRaw] = std::move(window);
+        TrimFinished();
+    }
     Retire(std::move(it->second.sink));
     captures_.erase(it);
 }
@@ -305,23 +424,149 @@ inline void DecisionCaptureRegistry::EndAll(std::string const& reason)
         End(key, reason);
 }
 
+// #318: the one clock every wall-clock read here uses; a test injects its own
+// so the finished window's bound can be crossed at once.
+inline std::uint64_t DecisionCaptureRegistry::Now() const
+{
+    return clock_ ? clock_() : DecisionCaptureNowUnixMs();
+}
+
+inline DecisionCaptureRegistry::FinishedWindow const* DecisionCaptureRegistry::FinishedFor(
+    std::uint64_t commanderRaw) const
+{
+    auto it = finished_.find(commanderRaw);
+    if (it == finished_.end() || Now() >= it->second.expiresUnixMs)
+        return nullptr;
+    return &it->second;
+}
+
 // #307: the row window and the id of the capture this commander holds. A run
-// that has no capture (capture off, a player-led run, or one that ended) has
-// neither, and the command says so.
+// that has no capture (capture off or a player-led run) has neither, and the
+// command says so. #318: a run that ended keeps its newest rows for
+// LastRunMinutes (or until the leader's next run), with the same id.
 inline DecisionCapture::RowLog const* DecisionCaptureRegistry::Rows(std::uint64_t commanderRaw) const
 {
     auto it = captures_.find(commanderRaw);
-    return it == captures_.end() ? nullptr : &it->second.recorder->rows();
+    if (it != captures_.end())
+        return &it->second.recorder->rows();
+    FinishedWindow const* window = FinishedFor(commanderRaw);
+    return window ? &window->rows : nullptr;
 }
 
 inline std::string DecisionCaptureRegistry::CaptureId(std::uint64_t commanderRaw) const
 {
     auto it = captures_.find(commanderRaw);
-    return it == captures_.end() ? std::string() : it->second.sink->CaptureId();
+    if (it != captures_.end())
+        return it->second.sink->CaptureId();
+    FinishedWindow const* window = FinishedFor(commanderRaw);
+    return window ? window->captureId : std::string();
+}
+
+inline bool DecisionCaptureRegistry::Finished(std::uint64_t commanderRaw) const
+{
+    return captures_.find(commanderRaw) == captures_.end() && FinishedFor(commanderRaw) != nullptr;
+}
+
+inline bool DecisionCaptureRegistry::FinishedScope(std::uint64_t commanderRaw,
+    DecisionCapture::AccessScope& out) const
+{
+    FinishedWindow const* window = FinishedFor(commanderRaw);
+    if (!window)
+        return false;
+    out = window->access;
+    return true;
+}
+
+inline std::size_t DecisionCaptureRegistry::FinishedBytes() const
+{
+    std::size_t total = 0;
+    for (auto const& entry : finished_)
+        total += entry.second.Bytes();
+    return total;
+}
+
+inline bool DecisionCaptureRegistry::FindFinished(std::string const& word, FinishedRun& out) const
+{
+    if (word.empty())
+        return false;
+    bool numeric = word.size() <= 9;
+    std::uint32_t id = 0;
+    for (char c : word)
+    {
+        if (c < '0' || c > '9')
+        {
+            numeric = false;
+            break;
+        }
+        id = id * 10 + static_cast<std::uint32_t>(c - '0');
+    }
+    auto lower = [](std::string text)
+    {
+        for (char& c : text)
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+        return text;
+    };
+    std::string const wanted = lower(word);
+    std::uint64_t const now = Now();
+    for (auto const& entry : finished_)
+    {
+        if (now >= entry.second.expiresUnixMs)
+            continue;
+        // No frozen owner means no boundary the read could apply once the run
+        // record is gone: such a window answers no name and no run id.
+        if (!entry.second.access.resolved)
+            continue;
+        if (!(numeric && entry.second.runId == id) && lower(entry.second.leaderName) != wanted)
+            continue;
+        out.leaderRaw = entry.first;
+        out.leaderName = entry.second.leaderName;
+        out.planName = entry.second.planName;
+        out.runId = entry.second.runId;
+        out.captureId = entry.second.captureId;
+        out.access = entry.second.access;
+        out.rows = &entry.second.rows;
+        return true;
+    }
+    return false;
+}
+
+// #318: the kept windows are one cache of the folder, bounded as a whole rather
+// than per leader, and the oldest goes first so the newest stay readable. A
+// window larger than the entire budget is dropped at once: the bound is the
+// promise, and the default budget holds a full 512-row window many times over.
+inline void DecisionCaptureRegistry::TrimFinished()
+{
+    std::size_t total = FinishedBytes();
+    while (total > finishedBudgetBytes_ && !finished_.empty())
+    {
+        auto oldest = finished_.begin();
+        for (auto it = finished_.begin(); it != finished_.end(); ++it)
+            if (it->second.order < oldest->second.order)
+                oldest = it;
+        std::size_t const bytes = oldest->second.Bytes();
+        total = total > bytes ? total - bytes : 0;
+        if (log_)
+            log_("decision capture " + oldest->second.captureId + ": finished window evicted (finished windows hold " +
+                 std::to_string(total) + " of " + std::to_string(finishedBudgetBytes_) + " bytes)");
+        finished_.erase(oldest);
+        ++finishedEvicted_;
+    }
 }
 
 inline void DecisionCaptureRegistry::Update()
 {
+    // #318: a finished window past its bound goes; Rows() already answers
+    // nothing for it, this is the erase.
+    if (!finished_.empty())
+    {
+        std::uint64_t const now = Now();
+        for (auto it = finished_.begin(); it != finished_.end();)
+            if (now >= it->second.expiresUnixMs)
+                it = finished_.erase(it);
+            else
+                ++it;
+    }
     for (auto& entry : captures_)
         entry.second.sink->Poll();
     // A passing outage heals here; only a still-failed index below stops the
@@ -338,7 +583,7 @@ inline void DecisionCaptureRegistry::Update()
         {
             // The folder is unindexable: stop the capture instead of piling up
             // segments retention can never prove its own.
-            sink->Finish(*it->second.recorder, DecisionCaptureNowUnixMs(), "stopped: index write failed");
+            sink->Finish(*it->second.recorder, Now(), "stopped: index write failed");
             if (log_)
                 log_("decision capture " + sink->CaptureId() + ": stopped: index write failed (" +
                      sink->IndexError() + ")");
@@ -390,6 +635,7 @@ inline void DecisionCaptureRegistry::Shutdown()
     // detached, so shutdown never waits for the disk.
     shuttingDown_ = true;
     EndAll("server shutdown");
+    finished_.clear();
     for (std::unique_ptr<FileSink>& sink : retired_)
     {
         sink->Poll();
@@ -484,7 +730,7 @@ inline void DecisionCaptureRegistry::EnforceTotalCap(bool stopRunning)
     }
     if (!largest)
         return;
-    largest->Finish(*largestRecorder, DecisionCaptureNowUnixMs(), "stopped: total cap");
+    largest->Finish(*largestRecorder, Now(), "stopped: total cap");
     if (log_)
         log_("decision capture " + largest->CaptureId() + ": stopped: total cap (" +
              std::to_string(largestBytes) + " bytes of " + std::to_string(total) + " in " +
@@ -497,9 +743,10 @@ public:
     static DecisionCaptureService& Instance();
 
     std::string Begin(std::uint64_t commanderRaw, std::string const& commander,
-        std::string const& planName, std::uint64_t nowUnixMs)
+        std::string const& planName, std::uint64_t nowUnixMs, std::uint32_t runId = 0,
+        DecisionCapture::AccessScope access = {})
     {
-        return registry_.Begin(commanderRaw, commander, planName, nowUnixMs);
+        return registry_.Begin(commanderRaw, commander, planName, nowUnixMs, runId, access);
     }
     void BeforeTick(std::uint64_t commanderRaw, DungeonRun::Run const& run, DungeonRun::Facts const& facts,
         std::uint32_t dt)
@@ -529,6 +776,16 @@ public:
     bool Enabled() const { return registry_.settings().enabled; }
     DecisionCapture::RowLog const* Rows(std::uint64_t commanderRaw) const { return registry_.Rows(commanderRaw); }
     std::string CaptureId(std::uint64_t commanderRaw) const { return registry_.CaptureId(commanderRaw); }
+    // #318: the ownership scope frozen for that finished window (the read
+    // command authorizes against it, not against the live leader).
+    bool FinishedScope(std::uint64_t commanderRaw, DecisionCapture::AccessScope& out) const
+    {
+        return registry_.FinishedScope(commanderRaw, out);
+    }
+    bool FindFinished(std::string const& word, DecisionCaptureRegistry::FinishedRun& out) const
+    {
+        return registry_.FindFinished(word, out);
+    }
 
 private:
     DecisionCaptureService();

@@ -32,6 +32,9 @@ It is **off by default** (`AiPlayerbot.DecisionCapture.Enabled = 0`). Player-led
 | `AiPlayerbot.DecisionCapture.TotalMiB` | `4096` | The folder past this many MiB drops its oldest ended captures. A running capture is never dropped; if running captures alone pass the cap, the largest one is stopped and its files kept. At least the capture cap, at most 65536. |
 | `AiPlayerbot.DecisionCapture.RecordKiB` | `512` | A record larger than this is written as a stub and the next tick is a keyframe (64..4096). |
 | `AiPlayerbot.DecisionCapture.KeyframeEvery` | `60` | A full keyframe every this many records, always at a segment start (1..600). |
+| `AiPlayerbot.DecisionCapture.LastRunMinutes` | `5` | How long `.tb run decisions` keeps reading the most recent finished run's rows of a leader, in minutes (0..1440; `0` = no finished window). The window also goes when that leader starts the next run. |
+
+The kept windows are one cache in the world's memory, bounded as a whole at about 32 MiB across every leader: past that the oldest window is dropped first, and the server log names each eviction. That bound is independent of `TotalMiB`, which measures the folder on disk; a large `LastRunMinutes` on a big fleet therefore stays bounded.
 
 The keys are read when the engine configuration loads. `.reload config` does not change a capture.
 
@@ -60,6 +63,7 @@ AiPlayerbot.DecisionCapture.CaptureMiB = 512
 AiPlayerbot.DecisionCapture.TotalMiB = 4096
 AiPlayerbot.DecisionCapture.RecordKiB = 512
 AiPlayerbot.DecisionCapture.KeyframeEvery = 60
+AiPlayerbot.DecisionCapture.LastRunMinutes = 5
 ```
 
 That writes `/srv/forever/logs/decisions/<captureId>/`. An absolute `Dir` works the same way.
@@ -138,16 +142,16 @@ A 20-bot Zul'Gurub tick in a fight is about 20 member facts and up to 30 unit fa
 
 ## Reading the rows in game
 
-`.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows over the command link, for the Forever agent's `decisions pull`: the newest 512 rows of the run's live capture, oldest first, one row per line, with a header line carrying `count=`, `next=` and `more=`. A row is the decision of one tick (its `seq`, `t` and `dt`, and the `out` values the record carries: `state`, `phase`, `step`, `order`, `note`, `say`); `since=` is the cursor, `limit=` defaults to 50 and is clamped to 1..200. The reply grammar (percent-encoded values, the 3,000-byte line cap) applies, so a value over 240 bytes is cut and the row says `trunc=yes`; one row is never split over continuation lines. The full text, the facts and the plan are in the capture's files, not in a row.
+`.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows over the command link, for the Forever agent's `decisions pull`: the newest 512 rows of the run's capture (its live window, or the kept window of a run that has just ended), oldest first, one row per line, with a header line carrying `count=`, `next=`, `more=` and, for an ended run, `ended=yes`. A row is the decision of one tick (its `seq`, `t` and `dt`, and the `out` values the record carries: `state`, `phase`, `step`, `order`, `note`, `say`); `since=` is the cursor, `limit=` defaults to 50 and is clamped to 1..200. The reply grammar (percent-encoded values, the 3,000-byte line cap) applies, so a value over 240 bytes is cut and the row says `trunc=yes`; one row is never split over continuation lines. The full text, the facts and the plan are in the capture's files, not in a row.
 
 A row exists for every tick the capture saw, even when the file has no record for it (a header the sink refused, a record the writer dropped, a `stub` over the size cap): the row is the decision, the record is the evidence, and the row's `record=tick|stub|dropped` says which of the three happened, so a reader never mistakes an unwritten decision for a durable one. A repeated `done` tick is not a new decision and has no row.
 
-The command is behind this capture's own toggle, `AiPlayerbot.DecisionCapture.Enabled`: off, it answers `capture-off` and names it. It reads a bot-led run's live capture only: a player-led run starts no capture at all (its driver is the player's walk), and a stopped run's rows are in its folder; both answer `no-capture`. The row format is a stable interface, the field table is in [the run leader page](../play/dungeon-run-leader.md#reading-the-decisions-tb-run-decisions), and the module keeps no second copy of anything: the window lives in the capture service and is gone with the capture.
+The command is behind this capture's own toggle, `AiPlayerbot.DecisionCapture.Enabled`: off, it answers `capture-off` and names it. It reads a bot-led run's capture: a player-led run starts no capture at all (its driver is the player's walk), and answers `no-capture`. While the run is live, the rows are the live capture's, unchanged. When the run ends, its newest rows stay readable for `AiPlayerbot.DecisionCapture.LastRunMinutes` (default 5, `0`: none) or until that leader starts the next run, whichever comes first: the same rows, the same `capture=`, and the header says `ended=yes`. That covers a run that ends by itself between two reads, and a leader who leaves the world after his run ended (the run record goes; the window still answers by leader name or run id). The boundary does not widen when the leader goes: a finished window is authorized against the ownership scope frozen when the run started (the console, the run's owner, or a GM observer where `.tb run` allows one), so a player who only knows the leader's name or a run id cannot read it. Past the window (or with no window kept) the answer is `no-capture`; the rows are then only in the folder. The row format is a stable interface, the field table is in [the run leader page](../play/dungeon-run-leader.md#reading-the-decisions-tb-run-decisions), and the module keeps no second copy of anything: the window lives in the capture service and is gone with the capture or its finished window.
 
 ## Pulling a capture
 
 - **From disk**: read the capture directly from `<LogsDir>/decisions/<captureId>/` (the folder `AiPlayerbot.DecisionCapture.Dir` sets). The dashboard serves no decision captures yet.
-- **In game**: `.tb run decisions` (above) for the newest rows of a live capture, bounded by `limit=` and `since=`.
+- **In game**: `.tb run decisions` (above) for the newest rows of a capture, live or kept for a few minutes after the run ends, bounded by `limit=` and `since=`.
 - **External driver**: a walk copies its own character's captures into `<out>/decisions/<id>/`, or pulls them for a walk that died early.
 
 ## A failure becomes a fixture

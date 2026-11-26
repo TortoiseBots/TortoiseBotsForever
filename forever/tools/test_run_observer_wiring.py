@@ -44,7 +44,8 @@ class RunObserverWiring(unittest.TestCase):
         self.assertIn("PreflightRunControl(handler, rec, leaderName, code, detail)", cmds)
         self.assertEqual(cmds.count("CheckRunObserverAccess"), 1)
         decisions = cmds[cmds.index('if (verb == "decisions")'):cmds.index('if (verb == "status")')]
-        self.assertIn("h3::CheckRunObserverAccess(handler, rec->leader, code, detail)", decisions)
+        self.assertIn("h3::CheckRunObserverAccess(handler, leader, code, detail)", decisions)
+        self.assertIn("h3::CheckFinishedRunAccess(handler, frozen, code, detail)", decisions)
         for path in (FOREVER / "src/host/cmd").rglob("*"):
             if path.is_file() and path.suffix in (".cpp", ".h"):
                 self.assertNotIn("CheckRunObserverAccess", path.read_text(), msg=str(path.relative_to(ROOT)))
