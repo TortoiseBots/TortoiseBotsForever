@@ -106,11 +106,11 @@ def code_only(text):
     return "\n".join(line.split("//", 1)[0] for line in text.splitlines())
 
 
-def check_hold_gate(w6_text):
-    code = code_only(w6_text)
-    if "ResistGearHoldingCompat(bot)" not in code:
-        raise AssertionError("TbCompat_W6.h's MayAutoEquipUpgradesCompat must consult the resist-gear hold")
-    if not re.search(r"ExplicitEquipOrderFlag\(\)\)\s*&&\s*!ResistGearHoldingCompat\(bot\)", code):
+def check_hold_gate(gate_text):
+    code = code_only(gate_text)
+    if "resistgear::Holding(bot)" not in code:
+        raise AssertionError("the auto-equip gate must consult the resist-gear hold")
+    if not re.search(r"ExplicitEquipOrderFlag\(\)\)\s*&&\s*!TortoiseBots::resistgear::Holding\(bot\)", code):
         raise AssertionError("the hold must be an AND on the auto-equip answer, not a replacement for it")
 
 
@@ -377,13 +377,13 @@ def check_brain_wiring():
         raise AssertionError("the trigger does not take the map change from the hold (a rebuilt brain would adopt the bot's new location)")
 
     actions = code_only(read(ACTIONS_CPP))
-    if "ResistGearListedBossWithinCompat(bot, ResistGearRangeCompat())" not in actions:
+    if "TortoiseBots::resistgear::NearestListedBossWithin(bot, TortoiseBots::resistgear::Range())" not in actions:
         raise AssertionError("%s does not ask the host's nearest-listed-boss walk" % ACTIONS_CPP)
-    if "ResistGearApplyCompat(bot, boss.school, boss.entry)" not in actions:
+    if "TortoiseBots::resistgear::Apply(bot, boss.school, boss.entry)" not in actions:
         raise AssertionError("%s does not tell the host which boss the set goes on for" % ACTIONS_CPP)
-    if 'ResistGearRestoreCompat(bot, "release")' not in actions:
+    if 'TortoiseBots::resistgear::Restore(bot, "release")' not in actions:
         raise AssertionError("%s does not call the host's Restore" % ACTIONS_CPP)
-    if "!ResistGearReleasingCompat(bot)" not in actions:
+    if "!TortoiseBots::resistgear::Releasing(bot)" not in actions:
         raise AssertionError("%s would ask for a release every tick while the world tick is retrying one" % ACTIONS_CPP)
 
     scan = code_only(read(STRATEGY_CPP))
@@ -435,7 +435,7 @@ def check_brain_wiring():
 
 class ResistGearWiring(unittest.TestCase):
     def test_auto_equip_gate_consults_the_hold(self):
-        check_hold_gate(read(W6))
+        check_hold_gate(read("forever/src/host/TbCommandedEquipHost.h"))
 
     def test_logout_restores_before_the_player_is_deleted(self):
         check_logout_order(read(SCRIPTS))

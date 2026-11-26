@@ -53,7 +53,7 @@ bool MoveToRpgTargetAction::Execute(Event& event)
         }
     }
 
-    if (unit && IsMovingCompat(unit) && !urand(0, 20) && guidP.sqDistance2d(bot) < INTERACTION_DISTANCE * INTERACTION_DISTANCE * 2)
+    if (unit && (unit && unit->isMoving()) && !urand(0, 20) && guidP.sqDistance2d(bot) < INTERACTION_DISTANCE * INTERACTION_DISTANCE * 2)
     {
         AI_VALUE(std::set<ObjectGuid>&,"ignore rpg target").insert(AI_VALUE(GuidPosition, "rpg target"));
 
@@ -149,20 +149,20 @@ bool MoveToRpgTargetAction::Execute(Event& event)
     }
 
 	if (sPlayerbotAIConfig.RandombotsWalkingRPG)
-        if (!IsOutdoorsCompat(bot))
+        if (!(bot)->IsOutdoors())
             bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_WALKING);
 
     float angle;
     float distance = 1.0f;
 
-    if (IsWithinLOSCompat(bot, x, y, z, true))
+    if ((bot)->IsWithinLOS(x, y, z, true ? LINEOFSIGHT_ALL_CHECKS : LINEOFSIGHT_CHECK_VMAP))
     {
-        if (!unit || !IsMovingCompat(unit))
-            angle = GetAngleCompat(wo, bot) + (M_PI * irand(-25, 25) / 100.0); //Closest 45 degrees towards the target
-        else if (!HasInArcCompat(unit, bot, float(M_PI)))
+        if (!unit || !(unit && unit->isMoving()))
+            angle = (bot ? (wo)->GetAbsoluteAngle(bot) : 0.0f) + (M_PI * irand(-25, 25) / 100.0); //Closest 45 degrees towards the target
+        else if (!(unit)->HasInArc(float(M_PI), bot))
             angle = wo->GetOrientation() + (M_PI * irand(-10, 10) / 100.0); //20 degrees infront of target (leading it's movement)
         else
-            angle = GetAngleCompat(wo, bot); //Current approuch angle.
+            angle = (bot ? (wo)->GetAbsoluteAngle(bot) : 0.0f); //Current approuch angle.
 
         if (guidP.sqDistance2d(bot) < INTERACTION_DISTANCE * INTERACTION_DISTANCE)
             distance = sqrt(guidP.sqDistance2d(bot)); //Stay at this distance.
@@ -191,7 +191,7 @@ bool MoveToRpgTargetAction::Execute(Event& event)
 
     bool couldMove;
 
-    if (unit && IsMovingCompat(unit) && bot->GetDistance(unit) < INTERACTION_DISTANCE * 2 && unit->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+    if (unit && (unit && unit->isMoving()) && bot->GetDistance(unit) < INTERACTION_DISTANCE * 2 && unit->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
     {
 
         // The pinned core does not expose waypoint pause state; leave the
@@ -261,7 +261,7 @@ bool MoveToRpgTargetAction::isUseful()
     }
 
     if(MEM_AI_VALUE(WorldPosition, "current position")->LastChangeDelay() < 60)
-        if (IsMovingCompat(bot) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+        if ((bot && bot->isMoving()) && bot->GetMotionMaster() && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
             return false;
 
     if (ChooseRpgTargetAction::TravelJourneyInFlight(ai))

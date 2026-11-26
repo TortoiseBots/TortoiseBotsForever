@@ -1,7 +1,6 @@
 
 #include "playerbot/playerbot.h"
 #include "StatsAction.h"
-#include "playerbot/TbCompatCH.h"
 #include "playerbot/RandomItemMgr.h"
 
 using namespace ai;
@@ -19,7 +18,7 @@ bool StatsAction::Execute(Event& event)
     out << ", ";
     ListRepairCost(out);
 
-    if (PlayerNextLevelXPCompat(bot))
+    if ((bot)->GetXPForNextLevel())
     {
         out << ", ";
         ListXP(out);
@@ -115,9 +114,9 @@ void StatsAction::ListBagSlots(std::ostringstream &out)
 
 void StatsAction::ListXP(std::ostringstream& out)
 {
-    uint32 curXP = PlayerXPCompat(bot);
-    uint32 nextLevelXP = PlayerNextLevelXPCompat(bot);
-    uint32 restXP = RestXPCompat(bot);
+    uint32 curXP = (bot)->GetXP();
+    uint32 nextLevelXP = (bot)->GetXPForNextLevel();
+    uint32 restXP = uint32((bot)->GetRestMgr().GetRestBonus(REST_TYPE_XP));
     uint32 xpPercent = 0;
 
     if (nextLevelXP)
@@ -164,7 +163,7 @@ uint32 StatsAction::EstRepair(uint16 pos)
     if (!item)
         return 0;
 
-    return ItemRepairCostCompat(item);
+    return (item ? uint32((item)->CalculateDurabilityRepairCost(1.0f)) : 0);
 }
 
 double StatsAction::RepairPercent(uint16 pos)
@@ -173,11 +172,11 @@ double StatsAction::RepairPercent(uint16 pos)
     if (!item)
         return 100;
 
-    uint32 maxDurability = ItemMaxDurabilityCompat(item);
+    uint32 maxDurability = *(item)->m_itemData->MaxDurability;
     if(!maxDurability)
         return 100;
 
-    uint32 curDurability = ItemDurabilityCompat(item);
+    uint32 curDurability = *(item)->m_itemData->Durability;
     if (!curDurability)
         return 0;
 

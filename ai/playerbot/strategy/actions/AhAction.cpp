@@ -8,9 +8,10 @@
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatW3.h"
 #include "playerbot/ChatLinkScan.h"
-#include "playerbot/TbCompatWL8.h"
+#include "host/TbAhHelpers.h"
+#include "host/TbHostAuction.h"
+#include "AuctionHouseMgr.h"
 
 using namespace ai;
 
@@ -38,7 +39,7 @@ Creature* FindNearbyAuctioneer(PlayerbotAI* ai, Player* bot)
 {
     std::list<ObjectGuid> npcs = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("nearest npcs")->Get();
     for (ObjectGuid const& guid : npcs)
-        if (Creature* npc = AuctioneerIfCanInteractCompat(bot, guid))
+        if (Creature* npc = tbhost::ah::NpcIfCanInteract(bot, guid))
             return npc;
     return nullptr;
 }
@@ -77,10 +78,10 @@ bool AhAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     std::string text = TrimCopy(event.GetParam());
 
-    AhSetLastFailCodeCompat(bot, "");
-    if (!AhIsWorldAuctionEnabledCompat())
+    tbhost::ah::SetLastFailCode(bot, "");
+    if (!tbhost::ah::IsWorldAuctionEnabled())
     {
-        AhSetLastFailCodeCompat(bot, "auction-disabled");
+        tbhost::ah::SetLastFailCode(bot, "auction-disabled");
         ai->TellPlayerNoFacing(requester, "Auction house is disabled");
         return false;
     }
@@ -90,7 +91,7 @@ bool AhAction::Execute(Event& event)
     Creature* auctioneer = FindNearbyAuctioneer(ai, bot);
     if (!auctioneer)
     {
-        AhSetLastFailCodeCompat(bot, "no-auctioneer");
+        tbhost::ah::SetLastFailCode(bot, "no-auctioneer");
         ai->TellPlayerNoFacing(requester, "Cannot find faction auctioneer nearby");
         return false;
     }
@@ -108,7 +109,7 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
     if (LowerCopy(trimmed) == "list")
     {
         uint32 soldCount = 0;
-        std::vector<tbhost::ah::AhOwnedView> const owned = AhListOwnedCompat(bot, auctioneer, &soldCount);
+        std::vector<tbhost::ah::AhOwnedView> const owned = tbhost::ah::Owned(bot, auctioneer, &soldCount);
         std::ostringstream out;
         out << "AH owned=" << owned.size() << " sold=" << soldCount;
         for (tbhost::ah::AhOwnedView const& o : owned)
@@ -146,7 +147,7 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         bool const isCommodity = proto->Stackable > 1;
         uint32 const count = item->GetCount();
         uint64 const deposit = tbhost::ah::GetDeposit(bot, auctioneer, item, count, kAhDefaultRunTimeMinutes, isCommodity);
-        std::vector<tbhost::ah::AhListingView> const market = AhQueryMarketByItemIdCompat(bot, auctioneer, proto->ItemId);
+        std::vector<tbhost::ah::AhListingView> const market = tbhost::ah::QueryMarketByItemId(bot, auctioneer, proto->ItemId);
 
         AhSellInput in;
         in.itemId = proto->ItemId;
@@ -156,7 +157,7 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         in.vendorSellPrice = proto->SellPrice;
         in.depositTotal = deposit;
         in.marketLowestUnitPrice = LowestMarketUnitPrice(market);
-        in.unitValue = AhUnitValueCompat(GetItemTemplateCompat(proto));
+        in.unitValue = tbhost::ah::UnitValue(GetItemTemplateCompat(proto));
         in.freeMoneyForAh = freeMoney;
         in.soulbound = item->IsSoulBound();
         in.equipped = item->IsEquipped();
@@ -164,11 +165,11 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         in.nonEmptyBag = item->IsNotEmptyBag();
         in.isW6aUpgrade = isUpgrade;
         in.blacklisted = AhItemSellBlacklisted(proto->ItemId, sPlayerbotAIConfig.ahSellBlacklist);
-        in.reservedTradeGood = AhIsTradeGoodReservedCompat(bot, proto->ItemId, proto->Class);
+        in.reservedTradeGood = tbhost::ah::IsTradeGoodReserved(bot, proto->ItemId, proto->Class);
         in.explicitItem = isExplicitSell;
         in.isUsageAh = (usage == ItemUsage::ITEM_USAGE_AH);
         in.isProfessionTool = IsAhProfessionTool(proto->ItemId, ItemUsageValue::IsCraftingTool(proto->ItemId));
-        in.worldAuctionEnabled = AhIsWorldAuctionEnabledCompat();
+        in.worldAuctionEnabled = tbhost::ah::IsWorldAuctionEnabled();
 
         AhSellDecision const decision = DecideAhSell(in);
         if (!decision.shouldPost)
@@ -179,7 +180,7 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         }
 
         std::string failReason;
-        if (AhPostFromDecisionCompat(bot, auctioneer, item, count, decision, &failReason))
+        if (tbhost::ah::PostFromDecision(bot, auctioneer, item, count, decision, &failReason))
         {
             postedAny = true;
             if (deposit <= freeMoney)
@@ -196,7 +197,7 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
     }
 
     if (!postedAny && !lastSellFail.empty())
-        AhSetLastFailCodeCompat(bot, lastSellFail);
+        tbhost::ah::SetLastFailCode(bot, lastSellFail);
 
     return postedAny;
 }
@@ -235,11 +236,11 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
     std::vector<tbhost::ah::AhListingView> listings;
     if (std::all_of(query.begin(), query.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
     {
-        listings = AhQueryMarketByItemIdCompat(bot, auctioneer, static_cast<uint32>(std::stoul(query)));
+        listings = tbhost::ah::QueryMarketByItemId(bot, auctioneer, static_cast<uint32>(std::stoul(query)));
     }
     else
     {
-        std::vector<tbhost::ah::AhListingView> const raw = AhQueryMarketByNameCompat(bot, auctioneer, query);
+        std::vector<tbhost::ah::AhListingView> const raw = tbhost::ah::QueryMarketByName(bot, auctioneer, query);
         std::vector<AhItemCandidate> candidates;
         candidates.reserve(raw.size());
         for (tbhost::ah::AhListingView const& l : raw)
@@ -252,7 +253,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         AhResolveItemResult const resolved = ResolveAhBuyItemId(query, candidates);
         if (!resolved.ok)
         {
-            AhSetLastFailCodeCompat(bot, resolved.failCode);
+            tbhost::ah::SetLastFailCode(bot, resolved.failCode);
             ai->TellPlayerNoFacing(requester, std::string("AH buy failed: ") + resolved.failCode);
             return false;
         }
@@ -263,7 +264,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
     if (listings.empty())
     {
-        AhSetLastFailCodeCompat(bot, "no-match");
+        tbhost::ah::SetLastFailCode(bot, "no-match");
         return false;
     }
 
@@ -273,7 +274,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
     });
 
     uint32 const budget = AI_VALUE2(uint32, "free money for", static_cast<uint32>(NeedMoneyFor::anything));
-    bool const worldAuctionEnabled = AhIsWorldAuctionEnabledCompat();
+    bool const worldAuctionEnabled = tbhost::ah::IsWorldAuctionEnabled();
     std::string lastFailReason;
 
     for (tbhost::ah::AhListingView const& l : listings)
@@ -282,7 +283,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             continue;
 
         ItemPrototype const* proto = GetItemProtoByIdCompat(l.itemId);
-        uint64 const unitValue = proto ? AhUnitValueCompat(GetItemTemplateCompat(proto)) : 0;
+        uint64 const unitValue = proto ? tbhost::ah::UnitValue(GetItemTemplateCompat(proto)) : 0;
         uint64 const buyPrice = proto ? proto->BuyPrice : 0;
         uint64 const sellPrice = proto ? proto->SellPrice : 0;
 
@@ -315,7 +316,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         }
 
         std::string failReason;
-        if (AhBuyFromDecisionCompat(bot, auctioneer, l, decision, &failReason))
+        if (tbhost::ah::BuyFromDecision(bot, auctioneer, l, decision, &failReason))
         {
             std::ostringstream out;
             out << "Bought item=" << l.itemId << " x" << decision.buyQuantity << " for " << decision.totalPrice << "c on AH";
@@ -327,7 +328,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
     }
 
     if (!lastFailReason.empty())
-        AhSetLastFailCodeCompat(bot, lastFailReason);
+        tbhost::ah::SetLastFailCode(bot, lastFailReason);
 
     return false;
 }
@@ -354,7 +355,7 @@ bool AhCancelAction::ExecuteCommand(Player* requester, std::string text, Unit* a
     if (!cancelAll && std::all_of(target.begin(), target.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
         targetId = static_cast<uint32>(std::stoul(target));
 
-    std::vector<tbhost::ah::AhOwnedView> const owned = AhListOwnedCompat(bot, auctioneer, nullptr);
+    std::vector<tbhost::ah::AhOwnedView> const owned = tbhost::ah::Owned(bot, auctioneer, nullptr);
     bool anyCancelled = false;
     for (tbhost::ah::AhOwnedView const& o : owned)
     {
@@ -367,7 +368,7 @@ bool AhCancelAction::ExecuteCommand(Player* requester, std::string text, Unit* a
                 continue;
         }
         std::string failReason;
-        if (AhCancelCompat(bot, auctioneer, o.auctionId, o.itemId, &failReason))
+        if (tbhost::ah::Cancel(bot, auctioneer, o.auctionId, o.itemId, &failReason))
         {
             anyCancelled = true;
             std::ostringstream out;

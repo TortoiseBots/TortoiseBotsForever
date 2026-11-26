@@ -4,7 +4,6 @@
 #include "playerbot/AiFactory.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/RandomBotFacade.h"
-#include "playerbot/TbCompatPC5.h"
 
 using namespace ai;
 
@@ -28,7 +27,7 @@ bool WhoAction::Execute(Event& event)
     if (owner->HasUnitState(UNIT_STATE_STUNNED))
         return false;
 
-    if (!GetPlayerCompat(owner->GetGUID()))
+    if (!ObjectAccessor::FindPlayer(owner->GetGUID()))
         return false;
 
     std::ostringstream out;
@@ -49,7 +48,7 @@ bool WhoAction::Execute(Event& event)
     {
         if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(sServerFacade.GetAreaId(bot)))
         {
-            out << ", (|cffb04040" << AreaNameCompat(areaEntry) << "|r)";
+            out << ", (|cffb04040" << (areaEntry)->AreaName[LOCALE_enUS] << "|r)";
         }
     }
 
@@ -100,11 +99,11 @@ std::string WhoAction::QuerySkill(std::string text)
     std::string skillName = chat->getSkillName(skill);
     uint32 spellId = AI_VALUE2(uint32, "spell id", skillName);
     uint16 value = bot->GetSkillValue(skill);
-    uint16 maxSkill = SkillMaxOfCompat(bot, skill);
+    uint16 maxSkill = (bot)->GetPureMaxSkillValue(skill);
     ObjectGuid guid = bot->GetGUID();
     std::string data = "0";
     out << "|cFFFFFF00|Htrade:" << spellId << ":" << value << ":" << maxSkill << ":"
-            << std::hex << std::uppercase << GuidLinkNumberCompat(guid)
+            << std::hex << std::uppercase << (guid).GetCounter()
             << std::nouppercase << std::dec << ":" << data
             << "|h[" << skillName << "]|h|r"
             << " |h|cff00ff00" << value << "|h|cffffffff/"

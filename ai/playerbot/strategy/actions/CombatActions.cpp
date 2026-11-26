@@ -43,7 +43,7 @@ bool SwitchToRangedAction::Execute(Event &event)
     if (Unit* target = AI_VALUE(Unit*, "current target"))
     {
         LogHunterRangedEvent(ai, "SwitchToRanged", HunterSwitchWhy(ai, target, true));
-        AttackStopCompat(bot, true);
+        (bot)->AttackStop();
         if (HunterKitState* state = GetHunterKitState(ai))
             NoteHunterKitSwitch(*state, WorldTimer::getMSTime());
         return ChangeCombatStrategyAction::Execute(event);

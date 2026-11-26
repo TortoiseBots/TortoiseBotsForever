@@ -10,7 +10,7 @@
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/HireLifecycle.h"
 #include "../../../runtime/policy/hire/HireQuestPolicy.h"
-#include "playerbot/TbCompatW3.h"
+#include "host/TbQuestHelpers.h"
 
 using namespace ai;
 
@@ -62,9 +62,9 @@ bool TalkToQuestGiverAction::ProcessQuest(Player* requester, Quest const* quest,
     {
         outputMessage = BOT_TEXT2("quest_status_incomplete", args);
     }
-    else if (QuestIsAvailableStatusCompat(status))
+    else if ((status == QUEST_STATUS_NONE))
     {
-        if (QuestIsAutoCompleteCompat(quest) && bot->CanTakeQuest(quest, false) && CanRewardQuestCompat(bot, quest, false))
+        if (((quest) && (quest)->IsTurnIn()) && bot->CanTakeQuest(quest, false) && tbhost::quest::CanReward(bot, quest, false))
             isCompleted |= TurnInQuest(requester, quest, questGiver, outputMessage);
         else
             outputMessage = BOT_TEXT2("quest_status_available", args);
@@ -110,7 +110,7 @@ bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, 
     // fallback in MoveToTravelTargetAction) writes QuestAutoHandIn instead, so a
     // "talked to the quest giver" count keeps meaning exactly that.
     if (!autoHandIn)
-        sPlayerbotAIConfig.logEvent(ai, "TalkToQuestGiverAction", QuestTitleW3(quest), std::to_string(quest->GetQuestId()));
+        sPlayerbotAIConfig.logEvent(ai, "TalkToQuestGiverAction", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
 
     if (quest->GetRewChoiceItemsCount() == 0)
     {
@@ -136,10 +136,10 @@ void TalkToQuestGiverAction::RewardNoItem(Quest const* quest, WorldObject* quest
     std::map<std::string, std::string> args;
     args["%quest"] = chat->formatQuest(quest);
 
-    if (CanRewardQuestCompat(bot, quest, false))
+    if (tbhost::quest::CanReward(bot, quest, false))
     {
-        RewardQuestDirectCompat(bot, quest, 0, questGiver, false);
-        sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", QuestTitleW3(quest), std::to_string(quest->GetQuestId()));
+        tbhost::quest::RewardDirect(bot, quest, 0, questGiver, false);
+        sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
         out = BOT_TEXT2("quest_status_completed", args);
     }
     else
@@ -151,16 +151,16 @@ void TalkToQuestGiverAction::RewardNoItem(Quest const* quest, WorldObject* quest
 void TalkToQuestGiverAction::RewardSingleItem(Quest const* quest, WorldObject* questGiver, std::string& out)
 {
     int index = 0;
-    ItemPrototype const *item = GetItemProtoByIdCompat(QuestRewChoiceItemIdsW3(quest)[index]);
+    ItemPrototype const *item = GetItemProtoByIdCompat((quest)->RewardChoiceItemId[index]);
 
     std::map<std::string, std::string> args;
     args["%quest"] = chat->formatQuest(quest);
     args["%item"] = chat->formatItem(item);
 
-    if (CanRewardQuestChoiceCompat(bot, quest, index, false))
+    if (tbhost::quest::CanRewardWithChoice(bot, quest, index, false))
     {
-        RewardQuestDirectCompat(bot, quest, index, questGiver, true);
-        sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", QuestTitleW3(quest), std::to_string(quest->GetQuestId()));
+        tbhost::quest::RewardDirect(bot, quest, index, questGiver, true);
+        sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
         out = BOT_TEXT2("quest_status_complete_single_reward", args);
     }
     else
@@ -202,9 +202,9 @@ ItemIds TalkToQuestGiverAction::BestRewards(Quest const* quest)
             ItemIds ids;
             for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
             {
-                if (skipGated && gatedForHire(QuestRewChoiceItemIdsW3(quest)[i]))
+                if (skipGated && gatedForHire((quest)->RewardChoiceItemId[i]))
                     continue;
-                ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", QuestRewChoiceItemIdsW3(quest)[i]);
+                ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", (quest)->RewardChoiceItemId[i]);
                 if (usage == ItemUsage::ITEM_USAGE_EQUIP)
                 {
                     best = ItemUsage::ITEM_USAGE_EQUIP;
@@ -220,9 +220,9 @@ ItemIds TalkToQuestGiverAction::BestRewards(Quest const* quest)
             }
             for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
             {
-                if (skipGated && gatedForHire(QuestRewChoiceItemIdsW3(quest)[i]))
+                if (skipGated && gatedForHire((quest)->RewardChoiceItemId[i]))
                     continue;
-                ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", QuestRewChoiceItemIdsW3(quest)[i]);
+                ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", (quest)->RewardChoiceItemId[i]);
                 if (usage == best)
                 {
                     ids.insert(i);
@@ -276,21 +276,21 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
         {
             std::vector<std::pair<uint32, int64>> scored;
             for (uint32 id : bestIds)
-                scored.emplace_back(id, RewardGain(QuestRewChoiceItemIdsW3(quest)[id]));
+                scored.emplace_back(id, RewardGain((quest)->RewardChoiceItemId[id]));
             rewardIndex = ai::QuestRewardTiebreak(scored);
             for (auto const& candidate : scored)
                 if (candidate.first == rewardIndex)
                     rewardScore = candidate.second;
         }
-        ItemPrototype const* proto = GetItemProtoByIdCompat(QuestRewChoiceItemIdsW3(quest)[rewardIndex]);
+        ItemPrototype const* proto = GetItemProtoByIdCompat((quest)->RewardChoiceItemId[rewardIndex]);
         if (proto)
         {
             args["%item"] = chat->formatItem(proto);
             out = BOT_TEXT2("quest_status_complete_single_reward", args);
         }
 
-        RewardQuestDirectCompat(bot, quest, rewardIndex, questGiver, true);
-        sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", QuestTitleW3(quest),
+        tbhost::quest::RewardDirect(bot, quest, rewardIndex, questGiver, true);
+        sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", (quest)->GetLogTitle(),
             std::to_string(quest->GetQuestId()) + (bestIds.size() > 1 ? " score " + std::to_string(rewardScore) : ""));
     }
     else if ((questRewardOption == QuestRewardOptionType::QUEST_REWARD_CONFIG_DRIVEN && sPlayerbotAIConfig.autoPickReward == "no") ||
@@ -310,15 +310,15 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
         else
         {
             uint32 rewardIndex = bestIds.empty() ? 0 : *bestIds.begin();
-            ItemPrototype const* proto = GetItemProtoByIdCompat(QuestRewChoiceItemIdsW3(quest)[rewardIndex]);
+            ItemPrototype const* proto = GetItemProtoByIdCompat((quest)->RewardChoiceItemId[rewardIndex]);
             if (proto)
             {
                 args["%item"] = chat->formatItem(proto);
                 out = BOT_TEXT2("quest_status_complete_single_reward", args);
             }
 
-            RewardQuestDirectCompat(bot, quest, rewardIndex, questGiver, true);
-            sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", QuestTitleW3(quest), std::to_string(quest->GetQuestId()));
+            tbhost::quest::RewardDirect(bot, quest, rewardIndex, questGiver, true);
+            sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
         }
     }
 }
@@ -328,8 +328,8 @@ void TalkToQuestGiverAction::AskToSelectReward(Player* requester, Quest const* q
     std::ostringstream msg;
     for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
     {
-        ItemPrototype const* item = GetItemProtoByIdCompat(QuestRewChoiceItemIdsW3(quest)[i]);
-        ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", QuestRewChoiceItemIdsW3(quest)[i]);
+        ItemPrototype const* item = GetItemProtoByIdCompat((quest)->RewardChoiceItemId[i]);
+        ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", (quest)->RewardChoiceItemId[i]);
 
         if (!forEquip || BestRewards(quest).count(i) > 0)
         {

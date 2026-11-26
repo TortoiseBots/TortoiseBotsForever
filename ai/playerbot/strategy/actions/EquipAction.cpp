@@ -19,8 +19,10 @@
 #include "../../../../runtime/GearEffectiveLevelPolicy.h"
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
-#include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatPoolGear.h"
+#include "host/TbCommandedEquipHost.h"
+#include "host/TbPoolGearHost.h"
+#include "host/TbGuidKey.h"
+#include "host/TbPoolGearHost.h"
 
 using namespace ai;
 
@@ -31,7 +33,7 @@ bool IsItemCurrentlyEquipped(Player* bot, Item* item)
     if (!bot || !item || !GetItemProtoCompat(item))
         return false;
     if (GetItemProtoCompat(item)->InventoryType == INVTYPE_AMMO)
-        return PlayerAmmoIdCompat(bot) == GetItemProtoCompat(item)->ItemId;
+        return 0u == GetItemProtoCompat(item)->ItemId;
     if (GetItemProtoCompat(item)->Class == ITEM_CLASS_CONTAINER || GetItemProtoCompat(item)->Class == ITEM_CLASS_QUIVER)
         return item->GetBagSlot() == INVENTORY_SLOT_BAG_0 &&
             item->GetSlot() >= INVENTORY_SLOT_BAG_START && item->GetSlot() < INVENTORY_SLOT_BAG_END;
@@ -483,7 +485,7 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
 
         if (!equipedBag && !isBag)
         {
-            AutoEquipCompat(bot, bagIndex, slot);
+            tbhost::equip::AutoEquip(bot, bagIndex, slot);
         }
 
         // A hunter swapping bow<->gun keeps the stale ammo id: after the
@@ -516,7 +518,7 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
 
 bool EquipUpgradesAction::Execute(Event& event)
 {
-    if (!MayAutoEquipUpgradesCompat(bot))
+    if (!tbhost::equip::MayAutoEquipUpgrades(bot))
         return false;
 
     if (!sPlayerbotAIConfig.autoEquipUpgradeLoot && !sRandomBotFacade.IsRandomBot(bot))
@@ -665,9 +667,9 @@ bool EquipUpgradesAction::Execute(Event& event)
     // requirement as a real one for those bots only.
     bool const gateOrganicByLevel = TortoiseBots::PoolGearTopUpEligible(
         sPlayerbotAIConfig.autoEquipUpgradeRespectsRequiredLevel,
-        IsPoolBotCompat(bot),
-        PoolGearTopUpIsHiredCompat(bot),
-        PoolGearTopUpIsClaimedCompat(bot),
+        tbs_poolgear::IsPoolBot(bot),
+        tbs_poolgear::IsHired(bot),
+        false,
         ai->HasRealPlayerMaster());
 
     for (auto& item : items)
@@ -782,7 +784,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         filledSlots.insert(slot);
         didEquip = true;
 
-        sLog.outDetail("Bot #%d <%s> auto equips item %d (%s)", bot->GetGUID().GetCounter(), CStrCompat(bot->GetName()), GetItemProtoCompat(item)->ItemId, usage == ItemUsage::ITEM_USAGE_EQUIP ? "better than current" : "wrong item but empty slot");
+        sLog.outDetail("Bot #%d <%s> auto equips item %d (%s)", bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), GetItemProtoCompat(item)->ItemId, usage == ItemUsage::ITEM_USAGE_EQUIP ? "better than current" : "wrong item but empty slot");
         ai->TellDebug(ai->GetMaster(), "Equipping: " + chat->formatItem(item) + " - " + ItemUsageValue::ReasonForNeed(usage, item, 1, bot), "debug equip");
 
         Item* displacedPrimary = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
@@ -847,8 +849,8 @@ bool EquipUpgradesAction::Execute(Event& event)
                 bool curOHForced = curOH && AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", GetItemProtoCompat(curOH)->ItemId, ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP;
                 // Broken-over-working never auto-equips elsewhere either: a
                 // broken displaced hand only fills an empty off hand.
-                bool displacedBroken = ItemDurabilityCompat(displacedMH) == 0 && ItemMaxDurabilityCompat(displacedMH) > 0;
-                bool curOHBroken = curOH && ItemDurabilityCompat(curOH) == 0 && ItemMaxDurabilityCompat(curOH) > 0;
+                bool displacedBroken = *(displacedMH)->m_itemData->Durability == 0 && *(displacedMH)->m_itemData->MaxDurability > 0;
+                bool curOHBroken = curOH && *(curOH)->m_itemData->Durability == 0 && *(curOH)->m_itemData->MaxDurability > 0;
                 if (displacedKeepInBag || curOHForced || (curOH && displacedBroken && !curOHBroken))
                 {
                     if (TortoiseBots::ShouldKeepDisplacedClaimedGear(isClaimed) &&
@@ -870,7 +872,7 @@ bool EquipUpgradesAction::Execute(Event& event)
                 {
                     EquipItemToSlot(GetMaster(), displacedMH, EQUIPMENT_SLOT_OFFHAND);
                     filledSlots.insert(EQUIPMENT_SLOT_OFFHAND);
-                    sLog.outDetail("Bot #%d <%s> cascades old main hand %d to offhand", bot->GetGUID().GetCounter(), CStrCompat(bot->GetName()), displacedProto->ItemId);
+                    sLog.outDetail("Bot #%d <%s> cascades old main hand %d to offhand", bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), displacedProto->ItemId);
                     if (TortoiseBots::ShouldKeepDisplacedClaimedGear(isClaimed) && curOH &&
                         bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) == displacedMH &&
                         SetForceItemUsageIfChanged(ai, curOH, ForceItemUsage::FORCE_USAGE_KEEP, true))
@@ -933,7 +935,7 @@ bool EquipUpgradesAction::Execute(Event& event)
                             RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(mh).GetQualifier());
 
                             sLog.outDetail("Bot #%d <%s> swapped MH/OH weapons to put higher top-end damage (%.1f) in main hand",
-                                bot->GetGUID().GetCounter(), CStrCompat(bot->GetName()), ohMaxDmg);
+                                bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), ohMaxDmg);
                         }
                     }
                 }

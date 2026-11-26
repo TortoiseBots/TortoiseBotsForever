@@ -1,7 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "SellAction.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbTownHelpers.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
@@ -181,7 +181,7 @@ bool SellAction::Sell(Player* requester, FindItemVisitor* visitor)
 
 bool SellAction::HasVendorStock(Creature* vendor)
 {
-    return HasVendorStockCompat(vendor);
+    return tbhost::town::HasVendorStock(vendor);
 }
 
 std::string SellAction::RefusalReason(PlayerbotAI* botAI)
@@ -193,7 +193,7 @@ std::string SellAction::RefusalReason(PlayerbotAI* botAI)
     std::list<ObjectGuid> vendors = botAI->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest npcs")->Get();
     for (ObjectGuid const& vendorguid : vendors)
     {
-        if (HasVendorStock(VendorIfCanInteractCompat(player, vendorguid)))
+        if (HasVendorStock(tbhost::town::NpcIfCanInteract(player, vendorguid, UNIT_NPC_FLAG_VENDOR)))
         {
             vendorInReach = true;
             break;
@@ -276,7 +276,7 @@ bool SellAction::Sell(Player* requester, Item* item)
     for (std::list<ObjectGuid>::iterator i = vendors.begin(); i != vendors.end(); ++i)
     {
         ObjectGuid vendorguid = *i;
-        Creature *pCreature = VendorIfCanInteractCompat(bot, vendorguid);
+        Creature *pCreature = tbhost::town::NpcIfCanInteract(bot, vendorguid, UNIT_NPC_FLAG_VENDOR);
         if (!pCreature)
             continue;
 
@@ -301,7 +301,7 @@ bool SellAction::Sell(Player* requester, Item* item)
 
         sPlayerbotAIConfig.logEvent(ai, "SellAction", GetItemProtoCompat(item)->Name1, std::to_string(GetItemProtoCompat(item)->ItemId));
 
-        if (!SellItemToVendorCompat(bot, pCreature, vendorguid, item, count))
+        if (!tbhost::town::SellItem(bot, pCreature, item, count))
             continue;
 
         if (ai->HasCheat(BotCheatMask::gold))
@@ -318,7 +318,7 @@ bool SellAction::Sell(Player* requester, Item* item)
         // A vendor run is autonomous AI; the per-item "Selling X" whisper
         // reaches /say or party chat when the requester is another pool bot.
         // Keep the confirmation for a live player; else stay silent.
-        if (requester && isRealPlayer_Helper(requester))
+        if (requester && (requester && requester->GetSession() && !requester->GetSession()->IsBot()))
             ai->TellPlayer(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         break;
     }

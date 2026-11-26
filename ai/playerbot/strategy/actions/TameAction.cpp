@@ -5,7 +5,7 @@
 
 #include "playerbot/playerbot.h"
 #include "TameAction.h"
-#include "playerbot/TbCompatK11h.h"
+#include "host/TbPetHelpers.h"
 
 #include "Creature.h"
 #include "DBCStructure.h"
@@ -106,7 +106,7 @@ Creature* TameAction::FindTarget(std::string const& mode, std::string const& val
                 continue;
             if (mode == "family")
             {
-                std::string const familyName = CreatureFamilyNameCompat(info);
+                std::string const familyName = tbhost::pet::CreatureFamilyName(info);
                 if (familyName.empty() || Lower(familyName) != needle)
                     continue;
             }
@@ -136,14 +136,14 @@ bool TameAction::RenamePet(std::string const& value, Player* requester)
         }
     }
 
-    if (IsReservedNameCompat(name))
+    if (sObjectMgr->IsReservedName(name))
     {
         ai->TellPlayer(requester, "That pet name is reserved.");
         return false;
     }
 
     pet->SetName(name);
-    SetPetNameTimestampCompat(pet, static_cast<uint32>(std::time(nullptr)));
+    tbhost::pet::SetNameTimestamp(pet, static_cast<uint32>(std::time(nullptr)));
     pet->SavePetToDB(PET_SAVE_AS_CURRENT);
     bot->PetSpellInitialize();
     ai->TellPlayer(requester, "Pet renamed to " + name + ".");
@@ -152,13 +152,13 @@ bool TameAction::RenamePet(std::string const& value, Player* requester)
 
 bool TameAction::AbandonPet(Player* requester)
 {
-    if (!HasAnyHunterPetCompat(bot))
+    if (!tbhost::pet::HasAnyHunterPet(bot))
     {
         ai->TellPlayer(requester, "I do not have a pet to abandon.");
         return false;
     }
 
-    RemovePetCompat(bot);
+    tbhost::pet::RemovePet(bot);
     ai->SetPetAbandoned(true);
     ai->TellPlayer(requester, "Pet abandoned.");
     return true;
@@ -190,7 +190,7 @@ bool TameAction::Execute(Event& event)
         ai->TellPlayer(requester, "Only level 10+ hunters can tame pets.");
         return false;
     }
-    if (HasAnyHunterPetCompat(bot))
+    if (tbhost::pet::HasAnyHunterPet(bot))
     {
         ai->TellPlayer(requester, "I already have a pet; abandon it before taming another.");
         return false;
@@ -205,7 +205,7 @@ bool TameAction::Execute(Event& event)
     }
 
     Creature* target = FindTarget(mode, value, requester);
-    if (!target || !IsTameableCompat(bot, target))
+    if (!target || !tbhost::pet::IsTameable(bot, target))
     {
         ai->TellPlayer(requester, "I cannot find a nearby tameable beast.");
         return false;

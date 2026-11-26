@@ -1,5 +1,8 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbGuidKey.h"
+#include "host/TbItemCast.h"
+#include "host/TbUnitFacts.h"
 #include "playerbot/CastCancelLog.h"
 #include "FankrissFocusActions.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -139,9 +142,9 @@ void BuffClaimRegistry::Claim(ObjectGuid const& caster, ObjectGuid const& scope,
     }
 
     BuffClaim claim;
-    claim.caster = GuidKeyCompat(caster);
+    claim.caster = tbhost::GuidKey(caster);
     claim.expiry = now + BUFF_CLAIM_TTL;
-    claims[std::make_pair(GuidKeyCompat(scope), spell)] = claim;
+    claims[std::make_pair(tbhost::GuidKey(scope), spell)] = claim;
 }
 
 bool BuffClaimRegistry::IsClaimedByOther(ObjectGuid const& caster, ObjectGuid const& scope, std::string const& spell)
@@ -151,7 +154,7 @@ bool BuffClaimRegistry::IsClaimedByOther(ObjectGuid const& caster, ObjectGuid co
     std::map<std::pair<uint64, std::string>, BuffClaim>& claims = BuffClaims();
 
     std::map<std::pair<uint64, std::string>, BuffClaim>::iterator it =
-        claims.find(std::make_pair(GuidKeyCompat(scope), spell));
+        claims.find(std::make_pair(tbhost::GuidKey(scope), spell));
     if (it == claims.end())
         return false;
 
@@ -163,7 +166,7 @@ bool BuffClaimRegistry::IsClaimedByOther(ObjectGuid const& caster, ObjectGuid co
 
     // The caster's own claim must never block it: consecutive casts of one bot
     // stay governed by the retry cooldowns alone.
-    return it->second.caster != GuidKeyCompat(caster);
+    return it->second.caster != tbhost::GuidKey(caster);
 }
 
 ObjectGuid BuffClaimRegistry::GroupScope(Player* bot)
@@ -172,7 +175,7 @@ ObjectGuid BuffClaimRegistry::GroupScope(Player* bot)
     if (!group)
         return bot ? bot->GetGUID() : ObjectGuid();
 
-    return GroupScopeGuidCompat(group, BUFF_CLAIM_GROUP_SCOPE_TAG);
+    return group->GetGUID();
 }
 
 bool BuffClaimRegistry::IsTargetClaimedByOther(Player* caster, Unit* target, std::string const& spell)
@@ -249,7 +252,7 @@ bool CastSpellAction::Execute(Event& event)
         Unit* target = GetTarget();
         if (!target)
         {
-            sLog.outDebug("%s: CastSpellAction::Execute aborting '%s' - target resolved to null at cast time", CStrCompat(bot->GetName()), spellName.c_str());
+            sLog.outDebug("%s: CastSpellAction::Execute aborting '%s' - target resolved to null at cast time", (bot->GetName()).c_str(), spellName.c_str());
             return false;
         }
 
@@ -313,7 +316,7 @@ bool CastSpellAction::isPossible()
     }
     else
     {
-        float dist = GetDistanceCompat(bot, spellTarget, ai->IsRanged(bot) ? SizeFactor::CombatReach : SizeFactor::CombatReachWithMelee);
+        float dist = tbhost::Distance(bot, spellTarget, ai->IsRanged(bot) ? SizeFactor::CombatReach : SizeFactor::CombatReachWithMelee);
         if (range == ATTACK_DISTANCE)
         {
             canReach = bot->IsWithinMeleeRange(spellTarget);
@@ -358,7 +361,7 @@ bool CastSpellAction::isPossible()
         ai->NoteCastCheckFail(result);
         if (result != SPELL_FAILED_NOT_READY)
             botdiag::BotActionLog::Write(ai, "CAST_REFUSED", "spell=%s result=%u target=%s", spellName.c_str(), (uint32)result,
-                spellTarget ? CStrCompat(spellTarget->GetName()) : "none");
+                spellTarget ? (spellTarget->GetName()).c_str() : "none");
         return false;
     }
     return true;
@@ -433,7 +436,7 @@ bool CastSpellAction::isUseful()
             CreatureTemplate const* creatureInfo = static_cast<Creature*>(spellTarget)->GetCreatureTemplate();
             if (creatureInfo && !info->IsPositiveSpell() &&
                 TortoiseBots::SpellSchoolImmune(static_cast<uint32>(info->GetSpellSchoolMask()),
-                    CreatureSchoolImmuneMaskCompat(creatureInfo)))
+                    tbhost::CreatureSchoolImmuneMask(creatureInfo)))
                 return false;
         }
     }
@@ -546,7 +549,7 @@ bool CastPetSpellAction::isPossible()
                 const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
                 if (pSpellInfo)
                 {
-                    const float dist = GetDistanceCompat(pet, spellTarget, SizeFactor::CombatReach);
+                    const float dist = tbhost::Distance(pet, spellTarget, SizeFactor::CombatReach);
                     canReach = dist <= (range + sPlayerbotAIConfig.contactDistance);
 
                     if (pSpellInfo->rangeIndex != SPELL_RANGE_IDX_COMBAT && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_SELF_ONLY && pSpellInfo->rangeIndex != SPELL_RANGE_IDX_ANYWHERE)
@@ -670,7 +673,7 @@ bool CastBuffSpellAction::isUseful()
         // down and the follow row owns the tick. Instant buffs still fire
         // (cast on the run, movement untouched); combat rows are untouched.
         Player* master = ai->GetMaster();
-        if (master && IsMovingCompat(master) && bot->GetGroup() &&
+        if (master && (master && master->isMoving()) && bot->GetGroup() &&
             (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
                 ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)))
         {
@@ -770,7 +773,7 @@ uint32 BuffOnPartyAction::CountGroupMembersMissingBoth(std::string const& groupN
             continue;
         // A hidden GM never gets the buff (see PartyMemberValue::Check), so
         // counting them would keep the group version wanted forever.
-        if (PlayerHiddenGmCompat(member))
+        if (tbhost::PlayerIsHiddenGm(member))
             continue;
         // A rage or energy user never carries a mana buff, so it never counts as missing it.
         if (!ai::BuffTargetFits(GetSpellName(), member->GetPowerType() == POWER_MANA, member->GetMaxPower(POWER_MANA)))
@@ -968,7 +971,7 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
         std::string rankName = info->SpellName[0];
         strToLower(rankName);
         if (rankName != name || info->SpellFamilyName != topInfo->SpellFamilyName ||
-            SpellIconIdCompat(info) != SpellIconIdCompat(topInfo) || !SameRankLineCompat(info, topInfo))
+            (GetSpellInfoCompat(info) ? GetSpellInfoCompat(info)->IconFileDataId : 0u) != (GetSpellInfoCompat(topInfo) ? GetSpellInfoCompat(topInfo)->IconFileDataId : 0u) || !SameRankLineCompat(info, topInfo))
             continue;
         uint32 heal = 0;
         for (uint32 effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
@@ -1175,7 +1178,7 @@ void CastShootAction::UpdateWeaponInfo()
 
         // Check the ammunition
         needsAmmo = (GetSpellName() != "shoot") ? (AI_VALUE2(uint32, "item count", "ammo") <= 0) : false;
-        if (!needsAmmo && AmmoItemIdCompat(bot) == 0)
+        if (!needsAmmo && 0u == 0)
         {
             std::list<Item*> ammo = AI_VALUE2(std::list<Item*>, "inventory items", "ammo");
             if (!ammo.empty() && ammo.front())
@@ -1280,7 +1283,7 @@ bool CastSpellTargetAction::IsTargetValid(Unit* target)
     return target &&
            ai->IsSafe(target) &&
            (bot == target || sServerFacade.GetDistance2d(bot, target) < sPlayerbotAIConfig.sightDistance) &&
-           (targetPlayer && IsInGroup_Helper(bot, targetPlayer)) &&
+           (targetPlayer && (bot->GetGroup() && bot->GetGroup()->IsMember(targetPlayer->GetGUID()))) &&
            (!aliveCheck || !target->isDead()) &&
            (!auraCheck || !ai->HasAura(GetSpellID(), target));
 }
@@ -1409,7 +1412,7 @@ bool CastItemTargetAction::Execute(Event& event)
         item = items.front();
     }
 
-    return CastItemOnTargetCompat<BotUseItemSpell>(bot, target, item, proto);
+    return tbhost::itemcast::CastItemOnTarget(bot, target, item);
 }
 
 bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)

@@ -1,7 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "PoolGearTopUpAction.h"
 #include "playerbot/ServerFacade.h"
-#include "playerbot/TbCompatPoolGear.h"
+#include "host/TbPoolGearHost.h"
 #include "../../../../runtime/PoolGearTopUpPolicy.h"
 
 using namespace ai;
@@ -9,13 +9,13 @@ using namespace ai;
 bool PoolGearTopUpAction::isUseful()
 {
     if (!TortoiseBots::PoolGearTopUpEligible(sPlayerbotAIConfig.poolGearTopUpOnLevel,
-            PoolGearTopUpIsPoolBotCompat(bot),
-            PoolGearTopUpIsHiredCompat(bot),
-            PoolGearTopUpIsClaimedCompat(bot),
+            tbs_poolgear::IsPoolBot(bot),
+            tbs_poolgear::IsHired(bot),
+            false,
             ai->HasRealPlayerMaster()))
         return false;
 
-    return TortoiseBots::PoolGearTopUpDue(bot->GetLevel(), PoolGearTopUpLastLevelCompat(bot));
+    return TortoiseBots::PoolGearTopUpDue(bot->GetLevel(), tbs_poolgear::LastLevel(bot));
 }
 
 bool PoolGearTopUpAction::Execute(Event& event)
@@ -29,9 +29,9 @@ bool PoolGearTopUpAction::Execute(Event& event)
     uint32 const level = bot->GetLevel();
     // Mark first: one attempt per level, also when no slot found a candidate,
     // so a slot the item cache cannot fill is not re-searched every audit.
-    PoolGearTopUpMarkLevelCompat(bot, level);
+    tbs_poolgear::MarkLevel(bot, level);
 
-    uint32 const changed = PoolGearTopUpRunCompat(bot, level);
+    uint32 const changed = tbs_poolgear::TopUp(bot, level);
     if (changed)
         sPlayerbotAIConfig.logEvent(ai, "PoolGearTopUp", std::to_string(level), std::to_string(changed));
 

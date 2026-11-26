@@ -501,8 +501,8 @@ relates_to:
 | `AiPlayerbot.LowLevelVendorBatchMinBagSpace` | `25` | int | yes | `ai/playerbot/strategy/values/MaintenanceValues.cpp` |
 | `AiPlayerbot.LowLevelVendorMaxDistance` | `600.0` | float | yes | `ai/playerbot/TravelMgr.cpp` |
 | `AiPlayerbot.TravelPickBudgetUs` | `4000` | int | yes | `ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp` |
-| `AiPlayerbot.BotLootRateUncommon` | `1.0` | float | yes | `ai/playerbot/strategy/actions/LootAction.cpp`, `forever/src/host/TbEngineBrain.cpp` |
-| `AiPlayerbot.BotLootRateRare` | `1.0` | float | yes | `ai/playerbot/strategy/actions/LootAction.cpp`, `forever/src/host/TbEngineBrain.cpp` |
+| `AiPlayerbot.BotLootRateUncommon` | `1.0` | float | yes | `forever/src/host/TbEngineBrain.cpp` |
+| `AiPlayerbot.BotLootRateRare` | `1.0` | float | yes | `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.RandomBotLftEnabled` | `1` | bool | yes | `forever/src/host/TbEngineBrain.cpp`, `forever/src/host/TbHostLfgFill.cpp` |
 | `AiPlayerbot.RandomBotLftUpdateInterval` | `15000` | int | yes | `forever/src/host/TbHostLfgFill.cpp` |
 | `AiPlayerbot.RandomBotLftMaxFillsPerInterval` | `1` | int | yes | `forever/src/host/TbHostLfgFill.cpp` |

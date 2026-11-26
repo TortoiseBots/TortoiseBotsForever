@@ -10,34 +10,10 @@
 
 namespace ai
 {
-    //This class bypasses the requirement for a bot to have a key item in their inventory when opening a lock.
-    class BotUseItemSpell : public ItemCastSpellBaseCompat
-    {
-    public:
-        BotUseItemSpell(WorldObject* caster, SpellEntry const* info, uint32 triggeredFlags, ObjectGuid originalCasterGUID = ObjectGuid(), SpellEntry const* triggeredBy = nullptr, bool itemCheats = false)
-            : ItemCastSpellBaseCompat(caster->ToUnit() ? caster->ToUnit() : (Unit*)nullptr, info, triggeredFlags != 0, originalCasterGUID, triggeredBy), itemCheats(itemCheats) {};
-
-        static BotUseItemSpell* Create(WorldObject* caster, SpellEntry const* info, uint32 triggeredFlags, ObjectGuid originalCasterGUID = ObjectGuid(), SpellEntry const* triggeredBy = nullptr, bool itemCheats = false)
-        {
-            if (!caster || !info)
-                return nullptr;
-
-            if (info != GetSpellEntryCompat(info->Id))
-                return nullptr;
-
-            return new BotUseItemSpell(caster, info, triggeredFlags, originalCasterGUID, triggeredBy, itemCheats);
-        }
-
-        SpellCastResult ForceSpellStart(SpellCastTargets const* targets, Aura* triggeredByAura = nullptr);
-        bool OpenLockCheck();
-
-    private:
-        // OpenLockCheck reads the Spell's lock-target internals: its body is a friend template of the per-core compat header
-        // (T: cmangos-compat-s2i.h, F: a stub that counts the feature, TbCompat_I2.h).
-        template <class SpellType> friend bool ::BotUseItemOpenLockCheckCompat(SpellType*);
-
-        bool itemCheats;
-    };
+    // The hand-built Spell of the Turtle item-cheat paths (a lock opened without its key, a poison cast onto the weapon).
+    // ForeverCore casts an item through Player::CastItemUseSpell, so no such Spell exists here and no compiled path builds
+    // one: the call sites that still name it (the poison item cheat, the mimic consumable) answer "not cast" first.
+    class BotUseItemSpell;
 
     class UseAction : public ChatCommandAction, public Qualified
     {

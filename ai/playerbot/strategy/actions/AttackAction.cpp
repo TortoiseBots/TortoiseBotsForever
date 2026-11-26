@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbGuidKey.h"
 #include "AttackAction.h"
 #include "FankrissFocusActions.h"
 #include "PatchwerkSoakerActions.h"
@@ -84,9 +85,9 @@ bool AttackMyTargetAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     SC_LOG("attack-cmd entry bot=%s requester=%s eventOwner=%s",
-           CStrCompat(bot ? bot->GetName() : "(null)"),
-           CStrCompat(requester ? requester->GetName() : "(null)"),
-           CStrCompat(event.GetOwner() ? event.GetOwner()->GetName() : "(null)"));
+           (bot ? bot->GetName() : "(null)").c_str(),
+           (requester ? requester->GetName() : "(null)").c_str(),
+           (event.GetOwner() ? event.GetOwner()->GetName() : "(null)").c_str());
 
     // A new explicit command supersedes any previous command-only priority.
     // Autonomous AttackAction callers do not touch this marker.
@@ -96,9 +97,9 @@ bool AttackMyTargetAction::Execute(Event& event)
     {
         const ObjectGuid guid = requester->GetTarget();
         SC_LOG("attack-cmd selection bot=%s requester=%s selGuid=0x%016llx",
-               CStrCompat(bot ? bot->GetName() : "(null)"),
-               CStrCompat(requester->GetName()),
-               (unsigned long long)GuidKeyCompat(guid));
+               (bot ? bot->GetName() : "(null)").c_str(),
+               (requester->GetName()).c_str(),
+               (unsigned long long)tbhost::GuidKey(guid));
 
         if (!guid.IsEmpty())
         {
@@ -108,8 +109,8 @@ bool AttackMyTargetAction::Execute(Event& event)
             if (tgt)
                 ai->EndStayForOrder();
             SC_LOG("attack-cmd target bot=%s tgt=%s tgtMap=%d botMap=%u",
-                   CStrCompat(bot ? bot->GetName() : "(null)"),
-                   CStrCompat(tgt ? tgt->GetName() : "(null-unit)"),
+                   (bot ? bot->GetName() : "(null)").c_str(),
+                   (tgt ? tgt->GetName() : "(null-unit)").c_str(),
                    tgt ? (int)tgt->GetMapId() : -1,
                    bot ? bot->GetMapId() : 0);
 
@@ -122,21 +123,21 @@ bool AttackMyTargetAction::Execute(Event& event)
             {
                 CommitExplicitAttackTarget(ai, guid);
                 SC_LOG("attack-cmd OK bot=%s tgt=%s",
-                       CStrCompat(bot ? bot->GetName() : "(null)"),
-                       CStrCompat(tgt ? tgt->GetName() : "(null)"));
+                       (bot ? bot->GetName() : "(null)").c_str(),
+                       (tgt ? tgt->GetName() : "(null)").c_str());
                 return true;
             }
-            SC_LOG("attack-cmd FAIL bot=%s — Attack() returned false", CStrCompat(bot ? bot->GetName() : "(null)"));
+            SC_LOG("attack-cmd FAIL bot=%s — Attack() returned false", (bot ? bot->GetName() : "(null)").c_str());
         }
         else if (verbose)
         {
-            SC_LOG("attack-cmd FAIL bot=%s — requester has no selection", CStrCompat(bot ? bot->GetName() : "(null)"));
+            SC_LOG("attack-cmd FAIL bot=%s — requester has no selection", (bot ? bot->GetName() : "(null)").c_str());
             ai->TellError(requester, "You have no target");
         }
     }
     else
     {
-        SC_LOG("attack-cmd FAIL bot=%s — no requester (event has no owner, no master)", CStrCompat(bot ? bot->GetName() : "(null)"));
+        SC_LOG("attack-cmd FAIL bot=%s — no requester (event has no owner, no master)", (bot ? bot->GetName() : "(null)").c_str());
     }
 
     return false;
@@ -253,7 +254,7 @@ bool AttackAction::ArmsMeleeSwing()
 {
     // Why "ranged" bots without a ranged weapon still swing: see Attack().
     return !ai->IsHeal(bot) &&
-        (!ai->IsRanged(bot) || !GetWeaponForAttackCompat(bot, RANGED_ATTACK, true, true));
+        (!ai->IsRanged(bot) || !bot->GetWeaponForAttack(RANGED_ATTACK, true));
 }
 
 bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim)
@@ -269,7 +270,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
     {
         // A dead bot refuses every order silently otherwise: nothing below names
         // the bot's own death (only the target's), so the player re-sends a corpse.
-        SC_LOG("attack-cmd FAIL bot=%s — bot is dead", CStrCompat(bot ? bot->GetName() : "(null)"));
+        SC_LOG("attack-cmd FAIL bot=%s — bot is dead", (bot ? bot->GetName() : "(null)").c_str());
         if (verbose)
         {
             ai->TellPlayerNoFacing(requester, "I am dead");
@@ -281,7 +282,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
     MotionMaster &mm = *bot->GetMotionMaster();
 	if (mm.GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE || (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f))
     {
-        SC_LOG("attack-cmd FAIL bot=%s — taxi/flying", CStrCompat(bot ? bot->GetName() : "(null)"));
+        SC_LOG("attack-cmd FAIL bot=%s — taxi/flying", (bot ? bot->GetName() : "(null)").c_str());
         if (verbose)
         {
             ai->TellPlayerNoFacing(requester, "I cannot attack in flight");
@@ -293,8 +294,8 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
     if (IsTargetValid(requester, target, maxDistance))
     {
         SC_LOG("attack-cmd valid-tgt bot=%s tgt=%s mounted=%d range=%.1f",
-               CStrCompat(bot ? bot->GetName() : "(null)"),
-               CStrCompat(target ? target->GetName() : "(null)"),
+               (bot ? bot->GetName() : "(null)").c_str(),
+               (target ? target->GetName() : "(null)").c_str(),
                bot ? (int)bot->IsMounted() : -1,
                target ? sServerFacade.GetDistance2d(bot, target) : -1.0f);
         if (bot->IsMounted() && (sServerFacade.GetDistance2d(bot, target) < 40.0f || bot->IsFlying()))
@@ -377,15 +378,15 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                 result = true;
             }
             SC_LOG("attack-cmd bot->Attack bot=%s tgt=%s result=%d meleeEval=%d",
-                   CStrCompat(bot ? bot->GetName() : "(null)"),
-                   CStrCompat(target ? target->GetName() : "(null)"),
+                   (bot ? bot->GetName() : "(null)").c_str(),
+                   (target ? target->GetName() : "(null)").c_str(),
                    (int)result,
                    (int)meleeEval);
         }
         else
         {
             SC_LOG("attack-cmd skip bot->Attack bot=%s — stealthed=%d isWaitingForAttack=%d",
-                   CStrCompat(bot ? bot->GetName() : "(null)"),
+                   (bot ? bot->GetName() : "(null)").c_str(),
                    (int)ai->HasStrategy("stealthed", BotState::BOT_STATE_COMBAT),
                    (int)isWaitingForAttack);
         }
@@ -413,7 +414,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         return result;
     }
 
-    SC_LOG("attack-cmd FAIL bot=%s — IsTargetValid rejected", CStrCompat(bot ? bot->GetName() : "(null)"));
+    SC_LOG("attack-cmd FAIL bot=%s — IsTargetValid rejected", (bot ? bot->GetName() : "(null)").c_str());
     return false;
 }
 

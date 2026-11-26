@@ -1,4 +1,5 @@
 #include "playerbot/strategy/Action.h"
+#include "host/TbGuidKey.h"
 #include "ChooseTargetActions.h"
 #include "Movement/MovementGenerator.h"
 #include "AI/CreatureAI.h"
@@ -108,7 +109,7 @@ bool AttackAnythingAction::isUseful()
     // is inside the grind level cap. It keeps the front-arc check: starting a
     // fight is only for what the bot walks into, never for side aggro (that
     // is revenge above once it lands, or walked past otherwise).
-    if (!target->IsPlayer() && sServerFacade.isInFront(bot, target, GetCombatReachCompat(target, bot, false, 0.0f) * 1.5f, M_PI_F * 0.5f) && target->IsHostileTo(bot) &&
+    if (!target->IsPlayer() && sServerFacade.isInFront(bot, target, ((target)->GetMeleeRange(bot) + 0.0f) * 1.5f, M_PI_F * 0.5f) && target->IsHostileTo(bot) &&
         ai::AllowPreemptiveStrike((int)target->GetLevel(), bot->GetLevel(), ai->HasRealPlayerMaster(), AI_VALUE(bool, "possible adds")))
         return true;
 
@@ -247,7 +248,7 @@ void ai::AttackAnythingAction::LogRepeatOrder(Unit* target)
     lastRepeatLogMs = nowMs;
 
     std::ostringstream out;
-    out << "guid=" << GuidKeyCompat(target->GetGUID());
+    out << "guid=" << tbhost::GuidKey(target->GetGUID());
     out << " entry=" << target->GetEntry();
     out << " dz=" << (int)(bot->GetPositionZ() - target->GetPositionZ());
     out << " dist=" << (int)sServerFacade.GetDistance2d(bot, target);
@@ -585,7 +586,7 @@ bool SelectNewTargetAction::Execute(Event& event)
                 const uint32 spellId = COMMAND_FOLLOW;
                 const uint32 command = (flag << 24) | spellId;
 
-                HandlePetActionCompat(bot->GetSession(), petGuid, command, targetGuid);
+                tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
             }
         }
     }

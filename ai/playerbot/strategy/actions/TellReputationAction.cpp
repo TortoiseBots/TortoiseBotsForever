@@ -2,7 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "TellReputationAction.h"
 #include "playerbot/ServerFacade.h"
-#include "playerbot/TbCompatPC5.h"
+#include "runtime/CommandedGroupQuery.h"
 
 using namespace ai;
 
@@ -16,7 +16,14 @@ bool TellReputationAction::Execute(Event& event)
     if (selection.IsEmpty())
         return false;
 
-    Unit* unit = UnitInMapCompat(requester->GetMap(), selection);
+    Map* map = requester->GetMap();
+    Unit* unit = nullptr;
+    if (selection.IsPlayer())
+        unit = map->GetPlayer(selection);
+    else if (selection.IsPet())
+        unit = map->GetPet(selection);
+    else
+        unit = map->GetCreature(selection);
     if (!unit)
         return false;
 
@@ -24,15 +31,15 @@ bool TellReputationAction::Execute(Event& event)
     if (!factionTemplate)
         return false;
 
-    uint32 faction = FactionOfTemplateCompat(factionTemplate);
-    const FactionEntry* entry = FactionEntryOfCompat(faction);
+    uint32 faction = (factionTemplate)->Faction;
+    const FactionEntry* entry = sFactionStore.LookupEntry(faction);
     if (!entry)
         return false;
 
     int32 reputation = bot->GetReputationMgr().GetReputation(faction);
 
     std::ostringstream out;
-    out << FactionNameCompat(entry, LOCALE_enUS) << ": ";
+    out << (entry)->Name[LocaleConstant(LOCALE_enUS)] << ": ";
     out << "|cff";
     ReputationRank rank = bot->GetReputationMgr().GetRank(entry);
     switch (rank) {
@@ -69,7 +76,12 @@ bool TellReputationAction::Execute(Event& event)
 
     int32 base = 0;
     int32 points = 0;
-    ReputationRankSpanCompat(rank, base, points);
+    static int32 const kPointsInRank[MAX_REPUTATION_RANK] = { 36000, 3000, 3000, 3000, 6000, 12000, 21000, 1000 };
+    int const rankIndex = rank < 0 ? 0 : (rank >= MAX_REPUTATION_RANK ? MAX_REPUTATION_RANK - 1 : int(rank));
+    base = ReputationMgr::Reputation_Bottom;
+    for (int i = 0; i < rankIndex; ++i)
+        base += kPointsInRank[i];
+    points = kPointsInRank[rankIndex];
 
     out << " (" << (reputation - base) << "/" << points << ")";
     ai->TellPlayer(requester, out);

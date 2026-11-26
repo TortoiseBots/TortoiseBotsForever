@@ -1,13 +1,16 @@
 
 #include "playerbot/playerbot.h"
 #include "HelpAction.h"
-#include "playerbot/TbCompatCH.h"
+#include "playerbot/strategy/generic/ChatCommandHandlerStrategy.h"
 #include "playerbot/PlayerbotHelpMgr.h"
 
 using namespace ai;
 
-HelpAction::HelpAction(PlayerbotAI* ai) : ChatCommandAction(ai, "help"), chatCommands(ChatCommandKeys(ai))
+HelpAction::HelpAction(PlayerbotAI* ai) : ChatCommandAction(ai, "help")
 {
+    ai::ChatCommandHandlerStrategy strategy(ai);
+    std::list<std::string> const commands = strategy.GetSupported();
+    chatCommands = std::set<std::string>(commands.begin(), commands.end());
 }
 
 HelpAction::~HelpAction()
