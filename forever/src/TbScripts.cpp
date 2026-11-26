@@ -101,6 +101,7 @@
 #include "host/TbResistGear.h"
 #include "host/TbAutoTrain.h"
 #include "host/TbSchool.h"
+#include "host/TbSnapshot.h"    // #323: `.tb snapshot <bot|party [leader]>`, the read-only bot snapshot
 #include "host/TbAutoSkillSpells.h"
 #include "host/TbClassQuestSpells.h"
 #include "host/TbTalents.h"
@@ -778,6 +779,7 @@ public:
             { "state",  TortoiseBots::h3::HandleState,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "threat", TortoiseBots::h3::HandleThreat, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "school", TortoiseBots::h3::HandleSchool, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #48: the school switch's read-out (host/TbSchool.h)
+            { "snapshot", TortoiseBots::snap::HandleSnapshot, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #323: talents, worn items, enchants and item source (host/TbSnapshot.cpp)
             { "learn",  TortoiseBots::h3::HandleLearn,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "equip",  TortoiseBots::h3::HandleEquip,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "itemscan", TortoiseBots::h3::HandleItemScan, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },

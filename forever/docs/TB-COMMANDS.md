@@ -1346,3 +1346,68 @@ guid oracle. A GameMaster and the console keep the precise `unknown-unit`.
 Rate: five queries a second per caller (a five-token bucket, one token back every 200 ms). A caller is a character; the
 console and SOAP have none, so every tool call shares one bucket and together they get five a second. The sixth answers
 `reason=rate`; a refused query still costs its token, so a spammer cannot mint answers faster than five a second.
+
+## 25. Issue #323: the read-only bot snapshot, `.tb snapshot`
+
+What a bot has, as data for the realism bench (forever-agent issue 264): class, spec and level, every spent talent, and
+every worn item with the facts a gear check needs. It changes nothing — no talent point is spent, no item is equipped, no
+config is reset — and it never names another player's character.
+
+```
+.tb snapshot <bot> [#token]
+.tb snapshot party [leader] [limit=<1-10>] [page=<1-...>] [#token]
+```
+
+`party` with no leader addresses the bots bound to the sender (`.tb commander` bindings), exactly as `.tb state` does. The
+address is the shared one WITH control required: a bot the caller owns, or one in a party it leads, else
+`error code=foreign-bot` or `foreign-lead`; the console may read any bot. A real player's character is never a target
+(`not-a-bot`), and the command does not accept the sender's own character either — it reads bots.
+
+The reply is `snapshot-begin #token`, then for each bot of the page one header, its talent rows, its item rows, and
+`snapshot-end count=<lines> records=<records> bots=<n> matched=<n> page=<n> limit=<n> more=yes|no omitted=<n> trunc=yes|no
+target=<label> #token`.
+
+| Line | Keys, in this order |
+|---|---|
+| `bot` | `name` `class` (lower-case class word, as `.tb state`) `spec` (the weightscale spec name, as `.tb state`) `spec_src` (`bot` when the bot picked that spec, `class` when it has none of its own and the class fallback answers) `level` `talents` (spent talents listed) `items` (worn items listed) |
+| `talent` | `bot` `id` (the Talent.db2 id, or the trait node id for a talent that table has no row for) `kind` (`talent` when `id` is a Talent.db2 id, `node` when it is a trait node id) `spell` (the rank-1 spell id) `rank` (points spent) `max` (the talent's maximum rank) `tab` (0-2 for the class's three trees, empty when the node is in none) `name` (the rank-1 spell's name, empty when the core does not load it) |
+| `item` | `bot` `slot` (0-18) `item` (item id) `ilvl` `req` (required level) `quality` `enchant` (the permanent enchant's id, `0` when none) `temp` (the temporary enchant's id — an oil or a poison — `0` when none) `bonus` (the random bonus-list id the item was rolled from, `0` when none) `stats` (`<ItemStatType>:<value>` pairs, the item's own order, zero rows dropped) `source` (`spawn` or `unknown`) |
+
+`ilvl`, `req`, `quality` and `stats` are the worn item's own values, as the client shows them, not its base template's: an
+item with a random suffix ("of the Bear") or a bonus list reports the stats, level and quality that item actually has.
+`kind` separates the two id spaces a talent row can print — a Talent.db2 id and a trait node id can carry the same number.
+`spec_src=class` says the spec name is the class fallback, not a pick the bot made.
+
+`stats` is the world database's own stat numbering (`3` agility, `4` strength, `5` intellect, `6` spirit, `7` stamina,
+`41` healing, `42` spell damage, `45` spell power, and so on): a tool maps it with its own table, and the module adds no
+names of its own. `tab` is empty (`tab=`) for a node outside the three trees.
+
+`source` is where the item came from, as far as the module knows. Only one origin is tracked: `spawn` is a piece the
+generated spawn kit put in that slot (a fresh pool spawn or a level-up top-up, `host/gear/TbGearGen.cpp`), still standing
+there. The record names the item instance, not only its entry, so a slot the kit's piece was replaced in answers
+`unknown` again even when the new item has the same entry. Everything else answers `unknown` — loot, a vendor purchase, an
+item given by a player and a piece worn since an earlier session are not tracked, and the module never guesses.
+
+Bounded: a page holds at most ten bots (`limit=`, default five) and pages count from 1 (`page=`); `more=yes` says a
+further page follows, and `matched` is the whole addressed set. Paging applies to any address: for a single bot `page=1`
+shows it, and a page past the end is an empty page, not an error.
+
+The reply is bounded as a whole too: at most 700 records in all — the bot headers included — whatever the trait configs
+hold. A record past that budget is left out rather than sent, and the reply stops adding bots when no record slot is
+left: `bots=` counts the bots it showed, so a cut page can show fewer than `limit=`. `omitted=` counts every record the
+reply left out (a bot it did not reach contributes its header and all its rows) and `trunc=yes` says it was cut (a
+complete answer says `omitted=0 trunc=no`); `talents=` and `items=` on a header count only the rows that follow it. A cut
+reply is reported, never silently shortened. Example:
+
+```
+snapshot-begin #b1
+bot name=Mtank class=warrior spec=arms spec_src=bot level=19 talents=3 items=4
+talent bot=Mtank id=127 kind=talent spell=772 rank=3 max=3 tab=0 name=Improved%20Rend
+talent bot=Mtank id=130 kind=talent spell=16462 rank=1 max=5 tab=0 name=Deflection
+item bot=Mtank slot=0 item=1029 ilvl=30 req=0 quality=2 enchant=0 temp=0 bonus=0 stats=5:5;7:6 source=spawn
+item bot=Mtank slot=4 item=6502 ilvl=25 req=20 quality=2 enchant=0 temp=0 bonus=0 stats=3:2;7:3 source=unknown
+snapshot-end count=5 records=5 bots=1 matched=1 page=1 limit=5 more=no omitted=0 trunc=no target=Mtank #b1
+```
+
+The bench takes a snapshot (one `page=` at a time over `party`) and reads the rows into its file. The command is
+slice-only: a build without the bot engine answers `error code=engine-not-built cmd=snapshot`, like `.tb state`.

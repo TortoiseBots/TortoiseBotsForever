@@ -5,6 +5,7 @@
 #include "host/TbH3.h"
 #include "host/TbHostLfgFill.h"
 #include "host/TbRaidLayout.h"
+#include "host/TbSnapshot.h"
 
 #include "Chat.h"
 
@@ -110,6 +111,10 @@ Player* ResolveTestTarget(ChatHandler* /*handler*/, std::string_view /*name*/, s
     return nullptr;
 }
 bool HandleGrammar(ChatHandler* handler, Trinity::ChatCommands::Tail args)  { return NotBuilt(handler, args, "grammar"); }
+}
+namespace snap
+{
+bool HandleSnapshot(ChatHandler* handler, Trinity::ChatCommands::Tail args) { return h3::NotBuilt(handler, args, "snapshot"); }
 }
 namespace cmd
 {

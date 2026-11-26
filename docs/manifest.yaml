@@ -116,6 +116,10 @@ nodes:
     path: play/commands/los-query.md
     category: play
     summary: The GameMaster command that asks the server whether two units can see each other, with the distance, for planning pull stands and diagnosing sight problems.
+  - id: play-commands-bot-snapshot
+    path: play/commands/bot-snapshot.md
+    category: play
+    summary: The GameMaster read-out that answers what a bot has, as data for a realism bench - class, spec, level, every spent talent with its rank, and every worn item with its level, quality, stats, enchant and source.
   - id: play-guild-orders
     path: play/guild-orders.md
     category: play
