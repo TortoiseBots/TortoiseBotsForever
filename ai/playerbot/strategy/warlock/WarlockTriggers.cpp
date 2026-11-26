@@ -427,12 +427,8 @@ bool SpreadCurseOnAttacker(PlayerbotAI* ai, Unit* attacker)
 {
     if (HasMyCurse(ai, attacker))
         return true;
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     // Own aura only: another warlock's Bane does not occupy this bot's slot.
     return ai->HasAura(HAVOC_AURA_ID, attacker, true);
-#else
-    return false;
-#endif
 }
 }  // namespace
 
@@ -557,7 +553,7 @@ bool BaneOfHavocTrigger::IsActive()
         return false;
 
     HavocInputs inputs;
-    inputs.primaryHealthPct = int(target->GetHealthPercent());
+    inputs.primaryHealthPct = int(target->GetHealthPct());
 
     std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
@@ -578,7 +574,7 @@ bool BaneOfHavocTrigger::IsActive()
     if (Unit* candidate = AI_VALUE(Unit*, "bane of havoc target"))
     {
         inputs.candidate = true;
-        inputs.candidateHealthPct = int(candidate->GetHealthPercent());
+        inputs.candidateHealthPct = int(candidate->GetHealthPct());
         inputs.candidateCcBlocked = DotTargetBlockedByCc(ai, candidate);
         inputs.candidateHasOwnBane = ai->HasAura("curse of agony", candidate, false, true) ||
                                      ai->HasAura("curse of doom", candidate, false, true);

@@ -213,8 +213,8 @@ bool HeatingUpTrigger::IsActive()
     // The stack cap is the spell's own StackAmount (CumulativeAura, 3 on 70959); a store without the row
     // (0) accepts any stack rather than never firing. A partial stack is spent once the aura is about to
     // expire, which is the branch that makes the row fire at the bots' crit rate.
-    SpellEntry const* proc = GetSpellEntryCompat(aura->GetSpellProto());
-    HeatingUpState state{true, aura->GetStackAmount(), aura->GetAuraDuration()};
+    SpellEntry const* proc = GetSpellEntryCompat(aura->GetSpellInfo());
+    HeatingUpState state{true, aura->GetStackAmount(), aura->GetDuration()};
     return ShouldCastHeatingUpPyroblast(state, proc ? proc->StackAmount : 0);
 }
 

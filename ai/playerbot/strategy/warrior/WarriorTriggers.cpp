@@ -139,5 +139,5 @@ bool VictoryRushTrigger::IsActive()
         return false;
 
     Unit* target = GetTarget();
-    return target && bot->CanReachWithMeleeAutoAttack(target);
+    return target && bot->IsWithinMeleeRange(target);
 }

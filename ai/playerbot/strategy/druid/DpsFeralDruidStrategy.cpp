@@ -104,11 +104,9 @@ void DpsFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 
     // Forever's cat energy refill: below the Innervate rows (a thirsty healer
     // outranks the cat's own resources) and above the faerie-fire refresh.
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "shifting power",
         NextAction::array(0, new NextAction("shifting power", ACTION_HIGH - 2), NULL)));
-#endif
 
     triggers.push_back(new TriggerNode(
         "faerie fire (feral)",
