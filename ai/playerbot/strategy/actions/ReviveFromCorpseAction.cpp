@@ -227,7 +227,7 @@ bool ReviveFromCorpseAction::Execute(Event& event)
         return false;
     }
 
-    sLog.outDetail("Bot #%d %s:%d <%s> revives at body", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
+    sLog.outDetail("Bot #%llu %s:%d <%s> revives at body", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
     ai->safeReviveUnsafeSinceMs_ = 0;
     SET_AI_VALUE(bool, "corpse run", false);
     // Deliberately NOT resetting "death count" here. BestGraveyardValue only
@@ -607,7 +607,7 @@ bool SpiritHealerAction::Execute(Event& event)
             }
             if (healer && SpiritHealerInReach(bot, healer) && ActivateSpiritHealer(bot, healer))
             {
-                sLog.outDetail("Bot #%d <%s> is a ghost without a corpse, revived at a spirit healer", bot->GetGUID().GetCounter(), (bot->GetName().c_str()));
+                sLog.outDetail("Bot #%llu <%s> is a ghost without a corpse, revived at a spirit healer", (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName().c_str()));
                 SET_AI_VALUE(bool, "corpse run", false);
                 SET_AI_VALUE2(int32, "manual int", "w1 ghost leg", 0);
                 TortoiseBots::BotMgr::Instance().NoteReviveKind(bot->GetGUID(), 1);
@@ -617,7 +617,7 @@ bool SpiritHealerAction::Execute(Event& event)
             if (healer)
                 return MoveTo(healer->GetMapId(), healer->GetPositionX(), healer->GetPositionY(), healer->GetPositionZ(),
                     false, false, false, false, "move_healer");
-            sLog.outDetail("Bot #%d <%s> is a ghost without a corpse and no spirit healer is near", bot->GetGUID().GetCounter(), (bot->GetName().c_str()));
+            sLog.outDetail("Bot #%llu <%s> is a ghost without a corpse and no spirit healer is near", (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName().c_str()));
             return false;
         }
 
@@ -650,8 +650,8 @@ bool SpiritHealerAction::Execute(Event& event)
             WorldPosition(corpseGrave).fDist(WorldPosition(corpse))))
             grave = GuidPosition(0, corpseGrave);
         else
-            sLog.outDetail("SpiritHealer: nearest graveyard for bot #%d <%s> corpse is off-map/far (map %u), trying best graveyard instead",
-                bot->GetGUID().GetCounter(), (bot->GetName().c_str()), corpseGrave->Loc.GetMapId());
+            sLog.outDetail("SpiritHealer: nearest graveyard for bot #%llu <%s> corpse is off-map/far (map %u), trying best graveyard instead",
+                (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName().c_str()), corpseGrave->Loc.GetMapId());
     }
 
     // "Best graveyard" runs the same unguarded core lookup (DeadValues.cpp),
@@ -664,8 +664,8 @@ bool SpiritHealerAction::Execute(Event& event)
         if (bestGrave && IsUsableGraveyardTarget(true, bestGrave.getMapId() == bot->GetMapId(), bestGrave.fDist(bot)))
             grave = bestGrave;
         else if (bestGrave)
-            sLog.outDetail("SpiritHealer: best graveyard for bot #%d <%s> is off-map/far (map %u), evacuating instead",
-                bot->GetGUID().GetCounter(), (bot->GetName().c_str()), bestGrave.getMapId());
+            sLog.outDetail("SpiritHealer: best graveyard for bot #%llu <%s> is off-map/far (map %u), evacuating instead",
+                (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName().c_str()), bestGrave.getMapId());
     }
 
     //something went wrong
@@ -673,8 +673,8 @@ bool SpiritHealerAction::Execute(Event& event)
     {
         //prevent doing weird stuff OR GOING TO 0,0,0
         sLog.outDetail(
-            "ERROR: no graveyard in SpiritHealerAction for bot #%d %s:%d <%s>, evacuating to prevent weird behavior",
-            bot->GetGUID().GetCounter(),
+            "ERROR: no graveyard in SpiritHealerAction for bot #%llu %s:%d <%s>, evacuating to prevent weird behavior",
+            (unsigned long long)bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             (bot->GetName().c_str())
@@ -701,13 +701,13 @@ bool SpiritHealerAction::Execute(Event& event)
 
         if (!foundSpiritHealer)
         {
-            sLog.outDetail("Bot #%d %s:%d <%s> can't find a spirit healer", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
+            sLog.outDetail("Bot #%llu %s:%d <%s> can't find a spirit healer", (unsigned long long)bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
             ai->TellPlayerNoFacing(requester, "Cannot find any spirit healer nearby");
         }
 
         if (spiritHealer && SpiritHealerInReach(bot, spiritHealer) && ActivateSpiritHealer(bot, spiritHealer))
         {
-            sLog.outDetail("Bot #%d <%s> revives at spirit healer", bot->GetGUID().GetCounter(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), (bot->GetName().c_str()));
+            sLog.outDetail("Bot #%llu <%s> revives at spirit healer", (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName().c_str()));
             SET_AI_VALUE(bool, "corpse run", false);
             SET_AI_VALUE2(int32, "manual int", "w1 ghost leg", 0);
             TortoiseBots::BotMgr::Instance().NoteReviveKind(bot->GetGUID(), 1);
@@ -733,8 +733,8 @@ bool SpiritHealerAction::Execute(Event& event)
     {
         // A ghost cannot walk across maps (no transports): MoveTo would
         // fail every tick and strand the bot in ghost form. Evacuate.
-        sLog.outDetail("SpiritHealer: graveyard for bot #%d <%s> is on map %u, evacuating instead of walking cross-map",
-            bot->GetGUID().GetCounter(), (bot->GetName().c_str()), grave.getMapId());
+        sLog.outDetail("SpiritHealer: graveyard for bot #%llu <%s> is on map %u, evacuating instead of walking cross-map",
+            (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName().c_str()), grave.getMapId());
         return false;
     }
 

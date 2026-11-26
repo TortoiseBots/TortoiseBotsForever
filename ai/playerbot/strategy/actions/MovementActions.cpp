@@ -4817,8 +4817,8 @@ bool MoveToLootAction::Execute(Event& event)
     LootObject loot = AI_VALUE(LootObject, "loot target");
     if (!loot.IsLootPossible(bot))
     {
-        sLog.outDebug("[BOT LOOT] %s: MoveToLoot abort guid=%lu (IsLootPossible=false)",
-            (bot->GetName().c_str()), loot.guid.GetCounter());
+        sLog.outDebug("[BOT LOOT] %s: MoveToLoot abort guid=%llu (IsLootPossible=false)",
+            (bot->GetName().c_str()), (unsigned long long)loot.guid.GetCounter());
         if (ai->HasStrategy("debug loot", BotState::BOT_STATE_NON_COMBAT))
         {
             WorldObject* wo = loot.GetWorldObject(bot);
@@ -4864,16 +4864,16 @@ bool MoveToLootAction::Execute(Event& event)
             lootStack->NoteApproachFailure(loot.guid);
             if (lootStack->IsAbandoned(loot.guid))
             {
-                sLog.outDebug("[BOT LOOT] %s: giving up on unreachable guid=%lu after repeated failed approaches",
-                    (bot->GetName().c_str()), loot.guid.GetRawValue());
+                sLog.outDebug("[BOT LOOT] %s: giving up on unreachable guid=%llu after repeated failed approaches",
+                    (bot->GetName().c_str()), (unsigned long long)loot.guid.GetCounter());
                 lootStack->Remove(loot.guid);
                 context->GetValue<LootObject>("loot target")->Set(LootObject());
             }
         }
     }
 
-    sLog.outDebug("[BOT LOOT] %s: MoveToLoot guid=%lu dist=%.1f los=%d via=%s result=%d",
-        (bot->GetName().c_str()), loot.guid.GetRawValue(), dist, los ? 1 : 0, los ? "MoveNear" : "MoveTo", moved ? 1 : 0);
+    sLog.outDebug("[BOT LOOT] %s: MoveToLoot guid=%llu dist=%.1f los=%d via=%s result=%d",
+        (bot->GetName().c_str()), (unsigned long long)loot.guid.GetCounter(), dist, los ? 1 : 0, los ? "MoveNear" : "MoveTo", moved ? 1 : 0);
     return moved;
 }
 
