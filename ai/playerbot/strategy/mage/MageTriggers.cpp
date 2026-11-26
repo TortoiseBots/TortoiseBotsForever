@@ -4,6 +4,7 @@
 #include "playerbot/policy/class/FlamestrikeWindowPolicy.h"
 #include "playerbot/policy/class/MageAoeSafetyPolicy.h"
 #include "playerbot/strategy/values/LastSpellCastValue.h"
+#include "playerbot/policy/class/HeatingUpPolicy.h"
 #include "playerbot/policy/class/HotStreakPolicy.h"
 #include "playerbot/strategy/values/AoeValues.h"
 #include "playerbot/strategy/values/TargetValue.h"
@@ -191,6 +192,30 @@ bool HotStreakTrigger::IsActive()
         state.procRank2Stacks = aura->GetStackAmount();
     }
     return ShouldCastHotStreakPyroblast(state);
+}
+
+bool HeatingUpTrigger::IsActive()
+{
+    // The Pyroblast lands on the current target; this trigger's own target is
+    // the bot, so it cannot answer whether there is something to hit.
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+    if (!ai->HasSpell("pyroblast"))
+        return false;
+
+    // Own aura only: the proc is the bot's charge, not something another
+    // mage's crit put there.
+    Aura* aura = ai->GetAura(HEATING_UP_PROC, bot);
+    if (!aura)
+        return false;
+
+    // The stack cap is the spell's own StackAmount (CumulativeAura, 3 on 70959); a store without the row
+    // (0) accepts any stack rather than never firing. A partial stack is spent once the aura is about to
+    // expire, which is the branch that makes the row fire at the bots' crit rate.
+    SpellEntry const* proc = GetSpellEntryCompat(aura->GetSpellProto());
+    HeatingUpState state{true, aura->GetStackAmount(), aura->GetAuraDuration()};
+    return ShouldCastHeatingUpPyroblast(state, proc ? proc->StackAmount : 0);
 }
 
 bool NoImprovedScorchDebuffTrigger::IsActive()

@@ -43,6 +43,7 @@
 #include "WorldSession.h"
 
 #include "TbBotMgr.h"
+#include "host/TbText.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTasks.h"
@@ -417,7 +418,7 @@ void AssignHold(Player* bot, GameObject* go, Player* initiator, bool named, bool
 
     std::string const name = go->GetGOInfo()->name.empty() ? std::to_string(go->GetEntry()) : go->GetGOInfo()->name;
     if (initiator->GetSession())
-        bot->Whisper("using " + name, LANG_UNIVERSAL, initiator);
+        TortoiseBots::tbtext::Whisper(bot, initiator, "tb_ritual_using", { name });
     sLog.outDetail("ritual-fill: bot=%s held for object=%s (%s) by %s%s", bot->GetName().c_str(), name.c_str(),
         go->GetGUID().ToString().c_str(), initiator->GetName().c_str(), named ? " on order" : "");
 }

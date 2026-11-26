@@ -44,6 +44,19 @@ The pool owns its own accounts (`TBPOOL0001` ...) and characters. See [Managing 
 
 `.tb pool status` adds `capped by accounts: N` when the target is above the accounts the pool can still use (one session per account; a bound bot keeps its account).
 
+## The auction-house seller
+
+The offline seller stocks the neutral, alliance and horde auction houses on its own account. It is on by default (`AiPlayerbot.AhBot.Enabled = 1`); see [Economy & auction house settings](settings/economy.md#aiplayerbotahbotenabled). A GameMaster can also use the player-facing `.bot ah ...` (alias `.bot ahbot`) with the same four verbs.
+
+| Command | What it does |
+| :--- | :--- |
+| `.tb ahbot status` | One line: on/off, whether the core's own AuctionHouseBot is configured (the seller refuses while it is), the seller account and its characters, the item pool, each house's listings against its target, pending work and the counters. |
+| `.tb ahbot reload` | Re-reads the `AiPlayerbot.AhBot.*` keys, rebuilds the item pool and prices, and re-reads the seller characters. |
+| `.tb ahbot empty` | Removes every seller listing across the houses; a listing with a bid mails the bidder his money back. |
+| `.tb ahbot update` | Runs the expiry sweep and one sell cycle now. |
+
+The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings stay and expire on their own.
+
 ## Test characters
 
 | Command | What it does |
@@ -108,7 +121,7 @@ The order store needs the character-database table `tortoise_bots_guild_order`; 
 | `.tb plan <plan> info` | Show one plan's map, legs and steps. |
 | `.tb plan <plan> check <character>` | Check every unit of the plan against a fresh instance. |
 | `.tb plan reload` | Re-read the plan tables (waits while a run holds a plan). |
-| `.tb run start <leader> <plan> [from step <N>\|from leg <leg>] [lead=player]` | Start a bot-led run (or the opt-in player-led one). The named tank's role is committed first; the party must be bound. |
+| `.tb run start <leader> <plan> [from step <N>\|from leg <leg>] [lead=player]` | Start a bot-led run (or the opt-in player-led one). The start sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends. The party must be bound. |
 | `.tb run status <leader\|all>` / `.tb run pause\|resume\|stop <leader>` / `.tb run events <leader> [since=<seq>]` | Follow and control the run. |
 | `.tb trace start <run_id> [party [<leader>]\|bot <Name>] [driver=<...>]` / `stop [<run_id>]` / `status` | Record a run trace. Off until `AiPlayerbot.RunTrace.Enabled = 1`. |
 | `.tb why <bot>` | One bot's decision trace (why trace). |

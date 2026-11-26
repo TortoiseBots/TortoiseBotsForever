@@ -6,9 +6,11 @@
 // The spec's failing cases, in order: OwnedBotNeverOffers, InstanceMapRefused, PlayerInGroupRefused,
 // OtherFactionRefused, PlayerCooldownBlocksSecondBot, BotCooldownHolds, NearestBotWinsTieLowestGuid,
 // VictimMemoryLasts20s, ExpiredInviteRecorded, ReleaseOnPlayerLeft, ReleaseOnMapChange,
-// ReleaseAfterMaxMinutes. A mutation that lets an owned bot offer, accepts an instance map, counts the
-// cooldowns per bot instead of per player, ignores the 20 s victim window, or releases on the wrong
-// reason fails here.
+// ReleaseAfterMaxMinutes, ConfigDefaultsAndClamp, OptedOutPlayerRefused, DeclineEndsOffersForSession,
+// GmPlayerRefused, RunHireBattlegroundBotNeverOffers, ReleaseLineOnlyWhenBotLeavesOnItsOwn,
+// DeclinedPlayerOnLoadingScreenKeepsHisMemory. A mutation that lets an owned
+// bot offer, accepts an instance map, counts the cooldowns per bot instead of per player, ignores the 20 s victim window,
+// forgets a refused offer, or releases on the wrong reason fails here.
 
 #include "host/TbQuestOfferPure.h"
 
@@ -189,7 +191,7 @@ static void PlayerCooldownBlocksSecondBot()
     CHECK(!qo::CooldownOk(5000 + 29 * 60, record.lastOfferSec, record.hasOffered, 30));
     CHECK(qo::CooldownOk(5000 + 30 * 60, record.lastOfferSec, record.hasOffered, 30));
     // Whatever the outcome (declined, expired, ignored) the record blocks the next offer.
-    qo::OfferRecord const ended = qo::EndInvite(record, 5000 + 60);
+    qo::OfferRecord const ended = qo::EndInvite(record, 5000 + 60, qo::InviteOutcome::Declined);
     CHECK(!ended.invite.active);
     CHECK(ended.hasOffered && ended.lastOfferSec == 5000);
     CHECK(!qo::CooldownOk(5000 + 60, ended.lastOfferSec, ended.hasOffered, 30));
@@ -257,7 +259,7 @@ static void ExpiredInviteRecorded()
     CHECK(!qo::InviteExpired(qo::PendingInvite{}, 900, expireSec));
 
     // Ending the invite keeps the offer: the player cooldown still runs from it.
-    record = qo::EndInvite(record, 700 + 60);
+    record = qo::EndInvite(record, 700 + 60, qo::InviteOutcome::Expired);
     CHECK(!record.invite.active);
     CHECK(record.hasOffered && record.lastOfferSec == 700);
     CHECK(!qo::CooldownOk(700 + 60, record.lastOfferSec, record.hasOffered, 30));
@@ -327,10 +329,155 @@ static void ReleaseAfterMaxMinutes()
     CHECK(qo::ShouldRelease(facts) == qo::ReleaseReason::MaxMinutes);
 }
 
+static void ConfigDefaultsAndClamp()
+{
+    // The keys the host reads: the switch is off, each value is the documented default, and every range holds.
+    qo::QuestOfferConfig config;
+    CHECK(!config.enabled);
+    CHECK(config.rangeYd == 30);
+    CHECK(config.playerCooldownMin == 30);
+    CHECK(config.botCooldownMin == 10);
+    CHECK(config.inviteExpireSec == 60);
+    CHECK(config.maxMinutes == 30);
+
+    qo::QuestOfferConfig clamped = qo::ClampQuestOfferConfig(qo::QuestOfferConfig{ true, 1, 1, 0, 0, 1 });
+    CHECK(clamped.enabled);
+    CHECK(clamped.rangeYd == qo::kMinRangeYd);
+    CHECK(clamped.playerCooldownMin == qo::kMinPlayerCooldownMin);
+    CHECK(clamped.botCooldownMin == qo::kMinBotCooldownMin);
+    CHECK(clamped.inviteExpireSec == qo::kMinInviteExpireSec);
+    CHECK(clamped.maxMinutes == qo::kMinMaxMinutes);
+
+    clamped = qo::ClampQuestOfferConfig(qo::QuestOfferConfig{ true, 1000, 1000, 1000, 1000, 1000 });
+    CHECK(clamped.rangeYd == qo::kMaxRangeYd);
+    CHECK(clamped.playerCooldownMin == qo::kMaxPlayerCooldownMin);
+    CHECK(clamped.botCooldownMin == qo::kMaxBotCooldownMin);
+    CHECK(clamped.inviteExpireSec == qo::kMaxInviteExpireSec);
+    CHECK(clamped.maxMinutes == qo::kMaxMaxMinutes);
+
+    clamped = qo::ClampQuestOfferConfig(qo::QuestOfferConfig{ false, 45, 20, 5, 90, 60 });
+    CHECK(!clamped.enabled);
+    CHECK(clamped.rangeYd == 45);
+    CHECK(clamped.playerCooldownMin == 20);
+    CHECK(clamped.botCooldownMin == 5);
+    CHECK(clamped.inviteExpireSec == 90);
+    CHECK(clamped.maxMinutes == 60);
+}
+
+static void OptedOutPlayerRefused()
+{
+    // `.bot offers off` is stored for the Battle.net account; the facts carry it, and the rule refuses at once.
+    qo::PlayerFacts const player = GoodPlayer();
+    CHECK(qo::PlayerEligible(player, player.faction));
+
+    qo::PlayerFacts optedOut = player;
+    optedOut.optedOut = true;
+    CHECK(!qo::PlayerEligible(optedOut, player.faction));
+}
+
+static void DeclineEndsOffersForSession()
+{
+    uint64_t const offeredAt = 5000;
+    qo::OfferRecord const record = qo::RecordOffer(qo::OfferRecord{}, 1001, offeredAt);
+    CHECK(!record.refused);
+    CHECK(qo::MayOffer(record, offeredAt + 241 * 60, 30));   // a standing invite is not a refusal
+
+    // A declined invite ends every offer for the rest of the login session: no cooldown length reopens it.
+    qo::OfferRecord declined = qo::EndInvite(record, offeredAt + 60, qo::InviteOutcome::Declined);
+    CHECK(declined.refused);
+    CHECK(!declined.invite.active);
+    CHECK(!qo::MayOffer(declined, offeredAt + 241 * 60, 30));
+    CHECK(!qo::MayOffer(declined, offeredAt + 241 * 60, qo::kMaxPlayerCooldownMin));
+
+    // An ignored invite expires and counts as declined.
+    qo::OfferRecord expired = qo::EndInvite(record, offeredAt + 60, qo::InviteOutcome::Expired);
+    CHECK(expired.refused);
+    CHECK(!qo::MayOffer(expired, offeredAt + 241 * 60, 30));
+
+    // An accepted offer is not a refusal: only the player cooldown gates the next one.
+    qo::OfferRecord accepted = qo::EndInvite(record, offeredAt + 60, qo::InviteOutcome::Accepted);
+    CHECK(!accepted.refused);
+    CHECK(!qo::MayOffer(accepted, offeredAt + 30 * 60 - 1, 30));
+    CHECK(qo::MayOffer(accepted, offeredAt + 30 * 60, 30));
+
+    // A bot that vanished leaves the record as it was.
+    qo::OfferRecord goneAfterDecline = qo::EndInvite(declined, offeredAt + 90, qo::InviteOutcome::Gone);
+    CHECK(goneAfterDecline.refused);
+    qo::OfferRecord gone = qo::EndInvite(record, offeredAt + 90, qo::InviteOutcome::Gone);
+    CHECK(!gone.refused);
+}
+
+// A player who declined and then zones out is listed by the accessor but not in the world for the scan that lands during
+// the loading screen. That is a skip of his work, not a logout: he is still a scanned player, so his memory (and with it
+// the session's refusal) stays.
+static void DeclinedPlayerOnLoadingScreenKeepsHisMemory()
+{
+    uint64_t const offeredAt = 7000;
+    qo::OfferRecord record = qo::RecordOffer(qo::OfferRecord{}, 1001, offeredAt);
+    record = qo::EndInvite(record, offeredAt + 60, qo::InviteOutcome::Declined);
+    CHECK(record.refused);
+
+    qo::SeenPlayer const loading = qo::ClassifySeenPlayer(true, false, false, false);
+    CHECK(loading == qo::SeenPlayer::Loading);
+    // In the scan's online set: the cleanup keeps him, only his processing waits.
+    bool const keptByScan = loading != qo::SeenPlayer::Skip;
+    CHECK(keptByScan);
+    CHECK(qo::MayOffer(record, offeredAt + 3600, qo::kDefaultPlayerCooldownMin) == false);
+
+    // Back in the world he is processed again, still refused.
+    CHECK(qo::ClassifySeenPlayer(true, false, false, true) == qo::SeenPlayer::Process);
+    CHECK(qo::MayOffer(record, offeredAt + 3600, qo::kDefaultPlayerCooldownMin) == false);
+
+    // A bot session, a known bot and a player object without a session are not real players at all.
+    CHECK(qo::ClassifySeenPlayer(true, true, false, true) == qo::SeenPlayer::Skip);
+    CHECK(qo::ClassifySeenPlayer(true, false, true, true) == qo::SeenPlayer::Skip);
+    CHECK(qo::ClassifySeenPlayer(false, false, false, true) == qo::SeenPlayer::Skip);
+    CHECK(qo::ClassifySeenPlayer(true, true, false, false) == qo::SeenPlayer::Skip);
+}
+
+static void GmPlayerRefused()
+{
+    qo::PlayerFacts const player = GoodPlayer();
+    CHECK(qo::PlayerEligible(player, player.faction));
+
+    qo::PlayerFacts gm = player;
+    gm.gm = true;
+    CHECK(!qo::PlayerEligible(gm, player.faction));
+}
+
+static void RunHireBattlegroundBotNeverOffers()
+{
+    qo::PlayerFacts const player = GoodPlayer();
+    uint32_t const entry = 6;
+    CHECK(qo::BotEligible(GoodBot(), player, entry));
+
+    qo::BotFacts inRun = GoodBot();
+    inRun.inRun = true;
+    CHECK(!qo::BotEligible(inRun, player, entry));
+    qo::BotFacts hired = GoodBot();
+    hired.hireAccount = true;
+    CHECK(!qo::BotEligible(hired, player, entry));
+    qo::BotFacts inBattle = GoodBot();
+    inBattle.inBattleground = true;
+    CHECK(!qo::BotEligible(inBattle, player, entry));
+}
+
+static void ReleaseLineOnlyWhenBotLeavesOnItsOwn()
+{
+    CHECK(qo::ReleaseSaysLine(qo::ReleaseReason::NeedEnded));
+    CHECK(qo::ReleaseSaysLine(qo::ReleaseReason::MaxMinutes));
+    CHECK(!qo::ReleaseSaysLine(qo::ReleaseReason::None));
+    CHECK(!qo::ReleaseSaysLine(qo::ReleaseReason::PlayerLeft));
+    CHECK(!qo::ReleaseSaysLine(qo::ReleaseReason::MapChange));
+    CHECK(!qo::ReleaseSaysLine(qo::ReleaseReason::InstanceMap));
+    CHECK(!qo::ReleaseSaysLine(qo::ReleaseReason::TooFar));
+}
+
 static void OfferText()
 {
     // The whisper the player sees, and the line the bot says when it leaves.
-    CHECK(qo::OfferLine("Kobold Vermin") == "We're both after Kobold Vermin. Want to group up?");
+    CHECK(qo::OfferLine("Kobold Vermin") ==
+          "We're both after Kobold Vermin. Want to group up? (.bot offers off stops these)");
     CHECK(std::string(qo::kReleaseLine) == "Got what I needed, thanks!");
 }
 
@@ -348,6 +495,13 @@ int main()
     ReleaseOnPlayerLeft();
     ReleaseOnMapChange();
     ReleaseAfterMaxMinutes();
+    ConfigDefaultsAndClamp();
+    OptedOutPlayerRefused();
+    DeclineEndsOffersForSession();
+    DeclinedPlayerOnLoadingScreenKeepsHisMemory();
+    GmPlayerRefused();
+    RunHireBattlegroundBotNeverOffers();
+    ReleaseLineOnlyWhenBotLeavesOnItsOwn();
     OfferText();
 
     if (g_fail)

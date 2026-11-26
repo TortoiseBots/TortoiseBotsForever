@@ -9,6 +9,7 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 #include "host/TbOrdersApi.h"
+#include "host/TbTacticsPure.h"
 
 #include <string>
 #include <vector>
@@ -71,6 +72,10 @@ Player* PickCcPlayer(std::vector<Player*> const& bots, Unit* target, std::string
 // M3: reads one toggle's current state from the live strategy (aoe/autocc/sap/loot). False when the bot has no engine. The
 // table's wanted state is not consulted: this is what the strategy reads now, so `status` and a flip's current value start here.
 bool ReadToggle(Player* bot, std::string const& verb, bool& on);
+// M3: applies one toggle NOW and answers the state it read back, for the addon action surface (TB's `.bot action aoe|...` reports the
+// state in its ACK instead of a queued ticket). Same host table and gates as a queued toggle: `sap` only on rogues, no engine refuses,
+// and BeforeTick re-enforces the result. False with code/detail on refusal; `state` is set only on true.
+bool ApplyToggle(Player* bot, std::string const& verb, ToggleOp op, bool& state, std::string& code, std::string& detail);
 // True (with code/detail) when a `status` read of this toggle is meaningless for the bot: `no-rogue` (sap on a non-rogue) or
 // `no-engine`. The `.tb order` and `.tb cmd` status paths refuse such a bot and keep it out of the aggregate.
 bool ToggleStatusFault(Player* bot, std::string const& verb, std::string& code, std::string& detail);

@@ -37,6 +37,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 ### Feral (Cat Melee DPS)
 - Enters Cat Form and opens from stealth using *Pounce* or *Ravage*.
 - Builds combo points using *Claw*, *Rake*, and *Shred*, spending points on *Rip* and *Ferocious Bite*; fires *Tiger's Fury* as a damage buff.
+- On Forever, a Feral cat with the talent casts *Shifting Power* when its energy drops below 30 and it still has mana: the conversion refills the energy bar, ranked below *Innervate* for a thirsty healer and above the *Faerie Fire* refresh. The row exists only in the Forever build. No trainer on this core teaches the spell and the automated `.tb train` pass did not apply it, so a pooled bot needs `.tb learn` before the row can fire.
 - Drops threat with *Cower* at medium threat (60% or more) in party and raid encounters.
 - Fires *Ferocious Bite* early on targets below 25% health with 1 or more combo points (against targets under 4000 health — bosses stay on Rip). The early execute bite ignores *Rip* and outranks it; the timed 5-combo-point bite only fires on a missing or healthy (over 10 seconds left) *Rip*, never clipping it.
 - Out of combat or in battlegrounds, prowling cats keep normal objective movement and routines.
@@ -85,7 +86,7 @@ Movement slows like daze or chill do not break form. Physical roots break form o
 - **Lacerate:** the bear's stacking bleed (five stacks, 15 s) and steady threat; refreshed only near expiry.
 - **Primal Bite:** the bear's high-threat rage dump on a 6 s cooldown, from 20 rage.
 - **Wild Growth:** an instant group heal-over-time on a 6 s cooldown, aimed at the most wounded member.
-- **Tree of Life Form:** Not on ForeverCore yet.
+- **Tree of Life Form:** not on ForeverCore; no class can learn it there, so the form row is compiled out of the Forever build and the Restoration druid heals from caster form.
 - **Savage Bite:** Not on ForeverCore yet; *Primal Bite* is the bear's rage dump on this data.
 
 ---

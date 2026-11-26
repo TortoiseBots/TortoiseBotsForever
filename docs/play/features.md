@@ -43,6 +43,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |
 | `.autogear` for your own player character | GM only | `AiPlayerbot.PlayerAutogearForAll = 0` | [Autogear](commands/roster-and-hiring.md#autogear) |
 | A player whose client never sent an add-on message is told once where to get the add-on | No | `TortoiseBots.Player.AddonHint = 0` | [Addon](commands/addon.md#installation) |
+| Module bot whispers in your client's language (`.bot language auto\|en\|status`) | No | `TortoiseBots.Texts.Localize = 0` | `forever/docs/TB-COMMANDS.md` |
 
 The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refused order names a short code (`refused too-many: ...`), never an account.
 
@@ -109,6 +110,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | :--- | :---: | :--- | :--- |
 | A pool of bots that log in and out on a schedule | No | `TortoiseBots.Pool.Enable = 0`, then `.tb pool start` | [Bot pool](../server/bot-pool.md) |
 | New pool characters follow the live game's class, race, gender and spec shares | Yes | `TortoiseBots.Pool.CensusComposition = 1`, `TortoiseBots.Pool.CensusSpec = 1` | [Bot pool](../server/bot-pool.md#what-a-new-character-looks-like) |
+| A level 60 pool bot rolls a level 1 successor of a class its line lacks | Yes | `AiPlayerbot.RandomBotLineage = 1` (+ `LineageLowBandReserve`, `LineagePerHour`, `LineagePoolCeiling`) | [Population settings](../server/settings/world-population.md) |
 | Free bots quest, grind, loot, vendor, repair and train | Always | — | [Living world](../world/living-world.md) |
 | Free bots run capital errands (mail, bank, trainer, auctioneer) and duel at the gates | Yes | `TortoiseBots.World.CapitalErrands = 1` | [Living world](../world/living-world.md) |
 | Free bots fish at a nearby hole | Yes | `TortoiseBots.World.Fishing = 1` | [Professions](../world/living-world.md) |
@@ -118,6 +120,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Free bots mail lockboxes to a guild rogue and get the contents back | Yes | `TortoiseBots.World.LockboxMail = 1` | [Social](../world/social.md) |
 | Nearby free bots form a party for a shared group quest | Yes | `TortoiseBots.World.GroupQuests = 1` | [Social](../world/social.md) |
 | Pool bots leave a real player's camps, quest mobs and grind spots to him while he is actually working them, and cap themselves at one quest spot | No | `TortoiseBots.World.PoolShareMobs = 0` | [Settings](../server/settings/world-population.md) |
+| A pool bot on the player's quest mob offers him a group | No | `TortoiseBots.World.QuestGroupOffer = 0` (`.bot offers off` silences them) | [Social](../world/social.md#grouping--party-invites) |
 | Free bots take part in guilds (accept an invite, answer guild whispers) | Yes | `TortoiseBots.World.Guilds = 1` | [Social](../world/social.md) |
 | A player asks a bot-run guild for an invite by whisper | No | `TortoiseBots.World.GuildAcceptPlayers = 0` (needs `TortoiseBots.World.Guilds = 1`) | [Social](../world/social.md) |
 | Free bots found their own guilds | No | `TortoiseBots.World.GuildForming = 0` | [Social](../world/social.md) |
@@ -164,7 +167,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Bots sell junk and repair at vendors | Always | — | [Economy](../world/economy.md) |
 | Free bots post their own loot at a nearby auctioneer | No | `TortoiseBots.World.Auction = 0` (also needs `AiPlayerbot.AhMarketEnabled = 1`) | [Auction house](../world/economy.md#living-auction-house) |
 | Free bots buy upgrades on the auction house | No | `TortoiseBots.World.Auction = 0` (also needs `AiPlayerbot.AhMarketBuyer = 1`) | [Auction house](../world/economy.md#living-auction-house) |
-| A separate offline auction-house seller (`AiPlayerbot.AhBot.*`) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| A standalone offline auction-house seller that stocks the houses on its own | Yes | `AiPlayerbot.AhBot.Enabled = 1` (default) | [Economy settings](../server/settings/economy.md#aiplayerbotahbotenabled) |
 
 ## Dungeon Fill & Battlegrounds
 
@@ -197,8 +200,8 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Turtle custom raids and dungeons.**
 - **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs and leaving an outgrown zone; a trainer, auction house, mailbox, boss or gathering node is not a travel destination.
 - **Camp spots.**
-- **The offline auction-house seller.** The organic bot market exists, the separate seller service does not.
-- **Lineages and pool adoption.** The Forever pool creates and resets its own characters; it does not adopt old accounts or roll level-1 alts from level 60s.
+- **The offline auction-house buyer.** The seller stocks the houses; no separate account bids on other listings.
+- **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
 - **`Enemy player` battleground roles and AV.** Only WSG and AB are wired.
 
 For the full technical reason and the exact list of `not ported yet` features, see [Known limitations](known-limitations.md).

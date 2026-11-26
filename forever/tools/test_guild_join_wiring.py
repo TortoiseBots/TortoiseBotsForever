@@ -79,8 +79,8 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
     # ---- the tick: free bots only, after the engine step ----
     if "tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);" not in code_mgr:
         raise AssertionError("BotMgr::Update must tick the guild driver")
-    if "if (_guildsEnabled && bot.free)" not in code_mgr:
-        raise AssertionError("the guild tick must be gated by the key and by the free flag")
+    if "if (_guildsEnabled && freePool)" not in code_mgr:
+        raise AssertionError("the guild tick must be gated by the key and by free pool mode (never a player's alt)")
     update = code_mgr.split("void BotMgr::Update(uint32 diff)", 1)
     if len(update) != 2:
         raise AssertionError("TbBotMgr.cpp lost BotMgr::Update")
@@ -112,8 +112,8 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
             raise AssertionError("the founding legs must use " + seam)
     if "kPetitionerRangeYd" not in code_host_join or "UNIT_NPC_FLAG_PETITIONER" not in code_host_join:
         raise AssertionError("the founding legs must require a petitioner NPC in range")
-    if "IsFreeBot(" not in code_host_join:
-        raise AssertionError("only free bots may sign a charter")
+    if "IsFreePoolBot(" not in code_host_join:
+        raise AssertionError("only free pool bots may sign a charter")
     # The owner rule: nothing ever withdraws from the guild bank and nothing grants the charter price.
     for forbidden in ("Withdraw", "ModifyMoney(", "GiveMoney"):
         if forbidden in code_host_join or forbidden in code_host_guild:
@@ -195,7 +195,7 @@ class GuildJoinWiring(unittest.TestCase):
                 PURE_H, COMPAT_P, COMPAT_UNPORTED, CONF)
         mutations = [
             # no tick at all: an invite is never answered
-            (0, BOTMGR.replace("        if (_guildsEnabled && bot.free)\n            tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);\n", "")),
+            (0, BOTMGR.replace("        if (_guildsEnabled && freePool)\n            tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);\n", "")),
             # the config key not read
             (0, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.Guilds", true)', 'GetBoolDefault("TortoiseBots.World.GuildsX", true)')),
             # the template default out of step with the code fallback

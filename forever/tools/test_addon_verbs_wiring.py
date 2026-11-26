@@ -15,9 +15,10 @@ SRC = ROOT / "forever" / "src"
 HOST = SRC / "host"
 PLAYER = HOST / "player"
 
-REGISTERED = ["add", "autogear", "hire", "logout", "maintenance", "remove", "stats", "summon", "who"]
-NOT_REGISTERED = ["roster", "list", "alts", "action", "invite", "uninvite", "role", "strategy",
-                  "formation", "downtime", "command", "cc", "run", "features", "config",
+REGISTERED = ["add", "autogear", "downtime", "formation", "hire", "logout", "maintenance", "remove", "stats", "strategy",
+              "summon", "who"]
+NOT_REGISTERED = ["roster", "list", "alts", "action", "invite", "uninvite", "role",
+                  "command", "cc", "run", "features", "config",
                   "help", "follow", "stay", "attack", "flee"]
 
 
@@ -82,7 +83,7 @@ class VerbsWiring(unittest.TestCase):
                        "ParseReplyLine", "Summarize", "IsWhoRow"]:
             self.assertIn(symbol, self.pure)
         tokens = re.findall(r'"([a-z]+)"', self.pure.split("PassthroughVerbs")[1].split("}")[0])
-        self.assertEqual(tokens, REGISTERED)   # sorted, unique, exactly the eight
+        self.assertEqual(tokens, REGISTERED)   # sorted, unique, exactly the passthrough words
 
     def test_verbs_registered_and_routed(self):
         self.assertIn("void RegisterAddonVerbsPassthrough();", self.verbs_h)

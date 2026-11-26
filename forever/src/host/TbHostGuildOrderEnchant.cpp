@@ -18,6 +18,7 @@
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrders.h"
+#include "host/TbText.h"
 
 #include "compat/TbItemPrototype.h"
 #include "playerbot/GuildOrderEnchants.h"
@@ -194,11 +195,7 @@ bool TeleportToCapitalInn(Player* bot)
     return bot->TeleportTo(inn.mapId, inn.x, inn.y, inn.z, inn.o);
 }
 
-void Whisper(Player* bot, Player* to, char const* text)
-{
-    if (bot && to && to->IsInWorld())
-        bot->Whisper(text, LANG_UNIVERSAL, to);
-}
+namespace tbtext = TortoiseBots::tbtext;
 
 std::vector<EnchantMaterialState> MaterialStates(Player* bot, uint32_t spellId)
 {
@@ -389,7 +386,7 @@ void HandleMaterialsTrade(Player* bot, Player* giver, uint32_t botGuidLow, Sessi
     ai::MaterialsTradeResult const checked = ai::CheckMaterialsTrade(state);
     if (checked.verdict == ai::MaterialsTradeVerdict::NotMaterial)
     {
-        Whisper(bot, giver, ai::kMaterialsNotMaterialText);
+        tbtext::Whisper(bot, giver, "tb_enchant_not_material");
         CancelTrade(bot);
         SetState(record, OrderState::Coming, OrderReason::None);
         GiveOrder(record);
@@ -397,7 +394,7 @@ void HandleMaterialsTrade(Player* bot, Player* giver, uint32_t botGuidLow, Sessi
     }
     if (checked.verdict == ai::MaterialsTradeVerdict::NoGold)
     {
-        Whisper(bot, giver, ai::kMaterialsNoGoldText);
+        tbtext::Whisper(bot, giver, "tb_enchant_no_gold");
         CancelTrade(bot);
         SetState(record, OrderState::Coming, OrderReason::None);
         GiveOrder(record);
@@ -467,28 +464,28 @@ void HandleEnchantTrade(Player* bot, Player* giver, uint32_t botGuidLow, Session
     switch (ai::CheckEnchantTrade(tradeState))
     {
         case ai::EnchantTradeVerdict::WrongPlayer:
-            Whisper(bot, giver, ai::kEnchantWrongPlayerText);
+            tbtext::Whisper(bot, giver, "tb_enchant_wrong_player");
             CancelTrade(bot);
             FailMeet(session, botGuidLow, record);
             return;
         case ai::EnchantTradeVerdict::Extras:
             if (VerdictIsNew(session, uint32_t(ai::EnchantTradeVerdict::Extras), parkedGuid))
-                Whisper(bot, giver, ai::kEnchantExtrasText);
+                tbtext::Whisper(bot, giver, "tb_enchant_extras");
             return;
         case ai::EnchantTradeVerdict::NoItem:
             if (VerdictIsNew(session, uint32_t(ai::EnchantTradeVerdict::NoItem), parkedGuid))
-                Whisper(bot, giver, ai::kEnchantNoItemText);
+                tbtext::Whisper(bot, giver, "tb_enchant_no_item");
             return;
         case ai::EnchantTradeVerdict::WrongItem:
             if (VerdictIsNew(session, uint32_t(ai::EnchantTradeVerdict::WrongItem), parkedGuid))
-                Whisper(bot, giver, ai::kEnchantWrongItemText);
+                tbtext::Whisper(bot, giver, "tb_enchant_wrong_item");
             return;
         case ai::EnchantTradeVerdict::AskReplace:
             // This build has no "yes" whisper hook for a replace answer: ask
             // and let the giver clear the window, then Meet again with a
             // clean item.
             if (VerdictIsNew(session, uint32_t(ai::EnchantTradeVerdict::AskReplace), parkedGuid))
-                Whisper(bot, giver, "That item already carries an enchant. Bring one without it.");
+                tbtext::Whisper(bot, giver, "tb_enchant_has_enchant");
             CancelTrade(bot);
             FailMeet(session, botGuidLow, record);
             return;
@@ -526,7 +523,7 @@ void HandleEnchantTrade(Player* bot, Player* giver, uint32_t botGuidLow, Session
         SetState(record, OrderState::Done, OrderReason::None);
         record.needItems.clear();
         GiveOrder(record);
-        Whisper(bot, owner, "Enchanted, thank you.");
+        tbtext::Whisper(bot, owner, "tb_enchant_done");
         LogLine(bot, record, BotSkill(bot), "done", "-");
         ClearMeet(session);
         MeetFailed().erase(botGuidLow);
@@ -651,8 +648,8 @@ void TickEnchantOrder(Player* bot)
                 GiveOrder(record);
                 LogLine(bot, record, BotSkill(bot), "ready", "-");
                 if (Player* giver = OnlinePlayer(record.giverGuidLow))
-                    Whisper(bot, giver, BotAlliance(bot) ? "Your enchant is ready. Meet me in Stormwind."
-                                                         : "Your enchant is ready. Meet me in Orgrimmar.");
+                    tbtext::Whisper(bot, giver, BotAlliance(bot) ? "tb_enchant_ready_alliance"
+                                                                 : "tb_enchant_ready_horde");
             }
         }
         else
@@ -703,7 +700,7 @@ void TickEnchantOrder(Player* bot)
     {
         if (stranger != giver)
         {
-            Whisper(bot, stranger, ai::kEnchantWrongPlayerText);
+            tbtext::Whisper(bot, stranger, "tb_enchant_wrong_player");
             CancelTrade(bot);
             ClearMeet(session);
             if (record.state == OrderState::Coming || record.state == OrderState::Enchanting)
@@ -768,7 +765,7 @@ void TickEnchantOrder(Player* bot)
                 LogLine(bot, record, BotSkill(bot), "retry", "idle");
                 return;
             case ai::TradeTryAction::GiveUp:
-                Whisper(bot, trader, ai::kTradeGiveUpText);
+                tbtext::Whisper(bot, trader, "tb_enchant_trade_timeout");
                 CancelTrade(bot);
                 ResetTrade(session);
                 FailMeet(session, botGuidLow, record);
@@ -800,7 +797,7 @@ void TickEnchantOrder(Player* bot)
                 SetState(record, OrderState::Done, OrderReason::None);
                 record.needItems.clear();
                 GiveOrder(record);
-                Whisper(bot, giver, "Enchanted, thank you.");
+                tbtext::Whisper(bot, giver, "tb_enchant_done");
                 LogLine(bot, record, BotSkill(bot), "done", "-");
                 ClearMeet(session);
                 MeetFailed().erase(botGuidLow);
@@ -846,7 +843,7 @@ void TickEnchantOrder(Player* bot)
     {
         if (session.tries >= ai::kEnchantTradeMaxTries)
         {
-            Whisper(bot, giver, ai::kTradeGiveUpText);
+            tbtext::Whisper(bot, giver, "tb_enchant_trade_timeout");
             ResetTrade(session);
             FailMeet(session, botGuidLow, record);
             LogLine(bot, record, BotSkill(bot), "giveup", "tries");

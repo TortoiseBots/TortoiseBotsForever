@@ -29,11 +29,11 @@ This page is the index of the command surfaces the Forever build actually has. E
 | **Addon (TBM channel)** | The TortoiseBotsForeverManager addon | Party-wide orders (`action`), roster, inventory, behaviour, blessing, choice, totem, service, loot history, guild orders and run status. See [Addon](addon.md). |
 | **`.tb` console** | A GameMaster in chat, or the server console | Host commands: bot login and group, pool, plans and runs, orders, gear, talents, traces and test helpers. |
 
-### What `.bot action` is (and is not)
+### `.bot action` and the addon's `action` verb
 
-Party-wide orders are the addon channel's `action` verb, not chat text. The addon's Fight, Camp and Party panels send it; a typed `.bot action <intent>` in chat is refused as an unknown verb.
+`action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
 
-The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `focus skull`, `cc clear`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (raid tactics, party CC picks, behaviour toggles, trade, use-object and ready checks are named there).
+The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc clear`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use` and `trade`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (raid tactics, party CC picks, behaviour toggles and ready checks are named there).
 
 ## Player commands (`.bot`)
 
@@ -42,16 +42,30 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot help` | Prints this command list in chat. | [Bot Panel](bot-panel.md) |
 | `.bot version` (also `v`, `about`, `credits`) | Module version and credits. | [Bot Panel](bot-panel.md) |
 | `.bot features` | Lists the server's player-facing switches (the addon's Info window). | [Bot Panel](bot-panel.md) |
+| `.bot offers on\|off\|status` | Stops or restores the pool bots' quest-group offers for your Battle.net account (RAM, until the server restarts). | [Bot Panel](bot-panel.md) |
+| `.bot language auto\|en\|status` | Switches module bot whispers for your Battle.net account between your client's language (`auto`) and English (`en`) until restart. | `forever/docs/TB-COMMANDS.md` |
 | `.bot who [all]` (also `roster`, `list`) | Lists the bots you may order, one line each; a GM may add `all`. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot add <name>` | Logs in one of your own characters as a bot; it joins your party. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot logout <bot>` (also `remove`) | Logs your bot out; on a hired companion it dismisses the hire and deletes its character. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot alts` | What your alts did while they played on their own (`AiPlayerbot.AltBots`). | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot hire <class> [race] [male/female] [tank/healer/dps\|spec] [tier] [level=<n>]` | Hires a companion at the recruiter; works anywhere only with `AiPlayerbot.HireAnywhere`. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot summon <bot>` | Brings the bot to your side; its master only, with a per-bot wait. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot follow <bot> [member]` | The bot follows you, the named member or your target. | [Party Actions](party-actions.md) |
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
 | `.bot attack <bot>` | The bot attacks your selected target. | [Party Actions](party-actions.md) |
 | `.bot flee <bot>` | The bot runs from the fight. | [Party Actions](party-actions.md) |
+| `.bot action <intent>` | TB's party orders in chat: `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, and the rest of the intent list above. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
+| `.bot guard <bot>` / `.bot free <bot>` | The bot holds the spot it stands on, or moves on its own again. | [Party Actions](party-actions.md) |
+| `.bot interrupt <bot>` | That bot interrupts your selected caster. | [Party Actions](party-actions.md) |
+| `.bot pullback` | The party tank opens from range and returns to you. | [Party Actions](party-actions.md) |
+| `.bot repair` / `.bot sell` / `.bot rest` (also `drink`, `eat`) | The camp chores on the scoped bots: repair at a vendor, sell the grey junk, sit and eat and drink. | [Party Actions](party-actions.md) |
+| `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | Sets the party formation, or that one bot's. | [Party Actions](party-actions.md) |
+| `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]` / `.bot strategy reset` | Changes the scoped bots' strategies (all states), or restores their kit. | [Party Actions](party-actions.md) |
+| `.bot use [bot]` | The nearest usable object to you (a door, lever, chest, quest object) is used by the best scoped bot, which walks to it. | [Party Actions](party-actions.md) |
+| `.bot trade [bot]` | Opens a trade window with that bot, or with your selected bot. | [Party Actions](party-actions.md) |
+| `.bot downtime [bot]` | Refused: the bot town errand is not in the Forever build (use `.bot repair`, `.bot sell` or `.bot action learn` beside the NPC). | [Party Actions](party-actions.md) |
 | `.bot stats [<bot>]` | One line about your fleet, or about one bot. | [Bot Panel](bot-panel.md) |
+| `.bot ah <status\|reload\|empty\|update>` (also `.bot ahbot`) | GameMasters: the offline auction-house seller's status, config/item-pool reload, empty or forced cycle. | [Admin commands](../../server/admin-commands.md#the-auction-house-seller) |
 | `.bot maintenance <bot>` | Refreshes the bot's kit and repairs it, when upkeep is enabled. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot regear <bot\|all>` | Re-rolls a companion's gear within the same strength (with `AiPlayerbot.VariedCompanionGear`). | [Roster and Hiring](roster-and-hiring.md) |
@@ -67,7 +81,7 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 ### Ownership and tiers
 
 - **Your bots** are the characters on your Battle.net account; a GameMaster may name any bot. Ownership is read fresh on every command, so a moved game account stops being yours at once.
-- **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `who`, `roster`/`list`, `stats`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else needs the owner or a GM.
+- **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `logout`/`remove`, `summon`, `maintenance`, `autogear`, `trade`, ...) needs the owner or a GM.
 - **A running dungeon run refuses every bot verb, GMs included.** Pause or stop the run instead.
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns the player `.bot` verbs off; `TortoiseBots.Player.MaxBots` (default `4`, capped at `4`) caps how many owned bots one account logs in.
 
@@ -79,6 +93,7 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 | :--- | :--- |
 | Bots and groups | `.tb login <character> [master\|free]`, `.tb logout`, `.tb group` / `.tb ungroup`, `.tb layout <leader>`, `.tb free <bot> on\|off`, `.tb status`, `.tb where <bot>` |
 | Pool and population | `.tb pool create\|start\|stop\|status\|population\|prune` |
+| Auction house seller | `.tb ahbot status\|reload\|empty\|update` |
 | Dungeon plans and runs | `.tb plan list`, `.tb plan <plan> info`, `.tb plan <plan> check <character>`, `.tb plan reload`, `.tb run start\|stop\|pause\|resume\|status\|events` |
 | Commander bonds | `.tb commander status [<commander>]`, `.tb cmd ...`, `.tb master ...`, `.tb party ...` |
 | Orders, gear and talents | `.tb order`, `.tb craftorder`, `.tb guildorder`, `.tb gear`, `.tb equip`, `.tb spec`, `.tb talents` |
@@ -91,7 +106,7 @@ Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party comman
 
 ## Addon channel (TBM)
 
-The addon talks to the server as addon messages prefixed `TBM`, and the server answers on the TBM lines listed in the [Addon](addon.md) page. The verbs the server registers are `action`, `add`, `ai`, `alts`, `autogear`, `behavior`, `blessing`, `choice`, `features`, `inv`, `inventory`, `item`, `list`, `logout`, `lootlog`, `maintenance`, `order`, `professions`, `remove`, `roster`, `run`, `service`, `stats`, `summon`, `totem`, `trade` and `who`. Anything else answers `TBM:ACTION_ERR|<verb>|unsupported|not available on this server yet`.
+The addon talks to the server as addon messages prefixed `TBM`, and the server answers on the TBM lines listed in the [Addon](addon.md) page. The verbs the server registers are `action`, `add`, `ai`, `alts`, `autogear`, `behavior`, `blessing`, `choice`, `downtime`, `features`, `formation`, `free`, `inv`, `inventory`, `item`, `list`, `logout`, `lootlog`, `maintenance`, `order`, `professions`, `remove`, `roster`, `run`, `service`, `stats`, `strategy`, `summon`, `totem`, `trade` and `who`. Anything else answers `TBM:ACTION_ERR|<verb>|unsupported|not available on this server yet`.
 
 ## Whispers
 

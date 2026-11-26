@@ -182,7 +182,7 @@ constexpr uint8 RoleTank = 1, RoleHealer = 2, RoleDps = 4;      // ChatHelper.h 
 bool IsVerb(std::string const& word)
 {
     static char const* const verbs[] = { "follow", "stay", "come", "attack", "pull", "endpull", "end", "hold", "free", "assist", "co", "nc", "release", "sell", "buy", "repair", "train", "mail", "learn-prof", "gather", "craft", "taxi-learn", "fly", "ride", "ah", "tame",
-        "stop", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc", "sap", "loot", "corpserun" };
+        "stop", "flee", "guard", "freemove", "stance", "engage", "rebuff", "interrupt", "aoe", "autocc", "sap", "loot", "corpserun" };
     for (char const* verb : verbs)
         if (word == verb)
             return true;
@@ -1593,6 +1593,31 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
     ai->SetMovementStrategy("follow");
     code.clear();
     detail.clear();
+    return true;
+}
+
+// Issue #331: see TbOrdersApi.h. A bot that is away (logged out, or no engine yet) keeps the stored role and the role map; BeforeEngineTick
+// applies the stored role to the kit before its first tick.
+bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
+{
+    Player* bot = ObjectAccessor::FindPlayer(guid);
+    PlayerbotAI* ai = bot ? AiOf(bot) : nullptr;
+    if (ai && ai->GetAiObjectContext())
+    {
+        std::string code, detail;
+        bool const done = SetBotRole(bot, role, code, detail);
+        if (done)
+            how = "engine";
+        else
+            how = code;
+        return done;
+    }
+    PlayerbotAIStorage::Instance().SetPlayerForcedRole(guid, role);
+    if (role)
+        Roles()[guid] = role;
+    else
+        Roles().erase(guid);
+    how = "stored";
     return true;
 }
 

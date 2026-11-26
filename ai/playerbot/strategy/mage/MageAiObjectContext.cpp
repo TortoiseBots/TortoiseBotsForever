@@ -161,6 +161,8 @@ namespace ai
                 creators["arcane wrath"] = [](PlayerbotAI* ai) { return new ArcaneWrathTrigger(ai); };
                 creators["missile barrage"] = [](PlayerbotAI* ai) { return new MissileBarrageTrigger(ai); };
                 creators["ice lance"] = [](PlayerbotAI* ai) { return new IceLanceTrigger(ai); };
+                creators["heating up"] = [](PlayerbotAI* ai) { return new HeatingUpTrigger(ai); };
+                creators["arcane barrage"] = [](PlayerbotAI* ai) { return new ArcaneBarrageTrigger(ai); };
                 creators["pyroblast"] = [](PlayerbotAI* ai) { return new PyroblastTrigger(ai); };
                 creators["combustion"] = [](PlayerbotAI* ai) { return new CombustionTrigger(ai); };
                 creators["arcane intellect"] = [](PlayerbotAI* ai) { return new ArcaneIntellectTrigger(ai); };
@@ -246,6 +248,7 @@ namespace ai
                 creators["arcane blast"] = [](PlayerbotAI* ai) { return new CastArcaneBlastAction(ai); };
                 creators["arcane wrath"] = [](PlayerbotAI* ai) { return new CastArcaneWrathAction(ai); };
                 creators["ice lance"] = [](PlayerbotAI* ai) { return new CastIceLanceAction(ai); };
+                creators["arcane barrage"] = [](PlayerbotAI* ai) { return new CastArcaneBarrageAction(ai); };
                 creators["arcane rupture"] = [](PlayerbotAI* ai) { return new CastArcaneRuptureAction(ai); };
                 creators["counterspell on enemy healer"] = [](PlayerbotAI* ai) { return new CastCounterspellOnEnemyHealerAction(ai); };
                 creators["fire ward"] = [](PlayerbotAI* ai) { return new CastFireWardAction(ai); };

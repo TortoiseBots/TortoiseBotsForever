@@ -238,6 +238,9 @@ namespace ai
                 creators["viper sting"] = [](PlayerbotAI* ai) { return new ViperStingTrigger(ai); };
                 creators["aimed shot"] = [](PlayerbotAI* ai) { return new AimedShotTrigger(ai); };
                 creators["arcane shot"] = [](PlayerbotAI* ai) { return new ArcaneShotTrigger(ai); };
+                creators["summon hawk"] = [](PlayerbotAI* ai) { return new SummonHawkTrigger(ai); };
+                creators["sniper shot"] = [](PlayerbotAI* ai) { return new SniperShotTrigger(ai); };
+                creators["strider kick"] = [](PlayerbotAI* ai) { return new StriderKickTrigger(ai); };
                 creators["steady shot"] = [](PlayerbotAI* ai) { return new SteadyShotTrigger(ai); };
                 creators["bestial wrath"] = [](PlayerbotAI* ai) { return new BestialWrathBoostTrigger(ai); };
                 creators["kill command"] = [](PlayerbotAI* ai) { return new KillCommandTrigger(ai); };
@@ -256,6 +259,8 @@ namespace ai
                 creators["equip ammo"] = [](PlayerbotAI* ai) { return new HunterEquipAmmoAction(ai); };
                 creators["aimed shot"] = [](PlayerbotAI* ai) { return new CastAimedShotAction(ai); };
                 creators["arcane shot"] = [](PlayerbotAI* ai) { return new CastArcaneShotAction(ai); };
+                creators["summon hawk"] = [](PlayerbotAI* ai) { return new CastSummonHawkAction(ai); };
+                creators["sniper shot"] = [](PlayerbotAI* ai) { return new CastSniperShotAction(ai); };
                 creators["steady shot"] = [](PlayerbotAI* ai) { return new CastSteadyShotAction(ai); };
                 creators["tranquilizing shot"] = [](PlayerbotAI* ai) { return new CastTranquilizingShotAction(ai); };
                 creators["concussive shot"] = [](PlayerbotAI* ai) { return new CastConcussiveShotAction(ai); };
@@ -312,6 +317,7 @@ namespace ai
                 creators["kill command"] = [](PlayerbotAI* ai) { return new CastKillCommandAction(ai); };
                 creators["lacerate"] = [](PlayerbotAI* ai) { return new CastLacerateAction(ai); };
                 creators["carve"] = [](PlayerbotAI* ai) { return new CastCarveAction(ai); };
+                creators["strider kick"] = [](PlayerbotAI* ai) { return new CastStriderKickAction(ai); };
                 creators["readiness"] = [](PlayerbotAI* ai) { return new CastReadinessAction(ai); };
                 creators["tame beast"] = [](PlayerbotAI* ai) { return new TameBeastAction(ai); };
                 creators["flare"] = [](PlayerbotAI* ai) { return new CastFlareAction(ai); };

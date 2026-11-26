@@ -117,10 +117,13 @@ Set the variables for your server, then open `http://localhost:8095` and sign in
 | **Issues** | Which bots are stuck? | Navigation stalls, long deaths, unreachable targets. |
 | **Server** | What settings are live? | Rates and the engine's live configuration flags. |
 
-**What the Forever sender does not send:** per-bot AI visit counters and pool lineage/level-band health. Those panels read empty or say so; the Forever pool has no lineages and no AI visit counter. Everything else in the roster is filled from the live engine and the core.
+**What the Forever sender does not send:** per-bot AI visit counters. That panel reads empty or says so; everything else in the roster is filled from the live engine and the core. The pool's level-band health and lineages are sent in `SERVER_INFO.pool` (below).
+
+### Pool health and lineages (Server tab)
+
+The Forever sender also builds a `pool` block into `SERVER_INFO` once a minute, from the pool registry and the character cache in memory (no character-table read): `total` and `ceiling` with `ceiling_reached`, `low_pool`/`low_wanted` (the stock the lineages keep below the level cap), `per_hour`, `sixty`, the alt counters (`alts`, `alts_24h`, `alts_alliance`, `alts_horde`), `oldest_sixty_unseen_sec` against `sixty_cycle_sec` (a level 60's expected turn through the ladder), `character_db_bytes` (one `information_schema` read every ten minutes) and `bands` (`name`, `pool`, `online`, `target` per level-ladder band). It is absent while the pool is off. The Server tab draws it as POOL · LINEAGES; each character's profile page shows its line from the `tortoise_bots_lineage` rows.
 
 ### Pool vs census (Server tab)
-
 The Forever sender also builds a `pool_census` block into `SERVER_INFO` once a minute, from the pool registry in memory — its class, race, gender and rolled spec counts, plus the live shares the pool picker uses. The Server tab draws it as three panels: class, race, and gender with the per-class spec mix. Each row shows the pool count and share next to the census share, so the pool can be checked against the live game. The level row is a reference only: a fresh pool bot rolls a start level between 1 and 60 and then levels by playing, so its levels are not expected to match the census's. Nothing here reads the characters table.
 
 ### State census

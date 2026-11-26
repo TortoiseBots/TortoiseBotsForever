@@ -15,6 +15,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "runtime/HireLifecycle.h"
 #include "TbBotMgr.h"
+#include "host/TbHostAltBots.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/TbH3.h"
@@ -226,15 +227,8 @@ void HandleRoster(Player* requester, std::string_view /*args*/)
         addon::Send(requester, RosterLine(row));
     addon::Send(requester, "TBM:ROSTER_END");
 
-    // TBF has no autonomous-alt store yet; the line still rides along (empty)
-    // so older parsers see TB's shape. Free bots are the closest TBF has to
-    // alts playing on their own.
-    std::vector<std::string> away;
-    for (Player* bot : bots)
-        if (BotMgr::Instance().IsFreeBot(bot->GetGUID()))
-            away.push_back(bot->GetName());
-    std::sort(away.begin(), away.end());
-    addon::Send(requester, AltBotsLine(away));
+    // A player's alts playing on their own, TB's #872 line: the autonomous rows, comma-joined, empty when none.
+    addon::Send(requester, AltBotsLine(tbhost::altbots::Names(caller.account)));
 
     // The CC stream rides here (TB Info.cpp:501-505); f-info owns the lines.
     addoninfo::AppendCcAssign(requester);
@@ -273,21 +267,16 @@ void HandleAlts(Player* requester, std::string_view /*args*/)
     OwnerScope const scope = ScopeOf(requester);
     caller.account = scope.bnet;
 
-    // TB reports alts playing on their own with progress sentences; TBF has
-    // no away store, so each free owned bot reports one plain line.
-    std::vector<AltSumLine> lines;
-    for (Player* bot : VisibleBots(requester, caller, scope))
+    // TB's away summary: one progress line per alt playing on its own, over the owner's last-logout window.
+    auto const away = tbhost::altbots::AwayLines(caller.account);
+    for (auto const& named : away)
     {
-        if (!BotMgr::Instance().IsFreeBot(bot->GetGUID()))
-            continue;
         AltSumLine line;
-        line.name = bot->GetName();
-        line.text = bot->GetName() + " is playing on its own (free mode)";
-        lines.push_back(line);
-    }
-    for (AltSumLine const& line : lines)
+        line.name = named.first;
+        line.text = named.second;
         addon::Send(requester, AltSumLineText(line));
-    addon::Send(requester, AltSumEnd(lines.size()));
+    }
+    addon::Send(requester, AltSumEnd(away.size()));
 }
 } // namespace
 

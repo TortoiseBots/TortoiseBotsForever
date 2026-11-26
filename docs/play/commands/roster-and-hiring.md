@@ -12,7 +12,7 @@ relates_to:
 
 # Roster and Character Commands
 
-On ForeverCore you bring your own characters into the world as bots, a GameMaster logs any bot in, or a player hires a temporary companion at a `<Mercenary Hire>` recruiter. There is no autonomous alt-bot that plays while you are offline.
+On ForeverCore you bring your own characters into the world as bots, a GameMaster logs any bot in, or a player hires a temporary companion at a `<Mercenary Hire>` recruiter. With `AiPlayerbot.AltBots` on, an alt of yours that leaves your party keeps playing on its own (see [Alts Playing on Their Own](#alts-playing-on-their-own)).
 
 ## Summary
 
@@ -21,6 +21,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot who`](#roster) | player | Lists the bots you may order (aliases `roster`, `list`). |
 | [`.bot add`](#logging-in-and-out) | player | Logs one of your own characters in as a bot in your party. |
 | [`.bot logout`](#logging-in-and-out) | owner | Logs a bot out (alias `remove`); on a hire it dismisses and deletes the companion. |
+| [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
 | [`.bot summon`](#summon) | master or GM | Brings a bot to your side. |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, bandages and ammo, repairs and saves. |
@@ -44,7 +45,7 @@ Prints the count, then one line per online bot you may order: name, level, class
 
 The addon's Roster window asks `roster` over the addon channel and gets the same visible bots as structured rows: location, class, grouped flag, the free bots, the crowd-control assignments, and each grouped bot's movement state. It also gets an empty claimed-guild list, because the Forever build has no claimed-bot store.
 
-There is no away-summary store: the addon's `alts` request lists the free bots you can see, each with the line "<name> is playing on its own (free mode)".
+The addon's `alts` request answers one away-summary line per alt of yours that is playing on its own, plus the `ALTBOTS` name list the Roster window reads.
 
 ## Logging In and Out
 
@@ -56,8 +57,24 @@ There is no away-summary store: the addon's `alts` request lists the free bots y
 
 - `.bot add` logs one of your own characters (same Battle.net account; a GameMaster may add any character) in as a bot and joins it to your party. You must lead your group if you are grouped, the character must be offline and not already a bot, the party must have room (five members, no raid), and `TortoiseBots.Player.MaxBots` (default 4) caps how many of your characters are in the world.
 - Refusals: `not-found`, `already-online`, `not-leader`, `too-many`, `not-yours`, `login-refused`.
+- `.bot add` on an alt that is already playing on its own takes it back into your party without a relog (see below). A stranger's `.bot add` of it is refused with `takeback-refused`.
 - `.bot logout` and its alias `.bot remove` log an owned bot out; the character keeps all progress. `not-found` means no such online bot.
-- To play the character yourself, log into it from the character screen; the bot session is disconnected.
+- To play the character yourself, log into it from the character screen; the bot session is disconnected and you get the alt's summary in the chat.
+
+## Alts Playing on Their Own
+
+```text
+.bot alts
+```
+
+With `AiPlayerbot.AltBots = 1`, one of your own characters that you brought in with `.bot add` and that then leaves your party (you kick it, or the party breaks up) does not stand there: it drops your follow order and plays on its own, like a pool bot: it quests, grinds and travels, eats, loots and rolls. Leaving the party by any route counts, including `.tb ungroup` by a GameMaster.
+
+The character stays yours. It keeps your gear and bags, spends gold only on trainer spells, repairs and flight paths, never buys mounts, bags or respecs, never spends talent points, never uses the auction house, mail or the guild bank, and does not touch its guild or PvP flag. An upgrade it finds is equipped only when the piece it replaces fits in the bags (a full-bag warning appears when the session starts). It abandons only quests it took itself, keeping 10 free quest-log slots for you. Strangers may give it combat orders (follow, attack, tank, ...) but only you may change anything else.
+
+- `.bot alts` lists each of your alts that plays on its own with what it did since your last logout: level, gold, quests, deaths, newly equipped items, and where it is now.
+- The session ends with a summary when you `.bot logout` it, when you `.bot add` it again, or when you log in on the character yourself. `.bot alts` and the login message show the same progress.
+- `AiPlayerbot.AltBotsLogoutWithOwner = 1` logs your alts out when you log out; with the default `0` they keep playing. They do not come back after a server restart.
+- While an alt plays, it takes one slot of the random-bot pool (`TortoiseBots.Pool.TargetOnline`).
 
 ## Hiring a Companion
 
@@ -91,7 +108,7 @@ There is no away-summary store: the addon's `alts` request lists the free bots y
 
 ## Free Bots
 
-A free bot has no master and runs the free kit: grind, loot, corpse-run, gathering and the world services the `TortoiseBots.World.*` switches allow. `.bot who` shows it as `free`. It is the closest thing to an "alt playing on its own"; it has no progress summary and no separate login for it.
+A free bot has no master and runs the free kit: grind, loot, corpse-run, gathering and the world services the `TortoiseBots.World.*` switches allow. `.bot who` shows it as `free`. It is a GameMaster or pool login, not one of your characters: alts that play on their own are [above](#alts-playing-on-their-own) and keep your gear, gold and guild.
 
 ## Summon
 
@@ -198,4 +215,4 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Not on ForeverCore Yet
 
-Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, autonomous alt-bots (`.bot alts` summaries, alt progress, `AiPlayerbot.AltBots`), `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, `.bot role` spec ids, and the chat `.bot release` / `.bot corpse run` / `.bot learn` / `.bot trade` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, `.bot role` spec ids, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.

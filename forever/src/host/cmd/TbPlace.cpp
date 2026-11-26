@@ -1392,8 +1392,8 @@ namespace TortoiseBots
 {
 namespace place
 {
-bool Handle(ChatHandler*, h3::Words const&) { return false; }
-bool HandleChat(Player*, std::string const&, Group*) { return false; }
+bool Handle(ChatHandler*, h3::Words const&, Refusal*) { return false; }
+bool HandleChat(Player*, std::string const&, Group*, Refusal*) { return false; }
 bool IsPlaceText(std::string const&) { return false; }
 void CancelPending(ObjectGuid, ChatHandler*) {}
 void NoteLogout(Player*) {}

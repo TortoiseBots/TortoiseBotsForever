@@ -7,6 +7,7 @@
 #include "host/bg/TbBgQueue.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/pool/TbPoolCreate.h"
+#include "host/pool/TbPoolLineage.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 #include "host/pool/TbPoolScheduler.h"
@@ -29,6 +30,7 @@
 #include "compat/TbCompat_Unported.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostAddonHint.h"
+#include "host/TbHostAhBot.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostFishing.h"
@@ -47,6 +49,7 @@
 #include "host/hire/TbHireProvision.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
+#include "host/TbHostAltBots.h"
 #include "host/TbHostRitualFill.h"
 #include "runtime/PassingBuffsService.h"
 #include "runtime/HireLifecycle.h"
@@ -81,6 +84,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SpellMgr.h"
@@ -120,6 +124,9 @@
 #include "host/TbIgnore.h"
 #include "host/TbLosQuery.h"     // #308: `.tb los <a> <b> [map=<id>]`, the server line-of-sight query
 #include "host/TbChatLinkCmd.h"
+#include "host/TbText.h"
+#include "host/TbTextCatalog.h"
+#include "host/TbTextPure.h"
 #include "host/TbHostLfgFill.h"
 #include "host/chat/TbChatCmd.h"
 #include "host/chat/TbChatIn.h"
@@ -172,6 +179,17 @@ ObjectGuid GuidByName(std::string name)
     if (!normalizePlayerName(name))
         return ObjectGuid::Empty;
     return sCharacterCache->GetCharacterGuidByName(name);
+}
+
+// An alt playing on its own keeps its talent points for its player (TB B12): the automatic sync skips it.
+bool TalentsKeptForOwner(Player* player)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    return player && tbhost::altbots::IsAutonomous(player->GetGUID());
+#else
+    (void)player;
+    return false;
+#endif
 }
 
 // The word `.tb castlog` prints for a queued cast result.
@@ -278,6 +296,7 @@ public:
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
         TortoiseBots::player::LoadConfig();        // R1: the `.bot` keys (TortoiseBots.Player.Commands, MaxBots)
+        TortoiseBots::tbtext::LoadConfig();        // #43: TortoiseBots.Texts.Localize
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
         TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
     }
@@ -350,6 +369,8 @@ public:
         TortoiseBots::poolspawn::LoadConfig(); // the spawn kit key
 #endif
         TortoiseBots::pool::Reconcile();       // W0: the creations that stopped halfway (a claim row, no account or character yet)
+        if (BotMgr::Instance().Enabled())
+            TortoiseBots::pool::lineage::Load();   // the lineage table, once: the rows are a few per hour and kept in memory
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
@@ -419,6 +440,8 @@ public:
 #ifdef TORTOISEBOTS_SLICE1
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().Update(diff);
+        // Alt-bots: the queued group leaves and the alone-in-instance sweep (host/TbHostAltBots.cpp).
+        tbhost::altbots::Update();
 #endif
         TortoiseBots::pool::Reset::Update(diff);   // the startup reset, one step and at most one deletion per tick
 #ifdef TORTOISEBOTS_SLICE1
@@ -427,7 +450,11 @@ public:
         bool const poolLogin = TortoiseBots::pool::PoolScheduler::Update(diff);   // W0-B: the pool's logins and logouts, once a second
         if (!poolLogin)
             TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, and never in a tick with a login
+        TortoiseBots::pool::lineage::Update(diff);    // #299: the lineages' level bands and one alt a minute at most
         TortoiseBots::bg::Update(diff);           // BG1: the queue fill, the invitations, the leaves and the spirit healer
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        tbhost::ahbot::Update(diff);              // #304: the offline auction-house seller (inert while off or while the core AHBot is on)
+#endif
         TortoiseBots::Dashboard::Update(diff);
         TortoiseBots::resistgear::Update(diff);   // #20: recover a stored hold, retry an unfinished restore (1 s sweep, backoff)
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
@@ -510,7 +537,12 @@ public:
     void OnUnitDeath(Unit* victim, Unit* /*killer*/) override
     {
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
+        {
             TortoiseBots::cmd::NoteDeath(victim->ToPlayer());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            tbhost::altbots::OnDeath(victim->ToPlayer());
+#endif
+        }
     }
 };
 
@@ -526,6 +558,8 @@ public:
     {
 #ifdef TORTOISEBOTS_SLICE1
         TortoiseBots::HireLifecycle::Instance().OnGroupMemberRemoved(group, guid);
+        // An owned alt that just left its owner's party plays on its own (deferred: this hook runs before the member is out).
+        tbhost::altbots::QueueGroupLeave(guid);
 #endif
         TortoiseBots::cmd::NoteGroupRemove(group, guid);
         TortoiseBots::h3::NoteLayoutMemberLeft(group, guid);
@@ -535,6 +569,7 @@ public:
     {
 #ifdef TORTOISEBOTS_SLICE1
         TortoiseBots::HireLifecycle::Instance().OnGroupDisband(group);
+        tbhost::altbots::QueueGroupDisband(group);
 #endif
         TortoiseBots::cmd::NoteGroupDisband(group);
         TortoiseBots::h3::ForgetLayout(group);
@@ -553,7 +588,15 @@ public:
             BotMgr::Instance().NoteKill(killer->GetGUID());   // W1 `kills=`
     }
     void OnPlayerKilledByCreature(Creature* killer, Player* killed) override { TortoiseBots::Dashboard::OnKilledByCreature(killer, killed); }
-    void OnQuestStatusChange(Player* player, uint32 questId) override { TortoiseBots::Dashboard::OnQuestStatusChange(player, questId); }
+    void OnQuestStatusChange(Player* player, uint32 questId) override
+    {
+        TortoiseBots::Dashboard::OnQuestStatusChange(player, questId);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // An alt's away summary counts the quests it finished while it played on its own (TB OnPlayerCompleteQuest).
+        if (player && player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
+            tbhost::altbots::OnQuestCompleted(player);
+#endif
+    }
     void OnLootItem(Player* player, Item* item) override { TortoiseBots::Dashboard::OnLootItem(player, item); }
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override { TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr); }
@@ -612,7 +655,8 @@ public:
             // the spell and the core then refuses the off hand.
             tbhost::skillspells::Sync(player, "login");
             TortoiseBots::questspells::Sync(player, "login");
-            TortoiseBots::talents::Sync(player, "login");
+            if (!TalentsKeptForOwner(player))
+                TortoiseBots::talents::Sync(player, "login");
             TortoiseBots::autoprofs::Sync(player, "login");
             TortoiseBots::autotools::Sync(player, "login");
             TortoiseBots::autohunterpet::Sync(player, "login");
@@ -631,6 +675,9 @@ public:
 #endif
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::addonhint::NoteLogin(player);   // a real player whose client has not spoken TBM yet
+        // An alt that logged out because its player came back greets that player with its summary; the rest answer the last
+        // logout's away window (host/TbHostAltBots.cpp).
+        tbhost::altbots::OnOwnerLogin(player);
 #endif
     }
 
@@ -647,7 +694,8 @@ public:
             tbhost::autotrain::Sync(player, "level");
             tbhost::skillspells::Sync(player, "level");
             TortoiseBots::questspells::Sync(player, "level");
-            TortoiseBots::talents::Sync(player, "level");
+            if (!TalentsKeptForOwner(player))
+                TortoiseBots::talents::Sync(player, "level");
             TortoiseBots::autoprofs::Sync(player, "level");
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
@@ -689,6 +737,12 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::ritualfill::NoteLogout(player);   // #14: a bot's ritual-fill hold (and the targets it started) goes with it
         TortoiseBots::addonhint::Forget(player->GetGUID());   // a login is one session: nothing pends across it
+        // An alt session ends here (summary to its owner); its owner's logout snapshots the away baselines and may log the
+        // alts out with it (AiPlayerbot.AltBotsLogoutWithOwner).
+        if (BotMgr::Instance().IsBot(player->GetGUID()))
+            tbhost::altbots::OnBotLogout(player);
+        else
+            tbhost::altbots::OnOwnerLogout(player);
 #endif
         // #20: the pieces the bot's own are due back before the Player is deleted (the hold map is host state: it must not leak).
         TortoiseBots::resistgear::Restore(player, "logout");
@@ -800,6 +854,7 @@ public:
             { "pet",      TortoiseBots::p11::HandlePet,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P11: `.tb pet <bot> give|call|dismiss|show|order ...` (host/TbPet.cpp)
             { "commander", TortoiseBots::cmd::HandleCommander, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // P1: `.tb commander status [<commander>]`
             { "addonhint", HandleAddonHint, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // `.tb addonhint status|reset <character>`
+            { "ahbot", HandleAhBot, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #304: `.tb ahbot status|reload|empty|update`
             { "pool",   poolTable },   // W0: `.tb pool create <n>`, `.tb pool prune [confirm]`
             { "bg",     HandleBg,     rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // BG1: `.tb bg status|events` (host/bg/TbBgQueue.h)
             { "gear",   TortoiseBots::h3::HandleGear,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -809,6 +864,7 @@ public:
             { "los",    TortoiseBots::losq::HandleLos,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #308: `.tb los <a> <b> [map=<id>]` (host/TbLosQuery.cpp)
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "link",   TortoiseBots::chatlink::HandleLink, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S1-R1: `.tb link <text> [#token]` (host/TbChatLinkCmd.cpp, both builds)
+            { "text",   HandleText, rbac::RBAC_PERM_COMMAND_GM, Console::No },
             { "hear",   TortoiseBots::chatin::HandleHear, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },     // S1-R2: `.tb hear <bot> <sender> whisper|party <text> [#token]` (host/chat/TbChatCmd.cpp, engine build)
             { "pushback", HandlePushback, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "knock",  TortoiseBots::kb::HandleKnock, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S3: `.tb knock <bot> <speedXY> <speedZ>`
@@ -850,6 +906,17 @@ public:
         if (!TortoiseBots::h3::CheckBotAccess(handler, botGuid, code, detail))
             return Fail(handler, detail + " (" + code + ").");
         return true;
+    }
+
+    // .tb ahbot status|reload|empty|update: the offline auction-house seller (host/TbHostAhBot.cpp).
+    static bool HandleAhBot(ChatHandler* handler, Trinity::ChatCommands::Tail args)
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        return tbhost::ahbot::HandleCommand(handler, args);
+#else
+        (void)args;
+        return Fail(handler, "the auction-house seller needs the bot engine (TORTOISEBOTS_SLICE1 is off).");
+#endif
     }
 
     // .tb addonhint status|reset <character>: the add-on hint's stored row (host/TbHostAddonHint.cpp).
@@ -1002,6 +1069,7 @@ public:
     {
         for (std::string const& line : TortoiseBots::pool::PoolScheduler::Status())
             handler->PSendSysMessage("TortoiseBots: %s", line.c_str());
+        handler->PSendSysMessage("TortoiseBots: %s", TortoiseBots::pool::lineage::StatusLine().c_str());
         handler->PSendSysMessage("TortoiseBots: pool %s", TortoiseBots::pool::Reset::StatusLine().c_str());
         return true;
     }
@@ -2055,6 +2123,35 @@ public:
             stats.empty() ? "none" : stats.c_str(), spells.empty() ? "none" : spells.c_str(),
             uint32(proto->HolyRes), uint32(proto->FireRes), uint32(proto->NatureRes), uint32(proto->FrostRes),
             uint32(proto->ShadowRes), uint32(proto->ArcaneRes));
+        return true;
+    }
+
+    // .tb text <bot> <key> [arg1 ...]: sends one catalog whisper from <bot> to the caller (#43).
+    static bool HandleText(ChatHandler* handler, Tail args)
+    {
+        auto refuse = [&](char const* code, char const* msg)
+        {
+            handler->PSendSysMessage("TortoiseBots: text: refused %s: %s", code, msg);
+            handler->SetSentErrorMessage(true);
+            return false;
+        };
+        Player* caller = Caller(handler);
+        if (!caller)
+            return refuse("no-player", "this command requires an in-game player");
+        std::vector<std::string> const words = WordsOf(args);
+        if (words.size() < 2)
+            return refuse("usage", ".tb text <bot> <key> [arg1 ...]");
+        ObjectGuid const guid = GuidByName(words[0]);
+        Player* bot = guid.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(guid);
+        if (!bot || !bot->IsInWorld() || !BotMgr::Instance().IsBot(guid))
+            return refuse("not-found", "no such online bot");
+        std::string const& key = words[1];
+        if (!TortoiseBots::tbtext::Find(TortoiseBots::tbtext::kTextRows, std::size(TortoiseBots::tbtext::kTextRows), key))
+            return refuse("unknown-key", "no such text key");
+        std::vector<std::string> textArgs(words.begin() + 2, words.end());
+        TortoiseBots::tbtext::Whisper(bot, caller, key, textArgs);
+        handler->PSendSysMessage("TortoiseBots: text %s: ok %s %s", bot->GetName().c_str(),
+            TortoiseBots::tbtext::LocaleTag(TortoiseBots::tbtext::LocaleOf(caller)), key.c_str());
         return true;
     }
 

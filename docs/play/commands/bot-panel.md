@@ -19,7 +19,7 @@ On ForeverCore, the bot panel is split between chat commands (`.bot ...`) and ad
 | Surface | What it covers |
 | :--- | :--- |
 | `.bot who` / `.bot stats` | Who you can order, and one line of state per bot. |
-| `.bot version` / `.bot features` / `.bot help` | Module metadata, the server's switches, and the command list. |
+| `.bot version` / `.bot features` / `.bot offers` / `.bot help` | Module metadata, the server's switches, the quest-group offer opt-out, and the command list. |
 | Addon `inv`, `professions`, `item`, `trade` | Bags, equipped gear, recipes, equip/unequip and trading. |
 | `.bot behavior`, `.bot totem`, `.bot blessing`, `.bot choice`, `.bot service` | Per-bot settings and the mage/lock service query. |
 | Addon `lootlog` | The last day of loot and roll rows. |
@@ -58,9 +58,17 @@ Aliases: `.bot v`, `.bot about`, `.bot credits`. Prints the build line, the `TBM
 .bot features
 ```
 
-Prints one `TortoiseBots: feature <key>=<value> (<label>)` line per server switch the addon's Info window reads: engine by default, pool, battlegrounds, tactical orders, player commands, the add-on hint, bots per player, ritual fill (and its range and hold) and object use, follow distance, master grace, auto-learn, auto-talents, auto-professions, auto-tools, hunter pet, auto food, class quest spells, the free-bot world switches (gathering, fishing, disenchanting, gear enchanting, auction house), group quests, capital errands, guild mail, guild invites by whisper, lockbox by guild mail, rogue pickpocket and lockboxes, and the rest thresholds.
+Prints one `TortoiseBots: feature <key>=<value> (<label>)` line per server switch the addon's Info window reads: engine by default, pool, battlegrounds, tactical orders, player commands, the add-on hint, quest group offers, bots per player, ritual fill (and its range and hold) and object use, follow distance, master grace, auto-learn, auto-talents, auto-professions, auto-tools, hunter pet, auto food, class quest spells, the free-bot world switches (gathering, fishing, disenchanting, gear enchanting, auction house), group quests, capital errands, guild mail, guild invites by whisper, lockbox by guild mail, rogue pickpocket and lockboxes, and the rest thresholds.
 
 The addon's `features` request adds `features all <text>`, a search of the `TortoiseBots.*` and `AiPlayerbot.*` keys with values masked for secrets.
+
+### `.bot offers`
+
+```text
+.bot offers on|off|status
+```
+
+The pool bots' quest-group offers (`TortoiseBots.World.QuestGroupOffer`). `off` stops every bot from offering you a group for your quest mob, for your whole Battle.net account, until the server restarts; `on` restores them. `status`, or the bare word, prints your setting and the server switch. The setting lives in RAM: a logout keeps it, a server restart clears it. The command answers even when `TortoiseBots.Player.Commands = 0`. Declining or ignoring one invite already silences the offers for that login session.
 
 ### `.bot help`
 
@@ -68,7 +76,7 @@ The addon's `features` request adds `features all <text>`, a search of the `Tort
 .bot help
 ```
 
-Prints the usage rows for the commands you may use: version, features, who, follow, stay, attack, flee, stats, summon, add, logout, maintenance, totem, behavior, blessing, choice, service and the dungeon-finder fill.
+Prints the usage rows for the commands you may use: version, features, offers, who, follow, stay, attack, flee, stats, summon, add, logout, maintenance, totem, behavior, blessing, choice, service and the dungeon-finder fill.
 
 ### `.tb state` (GameMaster)
 

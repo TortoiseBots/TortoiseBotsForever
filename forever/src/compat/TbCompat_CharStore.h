@@ -51,6 +51,18 @@ inline QueryResult CharacterQueryGuardedCompat(std::string const& sql)
     return CharacterDatabase.Query(sql.c_str());
 }
 
+// The characters database's size in bytes (data plus indexes), for the pool health panel: one information_schema read over
+// every table, no module table named. False = the database did not answer; the caller keeps its last value.
+inline bool CharacterDatabaseBytesCompat(uint64& bytes)
+{
+    QueryResult result = CharacterDatabase.Query(
+        "SELECT COALESCE(SUM(`data_length` + `index_length`), 0) FROM `information_schema`.`TABLES` WHERE `table_schema` = DATABASE()");
+    if (!result)
+        return false;
+    bytes = result->Fetch()[0].GetUInt64();
+    return true;
+}
+
 // One synchronous statement: a queued one could land after another, and the store reads its effect back at once.
 inline void CharacterExecuteGuardedCompat(std::string const& sql)
 {
