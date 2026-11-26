@@ -159,7 +159,7 @@ uint32_t HarmfulGroundAura(Player* bot)
         // The trace reads the same three effect slots it always did; a spell is
         // harmful here for a periodic damage effect in one of them.
         for (SpellEffectInfo const& effect : spell->GetEffects())
-            if (effect.EffectIndex < MAX_EFFECT_INDEX &&
+            if (effect.EffectIndex <= EFFECT_2 &&
                 (effect.ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE ||
                  effect.ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE_PERCENT))
                 return spell->Id;
