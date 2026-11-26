@@ -5,7 +5,8 @@
 //
 // Compiled in the slice build only (the TbHost* filter in CMakeLists.txt): the calls are class AI, so the
 // registration and the config load sit under TORTOISEBOTS_SLICE1. World thread only, except the two hooks the
-// core fires on a map thread: those queue plain numbers (never a group) and the world tick resolves and sends.
+// core fires on a map thread: those queue plain values, including the actor's own group id, and the world tick
+// resolves that group and sends.
 
 #include <cstdint>
 #include <string>

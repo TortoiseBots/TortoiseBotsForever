@@ -14,11 +14,13 @@ The core calls cannot run without a server, so these pin them in the source:
   9 AddScripts() sits under the slice switch in TbScripts.cpp, LoadConfig() runs on the config load and again at
     world start after the spell store is ready, and `.tb raidchat status` is registered
  10 a player's `.bot raidchat off|on|status` opt-out is answered
- 11 neither map-thread hook names a group or a member: both queue numbers and the world tick resolves them
- 12 a queued crowd-control cast is pinned to the instance it was cast in, and its announcement to the group the
-    world tick finds there
+ 11 neither map-thread hook reads a member list: both queue plain values and the world tick resolves the group
+ 12 a queued crowd-control cast is pinned to the group and instance it was cast in
  13 a line is sent only to the audience: real, in the world, not opted out, in this group
  14 group deduplication keys a bomb by its carrier
+ 15 a queued event carries the group its actor was in at the time, and the drain resolves that group by its id
+ 16 the wipe test counts a priest in Spirit of Redemption as lost
+ 17 a boss callout follows the tap list's credited groups, not the final hit
 
 RAIDCHAT_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -212,29 +214,52 @@ class TestRaidChatWiring(unittest.TestCase):
         self.assertGreater(world_loads[0], ready[0],
                            "the world-start load must follow the spell store's ready marker, or the bomb ids miss")
 
-    def test_map_thread_hooks_never_read_a_group(self):
+    def test_map_thread_hooks_read_no_member_list(self):
         for hook in ("OnSpellCast", "OnUnitDeath"):
             body = hook_body(hook)
-            for forbidden in ("GetGroup()", "GetMembers()", "EligibleGroup", "FirstBotOnMap", "AudienceMember",
-                              "WipeOnMap"):
-                self.assertNotIn(forbidden, body, f"{hook} runs on a map thread and must not read the group")
+            for forbidden in ("GetMembers()", "EligibleGroup", "FirstBotOnMap", "AudienceMember",
+                              "WipeOnMap", "sGroupMgr"):
+                self.assertNotIn(forbidden, body,
+                                 f"{hook} runs on a map thread and must not read the group's members or audience")
+        cast = hook_body("OnSpellCast")
+        self.assertIn("player->GetGroup()", cast, "the cast hook must capture the bot's own group id")
+        self.assertIn("s_pendingCc.push_back", cast, "the cast hook must queue the event for the world tick")
         self.assertIn("QueueCall(", hook_body("OnUnitDeath"),
                       "the death hook must queue the event for the world tick")
-        self.assertIn("s_pendingCc.push_back", hook_body("OnSpellCast"),
-                      "the cast hook must queue the event for the world tick")
         drain = function_body("DrainPending")
         self.assertIn("EligibleGroup(group, localeReceiver)", drain, "the world tick resolves the audience")
         self.assertIn("WipeOnMap(", drain, "the wipe count belongs to the world tick")
         self.assertIn("FirstBotOnMap(", drain, "the speaker is picked on the world thread")
 
-    def test_cc_cast_stays_in_its_instance(self):
+    def test_queued_event_carries_its_group(self):
+        self.assertIn("OriginOf(group, map)", hook_body("OnSpellCast"),
+                      "the queued cast must record the group the bot was in when it cast")
+        self.assertIn("QueueCall({ group->GetGUID()", hook_body("OnUnitDeath"),
+                      "the death hook must record the group the actor was in at the event")
+        drain = function_body("DrainPending")
+        self.assertIn("pure::SameOrigin(cast.origin, origin)", drain,
+                      "the drained cast must be checked against the group and instance it was cast in")
+        self.assertIn("sGroupMgr->GetGroupByGUID(call.group)", drain,
+                      "the world tick must resolve the queued group by its id, not the actor's current one")
+
+    def test_cc_cast_stays_in_its_group_and_instance(self):
         body = hook_body("OnSpellCast")
-        self.assertIn("map->GetId()", body, "the queued cast must record its map")
-        self.assertIn("map->GetInstanceId()", body, "the queued cast must record its instance")
-        self.assertIn("pure::SameInstance(cast.mapId, cast.instanceId, origin)", function_body("DrainPending"),
-                      "the drained cast must be checked against the instance it was cast in")
+        self.assertIn("OriginOf(group, map)", body, "the queued cast must record its map instance and group")
         self.assertIn("pure::SameOrigin(track.origin, origin)", function_body("WriteCcTracks"),
                       "the track and its announcement must both be checked against their origin")
+
+    def test_wipe_counts_spirit_of_redemption_as_dead(self):
+        wipe = function_body("WipeOnMap")
+        self.assertIn("SPELL_AURA_SPIRIT_OF_REDEMPTION", wipe,
+                      "a priest in Spirit of Redemption must count as lost for the wipe call")
+        self.assertIn("pure::CountsDeadForWipe(", wipe)
+
+    def test_boss_call_follows_kill_credit(self):
+        death = hook_body("OnUnitDeath")
+        self.assertIn("GetTapList()", death, "the boss callout must follow the core's credited tappers")
+        self.assertIn("ObjectAccessor::GetPlayer(*victim, tapperGuid)", death)
+        self.assertNotIn("GetCharmerOrOwnerPlayerOrPlayerItself", death,
+                         "the final hit must not decide which group hears the boss call")
 
     def test_line_goes_only_to_the_audience(self):
         self.assertIn("player->GetGroup() == group", function_body("AudienceMember"),

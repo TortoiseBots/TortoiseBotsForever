@@ -4,8 +4,8 @@
 // TbRaidChatPure.h; this file only translates game state into them.
 //
 // Two of the three hooks (a bot's cast, a unit's death) run on a map thread. Each reads only the unit in hand and
-// queues plain numbers; the world tick resolves the group, checks the audience, runs the rate limits and sends. A
-// group and its members are never read off the world thread.
+// the actor's own group reference, and queues plain values including that group's id; the world tick resolves the
+// group by that id, checks the audience, runs the rate limits and sends. No member list is read off the world thread.
 #include "host/TbHostRaidChat.h"
 #include "host/TbRaidChatPure.h"
 #include "host/TbText.h"
@@ -17,6 +17,7 @@
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "Group.h"
+#include "GroupMgr.h"
 #include "Log.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -24,6 +25,7 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "Spell.h"
+#include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
@@ -73,8 +75,8 @@ struct CcTrack
     ObjectGuid target;
     std::uint32_t spellId = 0;
     std::int64_t castMs = 0;
+    std::int64_t expiresMs = -1;   // the applied aura's end; -1 while unknown, so nothing can be a break yet
     bool confirmed = false;
-    std::int32_t maxDurationMs = 0;
     pure::Origin origin;
 };
 
@@ -96,22 +98,21 @@ struct GroupState
 std::unordered_map<ObjectGuid, BotState> s_bots;
 std::unordered_map<ObjectGuid, GroupState> s_groups;
 
-// A cast and a death reach the module on a map thread; the tick takes them here. They name the map instance the
-// event happened on, never the group: the world thread resolves the group and every member read from it.
+// A cast and a death reach the module on a map thread; the tick takes them here. They name the group the actor was
+// in when the event happened and the map instance it happened on, so a party change before the drain cannot
+// re-address the line. The world tick resolves that group and every member read from it.
 struct PendingCc
 {
     ObjectGuid bot;
     ObjectGuid target;
     std::uint32_t spellId = 0;
     std::int64_t castMs = 0;
-    std::int32_t maxDurationMs = 0;
-    std::uint32_t mapId = 0;
-    std::int32_t instanceId = 0;
+    pure::Origin origin;
 };
 
 struct PendingCall
 {
-    ObjectGuid actor;            // the player whose group the line belongs to: the killer's owner, or the one who died
+    ObjectGuid group;            // the group the credited or dead player was in at the event
     pure::Event event = pure::Event::BossDown;
     std::uint64_t subject = 0;   // the boss's entry, or the wipe's map id
     std::uint32_t mapId = 0;
@@ -199,7 +200,9 @@ Player* FirstBotOnMap(Group* group, std::uint32_t mapId, std::int32_t instanceId
 }
 
 // The wipe test counts the group's members on the instance the death happened on, after the core has marked the
-// victim dead; a hook-time count would need the dying unit special-cased. World thread only.
+// victim dead; a hook-time count would need the dying unit special-cased. A priest in Spirit of Redemption still
+// has a living body, but the aura ends the death without another event, so the body counts as lost now.
+// World thread only.
 bool WipeOnMap(Group* group, std::uint32_t mapId, std::int32_t instanceId)
 {
     std::uint32_t onMap = 0;
@@ -213,7 +216,7 @@ bool WipeOnMap(Group* group, std::uint32_t mapId, std::int32_t instanceId)
         if (!map || map->GetId() != mapId || static_cast<std::int32_t>(map->GetInstanceId()) != instanceId)
             continue;
         ++onMap;
-        if (!member->IsAlive())
+        if (pure::CountsDeadForWipe(member->IsAlive(), member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION)))
             ++dead;
     }
     return pure::IsWipe(onMap, dead);
@@ -333,12 +336,14 @@ void WriteCcTracks(Player* bot, BotState& state, Group* group, Player* localeRec
             state.cc.erase(state.cc.begin() + index);
             continue;
         }
-        bool const present = target->HasAura(track.spellId, bot->GetGUID());
+        Aura* aura = target->GetAura(track.spellId, bot->GetGUID());
+        bool const present = aura != nullptr;
         if (!track.confirmed)
         {
             if (present)
             {
                 track.confirmed = true;
+                track.expiresMs = pure::AuraExpiry(now, aura->GetDuration());
                 Say(bot, group, pure::Event::CcApplied, target->GetGUID().GetCounter(),
                     CcArgs(group, localeReceiver, track.spellId, target), localeReceiver, now);
             }
@@ -353,7 +358,9 @@ void WriteCcTracks(Player* bot, BotState& state, Group* group, Player* localeRec
                 continue;
             }
         }
-        if (pure::CcBrokeEarly(present, target->IsAlive(), target->IsInCombat(), now - track.castMs, track.maxDurationMs))
+        if (aura)
+            track.expiresMs = pure::AuraExpiry(now, aura->GetDuration());
+        if (pure::CcBrokeEarly(present, target->IsAlive(), target->IsInCombat(), now, track.expiresMs))
         {
             Say(bot, group, pure::Event::CcBroke, target->GetGUID().GetCounter(),
                 CcArgs(group, localeReceiver, track.spellId, target), localeReceiver, now);
@@ -428,22 +435,19 @@ void DrainPending(std::int64_t now)
             if (!group || !map || !EligibleGroup(group, localeReceiver))
                 continue;
             pure::Origin const origin = OriginOf(group, map);
-            if (!pure::SameInstance(cast.mapId, cast.instanceId, origin))
+            if (!pure::SameOrigin(cast.origin, origin))
                 continue;
             BotState& state = StateOf(bot->GetGUID(), now);
             if (state.cc.size() >= kMaxCcTracksPerBot)
                 state.cc.erase(state.cc.begin());
-            state.cc.push_back({ cast.target, cast.spellId, cast.castMs, false, cast.maxDurationMs, origin });
+            state.cc.push_back({ cast.target, cast.spellId, cast.castMs, -1, false, origin });
         }
     }
     if (!s_boss)
         return;
     for (PendingCall const& call : calls)
     {
-        Player* actor = ObjectAccessor::FindConnectedPlayer(call.actor);
-        if (!actor || !actor->IsInWorld())
-            continue;
-        Group* group = actor->GetGroup();
+        Group* group = sGroupMgr->GetGroupByGUID(call.group);
         Player* localeReceiver = nullptr;
         if (!group || !EligibleGroup(group, localeReceiver))
             continue;
@@ -551,11 +555,11 @@ public:
         Creature* creature = target ? target->ToCreature() : nullptr;
         if (!creature || !player->IsHostileTo(creature))
             return;
+        Group* group = player->GetGroup();
         Map* map = player->GetMap();
-        if (!map)
+        if (!group || !map)
             return;
-        PendingCc cast{ player->GetGUID(), creature->GetGUID(), info->Id, NowMs(), info->GetMaxDuration(), map->GetId(),
-            static_cast<std::int32_t>(map->GetInstanceId()) };
+        PendingCc cast{ player->GetGUID(), creature->GetGUID(), info->Id, NowMs(), OriginOf(group, map) };
         std::lock_guard<std::mutex> lock(s_pendingLock);
         if (s_pendingCc.size() < kMaxPendingCc)
             s_pendingCc.push_back(cast);
@@ -567,7 +571,7 @@ class RaidChatUnitScript final : public UnitScript
 public:
     RaidChatUnitScript() : UnitScript("tortoisebots_raidchat_unit") { }
 
-    void OnUnitDeath(Unit* victimUnit, Unit* killer) override
+    void OnUnitDeath(Unit* victimUnit, Unit* /*killer*/) override
     {
         if (!s_enabled)
             return;
@@ -582,16 +586,26 @@ public:
         {
             if (!victim->IsDungeonBoss() && !victim->isWorldBoss())
                 return;
-            Player* owner = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-            if (!owner)
-                return;
-            QueueCall({ owner->GetGUID(), pure::Event::BossDown, victim->GetEntry(), mapId, instanceId });
+            // Kill credit belongs to every group on the tap list, not to the one that landed the last hit.
+            for (ObjectGuid const& tapperGuid : victim->GetTapList())
+            {
+                Player* tapper = ObjectAccessor::GetPlayer(*victim, tapperGuid);
+                if (!tapper || !tapper->IsInWorld())
+                    continue;
+                Group* group = tapper->GetGroup();
+                if (!group)
+                    continue;
+                QueueCall({ group->GetGUID(), pure::Event::BossDown, victim->GetEntry(), mapId, instanceId });
+            }
             return;
         }
         Player* victim = victimUnit->ToPlayer();
         if (!victim || !map->Instanceable())
             return;
-        QueueCall({ victim->GetGUID(), pure::Event::Wipe, mapId, mapId, instanceId });
+        Group* group = victim->GetGroup();
+        if (!group)
+            return;
+        QueueCall({ group->GetGUID(), pure::Event::Wipe, mapId, mapId, instanceId });
     }
 };
 

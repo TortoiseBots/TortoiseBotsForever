@@ -69,18 +69,12 @@ struct Origin
     std::int32_t instanceId = 0;
 };
 
-// A queued cast only announces while the bot is still in the group and instance it was cast in; otherwise players
-// who never saw the cast (or the same group on another instance) would hear it.
-inline bool SameOrigin(Origin const& cast, Origin const& now)
+// A queued crowd-control cast only announces while the bot is still in the group and instance it was cast in;
+// otherwise players who never saw the cast (or the same group on another instance) would hear it. A queued event
+// without a group never announces.
+inline bool SameOrigin(Origin const& queued, Origin const& now)
 {
-    return cast.group == now.group && cast.mapId == now.mapId && cast.instanceId == now.instanceId;
-}
-
-// A queued cast names only the map instance it was made on: a map-thread hook must not read the group. The world
-// thread resolves the group and pins the announcement to the origin it finds there.
-inline bool SameInstance(std::uint32_t castMapId, std::int32_t castInstanceId, Origin const& now)
-{
-    return castMapId == now.mapId && castInstanceId == now.instanceId;
+    return queued.group != 0 && queued.group == now.group && queued.mapId == now.mapId && queued.instanceId == now.instanceId;
 }
 
 struct Limits
@@ -199,12 +193,20 @@ inline bool IsCalledOutCc(std::uint64_t allEffectsMechanicMask, std::uint32_t sp
     return spellMechanic < 64 && (kCcMechanicMask & (1ull << spellMechanic)) != 0;
 }
 
-// A crowd-control aura that ended before its own maximum ran out was broken by damage; one that ran out was not.
-inline bool CcBrokeEarly(bool auraPresent, bool targetAlive, bool targetInCombat, std::int64_t elapsedMs, std::int32_t maxDurationMs)
+// A crowd-control aura's expected end on the steady clock, taken from the applied aura's remaining duration. The
+// applied duration is the spell's after diminishing returns and other modifiers. A negative duration is permanent
+// or unknown, and no early break can be told from it.
+inline std::int64_t AuraExpiry(std::int64_t nowMs, std::int32_t remainingMs)
 {
-    if (auraPresent || !targetAlive || !targetInCombat || maxDurationMs <= 0)
+    return remainingMs < 0 ? -1 : nowMs + remainingMs;
+}
+
+// A crowd-control aura that ended before its own expected expiry was broken by damage; one that ran out was not.
+inline bool CcBrokeEarly(bool auraPresent, bool targetAlive, bool targetInCombat, std::int64_t nowMs, std::int64_t expiresMs)
+{
+    if (auraPresent || !targetAlive || !targetInCombat || expiresMs < 0)
         return false;
-    return elapsedMs < static_cast<std::int64_t>(maxDurationMs) - 1500;
+    return nowMs < expiresMs - 1500;
 }
 
 inline std::string IconToken(int slot)
@@ -217,6 +219,13 @@ inline std::string IconToken(int slot)
 inline bool IsWipe(std::uint32_t membersOnMap, std::uint32_t deadOnMap)
 {
     return membersOnMap > 0 && deadOnMap >= membersOnMap;
+}
+
+// A priest in Spirit of Redemption holds the body up for a few seconds after the killing blow, then dies when the
+// aura ends without another death event. The encounter counts the body as lost at the blow.
+inline bool CountsDeadForWipe(bool alive, bool spiritOfRedemption)
+{
+    return !alive || spiritOfRedemption;
 }
 
 } // namespace pure

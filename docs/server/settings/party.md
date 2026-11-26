@@ -323,9 +323,9 @@ The bots are silent by default (the module's chatter removal still rules): this 
 | A bomb debuff appears on the bot (Living Bomb, Burning Adrenaline, Mutating Injection, Emerald Rot, Detonate Mana) | `<spell> on me! Keep away from me.` |
 | A creature charms the bot | `I'm mind controlled! Crowd-control me, don't kill me.` |
 | The bot applied a polymorph, banish, shackle undead, sap or sleep | `<spell> on [icon]<target>. Don't break it.` |
-| That crowd control ended before its maximum duration, with the target alive and in combat | `<spell> on [icon]<target> broke!` |
+| That crowd control ended sooner than the aura was due to expire (after diminishing returns), with the target alive and in combat | `<spell> on [icon]<target> broke!` |
 | A dungeon or world boss died with the bot's group credited | `<boss> down.` |
-| Every group member on an instance map is dead | `Wipe. Release and run back.` |
+| Every group member on an instance map is dead; a priest in Spirit of Redemption counts as lost | `Wipe. Release and run back.` |
 
 Fear, stun, root, freezing trap and charm are not called out: they break by design or are placed before the pull. The bot never changes what it does because of a line; the feature only talks.
 

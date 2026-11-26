@@ -60,18 +60,17 @@ static void TwoBombCarriersAreTwoWarnings()
     CHECK(pure::Check(botC, group, pure::Event::Bomb, 111, 2000, l, 101) == pure::Verdict::Dedup);
 }
 
-// A queued crowd-control cast only announces in the instance where it was cast: a bot that changed instance would
-// otherwise warn players who never saw the cast. The drain pins the announcement to the group it finds there.
-static void CrowdControlStaysInItsInstance()
+// A queued event only announces in the group and instance where it happened: a bot that changed party on the same
+// map, or changed instance, would otherwise warn players who never saw it. A queued event without a group never
+// announces, so a cast made while ungrouped cannot become a party line after a later join.
+static void QueuedEventStaysInItsGroupAndInstance()
 {
     pure::Origin const cast{7, 33, 12};
     CHECK(pure::SameOrigin(cast, pure::Origin{7, 33, 12}));
     CHECK(!pure::SameOrigin(cast, pure::Origin{8, 33, 12}));
     CHECK(!pure::SameOrigin(cast, pure::Origin{7, 34, 12}));
     CHECK(!pure::SameOrigin(cast, pure::Origin{7, 33, 13}));
-    CHECK(pure::SameInstance(33, 12, cast));
-    CHECK(!pure::SameInstance(34, 12, cast));
-    CHECK(!pure::SameInstance(33, 13, cast));
+    CHECK(!pure::SameOrigin(pure::Origin{0, 33, 12}, pure::Origin{7, 33, 12}));
 }
 
 // A line reaches a member of the delivery audience only: in the world, a real player, not opted out, and still in
@@ -183,8 +182,17 @@ static void OnlyPlacementCrowdControlIsCalledOut()
 
 static void CrowdControlBrokeOnlyWhenItEndedEarly()
 {
+    CHECK(pure::AuraExpiry(1000, 20000) == 21000);
+    CHECK(pure::AuraExpiry(1000, -1) == -1);
+    // A 20 s aura due at 20000, gone at 3000 with the target alive and in combat, was broken by damage.
     CHECK(pure::CcBrokeEarly(false, true, true, 3000, 20000));
     CHECK(!pure::CcBrokeEarly(false, true, true, 19000, 20000));
+    // Diminishing returns shortened this application to 5 s: the natural end at 5200 is not a break, even though
+    // the spell's maximum is 20 s.
+    CHECK(!pure::CcBrokeEarly(false, true, true, 5200, 5000));
+    CHECK(pure::CcBrokeEarly(false, true, true, 2000, 5000));
+    // A refreshed aura moves its expiry out; its natural end is still not a break.
+    CHECK(!pure::CcBrokeEarly(false, true, true, 11200, pure::AuraExpiry(6000, 5000)));
     CHECK(!pure::CcBrokeEarly(false, false, true, 3000, 20000));
     CHECK(!pure::CcBrokeEarly(false, true, false, 3000, 20000));
     CHECK(!pure::CcBrokeEarly(false, true, true, 3000, -1));
@@ -204,6 +212,15 @@ static void IsWipe()
     CHECK(!pure::IsWipe(0, 0));
     CHECK(!pure::IsWipe(5, 4));
     CHECK(pure::IsWipe(5, 5));
+    // The last survivor is a priest in Spirit of Redemption: the body lives, the encounter counts the member lost.
+    CHECK(pure::CountsDeadForWipe(false, false));
+    CHECK(pure::CountsDeadForWipe(true, true));
+    CHECK(!pure::CountsDeadForWipe(true, false));
+    std::uint32_t dead = 0;
+    ++dead;   // the member died
+    if (pure::CountsDeadForWipe(true, true))
+        ++dead;   // the last survivor is the priest in Spirit of Redemption
+    CHECK(pure::IsWipe(2, dead));
 }
 
 static void RecordPrunesItsWindows()
@@ -230,7 +247,7 @@ int main()
     SecondBombCallInsideBotGapIsDropped();
     BombBypassesGroupGap();
     TwoBombCarriersAreTwoWarnings();
-    CrowdControlStaysInItsInstance();
+    QueuedEventStaysInItsGroupAndInstance();
     OnlyAnAudienceMemberCanEnableTheCalls();
     GroupCapHoldsSixLinesAMinute();
     SameEventAndSubjectFromAnotherBotIsDeduped();
