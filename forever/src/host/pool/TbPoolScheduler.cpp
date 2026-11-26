@@ -433,6 +433,22 @@ void LoadConfig()
     s.nextLadderPassLogMs = 0;
 }
 
+LadderSettings LadderConfig()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    LadderSettings out;
+    out.targetOnline = s.settings.targetOnline;
+    out.maxLevel = s.settings.maxLevel;
+    out.bandSize = s.settings.levelLadderBandSize;
+    out.maxLevelSharePct = s.settings.levelLadderMaxLevelSharePct;
+    out.levelLadder = s.settings.levelLadder;
+    out.sessionMinMs = s.settings.sessionMinMs;
+    out.sessionMaxMs = s.settings.sessionMaxMs;
+    return out;
+}
+
 bool Update(std::uint32_t diff)
 {
     State& s = Get();

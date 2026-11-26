@@ -145,7 +145,7 @@ Unlike the Turtle build, there is no auction settlement phase: the reset refuses
 
 - The pool characters and their progress: levels, equipment, bags, bank, quests, professions. Deletion goes through the core's own character deletion.
 - The `tb_pool_character` rows for those targets, then the row's state changes to the new generation.
-- Lineage rows if that old table happens to exist; the Forever pool keeps no lineages.
+- The `tortoise_bots_lineage` rows: every lineage alt the pool rolled. A reset is the only thing that clears them; the [population settings](settings/world-population.md) describe the lineages.
 
 Login accounts are **not** deleted by a reset; the refill creates new characters on the accounts the registry already holds (or new pool accounts when it needs more). Player accounts and characters are never touched.
 

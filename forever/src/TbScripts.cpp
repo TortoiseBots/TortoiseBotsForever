@@ -7,6 +7,7 @@
 #include "host/bg/TbBgQueue.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/pool/TbPoolCreate.h"
+#include "host/pool/TbPoolLineage.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
 #include "host/pool/TbPoolScheduler.h"
@@ -363,6 +364,8 @@ public:
         TortoiseBots::poolspawn::LoadConfig(); // the spawn kit key
 #endif
         TortoiseBots::pool::Reconcile();       // W0: the creations that stopped halfway (a claim row, no account or character yet)
+        if (BotMgr::Instance().Enabled())
+            TortoiseBots::pool::lineage::Load();   // the lineage table, once: the rows are a few per hour and kept in memory
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
         TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
         TortoiseBots::bg::LoadBgMapData();     // BG1: the flag stands and node banners from the core's spawn store (one pass)
@@ -442,6 +445,7 @@ public:
         bool const poolLogin = TortoiseBots::pool::PoolScheduler::Update(diff);   // W0-B: the pool's logins and logouts, once a second
         if (!poolLogin)
             TortoiseBots::pool::CreateUpdate(diff);   // W0: at most one pool character per rate tick, and never in a tick with a login
+        TortoiseBots::pool::lineage::Update(diff);    // #299: the lineages' level bands and one alt a minute at most
         TortoiseBots::bg::Update(diff);           // BG1: the queue fill, the invitations, the leaves and the spirit healer
         TortoiseBots::Dashboard::Update(diff);
         TortoiseBots::resistgear::Update(diff);   // #20: recover a stored hold, retry an unfinished restore (1 s sweep, backoff)
@@ -1044,6 +1048,7 @@ public:
     {
         for (std::string const& line : TortoiseBots::pool::PoolScheduler::Status())
             handler->PSendSysMessage("TortoiseBots: %s", line.c_str());
+        handler->PSendSysMessage("TortoiseBots: %s", TortoiseBots::pool::lineage::StatusLine().c_str());
         handler->PSendSysMessage("TortoiseBots: pool %s", TortoiseBots::pool::Reset::StatusLine().c_str());
         return true;
     }

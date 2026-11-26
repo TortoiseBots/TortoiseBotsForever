@@ -139,6 +139,45 @@ int main()
         }
     }
 
+    // Lineage succession: a faction's class mask is the union of its races' playercreateinfo pairs, and every race pick for
+    // a class in that mask is a creatable pair; a refused race is skipped and retiring every one leaves no race.
+    {
+        for (std::uint8_t faction = 0; faction < 2; ++faction)
+        {
+            std::uint16_t const mask = w::CensusFactionClassMask(faction);
+            CHECK((mask & (1u << w::ClassWarrior)) != 0);
+            CHECK((mask & (1u << w::ClassPaladin)) != 0);
+            CHECK((mask & (1u << w::ClassDruid)) != 0);
+            CHECK((mask & (1u << w::ClassShaman)) != 0);
+            for (std::uint8_t klass = 1; klass < 12; ++klass)
+            {
+                if (!(mask & (1u << klass)))
+                    continue;
+                for (std::uint32_t roll = 0; roll < 50; ++roll)
+                {
+                    std::uint8_t const race = w::CensusRaceForClass(faction, klass, roll);
+                    CHECK(race != 0);
+                    CHECK(w::IsCensusPair(race, klass));
+                    CHECK(w::IsAllianceRace(race) == (faction == 0));
+                }
+            }
+            CHECK(w::CensusRaceForClass(faction, 6 /* death knight */, 0) == 0);
+            CHECK(w::CensusRaceForClass(faction, 0, 0) == 0);
+        }
+        // Alliance paladin: Human or Dwarf; retiring Human leaves Dwarf for every roll, retiring both leaves none.
+        std::uint16_t const human = w::CompositionRaceBit(w::RaceHuman);
+        for (std::uint32_t roll = 0; roll < 50; ++roll)
+            CHECK(w::CensusRaceForClass(0, w::ClassPaladin, roll, human) == w::RaceDwarf);
+        CHECK(w::CensusRaceForClass(0, w::ClassPaladin, 0, std::uint16_t(human | w::CompositionRaceBit(w::RaceDwarf))) == 0);
+        // A refused Skyborne never comes out for any class roll.
+        std::uint16_t const noSkyborne = std::uint16_t(w::CompositionRaceBit(w::RaceSkyborneAlliance) | w::CompositionRaceBit(w::RaceSkyborneHorde));
+        for (std::uint32_t roll = 0; roll < 50; ++roll)
+        {
+            std::uint8_t const race = w::CensusRaceForClass(0, w::ClassHunter, roll, noSkyborne);
+            CHECK(race != w::RaceSkyborneAlliance);
+        }
+    }
+
     if (g_fail)
     {
         std::printf("RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);
