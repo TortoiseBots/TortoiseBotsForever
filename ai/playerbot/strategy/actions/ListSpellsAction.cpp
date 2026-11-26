@@ -1,7 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "ListSpellsAction.h"
-#include "playerbot/TbCompatCH.h"
+#include "DB2Stores.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/policy/class/SpellListNamePolicy.h"
 #include "playerbot/ServerFacade.h"
@@ -23,15 +23,15 @@ bool CompareSpells(std::pair<uint32, std::string>& s1, std::pair<uint32, std::st
     for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
     {
         SkillLineAbilityEntry const* skillLine = sSkillLineAbilityStore.LookupEntry(j);
-        if (skillLine && SkillLineAbilitySpellCompat(skillLine) == s1.first)
+        if (skillLine && uint32(skillLine->Spell) == s1.first)
         {
-            skill1 = SkillLineAbilitySkillCompat(skillLine);
-            skillValue1 = SkillLineAbilityMinCompat(skillLine);
+            skill1 = skillLine->SkillLine;
+            skillValue1 = uint32(skillLine->MinSkillLineRank);
         }
-        if (skillLine && SkillLineAbilitySpellCompat(skillLine) == s2.first)
+        if (skillLine && uint32(skillLine->Spell) == s2.first)
         {
-            skill2 = SkillLineAbilitySkillCompat(skillLine);
-            skillValue2 = SkillLineAbilityMinCompat(skillLine);
+            skill2 = skillLine->SkillLine;
+            skillValue2 = uint32(skillLine->MinSkillLineRank);
         }
         if (skill1 && skill2) break;
     }
@@ -58,7 +58,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
         {
             SkillLineAbilityEntry const* skillLine = sSkillLineAbilityStore.LookupEntry(j);
             if (skillLine)
-                skillSpells[SkillLineAbilitySpellCompat(skillLine)] = skillLine;
+                skillSpells[uint32(skillLine->Spell)] = skillLine;
         }
     }
 
@@ -132,7 +132,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
             continue;
 
         SkillLineAbilityEntry const* skillLine = skillSpells[spellId];
-        if (skill != SKILL_NONE && (!skillLine || SkillLineAbilitySkillCompat(skillLine) != skill))
+        if (skill != SKILL_NONE && (!skillLine || skillLine->SkillLine != skill))
             continue;
 
         std::string comp = pSpellInfo->SpellName[0];
@@ -204,7 +204,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                             break;
                         }
 
-                        if (slot != EQUIPMENT_SLOT_END && !ItemProtoFitsSlotCompat(bot, proto, slot))
+                        if (slot != EQUIPMENT_SLOT_END && !false)
                         {
                             filtered = true;
                             break;
@@ -225,12 +225,12 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
 
         out << materials.str();
 
-        if (skillLine && SkillLineAbilitySkillCompat(skillLine))
+        if (skillLine && skillLine->SkillLine)
         {
-            int GrayLevel = (int)SkillLineAbilityMaxCompat(skillLine),
-                GreenLevel = (int)(SkillLineAbilityMaxCompat(skillLine) + SkillLineAbilityMinCompat(skillLine)) / 2,
-                YellowLevel = (int)SkillLineAbilityMinCompat(skillLine),
-                SkillValue = (int)bot->GetSkillValue(SkillLineAbilitySkillCompat(skillLine));
+            int GrayLevel = (int)uint32(skillLine->TrivialSkillLineRankHigh),
+                GreenLevel = (int)(uint32(skillLine->TrivialSkillLineRankHigh) + uint32(skillLine->MinSkillLineRank)) / 2,
+                YellowLevel = (int)uint32(skillLine->MinSkillLineRank),
+                SkillValue = (int)bot->GetSkillValue(skillLine->SkillLine);
 
             out << " - ";
             if (SkillValue >= GrayLevel)

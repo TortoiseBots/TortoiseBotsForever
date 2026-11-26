@@ -131,7 +131,7 @@ std::uint32_t RitualCasters(Player* bot, SpellInfo const* info, std::uint32_t sp
         {
             if (effect.Effect != SPELL_EFFECT_TRANS_DOOR && effect.Effect != SPELL_EFFECT_SUMMON_OBJECT_WILD)
                 continue;
-            GameObjectTemplate const* tpl = sObjectMgr.GetGameObjectTemplate(static_cast<std::uint32_t>(effect.MiscValue));
+            GameObjectTemplate const* tpl = sObjectMgr->GetGameObjectTemplate(static_cast<std::uint32_t>(effect.MiscValue));
             if (tpl && tpl->type == GAMEOBJECT_TYPE_RITUAL)
                 return tpl->ritual.casters;
         }
@@ -215,7 +215,7 @@ bool HandleRitual(Player* bot, Player* sender, std::string const& name)
     {
         spellId = ai->GetAiObjectContext()->GetValue<std::uint32_t>("spell id", kRitualSpellName)->Get();
         if (spellId)
-            info = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+            info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     }
     facts.known = info != nullptr;
     facts.inCombat = bot->IsInCombat();

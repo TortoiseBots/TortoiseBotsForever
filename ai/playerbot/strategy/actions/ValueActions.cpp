@@ -35,7 +35,7 @@ Player* FindGroupPlayerByName(Player* player, const std::string& playerName)
             Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
             for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
             {
-                Player* member = GetPlayerCompat(itr->guid);
+                Player* member = ObjectAccessor::FindPlayer(itr->guid);
                 if (member)
                 {
                     const std::string memberName = LowercaseString(member->GetName());
@@ -132,7 +132,7 @@ bool SetFocusHealTargetsAction::Execute(Event& event)
                                 const Player* target = FindGroupPlayerByName(bot, playerName);
                                 if (target)
                                 {
-                                    const ObjectGuid& targetGuid = target->getObjectGuid();
+                                    const ObjectGuid& targetGuid = target->GetGUID();
                                     if (add)
                                     {
                                         // Check if the target exists already on the list
@@ -368,7 +368,7 @@ bool SetSpellTargetAction::Execute(Event& event)
                             const Player* target = FindGroupPlayerByName(bot, playerName);
                             if (target)
                             {
-                                const ObjectGuid& targetGuid = target->getObjectGuid();
+                                const ObjectGuid& targetGuid = target->GetGUID();
                                 if (add)
                                 {
                                     // Check if the target exists already on the list

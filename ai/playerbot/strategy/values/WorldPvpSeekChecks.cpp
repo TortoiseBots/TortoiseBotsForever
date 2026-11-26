@@ -1,8 +1,6 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/ServerFacade.h"
-#include "playerbot/TbCompatPvP.h"
-#include "playerbot/TbCompatW1.h"
 #include "../../../runtime/PlayerbotAIStorage.h"
 #include "WorldPvpSeekChecks.h"
 #include "EnemyPlayerValue.h"
@@ -19,10 +17,11 @@ static bool NearGraveyard(Player* player)
 {
     for (Team team : { ALLIANCE, HORDE })
     {
-        WorldSafeLocsEntry const* grave = ClosestGraveyardCompat(player, player->GetMapId(),
-            player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), static_cast<uint32>(team));
-        if (grave && SafeLocMapIdCompat(grave) == player->GetMapId() &&
-            player->GetDistance2d(SafeLocXCompat(grave), SafeLocYCompat(grave)) < 80.0f)
+        WorldSafeLocsEntry const* grave = ObjectMgr::instance()->GetClosestGraveyard(
+            WorldLocation(player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ()),
+            static_cast<uint32>(team), player);
+        if (grave && grave->Loc.GetMapId() == player->GetMapId() &&
+            player->GetDistance2d(grave->Loc.GetPositionX(), grave->Loc.GetPositionY()) < 80.0f)
             return true;
     }
     return false;
@@ -34,7 +33,7 @@ bool WorldPvpSeekChecks::IsSeeking(PlayerbotAI* ai, Player* bot)
         return false;
     if (!sPlayerbotAIConfig.worldPvpSeek)
         return false;
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
     return ai->HasStrategy("world pvp", BotState::BOT_STATE_NON_COMBAT) ||
         ai->HasStrategy("world pvp", BotState::BOT_STATE_COMBAT);
@@ -44,7 +43,7 @@ bool WorldPvpSeekChecks::IsSeekTarget(PlayerbotAI* ai, Player* bot, Player* targ
 {
     if (!ai || !bot || !target || target == bot)
         return false;
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
     if (!sPlayerbotAIConfig.worldPvpSeek)
         return false;
@@ -52,9 +51,7 @@ bool WorldPvpSeekChecks::IsSeekTarget(PlayerbotAI* ai, Player* bot, Player* targ
         return false;
     if (!target->IsPvP())
         return false;
-    if (target->IsGameMaster() && !IsGmVisibleCompat(target))
-        return false;
-    if (HasPvpChallengeModeCompat(target))
+    if (target->IsGameMaster() && !target->isGMVisible())
         return false;
     if (sPlayerbotAIConfig.IsInPvpProhibitedZone(sServerFacade.GetAreaId(target)))
         return false;
@@ -64,20 +61,20 @@ bool WorldPvpSeekChecks::IsSeekTarget(PlayerbotAI* ai, Player* bot, Player* targ
         return false;
 
     uint32 const nowMs = WorldTimer::getMSTime();
-    uint32 const targetLow = target->GetGUIDLow();
+    uint32 const targetLow = target->GetGUID().GetCounter();
     if (ai->worldPvpIgnoreGuidLow_ == targetLow &&
         TortoiseBots::WorldPvpIgnoreFresh(ai->worldPvpIgnoreStartMs_, nowMs))
         return false;
 
     float const seekRange = bot->GetHealth() > target->GetHealth() ?
-        MaxEnemyPlayerAttackDistanceCompat(bot) : 20.0f;
+        EnemyPlayerValue::GetMaxAttackDistance(bot) : 20.0f;
     if (!bot->IsWithinDist(target, seekRange))
         return false;
     if (fabs(bot->GetPositionZ() - target->GetPositionZ()) >= 30.0f)
         return false;
     if (NearGraveyard(bot) || NearGraveyard(target))
         return false;
-    if (!IsWithinLOSInMapCompat(bot, target, true))
+    if (!bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
         return false;
 
     std::int32_t const gap = std::int32_t(target->GetLevel()) - std::int32_t(bot->GetLevel());
@@ -129,7 +126,7 @@ Unit* WorldPvpSeekChecks::FindAssistTarget(PlayerbotAI* ai, Player* bot)
                     return enemy;
             }
         }
-        for (Unit* attacker : victim->GetAttackers())
+        for (Unit* attacker : victim->getAttackers())
         {
             Player* enemy = dynamic_cast<Player*>(attacker);
             if (!enemy)

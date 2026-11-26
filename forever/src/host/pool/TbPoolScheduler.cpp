@@ -226,7 +226,7 @@ std::vector<world::PoolBotState> StatesOf(State const& s)
     {
         world::PoolBotState state = bot.state;
         state.accountOnline = state.accountId
-            && (sWorld.FindSession(state.accountId) != nullptr
+            && (sWorld->FindSession(state.accountId) != nullptr
                 || std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId));
         states.push_back(state);
     }
@@ -331,7 +331,7 @@ bool Pass(State& s)
     in.settings.targetOnline = PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::PoolSlotCount());
     in.nowMs = now;
     in.stopping = s.stopping;
-    in.shuttingDown = sWorld.IsShuttingDown();   // a pending shutdown plans no logins; the logouts still run
+    in.shuttingDown = sWorld->IsShuttingDown();   // a pending shutdown plans no logins; the logouts still run
     in.nextFaction = s.nextFaction;
     in.recentLoginsMs = &s.logins;
     in.recentLogoutsMs = &s.logouts;
@@ -426,7 +426,7 @@ void LoadConfig()
         s.settings.offlineMaxMs = s.settings.offlineMinMs;
     // The ladder's band math is built on the server's own level cap, never a hard-coded 60: a server with another cap splits
     // its levels the same way. Its four knobs are the engine's own (AiPlayerbot.LevelLadder*), already read on this build.
-    s.settings.maxLevel = std::uint32_t(std::clamp<int32>(sWorld.getIntConfig(CONFIG_MAX_PLAYER_LEVEL), 2, 255));
+    s.settings.maxLevel = std::uint32_t(std::clamp<int32>(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL), 2, 255));
     s.ladderConfigTried = false;
     ApplyLadderConfig(s);
     s.nextLadderBandLogMs = 0;

@@ -17,7 +17,7 @@
 #include "ObjectMgr.h"
 #include "SharedDefines.h"
 #include "StringFormat.h"
-#include "compat/TbCompat_CharStore.h"
+#include "host/TbCharStore.h"
 
 #include <algorithm>
 #include <string>
@@ -97,7 +97,7 @@ void DeleteInChunks(char const* statement, std::vector<std::uint32_t> const& ids
     for (std::size_t offset = 0; offset < ids.size(); offset += kMailDeleteChunk)
     {
         std::size_t const end = std::min(offset + kMailDeleteChunk, ids.size());
-        CharacterExecuteGuardedCompat(Trinity::StringFormat(fmt::runtime(statement), JoinIds(ids, offset, end)));
+        TbCharStore::Execute(Trinity::StringFormat(fmt::runtime(statement), JoinIds(ids, offset, end)));
     }
 }
 
@@ -109,7 +109,7 @@ std::vector<std::uint8_t> ClassesForRace(std::uint8_t race)
     };
     std::vector<std::uint8_t> classes;
     for (std::uint8_t cls : kClasses)
-        if (sObjectMgr.GetPlayerInfo(race, cls))
+        if (sObjectMgr->GetPlayerInfo(race, cls))
             classes.push_back(cls);
     return classes;
 }
@@ -158,8 +158,8 @@ void Seller::EnsureRegistry()
     if (m_registryChecked)
         return;
     m_registryChecked = true;
-    CharacterExecuteGuardedCompat(kCreateTableSql);
-    m_registry = CharacterSchemaHasCompat("tortoise_bots_ahbot_seller", { "guid", "account_id", "faction" });
+    TbCharStore::Execute(kCreateTableSql);
+    m_registry = TbCharStore::HasColumns("tortoise_bots_ahbot_seller", { "guid", "account_id", "faction" });
     if (!m_registry)
         TC_LOG_WARN("tortoisebots",
             "TortoiseBots: the seller registry table tortoise_bots_ahbot_seller is missing or not readable; "
@@ -226,7 +226,7 @@ bool Seller::RefreshCharacters()
 {
     EnsureRegistry();
 
-    auto countResult = CharacterQueryGuardedCompat(Trinity::StringFormat(
+    auto countResult = TbCharStore::Query(Trinity::StringFormat(
         "SELECT COUNT(*) FROM `characters` WHERE `account` = {} AND `deleteDate` IS NULL", m_accountId));
     if (!countResult)
     {
@@ -241,7 +241,7 @@ bool Seller::RefreshCharacters()
     std::unordered_map<std::string, std::uint32_t> liveByName;
     if (liveCount > 0)
     {
-        auto rows = CharacterQueryGuardedCompat(Trinity::StringFormat(
+        auto rows = TbCharStore::Query(Trinity::StringFormat(
             "SELECT `guid`, `race`, `name` FROM `characters` WHERE `account` = {} AND `deleteDate` IS NULL ORDER BY `guid`",
             m_accountId));
         if (!rows)
@@ -295,7 +295,7 @@ bool Seller::RefreshCharacters()
         // Rows of this account that name a live character are kept; a row whose character is gone (or moved) is
         // removed, and its listings go with `retired`.
         std::vector<std::uint32_t> recorded;
-        if (auto rows = CharacterQueryGuardedCompat(Trinity::StringFormat(
+        if (auto rows = TbCharStore::Query(Trinity::StringFormat(
                 "SELECT `guid` FROM `tortoise_bots_ahbot_seller` WHERE `account_id` = {}", m_accountId)))
         {
             do
@@ -319,12 +319,12 @@ bool Seller::RefreshCharacters()
             DeleteInChunks("DELETE FROM `tortoise_bots_ahbot_seller` WHERE `guid` IN ({})", stale);
 
         for (std::size_t i = 0; i < liveAlliance.size(); ++i)
-            CharacterExecuteGuardedCompat(Trinity::StringFormat(
+            TbCharStore::Execute(Trinity::StringFormat(
                 "INSERT INTO `tortoise_bots_ahbot_seller` (`guid`, `account_id`, `faction`) VALUES ({}, {}, 'alliance') "
                 "ON DUPLICATE KEY UPDATE `account_id` = VALUES(`account_id`), `faction` = VALUES(`faction`)",
                 liveAlliance[i], m_accountId));
         for (std::size_t i = 0; i < liveHorde.size(); ++i)
-            CharacterExecuteGuardedCompat(Trinity::StringFormat(
+            TbCharStore::Execute(Trinity::StringFormat(
                 "INSERT INTO `tortoise_bots_ahbot_seller` (`guid`, `account_id`, `faction`) VALUES ({}, {}, 'horde') "
                 "ON DUPLICATE KEY UPDATE `account_id` = VALUES(`account_id`), `faction` = VALUES(`faction`)",
                 liveHorde[i], m_accountId));
@@ -471,7 +471,7 @@ std::uint32_t Seller::PurgeMail(std::uint32_t maxMails)
     if (!m_registry)
         EnsureRegistry();
 
-    auto mails = CharacterQueryGuardedCompat(Trinity::StringFormat(
+    auto mails = TbCharStore::Query(Trinity::StringFormat(
         "SELECT `id`, `has_items` FROM `mail` WHERE `receiver` IN ({}) LIMIT {}", receivers, maxMails));
     if (!mails)
         return 0;
@@ -498,7 +498,7 @@ std::uint32_t Seller::PurgeMail(std::uint32_t maxMails)
         for (std::size_t offset = 0; offset < withItems.size(); offset += kMailDeleteChunk)
         {
             std::size_t const end = std::min(offset + kMailDeleteChunk, withItems.size());
-            if (auto items = CharacterQueryGuardedCompat(Trinity::StringFormat(
+            if (auto items = TbCharStore::Query(Trinity::StringFormat(
                     "SELECT `item_guid` FROM `mail_items` WHERE `mail_id` IN ({})", JoinIds(withItems, offset, end))))
             {
                 do

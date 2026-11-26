@@ -33,11 +33,9 @@ void DestructionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
     // Destruction talent Bane of Havoc, above Conflagrate: the trigger owns
     // the second-target rule (a single mob, a crowd-controlled candidate or
     // one that already carries this warlock's curse all keep it quiet).
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "bane of havoc",
         NextAction::array(0, new NextAction("bane of havoc", ACTION_NORMAL + 3), NULL)));
-#endif
 
     triggers.push_back(new TriggerNode(
         "immolate on attacker",

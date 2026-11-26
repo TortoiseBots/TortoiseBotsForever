@@ -527,4 +527,4 @@ void RandomBotFacade::SetValue(Player*, std::string, uint32, std::string, int32)
 // =====================================================================================================================
 #include "playerbot/strategy/values/PvpValues.h"
 ai::trainableSpellMap* ai::TrainableSpellMapValue::Calculate() { NoteMisc(); return new trainableSpellMap(); }
-std::list<CreatureDataPair const*> ai::BgMastersValue::Calculate() { NoteMisc(); return {}; }
+std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*> ai::BgMastersValue::Calculate() { NoteMisc(); return {}; }

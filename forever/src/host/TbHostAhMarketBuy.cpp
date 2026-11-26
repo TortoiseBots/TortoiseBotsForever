@@ -208,7 +208,7 @@ void RunBuyStep()
         }
         ++scanned;
 
-        ItemTemplate const* proto = sObjectMgr.GetItemTemplate(item.itemId);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item.itemId);
         if (!proto)
             continue;
 

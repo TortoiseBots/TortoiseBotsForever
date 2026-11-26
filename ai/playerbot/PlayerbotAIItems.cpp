@@ -2,6 +2,7 @@
 #include "PlayerbotAI.h"
 #include "strategy/ItemVisitors.h"
 #include "RandomItemMgr.h"
+#include "TransmogMgr.h"
 
 using namespace ai;
 
@@ -79,14 +80,6 @@ std::vector<Item*> PlayerbotAI::GetInventoryAndEquippedItems()
         }
     }
 
-    for (int i : KeyringSlotsCompat())
-    {
-        if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
-        {
-            items.push_back(pItem);
-        }
-    }
-
     for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; slot++)
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
@@ -124,14 +117,6 @@ std::vector<Item*> PlayerbotAI::GetInventoryItems()
         }
     }
 
-    for (int i : KeyringSlotsCompat())
-    {
-        if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
-        {
-            items.push_back(pItem);
-        }
-    }
-
     return items;
 }
 
@@ -157,17 +142,6 @@ uint32 PlayerbotAI::GetInventoryItemsCountWithId(uint32 itemId)
     }
 
     for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
-    {
-        if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
-        {
-            if (GetItemProtoCompat(pItem)->ItemId == itemId)
-            {
-                count += pItem->GetCount();
-            }
-        }
-    }
-
-    for (int i : KeyringSlotsCompat())
     {
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
@@ -212,24 +186,13 @@ bool PlayerbotAI::HasItemInInventory(uint32 itemId)
         }
     }
 
-    for (int i : KeyringSlotsCompat())
-    {
-        if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
-        {
-            if (GetItemProtoCompat(pItem)->ItemId == itemId)
-            {
-                return true;
-            }
-        }
-    }
-
     return false;
 }
 
 /*
 * @return true if has stacks which are not full for these items
 */
-bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(LootItemList const& lootItemList)
+bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(std::vector<LootItem> const& lootItemList)
 {
     for (auto lootItem : lootItemList)
     {
@@ -269,15 +232,13 @@ bool PlayerbotAI::HasNotFullStacksInBagsForLootItems(LootItemList const& lootIte
 
 static Loot* LootForWorldObject(WorldObject* wo)
 {
-    if (!wo) return nullptr;
-    if (wo->IsCreature()) return LootOfCreatureCompat(static_cast<Creature*>(wo));
-    if (wo->IsGameObject()) return LootOfGameObjectCompat(static_cast<GameObject*>(wo));
+    // A spawned object's loot is per viewer on this core and is read where the window is opened, not from the world object.
     return nullptr;
 }
 
-static LootItemList LootItemsForWorldObject(WorldObject* wo)
+static std::vector<LootItem> LootItemsForWorldObject(WorldObject* wo)
 {
-    LootItemList result;
+    std::vector<LootItem> result;
     if (Loot* loot = LootForWorldObject(wo))
         for (LootItem const& item : loot->items)
             result.push_back(item);
@@ -289,7 +250,7 @@ bool PlayerbotAI::HasQuestItemsInWOLootList(WorldObject* wo)
     return HasQuestItemsInLootList(LootItemsForWorldObject(wo));
 }
 
-bool PlayerbotAI::HasQuestItemsInLootList(LootItemList const& lootItemList)
+bool PlayerbotAI::HasQuestItemsInLootList(std::vector<LootItem> const& lootItemList)
 {
     for (LootItem const& item : lootItemList)
         if (bot->HasQuestForItem(item.itemid)) return true;
@@ -307,11 +268,6 @@ bool PlayerbotAI::CanLootSomethingFromWO(WorldObject* wo)
 void PlayerbotAI::InventoryIterateItemsInBags(IterateItemsVisitor* visitor)
 {
     for (int i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; ++i)
-        if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
-            if (!visitor->Visit(pItem))
-                return;
-
-    for (int i : KeyringSlotsCompat())
         if (Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
             if (!visitor->Visit(pItem))
                 return;
@@ -339,16 +295,6 @@ void PlayerbotAI::InventoryIterateItemsInEquip(IterateItemsVisitor* visitor)
 
 void PlayerbotAI::InventoryIterateItemsInBank(IterateItemsVisitor* visitor)
 {
-    for (uint8 slot : BankItemSlotsCompat())
-    {
-        Item* pItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        if (!pItem)
-            continue;
-
-        if (!visitor->Visit(pItem))
-            return;
-    }
-
     for (int i = BANK_SLOT_BAG_START; i < BANK_SLOT_BAG_END; ++i)
     {
         if (Bag* pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, i))
@@ -460,7 +406,7 @@ void PlayerbotAI::InventoryTellItems(Player* player, std::map<uint32, int> itemM
             case ITEM_CLASS_KEY:
                 TellPlayer(player, "--- keys ---");
                 break;
-            case ITEM_CLASS_MISC:
+            case ITEM_CLASS_MISCELLANEOUS:
                 TellPlayer(player, "--- other ---");
                 break;
             }
@@ -809,6 +755,17 @@ Item* PlayerbotAI::FindPoison() const
    return NULL;
 }
 
+// Whether the item's appearance row names this display id.
+static bool HasItemDisplayId(ItemPrototype const* proto, uint32 displayId)
+{
+   if (!proto)
+      return false;
+   if (ItemModifiedAppearanceEntry const* modifiedAppearance = TransmogMgr::GetItemModifiedAppearance(proto->ItemId, 0))
+      if (ItemAppearanceEntry const* itemAppearance = sItemAppearanceStore.LookupEntry(modifiedAppearance->ItemAppearanceID))
+         return itemAppearance->ItemDisplayInfoID == displayId;
+   return false;
+}
+
 Item* PlayerbotAI::FindConsumable(uint32 displayId) const
 {
    // list out items in main backpack
@@ -822,7 +779,7 @@ Item* PlayerbotAI::FindConsumable(uint32 displayId) const
          if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
             continue;
 
-         if ((pItemProto->Class == ITEM_CLASS_CONSUMABLE || pItemProto->Class == ITEM_CLASS_TRADE_GOODS) && ItemProtoHasDisplayIdCompat(pItemProto, displayId))
+         if ((pItemProto->Class == ITEM_CLASS_CONSUMABLE || pItemProto->Class == ITEM_CLASS_TRADE_GOODS) && HasItemDisplayId(pItemProto, displayId))
             return pItem;
       }
    }
@@ -841,7 +798,7 @@ Item* PlayerbotAI::FindConsumable(uint32 displayId) const
                if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
                   continue;
 
-               if ((pItemProto->Class == ITEM_CLASS_CONSUMABLE || pItemProto->Class == ITEM_CLASS_TRADE_GOODS) && ItemProtoHasDisplayIdCompat(pItemProto, displayId))
+               if ((pItemProto->Class == ITEM_CLASS_CONSUMABLE || pItemProto->Class == ITEM_CLASS_TRADE_GOODS) && HasItemDisplayId(pItemProto, displayId))
                   return pItem;
             }
          }
@@ -861,7 +818,7 @@ Item* PlayerbotAI::FindBandage() const
 
          if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
             continue;
-         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD)
+         if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD_DRINK)
             return pItem;
       }
    }
@@ -880,7 +837,7 @@ Item* PlayerbotAI::FindBandage() const
                if (!pItemProto || bot->CanUseItem(GetItemTemplateCompat(pItemProto)) != EQUIP_ERR_OK)
                   continue;
 
-               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD)
+               if (pItemProto->Class == ITEM_CLASS_CONSUMABLE && pItemProto->SubClass == ITEM_SUBCLASS_FOOD_DRINK)
                   return pItem;
             }
          }
@@ -994,7 +951,7 @@ Item* PlayerbotAI::FindOilFor(Item* weapon) const
 //  on self
 void PlayerbotAI::ImbueItem(Item* item)
 {
-   ImbueItem(item, TARGET_FLAG_SELF, ObjectGuid());
+   ImbueItem(item, TARGET_FLAG_NONE, ObjectGuid());
 }
 
 //  item on unit
@@ -1003,7 +960,7 @@ void PlayerbotAI::ImbueItem(Item* item, Unit* target)
    if (!target)
       return;
 
-   ImbueItem(item, TARGET_FLAG_UNIT, target->getObjectGuid());
+   ImbueItem(item, TARGET_FLAG_UNIT, target->GetGUID());
 }
 
 //  item on equipped item
@@ -1016,7 +973,7 @@ void PlayerbotAI::ImbueItem(Item* item, uint8 targetInventorySlot)
    if (!targetItem)
       return;
 
-   ImbueItem(item, TARGET_FLAG_ITEM, targetItem->getObjectGuid());
+   ImbueItem(item, TARGET_FLAG_ITEM, targetItem->GetGUID());
 }
 
 // generic item use method
@@ -1025,24 +982,40 @@ void PlayerbotAI::ImbueItem(Item* item, uint16 targetFlag, ObjectGuid targetGUID
    if (!item)
       return;
 
-   uint8 bagIndex = item->GetBagSlot();
-   uint8 slot = item->GetSlot();
-   uint8 cast_count = 0;
-   ObjectGuid item_guid = item->getObjectGuid();
-
    uint32 spellId = 0;
-   uint8 spell_index = 0;
    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
    {
       if (GetItemProtoCompat(item)->Spells[i].SpellId > 0)
       {
          spellId = GetItemProtoCompat(item)->Spells[i].SpellId;
-         spell_index = i;
          break;
       }
    }
 
-   QueueUseItemPacketCompat(bot, bagIndex, slot, spell_index, targetFlag, targetGUID);
+   if (!spellId)
+      return;
+
+   SpellCastTargets targets;
+   if ((targetFlag & TARGET_FLAG_ITEM) || targetGUID.IsItem())
+   {
+      Item* targetItem = bot->GetItemByGuid(targetGUID);
+      if (!targetItem)
+         return;
+      targets.SetItemTarget(targetItem);
+   }
+   else if ((targetFlag & TARGET_FLAG_UNIT) || targetGUID.IsUnit() || targetGUID.IsPlayer())
+   {
+      Unit* targetUnit = ObjectAccessor::GetUnit(*bot, targetGUID);
+      if (!targetUnit)
+         return;
+      targets.SetUnitTarget(targetUnit);
+   }
+
+   SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+   if (coreSpell && (coreSpell->CalcCastTime() > 0 || coreSpell->IsChanneled()))
+      bot->StopMoving();
+
+   bot->CastItemUseSpell(item, spellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
 }
 
 void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
@@ -1075,7 +1048,7 @@ void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
    uint32 enchantid = spellInfo->EffectMiscValue[0];
    if (!enchantid)
    {
-      sLog.outError("%u: Invalid enchantid %s %s" , enchantid , " report to devs", CStrCompat(bot->GetName()));
+      sLog.outError("%u: Invalid enchantid %s %s" , enchantid , " report to devs", bot->GetName().c_str());
       return;
    }
 
@@ -1083,7 +1056,7 @@ void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
       !((1 << GetItemProtoCompat(pItem)->InventoryType) & spellInfo->EquippedItemInventoryTypeMask))
    {
 
-      sLog.outError("%s: items could not be enchanted, wrong item type equipped", CStrCompat(bot->GetName()));
+      sLog.outError("%s: items could not be enchanted, wrong item type equipped", bot->GetName().c_str());
 
       return;
    }
@@ -1094,5 +1067,5 @@ void PlayerbotAI::EnchantItemT(uint32 spellid, uint8 slot, Item* item)
    pItem->SetEnchantment(enchantSlot, enchantid, 0, 0);
    bot->ApplyEnchantment(pItem, enchantSlot, true);
 
-   sLog.outDetail("%s: items was enchanted successfully!", CStrCompat(bot->GetName()));
+   sLog.outDetail("%s: items was enchanted successfully!", bot->GetName().c_str());
 }

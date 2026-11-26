@@ -202,8 +202,13 @@ BotFacts MakeBotFacts(Player* bot, Player* player, std::uint32_t entry, std::uin
     facts.pool = manager.IsPoolBot(guid);
     facts.free = manager.IsFreeBot(guid);
     facts.owned = manager.IsOwnedBot(guid);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     facts.inRun = TortoiseBots::run::BotInRunningRun(bot);
     facts.hireAccount = TortoiseBots::hire::IsHireAccount(sCharacterCache->GetCharacterAccountIdByGuid(guid));
+#else
+    facts.inRun = false;
+    facts.hireAccount = false;
+#endif
     facts.inBattleground = bot->InBattleground();
     facts.hasMaster = !manager.MasterOf(guid).IsEmpty();
     facts.hasBrain = manager.HasBrain(guid);

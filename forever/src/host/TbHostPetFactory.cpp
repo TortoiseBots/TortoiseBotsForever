@@ -223,7 +223,7 @@ bool EnsureHunterStarterWeapon(Player* bot)
         return true;
 
     uint32 const itemId = TortoiseBots::HunterStarterRangedItemId(bot->GetLevel());
-    if (itemId && sObjectMgr.GetItemTemplate(itemId))
+    if (itemId && sObjectMgr->GetItemTemplate(itemId))
     {
         uint16 dest = 0;
         if (bot->CanEquipNewItem(EQUIPMENT_SLOT_RANGED, dest, itemId, false) == EQUIP_ERR_OK)
@@ -254,7 +254,7 @@ void EnsureHunterStarterAmmo(Player* bot)
         return;
 
     uint32 const ammoId = TortoiseBots::HunterStarterAmmoId(isBullet, bot->GetLevel());
-    if (!ammoId || !sObjectMgr.GetItemTemplate(ammoId))
+    if (!ammoId || !sObjectMgr->GetItemTemplate(ammoId))
         return;
 
     if (bot->GetItemCount(ammoId) == 0)
@@ -270,7 +270,7 @@ void EnsureShamanStarterTotems(Player* bot)
     for (uint8 slot = 0; slot < TortoiseBots::kShamanStarterTotems.size(); ++slot)
     {
         uint32 const totemId = TortoiseBots::ShamanStarterTotemForSlot(slot, level);
-        if (!totemId || !sObjectMgr.GetItemTemplate(totemId))
+        if (!totemId || !sObjectMgr->GetItemTemplate(totemId))
             continue;
         if (bot->GetItemCount(totemId, true) == 0)
             bot->StoreNewItemInBestSlots(totemId, 1, ItemContext::NONE);

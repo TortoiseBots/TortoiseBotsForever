@@ -108,7 +108,7 @@ bool SmartDestroyItemAction::DestroyUsages(Player* requester, std::vector<ItemUs
 bool SmartDestroyItemAction::Execute(Event& event)
 {
     // Issue #872: an alt-bot never destroys the player's items.
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
@@ -205,7 +205,7 @@ bool DestroyAllGrayItemsAction::Execute(Event& event)
 {
     // Issue #872: an autonomous alt never destroys the player's items,
     // including grey trash (B14-adjacent footprint rule).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 

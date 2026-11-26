@@ -47,9 +47,9 @@ Using an AI agent? Read [`AGENTIC_GUIDELINES.md`](AGENTIC_GUIDELINES.md).
 
 ## Current core target
 
-TortoiseBots targets the `main` branch of
-[`tortoise-wow`](https://github.com/tortoise-wow/tortoise-wow). Build and test
-integration changes against `main`.
+TortoiseBots targets the `forever-bots` branch of
+[`Karrz1/TrinityCore`](https://github.com/Karrz1/TrinityCore) (ForeverCore; the pin
+is in `forever/PINNED_CORE`). Build and test integration changes against it.
 
 Pull requests for this repository target TortoiseBots' `dev` branch (or a
 feature branch, see above), never `main`.
@@ -61,8 +61,9 @@ feature branch, see above), never `main`.
   generic host capability it provides and why an existing seam is insufficient.
 - Do not reintroduce direct bot coupling such as `WorldSession::GetBot()` or
   `m_bot` into normal core gameplay code.
-- Keep SQL migrations in the appropriate `data/sql/world` or `data/sql/character`
-  directory, use a timestamped filename, and comment non-obvious statements.
+- Keep SQL migrations in the appropriate `forever/sql/world`,
+  `forever/sql/characters` or `forever/sql/hotfixes` directory, use a timestamped
+  filename, and comment non-obvious statements.
 - Migrations must run on both MySQL 8 and MariaDB: no MariaDB-only syntax like
   `ADD COLUMN IF NOT EXISTS`. Use the `information_schema` + `PREPARE` pattern for
   idempotent column changes. The updater re-runs a migration whose content changed

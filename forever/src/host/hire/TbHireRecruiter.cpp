@@ -80,7 +80,7 @@ wizard::OfferSide OfferSideFor(Player* player, Creature* recruiter)
 
 bool RaceOffered(Player* player, Creature* recruiter, uint8 classId, uint8 race)
 {
-    if (!sObjectMgr.GetPlayerInfo(race, classId))
+    if (!sObjectMgr->GetPlayerInfo(race, classId))
         return false;
     switch (OfferSideFor(player, recruiter))
     {

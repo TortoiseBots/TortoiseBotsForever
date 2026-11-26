@@ -25,7 +25,7 @@ public:
         if (proto->SubClass != ITEM_SUBCLASS_ELIXIR &&
             proto->SubClass != ITEM_SUBCLASS_FLASK &&
             proto->SubClass != ITEM_SUBCLASS_SCROLL &&
-            proto->SubClass != ITEM_SUBCLASS_FOOD &&
+            proto->SubClass != ITEM_SUBCLASS_FOOD_DRINK &&
             proto->SubClass != ITEM_SUBCLASS_CONSUMABLE_OTHER &&
             proto->SubClass != ITEM_SUBCLASS_ITEM_ENHANCEMENT)
             return true;
@@ -73,7 +73,7 @@ void BuffAction::TellHeader(uint32 subClass, Player* requester)
     case ITEM_SUBCLASS_SCROLL:
         ai->TellPlayer(requester, "--- Scroll ---");
         return;
-    case ITEM_SUBCLASS_FOOD:
+    case ITEM_SUBCLASS_FOOD_DRINK:
         ai->TellPlayer(requester, "--- Food ---");
         return;
     case ITEM_SUBCLASS_ITEM_ENHANCEMENT:

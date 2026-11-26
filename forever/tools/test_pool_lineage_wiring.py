@@ -32,7 +32,7 @@ SQL = (ROOT / "forever/sql/characters/2026_11_26_00_tb_pool_lineage.sql").read_t
 CLAIM_SQL = (ROOT / "forever/sql/characters/2026_11_26_01_tb_pool_lineage_claim.sql").read_text()
 REGISTRY = (ROOT / "forever/src/host/pool/TbPoolRegistry.cpp").read_text()
 REGISTRY_H = (ROOT / "forever/src/host/pool/TbPoolRegistry.h").read_text()
-CHAR_GUARD = (ROOT / "forever/src/compat/TbCompat_CharStore.h").read_text()
+CHAR_GUARD = (ROOT / "forever/src/host/TbCharStore.h").read_text()
 GUARD_TEST = (ROOT / "tools/test_forever_no_direct_queries.py").read_text()
 POLICY = (ROOT / "runtime/LineagePolicy.h").read_text()
 
@@ -113,10 +113,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('ss << ",\\"pool\\":" << health', DASH)
 
     def test_the_characters_size_is_read_through_the_guarded_helper(self):
-        self.assertIn("inline bool CharacterDatabaseBytesCompat(uint64& bytes)", CHAR_GUARD)
+        self.assertIn("inline bool DatabaseBytes(uint64& bytes)", CHAR_GUARD)
         self.assertIn("information_schema`.`TABLES`", CHAR_GUARD)
         self.assertIn("CHAR_GUARD_CALLS = 4", GUARD_TEST)
-        self.assertIn("CharacterDatabaseBytesCompat(s.characterDbBytes)", ROLL)
+        self.assertIn("TbCharStore::DatabaseBytes(s.characterDbBytes)", ROLL)
         self.assertIn("s.passes++ % 10 == 0", ROLL)
 
     def test_a_crash_between_the_character_and_its_lineage_row_is_finished(self):
@@ -145,7 +145,7 @@ class Wiring(unittest.TestCase):
             tmp_path = pathlib.Path(tmp)
             for rel in ("forever/tools/pool_lineage_check.cpp",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
-                        "forever/src/compat/TbCompat_CharStore.h",
+                        "forever/src/host/TbCharStore.h",
                         "ai/playerbot/policy/world/PoolCompositionPolicy.h"):
                 (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / rel, tmp_path / rel)

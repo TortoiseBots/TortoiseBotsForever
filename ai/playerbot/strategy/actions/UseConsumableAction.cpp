@@ -72,7 +72,7 @@ bool UseConsumableAction::IsProtectionConsumable(const ItemPrototype* proto) con
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
-                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PERCENT ||
+                spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PCT ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
                 spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE)
                 hasOtherBuff = true;
@@ -128,7 +128,7 @@ bool UseConsumableAction::IsStatBuffSpell(uint32 spellId) const
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PERCENT ||
+            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PCT ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE)
@@ -160,7 +160,7 @@ bool UseConsumableAction::IsStatBuffSpell(uint32 spellId) const
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_ATTACK_POWER ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_DAMAGE_DONE ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HIT_CHANCE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_CRIT_PERCENT ||
+                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_CRIT_PCT ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_POWER_REGEN ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HEALING_DONE ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_RESISTANCE)
@@ -187,7 +187,7 @@ uint32 UseConsumableAction::ResolveBuffAuraSpellId(uint32 spellId) const
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_ATTACK_POWER ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_DAMAGE_DONE ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HIT_CHANCE ||
-            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PERCENT ||
+            spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PCT ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_POWER_REGEN ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_HEALING_DONE ||
             spellInfo->EffectApplyAuraName[j] == SPELL_AURA_MOD_RESISTANCE)
@@ -206,7 +206,7 @@ uint32 UseConsumableAction::ResolveBuffAuraSpellId(uint32 spellId) const
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_ATTACK_POWER ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_DAMAGE_DONE ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HIT_CHANCE ||
-                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_CRIT_PERCENT ||
+                        triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_CRIT_PCT ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_POWER_REGEN ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_HEALING_DONE ||
                         triggered->EffectApplyAuraName[k] == SPELL_AURA_MOD_RESISTANCE)
@@ -338,7 +338,7 @@ bool UseConsumableAction::ClassifyConsumable(const ItemPrototype* proto, Consuma
         return false;
     }
 
-    if (proto->SubClass == ITEM_SUBCLASS_FOOD ||
+    if (proto->SubClass == ITEM_SUBCLASS_FOOD_DRINK ||
         proto->SubClass == ITEM_SUBCLASS_CONSUMABLE ||
         proto->SubClass == ITEM_SUBCLASS_CONSUMABLE_OTHER)
     {
@@ -417,7 +417,7 @@ bool UseConsumableAction::HasActiveFoodBuff() const
     if (ai->HasAura("well fed", bot))
         return true;
 
-    if (bot->IsNonMeleeSpellCasted(false, false, true))
+    if (bot->IsNonMeleeSpellCast(false, false, true))
         return true;
 
     return false;
@@ -652,7 +652,7 @@ float UseConsumableAction::ScoreSpellStats(uint32 spellId) const
             break;
         }
         case SPELL_AURA_MOD_HIT_CHANCE:
-        case SPELL_AURA_MOD_CRIT_PERCENT:
+        case SPELL_AURA_MOD_CRIT_PCT:
         {
             score += amount * 10.0f;
             break;
@@ -775,7 +775,7 @@ std::vector<ConsumableCandidate> UseConsumableAction::CollectCandidates()
 
 bool UseConsumableAction::isPossible()
 {
-    return !bot->InBattleGround() && !bot->IsTaxiFlying();
+    return !bot->InBattleground() && !bot->IsInFlight();
 }
 
 bool UseConsumableAction::isUseful()
@@ -786,7 +786,7 @@ bool UseConsumableAction::isUseful()
     if (ai->HasCheat(BotCheatMask::item))
         return false;
 
-    if (bot->IsTaxiFlying() || bot->InBattleGround())
+    if (bot->IsInFlight() || bot->InBattleground())
         return false;
 
     if (bot->GetLevel() < 5)
@@ -799,7 +799,7 @@ bool UseConsumableAction::Execute(Event& event)
 {
     selectedItemId = 0;
 
-    if (bot->IsNonMeleeSpellCasted(false, false, true))
+    if (bot->IsNonMeleeSpellCast(false, false, true))
         return false;
 
     std::vector<ConsumableCandidate> candidates = CollectCandidates();

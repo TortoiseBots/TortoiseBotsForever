@@ -2,7 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "ChatHelper.h"
 #include "playerbot/AiFactory.h"
-#include "playerbot/TbCompatCL.h"
+#include "TbChatLinkPure.h"
 #include "playerbot/ChatLinkScan.h"
 #include "strategy/values/ItemUsageValue.h"
 #include <numeric>
@@ -60,7 +60,7 @@ ChatHelper::ChatHelper(PlayerbotAI* ai) : PlayerbotAIAware(ai)
     consumableSubClasses["elixir"] = ITEM_SUBCLASS_ELIXIR;
     consumableSubClasses["flask"] = ITEM_SUBCLASS_FLASK;
     consumableSubClasses["scroll"] = ITEM_SUBCLASS_SCROLL;
-    consumableSubClasses["food"] = ITEM_SUBCLASS_FOOD;
+    consumableSubClasses["food"] = ITEM_SUBCLASS_FOOD_DRINK;
     consumableSubClasses["bandage"] = ITEM_SUBCLASS_BANDAGE;
     consumableSubClasses["enchant"] = ITEM_SUBCLASS_CONSUMABLE_OTHER;
 
@@ -87,7 +87,7 @@ ChatHelper::ChatHelper(PlayerbotAI* ai) : PlayerbotAIAware(ai)
     itemClasses["1h sword"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_SWORD };
     itemClasses["2h sword"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_SWORD2 };
     itemClasses["staff"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_STAFF };
-    itemClasses["first"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_FIST };
+    itemClasses["first"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
     itemClasses["dagger"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_DAGGER };
     itemClasses["thrown"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_THROWN };
     itemClasses["crossbow"] = { ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_CROSSBOW };
@@ -199,8 +199,8 @@ ChatHelper::ChatHelper(PlayerbotAI* ai) : PlayerbotAIAware(ai)
     for (uint32 id = 0; id < sChrRacesStore.GetNumRows(); ++id)
     {
         ChrRacesEntry const* race = sChrRacesStore.LookupEntry(id);
-        if (race && RaceNameCompat(race, LOCALE_enUS))
-            races[RaceIdCompat(race)] = RaceNameCompat(race, LOCALE_enUS);
+        if (race && race->Name[LOCALE_enUS])
+            races[race->ID] = race->Name[LOCALE_enUS];
     }
 }
 
@@ -367,7 +367,7 @@ std::vector<uint32> ChatHelper::parseItemsUnordered(const std::string& text, boo
             continue;
         }
 
-        if (IsNumericCompat(itemStr))
+        if (isNumeric(itemStr.c_str()))
         {
             uint32 itemID = 0;
             if (ai::chatlink::ParseUnsigned(itemStr, itemID) && (!validate || GetItemProtoByIdCompat(itemID) != nullptr))
@@ -385,7 +385,7 @@ std::set<std::string> ChatHelper::parseItemQualifiers(const std::string& text)
     std::set<std::string> qualifiers;
 
     for (ai::chatlink::ItemLink const& link : ai::chatlink::ItemLinks(text))
-        qualifiers.insert(ItemLinkQualifierCompat(link.qualifier));
+        qualifiers.insert(TortoiseBots::chatlink::LegacyItemQualifier(link.qualifier));
 
     return qualifiers;
 }
@@ -394,8 +394,12 @@ std::string ChatHelper::formatQuest(Quest const* quest)
 {
     std::ostringstream out;
     int loc_idx = sPlayerbotTextMgr.GetLocalePriority();
-    std::string title = QuestTitleCompat(quest, loc_idx);
-    out << "|cFFFFFF00|Hquest:" << quest->GetQuestId() << ':' << QuestLevelCompat(quest) << "|h[" << title << "]|h|r";
+    std::string title = quest->GetLogTitle();
+    if (loc_idx >= 0)
+        if (QuestTemplateLocale const* texts = sObjectMgr->GetQuestLocale(quest->GetQuestId()))
+            if (static_cast<size_t>(loc_idx) < texts->LogTitle.size() && !texts->LogTitle[loc_idx].empty())
+                title = texts->LogTitle[loc_idx];
+    out << "|cFFFFFF00|Hquest:" << quest->GetQuestId() << ':' << quest->GetClassicQuestLevel() << "|h[" << title << "]|h|r";
     return out.str();
 }
 
@@ -406,7 +410,7 @@ std::string ChatHelper::formatGameobject(const GameObject* go)
     std::string name = go->GetGOInfo()->name;
     if (loc_idx >= 0)
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(go->GetEntry());
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(go->GetEntry());
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -414,7 +418,7 @@ std::string ChatHelper::formatGameobject(const GameObject* go)
         }
     }
     out << "|cFFFFFF00|Hfound:";
-    GuidWriteCompat(out, go->getObjectGuid());
+    out << go->GetGUID().GetRawValue(1) << '/' << go->GetGUID().GetRawValue(0);
     out << ":" << go->GetEntry() << ":" <<  "|h[" << name << "]|h|r";
     return out.str();
 }
@@ -427,7 +431,7 @@ std::string ChatHelper::formatWorldobject(const WorldObject* wo)
     if (name.empty()) name = "unknown:" + std::to_string(wo->GetEntry());
     if (loc_idx >= 0 && wo->IsGameObject())
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(wo->GetEntry());
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(wo->GetEntry());
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -435,20 +439,20 @@ std::string ChatHelper::formatWorldobject(const WorldObject* wo)
         }
     }
     out << "|cFFFFFF00|Hfound:";
-    GuidWriteCompat(out, wo->getObjectGuid());
+    out << wo->GetGUID().GetRawValue(1) << '/' << wo->GetGUID().GetRawValue(0);
     out << ":" << wo->GetEntry() << ":" << "|h[" << name << "]|h|r";
     return out.str();
 }
 
 std::string ChatHelper::formatWorldEntry(int32 entry)
 {
-    CreatureInfo const* cInfo = NULL;
-    GameObjectInfo const* gInfo = NULL;
+    CreatureTemplate const* cInfo = NULL;
+    GameObjectTemplate const* gInfo = NULL;
 
     if (entry > 0)
-        cInfo = sObjectMgr.GetCreatureTemplate(entry);
+        cInfo = sObjectMgr->GetCreatureTemplate(entry);
     else
-        gInfo = sObjectMgr.GetGameObjectInfo(entry * -1);
+        gInfo = sObjectMgr->GetGameObjectTemplate(entry * -1);
 
     std::ostringstream out;
     out << "|cFFFFFF00|Hentry:" << abs(entry) << ":" << "|h[";
@@ -458,14 +462,14 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
     if (entry < 0 && gInfo)
         name = gInfo->name;
     else if (entry > 0 && cInfo)
-        name = CreatureNameCompat(cInfo);
+        name = cInfo->Name;
 
     if(name.empty())
         name = "unknown:" + std::to_string(entry);
 
     if (loc_idx >= 0 && entry < 0)
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(entry);
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(entry);
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -474,7 +478,7 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
     }
     if (loc_idx >= 0 && entry > 0)
     {
-        if (CreatureLocale const* locale = sObjectMgr.GetCreatureLocale(entry))
+        if (CreatureLocale const* locale = sObjectMgr->GetCreatureLocale(entry))
             if (static_cast<size_t>(loc_idx) < locale->Name.size() && !locale->Name[loc_idx].empty())
                 name = locale->Name[loc_idx];
     }
@@ -500,14 +504,14 @@ std::string ChatHelper::formatItem(ItemQualifier& itemQualifier, int count, int 
 
     std::ostringstream out;
     int loc_idx = sPlayerbotTextMgr.GetLocalePriority();
-    std::string name = ItemLocalizedNameCompat(itemQualifier.GetId(), loc_idx, proto->Name1);
+    std::string name = proto->Name1;
+    if (loc_idx >= 0)
+        if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemQualifier.GetId()))
+            if (char const* localName = tpl->GetName(LocaleConstant(loc_idx)))
+                if (*localName)
+                    name = localName;
 
-    if (itemQualifier.GetRandomPropertyId())
-    {
-        std::string suffix;
-        if (ItemRandomPropertySuffixCompat(itemQualifier.GetRandomPropertyId(), loc_idx, suffix))
-            name += " " + suffix;
-    }
+    // No random-property suffix on this core (item bonus lists replaced ItemRandomProperties.dbc).
 
     out << "|c" << color << "|Hitem:" << itemQualifier.GetLinkQualifier() << "|h[" << name
         << "]|h|r";
@@ -566,7 +570,7 @@ std::string ChatHelper::formatSkill(uint32 skillId, Player* player)
 
         if (loc_idx == -1)
             loc_idx = 0;
-        name = SkillNameCompat(skillInfo, loc_idx);
+        name = skillInfo->DisplayName[LocaleConstant(loc_idx)];
     }
     std::ostringstream out;
     out << "|cffffffff|Hskill:" << skillId
@@ -574,10 +578,10 @@ std::string ChatHelper::formatSkill(uint32 skillId, Player* player)
 
     if (player && player->HasSkill(skillId))
     {
-        uint32 curValue = SkillValuePureCompat(player, skillId);
-        uint32 maxValue = SkillMaxPureCompat(player, skillId);
-        uint32 permValue = SkillBonusPermanentCompat(player, skillId);
-        uint32 tempValue = SkillBonusTemporaryCompat(player, skillId);
+        uint32 curValue = player->GetPureSkillValue(skillId);
+        uint32 maxValue = player->GetPureMaxSkillValue(skillId);
+        uint32 permValue = player->GetSkillPermBonusValue(skillId);
+        uint32 tempValue = player->GetSkillTempBonusValue(skillId);
 
         out << " (";
 
@@ -609,7 +613,7 @@ std::string ChatHelper::formatReaction(ReputationRank rank, Player* player)
 
     int loc_idx = sPlayerbotTextMgr.GetLocalePriority();
 
-    std::string rankName = MangosStringCompat(ReputationRankStrIndex[rank], loc_idx);
+    std::string rankName = sObjectMgr->GetTrinityString(ReputationRankStrIndex[rank], LocaleConstant(loc_idx));
 
     std::ostringstream out;
 
@@ -649,7 +653,7 @@ std::string ChatHelper::formatFaction(uint32 factionId, Player* player)
         int loc_idx = sPlayerbotTextMgr.GetLocalePriority();
         if (loc_idx == -1)
             loc_idx = 0;
-        name = FactionNameCompat(factionEntry, loc_idx);
+        name = factionEntry->Name[LocaleConstant(loc_idx)];
     }
     std::ostringstream out;
     out << "|cffffffff|Hfaction:" << factionId
@@ -657,14 +661,16 @@ std::string ChatHelper::formatFaction(uint32 factionId, Player* player)
 
     if (player)
     {
-        ReputationStateCompat const repState = ReputationStateOfCompat(player, factionEntry);
+        FactionState const* repState = player->GetReputationMgr().GetState(factionEntry);
+        bool const visible = repState && repState->Flags.HasFlag(ReputationFlags::Visible);
+        bool const atWar = repState && repState->Flags.HasFlag(ReputationFlags::AtWar);
 
-        if (repState.known && repState.visible)
+        if (repState && visible)
         {
-            ReputationRank rank = ReputationRankCompat(player, factionEntry);
-            out << " " << formatReaction(rank, player) << " (" << ReputationValueCompat(player, factionEntry) << ")";
+            ReputationRank rank = player->GetReputationMgr().GetRank(factionEntry);
+            out << " " << formatReaction(rank, player) << " (" << player->GetReputationMgr().GetReputation(factionEntry) << ")";
 
-            if (repState.atWar)
+            if (atWar)
                 out << " at war";
         }
     }
@@ -726,7 +732,14 @@ std::list<ObjectGuid> ChatHelper::parseGameobjects(const std::string& text)
         if (endPos == std::string::npos)     //break if error
             break;
         std::istringstream stream(text.substr(pos, endPos - pos));
-        ObjectGuid lootCurrent = GuidReadCompat(stream);
+        ObjectGuid lootCurrent;
+        {
+            uint64 high = 0, low = 0;
+            char slash = 0;
+            stream >> high >> slash >> low;
+            if (stream && slash == '/')
+                lootCurrent.SetRawValue(high, low);
+        }
 
         // extract GO entry
         pos = endPos + 1;
@@ -971,13 +984,13 @@ Team ChatHelper::parseTeam(const std::string& text)
     {
         int32 value = 0;
         if (!ai::chatlink::ParseSigned(text, value))
-            return TEAM_BOTH_ALLOWED;
+            return TEAM_OTHER;
         uint8 team = static_cast<uint32>(value);
         if (team == ALLIANCE || team == HORDE)
             return (Team)team;
     }
 
-    return TEAM_BOTH_ALLOWED;
+    return TEAM_OTHER;
 }
 
 std::string ChatHelper::formatTeam(Team team)
@@ -1049,7 +1062,7 @@ std::string ChatHelper::formatFactionName(uint32 factionId)
         int loc_idx = sPlayerbotTextMgr.GetLocalePriority();
         if (loc_idx == -1)
             loc_idx = 0;
-        name = FactionNameCompat(factionEntry, loc_idx);
+        name = factionEntry->Name[LocaleConstant(loc_idx)];
     }
 
     return name;
@@ -1118,14 +1131,14 @@ std::string ChatHelper::formatGuidPosition(const GuidPosition& guidP, const Guid
         out << formatWorldobject(guidP.GetWorldObject(guidP.GetFirstInstanceId()));
     else if (guidP.GetCreatureTemplate())
         out << formatWorldEntry(guidP.GetEntry());
-    else if (guidP.GetGameObjectInfo())
+    else if (guidP.GetGameObjectTemplate())
         out << formatWorldEntry(guidP.GetEntry()*-1);
     else
         {
         out << "|cFFFFFF00|Hfound:";
-        GuidWriteCompat(out, guidP);
+        out << guidP.GetRawValue(1) << '/' << guidP.GetRawValue(0);
         out << ":" << guidP.GetEntry() << ":" << "|h[unkown " << guidP.GetTypeName() << " ";
-        GuidWriteCompat(out, guidP);
+        out << guidP.GetRawValue(1) << '/' << guidP.GetRawValue(0);
         out << "]|h|r";
     }
 

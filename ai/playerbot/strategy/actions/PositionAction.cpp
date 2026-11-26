@@ -8,6 +8,7 @@
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/ServerFacade.h"
+#include "DB2Stores.h"
 #include "Movement/spline/MoveSpline.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
 
@@ -19,7 +20,7 @@ void TellPosition(PlayerbotAI* ai, Player* requester, std::string name, ai::Posi
     if (pos.isSet())
     {
         float x = pos.x, y = pos.y;
-        Map2ZoneCoordinatesCompat(x, y, ZoneIdCompat(ai->GetBot()));
+        sDB2Manager.Map2ZoneCoordinates(ai->GetBot()->GetZoneId(), x, y);
         out << " is set to " << x << "," << y;
     }
     else
@@ -77,7 +78,7 @@ bool PositionAction::Execute(Event& event)
 
 	if (action == "set")
 	{
-        pos.Set(bot->getPositionX(), bot->getPositionY(), bot->getPositionZ(), ai->GetBot()->GetMapId());
+        pos.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), ai->GetBot()->GetMapId());
 	    posMap[name] = pos;
 
 	    std::ostringstream out; out << "Position " << name << " is set";
@@ -165,10 +166,10 @@ bool SetReturnPositionAction::Execute(Event& event)
         float dist = ai->GetRange("follow") * urand(0, 1000) / 1000.0f;
         float x = returnPos.x + cos(angle) * dist,
              y = returnPos.y + sin(angle) * dist,
-             z = bot->getPositionZ();
+             z = bot->GetPositionZ();
         bot->UpdateAllowedPositionZ(x, y, z);
 
-        if (!IsWithinLOSCompat(bot, x, y, z, true))
+        if (!bot->IsWithinLOS(x, y, z, LINEOFSIGHT_ALL_CHECKS))
             return false;
 
         randomPos.Set(x, y, z, bot->GetMapId());
@@ -203,7 +204,7 @@ bool ReturnToStayPositionAction::isPossible()
             ai->TellError(GetMaster(), "The stay position is too far to return. I am going to stay where I am now");
 
             // Set the stay position to current position
-            stayPosition.Set(bot->getPositionX(), bot->getPositionY(), bot->getPositionZ(), bot->GetMapId());
+            stayPosition.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
             posMap["stay"] = stayPosition;
         }
 

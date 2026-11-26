@@ -77,11 +77,6 @@ void TankFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
         "primal bite",
         NextAction::array(0, new NextAction("primal bite", ACTION_HIGH + 1), NULL)));
 
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "savage bite",
-        NextAction::array(0, new NextAction("savage bite", ACTION_HIGH + 1), NULL)));
-#endif
 
     triggers.push_back(new TriggerNode(
         "maul rage available",

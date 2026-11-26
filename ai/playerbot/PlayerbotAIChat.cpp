@@ -1,6 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "PlayerbotAI.h"
 #include "Chat/ChannelMgr.h"
+#include "ChatPackets.h"
 
 using namespace ai;
 
@@ -27,53 +28,8 @@ ChatChannelSource PlayerbotAI::GetChatChannelSource(Player* bot, uint32 type, st
         {
             return ChatChannelSource::SRC_WORLD;
         }
-        else
-        {
-            return UnportedBlockResultCompat(tbcompat::Feature::AddonChat, ChatChannelSource::SRC_UNDEFINED, [&](auto* bot) -> ChatChannelSource
-            {
-                auto* cMgr = channelMgr(bot->GetTeam());
-                if (!cMgr)
-                {
-                    return ChatChannelSource::SRC_UNDEFINED;
-                }
-
-                auto* channel = cMgr->GetChannel(channelName, sObjectAccessor.FindPlayerPointer(bot->GetObjectGuid()));
-
-                if (channel)
-                {
-                    switch (channel->GetChannelId())
-                    {
-                    case ChatChannelId::GENERAL:
-                    {
-                        return ChatChannelSource::SRC_GENERAL;
-                    }
-                    case ChatChannelId::TRADE:
-                    {
-                        return ChatChannelSource::SRC_TRADE;
-                    }
-                    case ChatChannelId::LOCAL_DEFENSE:
-                    {
-                        return ChatChannelSource::SRC_LOCAL_DEFENSE;
-                    }
-                    case ChatChannelId::WORLD_DEFENSE:
-                    {
-                        return ChatChannelSource::SRC_WORLD_DEFENSE;
-                    }
-                    case ChatChannelId::LOOKING_FOR_GROUP:
-                    {
-                        return ChatChannelSource::SRC_LOOKING_FOR_GROUP;
-                    }
-                    case ChatChannelId::GUILD_RECRUITMENT:
-                    {
-                        return ChatChannelSource::SRC_GUILD_RECRUITMENT;
-                    }
-                    default:
-                        return ChatChannelSource::SRC_UNDEFINED;
-                    }
-                }
-                return ChatChannelSource::SRC_UNDEFINED;
-            }, bot);
-        }
+        // A named channel's id is not read on this core (the addon chat path is not ported).
+        return ChatChannelSource::SRC_UNDEFINED;
     }
     else
     {
@@ -130,13 +86,13 @@ bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)
 
     if (bot->GetGuildId())
     {
-        if (Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId()))
+        if (Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId()))
         {
 
             for (auto& player : sRandomBotFacade.GetPlayers())
             {
                 // The facade view can outlive removed bots; resolve by GUID.
-                Player* guildBot = sObjectAccessor.FindPlayer(PlayerGuidCompat(player.first));
+                Player* guildBot = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(player.first));
                 if (!guildBot || !guildBot->IsInWorld())
                     continue;
 
@@ -144,13 +100,19 @@ bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)
                 {
                     if (likePlayer)
                     {
-                        BotChatLikePlayerCompat(bot, CHAT_MSG_GUILD, LANG_UNIVERSAL, msg);
+                        bot->GetSession()->HandleChatMessage(CHAT_MSG_GUILD, LANG_UNIVERSAL, msg);
                         return true;
                     }
                     break;
                 }
             }
-            return GuildSayCompat(bot, guild, msg);
+            // The speak gate is the guild rank's own right, as the core checks it.
+            auto const& members = guild->GetMembers();
+            auto memberIt = members.find(bot->GetGUID());
+            if (memberIt == members.end() || !guild->HasAnyRankRight(memberIt->second.GetRankId(), GR_RIGHT_GCHATSPEAK))
+                return false;
+            guild->BroadcastToGuild(bot->GetSession(), false, msg, LANG_UNIVERSAL);
+            return true;
         }
     }
 
@@ -159,8 +121,8 @@ bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)
 
 static bool SayToNamedChannel(Player* bot, std::string const& name, std::string const& msg)
 {
-    if (!bot || msg.empty()) return false;
-    return SayToChannelCompat(bot, name, msg);
+    // Joining a named channel and speaking in it is not ported.
+    return false;
 }
 
 bool PlayerbotAI::SayToWorld(std::string msg) { return SayToNamedChannel(bot, "World", msg); }
@@ -184,11 +146,16 @@ bool PlayerbotAI::SayToParty(std::string msg, bool likePlayer)
 
     if (likePlayer)
     {
-        BotChatLikePlayerCompat(bot, CHAT_MSG_PARTY, LANG_UNIVERSAL, msg);
+        bot->GetSession()->HandleChatMessage(CHAT_MSG_PARTY, LANG_UNIVERSAL, msg);
         return true;
     }
 
-    BotGroupChatCompat(bot, CHAT_MSG_PARTY, msg, GetPlayersInGroup());
+    for (Player* receiver : GetPlayersInGroup())
+    {
+        WorldPackets::Chat::Chat packet;
+        packet.Initialize(CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, receiver, msg);
+        receiver->SendDirectMessage(packet.Write());
+    }
 
     return true;
 }
@@ -200,7 +167,12 @@ bool PlayerbotAI::SayToRaid(std::string msg)
         return false;
     }
 
-    BotGroupChatCompat(bot, CHAT_MSG_RAID, msg, GetPlayersInGroup());
+    for (Player* receiver : GetPlayersInGroup())
+    {
+        WorldPackets::Chat::Chat packet;
+        packet.Initialize(CHAT_MSG_RAID, LANG_UNIVERSAL, bot, receiver, msg);
+        receiver->SendDirectMessage(packet.Write());
+    }
 
     return true;
 }
@@ -223,11 +195,11 @@ bool PlayerbotAI::Yell(std::string msg, bool likePlayer)
 
     if (likePlayer)
     {
-        BotChatLikePlayerCompat(bot, CHAT_MSG_YELL, lang, msg);
+        bot->GetSession()->HandleChatMessage(CHAT_MSG_YELL, Language(lang), msg);
         return true;
     }
 
-    BotYellCompat(bot, msg, lang);
+    bot->Yell(msg, Language(lang));
 
     return true;
 }
@@ -250,11 +222,11 @@ bool PlayerbotAI::Say(std::string msg, bool likePlayer)
 
     if (likePlayer)
     {
-        BotChatLikePlayerCompat(bot, CHAT_MSG_SAY, lang, msg);
+        bot->GetSession()->HandleChatMessage(CHAT_MSG_SAY, Language(lang), msg);
         return true;
     }
 
-    BotSayCompat(bot, msg, lang);
+    bot->Say(msg, Language(lang));
 
     return true;
 }
@@ -264,16 +236,15 @@ bool PlayerbotAI::Whisper(std::string msg, std::string receiverName, bool likePl
     if (msg.empty())
         return false;
 
-    ObjectGuid receiver = PlayerGuidByNameCompat(receiverName);
-    Player* rPlayer = GetPlayerCompat(receiver);
+    ObjectGuid receiver = sCharacterCache->GetCharacterGuidByName(receiverName);
+    Player* rPlayer = ObjectAccessor::FindPlayer(receiver);
 
     if (!rPlayer)
     {
         return false;
     }
 
-    // Both branches built the same packet for the receiver (the second with GetObjectGuid, the same guid).
-    BotWhisperCompat(bot, rPlayer, msg);
+    bot->Whisper(msg, LANG_UNIVERSAL, rPlayer);
     return true;
 }
 
@@ -392,9 +363,7 @@ bool PlayerbotAI::TellPlayerNoFacing(Player* player, std::string text, Playerbot
 
                 if (type == CHAT_MSG_ADDON)
                 {
-                    text = "BOT\t" + text;
-
-                    SendChatPacketCompat(sServerFacade, bot, player, type == CHAT_MSG_ADDON ? CHAT_MSG_PARTY : type, text, type == CHAT_MSG_ADDON ? LANG_ADDON : LANG_UNIVERSAL);
+                    // An addon chat packet is not built on this core.
                     return true;
                 }
 
@@ -442,7 +411,7 @@ bool PlayerbotAI::IsTellAllowed(Player* player, PlayerbotSecurityLevel securityL
 
     if (sPlayerbotAIConfig.whisperDistance && !bot->GetGroup() && sRandomBotFacade.IsFreeBot(bot) &&
             player->GetSession()->GetSecurity() < SEC_GAMEMASTER &&
-            (bot->GetMapId() != player->GetMapId() || sServerFacade.getDistance2d(bot, player) > sPlayerbotAIConfig.whisperDistance))
+            (bot->GetMapId() != player->GetMapId() || sServerFacade.GetDistance2d(bot, player) > sPlayerbotAIConfig.whisperDistance))
         return false;
 
     return true;
@@ -453,7 +422,7 @@ bool PlayerbotAI::TellPlayer(Player* player, std::string text, PlayerbotSecurity
     if (!TellPlayerNoFacing(player, text, securityLevel, isPrivate, false, ignoreSilent))
         return false;
 
-    if (player && !player->IsBeingTeleported() && !sServerFacade.isMoving(bot) && !sServerFacade.IsInCombat(bot) && bot->GetMapId() == player->GetMapId() && !bot->IsTaxiFlying() && !bot->IsFlying())
+    if (player && !player->IsBeingTeleported() && !sServerFacade.isMoving(bot) && !sServerFacade.IsInCombat(bot) && bot->GetMapId() == player->GetMapId() && !bot->IsInFlight() && !bot->IsFlying())
     {
         if (!sServerFacade.isInFront(bot, player, sPlayerbotAIConfig.sightDistance, EMOTE_ANGLE_IN_FRONT))
             sServerFacade.SetFacingTo(bot, player);
@@ -468,7 +437,7 @@ bool PlayerbotAI::TellPlayer(Player* player, std::string text, PlayerbotSecurity
 bool PlayerbotAI::ChannelHasRealPlayer(std::string channelName)
 {
     (void)channelName;
-    for (auto const& entry : sObjectAccessor.GetPlayers())
+    for (auto const& entry : ObjectAccessor::GetPlayers())
     {
         Player* player = entry.second;
         if (player && player != bot && player->IsInWorld() && !PlayerbotAIStorage::Instance().GetAI(player))
@@ -481,7 +450,7 @@ bool PlayerbotAI::ChannelHasRealPlayer(std::string channelName)
 void PlayerbotAI::Ping(float x, float y)
 {
     WorldPacket data(MSG_MINIMAP_PING, (8 + 4 + 4));
-    data << bot->getObjectGuid();
+    data << bot->GetGUID();
     data << x;
     data << y;
 
@@ -494,7 +463,7 @@ void PlayerbotAI::Ping(float x, float y)
 #ifdef CMANGOS
             &data,
 #endif
-            true, -1, bot->getObjectGuid());
+            true, -1, bot->GetGUID());
     }
     else
     {

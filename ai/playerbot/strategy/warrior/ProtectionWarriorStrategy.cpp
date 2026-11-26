@@ -167,11 +167,9 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 
     // Forever's kill-window strike: threat plus a heal for free inside 402975,
     // below Shield Block/Revenge so the tank kit keeps the shared band.
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "victory rush",
         NextAction::array(0, new NextAction("victory rush", ACTION_HIGH + 1), NULL)));
-#endif
 
     triggers.push_back(new TriggerNode(
         "revenge",

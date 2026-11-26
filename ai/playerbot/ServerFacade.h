@@ -11,6 +11,7 @@
 #include "Objects/GameObject.h"
 #endif
 #include "Battlegrounds/BattleGroundMgr.h"
+#include "TerrainMgr.h"
 #include "PlayerbotAIBase.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/WorldPosition.h"
@@ -30,10 +31,10 @@ class ServerFacade
         bool UnitIsDead(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->IsDead();
+            return unit->isDead();
 #endif
 #ifdef CMANGOS
-            return unit->IsDead();
+            return unit->isDead();
 #endif
         }
 
@@ -41,13 +42,13 @@ class ServerFacade
 
         float GetDistance2d(Unit *unit, float x, float y);
 
-        DeathState GetDeathState(Unit *unit)
+        DeathState getDeathState(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->GetDeathState();
+            return unit->getDeathState();
 #endif
 #ifdef CMANGOS
-            return unit->GetDeathState();
+            return unit->getDeathState();
 #endif
         }
 
@@ -95,17 +96,16 @@ class ServerFacade
 
         bool IsInRoots(Unit *unit)
         {
-            // The core's own answer: Unit::IsInRoots() on Turtle, Unit::HasRootAura() on ForeverCore (RootedCompat, R9).
-            return RootedCompat(unit);
+            return unit->HasRootAura();
         }
 
         bool IsCharmed(Unit *unit)
         {
 #ifdef MANGOS
-            return unit->GetCharmerGuid() && unit->GetCharmerGuid().IsPlayer();
+            return unit->GetCharmerGUID() && unit->GetCharmerGUID().IsPlayer();
 #endif
 #ifdef CMANGOS
-            return unit->GetCharmerGuid().IsEmpty() == false;
+            return unit->GetCharmerGUID().IsEmpty() == false;
 #endif
         }
 
@@ -122,10 +122,10 @@ class ServerFacade
         bool isInFront(Unit *unit, WorldObject const* target, float distance,  float arc /*= M_PI_F*/)
         {
 #ifdef MANGOS
-            return unit && target && unit->IsWithinDistInMap(target, distance, false) && HasInArcCompat(unit, target, arc);
+            return unit && target && unit->IsWithinDistInMap(target, distance, false) && unit->HasInArc(arc, target);
 #endif
 #ifdef CMANGOS
-            return unit && target && unit->IsWithinDistInMap(target, distance, false) && HasInArcCompat(unit, target, arc);
+            return unit && target && unit->IsWithinDistInMap(target, distance, false) && unit->HasInArc(arc, target);
 #endif
         }
 
@@ -196,14 +196,14 @@ class ServerFacade
             if (!go)
                 return false;
 
-            GameObjectInfo const* goInfo = go->GetGOInfo();
+            GameObjectTemplate const* goInfo = go->GetGOInfo();
             if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
                 return false;
 
-            if (!go->GetOwnerGuid().IsEmpty())
+            if (!go->GetOwnerGUID().IsEmpty())
                 return false;
 
-            SpellEntry const* spellInfo = LookupSpellInfo(GameObjectTrapSpellIdCompat(goInfo));
+            SpellEntry const* spellInfo = LookupSpellInfo(goInfo->trap.spell);
             if (!spellInfo)
                 return false;
 
@@ -235,7 +235,7 @@ class ServerFacade
             return bot->IsWithinLOSInMap(wo);
 #endif
 #ifdef CMANGOS
-            return IsWithinLOSInMapCompat(bot, wo, true);
+            return bot->IsWithinLOSInMap(wo, LINEOFSIGHT_ALL_CHECKS);
 #endif
         }
 
@@ -250,7 +250,7 @@ class ServerFacade
         bool IsDistanceLessOrEqualThan(float dist1, float dist2);
 
         void SetFacingTo(Unit* unit, float angle, bool force = false);
-        void SetFacingTo(Unit* unit, WorldObject* wo, bool force = false) {SetFacingTo(unit, GetAngleCompat(unit, wo), force);}
+        void SetFacingTo(Unit* unit, WorldObject* wo, bool force = false) {SetFacingTo(unit, wo ? unit->GetAbsoluteAngle(wo) : 0.0f, force);}
 
         bool IsFriendlyTo(Unit* bot, Unit* to);
         bool IsFriendlyTo(WorldObject* bot, Unit* to);
@@ -265,20 +265,20 @@ class ServerFacade
         float GetChaseAngle(Unit* target);
         float GetChaseOffset(Unit* target);
 
-        BattleGroundTypeId BgTemplateId(BattleGroundQueueTypeId queueTypeId)
+        // A battleground queue id has no template id on this core (queue types are the modern core's).
+        BattlegroundTypeId BgTemplateId(BattlegroundQueueTypeId /*queueTypeId*/)
         {
-            return UnportedBlockResultCompat(tbcompat::Feature::BattlegroundQueue, BattleGroundTypeId(),
-                [](auto& mgr, auto queueType) { return mgr.BGTemplateId(queueType); }, sBattleGroundMgr, queueTypeId);
+            return BattlegroundTypeId();
         }
 
-        BattleGroundTypeId BGTemplateId(BattleGroundQueueTypeId queueTypeId)
+        BattlegroundTypeId BGTemplateId(BattlegroundQueueTypeId queueTypeId)
         {
             return BgTemplateId(queueTypeId);
         }
 
         uint32 GetAreaId(WorldObject* wo)
         {
-            return GetAreaIdCompat(wo);
+            return TerrainMgr::Instance().GetAreaId(wo->GetPhaseShift(), wo->GetMapId(), wo->GetPositionX(), wo->GetPositionY(), wo->GetPositionZ());
         }
 };
 

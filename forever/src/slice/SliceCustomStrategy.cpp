@@ -11,8 +11,7 @@
 #include "SliceCustomStrategyPure.h"
 #include "SliceLog.h"
 
-#include "compat/TbCompat_CharStore.h"
-
+#include "host/TbCharStore.h"
 #include "DatabaseEnv.h"
 
 #include <cstdlib>
@@ -45,13 +44,13 @@ bool CustomSchemaReady()
 {
     static bool tableTried = false;
     static bool warned = false;
-    if (CharacterSchemaHasCompat("ai_playerbot_custom_strategy", kCustomColumns))
+    if (TbCharStore::HasColumns("ai_playerbot_custom_strategy", kCustomColumns))
         return true;
     if (!tableTried)
     {
         tableTried = true;
-        CharacterExecuteGuardedCompat(kCreateCustomTable);
-        if (CharacterSchemaHasCompat("ai_playerbot_custom_strategy", kCustomColumns))
+        TbCharStore::Execute(kCreateCustomTable);
+        if (TbCharStore::HasColumns("ai_playerbot_custom_strategy", kCustomColumns))
             return true;
     }
     if (!warned)
@@ -69,8 +68,7 @@ void LoadCustomStrategyLinesCompat(std::string const& qualifier, uint32 owner, s
 {
     if (!CustomSchemaReady())
         return;
-    QueryResult results = CharacterQueryGuardedCompat(
-        ai::slice::aipreset::SelectCustomLinesSql(qualifier, owner, EscapeChar));
+    QueryResult results = TbCharStore::Query(ai::slice::aipreset::SelectCustomLinesSql(qualifier, owner, EscapeChar));
     if (!results)
         return;
     do
@@ -94,7 +92,7 @@ std::vector<std::string> ListCustomStrategies(uint32_t owner)
     std::vector<std::string> names;
     if (!CustomSchemaReady())
         return names;
-    QueryResult results = CharacterQueryGuardedCompat(SelectCustomNamesSql(owner));
+    QueryResult results = TbCharStore::Query(SelectCustomNamesSql(owner));
     if (!results)
         return names;
     do
@@ -112,7 +110,7 @@ std::vector<std::pair<uint32_t, std::string>> ReadCustomStrategyLines(uint32_t o
     std::vector<std::pair<uint32_t, std::string>> rows;
     if (name.empty() || name.size() > 255 || !CustomSchemaReady())
         return rows;
-    QueryResult results = CharacterQueryGuardedCompat(SelectCustomIndexedLinesSql(name, owner, EscapeChar));
+    QueryResult results = TbCharStore::Query(SelectCustomIndexedLinesSql(name, owner, EscapeChar));
     if (!results)
         return rows;
     do
@@ -130,17 +128,17 @@ bool EditCustomStrategyLine(PlayerbotAI* ai, uint32_t owner, std::string const& 
     if (name.empty() || name.size() > 255 || command.size() > 1024 || !CustomSchemaReady())
         return false;
 
-    QueryResult existing = CharacterQueryGuardedCompat(SelectCustomLineExistsSql(name, owner, idx, EscapeChar));
+    QueryResult existing = TbCharStore::Query(SelectCustomLineExistsSql(name, owner, idx, EscapeChar));
     if (existing)
     {
         if (command.empty())
-            CharacterExecuteGuardedCompat(DeleteCustomLineSql(name, owner, idx, EscapeChar));
+            TbCharStore::Execute(DeleteCustomLineSql(name, owner, idx, EscapeChar));
         else
-            CharacterExecuteGuardedCompat(UpdateCustomLineSql(name, owner, idx, command, EscapeChar));
+            TbCharStore::Execute(UpdateCustomLineSql(name, owner, idx, command, EscapeChar));
     }
     else if (!command.empty())
     {
-        CharacterExecuteGuardedCompat(InsertCustomLineSql(name, owner, idx, command, EscapeChar));
+        TbCharStore::Execute(InsertCustomLineSql(name, owner, idx, command, EscapeChar));
     }
 
     if (ai && ai->GetAiObjectContext())
@@ -186,7 +184,7 @@ bool CustomStrategyEditAction::Execute(Event& event)
 bool CustomStrategyEditAction::PrintHelp(Player* requester)
 {
     ai->TellPlayer(requester, "=== Custom strategies ===");
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUIDLow());
+    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
     for (std::string const& name : ai::slice::aipreset::ListCustomStrategies(owner))
         ai->TellPlayer(requester, name);
     ai->TellPlayer(requester, "Usage: cs <name> <idx> <command>");
@@ -200,7 +198,7 @@ bool CustomStrategyEditAction::Print(std::string name, Player* requester)
     std::ostringstream out;
     out << "=== " << name << " ===";
     ai->TellPlayer(requester, out.str());
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUIDLow());
+    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
     for (auto const& row : ai::slice::aipreset::ReadCustomStrategyLines(owner, name))
         PrintActionLine(row.first, row.second, requester);
     return true;
@@ -208,7 +206,7 @@ bool CustomStrategyEditAction::Print(std::string name, Player* requester)
 
 bool CustomStrategyEditAction::Edit(std::string name, uint32 idx, std::string command, Player* requester)
 {
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUIDLow());
+    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
     if (!ai::slice::aipreset::EditCustomStrategyLine(ai, owner, name, idx, command))
         return false;
     PrintActionLine(idx, command, requester);

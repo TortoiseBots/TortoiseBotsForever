@@ -559,16 +559,6 @@ void HunterAspectStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // Opt-in (AiPlayerbot.HunterViperOnLowMana): Viper on low mana, above the
     // Hawk row; the Hawk trigger holds back until mana recovers. Row only
     // exists with the toggle on, so off is today's behaviour exactly.
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    // No Forever class learns Aspect of the Viper (415423 has no trainer row,
-    // rank chain or preset node), so this row could never cast there.
-    if (sPlayerbotAIConfig.hunterViperOnLowMana)
-    {
-        triggers.push_back(new TriggerNode(
-            "aspect of the viper low mana",
-            NextAction::array(0, new NextAction("aspect of the viper", ACTION_HIGH + 6), NULL)));
-    }
-#endif
 
     triggers.push_back(new TriggerNode(
         "aspect of the hawk",

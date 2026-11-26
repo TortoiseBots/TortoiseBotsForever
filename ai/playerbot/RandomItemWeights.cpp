@@ -84,7 +84,7 @@ void RandomItemMgr::LoadWeightScales()
         {
             Field* fields = results->Fetch();
             uint32 id = fields[0].GetUInt32();
-            std::string name = FieldTextCompat(fields[1]);
+            std::string name = fields[1].GetString();
             uint32 clazz = fields[2].GetUInt32();
 
             WeightScale scale;
@@ -105,7 +105,7 @@ void RandomItemMgr::LoadWeightScales()
             {
                 Field* fields = result->Fetch();
                 uint32 id = fields[0].GetUInt32();
-                std::string field = FieldTextCompat(fields[1]);
+                std::string field = fields[1].GetString();
                 uint32 weight = fields[2].GetUInt32();
 
                 WeightScaleStat stat;
@@ -237,18 +237,18 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
     {
         if (m_weightScales[spec].info.name == "prot")
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_WEAPON_BOW, ITEM_SUBCLASS_WEAPON_CROSSBOW, ITEM_SUBCLASS_WEAPON_GUN };
         }
         else if (m_weightScales[spec].info.name == "arms")
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD2, ITEM_SUBCLASS_WEAPON_AXE2, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD2, ITEM_SUBCLASS_WEAPON_AXE2, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
             r_weapons = { ITEM_SUBCLASS_WEAPON_BOW, ITEM_SUBCLASS_WEAPON_CROSSBOW, ITEM_SUBCLASS_WEAPON_GUN };
         }
         else
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
             if (!canDualWield)
             {
                 // The off hand is unusable until Dual Wield is learned, so fury
@@ -262,7 +262,7 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
                 mh_weapons.insert(ITEM_SUBCLASS_WEAPON_POLEARM);
                 mh_weapons.insert(ITEM_SUBCLASS_WEAPON_STAFF);
             }
-            oh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST };
+            oh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
             r_weapons = { ITEM_SUBCLASS_WEAPON_BOW, ITEM_SUBCLASS_WEAPON_CROSSBOW, ITEM_SUBCLASS_WEAPON_GUN };
         }
         break;
@@ -278,7 +278,7 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
         else if (m_weightScales[spec].info.name == "holy")
         {
             mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE };
-            oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD, ITEM_SUBCLASS_ARMOR_MISC };
+            oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD, ITEM_SUBCLASS_ARMOR_MISCELLANEOUS };
             r_weapons = { ITEM_SUBCLASS_ARMOR_LIBRAM };
         }
         else
@@ -290,9 +290,9 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
     }
     case CLASS_HUNTER:
     {
-        mh_weapons = { ITEM_SUBCLASS_WEAPON_FIST, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_SWORD2, ITEM_SUBCLASS_WEAPON_AXE2, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_STAFF };
+        mh_weapons = { ITEM_SUBCLASS_WEAPON_FIST_WEAPON, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_SWORD2, ITEM_SUBCLASS_WEAPON_AXE2, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_STAFF };
         if (canDualWield)
-            oh_weapons = { ITEM_SUBCLASS_WEAPON_FIST, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE };
+            oh_weapons = { ITEM_SUBCLASS_WEAPON_FIST_WEAPON, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_AXE };
         r_weapons = { ITEM_SUBCLASS_WEAPON_BOW, ITEM_SUBCLASS_WEAPON_CROSSBOW, ITEM_SUBCLASS_WEAPON_GUN };
         break;
     }
@@ -311,7 +311,7 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
                                             bot->HasSpell(ROGUE_TALENT_CONCUSSIVE_BLOWS_R5);
 
             std::string_view const specName = m_weightScales[spec].info.name;
-            for (uint32 subclass : { ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST, ITEM_SUBCLASS_WEAPON_AXE })
+            for (uint32 subclass : { ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST_WEAPON, ITEM_SUBCLASS_WEAPON_AXE })
             {
                 if (ai::RogueWeaponAllowed(specName, hasHackAndSlash, hasCloseQuartersCombat, hasConcussiveBlows, subclass))
                 {
@@ -332,13 +332,13 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
             else if (m_weightScales[spec].info.name == "combat")
             {
                 // Rogues are taught fist skill; combat uses swords/maces + fists.
-                mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
-                oh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
+                mh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
+                oh_weapons = { ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
             }
             else
             {
-                mh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
-                oh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
+                mh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
+                oh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
             }
         }
 
@@ -348,7 +348,7 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
     case CLASS_PRIEST:
     {
         mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE };
-        oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
+        oh_weapons = { ITEM_SUBCLASS_ARMOR_MISCELLANEOUS };
         r_weapons = { ITEM_SUBCLASS_WEAPON_WAND };
         break;
     }
@@ -359,26 +359,26 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
             // Shaman tank: slow 1H main hand (mace/axe/fist - no daggers, no
             // 2H), shield off hand, totem ranged. Speed preference lives in
             // the factory seed filter and the mledps weight, not here.
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_ARMOR_TOTEM };
         }
         else if (m_weightScales[spec].info.name == "resto")
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
-            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC, ITEM_SUBCLASS_ARMOR_SHIELD };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
+            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISCELLANEOUS, ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_ARMOR_TOTEM };
         }
         else if (m_weightScales[spec].info.name == "enhance")
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_AXE2, ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_AXE2, ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
             oh_weapons = { ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_ARMOR_TOTEM };
         }
         else
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST };
-            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC, ITEM_SUBCLASS_ARMOR_SHIELD };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_AXE, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
+            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISCELLANEOUS, ITEM_SUBCLASS_ARMOR_SHIELD };
             r_weapons = { ITEM_SUBCLASS_ARMOR_TOTEM };
         }
         break;
@@ -387,7 +387,7 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
     case CLASS_WARLOCK:
     {
         mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_SWORD };
-        oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
+        oh_weapons = { ITEM_SUBCLASS_ARMOR_MISCELLANEOUS };
         r_weapons = { ITEM_SUBCLASS_WEAPON_WAND };
         break;
     }
@@ -395,26 +395,26 @@ bool RandomItemMgr::ShouldEquipWeaponForSpec(Player const* bot, uint8 playerclas
     {
         if (m_weightScales[spec].info.name == "feraltank")
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_FIST };
-            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
+            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISCELLANEOUS };
             r_weapons = { ITEM_SUBCLASS_ARMOR_IDOL };
         }
         else if (m_weightScales[spec].info.name == "resto")
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_FIST };
-            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
+            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISCELLANEOUS };
             r_weapons = { ITEM_SUBCLASS_ARMOR_IDOL };
         }
         else if (m_weightScales[spec].info.name == "feraldps")
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_FIST };
-            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
+            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISCELLANEOUS };
             r_weapons = { ITEM_SUBCLASS_ARMOR_IDOL };
         }
         else
         {
-            mh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_FIST };
-            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISC };
+            mh_weapons = { ITEM_SUBCLASS_WEAPON_DAGGER, ITEM_SUBCLASS_WEAPON_MACE, ITEM_SUBCLASS_WEAPON_STAFF, ITEM_SUBCLASS_WEAPON_MACE2, ITEM_SUBCLASS_WEAPON_POLEARM, ITEM_SUBCLASS_WEAPON_FIST_WEAPON };
+            oh_weapons = { ITEM_SUBCLASS_ARMOR_MISCELLANEOUS };
             r_weapons = { ITEM_SUBCLASS_ARMOR_IDOL };
         }
         break;
@@ -533,7 +533,7 @@ bool RandomItemMgr::CanEquipWeapon(uint8 clazz, ItemPrototype const* proto)
                 proto->SubClass != ITEM_SUBCLASS_WEAPON_CROSSBOW &&
                 proto->SubClass != ITEM_SUBCLASS_WEAPON_BOW &&
                 proto->SubClass != ITEM_SUBCLASS_WEAPON_THROWN &&
-                proto->SubClass != ITEM_SUBCLASS_WEAPON_FIST &&
+                proto->SubClass != ITEM_SUBCLASS_WEAPON_FIST_WEAPON &&
                 proto->SubClass != ITEM_SUBCLASS_WEAPON_AXE)
             return false;
         break;
@@ -589,9 +589,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
         std::find(sPlayerbotAIConfig.randomGearWhitelist.begin(), sPlayerbotAIConfig.randomGearWhitelist.end(), proto->ItemId) != sPlayerbotAIConfig.randomGearWhitelist.end(),
         proto->ItemId);
 
-    // whitelist pvp items, as thei have wierd stats
-    if (ItemRequiredHonorRankCompat(proto))
-        isWhitelist = true;
+    // No honor ranks on this core, so no item is whitelisted for one.
 
     // whitelist the ONLY feral Off Hand in vanilla
     if ((spec == 30 || spec == 32) && proto->ItemId == 13385)
@@ -746,7 +744,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
             continue;
 
         // apply only at-equip spells for weapons, on use/hit for armor
-        if (!(spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_EQUIP || (!proto->IsWeapon() && proto->InventoryType != INVTYPE_HOLDABLE && (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_CHANCE_ON_HIT))))
+        if (!(spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_EQUIP || (!proto->IsWeapon() && proto->InventoryType != INVTYPE_HOLDABLE && (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC))))
             continue;
 
         // check if it is valid spell
@@ -817,7 +815,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
                 // Vanilla spell crit rating
                 // SPELL_AURA_MOD_SPELL_CRIT_CHANCE, SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE || spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL)
+                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE || spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SPELL_CRIT_CHANCE)
                 {
                     isCasterItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", spellproto->EffectBasePoints[j] + 1);
@@ -860,7 +858,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 }
 
                 // check block
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SHIELD_BLOCKVALUE)
+                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_SHIELD_BLOCKVALUE_PCT)
                 {
                     isTankItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "block", spellproto->EffectBasePoints[j] + 1);
@@ -905,7 +903,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
                 // Vanilla crit rating
                 // SPELL_AURA_MOD_HIT_CHANCE
-                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PERCENT)
+                if (spellproto->EffectApplyAuraName[j] == SPELL_AURA_MOD_CRIT_PCT)
                 {
                     isAttackItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", spellproto->EffectBasePoints[j] + 1);
@@ -947,7 +945,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
                 coverage = 0.17f; //Most often trinkets have 20 seconds buff with 2 minute cooldown which means ~17%
             }
         }
-        else if (spellData.SpellTrigger == ITEM_SPELLTRIGGER_CHANCE_ON_HIT)
+        else if (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC)
         {
             float averageItemDelay = 2.43f;
             coverage = (static_cast<float>(spellproto->procChance) / 100) * (static_cast<float>(GetSpellDuration(spellproto)) / averageItemDelay);
@@ -1071,65 +1069,14 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemPro
 
 uint32 RandomItemMgr::CalculateRandomEnchantId(uint8 playerclass, uint8 spec, ItemPrototype const* proto)
 {
-    if (!proto)
-        return 0;
-
-    // Random Property case
-    if (uint32 randomPropId = RandomPropertyModIdCompat(proto))
-    {
-        if (!RandomPropertyEnchantIdCompat(randomPropId, 0) &&
-            !RandomPropertyEnchantIdCompat(randomPropId, 1) &&
-            !RandomPropertyEnchantIdCompat(randomPropId, 2))
-        {
-            return 0;
-        }
-
-        // check stats
-        if (CalculateEnchantWeight(playerclass, spec, randomPropId))
-            return randomPropId;
-    }
-
+    // Random-property ids have no source on this core (item bonus lists replaced the 1.12 DBC).
     return 0;
 }
 
 uint32 RandomItemMgr::CalculateBestRandomEnchantId(uint8 playerclass, uint8 spec, uint32 itemId)
 {
-    if (!itemId)
-        return 0;
-
-    ItemPrototype const* proto = GetItemProtoByIdCompat(itemId);
-    if (!proto)
-        return 0;
-
-    uint32 rawProp = RandomPropertyRawIdCompat(proto);
-    if (!rawProp)
-        return 0;
-
-    std::map<uint32, std::vector<uint32> >::const_iterator tab = randomEnchantsCache.find(rawProp);
-    if (tab == randomEnchantsCache.end())
-        return 0;
-
-    uint32 bestScore = 0;
-    uint32 bestId = 0;
-
-    const std::vector<uint32> propList = tab->second;
-    for (auto propId : propList)
-    {
-        uint32 currScore = 0;
-        for (uint8 i = 0; i < 3; ++i)
-        {
-            uint32 enchantId = RandomPropertyEnchantIdCompat(propId, i);
-            currScore += CalculateEnchantWeight(playerclass, spec, enchantId);
-        }
-
-        if (currScore > bestScore)
-        {
-            bestScore = currScore;
-            bestId = propId;
-        }
-    }
-
-    return bestId;
+    // Random-property ids have no source on this core (item bonus lists replaced the 1.12 DBC).
+    return 0;
 }
 
 uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint32 enchantId)
@@ -1146,24 +1093,24 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
 
     for (int s = 0; s < 3; ++s)
     {
-        switch (EnchantEffectTypeCompat(pEnchant, s))
+        switch (pEnchant->Effect[s])
         {
         case 2: //Damage
-            if (!EnchantEffectAmountCompat(pEnchant, s))
+            if (!pEnchant->EffectPointsMin[s])
                 continue;
             // Weapon-damage enchants (incl. scopes): melee specs score them
             // on "mledps", ranged specs on "rgddps". One of the two always
             // exists, so hunter scopes rank above zero and march up the
             // ladder via the tie-break instead of returning "no enchant".
-            weight += CalculateSingleStatWeight(playerclass, spec, "mledps", EnchantEffectAmountCompat(pEnchant, s));
-            weight += CalculateSingleStatWeight(playerclass, spec, "rgddps", EnchantEffectAmountCompat(pEnchant, s));
+            weight += CalculateSingleStatWeight(playerclass, spec, "mledps", pEnchant->EffectPointsMin[s]);
+            weight += CalculateSingleStatWeight(playerclass, spec, "rgddps", pEnchant->EffectPointsMin[s]);
             break;
         case 3:
         {
-            if (!EnchantEffectSpellCompat(pEnchant, s))
+            if (!pEnchant->EffectArg[s])
                 continue;
 
-            SpellEntry const* spellInfo = GetSpellEntryCompat(EnchantEffectSpellCompat(pEnchant, s));
+            SpellEntry const* spellInfo = GetSpellEntryCompat(pEnchant->EffectArg[s]);
 
             if (!spellInfo)
                 continue;
@@ -1239,18 +1186,18 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
             break;
         }
         case 4: //Armor
-            if (!EnchantEffectAmountCompat(pEnchant, s))
+            if (!pEnchant->EffectPointsMin[s])
                 continue;
-            weight += CalculateSingleStatWeight(playerclass, spec, "armor", EnchantEffectAmountCompat(pEnchant, s));
+            weight += CalculateSingleStatWeight(playerclass, spec, "armor", pEnchant->EffectPointsMin[s]);
             break;
         case 5: //Stat
         {
             for (auto& statLink : weightStatLink)
             {
-                if (statLink.second != EnchantEffectSpellCompat(pEnchant, s))
+                if (statLink.second != pEnchant->EffectArg[s])
                     continue;
 
-                weight += CalculateSingleStatWeight(playerclass, spec, statLink.first, EnchantEffectAmountCompat(pEnchant, s));
+                weight += CalculateSingleStatWeight(playerclass, spec, statLink.first, pEnchant->EffectPointsMin[s]);
             }
             break;
         }
@@ -1265,18 +1212,10 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
 }
 
 
-uint32 RandomItemMgr::CalculateRandomPropertyWeight(uint8 playerclass, uint8 spec, int32 randomPropertyId)
+uint32 RandomItemMgr::CalculateRandomPropertyWeight(uint8 /*playerclass*/, uint8 /*spec*/, int32 /*randomPropertyId*/)
 {
-    uint32 weight = 0;
-    if (randomPropertyId)
-    {
-        for (uint8 i = 0; i < 3; ++i)
-        {
-            uint32 enchantId = RandomPropertyEnchantIdCompat(abs(randomPropertyId), i);
-            weight += CalculateEnchantWeight(playerclass, spec, enchantId);
-        }
-    }
-    return weight;
+    // Random-property ids have no source on this core (item bonus lists replaced the 1.12 DBC).
+    return 0;
 }
 
 uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier)

@@ -59,8 +59,8 @@ class TestW9GuildWiring(unittest.TestCase):
         access_cpp = read("forever/src/host/TbHostGuildOrderAccess.cpp")
         if MUTATE:
             orders_cpp = orders_cpp.replace("guild_order_access::MayGiveOrders", "AlwaysAllowRank")
-        self.assertIn("CharacterSchemaHasCompat", orders_cpp)
-        self.assertIn("CharacterQueryGuardedCompat", orders_cpp)
+        self.assertIn("TbCharStore::HasColumns", orders_cpp)
+        self.assertIn("TbCharStore::Query", orders_cpp)
         self.assertNotIn("CharacterDatabase.Query", orders_cpp)
         self.assertIn("guild_order_access::MayGiveOrders", orders_cpp)
         self.assertIn("CanEditOfficerNotes", access_cpp)

@@ -3,9 +3,13 @@
 #include "QueryItemUsageAction.h"
 #include "LootAction.h"
 #include "GenericActions.h"
+#include "host/TbLootHelpers.h"
 
 namespace ai
 {
+    // The vote the bot's loot-roll code carries: the core's own RollType (pass, need, greed).
+    using BotRollVote = RollType;
+
     // Frees bag room for a guild order's loot by destroying grey or white
     // junk, the same picks as for a won roll. False when nothing may go.
     bool MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
@@ -79,11 +83,11 @@ namespace ai
         virtual ItemQualifier GetRollItem(ObjectGuid lootGuid, uint32 slot);
         virtual BotRollVote CalculateRollVote(ItemQualifier& itemQualifier, BotRollVote* finalVote = nullptr, std::string* reasonOut = nullptr, bool log = true);
         virtual bool RollOnItemInSlot(BotRollVote type, ObjectGuid lootGuid, uint32 slot);
-        bool RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = ROLL_NOT_VALID);
+        bool RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = MAX_ROLL_TYPE);
         bool RealPlayerMayNeed(ObjectGuid lootGuid, ItemQualifier& itemQualifier, ObjectGuid seenVoter, uint8 seenVote);
         bool ShouldWaitForPlayers(ObjectGuid lootGuid, uint32 slot);
         bool AllRealRollersVoted(ObjectGuid lootGuid, uint32 slot);
-        Player* FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, ItemQualifier& itemQualifier, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = ROLL_NOT_VALID);
+        Player* FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, ItemQualifier& itemQualifier, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = MAX_ROLL_TYPE);
     };
 
     class LootRollAction : public RollAction

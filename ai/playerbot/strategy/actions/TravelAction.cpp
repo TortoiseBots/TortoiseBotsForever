@@ -12,7 +12,7 @@
 #include <cstdlib>
 #include "AcceptQuestAction.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatWL4.h"
+#include "host/TbQuestHelpers.h"
 #include "playerbot/TbCompatW3.h"
 
 
@@ -49,12 +49,12 @@ bool TravelAction::Execute(Event& event)
             dynamic_cast<QuestObjectiveTravelDestination*>(target->GetDestination()))
         {
             uint32 const questId = dest->GetQuestId();
-            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             QuestStatusMap& statuses = bot->getQuestStatusMap();
             auto statusIt = statuses.find(questId);
             std::string const anchorKey = "quest objective stall::" + std::to_string(questId);
             bool const inLog = quest && statusIt != statuses.end() &&
-                QuestStatusIncompleteWL4(statusIt->second);
+                statusIt->second.Status == QUEST_STATUS_INCOMPLETE;
             // Exploration / event / spell objectives carry no kill or item
             // requirement and complete by other means - exempt: nothing to
             // count, so the verdict could never clear them fairly.
@@ -63,12 +63,12 @@ bool TravelAction::Execute(Event& event)
             std::array<std::uint32_t, 4> curItem = {};
             if (inLog)
             {
-                for (uint32 o = 0; o < QuestObjectiveSlotCountWL4(quest); ++o)
+                for (uint32 o = 0; o < tbhost::quest::ObjectiveSlotCount(quest); ++o)
                 {
-                    QuestObjectiveCountersWL4(bot, questId, quest, o, curKill[o], curItem[o]);
+                    tbhost::quest::ObjectiveCounters(bot, questId, quest, o, curKill[o], curItem[o]);
                     trackable = trackable || ai::QuestObjectiveTrackable(
-                        QuestReqCreatureOrGOIdWL4(quest, o), QuestReqCreatureOrGOCountWL4(quest, o),
-                        QuestReqItemIdWL4(quest, o), QuestReqItemCountWL4(quest, o));
+                        tbhost::quest::CreatureOrGoId(quest, o), tbhost::quest::CreatureOrGoCount(quest, o),
+                        tbhost::quest::ItemIdAt(quest, o), tbhost::quest::ItemCountAt(quest, o));
                 }
             }
             if (!inLog || !trackable)
@@ -79,7 +79,7 @@ bool TravelAction::Execute(Event& event)
             {
                 QuestStallAnchor anchor;
                 bool const hasAnchor = ParseQuestStallAnchor(
-                    sRandomBotFacade.GetData(bot->GetGUIDLow(), anchorKey), anchor);
+                    sRandomBotFacade.GetData(bot->GetGUID().GetCounter(), anchorKey), anchor);
                 if (!hasAnchor || curKill != anchor.kill || curItem != anchor.item)
                 {
                     sRandomBotFacade.SetValue(bot, anchorKey, 1,
@@ -93,7 +93,7 @@ bool TravelAction::Execute(Event& event)
                         "no quest objective until::" + std::to_string(questId),
                         time(0) + kQuestStallParkSec);
                     sPlayerbotAIConfig.logEvent(ai, "QuestObjectiveStalled",
-                        QuestTitleW3(quest), std::to_string(questId));
+                        (quest)->GetLogTitle(), std::to_string(questId));
                     sTravelMgr.SetNullTravelTarget(target);
                     RESET_AI_VALUE(bool, "travel target active");
                     return true;
@@ -112,9 +112,9 @@ bool TravelAction::Execute(Event& event)
         if (QuestObjectiveTravelDestination* objective =
             dynamic_cast<QuestObjectiveTravelDestination*>(target->GetDestination()))
         {
-            Quest const* quest = sObjectMgr.GetQuestTemplate(objective->GetQuestId());
-            uint32 const itemId = quest ? QuestReqItemIdWL4(quest, objective->GetObjective()) : 0;
-            uint32 const itemCount = quest ? QuestReqItemCountWL4(quest, objective->GetObjective()) : 0;
+            Quest const* quest = sObjectMgr->GetQuestTemplate(objective->GetQuestId());
+            uint32 const itemId = quest ? tbhost::quest::ItemIdAt(quest, objective->GetObjective()) : 0;
+            uint32 const itemCount = quest ? tbhost::quest::ItemCountAt(quest, objective->GetObjective()) : 0;
             ItemPrototype const* proto = itemId ? GetItemProtoByIdCompat(itemId) : nullptr;
             Creature* vendor = proto && objective->GetEntry() > 0 ?
                 bot->FindNearestCreature((uint32)objective->GetEntry(), INTERACTION_DISTANCE * 4) : nullptr;
@@ -124,7 +124,7 @@ bool TravelAction::Execute(Event& event)
                 {
                     // A few yards to the innkeeper; checked, so a mesh trap
                     // between the stalls refuses instead of cutting through.
-                    if (!IsMovingCompat(bot))
+                    if (!(bot && bot->isMoving()))
                         WalkChecked(WorldPosition(vendor->GetMapId(), vendor->GetPositionX(), vendor->GetPositionY(), vendor->GetPositionZ()));
                     return true;
                 }
@@ -164,14 +164,14 @@ bool TravelAction::Execute(Event& event)
                 {
                     if (AcceptAllQuestsAction::OffersAcceptableQuest(ai, bot, board))
                     {
-                        if (sServerFacade.getDistance2d(bot, board) > INTERACTION_DISTANCE)
+                        if (sServerFacade.GetDistance2d(bot, board) > INTERACTION_DISTANCE)
                         {
                             // A few yards to the board; checked like the vendor.
-                            if (!IsMovingCompat(bot))
+                            if (!(bot && bot->isMoving()))
                                 WalkChecked(WorldPosition(board->GetMapId(), board->GetPositionX(), board->GetPositionY(), board->GetPositionZ()));
                             return true;
                         }
-                        if (ai->DoSpecificAction("accept all quests", Event("travel", board->GetObjectGuid()), true))
+                        if (ai->DoSpecificAction("accept all quests", Event("travel", board->GetGUID()), true))
                             return true;
                         boardRefused = true;
                     }
@@ -210,7 +210,7 @@ bool TravelAction::Execute(Event& event)
                         // Fingerprint: status plus rewarded (a hand-in flips
                         // rewarded without touching status; a drop resets both).
                         uint32 const curState = (uint32)status * 2 + (rewarded ? 1 : 0);
-                        std::string const storedState = sRandomBotFacade.GetData(bot->GetGUIDLow(), stallKey);
+                        std::string const storedState = sRandomBotFacade.GetData(bot->GetGUID().GetCounter(), stallKey);
                         bool const hasStored = !storedState.empty();
                         uint32 const prevState = hasStored ? (uint32)std::strtoul(storedState.c_str(), nullptr, 10) : 0;
                         uint32 stalls = 1;
@@ -247,7 +247,7 @@ bool TravelAction::isUseful()
     if (!AI_VALUE(bool,"travel target active"))
         return false;
 
-    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->getObjectGuid()))
+    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetGUID()))
         if (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT))
             return false;
 

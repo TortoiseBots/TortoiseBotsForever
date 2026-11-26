@@ -27,27 +27,27 @@ namespace ai
         WsgFlagRoleValue(PlayerbotAI* ai) : ManualSetValue<uint32>(ai, 0, "wsg flag role") {}
     };
 
-    class BgMastersValue : public SingleCalculatedValue<std::list<CreatureDataPair const*>>, public Qualified
+    class BgMastersValue : public SingleCalculatedValue<std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*>>, public Qualified
     {
     public:
-        BgMastersValue(PlayerbotAI* ai) : SingleCalculatedValue<std::list<CreatureDataPair const*>>(ai, "bg masters"), Qualified() {}
-        virtual std::list<CreatureDataPair const*> Calculate() override;
+        BgMastersValue(PlayerbotAI* ai) : SingleCalculatedValue<std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*>>(ai, "bg masters"), Qualified() {}
+        virtual std::list<std::pair<ObjectGuid::LowType const, CreatureData> const*> Calculate() override;
     };
 
     class BgMasterValue : public CDPairCalculatedValue, public Qualified
     {
     public:
         BgMasterValue(PlayerbotAI* ai) : CDPairCalculatedValue(ai, "bg master", 60), Qualified() {}
-        virtual CreatureDataPair const* Calculate() override;
-        virtual CreatureDataPair const* NearestBm(bool allowDead = true);
+        virtual std::pair<ObjectGuid::LowType const, CreatureData> const* Calculate() override;
+        virtual std::pair<ObjectGuid::LowType const, CreatureData> const* NearestBm(bool allowDead = true);
     };
 
-    class RpgBgTypeValue : public CalculatedValue<BattleGroundTypeId>
+    class RpgBgTypeValue : public CalculatedValue<BattlegroundTypeId>
     {
     public:
         RpgBgTypeValue(PlayerbotAI* ai) : CalculatedValue(ai, "rpg bg type") {}
 
-        virtual BattleGroundTypeId Calculate() override;
+        virtual BattlegroundTypeId Calculate() override;
     };
 
     class FlagCarrierValue : public UnitCalculatedValue
@@ -62,4 +62,12 @@ namespace ai
         bool sameTeam;
         bool ignoreRange;
     };
+    // The player carrying a team's flag in a Warsong Gulch match, or null. The carrier aura sits on the player (the
+    // Alliance carries the Horde's Warsong flag); the lookup walks the match's own player list. `sameTeam` asks for the
+    // bot's own side's carrier, otherwise for the enemy's. Without `ignoreRange` a carrier beyond the bot's sight is
+    // not returned.
+    Unit* BgFlagCarrier(Player* bot, bool sameTeam, float sightDistance, bool ignoreRange);
+
+    // Whether the bot itself carries a flag in a Warsong Gulch match.
+    bool BgBotCarriesFlag(Player* bot);
 }

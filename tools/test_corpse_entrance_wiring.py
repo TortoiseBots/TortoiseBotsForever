@@ -22,7 +22,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACTION = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-w1.h").read_text()
+COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
 
 
 def body(text, start, end):
@@ -45,11 +45,11 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         self.assertIn("PickCorpseEntrance(candidates, corpsePos.getX(), corpsePos.getY(), corpsePos.getZ(), rules)",
                       self.find)
         # The candidates carry the trigger's destination, the ghost's distance to the trigger only on its own map. The fields are read
-        # through the both-core pair; the Turtle side is the expression the code always made.
+        # through the compat helper.
         for field in ("c.destX = destX;", "c.destY = destY;", "c.destZ = destZ;"):
             self.assertIn(field, self.find)
         self.assertIn("AreaTeleportPosCompat(at, destX, destY, destZ);", self.find)
-        self.assertIn("x = at ? at->destination.x : 0.0f;", COMPAT_T)
+        self.assertIn("x = at ? at->Loc.GetPositionX() : 0.0f;", COMPAT_F)
         self.assertRegex(self.find, r"c\.ghostSqYd = onGhostMap \? botPos\.sqDistance2d\(")
         self.assertIn("bool const onGhostMap = atMap == rules.ghostMap;", self.find)
         # No nearest-to-the-ghost pick of its own any more.
@@ -58,7 +58,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
     def test_only_doors_into_the_corpse_map_and_the_rules(self):
         self.assertIn("if (destMap != corpseMapId)", self.find)
         self.assertIn("destMap = AreaTeleportMapIdCompat(at);", self.find)
-        self.assertIn("return at ? at->destination.mapId : 0;", COMPAT_T)
+        self.assertIn("return at ? at->Loc.GetMapId() : 0;", COMPAT_F)
         self.assertIn("c.sourceMap = atMap;", self.find)
         self.assertIn("MapEntry const* sourceMap = MapEntryCompat(atMap);", self.find)
         self.assertIn("c.sourceInstanceable = !sourceMap || sourceMap->Instanceable();", self.find)
@@ -66,7 +66,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         self.assertIn("rules.ghostMap = botMapId;", self.find)
         self.assertIn("rules.timeout = timeout;", self.find)
         self.assertIn("rules.entranceMap = MapGhostEntranceMapCompat(corpseMapId);", self.find)
-        self.assertIn("return entry ? entry->ghostEntranceMap : 0;", COMPAT_T)
+        self.assertIn("return entry && entry->CorpseMapID >= 0 ? uint32(entry->CorpseMapID) : 0;", COMPAT_F)
         # No filter of its own that could let a door past the policy's rules.
         self.assertNotIn("anyMap", self.find)
 
@@ -76,18 +76,18 @@ class CorpseEntranceWiringTest(unittest.TestCase):
             "entranceTrigger, entranceTeleport)", self.corpse)
 
     def test_the_timeout_uses_its_rules_and_falls_back(self):
-        # The timeout is a teleport, so W1's ForeverCore side cuts it; the Turtle side answers true and keeps the block.
-        self.assertIn("inline bool CorpseRunTeleportsEnabledCompat()\n{\n    return true;\n}", COMPAT_T)
+        # The timeout is a teleport, so W1's ForeverCore side cuts it.
+        self.assertIn("inline bool CorpseRunTeleportsEnabledCompat()\n{\n    return false;\n}", COMPAT_F)
         timeout = body(self.corpse, "if (CorpseRunTeleportsEnabledCompat() && corpseInDungeon && deadTime >= 5 * MINUTE)",
                        "if (botPos.GetMapId() != corpsePos.GetMapId())")
         pick = timeout.index("FindInstanceEntranceTrigger(dungeonMapId, botPos.GetMapId(), botPos, corpsePos, true,")
         fallback = timeout.index("entranceTeleport = sObjectMgr.GetMapEntranceTrigger(dungeonMapId);")
         self.assertLess(pick, fallback)
         self.assertRegex(timeout, r"if \(!FindInstanceEntranceTrigger\([^;]*\)\)\s*entranceTeleport = sObjectMgr\.GetMapEntranceTrigger")
-        # The teleport goes to the picked destination, orientation included (the Turtle pair answers destination.o).
+        # The teleport goes to the picked destination, orientation included.
         self.assertIn("bot->TeleportTo(AreaTeleportMapIdCompat(entranceTeleport)", timeout)
         self.assertIn("AreaTeleportOrientationCompat(entranceTeleport));", timeout)
-        self.assertIn("return at ? at->destination.o : 0.0f;", COMPAT_T)
+        self.assertIn("return at ? at->Loc.GetOrientation() : 0.0f;", COMPAT_F)
         self.assertEqual(len(re.findall(r"sObjectMgr\.GetMapEntranceTrigger\(", ACTION)), 1)
 
 

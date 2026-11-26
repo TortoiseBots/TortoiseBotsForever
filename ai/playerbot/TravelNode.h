@@ -10,9 +10,6 @@
 static constexpr uint32 MAP_DEEPRUN_TRAM = 369;
 
 class PlayerbotAI;
-// Moves a masterless pool bot stranded on the tram map out through the
-// station exit nearest to `goal` (any exit when goal is off map 0).
-bool LeaveDeeprunTram(PlayerbotAI* ai, Player* bot, ai::WorldPosition const& goal);
 
 //THEORY
 //

@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 CONFIG_H = (ROOT / "ai/playerbot/PlayerbotAIConfig.h").read_text()
-TEMPLATE = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
+TEMPLATE = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 
 
 def body(text, start, end):

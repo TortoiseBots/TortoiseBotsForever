@@ -4,7 +4,7 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/LowbieGraveyardPolicy.h"
 #include "playerbot/policy/death/SafeRevivePolicy.h"
-#include "playerbot/TbCompatW1.h"
+#include "DB2Stores.h"
 
 using namespace ai;
 
@@ -64,23 +64,20 @@ GuidPosition GraveyardValue::Calculate()
         }
     }
 
-    WorldSafeLocsEntry const* ClosestGrave = ClosestGraveyardCompat(
-        bot,
-        refPosition.getMapId(),
-        refPosition.getX(),
-        refPosition.getY(),
-        refPosition.getZ(),
-        bot->GetTeam()
+    WorldSafeLocsEntry const* ClosestGrave = ObjectMgr::instance()->GetClosestGraveyard(
+        WorldLocation(refPosition.getMapId(), refPosition.getX(), refPosition.getY(), refPosition.getZ()),
+        bot->GetTeam(),
+        bot
     );
 
     if (!ClosestGrave)
     {
         sLog.outDetail(
             "ERROR: Unable to find closest graveyard in GraveyardValue, will return GuidPosition() which is 0,0,0 - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
-            CStrCompat(bot->GetName())
+            bot->GetName().c_str()
         );
         return GuidPosition();
     }
@@ -103,10 +100,10 @@ GuidPosition BestGraveyardValue::Calculate()
     {
         sLog.outDetail(
             "ERROR: Unable to find closest graveyard in BestGraveyardValue, will return GuidPosition() which is 0,0,0 - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
-            CStrCompat(bot->GetName())
+            bot->GetName().c_str()
         );
         return GuidPosition();
     }
@@ -123,10 +120,10 @@ GuidPosition BestGraveyardValue::Calculate()
         }
         sLog.outDetail(
             "ERROR: Unable to find another closest appropriate graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
-            CStrCompat(bot->GetName())
+            bot->GetName().c_str()
         );
     }
 
@@ -142,10 +139,10 @@ GuidPosition BestGraveyardValue::Calculate()
         }
         sLog.outDetail(
             "ERROR: Unable to find master graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
-            CStrCompat(bot->GetName())
+            bot->GetName().c_str()
         );
     }
 
@@ -159,10 +156,10 @@ GuidPosition BestGraveyardValue::Calculate()
         }
         sLog.outDetail(
             "ERROR: Unable to find travel graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUIDLow(),
+            bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
-            CStrCompat(bot->GetName())
+            bot->GetName().c_str()
         );
     }
 
@@ -207,7 +204,8 @@ bool ShouldSpiritHealerValue::Calculate()
     }
 
     // Never revive at spirit healer when corpse is in an instance (dungeon/raid)
-    if (MapIsDungeonCompat(corpse->GetMapId()))
+    MapEntry const* corpseMapEntry = sMapStore.LookupEntry(corpse->GetMapId());
+    if (corpseMapEntry && corpseMapEntry->IsDungeon())
         return false;
 
     // The body has stayed among hostile mobs too long: revive at the healer
@@ -258,7 +256,7 @@ bool ShouldSpiritHealerValue::Calculate()
         if (anchor != 0 && now - anchor >= (time_t)kGhostStallSec)
         {
             sLog.outDetail("[BOT CORPSE] %s: find corpse stalled %.1fy from the corpse for %us, reviving at the spirit healer",
-                CStrCompat(bot->GetName()), corpseDist, kGhostStallSec);
+                bot->GetName().c_str(), corpseDist, kGhostStallSec);
             SET_AI_VALUE2(time_t, "manual time", "ghost walk anchor", now); // re-arm, the revive may take a tick or two
             return true;
         }

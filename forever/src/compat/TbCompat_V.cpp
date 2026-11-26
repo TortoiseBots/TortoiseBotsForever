@@ -6,7 +6,7 @@
 #include "compat/TbCompat_V.h"
 // The shim above renames GetCasterGuid to GetCasterGUID (the aura spelling);
 // AreaTrigger itself spells it GetCasterGuid, so that rename is undone here.
-#undef GetCasterGuid
+#undef GetCasterGUID
 
 #include <list>
 #include <vector>

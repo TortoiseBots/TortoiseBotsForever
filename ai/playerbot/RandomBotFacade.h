@@ -70,7 +70,7 @@ public:
     void RefreshAuctionPrices(uint32 diff);
 
     static InventoryResult CanEquipUnseenItem(Player* player, uint8 slot, uint16& dest, uint32 item);
-    const std::map<Team, std::map<BattleGroundTypeId, std::list<uint32>>>& GetBattleMastersCache() const
+    const std::map<Team, std::map<BattlegroundTypeId, std::list<uint32>>>& GetBattleMastersCache() const
     {
         return battleMastersCache;
     }
@@ -87,7 +87,7 @@ private:
     PlayerBotMap players;
     bool m_nativePlayersDirty = true;
     uint32 m_nativePlayersLastSyncMs = 0;
-    std::map<Team, std::map<BattleGroundTypeId, std::list<uint32>>> battleMastersCache;
+    std::map<Team, std::map<BattlegroundTypeId, std::list<uint32>>> battleMastersCache;
     std::unordered_map<uint32, std::vector<AuctionEntry>> ahMirror;
 };
 

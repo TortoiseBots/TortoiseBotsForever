@@ -7,7 +7,8 @@
 #include "Database/DatabaseEnv.h"
 #include "PlayerbotAI.h"
 
-#include "Movement/TargetedMovementGenerator.h"
+#include "ChaseMovementGenerator.h"
+#include "FollowMovementGenerator.h"
 
 ServerFacade::ServerFacade() {}
 ServerFacade::~ServerFacade() {}
@@ -19,7 +20,7 @@ float ServerFacade::GetDistance2d(Unit *unit, WorldObject* wo)
 
     float dist =
 #ifdef MANGOS
-    unit->getDistance2d(wo);
+    unit->GetDistance2d(wo);
 #endif
 #ifdef CMANGOS
     unit->GetDistance2d(wo);
@@ -31,7 +32,7 @@ float ServerFacade::GetDistance2d(Unit *unit, float x, float y)
 {
     float dist =
 #ifdef MANGOS
-    unit->getDistance2d(x, y);
+    unit->GetDistance2d(x, y);
 #endif
 #ifdef CMANGOS
     unit->GetDistance2d(x, y);
@@ -65,7 +66,7 @@ void ServerFacade::SetFacingTo(Unit* unit, float angle, bool force)
     if (!force && !unit->IsStopped()) unit->SetFacingTo(angle);
     else
     {
-        SetOrientationAndSendCompat(unit, angle);
+        unit->SetFacingTo(angle, true);
     }
     //unit->m_movementInfo.RemoveMovementFlag(MovementFlags(MOVEFLAG_SPLINE_ENABLED | MOVEFLAG_FORWARD));
 }
@@ -114,13 +115,13 @@ bool ServerFacade::IsHostileTo(WorldObject* bot, Unit* to)
 bool ServerFacade::IsSpellReady(Player* bot, uint32 spell, uint32 itemId)
 {
 #ifdef MANGOS
-    return !bot->HasSpellCooldown(spell);
+    return !bot->GetSpellHistory()->HasCooldown(spell);
 #endif
 #ifdef CMANGOS
     if (!bot || !spell)
         return false;
     if (!itemId)
-        return !bot->HasSpellCooldown(spell);
+        return !bot->GetSpellHistory()->HasCooldown(spell);
     // Item casts are gated by the core on the item row's spell category
     // (Unit::AddSpellAndCategoryCooldowns prefers the item prototype's
     // SpellCategory/SpellCooldown over the DBC row), so a pure spell-id
@@ -129,7 +130,7 @@ bool ServerFacade::IsSpellReady(Player* bot, uint32 spell, uint32 itemId)
     // 1153 cooldown 120 s; every in-combat retry inside that window was
     // selected (isPossible true) then refused at cast time. Mirror the
     // core lookup: item row matching this spell, else the DBC category.
-    if (bot->HasSpellCooldown(spell))
+    if (bot->GetSpellHistory()->HasCooldown(spell))
         return false;
     uint32 category = 0;
     if (const ItemPrototype* proto = GetItemProtoByIdCompat(itemId))
@@ -148,7 +149,7 @@ bool ServerFacade::IsSpellReady(Player* bot, uint32 spell, uint32 itemId)
         if (const SpellEntry* spellInfo = GetSpellEntryCompat(spell))
             category = spellInfo->Category;
     }
-    return !category || !HasSpellCategoryCooldownCompat(bot, category);
+    return !category || bot->GetSpellHistory()->GetRemainingCategoryCooldown(category) <= SpellHistory::Duration::zero();
 #endif
 }
 
@@ -160,7 +161,7 @@ bool ServerFacade::IsUnderwater(Unit *unit)
     return unit->IsUnderWater();
 #endif
 #ifdef CMANGOS
-    return IsUnderwaterCompat(unit);
+    return unit->IsUnderWater();
 #endif
 }
 
@@ -181,7 +182,7 @@ float RelativeTargetAngle(Unit* unit, Unit* target)
     if (!unit || !target)
         return 0.0f;
 
-    float angle = GetAngleCompat(target, unit) - target->GetOrientation();
+    float angle = target->GetAbsoluteAngle(unit) - target->GetOrientation();
     while (angle > M_PI_F)
         angle -= 2.0f * M_PI_F;
     while (angle < -M_PI_F)
@@ -192,7 +193,22 @@ float RelativeTargetAngle(Unit* unit, Unit* target)
 
 Unit* ServerFacade::GetChaseTarget(Unit* target)
 {
-    return TargetedMovementTargetCompat(target);
+    if (!target || !target->GetMotionMaster())
+        return nullptr;
+
+    MovementGenerator const* generator = target->GetMotionMaster()->GetCurrentMovementGenerator();
+    if (!generator)
+        return nullptr;
+
+    switch (generator->GetMovementGeneratorType())
+    {
+        case CHASE_MOTION_TYPE:
+            return static_cast<ChaseMovementGenerator const*>(generator)->GetTarget();
+        case FOLLOW_MOTION_TYPE:
+            return static_cast<FollowMovementGenerator const*>(generator)->GetTarget();
+        default:
+            return nullptr;
+    }
 }
 
 float ServerFacade::GetChaseAngle(Unit* target)
@@ -209,7 +225,7 @@ float ServerFacade::GetChaseOffset(Unit* target)
 bool ServerFacade::isMoving(Unit *unit)
 {
 #ifdef MANGOS
-    return unit->m_movementInfo.HasMovementFlag(MOVEFLAG_MASK_MOVING);
+    return unit->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING);
 #endif
 #ifdef CMANGOS
     return !unit->IsStopped();

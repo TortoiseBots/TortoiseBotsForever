@@ -162,7 +162,7 @@ class Protections(unittest.TestCase):
         self.assertIn("manager.Logout(", displace)
         restore = body(ALT, "void RestoreDisplacedPoolBot(Session const& session)")
         self.assertIn("manager.Login(guid, ObjectGuid::Empty, true, true)", restore)
-        self.assertIn("sWorld.IsShuttingDown()", restore)
+        self.assertIn("sWorld->IsShuttingDown()", restore)
         end = body(ALT, "void End(uint32 guidLow, Player* bot, TortoiseBots::AltBotEnd why)")
         self.assertIn("RestoreDisplacedPoolBot(session);", end)
 

@@ -22,7 +22,7 @@ void PlayerbotAI::DropQuest(uint32 questIdToDrop)
 
         if (questId == questIdToDrop)
         {
-            if (Quest const* q = sObjectMgr.GetQuestTemplate(questIdToDrop))
+            if (Quest const* q = sObjectMgr->GetQuestTemplate(questIdToDrop))
                 sPlayerbotAIConfig.logEvent(this, "QuestDropped", QuestTitleCompat(q), std::to_string(questIdToDrop));
 
             RemoveQuestFromLogCompat(bot, questId);
@@ -45,7 +45,7 @@ std::vector<const Quest*> PlayerbotAI::GetAllCurrentQuests()
             continue;
         }
 
-        result.push_back(sObjectMgr.GetQuestTemplate(questId));
+        result.push_back(sObjectMgr->GetQuestTemplate(questId));
     }
 
     return result;
@@ -66,7 +66,7 @@ std::vector<const Quest*> PlayerbotAI::GetCurrentIncompleteQuests()
         QuestStatus status = bot->GetQuestStatus(questId);
         if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_NONE)
         {
-            result.push_back(sObjectMgr.GetQuestTemplate(questId));
+            result.push_back(sObjectMgr->GetQuestTemplate(questId));
         }
     }
 
@@ -123,7 +123,7 @@ const Quest* PlayerbotAI::GetCurrentIncompleteQuestWithId(uint32 pQuestId)
 
         QuestStatus status = bot->GetQuestStatus(questId);
         if (pQuestId == questId && status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_NONE)
-            return sObjectMgr.GetQuestTemplate(questId);
+            return sObjectMgr->GetQuestTemplate(questId);
     }
 
     return nullptr;
@@ -164,7 +164,7 @@ std::vector<std::pair<const Quest*, uint32>> PlayerbotAI::GetCurrentQuestsRequir
             continue;
 
         QuestStatus status = bot->GetQuestStatus(questId);
-        const Quest* quest = sObjectMgr.GetQuestTemplate(questId);
+        const Quest* quest = sObjectMgr->GetQuestTemplate(questId);
         for (auto const& required : QuestRequiredItemsCompat(quest))
         {
             if (required.first == itemId)

@@ -54,7 +54,7 @@
 #include "MotionMaster.h"
 #include "Corpse.h"
 #include "compat/TbCompat_W1.h"
-#include "compat/TbCompat_WL0.h"
+#include "host/pool/TbPoolDb.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -929,7 +929,7 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     // plus this one, plus any creation of the account still in flight). A database that does not answer stops the creation:
     // a count that is guessed is a wrong `realmcharacters` row.
     std::uint64_t existing = 0;
-    if (!PoolRealmCharacterCountCompat(accountId, existing))
+    if (!TbPoolDb::RealmCharacterCount(accountId, existing))
         return "the characters database did not answer how many characters the account has";
     for (std::shared_ptr<PendingCreation> const& pending : _creating)
         if (pending->accountId == accountId)

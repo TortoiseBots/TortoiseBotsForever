@@ -46,7 +46,7 @@ namespace
             if (entry == 81030 || entry == 62609 || questId == 80388)
                 continue;
 
-            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             if (!quest || quest->GetExpansion() != 0)
                 continue;
 
@@ -66,7 +66,7 @@ namespace
             TravelAddQuestRelationRows(out, "SELECT `id`, `quest` FROM `gameobject_questender`", -1, false);
 
             // Creature and game-object objectives of classic quests, by objective slot (QuestObjective1..4).
-            for (auto const& [questId, questPtr] : sObjectMgr.GetQuestTemplates())
+            for (auto const& [questId, questPtr] : sObjectMgr->GetQuestTemplates())
             {
                 Quest const* quest = questPtr.get();
                 if (!quest || quest->GetExpansion() != 0)
@@ -119,14 +119,14 @@ namespace
         // grid read (the first one per grid loads it) and releases everything when the index is built.
         std::vector<std::shared_ptr<TerrainInfo>> terrain;
         for (uint32 mapId : { 0u, 1u })
-            if (std::shared_ptr<TerrainInfo> continent = sTerrainMgr.LoadTerrain(mapId))
+            if (std::shared_ptr<TerrainInfo> continent = TerrainMgr::Instance().LoadTerrain(mapId))
                 terrain.push_back(continent);
 
         // Travel covers the two continents; the instance and battleground spawns are no destination and no terrain
         // file of theirs is loaded for this.
         auto indexedMap = [](uint32 mapId) { return mapId <= 1; };
 
-        for (auto const& spawn : sObjectMgr.GetAllCreatureData())
+        for (auto const& spawn : sObjectMgr->GetAllCreatureData())
         {
             if (!indexedMap(spawn.second.mapId)) { ++skippedMaps; continue; }
 
@@ -144,7 +144,7 @@ namespace
                 sLog.outString(">> travel destination index: %u spawns, %u ms", spawns, GetMSTimeDiffToNow(started));
         }
 
-        for (auto const& spawn : sObjectMgr.GetAllGameObjectData())
+        for (auto const& spawn : sObjectMgr->GetAllGameObjectData())
         {
             if (!indexedMap(spawn.second.mapId)) { ++skippedMaps; continue; }
 
@@ -239,7 +239,7 @@ namespace
                 UNIT_NPC_FLAG_PETITIONER, UNIT_NPC_FLAG_TABARDDESIGNER, UNIT_NPC_FLAG_TRAINER
             };
 
-            for (auto const& [entry, info] : sObjectMgr.GetCreatureTemplates())
+            for (auto const& [entry, info] : sObjectMgr->GetCreatureTemplates())
             {
                 // The legacy template filter: an invisible marker NPC is not a place to walk to.
                 if (info.flags_extra & CREATURE_FLAG_EXTRA_TRIGGER)
@@ -270,7 +270,7 @@ namespace
 
                 // A flagged-but-stockless NPC is not a vendor destination: the trip would sell nothing and each hello
                 // prints a core "empty trading item list" error.
-                if ((npcFlags & UNIT_NPC_FLAG_VENDOR) && sObjectMgr.GetNpcVendorItemList(entry))
+                if ((npcFlags & UNIT_NPC_FLAG_VENDOR) && sObjectMgr->GetNpcVendorItemList(entry))
                     purpose |= uint32(TravelDestinationPurpose::Vendor);
 
                 // Coinless wildlife is a grind destination too (XP, grey loot, skins); critters pay nothing.
@@ -281,7 +281,7 @@ namespace
                     out[int32(entry)] = purpose;
             }
 
-            for (auto const& [entry, info] : sObjectMgr.GetGameObjectTemplates())
+            for (auto const& [entry, info] : sObjectMgr->GetGameObjectTemplates())
             {
                 if (spawns.find(-int32(entry)) == spawns.end())
                     continue;

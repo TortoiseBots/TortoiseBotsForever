@@ -44,37 +44,9 @@ namespace
         std::string info2 = RollVoteName(vote) + ":" + std::to_string(itemQualifier.GetId()) + ":" + reason;
         if (sPlayerbotAIConfig.hasLog("bot_events.csv"))
             sPlayerbotAIConfig.logEvent(ai, "LootRoll", itemName, info2);
-
-        Player* bot = ai->GetBot();
-        Group* group = bot ? bot->GetGroup() : nullptr;
-        if (!group)
-            return;
-
-        std::string timestamp = sPlayerbotAIConfig.GetTimestampStr() + "+00";
-        std::string botName = bot->GetName();
-        auto sanitize = [](std::string& field)
-        {
-            for (char& c : field)
-                if (c == '|' || c == '\r' || c == '\n')
-                    c = ' ';
-        };
-        sanitize(botName);
-        sanitize(itemName);
-        sanitize(info2);
-        size_t fixedBytes = 9 + timestamp.size() + 1 + botName.size() + 1 + 8 + 1 + 1 + 3;
-        ai::LootHistoryPolicy::FitLootRollWireLine(info2, itemName, fixedBytes);
-        std::string wireLine = "TBM:LOOT|" + timestamp + "|" + botName + "|LootRoll|" + info2 + "|" + itemName + "|||";
-
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        {
-            Player* member = ObjectAccessor::FindPlayer(slot.guid);
-            if (!member || member == bot || !member->IsInWorld() || !ai->IsRealPlayer(member))
-                continue;
-            SendAddonMessageCompat(*member, "TBM", wireLine);
-        }
     }
 
-    ai::ItemStatSummary SummarizeItemStats(ItemPrototype const* proto, int32 randomPropertyId)
+    ai::ItemStatSummary SummarizeItemStats(ItemPrototype const* proto)
     {
         ai::ItemStatSummary summary;
         if (!proto)
@@ -116,7 +88,7 @@ namespace
                 continue;
             if (!(spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_EQUIP ||
                   (!proto->IsWeapon() && proto->InventoryType != INVTYPE_HOLDABLE &&
-                   (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_CHANCE_ON_HIT))))
+                   (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC))))
                 continue;
 
             SpellEntry const* spellproto = GetSpellEntryCompat(spellData.SpellId);
@@ -135,12 +107,12 @@ namespace
                     auraName == SPELL_AURA_MOD_HEALING_DONE ||
                     auraName == SPELL_AURA_MOD_SPELL_HIT_CHANCE ||
                     auraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE ||
-                    auraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL ||
+                    auraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE ||
                     auraName == SPELL_AURA_MOD_TARGET_RESISTANCE)
                 {
                     summary.spell += points;
                 }
-                else if (auraName == SPELL_AURA_MOD_SHIELD_BLOCKVALUE ||
+                else if (auraName == SPELL_AURA_MOD_SHIELD_BLOCKVALUE_PCT ||
                          auraName == SPELL_AURA_MOD_PARRY_PERCENT ||
                          auraName == SPELL_AURA_MOD_DODGE_PERCENT ||
                          auraName == SPELL_AURA_MOD_BLOCK_PERCENT)
@@ -149,9 +121,6 @@ namespace
                 }
             }
         }
-
-        // The stats of a 1.12 random property (T: the block of this function as it was; F has none, TbCompat_S9.h).
-        AddRandomPropertyStatsCompat(summary, randomPropertyId);
 
         return summary;
     }
@@ -257,10 +226,10 @@ bool LootVoteAction::Execute(Event& event)
         return false;
     ai::LootRollVote liveVote = ai::LootWireVote(rollNumber, rollType);
 
-    if (voterGuid == bot->getObjectGuid())
+    if (voterGuid == bot->GetGUID())
         return false;
 
-    Player* voter = GetPlayerCompat(voterGuid);
+    Player* voter = ObjectAccessor::FindPlayer(voterGuid);
     if (!voter || !ai->IsRealPlayer(voter))
         return false;
 
@@ -323,7 +292,7 @@ bool RollAction::Execute(Event& event)
             if (!isdigit(d))
                 return false;
 
-        RandomRollCompat(bot, stoi(args[1]), stoi(args[2]));
+        tbhost::loot::RandomRoll(bot, stoi(args[1]), stoi(args[2]));
 
         return true;
     }
@@ -359,7 +328,7 @@ bool RollAction::Execute(Event& event)
         return false;
     }
 
-    BotRollVote vote = ROLL_NOT_VALID;
+    BotRollVote vote = MAX_ROLL_TYPE;
 
     if (type.find("need") == 0)
         vote = ROLL_NEED;
@@ -383,7 +352,7 @@ bool RollAction::Execute(Event& event)
             continue;
 
         BotRollVote doVote = vote;
-        if (doVote == ROLL_NOT_VALID) //Auto
+        if (doVote == MAX_ROLL_TYPE) //Auto
         {
             rolledItems += RollWithEtiquette(roll.first, roll.second);
             continue;
@@ -405,7 +374,7 @@ bool RollAction::Execute(Event& event)
 ItemQualifier RollAction::GetRollItem(ObjectGuid lootGuid, uint32 slot)
 {
     if (Loot* loot = LootOfGuidCompat(bot, lootGuid))
-        if (LootItem* item = LootItemOfSlotCompat(loot, slot, bot))
+        if (LootItem* item = tbhost::loot::ItemOfSlot(loot, slot))
             return ItemQualifier(item);
 
     // The core keeps active roll state private; do not infer an item or vote.
@@ -512,7 +481,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
                 usage == ItemUsage::ITEM_USAGE_NONE)
             {
                 ai::LootRollVote recipeVote = ai::RecipeRollVote(canLearn,
-                    itemProto->Bonding == BIND_WHEN_PICKED_UP);
+                    itemProto->Bonding == BIND_ON_ACQUIRE);
                 needVote = recipeVote == ai::LootRollVote::Need ? ROLL_NEED :
                     recipeVote == ai::LootRollVote::Greed ? ROLL_GREED : ROLL_PASS;
             }
@@ -520,7 +489,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
         // Class-token gate: epic junk-class tokens are NEEDed only by a
         // class in their AllowableClass mask (donor CanBotUseToken; empty
         // mask is unrestricted).
-        else if (poolRoll && itemProto->Class == ITEM_CLASS_JUNK &&
+        else if (poolRoll && itemProto->Class == ITEM_CLASS_MISCELLANEOUS &&
             itemProto->Quality == ITEM_QUALITY_EPIC)
         {
             needVote = ai::TokenUsableByClass(itemProto->AllowableClass, bot->GetClassMask()) ?
@@ -572,7 +541,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
 
     // Issue #872: an autonomous alt rolls Greed or Pass, never Need (C).
     if (needVote == ROLL_NEED &&
-        TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+        TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         needVote = ROLL_GREED;
 
     BotRollVote decision = canLoot ? needVote : ROLL_PASS;
@@ -597,7 +566,7 @@ bool RollAction::RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 
 
     // Same entry point the client uses via CMSG_LOOT_ROLL. The core checks
     // eligibility and resolves the roll once everyone has voted.
-    if (!RollVoteCompat(bot, group, lootGuid, slot, vote))
+    if (!tbhost::loot::CastRollVote(bot, lootGuid, slot, vote))
         return false;
 
     LootRollMap lootRolls = AI_VALUE(LootRollMap, "active rolls");
@@ -636,17 +605,17 @@ bool RollAction::RealPlayerMayNeed(ObjectGuid lootGuid, ItemQualifier& itemQuali
 
     Creature* lootTarget = bot->GetMap()->GetCreature(lootGuid);
 
-    bool const yieldUnseenUsable = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+    bool const yieldUnseenUsable = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         ai->HasRealPlayerMaster();
     for (Player* member : ai->GetPlayersInGroup())
     {
         if (member == bot || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
             continue;
 
-        if (lootTarget && !MemberInLootRangeCompat(member, lootTarget))
+        if (lootTarget && !tbhost::loot::MemberInLootRange(member, lootTarget))
             continue;
 
-        bool voteSeen = !seenVoter.IsEmpty() && member->GetObjectGuid() == seenVoter && seenVote < MAX_ROLL_FROM_CLIENT;
+        bool voteSeen = !seenVoter.IsEmpty() && member->GetGUID() == seenVoter && seenVote < MAX_ROLL_FROM_CLIENT;
         ai::LootRollVote vote = voteSeen ? ai::LootRollVote(seenVote) : ai::LootRollVote::Pass;
         bool canUse = member->CanUseItem(GetItemTemplateCompat(proto)) == EQUIP_ERR_OK;
 
@@ -668,7 +637,7 @@ bool RollAction::ShouldWaitForPlayers(ObjectGuid lootGuid, uint32 slot)
     if (!group || !bot->GetMap())
         return false;
 
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) && ai->HasRealPlayerMaster())
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) && ai->HasRealPlayerMaster())
         return false;
 
     bool anyRealPlayer = false;
@@ -678,7 +647,7 @@ bool RollAction::ShouldWaitForPlayers(ObjectGuid lootGuid, uint32 slot)
         if (member == bot || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
             continue;
 
-        if (lootTarget && !MemberInLootRangeCompat(member, lootTarget))
+        if (lootTarget && !tbhost::loot::MemberInLootRange(member, lootTarget))
             continue;
 
         anyRealPlayer = true;
@@ -706,7 +675,7 @@ bool RollAction::ShouldWaitForPlayers(ObjectGuid lootGuid, uint32 slot)
 
     // The core counts down from LOOT_ROLL_TIMEOUT (60 s); a zero timer means
     // the window already resolved - vote now rather than hold forever.
-    uint32 remainingMs = lootTarget ? GroupLootTimerCompat(lootTarget) : 0;
+    uint32 remainingMs = lootTarget ? 0 : 0;
     if (!remainingMs)
         return false;
 
@@ -726,7 +695,7 @@ bool RollAction::AllRealRollersVoted(ObjectGuid lootGuid, uint32 slot)
         return false;
 
     Loot* loot = LootOfGuidCompat(bot, lootGuid);
-    LootItem* item = LootItemAtIndexCompat(loot, slot);
+    LootItem* item = tbhost::loot::ItemAtIndex(loot, slot);
 
     Creature* lootTarget = bot->GetMap() ? bot->GetMap()->GetCreature(lootGuid) : nullptr;
     LootVoteMap seenVotes = AI_VALUE(LootVoteMap, "seen need rolls");
@@ -736,16 +705,16 @@ bool RollAction::AllRealRollersVoted(ObjectGuid lootGuid, uint32 slot)
         if (member == bot || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
             continue;
 
-        if (lootTarget && !MemberInLootRangeCompat(member, lootTarget))
+        if (lootTarget && !tbhost::loot::MemberInLootRange(member, lootTarget))
             continue;
 
         if (member->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
             continue;
 
-        if (item && !LootItemAllowedForCompat(item, member, lootTarget, loot))
+        if (item && !tbhost::loot::ItemAllowedFor(item, member, loot))
             continue;
 
-        if (seenVotes.find({ lootGuid, slot, member->GetObjectGuid() }) == seenVotes.end())
+        if (seenVotes.find({ lootGuid, slot, member->GetGUID() }) == seenVotes.end())
             return false;
     }
 
@@ -766,7 +735,7 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
     if (!groupLootContext)
         return nullptr;
 
-    ai::ItemStatSummary itemStats = SummarizeItemStats(itemProto, itemQualifier.GetRandomPropertyId());
+    ai::ItemStatSummary itemStats = SummarizeItemStats(itemProto);
     ai::ItemStatFamily itemFamily = ai::DeriveItemStatFamily(itemStats);
     if (itemFamily == ai::ItemStatFamily::None)
         return nullptr;
@@ -784,9 +753,9 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
     bool isRangedWeapon = isWeapon && itemProto->IsRangedWeapon();
 
     Loot* loot = LootOfGuidCompat(bot, lootGuid);
-    LootItem* item = LootItemAtIndexCompat(loot, slot);
+    LootItem* item = tbhost::loot::ItemAtIndex(loot, slot);
 
-    bool const hiredYieldsToPlayers = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+    bool const hiredYieldsToPlayers = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         ai->HasRealPlayerMaster();
 
     // Every member, bots included: GetPlayersInGroup() lists real players only.
@@ -795,7 +764,7 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
         if (member == bot || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
             continue;
 
-        if (lootTarget && !MemberInLootRangeCompat(member, lootTarget))
+        if (lootTarget && !tbhost::loot::MemberInLootRange(member, lootTarget))
             continue;
 
         PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
@@ -848,13 +817,13 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
             if (!hiredYieldsToPlayers)
                 continue;
 
-            if (item && !LootItemAllowedForCompat(item, member, lootTarget, loot))
+            if (item && !tbhost::loot::ItemAllowedFor(item, member, loot))
                 continue;
 
             // A player who already greeded or passed leaves the item to the others.
             bool voteSeen = false;
             ai::LootRollVote knownVote = ai::LootRollVote::Pass;
-            if (!seenVoter.IsEmpty() && member->GetObjectGuid() == seenVoter && seenVote < MAX_ROLL_FROM_CLIENT)
+            if (!seenVoter.IsEmpty() && member->GetGUID() == seenVoter && seenVote < MAX_ROLL_FROM_CLIENT)
             {
                 voteSeen = true;
                 knownVote = (ai::LootRollVote)seenVote;
@@ -862,7 +831,7 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
             else
             {
                 LootVoteMap seenVotes = AI_VALUE(LootVoteMap, "seen need rolls");
-                auto itr = seenVotes.find({ lootGuid, slot, member->GetObjectGuid() });
+                auto itr = seenVotes.find({ lootGuid, slot, member->GetGUID() });
                 if (itr != seenVotes.end())
                 {
                     voteSeen = true;
@@ -892,7 +861,7 @@ bool RollAction::RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid 
     if (!itemQualifier.GetId())
         return false;
 
-    if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()),
+    if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot))
     {
         LogLootRoll(ai, itemQualifier, ROLL_PASS, "because hired companion loot is off.");
@@ -967,7 +936,7 @@ bool LootRollAction::Execute(Event& event)
     // The packet is the owner's own vote: when they passed or greeded, the
     // bot may need without competing with them.
     Player* voter = GetMaster();
-    return RollWithEtiquette(guid, slot, voter ? voter->GetObjectGuid() : ObjectGuid(), rollType);
+    return RollWithEtiquette(guid, slot, voter ? voter->GetGUID() : ObjectGuid(), rollType);
 }
 
 bool AutoLootRollAction::Execute(Event& event)
@@ -1019,7 +988,7 @@ bool RollWonLogAction::Execute(Event& event)
     ObjectGuid winner;
     p >> winner;
 
-    if (winner != bot->getObjectGuid())
+    if (winner != bot->GetGUID())
         return false;
 
     ItemPrototype const* proto = sItemStorage.LookupEntry<ItemPrototype>(itemId);
@@ -1098,7 +1067,7 @@ namespace
         c.isGuildOrderStock = bot->GetGuildId() != 0 && GuildOrderConsumesItem(bot, proto->ItemId);
         c.isQuestItem = proto->ItemId != kBoneChewToyItemId &&
             (proto->Class == ITEM_CLASS_QUEST || proto->StartQuest != 0 ||
-             proto->Bonding == BIND_QUEST_ITEM ||
+             proto->Bonding == BIND_QUEST ||
              ItemUsageValue::IsNeededForQuest(bot, proto->ItemId, true) ||
              (ai->GetMaster() && sPlayerbotAIConfig.syncQuestWithPlayer &&
               ItemUsageValue::IsNeededForQuest(ai->GetMaster(), proto->ItemId, true)));

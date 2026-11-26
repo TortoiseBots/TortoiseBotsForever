@@ -70,9 +70,8 @@ cmake --build build --target worldserver        # `ninja tortoisebots` = module-
   (see `forever/src/host/run/TbRunOrders.cpp:72`).
 - **World thread only.** Commands, the engine tick (`WorldScript::OnBeforeMapsUpdate`) and the THREADUNSAFE handlers you call
   directly all run there.
-- **Compat pairs.** Core-shape differences go into `forever/src/compat/TbCompat_<X>.h` plus the Turtle twin
-  `ai/cmangos-compat-<x>.h` (Turtle body = the original expression). `#if TORTOISEBOTS_CORE_FOREVER` only in `forever/` and in
-  compat headers, never in the bot brain. No behaviour change on the Turtle side.
+- **Compat layer.** Core-shape differences go into `forever/src/compat/TbCompat_<X>.h`. There is no second core and no
+  core switch: the bot brain compiles against ForeverCore alone.
 - **Replies**: grammar v2, one encoder (`Enc`/`Rec`/`Reply` in `forever/src/host/TbH3.cpp`), token last, a bad token refused
   first, reply TRUE (`forever/docs/TB-COMMANDS.md` section 3).
 - **Census 0** on the item's list; **ON and OFF builds** both link.

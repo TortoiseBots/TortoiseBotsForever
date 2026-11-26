@@ -26,7 +26,7 @@
 // The engine config's names (and the `sLog` proxy) come from the legacy prelude; the core headers are read before the shim.
 #include "compat/botpch_forever.h"
 
-#include "compat/TbCompat_CharStore.h"
+#include "host/TbCharStore.h"
 #include "host/TbHostGuild.h"
 
 #include "CharacterCache.h"
@@ -289,7 +289,7 @@ void JoinPendingGuilds()
             guildId = sCharacterCache->GetCharacterGuildIdByGuid(parentGuid);
         if (!guildId)
             continue;
-        Guild* guild = sGuildMgr.GetGuildById(guildId);
+        Guild* guild = sGuildMgr->GetGuildById(guildId);
         if (!guild || guild->GetMembersCount() >= sPlayerbotAIConfig.guildMaxBotLimit)
             continue;
         bool botGuild = true;
@@ -356,7 +356,7 @@ void Update(std::uint32_t diff)
     int64_t const now = UnixNow();
     // The characters database's size, every tenth pass (ten minutes): one information_schema read, TB's cadence.
     if (s.passes++ % 10 == 0)
-        (void)CharacterDatabaseBytesCompat(s.characterDbBytes);
+        (void)TbCharStore::DatabaseBytes(s.characterDbBytes);
     std::vector<PoolBot> const bots = SnapshotBots(ladder.maxLevel);
     Health health;
     FillHealth(health, ladder, bots, now);
@@ -365,7 +365,7 @@ void Update(std::uint32_t diff)
 
     JoinPendingGuilds();
 
-    if (!health.on || !ladder.targetOnline || sWorld.IsShuttingDown())
+    if (!health.on || !ladder.targetOnline || sWorld->IsShuttingDown())
         return;
     LineageRollGate const gate = CheckLineageRoll(health.lowPool, health.lowWanted, health.total, health.ceiling, now,
         store::LastCreatedAt(), sPlayerbotAIConfig.lineagePerHour);

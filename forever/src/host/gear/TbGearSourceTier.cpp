@@ -198,7 +198,7 @@ void CollectCreatedItems(uint32 spellId, std::vector<uint32>& out)
 {
     if (!spellId)
         return;
-    SpellInfo const* spell = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spell)
         return;
 
@@ -209,7 +209,7 @@ void CollectCreatedItems(uint32 spellId, std::vector<uint32>& out)
             add(effect.ItemType);
         else if (effect.Effect == SPELL_EFFECT_LEARN_SPELL && effect.TriggerSpell)
         {
-            SpellInfo const* taught = sSpellMgr.GetSpellInfo(effect.TriggerSpell, DIFFICULTY_NONE);
+            SpellInfo const* taught = sSpellMgr->GetSpellInfo(effect.TriggerSpell, DIFFICULTY_NONE);
             if (!taught)
                 continue;
             for (SpellEffectInfo const& taughtEffect : taught->GetEffects())
@@ -297,7 +297,7 @@ bool RaidExclusiveItem(BuildState& state, uint32 itemId)
         auto rewards = state.questRewards.find(itemId);
         if (rewards != state.questRewards.end())
             for (uint32 questId : rewards->second)
-                if (!DirectRaidQuest(state, sObjectMgr.GetQuestTemplate(questId)))
+                if (!DirectRaidQuest(state, sObjectMgr->GetQuestTemplate(questId)))
                 {
                     exclusive = false;
                     break;
@@ -313,14 +313,14 @@ bool IsRaidQuest(BuildState& state, uint32 questId)
     auto memo = state.raidQuestMemo.find(questId);
     if (memo != state.raidQuestMemo.end())
         return memo->second;
-    if (!sObjectMgr.GetQuestTemplate(questId))
+    if (!sObjectMgr->GetQuestTemplate(questId))
     {
         state.raidQuestMemo.emplace(questId, false);
         return false;
     }
     bool const raid = ReachesRaidQuest(questId,
-        [&state](uint32 id) { return DirectRaidQuest(state, sObjectMgr.GetQuestTemplate(id)); },
-        [&state](uint32 id) { return RaidChainSource(state, sObjectMgr.GetQuestTemplate(id)); },
+        [&state](uint32 id) { return DirectRaidQuest(state, sObjectMgr->GetQuestTemplate(id)); },
+        [&state](uint32 id) { return RaidChainSource(state, sObjectMgr->GetQuestTemplate(id)); },
         state.predecessors);
     state.raidQuestMemo.emplace(questId, raid);
     return raid;
@@ -339,7 +339,7 @@ uint8 QuestOnlyLevel(BuildState const& state, uint32 itemId)
     bool have = false;
     for (uint32 questId : rewards->second)
     {
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
         if (!quest || QuestSortIsSeasonal(quest->GetZoneOrSort()))
             continue;
         uint32 questLevel = 0;
@@ -367,8 +367,8 @@ void BuildIndex()
 
     SpawnTierMap creatureSpawns;
     SpawnTierMap gameObjectSpawns;
-    CollectSpawnTiers(sObjectMgr.GetAllCreatureData(), creatureSpawns);
-    CollectSpawnTiers(sObjectMgr.GetAllGameObjectData(), gameObjectSpawns);
+    CollectSpawnTiers(sObjectMgr->GetAllCreatureData(), creatureSpawns);
+    CollectSpawnTiers(sObjectMgr->GetAllGameObjectData(), gameObjectSpawns);
 
     tbs9::LootTableCopy const& references = tbs9::LootTableOf("reference_loot_template");
     tbs9::LootTableCopy const& creatureLoot = tbs9::LootTableOf("creature_loot_template");
@@ -376,7 +376,7 @@ void BuildIndex()
     tbs9::LootTableCopy const& itemLoot = tbs9::LootTableOf("item_loot_template");
     tbs9::LootTableCopy const& fishingLoot = tbs9::LootTableOf("fishing_loot_template");
 
-    for (auto const& entry : sObjectMgr.GetCreatureTemplates())
+    for (auto const& entry : sObjectMgr->GetCreatureTemplates())
     {
         uint32 const creatureEntry = entry.first;
         CreatureTemplate const& info = entry.second;
@@ -384,7 +384,7 @@ void BuildIndex()
         // A vendor source is independent of the creature's loot difficulty row. Only an ordinary item sold for gold
         // counts: a currency/mark vendor row, an extended-cost (PvP/raid token) row and a condition-gated row are not
         // ordinary gear, and marking them base would undo the raid/PvP classification.
-        if (VendorItemData const* vendor = sObjectMgr.GetNpcVendorItemList(creatureEntry))
+        if (VendorItemData const* vendor = sObjectMgr->GetNpcVendorItemList(creatureEntry))
             for (uint32 slot = 0; slot < vendor->GetItemCount(); ++slot)
                 if (VendorItem const* vendorItem = vendor->GetItem(slot))
                     if (uint32 const itemId = vendorItem->item)
@@ -407,7 +407,7 @@ void BuildIndex()
         MarkLootTemplate(creatureLoot, references, difficulty->LootID, tier, spawned, state);
     }
 
-    for (auto const& entry : sObjectMgr.GetGameObjectTemplates())
+    for (auto const& entry : sObjectMgr->GetGameObjectTemplates())
     {
         uint32 const gameObjectEntry = entry.first;
         GameObjectTemplate const& info = entry.second;
@@ -424,7 +424,7 @@ void BuildIndex()
     MarkKnownLootItems(fishingLoot, references, state);
 
     uint32 seasonalQuestsSkipped = 0;
-    for (auto const& entry : sObjectMgr.GetQuestTemplates())
+    for (auto const& entry : sObjectMgr->GetQuestTemplates())
     {
         Quest const* quest = entry.second.get();
         if (!quest)
@@ -447,7 +447,7 @@ void BuildIndex()
     }
 
     // One pass over the item store for the two item-row indexes: recipes and PvP sets.
-    for (auto const& entry : sObjectMgr.GetItemTemplateStore())
+    for (auto const& entry : sObjectMgr->GetItemTemplateStore())
     {
         uint32 const itemId = entry.first;
         ItemTemplate const& proto = entry.second;
@@ -483,7 +483,7 @@ void BuildIndex()
         bool reputation = false;
         for (uint32 questId : entry.second)
         {
-            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             if (!quest || !IsRaidQuest(state, questId))
                 allRaid = false;
             if (quest && quest->GetRequiredMinRepFaction())
@@ -495,7 +495,7 @@ void BuildIndex()
             state.repGatedQuestItems.insert(itemId);
     }
 
-    for (auto const& entry : sObjectMgr.GetTrainers())
+    for (auto const& entry : sObjectMgr->GetTrainers())
     {
         std::vector<uint32> products;
         for (Trainer::Spell const& spell : entry.second.GetSpells())
@@ -513,7 +513,7 @@ void BuildIndex()
     uint32 unknownCount = 0;
     uint32 questOnlyCount = 0;
     uint32 holidayCount = 0;
-    for (auto const& entry : sObjectMgr.GetItemTemplateStore())
+    for (auto const& entry : sObjectMgr->GetItemTemplateStore())
     {
         uint32 const itemId = entry.first;
         ItemTemplate const& proto = entry.second;

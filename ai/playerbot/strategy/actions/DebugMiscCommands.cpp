@@ -22,8 +22,6 @@
 #include <iomanip>
 #include <typeindex>
 #include "Maps/MoveMap.h"
-#include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatW3.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -46,9 +44,9 @@ bool DebugAction::HandleMount(Event& event, Player* requester, const std::string
 {
     std::ostringstream out;
     out << (bot->IsMounted() ? "mounted" : "not mounted");
-    out << (bot->IsTaxiFlying() ? ", taxi flying" : ", not taxi flying");
+    out << (bot->IsInFlight() ? ", taxi flying" : ", not taxi flying");
     out << ", mount speed: " << AI_VALUE2(uint32, "current mount speed", "self target");
-    out << ", mount id: " << bot->GetMountID();
+    out << ", mount id: " << bot->GetMountDisplayId();
     ai->TellPlayerNoFacing(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
     return true;
 }
@@ -65,7 +63,7 @@ bool DebugAction::HandleArea(Event& event, Player* requester, const std::string&
     AreaTableEntry const* area = point.GetArea();
     std::ostringstream out;
     out << point.GetAreaName(true, false);
-    uint32 const team = AreaTeamCompat(area);
+    uint32 const team = area->FactionGroupMask;
     out << "," << team << " (" << (team != FACTION_GROUP_MASK_ALLIANCE ? (team != FACTION_GROUP_MASK_HORDE ? "neutral" : "horde") : "alliance") << ")";
     ai->TellPlayerNoFacing(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
     return true;
@@ -81,7 +79,7 @@ bool DebugAction::HandleGrid(Event& event, Player* requester, const std::string&
 {
     WorldPosition botPos = bot;
     Map* botMap = botPos.GetMap(bot->GetInstanceId());
-    std::string loaded = botMap && MapIsLoadedCompat(botMap, botPos.getX(), botPos.getY()) ? "loaded" : "unloaded";
+    std::string loaded = botMap && botMap->IsGridLoaded(botPos.getX(), botPos.getY()) ? "loaded" : "unloaded";
 
     std::ostringstream out;
 
@@ -148,7 +146,7 @@ bool DebugAction::HandleCorpse(Event& event, Player* requester, const std::strin
 
 bool DebugAction::HandleLogoutTime(Event& event, Player* requester, const std::string& text)
 {
-    int32 time = sRandomBotFacade.GetValueValidTime(bot->GetGUIDLow(), "add");
+    int32 time = sRandomBotFacade.GetValueValidTime(bot->GetGUID().GetCounter(), "add");
 
     int32 min = 0, hr = 0;
 
@@ -175,8 +173,8 @@ bool DebugAction::HandleLogoutTime(Event& event, Player* requester, const std::s
 bool DebugAction::HandleLevel(Event& event, Player* requester, const std::string& text)
 {
     uint32 level = bot->GetLevel();
-    uint32 nextLevelXp = PlayerNextLevelXPCompat(bot);
-    uint32 xp = PlayerXPCompat(bot);
+    uint32 nextLevelXp = bot->GetXPForNextLevel();
+    uint32 xp = bot->GetXP();
     float flevel = ai->GetLevelFloat();
 
     std::ostringstream out;
@@ -190,398 +188,11 @@ bool DebugAction::HandleLevel(Event& event, Player* requester, const std::string
 
 // The quest log internals this reads (ReqItemId/ReqCreatureOrGOId and the 1.12 quest credit calls) are not
 // ForeverCore APIs: on that core the command answers through forever/src/slice/SliceDebugStubs.cpp.
-#ifndef TORTOISEBOTS_CORE_FOREVER
-bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string& text)
-{
-    std::string param = text.substr(5); // skip "quest"
-    while (param.size() > 0 && param[0] == ' ')
-        param = param.substr(1);
-
-    std::string subcmd;
-    std::string questParam;
-
-    // Parse subcommand
-    size_t spacePos = param.find(' ');
-    if (spacePos != std::string::npos)
-    {
-        subcmd = param.substr(0, spacePos);
-        questParam = param.substr(spacePos + 1);
-        while (questParam.size() > 0 && questParam[0] == ' ')
-            questParam = questParam.substr(1);
-    }
-    else
-    {
-        subcmd = param;
-    }
-
-    // Handle 'list' subcommand
-    if (subcmd == "list")
-    {
-        std::ostringstream out;
-        out << "=== Quest Log ===";
-        int count = 0;
-        for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
-        {
-            uint32 questId = GetQuestSlotIdCompat(bot, slot);
-            if (!questId)
-                continue;
-
-            Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
-            std::string name = pQuest ? QuestTitleW3(pQuest) : "Unknown";
-            QuestStatus status = bot->GetQuestStatus(questId);
-            std::string statusStr = (status == QUEST_STATUS_COMPLETE) ? "[COMPLETE]" : "[INCOMPLETE]";
-
-            out << "\n" << questId << ": " << statusStr << " " << name;
-            count++;
-        }
-        if (count == 0)
-            out << "\nNo quests in log";
-        ai->TellPlayer(requester, out.str());
-        return true;
-    }
-
-    // Parse quest ID - try both subcmd and questParam
-    uint32 questId = 0;
-
-    // First try questParam (if provided with subcommand like "complete 123")
-    if (!questParam.empty())
-    {
-        try
-        {
-            questId = std::stoul(questParam);
-        }
-        catch (...)
-        {
-            if (questParam.find("|Hquest:") != std::string::npos)
-            {
-                size_t start = questParam.find(":") + 1;
-                size_t end = questParam.find(":", start);
-                if (end != std::string::npos)
-                {
-                    try
-                    {
-                        questId = std::stoul(questParam.substr(start, end - start));
-                    }
-                    catch (...) {}
-                }
-            }
-        }
-    }
-
-    // If no questId yet, try subcmd directly (for "quest 745" syntax)
-    if (!questId && !subcmd.empty())
-    {
-        try
-        {
-            questId = std::stoul(subcmd);
-        }
-        catch (...)
-        {
-            if (subcmd.find("|Hquest:") != std::string::npos)
-            {
-                size_t start = subcmd.find(":") + 1;
-                size_t end = subcmd.find(":", start);
-                if (end != std::string::npos)
-                {
-                    try
-                    {
-                        questId = std::stoul(subcmd.substr(start, end - start));
-                    }
-                    catch (...) {}
-                }
-            }
-        }
-    }
-
-    // Handle 'complete' subcommand
-    if (subcmd == "complete")
-    {
-        if (!questId)
-        {
-            ai->TellPlayer(requester, "Usage: quest complete <questId>");
-            return true;
-        }
-
-        // Find the quest in bot's quest log
-        bool found = false;
-        bool completed = false;
-
-        for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
-        {
-            uint32 logQuestId = GetQuestSlotIdCompat(bot, slot);
-            if (!logQuestId)
-                continue;
-
-            if (logQuestId != questId)
-                continue;
-
-            found = true;
-
-            if (bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
-            {
-                completed = true;
-                break;
-            }
-
-            Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
-            if (!pQuest)
-                break;
-
-            // Add required items
-            for (uint8 x = 0; x < QUEST_ITEM_OBJECTIVES_COUNT; ++x)
-            {
-                uint32 id = pQuest->ReqItemId[x];
-                uint32 count = pQuest->ReqItemCount[x];
-                if (!id || !count)
-                    continue;
-
-                uint32 curItemCount = bot->GetItemCount(id, true);
-                if (curItemCount >= count)
-                    continue;
-
-                ItemPosCountVec dest;
-                uint8 msg = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, id, count - curItemCount);
-                if (msg == EQUIP_ERR_OK)
-                {
-                    Item* item = bot->StoreNewItem(dest, id, true);
-                    bot->SendNewItem(item, count - curItemCount, true, false);
-                }
-            }
-
-            // Complete kill objectives
-            for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
-            {
-                int32 creature = pQuest->ReqCreatureOrGOId[i];
-                uint32 creaturecount = pQuest->ReqCreatureOrGOCount[i];
-
-                if (uint32 spell_id = pQuest->ReqSpell[i])
-                {
-                    for (uint16 z = 0; z < creaturecount; ++z)
-                        bot->CastedCreatureOrGO(creature, ObjectGuid((creature > 0 ? HIGHGUID_UNIT : HIGHGUID_GAMEOBJECT), uint32(std::abs(creature)), 1u), spell_id);
-                }
-                else if (creature > 0)
-                {
-                    if (CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(creature))
-                        for (uint16 z = 0; z < creaturecount; ++z)
-                            bot->KilledMonster(cInfo, ObjectGuid());
-                }
-                else if (creature < 0)
-                {
-                    for (uint16 z = 0; z < creaturecount; ++z)
-                        bot->CastedCreatureOrGO(-creature, ObjectGuid(), 0);
-                }
-            }
-
-            // Complete reputation
-            if (uint32 repFaction = pQuest->GetRepObjectiveFaction())
-            {
-                uint32 repValue = pQuest->GetRepObjectiveValue();
-                uint32 curRep = bot->GetReputationMgr().GetReputation(repFaction);
-                if (curRep < repValue)
-                {
-                    if (FactionEntry const* factionEntry = sFactionStore.LookupEntry(repFaction))
-                        bot->GetReputationMgr().SetReputation(factionEntry, repValue);
-                }
-            }
-
-            // Complete money requirement
-            int32 ReqOrRewMoney = pQuest->GetRewOrReqMoney();
-            if (ReqOrRewMoney < 0)
-                bot->ModifyMoney(-ReqOrRewMoney);
-
-            bot->CompleteQuest(questId);
-            completed = true;
-            break;
-        }
-
-        if (completed)
-        {
-            std::ostringstream out;
-            out << "Quest " << questId << " completed!";
-            ai->TellPlayer(requester, out.str());
-        }
-        else if (found)
-        {
-            std::ostringstream out;
-            out << "Quest " << questId << " already completed.";
-            ai->TellPlayer(requester, out.str());
-        }
-        else
-        {
-            std::ostringstream out;
-            out << "Quest " << questId << " not found in quest log.";
-            ai->TellPlayer(requester, out.str());
-        }
-        return true;
-    }
-
-    // Handle 'drop' subcommand (abandon quest)
-    if (subcmd == "drop")
-    {
-        if (!questId)
-        {
-            ai->TellPlayer(requester, "Usage: quest drop <questId>");
-            return true;
-        }
-
-        for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
-        {
-            uint32 logQuestId = GetQuestSlotIdCompat(bot, slot);
-            if (!logQuestId || logQuestId != questId)
-                continue;
-
-            SetQuestSlotCompat(bot, slot, 0);
-            SetQuestSlotStateCompat(bot, slot, QUEST_STATE_NONE);
-
-            std::ostringstream out;
-            out << "Quest " << questId << " dropped.";
-            ai->TellPlayer(requester, out.str());
-            return true;
-        }
-
-        std::ostringstream out;
-        out << "Quest " << questId << " not found in quest log.";
-        ai->TellPlayer(requester, out.str());
-        return true;
-    }
-
-    // Handle 'add' subcommand (add quest to log)
-    if (subcmd == "add")
-    {
-        if (!questId)
-        {
-            ai->TellPlayer(requester, "Usage: quest add <questId>");
-            return true;
-        }
-
-        Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
-        if (!pQuest)
-        {
-            std::ostringstream out;
-            out << "Quest " << questId << " not found in database.";
-            ai->TellPlayer(requester, out.str());
-            return true;
-        }
-
-        // Find empty slot
-        for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
-        {
-            if (GetQuestSlotIdCompat(bot, slot))
-                continue;
-
-            SetQuestSlotCompat(bot, slot, questId);
-            SetQuestSlotStateCompat(bot, slot, QUEST_STATE_NONE);
-
-            std::ostringstream out;
-            out << "Quest " << questId << " (" << QuestTitleW3(pQuest) << ") added.";
-            ai->TellPlayer(requester, out.str());
-            return true;
-        }
-
-        ai->TellPlayer(requester, "Quest log is full");
-        return true;
-    }
-
-    // Handle 'travel' subcommand (show travel info for quest)
-    if (subcmd == "travel")
-    {
-        if (!questId)
-        {
-            ai->TellPlayer(requester, "Usage: quest travel <questId>");
-            return true;
-        }
-
-        Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
-        if (!pQuest)
-        {
-            std::ostringstream out;
-            out << "Quest " << questId << " not found in database.";
-            ai->TellPlayer(requester, out.str());
-            return true;
-        }
-
-        std::ostringstream out;
-        out << "=== Quest: " << questId << " ===";
-        out << "\n" << QuestTitleW3(pQuest);
-
-        // Show objectives
-        out << "\n--- Objectives ---";
-        for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
-        {
-            int32 creature = pQuest->ReqCreatureOrGOId[i];
-            uint32 count = pQuest->ReqCreatureOrGOCount[i];
-            if (!creature || !count)
-                continue;
-
-            std::string targetType = (creature > 0) ? "Kill" : "Collect";
-            out << "\n" << targetType << " " << abs(creature) << " x" << count;
-        }
-        for (uint8 x = 0; x < QUEST_ITEM_OBJECTIVES_COUNT; ++x)
-        {
-            uint32 item = pQuest->ReqItemId[x];
-            uint32 count = pQuest->ReqItemCount[x];
-            if (!item || !count)
-                continue;
-
-            out << "\nCollect item " << item << " x" << count;
-        }
-
-        ai->TellPlayer(requester, out.str());
-        return true;
-    }
-
-    // Handle 'info' or just quest ID - show info about quest
-    if (!subcmd.empty() && questId)
-    {
-        Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
-        if (!pQuest)
-        {
-            std::ostringstream out;
-            out << "Quest " << questId << " not found in database.";
-            ai->TellPlayer(requester, out.str());
-            return true;
-        }
-
-        // Check if in quest log
-        bool inLog = false;
-        QuestStatus status = QUEST_STATUS_NONE;
-        for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
-        {
-            if (GetQuestSlotIdCompat(bot, slot) == questId)
-            {
-                inLog = true;
-                status = bot->GetQuestStatus(questId);
-                break;
-            }
-        }
-
-        std::ostringstream out;
-        out << "=== Quest: " << questId << " ===";
-        out << "\n" << QuestTitleW3(pQuest);
-        out << "\nLevel: " << QuestLevelCompat(pQuest);
-        out << "\nStatus: ";
-        if (!inLog)
-            out << "NOT IN LOG";
-        else if (status == QUEST_STATUS_COMPLETE)
-            out << "COMPLETE";
-        else
-            out << "IN PROGRESS";
-
-        ai->TellPlayer(requester, out.str());
-        return true;
-    }
-
-    // No valid subcommand - show usage
-    ai->TellPlayer(requester, "Usage: quest <complete/drop/add/list/travel> [questId]");
-    return true;
-}
-
-#endif
 bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& text)
 {
     std::ostringstream out;
 
-    GuidPosition guidP = GuidPosition(requester->GetSelectionGuid(), requester);
+    GuidPosition guidP = GuidPosition(requester->GetTarget(), requester);
 
     if (text.size() > 4)
     {
@@ -619,24 +230,25 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
 
     guidP.printWKT(out);
 
-    out << "[a:" << AreaNameCompat(guidP.GetArea());
+    out << "[a:" << guidP.GetArea()->AreaName[LOCALE_enUS];
 
     if (guidP.GetArea() && guidP.GetAreaLevel())
         out << " level: " << guidP.GetAreaLevel();
-    if (AreaZoneIdCompat(guidP.GetArea()) && GetAreaEntryByAreaID(AreaZoneIdCompat(guidP.GetArea())))
+    if (guidP.GetArea()->ParentAreaID && sAreaTableStore.LookupEntry(guidP.GetArea()->ParentAreaID))
     {
-        out << " z:" << AreaNameCompat(GetAreaEntryByAreaID(AreaZoneIdCompat(guidP.GetArea())));
-        if (sTravelMgr.GetAreaLevel(AreaZoneIdCompat(guidP.GetArea())))
-            out << " level: " << sTravelMgr.GetAreaLevel(AreaZoneIdCompat(guidP.GetArea()));
+        out << " z:" << sAreaTableStore.LookupEntry(guidP.GetArea()->ParentAreaID)->AreaName[LOCALE_enUS];
+        if (sTravelMgr.GetAreaLevel(guidP.GetArea()->ParentAreaID))
+            out << " level: " << sTravelMgr.GetAreaLevel(guidP.GetArea()->ParentAreaID);
     }
 
     out << "] ";
 
-    uint16 topPoolId = PoolOfSpawnCompat(true, guidP.GetCounter());
-    uint16 event_id = uint16(GameEventOfSpawnCompat(topPoolId, true, false, guidP.GetCounter()));
+    // ForeverCore has no spawn pools and no event-owner query: a creature or object shows neither.
+    uint16 topPoolId = 0;
+    uint16 event_id = 0;
 
     if (event_id)
-        out << " event:" << event_id << (GameEventActiveCompat(event_id) ? " active" : " inactive");
+        out << " event:" << event_id << (sGameEventMgr->IsActiveEvent(event_id) ? " active" : " inactive");
 
     if (topPoolId)
         out << " pool:" << topPoolId;
@@ -653,12 +265,8 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_FLIGHTMASTER");
     if (guidP.HasNpcFlag(UNIT_NPC_FLAG_TRAINER))
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_TRAINER");
-    if (guidP.HasNpcFlag(UNIT_NPC_FLAG_SPIRITHEALER))
+    if (guidP.HasNpcFlag(UNIT_NPC_FLAG_SPIRIT_HEALER))
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_SPIRITHEALER");
-#if !defined(TORTOISEBOTS_CORE_FOREVER)
-    if (guidP.HasNpcFlag(UNIT_NPC_FLAG_SPIRITGUIDE))
-        ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_SPIRITGUIDE");
-#endif
     if (guidP.HasNpcFlag(UNIT_NPC_FLAG_INNKEEPER))
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_INNKEEPER");
     if (guidP.HasNpcFlag(UNIT_NPC_FLAG_BANKER))
@@ -675,14 +283,10 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_STABLEMASTER");
     if (guidP.HasNpcFlag(UNIT_NPC_FLAG_REPAIR))
         ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_REPAIR");
-#if !defined(TORTOISEBOTS_CORE_FOREVER)
-    if (guidP.HasNpcFlag(UNIT_NPC_FLAG_OUTDOORPVP))
-        ai->TellPlayerNoFacing(requester, "UNIT_NPC_FLAG_OUTDOORPVP");
-#endif
 
 
     std::ostringstream out2;
-    FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(GetFactionTemplateIdCompat(requester));
+    FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(requester->GetFaction());
     FactionTemplateEntry const* objectFaction = nullptr;
     if(guidP.GetCreatureTemplate() && guidP.GetCreatureTemplate()->faction)
         objectFaction = sFactionTemplateStore.LookupEntry(guidP.GetCreatureTemplate()->faction);
@@ -761,8 +365,12 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
 
     std::ostringstream out2;
 
-    FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(GetFactionTemplateIdCompat(requester));
-    uint32 const goFaction = GameObjectFactionCompat(guidP.GetGameObjectInfo());
+    FactionTemplateEntry const* requestFaction = sFactionTemplateStore.LookupEntry(requester->GetFaction());
+    uint32 const goFaction = ([&]() -> uint32
+    {
+        GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(guidP.GetGameObjectTemplate()->entry);
+        return addon ? addon->Faction : 0;
+    })();
     FactionTemplateEntry const* objectFaction = sFactionTemplateStore.LookupEntry(goFaction);
     FactionTemplateEntry const* humanFaction = sFactionTemplateStore.LookupEntry(1);
     FactionTemplateEntry const* orcFaction = sFactionTemplateStore.LookupEntry(2);
@@ -805,12 +413,12 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     types[GAMEOBJECT_TYPE_AREADAMAGE] = "GAMEOBJECT_TYPE_AREADAMAGE";
     types[GAMEOBJECT_TYPE_CAMERA] = "GAMEOBJECT_TYPE_CAMERA";
     types[GAMEOBJECT_TYPE_MAP_OBJECT] = "GAMEOBJECT_TYPE_MAP_OBJECT";
-    types[GAMEOBJECT_TYPE_MO_TRANSPORT] = "GAMEOBJECT_TYPE_MO_TRANSPORT";
+    types[GAMEOBJECT_TYPE_MAP_OBJ_TRANSPORT] = "GAMEOBJECT_TYPE_MO_TRANSPORT";
     types[GAMEOBJECT_TYPE_DUEL_ARBITER] = "GAMEOBJECT_TYPE_DUEL_ARBITER";
     types[GAMEOBJECT_TYPE_FISHINGNODE] = "GAMEOBJECT_TYPE_FISHINGNODE";
-    types[GAMEOBJECT_TYPE_SUMMONING_RITUAL] = "GAMEOBJECT_TYPE_SUMMONING_RITUAL";
+    types[GAMEOBJECT_TYPE_RITUAL] = "GAMEOBJECT_TYPE_SUMMONING_RITUAL";
     types[GAMEOBJECT_TYPE_MAILBOX] = "GAMEOBJECT_TYPE_MAILBOX";
-    types[GAMEOBJECT_TYPE_AUCTIONHOUSE] = "GAMEOBJECT_TYPE_AUCTIONHOUSE";
+    types[GAMEOBJECT_TYPE_DO_NOT_USE] = "GAMEOBJECT_TYPE_AUCTIONHOUSE";
     types[GAMEOBJECT_TYPE_GUARDPOST] = "GAMEOBJECT_TYPE_GUARDPOST";
     types[GAMEOBJECT_TYPE_SPELLCASTER] = "GAMEOBJECT_TYPE_SPELLCASTER";
     types[GAMEOBJECT_TYPE_MEETINGSTONE] = "GAMEOBJECT_TYPE_MEETINGSTONE";
@@ -818,11 +426,11 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
     types[GAMEOBJECT_TYPE_FISHINGHOLE] = "GAMEOBJECT_TYPE_FISHINGHOLE";
     types[GAMEOBJECT_TYPE_FLAGDROP] = "GAMEOBJECT_TYPE_FLAGDROP";
     types[GAMEOBJECT_TYPE_MINI_GAME] = "GAMEOBJECT_TYPE_MINI_GAME";
-    types[GAMEOBJECT_TYPE_LOTTERY_KIOSK] = "GAMEOBJECT_TYPE_LOTTERY_KIOSK";
+    types[GAMEOBJECT_TYPE_DO_NOT_USE_2] = "GAMEOBJECT_TYPE_LOTTERY_KIOSK";
     types[GAMEOBJECT_TYPE_CAPTURE_POINT] = "GAMEOBJECT_TYPE_CAPTURE_POINT";
     types[GAMEOBJECT_TYPE_AURA_GENERATOR] = "GAMEOBJECT_TYPE_AURA_GENERATOR";
 
-    ai->TellPlayerNoFacing(requester, types[guidP.GetGameObjectInfo()->type]);
+    ai->TellPlayerNoFacing(requester, types[guidP.GetGameObjectTemplate()->type]);
 
     if (guidP.GetGameObject(bot->GetInstanceId()))
     {
@@ -838,10 +446,6 @@ bool DebugAction::HandleGO(Event& event, Player* requester, const std::string& t
             out << "GO_STATE_ACTIVE";
         if (state == GO_STATE_READY)
             out << "GO_STATE_READY";
-#if !defined(TORTOISEBOTS_CORE_FOREVER)
-        if (state == GO_STATE_ACTIVE_ALTERNATIVE)
-            out << "GO_STATE_ACTIVE_ALTERNATIVE";
-#endif
 
         out << (object->getLootState() == GO_ACTIVATED ? ", in use" : ", not in use");
 
@@ -881,14 +485,7 @@ bool DebugAction::HandleFind(Event& event, Player* requester, const std::string&
 
     uint32 entry = stoi(link);
 
-#if defined(TORTOISEBOTS_CORE_FOREVER)
     Creature* creature = bot->FindNearestCreature(entry, 1000.0f, true);
-#else
-    Creature* creature = nullptr;
-    MaNGOS::NearestCreatureEntryWithLiveStateInObjectRangeCheck creature_check(*bot, entry, true, 1000.0f);
-    MaNGOS::CreatureLastSearcher<MaNGOS::NearestCreatureEntryWithLiveStateInObjectRangeCheck> searcher(creature, creature_check);
-    Cell::VisitGridObjects(bot, searcher, 1000.0f);
-#endif
 
     if (!creature)
         return false;

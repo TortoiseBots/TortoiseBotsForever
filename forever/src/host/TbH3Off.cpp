@@ -138,6 +138,10 @@ bool HandleLfg(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 {
     return h3::NotBuilt(handler, args, "lfg");
 }
+bool HandlePlayerLfg(Player* who, std::string_view /*tail*/)
+{
+    return who != nullptr;
+}
 void RegisterScripts() { }
 }
 }

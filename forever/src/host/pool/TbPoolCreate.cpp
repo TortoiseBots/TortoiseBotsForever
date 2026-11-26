@@ -23,8 +23,7 @@
 
 #include "ai/playerbot/policy/world/PoolCompositionPolicy.h"
 #include "ai/playerbot/policy/world/PoolRegistryPolicy.h"
-#include "compat/TbCompat_WL0.h"
-
+#include "host/pool/TbPoolDb.h"
 #include "AccountMgr.h"
 #include "CharacterCache.h"
 #include "DatabaseEnv.h"
@@ -428,7 +427,7 @@ Step MakeOne(State& s)
     }
     std::string const name = PickBotCharacterName(composition.race, composition.klass, gender);
     // The name is settled before any account is made: the core's own name rules, then the characters table.
-    if (name.empty() || !CheckPlayerNameCompat(name))
+    if (name.empty() || !TbPoolDb::CheckPlayerName(name))
     {
         // The name service already tried its pools and the fallback: one more tick, then the job stops rather than spin.
         if (++s.nameTries >= 5)

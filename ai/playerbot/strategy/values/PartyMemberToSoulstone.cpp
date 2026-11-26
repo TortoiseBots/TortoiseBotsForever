@@ -63,13 +63,13 @@ Unit* PartyMemberToSoulstone::Calculate()
         float const range = ai->GetRange("spell");
         for (Player* member : LiveGroupMembers(group))
         {
-            if (!member || member == bot || member->GetMapId() != bot->GetMapId() || member->InBattleGround())
+            if (!member || member == bot || member->GetMapId() != bot->GetMapId() || member->InBattleground())
                 continue;
 
             // An invisible GM is dropped as a spell target by the core
             // (Spell::CheckTarget): the stone finished with no target and the
             // bot started it again every few seconds (#1107).
-            if (PlayerHiddenGmCompat(member))
+            if (!member->isGMVisible())
                 continue;
 
             if (!facts.ownStoneActive && member->IsAlive() &&
@@ -79,11 +79,11 @@ Unit* PartyMemberToSoulstone::Calculate()
             TortoiseBots::SoulstoneCandidate c;
             c.isHealer = ai->IsHeal(member);
             c.isTank = !c.isHealer && ai->IsTank(member);
-            c.isLeader = member == master || group->IsLeader(member->GetObjectGuid());
+            c.isLeader = member == master || group->IsLeader(member->GetGUID());
             c.alive = member->IsAlive();
             if (c.alive && TortoiseBots::SoulstoneTierOf(c) != TortoiseBots::SoulstoneTier::None)
             {
-                c.inRange = sServerFacade.getDistance2d(bot, member) <= range;
+                c.inRange = sServerFacade.GetDistance2d(bot, member) <= range;
                 c.inLineOfSight = c.inRange && sServerFacade.IsWithinLOSInMap(bot, member);
                 c.hasSoulstoneAura = ai->HasAura("soulstone resurrection", member);
                 // Only worth the nearby-caster scan for a member that is otherwise ready.

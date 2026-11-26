@@ -240,8 +240,8 @@ TortoiseBots::AltBotLocation DescribeLocation(Player* bot)
         where.dungeonMap = map->IsDungeon();
     }
     if (where.dungeonMap)
-        where.haveExit = sObjectMgr.GetGoBackTrigger(bot->GetMapId()) != nullptr;
-    WorldSafeLocsEntry const* grave = sObjectMgr.GetClosestGraveyard(
+        where.haveExit = sObjectMgr->GetGoBackTrigger(bot->GetMapId()) != nullptr;
+    WorldSafeLocsEntry const* grave = sObjectMgr->GetClosestGraveyard(
         WorldLocation(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()),
         uint32(bot->GetTeam()), bot);
     where.haveGrave = grave != nullptr;
@@ -278,7 +278,7 @@ bool Relocate(Player* bot, TortoiseBots::AltBotExitTarget target)
     {
         case TortoiseBots::AltBotExitTarget::InstanceExit:
         {
-            AreaTriggerTeleport const* exit = sObjectMgr.GetGoBackTrigger(bot->GetMapId());
+            AreaTriggerTeleport const* exit = sObjectMgr->GetGoBackTrigger(bot->GetMapId());
             if (!exit)
                 return false;
             bot->GetMotionMaster()->Clear();
@@ -296,7 +296,7 @@ bool Relocate(Player* bot, TortoiseBots::AltBotExitTarget target)
             bot->StopMoving();
             if (bot->InBattleground())
                 return bot->TeleportToBGEntryPoint();
-            WorldSafeLocsEntry const* grave = sObjectMgr.GetClosestGraveyard(
+            WorldSafeLocsEntry const* grave = sObjectMgr->GetClosestGraveyard(
                 WorldLocation(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()),
                 uint32(bot->GetTeam()), bot);
             if (!grave)
@@ -365,7 +365,7 @@ void DisplacePoolBot(Session& session, Player* alt)
 // The slot comes back when the alt session ends. A failed login is not retried: the pool's own top-up refills it, as in TB.
 void RestoreDisplacedPoolBot(Session const& session)
 {
-    if (!session.displacedPoolGuidLow || sWorld.IsShuttingDown())
+    if (!session.displacedPoolGuidLow || sWorld->IsShuttingDown())
         return;
     ObjectGuid const guid = PlayerGuid(session.displacedPoolGuidLow);
     TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();

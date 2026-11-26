@@ -11,21 +11,121 @@
 #include "../../runtime/policy/hire/HireQuestPolicy.h"
 #include "../../../runtime/AltBotService.h"
 #include "../../../runtime/DowntimeService.h"
-#include "playerbot/TbCompatW1.h"
 #include "playerbot/TbCompatW2Town.h"
+#include "host/TbHostTown.h"
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/CampMgr.h"
 #include "playerbot/policy/rpg/CampPolicy.h"
 #include "Timer.h"
+#include "RestMgr.h"
 #include "World.h"
 #include <ctime>
-#include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatW3.h"
-#include "playerbot/TbCompatLife.h"
-#include "playerbot/TbCompatWL4.h"
-#include "playerbot/TbCompatWL4n.h"
-#include "playerbot/TbCompatRIDE.h"
 using namespace ai;
+
+namespace
+{
+    // Height of the ground at a point: searched from z + 2 (the floor is looked for above the point, as the camp scan wants),
+    // and once more with an unlimited range when the vmap search finds none.
+    float GroundHeight(Map* map, float x, float y, float z, bool vmap = true, float maxSearchDist = DEFAULT_HEIGHT_SEARCH)
+    {
+        PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+        float height = map->GetHeight(phaseShift, x, y, z + 2.0f, vmap, maxSearchDist);
+        if (vmap && height <= INVALID_HEIGHT)
+            height = map->GetHeight(phaseShift, x, y, z + 2.0f, vmap, 10000.0f);
+        return height;
+    }
+
+    // Does the creature have gossip options at all? A script-set menu id and every id of the template are asked.
+    bool GossipMenuIdHasItems(uint32 menuId)
+    {
+        auto bounds = sObjectMgr->GetGossipMenuItemsMapBounds(menuId);
+        return bounds.begin() != bounds.end();
+    }
+
+    bool CreatureHasGossipMenu(Creature* creature, CreatureTemplate const* cInfo)
+    {
+        if (!creature || !cInfo)
+            return false;
+        if (uint32 const menuId = creature->GetGossipMenuId())
+            return GossipMenuIdHasItems(menuId);
+        for (uint32 const menuId : cInfo->GossipMenuIds)
+            if (GossipMenuIdHasItems(menuId))
+                return true;
+        return false;
+    }
+
+    // The creature's own AI is the gossip hook; without one the menu is prepared by the player.
+    void PrepareGossipMenu(Player* bot, Creature* creature)
+    {
+        if (!creature)
+            return;
+        CreatureAI* ai = creature->AI();
+        if (!ai || !ai->OnGossipHello(bot))
+            bot->PrepareGossipMenu(creature, bot->GetGossipMenuForSource(creature));
+    }
+
+    // The purse that pays for a rank. Class, talent and unknown trainers share the class budget; tradeskill and pet trainers keep theirs.
+    TrainerType TrainerTypeOf(ai::GuidPosition const& guidP, Player* bot)
+    {
+        switch (bot ? tbhost::town::GetTrainerKind(guidP.GetCreature(bot->GetInstanceId())) : tbhost::town::TrainerKind::Class)
+        {
+            case tbhost::town::TrainerKind::Tradeskill:
+                return TRAINER_TYPE_TRADESKILLS;
+            case tbhost::town::TrainerKind::Pet:
+                return TRAINER_TYPE_PETS;
+            default:
+                return TRAINER_TYPE_CLASS;
+        }
+    }
+
+    std::vector<TrainerSpell> TrainerSpellsOf(Creature* creature)
+    {
+        std::vector<TrainerSpell> out;
+        for (tbhost::town::TrainerSpellView const& sp : tbhost::town::GetTrainerSpells(creature))
+        {
+            TrainerSpell ts;
+            ts.spell = sp.spellId;
+            ts.spellCost = sp.moneyCost;
+            ts.reqSkill = sp.reqSkillLine;
+            ts.reqSkillValue = sp.reqSkillRank;
+            ts.reqLevel = sp.reqLevel;
+            out.push_back(ts);
+        }
+        return out;
+    }
+
+    // Whether the visit would teach this row now: the same core check the visit makes before it pays.
+    bool TrainerRowEligible(Player* bot, Creature* trainer, TrainerSpell const& tSpell)
+    {
+        tbhost::town::TrainerSpellView view;
+        view.spellId = tSpell.spell;
+        view.moneyCost = tSpell.spellCost;
+        view.reqSkillLine = tSpell.reqSkill;
+        view.reqSkillRank = tSpell.reqSkillValue;
+        view.reqLevel = tSpell.reqLevel;
+        // Check eligibility without money (no discount) so the visit can track its cheapest unaffordable row.
+        return tbhost::town::CanTeachTrainerSpell(bot, trainer, view, 0.0f);
+    }
+
+    // The unit's own outdoor flag, updated from the vmaps.
+    bool IsOutdoors(Player* bot) { return bot->IsOutdoors(); }
+
+    // The viewer ignores the other player, or the account of every character of it.
+    bool IsIgnoredBy(Player* viewer, Player* ignored)
+    {
+        if (!viewer || !ignored || !viewer->GetSocial())
+            return false;
+        WorldSession* ignoredSession = ignored->GetSession();
+        return viewer->GetSocial()->HasIgnore(ignored->GetGUID(),
+            ignoredSession ? ignoredSession->GetAccountGUID() : ObjectGuid::Empty);
+    }
+
+    // The spell focus a game object serves.
+    uint32 SpellFocusOf(GameObjectTemplate const* info)
+    {
+        return info && info->type == GAMEOBJECT_TYPE_SPELL_FOCUS ? info->spellFocus.spellFocusType : 0;
+    }
+}
 
 bool RpgTrigger::IsActive()
 {
@@ -56,19 +156,19 @@ bool RpgTaxiTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
     if (!node)
         return false;
 
-    if (!PlayerTaxiMaskKnowsCompat(bot, node))
+    if (!bot->m_taxi.IsTaximaskNodeKnown(node))
         return false;
 
     std::vector<uint32> nodes;
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
     {
         TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(i);
-        if (entry && TaxiPathFromCompat(entry) == node && (PlayerTaxiMaskKnowsCompat(bot, TaxiPathToCompat(entry)) || bot->IsTaxiCheater()))
+        if (entry && entry->FromTaxiNode == node && (bot->m_taxi.IsTaximaskNodeKnown(entry->ToTaxiNode) || bot->isTaxiCheater()))
         {
             return true;
         }
@@ -89,12 +189,12 @@ bool RpgDiscoverTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    if (bot->IsTaxiCheater())
+    if (bot->isTaxiCheater())
         return false;
 
-    uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
-    if (PlayerTaxiMaskKnowsCompat(bot, node))
+    if (bot->m_taxi.IsTaximaskNodeKnown(node))
         return false;
 
     return true;
@@ -119,7 +219,7 @@ bool RpgStartQuestTrigger::IsActive()
     if (guidP.IsUnit())
     {
         Unit* unit = guidP.GetUnit(bot->GetInstanceId());
-        if (unit && !UnitHasNpcFlagW1Compat(unit, UNIT_NPC_FLAG_QUESTGIVER))
+        if (unit && !unit->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER))
             return false;
     }
 
@@ -224,7 +324,7 @@ bool RpgSellTrigger::IsActive()
 bool RpgAHSellTrigger::IsActive()
 {
     // Issue #872: autonomous alts never touch the AH (B9).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -246,7 +346,7 @@ bool RpgAHSellTrigger::IsActive()
 bool RpgAHBuyTrigger::IsActive()
 {
     // Issue #872: autonomous alts never touch the AH (B9).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -268,7 +368,7 @@ bool RpgAHBuyTrigger::IsActive()
 bool RpgGetMailTrigger::IsActive()
 {
     // Issue #872: autonomous alts never touch mail (B9).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -291,7 +391,7 @@ bool RpgRepairTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    if (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->getObjectGuid()) && AI_VALUE2_LAZY(bool, "group or", "can repair,following party,near leader"))
+    if (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetGUID()) && AI_VALUE2_LAZY(bool, "group or", "can repair,following party,near leader"))
         return true;
 
     if (AI_VALUE(bool, "can repair"))
@@ -302,7 +402,7 @@ bool RpgRepairTrigger::IsActive()
 
 bool RpgTrainTrigger::IsTrainerOf(GuidPosition const& guidP, Player* pPlayer)
 {
-    return RpgTrainerIsOfCompat(guidP, pPlayer);
+    return pPlayer && tbhost::town::IsTrainerOf(guidP.GetCreature(pPlayer->GetInstanceId()), pPlayer);
 }
 
 bool RpgTrainTrigger::TeachesAffordableSpell(PlayerbotAI* ai, GuidPosition guidP, Player* bot)
@@ -318,14 +418,14 @@ bool RpgTrainTrigger::TeachesAffordableSpell(PlayerbotAI* ai, GuidPosition guidP
         return false;
 
     float const fDiscountMod = bot->GetReputationPriceDiscount(trainer);
-    uint32 const spendable = TrainerSpendableMoney(ai, RpgTrainerTypeCompat(guidP, bot));
+    uint32 const spendable = TrainerSpendableMoney(ai, TrainerTypeOf(guidP, bot));
 
-    for (TrainerSpell const& tSpell : CollectTrainerSpellsCompat(trainer))
+    for (TrainerSpell const& tSpell : TrainerSpellsOf(trainer))
     {
         // Same rows, price and budget as the visit (TrainerAction) and the
         // trip decision: a row the trainer would refuse to teach at this
         // level is not a reason to walk over.
-        if (!RpgTrainerRowEligibleCompat(bot, trainer, tSpell))
+        if (!TrainerRowEligible(bot, trainer, tSpell))
             continue;
 
         if (TrainerSpellPrice(&tSpell, fDiscountMod) > spendable)
@@ -352,8 +452,8 @@ bool RpgTrainTrigger::IsActive()
     // Issue #872: autonomous alts train class spells only - never mount,
     // pet or tradeskill trainers (B11 spends gold on trainer spells, but
     // riding/pet training is a mount purchase by another name).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()) &&
-        RpgTrainerTypeCompat(guidP, bot) != TRAINER_TYPE_CLASS)
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()) &&
+        TrainerTypeOf(guidP, bot) != TRAINER_TYPE_CLASS)
         return false;
 
     return TeachesAffordableSpell(ai, guidP, bot);
@@ -377,7 +477,7 @@ bool RpgHealTrigger::IsActive()
     if (!sServerFacade.IsFriendlyTo(unit, bot))
         return false;
 
-    if (unit->IsDead() || unit->GetHealthPercent() >= 100)
+    if (unit->isDead() || unit->GetHealthPct() >= 100)
         return false;
 
     return true;
@@ -386,7 +486,7 @@ bool RpgHealTrigger::IsActive()
 bool RpgHomeBindTrigger::IsActive()
 {
     // Issue #872: autonomous alts never rebind their hearthstone.
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -397,7 +497,7 @@ bool RpgHomeBindTrigger::IsActive()
         return false;
 
     //Do not update for realplayers/always online when at max level.
-    if ((ai->IsRealPlayer() || sPlayerbotAIConfig.IsFreeAltBot(bot)) && bot->GetLevel() == MaxLevelCompat())
+    if ((ai->IsRealPlayer() || sPlayerbotAIConfig.IsFreeAltBot(bot)) && bot->GetLevel() == sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
         return false;
 
     WorldPosition currentBind = AI_VALUE(WorldPosition, "home bind");
@@ -444,10 +544,10 @@ bool RpgQueueBGTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->getObjectGuid()))
+    if (bot->GetGroup() && !bot->GetGroup()->IsLeader(bot->GetGUID()))
         return false;
 
-    if (AI_VALUE(BattleGroundTypeId, "rpg bg type") == BATTLEGROUND_TYPE_NONE)
+    if (AI_VALUE(BattlegroundTypeId, "rpg bg type") == BATTLEGROUND_TYPE_NONE)
         return false;
 
     Action* action = context->GetAction("free bg join");
@@ -484,7 +584,7 @@ bool RpgUseTrigger::IsActive()
     if (!guidP.IsGameObject())
         return false;
 
-    GameObjectInfo const* goInfo = guidP.GetGameObjectInfo();
+    GameObjectTemplate const* goInfo = guidP.GetGameObjectTemplate();
 
     switch (goInfo->type) {
     case GAMEOBJECT_TYPE_DOOR:                          // 0
@@ -501,13 +601,9 @@ bool RpgUseTrigger::IsActive()
     // finish, leaving it untargetable until logout. The per-tick backstop in
     // PlayerbotAI::UpdateAI would end it, but do not seek cameras out.
     case GAMEOBJECT_TYPE_FISHINGNODE:                   // 17 fishing bobber
-    case GAMEOBJECT_TYPE_SUMMONING_RITUAL:              // 18
+    case GAMEOBJECT_TYPE_RITUAL:              // 18
     // The auction-house and lottery-kiosk types are Turtle's: the Forever client has no such object, so no bot can meet
     // one (the same two rows of the list answer nothing there).
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    case GAMEOBJECT_TYPE_AUCTIONHOUSE:
-    case GAMEOBJECT_TYPE_LOTTERY_KIOSK:
-#endif
     case GAMEOBJECT_TYPE_SPELLCASTER:                   // 22
     case GAMEOBJECT_TYPE_MEETINGSTONE:                  // 23
     case GAMEOBJECT_TYPE_FLAGSTAND:                     // 24
@@ -566,10 +662,10 @@ bool RpgCraftTrigger::IsActive()
             if (!guidP.IsGameObject())
                 continue;
 
-            if (guidP.GetGameObjectInfo()->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
+            if (guidP.GetGameObjectTemplate()->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
                 continue;
 
-            if (SpellFocusIdWL4(guidP.GetGameObjectInfo()) != pSpellInfo->RequiresSpellFocus)
+            if (SpellFocusOf(guidP.GetGameObjectTemplate()) != pSpellInfo->RequiresSpellFocus)
                 continue;
         }
 
@@ -608,7 +704,7 @@ bool RpgTradeUsefulTrigger::isFriend(Player* player)
 bool RpgTradeUsefulTrigger::IsActive()
 {
     // Issue #872: autonomous alts never trade (B9).
-    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()))
+    if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
         return false;
     GuidPosition guidP(getGuidP());
 
@@ -690,7 +786,7 @@ bool RpgDuelTrigger::IsActive()
     if (ai->HasRealPlayerMaster())
     {
         // do not auto duel if master is not afk
-        if (ai->GetMaster() && !ai->GetMaster()->IsAFK())
+        if (ai->GetMaster() && !ai->GetMaster()->isAFK())
             return false;
     }
 
@@ -715,11 +811,11 @@ bool RpgDuelTrigger::IsActive()
         return false;
 
     // caster or target already have requested duel
-    if (RpgInDuelCompat(bot) || RpgInDuelCompat(player) || !player->GetSocial() || RpgSocialIgnoreCompat(player, bot))
+    if ((bot && bot->duel != nullptr) || (player && player->duel != nullptr) || !player->GetSocial() || IsIgnoredBy(player, bot))
         return false;
 
-    AreaTableEntry const* targetAreaEntry = GetAreaEntryByAreaID(sServerFacade.GetAreaId(player));
-    if (targetAreaEntry && !RpgAreaAllowsDuelCompat(targetAreaEntry))
+    AreaTableEntry const* targetAreaEntry = sAreaTableStore.LookupEntry(sServerFacade.GetAreaId(player));
+    if (targetAreaEntry && !targetAreaEntry->GetFlags().HasFlag(AreaFlags::AllowDueling))
     {
         // Dueling isn't allowed here
         return false;
@@ -763,7 +859,7 @@ bool RpgGossipTalkTrigger::IsActive()
 
     // A hired companion never opens gossip on its own at a <Mercenary Hire>
     // recruiter. Pool bots and owned alts are untouched.
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         TortoiseBots::IsHireQuestRecruiterEntry((uint32)guidP.GetEntry()))
         return false;
 
@@ -772,20 +868,20 @@ bool RpgGossipTalkTrigger::IsActive()
     if (!creature)
         return false;
 
-    if (!RpgCreatureHasGossipMenuCompat(creature, guidP.GetCreatureTemplate()))
+    if (!CreatureHasGossipMenu(creature, guidP.GetCreatureTemplate()))
         return false;
 
     if (!creature->IsGossip())
         return false;
 
-    RpgPrepareGossipMenuCompat(bot, creature);
+    PrepareGossipMenu(bot, creature);
 
     if (!bot->PlayerTalkClass)
         return false;
 
     GossipMenu& menu = bot->PlayerTalkClass->GetGossipMenu();
 
-    if (!RpgGossipMenuItemCountCompat(menu))
+    if (!menu.GetMenuItemCount())
         return false;
 
     return true;
@@ -848,7 +944,7 @@ bool RpgCampTrigger::IsActive()
 
     // The spot is inside the camp scan radius (40 yd), so the unit's own outdoor flag answers for it: ForeverCore
     // keeps no point query (Object::IsOutdoors is updated from the vmaps per unit).
-    bool const outdoors = IsOutdoorsCompat(bot);
+    bool const outdoors = IsOutdoors(bot);
     bool const blockedZone = TortoiseBots::IsCampBlockedZone(spot->zoneId ? spot->zoneId : bot->GetZoneId());
 
     if (tentNearby)
@@ -871,7 +967,7 @@ bool RpgCampTrigger::IsActive()
         state.moveStartedMs = now;
         if (!state.hasSavedRestBonus)
         {
-            state.savedRestBonus = RpgRestBonusCompat(bot);
+            state.savedRestBonus = bot->GetRestMgr().GetRestBonus(REST_TYPE_XP);
             state.hasSavedRestBonus = true;
         }
         state.stayCapMs = TortoiseBots::ComputeJoinSitDurationMs(
@@ -887,15 +983,15 @@ bool RpgCampTrigger::IsActive()
         state.orientation = spot->orientation;
         state.spotName = spot->name;
         sLog.outDetail("TortoiseBots: [Camp] %s: join -> MovingToSpot (spot %u: %s).",
-            CStrCompat(bot->GetName()), state.spotId, state.spotName.c_str());
+            bot->GetName().c_str(), state.spotId, state.spotName.c_str());
         return true;
     }
 
-    if (bot->HasSpellCooldown(TortoiseBots::CAMP_TENT_SPELL_ID) ||
+    if (bot->GetSpellHistory()->HasCooldown(TortoiseBots::CAMP_TENT_SPELL_ID) ||
         !bot->HasItemCount(TortoiseBots::CAMP_TENT_ITEM_ID, 1))
         return false;
 
-    time_t const gameTime = RpgGameTimeCompat();
+    time_t const gameTime = GameTime::GetGameTime();
     std::tm tmBuf{};
 #ifdef _WIN32
     localtime_s(&tmBuf, &gameTime);
@@ -927,7 +1023,7 @@ bool RpgCampTrigger::IsActive()
     {
         if (Map* map = player->GetMap())
         {
-            float const floor = GetHeightCompat(map, x, y, z + 5.0f);
+            float const floor = GroundHeight(map, x, y, z + 5.0f);
             if (floor > INVALID_HEIGHT)
                 return floor;
         }
@@ -944,7 +1040,7 @@ bool RpgCampTrigger::IsActive()
     {
         state.cooldownUntilMs = now + TortoiseBots::CAMP_ROLL_RETRY_COOLDOWN_MS;
         sLog.outDetail("TortoiseBots: [Camp] %s: skipped spot %u (%s) due to slope (castZ=%.1f fireZ=%.1f seatZ=%.1f).",
-            CStrCompat(bot->GetName()), spot->id, spot->name.c_str(), castZ, fireZ, seatZ);
+            bot->GetName().c_str(), spot->id, spot->name.c_str(), castZ, fireZ, seatZ);
         return false;
     }
 
@@ -953,7 +1049,7 @@ bool RpgCampTrigger::IsActive()
     state.moveStartedMs = now;
     if (!state.hasSavedRestBonus)
     {
-        state.savedRestBonus = RpgRestBonusCompat(bot);
+        state.savedRestBonus = bot->GetRestMgr().GetRestBonus(REST_TYPE_XP);
         state.hasSavedRestBonus = true;
     }
     state.stayCapMs = sPlayerbotAIConfig.campSitDurationSec * 1000;
@@ -966,6 +1062,6 @@ bool RpgCampTrigger::IsActive()
     state.orientation = spot->orientation;
     state.spotName = spot->name;
     sLog.outDetail("TortoiseBots: [Camp] %s: start -> MovingToSpot (spot %u: %s).",
-        CStrCompat(bot->GetName()), state.spotId, state.spotName.c_str());
+        bot->GetName().c_str(), state.spotId, state.spotName.c_str());
     return true;
 }

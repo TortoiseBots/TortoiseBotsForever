@@ -22,7 +22,7 @@ bool HasNetworkHumanNearby(Player* bot)
     if (!bot || !bot->IsInWorld())
         return false;
     // Cheap O(humans) squared-distance walk; the grid scan it gates is O(cells).
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (!session || !HasNetworkTransportCompat(session))
@@ -33,7 +33,7 @@ bool HasNetworkHumanNearby(Player* bot)
         if (player->GetMapId() != bot->GetMapId())
             continue;
         float dist2d = player->GetDistance2d(bot);
-        if ((!player->IsGameMaster() || player->IsGMVisible()) && dist2d <= kHumanWakeDistanceYd)
+        if ((!player->IsGameMaster() || player->isGMVisible()) && dist2d <= kHumanWakeDistanceYd)
             return true;
     }
     return false;
@@ -129,7 +129,7 @@ ActivePiorityType PlayerbotAI::GetPriorityType()
     if (sPlayerbotAIConfig.IsFreeAltBot(bot) || HasStrategy("travel once", BotState::BOT_STATE_NON_COMBAT))
         return ActivePiorityType::IS_ALWAYS_ACTIVE;
 
-    if (bot->InBattleGroundQueue())
+    if (bot->InBattlegroundQueue())
         return ActivePiorityType::IN_BG_QUEUE;
 
     if (sPlayerbotAIConfig.enableMinimalMove)
@@ -151,7 +151,7 @@ ActivePiorityType PlayerbotAI::GetPriorityType()
     // scanned every headless random bot (N bots x N ticks) even though
     // headless bots never befriend anyone. Only network-transport players
     // can hold a real friend entry for this bot.
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (!session || !HasNetworkTransportCompat(session))
@@ -160,7 +160,7 @@ ActivePiorityType PlayerbotAI::GetPriorityType()
         if (!player || player == bot || !player->IsInWorld())
             continue;
         PlayerSocial* social = player->GetSocial();
-        if (social && social->HasFriend(bot->getObjectGuid()))
+        if (social && social->HasFriend(bot->GetGUID()))
             return ActivePiorityType::PLAYER_FRIEND;
     }
 
@@ -308,7 +308,7 @@ bool PlayerbotAI::IsSpatialScanIdle() const
 {
     if (!bot)
         return true;
-    if (bot->IsTaxiFlying())
+    if (bot->IsInFlight())
         return true;
     // Rested in a protected zone (inn/capital): stationary regen, no threats.
     // Sanctuary flag covers city/inn rest areas; RESTING without movement
@@ -356,7 +356,7 @@ bool PlayerbotAI::ShouldReuseSpatialScan()
         return false;
     // Staggered 1s cadence: per-bot phase from the GUID spreads 1000 bots
     // across the second so they never all scan on the same tick boundary.
-    uint32 phaseMs = bot->GetGUIDLow() % kGrindScanIntervalMs;
+    uint32 phaseMs = bot->GetGUID().GetCounter() % kGrindScanIntervalMs;
     return staleMs < kGrindScanIntervalMs &&
         ((nowMs + phaseMs) % kGrindScanIntervalMs) >= 100;
 }
@@ -375,7 +375,7 @@ bool PlayerbotAI::HasPlayerRelation()
     if (!sRandomBotFacade.IsRandomBot(bot))
         return true;
 
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (!session || !HasNetworkTransportCompat(session))
@@ -385,7 +385,7 @@ bool PlayerbotAI::HasPlayerRelation()
             continue;
 
         PlayerSocial* social = peer->GetSocial();
-        if (social && social->HasFriend(bot->getObjectGuid()))
+        if (social && social->HasFriend(bot->GetGUID()))
         {
             SetPlayerFriend(true);
             return true;

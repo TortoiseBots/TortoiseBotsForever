@@ -13,7 +13,6 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 F_HEADER = (ROOT / "forever/src/compat/TbCompat_D4.h").read_text()
-T_HEADER = (ROOT / "ai/cmangos-compat-d4.h").read_text()
 RELEASE = (ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h").read_text()
 ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptResurrectAction.h").read_text()
 TO_RES = (ROOT / "ai/playerbot/strategy/values/PartyMemberToResurrect.cpp").read_text()
@@ -41,40 +40,11 @@ def body(text, name):
 
 
 class D4Wiring(unittest.TestCase):
-    def test_both_headers_define_the_same_helpers(self):
-        self.assertEqual(names(F_HEADER), names(T_HEADER))
+    def test_header_defines_the_helpers(self):
         self.assertGreaterEqual(len(names(F_HEADER)), 13)
 
-    def test_the_shim_lists_include_both_headers(self):
+    def test_the_shim_includes_the_header(self):
         self.assertIn('#include "TbCompat_D4.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
-        self.assertIn('#include "cmangos-compat-d4.h"', (ROOT / "ai/cmangos-compat-shim.h").read_text())
-
-    def test_turtle_bodies_are_the_original_expressions(self):
-        self.assertIn("WorldPacket packet(CMSG_REPOP_REQUEST);", T_HEADER)
-        self.assertIn("packet << uint8(0);", body(T_HEADER, "RepopRequestCompat"))
-        self.assertIn("HandleRepopRequestOpcode(packet);", T_HEADER)
-        self.assertIn("return true;", body(T_HEADER, "RepopRequestCompat"))
-        self.assertIn("bot->CastSpell(bot, 2584, TRIGGERED_OLD_TRIGGERED);", T_HEADER)
-        self.assertIn("player->IsRessurectRequested()", T_HEADER)
-        self.assertIn("p.rpos(0);", T_HEADER)
-        self.assertIn("p >> guid;", T_HEADER)
-        self.assertIn("group->RemoveMember(guid, 0)", T_HEADER)
-        self.assertIn("sObjectMgr.GetClosestGraveYard(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(), bot->GetTeam())", T_HEADER)
-        self.assertIn("bot->GetRace() == RACE_GOBLIN || bot->GetRace() == RACE_HIGH_ELF", T_HEADER)
-        self.assertIn("bot->TeleportToHomebind(0, hearthCooldown);", T_HEADER)
-        self.assertIn("bot->GetUInt32Value(PLAYER_SELF_RES_SPELL)", T_HEADER)
-        self.assertIn("bot->GetSession()->HandleSelfResOpcode(packet);", T_HEADER)
-
-    def test_turtle_accepts_everybody_and_answers_true(self):
-        offer = body(T_HEADER, "ResurrectOffererAcceptableCompat")
-        self.assertIn("return true;", offer)
-        acc = body(T_HEADER, "AcceptResurrectCompat")
-        self.assertIn("packet << offerer;", acc)
-        self.assertIn("packet << uint8(1);", acc)               # accept
-        self.assertIn("HandleResurrectResponseOpcode(packet);", acc)
-        self.assertIn("return true;", acc)
-        dec = body(T_HEADER, "DeclineResurrectCompat")
-        self.assertIn("packet << uint8(0);", dec)
 
     def test_forever_polarity_is_the_typed_packets(self):
         acc = body(F_HEADER, "AcceptResurrectCompat")
@@ -100,7 +70,7 @@ class D4Wiring(unittest.TestCase):
         possible = body(F_HEADER, "SelfResurrectPossibleCompat")
         self.assertIn("SelfResSpells.empty()", possible)
         self.assertIn("HasAuraType(SPELL_AURA_PREVENT_RESURRECTION)", possible)
-        self.assertIn("sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE)", possible)
+        self.assertIn("sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE)", possible)
         res = body(F_HEADER, "SelfResurrectCompat")
         self.assertIn("WorldPackets::Spells::SelfRes packet{ WorldPacket(CMSG_SELF_RES) };", res)
         self.assertIn("packet.SpellID = spellId;", res)
@@ -108,34 +78,33 @@ class D4Wiring(unittest.TestCase):
         self.assertIn("SelfResSpells.FindIndex(spellId) < 0", res)
         self.assertLess(res.index("continue;"), res.index("SelfRes packet"))       # an unknown id is skipped, not sent
 
-    def test_a_dungeon_release_waits_for_an_entrance_on_forever_only(self):
-        self.assertIn("return true;", body(T_HEADER, "InstanceEntranceKnownCompat"))
+    def test_a_dungeon_release_waits_for_an_entrance(self):
         fn = body(F_HEADER, "InstanceEntranceKnownCompat")
         self.assertIn("map->IsDungeon()", fn)
         self.assertIn("script->GetEntranceLocation()", fn)
         self.assertIn("GetWorldSafeLoc(", fn)                    # a real row, as the core's own lookup needs
         i = RELEASE.index("virtual bool isUseful() override", RELEASE.index("class AutoReleaseSpiritAction"))
         useful = RELEASE[i:RELEASE.index("RunReleaseHold::Decide", i)]
-        self.assertIn("if (!InstanceEntranceKnownCompat(bot))\n                return false;", useful)   # waits: does less
+        self.assertIn("if (!InstanceEntranceKnown())\n                return false;", useful)   # waits: does less
         self.assertIn('return "no-entrance";', RELEASE)
         self.assertIn("char const* ReleaseHoldReason() const", RELEASE)
 
     def test_ported_files_name_no_core_specific_spelling(self):
         for text in (RELEASE, ACCEPT, TO_RES):
-            for spelling in ("HandleRepopRequestOpcode", "HandleResurrectResponseOpcode", "HandleSelfResOpcode", "IsRessurectRequested",
-                             "HasFlag(PLAYER_FLAGS", "TRIGGERED_OLD_TRIGGERED", "RACE_HIGH_ELF", "GetClosestGraveYard(", "->TeleportToHomebind(",
-                             "->map_id", "positionX", "RemoveMember("):
+            for spelling in ("IsRessurectRequested",
+                             "TRIGGERED_OLD_TRIGGERED", "RACE_HIGH_ELF", "GetClosestGraveYard(",
+                             "->TeleportToHomebind(", "->map_id", "positionX"):
                 self.assertNotIn(spelling, text)
-        self.assertIn("RepopRequestCompat(bot)", RELEASE)
-        self.assertEqual(RELEASE.count("RepopRequestCompat(bot)"), 2)      # release and auto release
-        self.assertIn("AcceptResurrectCompat(bot, guid)", ACCEPT)
-        self.assertIn("ResurrectOffererAcceptableCompat(ai, guid)", ACCEPT)
+        self.assertIn("RepopRequest()", RELEASE)
+        self.assertEqual(RELEASE.count("RepopRequest()"), 3)      # the two calls and the helper
+        self.assertIn("AnswerResurrection(bot, offerer, true)", ACCEPT)
+        self.assertIn("MayTakeResurrection(ai, offerer)", ACCEPT)
 
     def test_release_fails_when_the_core_did_not_release(self):
         # a release the core ignored is not reported as one (ForeverCore answers false; Turtle's helper is always true)
         for cls in ("class ReleaseSpiritAction", "class AutoReleaseSpiritAction"):
             i = RELEASE.index(cls)
-            j = RELEASE.index("if (!RepopRequestCompat(bot))", i)
+            j = RELEASE.index("if (!RepopRequest())", i)
             self.assertIn("return false;", RELEASE[j:j + 80])
 
     def test_slice4_list_is_slice3_plus_the_four_files(self):

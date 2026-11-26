@@ -19,15 +19,15 @@ bool SpellCastUsefulValue::Calculate()
 	if (!spellInfo)
 		return true; // there can be known alternatives
 
-	if (spellInfo->Attributes & SPELL_ATTR_ON_NEXT_SWING ||
-		spellInfo->Attributes & SPELL_ATTR_ON_NEXT_SWING_NO_DAMAGE)
+	if (spellInfo->Attributes & SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE ||
+		spellInfo->Attributes & SPELL_ATTR0_ON_NEXT_SWING)
 	{
 		Spell* spell = bot->GetCurrentSpell(CURRENT_MELEE_SPELL);
 #ifdef CMANGOS
-		if (spell && GetSpellEntryCompat(spell->m_spellInfo)->Id == spellid && IsNextMeleeSwingSpell(GetSpellEntryCompat(spell->m_spellInfo)) && bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING))
+		if (spell && GetSpellEntryCompat(spell->m_spellInfo)->Id == spellid && IsNextMeleeSwingSpell(GetSpellEntryCompat(spell->m_spellInfo)) && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
 #endif
 #ifdef MANGOS
-		if (spell && GetSpellEntryCompat(spell->m_spellInfo)->Id == spellid && spell->IsNextMeleeSwingSpell() && bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING))
+		if (spell && GetSpellEntryCompat(spell->m_spellInfo)->Id == spellid && spell->IsNextMeleeSwingSpell() && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
 #endif
 			return false;
 	}
@@ -37,7 +37,7 @@ bool SpellCastUsefulValue::Calculate()
         if (spellid == lastSpellId)
         {
             Spell* const pSpell = bot->FindCurrentSpellBySpellId(lastSpellId);
-            if (pSpell && SpellIsChannelingCompat(pSpell))
+            if (pSpell && pSpell->getState() == SPELL_STATE_CHANNELING)
                 return false;
         }
 	}

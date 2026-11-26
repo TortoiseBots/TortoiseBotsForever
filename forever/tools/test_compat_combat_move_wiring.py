@@ -9,7 +9,7 @@ The core calls cannot run without a server, so the pins are on the source and on
     stays for the icon half only
   3 the near-teleport ack interrupts the top generator through MotionMaster::InterruptOnTeleport; the heartbeat half
     still counts
-  4 a bot jump is one MoveJump spline; the 1.12 stop and land packets are behind the Turtle core guard; the feature
+  4 a bot jump is one MoveJump spline; the 1.12 stop and land packets are gone; the feature
     row is gone and the chat `jump` action and trigger come from the generator, not from editing the generated file
 
 Run:
@@ -17,6 +17,7 @@ Run:
   python3 forever/tools/test_compat_combat_move_wiring.py --mutate   # must FAIL (exit non-zero)
 """
 import pathlib
+import re
 import sys
 import unittest
 
@@ -91,24 +92,16 @@ def check_jump(movement, playerbot_ai, features, unported):
         raise AssertionError("the ported jump/fall feature still has a row")
     if "MoveJump(EVENT_JUMP, TbCorePosition(landing), hSpeed" not in movement:
         raise AssertionError("DoJump does not launch a core jump spline")
-    # The 1.12 jump packets are Turtle only: the ForeverCore branch is the spline.
     dojump = function_body(movement, "bool JumpAction::DoJump(")
-    core_branch = dojump[dojump.index("#else"):]
-    if "MoveJump(EVENT_JUMP" not in core_branch:
-        raise AssertionError("the jump spline is not in the ForeverCore branch")
-    turtle_guard = "#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER"
-    if turtle_guard not in dojump or dojump.index(turtle_guard) > dojump.index("#else"):
-        raise AssertionError("the 1.12 jump packets are not behind the Turtle build")
-    # The landing packets are the same story.
+    if "MoveJump(EVENT_JUMP" not in dojump:
+        raise AssertionError("the jump spline is not in DoJump")
     landing = playerbot_ai[playerbot_ai.index("// normal landing"):]
     landing = landing[:landing.index("bot->StopMoving();")]
+    landing_code = re.sub(r"//[^\n]*", "", landing)
     for packet in ("MSG_MOVE_STOP", "MSG_MOVE_FALL_LAND"):
-        at = landing.index(packet)
-        before = landing.rfind("#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER", 0, at)
-        endif = landing.find("#endif", at)
-        if before < 0 or landing.find("#endif", before) < at or endif < 0:
-            raise AssertionError("the landing packet %s is not behind the Turtle build" % packet)
-    if "SetFallInformationCompat(bot, 0.0f)" not in landing:
+        if packet in landing_code:
+            raise AssertionError("legacy landing packet %s still present" % packet)
+    if "bot->SetFallInformation(0, 0.0f)" not in landing:
         raise AssertionError("the landing no longer clears the fall start")
 
 
@@ -141,15 +134,15 @@ def mutation_proofs():
                                      "tbcompat::Unported(tbcompat::Feature::SpellData); return 0;")
     jump_packets = MOVEMENT.replace("MoveJump(EVENT_JUMP, TbCorePosition(landing), hSpeed, {}, {}, {}, false, true)",
                                     "bot->Relocate(landing.getX(), landing.getY(), landing.getZ())")
-    landing_unguarded = PLAYERBOT_AI.replace("#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER\n            // Turtle's bot is its own client: the stop and land packets are what ends the jump there.",
-                                            "// Turtle's bot is its own client: the stop and land packets are what ends the jump there.")
+    landing_packet = PLAYERBOT_AI.replace("SetFallInformationCompat(bot, 0.0f);",
+                                          "MSG_MOVE_FALL_LAND; SetFallInformationCompat(bot, 0.0f);")
     registry = SLICE_CONTEXT.replace('            creators["follow jump"] = [](PlayerbotAI* ai) { return new FollowJumpStrategy(ai); };\n', "")
     return [
         ("summon slot array", lambda: check_summon_slots(summon, FEATURES, UNPORTED)),
         ("charge effect index", lambda: check_item_charges(charges, FEATURES, UNPORTED)),
         ("charge counter", lambda: check_item_charges(charges_counted, FEATURES, UNPORTED)),
         ("jump spline", lambda: check_jump(jump_packets, PLAYERBOT_AI, FEATURES, UNPORTED)),
-        ("landing guard", lambda: check_jump(MOVEMENT, landing_unguarded, FEATURES, UNPORTED)),
+        ("landing guard", lambda: check_jump(MOVEMENT, PLAYERBOT_AI.replace("bot->SetFallInformation(0, 0.0f);", ""), FEATURES, UNPORTED)),
         ("jump registered", lambda: check_registry(GENERATOR, registry)),
     ]
 

@@ -14,7 +14,6 @@
 #include "../ai/playerbot/PlayerbotAI.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
 #include "../ai/playerbot/ServerFacade.h"
-#include "../ai/playerbot/TbCompatTrace.h"
 #include "../ai/playerbot/strategy/Engine.h"
 #include "../ai/playerbot/strategy/Value.h"
 #include "../host/ModuleLog.h"
@@ -25,6 +24,8 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "Threat/ThreatManager.h"
 
 namespace TortoiseBots {
@@ -128,7 +129,7 @@ int FacingDegrees(Player* bot, Unit* unit)
 {
     constexpr float kTwoPi = 6.28318530718f;
     constexpr float kPi = 3.14159265359f;
-    float d = std::fabs(GetAngleCompat(bot, unit) - bot->GetOrientation());
+    float d = std::fabs(bot->GetAbsoluteAngle(unit) - bot->GetOrientation());
     while (d > kTwoPi)
         d -= kTwoPi;
     if (d > kPi)
@@ -142,7 +143,28 @@ int FacingDegrees(Player* bot, Unit* unit)
 // none.
 uint32_t HarmfulGroundAura(Player* bot)
 {
-    return HarmfulGroundAuraCompat(bot);
+    if (!bot)
+        return 0;
+    ObjectGuid const self = bot->GetGUID();
+    for (auto const& entry : bot->GetAppliedAuras())
+    {
+        Aura const* aura = entry.second ? entry.second->GetBase() : nullptr;
+        if (!aura)
+            continue;
+        SpellInfo const* spell = aura->GetSpellInfo();
+        if (!spell || spell->IsPositive() || aura->GetCasterGUID() == self)
+            continue;
+        if (!spell->HasAreaAuraEffect() && !spell->HasEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA))
+            continue;
+        // The trace reads the same three effect slots it always did; a spell is
+        // harmful here for a periodic damage effect in one of them.
+        for (SpellEffectInfo const& effect : spell->GetEffects())
+            if (effect.EffectIndex <= EFFECT_2 &&
+                (effect.ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE ||
+                 effect.ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE_PERCENT))
+                return spell->Id;
+    }
+    return 0;
 }
 
 // One of the bot's guid-list values, only when it already holds a calculated
@@ -159,18 +181,31 @@ void ReadCachedGuidList(PlayerbotAI* ai, char const* name, std::list<ObjectGuid>
         out = value->LazyGet();
 }
 
+// One unit of a map by guid: a player, a pet, or a creature.
+Unit* UnitInMap(Map* map, ObjectGuid const& guid)
+{
+    if (!map)
+        return nullptr;
+    if (guid.IsPlayer())
+        return map->GetPlayer(guid);
+    if (guid.IsPet())
+        return map->GetPet(guid);
+    return map->GetCreature(guid);
+}
+
 // A hostile the bot sees: in world on its map, alive, not friendly, detected.
 Unit* SeenHostile(Player* bot, ObjectGuid guid)
 {
-    if (guid.IsEmpty() || guid == bot->GetObjectGuid())
+    if (guid.IsEmpty() || guid == bot->GetGUID())
         return nullptr;
-    Map* map = bot->FindMap();
-    Unit* unit = map ? UnitInMapCompat(map, guid) : nullptr;
+    Unit* unit = UnitInMap(bot->FindMap(), guid);
     if (!unit || !unit->IsInWorld() || !unit->IsAlive())
         return nullptr;
-    if (BotManager::Instance().IsBot(unit->GetObjectGuid()) || sServerFacade.IsFriendlyTo(unit, bot))
+    if (BotManager::Instance().IsBot(unit->GetGUID()) || sServerFacade.IsFriendlyTo(unit, bot))
         return nullptr;
-    if (!CanSeeOrDetectCompat(bot, unit))
+    CanSeeOrDetectExtraArgs args;
+    args.DistanceCheck = true;
+    if (!bot->CanSeeOrDetect(unit, args))
         return nullptr;
     return unit;
 }
@@ -187,7 +222,7 @@ void RunTraceService::AttachListeners(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetBot())
         return;
-    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetObjectGuid());
+    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL); ++i)
     {
         ai::Engine* engine = ai->GetEngineByState(static_cast<BotState>(i));
@@ -523,7 +558,7 @@ void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     bool const money = eventName == "LootMoney";
     if (!item && !money)
         return;
-    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetObjectGuid());
+    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     if (!scopeGuids_.Contains(guid))
         return;
     RunTrace::Event e;
@@ -547,7 +582,7 @@ void RunTraceService::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
         return;
     Player* bot = ai->GetBot();
-    uint64_t const guid = GuidKeyCompat(bot->GetObjectGuid());
+    uint64_t const guid = GuidKeyCompat(bot->GetGUID());
     if (!scopeGuids_.Contains(guid))
         return;
     RunTrace::Event e;
@@ -589,9 +624,9 @@ void RunTraceService::RefreshContext()
     {
         RunTrace::BossProgress boss;
         boss.entry = entry;
-        CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
-        boss.name = info && !CreatureNameCompat(info).empty() ? CreatureNameCompat(info)
-                                                              : "Boss " + std::to_string(entry);
+        CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
+        boss.name = info && !info->Name.empty() ? info->Name
+                                                : "Boss " + std::to_string(entry);
         bosses.push_back(std::move(boss));
     }
     digest_.NotePlan(ctx.planName, std::move(bosses));
@@ -615,7 +650,7 @@ void RunTraceService::CheckBossKills(std::vector<Player*> const& bots)
             if ((map = bot->FindMap()))
                 break;
         }
-        Unit* unit = map ? UnitInMapCompat(map, it->second.guid) : nullptr;
+        Unit* unit = UnitInMap(map, it->second.guid);
         if (unit && unit->IsInWorld() && !unit->IsAlive())
         {
             if (digest_.NoteBossKill(it->second.entry, elapsedMs_))
@@ -665,7 +700,7 @@ void RunTraceService::ResolveBots(std::vector<Player*>& bots)
     candidates.reserve(found.size());
     bool const online = PlayerOfGuidKeyCompat(requesterGuid_) != nullptr;
     for (Player* member : found)
-        candidates.push_back({ GuidKeyCompat(member->GetObjectGuid()),
+        candidates.push_back({ GuidKeyCompat(member->GetGUID()),
             online && mayRecord_ && mayRecord_(requesterGuid_, member) });
     // mayRecord_ already includes the GameMaster exemption.
     for (size_t index : RunTrace::SelectScope(online, candidates))
@@ -687,7 +722,7 @@ void RunTraceService::Sample()
     static std::vector<uint64_t> scopeList;
     scopeList.clear();
     for (Player* bot : bots)
-        scopeList.push_back(GuidKeyCompat(bot->GetObjectGuid()));
+        scopeList.push_back(GuidKeyCompat(bot->GetGUID()));
     scopeGuids_.Replace(scopeList);
     if (bots.empty())
     {
@@ -705,7 +740,7 @@ void RunTraceService::Sample()
 
     for (Player* bot : bots)
     {
-        uint64_t const guid = GuidKeyCompat(bot->GetObjectGuid());
+        uint64_t const guid = GuidKeyCompat(bot->GetGUID());
         PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
         AttachListeners(ai);
         attachedGuids_.insert(guid);
@@ -784,17 +819,17 @@ void RunTraceService::Sample()
         s.x = bot->GetPositionX();
         s.y = bot->GetPositionY();
         s.z = bot->GetPositionZ();
-        ObjectGuid target = bot->GetTargetGuid();
+        ObjectGuid target = bot->GetTarget();
         if (target.IsEmpty())
             if (Unit* victim = bot->GetVictim())
-                target = victim->GetObjectGuid();
+                target = victim->GetGUID();
         s.target = GuidKeyCompat(target);
         s.casting = CurrentSpellId(bot);
         s.moving = sServerFacade.isMoving(bot);
         s.fire = HarmfulGroundAura(bot);
         if (!target.IsEmpty())
             if (Map* map = bot->FindMap())
-                if (Unit* targetUnit = UnitInMapCompat(map, target))
+                if (Unit* targetUnit = UnitInMap(map, target))
                     if (targetUnit != bot && targetUnit->IsInWorld() && !sServerFacade.IsFriendlyTo(targetUnit, bot))
                         s.facing = FacingDegrees(bot, targetUnit);
         if (ai)
@@ -866,23 +901,24 @@ void RunTraceService::Sample()
         m.x = unit->GetPositionX();
         m.y = unit->GetPositionY();
         m.z = unit->GetPositionZ();
-        m.target = GuidKeyCompat(unit->GetTargetGuid());
+        m.target = GuidKeyCompat(unit->GetTarget());
         m.casting = CurrentSpellId(unit);
         m.inCombat = unit->IsInCombat();
         Creature* creature = unit->ToCreature();
         m.evading = creature && creature->IsInEvadeMode();
-        m.cc = unit->HasUnitState(UNIT_STAT_STUNNED | UNIT_STAT_CONFUSED | UNIT_STAT_FLEEING | UNIT_STAT_ROOT);
+        m.cc = unit->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_ROOT);
         if (unit->IsInCombat() && unit->CanHaveThreatList())
         {
             std::vector<std::pair<float, uint64_t>> entries;
             float top = 0.0f;
-            ForEachThreatListEntryCompat(unit, [&](Unit* threatener, float threat)
+            for (ThreatReference const* ref : unit->GetThreatManager().GetUnsortedThreatList())
             {
-                if (!threatener)
-                    return;
+                if (!ref || !ref->GetVictim())
+                    continue;
+                float const threat = ref->GetThreat();
                 top = std::max(top, threat);
-                entries.emplace_back(threat, GuidKeyCompat(threatener->GetObjectGuid()));
-            });
+                entries.emplace_back(threat, GuidKeyCompat(ref->GetVictim()->GetGUID()));
+            }
             if (top > 0.0f)
             {
                 std::sort(entries.begin(), entries.end(),
@@ -899,11 +935,11 @@ void RunTraceService::Sample()
         if (!bot->IsInWorld() || !bot->IsAlive())
             continue;
         if (Unit* victim = bot->GetVictim())
-            addHostile(bot, victim->GetObjectGuid());
-        addHostile(bot, bot->GetTargetGuid());
-        for (Unit* attacker : bot->GetAttackers())
+            addHostile(bot, victim->GetGUID());
+        addHostile(bot, bot->GetTarget());
+        for (Unit* attacker : bot->getAttackers())
             if (attacker)
-                addHostile(bot, attacker->GetObjectGuid());
+                addHostile(bot, attacker->GetGUID());
         ReadCachedGuidList(PlayerbotAIStorage::Instance().GetAI(bot), "attackers", cached);
         for (ObjectGuid const& guid : cached)
             addHostile(bot, guid);

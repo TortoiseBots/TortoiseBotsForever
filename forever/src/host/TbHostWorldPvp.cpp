@@ -74,7 +74,7 @@ WorldPvpSeekInputs SeekInputs(Player* bot)
     in.inBattleground = bot->InBattleground();
     in.groupedWithRealPlayer = GroupedWithRealPlayer(bot);
     in.pvpFlagged = !sPlayerbotAIConfig.randomBotForcePvp ||
-        TortoiseBots::PoolBotInPvpFlaggedShare(bot->GetGUIDLow(), sPlayerbotAIConfig.randomBotForcePvpPercent);
+        TortoiseBots::PoolBotInPvpFlaggedShare(bot->GetGUID().GetCounter(), sPlayerbotAIConfig.randomBotForcePvpPercent);
     return in;
 }
 
@@ -141,7 +141,7 @@ void OnBotLogin(Player* bot)
         return;
 
     uint32 const percent = std::min<uint32>(sPlayerbotAIConfig.randomBotForcePvpPercent, 100);
-    if (!TortoiseBots::PoolBotInPvpFlaggedShare(bot->GetGUIDLow(), percent))
+    if (!TortoiseBots::PoolBotInPvpFlaggedShare(bot->GetGUID().GetCounter(), percent))
         return;
     if (bot->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
         return;

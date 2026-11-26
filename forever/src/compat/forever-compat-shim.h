@@ -19,23 +19,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 // 1. TYPE NAMES
 // ---------------------------------------------------------------------------------------------------------------
-using BattleGroundTypeId = BattlegroundTypeId;   // the battleground id enum; AV/WS/AB are 1/2/3 in both cores
-using CellPair = CellCoord;                      // CoordPair<TOTAL_NUMBER_OF_CELLS_PER_MAP>, x_coord/y_coord fields
 // (`Config`, the per-file ini reader, is our own class: TbCompat_Config.h, included at the end of this file.)
-using CreatureInfo = CreatureTemplate;           // the creature template record
-using GameObjectInfo = GameObjectTemplate;       // the game object template record
-using GenericTransport = Transport;              // a ship/zeppelin the player can stand on
-using GridPair = GridCoord;                      // CoordPair<MAX_NUMBER_OF_GRIDS>, x_coord/y_coord fields
-using GuidVector = std::vector<ObjectGuid>;      // a list of guids
-using ObjectGuidSet = GuidSet;                   // a set of guids
-using Movement::PointsArray;                     // the polyline of a path (std::vector<Vector3> in both cores)
-using Movement::Vector3;                         // G3D::Vector3, the point type cmangos exposes unqualified
-
-// The value type of the spawn stores: cmangos iterates `CreatureDataPair`/`GameObjectDataPair`, ForeverCore's
-// GetAllCreatureData()/GetAllGameObjectData() hold the same pair keyed by the spawn id. The key is wider than
-// cmangos's 32-bit one: it is ObjectGuid::LowType, 64 bit, the spawn id of the guid-based data model.
-using CreatureDataPair = std::pair<ObjectGuid::LowType const, CreatureData>;
-using GameObjectDataPair = std::pair<ObjectGuid::LowType const, GameObjectData>;
 
 // SpellEntry is not an alias: the bot brain reads spell data as public fields (`spellInfo->Effect[i]`,
 // `pSpellInfo->EffectBasePoints[i]`), which SpellInfo keeps in effect rows and floats. It is our own struct with the old
@@ -67,131 +51,19 @@ namespace MaNGOS
     protected:
         Singleton() = default;
     };
-
-    // cmangos's names for the two coordinate computations; the formula and the result type are the core's.
-    inline GridCoord ComputeGridPair(float x, float y) { return Trinity::ComputeGridCoord(x, y); }
-    inline CellCoord ComputeCellPair(float x, float y) { return Trinity::ComputeCellCoord(x, y); }
 }
 #define INSTANTIATE_SINGLETON_1(TYPE)
 
 // ---------------------------------------------------------------------------------------------------------------
 // 2. SINGLETONS
 // ---------------------------------------------------------------------------------------------------------------
-#undef sObjectMgr
-#define sObjectMgr (*ObjectMgr::instance())                 // templates, spawn data, quest store
-#undef sWorld
-#define sWorld (*World::instance())                         // server settings and rates
-#undef sSpellMgr
-#define sSpellMgr (*SpellMgr::instance())                   // spell chains, target positions, training
-#undef sGuildMgr
-#define sGuildMgr (*GuildMgr::instance())                   // guilds by id
-#undef sMapMgr
-#define sMapMgr (*MapManager::instance())                   // maps and instances
-#undef sConfig
-#define sConfig (*ConfigMgr::instance())                    // the configuration file store
-#undef sBattleGroundMgr
-#define sBattleGroundMgr (*BattlegroundMgr::instance())     // battleground templates, queues, instances
-
-// sObjectAccessor: cmangos's accessor object; ForeverCore has the same lookups as free functions in the
-// `ObjectAccessor` namespace. Each member below is the one call with the same reach:
-//   FindPlayer            in-world player by guid            ObjectAccessor::FindPlayer
-//   FindPlayerNotInWorld  player even while loading/teleporting ObjectAccessor::FindConnectedPlayer
-//   FindPlayerByName      in-world player by name            ObjectAccessor::FindPlayerByName
-//   FindPlayerPointer     as FindPlayerNotInWorld; there is no MasterPlayer on ForeverCore, so no second fallback
-//   GetUnit / GetPlayers  same names, same reach             ObjectAccessor::GetUnit / GetPlayers
-struct CmangosObjectAccessorProxy
-{
-    Player* FindPlayer(ObjectGuid guid) const { return ObjectAccessor::FindPlayer(guid); }
-    Player* FindPlayerNotInWorld(ObjectGuid guid) const { return ObjectAccessor::FindConnectedPlayer(guid); }
-    Player* FindPlayerByName(char const* name) const { return ObjectAccessor::FindPlayerByName(name); }
-    Player* FindPlayerPointer(ObjectGuid guid) const { return ObjectAccessor::FindConnectedPlayer(guid); }
-    Unit* GetUnit(WorldObject const& obj, ObjectGuid guid) const { return ObjectAccessor::GetUnit(obj, guid); }
-    HashMapHolder<Player>::MapType const& GetPlayers() const { return ObjectAccessor::GetPlayers(); }
-};
-#undef sObjectAccessor
-#define sObjectAccessor (CmangosObjectAccessorProxy())
+// (Pure singleton renames removed: call sites use native ForeverCore sObjectMgr->, sWorld->, sSpellMgr->,
+// sGuildMgr->, sMapMgr->, sConfigMgr->, sBattlegroundMgr->, and ObjectAccessor::*.)
 
 // ---------------------------------------------------------------------------------------------------------------
 // 3. MEMBER NAMES
 // ---------------------------------------------------------------------------------------------------------------
-#define GetCharmerGuid GetCharmerGUID                // guid of the unit that charmed this one
-#define GetCreatureInfo GetCreatureTemplate          // ObjectMgr's creature template by entry
-#define GetDeathState getDeathState                  // ALIVE/DEAD/CORPSE state
-#define GetGameObjectInfo GetGameObjectTemplate      // ObjectMgr's game object template by entry
-#define GetGOData GetGameObjectData                  // ObjectMgr's spawn record by spawn id
-#define GetHealthPercent GetHealthPct                // health as a percentage of max, 0..100
-#define GetPowerPercent GetPowerPct                  // a power (mana, rage, energy) as a percentage of its max, 0..100 (slice 2, R3: MaintenanceValues.h)
-#define GetLeaderGuid GetLeaderGUID                   // the group's leader
-#define GetObjectBoundingRadius GetBoundingRadius    // the unit's size, added to reach computations
-#define GetObjectGuid GetGUID                        // the object's guid
-#define GetOwnerGuid GetOwnerGUID                    // guid of the summoner/owner
-#define GetSelectionGuid GetTarget                   // the selected target guid (UF::UnitData::Target)
-#define GetSpellProto GetSpellInfo                   // the spell an aura or a cast belongs to
-#define GetTargetGuid GetTarget                      // the selected target guid (same field)
-#define InBattleGround InBattleground                // player is inside a battleground instance
-#define IsDead isDead                                // dead or a corpse
-#define IsNonMeleeSpellCasted IsNonMeleeSpellCast    // a non-melee spell is being cast/channelled
-#define IsSittingDown IsSitState                     // the five sitting stand states
-#define SetSelectionGuid SetSelection                // set the selected target guid (Player only)
-
-// Lower-case spellings the bot brain uses for core members (the same members, renamed by ForeverCore).
-// (getName is not here: bot classes define both getName() and a GetName() forwarder, so a global rename would
-// redeclare those members.)
-#define getDistance2d GetDistance2d   // distance in the xy plane
-#define getLevel GetLevel             // unit level
-#define getObjectGuid GetGUID         // the object's guid
-#define getOpcode GetOpcode           // a packet's opcode
-#define getOrientation GetOrientation // facing, radians
-#define getPositionX GetPositionX     // x coordinate
-#define getPositionY GetPositionY     // y coordinate
-#define getPositionZ GetPositionZ     // z coordinate
-#define getThreat GetThreat           // a unit's threat on this target
-
-// cmangos asked a unit for its database id; ForeverCore's guid keeps it in the counter. GetCounter() is 64 bit
-// (ObjectGuid::LowType), the old value was 32 bit, so the number is the same but wider.
-#define GetGUIDLow() GetGUID().GetCounter()
-
-// TempSummonType: the same values under ForeverCore's TEMPSUMMON_ names (ObjectDefines.h:60-72).
-#define TEMPSPAWN_CORPSE_DESPAWN TEMPSUMMON_CORPSE_DESPAWN                         // despawn right on death
-#define TEMPSPAWN_CORPSE_TIMED_DESPAWN TEMPSUMMON_CORPSE_TIMED_DESPAWN             // despawn a while after death
-#define TEMPSPAWN_DEAD_DESPAWN TEMPSUMMON_DEAD_DESPAWN                             // despawn when the corpse goes
-#define TEMPSPAWN_MANUAL_DESPAWN TEMPSUMMON_MANUAL_DESPAWN                         // despawn on UnSummon()
-#define TEMPSPAWN_TIMED_DESPAWN TEMPSUMMON_TIMED_DESPAWN                           // despawn after the given time
-#define TEMPSPAWN_TIMED_OR_CORPSE_DESPAWN TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN       // ...or on death
-#define TEMPSPAWN_TIMED_OR_DEAD_DESPAWN TEMPSUMMON_TIMED_OR_DEAD_DESPAWN           // ...or when it disappears
-
-// AreaTable flags: the same DBC bits, named by ForeverCore's AreaFlags enum. Values are the client's.
-#define AREA_FLAG_CAPITAL AreaFlags::LinkedChat              // 0x00000100, the capital-city bit
-#define AREA_FLAG_CITY AreaFlags::LinkedChatSpecialArea      // 0x00000200
-#define AREA_FLAG_SLAVE_CAPITAL AreaFlags::AllowTradeChannel // 0x00000008
-
-// cmangos's sSpellMgr.GetSpellEntry(spellId) returned the single spell_entry record; the bot brain wants that record's old
-// fields, so the call sites read GetSpellEntryCompat(spellId) (section 4), which exists on both cores.
-
-// Spell attribute bits the bot tests, under cmangos's names. Both cores number the Attr0..Attr4 words the same way (the
-// client's bit order; e.g. 0x40 passive, 0x10000000 not in combat), so each name is the bit the bot has always tested,
-// written as the ForeverCore constant that holds it. Two names are misnomers on both cores and stay the same test:
-// USES_RANGED_SLOT is bit 0x10 (Is Ability), and EX2_TAME_BEAST is bit 0x10000 (the core calls it No Active Pets, the
-// classic client data uses it for Tame Beast). See SHIM-R3-NOTES.md.
-#define SPELL_ATTR_RANGED                      SPELL_ATTR0_USES_RANGED_SLOT
-#define SPELL_ATTR_USES_RANGED_SLOT            SPELL_ATTR0_IS_ABILITY
-// The two "next swing" words, by the bit each name carries on the Turtle core (SpellDefines.h:726 SPELL_ATTR_ON_NEXT_SWING_1
-// = 0x4, :734 SPELL_ATTR_ON_NEXT_SWING_2 = 0x400; its cmangos aliases name _1 ON_NEXT_SWING and _2 NO_DAMAGE,
-// ai/cmangos-compat-shim.h:994-999). ForeverCore numbers the same two bits in the opposite order (SharedDefines.h:440
-// ON_NEXT_SWING_NO_DAMAGE = 0x4, :448 ON_NEXT_SWING = 0x400), so the two aliases cross over.
-#define SPELL_ATTR_ON_NEXT_SWING_1             SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE
-#define SPELL_ATTR_ON_NEXT_SWING_2             SPELL_ATTR0_ON_NEXT_SWING
-#define SPELL_ATTR_ON_NEXT_SWING               SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE
-#define SPELL_ATTR_ON_NEXT_SWING_NO_DAMAGE     SPELL_ATTR0_ON_NEXT_SWING
-#define SPELL_ATTR_TRADESPELL                  SPELL_ATTR0_IS_TRADESKILL
-#define SPELL_ATTR_OUTDOORS_ONLY               SPELL_ATTR0_ONLY_OUTDOORS
-#define SPELL_ATTR_NOT_SHAPESHIFT              SPELL_ATTR0_NOT_SHAPESHIFTED
-#define SPELL_ATTR_CASTABLE_WHILE_MOUNTED      SPELL_ATTR0_ALLOW_WHILE_MOUNTED
-#define SPELL_ATTR_CANT_USED_IN_COMBAT         SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL
-#define SPELL_ATTR_CANT_CANCEL                 SPELL_ATTR0_NO_AURA_CANCEL
-#define SPELL_ATTR_EX_DISPEL_AURAS_ON_IMMUNITY SPELL_ATTR1_IMMUNITY_PURGES_EFFECT
-#define SPELL_ATTR_EX2_IGNORE_LOS              SPELL_ATTR2_IGNORE_LINE_OF_SIGHT
-#define SPELL_ATTR_EX2_TAME_BEAST              SPELL_ATTR2_NO_ACTIVE_PETS
+// (Pure member-name, call-shape, and constant-rename macros removed; call sites use native ForeverCore names.)
 
 // Interrupt flag bits: the classic client's numbers, which is what the core's InterruptFlags/ChannelInterruptFlags columns
 // carry (ForeverCore labels the same bits differently: 0x4 is Stun there, 0x8 Combat). SpellInterrupts.db2 column.
@@ -201,17 +73,6 @@ struct CmangosObjectAccessorProxy
 #define SPELL_INTERRUPT_FLAG_AUTOATTACK   0x00000008
 #define SPELL_INTERRUPT_FLAG_ABORT_ON_DMG 0x00000010
 
-// Aura interrupt flag the bot tests: 0x00040000, "standing up", the classic bit (ForeverCore: SpellAuraInterruptFlags::Standing).
-#define AURA_INTERRUPT_FLAG_NOT_SEATED 0x00040000
-
-// The target flags: the same numbers on both cores; ForeverCore has no name for the self flag because it is 0 (TARGET_FLAG_NONE),
-// and calls the classic "opening a lock" flag TARGET_FLAG_GAMEOBJECT_ITEM (0x4000).
-#define TARGET_FLAG_SELF TARGET_FLAG_NONE
-#define TARGET_FLAG_LOCKED TARGET_FLAG_GAMEOBJECT_ITEM
-#ifndef TARGET_FLAG_UNK1
-#define TARGET_FLAG_UNK1 TARGET_FLAG_GAMEOBJECT_ITEM
-#endif
-
 // SpellRange ids the bot compares a spell's range index with (the client's SpellRange.dbc ids on both cores).
 #define SPELL_RANGE_IDX_SELF_ONLY 1
 #define SPELL_RANGE_IDX_COMBAT    2
@@ -220,11 +81,6 @@ struct CmangosObjectAccessorProxy
 // The client's spell category that carries the global cooldown (SpellCategories.db2 StartRecoveryCategory).
 #define SPELLCATEGORY_GLOBAL 133
 
-// The cooldown moved to SpellHistory on ForeverCore; the questions (is this spell cooling down / clear it now) are the
-// same and take the same arguments.
-#define HasSpellCooldown(spellId) GetSpellHistory()->HasCooldown(spellId)
-#define RemoveSpellCooldown(...) GetSpellHistory()->ResetCooldown(__VA_ARGS__)
-
 // ---------------------------------------------------------------------------------------------------------------
 // 4. FREE FUNCTIONS AND PROXIES
 // ---------------------------------------------------------------------------------------------------------------
@@ -232,58 +88,6 @@ struct CmangosObjectAccessorProxy
 // real headers are in front of every file here, so the guard is set and the stand-ins stay out.
 #define MANGOS_OBJECT_GUID_H 1
 #define MANGOS_OBJECTACCESSOR_H 1
-
-// ---- constants ----
-// Guid type tags. ForeverCore's HighGuid has its own numbering, so these are the tags themselves, not numbers: every
-// bot use compares them with ObjectGuid::GetHigh(), which returns HighGuid.
-#define HIGHGUID_CORPSE HighGuid::Corpse                  // corpse guid tag
-#define HIGHGUID_DYNAMICOBJECT HighGuid::DynamicObject    // dynamic object guid tag
-#define HIGHGUID_GAMEOBJECT HighGuid::GameObject          // game object guid tag
-#define HIGHGUID_ITEM HighGuid::Item                      // item guid tag
-#define HIGHGUID_PET HighGuid::Pet                        // pet guid tag
-#define HIGHGUID_PLAYER HighGuid::Player                  // player guid tag
-#define HIGHGUID_UNIT HighGuid::Creature                  // creature guid tag
-
-// Item classes and subclasses: the same client values, ForeverCore spells "miscellaneous" out.
-#define ITEM_CLASS_MISC ITEM_CLASS_MISCELLANEOUS                    // 15
-#define ITEM_SUBCLASS_ARMOR_MISC ITEM_SUBCLASS_ARMOR_MISCELLANEOUS  // 0
-#define ITEM_SUBCLASS_FOOD ITEM_SUBCLASS_FOOD_DRINK                 // 5
-#define ITEM_SUBCLASS_WEAPON_FIST ITEM_SUBCLASS_WEAPON_FIST_WEAPON  // 13
-#define ITEM_SUBCLASS_WEAPON_MISC ITEM_SUBCLASS_WEAPON_MISCELLANEOUS // 14
-
-// Unit flag: cmangos's NOT_SELECTABLE is ForeverCore's UNINTERACTIBLE, both 0x02000000.
-#define UNIT_FLAG_NOT_SELECTABLE UNIT_FLAG_UNINTERACTIBLE
-
-// Race: the same race id 5.
-#define RACE_UNDEAD RACE_UNDEAD_PLAYER
-
-// Sizes: the nine classic locales. (MAX_ITEM_PROTO_SPELLS and MAX_ITEM_PROTO_DAMAGES are the mirror's array sizes,
-// defined in TbItemPrototype.h: 5 slots in both cores.)
-#define MAX_LOCALE OLD_TOTAL_LOCALES
-
-// Config keys: ForeverCore's enum drops the type token from cmangos's name (same key, same value type).
-#define CONFIG_BOOL_ADDON_CHANNEL CONFIG_ADDON_CHANNEL
-#define CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_AUCTION CONFIG_ALLOW_TWO_SIDE_INTERACTION_AUCTION
-#define CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_GROUP CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP
-#define CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_GUILD CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD
-#define CONFIG_BOOL_INSTANCE_IGNORE_LEVEL CONFIG_INSTANCE_IGNORE_LEVEL
-#define CONFIG_BOOL_INSTANCE_IGNORE_RAID CONFIG_INSTANCE_IGNORE_RAID
-#define CONFIG_FLOAT_CREATURE_FAMILY_ASSISTANCE_RADIUS CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS
-#define CONFIG_FLOAT_LISTEN_RANGE_YELL CONFIG_LISTEN_RANGE_YELL
-#define CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF
-#define CONFIG_UINT32_CHARACTERS_PER_ACCOUNT CONFIG_CHARACTERS_PER_ACCOUNT
-#define CONFIG_UINT32_CHARACTERS_PER_REALM CONFIG_CHARACTERS_PER_REALM
-#define CONFIG_UINT32_MAX_PLAYER_LEVEL CONFIG_MAX_PLAYER_LEVEL
-#define CONFIG_UINT32_MIN_PETITION_SIGNS CONFIG_MIN_PETITION_SIGNS
-#define CONFIG_UINT32_SKILL_CHANCE_GREEN CONFIG_SKILL_CHANCE_GREEN
-#define CONFIG_UINT32_SKILL_CHANCE_GREY CONFIG_SKILL_CHANCE_GREY
-#define CONFIG_UINT32_SKILL_CHANCE_ORANGE CONFIG_SKILL_CHANCE_ORANGE
-#define CONFIG_UINT32_SKILL_CHANCE_YELLOW CONFIG_SKILL_CHANCE_YELLOW
-#define CONFIG_UINT32_SKILL_GAIN_CRAFTING CONFIG_SKILL_GAIN_CRAFTING
-
-// ---- free functions ----
-// The area record by id; ForeverCore keeps it in the area table store.
-inline AreaTableEntry const* GetAreaEntryByAreaID(uint32 id) { return sAreaTableStore.LookupEntry(id); }
 
 // ---- spells: the old free functions over the mirror (TbSpellEntry.h) ----
 // cmangos had these as free functions over a SpellEntry; the mirror answers each by asking the core (its SpellInfo), never by
@@ -409,7 +213,7 @@ struct CmangosItemStorageProxy
     // cmangos returned its own ItemPrototype; the bot brain reads the old fields, so the proxy hands back our mirror.
     template <typename T = ItemPrototype>
     T const* LookupEntry(uint32 id) const { return tbcompat::ItemProto(id); }
-    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr.GetItemTemplateStore()); }
+    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr->GetItemTemplateStore()); }
 
 private:
     mutable CmangosMaxEntryCache<ItemTemplateContainer> _max;
@@ -419,8 +223,8 @@ inline CmangosItemStorageProxy sItemStorage;
 struct CmangosCreatureStorageProxy
 {
     template <typename T = CreatureTemplate>
-    T const* LookupEntry(uint32 id) const { return sObjectMgr.GetCreatureTemplate(id); }
-    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr.GetCreatureTemplates()); }
+    T const* LookupEntry(uint32 id) const { return sObjectMgr->GetCreatureTemplate(id); }
+    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr->GetCreatureTemplates()); }
 
 private:
     mutable CmangosMaxEntryCache<CreatureTemplateContainer> _max;
@@ -430,8 +234,8 @@ inline CmangosCreatureStorageProxy sCreatureStorage;
 struct CmangosGOStorageProxy
 {
     template <typename T = GameObjectTemplate>
-    T const* LookupEntry(uint32 id) const { return sObjectMgr.GetGameObjectTemplate(id); }
-    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr.GetGameObjectTemplates()); }
+    T const* LookupEntry(uint32 id) const { return sObjectMgr->GetGameObjectTemplate(id); }
+    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr->GetGameObjectTemplates()); }
 
 private:
     mutable CmangosMaxEntryCache<GameObjectTemplateContainer> _max;
@@ -476,6 +280,8 @@ inline CmangosSpellTemplateProxy* GetSpellStore()
 // -> DEBUG (both hidden at the shipped Logger.server=3, as cmangos's log level 2/3 is), error -> ERROR.
 struct CmangosLogProxy
 {
+    operator Log*() const { return Log::instance(); }
+    Log* operator->() const { return Log::instance(); }
     void outBasic() const { LogAt(LOG_LEVEL_INFO, "server", ""); }
     template <typename... Args> void outBasic(char const* fmt, Args const&... args) const { Emit(LOG_LEVEL_INFO, "server", fmt, args...); }
     void outDebug() const { LogAt(LOG_LEVEL_DEBUG, "server", ""); }

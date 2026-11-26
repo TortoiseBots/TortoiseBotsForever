@@ -17,7 +17,7 @@ namespace
     bool OrderedMeleePullOf(PlayerbotAI* ai, Unit* target)
     {
         AiObjectContext* context = ai->GetAiObjectContext();
-        if (AI_VALUE(ObjectGuid, "explicit attack target") == target->GetObjectGuid())
+        if (AI_VALUE(ObjectGuid, "explicit attack target") == target->GetGUID())
             return true;
         PullStrategy const* pull = PullStrategy::Get(ai);
         return pull && pull->IsCommandActive() && !pull->CommandWantsRanged() && pull->GetTarget() == target;
@@ -30,7 +30,7 @@ namespace
         Creature* creature = unit ? dynamic_cast<Creature*>(unit) : nullptr;
         if (!creature)
             return false;
-        return creature->IsWorldBoss() || GetBossTactics().Rows(creature->GetMapId(), creature->GetEntry()) != nullptr;
+        return creature->isWorldBoss() || GetBossTactics().Rows(creature->GetMapId(), creature->GetEntry()) != nullptr;
     }
 
     // The tank is the victim of a boss among the fight's attackers (it holds one).
@@ -111,12 +111,12 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
         f.warriorInCombat = inCombat;
         f.isTank = isTank;
         f.rescue = unit == rescueTarget;
-        f.combatDistance = GetDistanceCompat(bot, unit, SizeFactor::CombatReach);
+        f.combatDistance = bot->GetDistance(unit);
         if (!WarriorGapCloserInRange(f.combatDistance))
             continue;
         f.targetCrowdControlled = FindNonCcTargetStrategy::IsCrowdControlled(ai, unit);
         f.targetHeldCcMark = ccGuard.IsHeldCcMark(unit);
-        f.lineOfSight = IsWithinLOSInMapCompat(bot, unit, true);
+        f.lineOfSight = bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS);
         f.dpsHeld = IsDpsHeld(ai, bot, unit);
         f.bossPullbackOrStand = BossPullbackOrStand(ai, bot, unit);
         f.tankHoldsBoss = tankHoldsBoss;

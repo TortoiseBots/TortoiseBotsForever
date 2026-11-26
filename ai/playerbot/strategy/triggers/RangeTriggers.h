@@ -30,7 +30,7 @@ namespace ai
                 if (ai->HasStrategy("follow", BotState::BOT_STATE_COMBAT) ||
                     ai->HasStrategy("guard", BotState::BOT_STATE_COMBAT) ||
                     ai->HasStrategy("wander", BotState::BOT_STATE_COMBAT))
-                    if(bot->GetClass() != CLASS_HUNTER || sServerFacade.getDistance2d(bot, target) > 5.0f)
+                    if(bot->GetClass() != CLASS_HUNTER || sServerFacade.GetDistance2d(bot, target) > 5.0f)
                         return false;
 
                 const bool canMove = !PossibleAttackTargetsValue::HasBreakableCC(target, bot) && !PossibleAttackTargetsValue::HasUnBreakableCC(target, bot);
@@ -41,9 +41,9 @@ namespace ai
                     return false;
                 }
 
-                float const combatReach = GetCombatReachCompat(bot, target, false, 0.0f);
+                float const combatReach = bot->GetMeleeRange(target);
                 float const minDistance = ai->GetRange("spell") + combatReach;
-                float const targetDistance = sServerFacade.getDistance2d(bot, target) + combatReach;
+                float const targetDistance = sServerFacade.GetDistance2d(bot, target) + combatReach;
 
                 // No need to move if the target is rooted and you can shoot
                 if (!canMove && (targetDistance > minDistance))
@@ -53,14 +53,14 @@ namespace ai
 
                 bool isBoss = false;
                 bool isRaid = false;
-                bool isVictim = target->GetVictim() && target->GetVictim()->getObjectGuid() == bot->getObjectGuid();
+                bool isVictim = target->GetVictim() && target->GetVictim()->GetGUID() == bot->GetGUID();
 
                 if (target->IsCreature())
                 {
-                    Creature* creature = ai->GetCreature(target->getObjectGuid());
+                    Creature* creature = ai->GetCreature(target->GetGUID());
                     if (creature)
                     {
-                        isBoss = creature->IsWorldBoss();
+                        isBoss = creature->isWorldBoss();
                     }
                 }
 
@@ -74,7 +74,7 @@ namespace ai
                 // to the tank when one is near. Solo bots keep the slow-kite
                 // guard above, never this row. Hunters keep their own gate.
                 if (bot->GetClass() != CLASS_HUNTER && !isVictim && bot->GetGroup() &&
-                    bot->CanReachWithMeleeAutoAttack(target))
+                    bot->IsWithinMeleeRange(target))
                 {
                     // A weaving Holy paladin walked in on purpose: stay there
                     // while its own gate allows the weave (group healthy,
@@ -138,7 +138,7 @@ namespace ai
                     if (ai->GetSpellRange("auto shot", &maxShotRange, &minShotRange) && minShotRange > 0.0f)
                         return false;
 
-                    return bot->CanReachWithMeleeAutoAttack(target);
+                    return bot->IsWithinMeleeRange(target);
                 }
 
                 //if (isBoss || isRaid)
@@ -180,31 +180,31 @@ namespace ai
             if (target)
             {
                 // Don't move if the target is targeting you and you can't add distance between you and the target
-                if (target->GetVictim() == bot && !target->IsRooted() && target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) * 0.65))
+                if (target->GetVictim() == bot && !target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) && target->GetSpeed(MOVE_RUN) > (bot->GetSpeed(MOVE_RUN) * 0.65))
                 {
                     return false;
                 }
 
-                float const combatReach = GetCombatReachCompat(bot, target, false, 0.0f);
+                float const combatReach = bot->GetMeleeRange(target);
                 float const minShootDistance = ai->GetRange("shoot") + combatReach;
-                float const targetDistance = sServerFacade.getDistance2d(bot, target) + combatReach;
+                float const targetDistance = sServerFacade.GetDistance2d(bot, target) + combatReach;
 
                 // No need to move if the target is rooted and you can shoot
-                if (target->IsRooted() && (targetDistance > minShootDistance))
+                if (target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) && (targetDistance > minShootDistance))
                 {
                     return false;
                 }
 
                 bool isBoss = false;
                 bool isRaid = false;
-                bool isVictim = target->GetVictim() && target->GetVictim()->getObjectGuid() == bot->getObjectGuid();
+                bool isVictim = target->GetVictim() && target->GetVictim()->GetGUID() == bot->GetGUID();
 
                 if (target->IsCreature())
                 {
-                    Creature* creature = ai->GetCreature(target->getObjectGuid());
+                    Creature* creature = ai->GetCreature(target->GetGUID());
                     if (creature)
                     {
-                        isBoss = creature->IsWorldBoss();
+                        isBoss = creature->isWorldBoss();
                     }
                 }
 
@@ -329,7 +329,7 @@ namespace ai
             if (!target)
                 return false;
 
-            return !bot->CanReachWithMeleeAutoAttack(target) || !IsWithinLOSInMapCompat(bot, target, true);
+            return !bot->IsWithinMeleeRange(target) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
         }
     };
 
@@ -349,7 +349,7 @@ namespace ai
             if (!sServerFacade.IsHostileTo(bot, target))
                 return false;
 
-            return target && (GetDistanceCompat(bot, target, SizeFactor::CombatReach) > (distance - sPlayerbotAIConfig.contactDistance)) || !IsWithinLOSInMapCompat(bot, target, true);
+            return target && (bot->GetDistance(target) > (distance - sPlayerbotAIConfig.contactDistance)) || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
         }
     };
 
@@ -368,12 +368,12 @@ namespace ai
             // The value names a tank even at full health. Out of combat that
             // pulled the healer to the tank instead of following its leader
             // (HealReachPolicy.h): only a member who needs a heal counts there.
-            if (!HealReachWanted(ai->IsStateActive(BotState::BOT_STATE_COMBAT), target->GetHealthPercent(),
+            if (!HealReachWanted(ai->IsStateActive(BotState::BOT_STATE_COMBAT), target->GetHealthPct(),
                     float(sPlayerbotAIConfig.almostFullHealth)))
                 return false;
 
-            bool const outOfRange = (GetDistanceCompat(bot, target, SizeFactor::CombatReach) > (distance - sPlayerbotAIConfig.contactDistance)) ||
-                !IsWithinLOSInMapCompat(bot, target, true);
+            bool const outOfRange = (bot->GetDistance(target) > (distance - sPlayerbotAIConfig.contactDistance)) ||
+                !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
             if (!outOfRange)
                 return false;
 
@@ -381,7 +381,7 @@ namespace ai
             // (issue #904): the walk is the one that killed healers. Looked up
             // only when the ally really is out of reach.
             bool const inCombat = ai->IsStateActive(BotState::BOT_STATE_COMBAT);
-            return HealReachWanted(inCombat, target->GetHealthPercent(), float(sPlayerbotAIConfig.almostFullHealth),
+            return HealReachWanted(inCombat, target->GetHealthPct(), float(sPlayerbotAIConfig.almostFullHealth),
                 inCombat && AnotherHealerCoversAlly(ai, target, HealReachLimit(ai)));
         }
     };
@@ -439,7 +439,7 @@ namespace ai
                 return false;
 
             //We need to land or liftoff.
-            if (followTarget->IsFlying() != bot->IsFlying() || followTarget->IsTaxiFlying())
+            if (followTarget->IsFlying() != bot->IsFlying() || followTarget->IsInFlight())
                 return true;
 
             Formation* formation = AI_VALUE(Formation*, "formation");
@@ -447,7 +447,7 @@ namespace ai
             //Already using proper formation.
             if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE &&
                 sServerFacade.GetChaseTarget(bot) &&
-                sServerFacade.GetChaseTarget(bot)->getObjectGuid() == followTarget->getObjectGuid())
+                sServerFacade.GetChaseTarget(bot)->GetGUID() == followTarget->GetGUID())
                 return false;
 
             if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT))
@@ -522,7 +522,7 @@ namespace ai
                     {
                         stationMagmaLogAt = now;
                         TB_LOG_BASIC("TortoiseBots: %s: magma formation station at %.1f %.1f %.1f: move z %.1f, "
-                            "navmesh z %.1f (map %u)", CStrCompat(bot->GetName()), loc.x, loc.y, loc.z, move.moveZ,
+                            "navmesh z %.1f (map %u)", bot->GetName().c_str(), loc.x, loc.y, loc.z, move.moveZ,
                             move.navmeshZ, bot->GetMapId());
                     }
                     if (ai::PlanMagmaMoveZ(true, move.moveInMagma, move.navmeshDry, move.navmeshZ, move.moveZ) ==
@@ -554,7 +554,7 @@ namespace ai
                 return true;
 
             //We need to land or liftoff.
-            if (followTarget->IsTaxiFlying())
+            if (followTarget->IsInFlight())
                 return true;
 
             return false;
@@ -612,7 +612,7 @@ namespace ai
                 if (!ai->HasStrategy("stay", ai->GetState()))
                 {
                     // Do not move if currently being targeted
-                    const bool isBeingTargeted = !bot->GetAttackers().empty();
+                    const bool isBeingTargeted = !bot->getAttackers().empty();
                     if (!isBeingTargeted)
                     {
                         Unit* target = AI_VALUE(Unit*, "current target");
@@ -620,7 +620,7 @@ namespace ai
                         {
                             const float safeDistance = WaitForAttackStrategy::GetSafeDistance();
                             const float safeDistanceThreshold = WaitForAttackStrategy::GetSafeDistanceThreshold();
-                            const float distanceToTarget = sServerFacade.getDistance2d(bot, target);
+                            const float distanceToTarget = sServerFacade.GetDistance2d(bot, target);
                             return (distanceToTarget > (safeDistance + safeDistanceThreshold)) ||
                                    (distanceToTarget < (safeDistance - safeDistanceThreshold));
                         }

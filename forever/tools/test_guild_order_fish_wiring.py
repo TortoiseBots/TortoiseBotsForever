@@ -57,7 +57,7 @@ class TestGuildOrderFishWiring(unittest.TestCase):
         host = read("forever/src/host/TbHostGuildOrderFish.cpp")
         for table in ("fishing_loot_template", "reference_loot_template", "gameobject_loot_template", "gameobject_template"):
             self.assertIn(table, host)
-        self.assertIn("WorldQueryCompat", host)
+        self.assertIn("TbSqlNames::Query", host)
 
 
 if __name__ == "__main__":

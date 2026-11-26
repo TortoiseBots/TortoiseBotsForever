@@ -166,7 +166,7 @@ inline Item* GetWeaponForAttackCompat(Player const* player, WeaponAttackType att
 inline bool CreatureHasWeaponCompat(Creature const* creature)
 {
     uint32 const itemId = creature->GetVirtualItemId(0);
-    ItemTemplate const* tpl = itemId ? sObjectMgr.GetItemTemplate(itemId) : nullptr;
+    ItemTemplate const* tpl = itemId ? sObjectMgr->GetItemTemplate(itemId) : nullptr;
     return tpl && tpl->GetClass() == ITEM_CLASS_WEAPON;
 }
 
@@ -220,7 +220,7 @@ inline uint32 FirstInstanceIdCompat(uint32 mapId)
 {
     uint32 instanceId = 0;
     bool found = false;
-    sMapMgr.DoForAllMapsWithMapId(mapId, [&](Map* map)
+    sMapMgr->DoForAllMapsWithMapId(mapId, [&](Map* map)
     {
         if (!found)
         {
@@ -238,7 +238,7 @@ inline float VisibilityDistanceCompat(Map const* map, bool overworld)
 {
     if (map)
         return map->GetVisibilityRange();
-    return sWorld.getFloatConfig(overworld ? CONFIG_MAX_VISIBILITY_DISTANCE_CONTINENT : CONFIG_MAX_VISIBILITY_DISTANCE_INSTANCE);
+    return sWorld->getFloatConfig(overworld ? CONFIG_MAX_VISIBILITY_DISTANCE_CONTINENT : CONFIG_MAX_VISIBILITY_DISTANCE_INSTANCE);
 }
 
 // Whether the area carries any of the flags. T AreaTableEntry::Flags is one word; F keeps two (AreaTableEntry::Flags[0] is
@@ -263,9 +263,6 @@ inline bool GetLosHitPositionCompat(Map* map, float srcX, float srcY, float srcZ
     return hit;
 }
 
-// The path object: T's PathFinder is the core's path generator, F names it PathGenerator.
-using PathFinder = PathGenerator;
-
 // Which area a point lies in, as the key into the area table: T `sTerrainMgr.GetAreaFlag(mapId, x, y, z)` is the grid's area FLAG
 // (a per-map index that GetAreaEntryByAreaFlagAndMap turns into the row), F has no flag and keys the table by area id
 // (TerrainMgr.h:147). The same question with each core's own key; whoever turns the key into an AreaTableEntry
@@ -282,10 +279,9 @@ inline float SpellRangeMin(SpellRangeEntry const* entry) { return entry ? entry-
 inline float SpellRangeMax(SpellRangeEntry const* entry) { return entry ? entry->RangeMax[0] : 0.0f; }
 
 // The core's string splitter on both cores: T shared/Util.cpp:173 splits on every character of `sep` and drops empty pieces.
-using Tokens = std::vector<std::string>;
-inline Tokens StrSplit(std::string const& src, std::string const& sep)
+inline std::vector<std::string> StrSplit(std::string const& src, std::string const& sep)
 {
-    Tokens r;
+    std::vector<std::string> r;
     std::string s;
     for (char const c : src)
     {
@@ -345,7 +341,7 @@ inline WorldObject* GetWorldObjectCompat(Map* map, ObjectGuid const& guid)
 // The creature a spawn record is for, and the template's name. T CreatureData::creature_id is an array of ids per spawn (the bot
 // reads the first), F CreatureData::id one id (SpawnData); T CreatureInfo::name / F CreatureTemplate::Name.
 inline uint32 CreatureEntryOfCompat(CreatureData const& data) { return data.id; }
-inline std::string const& CreatureNameCompat(CreatureInfo const* tpl) { return tpl->Name; }
+inline std::string const& CreatureNameCompat(CreatureTemplate const* tpl) { return tpl->Name; }
 
 // A grid search for units around an object. T's UnitListSearcher takes (list, check), F's (the searching object, list,
 // check): the object gives the phase the search sees in. The wrapper has the F shape on both cores.
@@ -372,7 +368,7 @@ inline float UnitMaxDamageCompat(Unit const* unit) { return unit->GetWeaponDamag
 
 // A server setting by its enum. T World::getConfig(eConfigUInt32Values), F World::getIntConfig (World.h); the shim's
 // CONFIG_UINT32_* names are the F enumerators.
-inline uint32 WorldIntConfigCompat(WorldIntConfigs index) { return sWorld.getIntConfig(index); }
+inline uint32 WorldIntConfigCompat(WorldIntConfigs index) { return sWorld->getIntConfig(index); }
 
 // The spell a trap game object casts. T GameObjectInfo::trap.spellId, F GameObjectTemplate::trap.spell (GameObjectData.h:185-196).
 inline uint32 GameObjectTrapSpellIdCompat(GameObjectTemplate const* info) { return info->trap.spell; }
@@ -551,7 +547,7 @@ inline int32 SpellCalculateDamageCompat(Spell* spell, uint32 effect, Unit* targe
 // ApplySpellMod(SpellInfo const*, SpellModOp::Range, range).
 inline void ApplySpellModRangeCompat(Player* player, uint32 spellId, float& range)
 {
-    if (SpellInfo const* info = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE))
+    if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
         player->ApplySpellMod(info, SpellModOp::Range, range);
 }
 
@@ -586,29 +582,29 @@ inline bool RootedCompat(Unit const* unit) { return unit->HasRootAura(); }
 // ---------------------------------------------------------------------------------------------------------------
 // T PathInfo::calculate(x, y, z, forceDest) (PathFinder.h:66) from the owner's position; F CalculatePath(x, y, z, forceDest)
 // (PathGenerator.h:119).
-inline bool PathCalculateCompat(PathFinder& path, float x, float y, float z, bool forceDest = false)
+inline bool PathCalculateCompat(PathGenerator& path, float x, float y, float z, bool forceDest = false)
 {
     return path.CalculatePath(x, y, z, forceDest);
 }
 
 // T calculate(start, dest, forceDest) (PathFinder.h:67); F CalculatePath(sx, sy, sz, dx, dy, dz, forceDest) (:76).
-inline bool PathCalculateCompat(PathFinder& path, G3D::Vector3 const& start, G3D::Vector3 const& dest, bool forceDest = false)
+inline bool PathCalculateCompat(PathGenerator& path, G3D::Vector3 const& start, G3D::Vector3 const& dest, bool forceDest = false)
 {
     return path.CalculatePath(start.x, start.y, start.z, dest.x, dest.y, dest.z, forceDest);
 }
 
 // The points of the last path (T getPath, F GetPath).
-inline Movement::PointsArray const& PathPointsCompat(PathFinder const& path) { return path.GetPath(); }
+inline Movement::PointsArray const& PathPointsCompat(PathGenerator const& path) { return path.GetPath(); }
 
 // The type bits of the last path (T getPathType, F GetPathType).
-inline uint32 PathTypeCompat(PathFinder const& path) { return static_cast<uint32>(path.GetPathType()); }
+inline uint32 PathTypeCompat(PathGenerator const& path) { return static_cast<uint32>(path.GetPathType()); }
 
 // The closest reachable point to the asked end (T getActualEndPosition by value, F GetActualEndPosition).
-inline G3D::Vector3 PathActualEndCompat(PathFinder const& path) { return path.GetActualEndPosition(); }
+inline G3D::Vector3 PathActualEndCompat(PathGenerator const& path) { return path.GetActualEndPosition(); }
 
 // The length of the point path. T Length() (PathFinder.cpp:1011) asserts a non-empty path; F GetPathLength (PathGenerator.cpp:1702)
 // would loop over an unsigned underflow on an empty one, so an empty path is 0 here.
-inline float PathLengthCompat(PathFinder const& path)
+inline float PathLengthCompat(PathGenerator const& path)
 {
     return path.GetPath().empty() ? 0.0f : path.GetPathLength();
 }
@@ -616,7 +612,7 @@ inline float PathLengthCompat(PathFinder const& path)
 // At 25fc7ca CalculatePath wraps CalculateLiquidAwarePath (PathGenerator.cpp:167): with no LiquidRouteCheck and no ClosedDoorCheck set
 // (the module sets neither) it is the old CalculatePathImpl. One answer changed: a swimmer whose destination is under the water gets a
 // dive leg or a straight swim appended (BuildPointPath), so such a path can now be PATHFIND_NORMAL where it was INCOMPLETE.
-inline bool PathIsCompleteCompat(PathFinder const& path) { return path.GetPathType() == PATHFIND_NORMAL; }
+inline bool PathIsCompleteCompat(PathGenerator const& path) { return path.GetPathType() == PATHFIND_NORMAL; }
 
 
 // The zone id of an area row and its name. T AreaTableEntry::ZoneId (0 for a zone itself) / Name (a plain string, may be null), F ParentAreaID
@@ -658,7 +654,6 @@ struct GridMapLiquidData
     float level = 0.0f;
     float depth_level = 0.0f;
 };
-using GridMapLiquidStatus = ZLiquidStatus;
 
 inline map_liquidHeaderTypeFlags LiquidFlagsFromLegacyCompat(uint32 legacy)
 {
@@ -683,7 +678,7 @@ inline uint32 LiquidFlagsToLegacyCompat(EnumFlag<map_liquidHeaderTypeFlags> flag
 }
 
 // T `terrain->getLiquidStatus(x, y, z, mask, &data)`; F `GetLiquidStatus(phaseShift, mapId, x, y, z, flags, &data)`.
-inline GridMapLiquidStatus LiquidStatusCompat(TerrainInfo const* terrain, float x, float y, float z, uint32 reqLiquidType, GridMapLiquidData* data = nullptr)
+inline ZLiquidStatus LiquidStatusCompat(TerrainInfo const* terrain, float x, float y, float z, uint32 reqLiquidType, GridMapLiquidData* data = nullptr)
 {
     // Request 0 is "no type filter" on T (GridMap.cpp:550 `if (ReqLiquidType && !(ReqLiquidType & type))`, VMapManager2.cpp:281), which is an
     // empty request on F (TerrainMgr.cpp:728); a non-zero mask is a filter on both, translated type by type. (R4M: R4A passed 0 as an
@@ -711,7 +706,7 @@ inline bool TerrainIsSwimmableCompat(TerrainInfo const* terrain, float x, float 
 {
     GridMapLiquidData local;
     GridMapLiquidData* liquid = data ? data : &local;
-    GridMapLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z, MAP_ALL_LIQUIDS, liquid);
+    ZLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z, MAP_ALL_LIQUIDS, liquid);
     if (status == LIQUID_MAP_IN_WATER || status == LIQUID_MAP_UNDER_WATER || status == LIQUID_MAP_WATER_WALK ||
         (status == LIQUID_MAP_ABOVE_WATER && liquid->level + 0.6f >= z))
         return liquid->level - liquid->depth_level > radius;

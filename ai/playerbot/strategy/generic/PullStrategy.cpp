@@ -16,7 +16,7 @@ void ai::ReleaseHeldPartyNow(Player* tank)
         return;
     for (Player* member : LiveGroupMembers(tank->GetGroup()))
     {
-        if (!member || member == tank || !TortoiseBots::BotManager::Instance().IsBot(member->GetObjectGuid()))
+        if (!member || member == tank || !TortoiseBots::BotManager::Instance().IsBot(member->GetGUID()))
             continue;
         PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
         if (!memberAi || !memberAi->GetAiObjectContext())
@@ -131,7 +131,7 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
             case ITEM_SUBCLASS_WEAPON_BOW: trained = ai->HasSkill(SKILL_BOWS); break;
             case ITEM_SUBCLASS_WEAPON_GUN: trained = ai->HasSkill(SKILL_GUNS); break;
             case ITEM_SUBCLASS_WEAPON_CROSSBOW: trained = ai->HasSkill(SKILL_CROSSBOWS); break;
-            case ITEM_SUBCLASS_WEAPON_THROWN: trained = HasThrownSkillCompat(ai); break;
+            case ITEM_SUBCLASS_WEAPON_THROWN: trained = false; break;
             case ITEM_SUBCLASS_WEAPON_WAND: trained = ai->HasSkill(SKILL_WANDS); break;
             default: break;
         }
@@ -536,7 +536,7 @@ void PullStrategy::DecideOpening(Unit* target)
     input.autoEnabled = sPlayerbotAIConfig.rangedPull;
     input.meleeApproach = sPlayerbotAIConfig.rangedPullMeleeApproach;
     input.distance = bot->GetDistance(target);
-    input.inLos = IsWithinLOSInMapCompat(bot, target, true);
+    input.inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
 
     // What the tank would fire, and how far. The weapon classes shoot with the
     // spell their weapon teaches; hunters and casters use their pull spell.

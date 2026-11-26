@@ -3,15 +3,14 @@
 #include "playerbot/playerbot.h"
 #include "MailAction.h"
 #include "MapNodes/MasterPlayer.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbTownHelpers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/Helpers.h"
+#include "playerbot/policy/town/TownErrandPolicy.h"
 #include "runtime/GuildOrderRelistPolicy.h"
 #include "runtime/GuildOrderStore.h"
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostThievery.h"
-#endif
 #include "host/ModuleLog.h"
 
 #include <algorithm>
@@ -23,7 +22,7 @@ namespace
 {
 MasterPlayer* GetMailOwner(Player* bot)
 {
-    return MailOwnerCompat(bot);
+    return bot;
 }
 
 // The core's auction notification subject is "<item>:<random>:<state>"
@@ -73,16 +72,16 @@ void ParseAuctionSaleBody(std::string const& text, TortoiseBots::GuildOrders::Re
 TortoiseBots::GuildOrders::RelistMail MakeRelistMailView(Mail* mail, MasterPlayer* owner)
 {
     TortoiseBots::GuildOrders::RelistMail view;
-    view.auction = MailIsAuctionCompat(mail);
-    view.hasItems = MailHasItemsCompat(mail);
+    view.auction = (mail && mail->messageType == MAIL_AUCTION);
+    view.hasItems = (mail && !mail->items.empty());
     view.money = mail->money;
     ParseAuctionSubject(mail->subject, view.subjectItemId, view.subjectState);
     if (view.auction && view.subjectState == TortoiseBots::GuildOrders::kRelistMailSuccessful &&
-        MailHasTextCompat(mail))
-        ParseAuctionSaleBody(MailBodyTextCompat(mail), view);
+        (mail && !mail->body.empty()))
+        ParseAuctionSaleBody((mail ? mail->body : std::string()), view);
     if (view.hasItems)
     {
-        Item* item = MailItemCompat(owner, mail->items.front().item_guid);
+        Item* item = owner->GetMItem( mail->items.front().item_guid);
         if (item)
         {
             view.itemId = item->GetEntry();
@@ -116,7 +115,7 @@ public:
         int days = (cur_time - mail->deliver_time) / 3600 / 24;
         std::ostringstream out;
         out << "#" << (index+1) << " ";
-        if (!mail->money && !MailHasItemsCompat(mail))
+        if (!mail->money && (!mail || mail->items.empty()))
             out << "|cffffffff" << mail->subject;
 
         if (mail->money)
@@ -125,11 +124,11 @@ public:
             if (!mail->subject.empty()) out << " |cffa0a0a0(" << mail->subject << ")";
         }
 
-        if (MailHasItemsCompat(mail))
+        if (mail && !mail->items.empty())
         {
             for (MailItemInfoVec::iterator i = mail->items.begin(); i != mail->items.end(); ++i)
             {
-                Item* item = MailItemCompat(mailOwner, i->item_guid);
+                Item* item = mailOwner->GetMItem(i->item_guid);
                 int count = item ? item->GetCount() : 1;
                 ItemPrototype const *proto = GetItemProtoByIdCompat(i->item_template);
                 if (proto)
@@ -180,7 +179,6 @@ public:
         if (!GetMailOwner(bot))
             return false;
 
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
         // A guild member's `disenchant` mail is the host service's: taking it
         // here would put the item in the bags with no queue row and no shield.
         if (tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
@@ -189,7 +187,6 @@ public:
         // box must be opened and its contents mailed back, not looted here.
         if (tbhost::thievery::IsLockboxServiceMail(bot, mail))
             return true;
-#endif
 
         if (!CheckBagSpace(bot))
         {
@@ -198,12 +195,12 @@ public:
         }
 
         ObjectGuid mailbox = FindMailbox(ai);
-        if (ai::MailProcessShouldAbortMissingMailbox(MailRequiresMailboxCompat(), mailbox.IsEmpty()))
+        if (ai::MailProcessShouldAbortMissingMailbox(true, mailbox.IsEmpty()))
             return false;
 
         if (mail->money)
         {
-            if (MailTakeMoneyCompat(bot, mailbox, mail))
+            if ((mail && tbhost::town::TakeMailMoney(bot, mailbox, mail->messageID, mail->money)))
             {
                 ++confirmedTakes;
                 if (event.getSource() == "rpg action")
@@ -219,7 +216,7 @@ public:
             }
         }
 
-        if (MailHasItemsCompat(mail))
+        if (mail && !mail->items.empty())
         {
             std::list<uint32> guids;
             for (MailItemInfoVec::iterator i = mail->items.begin(); i != mail->items.end(); ++i)
@@ -231,11 +228,11 @@ public:
 
             for (std::list<uint32>::iterator i = guids.begin(); i != guids.end(); ++i)
             {
-                Item* item = MailItemCompat(GetMailOwner(bot), *i);
+                Item* item = GetMailOwner(bot)->GetMItem(*i);
                 std::string const itemFormatted = item ? ChatHelper::formatItem(item) : std::string();
                 std::string const itemFormattedCount = item ? ChatHelper::formatItem(item, item->GetCount()) : std::string();
 
-                if (MailTakeItemCompat(bot, mailbox, mail, *i))
+                if ((mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, *i)))
                 {
                     ++confirmedTakes;
                     if (!itemFormatted.empty())
@@ -257,12 +254,12 @@ public:
 
         // Only delete the mail if both money and items have been taken (or if it was an empty notification mail)
         MasterPlayer* mailOwner = GetMailOwner(bot);
-        Mail* currentMail = mailOwner ? MailByIdCompat(mailOwner, mail->messageID) : nullptr;
+        Mail* currentMail = mailOwner ? mailOwner->GetMail(mail->messageID) : nullptr;
         if (currentMail && currentMail->money == 0 && currentMail->items.empty() && !ai->HasActivePlayerMaster())
         {
             RemoveMail(bot, mail->messageID, mailbox);
         }
-        else if (mail->sender < 10 && !ai->HasActivePlayerMaster() && !mail->money && !MailHasItemsCompat(mail))
+        else if (mail->sender < 10 && !ai->HasActivePlayerMaster() && !mail->money && (!mail || mail->items.empty()))
         {
             RemoveMail(bot, mail->messageID, mailbox);
         }
@@ -296,7 +293,7 @@ public:
             ai->TellPlayer(requester, BOT_TEXT2("|cffffff00%money |cff00ff00recieved from mail.", args), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
 
-        return MailTakeAfterResultCompat(confirmedTakes);
+        return ai::MailTakeAfterResult(true, confirmedTakes);
     }
 
     static TakeMailProcessor instance;
@@ -350,19 +347,17 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
         return 0;
     uint32_t taken = 0;
     time_t curTime = time(nullptr);
-    for (auto itr = MailBeginCompat(owner); itr != MailEndCompat(owner); ++itr)
+    for (auto itr = owner->GetMails().begin(); itr != owner->GetMails().end(); ++itr)
     {
         Mail* mail = *itr;
         if (!mail || mail->state == MAIL_STATE_DELETED || curTime < mail->deliver_time)
             continue;
-        if (!MailHasItemsCompat(mail))
+        if (!mail || mail->items.empty())
             continue;
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
         if (tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
             continue;
         if (tbhost::thievery::IsLockboxServiceMail(bot, mail))
             continue;
-#endif
         uint32_t wantedGuid = 0;
         uint32_t senderLow = mail->sender;
         for (MailItemInfoVec::const_iterator it = mail->items.begin(); it != mail->items.end(); ++it)
@@ -373,14 +368,14 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
             }
         if (!wantedGuid)
             continue;
-        Item* item = MailItemCompat(owner, wantedGuid);
+        Item* item = owner->GetMItem( wantedGuid);
         if (!item)
             continue;
         ItemPosCountVec dest;
         if (bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, item, false) != EQUIP_ERR_OK)
             break;
         uint32_t const beforeInv = ai->GetInventoryItemsCountWithId(itemId);
-        if (!MailTakeItemCompat(bot, mailbox, mail, wantedGuid))
+        if (!(mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, wantedGuid)))
             break;
         uint32_t const afterInv = ai->GetInventoryItemsCountWithId(itemId);
         if (afterInv <= beforeInv)
@@ -389,10 +384,10 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
         taken += gained;
         if (senderLow)
             TortoiseBots::GuildOrders::NoteTakenMailSender(senderLow, itemId, gained);
-        Mail* current = MailByIdCompat(owner, mail->messageID);
+        Mail* current = owner->GetMail( mail->messageID);
         if (current && current->money == 0 && current->items.empty() && !ai->HasActivePlayerMaster())
         {
-            MailDeleteCompat(bot, mailbox, mail->messageID);
+            tbhost::town::DeleteMail(bot, mail->messageID);
         }
     }
     return taken;
@@ -409,7 +404,7 @@ bool TakeRelistValue(PlayerbotAI* ai, Player* bot, ObjectGuid mailbox, Mail* mai
     if (kind == TortoiseBots::GuildOrders::RelistMailKind::Sold)
     {
         uint32_t before = bot->GetMoney();
-        if (!MailTakeMoneyCompat(bot, mailbox, mail))
+        if (!(mail && tbhost::town::TakeMailMoney(bot, mailbox, mail->messageID, mail->money)))
             return false;
         uint32_t after = bot->GetMoney();
         if (after <= before)
@@ -431,7 +426,7 @@ bool TakeRelistValue(PlayerbotAI* ai, Player* bot, ObjectGuid mailbox, Mail* mai
     if (!itemGuid)
         return false;
     uint32_t before = ai->GetInventoryItemsCountWithId(itemId);
-    if (!MailTakeItemCompat(bot, mailbox, mail, itemGuid))
+    if (!(mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, itemGuid)))
         return false;
     uint32_t after = ai->GetInventoryItemsCountWithId(itemId);
     if (after <= before)
@@ -443,10 +438,10 @@ bool TakeRelistValue(PlayerbotAI* ai, Player* bot, ObjectGuid mailbox, Mail* mai
 void DeleteEmptyRelistMail(PlayerbotAI* ai, MasterPlayer* owner, ObjectGuid mailbox,
     uint32_t messageId)
 {
-    Mail* current = MailByIdCompat(owner, messageId);
+    Mail* current = owner->GetMail( messageId);
     if (current && current->money == 0 && current->items.empty() && !ai->HasActivePlayerMaster())
     {
-        MailDeleteCompat(ai->GetBot(), mailbox, messageId);
+        tbhost::town::DeleteMail(ai->GetBot(), messageId);
     }
 }
 } // namespace
@@ -465,7 +460,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
     if (!bot || !owner || !bot->GetGuildId())
         return 0;
     std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> entries =
-        TortoiseBots::GuildOrders::RelistEntries(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::RelistEntries(bot->GetGUID().GetCounter());
     if (entries.empty())
         return 0;
     ObjectGuid mailbox = MailProcessor::FindMailbox(ai);
@@ -486,13 +481,13 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         RelistLedgerEntry& entry = entries[i];
         if (entry.state != RelistState::Claimed)
             continue;
-        Mail* mail = MailByIdCompat(owner, entry.claimMailId);
+        Mail* mail = owner->GetMail( entry.claimMailId);
         RelistMail view;
         if (mail && mail->state != MAIL_STATE_DELETED)
             view = MakeRelistMailView(mail, owner);
         if (!RelistClaimMailHoldsValue(entry, view))
         {
-            if (TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUIDLow(), entry.seq,
+            if (TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUID().GetCounter(), entry.seq,
                     entry.heldGold, entry.heldCount))
             {
                 RelistNoteClaimSettled(entry);
@@ -505,19 +500,19 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         uint32_t items = 0;
         if (!TakeRelistValue(ai, bot, mailbox, mail, entry.itemId, kind, gold, items))
             continue;
-        if (!TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUIDLow(), entry.seq, gold, items))
+        if (!TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUID().GetCounter(), entry.seq, gold, items))
             continue;
         RelistNoteMailReceived(entry, kind, gold, items);
         ++settled;
         DeleteEmptyRelistMail(ai, owner, mailbox, mail->messageID);
     }
 
-    for (auto itr = MailBeginCompat(owner); itr != MailEndCompat(owner); ++itr)
+    for (auto itr = owner->GetMails().begin(); itr != owner->GetMails().end(); ++itr)
     {
         Mail* mail = *itr;
         if (!mail || mail->state == MAIL_STATE_DELETED || curTime < mail->deliver_time)
             continue;
-        if (!mail->money && !MailHasItemsCompat(mail))
+        if (!mail->money && (!mail || mail->items.empty()))
             continue;
         // A claimed row already owns this mail: its retry pass takes it.
         size_t claimed = 0;
@@ -537,7 +532,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         {
             if (matches > 1)
                 TB_LOG_BASIC("TortoiseBots: relist mail ambiguous for bot %u (item %u): %zu ledger "
-                    "rows match across guilds; leaving it to normal mail handling.", bot->GetGUIDLow(),
+                    "rows match across guilds; leaving it to normal mail handling.", bot->GetGUID().GetCounter(),
                     view.subjectItemId, matches);
             continue;
         }
@@ -549,7 +544,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         // failed claim write leaves the mail untouched for the next read.
         RelistLedgerEntry claim = entry;
         RelistNoteMailClaimed(claim, mail->messageID, view, kind);
-        if (!TortoiseBots::GuildOrders::NoteRelistClaimed(bot->GetGUIDLow(), entry.seq,
+        if (!TortoiseBots::GuildOrders::NoteRelistClaimed(bot->GetGUID().GetCounter(), entry.seq,
                 claim.claimMailId, claim.heldGold, claim.heldCount))
             continue;
         entry = claim;
@@ -558,7 +553,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         uint32_t items = 0;
         if (!TakeRelistValue(ai, bot, mailbox, mail, entry.itemId, kind, gold, items))
             continue;
-        if (!TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUIDLow(), entry.seq, gold, items))
+        if (!TortoiseBots::GuildOrders::NoteRelistReceived(bot->GetGUID().GetCounter(), entry.seq, gold, items))
             continue;
         RelistNoteMailReceived(entry, kind, gold, items);
         ++settled;
@@ -590,9 +585,9 @@ public:
         std::ostringstream out, body;
         out << "|cffffffff" << mail->subject;
         ai->TellPlayer(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-        if (MailHasTextCompat(mail))
+        if (mail && !mail->body.empty())
         {
-            body << "\n" << MailBodyTextCompat(mail);
+            body << "\n" << (mail ? mail->body : std::string());
             ai->TellPlayer(requester, body.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
         return true;
@@ -658,7 +653,7 @@ bool MailAction::Execute(Event& event)
 
     std::vector<Mail*> mailList;
     time_t cur_time = time(0);
-    for (auto itr = MailBeginCompat(mailOwner); itr != MailEndCompat(mailOwner); ++itr)
+    for (auto itr = mailOwner->GetMails().begin(); itr != mailOwner->GetMails().end(); ++itr)
     {
         if ((*itr)->state == MAIL_STATE_DELETED || cur_time < (*itr)->deliver_time)
             continue;
@@ -682,7 +677,7 @@ bool MailAction::Execute(Event& event)
 
 void MailProcessor::RemoveMail(Player* bot, uint32 id, ObjectGuid mailbox)
 {
-    MailDeleteCompat(bot, mailbox, id);
+    tbhost::town::DeleteMail(bot, id);
 }
 
 ObjectGuid MailProcessor::FindMailbox(PlayerbotAI* ai)
@@ -690,10 +685,10 @@ ObjectGuid MailProcessor::FindMailbox(PlayerbotAI* ai)
     if (!ai || !ai->GetBot())
         return ObjectGuid();
 
-    bool handled = false;
-    ObjectGuid const compatMailbox = FindNearestMailboxCompat(ai->GetBot(), &handled);
-    if (handled)
-        return compatMailbox;
+    // ForeverCore finds the mailbox through the host town seam, which always answers (empty when there is none).
+    ObjectGuid const hostMailbox = tbhost::town::NearestMailbox(ai->GetBot());
+    if (!hostMailbox.IsEmpty())
+        return hostMailbox;
 
     std::list<ObjectGuid> gos = *ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("nearest game objects no los");
     ObjectGuid mailbox;
@@ -702,7 +697,7 @@ ObjectGuid MailProcessor::FindMailbox(PlayerbotAI* ai)
         GameObject* go = ai->GetGameObject(*i);
         if (go && go->GetGoType() == GAMEOBJECT_TYPE_MAILBOX)
         {
-            mailbox = go->getObjectGuid();
+            mailbox = go->GetGUID();
             break;
         }
     }

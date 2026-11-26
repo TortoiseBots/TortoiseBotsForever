@@ -49,14 +49,14 @@ bool InvalidTargetValue::Calculate()
     // path to after 3 s (IsEvadeBecauseTargetNotReachable), a full 21 s before the
     // evade reset. A held order in that window only ever misses, so drop it now and
     // let the reach give-up blacklist the guid instead of holding a ghost.
-    if (creature && creature->IsEvadeBecauseTargetNotReachable())
+    if (creature && creature->CanNotReachTarget())
     {
         return true;
     }
 
     if (qualifier == "current target")
     {
-        if (target->getObjectGuid() != bot->GetSelectionGuid())
+        if (target->GetGUID() != bot->GetTarget())
         {
             return true;
         }
@@ -74,7 +74,7 @@ bool InvalidTargetValue::Calculate()
     // Keep every normal attackability/range/CC check, but let the bot's own
     // explicit attack target pass the combat-only gate until the pull begins.
     const bool explicitAttackTarget = qualifier == "current target" &&
-        AI_VALUE(ObjectGuid, "attack target") == target->getObjectGuid();
+        AI_VALUE(ObjectGuid, "attack target") == target->GetGUID();
 
     // A held CC mark (crowd-controlled, under a CC cast bar or in its hold
     // window, while other enemies still fight the group) is nobody's
@@ -87,7 +87,7 @@ bool InvalidTargetValue::Calculate()
     // interrupt that very Polymorph). "rti cc" defaults to Moon on every
     // bot, so it cannot tell the CC owner apart.
     if (qualifier == "current target" && !explicitAttackTarget &&
-        AI_VALUE(ObjectGuid, "explicit attack target") != target->getObjectGuid() &&
+        AI_VALUE(ObjectGuid, "explicit attack target") != target->GetGUID() &&
         !FindNonCcTargetStrategy::IsCastingCcAt(bot, target))
     {
         CcGuard ccGuard(ai);
@@ -101,7 +101,7 @@ bool InvalidTargetValue::Calculate()
     if (!validTarget)
     {
         std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
-        if (std::find(attackers.begin(), attackers.end(), target->getObjectGuid()) != attackers.end())
+        if (std::find(attackers.begin(), attackers.end(), target->GetGUID()) != attackers.end())
         {
             return false;
         }

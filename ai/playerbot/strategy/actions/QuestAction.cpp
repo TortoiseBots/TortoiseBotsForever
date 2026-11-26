@@ -5,7 +5,7 @@
 #include "../../../runtime/HireLifecycle.h"
 #include "../../../runtime/policy/hire/HireQuestPolicy.h"
 #include "../../../../runtime/AltBotService.h"
-#include "playerbot/TbCompatW3.h"
+#include "host/TbQuestHelpers.h"
 
 using namespace ai;
 
@@ -15,18 +15,18 @@ bool QuestAction::Execute(Event& event)
 
     Player* master = GetMaster();
 
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid())))
+    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
         return false;
 
     if (!guid)
     {
         if (!master)
         {
-            guid = bot->GetSelectionGuid();
+            guid = bot->GetTarget();
         }
         else
         {
-            guid = master->GetSelectionGuid();
+            guid = master->GetTarget();
         }
     }
 
@@ -56,10 +56,7 @@ bool QuestAction::Execute(Event& event)
 
 bool QuestAction::CompleteQuest(Player* player, uint32 entry)
 {
-    if (!SyncQuestWithPlayerAllowedCompat())
-        return false;
-
-    Quest const* pQuest = sObjectMgr.GetQuestTemplate(entry);
+    Quest const* pQuest = sObjectMgr->GetQuestTemplate(entry);
 
     // If player doesn't have the quest
     if (!pQuest || player->GetQuestStatus(entry) == QUEST_STATUS_NONE)
@@ -67,84 +64,7 @@ bool QuestAction::CompleteQuest(Player* player, uint32 entry)
         return false;
     }
 
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    // Add quest items for quests that require items
-    for (uint8 x = 0; x < QUEST_ITEM_OBJECTIVES_COUNT; ++x)
-    {
-        uint32 id = pQuest->ReqItemId[x];
-        uint32 count = pQuest->ReqItemCount[x];
-        if (!id || !count)
-        {
-            continue;
-        }
-
-        uint32 curItemCount = player->GetItemCount(id, true);
-
-        ItemPosCountVec dest;
-        uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, id, count - curItemCount);
-        if (msg == EQUIP_ERR_OK)
-        {
-            Item* item = player->StoreNewItem(dest, id, true, Item::GenerateItemRandomPropertyId(id));
-            player->SendNewItem(item, count - curItemCount, true, false);
-        }
-    }
-
-    // All creature/GO slain/casted (not required, but otherwise it will display "Creature slain 0/10")
-    for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
-    {
-        int32 creature = pQuest->ReqCreatureOrGOId[i];
-        uint32 creaturecount = pQuest->ReqCreatureOrGOCount[i];
-
-        if (uint32 spell_id = pQuest->ReqSpell[i])
-        {
-            for (uint16 z = 0; z < creaturecount; ++z)
-            {
-                player->CastedCreatureOrGO(creature, ObjectGuid(), spell_id);
-            }
-        }
-        else if (creature > 0)
-        {
-            if (CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(creature))
-                for (uint16 z = 0; z < creaturecount; ++z)
-                {
-                    player->KilledMonster(cInfo, ObjectGuid());
-                }
-        }
-        else if (creature < 0)
-        {
-            for (uint16 z = 0; z < creaturecount; ++z)
-            {
-                player->CastedCreatureOrGO(-creature, ObjectGuid(), 0);
-            }
-        }
-    }
-
-    // If the quest requires reputation to complete
-    if (uint32 repFaction = pQuest->GetRepObjectiveFaction())
-    {
-        uint32 repValue = pQuest->GetRepObjectiveValue();
-        uint32 curRep = player->GetReputationMgr().GetReputation(repFaction);
-        if (curRep < repValue)
-        {
-            if (FactionEntry const* factionEntry = sFactionStore.LookupEntry(repFaction))
-            {
-                player->GetReputationMgr().SetReputation(factionEntry, repValue);
-            }
-        }
-    }
-
-    // If the quest requires money
-    int32 ReqOrRewMoney = pQuest->GetRewOrReqMoney();
-    if (ReqOrRewMoney < 0)
-    {
-        player->ModifyMoney(-ReqOrRewMoney);
-    }
-
-    player->CompleteQuest(entry);
-    return true;
-#else
     return false;
-#endif
 }
 
 bool QuestAction::ProcessQuests(ObjectGuid questGiver)
@@ -175,16 +95,16 @@ bool QuestAction::ProcessQuests(WorldObject* questGiver)
     // A hired companion never talks to a <Mercenary Hire> recruiter, even on
     // an explicit order (play-test 2026-10-13: fresh hires walked up to the
     // recruiter). Pool bots and owned alts are untouched.
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         TortoiseBots::IsHireQuestRecruiterEntry(questGiver->GetEntry()))
         return false;
 
-    ObjectGuid guid = questGiver->getObjectGuid();
+    ObjectGuid guid = questGiver->GetGUID();
 
-    if (sServerFacade.getDistance2d(bot, questGiver) > INTERACTION_DISTANCE && !sPlayerbotAIConfig.syncQuestWithPlayer)
+    if (sServerFacade.GetDistance2d(bot, questGiver) > INTERACTION_DISTANCE && !sPlayerbotAIConfig.syncQuestWithPlayer)
     {
         Player* master = ai->GetMaster();
-        if (!ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+        if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
             ai->TellPlayerNoFacing(master, BOT_TEXT("quest_error_talk"));
 
         return false;
@@ -195,16 +115,16 @@ bool QuestAction::ProcessQuests(WorldObject* questGiver)
         sServerFacade.SetFacingTo(bot, questGiver);
     }
 
-    bot->SetSelectionGuid(guid);
+    bot->SetSelection(guid);
     bot->PrepareQuestMenu(guid);
     QuestMenu& questMenu = bot->PlayerTalkClass->GetQuestMenu();
 
     bool hasAccept = false;
-    for (uint32 i = 0; i < QuestMenuCountCompat(questMenu); ++i)
+    for (uint32 i = 0; i < questMenu.GetMenuItemCount(); ++i)
     {
         QuestMenuItem const& menuItem = questMenu.GetItem(i);
-        uint32 questID = QuestMenuItemIdCompat(menuItem);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questID);
+        uint32 questID = menuItem.QuestId;
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questID);
         if (!quest)
         {
             continue;
@@ -224,7 +144,7 @@ bool QuestAction::IsNearGroupedMaster()
         return false;
 
     return master->GetMapId() == bot->GetMapId() &&
-        sServerFacade.getDistance2d(bot, master) <= sPlayerbotAIConfig.reactDistance;
+        sServerFacade.GetDistance2d(bot, master) <= sPlayerbotAIConfig.reactDistance;
 }
 
 bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, ObjectGuid questGiver)
@@ -254,7 +174,7 @@ bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, ObjectGuid 
         {
             outputMessage = BOT_TEXT2("quest_error_have_quest", args);
         }
-        else if (!ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+        else if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
         {
             outputMessage = BOT_TEXT2("quest_error_cant_take", args);
         }
@@ -269,18 +189,9 @@ bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, ObjectGuid 
     }
     else
     {
-        Object* pObject = QuestGiverObjectCompat(bot, questGiver);
-        if (!AcceptQuestByGiverCompat(bot, quest, questGiver) &&
-            SyncQuestWithPlayerAllowedCompat() && sPlayerbotAIConfig.syncQuestWithPlayer && pObject)
-        {
-            bot->AddQuest(quest, pObject);
-            // Objective-less quests complete on accept, as in the core handler.
-            if (bot->CanCompleteQuest(questId))
-                bot->CompleteQuest(questId);
-            if (quest->GetSrcSpell() > 0)
-                bot->CastSpell(bot, quest->GetSrcSpell(), true);
-        }
-        else if (bot->GetQuestStatus(questId) == QUEST_STATUS_NONE && IsNearGroupedMaster())
+        // The accept itself, through the core's own log.
+        tbhost::quest::AcceptByGiver(bot, quest, questGiver);
+        if (bot->GetQuestStatus(questId) == QUEST_STATUS_NONE && IsNearGroupedMaster())
         {
             // #278: the core refuses the accept beyond INTERACTION_DISTANCE, so a
             // bot at follow distance never got the quest its master just took.
@@ -301,9 +212,9 @@ bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, ObjectGuid 
             }
         }
 
-        if (QuestIsAcceptedStatusCompat(bot->GetQuestStatus(questId)))
+        if (bot->GetQuestStatus(questId) != QUEST_STATUS_NONE)
         {
-            sPlayerbotAIConfig.logEvent(ai, "AcceptQuestAction", QuestTitleW3(quest), std::to_string(quest->GetQuestId()));
+            sPlayerbotAIConfig.logEvent(ai, "AcceptQuestAction", quest->GetLogTitle(), std::to_string(quest->GetQuestId()));
             // Issue #872: remember quests the autonomous alt took itself so
             // only those may be abandoned later.
             TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, questId);
@@ -312,7 +223,7 @@ bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, ObjectGuid 
         }
     }
 
-    if (success || !ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+    if (success || !ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
         ai->TellPlayer(requester, outputMessage, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
     return success;
@@ -332,23 +243,23 @@ bool QuestUpdateAddKillAction::Execute(Event& event)
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(questId);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(questId);
 
     if (qInfo && (entry & 0x80000000))
     {
         entry &= 0x7FFFFFFF;
-        GameObjectInfo const* info = sObjectMgr.GetGameObjectInfo(entry);
+        GameObjectTemplate const* info = sObjectMgr->GetGameObjectTemplate(entry);
         if (info)
         {
-            ai->TellPlayer(requester, chat->formatQuestObjective(GameObjectNameCompat(info), available, required), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            ai->TellPlayer(requester, chat->formatQuestObjective((info ? info->name : std::string()), available, required), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
     }
     else if (qInfo)
     {
-        CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
+        CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
         if (info)
         {
-            ai->TellPlayer(requester, chat->formatQuestObjective(CreatureNameCompat(info), available, required), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            ai->TellPlayer(requester, chat->formatQuestObjective(info->Name, available, required), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
     }
     else
@@ -436,7 +347,7 @@ bool QuestUpdateFailedTimerAction::Execute(Event& event)
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(questId);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(questId);
 
     if (qInfo)
     {
@@ -470,7 +381,7 @@ bool QuestUpdateCompleteAction::Execute(Event& event)
 
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(questId);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(questId);
 
     if (qInfo)
     {

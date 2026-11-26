@@ -8,11 +8,52 @@
 #include "Maps/GridNotifiers.h"
 #include "Maps/GridNotifiersImpl.h"
 #include "Maps/CellImpl.h"
+#include "SpellInfo.h"
+#include "host/TbGridHelpers.h"
+#include "host/TbGuidKey.h"
 
 #include <atomic>
+#include <algorithm>
 
 using namespace ai;
 using namespace MaNGOS;
+
+namespace
+{
+    // One aura effect of a type, as the spell mirror reads it.
+    struct AuraOfType
+    {
+        SpellEntry const* spell;   // the spell, mirror entry (null when the core has no such spell)
+        uint32 effIndex;           // the effect of the spell this aura carries
+        Unit* caster;              // the unit that cast it, null when gone
+    };
+
+    // Calls fn(AuraOfType const&) for each aura of that type on the unit; fn returns true to stop. True when it stopped.
+    // The mirror holds MAX_EFFECT_INDEX effect slots, so an effect past them is not visited.
+    template <class Fn>
+    bool ForEachAuraOfType(Unit const* unit, AuraType type, Fn&& fn)
+    {
+        for (AuraEffect const* effect : unit->GetAuraEffectsByType(type))
+        {
+            if (!effect)
+                continue;
+            if (effect->GetEffIndex() >= MAX_EFFECT_INDEX)
+                continue;
+            AuraOfType const view{ GetSpellEntryCompat(effect->GetSpellInfo()), effect->GetEffIndex(), effect->GetCaster() };
+            if (fn(view))
+                return true;
+        }
+        return false;
+    }
+
+    // The cost of a spell in its own power type, 0 when it has no cost in it.
+    uint32 SpellPowerCostOf(SpellEntry const* spell, Unit const* caster)
+    {
+        SpellInfo const* info = GetSpellInfoCompat(spell);
+        Optional<SpellPowerCost> cost = info->CalcPowerCost(Powers(spell->powerType), false, caster, info->GetSchoolMask());
+        return cost ? uint32(cost->Amount) : 0u;
+    }
+}
 
 std::list<ObjectGuid> PossibleTargetsValue::Calculate()
 {
@@ -45,7 +86,7 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
         Unit* unit = *i;
         if (unit && (shouldIgnoreValidate || AcceptUnit(unit)))
         {
-            results.push_back(unit->getObjectGuid());
+            results.push_back(unit->GetGUID());
         }
     }
 
@@ -67,7 +108,7 @@ bool PossibleTargetsValue::AcceptUnit(Unit* unit)
 void PossibleTargetsValue::FindPossibleTargets(Player* player, std::list<Unit*>& targets, float range)
 {
     MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck u_check(player, player, range);
-    VisitUnitsCompat(player, targets, u_check, range);
+    TortoiseBots::units::VisitUnits(player, targets, u_check, range);
 }
 
 bool PossibleTargetsValue::IsFriendly(Unit* target, Player* player)
@@ -84,9 +125,9 @@ bool PossibleTargetsValue::IsFriendly(Unit* target, Player* player)
 
 bool PossibleTargetsValue::IsAttackable(Unit* target, Player* player)
 {
-    return !HasUnitFlagCompat(target, UNIT_FLAG_NOT_ATTACKABLE_1) &&
-           !HasUnitFlagCompat(target, UNIT_FLAG_UNTARGETABLE) &&
-           !HasUnitFlagCompat(target, UNIT_FLAG_UNINTERACTIBLE) &&
+    return !target->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_NOT_ATTACKABLE_1)) &&
+           !target->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_UNINTERACTIBLE)) &&
+           !target->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_UNINTERACTIBLE)) &&
            !target->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION);
 }
 
@@ -130,11 +171,11 @@ bool PossibleTargetsValue::IsValid(Unit* target, Player* player, bool ignoreLos)
         // used to be part of this, which meant a bot fighting anyone could pick
         // out every stealthed player within range.
         bool isInCombatWithTarget = target->GetVictim() == player ||
-                                     target->GetThreatManager().getThreat(player) > 0.0f;
+                                     target->GetThreatManager().GetThreat(player) > 0.0f;
 
         if (!ignoreLos && !isInCombatWithTarget)
         {
-            if (!CanSeeOrDetectCompat(player, target))
+            if (!TortoiseBots::units::CanSeeOrDetect(player, target))
             {
                 return false;
             }
@@ -151,7 +192,7 @@ bool PossibleTargetsValue::IsValid(Unit* target, Player* player, bool ignoreLos)
 void PossibleTriggersValue::FindUnits(std::list<Unit*> &targets)
 {
     MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck u_check(bot, bot, range);
-    VisitUnitsCompat(bot, targets, u_check, range);
+    TortoiseBots::units::VisitUnits(bot, targets, u_check, range);
 }
 
 bool PossibleTriggersValue::AcceptUnit(Unit* unit)
@@ -165,9 +206,9 @@ bool PossibleTriggersValue::AcceptUnit(Unit* unit)
     // mob with a permanent burning aura (Fire Shield II 184 on Scarlet
     // Conjuror 4297) must stay fightable: school damage still lists
     // invisible emitters only, weapon spins list anyone.
-    bool const selectable = !HasUnitFlagCompat(unit, UNIT_FLAG_NOT_SELECTABLE);
+    bool const selectable = !unit->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_UNINTERACTIBLE));
     bool spinning = false;
-    ForEachAuraOfTypeCompat(unit, SPELL_AURA_PERIODIC_TRIGGER_SPELL, [&](AuraOfTypeCompat const& aura)
+    ForEachAuraOfType(unit, SPELL_AURA_PERIODIC_TRIGGER_SPELL, [&](AuraOfType const& aura)
     {
         SpellEntry const* spellProto = aura.spell;
         if (!spellProto)
@@ -211,7 +252,7 @@ Unit* PossibleTriggersValue::KeepoutRingAt(PlayerbotAI* ai, float x, float y, Un
     auto ringed = [&](Unit* unit)
     {
         CreatureAuraKeepout const* row = KeepoutFor(unit);
-        if (!CreatureAuraKeepoutApplies(true, row, true, true, unit && unit->GetObjectGuid() == explicitTarget))
+        if (!CreatureAuraKeepoutApplies(true, row, true, true, unit && unit->GetGUID() == explicitTarget))
             return false;
         if (ignoreTankExempt && row->tankExempt)
             return false;
@@ -289,10 +330,10 @@ bool PossibleTriggersValue::SnapshotRingedAt(PlayerbotAI* ai, float x, float y, 
     std::vector<uint64_t> judged;
     judged.reserve(live.size() + 2);
     for (ObjectGuid const& guid : live)
-        judged.push_back(GuidKeyCompat(guid));
+        judged.push_back(TortoiseBots::guid::Key(guid));
     if (skip)
-        judged.push_back(GuidKeyCompat(skip->GetObjectGuid()));
-    judged.push_back(GuidKeyCompat(context->GetValue<ObjectGuid>("explicit attack target")->Get()));
+        judged.push_back(TortoiseBots::guid::Key(skip->GetGUID()));
+    judged.push_back(TortoiseBots::guid::Key(context->GetValue<ObjectGuid>("explicit attack target")->Get()));
     // Listed creatures carrying their aura within `radius` of (px, py): one
     // bounded grid visit that never loads a grid.
     auto visit = [&](float px, float py, float radius)
@@ -300,10 +341,10 @@ bool PossibleTriggersValue::SnapshotRingedAt(PlayerbotAI* ai, float x, float y, 
         std::vector<CreatureAuraHazardEntry> out;
         std::list<Unit*> nearby;
         ListedKeepoutNearPoint check{ mapId, px, py, radius };
-        VisitUnitsAtCompat(px, py, map, nearby, check, radius);
+        TortoiseBots::units::VisitUnitsAt(px, py, map, nearby, check, radius);
         for (Unit* unit : nearby)
             if (CreatureAuraKeepout const* row = KeepoutFor(unit))
-                out.push_back({ GuidKeyCompat(unit->GetObjectGuid()), unit->GetPositionX(), unit->GetPositionY(),
+                out.push_back({ TortoiseBots::guid::Key(unit->GetGUID()), unit->GetPositionX(), unit->GetPositionY(),
                     unit->GetPositionZ(), CreatureAuraHazardRadius(*row),
                     !unit->IsStopped() || unit->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE,
                     row->tankExempt });
@@ -365,7 +406,7 @@ bool PossibleTriggersValue::GapCloserCouldFire(PlayerbotAI* ai, std::string cons
     // CheckSpellPower (PlayerbotAI.cpp): the cost without caster spellmods.
     if (spellInfo->powerType < MAX_POWERS)
         r.powerShort = bot->GetPower(Powers(spellInfo->powerType)) <
-            SpellPowerCostCompat(spellInfo, bot);
+            SpellPowerCostOf(spellInfo, bot);
     // Spell::CheckCast(strict): SPELL_FAILED_AFFECTING_COMBAT.
     r.nonCombatSpell = spellInfo->IsNonCombatSpell();
     r.inCombat = bot->IsInCombat();
@@ -378,7 +419,10 @@ bool PossibleTriggersValue::GapCloserCouldFire(PlayerbotAI* ai, std::string cons
             r.rangeKnown = true;
             r.minRange = minRange;
             r.maxRange = maxRange;
-            r.distance = GetDistanceCompat(bot, target, ai->IsRanged(bot) ? SizeFactor::CombatReach : SizeFactor::CombatReachWithMelee);
+            r.distance = ai->IsRanged(bot)
+                ? bot->GetDistance(target)
+                : std::max(0.0f, bot->GetExactDist(target) -
+                    (std::max(1.5f, bot->GetCombatReach()) + std::max(1.5f, target->GetCombatReach())));
         }
     }
     return CreatureAuraGapCloserCouldFire(r);
@@ -392,7 +436,7 @@ bool PossibleTriggersValue::GapCloserIntoKeepout(PlayerbotAI* ai, std::string co
     AiObjectContext* context = ai->GetAiObjectContext();
     bool const isTank = PlayerbotAI::IsTank(bot);
     ObjectGuid const explicitTarget = context->GetValue<ObjectGuid>("explicit attack target")->Get();
-    bool const ordered = target->GetObjectGuid() == explicitTarget;
+    bool const ordered = target->GetGUID() == explicitTarget;
     if (ordered)
         return false; // CreatureAuraGapCloserVetoed allows these; skip the lookups
     // A tank is exempt only from the rows that give tanks a pass; on a map
@@ -407,7 +451,7 @@ bool PossibleTriggersValue::GapCloserIntoKeepout(PlayerbotAI* ai, std::string co
         return CreatureAuraGapCloserVetoed(true, false, isTank && targetRow->tankExempt, ordered);
     float lx = 0.0f, ly = 0.0f;
     CreatureAuraGapCloserLanding(bot->GetPositionX(), bot->GetPositionY(),
-        target->GetPositionX(), target->GetPositionY(), GetCombatReachCompat(bot, target, true, 0.0f), lx, ly);
+        target->GetPositionX(), target->GetPositionY(), bot->GetMeleeRange(target), lx, ly);
     // Fast path: the bot's cached 15 yd list, read fresh every time.
     if (KeepoutRingAt(ai, lx, ly, nullptr, isTank))
         return CreatureAuraGapCloserVetoed(false, true, false, ordered);

@@ -9,9 +9,8 @@
 
 #include "host/hire/TbHireTiersPure.h"
 
-#include "compat/TbCompat_CharStore.h"
-#include "compat/TbCompat_S5.h"      // WorldSchemaHasCompat, FieldTextCompat
-
+#include "host/TbCharStore.h"
+#include "host/TbSqlNames.h"
 #include "CellImpl.h"
 #include "Creature.h"
 #include "DBCEnums.h"
@@ -124,10 +123,10 @@ bool KillTableReady()
     if (!g_killCreateTried)
     {
         g_killCreateTried = true;
-        CharacterExecuteGuardedCompat(kKillCreate);
+        TbCharStore::Execute(kKillCreate);
     }
     std::set<std::string> const columns = { "guid", "boss_entry", "killed_at" };
-    return CharacterSchemaHasCompat(kKillTable, columns);
+    return TbCharStore::HasColumns(kKillTable, columns);
 }
 
 void LoadKills(uint32 guidLow)
@@ -135,8 +134,7 @@ void LoadKills(uint32 guidLow)
     std::set<uint32> kills;
     if (KillTableReady())
     {
-        QueryResult rows = CharacterQueryGuardedCompat(
-            "SELECT `boss_entry` FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow));
+        QueryResult rows = TbCharStore::Query("SELECT `boss_entry` FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow));
         if (rows)
             do
             {
@@ -162,7 +160,7 @@ bool AddKill(uint32 guidLow, uint32 encounter)
             return false;
     }
     if (KillTableReady())
-        CharacterExecuteGuardedCompat("INSERT IGNORE INTO `tortoise_bots_hire_unlock_kills` (`guid`, `boss_entry`, `killed_at`) VALUES ("
+        TbCharStore::Execute("INSERT IGNORE INTO `tortoise_bots_hire_unlock_kills` (`guid`, `boss_entry`, `killed_at`) VALUES ("
             + std::to_string(guidLow) + ", " + std::to_string(encounter) + ", "
             + std::to_string(uint32(GameTime::GetGameTime())) + ")");
     return true;
@@ -172,8 +170,7 @@ void DeleteKills(uint32 guidLow)
 {
     DropKills(guidLow);
     if (KillTableReady())
-        CharacterExecuteGuardedCompat(
-            "DELETE FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow));
+        TbCharStore::Execute("DELETE FROM `tortoise_bots_hire_unlock_kills` WHERE `guid` = " + std::to_string(guidLow));
 }
 
 std::vector<uint32> RecordedKills(uint32 guidLow)
@@ -197,7 +194,7 @@ uint32 GuidLow(Player* player)
 uint8 CounterHave(Player* player, UnlockCounter const& counter)
 {
     uint32 const questId = QuestForTier(counter.tier);
-    Quest const* quest = questId ? sObjectMgr.GetQuestTemplate(questId) : nullptr;
+    Quest const* quest = questId ? sObjectMgr->GetQuestTemplate(questId) : nullptr;
     if (!quest)
         return 0;
     for (QuestObjective const& objective : quest->GetObjectives())
@@ -311,13 +308,12 @@ uint32 RewardedMaskAccountWide(Player* player)
     uint32 const accountId = session->GetAccountId();
     if (!accountId)
         return mask;
-    if (!CharacterSchemaHasCompat("character_queststatus_rewarded", { "guid", "quest" })
-        || !CharacterSchemaHasCompat("characters", { "guid", "account" }))
+    if (!TbCharStore::HasColumns("character_queststatus_rewarded", { "guid", "quest" })
+        || !TbCharStore::HasColumns("characters", { "guid", "account" }))
         return mask;
-    QueryResult rows = CharacterQueryGuardedCompat(
-        "SELECT r.`quest` FROM `character_queststatus_rewarded` r INNER JOIN `characters` c ON c.`guid` = r.`guid`"
-        " WHERE c.`account` = " + std::to_string(accountId) + " AND r.`quest` BETWEEN "
-        + std::to_string(kQuestFirst) + " AND " + std::to_string(kQuestLast));
+    QueryResult rows = TbCharStore::Query("SELECT r.`quest` FROM `character_queststatus_rewarded` r INNER JOIN `characters` c ON c.`guid` = r.`guid`"
+    " WHERE c.`account` = " + std::to_string(accountId) + " AND r.`quest` BETWEEN "
+    + std::to_string(kQuestFirst) + " AND " + std::to_string(kQuestLast));
     if (rows)
         do
         {
@@ -464,16 +460,16 @@ public:
 void LoadAtStartup()
 {
     std::vector<TierGearRow> rows;
-    if (WorldSchemaHasCompat(kGearTable, GearColumns()))
+    if (TbSqlNames::SchemaHas(kGearTable, GearColumns()))
     {
-        QueryResult result = WorldQueryCompat(kGearSelect);
+        QueryResult result = TbSqlNames::Query(kGearSelect);
         if (result)
             do
             {
                 Field* fields = result->Fetch();
                 TierGearRow row;
                 row.classId = fields[0].GetUInt8();
-                std::string const spec = FieldTextCompat(fields[1]);
+                std::string const spec = fields[1].GetString();
                 size_t const length = std::min(spec.size(), sizeof(row.spec) - 1);
                 std::memcpy(row.spec, spec.data(), length);
                 row.spec[length] = '\0';
@@ -619,7 +615,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
             own(slot);
             continue;
         }
-        ItemTemplate const* proto = sObjectMgr.GetItemTemplate(row.itemId);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(row.itemId);
         if (!proto)
             continue;
 
@@ -690,7 +686,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
                     [id](ai::GearItemCandidate const& cand) { return cand.itemId == id; });
                 if (alt == alternatives.end())
                     continue;
-                ItemTemplate const* altTemplate = sObjectMgr.GetItemTemplate(id);
+                ItemTemplate const* altTemplate = sObjectMgr->GetItemTemplate(id);
                 items.push_back({ id, alt->score, alt->itemLevel, alt->quality,
                     altTemplate && altTemplate->GetItemSet() != 0 });
             }
@@ -719,7 +715,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
             havePick = equipId != row.itemId;
         }
 
-        ItemTemplate const* chosenProto = sObjectMgr.GetItemTemplate(equipId);
+        ItemTemplate const* chosenProto = sObjectMgr->GetItemTemplate(equipId);
         if (!chosenProto && !tableTaken)
         {
             equipId = row.itemId;
@@ -762,7 +758,7 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
             {
                 if (item.itemId == equipId)
                     continue;
-                ItemTemplate const* itemProto = sObjectMgr.GetItemTemplate(item.itemId);
+                ItemTemplate const* itemProto = sObjectMgr->GetItemTemplate(item.itemId);
                 if (!itemProto || !equipOne(item.itemId, itemProto, false))
                     continue;
                 equipId = item.itemId;

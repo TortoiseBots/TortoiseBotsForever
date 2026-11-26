@@ -8,7 +8,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/MountValues.h"
-#include "playerbot/TbCompatRIDE.h"
+#include "Battleground.h"
 #include "playerbot/TravelMgr.h"
 
 using namespace ai;
@@ -32,7 +32,7 @@ bool CheckMountStateAction::Decide(Player* requester)
 {
     Player* groupMaster = ai->GetGroupMaster();
 
-    if (bot->IsMounted() && (bot->GetTransport() || bot->IsTaxiFlying() || bot->IsBeingTeleported()))
+    if (bot->IsMounted() && (bot->GetTransport() || bot->IsInFlight() || bot->IsBeingTeleported()))
     {
         if (DebugMount())
             ai->TellPlayerNoFacing(requester, "Unmount. On a taxi or a boat/zeppelin.");
@@ -69,7 +69,7 @@ bool CheckMountStateAction::Decide(Player* requester)
     bool IsLeaderMounted = groupMaster && AI_VALUE2(uint32, "current mount speed", "master target");
 
     //Mount up in battle grounds
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
     {
         if (WorldPosition(bot).currentHeight() < -5.0f)
             return UnMount();
@@ -99,12 +99,12 @@ bool CheckMountStateAction::Decide(Player* requester)
     if (canAttackTarget && fightTarget)
     {
         bool const targetFightsBot = fightTarget->GetVictim() == bot ||
-            fightTarget->GetThreatManager().getThreat(bot) > 0.0f;
+            fightTarget->GetThreatManager().GetThreat(bot) > 0.0f;
         ObjectGuid const orderedAttack = AI_VALUE(ObjectGuid, "attack target");
         ObjectGuid const orderedExplicit = AI_VALUE(ObjectGuid, "explicit attack target");
         Unit* const orderedPull = AI_VALUE(Unit*, "pull target");
-        bool const botOrderedToAttack = (!orderedAttack.IsEmpty() && orderedAttack == fightTarget->getObjectGuid()) ||
-            (!orderedExplicit.IsEmpty() && orderedExplicit == fightTarget->getObjectGuid()) ||
+        bool const botOrderedToAttack = (!orderedAttack.IsEmpty() && orderedAttack == fightTarget->GetGUID()) ||
+            (!orderedExplicit.IsEmpty() && orderedExplicit == fightTarget->GetGUID()) ||
             (orderedPull && orderedPull == fightTarget);
         if (!ai::CombatDismountAllowed(bot->IsInCombat(), targetFightsBot, botOrderedToAttack))
             canAttackTarget = false;
@@ -117,7 +117,7 @@ bool CheckMountStateAction::Decide(Player* requester)
     }
 
     //No more logic needed in bg.
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
     //Chase to current target.
@@ -314,23 +314,23 @@ bool CheckMountStateAction::Decide(Player* requester)
 
 bool CheckMountStateAction::isUseful()
 {
-    if (bot->IsDead())
+    if (bot->isDead())
         return false;
 
     if (!bot->IsInWorld())
         return false;
 
-    bool isOutdoor = IsOutdoorsCompat(bot);
+    bool isOutdoor = (bot)->IsOutdoors();
     if (!isOutdoor)
         return false;
 
-    if (bot->IsTaxiFlying())
+    if (bot->IsInFlight())
         return false;
 
-    if (bot->GetClass() == CLASS_ROGUE && bot->InBattleGround() && (ai->HasAura("stealth", bot) || ai->HasAura("sprint", bot)))
+    if (bot->GetClass() == CLASS_ROGUE && bot->InBattleground() && (ai->HasAura("stealth", bot) || ai->HasAura("sprint", bot)))
         return false;
 
-    if (bot->GetClass() == CLASS_DRUID && bot->InBattleGround() && (ai->HasAura("prowl", bot) || ai->HasAura("dash", bot)))
+    if (bot->GetClass() == CLASS_DRUID && bot->InBattleground() && (ai->HasAura("prowl", bot) || ai->HasAura("dash", bot)))
         return false;
 
 
@@ -349,13 +349,14 @@ bool CheckMountStateAction::isUseful()
 
 
     // Only mount if BG starts in less than 30 sec
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
     {
-        if (BattlegroundMountStartBlockedCompat(bot))
+        if (Battleground* bg = bot->GetBattleground())
+        if (bg->GetStatus() == STATUS_WAIT_JOIN && bg->GetStartDelayTime() > BG_START_DELAY_30S)
             return false;
     }
 
-    if (!MapAllowsMountsCompat(bot) && bot->GetMapId() != 531)
+    if (!!(bot)->IsMountRestrictedHere(false) && bot->GetMapId() != 531)
         return false;
 
     if (AI_VALUE(std::vector<MountValue>, "mount list").empty())
@@ -387,7 +388,7 @@ bool CheckMountStateAction::CanMountInBg() const
     // Turtle keeps the WS flag-stand rule; ForeverCore refuses the battleground
     // branch (the client flag objects are not its objects). Both answer LESS,
     // never more, than the legacy check.
-    return CanMountInBattlegroundCompat(bot);
+    return false;
 }
 
 float CheckMountStateAction::GetAttackDistance() const
@@ -428,7 +429,7 @@ float CheckMountStateAction::MountBreakEvenDistance() const
     {
         if (!mount.IsValidLocation(bot))
             continue;
-        if (mount.IsItem() && !FindItemByEntryCompat(bot, mount.GetItemProto()->ItemId))
+        if (mount.IsItem() && !(bot ? (bot)->GetItemByEntry(mount.GetItemProto()->ItemId, ItemSearchLocation::Inventory) : nullptr))
             continue;
         if (!mount.IsItem() && !ai->HasSpell(mount.GetSpellId()))
             continue;
@@ -505,7 +506,7 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
     // mount while bots differ from each other (a global spell-id order
     // would put every bot on the same mount). std::sort is not stable, so
     // the tie-break is explicit and deterministic.
-    uint32 const sortGuid = bot->GetGUIDLow();
+    uint32 const sortGuid = bot->GetGUID().GetCounter();
     uint8 const botRace = bot->GetRace();
     uint8 const botLevel = bot->GetLevel();
     std::sort(mountList.begin(), mountList.end(), [sortBot, riderSpeed, sortGuid, botRace, botLevel](MountValue const& i, MountValue const& j)
@@ -560,7 +561,7 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
             continue;
         }
 
-        if (mount.IsItem() && !FindItemByEntryCompat(bot, mount.GetItemProto()->ItemId))
+        if (mount.IsItem() && !(bot ? (bot)->GetItemByEntry(mount.GetItemProto()->ItemId, ItemSearchLocation::Inventory) : nullptr))
         {
             if (DebugMount())
                 ai->TellPlayerNoFacing(requester, "Bot does not have this mount.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);

@@ -66,7 +66,7 @@ std::string NameOf(GameObject* go)
 
 bool EligibleBot(Player* requester, Player* bot)
 {
-    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || bot->IsTaxiFlying())
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || bot->IsInFlight())
         return false;
     if (bot->GetMapId() != requester->GetMapId())
         return false;

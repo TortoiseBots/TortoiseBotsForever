@@ -33,15 +33,15 @@ public:
 
         if (player)
         {
-			if (HasPlayerFlagCompat(player, PLAYER_FLAGS_GHOST) && player->InBattleGround())
+			if (player->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST)) && player->InBattleground())
 				return false;
 		}
 
         // Leave range handling to the resurrection action's reach prerequisite.
         // Filtering here made a corpse disappear before the mature movement
         // action could close to spell range.
-        return player && !IsResurrectRequestedCompat(player) &&
-            sServerFacade.GetDeathState(player) == CORPSE &&
+        return player && !player->IsResurrectRequested() &&
+            sServerFacade.getDeathState(player) == CORPSE &&
             !value->IsTargetOfSpellCast(player, predicate);
     }
 

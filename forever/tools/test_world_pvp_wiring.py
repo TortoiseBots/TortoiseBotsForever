@@ -34,7 +34,6 @@ TICK = "forever/src/TbBotMgr.cpp"
 BRAIN = "forever/src/host/TbEngineBrain.cpp"
 LOGIN = "forever/src/TbScripts.cpp"
 SEEK = "ai/playerbot/strategy/values/WorldPvpSeekChecks.cpp"
-FOREVER_COMPAT = "forever/src/compat/TbCompat_PvP.h"
 TURTLE_COMPAT = "ai/cmangos-compat-pvp.h"
 
 SOURCES = [
@@ -101,7 +100,7 @@ class Kits(unittest.TestCase):
         block = text[start:text.index("void AiFactory::AddDefaultNonCombatStrategies", start)]
         self.assertIn('combatEngine->addStrategy("pvp");', block)
         # TB gives it inside and outside a battleground alike.
-        self.assertLess(block.index('addStrategy("pvp")'), block.index('if (!player->InBattleGround())'))
+        self.assertLess(block.index('addStrategy("pvp")'), block.index('if (!player->InBattleground())'))
 
 
 class Host(unittest.TestCase):
@@ -139,11 +138,8 @@ class TargetRules(unittest.TestCase):
         self.assertIn("if (!target->IsPvP())", text)
         self.assertIn('WorldPvpLevelGapOdds(gap)', text)
 
-    def test_the_challenge_rule_stays_on_the_turtle_side(self):
-        self.assertIn("HasChallenge(CHALLENGE_HARDCORE)", read(TURTLE_COMPAT))
-        self.assertIn("HasPvpChallengeModeCompat", read(FOREVER_COMPAT))
-        forever = read(FOREVER_COMPAT)
-        self.assertIn("return false;", forever)  # no challenge modes on this core
+    def test_forever_has_no_challenge_modes(self):
+        self.assertNotIn("HasPvpChallengeMode", read(SEEK))
 
 
 if __name__ == "__main__":

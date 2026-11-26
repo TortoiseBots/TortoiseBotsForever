@@ -22,7 +22,7 @@ namespace ai
     {
         return TortoiseBots::GuildOrders::IsOrderProtectedItem(bot, itemId) ||
             TortoiseBots::GuildOrders::DisenchantRowsHoldItem(
-                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUIDLow()), itemId);
+                TortoiseBots::GuildOrders::DisenchantQueued(bot->GetGUID().GetCounter()), itemId);
     }
     class IterateItemsVisitor
     {
@@ -392,7 +392,7 @@ namespace ai
         virtual bool Accept(const ItemPrototype* proto) override
         {
             if (proto->Class != ITEM_CLASS_CONSUMABLE ||
-                (proto->SubClass != ITEM_SUBCLASS_CONSUMABLE && proto->SubClass != ITEM_SUBCLASS_FOOD) ||
+                (proto->SubClass != ITEM_SUBCLASS_CONSUMABLE && proto->SubClass != ITEM_SUBCLASS_FOOD_DRINK) ||
                 proto->Spells[0].SpellCategory != spellCategory ||
                 (conjured && !proto->IsConjuredConsumable()))
                 return false;
@@ -443,7 +443,7 @@ namespace ai
 
         virtual bool Accept(const ItemPrototype* proto) override
         {
-            if (proto->Class == ITEM_CLASS_MISC)
+            if (proto->Class == ITEM_CLASS_MISCELLANEOUS)
             {
                 for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; j++)
                 {

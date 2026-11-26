@@ -12,7 +12,7 @@ PlayerbotSecurity::PlayerbotSecurity(Player* const bot) : bot(bot), account(0)
 {
     if (bot)
     {
-        account = AccountIdOfCharacterCompat(bot->getObjectGuid());
+        account = sCharacterCache->GetCharacterAccountIdByGuid(bot->GetGUID());
     }
 }
 
@@ -30,7 +30,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
         return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL;
     }
     // Issue #489: Check if the bot is claimed by the requester into their guild
-    else if (TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUIDLow(), from->GetGUIDLow()))
+    else if (TortoiseBots::ClaimLifecycle::Instance().IsClaimedByPlayer(bot->GetGUID().GetCounter(), from->GetGUID().GetCounter()))
     {
         return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL;
     }
@@ -49,7 +49,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
 
         if (PlayerbotAIStorage::Instance().GetAI(bot)->IsOpposing(from))
         {
-            if (WorldBoolConfigCompat(CONFIG_BOOL_ALLOW_TWO_SIDE_INTERACTION_GROUP))
+            if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP))
                 return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL;
             if (reason) *reason = DenyReason::PLAYERBOT_DENY_OPPOSING;
             return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_DENY_ALL;
@@ -68,14 +68,14 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
         {
             uint32 botGS = PlayerbotAIStorage::Instance().GetAI(bot)->GetEquipGearScore(bot, false, false);
             uint32 fromGS = PlayerbotAIStorage::Instance().GetAI(bot)->GetEquipGearScore(from, false, false);
-            if (botGS && bot->GetLevel() > 15 && botGS > fromGS && (100 * (botGS - fromGS) / botGS) >= 12 * WorldIntConfigCompat(CONFIG_UINT32_MAX_PLAYER_LEVEL) / from->GetLevel())
+            if (botGS && bot->GetLevel() > 15 && botGS > fromGS && (100 * (botGS - fromGS) / botGS) >= 12 * sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) / from->GetLevel())
             {
                 if (reason) *reason = DenyReason::PLAYERBOT_DENY_GEARSCORE;
                 return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_TALK;
             }
         }
 
-        if (InBattleGroundQueueCompat(bot))
+        if (bot->InBattlegroundQueue())
         {
             if (!bot->GetGuildId() || bot->GetGuildId() != from->GetGuildId())
             {
@@ -84,7 +84,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
             }
         }
 
-        if (IsPlayerInLfgQueueCompat(bot->getObjectGuid()))
+        if (sLFGMgr->GetState(bot->GetGUID()) == lfg::LFG_STATE_QUEUED)
         {
             if (!bot->GetGuildId() || bot->GetGuildId() != from->GetGuildId())
             {
@@ -127,7 +127,7 @@ PlayerbotSecurityLevel PlayerbotSecurity::LevelFor(Player* from, DenyReason* rea
             return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_GUILD;
         }
 
-        if (group->GetLeaderGuid() != bot->getObjectGuid())
+        if (group->GetLeaderGUID() != bot->GetGUID())
         {
             if (reason) *reason = DenyReason::PLAYERBOT_DENY_NOT_LEADER;
             return PlayerbotSecurityLevel::PLAYERBOT_SECURITY_GUILD;
@@ -180,7 +180,7 @@ bool PlayerbotSecurity::CheckLevelFor(PlayerbotSecurityLevel level, bool silent,
                 int botGS = (int)PlayerbotAIStorage::Instance().GetAI(bot)->GetEquipGearScore(bot, false, false);
                 int fromGS = (int)PlayerbotAIStorage::Instance().GetAI(bot)->GetEquipGearScore(from, false, false);
                 int diff = (100 * (botGS - fromGS) / botGS);
-                int req = 12 * WorldIntConfigCompat(CONFIG_UINT32_MAX_PLAYER_LEVEL) / from->GetLevel();
+                int req = 12 * sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) / from->GetLevel();
                 out << "Your gearscore is too low: |cffff0000" << fromGS << "|cffffffff/|cff00ff00" << botGS << " |cffff0000" << diff << "%|cffffffff/|cff00ff00" << req << "%";
             }
             break;
@@ -206,10 +206,10 @@ bool PlayerbotSecurity::CheckLevelFor(PlayerbotSecurityLevel level, bool silent,
                 uint32 area = sServerFacade.GetAreaId(bot);
                 if (area)
                 {
-					const AreaTableEntry* entry = GetAreaEntryByAreaID(area);
+					const AreaTableEntry* entry = sAreaTableStore.LookupEntry(area);
                     if (entry)
                     {
-                        out << " |cffffffff(|cffff0000" << AreaNameCompat(entry) << "|cffffffff)";
+                        out << " |cffffffff(|cffff0000" << entry->AreaName[LOCALE_enUS] << "|cffffffff)";
                     }
                 }
             }
@@ -246,16 +246,14 @@ bool PlayerbotSecurity::CheckLevelFor(PlayerbotSecurityLevel level, bool silent,
     }
 
     std::string text = out.str();
-    uint64 guid = GuidKeyCompat(from->getObjectGuid());
-    time_t lastSaid = whispers[guid][text];
+    time_t lastSaid = whispers[from->GetGUID()][text];
     if (!lastSaid || (time(0) - lastSaid) >= sPlayerbotAIConfig.repeatDelay / 1000)
     {
-        whispers[guid][text] = time(0);
+        whispers[from->GetGUID()][text] = time(0);
         if (from)
         {
-            // Penqle uses MasterPlayer::Whisper; Player::Whisper not available.
-            // Security whispers are non-essential for headless lifecycle.
-            sLog.outString("TortoiseBots: whisper to %s: %s", CStrCompat(from->GetName()), text.c_str());
+            // A security answer is not whispered on this core; it is logged instead.
+            sLog.outString("TortoiseBots: whisper to %s: %s", from->GetName().c_str(), text.c_str());
         }
     }
     return false;

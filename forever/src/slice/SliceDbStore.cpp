@@ -23,8 +23,7 @@
 #include "SliceDbStorePure.h"
 #include "SliceLog.h"
 
-#include "compat/TbCompat_CharStore.h"
-
+#include "host/TbCharStore.h"
 #include "DatabaseEnv.h"
 
 #include <list>
@@ -59,13 +58,13 @@ bool SchemaReady()
 {
     static bool tableTried = false;
     static bool warned = false;
-    if (CharacterSchemaHasCompat("ai_playerbot_db_store", kColumns))
+    if (TbCharStore::HasColumns("ai_playerbot_db_store", kColumns))
         return true;
     if (!tableTried)
     {
         tableTried = true;
-        CharacterExecuteGuardedCompat(kCreate);
-        if (CharacterSchemaHasCompat("ai_playerbot_db_store", kColumns))
+        TbCharStore::Execute(kCreate);
+        if (TbCharStore::HasColumns("ai_playerbot_db_store", kColumns))
             return true;
     }
     if (!warned)
@@ -90,7 +89,7 @@ void LoadValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 {
     if (!ai || !ai->GetAiObjectContext() || !SchemaReady())
         return;
-    QueryResult result = CharacterQueryGuardedCompat(SelectValuesSql(guid, preset, Escape));
+    QueryResult result = TbCharStore::Query(SelectValuesSql(guid, preset, Escape));
     if (!result)
         return;
     // The core's Query hands the result over standing on its first row, so that row is read before the loop advances.
@@ -121,7 +120,7 @@ void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     all.reserve(statements.insertSql.size() + 1);
     all.push_back(statements.deleteSql);
     all.insert(all.end(), statements.insertSql.begin(), statements.insertSql.end());
-    CharacterTransactGuardedCompat(all);
+    TbCharStore::Transaction(all);
 }
 
 // TB random-bot rule for the strategy store, with Forever pool membership
@@ -157,7 +156,7 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         ai->ReleasePullHold();
         return;
     }
-    QueryResult result = CharacterQueryGuardedCompat(SelectValuesSql(guid, preset, Escape));
+    QueryResult result = TbCharStore::Query(SelectValuesSql(guid, preset, Escape));
     if (result)
     {
         std::vector<std::pair<std::string, std::string>> rows;
@@ -234,7 +233,7 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         all.reserve(statements.insertSql.size() + 1);
         all.push_back(statements.deleteSql);
         all.insert(all.end(), statements.insertSql.begin(), statements.insertSql.end());
-        CharacterTransactGuardedCompat(all);
+        TbCharStore::Transaction(all);
         return;
     }
 
@@ -262,42 +261,42 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     all.reserve(statements.insertSql.size() + 1);
     all.push_back(statements.deleteSql);
     all.insert(all.end(), statements.insertSql.begin(), statements.insertSql.end());
-    CharacterTransactGuardedCompat(all);
+    TbCharStore::Transaction(all);
 }
 
 void ResetAll(uint32_t guid, std::string const& preset)
 {
     if (!SchemaReady())
         return;
-    CharacterExecuteGuardedCompat(BuildResetSql(guid, preset, Escape));
+    TbCharStore::Execute(BuildResetSql(guid, preset, Escape));
 }
 
 void InvalidateStrategySnapshots(uint32_t guid)
 {
     if (!SchemaReady())
         return;
-    CharacterExecuteGuardedCompat(BuildInvalidateStrategySnapshotsSql(guid));
+    TbCharStore::Execute(BuildInvalidateStrategySnapshotsSql(guid));
 }
 
 QueryResult QueryValuesOnly(uint32_t guid, std::string const& preset)
 {
     if (!SchemaReady())
         return nullptr;
-    return CharacterQueryGuardedCompat(BuildSelectValueOnlySql(guid, preset, Escape));
+    return TbCharStore::Query(BuildSelectValueOnlySql(guid, preset, Escape));
 }
 
 void DeleteAllValues(uint32_t guid)
 {
     if (!SchemaReady())
         return;
-    CharacterExecuteGuardedCompat(BuildDeleteAllValuesSql(guid));
+    TbCharStore::Execute(BuildDeleteAllValuesSql(guid));
 }
 
 QueryResult QueryDistinctPresets(uint32_t guid)
 {
     if (!SchemaReady())
         return nullptr;
-    return CharacterQueryGuardedCompat(BuildSelectDistinctPresetsSql(guid));
+    return TbCharStore::Query(BuildSelectDistinctPresetsSql(guid));
 }
 
 }

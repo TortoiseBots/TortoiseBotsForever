@@ -100,7 +100,7 @@ State& Get()
 
 std::vector<std::uint32_t> EnabledHouseIds()
 {
-    return EnabledHouses(sWorld.getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_AUCTION));
+    return EnabledHouses(sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_AUCTION));
 }
 
 void HouseTargets(std::uint32_t houseId, std::uint32_t& outMin, std::uint32_t& outMax)
@@ -224,7 +224,7 @@ bool ListOne(std::uint32_t houseId, AuctionHouseObject* house, ItemTemplate cons
     std::uint32_t const minutes = std::max<std::uint32_t>(1, etime / 60);
 
     AuctionPosting posting;
-    posting.Id = sObjectMgr.GenerateAuctionID();
+    posting.Id = sObjectMgr->GenerateAuctionID();
     posting.Items.push_back(item);
     posting.Owner = owner;
     posting.OwnerAccount = ObjectGuid::Create<HighGuid::WowAccount>(Seller::Instance().AccountId());
@@ -276,7 +276,7 @@ bool StepSellOne(State& state, CharacterDatabaseTransaction trans)
             state.pendingSell.clear();
             return false;
         }
-        ItemTemplate const* proto = sObjectMgr.GetItemTemplate(itemId);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
         if (!proto)
             continue;
 

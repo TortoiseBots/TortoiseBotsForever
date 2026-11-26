@@ -145,7 +145,7 @@ P::Rank RankOfEntry(uint32 mapId, uint32 entry)
     if (!entry)
         return P::Rank::None;
     bool const planBoss = ai::GetDungeonPlans().IsBossEntry(mapId, entry);
-    CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(entry);
+    CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
     if (!info)
         return planBoss ? P::Rank::Boss : P::Rank::None;
     bool const boss = planBoss || (info->flags_extra & (CREATURE_FLAG_EXTRA_DUNGEON_BOSS | CREATURE_FLAG_EXTRA_INSTANCE_BIND));
@@ -266,7 +266,7 @@ CM::FightContext ContextOf(Player* lead)
         if (step->kind == ai::PlanStepKind::Boss)
         {
             ctx.bossEntry = step->entry;
-            if (CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(step->entry))
+            if (CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(step->entry))
                 ctx.bossName = info->Name;
         }
         ctx.planned = step->entries;
@@ -404,7 +404,7 @@ bool SampleCard(C::CardView const& card, uint32 nowMs)
     if (focus >= 0)
         for (AuraNow const& aura : AppliedAuras(engaged[size_t(focus)]))
         {
-            SpellInfo const* info = sSpellMgr.GetSpellInfo(aura.id, DIFFICULTY_NONE);
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(aura.id, DIFFICULTY_NONE);
             if (!info || !info->SpellName)
                 continue;
             for (std::string const& key : CM::DebuffKeys(info->SpellName->Str[LOCALE_enUS], aura.stacks))

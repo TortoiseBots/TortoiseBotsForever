@@ -30,7 +30,7 @@ bool BlinkBackTrigger::IsActive()
     if (target->GetVictim() != bot)
         return false;
     // Inside ~8 yd melee reach of the bot: blink away, then resume nuking.
-    return sServerFacade.getDistance2d(bot, target) <= 8.0f;
+    return sServerFacade.GetDistance2d(bot, target) <= 8.0f;
 }
 
 namespace
@@ -213,8 +213,8 @@ bool HeatingUpTrigger::IsActive()
     // The stack cap is the spell's own StackAmount (CumulativeAura, 3 on 70959); a store without the row
     // (0) accepts any stack rather than never firing. A partial stack is spent once the aura is about to
     // expire, which is the branch that makes the row fire at the bots' crit rate.
-    SpellEntry const* proc = GetSpellEntryCompat(aura->GetSpellProto());
-    HeatingUpState state{true, aura->GetStackAmount(), aura->GetAuraDuration()};
+    SpellEntry const* proc = GetSpellEntryCompat(aura->GetSpellInfo());
+    HeatingUpState state{true, aura->GetStackAmount(), aura->GetDuration()};
     return ShouldCastHeatingUpPyroblast(state, proc ? proc->StackAmount : 0);
 }
 
@@ -406,7 +406,7 @@ bool FrostNovaWindowTrigger::IsActive()
             continue;
 
         // Nova reaches 10yd; a mob beyond it cannot be rooted by this cast.
-        if (!sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(bot, unit), 10.0f))
+        if (!sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, unit), 10.0f))
             continue;
 
         if (unit->GetVictim() == bot)

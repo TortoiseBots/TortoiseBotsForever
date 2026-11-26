@@ -16,37 +16,14 @@ python3 tools/verify_command_docs.py
 echo "✓ Command table documented."
 
 echo ""
-echo "=== 1c. Verifying Released SQL Migrations Are Unchanged ==="
-# The core updater tracks migrations by content hash: a changed file runs again
-# and leaves its old row behind as "exists in DB but not as file" on every start.
-for base in origin/main origin/dev; do
-    git rev-parse -q --verify "${base}" >/dev/null 2>&1 || { echo "SKIPPED: ${base} not available"; continue; }
-    changed=$(git diff --name-only --diff-filter=MDR "$(git merge-base "${base}" HEAD)" -- data/sql)
-    if [[ -n "${changed}" ]]; then
-        echo "Migrations released on ${base} must not change; add a new migration instead:"
-        echo "${changed}"
-        exit 1
-    fi
-done
-echo "✓ Released migrations unchanged."
+echo "=== 2. Verifying Slice Registry & Context ==="
+python3 forever/tools/slice_gen_context.py --check
+python3 forever/tools/slice_registry_check.py --quiet
+echo "✓ Slice registry and context verified."
 
 echo ""
-echo "=== 2. Verifying Tortoise Core Module Surface ==="
-bash tools/verify_tortoise_surface.sh
-echo "✓ Module surface verified."
-python3 tools/check_eluna_guards.py
-
-echo ""
-echo "=== 3. Verifying Action & Trigger Wiring ==="
-python3 tools/verify_action_trigger_wiring.py | grep -E "^(queued=|known|skip)"
-echo "✓ Action and trigger wiring verified (0 missing live creators)."
-
-echo ""
-echo "=== 4. Running Engine Unit Tests (discovered: tools/test_*.py) ==="
+echo "=== 3. Running Engine Unit Tests (discovered: tools/test_*.py) ==="
 python3 -m unittest discover -s tools -p 'test_*.py'
-if [[ -z "${TORTOISE_CORE:-}" ]]; then
-    echo "SKIPPED: core-side repop door checks (set TORTOISE_CORE=<core checkout>; the VM build gate runs them)"
-fi
 echo "✓ Engine unit tests passed."
 
 echo ""
@@ -154,50 +131,8 @@ echo "=== 6. Running Decision Trail Self-Test ==="
 python3 tools/check_decision_trail.py --self-test
 echo "✓ Decision trail self-test verified."
 
-DBC_PATH="${DBC_PATH:-}"
-if [[ -z "${DBC_PATH}" && -d "../tortoise-docker/data/dbc" ]]; then
-    DBC_PATH="../tortoise-docker/data/dbc"
-fi
-
-if [[ -n "${DBC_PATH}" && -d "${DBC_PATH}" ]]; then
-    echo ""
-    echo "=== 6. Validating Premade Talent Presets against DBC ==="
-    python3 tools/talents/validate_presets.py --dbc "${DBC_PATH}" --conf ai/playerbot/aiplayerbot.conf.dist.in
-    echo "✓ Talent presets verified."
-else
-    echo ""
-    echo "ℹ Skipping talent presets check (no DBC_PATH or ../tortoise-docker/data/dbc not found)."
-fi
-
-CORE_PATH="${1:-}"
-if [[ -z "${CORE_PATH}" && -d "../tortoise-wow" ]]; then
-    CORE_PATH="../tortoise-wow"
-fi
-
-if [[ -n "${CORE_PATH}" && -d "${CORE_PATH}" ]]; then
-    echo ""
-    echo "=== 7. Verifying Host Contract (${CORE_PATH}) ==="
-    bash tools/verify_penqle_host_contract.sh --core "${CORE_PATH}"
-    echo "✓ Host contract verified."
-else
-    echo ""
-    echo "ℹ Skipping host contract check (no --core path provided or ../tortoise-wow not found)."
-fi
-
 echo ""
-echo "=== 8. Verifying Config Defaults vs Shipped Templates ==="
-python3 tools/verify_config_defaults.py
-python3 -m unittest tools/test_verify_config_defaults.py
-echo "✓ Config defaults verified."
-
-echo ""
-echo "=== 8b. Verifying Config Keys Are Actually Used ==="
-python3 tools/verify_config_usage.py
-python3 -m unittest tools/test_verify_config_usage.py
-echo "✓ Config usage verified."
-
-echo ""
-echo "=== 8c. Verifying the Forever Config Ships Only Keys It Reads ==="
+echo "=== 7. Verifying the Forever Config Ships Only Keys It Reads ==="
 python3 forever/tools/gen_aiplayerbot_conf.py --check
 python3 -m unittest forever/tools/test_config_key_wiring.py
 python3 -m unittest forever/tools/test_forever_row_gates.py

@@ -8,16 +8,31 @@
 // The three-second interval is the spec's "one action per 3 s per bot" and what bounds a forty-bot raid: at most forty cheap
 // due scans in any three seconds, not one per engine tick. The answer is a category list, so no state is kept here.
 //
-// Turtle twin: TbCompatRaidCons.h resolves to ai/cmangos-compat-raidcons.h there, whose RaidConsDueCompat answers no
-// categories, so the trigger never fires on that core.
 #pragma once
+#include <string>
 #include <vector>
 
-#include "playerbot/TbCompatRaidCons.h"
+#include "host/TbRaidConsumables.h"
+#include "playerbot/policy/raid/RaidConsumablePolicy.h"
 #include "playerbot/strategy/Trigger.h"
 
 namespace ai
 {
+    // The categories due on this bot now, in the table's order, and only in a group that holds a real player.
+    inline std::vector<int> RaidConsDue(Player* bot)
+    {
+        std::vector<int> due;
+        if (!TortoiseBots::raidcons::GroupHasRealPlayer(bot))
+            return due;
+        for (std::string const& word : TortoiseBots::raidcons::MissingCategories(bot))
+        {
+            raidcons::Category category = raidcons::Category::Count;
+            if (raidcons::CategoryFromWord(word, category))
+                due.push_back(static_cast<int>(category));
+        }
+        return due;
+    }
+
     class RaidConsumableDueTrigger : public Trigger
     {
     public:
@@ -25,7 +40,7 @@ namespace ai
 
         bool IsActive() override
         {
-            return bot && !RaidConsDueCompat(bot).empty();
+            return bot && !RaidConsDue(bot).empty();
         }
     };
 }

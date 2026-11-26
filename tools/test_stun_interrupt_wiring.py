@@ -19,7 +19,7 @@ POLICY = (ROOT / "ai/playerbot/InterruptCastingPolicy.h").read_text()
 SPELLS = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text()
 CONFIG_H = (ROOT / "ai/playerbot/PlayerbotAIConfig.h").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
-CONF = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
+CONF = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 COMBAT_SETTINGS = (ROOT / "docs/server/settings/combat.md").read_text()
 BOSS_DOC = (ROOT / "docs/play/boss-tactics.md").read_text()
 

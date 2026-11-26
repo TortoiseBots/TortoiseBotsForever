@@ -3,7 +3,7 @@
 #include "playerbot/PerformanceMonitor.h"
 #include "BuyAction.h"
 #include "SellAction.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbTownHelpers.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/strategy/values/BudgetValues.h"
@@ -27,7 +27,7 @@ bool BuyAction::Execute(Event& event)
     // (B11). Companion orders via explicit item links keep today's behaviour;
     // the autonomous gate below only narrows the "buy useful" automation and
     // the weapon-upgrade pass.
-    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid());
+    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
     bool buyUseful = false;
     ItemIds itemIds;
     std::string link = event.GetParam();
@@ -48,7 +48,7 @@ bool BuyAction::Execute(Event& event)
     for (std::list<ObjectGuid>::iterator i = vendors.begin(); i != vendors.end(); ++i)
     {
         ObjectGuid vendorguid = *i;
-        Creature *pCreature = VendorIfCanInteractCompat(bot, vendorguid);
+        Creature *pCreature = tbhost::town::NpcIfCanInteract(bot, vendorguid, UNIT_NPC_FLAG_VENDOR);
         if (!pCreature)
             continue;
         // #404: skip flagged-but-stockless NPCs (e.g. entry 1650, no npc_vendor rows) so bots
@@ -66,7 +66,7 @@ bool BuyAction::Execute(Event& event)
 
             VendorItemData const* tItems = pCreature->GetVendorItems();
             VendorItemData const* vItems = {};
-            std::vector<VendorItem const*> m_items_sorted = CollectVendorItemsCompat(pCreature);
+            std::vector<VendorItem const*> m_items_sorted = tbhost::town::VendorItems(pCreature);
             if (m_items_sorted.empty())
                 continue;
 
@@ -104,7 +104,7 @@ bool BuyAction::Execute(Event& event)
 
             for (auto& tItem : m_items_sorted)
             {
-                if (!VendorItemBuyAllowedCompat(bot, pCreature, tItem))
+                if (!(tItem && tbhost::town::CheckVendorItemAllowed(bot, pCreature, *tItem)))
                     continue;
                 ItemPrototype const* proto = GetItemProtoByIdCompat(tItem->item);
                 if (!proto)
@@ -135,7 +135,7 @@ bool BuyAction::Execute(Event& event)
                 if (!result && !boughtWeapon && !vendorOffHandWeapon && !isAltBot && IsVendorWeaponUpgradeCandidate(proto->Class, proto->SubClass) &&
                     !ai->HasActivePlayerMaster() && !ai->HasRealPlayerMaster() &&
                     sRandomBotFacade.IsRandomBot(bot) &&
-                    !TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+                    !TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
                     !ai->HasItemInInventory(proto->ItemId))
                 {
                     ItemQualifier weaponQualifier(proto->ItemId);
@@ -272,7 +272,7 @@ bool BuyAction::Execute(Event& event)
 
                 result |= BuyItem(requester, pCreature, pCreature->GetVendorItems(), vendorguid, proto, bought);
                 if (!result)
-                    result |= BuyItem(requester, pCreature, VendorTemplateItemsCompat(pCreature), vendorguid, proto, bought);
+                    result |= BuyItem(requester, pCreature, nullptr, vendorguid, proto, bought);
 
                 if (!result)
                 {
@@ -320,7 +320,7 @@ bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData cons
     {
         if (tItems->GetItem(slot)->item == itemId)
         {
-            if (!VendorItemBuyAllowedCompat(bot, vendor, tItems->GetItem(slot)))
+            if (!tbhost::town::CheckVendorItemAllowed(bot, vendor, *tItems->GetItem(slot)))
                 return false;
 
             uint32 botMoney = bot->GetMoney();
@@ -329,7 +329,7 @@ bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData cons
                 bot->SetMoney(10000000);
             }
 
-            BuyItemFromVendorSlotCompat(bot, vendor, vendorguid, slot, itemId, 1);
+            tbhost::town::BuyItemFromVendorSlot(bot, vendor, slot, itemId, 1);
             if (ai->HasCheat(BotCheatMask::gold))
             {
                 bot->SetMoney(botMoney);
@@ -393,7 +393,7 @@ bool BuyBackAction::Execute(Event& event)
     for (std::list<ObjectGuid>::iterator i = vendors.begin(); i != vendors.end(); ++i)
     {
         vendorguid = *i;
-        Creature* pCreature = VendorIfCanInteractCompat(bot, vendorguid);
+        Creature* pCreature = tbhost::town::NpcIfCanInteract(bot, vendorguid, UNIT_NPC_FLAG_VENDOR);
         if (!pCreature)
             continue;
         if (!SellAction::HasVendorStock(pCreature))
@@ -422,11 +422,11 @@ bool BuyBackAction::Execute(Event& event)
         if (slot == BUYBACK_SLOT_END)
             continue;
 
-        uint32 price = BuyBackPriceCompat(bot, slot);
+        uint32 price = (bot)->m_activePlayerData->BuybackPrice[slot - BUYBACK_SLOT_START];
         if (bot->GetMoney() < price)
             continue;
 
-        BuyBackItemCompat(bot, vendorguid, slot);
+        tbhost::town::BuyBackItem(bot, vendorguid, slot);
         if (bot->GetItemFromBuyBackSlot(slot) == nullptr)
             result = true;
     }

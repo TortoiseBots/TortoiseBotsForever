@@ -3,12 +3,18 @@
 #include <memory>
 #include "StatsValues.h"
 #include "../../../runtime/HunterPetPolicy.h"
-#include "playerbot/TbCompatP11.h"
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/CheckMountStateAction.h"
 
 using namespace ai;
+
+namespace
+{
+// An item's durability and its maximum.
+uint32 ItemDurability(Item const* item) { return *item->m_itemData->Durability; }
+uint32 ItemMaxDurability(Item const* item) { return *item->m_itemData->MaxDurability; }
+}
 
 uint8 HealthValue::Calculate()
 {
@@ -23,7 +29,7 @@ bool IsDeadValue::Calculate()
     Unit* target = GetTarget();
     if (!target)
         return false;
-    return sServerFacade.GetDeathState(target) != ALIVE;
+    return sServerFacade.getDeathState(target) != ALIVE;
 }
 
 bool PetIsDeadValue::Calculate()
@@ -31,12 +37,19 @@ bool PetIsDeadValue::Calculate()
     // Hunters have no pet system before level 10 (Revive Pet auto-learns at
     // 10+, AutoLearnSpellAction.cpp:62): without this, a pet-less lowbie with
     // a stale character_pet row reads "pet dead" and loops a failing revive.
-    // Rule ported from mod-playerbots StatsValues.cpp (mature behavior donor).
     if ((bot->GetLevel() < TortoiseBots::HUNTER_PET_MIN_LEVEL && bot->GetClass() == CLASS_HUNTER) || bot->IsMounted())
         return false;
 
-    // T: the pet is not alive, or the pet guid is set with no object. F also reads the stable row of a hunter pet whose body is gone (P11, G2).
-    return PetDeadCompat(bot);
+    // A pet that is out reads by its own state; a hunter pet whose body is gone is read from its stable
+    // row, where a pet with no health waits for Revive Pet.
+    if (Pet* pet = bot->GetPet())
+        return !pet->IsAlive();
+    if (PetStable const* stable = bot->GetPetStable())
+        for (Optional<PetStable::PetInfo> const& info : stable->ActivePets)
+            if (info && info->Health == 0)
+                return true;
+
+    return false;
 }
 
 bool PetIsHappyValue::Calculate()
@@ -44,7 +57,7 @@ bool PetIsHappyValue::Calculate()
     if (!bot->GetPet())
         return true;
 
-    return PetIsHappyCompat(bot->GetPet());
+    return bot->GetPet()->GetHappinessState() == Pet::HAPPY;
 }
 
 
@@ -86,10 +99,10 @@ bool HasManaValue::Calculate()
 uint8 ComboPointsValue::Calculate()
 {
     Unit *target = GetTarget();
-	if (!target || target->getObjectGuid() != ComboTargetGuidCompat(bot))
+	if (!target || target->GetGUID() != bot->GetClassicComboTarget())
 		return 0;
 
-    return ComboPointsCompat(bot);
+    return uint8(bot->GetPower(POWER_COMBO_POINTS));
 }
 
 bool IsMountedValue::Calculate()
@@ -124,11 +137,11 @@ bool IsInCombatValue::Calculate()
             Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
             for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
             {
-                Player *member = GetPlayerCompat(itr->guid);
+                Player *member = ObjectAccessor::FindPlayer(itr->guid);
                 if (!member || member == bot) continue;
 
                 if (sServerFacade.IsInCombat(member) &&
-                    sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(member, bot), sPlayerbotAIConfig.reactDistance)) return true;
+                    sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(member, bot), sPlayerbotAIConfig.reactDistance)) return true;
             }
         }
     }
@@ -177,13 +190,13 @@ uint8 DurabilityValue::Calculate()
         if (!item)
             continue;
 
-        uint32 maxDurability = ItemMaxDurabilityCompat(item);
+        uint32 maxDurability = ItemMaxDurability(item);
         if (!maxDurability)
             continue;
 
         totalMax += maxDurability;
 
-        uint32 curDurability = ItemDurabilityCompat(item);
+        uint32 curDurability = ItemDurability(item);
 
         total += curDurability;
     }
@@ -206,13 +219,13 @@ uint8 DurabilityInventoryValue::Calculate()
         if (!item)
             continue;
 
-        uint32 maxDurability = ItemMaxDurabilityCompat(item);
+        uint32 maxDurability = ItemMaxDurability(item);
         if (!maxDurability)
             continue;
 
         totalMax += maxDurability;
 
-        uint32 curDurability = ItemDurabilityCompat(item);
+        uint32 curDurability = ItemDurability(item);
 
         total += curDurability;
     }
@@ -235,11 +248,11 @@ uint8 LowestDurabilityValue::Calculate()
         if (!item)
             continue;
 
-        uint32 maxDurability = ItemMaxDurabilityCompat(item);
+        uint32 maxDurability = ItemMaxDurability(item);
         if (!maxDurability)
             continue;
 
-        uint32 curDurability = ItemDurabilityCompat(item);
+        uint32 curDurability = ItemDurability(item);
 
         durabilityPercent = (static_cast<float> (curDurability) / maxDurability) * 100;
 

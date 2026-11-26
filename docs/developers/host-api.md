@@ -33,7 +33,7 @@ Normal gameplay systems do not need bot state. Do not reintroduce `WorldSession:
 | `BUILD_TORTOISEBOTS` | Builds the module library. Off by default; the core then builds and runs with no bot code. |
 | `TORTOISEBOTS_SLICE1` | Also builds the legacy bot engine: the `ai/playerbot` files listed in `forever/SLICE-W4.txt`, the replaced factory and context sources, the shared run/why-trace runtime units, and the engine-facing host services (`forever/src/host/TbHost*.cpp`). |
 
-The Turtle build path (`TortoiseBots.cmake`, `src/`, `host/`, `runtime/`) is not compiled into the Forever module. The module also refuses to configure beside the core's own PlayerbotV2 module: two bot systems would register two `.bot` command sets and two session drivers.
+The module refuses to configure beside the core's own PlayerbotV2 module: two bot systems would register two `.bot` command sets and two session drivers.
 
 Sources are compiled from `forever/src` (recursively) plus the slice list. `forever/src/compat` holds the translations between the legacy bot code and ForeverCore; it is not an alternative API for new code.
 

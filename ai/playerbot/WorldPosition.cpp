@@ -3,9 +3,9 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/TravelMgr.h"
 #include "TravelNode.h"
-#include "playerbot/TbCompatWL4n.h"
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/SwimPathPolicy.h"
+#include "playerbot/policy/travel/TravelGraphGenPolicy.h"
 
 #include "Maps/Map.h"
 
@@ -15,42 +15,178 @@
 #include "Transports/Transport.h"
 
 #include "Maps/MoveMap.h"
+#include "MMapManager.h"
+#include "MapDefines.h"
+#include "EnumFlag.h"
+#include "Optional.h"
+#include "PhasingHandler.h"
 
-#include "vmap/VMapFactory.h"
+#include "VMapFactory.h"
+#include "VMapManager.h"
 
 #include <numeric>
 #include <iomanip>
 #include <cstring>
+#include <mutex>
+#include <unordered_set>
 
 using namespace ai;
 using namespace MaNGOS;
 
-// SwimPathPolicy.h mirrors the core's path types and liquid states.
-static_assert(PathTypeBitsMatchCoreCompat(ai::kPathTypeNormal, ai::kPathTypeShortcut, ai::kPathTypeIncomplete, ai::kPathTypeNoPath,
-    ai::kPathTypeNotUsingPath, ai::kPathTypeDestForced, ai::kPathTypeFlyPath, ai::kPathTypeUnderwater),
-    "SwimPathPolicy.h path types out of step with the core's PathFinder.h");
+// SwimPathPolicy.h keeps the 1.12 liquid numbering; the core numbers the types its own way (ReadLiquid re-encodes).
 static_assert(ai::kLiquidNoWater == LIQUID_MAP_NO_WATER && ai::kLiquidAboveWater == LIQUID_MAP_ABOVE_WATER &&
     ai::kLiquidWaterWalk == LIQUID_MAP_WATER_WALK && ai::kLiquidInWater == LIQUID_MAP_IN_WATER &&
     ai::kLiquidUnderWater == LIQUID_MAP_UNDER_WATER,
     "SwimPathPolicy.h liquid states out of step with the core's GridMapDefines.h");
-static_assert(ai::kLiquidTypeMagma == MAP_LIQUID_TYPE_MAGMA && ai::kLiquidTypeOcean == MAP_LIQUID_TYPE_OCEAN &&
-    ai::kLiquidTypeSlime == MAP_LIQUID_TYPE_SLIME && ai::kLiquidTypeWater == MAP_LIQUID_TYPE_WATER &&
-    ai::kSwimLiquidRequest == 0,
-    "SwimPathPolicy.h liquid types out of step with the core's GridMapDefines.h");
-static_assert(NavFlagsMatchCoreCompat(ai::kNavGround, ai::kNavMagma, ai::kNavSlime, ai::kNavWater, ai::kNavSteepSlopes),
-    "SteepSlopePolicy.h nav flags out of step with the core's MoveMapSharedDefines.h");
 static_assert(ai::kSteepPathNoPath == PATHFIND_NOPATH,
     "SteepSlopePolicy.h NOPATH out of step with the core's PathFinder.h");
 
 namespace
 {
+    // The liquid types as the module's policies number them (SwimPathPolicy.h, MagmaHazardPolicy.h keep the 1.12
+    // numbers); the core numbers them its own way, so a core read is re-encoded here.
+    constexpr uint32 kLiquidMagma = 0x01;
+    constexpr uint32 kLiquidOcean = 0x02;
+    constexpr uint32 kLiquidSlime = 0x04;
+    constexpr uint32 kLiquidWater = 0x08;
+
+    static_assert(ai::kLiquidTypeMagma == kLiquidMagma && ai::kLiquidTypeOcean == kLiquidOcean &&
+        ai::kLiquidTypeSlime == kLiquidSlime && ai::kLiquidTypeWater == kLiquidWater &&
+        ai::kSwimLiquidRequest == 0,
+        "SwimPathPolicy.h liquid types out of step with the module's liquid reads");
+    constexpr uint32 kLiquidDarkWater = 0x10;
+    constexpr uint32 kAllLiquids = kLiquidWater | kLiquidMagma | kLiquidOcean | kLiquidSlime;
+
+    struct LiquidRead
+    {
+        uint32 typeFlags = 0;
+        uint32 entry = 0;
+        float level = 0.0f;
+        float depthLevel = 0.0f;
+    };
+
+    map_liquidHeaderTypeFlags CoreLiquidFlags(uint32 legacy)
+    {
+        map_liquidHeaderTypeFlags flags = map_liquidHeaderTypeFlags::NoWater;
+        if (legacy & kLiquidWater) flags |= map_liquidHeaderTypeFlags::Water;
+        if (legacy & kLiquidOcean) flags |= map_liquidHeaderTypeFlags::Ocean;
+        if (legacy & kLiquidMagma) flags |= map_liquidHeaderTypeFlags::Magma;
+        if (legacy & kLiquidSlime) flags |= map_liquidHeaderTypeFlags::Slime;
+        if (legacy & kLiquidDarkWater) flags |= map_liquidHeaderTypeFlags::DarkWater;
+        return flags;
+    }
+
+    uint32 LegacyLiquidFlags(EnumFlag<map_liquidHeaderTypeFlags> flags)
+    {
+        uint32 legacy = 0;
+        if (flags.HasFlag(map_liquidHeaderTypeFlags::Water)) legacy |= kLiquidWater;
+        if (flags.HasFlag(map_liquidHeaderTypeFlags::Ocean)) legacy |= kLiquidOcean;
+        if (flags.HasFlag(map_liquidHeaderTypeFlags::Magma)) legacy |= kLiquidMagma;
+        if (flags.HasFlag(map_liquidHeaderTypeFlags::Slime)) legacy |= kLiquidSlime;
+        if (flags.HasFlag(map_liquidHeaderTypeFlags::DarkWater)) legacy |= kLiquidDarkWater;
+        return legacy;
+    }
+
+    // The liquid at a point. A zero request is "no type filter" (the legacy rule); a non-zero mask filters type by type.
+    ZLiquidStatus ReadLiquid(TerrainInfo const* terrain, float x, float y, float z, uint32 request, LiquidRead* data = nullptr)
+    {
+        Optional<map_liquidHeaderTypeFlags> requested;
+        if (request)
+            requested = CoreLiquidFlags(request);
+        LiquidData out;
+        ZLiquidStatus const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(PhasingHandler::GetEmptyPhaseShift(),
+            terrain->GetId(), x, y, z, requested, &out);
+        if (data)
+        {
+            data->typeFlags = LegacyLiquidFlags(out.type_flags);
+            data->entry = out.entry;
+            data->level = out.level;
+            data->depthLevel = out.depth_level;
+        }
+        return status;
+    }
+
+    // A creature above normal rank: elite, rare elite, rare, or the boss flag on its base difficulty.
+    bool CreatureAboveNormal(CreatureTemplate const* info)
+    {
+        switch (info->Classification)
+        {
+            case CreatureClassifications::Elite:
+            case CreatureClassifications::RareElite:
+            case CreatureClassifications::Obsolete:
+            case CreatureClassifications::Rare:
+                return true;
+            default:
+                break;
+        }
+        CreatureDifficulty const* difficulty = info->GetDifficulty(DIFFICULTY_NONE);
+        return difficulty && (difficulty->TypeFlags & CREATURE_TYPE_FLAG_BOSS_MOB) != 0;
+    }
+
+    // Is the navmesh tile of this grid loaded? The mesh existing is not enough: loadMapAndVMap skips a tile whose probe
+    // answers yes. Detour reads the world point as (y, z, x) and calcTileLoc answers (tx, ty) = (gridY, gridX).
+    bool NavMeshTileLoaded(uint32 mapId, uint32 instanceId, int gridX, int gridY, float pointX, float pointY, float pointZ)
+    {
+        MMAP::ScopedThreadNavMeshQuery threadQuery;
+        MMAP::NavMeshReadLock lock;
+        MMAP::MMapManager* mmap = MMAP::MMapManager::instance();
+        dtNavMesh* navMesh = mmap ? mmap->GetNavMesh(mapId, instanceId) : nullptr;
+        if (!navMesh)
+            return false;
+
+        float const point[3] = { pointY, pointZ, pointX };
+        int tx = 0, ty = 0;
+        navMesh->calcTileLoc(point, &tx, &ty);
+        if (!ai::TravelGenTileCoordsMatch(tx, ty, gridX, gridY))
+            return false;
+        return navMesh->getTileAt(tx, ty, 0) != nullptr;
+    }
+
+    // A tile whose file is missing or unreadable does not appear later in a running server, so a failed (map, x, y) is
+    // remembered: the engine asks on every getMap/getHeight/path query. Only the answers that name the FILE are kept;
+    // a navmesh library error at that moment is tried again.
+    constexpr std::size_t MaxFailedNavTiles = 16384;
+    std::mutex failedNavTilesLock;
+    std::unordered_set<uint64> failedNavTiles;
+    uint64 FailedNavTileKey(uint32 mapId, int x, int y) { return (uint64(mapId) << 32) | (uint64(uint16(x)) << 16) | uint64(uint16(y)); }
+
+    bool NavMeshLoadTile(uint32 mapId, uint32 instanceId, int x, int y)
+    {
+        uint64 const key = FailedNavTileKey(mapId, x, y);
+        {
+            std::lock_guard<std::mutex> guard(failedNavTilesLock);
+            if (failedNavTiles.count(key))
+                return false;
+        }
+
+        MMAP::LoadResult const result = MMAP::MMapManager::instance()->loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y);
+        if (result == MMAP::LoadResult::Success || result == MMAP::LoadResult::AlreadyLoaded)
+            return true;
+
+        if (result == MMAP::LoadResult::FileNotFound || result == MMAP::LoadResult::VersionMismatch || result == MMAP::LoadResult::ReadFromFileFailed)
+        {
+            std::lock_guard<std::mutex> guard(failedNavTilesLock);
+            if (failedNavTiles.size() < MaxFailedNavTiles)
+            {
+                failedNavTiles.insert(key);
+                TC_LOG_DEBUG("tortoisebots", "navmesh tile map {} {},{} not loaded (result {}): not asked again", mapId, x, y, int(result));
+            }
+        }
+        return false;
+    }
+
+    dtNavMeshQuery const* NavMeshQuery(uint32 mapId, uint32 instanceId)
+    {
+        return MMAP::MMapManager::instance()->GetNavMeshQuery(mapId, mapId, instanceId);
+    }
+
     // The core's straight swim answer (SwimPathPolicy.h) for `bot`: every leg of
     // the path in water or ocean (no magma, no slime) at every sample, and in the
     // bot's sight (vmaps and dynamic objects, half a yard up). False for a bot on
     // a transport, out of the world, or on another map than the path.
     bool SwimPathFits(const std::vector<WorldPosition>& path, const Unit* bot)
     {
-        if (!bot || TransportOfCompat(bot) || path.size() < 2)
+        if (!bot || dynamic_cast<Transport*>(bot->GetTransport()) || path.size() < 2)
             return false;
         Map* const map = bot->FindMap();
         TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
@@ -58,9 +194,9 @@ namespace
             return false;
         auto const liquidAt = [terrain](float x, float y, float z, uint32 request, uint32& typeFlags)
         {
-            GridMapLiquidData data{};
-            uint32 const status = static_cast<uint32>(LiquidStatusCompat(terrain, x, y, z, request, &data));
-            typeFlags = status != LIQUID_MAP_NO_WATER ? data.type_flags : 0;
+            LiquidRead data;
+            uint32 const status = static_cast<uint32>(ReadLiquid(terrain, x, y, z, request, &data));
+            typeFlags = status != LIQUID_MAP_NO_WATER ? data.typeFlags : 0;
             return status;
         };
         for (size_t i = 1; i < path.size(); ++i)
@@ -71,11 +207,98 @@ namespace
                 return false;
             if (!ai::SwimLineInWater(a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ(), liquidAt))
                 return false;
-            if (!IsInLineOfSightCompat(map, a.getX(), a.getY(), a.getZ() + 0.5f, b.getX(), b.getY(), b.getZ() + 0.5f, true))
+            if (!map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), a.getX(), a.getY(), a.getZ() + 0.5f,
+                    b.getX(), b.getY(), b.getZ() + 0.5f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
                 return false;
         }
         return true;
     }
+}
+
+// The core reads behind the position helpers (WorldPosition.h).
+TerrainInfo const* WorldPosition::TerrainOf(Map const* map, uint32 mapId)
+{
+    if (map)
+        return map->GetTerrain();
+    static std::mutex lock;
+    static std::unordered_map<uint32, std::shared_ptr<TerrainInfo>> kept;
+    std::lock_guard<std::mutex> guard(lock);
+    std::shared_ptr<TerrainInfo>& slot = kept[mapId];
+    if (!slot)
+        slot = TerrainMgr::Instance().LoadTerrain(mapId);
+    return slot.get();
+}
+
+bool WorldPosition::TerrainInWater(TerrainInfo const* terrain, float x, float y, float z)
+{
+    return const_cast<TerrainInfo*>(terrain)->IsInWater(PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z);
+}
+
+bool WorldPosition::TerrainUnderWater(TerrainInfo const* terrain, float x, float y, float z)
+{
+    return const_cast<TerrainInfo*>(terrain)->IsUnderWater(PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z);
+}
+
+float WorldPosition::TerrainWaterOrGroundLevel(TerrainInfo const* terrain, float x, float y, float z, float* ground)
+{
+    return const_cast<TerrainInfo*>(terrain)->GetWaterOrGroundLevel(PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z, ground);
+}
+
+// The bot asks from z + 2 and, when the vmap answers no floor, once more with the infinite range: a bot standing on a
+// floor under the terrain surface (a mine mouth, a building) would otherwise read "no height".
+float WorldPosition::TerrainHeight(Map* map, float x, float y, float z, float maxSearchDist)
+{
+    PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+    float height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, maxSearchDist);
+    if (height <= INVALID_HEIGHT)
+        height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, 10000.0f);
+    return height;
+}
+
+bool WorldPosition::MapLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2)
+{
+    return map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), x1, y1, z1, x2, y2, z2,
+        LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+}
+
+bool WorldPosition::MapLineOfSightHit(Map* map, float x1, float y1, float z1, float& x2, float& y2, float& z2)
+{
+    float hitX = x2, hitY = y2, hitZ = z2;
+    bool const hit = map->getObjectHitPos(PhasingHandler::GetEmptyPhaseShift(), x1, y1, z1, x2, y2, z2, hitX, hitY, hitZ, 0.0f);
+    if (hit)
+    {
+        x2 = hitX;
+        y2 = hitY;
+        z2 = hitZ;
+    }
+    return hit;
+}
+
+uint32 WorldPosition::FirstInstanceId(uint32 mapId)
+{
+    uint32 instanceId = 0;
+    bool found = false;
+    sMapMgr->DoForAllMapsWithMapId(mapId, [&](Map* map)
+    {
+        if (!found)
+        {
+            instanceId = map->GetInstanceId();
+            found = true;
+        }
+    });
+    return instanceId;
+}
+
+float WorldPosition::VisibilityDistance(Map const* map, bool overworld)
+{
+    if (map)
+        return map->GetVisibilityRange();
+    return sWorld->getFloatConfig(overworld ? CONFIG_MAX_VISIBILITY_DISTANCE_CONTINENT : CONFIG_MAX_VISIBILITY_DISTANCE_INSTANCE);
+}
+
+uint16 WorldPosition::AreaKeyAt(uint32 mapId, float x, float y, float z)
+{
+    return uint16(TerrainMgr::Instance().GetAreaId(PhasingHandler::GetEmptyPhaseShift(), mapId, x, y, z));
 }
 
 WorldPosition::WorldPosition(const uint32 mapId, const GuidPosition& guidP, uint32 instanceId)
@@ -92,9 +315,9 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
 {
     switch (guid.GetHigh())
     {
-    case HIGHGUID_PLAYER:
+    case HighGuid::Player:
     {
-        Player* player = sObjectAccessor.FindPlayer(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
         if (player)
         {
             set(player);
@@ -102,44 +325,30 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
         }
         break;
     }
-    case HIGHGUID_GAMEOBJECT:
-    {
-        GameObjectDataPair const* gpair = GameObjectDataPairOfCounterCompat(guid.GetCounter());
-        if (gpair)
-        {
-            set(gpair);
-            return;
-        }
+    case HighGuid::GameObject:
+        // A spawn record by a bare guid counter is not derivable from a ForeverCore guid: the spawn id is not the counter.
         break;
-    }
-    case HIGHGUID_UNIT:
+    case HighGuid::Creature:
     {
         setMapId(mapId);
         setX(1); //Pretend to know so map can be loaded.
         if (Map* map = getMap(instanceId))
         {
-            Creature* creature = GetAnyTypeCreatureCompat(map, guid);
+            Creature* creature = guid.IsPet() ? static_cast<Creature*>(map->GetPet(guid)) : map->GetCreature(guid);
             if (creature)
             {
                 set(creature);
                 return;
             }
         }
-
-        CreatureDataPair const* cpair = CreatureDataPairOfCounterCompat(guid.GetCounter());
-        if (cpair)
-        {
-            set(cpair);
-            return;
-        }
         break;
     }
     case HIGHGUID_TRANSPORT:
-    case HIGHGUID_MO_TRANSPORT:
-    case HIGHGUID_ITEM:
-    case HIGHGUID_PET:
-    case HIGHGUID_DYNAMICOBJECT:
-    case HIGHGUID_CORPSE:
+    case HighGuid::Transport:
+    case HighGuid::Item:
+    case HighGuid::Pet:
+    case HighGuid::DynamicObject:
+    case HighGuid::Corpse:
         set(WorldPosition());
         return;
     }
@@ -391,7 +600,7 @@ bool WorldPosition::IsInStaticLineOfSight(WorldPosition pos, float heightMod) co
     float dstY = pos.y;
     float dstZ = pos.z + heightMod;
 
-    return VmapLineOfSightCompat(mapId, srcX, srcY, srcZ, dstX, dstY, dstZ);
+    return VMAP::VMapFactory::createOrGetVMapManager()->isInLineOfSight(mapId, srcX, srcY, srcZ, dstX, dstY, dstZ, VMAP::ModelIgnoreFlags::Nothing);
 }
 
 float WorldPosition::projectOnSegment(const WorldPosition& p1, const WorldPosition& p2) const
@@ -475,22 +684,19 @@ AreaTableEntry const* WorldPosition::GetArea() const
     // What it cost: TravelMgr::IsLocationLevelValid measures a travel point
     // against the level of the area it sits in, so quest turn-ins were being
     // judged by an unrelated zone's level and discarded.
-    return AreaEntryOfKeyCompat(getAreaFlag(), getMapId());
+    return sAreaTableStore.LookupEntry(getAreaFlag());
 }
 
 bool WorldPosition::isEnemyHomeZoneFor(Team team) const
 {
-    // Deliberately not GetArea(): that passes an area *flag* to
-    // AreaEntry::GetById(), which expects an area *id*, and returns unrelated
-    // areas - a position in the Barrens reported "Silverpine Forest".
-    AreaTableEntry const* area = AreaEntryOfKeyCompat(getAreaFlag(), getMapId());
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(getAreaFlag());
     if (!area)
         return false;
 
-    uint32 areaTeam = AreaTeamCompat(area);
-    if (areaTeam == AREATEAM_NONE && AreaZoneIdCompat(area))
-        if (AreaTableEntry const* zone = GetAreaEntryByAreaID(AreaZoneIdCompat(area)))
-            areaTeam = AreaTeamCompat(zone);
+    uint32 areaTeam = area->FactionGroupMask;
+    if (areaTeam == AREATEAM_NONE && area->ParentAreaID)
+        if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(area->ParentAreaID))
+            areaTeam = zone->FactionGroupMask;
 
     return (areaTeam == AREATEAM_ALLY  && team == HORDE)
         || (areaTeam == AREATEAM_HORDE && team == ALLIANCE);
@@ -521,39 +727,38 @@ void WorldPosition::EnsureHostileTownIndex()
         {
             std::unordered_map<HostileTownCellKey, std::vector<HostileTownGuard>, HostileTownCellKeyHash>* cells;
             size_t* guards;
-            bool operator()(CreatureDataPair const& dataPair)
+            bool operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
             {
-                uint32 entry = CreatureEntryOfCompat(dataPair.second);
+                uint32 entry = dataPair.second.id;
                 if (!entry)
                     return false;
-                WorldLocation const spawnLocation = LocationOfCompat(dataPair.second);
+                WorldLocation const spawnLocation = SpawnLocation(dataPair.second);
                 uint32 mapId = spawnLocation.mapId;
                 // Open world only: battleground/dungeon sentries (e.g. AV map 30
                 // bunkers) are objectives, not towns — indexing them would make
                 // bots refuse to assault towers as "hostile towns".
                 if (mapId != 0 && mapId != 1)
                     return false;
-                CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
+                CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
                 if (!info || !info->faction)
                     return false;
                 // Civilians never guard: excludes vendors/quest NPCs whose name
                 // happens to contain a guard word (e.g. Fanny Forgeguard 62463,
                 // an Ironforge vendor). Note some "Guard"-labeled quest NPCs ARE
                 // civilian-flagged (Guard Parker 464) — they don't aggro, out.
-                if (CreatureIsCivilianCompat(info))
+                if ((info->flags_extra & CREATURE_FLAG_EXTRA_CIVILIAN) != 0)
                     return false;
-                // Guard identity: CREATURE_FLAG_EXTRA_GUARD bit (0x400,
-                // Creature.h:62) OR a guard-title name match. The DB is
-                // inconsistent: Splintertree 12903, Nijel's 8151, Guard Clarke
-                // 934, all Braves/Grunts/Watchers/Elites/Cavalrymen carry 0x80000
-                // (PVP) WITHOUT 0x400, yet kill bots. Titles cover EN + FR/DE/ES
-                // client locales. Numeric literal: the cmangos shim only aliases
-                // the INVISIBLE bit. strstr cost is build-time only.
-                bool isGuard = CreatureIsGuardFlagCompat(info) ||
+                // Guard identity: CREATURE_FLAG_EXTRA_GUARD bit OR a guard-title
+                // name match. The DB is inconsistent: Splintertree 12903, Nijel's
+                // 8151, Guard Clarke 934, all Braves/Grunts/Watchers/Elites/
+                // Cavalrymen carry 0x80000 (PVP) WITHOUT 0x400, yet kill bots.
+                // Titles cover EN + FR/DE/ES client locales. strstr cost is
+                // build-time only.
+                bool isGuard = (info->flags_extra & CREATURE_FLAG_EXTRA_GUARD) != 0 ||
                     sPlayerbotAIConfig.IsExtraTownGuard(entry);
-                if (!isGuard && CreatureNameCompat(info).c_str() != nullptr)
+                if (!isGuard && !info->Name.empty())
                 {
-                    const char* n = CreatureNameCompat(info).c_str();
+                    const char* n = info->Name.c_str();
                     isGuard = strstr(n, "Guard") != nullptr ||
                         strstr(n, "Sentinel") != nullptr || strstr(n, "Sentry") != nullptr ||
                         strstr(n, "Deathguard") != nullptr || strstr(n, "Brave") != nullptr ||
@@ -567,14 +772,14 @@ void WorldPosition::EnsureHostileTownIndex()
                 // Faction routing (data-driven, core IsHostileTo: enemy/friend
                 // lists first, then hostile mask). Player templates: 1 = Alliance,
                 // 2 = Horde.
-                FactionTemplateEntry const* ally = GetFactionTemplateEntryCompat(1);
-                FactionTemplateEntry const* horde = GetFactionTemplateEntryCompat(2);
-                FactionTemplateEntry const* guardFaction = info->faction ? GetFactionTemplateEntryCompat(info->faction) : nullptr;
+                FactionTemplateEntry const* ally = sFactionTemplateStore.LookupEntry(1);
+                FactionTemplateEntry const* horde = sFactionTemplateStore.LookupEntry(2);
+                FactionTemplateEntry const* guardFaction = info->faction ? sFactionTemplateStore.LookupEntry(info->faction) : nullptr;
                 if (!ally || !horde || !guardFaction)
                     return false;
                 auto hostileTo = [](FactionTemplateEntry const* guard, FactionTemplateEntry const* player)
                 {
-                    return FactionTemplateHostileToCompat(guard, player);
+                    return guard->IsHostileTo(player);
                 };
                 // Neutral-town bruisers: guard-bit faction neutral to BOTH baseline
                 // templates (Booty Bay 121, Gadgetzan 475, Ratchet 637, Everlook
@@ -616,7 +821,9 @@ void WorldPosition::EnsureHostileTownIndex()
             }
         };
         HostileTownBuildWorker worker{ cells, guards };
-        DoCreatureDataCompat(worker);
+        for (auto const& pair : sObjectMgr->GetAllCreatureData())
+            if (worker(pair))
+                break;
         s_hostileTownCells[0] = std::move(cells[0]);
         s_hostileTownCells[1] = std::move(cells[1]);
         s_hostileTownGuards[0] = guards[0];
@@ -638,48 +845,50 @@ void WorldPosition::EnsurePointDangerIndex()
         struct PointDangerBuildWorker
         {
             std::unordered_map<PointDangerCellKey, std::vector<PointDangerSpawn>, PointDangerCellKeyHash>* cells;
-            bool operator()(CreatureDataPair const& dataPair)
+            bool operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
             {
-                uint32 entry = CreatureEntryOfCompat(dataPair.second);
+                uint32 entry = dataPair.second.id;
                 if (!entry)
                     return false;
-                WorldLocation const spawnLocation = LocationOfCompat(dataPair.second);
+                WorldLocation const spawnLocation = SpawnLocation(dataPair.second);
                 uint32 mapId = spawnLocation.mapId;
                 if (mapId != 0 && mapId != 1)
                     return false;
-                CreatureInfo const* info = sObjectMgr.GetCreatureTemplate(entry);
-                if (!info || CreatureIsCivilianCompat(info))
+                CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
+                if (!info || (info->flags_extra & CREATURE_FLAG_EXTRA_CIVILIAN) != 0)
                     return false;
-                // Invisible triggers and no-target spawns never aggro.
-                if (CreatureNeverAggrosCompat(info))
+                // Invisible triggers never aggro.
+                if ((info->flags_extra & CREATURE_FLAG_EXTRA_TRIGGER) != 0)
                     return false;
                 if (info->type == CREATURE_TYPE_CRITTER)
                     return false;
-                FactionTemplateEntry const* spawnFaction = info->faction ? GetFactionTemplateEntryCompat(info->faction) : nullptr;
+                FactionTemplateEntry const* spawnFaction = info->faction ? sFactionTemplateStore.LookupEntry(info->faction) : nullptr;
                 if (!spawnFaction)
                     return false;
-                FactionTemplateEntry const* ally = GetFactionTemplateEntryCompat(1);
-                FactionTemplateEntry const* horde = GetFactionTemplateEntryCompat(2);
+                FactionTemplateEntry const* ally = sFactionTemplateStore.LookupEntry(1);
+                FactionTemplateEntry const* horde = sFactionTemplateStore.LookupEntry(2);
                 if (!ally || !horde)
                     return false;
                 // Static hostility per side (same reaction the target selection
                 // applies): a neutral-to-everyone spawn (wildlife on a neutral
                 // template) counts for neither side and never bars a point.
-                bool const toAlly = FactionTemplateHostileToCompat(ally, spawnFaction);
-                bool const toHorde = FactionTemplateHostileToCompat(horde, spawnFaction);
+                bool const toAlly = ally->IsHostileTo(spawnFaction);
+                bool const toHorde = horde->IsHostileTo(spawnFaction);
                 if (!toAlly && !toHorde)
                     return false;
                 PointDangerCellKey key{ mapId,
                     PointDangerCellCoord(spawnLocation.x),
                     PointDangerCellCoord(spawnLocation.y) };
                 (*cells)[key].push_back(PointDangerSpawn{ spawnLocation.x,
-                    spawnLocation.y, toAlly, toHorde, CreatureMaxLevelCompat(info),
-                    CreatureIsAboveNormalCompat(info) });
+                    spawnLocation.y, toAlly, toHorde, 0,
+                    CreatureAboveNormal(info) });
                 return false;
             }
         };
         PointDangerBuildWorker worker{ &cells };
-        DoCreatureDataCompat(worker);
+        for (auto const& pair : sObjectMgr->GetAllCreatureData())
+            if (worker(pair))
+                break;
         s_pointDangerCells = std::move(cells);
     });
 }
@@ -823,15 +1032,15 @@ bool WorldPosition::isGuardedHostileTownFor(Player const* bot, float radius, boo
                 // traffic), then the bot's live standing: forced-rank override,
                 // else at-war state — the same two calls the core's GetReactionTo
                 // consults before the mask math.
-                FactionTemplateEntry const* guardFaction = GetFactionTemplateEntryCompat(guard.factionTemplate);
+                FactionTemplateEntry const* guardFaction = sFactionTemplateStore.LookupEntry(guard.factionTemplate);
                 if (!guardFaction || !botFaction)
                     continue;
-                if (!FactionTemplateHostileToCompat(botFaction, guardFaction))
+                if (!botFaction->IsHostileTo(guardFaction))
                     continue;
-                if (ForcedReputationRankCompat(bot, guardFaction) != nullptr)
+                if (bot->GetReputationMgr().GetForcedRankIfAny(guardFaction) != nullptr)
                     return true;
-                if (FactionEntry const* factionEntry = FactionEntryOfCompat(FactionOfTemplateCompat(guardFaction)))
-                    if (ReputationAtWarCompat(bot, factionEntry))
+                if (FactionEntry const* factionEntry = sFactionStore.LookupEntry(guardFaction->Faction))
+                    if (bot->GetReputationMgr().IsAtWar(factionEntry))
                         return true;
                 return true;
             }
@@ -845,7 +1054,10 @@ std::string WorldPosition::getAreaName(const bool fullName, const bool zoneName)
     {
         MapEntry const* map = sMapStore.LookupEntry(getMapId());
         if (map)
-            return MapNameOrEmptyCompat(map);
+        {
+            char const* name = map->MapName[LOCALE_enUS];
+            return name ? name : "";
+        }
     }
 
     AreaTableEntry const* area = GetArea();
@@ -853,27 +1065,29 @@ std::string WorldPosition::getAreaName(const bool fullName, const bool zoneName)
     if (!area)
         return "";
 
-    std::string areaName = AreaNameOrEmptyCompat(area);
+    char const* areaText = area->AreaName[LOCALE_enUS];
+    std::string areaName = areaText ? areaText : "";
 
     if (fullName)
     {
-        uint16 zoneId = AreaZoneIdCompat(area);
+        uint16 zoneId = area->ParentAreaID;
 
         while (zoneId > 0)
         {
-            AreaTableEntry const* parentArea = GetAreaEntryByAreaID(zoneId);
+            AreaTableEntry const* parentArea = sAreaTableStore.LookupEntry(zoneId);
 
             if (!parentArea)
                 break;
 
-            std::string subAreaName = AreaNameOrEmptyCompat(parentArea);
+            char const* parentText = parentArea->AreaName[LOCALE_enUS];
+            std::string subAreaName = parentText ? parentText : "";
 
             if (zoneName)
                 areaName = subAreaName;
             else
                 areaName = subAreaName + " " + areaName;
 
-            zoneId = AreaZoneIdCompat(parentArea);
+            zoneId = parentArea->ParentAreaID;
         }
     }
 
@@ -886,7 +1100,7 @@ int32 WorldPosition::getAreaLevel() const
         return 1;
 
     if(GetArea())
-        return sTravelMgr.GetAreaLevel(AreaIdOfCompat(GetArea()));
+        return sTravelMgr.GetAreaLevel(GetArea()->ID);
 
     return 0;
 }
@@ -896,10 +1110,10 @@ bool WorldPosition::HasAreaFlag(const AreaFlags flag) const
     AreaTableEntry const* areaEntry = GetArea();
     if (areaEntry)
     {
-        if (AreaZoneIdCompat(areaEntry))
-            areaEntry = GetAreaEntryByAreaID(AreaZoneIdCompat(areaEntry));
+        if (areaEntry->ParentAreaID)
+            areaEntry = sAreaTableStore.LookupEntry(areaEntry->ParentAreaID);
 
-        if (areaEntry && AreaHasFlagsCompat(areaEntry, flag))
+        if (areaEntry && (areaEntry->Flags[0] & uint32(flag)) != 0)
             return true;
     }
 
@@ -911,19 +1125,25 @@ bool WorldPosition::HasFaction(const Team team) const
     AreaTableEntry const* areaEntry = GetArea();
     if (areaEntry)
     {
-        if (AreaTeamCompat(areaEntry) == 2 && team == ALLIANCE)
+        if (areaEntry->FactionGroupMask == 2 && team == ALLIANCE)
             return true;
-        if (AreaTeamCompat(areaEntry) == 4 && team == HORDE)
+        if (areaEntry->FactionGroupMask == 4 && team == HORDE)
             return true;
-        if (AreaTeamCompat(areaEntry) == 6)
+        if (areaEntry->FactionGroupMask == 6)
             return true;
     }
     return false;
 }
 
-std::set<GenericTransport*> WorldPosition::getTransports(uint32 entry)
+std::set<Transport*> WorldPosition::getTransports(uint32 entry)
 {
-    std::set<GenericTransport*> transports = TransportsOnMapCompat(getMapId(), entry);
+    std::set<Transport*> transports;
+    sMapMgr->DoForAllMapsWithMapId(getMapId(), [&](Map* map)
+    {
+        for (Transport* transport : map->GetTransports())
+            if (transport && (!entry || transport->GetEntry() == entry))
+                transports.insert(transport);
+    });
 
     if (transports.empty() || !entry) //Elevators&rams
     {
@@ -933,25 +1153,36 @@ std::set<GenericTransport*> WorldPosition::getTransports(uint32 entry)
         // so GetGameObject could never match it and this branch always came back
         // empty. Built properly it needs the entry too, which is gopair->second.id.
         for (auto gopair : getGameObjectsNear(0.0f, entry))
-            if (GameObject* go = GetGameObjectBySpawnIdCompat(getMap(getFirstInstanceId()), gopair->second.id, gopair->first))
-                if (GenericTransport* transport = dynamic_cast<GenericTransport*>(go))
+        {
+            Map* map = getMap(getFirstInstanceId());
+            if (GameObject* go = map ? map->GetGameObjectBySpawnId(gopair->first) : nullptr)
+                if (Transport* transport = dynamic_cast<Transport*>(go))
                     transports.insert(transport);
+        }
     }
 
     return transports;
 }
 
-void WorldPosition::CalculatePassengerPosition(GenericTransport* transport)
+void WorldPosition::CalculatePassengerPosition(Transport* transport)
 {
-    PassengerPositionCompat(transport, x, y, z, &o);
+    Position const world = transport->GetPositionWithOffset(Position(x, y, z, o));
+    x = world.GetPositionX();
+    y = world.GetPositionY();
+    z = world.GetPositionZ();
+    o = world.GetOrientation();
 }
 
-void WorldPosition::CalculatePassengerOffset(GenericTransport* transport)
+void WorldPosition::CalculatePassengerOffset(Transport* transport)
 {
-    PassengerOffsetCompat(transport, x, y, z, &o);
+    Position const local = transport->GetPositionOffsetTo(Position(x, y, z, o));
+    x = local.GetPositionX();
+    y = local.GetPositionY();
+    z = local.GetPositionZ();
+    o = local.GetOrientation();
 }
 
-bool WorldPosition::isOnTransport(GenericTransport* transport)
+bool WorldPosition::isOnTransport(Transport* transport)
 {
     if (!transport)
         return false;
@@ -965,7 +1196,7 @@ bool WorldPosition::isOnTransport(GenericTransport* transport)
 
     below.setZ(below.getZ() - 5.0f);
 
-    bool result0 = VmapObjectHitPosCompat(mapId, x, y, z + 0.5f, below.getX(), below.getY(), below.getZ(), below.x, below.y, below.z, 0.0f);
+    bool result0 = VMAP::VMapFactory::createOrGetVMapManager()->getObjectHitPos(mapId, x, y, z + 0.5f, below.getX(), below.getY(), below.getZ(), below.x, below.y, below.z, 0.0f);
 
     if (result0)
         return false;
@@ -975,7 +1206,7 @@ bool WorldPosition::isOnTransport(GenericTransport* transport)
 
 float WorldPosition::GetTransporFloorOffset(uint32 entry)
 {
-    auto data = sGOStorage.LookupEntry<GameObjectInfo>(entry);
+    auto data = sGOStorage.LookupEntry<GameObjectTemplate>(entry);
     switch (data->displayId)
     {
         case 3831: //Subway
@@ -997,7 +1228,7 @@ float WorldPosition::GetTransporFloorOffset(uint32 entry)
     return 0.0f;
 }
 
-bool WorldPosition::SetOnTransport(GenericTransport* transport, int32 startHeight, int32 endHeight)
+bool WorldPosition::SetOnTransport(Transport* transport, int32 startHeight, int32 endHeight)
 {
     if (!transport)
         return false;
@@ -1014,7 +1245,7 @@ bool WorldPosition::SetOnTransport(GenericTransport* transport, int32 startHeigh
     start.setZ(transPos.getZ() + startHeight);
     below.setZ(transPos.getZ() + endHeight);
 
-    bool result = VmapObjectHitPosCompat(mapId, x, y, z, below.getX(), below.getY(), below.getZ(), below.x, below.y, below.z, 0.0f);
+    bool result = VMAP::VMapFactory::createOrGetVMapManager()->getObjectHitPos(mapId, x, y, z, below.getX(), below.getY(), below.getZ(), below.x, below.y, below.z, 0.0f);
 
     if (result)
         return false;
@@ -1027,15 +1258,15 @@ bool WorldPosition::SetOnTransport(GenericTransport* transport, int32 startHeigh
     return gotHit;
 }
 
-WorldPosition WorldPosition::RandomPointOnTrans(GenericTransport* transport, uint32 radius)
+WorldPosition WorldPosition::RandomPointOnTrans(Transport* transport, uint32 radius)
 {
     std::vector<WorldPosition> path;
     return RandomPointOnTrans(transport, radius, nullptr, path);
 }
 
-WorldPosition WorldPosition::RandomPointOnTrans(GenericTransport* transport, uint32 radius, Player* botForPath, std::vector<WorldPosition>& path)
+WorldPosition WorldPosition::RandomPointOnTrans(Transport* transport, uint32 radius, Player* botForPath, std::vector<WorldPosition>& path)
 {
-    GenericTransport* oldTrans = botForPath ? TransportOfCompat(botForPath) : nullptr;
+    Transport* oldTrans = botForPath ? dynamic_cast<Transport*>(botForPath->GetTransport()) : nullptr;
 
     if (!transport)
         return WorldPosition();
@@ -1100,9 +1331,9 @@ WorldPosition WorldPosition::RandomPointOnTrans(GenericTransport* transport, uin
     return bestPos;
 }
 
-std::vector<GridPair> WorldPosition::getGridPairs(const WorldPosition& secondPos) const
+std::vector<GridCoord> WorldPosition::getGridPairs(const WorldPosition& secondPos) const
 {
-    std::vector<GridPair> retVec;
+    std::vector<GridCoord> retVec;
 
     int lx = std::min(getGridPair().x_coord, secondPos.getGridPair().x_coord);
     int ly = std::min(getGridPair().y_coord, secondPos.getGridPair().y_coord);
@@ -1119,26 +1350,26 @@ std::vector<GridPair> WorldPosition::getGridPairs(const WorldPosition& secondPos
     {
         for (int y = ly - border; y <= uy + border; y++)
         {
-            retVec.push_back(GridPair(x, y));
+            retVec.push_back(GridCoord(x, y));
         }
     }
 
     return retVec;
 }
 
-std::vector<WorldPosition> WorldPosition::fromGridPair(const GridPair& gridPair, uint32 mapId)
+std::vector<WorldPosition> WorldPosition::fromGridPair(const GridCoord& gridPair, uint32 mapId)
 {
     std::vector<WorldPosition> retVec;
-    GridPair g(0, 0);
+    GridCoord g(0, 0);
 
     for (uint32 d = 0; d < 4; d++)
     {
         g = gridPair;
 
         if (d == 1 || d == 2)
-            CoordIncXCompat(g, 1);
+            g.inc_x(1);
         if (d == 2 || d == 3)
-            CoordIncYCompat(g, 1);
+            g.inc_y(1);
 
         retVec.push_back(WorldPosition(mapId, g));
     }
@@ -1146,30 +1377,30 @@ std::vector<WorldPosition> WorldPosition::fromGridPair(const GridPair& gridPair,
     return retVec;
 }
 
-std::vector<WorldPosition> WorldPosition::fromCellPair(const CellPair& cellPair) const
+std::vector<WorldPosition> WorldPosition::fromCellPair(const CellCoord& cellPair) const
 {
     std::vector<WorldPosition> retVec;
-    CellPair p(0, 0);
+    CellCoord p(0, 0);
 
     for (uint32 d = 0; d < 4; d++)
     {
         p = cellPair;
 
         if (d == 1 || d == 2)
-            CoordIncXCompat(p, 1);
+            p.inc_x(1);
         if (d == 2 || d == 3)
-            CoordIncYCompat(p, 1);
+            p.inc_y(1);
 
         retVec.push_back(WorldPosition(getMapId(), p));
     }
     return retVec;
 }
 
-std::vector<WorldPosition> WorldPosition::gridFromCellPair(const CellPair& cellPair) const
+std::vector<WorldPosition> WorldPosition::gridFromCellPair(const CellCoord& cellPair) const
 {
     Cell c(cellPair);
 
-    return fromGridPair(GridPair(c.GridX(), c.GridY()), getMapId());
+    return fromGridPair(GridCoord(c.GridX(), c.GridY()), getMapId());
 }
 
 std::vector<std::pair<int,int>> WorldPosition::getmGridPairs(const WorldPosition& secondPos) const
@@ -1230,7 +1461,7 @@ bool WorldPosition::isMmapLoaded(uint32 mapId, uint32 instanceId, int x, int y)
     // loading them. Probe the tile itself; pulling a quarter grid into the tile keeps calcTileLoc from flooring a boundary
     // corner into the neighbouring one.
     WorldPosition corner(mapId, mGridPair(x, y));
-    return NavMeshTileLoadedCompat(mapId, instanceId, x, y,
+    return NavMeshTileLoaded(mapId, instanceId, x, y,
         corner.getX() - SIZE_OF_GRIDS / 4.0f, corner.getY() - SIZE_OF_GRIDS / 4.0f, corner.getZ());
 }
 
@@ -1255,7 +1486,7 @@ bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y
     if (!hasMmap)
     {
         // Penqle owns one navmesh per map; instances do not need a separate load.
-        isLoaded = NavMeshLoadTileCompat(mapId, instanceId, x, y);
+        isLoaded = NavMeshLoadTile(mapId, instanceId, x, y);
 
         //if (!isLoaded)
         //    sTravelMgr.AddBadMmap(mapId, x, y);
@@ -1297,7 +1528,7 @@ bool WorldPosition::loadVMap(uint32 mapId, int x, int y)
     if (isVmapLoaded(mapId, x, y))
         return true;
 
-    return VmapLoadTileCompat(sWorld.GetDataPath().c_str(), mapId, x, y);
+    return VMAP::VMapFactory::createOrGetVMapManager()->loadMap(sWorld->GetDataPath(), mapId, uint32(x), uint32(y)) == VMAP::LoadResult::Success;
 }
 
 std::vector<WorldPosition> WorldPosition::fromPointsArray(const std::vector<G3D::Vector3>& path) const
@@ -1325,7 +1556,7 @@ bool WorldPosition::IsSwimLine(const std::vector<WorldPosition>& path, const Uni
 
 std::string WorldPosition::SwimLineWhy(const std::vector<WorldPosition>& path, const Unit* bot)
 {
-    if (!bot || TransportOfCompat(bot) || path.size() < 2)
+    if (!bot || dynamic_cast<Transport*>(bot->GetTransport()) || path.size() < 2)
         return "no line";
     Map* const map = bot->FindMap();
     TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
@@ -1333,9 +1564,9 @@ std::string WorldPosition::SwimLineWhy(const std::vector<WorldPosition>& path, c
         return "no terrain";
     auto const liquidAt = [terrain](float x, float y, float z, uint32 request, uint32& typeFlags)
     {
-        GridMapLiquidData data{};
-        uint32 const status = static_cast<uint32>(LiquidStatusCompat(terrain, x, y, z, request, &data));
-        typeFlags = status != LIQUID_MAP_NO_WATER ? data.type_flags : 0;
+        LiquidRead data;
+        uint32 const status = static_cast<uint32>(ReadLiquid(terrain, x, y, z, request, &data));
+        typeFlags = status != LIQUID_MAP_NO_WATER ? data.typeFlags : 0;
         return status;
     };
     for (size_t i = 1; i < path.size(); ++i)
@@ -1358,23 +1589,24 @@ std::string WorldPosition::SwimLineWhy(const std::vector<WorldPosition>& path, c
                 << ": liquid status " << status << ", type flags " << flags;
             return out.str();
         }
-        if (!IsInLineOfSightCompat(map, a.getX(), a.getY(), a.getZ() + 0.5f, b.getX(), b.getY(), b.getZ() + 0.5f, true))
+        if (!map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), a.getX(), a.getY(), a.getZ() + 0.5f,
+                b.getX(), b.getY(), b.getZ() + 0.5f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
             return "out of sight at +0.5 yd";
     }
     return "ok";
 }
 
-//A single pathfinding attempt from one position to another. Returns pathfinding status and path.
-void WorldPosition::ExcludeSteepSlopes(PathFinder& pathfinder) { ExcludeSteepSlopesCompat(pathfinder); }
+// The core's PathGenerator has no steep-slope exclusion (the navmesh probe is not ported).
+void WorldPosition::ExcludeSteepSlopes(PathGenerator&) { }
  bool WorldPosition::FellBackToPermissive(PathType strictType)
  {
      return ai::ShouldRetryPermissive(static_cast<std::uint32_t>(strictType));
  }
- bool WorldPosition::PermissivePathWalkable(PointsArray const& path)
+ bool WorldPosition::PermissivePathWalkable(Movement::PointsArray const& path)
  {
      std::vector<ai::SteepGradePoint> line;
      line.reserve(path.size());
-     for (Vector3 const& p : path)
+     for (G3D::Vector3 const& p : path)
          line.push_back({p.x, p.y, p.z});
      return ai::PermissivePathWalkable(line);
  }
@@ -1387,7 +1619,7 @@ void WorldPosition::ExcludeSteepSlopes(PathFinder& pathfinder) { ExcludeSteepSlo
      return ai::PermissivePathWalkable(line);
  }
 
-std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathFinder>& pathfinder, const Unit* bot, bool forceNormalPath) const
+std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
@@ -1401,44 +1633,51 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 
     loadMapAndVMaps(startPos, instanceId);
 
-    PointsArray points;
+    Movement::PointsArray points;
     PathType type;
 
     WorldPosition start = startPos, end = *this;
 
-    if (bot && TransportOfCompat(bot))
+    if (bot && dynamic_cast<Transport*>(bot->GetTransport()))
     {
-        start.CalculatePassengerOffset(TransportOfCompat(bot));
-        end.CalculatePassengerOffset(TransportOfCompat(bot));
+        Transport* const transport = dynamic_cast<Transport*>(bot->GetTransport());
+        start.CalculatePassengerOffset(transport);
+        end.CalculatePassengerOffset(transport);
     }
 
-    bool const grounded = !bot || (!bot->IsFlying() && !bot->IsTaxiFlying() && !TransportOfCompat(bot));
+    bool const grounded = !bot || (!bot->IsFlying() && !bot->IsInFlight() && !dynamic_cast<Transport*>(bot->GetTransport()));
     if (grounded)
         ExcludeSteepSlopes(*pathfinder);
-    PathCalculateCompat(*pathfinder, start.getVector3(), end.getVector3(), false);
-    PathType strictType = PathType(PathTypeCompat(*pathfinder));
+    pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
+    PathType strictType = PathType(static_cast<uint32>(pathfinder->GetPathType()));
     // The flag over-marks stairs a player walks: when strict does not reach,
     // one permissive query runs, and its path is walked only when a player
     // could climb it. A refused grade falls back to the strict answer below.
     bool const fellBack = grounded && FellBackToPermissive(strictType);
-    PointsArray strictPoints = PathPointsCompat(*pathfinder);
+    Movement::PointsArray strictPoints = pathfinder->GetPath();
     bool permissiveKept = false;
     if (fellBack)
     {
-        pathfinder = std::make_unique<PathFinder>(bot);
-        PathCalculateCompat(*pathfinder, start.getVector3(), end.getVector3(), false);
-        permissiveKept = PermissivePathWalkable(PathPointsCompat(*pathfinder));
+        pathfinder = std::make_unique<PathGenerator>(bot);
+        pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
+        permissiveKept = PermissivePathWalkable(pathfinder->GetPath());
     }
 
-    points = permissiveKept ? PathPointsCompat(*pathfinder) : strictPoints;
+    points = permissiveKept ? pathfinder->GetPath() : strictPoints;
 
-    if (bot && TransportOfCompat(bot))
+    if (bot && dynamic_cast<Transport*>(bot->GetTransport()))
     {
+        Transport* const transport = dynamic_cast<Transport*>(bot->GetTransport());
         for (auto& p : points)
-            PassengerPositionCompat(TransportOfCompat(bot), p.x, p.y, p.z);
+        {
+            Position const world = transport->GetPositionWithOffset(Position(p.x, p.y, p.z));
+            p.x = world.GetPositionX();
+            p.y = world.GetPositionY();
+            p.z = world.GetPositionZ();
+        }
     }
 
-    type = permissiveKept ? PathType(PathTypeCompat(*pathfinder)) : strictType;
+    type = permissiveKept ? PathType(static_cast<uint32>(pathfinder->GetPathType())) : strictType;
     LastPathStepType() = static_cast<uint32>(type);
 
     std::vector<WorldPosition> retvec = fromPointsArray(points);
@@ -1484,7 +1723,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 
 std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, const Unit* bot, bool forceNormalPath) const
 {
-    std::unique_ptr<PathFinder> pathfinder = std::make_unique<PathFinder>(bot);
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
     return getPathStepFrom(startPos, pathfinder, bot, forceNormalPath);
 }
 
@@ -1500,11 +1739,11 @@ bool WorldPosition::isInMagma(const TerrainInfo* terrain) const
 {
     if (!terrain)
         return false;
-    GridMapLiquidData liquid{};
-    GridMapLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z + 0.01f, MAP_ALL_LIQUIDS, &liquid);
+    LiquidRead liquid;
+    ZLiquidStatus const status = ReadLiquid(terrain, x, y, z + 0.01f, kAllLiquids, &liquid);
     if (status == LIQUID_MAP_NO_WATER)
         return false;
-    return ai::IsMagmaHazard(liquid.type_flags, static_cast<uint32>(status));
+    return ai::IsMagmaHazard(liquid.typeFlags, static_cast<uint32>(status));
 }
 // Same rule as isInMagma, for the slime type flag: the DispatchMovement
 // restore gate classifies a wet clamp on clampedZ, and slime is no safer a
@@ -1514,11 +1753,11 @@ bool WorldPosition::isInSlime(const TerrainInfo* terrain) const
 {
     if (!terrain)
         return false;
-    GridMapLiquidData liquid{};
-    GridMapLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z + 0.01f, MAP_ALL_LIQUIDS, &liquid);
+    LiquidRead liquid;
+    ZLiquidStatus const status = ReadLiquid(terrain, x, y, z + 0.01f, kAllLiquids, &liquid);
     if (status == LIQUID_MAP_NO_WATER)
         return false;
-    return ai::IsSlimeHazard(liquid.type_flags, static_cast<uint32>(status));
+    return ai::IsSlimeHazard(liquid.typeFlags, static_cast<uint32>(status));
 }
 
 // The point the core will move a server-moved player to: its own
@@ -1550,10 +1789,10 @@ bool WorldPosition::setAtWaterSurface()
     if (!terrain)
         return false;
 
-    if (!TerrainIsInWaterCompat(terrain, x, y, z) && !TerrainIsUnderWaterCompat(terrain, x, y, z))
+    if (!TerrainInWater(terrain, x, y, z) && !TerrainUnderWater(terrain, x, y, z))
         return false;
 
-    float waterLevel = TerrainWaterLevelCompat(terrain, x, y, z);
+    float waterLevel = TerrainWaterOrGroundLevel(terrain, x, y, z);
     if (waterLevel > -100000.0f)
     {
         z = waterLevel + 0.5f;
@@ -1604,15 +1843,15 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
         instanceId = bot->GetInstanceId();
     //Load mmaps and vmaps between the two points.
 
-    std::unique_ptr<PathFinder> pathfinder = nullptr;
+    std::unique_ptr<PathGenerator> pathfinder = nullptr;
 
     if (bot && instanceId == bot->GetInstanceId())
-        pathfinder = std::make_unique<PathFinder>(bot);
+        pathfinder = std::make_unique<PathGenerator>(bot);
     else
     {
         if (!bot)
             return {};
-        pathfinder = std::make_unique<PathFinder>(bot);
+        pathfinder = std::make_unique<PathGenerator>(bot);
     }
 
     //Limit the pathfinding attempts
@@ -1641,9 +1880,9 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
 
 bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId)
 {
-    MANGOS_ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
+    ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
 
-    dtNavMeshQuery const* query = NavMeshQueryCompat(getMapId(), instanceId);
+    dtNavMeshQuery const* query = NavMeshQuery(getMapId(), instanceId);
 
     // isMmapLoaded only tests that the mesh is loaded, not that a query object exists for the map: no query means no corrected point (R9: this was a
     // MANGOS_ASSERT, which aborts the server on both cores when the query is missing).
@@ -1660,7 +1899,7 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     uint16 includeFlags = NAV_GROUND;
     // Walkable ground that is not steep, the same ground ExcludeSteepSlopes
     // plans over: magma, slime and water were never walkable here either.
-    uint16 excludeFlags = NavExcludeFlagsCompat();
+    uint16 excludeFlags = NAV_MAGMA_SLIME | NAV_WATER | NAV_GROUND_STEEP;
     filter.setIncludeFlags(includeFlags);
     filter.setExcludeFlags(excludeFlags);
 
@@ -1686,13 +1925,13 @@ bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const flo
     uint32 const attempts = 8;
     for (uint32 attempt = 0; attempt < attempts; ++attempt)
     {
-        float const angle = RandNormCompat() * 2.0f * M_PI_F;
-        float const distance = randomRange ? radius * RandNormCompat() : radius;
+        float const angle = rand_norm() * 2.0f * M_PI_F;
+        float const distance = randomRange ? radius * rand_norm() : radius;
 
         WorldPosition candidate = start;
         candidate.x += cos(angle) * distance;
         candidate.y += sin(angle) * distance;
-        candidate.z = GetHeightCompat(map, candidate.x, candidate.y, start.z, true);
+        candidate.z = TerrainHeight(map, candidate.x, candidate.y, start.z, DEFAULT_HEIGHT_SEARCH);
 
         // The core has no navmesh random-point query. Height plus static VMap
         // line of sight is the strongest generic terrain contract available to
@@ -1711,8 +1950,8 @@ bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const flo
 
 bool WorldPosition::isUnderground() const
 {
-    float groundZ = GetHeightCompat(getMap(getFirstInstanceId()), x, y, z+0.5f, true), maxZ;
-    maxZ = TerrainWaterOrGroundLevelCompat(getTerrain(), x, y, z + 0.5f, &groundZ, true);
+    float groundZ = TerrainHeight(getMap(getFirstInstanceId()), x, y, z+0.5f, DEFAULT_HEIGHT_SEARCH), maxZ;
+    maxZ = TerrainWaterOrGroundLevel(getTerrain(), x, y, z + 0.5f, &groundZ);
 
     if (maxZ > INVALID_HEIGHT)
     {
@@ -1729,16 +1968,16 @@ std::vector<WorldPosition> WorldPosition::ComputePathToRandomPoint(const Player*
 {
     WorldPosition start = *this;
 
-    float angle = RandNormCompat() * 2 * M_PI_F;
+    float angle = rand_norm() * 2 * M_PI_F;
     float range = radius;
 
     if (randomRange)
-        range *= RandNormCompat();
+        range *= rand_norm();
 
     x += range * cos(angle);
     y += range * sin(angle);
 
-    std::unique_ptr<PathFinder> pathfinder = std::make_unique<PathFinder>(bot);
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
 
     std::vector<WorldPosition> path = getPathStepFrom(start, pathfinder, bot);
 
@@ -1759,7 +1998,7 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
         if (!unit) continue;
 
-        float attackDistance = GetCombatReachCompat(unit, bot, false, 0.0f);
+        float attackDistance = unit->GetMeleeRange(bot);
         if (this->sqDistance(unit) > attackDistance * attackDistance)
             continue;
 
@@ -1771,21 +2010,9 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
 
 
-bool FindPointCreatureData::operator()(CreatureDataPair const& dataPair)
+bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
 {
-    WorldLocation const spawnLocation = LocationOfCompat(dataPair.second);
-    if (!entry || CreatureEntryOfCompat(dataPair.second) == entry)
-        if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
-        {
-            data.push_back(&dataPair);
-        }
-
-    return false;
-}
-
-bool FindPointGameObjectData::operator()(GameObjectDataPair const& dataPair)
-{
-    WorldLocation const spawnLocation = LocationOfCompat(dataPair.second);
+    WorldLocation const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
     if (!entry || dataPair.second.id == entry)
         if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
         {
@@ -1795,16 +2022,32 @@ bool FindPointGameObjectData::operator()(GameObjectDataPair const& dataPair)
     return false;
 }
 
-std::vector<CreatureDataPair const*> WorldPosition::getCreaturesNear(const float radius, const uint32 entry) const
+bool FindPointGameObjectData::operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
+{
+    WorldLocation const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
+    if (!entry || dataPair.second.id == entry)
+        if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
+        {
+            data.push_back(&dataPair);
+        }
+
+    return false;
+}
+
+std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> WorldPosition::getCreaturesNear(const float radius, const uint32 entry) const
 {
     FindPointCreatureData worker(*this, radius, entry);
-    DoCreatureDataCompat(worker);
+    for (auto const& pair : sObjectMgr->GetAllCreatureData())
+        if (worker(pair))
+            break;
     return worker.GetResult();
 }
 
-std::vector<GameObjectDataPair const*> WorldPosition::getGameObjectsNear(const float radius, const uint32 entry) const
+std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> WorldPosition::getGameObjectsNear(const float radius, const uint32 entry) const
 {
     FindPointGameObjectData worker(*this, radius, entry);
-    DoGameObjectDataCompat(worker);
+    for (auto const& pair : sObjectMgr->GetAllGameObjectData())
+        if (worker(pair))
+            break;
     return worker.GetResult();
 }

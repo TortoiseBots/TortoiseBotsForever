@@ -72,11 +72,11 @@ Unit* PartyMemberValue::FindPartyMember(FindPlayerPredicate &predicate, bool ign
             {
                 if (member->GetSubGroup() != bot->GetSubGroup())
                 {
-                    nearestPlayers.push_back(member->getObjectGuid());
+                    nearestPlayers.push_back(member->GetGUID());
                 }
                 else
                 {
-                    nearestPlayers.push_front(member->getObjectGuid());
+                    nearestPlayers.push_front(member->GetGUID());
                 }
             }
         }
@@ -168,14 +168,14 @@ bool PartyMemberValue::Check(Unit* player)
     if (!player || player == bot || player->GetMapId() != bot->GetMapId())
         return false;
 
-    // A hidden GM (VISIBILITY_OFF; GM.Visible = 0 logs GMs in hidden and
-    // `.gm off` does not unhide them) can never be a spell target: the core
-    // drops such a player in Spell::CheckTarget after the cast has started,
-    // so the mana is spent and nothing lands. Left selectable, a party buff
-    // picked that member every tick forever and the members after it in the
-    // list never got the buff (paladin blessing loop, 2026-10-11).
+    // A GM the core keeps invisible to players (Unit::IsVisible is false) can
+    // never be a spell target: the core drops such a player in
+    // Spell::CheckTarget after the cast has started, so the mana is spent and
+    // nothing lands. Left selectable, a party buff picked that member every
+    // tick forever and the members after it in the list never got the buff
+    // (paladin blessing loop, 2026-10-11).
     // mod-playerbots skips GMs as blessing targets the same way.
-    if (player->IsPlayer() && IsHiddenGmCompat(player))
+    if (player->IsPlayer() && !player->IsVisible())
         return false;
 
     return bot->IsWithinDistInMap(player, sPlayerbotAIConfig.sightDistance, false);
@@ -184,9 +184,9 @@ bool PartyMemberValue::Check(Unit* player)
 bool PartyMemberValue::IsTargetOfSpellCast(Unit* target, SpellEntryPredicate &predicate)
 {
     std::list<ObjectGuid> nearestPlayers = AI_VALUE(std::list<ObjectGuid>, "nearest friendly players");
-    ObjectGuid targetGuid = target ? target->getObjectGuid() : bot->getObjectGuid();
+    ObjectGuid targetGuid = target ? target->GetGUID() : bot->GetGUID();
     Player* targetPlayer = target && target->GetTypeId() == TYPEID_PLAYER ? static_cast<Player*>(target) : nullptr;
-    ObjectGuid corpseGuid = targetPlayer && targetPlayer->GetCorpse() ? targetPlayer->GetCorpse()->getObjectGuid() : ObjectGuid();
+    ObjectGuid corpseGuid = targetPlayer && targetPlayer->GetCorpse() ? targetPlayer->GetCorpse()->GetGUID() : ObjectGuid();
 
     for (std::list<ObjectGuid>::iterator i = nearestPlayers.begin(); i != nearestPlayers.end(); ++i)
     {
@@ -194,20 +194,20 @@ bool PartyMemberValue::IsTargetOfSpellCast(Unit* target, SpellEntryPredicate &pr
         if (!player || player == bot)
             continue;
 
-        if (player->IsNonMeleeSpellCasted(true))
+        if (player->IsNonMeleeSpellCast(true))
         {
             for (int type = CURRENT_GENERIC_SPELL; type < CURRENT_MAX_SPELL; type++)
             {
                 Spell* spell = player->GetCurrentSpell((CurrentSpellTypes)type);
                 if (spell && predicate.Check(GetSpellEntryCompat(spell->m_spellInfo)))
                 {
-                    ObjectGuid unitTarget = SpellUnitTargetGuidCompat(spell);
+                    ObjectGuid unitTarget = spell->m_targets.GetUnitTargetGUID();
                     if (unitTarget == targetGuid)
                         return true;
 
                     if (!corpseGuid.IsEmpty())
                     {
-                        ObjectGuid corpseTarget = SpellCorpseTargetGuidCompat(spell);
+                        ObjectGuid corpseTarget = spell->m_targets.GetCorpseTargetGUID();
                         if (corpseTarget == corpseGuid)
                             return true;
                     }

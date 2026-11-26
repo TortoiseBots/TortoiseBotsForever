@@ -1,13 +1,12 @@
 # TortoiseBots for ForeverCore (Karrz1/TrinityCore, branch `forever-bots`).
 #
-# This file is only for ForeverCore. The Turtle (tortoise-wow) build does not read it: that core includes
-# TortoiseBots.cmake and collects src/. Clone or link this repository at  <core>/src/modules/TortoiseBots  and
+# Clone or link this repository at  <core>/src/modules/TortoiseBots  and
 # configure the core with  -DBUILD_TORTOISEBOTS=1 .
 # The core is not changed: the module only uses the public game API and the ScriptMgr hooks.
 # Pinned core commit: forever/PINNED_CORE.
 #
-# forever/src  holds the code written for ForeverCore (session, host layer, scripts).
-# The repository root is on the include path, so the core-free decision code shared with the Turtle build
+# forever/src  holds the ForeverCore module code (session, host layer, scripts).
+# The repository root is on the include path, so the core-free decision code
 # (ai/playerbot/*Policy.h, runtime/policy/*.h) is included by its repository path.
 
 if(NOT COMMAND trinity_add_module)
@@ -51,6 +50,7 @@ option(TORTOISEBOTS_SLICE1 "Also build the slice-1 legacy bot engine (forever/SL
 # `.tb snapshot` (host/TbSnapshot.cpp) shares the reply grammar those files define, so it is slice-only with a stub there too.
 if(NOT TORTOISEBOTS_SLICE1)
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/compat/(TbCompat_C|TbCompat_Config|TbCompat_Unported|TbCompat_V|TbCompat_WL4)\\.cpp$")
+  list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/travel/[^/]*\\.cpp$")
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/(TbH3|TbOrders|TbPartyState|TbRaidLayout|TbTestKit|TbLuaBots|TbSnapshot|chat/TbChatCmd)\\.cpp$")
   # The hire provisioner is the engine's (it logs a bot in, levels it and gears it): forever/src/host/hire is slice-only.
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/hire/[^/]*\\.cpp$")
@@ -69,10 +69,6 @@ target_include_directories(tortoisebots
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/forever/src
     ${CMAKE_CURRENT_SOURCE_DIR})
-
-target_compile_definitions(tortoisebots
-  PUBLIC
-    TORTOISEBOTS_CORE_FOREVER=1)
 
 target_link_libraries(tortoisebots
   PRIVATE
@@ -171,7 +167,7 @@ if(TORTOISEBOTS_SLICE1)
     set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/runtime/CombatMonitorService.cpp PROPERTIES COMPILE_OPTIONS "-include;${TB_SLICE_PREINCLUDE}")
   endif()
 
-  # The ForeverCore counterpart of ai/botpch.h goes in front of the legacy files only: the files under forever/src are
+  # The ForeverCore preinclude goes in front of the legacy files only: the files under forever/src are
   # ordinary module code (the two slice sources that need it include it themselves).
   if(MSVC)
     set_source_files_properties(${TB_SLICE_LEGACY} PROPERTIES COMPILE_OPTIONS "/FI${TB_SLICE_PREINCLUDE}")
@@ -179,15 +175,14 @@ if(TORTOISEBOTS_SLICE1)
     set_source_files_properties(${TB_SLICE_LEGACY} PROPERTIES COMPILE_OPTIONS "-include;${TB_SLICE_PREINCLUDE}")
   endif()
 
-  # What forever/tools/port_census.py compiles the legacy files with: forever/compat and forever/src/compat first, the
-  # eight old include folders of the Turtle build (TortoiseBots.cmake) AFTER the core's own (-idirafter), so a legacy
-  # header never shadows a core header of the same name.
+  # forever/compat and forever/src/compat first, the legacy include folders AFTER the core's own (-idirafter),
+  # so a legacy header never shadows a core header of the same name.
   target_include_directories(tortoisebots PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/forever/compat
     ${CMAKE_CURRENT_SOURCE_DIR}/forever/src/compat)
   set(TB_SLICE_OLD_DIRS
     ai ai/playerbot ai/playerbot/strategy ai/playerbot/strategy/actions ai/playerbot/strategy/triggers
-    ai/playerbot/strategy/values host runtime)
+    ai/playerbot/strategy/values runtime)
   foreach(dir IN LISTS TB_SLICE_OLD_DIRS)
     if(MSVC)
       target_include_directories(tortoisebots PRIVATE AFTER ${CMAKE_CURRENT_SOURCE_DIR}/${dir})

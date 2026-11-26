@@ -183,7 +183,6 @@ def check_engine_seam_is_the_one_guarded_place(s):
         in s["seam_h"], "the seam declares the one cast decision"
     assert "CastChoice(" in s["seam_cpp"], "the decision itself is the pure policy's"
     body = function_body(s["seam_cpp"], "SchoolCast SchoolSwitchCasts(PlayerbotAI* ai, Unit* target, std::string const& spellName, std::string& fallback)")
-    assert FOREVER_GUARD in body and "#else" in body, "the cast decision's host calls are guarded, with an inert answer"
     assert "TortoiseBots::school::IsMainNuke(" in body, "only the spec's main nuke is offered the switch"
     assert "TortoiseBots::school::PickSpellName(" in body, "the seam asks the host for the picked spell"
     assert "ai->CanCastSpell(pick, target, 0, nullptr, false, false, false, &probe)" in body, \
@@ -349,9 +348,7 @@ def check_filler_keeps_its_turn(s):
     # The seam answer is the host's own key, and it is inert where the host is not built in.
     assert "bool SchoolSwitchOn();" in s["seam_h"], "the seam declares the switch state the queue asks"
     state = function_body(s["seam_cpp"], "bool SchoolSwitchOn()")
-    assert FOREVER_GUARD in state and "#else" in state, "the host read is guarded, with an inert answer"
     assert "return TortoiseBots::school::Enabled();" in state, "the queue follows the key the rotation follows"
-    assert "return false;" in state, "the Turtle build never splits the entry"
 
     # The docs: the filler's own turn, and the frost mage limit that still keeps its filler from running.
     assert "keeps a queue turn of its own" in s["docs"], \

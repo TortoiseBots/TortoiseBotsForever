@@ -13,8 +13,6 @@
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
-#include "playerbot/TbCompatW3.h"
-#include "playerbot/TbCompatRIDE.h"
 
 using namespace ai;
 
@@ -76,9 +74,11 @@ uint32 MountValue::GetDynamicMountSpeed(uint32 spellId, Player* bot)
     return GetDynamicMountSpeed(spellId, GetRiderMountSpeed(bot));
 }
 
+// The riding ladder: 150 skill rides at +100 %, 75 at +60 %, and nothing below.
 uint32 MountValue::GetRiderMountSpeed(Player* bot)
 {
-    return RiderMountSpeedCompat(bot);
+    uint32 const riding = bot ? bot->GetSkillValue(SKILL_RIDING) : 0;
+    return riding >= 150 ? 99 : riding >= 75 ? 59 : 0;
 }
 
 uint32 MountValue::GetDynamicMountSpeed(uint32 spellId, uint32 riderSpeed)
@@ -86,10 +86,10 @@ uint32 MountValue::GetDynamicMountSpeed(uint32 spellId, uint32 riderSpeed)
     SpellEntry const* spellInfo = GetSpellEntryCompat(spellId);
     if (!spellInfo)
         return 0;
-    if (MountSpeedAlways100Compat(spellInfo))
-        return 100;
-    if (MountSpeedIgnoresRidingSkillCompat(spellInfo))
-        return GetSpeed(spellId);
+    // A mount spell with its own speed aura keeps it; the rest scale with SKILL_RIDING.
+    for (int i = 0; i < 3; ++i)
+        if (spellInfo->EffectApplyAuraName[i] == SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED)
+            return GetSpeed(spellId);
     return riderSpeed;
 }
 
@@ -142,12 +142,6 @@ uint32 MountValue::GetSpeedFor(Player* bot, uint32 riderSpeed) const
 
 uint32 MountValue::GetMountSpell(uint32 itemId)
 {
-    // Turtle collection mounts use a generic item spell (46499) and keep the
-    // actual mount spell in the core-owned collection_mount table. Consult
-    // that authoritative mapping before falling back to classic item spells.
-    if (std::optional<uint32> collectionSpell = MountSpellForCollectionItemCompat(itemId))
-        return *collectionSpell;
-
     const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
 
     if (!proto)
@@ -164,12 +158,22 @@ uint32 MountValue::GetMountSpell(uint32 itemId)
 
 std::vector<std::pair<uint32, uint32>> const& ai::CollectionMounts()
 {
-    static std::vector<std::pair<uint32, uint32>> const mounts = LoadCollectionMountRowsCompat();
+    // A mount item teaches its mount spell when used; there is no collection_mount table here.
+    static std::vector<std::pair<uint32, uint32>> const mounts;
     return mounts;
 }
 
 namespace
 {
+    // The auras of a type, as the mount speed value walks them: the base aura of each effect applied with that type.
+    std::vector<Aura*> AurasByType(Unit const* unit, AuraType type)
+    {
+        std::vector<Aura*> result;
+        for (AuraEffect const* effect : unit->GetAuraEffectsByType(type))
+            result.push_back(effect->GetBase());
+        return result;
+    }
+
     // spellId -> itemId for the collection mounts, built once. A learned
     // shop mount is only a spell, so this is how it is recognised.
     std::unordered_map<uint32, uint32> const& CollectionItemBySpell()
@@ -190,7 +194,7 @@ namespace
     // level 45 pool bot looks wrong (RandomBotShopMounts = 1 allows them).
     std::unordered_set<uint32> const& LootMountItems()
     {
-        static std::unordered_set<uint32> const items = LoadLootMountItemsCompat();
+        static std::unordered_set<uint32> const items;
         return items;
     }
 
@@ -283,7 +287,7 @@ bool MountValue::IsValidLocation(Player* bot)
     // Ignore map check if spell have AreaId. AreaId already checked and this prevent special mount spells
     if (bot->GetTypeId() == TYPEID_PLAYER &&
         !isAQ40Mounted &&   // [-ZERO] && !m_spellInfo->AreaId)
-        !MapAllowsMountsCompat(bot) && bot->GetMapId() != 531)
+        bot->IsMountRestrictedHere(false) && bot->GetMapId() != 531)
     {
         return false;  //SPELL_FAILED_NO_MOUNTS_ALLOWED;
     }
@@ -311,12 +315,12 @@ uint32 CurrentMountSpeedValue::Calculate()
     uint32 riderSpeed = speedBot ? MountValue::GetRiderMountSpeed(speedBot) : 0;
     for (uint32 t = 0; t < sizeof(kMountAuraTypes) / sizeof(kMountAuraTypes[0]); ++t)
     {
-        for (Aura* aura : AurasByTypeCompat(unit, kMountAuraTypes[t]))
+        for (Aura* aura : AurasByType(unit, kMountAuraTypes[t]))
         {
             if (!aura)
                 continue;
 
-            SpellEntry const* auraSpell = GetSpellEntryCompat(aura->GetSpellProto());
+            SpellEntry const* auraSpell = GetSpellEntryCompat(aura->GetSpellInfo());
             if (!auraSpell)
                 continue;
             // Only known mounts/forms report speed; any other buff sharing
@@ -349,8 +353,6 @@ std::vector<MountValue> FullMountListValue::Calculate()
             continue;
 
         mounts.push_back(MountValue(pProto));
-
-        GAI_VALUE2_COMPAT(std::list<int32>, "item vendor list", pProto->ItemId);
     }
 
     for (uint32 id = 0; id < sSpellTemplate.GetMaxEntry(); ++id)
@@ -419,32 +421,13 @@ std::string MountListValue::Format()
 
 uint32 MountSkillTypeValue::Calculate()
 {
-    return RidingSkillForRaceCompat(bot->GetRace());
+    return SKILL_RIDING;
 }
 
 std::vector<int32> AvailableMountVendors::Calculate()
 {
-    std::vector<int32> mountVendors;
-    std::vector<MountValue> const mountList = GAI_VALUE_COMPAT(std::vector<MountValue>, "full mount list");
-
-    for (auto const& mount : mountList)
-    {
-        if (!mount.IsItem())
-            continue;
-
-        uint32 itemId = mount.GetItemProto()->ItemId;
-
-        ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", itemId);
-
-        if (usage != ItemUsage::ITEM_USAGE_EQUIP)
-            continue;
-
-        for (auto& vendor : GAI_VALUE2_COMPAT(std::list<int32>, "item vendor list", itemId))
-            if(std::find(mountVendors.begin(), mountVendors.end(), vendor) == mountVendors.end())
-                mountVendors.push_back(vendor);
-    }
-
-    return mountVendors;
+    // The shared "full mount list" and "item vendor list" contexts are not built here.
+    return std::vector<int32>();
 }
 
 bool CanTrainMountValue::Calculate()

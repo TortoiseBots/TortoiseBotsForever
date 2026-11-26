@@ -23,9 +23,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GRIND = (ROOT / "ai/playerbot/strategy/values/GrindTargetValue.cpp").read_text()
-COMPAT_T = (ROOT / "ai/cmangos-compat-w1.h").read_text()
 COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
-GATE_T = "inline bool FreeBotStartFightRuleCompat()\n{\n    return false;\n}"
 GATE_F = "inline bool FreeBotStartFightRuleCompat()\n{\n    return true;\n}"
 
 
@@ -35,9 +33,7 @@ def body(text, start, end):
 
 
 class FreeGrindTargetWiringTest(unittest.TestCase):
-    def test_the_turtle_side_answers_the_original_way(self):
-        self.assertIn(GATE_T, COMPAT_T)
-        self.assertNotIn(GATE_T, COMPAT_F)
+    def test_the_gate_lets_the_rule_run(self):
         self.assertIn(GATE_F, COMPAT_F)
 
     def test_both_pull_paths_test_the_gate_before_the_rule(self):

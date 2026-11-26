@@ -149,11 +149,11 @@ inline bool RpgTrainerRowEligibleCompat(Player* bot, Creature* trainer, TrainerS
 // (Player::GetGossipMenuForSource, Player.cpp:15612), so a script-set id and every listed id are asked.
 inline bool RpgGossipMenuIdHasItems(uint32 menuId)
 {
-    auto bounds = sObjectMgr.GetGossipMenuItemsMapBounds(menuId);
+    auto bounds = sObjectMgr->GetGossipMenuItemsMapBounds(menuId);
     return bounds.begin() != bounds.end();
 }
 
-inline bool RpgCreatureHasGossipMenuCompat(Creature* creature, CreatureInfo const* cInfo)
+inline bool RpgCreatureHasGossipMenuCompat(Creature* creature, CreatureTemplate const* cInfo)
 {
     if (!creature || !cInfo)
         return false;

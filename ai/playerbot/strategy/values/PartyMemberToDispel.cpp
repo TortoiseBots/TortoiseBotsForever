@@ -29,8 +29,6 @@ public:
     virtual bool Check(Unit* unit) override
     {
         Pet* pet = dynamic_cast<Pet*>(unit);
-        if (pet && PetIsMiniPetCompat(pet))
-            return false;
         bool const isPet = pet != nullptr;
 
         if (!sServerFacade.IsAlive(unit))
@@ -75,7 +73,7 @@ public:
             return false;
 
         bool const claimed = bot->GetGroup() &&
-            BuffClaimRegistry::IsClaimedByOther(bot->GetObjectGuid(), unit->GetObjectGuid(), claimKey);
+            BuffClaimRegistry::IsClaimedByOther(bot->GetGUID(), unit->GetGUID(), claimKey);
         int const tier = DispelTargetTier(distance, spellDistance, true, claimed, hasSpreading, isPet);
         int const rank = ranked ? verdict.rank : 0;
         if (bestTier != kDispelTargetRejected &&
@@ -175,7 +173,7 @@ Unit* PartyMemberToDispel::Calculate()
     // Claim the pick so the next dispeller of this type that recalculates
     // (same tick or the next few seconds) prefers somebody else.
     if (target && bot->GetGroup())
-        BuffClaimRegistry::Claim(bot->GetObjectGuid(), target->GetObjectGuid(), claimKey);
+        BuffClaimRegistry::Claim(bot->GetGUID(), target->GetGUID(), claimKey);
 
     return target;
 }

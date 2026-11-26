@@ -101,23 +101,8 @@ void TankShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // the shock line is the whole answer.
     triggers.push_back(new TriggerNode(
         "lose aggro",
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
         NextAction::array(0, new NextAction("earth shock", ACTION_INTERRUPT), NULL)));
-#else
-        NextAction::array(0, new NextAction("earthshaker slam", ACTION_INTERRUPT + 1),
-                             new NextAction("earth shock", ACTION_INTERRUPT), NULL)));
-#endif
 
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    // A mob sitting on a non-tank member: "lose aggro" only sees the
-    // shaman's current target. Same priority as "lose aggro"; no Earth Shock
-    // fallback — the mob is already on someone else, and threat is what the
-    // taunt is for. The shaman taunt does not exist on the Forever data, so
-    // the row is compiled out rather than walking into a failed cast.
-    triggers.push_back(new TriggerNode(
-        "party member attacked",
-        NextAction::array(0, new NextAction("earthshaker slam on attacker", ACTION_INTERRUPT + 1), NULL)));
-#endif
 
     // Earth Shock on fights that need it (boss/elite/raid):
     // about 40% of single-target threat, top of the rotation on cooldown

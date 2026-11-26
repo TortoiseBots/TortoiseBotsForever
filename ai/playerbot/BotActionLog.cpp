@@ -146,7 +146,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
     if (!bot)
         return;
 
-    uint32 const guid = bot->GetGUIDLow();
+    uint32 const guid = bot->GetGUID().GetCounter();
     int64 const now = NowMs();
     bool traced = false;
     {
@@ -158,7 +158,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
     }
 
     bool const commanded = TortoiseBots::BotCommands::IsInCommandedGroup(bot);
-    bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid());
+    bool const hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     bool const allowed = ActionLogScopeAllows(ActionLogScope::Commanded, commanded, hired, traced);
 
     std::FILE* toClose = nullptr;
@@ -196,7 +196,7 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     Player* bot = ai->GetBot();
     if (!bot) return nullptr;
 
-    uint32 guid = bot->GetGUIDLow();
+    uint32 guid = bot->GetGUID().GetCounter();
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         auto it = sFiles.find(guid);
@@ -247,7 +247,7 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     if (!f)
     {
         SC_LOG("BotActionLog::Open FAILED for bot=%s path=%s",
-               CStrCompat(bot->GetName()), path.c_str());
+               bot->GetName().c_str(), path.c_str());
         return nullptr;
     }
 
@@ -267,13 +267,13 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
         entry.path = path;
         entry.bytes = 0;
     }
-    SC_LOG("BotActionLog opened bot=%s path=%s", CStrCompat(bot->GetName()), path.c_str());
+    SC_LOG("BotActionLog opened bot=%s path=%s", bot->GetName().c_str(), path.c_str());
 
     // Header line: human-readable; subsequent lines are tag-prefixed
     // events.
     char header[512];
     int n = snprintf(header, sizeof(header), "# BotActionLog v1 — bot=%s guid=%u accountId=%u opened=%s\n",
-            CStrCompat(bot->GetName()), guid,
+            bot->GetName().c_str(), guid,
             bot->GetSession() ? bot->GetSession()->GetAccountId() : 0u,
             path.c_str());
     if (n > 0)
@@ -298,8 +298,8 @@ void BotActionLog::Close(PlayerbotAI* ai)
     if (!ai) return;
     Player* bot = ai->GetBot();
     if (!bot) return;
-    SC_LOG("BotActionLog closed bot=%s", CStrOrCompat(bot->GetName(), "?"));
-    Close(bot->GetGUIDLow());
+    SC_LOG("BotActionLog closed bot=%s", bot->GetName().c_str());
+    Close(bot->GetGUID().GetCounter());
 }
 
 void BotActionLog::NoteLogin(uint32 botGuidLow)
@@ -359,9 +359,9 @@ std::FILE* BotActionLog::GetHandle(PlayerbotAI* ai)
     if (!bot) return nullptr;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
-        if (!ScopeAllowedLocked(bot->GetGUIDLow()))
+        if (!ScopeAllowedLocked(bot->GetGUID().GetCounter()))
             return nullptr;
-        auto it = sFiles.find(bot->GetGUIDLow());
+        auto it = sFiles.find(bot->GetGUID().GetCounter());
         if (it != sFiles.end() && it->second.file)
             return it->second.file;
     }
@@ -416,7 +416,7 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
 {
     Player* bot = ai->GetBot();
     if (!bot) return;
-    uint32 const guid = bot->GetGUIDLow();
+    uint32 const guid = bot->GetGUID().GetCounter();
 
     for (int attempt = 0; attempt < 2; ++attempt)
     {
@@ -467,17 +467,17 @@ void BotActionLog::LogState(PlayerbotAI* ai, const char* reason)
     uint32 mp     = maxMana ? (manaCur * 100u / maxMana) : 0u;
     bool inCombat = bot->IsInCombat();
     Unit* tgt     = bot->GetVictim();
-    const char* tgtName = tgt ? CStrCompat(tgt->GetName()) : "(none)";
+    const char* tgtName = tgt ? tgt->GetName().c_str() : "(none)";
 
     Write(ai, "STATE",
           "reason=%s hp=%u%% mp=%u%% combat=%d alive=%d level=%u "
           "pos=%.1f,%.1f,%.1f,%.1f map=%u zone=%u "
-          "target=%s targetGuid=0x%llx",
+          "target=%s targetGuid=%s",
           reason ? reason : "tick",
           hp, mp, (int)inCombat, (int)bot->IsAlive(), bot->GetLevel(),
-          bot->getPositionX(), bot->getPositionY(), bot->getPositionZ(), bot->getOrientation(),
-          bot->GetMapId(), ZoneIdCompat(bot),
-          tgtName, (unsigned long long)(tgt ? GuidKeyCompat(tgt->getObjectGuid()) : 0));
+          bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation(),
+          bot->GetMapId(), bot->GetZoneId(),
+          tgtName, tgt ? tgt->GetGUID().ToString().c_str() : "0");
 
     // Aura snapshot: dump every aura currently
     // on the bot from m_spellAuraHolders. This lets us correlate what the user *sees*
@@ -492,20 +492,20 @@ void BotActionLog::LogState(PlayerbotAI* ai, const char* reason)
     {
         std::string holders;
         holders.reserve(256);
-        for (uint32 spellId : AuraSpellIdsCompat(bot))
+        for (auto const& applied : bot->GetAppliedAuras())
         {
             char buf[64];
-            snprintf(buf, sizeof(buf), "%u,", spellId);
+            snprintf(buf, sizeof(buf), "%u,", applied.first);
             holders += buf;
         }
         if (holders.empty()) holders = "(none)";
 
         std::string slots;
         slots.reserve(256);
-        for (auto const& slotAndSpell : VisibleAuraSlotsCompat(bot))
+        for (AuraApplication const* application : bot->GetVisibleAuras())
         {
             char buf[64];
-            snprintf(buf, sizeof(buf), "[%u]=%u ", slotAndSpell.first, slotAndSpell.second);
+            snprintf(buf, sizeof(buf), "[%u]=%u ", uint32(application->GetSlot()), application->GetBase()->GetId());
             slots += buf;
         }
         if (slots.empty()) slots = "(none)";
@@ -519,9 +519,9 @@ void BotActionLog::LogCastStart(PlayerbotAI* ai, uint32 spellId, ObjectGuid targ
     SpellEntry const* info = GetSpellEntryCompat(spellId);
     const char* spellName = info ? info->SpellName[0].c_str() : "?";
     Write(ai, "CAST_START",
-          "spell=%s(%u) targetGuid=0x%llx castTime=%ums",
+          "spell=%s(%u) targetGuid=%s castTime=%ums",
           spellName, spellId,
-          (unsigned long long)GuidKeyCompat(targetGuid),
+          targetGuid.ToString().c_str(),
           castTimeMs);
 }
 
@@ -546,9 +546,9 @@ void BotActionLog::LogAuraApply(PlayerbotAI* ai, uint32 spellId, int32 durationM
     SpellEntry const* info = GetSpellEntryCompat(spellId);
     const char* spellName = info ? info->SpellName[0].c_str() : "?";
     Write(ai, "AURA_APPLY",
-          "spell=%s(%u) duration=%dms caster=0x%llx",
+          "spell=%s(%u) duration=%dms caster=%s",
           spellName, spellId, durationMs,
-          (unsigned long long)GuidKeyCompat(casterGuid));
+          casterGuid.ToString().c_str());
 }
 
 void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid casterGuid, bool force)
@@ -556,9 +556,9 @@ void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid cas
     SpellEntry const* info = GetSpellEntryCompat(spellId);
     const char* spellName = info ? info->SpellName[0].c_str() : "?";
     Write(ai, "AURA_REMOVE",
-          "spell=%s(%u) caster=0x%llx",
+          "spell=%s(%u) caster=%s",
           spellName, spellId,
-          (unsigned long long)GuidKeyCompat(casterGuid));
+          casterGuid.ToString().c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -684,101 +684,4 @@ void BotActionLog::Maintain()
     Sweep();
 }
 
-}}  // namespace ai::botdiag — close so wrappers below are at global
-    // scope where the host's forward-declarations expect them.
-
-// ============================================================================
-// Host-code hook wrappers. game.lib (Unit.cpp, Spell.cpp, etc.) calls these
-// without #including the cmangos/playerbots header chain. Symbols resolve
-// at the final mangosd.exe link step — same pattern as SC_PHASE.
-//
-// Bot-only filtering is done HERE so the host-code hooks just call the
-// wrapper unconditionally and pay only the (very cheap) bot-AI null check
-// when the player is a real human.
-// ============================================================================
-using ai::botdiag::BotActionLog;
-
-namespace {
-    inline PlayerbotAI* AiFor(Unit* u) {
-        if (!u || !u->IsPlayer()) return nullptr;
-        return PlayerbotAIStorage::Instance().GetAI(static_cast<Player*>(u));
-    }
-}
-
-void BotActionLog_LogAuraApply(Unit* target, uint32 spellId, int32 durationMs, uint64 casterGuidRaw)
-{
-    PlayerbotAI* ai = AiFor(target);
-    if (!ai) return;
-    BotActionLog::LogAuraApply(ai, spellId, durationMs, GuidFromRawCompat(casterGuidRaw), /*force*/ true);
-}
-
-// AURA_ATTEMPT: top-of-AddSpellAuraHolder hook. Logs every incoming aura BEFORE early-returns
-// (refresh, stack, dead, debuff-limit, etc). Lets us see what's *trying* to land on a bot,
-// even when it gets merged into an existing holder. Tag is AURA_ATTEMPT so the log clearly
-// distinguishes from the post-success AURA_APPLY tag.
-void BotActionLog_LogAuraAttempt(Unit* target, uint32 spellId, int32 durationMs, uint64 casterGuidRaw)
-{
-    PlayerbotAI* ai = AiFor(target);
-    if (!ai) return;
-    SpellEntry const* info = GetSpellEntryCompat(spellId);
-    const char* spellName = info ? info->SpellName[0].c_str() : "?";
-    BotActionLog::Write(ai, "AURA_ATTEMPT",
-                        "spell=%s(%u) duration=%dms caster=0x%llx",
-                        spellName, spellId, durationMs,
-                        (unsigned long long)casterGuidRaw);
-}
-
-void BotActionLog_LogAuraRemove(Unit* target, uint32 spellId, uint64 casterGuidRaw)
-{
-    PlayerbotAI* ai = AiFor(target);
-    if (!ai) return;
-    BotActionLog::LogAuraRemove(ai, spellId, GuidFromRawCompat(casterGuidRaw), /*force*/ true);
-}
-
-void BotActionLog_LogCastStart(WorldObject* caster, uint32 spellId, uint64 targetGuidRaw, uint32 castTimeMs)
-{
-    if (!caster || !caster->IsPlayer()) return;
-    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(static_cast<Player*>(caster));
-    if (!ai) return;
-    BotActionLog::LogCastStart(ai, spellId, GuidFromRawCompat(targetGuidRaw), castTimeMs);
-}
-
-void BotActionLog_LogCastResult(WorldObject* caster, uint32 spellId, uint8 result, const char* phase)
-{
-    if (!caster || !caster->IsPlayer()) return;
-    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(static_cast<Player*>(caster));
-    if (!ai) return;
-    BotActionLog::LogCastResult(ai, spellId, result, phase);
-}
-
-void BotActionLog_LogDamage(Unit* attacker, Unit* victim, uint32 damage, uint32 spellId, const char* damageType)
-{
-    // Throttle: only log every Nth damage event per bot to avoid log-spam in
-    // raid-trash scenarios. Per-bot counter via thread_local map keyed by guid.
-    static thread_local std::unordered_map<uint64, uint32> sCounter;
-    constexpr uint32 kSampleEvery = 5;
-
-    PlayerbotAI* attackerAi = AiFor(attacker);
-    PlayerbotAI* victimAi   = AiFor(victim);
-    if (!attackerAi && !victimAi) return;
-
-    auto bucket = [&](Unit* who) -> bool {
-        uint64 g = who ? GuidKeyCompat(who->getObjectGuid()) : 0;
-        return ((++sCounter[g]) % kSampleEvery) == 0;
-    };
-
-    if (attackerAi && bucket(attacker)) {
-        BotActionLog::Write(attackerAi, "DMG_DEALT",
-            "victim=0x%llx victimName=%s spell=%u dmg=%u type=%s",
-            (unsigned long long)(victim ? GuidKeyCompat(victim->getObjectGuid()) : 0),
-            victim ? CStrCompat(victim->GetName()) : "?",
-            spellId, damage, damageType ? damageType : "?");
-    }
-    if (victimAi && bucket(victim)) {
-        BotActionLog::Write(victimAi, "DMG_TAKEN",
-            "attacker=0x%llx attackerName=%s spell=%u dmg=%u type=%s",
-            (unsigned long long)(attacker ? GuidKeyCompat(attacker->getObjectGuid()) : 0),
-            attacker ? CStrCompat(attacker->GetName()) : "?",
-            spellId, damage, damageType ? damageType : "?");
-    }
-}
+}}  // namespace ai::botdiag

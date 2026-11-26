@@ -7,13 +7,38 @@
 
 using namespace ai;
 
+namespace
+{
+// An item's durability and its maximum.
+uint32 ItemDurability(Item const* item) { return *item->m_itemData->Durability; }
+uint32 ItemMaxDurability(Item const* item) { return *item->m_itemData->MaxDurability; }
+
+// The cost column of the durability cost table for an item class/subclass: weapons in rows 0..20, armour in 21..30.
+uint32 DurabilityCostMultiplier(DurabilityCostsEntry const* dcost, uint32 itemClass, uint32 itemSubClass)
+{
+    uint32 const idx = ItemSubClassToDurabilityMultiplierId(itemClass, itemSubClass);
+    if (idx < 21)
+        return dcost->WeaponSubClassCost[idx];
+    uint32 const armorIdx = idx - 21;
+    if (armorIdx < 8)
+        return dcost->ArmorSubClassCost[armorIdx];
+    return 0;
+}
+
+// The quality multiplier of the durability cost table.
+float DurabilityQualityMod(DurabilityQualityEntry const* dQualitymodEntry)
+{
+    return dQualitymodEntry->Data;
+}
+}
+
 uint32 RepairCostValue::RepairCost(const Item* item, bool fullCost)
 {
-    uint32 maxDurability = ItemMaxDurabilityCompat(item);
+    uint32 maxDurability = ItemMaxDurability(item);
     if (!maxDurability)
         return 0;
 
-    uint32 curDurability = ItemDurabilityCompat(item);
+    uint32 curDurability = ItemDurability(item);
 
     uint32 LostDurability = maxDurability;
 
@@ -36,9 +61,9 @@ uint32 RepairCostValue::RepairCost(const Item* item, bool fullCost)
     if (!dQualitymodEntry)
         return 0;
 
-    uint32 dmultiplier = DurabilityCostMultiplierCompat(dcost, ditemProto->Class, ditemProto->SubClass);
+    uint32 dmultiplier = DurabilityCostMultiplier(dcost, ditemProto->Class, ditemProto->SubClass);
 
-    return uint32(LostDurability * dmultiplier * double(DurabilityQualityModCompat(dQualitymodEntry)));
+    return uint32(LostDurability * dmultiplier * double(DurabilityQualityMod(dQualitymodEntry)));
 }
 
 uint32 RepairCostValue::Calculate()
@@ -70,11 +95,11 @@ uint32 MaxGearRepairCostValue::Calculate()
         if (!item)
             continue;
 
-        uint32 maxDurability = ItemMaxDurabilityCompat(item);
+        uint32 maxDurability = ItemMaxDurability(item);
         if (!maxDurability)
             continue;
 
-        uint32 curDurability = ItemDurabilityCompat(item);
+        uint32 curDurability = ItemDurability(item);
 
         if (i >= EQUIPMENT_SLOT_END && curDurability >= maxDurability) //Only count items equiped or already damanged.
             continue;
@@ -98,11 +123,11 @@ uint32 MinRepairCostValue::Calculate()
         if (!item)
             continue;
 
-        uint32 maxDurability = ItemMaxDurabilityCompat(item);
+        uint32 maxDurability = ItemMaxDurability(item);
         if (!maxDurability)
             continue;
 
-        uint32 curDurability = ItemDurabilityCompat(item);
+        uint32 curDurability = ItemDurability(item);
 
         if (curDurability > 0)
             continue;
@@ -150,7 +175,7 @@ uint32 MoneyNeededForValue::Calculate()
         moneyWanted = AI_VALUE2(uint32, "train cost", TRAINER_TYPE_CLASS);
         break;
     case NeedMoneyFor::travel:
-        moneyWanted = bot->IsTaxiCheater() ? 0 : 1500; //15s for traveling half a continent. Todo: Add better calculation (Should be ???)
+        moneyWanted = bot->isTaxiCheater() ? 0 : 1500; //15s for traveling half a continent. Todo: Add better calculation (Should be ???)
         break;
     case NeedMoneyFor::gear:
         moneyWanted = level * level * level; //Or level^3 (10s @ lvl10, 3g @ lvl30, 20g @ lvl60, 50g @ lvl80): Todo replace (Should be ~total cost of all >green gear equiped)
@@ -190,7 +215,7 @@ uint32 MoneyNeededForValue::Calculate()
             if (deposit < min_deposit)
                 deposit = min_deposit;
 
-            deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+            deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
             totalDeposit += deposit;
         }
@@ -206,15 +231,15 @@ uint32 MoneyNeededForValue::Calculate()
             if (deposit < min_deposit)
                 deposit = min_deposit;
 
-            deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+            deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
             totalDeposit += deposit;
 
-            uint32 maxDurability = ItemMaxDurabilityCompat(item);
+            uint32 maxDurability = ItemMaxDurability(item);
             if (!maxDurability)
                 continue;
 
-            uint32 curDurability = ItemDurabilityCompat(item);
+            uint32 curDurability = ItemDurability(item);
 
             uint32 LostDurability = maxDurability - curDurability;
 
@@ -232,8 +257,8 @@ uint32 MoneyNeededForValue::Calculate()
             if (!dQualitymodEntry)
                 continue;
 
-            uint32 dmultiplier = DurabilityCostMultiplierCompat(dcost, ditemProto->Class, ditemProto->SubClass);
-            uint32 costs = uint32(LostDurability * dmultiplier * double(DurabilityQualityModCompat(dQualitymodEntry)));
+            uint32 dmultiplier = DurabilityCostMultiplier(dcost, ditemProto->Class, ditemProto->SubClass);
+            uint32 costs = uint32(LostDurability * dmultiplier * double(DurabilityQualityMod(dQualitymodEntry)));
 
             totalDeposit += costs;
         }

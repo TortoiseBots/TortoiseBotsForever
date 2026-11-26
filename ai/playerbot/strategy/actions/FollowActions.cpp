@@ -11,7 +11,28 @@
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
+#include "Maps/Map.h"
+#include "Phasing/PhasingHandler.h"
 using namespace ai;
+
+namespace
+{
+    // The map's own height with the retry of a vmap miss at the full search distance.
+    float FollowGroundHeight(Map* map, float x, float y, float z)
+    {
+        PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+        float height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, DEFAULT_HEIGHT_SEARCH);
+        if (height <= INVALID_HEIGHT)
+            height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, 10000.0f);
+        return height;
+    }
+
+    bool FollowLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2)
+    {
+        return map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), x1, y1, z1, x2, y2, z2,
+            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+    }
+}
 
 bool FollowAction::Execute(Event& event)
 {
@@ -32,7 +53,7 @@ bool FollowAction::Execute(Event& event)
     // here we only make sure a far-behind bot is eligible to mount up.
     if (sPlayerbotAIConfig.boostFollow && followTarget && followTarget != bot &&
         !bot->IsMounted() && !bot->IsInCombat() &&
-        sServerFacade.IsDistanceGreaterThan(sServerFacade.getDistance2d(bot, followTarget), sPlayerbotAIConfig.reactDistance))
+        sServerFacade.IsDistanceGreaterThan(sServerFacade.GetDistance2d(bot, followTarget), sPlayerbotAIConfig.reactDistance))
         ai->DoSpecificAction("check mount state", Event(), true);
 
     if (FollowHoldingBeforePacks(followTarget, moved))
@@ -83,11 +104,11 @@ bool FollowAction::WalkLeadTrail(Unit* followTarget, bool& moved)
         return false;
     if (!bot->IsAlive() || !followTarget->IsAlive() || !ai->IsSafe(followTarget) ||
         bot->GetMapId() != followTarget->GetMapId() || bot->GetTransport() ||
-        followTarget->GetTransport() || bot->IsTaxiFlying())
+        followTarget->GetTransport() || bot->IsInFlight())
         return false;
     if (bot->IsInCombat() || followTarget->IsInCombat())
         return false;
-    if (!sServerFacade.IsDistanceGreaterThan(sServerFacade.getDistance2d(bot, followTarget),
+    if (!sServerFacade.IsDistanceGreaterThan(sServerFacade.GetDistance2d(bot, followTarget),
             ai::kRaidFollowCatchUpDistanceYd))
         return false;
 
@@ -110,11 +131,11 @@ bool FollowAction::ArmFarDungeonFollowRescue(Unit* followTarget)
     Map* map = bot->GetMap();
     if (!followTarget || followTarget == bot || !map || !followTarget->IsPlayer() || !bot->IsAlive() ||
         !followTarget->IsAlive() || !ai->IsSafe(followTarget) || bot->GetTransport() ||
-        followTarget->GetTransport() || bot->IsTaxiFlying() || bot->GetMapId() != followTarget->GetMapId())
+        followTarget->GetTransport() || bot->IsInFlight() || bot->GetMapId() != followTarget->GetMapId())
         return false;
     bool const inCombat = bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT);
-    bool const held = bot->IsRooted() || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
-        bot->GetStandState() != UNIT_STAND_STATE_STAND || bot->IsNonMeleeSpellCasted(true, false, true);
+    bool const held = bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
+        bot->GetStandState() != UNIT_STAND_STATE_STAND || bot->IsNonMeleeSpellCast(true, false, true);
     if (!UseFarFollowRescue(map->IsDungeon(), inCombat, bot->GetDistance(followTarget),
             sPlayerbotAIConfig.sightDistance, false, held))
         return false;
@@ -128,7 +149,7 @@ bool FollowAction::isUseful()
     // Station-keeping ("update follow") fired every idle tick beside a node
     // and broke the 3.2 s cast it just started, so the node animated but never
     // opened (#1062). Finish the cast first; the next tick follows.
-    if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCasted(false, true, true)))
+    if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
     if (!ai->CanMove())
         return false;
@@ -152,7 +173,7 @@ bool FollowAction::isUseful()
 
     if (followTarget)
     {
-        if (followTarget->IsTaxiFlying() || !CanDeadFollow(followTarget) || followTarget->GetGUIDLow() == bot->GetGUIDLow())
+        if (followTarget->IsInFlight() || !CanDeadFollow(followTarget) || followTarget->GetGUID().GetCounter() == bot->GetGUID().GetCounter())
         {
             return false;
         }
@@ -160,7 +181,7 @@ bool FollowAction::isUseful()
 
     if (followTarget)
     {
-        distance = sServerFacade.getDistance2d(bot, followTarget);
+        distance = sServerFacade.GetDistance2d(bot, followTarget);
     }
     else
     {
@@ -170,7 +191,7 @@ bool FollowAction::isUseful()
             return false;
         }
 
-        distance = sServerFacade.getDistance2d(bot, loc.x, loc.y);
+        distance = sServerFacade.GetDistance2d(bot, loc.x, loc.y);
     }
 
     if (sServerFacade.IsDistanceGreaterThan(distance, sPlayerbotAIConfig.sightDistance))
@@ -192,7 +213,7 @@ bool FollowAction::isUseful()
 
     if (followTarget && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE &&
         sServerFacade.GetChaseTarget(bot) &&
-        sServerFacade.GetChaseTarget(bot)->getObjectGuid() == followTarget->getObjectGuid())
+        sServerFacade.GetChaseTarget(bot)->GetGUID() == followTarget->GetGUID())
     {
         // A running core follow is trusted, except where it can stand still
         // for good: inside a dungeon (partial path, DungeonFollowStallPolicy.h)
@@ -214,14 +235,14 @@ bool FollowAction::ObserveDungeonFollowStall(Unit* followTarget)
     if (!followTarget || followTarget == bot || !map || !followTarget->IsPlayer() ||
         !UseDungeonFollowWatch(map->IsDungeon(), inCombat) ||
         !bot->IsAlive() || !followTarget->IsAlive() || !ai->IsSafe(followTarget) ||
-        bot->GetTransport() || followTarget->GetTransport() || bot->IsTaxiFlying())
+        bot->GetTransport() || followTarget->GetTransport() || bot->IsInFlight())
     {
         followStallWatch.Reset();
         return false;
     }
 
-    bool const held = bot->IsRooted() || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
-        bot->GetStandState() != UNIT_STAND_STATE_STAND || bot->IsNonMeleeSpellCasted(true, false, true);
+    bool const held = bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
+        bot->GetStandState() != UNIT_STAND_STATE_STAND || bot->IsNonMeleeSpellCast(true, false, true);
 
     return followStallWatch.Observe(WorldTimer::getMSTime(), bot->GetPositionX(), bot->GetPositionY(),
         bot->GetDistance(followTarget), ai->GetRange("follow"), held);
@@ -290,7 +311,7 @@ bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved)
     if (!followTarget || followTarget == bot || !map || !map->IsDungeon() ||
         !followTarget->IsPlayer() || !followTarget->IsInWorld() ||
         !bot->IsAlive() || !followTarget->IsAlive() || !ai->IsSafe(followTarget) ||
-        bot->GetTransport() || followTarget->GetTransport() || bot->IsTaxiFlying())
+        bot->GetTransport() || followTarget->GetTransport() || bot->IsInFlight())
         return false;
 
     uint32 const nowMs = WorldTimer::getMSTime();
@@ -308,12 +329,12 @@ bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved)
     ai::OpenFollowStep step = ai::DungeonFollowStepToward(bot->GetPositionX(), bot->GetPositionY(),
         followTarget->GetPositionX(), followTarget->GetPositionY());
     float const h = 2.0f;
-    bool const seesLeader = IsInLineOfSightCompat(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h,
+    bool const seesLeader = FollowLineOfSight(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h,
         followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ() + h);
     if (!ai::DungeonFollowStepAllowed(horizontal, dz, seesLeader))
         return false;
 
-    float groundZ = GetHeightCompat(map, step.x, step.y, followTarget->GetPositionZ() + 0.5f);
+    float groundZ = FollowGroundHeight(map, step.x, step.y, followTarget->GetPositionZ() + 0.5f);
     if (!MaNGOS::IsValidMapCoord(step.x, step.y, groundZ) ||
         !ai::DungeonFollowStepGroundNearLeader(groundZ, followTarget->GetPositionZ()))
         return false;
@@ -331,7 +352,7 @@ bool FollowAction::StepUpToLeaderInDungeon(Unit* followTarget, bool& moved)
         float const t = (float)i / (float)samples;
         float const sx = bot->GetPositionX() + sdx * t;
         float const sy = bot->GetPositionY() + sdy * t;
-        float const sampleZ = GetHeightCompat(map, sx, sy, ai::DungeonFollowStepLineZ(botZ, groundZ, t) + 0.5f);
+        float const sampleZ = FollowGroundHeight(map, sx, sy, ai::DungeonFollowStepLineZ(botZ, groundZ, t) + 0.5f);
         if (!MaNGOS::IsValidMapCoord(sx, sy, sampleZ) ||
             !ai::DungeonFollowStepSampleOk(true, sampleZ, ai::DungeonFollowStepLineZ(botZ, groundZ, t)))
             return false;
@@ -361,9 +382,9 @@ bool FollowAction::ObserveOpenFollowStall(Unit* followTarget)
     Map* map = bot->GetMap();
     bool const inCombat = bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT);
     if (!followTarget || followTarget == bot || !map || map->IsDungeon() || inCombat ||
-        bot->InBattleGround() || !followTarget->IsInWorld() ||
+        bot->InBattleground() || !followTarget->IsInWorld() ||
         !bot->IsAlive() || !followTarget->IsAlive() || !ai->IsSafe(followTarget) ||
-        bot->GetTransport() || followTarget->GetTransport() || bot->IsTaxiFlying() ||
+        bot->GetTransport() || followTarget->GetTransport() || bot->IsInFlight() ||
         bot->IsMounted() || followTarget->IsMounted())
     {
         openFollowStallWatch.Reset();
@@ -371,8 +392,8 @@ bool FollowAction::ObserveOpenFollowStall(Unit* followTarget)
         return false;
     }
 
-    bool const held = bot->IsRooted() || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
-        bot->GetStandState() != UNIT_STAND_STATE_STAND || bot->IsNonMeleeSpellCasted(true, false, true);
+    bool const held = bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || bot->HasUnitState(UNIT_STAT_NO_FREE_MOVE) ||
+        bot->GetStandState() != UNIT_STAND_STATE_STAND || bot->IsNonMeleeSpellCast(true, false, true);
 
     return openFollowStallWatch.Observe(WorldTimer::getMSTime(), bot->GetPositionX(), bot->GetPositionY(),
         bot->GetDistance(followTarget), ai->GetRange("follow"), held);
@@ -412,7 +433,7 @@ bool FollowAction::RescueStalledOpenFollow(Unit* followTarget, bool& moved)
 
     Map* map = bot->GetMap();
     float const h = 2.0f; // both ends raised, as in `.bot cmd move ... direct`
-    bool const seesLeader = map && IsInLineOfSightCompat(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h,
+    bool const seesLeader = map && FollowLineOfSight(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + h,
         followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ() + h);
     if (!ai::OpenFollowStepAllowed(horizontal, dz, seesLeader))
         return true; // stalled but no step fits: hold the rescue, keep watching
@@ -423,7 +444,8 @@ bool FollowAction::RescueStalledOpenFollow(Unit* followTarget, bool& moved)
     // step either (it answered the same way the follow did); the short
     // sighted same-floor step stays a straight walk by design.
     float const startDist = bot->GetDistance(followTarget);
-    MovePointCompat(*bot->GetMotionMaster(), bot->GetMapId(), step.x, step.y, bot->GetPositionZ(), MOVE_RUN_MODE);
+    bot->GetMotionMaster()->MovePoint(bot->GetMapId(), step.x, step.y, bot->GetPositionZ(), false, {}, {},
+        MovementWalkRunSpeedSelectionMode::ForceRun);
     WaitForReach(bot->GetDistance(step.x, step.y, bot->GetPositionZ()));
     moved = true;
     openFollowStallWatch.Walked(nowMs, true);
@@ -446,7 +468,7 @@ bool FollowAction::UseHoldBeforePacks(Unit* followTarget)
 
     bool open = followTarget && followTarget != bot && followTarget->IsPlayer() &&
         bot->IsAlive() && followTarget->IsAlive() && followTarget->GetMapId() == bot->GetMapId() &&
-        bot->IsInWorld() && !bot->IsBeingTeleported() && !bot->IsTaxiFlying() && !bot->GetTransport() &&
+        bot->IsInWorld() && !bot->IsBeingTeleported() && !bot->IsInFlight() && !bot->GetTransport() &&
         !followTarget->GetTransport();
 
     // On beyond 30 yd, kept on until the leader is within 25 yd.
@@ -552,7 +574,8 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
 bool FollowAction::CanDeadFollow(Unit* target)
 {
     //Move to corpse when dead and player is alive or not a ghost.
-    if (!sServerFacade.IsAlive(bot) && (sServerFacade.IsAlive(target) || !HasPlayerFlagCompat(target, PLAYER_FLAGS_GHOST)))
+    Player* targetPlayer = target ? target->ToPlayer() : nullptr;
+    if (!sServerFacade.IsAlive(bot) && (sServerFacade.IsAlive(target) || !targetPlayer || !targetPlayer->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
     {
         return false;
     }
@@ -565,7 +588,7 @@ bool StopFollowAction::isUseful()
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
         return false;
 
-    if (sServerFacade.GetChaseTarget(bot) && !sServerFacade.GetChaseTarget(bot)->IsPlayer() && IsMovingCompat(sServerFacade.GetChaseTarget(bot)))
+    if (sServerFacade.GetChaseTarget(bot) && !sServerFacade.GetChaseTarget(bot)->IsPlayer() && sServerFacade.GetChaseTarget(bot)->isMoving())
         return false;
 
     return true;
@@ -632,7 +655,7 @@ bool FormationStationAction::Execute(Event& event)
 
 bool FormationStationAction::isUseful()
 {
-    if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCasted(false, true, true)))
+    if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
     return ai->CanMove();
 }
@@ -650,7 +673,7 @@ bool FleeToMasterAction::isUseful()
 
     Unit* target = AI_VALUE(Unit*, "current target");
 
-    if (target && ai->GetGroupMaster()->GetTargetGuid() == target->getObjectGuid())
+    if (target && ai->GetGroupMaster()->GetTarget() == target->GetGUID())
         return false;
 
     if (!(ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||

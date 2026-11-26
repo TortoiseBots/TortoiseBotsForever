@@ -1,7 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "RepairAllAction.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbTownHelpers.h"
 
 #include "playerbot/ServerFacade.h"
 
@@ -13,7 +13,7 @@ bool RepairAllAction::Execute(Event& event)
     std::list<ObjectGuid> npcs = AI_VALUE(std::list<ObjectGuid>, "nearest npcs");
     for (std::list<ObjectGuid>::iterator i = npcs.begin(); i != npcs.end(); i++)
     {
-        Creature *unit = RepairIfCanInteractCompat(bot, *i);
+        Creature *unit = tbhost::town::NpcIfCanInteract(bot, *i, UNIT_NPC_FLAG_REPAIR);
         if (!unit)
             continue;
 
@@ -21,9 +21,9 @@ bool RepairAllAction::Execute(Event& event)
         if(bot->HasUnitState(UNIT_STAT_DIED))
 #endif
 #ifdef CMANGOS
-        if (bot->HasUnitState(UNIT_STAT_FEIGN_DEATH))
+        if (bot->HasUnitState(UNIT_STATE_DIED))
 #endif
-            RemoveFeignDeathCompat(bot);
+            (bot)->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
 
         sServerFacade.SetFacingTo(bot, unit);
         float discountMod = bot->GetReputationPriceDiscount(unit);
@@ -36,7 +36,7 @@ bool RepairAllAction::Execute(Event& event)
             bot->SetMoney(10000000);
         }
 
-        uint32 totalCost = RepairAllCompat(bot, unit, discountMod);
+        uint32 totalCost = tbhost::town::RepairAll(bot, unit, discountMod);
 
         if (ai->HasCheat(BotCheatMask::gold))
         {

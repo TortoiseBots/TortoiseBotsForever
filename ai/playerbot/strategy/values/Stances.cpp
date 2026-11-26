@@ -32,11 +32,11 @@ WorldLocation Stance::GetNearLocation(float angle, float distance)
 {
     Unit* target = GetTarget();
 
-    float x = target->getPositionX() + cos(angle) * distance,
-         y = target->getPositionY()+ sin(angle) * distance,
-         z = target->getPositionZ();
+    float x = target->GetPositionX() + cos(angle) * distance,
+         y = target->GetPositionY()+ sin(angle) * distance,
+         z = target->GetPositionZ();
 
-    if (IsWithinLOSCompat(bot, x, y, z + bot->GetCollisionHeight(), true))
+    if (bot->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
         return WorldLocation(bot->GetMapId(), x, y, z);
 
     return Formation::NullLocation;
@@ -45,7 +45,7 @@ WorldLocation Stance::GetNearLocation(float angle, float distance)
 WorldLocation MoveStance::GetLocationInternal()
 {
     Unit* target = GetTarget();
-    float distance = std::max(sPlayerbotAIConfig.meleeDistance, target->GetObjectBoundingRadius());
+    float distance = std::max(sPlayerbotAIConfig.meleeDistance, target->GetBoundingRadius());
 
     float angle = GetAngle();
     return GetNearLocation(angle, distance);
@@ -63,12 +63,12 @@ namespace ai
             Unit* target = GetTarget();
 
 #ifdef MANGOS
-            if (target->GetVictim() && target->GetVictim()->getObjectGuid() == bot->getObjectGuid())
-                return target->getOrientation();
+            if (target->GetVictim() && target->GetVictim()->GetGUID() == bot->GetGUID())
+                return target->GetOrientation();
 #endif
 #ifdef CMANGOS
-            if (target->GetVictim() && target->GetVictim()->getObjectGuid() == bot->getObjectGuid())
-                return target->getOrientation();
+            if (target->GetVictim() && target->GetVictim()->GetGUID() == bot->GetGUID())
+                return target->GetOrientation();
 #endif
 
             if (ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT))
@@ -88,18 +88,18 @@ namespace ai
                     }
                 }
 
-                float angle = target->getOrientation() + M_PI;
+                float angle = target->GetOrientation() + M_PI;
                 if (!count) return angle;
 
                 float increment = M_PI / 4 / count;
                 return round((angle + index * increment - M_PI / 4) * 10.0f) / 10.0f;
             }
 
-            float angle = GetFollowAngle() + target->getOrientation();
+            float angle = GetFollowAngle() + target->GetOrientation();
 
             Player* master = GetMaster();
             if (master)
-                angle -= master->getOrientation();
+                angle -= master->GetOrientation();
 
             return angle;
         }
@@ -113,7 +113,7 @@ namespace ai
         virtual float GetAngle() override
         {
             Unit* target = GetTarget();
-            return target->getOrientation();
+            return target->GetOrientation();
         }
     };
 
@@ -134,13 +134,13 @@ namespace ai
                 {
                     if (member && ai->IsSafe(member) && member != bot && ai->IsRanged(member))
                     {
-                        angle += GetAngleCompat(target, member);
+                        angle += target->GetAbsoluteAngle(member);
                         count++;
                     }
                 }
             }
 
-            if (!count) return target->getOrientation();
+            if (!count) return target->GetOrientation();
             return round((angle / count) * 10.0f) / 10.0f + M_PI;
         }
     };
@@ -166,7 +166,7 @@ namespace ai
                 }
             }
 
-            float angle = target->getOrientation() + M_PI;
+            float angle = target->GetOrientation() + M_PI;
             if (!count) return angle;
 
             float increment = M_PI / 4 / count;

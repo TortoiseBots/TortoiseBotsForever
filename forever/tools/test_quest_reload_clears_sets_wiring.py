@@ -42,11 +42,12 @@ class QuestReloadClearsSets(unittest.TestCase):
         self.assertIn("inline void ClearQuestEligibilityCompat()", COMPAT)
 
     def test_clear_leaves_the_sets_unbuilt_so_the_next_check_rebuilds(self):
-        clear = COMPAT[COMPAT.index("inline void ClearQuestEligibilityCompat()"):COMPAT.index("inline bool QuestIsVanillaEligibleCompat")]
-        self.assertIn("= QuestEligibilitySets();", clear)
-        check = COMPAT[COMPAT.index("inline bool QuestIsVanillaEligibleCompat"):]
+        helpers = (ROOT / "src/host/TbQuestHelpers.h").read_text(encoding="utf-8")
+        clear = helpers[helpers.index("inline void ClearEligibility()"):helpers.index("inline bool IsVanillaEligible(")]
+        self.assertIn("= EligibilitySets();", clear)
+        check = helpers[helpers.index("inline bool IsVanillaEligible("):]
         self.assertIn("if (!sets.built)", check)
-        self.assertIn("RebuildQuestEligibilityCompat();", check)
+        self.assertIn("RebuildEligibility();", check)
 
 
 if __name__ == "__main__":

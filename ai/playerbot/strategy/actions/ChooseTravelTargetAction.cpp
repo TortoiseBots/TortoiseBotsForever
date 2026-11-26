@@ -19,9 +19,9 @@
 #include "playerbot/policy/rpg/RpgMixerPolicy.h"
 #include "../../policy/gear/VendorTripPolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
-#include "playerbot/TbCompatWL4.h"
-#include "playerbot/TbCompatW1.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbHostShareMobs.h"
+#include "host/TbTownHelpers.h"
+#include "host/travel/TbTravelCore.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/TravelNode.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -46,15 +46,24 @@
 #include "Guild/GuildMgr.h"
 #include <iomanip>
 #include <mutex>
-#include "playerbot/TbCompatW3.h"
+#include "Globals/ObjectMgr.h"
+#include "DB2Stores.h"
+#include "Cache/CharacterCache.h"
+#include "Containers.h"
 
 using namespace ai;
 
 namespace
 {
+    // The zone a sub-area belongs to, or the area's own id when it is already a zone.
+    uint32 AreaZoneOrSelf(AreaTableEntry const* area)
+    {
+        return area ? (area->ParentAreaID ? area->ParentAreaID : area->ID) : 0;
+    }
+
     bool IsGuildBankerDestination(EntryTravelDestination* dest)
     {
-        CreatureInfo const* info = dest ? dest->GetCreatureInfo() : nullptr;
+        CreatureTemplate const* info = dest ? dest->GetCreatureTemplate() : nullptr;
         if (!info)
             return false;
         switch (dest->GetEntry())
@@ -70,7 +79,7 @@ namespace
             default:
                 break;
         }
-        return GuildBankerGossipWL4(info);
+        return tbhost::travel::GuildBankerGossip(info);
     }
 
     // Entry lists for the delivery/buy searches, built once: scanning every
@@ -82,12 +91,11 @@ namespace
         static std::vector<int32> entries = []()
         {
             std::vector<int32> found = { 62008, 62009, 62010, 62011, 62012, 80917, 80918 };
-            for (uint32 entry = 0; entry < sCreatureStorage.GetMaxEntry(); ++entry)
+            for (auto const& [entry, info] : sObjectMgr->GetCreatureTemplates())
             {
-                CreatureInfo const* info = sCreatureStorage.LookupEntry<CreatureInfo>(entry);
-                if (!info || std::find(found.begin(), found.end(), int32(entry)) != found.end())
+                if (std::find(found.begin(), found.end(), int32(entry)) != found.end())
                     continue;
-                if (GuildBankerGossipWL4(info))
+                if (tbhost::travel::GuildBankerGossip(&info))
                     found.push_back(int32(entry));
             }
             return found;
@@ -100,10 +108,9 @@ namespace
         static std::vector<int32> entries = []()
         {
             std::vector<int32> found;
-            for (uint32 entry = 0; entry < sCreatureStorage.GetMaxEntry(); ++entry)
+            for (auto const& [entry, info] : sObjectMgr->GetCreatureTemplates())
             {
-                CreatureInfo const* info = sCreatureStorage.LookupEntry<CreatureInfo>(entry);
-                if (info && (info->npc_flags & UNIT_NPC_FLAG_AUCTIONEER))
+                if (info.npcflag & UNIT_NPC_FLAG_AUCTIONEER)
                     found.push_back(int32(entry));
             }
             return found;
@@ -136,7 +143,7 @@ static bool OrderLegSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const&
 {
     using namespace TortoiseBots::GuildOrders;
     AiObjectContext* context = ai->GetAiObjectContext();
-    std::optional<OrderRecord> record = Find(bot->GetGUIDLow());
+    std::optional<OrderRecord> record = Find(bot->GetGUID().GetCounter());
     if (!record || record->state != OrderState::Working)
         return false;
     std::string const detail =
@@ -151,21 +158,21 @@ static bool OrderLegSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const&
         return false;
     auto atLimit = [&](SupplyStep step, uint32_t itemId)
     {
-        return SearchFailsMoveZone(NoteSupplySearchFailed(bot->GetGUIDLow(), step, itemId));
+        return SearchFailsMoveZone(NoteSupplySearchFailed(bot->GetGUID().GetCounter(), step, itemId));
     };
     if (record->supplyStep == SupplyStep::Bank && bankerSearch)
     {
         if (!atLimit(SupplyStep::Bank, record->supplyItemId))
             return false;
-        NoteBankEmpty(bot->GetGUIDLow(), record->supplyItemId);
+        NoteBankEmpty(bot->GetGUID().GetCounter(), record->supplyItemId);
         // A counter already searched for this reagent is not entered again
         // before the rest of the ladder; the hand-off skips it.
-        if (!AuctionReentryAllowed(bot->GetGUIDLow(), record->supplyItemId))
+        if (!AuctionReentryAllowed(bot->GetGUID().GetCounter(), record->supplyItemId))
         {
             AdvanceGuildOrderAfterAuction(ai, bot, *record, OrderReason::NoBanker);
             return true;
         }
-        SetSupply(bot->GetGUIDLow(), SupplyStep::AuctionHouse,
+        SetSupply(bot->GetGUID().GetCounter(), SupplyStep::AuctionHouse,
             record->supplyItemId, record->supplyCount, SupplyStep::Farm,
             OrderReason::NoBanker);
         return true;
@@ -175,7 +182,7 @@ static bool OrderLegSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const&
     {
         // One search per auction leg: the first empty or rejected auctioneer
         // search moves down the ladder instead of parking for three tries.
-        uint32_t const fails = NoteSupplySearchFailed(bot->GetGUIDLow(), SupplyStep::AuctionHouse,
+        uint32_t const fails = NoteSupplySearchFailed(bot->GetGUID().GetCounter(), SupplyStep::AuctionHouse,
             record->supplyItemId);
         if (!AuctionSearchMovesLadder(fails))
             return false;
@@ -190,18 +197,18 @@ static bool OrderLegSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const&
             return false;
         if (!atLimit(SupplyStep::Bags, mailItemId))
             return false;
-        NoteMailEmpty(bot->GetGUIDLow(), mailItemId);
+        NoteMailEmpty(bot->GetGUID().GetCounter(), mailItemId);
         // The mail will not empty: the ladder moves on instead of walking
         // back to a mailbox it cannot empty. A covered auction leg hands
         // back through the empty step, never to the counter with a zero
         // count, so the next ladder pass routes to delivery or the source.
         if (record->supplyReturnStep == SupplyStep::AuctionHouse && record->supplyCount == 0)
         {
-            SetSupply(bot->GetGUIDLow(), SupplyStep::None, 0, 0);
+            SetSupply(bot->GetGUID().GetCounter(), SupplyStep::None, 0, 0);
             return true;
         }
         SupplyStep next = record->supplyReturnStep;
-        SetSupply(bot->GetGUIDLow(), next, next == SupplyStep::None ? 0 : mailItemId, 0,
+        SetSupply(bot->GetGUID().GetCounter(), next, next == SupplyStep::None ? 0 : mailItemId, 0,
             SupplyStep::None, record->reason);
         return true;
     }
@@ -218,7 +225,7 @@ static bool OrderLegSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const&
         // A source that is inactive right now (taken, respawning) are
         // not a bad zone: the bot waits for them instead of leaving.
         if (!someInactive)
-            NoteSearchFailed(bot->GetGUIDLow(), record->farmZoneId);
+            NoteSearchFailed(bot->GetGUID().GetCounter(), record->farmZoneId);
     }
     return false;
 }
@@ -232,7 +239,7 @@ static void PreferCapitalMailboxes(PartitionedTravelList& list, Team team)
     auto outsideCapital = [team](TravelPoint const& point)
     {
         WorldPosition* position = std::get<WorldPosition*>(point);
-        return !position || !position->HasAreaFlag(AREA_FLAG_CAPITAL) || position->IsEnemyHomeZoneFor(team);
+        return !position || !position->HasAreaFlag(AreaFlags::LinkedChat) || position->IsEnemyHomeZoneFor(team);
     };
     bool capital = false;
     for (auto& [partition, points] : list)
@@ -310,14 +317,12 @@ inline void LogTravelSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const
 static void WanderOnEmptyPick(PlayerbotAI* ai, Player* bot)
 {
     AiObjectContext* context = ai->GetAiObjectContext();
-    if (ai->HasRealPlayerMaster() || !sRandomBotFacade.IsFreeBot(bot) || bot->InBattleGround() ||
-        bot->IsInCombat() || !bot->IsAlive() || bot->IsTaxiFlying() || bot->GetTransport() || IsMovingCompat(bot) ||
+    if (ai->HasRealPlayerMaster() || !sRandomBotFacade.IsFreeBot(bot) || bot->InBattleground() ||
+        bot->IsInCombat() || !bot->IsAlive() || bot->IsInFlight() || bot->GetTransport() || bot->isMoving() ||
         AI_VALUE2(time_t, "manual time", "empty pick wander at") + 20 > time(0))
         return;
 
     WorldPosition const botPos(bot);
-    if (LeaveDeeprunTram(ai, bot, botPos))
-        return;
 
     if (!botPos.isMmapLoaded(bot->GetInstanceId()))
         return;
@@ -325,8 +330,8 @@ static void WanderOnEmptyPick(PlayerbotAI* ai, Player* bot)
     SET_AI_VALUE2(time_t, "manual time", "empty pick wander at", time(0));
     for (int attempt = 0; attempt < 4; ++attempt)
     {
-        float const angle = RandNormCompat() * 2 * M_PI_F;
-        float const reach = 20.0f + RandNormCompat() * 30.0f;
+        float const angle = rand_norm() * 2 * M_PI_F;
+        float const reach = 20.0f + rand_norm() * 30.0f;
         WorldPosition spot(bot->GetMapId(), botPos.getX() + cos(angle) * reach, botPos.getY() + sin(angle) * reach, botPos.getZ());
         if (!spot.ClosestCorrectPoint(10.0f, 20.0f, bot->GetInstanceId()) || spot.isInWater())
             continue;
@@ -512,7 +517,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     // resumes here. The future was consumed on the first visit, so a live
     // resume store for this bot+purpose replaces the valid()/wait()/get()
     // path below; anything else with an invalid future is still a dead search.
-    uint32 const botGuid = bot->GetGUIDLow();
+    uint32 const botGuid = bot->GetGUID().GetCounter();
     WorldPosition const botPos(bot);
     int32_t const botCellX = ai::TravelPickCellCoord(botPos.getX());
     int32_t const botCellY = ai::TravelPickCellCoord(botPos.getY());
@@ -603,7 +608,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         {
             sTravelMgr.DropCrowdedGrindPoints(scanList);
             // #24: and the ranges a real player is working go too (a pool bot only; the host asks its own gate).
-            PoolShareMobsDropSpotsCompat(bot, scanList);
+            tbhost::sharemobs::DropSpots(bot, scanList);
         }
 
         ai->TellDebug(ai->GetMaster(), "Got " + std::to_string(scanList.size()) + " new destination ranges for " + futureTravelPurposeName, "debug travel");
@@ -738,7 +743,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         // empty vendor search goes through the leg streak above instead.
         if (purposeKey == "order focus")
         {
-            TortoiseBots::GuildOrders::SetState(bot->GetGUIDLow(),
+            TortoiseBots::GuildOrders::SetState(bot->GetGUID().GetCounter(),
                 TortoiseBots::GuildOrders::StateForReason(TortoiseBots::GuildOrders::OrderReason::NoSource),
                 TortoiseBots::GuildOrders::OrderReason::NoSource);
         }
@@ -750,9 +755,9 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         // TEMPORARY, see the probe in RequestQuestTravelTargetAction. Destinations
         // came back and none of them was accepted - worth telling apart from "none
         // were offered", which looks identical from the outside.
-        if (sRandomBotFacade.IsPinnedBot(bot->GetGUIDLow()))
+        if (sRandomBotFacade.IsPinnedBot(bot->GetGUID().GetCounter()))
             sLog.outBasic("QUESTPROBE: %s got %u destination ranges for '%s' and picked none",
-                CStrCompat(bot->GetName()), uint32(scanList.size()), futureTravelPurpose.c_str());
+                (bot->GetName()), uint32(scanList.size()), futureTravelPurpose.c_str());
 
         //A vendor errand has no other diagnostic: a search that never yields a
         //destination leaves the loot in the bags and produces no event at all,
@@ -808,7 +813,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     // the order, so the next rejection starts counting from zero.
     if (IsGuildOrderTravelName(futureTravelPurpose))
     {
-        TortoiseBots::GuildOrders::NoteSearchLanded(bot->GetGUIDLow());
+        TortoiseBots::GuildOrders::NoteSearchLanded(bot->GetGUID().GetCounter());
         if (futureTravelPurpose == "guild order" &&
             AI_VALUE2(std::string, "manual string", "future travel detail") == "guild banker")
             SET_AI_VALUE2(int32, "manual int", "guild order no banker", 0);
@@ -820,15 +825,15 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         // craft order buying a reagent never reports AuctionHouse, while a
         // buy order past its auction attempt reports Farm.
         std::optional<TortoiseBots::GuildOrders::OrderRecord> auctionRecord =
-            TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
+            TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
         if (auctionRecord && auctionRecord->state == TortoiseBots::GuildOrders::OrderState::Working &&
             auctionRecord->supplyStep == TortoiseBots::GuildOrders::SupplyStep::AuctionHouse &&
             newTarget.getPosition())
         {
             AreaTableEntry const* area = newTarget.getPosition()->GetArea();
-            uint32 zoneId = area ? (AreaZoneIdCompat(area) ? AreaZoneIdCompat(area) : AreaIdWL4(area)) : 0;
+            uint32 zoneId = AreaZoneOrSelf(area);
             if (zoneId)
-                TortoiseBots::GuildOrders::CommitAuctionZone(bot->GetGUIDLow(), zoneId);
+                TortoiseBots::GuildOrders::CommitAuctionZone(bot->GetGUID().GetCounter(), zoneId);
         }
     }
 
@@ -915,8 +920,8 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
     {
         std::string condition = "group or::{following party,need quest objective::{" + std::to_string(dest->GetQuestId()) + "," + std::to_string((uint8)dest->getObjective()) + "}}";
         oldTarget->AddCondition(condition);
-        if (Quest const* q = sObjectMgr.GetQuestTemplate(dest->GetQuestId()))
-            sPlayerbotAIConfig.logEvent(ai, "QuestTravelToObjective", QuestTitleW3(q), std::to_string(dest->GetQuestId()));
+        if (Quest const* q = sObjectMgr->GetQuestTemplate(dest->GetQuestId()))
+            sPlayerbotAIConfig.logEvent(ai, "QuestTravelToObjective", q->GetLogTitle(), std::to_string(dest->GetQuestId()));
     }
     else if (QuestRelationTravelDestination* dest = dynamic_cast<QuestRelationTravelDestination*>(oldTarget->GetDestination()))
     {
@@ -929,10 +934,10 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
             condition = "group or::{following party,can turn in quest npc::" + qualifier + "}";
 
         oldTarget->AddCondition(condition);
-        if (Quest const* q = sObjectMgr.GetQuestTemplate(dest->GetQuestId()))
+        if (Quest const* q = sObjectMgr->GetQuestTemplate(dest->GetQuestId()))
         {
             std::string eventName = (dest->GetPurpose() == TravelDestinationPurpose::QuestGiver) ? "QuestTravelToGiver" : "QuestTravelToTaker";
-            sPlayerbotAIConfig.logEvent(ai, eventName, QuestTitleW3(q), std::to_string(dest->GetQuestId()));
+            sPlayerbotAIConfig.logEvent(ai, eventName, q->GetLogTitle(), std::to_string(dest->GetQuestId()));
         }
 
         // Picking the same hand-in taker again while still stuck near it (the
@@ -1014,7 +1019,7 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
         sPlayerbotAIConfig.logEvent(ai, "TravelTarget", purpose, destZone);
         if (newPickDest && IsGuildOrderTravelName(purpose) && newPickPos)
             TB_LOG_DETAIL("TortoiseBots: order %s walks to %s at map %u (%.0f, %.0f) in %s, purpose %s",
-                CStrCompat(bot->GetName()), newPickDest->GetTitle().c_str(), newPickPos->getMapId(), newPickPos->getX(),
+                (bot->GetName()), newPickDest->GetTitle().c_str(), newPickPos->getMapId(), newPickPos->getX(),
                 newPickPos->getY(), destZone.c_str(), purpose.c_str());
 
         // One vendor journey at a time: a walk to a vendor has just started, and
@@ -1335,7 +1340,7 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
     // cross danger no waypoint sits in. Head leg keeps its original free
     // level pass; the town rule on it is what strands town bots (B1).
     AreaTableEntry const* startArea = start.GetArea();
-    uint32 const startZoneId = startArea ? (AreaZoneIdCompat(startArea) ? AreaZoneIdCompat(startArea) : AreaIdWL4(startArea)) : 0;
+    uint32 const startZoneId = AreaZoneOrSelf(startArea);
     ai::RouteStartGround ground(
         ai::TravelRouteAreaTooHigh(start.GetAreaLevel(), bot->GetLevel()),
         avoidTowns && start.IsGuardedHostileTownFor(bot, ai::TRAVEL_ROUTE_SAMPLE_RADIUS_YD, false));
@@ -1346,7 +1351,7 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
         if (!p)
             continue;
         AreaTableEntry const* nodeArea = p->GetArea();
-        uint32 const nodeZoneId = nodeArea ? (AreaZoneIdCompat(nodeArea) ? AreaZoneIdCompat(nodeArea) : AreaIdWL4(nodeArea)) : 0;
+        uint32 const nodeZoneId = AreaZoneOrSelf(nodeArea);
         bool const exemptLevel = ground.LevelExempt(nodeZoneId, startZoneId);
         int32 const level = p->GetAreaLevel();
         if (!exemptLevel && ai::TravelRouteAreaTooHigh(level, bot->GetLevel()))
@@ -1386,7 +1391,7 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
     if (ok && prevNode)
     {
         AreaTableEntry const* destArea = position->GetArea();
-        uint32 const destZoneId = destArea ? (AreaZoneIdCompat(destArea) ? AreaZoneIdCompat(destArea) : AreaIdWL4(destArea)) : 0;
+        uint32 const destZoneId = AreaZoneOrSelf(destArea);
         bool const tailExemptLevel = ground.LevelExempt(destZoneId, startZoneId);
         bool const tailExemptTown = ground.TownExempt(start.distance(*position));
         if (!RouteLegIsSurvivable(bot, *prevNode->getPosition(), *position, nullptr,
@@ -1455,7 +1460,7 @@ bool ai::SharedRouteIsSurvivable(Player* bot, WorldPosition* position, std::stri
         : (avoidTownsOverride != 0 && sPlayerbotAIConfig.avoidHostileTowns);
 
     std::ostringstream key;
-    key << bot->GetGUIDLow() << ':' << bot->GetLevel() << ':' << avoidTowns << ':'
+    key << bot->GetGUID().GetCounter() << ':' << bot->GetLevel() << ':' << avoidTowns << ':'
         << start.getMapId() << ':' << int32(std::floor(start.getX() / 200.0f)) << ':' << int32(std::floor(start.getY() / 200.0f)) << ':'
         << position->getMapId() << ':' << int32(std::floor(position->getX() / 25.0f)) << ':' << int32(std::floor(position->getY() / 25.0f));
 
@@ -1642,7 +1647,7 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
                     // vendors/trainers/AH/bank run through other purposes.
                     if (destination->GetPurpose() == TravelDestinationPurpose::Grind &&
                         !ai->HasRealPlayerMaster() && sRandomBotFacade.IsFreeBot(bot) &&
-                        position->HasAreaFlag(AREA_FLAG_CAPITAL))
+                        position->HasAreaFlag(AreaFlags::LinkedChat))
                     {
                         ai->TellDebug(requester, "Skipping " + destination->GetTitle() + " - capital grind spot", "debug travel");
                         ++rejects["capital"];
@@ -1651,9 +1656,9 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
                     }
 
                     AreaTableEntry const* area = position->GetArea();
-                    uint32 zoneId = area ? (AreaZoneIdCompat(area) ? AreaZoneIdCompat(area) : AreaIdWL4(area)) : 0;
+                    uint32 zoneId = AreaZoneOrSelf(area);
                     if (!sPlayerbotAIConfig.allowIsolatedCustomStartingZones &&
-                        (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(AreaIdWL4(area)))))
+                        (PlayerbotAIConfig::IsIsolatedCustomZone(zoneId) || (area && PlayerbotAIConfig::IsIsolatedCustomZone(area->ID))))
                     {
                         ai->TellDebug(requester, "Skipping " + destination->GetTitle() + " - custom starting zone", "debug travel");
                         ++rejects["customzone"];
@@ -1920,11 +1925,11 @@ bool ChooseGroupTravelTargetAction::Execute(Event& event)
     {
         if (member != bot)
         {
-            groupPlayers.push_back(member->getObjectGuid());
+            groupPlayers.push_back(member->GetGUID());
         }
     }
 
-    ShuffleCompat(groupPlayers.begin(), groupPlayers.end());
+    Trinity::Containers::RandomShuffle(groupPlayers.begin(), groupPlayers.end());
 
     PlayerTravelInfo info(bot);
 
@@ -1940,7 +1945,7 @@ bool ChooseGroupTravelTargetAction::Execute(Event& event)
     //Find targets of the group.
     for (auto& member : groupPlayers)
     {
-        Player* player = GetPlayerCompat(member);
+        Player* player = ObjectAccessor::FindPlayer(member);
 
         if (!player)
             continue;
@@ -2009,7 +2014,7 @@ bool ChooseGroupTravelTargetAction::Execute(Event& event)
 
 bool ChooseGroupTravelTargetAction::isUseful()
 {
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
     if (!bot->GetGroup())
@@ -2125,7 +2130,7 @@ bool RefreshTravelTargetAction::Execute(Event& event)
 
 bool RefreshTravelTargetAction::isUseful()
 {
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
     if (!CanChooseTravel())
@@ -2191,7 +2196,7 @@ bool ResetTargetAction::Execute(Event& event)
 
 bool ResetTargetAction::isUseful()
 {
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
     if (!CanChooseTravel())
@@ -2230,9 +2235,9 @@ bool RequestTravelTargetAction::Execute(Event& event)
         // reason is "capital" (trainers/AH/bank live there). Unknown zones
         // exclude nothing.
         AreaTableEntry const* botArea = WorldPosition(bot).GetArea();
-        uint32 botZoneId = botArea ? (AreaZoneIdCompat(botArea) ? AreaZoneIdCompat(botArea) : AreaIdWL4(botArea)) : 0;
+        uint32 botZoneId = AreaZoneOrSelf(botArea);
         outgrownExcludeZone = ZoneMigrationExcludeZone(botZoneId,
-            WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL));
+            WorldPosition(bot).HasAreaFlag(AreaFlags::LinkedChat));
     }
 
     // A vendor errand searches the way the named trainer request does - without
@@ -2277,7 +2282,7 @@ bool RequestTravelTargetAction::Execute(Event& event)
     // source here is "should leave outgrown zone", never "val::...".
     if (event.getSource() == "should leave outgrown zone")
     {
-        std::string reason = WorldPosition(bot).HasAreaFlag(AREA_FLAG_CAPITAL) ? "capital" : "outgrown";
+        std::string reason = WorldPosition(bot).HasAreaFlag(AreaFlags::LinkedChat) ? "capital" : "outgrown";
         sPlayerbotAIConfig.logEvent(ai, "LeaveOutgrownZone", WorldPosition(bot).GetAreaName(true, true), reason);
     }
 
@@ -2285,7 +2290,7 @@ bool RequestTravelTargetAction::Execute(Event& event)
 }
 
 bool RequestTravelTargetAction::isUseful() {
-    if (bot->InBattleGround())
+    if (bot->InBattleground())
         return false;
 
     if (TravelBlockedInsideInstance(ai))
@@ -2448,7 +2453,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     if (IsGuildOrderTravelName(travelName) && sPlayerbotAIConfig.hasLog("bot_events.csv"))
     {
         std::optional<TortoiseBots::GuildOrders::OrderRecord> logged =
-            TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
+            TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
         std::string leg = logged ?
             TortoiseBots::GuildOrders::OrderLegToken(logged->supplyStep, logged->supplyItemId) : "-";
         std::string key = logged ? TortoiseBots::GuildOrders::OrderRequestKey(logged->supplyStep,
@@ -2461,8 +2466,8 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             SET_AI_VALUE2(time_t, "manual time", "order request log::" + travelName, time(0) + MINUTE);
             std::string parentName;
             if (logged && logged->parentBotGuidLow &&
-                !PlayerNameByGuidCompat(
-                    PlayerGuidCompat(logged->parentBotGuidLow), parentName))
+                !sCharacterCache->GetCharacterNameByGuid(
+                    ObjectGuid::Create<HighGuid::Player>(logged->parentBotGuidLow), parentName))
                 parentName.clear();
             sPlayerbotAIConfig.logEvent(ai, "GuildOrderRequest", travelName, leg,
                 logged ? TortoiseBots::GuildOrders::OrderParentToken(
@@ -2539,7 +2544,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         std::string meetingLocation;
         if (bot->GetGuildId())
         {
-            Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
+            Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId());
             if (guild)
             {
                 std::string motd = guild->GetMOTD();
@@ -2593,7 +2598,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     else if (travelName == "guild order" && AI_VALUE(bool, "has guild order delivery"))
     {
         Team team = bot->GetTeam();
-        uint32 botFaction = GetFactionTemplateIdCompat(bot);
+        uint32 botFaction = bot->GetFaction();
         bool mailLeg = TortoiseBots::GuildOrders::DeliveryMailsAfterNoBanker(
             uint32(AI_VALUE2(int32, "manual int", "guild order no banker")));
         // A guild with no bank tabs has nowhere to deposit: skip the banker
@@ -2630,19 +2635,19 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                         travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [team, botFaction](TravelPoint point)
                             {
                                 EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                                if (!dest->GetCreatureInfo())
+                                if (!dest->GetCreatureTemplate())
                                     return true;
                                 if (!IsGuildBankerDestination(dest))
                                     return true;
                                 WorldPosition* position = std::get<WorldPosition*>(point);
-                                if (!position || !position->HasAreaFlag(AREA_FLAG_CAPITAL))
+                                if (!position || !position->HasAreaFlag(AreaFlags::LinkedChat))
                                     return true;
                                 if (position->IsEnemyHomeZoneFor(team))
                                     return true;
                                 FactionTemplateEntry const* bankerFaction =
-                                    GetFactionTemplateEntryCompat(dest->GetCreatureInfo()->faction);
+                                    sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
                                 FactionTemplateEntry const* botTemplate =
-                                    GetFactionTemplateEntryCompat(botFaction);
+                                    sFactionTemplateStore.LookupEntry(botFaction);
                                 if (bankerFaction && botTemplate &&
                                     PlayerbotAI::GetFactionReaction(botTemplate, bankerFaction) < REP_NEUTRAL)
                                     return true;
@@ -2654,10 +2659,10 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             SET_AI_VALUE2(std::string, "manual string", "future travel detail", "guild banker");
         }
     }
-    else if (travelName == "guild order" && HasGuildOrderBankSupply(bot->GetGUIDLow()))
+    else if (travelName == "guild order" && HasGuildOrderBankSupply(bot->GetGUID().GetCounter()))
     {
         Team team = bot->GetTeam();
-        uint32 botFaction = GetFactionTemplateIdCompat(bot);
+        uint32 botFaction = bot->GetFaction();
         *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, team, botFaction, entries = GuildBankerEntries()]()
             {
                 PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo,
@@ -2668,15 +2673,15 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                         [team, botFaction](TravelPoint point)
                         {
                             EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                            if (!dest->GetCreatureInfo() || !IsGuildBankerDestination(dest))
+                            if (!dest->GetCreatureTemplate() || !IsGuildBankerDestination(dest))
                                 return true;
                             WorldPosition* position = std::get<WorldPosition*>(point);
-                            if (!position || !position->HasAreaFlag(AREA_FLAG_CAPITAL) ||
+                            if (!position || !position->HasAreaFlag(AreaFlags::LinkedChat) ||
                                 position->IsEnemyHomeZoneFor(team))
                                 return true;
                             FactionTemplateEntry const* bankerFaction =
-                                GetFactionTemplateEntryCompat(dest->GetCreatureInfo()->faction);
-                            FactionTemplateEntry const* botTemplate = GetFactionTemplateEntryCompat(botFaction);
+                                sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
+                            FactionTemplateEntry const* botTemplate = sFactionTemplateStore.LookupEntry(botFaction);
                             return bankerFaction && botTemplate &&
                                 PlayerbotAI::GetFactionReaction(botTemplate, bankerFaction) < REP_NEUTRAL;
                         }), travelPoints.end());
@@ -2690,12 +2695,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         GuildOrder order = AI_VALUE(GuildOrder, "guild order");
         uint32 orderFarmItem = AI_VALUE(uint32, "guild order farm item");
         std::optional<TortoiseBots::GuildOrders::OrderRecord> mailRecord =
-            TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
+            TortoiseBots::GuildOrders::Find(bot->GetGUID().GetCounter());
         if (!mailRecord || mailRecord->state != TortoiseBots::GuildOrders::OrderState::Working)
             return false;
         bool ahSupply = mailRecord->supplyStep == TortoiseBots::GuildOrders::SupplyStep::AuctionHouse;
         TB_LOG_DETAIL("TortoiseBots: order %s travel request: step %s item %u zone %u (travel order %s, farm item %u)",
-            CStrCompat(bot->GetName()), TortoiseBots::GuildOrders::SupplyStepToken(mailRecord->supplyStep),
+            (bot->GetName()), TortoiseBots::GuildOrders::SupplyStepToken(mailRecord->supplyStep),
             mailRecord->itemId, mailRecord->farmZoneId, order.IsTravelOrder() ? "yes" : "no", orderFarmItem);
 
         if (!order.IsTravelOrder() && !(order.IsCraftOrder() && orderFarmItem) && !ahSupply &&
@@ -2768,7 +2773,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             using TortoiseBots::GuildOrders::SourceHerb;
             using TortoiseBots::GuildOrders::SourceOre;
 
-            std::optional<TortoiseBots::GuildOrders::OrderRecord> record = Find(bot->GetGUIDLow());
+            std::optional<TortoiseBots::GuildOrders::OrderRecord> record = Find(bot->GetGUID().GetCounter());
             if (!record || record->state == OrderState::Delivering)
                 return false;
 
@@ -2821,11 +2826,11 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                     std::to_string(record->searchZoneMoves) + "/" +
                     std::to_string(TortoiseBots::GuildOrders::kSearchZoneMovesExhaustPlan));
                 if (record->supplyItemId && itemId == record->supplyItemId)
-                    TortoiseBots::GuildOrders::SetSupply(bot->GetGUIDLow(), TortoiseBots::GuildOrders::SupplyStep::Farm,
+                    TortoiseBots::GuildOrders::SetSupply(bot->GetGUID().GetCounter(), TortoiseBots::GuildOrders::SupplyStep::Farm,
                         record->supplyItemId, record->supplyCount, TortoiseBots::GuildOrders::SupplyStep::None,
                         OrderReason::NoSource);
                 else
-                    SetState(bot->GetGUIDLow(), TortoiseBots::GuildOrders::StateForReason(OrderReason::NoSource),
+                    SetState(bot->GetGUID().GetCounter(), TortoiseBots::GuildOrders::StateForReason(OrderReason::NoSource),
                         OrderReason::NoSource);
                 return false;
             }
@@ -2837,15 +2842,15 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 {
                     OrderReason reason = plan.verdict == OrderReason::None ? OrderReason::NoSource : plan.verdict;
                     TB_LOG_DETAIL("TortoiseBots: order %s farm item %u: no zone to farm (plan has %u zones, verdict %s, bot map %u)",
-                        CStrCompat(bot->GetName()), itemId, uint32_t(plan.zones.size()),
+                        (bot->GetName()), itemId, uint32_t(plan.zones.size()),
                         TortoiseBots::GuildOrders::ReasonToken(reason), bot->GetMapId());
-                    SetState(bot->GetGUIDLow(), TortoiseBots::GuildOrders::StateForReason(reason), reason);
+                    SetState(bot->GetGUID().GetCounter(), TortoiseBots::GuildOrders::StateForReason(reason), reason);
                     return false;
                 }
                 farmZoneId = plan.zones[pick].zoneId;
                 TB_LOG_DETAIL("TortoiseBots: order %s farm item %u: zone %u picked (%u of %u, bot map %u)",
-                    CStrCompat(bot->GetName()), itemId, farmZoneId, uint32_t(pick + 1), uint32_t(plan.zones.size()), bot->GetMapId());
-                SetFarmZone(bot->GetGUIDLow(), farmZoneId, plan.zones[pick].chance, uint32_t(pick), itemId);
+                    (bot->GetName()), itemId, farmZoneId, uint32_t(pick + 1), uint32_t(plan.zones.size()), bot->GetMapId());
+                SetFarmZone(bot->GetGUID().GetCounter(), farmZoneId, plan.zones[pick].chance, uint32_t(pick), itemId);
             }
 
             if (ItemPrototype const* proto = GetItemProtoByIdCompat(itemId))
@@ -2865,9 +2870,9 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                 if (source.flag != TortoiseBots::GuildOrders::SourceFish)
                     continue;
                 uint32_t fishZone = uint32_t(-(source.entry + ai::kFishingZoneEntryBias));
-                AreaTableEntry const* fishArea = AreaDbEntryWL4(uint32_t(-(source.entry + ai::kFishingZoneEntryBias)));
-                if (fishArea && AreaZoneIdCompat(fishArea))
-                    fishZone = AreaZoneIdCompat(fishArea);
+                AreaTableEntry const* fishArea = sAreaTableStore.LookupEntry(uint32_t(-(source.entry + ai::kFishingZoneEntryBias)));
+                if (fishArea && fishArea->ParentAreaID)
+                    fishZone = fishArea->ParentAreaID;
                 if (fishZone != farmZoneId)
                     continue;
                 if (!bot->HasSkill(SKILL_FISHING))
@@ -2941,7 +2946,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             {
                 // Nothing in the planned zone passes the travel gates: a
                 // failed search like an empty one, or the leg never moves on.
-                TortoiseBots::GuildOrders::NoteSearchFailed(bot->GetGUIDLow(), farmZoneId);
+                TortoiseBots::GuildOrders::NoteSearchFailed(bot->GetGUID().GetCounter(), farmZoneId);
                 return false;
             }
 
@@ -2989,7 +2994,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                                     if (!pos)
                                         return true;
                                     AreaTableEntry const* area = pos->GetArea();
-                                    uint32_t zoneId = area ? (AreaZoneIdCompat(area) ? AreaZoneIdCompat(area) : AreaIdWL4(area)) : 0;
+                                    uint32_t zoneId = AreaZoneOrSelf(area);
                                     return zoneId != farmZoneId;
                                 }), points.end());
                         }
@@ -3004,8 +3009,8 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         else if (ahSupply)
         {
             Team team = bot->GetTeam();
-            uint32 botFaction = GetFactionTemplateIdCompat(bot);
-            uint32 botGuidLow = bot->GetGUIDLow();
+            uint32 botFaction = bot->GetFaction();
+            uint32 botGuidLow = bot->GetGUID().GetCounter();
             *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, team, botFaction, botGuidLow, entries = AuctioneerEntries()]()
                 {
                     PartitionedTravelList list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::GenericRpg, entries, true, 0.0f);
@@ -3024,10 +3029,10 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                             [team, botFaction, committed](TravelPoint point)
                             {
                                 EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                                if (!dest->GetCreatureInfo())
+                                if (!dest->GetCreatureTemplate())
                                     return true;
 
-                                if (!(dest->GetCreatureInfo()->npc_flags & UNIT_NPC_FLAG_AUCTIONEER))
+                                if (!(dest->GetCreatureTemplate()->npcflag & UNIT_NPC_FLAG_AUCTIONEER))
                                     return true;
                                 WorldPosition* position = std::get<WorldPosition*>(point);
                                 if (!position)
@@ -3035,7 +3040,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                                 if (committed)
                                 {
                                     AreaTableEntry const* area = position->GetArea();
-                                    uint32_t zoneId = area ? (AreaZoneIdCompat(area) ? AreaZoneIdCompat(area) : AreaIdWL4(area)) : 0;
+                                    uint32_t zoneId = AreaZoneOrSelf(area);
                                     if (zoneId != committed)
                                         return true;
                                     return false;
@@ -3043,9 +3048,9 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                                 if (position->IsEnemyHomeZoneFor(team))
                                     return true;
                                 FactionTemplateEntry const* auctioneerFaction =
-                                    GetFactionTemplateEntryCompat(dest->GetCreatureInfo()->faction);
+                                    sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
                                 FactionTemplateEntry const* botTemplate =
-                                    GetFactionTemplateEntryCompat(botFaction);
+                                    sFactionTemplateStore.LookupEntry(botFaction);
                                 if (auctioneerFaction && botTemplate &&
                                     PlayerbotAI::GetFactionReaction(botTemplate, auctioneerFaction) < REP_NEUTRAL)
                                     return true;
@@ -3056,12 +3061,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                         return list;
                     // The faction house comes first: a neutral (goblin) house
                     // is only offered when no friendly one is in the search.
-                    FactionTemplateEntry const* botTemplate = GetFactionTemplateEntryCompat(botFaction);
+                    FactionTemplateEntry const* botTemplate = sFactionTemplateStore.LookupEntry(botFaction);
                     auto neutralHouse = [botTemplate](TravelPoint const& point)
                     {
                         EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
                         FactionTemplateEntry const* auctioneerFaction =
-                            GetFactionTemplateEntryCompat(dest->GetCreatureInfo()->faction);
+                            sFactionTemplateStore.LookupEntry(dest->GetCreatureTemplate()->faction);
                         return auctioneerFaction && botTemplate &&
                             PlayerbotAI::GetFactionReaction(botTemplate, auctioneerFaction) < REP_FRIENDLY;
                     };
@@ -3152,17 +3157,16 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
 
         uint32 focusId = pSpellInfo->RequiresSpellFocus;
         std::vector<int32> focusEntries;
-        for (uint32 entry = 0; entry < sGOStorage.GetMaxEntry(); ++entry)
+        for (auto const& [entry, goInfo] : sObjectMgr->GetGameObjectTemplates())
         {
-            GameObjectInfo const* goInfo = sObjectMgr.GetGameObjectInfo(entry);
-            if (goInfo && SpellFocusIdWL4(goInfo) == focusId)
+            if (goInfo.type == GAMEOBJECT_TYPE_SPELL_FOCUS && goInfo.spellFocus.spellFocusType == focusId)
                 focusEntries.push_back(-(int32)entry);
         }
 
         if (focusEntries.empty())
         {
             ai->TellDebug(ai->GetMaster(), "No focus spawns for focus " + std::to_string(focusId), "debug travel");
-            TortoiseBots::GuildOrders::SetState(bot->GetGUIDLow(),
+            TortoiseBots::GuildOrders::SetState(bot->GetGUID().GetCounter(),
                 TortoiseBots::GuildOrders::StateForReason(TortoiseBots::GuildOrders::OrderReason::NoSource),
                 TortoiseBots::GuildOrders::OrderReason::NoSource);
             return false;
@@ -3205,7 +3209,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         if (orderVendorEntries.empty())
         {
             ai->TellDebug(ai->GetMaster(), "No vendor sells order reagent", "debug travel");
-            TortoiseBots::GuildOrders::SetState(bot->GetGUIDLow(),
+            TortoiseBots::GuildOrders::SetState(bot->GetGUID().GetCounter(),
                 TortoiseBots::GuildOrders::StateForReason(TortoiseBots::GuildOrders::OrderReason::NoSource),
                 TortoiseBots::GuildOrders::OrderReason::NoSource);
             return false;
@@ -3251,10 +3255,10 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
                     travelPoints.erase(std::remove_if(travelPoints.begin(), travelPoints.end(), [cityFlags](TravelPoint point)
                         {
                             EntryTravelDestination* dest = (EntryTravelDestination*)std::get<TravelDestination*>(point);
-                            if (!dest->GetCreatureInfo())
+                            if (!dest->GetCreatureTemplate())
                                 return true;
 
-                            if (dest->GetCreatureInfo()->npc_flags & cityFlags)
+                            if (dest->GetCreatureTemplate()->npcflag & cityFlags)
                                 return false;
 
                             return true;
@@ -3340,7 +3344,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 {
     // A hired companion never runs its own quest travel: its journeys are
     // player-ordered (follow, explicit orders). Owned alts keep theirs.
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()))
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
         return false;
 
     WorldPosition center = event.GetOwner() ? event.GetOwner() : (GetMaster() ? GetMaster() : bot);
@@ -3362,7 +3366,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
     for (ObjectGuid guid : AI_VALUE(std::list<ObjectGuid>, "group members"))
     {
-        Player* player = GetPlayerCompat(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
 
         if (!player)
             continue;
@@ -3381,10 +3385,10 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
         for (auto& [questId, questStatus] : questMap)
         {
             uint32 flag = 0;
-            if (QuestStatusRewardedWL4(questStatus))
+            if (questStatus.Status == QUEST_STATUS_REWARDED)
                 continue;
 
-            Quest const* questTemplate = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* questTemplate = sObjectMgr->GetQuestTemplate(questId);
 
             if (!questTemplate)
                 continue;
@@ -3401,7 +3405,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
                 // hiding same-valley hand-ins that are ready now; the
                 // destination IsPossible gate below re-checks the same rule
                 // with the taker's area once the search runs.
-                if (!ai::QuestTakerTripFits((int)QuestLevelCompat(questTemplate), false,
+                if (!ai::QuestTakerTripFits((int)questTemplate->GetClassicQuestLevel(), false,
                     bot->GetLevel(), sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster()))
                     continue;
 
@@ -3455,12 +3459,12 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
             if (onlyClassQuest && destinationFetches.size() > 1) //Only do class quests if we have any.
             {
-                Quest const* firstQuest = sObjectMgr.GetQuestTemplate(std::get<1>(destinationFetches[1]));
+                Quest const* firstQuest = sObjectMgr->GetQuestTemplate(std::get<1>(destinationFetches[1]));
 
-                if (firstQuest->GetRequiredClasses() && !questTemplate->GetRequiredClasses())
+                if (firstQuest->GetAllowableClasses() && !questTemplate->GetAllowableClasses())
                     continue;
 
-                if (!firstQuest->GetRequiredClasses() && questTemplate->GetRequiredClasses())
+                if (!firstQuest->GetAllowableClasses() && questTemplate->GetAllowableClasses())
                     destinationFetches = { destinationFetches.front() };
             }
         }
@@ -3487,11 +3491,11 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
         uint32 finished = 0, active = 0;
         for (auto& [questId, questStatus] : bot->getQuestStatusMap())
         {
-            if (QuestStatusRewardedWL4(questStatus))
+            if (questStatus.Status == QUEST_STATUS_REWARDED)
                 continue;
 
             active++;
-            if (QuestStatusCompleteWL4(questStatus))
+            if (questStatus.Status == QUEST_STATUS_COMPLETE)
                 finished++;
         }
 
@@ -3569,7 +3573,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
     // this records what was on offer; which one then won is already written to
     // bot_events.csv by setNewTarget. Limited to the pinned bots, since a
     // thousand of them would drown the log. Remove once the answer is in.
-    if (sRandomBotFacade.IsPinnedBot(bot->GetGUIDLow()))
+    if (sRandomBotFacade.IsPinnedBot(bot->GetGUID().GetCounter()))
     {
         uint32 takers = 0, objectives = 0, givers = 0, readyToHandIn = 0;
         for (auto& [purpose, questId, range] : destinationFetches)
@@ -3580,11 +3584,11 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
         }
 
         for (auto& [questId, questStatus] : bot->getQuestStatusMap())
-            if (QuestStatusCompleteWL4(questStatus))
+            if (questStatus.Status == QUEST_STATUS_COMPLETE)
                 readyToHandIn++;
 
         sLog.outBasic("QUESTPROBE: %s has %u finished and unhanded-in, %u quests in the log; offered %u taker, %u objective, %u giver destinations",
-            CStrCompat(bot->GetName()), readyToHandIn, uint32(bot->getQuestStatusMap().size()),
+            (bot->GetName()), readyToHandIn, uint32(bot->getQuestStatusMap().size()),
             takers, objectives, givers);
     }
 
@@ -3697,7 +3701,7 @@ bool FocusTravelTargetAction::Execute(Event& event)
 
             for (auto questId : questIds)
             {
-                const Quest* quest = sObjectMgr.GetQuestTemplate(questId);
+                const Quest* quest = sObjectMgr->GetQuestTemplate(questId);
 
                 if (quest)
                     out << ChatHelper::formatQuest(quest);
@@ -3741,7 +3745,7 @@ bool FocusTravelTargetAction::Execute(Event& event)
 
         for (auto questId : questIds)
         {
-            const Quest* quest = sObjectMgr.GetQuestTemplate(questId);
+            const Quest* quest = sObjectMgr->GetQuestTemplate(questId);
 
             if (quest)
                 out << ChatHelper::formatQuest(quest);

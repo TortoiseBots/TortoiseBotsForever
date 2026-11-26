@@ -55,11 +55,9 @@ void ArcaneMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     // Trait-taught (acq 3) and not in the current Arcane preset: the row stays
     // dormant until the preset takes it.
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "arcane barrage",
         NextAction::array(0, new NextAction("arcane barrage", ACTION_NORMAL + 2.5f), NULL)));
-#endif
 
     // Missile Barrage proc (talent node 105809): the next channel is shorter
     // and cheaper, so it goes before both fillers.
@@ -69,20 +67,13 @@ void ArcaneMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     // The Arcane preset takes the same fire talent (node 105786), so the
     // Heating Up proc is spent here too, below the Missile Barrage proc.
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "heating up",
         NextAction::array(0, new NextAction("pyroblast", ACTION_NORMAL + 4), NULL)));
-#endif
 
     // MAG-5: rupture (damage + self buff) while the missiles buff is down;
     // the arcane-missiles default owns the GCD while buffed.
     // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "arcane rupture",
-        NextAction::array(0, new NextAction("arcane rupture", ACTION_NORMAL + 1), NULL)));
-#endif
 
     // Frostbolt before the wand: the channel costs 320-410 mana against
     // Frostbolt's 130-195, so a mage that cannot afford missiles but can

@@ -26,7 +26,7 @@ bool ChooseRpgTargetAction::HasSameTarget(ObjectGuid guid, uint32 max, std::list
 
     for (auto& i : nearGuids)
     {
-        Player* player = GetPlayerCompat(i);
+        Player* player = ObjectAccessor::FindPlayer(i);
 
         if (!player)
             continue;
@@ -134,7 +134,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
     for (auto& target : targets)
         targetList.push_back(target.first);
 
-    ShuffleCompat(targetList.begin(), targetList.end());
+    Trinity::Containers::RandomShuffle(targetList.begin(), targetList.end());
 
     //Only check up to 50 targets. Selfbots and bots with a real master can check more.
     uint16 checked = 0, sametarget = 0, maxCheck = 50;
@@ -166,7 +166,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
             // Hired companions never approach a <Mercenary Hire> recruiter on
             // their own either: they follow their master. Owned alts and pool
             // bots are untouched.
-            if (!isIgnoredNpc && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetObjectGuid()) &&
+            if (!isIgnoredNpc && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
                 TortoiseBots::IsHireQuestRecruiterEntry((uint32)guidP.GetEntry()))
                 isIgnoredNpc = true;
             if (isIgnoredNpc)
@@ -195,7 +195,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
                 SkipRpgTarget("Go is not spawned, ready or is in use.");
 
             //Ignore objects that are too high or low compared to the bot.
-            if (fabs(go->getPositionZ() - bot->getPositionZ()) > 20.f)
+            if (fabs(go->GetPositionZ() - bot->GetPositionZ()) > 20.f)
                 SkipRpgTarget("Go is too high/low compared to bot.");
 
             // Never pick an environmental-damage trap (e.g. a "Campfire" GO that also deals
@@ -231,7 +231,7 @@ std::unordered_map<ObjectGuid, float> ChooseRpgTargetAction::GetTargets(Player* 
                     SkipRpgTarget("Player has bot as rpg target.");
 
                 //Leaders are not allowed to rpg with groupmembers to prevent follow from making members run away.
-                if (bot->GetGroup() && player->GetGroup() == bot->GetGroup() && bot->GetGroup()->IsLeader(bot->getObjectGuid()))
+                if (bot->GetGroup() && player->GetGroup() == bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetGUID()))
                     SkipRpgTarget("Player is group member and I am leader of same group.");
             }
         }

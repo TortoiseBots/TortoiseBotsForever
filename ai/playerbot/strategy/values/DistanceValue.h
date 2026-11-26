@@ -106,7 +106,7 @@ namespace ai
                 return false;
 
             float dist = sServerFacade.GetDistance2d(ai->GetBot(), target->GetPositionX(), target->GetPositionY());
-            return sServerFacade.IsDistanceLessThan(dist, target->GetObjectBoundingRadius());
+            return sServerFacade.IsDistanceLessThan(dist, target->GetBoundingRadius());
         }
     };
 }

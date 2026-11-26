@@ -1,6 +1,6 @@
 #pragma once
+#include "Player.h"
 #include "playerbot/GroupMembers.h"
-#include "playerbot/TbCompatK8.h"
 #include "playerbot/CastCancelLog.h"
 #include "../../../runtime/policy/class/RogueSapApproachPolicy.h"
 #include "../../../runtime/policy/class/RogueThreatPolicy.h"
@@ -291,7 +291,7 @@ namespace ai
                 return false;
 
             Unit* target = GetTarget();
-            if (target && bot->CanReachWithMeleeAutoAttack(target) && IsWithinLOSInMapCompat(bot, target, true))
+            if (target && bot->IsWithinMeleeRange(target) && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
             {
                 if (!bot->IsStopped())
                     ai->StopMoving();
@@ -307,8 +307,8 @@ namespace ai
                 return false;
 
             const float edgeGap = 2.5f;
-            float const meleeLimit = std::max(1.5f, GetCombatReachCompat(bot, target, false, 0.0f) - 0.5f);
-            float standDist = bot->GetObjectBoundingRadius() + target->GetObjectBoundingRadius() + edgeGap;
+            float const meleeLimit = std::max(1.5f, bot->GetMeleeRange(target) - 0.5f);
+            float standDist = bot->GetBoundingRadius() + target->GetBoundingRadius() + edgeGap;
             standDist = std::min(std::max(standDist, 3.5f), meleeLimit);
 
             if (sPlayerbotAIConfig.sapApproachAvoidPack)
@@ -577,7 +577,6 @@ namespace ai
             // Pick a poison item
             uint32 poisonLevel = 0;
             uint32 poisonItemId = 0;
-            const ItemPrototype* poisonProto = nullptr;
             for (const uint32 itemId : poisonItemIds)
             {
                 // Check if bot can use the poison
@@ -589,7 +588,6 @@ namespace ai
                     {
                         poisonItemId = itemId;
                         poisonLevel = proto->RequiredLevel;
-                        poisonProto = proto;
                     }
                 }
             }
@@ -599,22 +597,17 @@ namespace ai
                 const uint8 weaponSlot = mainHand ? EQUIPMENT_SLOT_MAINHAND : EQUIPMENT_SLOT_OFFHAND;
                 if (ai->HasCheat(BotCheatMask::item))
                 {
-                    Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, weaponSlot);
-                    if (weapon)
-                    {
-                        // The item-cheat branch builds a Spell of its own per poison spell (T: the original loop, moved word for word into
-                        // PoisonItemCheatCastCompat; F: the named feature "item and totem casts", false = no cast started). Returns the
-                        // old `return count`: true when at least one poison spell started.
-                        return PoisonItemCheatCastCompat<BotUseItemSpell>(bot, weapon, poisonProto, [this]() { SetDuration(3000); });
-                    }
+                    // The cheat branch would build a Spell of its own per poison spell and cast it on the weapon. ForeverCore
+                    // builds no Spell outside an owned item's own use (the unported "item and totem casts"), so nothing is cast.
+                    return false;
                 }
                 else
                 {
-                    Item* poisonItem = FindItemByEntryCompat(bot, poisonItemId);
+                    Item* poisonItem = bot->GetItemByEntry(poisonItemId, ItemSearchLocation::Inventory);
                     if (poisonItem)
                     {
                         if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
-                            RemoveStealthAurasCompat(bot);
+                            bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
                         if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
                             bot->SetStandState(UNIT_STAND_STATE_STAND);
                         ai->ImbueItem(poisonItem, weaponSlot);

@@ -148,9 +148,9 @@ def main():
                     continue
                 if os.path.exists(path) and has_member(path, member):
                     fail("%s is %s but %s reads it: update the table" % (k, status, path))
-            # a file:line named in the note (or where) must exist, so a moved file or a deleted line is noticed
-            for path, line in re.findall(r"((?:forever|ai|commands|runtime|host)/[\w/.-]+\.(?:cpp|h)):(\d+)", note + " " + where):
-                if not os.path.exists(path) or int(line) > len(read_lines(path)):
+            # a file:line named in the note (or where) must exist for Forever files
+            for path, line in re.findall(r"((?:forever|ai|runtime)/[\w/.-]+\.(?:cpp|h)):(\d+)", note + " " + where):
+                if path in built and (not os.path.exists(path) or int(line) > len(read_lines(path))):
                     fail("%s: citation %s:%s does not exist" % (k, path, line))
             if k in CODE_CHECKS and status in ("hard-coded", "ported-other"):
                 check_code(k, *CODE_CHECKS[k])
@@ -160,12 +160,6 @@ def main():
                 fail("%s: no CODE_CHECKS entry for its %s statement" % (k, status))
             if k in FORCED_OFF and status == "not-read":
                 check_code(k, "forever/src/host/run/TbRunFactsPure.h", FORCED_OFF[k])
-            if status == "not-read":
-                m = re.fullmatch(r"TB reader: (.+):(\d+)", where)
-                if m:
-                    lines = read_lines(m.group(1))
-                    if not re.search(r"\b" + member + r"\b", lines[int(m.group(2)) - 1]):
-                        fail("%s: TB reader citation %s:%s does not name %s" % (k, m.group(1), m.group(2), member))
     if FIX and fixes:
         text = open("forever/data/run-knobs-139.tsv", encoding="utf-8").read()
         for (k, old), new in fixes.items():

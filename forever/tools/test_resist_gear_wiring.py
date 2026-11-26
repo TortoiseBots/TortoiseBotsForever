@@ -77,7 +77,7 @@ HOLD_STATE_SQL = "forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql"
 HOLD_BOSS_SQL = "forever/sql/characters/2026_11_25_10_tb_resist_hold_boss.sql"
 HOST_CHECK = "forever/tools/resist_gear_host_check.cpp"
 HOST_FAKES = "forever/tools/resist_gear_host_fakes"
-CHAR_STORE = "forever/src/compat/TbCompat_CharStore.h"
+CHAR_STORE = "forever/src/host/TbCharStore.h"
 RESIST_DATA = "forever/src/host/data/TbResistData.gen.h"
 ARM_POLICY = "ai/playerbot/policy/raid/ResistArmPolicy.h"
 STRATEGY_H = "ai/playerbot/strategy/generic/ResistGearStrategy.h"
@@ -106,11 +106,11 @@ def code_only(text):
     return "\n".join(line.split("//", 1)[0] for line in text.splitlines())
 
 
-def check_hold_gate(w6_text):
-    code = code_only(w6_text)
-    if "ResistGearHoldingCompat(bot)" not in code:
-        raise AssertionError("TbCompat_W6.h's MayAutoEquipUpgradesCompat must consult the resist-gear hold")
-    if not re.search(r"ExplicitEquipOrderFlag\(\)\)\s*&&\s*!ResistGearHoldingCompat\(bot\)", code):
+def check_hold_gate(gate_text):
+    code = code_only(gate_text)
+    if "resistgear::Holding(bot)" not in code:
+        raise AssertionError("the auto-equip gate must consult the resist-gear hold")
+    if not re.search(r"ExplicitEquipOrderFlag\(\)\)\s*&&\s*!TortoiseBots::resistgear::Holding\(bot\)", code):
         raise AssertionError("the hold must be an AND on the auto-equip answer, not a replacement for it")
 
 
@@ -168,9 +168,9 @@ def check_hold_wiring(host_cpp_text, scripts_text):
     if "ai::ShouldRetryHold(" not in update:
         raise AssertionError("Update does not ask ShouldRetryHold: a held set would be taken off by the world tick")
     if "CharacterDatabase." in code:
-        raise AssertionError("%s makes a direct characters-database call; use the guarded helpers of compat/TbCompat_CharStore.h" % HOST_CPP)
-    for helper in ("CharacterSchemaColumnCountCompat(", "CharacterQueryGuardedCompat(", "CharacterExecuteGuardedCompat(",
-                   "CharacterTransactGuardedCompat("):
+        raise AssertionError("%s makes a direct characters-database call; use the guarded helpers of host/TbCharStore.h" % HOST_CPP)
+    for helper in ("TbCharStore::ColumnCount(", "TbCharStore::Query(", "TbCharStore::Execute(",
+                   "TbCharStore::Transaction("):
         if helper not in code:
             raise AssertionError("%s does not use %s (the store must stay behind the schema guard)" % (HOST_CPP, helper))
     if "tortoise_bots_resist_hold" not in code:
@@ -200,7 +200,7 @@ def check_off_is_inert(host_cpp_text):
     if "ReadStoredHold(" in login:
         raise AssertionError("RecoverLogin queries the store; a login must read the startup snapshot only")
     ensure = function_body(code, "bool EnsureStore(bool mayCreate)")
-    if "if (mayCreate)" not in ensure or "CharacterExecuteGuardedCompat(kHoldCreate)" not in ensure:
+    if "if (mayCreate)" not in ensure or "TbCharStore::Execute(kHoldCreate)" not in ensure:
         raise AssertionError("EnsureStore does not keep the CREATE behind mayCreate")
 
 
@@ -267,7 +267,7 @@ def check_old_table_shape_is_logged_once(host_cpp_text):
     """Issue #314: the five-column table (the state migration not applied) is reported once, with the feature off too."""
     code = code_only(host_cpp_text)
     ensure = function_body(code, "bool EnsureStore(bool mayCreate)")
-    if "CharacterSchemaColumnCountCompat(" not in ensure:
+    if "TbCharStore::ColumnCount(" not in ensure:
         raise AssertionError("EnsureStore counts the hold's columns; the yes/no answer cannot tell 'no table' from the old shape")
     if "2026_11_25_00_tb_resist_hold_state.sql" not in ensure:
         raise AssertionError("the old-shape line does not name the state migration")
@@ -363,13 +363,13 @@ def check_brain_wiring():
             raise AssertionError("%s does not wire %s -> %s" % (STRATEGY_CPP, trigger, action))
 
     triggers = code_only(read(TRIGGERS_CPP))
-    for needle in ("ai::MayArm(", "state.Due(", "ai::ReleaseRangeYd(", "ResistGearRangeCompat()",
-                   "ResistGearReleaseSecondsCompat()", "ResistGearHoldingCompat(", "ResistGearEligibleCompat(",
-                   "ResistGearReleasingCompat(", "ResistGearListedBossWithinCompat(", "ResistGearHeldBossFactsCompat(",
-                   "ResistGearNowSecondsCompat()", "ResistGearWipedCompat(", "facts.clearWiped"):
+    for needle in ("ai::MayArm(", "state.Due(", "ai::ReleaseRangeYd(", "TortoiseBots::resistgear::Range()",
+                   "TortoiseBots::resistgear::ReleaseSeconds()", "TortoiseBots::resistgear::Holding(", "TortoiseBots::resistgear::Eligible(",
+                   "TortoiseBots::resistgear::Releasing(", "TortoiseBots::resistgear::NearestListedBossWithin(", "TortoiseBots::resistgear::HeldBossFactsFor(",
+                   "TortoiseBots::resistgear::NowSeconds()", "TortoiseBots::resistgear::Wiped(", "facts.clearWiped"):
         if needle not in triggers:
             raise AssertionError("%s does not ask %s (the rules and the state machine must stay in the policy)" % (TRIGGERS_CPP, needle))
-    if not re.search(r"ResistGearHeldBossFactsCompat\(bot, ResistGearRangeCompat\(\),\s*ai::ReleaseRangeYd\(ResistGearRangeCompat\(\)\)\)", triggers):
+    if not re.search(r"HeldBossFactsFor\(bot, TortoiseBots::resistgear::Range\(\),\s*ai::ReleaseRangeYd\(TortoiseBots::resistgear::Range\(\)\)\)", triggers):
         raise AssertionError("the release asks its facts with the arming range, not the wider release range (a bot at the edge would flap)")
     if "if (facts.clearWiped)" not in triggers or "facts.bossWithinReleaseRange && facts.wiped" in triggers:
         raise AssertionError("the trigger clears the wipe flag on its own rule again; the state owns it")
@@ -377,13 +377,13 @@ def check_brain_wiring():
         raise AssertionError("the trigger does not take the map change from the hold (a rebuilt brain would adopt the bot's new location)")
 
     actions = code_only(read(ACTIONS_CPP))
-    if "ResistGearListedBossWithinCompat(bot, ResistGearRangeCompat())" not in actions:
+    if "TortoiseBots::resistgear::NearestListedBossWithin(bot, TortoiseBots::resistgear::Range())" not in actions:
         raise AssertionError("%s does not ask the host's nearest-listed-boss walk" % ACTIONS_CPP)
-    if "ResistGearApplyCompat(bot, boss.school, boss.entry)" not in actions:
+    if "TortoiseBots::resistgear::Apply(bot, boss.school, boss.entry)" not in actions:
         raise AssertionError("%s does not tell the host which boss the set goes on for" % ACTIONS_CPP)
-    if 'ResistGearRestoreCompat(bot, "release")' not in actions:
+    if 'TortoiseBots::resistgear::Restore(bot, "release")' not in actions:
         raise AssertionError("%s does not call the host's Restore" % ACTIONS_CPP)
-    if "!ResistGearReleasingCompat(bot)" not in actions:
+    if "!TortoiseBots::resistgear::Releasing(bot)" not in actions:
         raise AssertionError("%s would ask for a release every tick while the world tick is retrying one" % ACTIONS_CPP)
 
     scan = code_only(read(STRATEGY_CPP))
@@ -435,7 +435,7 @@ def check_brain_wiring():
 
 class ResistGearWiring(unittest.TestCase):
     def test_auto_equip_gate_consults_the_hold(self):
-        check_hold_gate(read(W6))
+        check_hold_gate(read("forever/src/host/TbCommandedEquipHost.h"))
 
     def test_logout_restores_before_the_player_is_deleted(self):
         check_logout_order(read(SCRIPTS))
@@ -543,10 +543,6 @@ class ResistGearWiring(unittest.TestCase):
             self.assertIn(helper, forever)
         self.assertIn("facts.mapChanged = held.mapChanged;", forever)   # the hold's map reaches the release facts
         self.assertIn('#include "TbCompat_Resist.h"', read(RESIST_DISPATCH))
-        self.assertIn('#include "cmangos-compat-resist.h"', read(RESIST_DISPATCH))
-        turtle = read(TURTLE_TWIN)
-        self.assertEqual(turtle.count("return false;"), 7)   # every boolean helper is a no-op on the Turtle core
-        self.assertEqual(turtle.count("return 0;"), 3)       # range, release delay and the world clock
 
     def test_data_table_is_current_and_seeded(self):
         proc = subprocess.run([sys.executable, str(ROOT / "forever/tools/gen_data_tables.py"), "--check"],

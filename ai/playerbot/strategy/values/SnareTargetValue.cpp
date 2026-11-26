@@ -7,8 +7,23 @@
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "Movement/TargetedMovementGenerator.h"
+#include "ObjectAccessor.h"
 
 using namespace ai;
+
+namespace
+{
+// The group's Main Tank: ForeverCore keeps it as a member flag, and
+// SetGroupMemberFlag removes it from the previous holder, so the first slot
+// that carries the flag is the holder. Empty when nobody has it.
+ObjectGuid MainTankGuid(Group const* group)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (slot.flags & MEMBER_FLAG_MAINTANK)
+            return slot.guid;
+    return ObjectGuid::Empty;
+}
+}
 
 Unit* SnareTargetValue::Calculate()
 {
@@ -18,7 +33,7 @@ Unit* SnareTargetValue::Calculate()
     if (enemy)
     {
         Player* plr = dynamic_cast<Player*>(enemy);
-        if (plr && !(plr->HasAuraType(SPELL_AURA_MOD_ROOT) || plr->HasAuraType(SPELL_AURA_MOD_STUN)) && (!plr->IsStopped() || plr->IsNonMeleeSpellCasted(false) || (plr->GetVictim() && plr->GetVictim()->getObjectGuid() == bot->getObjectGuid())))
+        if (plr && !(plr->HasAuraType(SPELL_AURA_MOD_ROOT) || plr->HasAuraType(SPELL_AURA_MOD_STUN)) && (!plr->IsStopped() || plr->IsNonMeleeSpellCast(false) || (plr->GetVictim() && plr->GetVictim()->GetGUID() == bot->GetGUID())))
             return enemy;
     }
 
@@ -32,7 +47,7 @@ Unit* SnareTargetValue::Calculate()
     bool const tankTaunt = spell == "taunt" && ai->IsTank(bot);
     Group* group = bot->GetGroup();
     bool const inRaidGroup = group && group->isRaidGroup();
-    ObjectGuid const mainTankGuid = group ? GroupMainTankGuidCompat(group) : ObjectGuid();
+    ObjectGuid const mainTankGuid = group ? MainTankGuid(group) : ObjectGuid();
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
     {
         Unit* unit = ai->GetUnit(*i);
@@ -55,13 +70,13 @@ Unit* SnareTargetValue::Calculate()
             if (!CcHeldMarkTauntAllowed(tankTaunt, FindNonCcTargetStrategy::IsCrowdControlled(ai, unit),
                     ccGuard.GroupCastsCcAt(unit), victimPlayer && PlayerbotAI::IsHeal(victimPlayer)))
                 continue;
-            if (sServerFacade.getDistance2d(bot, unit) > ai->GetRange("spell"))
+            if (sServerFacade.GetDistance2d(bot, unit) > ai->GetRange("spell"))
                 continue;
             // Standing or chasing: the healer is being hit either way.
             return unit;
         }
 
-        if (sServerFacade.getDistance2d(bot, unit) > ai->GetRange("spell"))
+        if (sServerFacade.GetDistance2d(bot, unit) > ai->GetRange("spell"))
             continue;
 
         // case real player or bot not moving
@@ -85,7 +100,7 @@ Unit* SnareTargetValue::Calculate()
                 // (PlayerbotAI::IsTank) plus the raid's flagged Main Tank.
                 Player* victimPlayer = victim ? victim->ToPlayer() : nullptr;
                 bool victimOnTank = victimPlayer &&
-                    (ai->IsTank(victimPlayer) || (!mainTankGuid.IsEmpty() && victimPlayer->getObjectGuid() == mainTankGuid));
+                    (ai->IsTank(victimPlayer) || (!mainTankGuid.IsEmpty() && victimPlayer->GetGUID() == mainTankGuid));
                 if (victim && shouldSnare &&
                     SnareAllowedInRaid(inRaidGroup, victimOnTank, false))
                     return unit;
@@ -109,7 +124,7 @@ Unit* SnareTargetValue::Calculate()
         {
             chaseTarget = sServerFacade.GetChaseTarget(unit);
             if (!chaseTarget) continue;
-            Player* chaseTargetPlayer = GetPlayerCompat(chaseTarget->getObjectGuid());
+            Player* chaseTargetPlayer = ObjectAccessor::FindPlayer(chaseTarget->GetGUID());
 
             // check if need to snare
             bool shouldSnare = true;
@@ -127,7 +142,7 @@ Unit* SnareTargetValue::Calculate()
             // Same raid veto as the idle branch: a mob chasing a tank is
             // already controlled.
             bool victimOnTank = chaseTargetPlayer &&
-                (ai->IsTank(chaseTargetPlayer) || (!mainTankGuid.IsEmpty() && chaseTarget->getObjectGuid() == mainTankGuid));
+                (ai->IsTank(chaseTargetPlayer) || (!mainTankGuid.IsEmpty() && chaseTarget->GetGUID() == mainTankGuid));
             // Outside a raid the old veto stands: never snare a mob chasing a tank.
             if (chaseTargetPlayer && shouldSnare &&
                 SnareAllowedInRaid(inRaidGroup, victimOnTank, false) &&

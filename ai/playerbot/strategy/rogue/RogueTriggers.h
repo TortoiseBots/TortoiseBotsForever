@@ -155,7 +155,7 @@ namespace ai
 
         bool IsActive() override
         {
-            if (ai->HasAura("stealth", bot) && !bot->InBattleGround())
+            if (ai->HasAura("stealth", bot) && !bot->InBattleground())
             {
                 if (!AI_VALUE(bool, "has attackers") && !AI_VALUE(bool, "has enemy player targets"))
                 {
@@ -214,13 +214,13 @@ namespace ai
                 distance -= 10;
             }
 
-            if (bot->InBattleGround())
+            if (bot->InBattleground())
             {
                 distance += 20;
             }
 
 
-            return (target && sServerFacade.getDistance2d(bot, target) < distance);
+            return (target && sServerFacade.GetDistance2d(bot, target) < distance);
         }
     };
 
@@ -285,7 +285,7 @@ namespace ai
             }
 
             // use sprint on players
-            if (enemyPlayer && !bot->CanReachWithMeleeAutoAttack(enemyPlayer))
+            if (enemyPlayer && !bot->IsWithinMeleeRange(enemyPlayer))
             {
                 return true;
             }

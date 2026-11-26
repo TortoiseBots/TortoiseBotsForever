@@ -33,7 +33,6 @@ MIX = (ROOT / "runtime/GearSeedMixPolicy.h").read_text()
 SPAWN_POLICY = (ROOT / "runtime/PoolSpawnPolicy.h").read_text()
 CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
 CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
-TEMPLATE = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
 
 
 def body(text, start, end):
@@ -156,8 +155,6 @@ class SpawnGearWiring(unittest.TestCase):
         # Forever's code fallback is the guarded constant; the generated config ships 1.
         self.assertRegex(CONFIG, r"kRandomBotStartLevelMinDefault = 1;")
         self.assertRegex(CONFIG, r'"AiPlayerbot\.RandomBotStartLevelMax",\s*60\)')
-        self.assertRegex(TEMPLATE, r"(?m)^AiPlayerbot\.RandomBotStartLevelMin = 5$")
-        self.assertRegex(TEMPLATE, r"(?m)^AiPlayerbot\.RandomBotStartLevelMax = 60$")
         self.assertIn('"AiPlayerbot.RandomBotStartLevelMin": "1",',
                       (ROOT / "forever/tools/gen_aiplayerbot_conf.py").read_text())
         self.assertRegex((ROOT / "forever/conf/aiplayerbot.conf.dist").read_text(),

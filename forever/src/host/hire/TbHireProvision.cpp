@@ -166,7 +166,7 @@ std::string RoleWord(uint8_t role)
 bool CrossFactionHireEnabled()
 {
     return sPlayerbotAIConfig.hireCrossFactionNeutralInns &&
-        sWorld.getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
+        sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
 }
 
 void Notify(ObjectGuid master, std::string const& text)
@@ -428,7 +428,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
         outcome.message = "Choose a class, race, and gender first.";
         return outcome;
     }
-    if (!sObjectMgr.GetPlayerInfo(selection.race, classId))
+    if (!sObjectMgr->GetPlayerInfo(selection.race, classId))
     {
         outcome.status = Status::InvalidChoice;
         outcome.message = "That race cannot be that class.";

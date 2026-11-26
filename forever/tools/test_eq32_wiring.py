@@ -14,7 +14,7 @@ SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 H3_HDR = (ROOT / "forever/src/host/TbH3.h").read_text()
 H3_OFF = (ROOT / "forever/src/host/TbH3Off.cpp").read_text()
 STATE = (ROOT / "forever/src/host/TbPartyState.cpp").read_text()
-W6_HDR = (ROOT / "forever/src/compat/TbCompat_W6.h").read_text()
+W6_HDR = (ROOT / "forever/src/host/TbCommandedEquipHost.h").read_text()
 DOCS = (ROOT / "forever/docs/TB-COMMANDS.md").read_text()
 
 

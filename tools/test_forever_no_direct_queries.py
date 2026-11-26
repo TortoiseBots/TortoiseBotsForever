@@ -23,6 +23,9 @@ DIRECT = re.compile(r"\b(?:World|Character|Login|Hotfix)Database\s*(?:\.|->)\s*"
 
 # The guard's own implementation: the schema probe and the guarded query itself (two calls, nothing else).
 GUARD_FILE = "forever/src/compat/TbCompat_S5.h"
+# The native home of the same guard (forever/src/host/TbSqlNames.h): the probe and the guarded world query, two calls.
+NATIVE_GUARD_FILE = "forever/src/host/TbSqlNames.h"
+NATIVE_GUARD_CALLS = 2
 GUARD_CALLS = 2
 # The other place: the character-database shims of the unported-feature layer, `CharacterPQueryCompat` (a read) and `SaveSummonedPetNumberCompat` (the
 # `characters.summonedPetNumber` write the pet host makes). Both serve the legacy engine's character database (core tables that always exist), not a plan
@@ -32,7 +35,7 @@ LEGACY_EXCEPTION = {"forever/src/compat/TbCompat_Unported.h": 2}
 # so the store asks information_schema the same way on the characters database; its three raw calls are the probe, one guarded SELECT and one guarded
 # synchronous statement, plus the one information_schema size read of the pool health panel. The stores themselves make none, and
 # forever/tools/test_cmd_p2_wiring.py pins where every one of them stands.
-CHAR_GUARD_FILE = "forever/src/compat/TbCompat_CharStore.h"
+CHAR_GUARD_FILE = "forever/src/host/TbCharStore.h"
 CHAR_GUARD_CALLS = 4
 # W0-A: the core's own prepared statement for the realm's character count (LOGIN_REP_REALM_CHARACTERS, a core table the server cannot run
 # without), appended to the login transaction of a created character exactly as CharacterHandler.cpp does. One call, in BotMgr::CreateCharacter.
@@ -77,6 +80,7 @@ class NoDirectQueries(unittest.TestCase):
                 found[str(path.relative_to(ROOT))] = lines
         allowed = dict(LEGACY_EXCEPTION)
         allowed[GUARD_FILE] = GUARD_CALLS
+        allowed[NATIVE_GUARD_FILE] = NATIVE_GUARD_CALLS
         allowed[CHAR_GUARD_FILE] = CHAR_GUARD_CALLS
         allowed[REALM_COUNT_FILE] = REALM_COUNT_CALLS
         allowed[TRAVEL_SAVE_FILE] = TRAVEL_SAVE_CALLS
@@ -90,7 +94,7 @@ class NoDirectQueries(unittest.TestCase):
         for name in ("forever/src/host/run/TbPlanUnits.cpp", "forever/src/host/run/TbPlanCommands.cpp", "ai/playerbot/DungeonPlanMgr.cpp",
                      "ai/playerbot/BossTacticsMgr.cpp"):
             text = strip_comments((ROOT / name).read_text())
-            self.assertIn("WorldQueryCompat(", text, name)
+            self.assertTrue("WorldQueryCompat(" in text or "TbSqlNames::Query(" in text, name)
             self.assertNotRegex(text, r"\bWorldDatabase\s*\.\s*(?:Query|PQuery)", name)
 
     def test_the_guard_validates_names_in_the_where_clause_too(self):

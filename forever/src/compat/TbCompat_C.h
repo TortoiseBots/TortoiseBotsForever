@@ -64,16 +64,12 @@ inline ObjectGuid GuidReadCompat(std::istream& in)
 // ---------------------------------------------------------------------------------------------------------------
 // Names for constants and settings.
 // ---------------------------------------------------------------------------------------------------------------
-// "Either team", the value ChatHelper::parseTeam returns for an unknown word. T SharedDefines maps it to team 0 in the shim
-// (ai/cmangos-compat-shim.h:173); F's name for team 0 is TEAM_OTHER and R3 made TEAM_NONE mean it.
-#define TEAM_BOTH_ALLOWED TEAM_NONE
-
 // Server settings by their Turtle names (T World.h eConfig*Values, F World.h WorldIntConfigs/WorldBoolConfigs).
-inline bool WorldBoolConfigCompat(WorldBoolConfigs index) { return sWorld.getBoolConfig(index); }
+inline bool WorldBoolConfigCompat(WorldBoolConfigs index) { return sWorld->getBoolConfig(index); }
 
 // The highest level a character can reach. T `DEFAULT_MAX_LEVEL` is the compile-time 60 (SharedDefines.h); F has no such
 // constant (the level cap is the setting MaxPlayerLevel, CONFIG_MAX_PLAYER_LEVEL, World.h:288).
-inline uint32 MaxLevelCompat() { return sWorld.getIntConfig(CONFIG_MAX_PLAYER_LEVEL); }
+inline uint32 MaxLevelCompat() { return sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Players, units.
@@ -183,7 +179,7 @@ inline bool IsContestedPvpCompat(Player const* player) { return player->HasPlaye
 // (ObjectMgr.h:1116), 0 when there is none.
 inline uint32 GameObjectFactionCompat(GameObjectTemplate const* tpl)
 {
-    GameObjectTemplateAddon const* addon = sObjectMgr.GetGameObjectTemplateAddon(tpl->entry);
+    GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(tpl->entry);
     return addon ? addon->Faction : 0;
 }
 
@@ -226,7 +222,7 @@ inline int32 SkillBonusTemporaryCompat(Player const* player, uint32 skill) { ret
 
 // A text of the server's string table by id and locale index. T `sObjectMgr.GetMangosString`, F `GetTrinityString` (ObjectMgr.h:1594).
 // Both tables are the core's own: the ids are the shared names of Language.h (LANG_REP_*), the words each core's own.
-inline char const* MangosStringCompat(uint32 id, int locale) { return sObjectMgr.GetTrinityString(id, LocaleConstant(locale)); }
+inline char const* MangosStringCompat(uint32 id, int locale) { return sObjectMgr->GetTrinityString(id, LocaleConstant(locale)); }
 
 // Whether a string holds digits only (empty counts). T shared/Util.h:358 takes a std::string, F's isNumeric takes a C string
 // (Util.h:217); same loop.
@@ -239,7 +235,7 @@ inline std::string QuestTitleCompat(Quest const* quest, int locale)
 {
     std::string title = quest->GetLogTitle();
     if (locale >= 0)
-        if (QuestTemplateLocale const* texts = sObjectMgr.GetQuestLocale(quest->GetQuestId()))
+        if (QuestTemplateLocale const* texts = sObjectMgr->GetQuestLocale(quest->GetQuestId()))
             if (static_cast<size_t>(locale) < texts->LogTitle.size() && !texts->LogTitle[locale].empty())
                 title = texts->LogTitle[locale];
     return title;
@@ -251,7 +247,7 @@ inline int32 QuestLevelCompat(Quest const* quest) { return quest->GetClassicQues
 inline std::string ItemLocalizedNameCompat(uint32 itemId, int locale, std::string const& fallback)
 {
     if (locale >= 0)
-        if (ItemTemplate const* tpl = sObjectMgr.GetItemTemplate(itemId))
+        if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemId))
             if (char const* name = tpl->GetName(LocaleConstant(locale)))
                 if (*name)
                     return name;
@@ -289,10 +285,6 @@ inline std::string MapNameOrEmptyCompat(MapEntry const* map)
     return name ? name : "";
 }
 
-// Guid type tag of a map object transport (a boat or zeppelin, a `Transport`). T HIGHGUID_MO_TRANSPORT, F HighGuid::Transport (ObjectGuid.h:
-// `IsMOTransport()` is that tag). T's HIGHGUID_TRANSPORT (a game object based transport) has no ForeverCore tag and is NOT defined.
-#define HIGHGUID_MO_TRANSPORT HighGuid::Transport
-
 // ---- Spawn data -----------------------------------------------------------------------------------------------
 // Creature and game object spawn records by their database id, and the walk over all of them. T ObjectMgr::DoCreatureData /
 // DoGOData stop when the worker answers true (ObjectMgr.h:1116-1122); the pair type is the shim's (key = spawn id).
@@ -300,14 +292,14 @@ inline std::string MapNameOrEmptyCompat(MapEntry const* map)
 template <class Worker>
 inline void DoCreatureDataCompat(Worker& worker)
 {
-    for (auto const& pair : sObjectMgr.GetAllCreatureData())
+    for (auto const& pair : sObjectMgr->GetAllCreatureData())
         if (worker(pair))
             break;
 }
 template <class Worker>
 inline void DoGameObjectDataCompat(Worker& worker)
 {
-    for (auto const& pair : sObjectMgr.GetAllGameObjectData())
+    for (auto const& pair : sObjectMgr->GetAllGameObjectData())
         if (worker(pair))
             break;
 }
@@ -328,18 +320,18 @@ inline ObjectGuid GuidOfCreatureDataCompat(DataPair const* dataPair)
 // ---- Creature templates ---------------------------------------------------------------------------------------
 // Whether the template is a civilian. T `CreatureInfo::civilian`, F the extra flag the core itself reads in `Creature::IsCivilian`
 // (Creature.h:126, CREATURE_FLAG_EXTRA_CIVILIAN: "not aggro").
-inline bool CreatureIsCivilianCompat(CreatureInfo const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_CIVILIAN) != 0; }
+inline bool CreatureIsCivilianCompat(CreatureTemplate const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_CIVILIAN) != 0; }
 // Whether the template is a guard. T flags_extra bit 0x400 (CREATURE_FLAG_EXTRA_GUARD, Creature.h:62), F the extra flag of the same
 // name at 0x8000 (CreatureData.h:359): the number differs, the flag does not.
-inline bool CreatureIsGuardFlagCompat(CreatureInfo const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_GUARD) != 0; }
+inline bool CreatureIsGuardFlagCompat(CreatureTemplate const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_GUARD) != 0; }
 // Whether the template never aggroes by design: an invisible trigger (T INVISIBLE 0x80, F TRIGGER 0x80) or, on T only, a "no
 // target" spawn (T NO_TARGET 0x20000; F's 0x20000 is NO_CRIT and it has no flag for an untargetable creature).
-inline bool CreatureNeverAggrosCompat(CreatureInfo const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_TRIGGER) != 0; }
+inline bool CreatureNeverAggrosCompat(CreatureTemplate const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_TRIGGER) != 0; }
 // Whether the template is more than a normal creature (elite, rare elite, boss, rare). T `rank > CREATURE_ELITE_NORMAL`, F the
 // classification (SharedDefines.h:5181): Elite, RareElite, Obsolete (T's world boss, 3) and Rare count; Trivial and MinusMob (5, 6) are
 // below normal and do not. R4M: a template whose DIFFICULTY_NONE row carries the boss type flag counts too, which is the fact
 // `CreatureRankCompat` (V, common) calls a world boss on F, so "above normal" and "world boss" cannot disagree about one creature.
-inline bool CreatureIsAboveNormalCompat(CreatureInfo const* info)
+inline bool CreatureIsAboveNormalCompat(CreatureTemplate const* info)
 {
     switch (info->Classification)
     {
@@ -383,12 +375,12 @@ template <class Pair> inline void CoordIncYCompat(Pair& pair, uint32 value) { pa
 // ---- Transports -----------------------------------------------------------------------------------------------
 // The transport (boat, zeppelin, elevator object) a unit stands on. T `Unit::GetTransport()`, F returns the TransportBase of any
 // carrier (a vehicle too), so only a Transport counts.
-inline GenericTransport* TransportOfCompat(WorldObject const* object) { return dynamic_cast<GenericTransport*>(object->GetTransport()); }
+inline Transport* TransportOfCompat(WorldObject const* object) { return dynamic_cast<Transport*>(object->GetTransport()); }
 // Every transport on a map id, all of them or the ones of one entry. T walks the transport holder, F the transports of each loaded map.
-inline std::set<GenericTransport*> TransportsOnMapCompat(uint32 mapId, uint32 entry)
+inline std::set<Transport*> TransportsOnMapCompat(uint32 mapId, uint32 entry)
 {
-    std::set<GenericTransport*> transports;
-    sMapMgr.DoForAllMapsWithMapId(mapId, [&](Map* map)
+    std::set<Transport*> transports;
+    sMapMgr->DoForAllMapsWithMapId(mapId, [&](Map* map)
     {
         for (Transport* transport : map->GetTransports())
             if (transport && (!entry || transport->GetEntry() == entry))
@@ -399,7 +391,7 @@ inline std::set<GenericTransport*> TransportsOnMapCompat(uint32 mapId, uint32 en
 // Local offset to world position and back, for a passenger. T `Transport::CalculatePassengerPosition(x, y, z, &o)` turns a position
 // relative to the transport into a world one and `CalculatePassengerOffset` does the reverse (in place); F has the same pair as
 // `GetPositionWithOffset` / `GetPositionOffsetTo` (VehicleDefines.h:176-179), which return the result.
-inline void PassengerPositionCompat(GenericTransport* transport, float& x, float& y, float& z, float* o = nullptr)
+inline void PassengerPositionCompat(Transport* transport, float& x, float& y, float& z, float* o = nullptr)
 {
     Position const world = transport->GetPositionWithOffset(Position(x, y, z, o ? *o : 0.0f));
     x = world.GetPositionX();
@@ -408,7 +400,7 @@ inline void PassengerPositionCompat(GenericTransport* transport, float& x, float
     if (o)
         *o = world.GetOrientation();
 }
-inline void PassengerOffsetCompat(GenericTransport* transport, float& x, float& y, float& z, float* o = nullptr)
+inline void PassengerOffsetCompat(Transport* transport, float& x, float& y, float& z, float* o = nullptr)
 {
     Position const local = transport->GetPositionOffsetTo(Position(x, y, z, o ? *o : 0.0f));
     x = local.GetPositionX();

@@ -6,7 +6,7 @@
 #include "../../../../runtime/AltBotPolicy.h"
 #include <algorithm>
 #include <vector>
-#include "playerbot/TbCompatW3.h"
+#include "host/TbQuestHelpers.h"
 
 using namespace ai;
 
@@ -23,17 +23,17 @@ bool DropQuestAction::Execute(Event& event)
 
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
-        uint32 questId = GetQuestSlotIdCompat(bot, slot);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        uint32 questId = ((bot) && (slot) < MAX_QUEST_LOG_SIZE ? (bot)->GetQuestSlotQuestId(slot) : 0);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
         if (!quest)
             continue;
 
-        if (questId == entry || link.find(QuestTitleW3(quest)) != std::string::npos || link == "all")
+        if (questId == entry || link.find((quest)->GetLogTitle()) != std::string::npos || link == "all")
         {
             // Issue #872: an autonomous alt only abandons quests it took
             // itself. Explicit companion orders keep today's behaviour.
-            if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid()) &&
-                !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUIDLow(), questId))
+            if (TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()) &&
+                !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUID().GetCounter(), questId))
                 continue;
             questIds.push_back(questId);
             if (link != "all")
@@ -60,24 +60,24 @@ bool CleanQuestLogAction::IsGreyIncomplete(Quest const* quest)
 {
     // QuestLevel <= 0 is scaling: GetQuestLevelForPlayer falls back to bot
     // level, so such quests are never treated as grey.
-    if (!quest || QuestLevelCompat(quest) <= 0)
+    if (!quest || (quest)->GetClassicQuestLevel() <= 0)
         return false;
-    return bot->GetLevel() >= QuestLevelForPlayerCompat(bot, quest) + 8;
+    return bot->GetLevel() >= tbhost::quest::LevelForPlayer(bot, quest) + 8;
 }
 
 bool CleanQuestLogAction::HasObjectiveProgress(Quest const* quest)
 {
-    return QuestHasObjectiveProgressCompat(bot, quest);
+    return tbhost::quest::HasObjectiveProgress(bot, quest);
 }
 
 bool CleanQuestLogAction::HasRequiredDeliverItems(Quest const* quest)
 {
-    return QuestHasRequiredDeliverItemsCompat(bot, quest);
+    return tbhost::quest::HasRequiredDeliverItems(bot, quest);
 }
 
 bool CleanQuestLogAction::IsDroppable(Quest const* quest, QuestStatus status, bool upkeep, bool triage)
 {
-    if (!quest || QuestAllowableClassesCompat(quest))
+    if (!quest || (quest ? (quest)->GetAllowableClasses() : 0u))
         return false;
 
     // Refused quests (same predicate the accept gate uses, so the two
@@ -86,8 +86,8 @@ bool CleanQuestLogAction::IsDroppable(Quest const* quest, QuestStatus status, bo
     // holds can never pay off; COMPLETE war-effort turn-ins are never
     // dropped (a finished quest is finishable by definition - turn it in).
     {
-        bool hasItemObjective = QuestHasItemObjectiveCompat(quest);
-        if (ai::IsBannedQuest(quest->GetQuestId(), !QuestIsActiveCompat(quest)))
+        bool hasItemObjective = tbhost::quest::HasItemObjective(quest);
+        if (ai::IsBannedQuest(quest->GetQuestId(), !(quest != nullptr)))
             return true;
         if (upkeep && status != QUEST_STATUS_COMPLETE &&
             ai::IsWarEffortTurnIn(quest->GetZoneOrSort(), hasItemObjective))
@@ -101,7 +101,7 @@ bool CleanQuestLogAction::IsDroppable(Quest const* quest, QuestStatus status, bo
         return upkeep;
     if (status == QUEST_STATUS_INCOMPLETE)
     {
-        if (IsGreyIncomplete(quest) && !QuestIsDeliverCompat(quest))
+        if (IsGreyIncomplete(quest) && !tbhost::quest::HasDeliverObjective(quest))
             return true;
         // Core reverts DELIVER quests to INCOMPLETE when the required items
         // are lost (Player::ItemRemovedQuestCheck), so plain !CanRewardQuest
@@ -117,16 +117,16 @@ bool CleanQuestLogAction::IsDroppable(Quest const* quest, QuestStatus status, bo
         // picks that only pin log slots. Triage runs only when the log is
         // nearly full (Execute gates it); grey quests are left to the rules
         // above and COMPLETE quests never reach here.
-        if (triage && upkeep && ai::QuestTriageShouldDrop((int)QuestLevelCompat(quest), bot->GetLevel(),
-            QuestTypeCompat(quest), quest->GetSuggestedPlayers(), false,
+        if (triage && upkeep && ai::QuestTriageShouldDrop((int)(quest)->GetClassicQuestLevel(), bot->GetLevel(),
+            (quest ? (quest)->GetQuestInfoID() : 0u), quest->GetSuggestedPlayers(), false,
             quest->GetZoneOrSort(), bot->GetZoneId()))
             return true;
         return false;
     }
-    if (status == QUEST_STATUS_COMPLETE && upkeep && !CanRewardQuestCompat(bot, quest, false))
+    if (status == QUEST_STATUS_COMPLETE && upkeep && !tbhost::quest::CanReward(bot, quest, false))
     {
-        if (QuestRewOrReqMoneyCompat(quest) < 0 &&
-            bot->GetMoney() < uint32(-QuestRewOrReqMoneyCompat(quest)))
+        if (tbhost::quest::RewardOrRequiredMoney(quest) < 0 &&
+            bot->GetMoney() < uint32(-tbhost::quest::RewardOrRequiredMoney(quest)))
             return false;
         return true;
     }
@@ -162,7 +162,7 @@ bool CleanQuestLogAction::Execute(Event& event)
     // Issue #872: an autonomous alt only abandons quests it took itself.
     // The pass below drops anything IsDroppable matches, so without this
     // the upkeep pass could throw away the player's own quests.
-    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetObjectGuid());
+    bool const isAltBot = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
     bool dropped = false;
     // Pass 1: the per-quest rules (grey, banned, FAILED, unrewardable
     // COMPLETE, itemless deliver) drop everything they match, as before.
@@ -173,22 +173,22 @@ bool CleanQuestLogAction::Execute(Event& event)
     // away 7-16 in-level quests whenever a cross-zone errand filled the log.
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
-        uint32 questId = GetQuestSlotIdCompat(bot, slot);
+        uint32 questId = ((bot) && (slot) < MAX_QUEST_LOG_SIZE ? (bot)->GetQuestSlotQuestId(slot) : 0);
         QuestStatus status = questId ? bot->GetQuestStatus(questId) : QUEST_STATUS_NONE;
         if (!questId || (status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE && status != QUEST_STATUS_FAILED))
             continue;
 
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
         // Banned quests (CLUCK!, inactive templates) drop even when upkeep
         // is off or the bot is owned: they can never pay off, and IsDroppable
         // returns them before any upkeep-gated branch.
         bool drop = IsDroppable(quest, status, upkeep, false);
-        if (!drop && quest && ai::IsBannedQuest(questId, !QuestIsActiveCompat(quest)))
-            drop = !QuestAllowableClassesCompat(quest);
+        if (!drop && quest && ai::IsBannedQuest(questId, !(quest != nullptr)))
+            drop = !(quest ? (quest)->GetAllowableClasses() : 0u);
         if (!drop)
             continue;
         // Issue #872: an autonomous alt only abandons quests it took itself.
-        if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUIDLow(), questId))
+        if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUID().GetCounter(), questId))
             continue;
 
         ai->DropQuest(questId);
@@ -201,7 +201,7 @@ bool CleanQuestLogAction::Execute(Event& event)
     // full enough to leave alone).
     uint8 freeSlots = 0;
     for (uint8 count = 0; count < MAX_QUEST_LOG_SIZE; ++count)
-        if (!GetQuestSlotIdCompat(bot, count))
+        if (!((bot) && (count) < MAX_QUEST_LOG_SIZE ? (bot)->GetQuestSlotQuestId(count) : 0))
             ++freeSlots;
 
     if (upkeep && freeSlots < 2)
@@ -209,18 +209,18 @@ bool CleanQuestLogAction::Execute(Event& event)
         std::vector<std::pair<int, uint32>> candidates; // (rank, questId) in slot order
         for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
         {
-            uint32 questId = GetQuestSlotIdCompat(bot, slot);
+            uint32 questId = ((bot) && (slot) < MAX_QUEST_LOG_SIZE ? (bot)->GetQuestSlotQuestId(slot) : 0);
             QuestStatus status = questId ? bot->GetQuestStatus(questId) : QUEST_STATUS_NONE;
             if (status != QUEST_STATUS_INCOMPLETE)
                 continue;
             // Issue #872: an autonomous alt only abandons quests it took itself.
-            if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUIDLow(), questId))
+            if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUID().GetCounter(), questId))
                 continue;
-            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             if (!IsDroppable(quest, status, upkeep, true))
                 continue;
-            int rank = ai::QuestTriageRank((int)QuestLevelCompat(quest), bot->GetLevel(),
-                QuestTypeCompat(quest), quest->GetSuggestedPlayers(),
+            int rank = ai::QuestTriageRank((int)(quest)->GetClassicQuestLevel(), bot->GetLevel(),
+                (quest ? (quest)->GetQuestInfoID() : 0u), quest->GetSuggestedPlayers(),
                 quest->GetZoneOrSort(), bot->GetZoneId(), HasObjectiveProgress(quest));
             // A quest IsDroppable accepts for another reason (rank 0) goes last.
             candidates.emplace_back(rank, questId);
@@ -232,7 +232,7 @@ bool CleanQuestLogAction::Execute(Event& event)
         {
             if (freeSlots >= 2)
                 break;
-            Quest const* quest = sObjectMgr.GetQuestTemplate(candidate.second);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(candidate.second);
             ai->DropQuest(candidate.second);
             ai->TellPlayer(requester, BOT_TEXT("quest_remove") + " " + chat->formatQuest(quest),
                            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);

@@ -6,7 +6,6 @@
 
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"
-#include "../ai/playerbot/TbCompatTrace.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
 #include "../ai/playerbot/BotState.h"
 #include "../ai/playerbot/strategy/AiObjectContext.h"
@@ -18,6 +17,8 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellDefines.h"
+#include "SpellHistory.h"
+#include "SpellMgr.h"
 #include "Timer.h"
 #include "Unit.h"
 
@@ -43,7 +44,7 @@ WhyTrace::CastCheck CastCheckOf(uint32 result)
 
 std::string GuidText(ObjectGuid guid)
 {
-    return GuidTextCompat(guid);
+    return guid.ToString();
 }
 
 // Reads one action outcome and hands the service what only the live engine and
@@ -98,8 +99,12 @@ public:
                 if (bot)
                     if (ai::CastSpellAction* cast = dynamic_cast<ai::CastSpellAction*>(action))
                         if (uint32 spellId = cast->GetSpellID())
-                            verdict.spellCooldownMs =
-                                SpellCooldownDelaySecondsCompat(bot, spellId) * 1000u;
+                        {
+                            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                            verdict.spellCooldownMs = info
+                                ? static_cast<uint32>(bot->GetSpellHistory()->GetRemainingCooldown(info).count() / 1000) * 1000u
+                                : 0u;
+                        }
             }
         }
 
@@ -143,7 +148,7 @@ void WhyTraceService::AttachListeners(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetBot())
         return;
-    uint64_t const botRaw = GuidKeyCompat(ai->GetBot()->GetObjectGuid());
+    uint64_t const botRaw = GuidKeyCompat(ai->GetBot()->GetGUID());
     for (uint8 i = 0; i < static_cast<uint8>(BotState::BOT_STATE_ALL); ++i)
     {
         ai::Engine* engine = ai->GetEngineByState(static_cast<BotState>(i));
@@ -187,9 +192,9 @@ bool WhyTraceService::Start(Player* bot, unsigned seconds, Player* requester, st
         return false;
     }
 
-    botGuid_ = GuidKeyCompat(bot->GetObjectGuid());
+    botGuid_ = GuidKeyCompat(bot->GetGUID());
     botName_ = bot->GetName();
-    requesterGuid_ = requester ? GuidKeyCompat(requester->GetObjectGuid()) : 0;
+    requesterGuid_ = requester ? GuidKeyCompat(requester->GetGUID()) : 0;
     requesterName_ = requester ? requester->GetName() : std::string("console");
     if (!session_.Start(now, seconds))
     {
@@ -276,7 +281,7 @@ void WhyTraceService::NotifyRequester(std::string const& text)
     if (!requesterGuid_)
         return;
     if (Player* requester = PlayerOfGuidKeyCompat(requesterGuid_))
-        TraceSendSysMessageCompat(requester, text);
+        ChatHandler(requester->GetSession()).PSendSysMessage("%s", text.c_str());
 }
 
 bool WhyTraceService::Emit(std::string const& line, uint32_t nowMs)
@@ -348,7 +353,7 @@ void WhyTraceService::Update(uint32_t diff)
 bool WhyTraceService::Traces(PlayerbotAI* ai) const
 {
     return session_.active() && ai && ai->GetBot() &&
-        GuidKeyCompat(ai->GetBot()->GetObjectGuid()) == botGuid_;
+        GuidKeyCompat(ai->GetBot()->GetGUID()) == botGuid_;
 }
 
 void WhyTraceService::NoteTickStart(uint64_t botRaw, std::vector<std::pair<std::string, float>> const& pending)
@@ -374,11 +379,11 @@ void WhyTraceService::NoteOrder(PlayerbotAI* ai, Player* from, std::string const
     if (!session_.active() || !ai || !ai->GetBot())
         return;
     Player* bot = ai->GetBot();
-    if (GuidKeyCompat(bot->GetObjectGuid()) != botGuid_)
+    if (GuidKeyCompat(bot->GetGUID()) != botGuid_)
         return;
     // Internal action code re-enters HandleCommand with the bot itself as the
     // sender; those are not orders received.
-    if (!from || from->GetObjectGuid() == bot->GetObjectGuid())
+    if (!from || from->GetGUID() == bot->GetGUID())
         return;
     if (text.empty())
         return;
@@ -393,9 +398,9 @@ void WhyTraceService::NoteOrderAction(PlayerbotAI* ai, Player* from, std::string
     if (!session_.active() || !ai || !ai->GetBot())
         return;
     Player* bot = ai->GetBot();
-    if (GuidKeyCompat(bot->GetObjectGuid()) != botGuid_)
+    if (GuidKeyCompat(bot->GetGUID()) != botGuid_)
         return;
-    if (!from || from->GetObjectGuid() == bot->GetObjectGuid())
+    if (!from || from->GetGUID() == bot->GetGUID())
         return;
     uint32_t const now = WorldTimer::getMSTime();
     Emit(std::string(kPrefix) + "call|" + botName_ + "|from=" + WhyTrace::ClipName(from->GetName()) +
@@ -407,7 +412,7 @@ void WhyTraceService::FinishTick(PlayerbotAI* ai)
     if (!session_.active() || !ai)
         return;
     Player* bot = ai->GetBot();
-    if (!bot || GuidKeyCompat(bot->GetObjectGuid()) != botGuid_)
+    if (!bot || GuidKeyCompat(bot->GetGUID()) != botGuid_)
         return;
     uint32_t const now = WorldTimer::getMSTime();
     session_.NoteTick(now);
@@ -510,9 +515,9 @@ std::string WhyTraceService::TickLine(PlayerbotAI* ai, uint32_t nowMs)
     std::string victimText;
     if (target)
     {
-        targetText = WhyTrace::FormatTarget(GuidText(target->GetObjectGuid()), target->GetName());
+        targetText = WhyTrace::FormatTarget(GuidText(target->GetGUID()), target->GetName());
         if (Unit* victim = target->GetVictim())
-            victimText = WhyTrace::FormatTarget(GuidText(victim->GetObjectGuid()), victim->GetName());
+            victimText = WhyTrace::FormatTarget(GuidText(victim->GetGUID()), victim->GetName());
     }
 
     char const* state = ai->GetCurrentEngine() ?

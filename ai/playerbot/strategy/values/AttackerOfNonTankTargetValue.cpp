@@ -51,7 +51,7 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
 
         candidate.victimIsTank = ai->IsTank(victimPlayer);
         candidate.victimIsHealer = PlayerbotAI::IsHeal(victimPlayer);
-        candidate.distance = sServerFacade.getDistance2d(bot, unit);
+        candidate.distance = sServerFacade.GetDistance2d(bot, unit);
         if (candidate.distance > scanRadius)
             continue;
 

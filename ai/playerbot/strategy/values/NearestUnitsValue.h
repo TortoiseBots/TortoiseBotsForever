@@ -30,7 +30,7 @@ namespace ai
                 if(ai->IsSafe(unit))
                 {
                     if ((ignoreLos || sServerFacade.IsWithinLOSInMap(bot, unit)) && AcceptUnit(unit))
-                        results.push_back(unit->getObjectGuid());
+                        results.push_back(unit->GetGUID());
                 }
             }
             return results;
@@ -54,8 +54,8 @@ namespace ai
     protected:
         void FindUnits(std::list<Unit*>& targets) override
         {
-            MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck u_check(bot, bot, range);
-            UnitListSearcherCompat<MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck> searcher(bot, targets, u_check);
+            Trinity::AnyUnfriendlyUnitInObjectRangeCheck u_check(bot, bot, range);
+            Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(bot, targets, u_check);
             Cell::VisitAllObjects(bot, searcher, range);
         }
         bool AcceptUnit(Unit* unit) override

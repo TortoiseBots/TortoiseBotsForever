@@ -1,6 +1,5 @@
-// The closed list of "not ported yet" features of slice 1 (package R6A). Core-free: ForeverCore counts the calls of the helpers
-// that answer for one of these (forever/src/compat/TbCompat_Unported.h); the Turtle side (ai/cmangos-compat-unported.h) names the
-// same features so a call site reads the same on both cores, and there the helpers are the original calls. One row per feature:
+// The closed list of "not ported yet" features (package R6A). Core-free: ForeverCore counts the calls of the helpers
+// that answer for one of these (forever/src/compat/TbCompat_Unported.h). One row per feature:
 // id (the enumerator), name (the text of the log line, the boot line and forever/docs/UNPORTED.md), what it is.
 // Add a row here, never a string at a call site.
 #pragma once

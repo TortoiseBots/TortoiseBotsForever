@@ -1,4 +1,3 @@
-#define TORTOISEBOTS_CORE_FOREVER 1
 #include "playerbot/policy/item/GearSetPolicy.h"
 
 #include <cassert>

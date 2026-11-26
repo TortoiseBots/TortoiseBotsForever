@@ -6,7 +6,7 @@
 
 #include "host/data/TbSchoolData.gen.h"
 
-#include "compat/TbCompat_School.h"
+#include "host/TbSchoolSwitch.h"
 
 #include "TbBotMgr.h"
 
@@ -214,7 +214,7 @@ void BuildIndex()
 {
     auto index = std::make_shared<Index>();
     // The spell mirror answers nothing while the module itself is off, so a resolve would only log 22 skips at boot.
-    bool const resolve = Enabled() && tbcompat::SchoolSwitchComputableCompat() && BotMgr::Instance().Enabled();
+    bool const resolve = Enabled() && true && BotMgr::Instance().Enabled();
 
     for (data::NukeRow const& row : data::kNukes)
     {
@@ -222,7 +222,7 @@ void BuildIndex()
         if (resolve)
         {
             std::uint32_t school = 0;
-            if (!tbcompat::ResolveSpellByNameCompat(row.spell, spellId, school))
+            if (!TbSchoolSwitch::ResolveByName(row.spell, spellId, school))
             {
                 ++index->skipped;
                 TC_LOG_WARN("tortoisebots", "TortoiseBots: spell-school switch: no spell named '{}' in the spell store; the row is skipped", row.spell);
@@ -302,18 +302,18 @@ Reading Read(Unit const* target)
     if (!target)
         return reading;
 
-    std::uint32_t const templateMask = tbcompat::TemplateSchoolImmuneMaskCompat(target);
+    std::uint32_t const templateMask = TbSchoolSwitch::TemplateImmuneMask(target);
     for (int school = 0; school < ai::kSchoolCount; ++school)
     {
         std::uint32_t const bit = 1u << school;
         bool const templateImmune = (templateMask & bit) != 0;
-        bool const auraImmune = tbcompat::AuraSchoolImmuneCompat(target, school);
+        bool const auraImmune = TbSchoolSwitch::AuraImmune(target, school);
         if (templateImmune || auraImmune)
         {
             reading.state.immuneMask = std::uint8_t(reading.state.immuneMask | bit);
             reading.coreReading = true;
         }
-        int const taken = tbcompat::SchoolTakenPctCompat(target, school);
+        int const taken = TbSchoolSwitch::TakenPct(target, school);
         if (taken != 100)
             reading.coreReading = true;
         reading.state.takenPct[school] = std::int16_t(std::clamp(taken, 0, 32767));

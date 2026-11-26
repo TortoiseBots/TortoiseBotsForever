@@ -62,11 +62,9 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // Forever's kill-window strike: free damage and a heal while the 402975
     // aura lasts. It sits above the plain rotation; Fury keeps Execute in the
     // normal band, so the free hit takes the tick while its window is open.
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "victory rush",
         NextAction::array(0, new NextAction("victory rush", ACTION_HIGH + 1), NULL)));
-#endif
 
     triggers.push_back(new TriggerNode(
         "bloodthirst",
@@ -77,11 +75,6 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("slam", ACTION_HIGH + 2), NULL)));
 
     // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "master strike",
-        NextAction::array(0, new NextAction("master strike", ACTION_NORMAL + 4), NULL)));
-#endif
     triggers.push_back(new TriggerNode(
         "whirlwind",
         NextAction::array(0, new NextAction("whirlwind", ACTION_NORMAL + 2), NULL)));

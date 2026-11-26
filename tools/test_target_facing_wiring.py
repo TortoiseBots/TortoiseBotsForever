@@ -14,7 +14,7 @@ SPELLS = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/TargetFacingPolicy.h").read_text()
 CONFIG_H = (ROOT / "ai/playerbot/PlayerbotAIConfig.h").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
-CONF = (ROOT / "ai/playerbot/aiplayerbot.conf.dist.in").read_text()
+CONF = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
 SETTINGS = (ROOT / "docs/server/settings/combat.md").read_text()
 
 

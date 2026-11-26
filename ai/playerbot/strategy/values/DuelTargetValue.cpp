@@ -6,7 +6,7 @@ using namespace ai;
 
 Unit* DuelTargetValue::Calculate()
 {
-    ObjectGuid const opponent = DuelOpponentGuidCompat(bot);
+    ObjectGuid const opponent = bot->duel && bot->duel->Opponent ? bot->duel->Opponent->GetGUID() : ObjectGuid::Empty;
     if (opponent.IsEmpty()) return nullptr;
     return ObjectAccessor::GetUnit(*bot, opponent);
 }

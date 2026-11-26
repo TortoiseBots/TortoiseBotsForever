@@ -35,7 +35,6 @@ POLICY = "ai/playerbot/policy/raid/RaidConsumablePolicy.h"
 HOST_H = "forever/src/host/TbRaidConsumables.h"
 HOST = "forever/src/host/TbRaidConsumables.cpp"
 COMPAT_F = "forever/src/compat/TbCompat_RaidCons.h"
-COMPAT_T = "ai/cmangos-compat-raidcons.h"
 STRATEGY_H = "ai/playerbot/strategy/generic/RaidConsumablesStrategy.h"
 STRATEGY_CPP = "ai/playerbot/strategy/generic/RaidConsumablesStrategy.cpp"
 ACTION_H = "ai/playerbot/strategy/actions/RaidConsumableAction.h"
@@ -52,7 +51,7 @@ FEATURES = "docs/play/features.md"
 KNOWN = "docs/play/known-limitations.md"
 CONFIG = "docs/server/configuration.md"
 
-SOURCES = (POLICY, HOST_H, HOST, COMPAT_F, COMPAT_T, STRATEGY_H, STRATEGY_CPP, ACTION_H, ACTION_CPP, TRIGGER_H,
+SOURCES = (POLICY, HOST_H, HOST, COMPAT_F, STRATEGY_H, STRATEGY_CPP, ACTION_H, ACTION_CPP, TRIGGER_H,
            STRATEGY_CTX, ACTION_CTX, TRIGGER_CTX, GENERATOR, SLICE_CTX, FACTORY, BUILD_LIST, FEATURES, KNOWN, CONFIG)
 
 
@@ -130,7 +129,8 @@ def check_trigger_is_bounded(src):
     trigger = code_only(src[TRIGGER_H])
     assert 'Trigger(ai, "raid consumable due", 3)' in trigger
     body = func(trigger, "bool IsActive() override")
-    assert "RaidConsDueCompat(bot)" in body
+    assert "RaidConsDue(bot)" in body
+    assert "TortoiseBots::raidcons::MissingCategories(bot)" in trigger
 
 
 def check_factory_adds_it_behind_the_key(src):
@@ -145,8 +145,8 @@ def check_factory_adds_it_behind_the_key(src):
 
 def check_action_item_mode(src):
     code = code_only(src[ACTION_CPP])
-    assert "ai::raidcons::ModeFromInt(RaidConsModeForCompat(bot), mode)" in code
-    assert "RaidConsBagUseForCompat(bot, " in code
+    assert "ai::raidcons::ModeFromInt(static_cast<int>(TortoiseBots::raidcons::ModeFor(bot)), mode)" in code
+    assert "tbhost::raidcons::BagUseFor(bot, " in code
     for word in ("StoreNewItem", "AddItem(", "StoreItem", "CreateItem", "MailDraft", "SellItem", "DestroyItem"):
         assert word not in code, "%s must never %s" % (ACTION_CPP, word)
 
@@ -178,14 +178,13 @@ def check_weapon_item_uses_the_main_hand_target(src):
     compat = code_only(src[COMPAT_F])
     assert "inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player* bot, int category)" in compat
     assert "TortoiseBots::raidcons::BagUseFor(" in compat
-    assert "inline ai::raidcons::BagUse RaidConsBagUseForCompat(Player*, int)" in code_only(src[COMPAT_T])
 
     action = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Execute(Event& event)")
     # The target travels with the item, and the item use is the one that takes an item target.
     assert "RaidConsBagItemForCompat" not in code_only(src[ACTION_CPP])
     assert "UseItem(event.GetOwner(), selectedItem, selectedTarget)" in action
     pick = func(code_only(src[ACTION_CPP]), "bool RaidConsumableAction::Pick()")
-    assert "RaidConsBagUseForCompat(bot, category)" in pick
+    assert "tbhost::raidcons::BagUseFor(bot, category)" in pick
     assert "selectedTarget = use.target;" in pick
 
 
@@ -210,8 +209,8 @@ def check_refused_use_waits_on_one_cooldown(src):
 
 def check_action_free_mode_is_the_bots_own(src):
     code = code_only(src[ACTION_CPP])
-    assert "ai::raidcons::ModeFromInt(RaidConsModeForCompat(bot), mode)" in code
-    free = code.index("RaidConsApplyFreeCompat(bot, ")
+    assert "ai::raidcons::ModeFromInt(static_cast<int>(TortoiseBots::raidcons::ModeFor(bot)), mode)" in code
+    free = code.index("tbhost::raidcons::ApplyFree(bot, ")
     assert code.rindex("if (mode == ai::raidcons::Mode::Free)", 0, free) >= 0
     # The free cast is gated by the bot's own mode, never by the configured one: an owned bot without the opt-in is in
     # items mode and its bags pay.
@@ -223,7 +222,7 @@ def check_state_gates(src):
     code = code_only(src[ACTION_CPP])
     assert "bot->IsInCombat()" in code
     assert "bot->IsAlive()" in code
-    assert "bot->IsNonMeleeSpellCasted(" in code
+    assert "bot->IsNonMeleeSpellCast(" in code
     # The due list itself refuses combat, death, the wrong map and a group without a real player.
     body = func(code_only(src[HOST]), "std::vector<std::string> MissingCategories(Player* bot)")
     assert "!bot->IsAlive() || bot->IsInCombat()" in body
@@ -340,9 +339,6 @@ class RaidConsumablesWiring(unittest.TestCase):
     def test_mode_1_never_drinks_an_item_the_bot_does_not_own(self):
         check_owned_items_only(self.src)
 
-    def test_the_turtle_twin_answers_inertly(self):
-        check_compat_twin_is_inert(self.src)
-
     def test_the_docs_describe_the_wiring(self):
         check_docs_match_the_wiring(self.src)
 
@@ -361,11 +357,8 @@ MUTATIONS = (
     ("no-group-gate", "group-gate", COMPAT_F,
      "if (!TortoiseBots::raidcons::GroupHasRealPlayer(bot))",
      "if (false)"),
-    ("twin-core-header", "twin", COMPAT_T,
-     "#include <cstdint>",
-     '#include "Define.h"'),
     ("no-cast-guard", "state-gates", ACTION_CPP,
-     "bot->IsNonMeleeSpellCasted(",
+     "bot->IsNonMeleeSpellCast(",
      "false && ("),
     ("weapon-no-target", "weapon-target", HOST,
      "if (weaponUse)\n        use.target = equipped;",

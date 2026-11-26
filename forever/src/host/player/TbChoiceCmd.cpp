@@ -908,7 +908,7 @@ bool HandleService(Player* player, player::Caller const& caller, player::OwnerSc
             ai::PortalCastFacts facts;
             facts.alive = target.bot->IsAlive();
             facts.inCombat = target.bot->IsInCombat();
-            facts.casting = target.bot->IsNonMeleeSpellCasted(false);
+            facts.casting = target.bot->IsNonMeleeSpellCast(false);
             facts.isMage = target.bot->GetClass() == CLASS_MAGE;
             facts.requesterGrouped = player && player->IsInSameRaidWith(target.bot);
             ai::PortalCastDecision const decision = ai::DecidePortalCast(facts, spellId, target.bot->HasSpell(spellId),

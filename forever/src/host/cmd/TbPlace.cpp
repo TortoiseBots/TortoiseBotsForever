@@ -84,7 +84,7 @@ PathVerdict VerdictFor(Player* bot, Vec2 const& point, float z)
     Map* map = bot->FindMap();
     if (!map)
         return PathVerdict::NoPath;
-    PathFinder path(bot);
+    PathGenerator path(bot);
     PathCalculateCompat(path, G3D::Vector3(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()), G3D::Vector3(point.x, point.y, z), false);
     PathWalk walk;
     walk.noPath = (PathTypeCompat(path) & PATHFIND_NOPATH) != 0;

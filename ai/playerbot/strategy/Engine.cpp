@@ -140,7 +140,7 @@ std::string Engine::FailureKey(Action* action, Event& event, ActionResult result
 {
     uint64_t targetGuid = 0;
     if (Unit* target = action->GetTarget())
-        targetGuid = GuidKeyCompat(target->GetObjectGuid());
+        targetGuid = GuidKeyCompat(target->GetGUID());
     // RPG actions expose self as target; distinguish their destination too.
     uint64_t destGuid = GuidKeyCompat(aiObjectContext->GetValue<GuidPosition>("rpg target")->Get());
     return ActionFailureBackoff::Key(action->getName(), event.getSource(), targetGuid, destGuid,
@@ -326,7 +326,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
         for (PendingAction const& entry : pending)
             snapshot.emplace_back(entry.name, entry.relevance);
         TortoiseBots::WhyTraceService::Instance().NoteTickStart(
-            GuidKeyCompat(ai->GetBot()->GetObjectGuid()), snapshot);
+            GuidKeyCompat(ai->GetBot()->GetGUID()), snapshot);
     }
 
     std::vector<Action*> modifiedActions;

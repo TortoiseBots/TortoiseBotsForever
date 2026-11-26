@@ -4,6 +4,19 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "DB2Stores.h"
+#include "TransmogMgr.h"
+
+// Does the item's appearance show this display id (the elemental sharpening stones test)?
+static bool ItemShowsDisplayId(ItemPrototype const* proto, uint32 displayId)
+{
+    if (!proto)
+        return false;
+    if (ItemModifiedAppearanceEntry const* modifiedAppearance = TransmogMgr::GetItemModifiedAppearance(proto->ItemId, 0))
+        if (ItemAppearanceEntry const* itemAppearance = sItemAppearanceStore.LookupEntry(modifiedAppearance->ItemAppearanceID))
+            return itemAppearance->ItemDisplayInfoID == displayId;
+    return false;
+}
 
 using namespace ai;
 
@@ -15,7 +28,7 @@ bool ImbueWithStoneAction::Execute(Event& event)
 
     // remove stealth
     if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
-        RemoveStealthAurasCompat(bot);
+        ((bot) ? (bot)->RemoveAurasByType(SPELL_AURA_MOD_STEALTH) : (void)0);
 
     // hp check
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
@@ -52,7 +65,7 @@ bool ImbueWithStoneAction::Execute(Event& event)
             // Do not use Elemental Sharpening Stone outside instances
             if (stone && GetItemProtoCompat(stone))
             {
-                if (ItemProtoHasDisplayIdCompat(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
+                if (ItemShowsDisplayId(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
                     stone = nullptr;
             }
 
@@ -69,7 +82,7 @@ bool ImbueWithStoneAction::Execute(Event& event)
         // Do not use Elemental Sharpening Stone outside instances
         if (stone && GetItemProtoCompat(stone))
         {
-            if (ItemProtoHasDisplayIdCompat(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
+            if (ItemShowsDisplayId(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
                 stone = nullptr;
         }
 
@@ -111,7 +124,7 @@ bool ImbueWithStoneAction::isUseful()
         Item* stone = ai->FindStoneFor(secondaryWeapon);
         if (stone && GetItemProtoCompat(stone))
         {
-            if (ItemProtoHasDisplayIdCompat(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
+            if (ItemShowsDisplayId(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
                 stone = nullptr;
         }
 
@@ -128,7 +141,7 @@ bool ImbueWithStoneAction::isUseful()
             Item* stone = ai->FindStoneFor(mainWeapon);
             if (stone && GetItemProtoCompat(stone))
             {
-                if (ItemProtoHasDisplayIdCompat(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
+                if (ItemShowsDisplayId(GetItemProtoCompat(stone), ELEMENTAL_SHARPENING_DISPLAYID) && bot->GetInstanceId() == 0)
                     stone = nullptr;
             }
 
@@ -148,7 +161,7 @@ bool ImbueWithOilAction::Execute(Event& event)
 
     // remove stealth
     if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
-        RemoveStealthAurasCompat(bot);
+        ((bot) ? (bot)->RemoveAurasByType(SPELL_AURA_MOD_STEALTH) : (void)0);
 
     // hp check
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)

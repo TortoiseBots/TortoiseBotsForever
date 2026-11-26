@@ -2,14 +2,13 @@
 //
 // The DDL is the one in forever/sql/characters/2026_11_20_00_tb_commander_binding.sql, kept here as text and run once when the key is on, so an enabled
 // server works without the migration. ForeverCore aborts the world on a statement naming a missing table or column (MySQLConnection.cpp), so EVERY
-// statement the store makes - the read, the schema check and both writes - goes through the guard in compat/TbCompat_CharStore.h, which asks
+// statement the store makes - the read, the schema check and both writes - goes through the guard in host/TbCharStore.h, which asks
 // information_schema first and runs nothing when the five columns are not all there.
 // The column check is repeated before every write: a table dropped or altered after the first check must disable persistence, not reach the core.
 #include "host/cmd/TbCmdBindingStore.h"
 
-#include "compat/TbSqlNames.h"
-#include "compat/TbCompat_CharStore.h"
-
+#include "host/TbSqlNames.h"
+#include "host/TbCharStore.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
@@ -73,10 +72,10 @@ bool CheckSchema(State& s, bool create)
     if (create && !s.tableTried)
     {
         s.tableTried = true;
-        CharacterExecuteGuardedCompat(kCreate);        // on a database whose user may not create tables the row is simply not stored
+        TbCharStore::Execute(kCreate);        // on a database whose user may not create tables the row is simply not stored
     }
     std::set<std::string> const columns = { "commander_guid", "lead_guid", "members", "flags", "bound_at" };
-    s.tableReady = CharacterSchemaHasCompat(kTable, columns);
+    s.tableReady = TbCharStore::HasColumns(kTable, columns);
     if (!s.tableReady && !s.tableWarned)
     {
         s.tableWarned = true;
@@ -95,20 +94,20 @@ QueryResult CharacterQueryCompat(char const* sql, bool* schemaMissing = nullptr)
     std::string const text(sql ? sql : "");
     std::string table;
     std::set<std::string> columns;
-    if (!WorldQueryNamesCompat(text, table, columns) || table != kTable)
+    if (!TbSqlNames::SelectNames(text, table, columns) || table != kTable)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: characters query refused (not this store's single-table SELECT): {}", text);
         if (schemaMissing)
             *schemaMissing = true;
         return QueryResult();
     }
-    if (!CharacterSchemaHasCompat(table, columns))
+    if (!TbCharStore::HasColumns(table, columns))
     {
         if (schemaMissing)
             *schemaMissing = true;
         return QueryResult();
     }
-    return CharacterQueryGuardedCompat(text);
+    return TbCharStore::Query(text);
 }
 
 // Every stored row, read through the guard. Never touches `loadTried`: it is the one reader Rows() and the write confirmations share.
@@ -242,7 +241,7 @@ bool Save(life::Stored const& stored)
         "INSERT INTO `tb_commander_binding` ({}) VALUES ({}, {}, '{}', {}, {}) ON DUPLICATE KEY UPDATE "
         "`lead_guid` = VALUES(`lead_guid`), `members` = VALUES(`members`), `flags` = VALUES(`flags`), `bound_at` = VALUES(`bound_at`)",
         kColumns, stored.commander, stored.lead, life::EncodeMembers(stored.members), stored.flags, stored.boundAt);
-    CharacterExecuteGuardedCompat(sql);
+    TbCharStore::Execute(sql);
     // A one-way statement cannot answer, so the row is read back: the in-memory view changes only after the database really holds it.
     std::vector<life::Stored> const rows = ReadRows();
     life::Stored const* now = Find(rows, stored.commander);
@@ -264,7 +263,7 @@ bool Erase(uint64_t commander)
         return false;
     if (!Writable(s))
         return false;
-    CharacterExecuteGuardedCompat(Trinity::StringFormat("DELETE FROM `tb_commander_binding` WHERE `commander_guid` = {}", commander));
+    TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `tb_commander_binding` WHERE `commander_guid` = {}", commander));
     std::vector<life::Stored> const rows = ReadRows();
     if (Find(rows, commander))
     {

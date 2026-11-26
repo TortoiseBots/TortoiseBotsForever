@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "Unit.h"
 #include "PriestActions.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/WandPolicy.h"
@@ -27,13 +28,13 @@ bool ai::PriestShadowformHealGateOpen(PlayerbotAI* ai, std::string const& spell,
 
     bool blocked = false;
     if (spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE &&
-        UnitSilencedCompat(bot))
+        bot->HasAuraType(SPELL_AURA_MOD_SILENCE))
         blocked = true;
     if (ai->SpellGlobalCooldownRemainingMs() > 0)
         blocked = true;
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
     if (autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo) && GetSpellEntryCompat(autoRepeat->m_spellInfo)->Category == WAND_SHOOT_CATEGORY &&
-        bot->GetAttackTimer(RANGED_ATTACK) > 0)
+        bot->getAttackTimer(RANGED_ATTACK) > 0)
         blocked = true;
 
     return ShadowformHealGateOpen(true, probe, blocked);
@@ -44,7 +45,7 @@ bool CastRenewOnPartyAction::isUseful()
     Unit* target = GetTarget();
     if (target && ShadowformOffhealYields(ai->HasAura("shadowform", ai->GetBot()),
         ai->ContainsStrategy(STRATEGY_TYPE_HEAL),
-        target->GetHealthPercent() < sPlayerbotAIConfig.lowHealth,
+        target->GetHealthPct() < sPlayerbotAIConfig.lowHealth,
         AnotherHealerCoversAlly(ai, target, HealReachLimit(ai))))
         return false;
     return PriestFormGatedHeal<CastRenewOnPartyActionBase>::isUseful();

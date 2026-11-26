@@ -1,8 +1,9 @@
 #pragma once
 
+#include "CreatureData.h"
+#include "Player.h"
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
-#include "playerbot/TbCompatK11h.h"
 
 namespace ai
 {
@@ -332,7 +333,7 @@ public:
         virtual bool isUseful() override
         {
             Unit* target = GetTarget();
-            return ai->HasSpell("wing clip") && target && bot->CanReachWithMeleeAutoAttack(target) &&
+            return ai->HasSpell("wing clip") && target && bot->IsWithinMeleeRange(target) &&
                 CastWingClipAction::isUseful();
         }
     };
@@ -361,7 +362,7 @@ public:
         virtual bool isUseful()
         {
             Unit* target = GetTarget();
-            return CastMeleeSpellAction::isUseful() && (ai->HasStrategy("close", BotState::BOT_STATE_COMBAT) || bot->HasUnitState(UNIT_STAT_MELEE_ATTACKING));
+            return CastMeleeSpellAction::isUseful() && (ai->HasStrategy("close", BotState::BOT_STATE_COMBAT) || bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING));
         }
     };
 
@@ -441,7 +442,9 @@ public:
                 return false;
 
             Creature* creature = target->ToCreature();
-            return creature && IsTameableCompat(bot, creature);
+            CreatureTemplate const* info = creature ? creature->GetCreatureTemplate() : nullptr;
+            CreatureDifficulty const* difficulty = creature ? creature->GetCreatureDifficulty() : nullptr;
+            return info && difficulty && info->IsTameable(bot->CanTameExoticPets(), difficulty);
         }
     };
 

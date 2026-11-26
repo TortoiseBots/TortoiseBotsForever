@@ -23,55 +23,11 @@ void TrainerAction::Learn(uint32 cost, ObjectGuid trainerGuid, uint32 spellId, T
         return;
     }
 
-    if (UsesForeverTrainerCompat())
+    if (tbhost::town::TeachTrainerSpell(bot, visitCreature, tSpell->spell))
     {
-        if (LearnTrainerSpellForeverCompat(bot, visitCreature, tSpell->spell))
-        {
-            ++visitLearned;
-            msg << " - learned";
-        }
-        return;
+        ++visitLearned;
+        msg << " - learned";
     }
-
-    SpellEntry const* proto = sServerFacade.LookupSpellInfo(tSpell->spell);
-    if (!proto)
-        return;
-
-    // The visit loop only lists green rows, but a stale cached row can still
-    // teach above the bot's level; the taught spell's own level decides
-    // (shared rule in playerbot/policy/gear/SpellRankPolicy.h). Collect what the
-    // row will teach before paying: a row that teaches nothing at this level
-    // used to take the money first (a warrior paid 1 s for Elemental Fury on
-    // every visit from level 6 on and learned nothing).
-    std::vector<uint32> taught;
-    for (int j = 0; j < 3; ++j)
-    {
-        if (proto->Effect[j] == SPELL_EFFECT_LEARN_SPELL && proto->EffectTriggerSpell[j])
-        {
-            SpellEntry const* taughtInfo = sServerFacade.LookupSpellInfo(proto->EffectTriggerSpell[j]);
-            if (taughtInfo && !ai::SpellRankTeachableNow(bot->GetLevel(), taughtInfo->spellLevel,
-                    taughtInfo->spellLevel != 0, true))
-                continue;
-            taught.push_back(proto->EffectTriggerSpell[j]);
-        }
-    }
-    // A rank refused by the level gate above leaves nothing learned: casting
-    // the teaching spell instead would re-teach the refused rank through the
-    // core, so count the visit without casting (and without charging).
-    if (taught.empty())
-        return;
-
-    if (paid)
-        bot->ModifyMoney(-int32(cost));
-
-    for (uint32 taughtSpell : taught)
-        bot->LearnSpell(taughtSpell, false);
-
-    ++visitLearned;
-
-    sPlayerbotAIConfig.logEvent(ai, "TrainerAction", proto->SpellName[0], std::to_string(proto->Id));
-
-    msg << " - learned";
 }
 
 bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellAction action, SpellIds& spells)
@@ -82,7 +38,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
     float fDiscountMod =  bot->GetReputationPriceDiscount(creature);
     uint32 totalCost = 0;
 
-    std::vector<TrainerSpell> trainer_spells = CollectTrainerSpellsCompat(creature);
+    std::vector<TrainerSpell> trainer_spells = tbhost::town::TrainerSpells(creature);
     visitCreature = creature;
 
     // Learn order: lowest required level, then cheapest (TownErrandPolicy.h).
@@ -108,12 +64,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         // Green and teachable at this level: the rule the trip decision and
         // the rpg trigger use (TrainerSpellLearnableNow), so a row they did
         // not count is neither listed nor paid for here.
-        if (UsesForeverTrainerCompat())
-        {
-            if (!CanTeachTrainerSpellForeverCompat(bot, creature, *tSpell))
-                continue;
-        }
-        else if (!TrainerSpellLearnableNow(bot, tSpell))
+        if (!tbhost::town::CanTeachTrainerSpell(bot, creature, *tSpell))
             continue;
 
         // A visit must never add a 3rd primary profession. The row spell is
@@ -130,7 +81,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
                         taught.ids[taught.count] = teaching->EffectTriggerSpell[j];
                         ++taught.count;
                     }
-            auto isFirstRank = [](uint32_t id) { return IsPrimaryProfessionFirstRankSpellCompat(id); };
+            auto isFirstRank = [](uint32_t id) { return false; };
             if (TrainerRowTeachesFirstRankPrimary(tSpell->spell, taught, isFirstRank))
             {
                 static uint16 const kPrimary[] = { SKILL_ALCHEMY, SKILL_BLACKSMITHING, SKILL_ENCHANTING, SKILL_ENGINEERING,
@@ -161,7 +112,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
         out << chat->formatSpell(pSpellInfo) << chat->formatMoney(cost);
 
         if (action)
-            (this->*action)(cost, creature->getObjectGuid(), tSpell->spell, tSpell, out);
+            (this->*action)(cost, creature->GetGUID(), tSpell->spell, tSpell, out);
 
         if (!hasHeader)
         {
@@ -174,7 +125,7 @@ bool TrainerAction::Iterate(Player* requester, Creature* creature, TrainerSpellA
 
     if(hasHeader)
         TellFooter(requester, totalCost);
-    else if (!ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+    else if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
         ai->TellPlayerNoFacing(requester, "No spells can be learned from this trainer");
 
     return hasTrainable;
@@ -193,15 +144,15 @@ bool TrainerAction::Execute(Event& event)
     }
     else
     {
-        if (requester && !requester->GetSelectionGuid().IsEmpty())
-            creature = ai->GetCreature(requester->GetSelectionGuid());
+        if (requester && !requester->GetTarget().IsEmpty())
+            creature = ai->GetCreature(requester->GetTarget());
         if (!creature)
         {
             std::list<ObjectGuid> npcs = AI_VALUE(std::list<ObjectGuid>, "nearest npcs");
             for (ObjectGuid const& guid : npcs)
             {
                 Creature* cand = ai->GetCreature(guid);
-                if (cand && IsTrainerCompat(cand) && IsTrainerOfCompat(cand, bot) && bot->IsWithinDistInMap(cand, INTERACTION_DISTANCE))
+                if (cand && tbhost::town::IsTrainer(cand) && tbhost::town::IsTrainerOf(cand, bot) && bot->IsWithinDistInMap(cand, INTERACTION_DISTANCE))
                 {
                     creature = cand;
                     break;
@@ -212,20 +163,20 @@ bool TrainerAction::Execute(Event& event)
             return false;
     }
 
-    if (!IsTrainerCompat(creature))
+    if (!tbhost::town::IsTrainer(creature))
         return false;
 
-    if (!IsTrainerOfCompat(creature, bot))
+    if (!tbhost::town::IsTrainerOf(creature, bot))
     {
-        if (!ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+        if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
             ai->TellPlayerNoFacing(requester, "This trainer cannot teach me");
         return false;
     }
 
     // check present spell in trainer spell list
-    if (!HasTrainerSpellsCompat(creature))
+    if (!!tbhost::town::GetTrainerSpells(creature).empty())
     {
-        if (!ai->GetMaster() || sServerFacade.getDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
+        if (!ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
             ai->TellPlayerNoFacing(requester, "No spells can be learned from this trainer");
         return false;
     }
@@ -235,11 +186,11 @@ bool TrainerAction::Execute(Event& event)
     if (spell)
         spells.insert(spell);
 
-    if (text.find("learn") != std::string::npos || sRandomBotFacade.IsFreeBot(bot) || (sPlayerbotAIConfig.autoTrainSpells != "no" && (GetTrainerTypeCompat(creature) != TRAINER_TYPE_TRADESKILLS || !ai->HasActivePlayerMaster()))) //Todo rewrite to only exclude start primary profession skills and make config dependent.
+    if (text.find("learn") != std::string::npos || sRandomBotFacade.IsFreeBot(bot) || (sPlayerbotAIConfig.autoTrainSpells != "no" && (static_cast<TrainerType>(tbhost::town::GetTrainerKind(creature)) != TRAINER_TYPE_TRADESKILLS || !ai->HasActivePlayerMaster()))) //Todo rewrite to only exclude start primary profession skills and make config dependent.
     {
         visitCheapestUnaffordable = UINT32_MAX;
         visitLearned = 0;
-        visitTrainerType = GetTrainerTypeCompat(creature);
+        visitTrainerType = static_cast<TrainerType>(tbhost::town::GetTrainerKind(creature));
         bool const hasTrainable = Iterate(requester, creature, &TrainerAction::Learn, spells);
         if (hasTrainable)
             context->ClearValues("item usage"); //Bot might be able to use new items.
@@ -281,7 +232,7 @@ bool TrainerAction::Execute(Event& event)
         bool const fruitless = visitLearned == 0 && nothingLearnable;
 
         if (fruitless && spells.empty() &&
-            GetTrainerTypeCompat(creature) == TRAINER_TYPE_CLASS)
+            static_cast<TrainerType>(tbhost::town::GetTrainerKind(creature)) == TRAINER_TYPE_CLASS)
         {
             std::string const purposeKey = "trainer class";
             if (visitCheapestUnaffordable != UINT32_MAX &&

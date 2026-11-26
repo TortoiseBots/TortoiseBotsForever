@@ -1,4 +1,6 @@
 #include "playerbot/strategy/Action.h"
+#include "host/TbGuidKey.h"
+#include "host/TbPetHelpers.h"
 #include "ChooseTargetActions.h"
 #include "Movement/MovementGenerator.h"
 #include "AI/CreatureAI.h"
@@ -92,8 +94,8 @@ bool AttackAnythingAction::isUseful()
     // answered, so the gate below only runs with no attacker holding the bot.
     // Pool-only (masterless random): owned bots and bots with a real
     // player master keep today's behaviour.
-    if (!bot->InBattleGround() && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
-        bot->GetAttackers().empty())
+    if (!bot->InBattleground() && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
+        bot->getAttackers().empty())
     {
         uint8 const healthPct = AI_VALUE2(uint8, "health", "self target");
         bool const hasMana = AI_VALUE2(bool, "has mana", "self target");
@@ -108,7 +110,7 @@ bool AttackAnythingAction::isUseful()
     // is inside the grind level cap. It keeps the front-arc check: starting a
     // fight is only for what the bot walks into, never for side aggro (that
     // is revenge above once it lands, or walked past otherwise).
-    if (!target->IsPlayer() && sServerFacade.isInFront(bot, target, GetCombatReachCompat(target, bot, false, 0.0f) * 1.5f, M_PI_F * 0.5f) && target->IsHostileTo(bot) &&
+    if (!target->IsPlayer() && sServerFacade.isInFront(bot, target, ((target)->GetMeleeRange(bot) + 0.0f) * 1.5f, M_PI_F * 0.5f) && target->IsHostileTo(bot) &&
         ai::AllowPreemptiveStrike((int)target->GetLevel(), bot->GetLevel(), ai->HasRealPlayerMaster(), AI_VALUE(bool, "possible adds")))
         return true;
 
@@ -137,7 +139,7 @@ bool ai::AttackAnythingAction::Execute(Event& event)
         // still gets ordered here. Refuse it before "current target" arms, so the bot
         // never holds a ghost it cannot path to.
         if (grindTarget && grindTarget->IsCreature() &&
-            static_cast<Creature*>(grindTarget)->IsEvadeBecauseTargetNotReachable())
+            static_cast<Creature*>(grindTarget)->CanNotReachTarget())
         {
             return false;
         }
@@ -159,7 +161,7 @@ bool ai::AttackAnythingAction::Execute(Event& event)
                     {
                         if (strategy->CanDoPullAction(grindTarget) && (ai->GetBot()->GetClass() == CLASS_DRUID || ai->GetBot()->GetClass() == CLASS_PALADIN || AI_VALUE2(uint32, "item count", "ammo")))
                         {
-                            Event pullEvent("attack anything", grindTarget->getObjectGuid());
+                            Event pullEvent("attack anything", grindTarget->GetGUID());
                             bool doAction = ai->DoSpecificAction("pull my target", pullEvent, true);
 
                             if (doAction)
@@ -173,7 +175,7 @@ bool ai::AttackAnythingAction::Execute(Event& event)
                 // This is autonomous/grind state, not a human command. Do
                 // not let it inherit an old command-only priority marker.
                 context->GetValue<ObjectGuid>("explicit attack target")->Set(ObjectGuid());
-                context->GetValue<ObjectGuid>("attack target")->Set(grindTarget->getObjectGuid());
+                context->GetValue<ObjectGuid>("attack target")->Set(grindTarget->GetGUID());
 
                 // The order has to carry the walk to the target with it. A grind target is
                 // picked from up to sightDistance (60 yd) away, and the only other thing that
@@ -231,10 +233,10 @@ void ai::AttackAnythingAction::LogRepeatOrder(Unit* target)
     uint32 const minRepeatsToLog = 3;
 
     uint32 const nowMs = WorldTimer::getMSTime();
-    bool const repeat = lastGrindOrderMs && lastGrindTarget == target->getObjectGuid() &&
+    bool const repeat = lastGrindOrderMs && lastGrindTarget == target->GetGUID() &&
         WorldTimer::getMSTimeDiff(lastGrindOrderMs, nowMs) < repeatWindowMs;
 
-    lastGrindTarget = target->getObjectGuid();
+    lastGrindTarget = target->GetGUID();
     lastGrindOrderMs = nowMs;
     grindRepeatCount = repeat ? grindRepeatCount + 1 : 0;
 
@@ -247,10 +249,10 @@ void ai::AttackAnythingAction::LogRepeatOrder(Unit* target)
     lastRepeatLogMs = nowMs;
 
     std::ostringstream out;
-    out << "guid=" << GuidKeyCompat(target->getObjectGuid());
+    out << "guid=" << tbhost::GuidKey(target->GetGUID());
     out << " entry=" << target->GetEntry();
     out << " dz=" << (int)(bot->GetPositionZ() - target->GetPositionZ());
-    out << " dist=" << (int)sServerFacade.getDistance2d(bot, target);
+    out << " dist=" << (int)sServerFacade.GetDistance2d(bot, target);
     out << " incombat=" << (int)bot->IsInCombat();
     out << " victim=" << (int)(target->GetVictim() == bot);
     out << " repeats=" << grindRepeatCount;
@@ -299,11 +301,11 @@ bool ai::AttackAnythingAction::GiveUpOnGrindTarget(Unit* target)
     }
 
     uint32 const nowMs = WorldTimer::getMSTime();
-    float const distance = sServerFacade.getDistance2d(bot, target);
+    float const distance = sServerFacade.GetDistance2d(bot, target);
 
-    if (grindUnreachableTarget != target->getObjectGuid() || grindUnreachableSinceMs == 0)
+    if (grindUnreachableTarget != target->GetGUID() || grindUnreachableSinceMs == 0)
     {
-        grindUnreachableTarget = target->getObjectGuid();
+        grindUnreachableTarget = target->GetGUID();
         grindUnreachableSinceMs = nowMs;
         grindUnreachableBestDist = distance;
         grindUnreachableOrders = 1;
@@ -381,7 +383,7 @@ bool ai::AttackAnythingAction::GiveUpOnGrindTarget(Unit* target)
 // EnemyPlayersValue honours), so the bot goes back to its objective.
 static bool CommitEnemyPlayerOrder(PlayerbotAI* botAi, Unit* target, Event& event)
 {
-    botAi->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Set(target->getObjectGuid());
+    botAi->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Set(target->GetGUID());
 
     const bool rangedKit = botAi->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) &&
         !botAi->HasStrategy("close", BotState::BOT_STATE_COMBAT);
@@ -398,7 +400,7 @@ bool AttackEnemyPlayerAction::isUseful()
     if (sPlayerbotAIConfig.IsInPvpProhibitedZone(sServerFacade.GetAreaId(bot)))
         return false;
 
-    if (!bot->InBattleGround() && WorldPvpSeekChecks::IsSeeking(ai, bot))
+    if (!bot->InBattleground() && WorldPvpSeekChecks::IsSeeking(ai, bot))
     {
         Unit* target = GetTarget();
         Player* enemy = dynamic_cast<Player*>(target);
@@ -410,7 +412,7 @@ bool AttackEnemyPlayerAction::isUseful()
         }
 
         uint32 const nowMs = WorldTimer::getMSTime();
-        if (ai->worldPvpPursuitGuidLow_ == enemy->GetGUIDLow() && ai->worldPvpPursuitStartMs_)
+        if (ai->worldPvpPursuitGuidLow_ == enemy->GetGUID().GetCounter() && ai->worldPvpPursuitStartMs_)
         {
             if (!TortoiseBots::WorldPvpPursuitHolds(ai->worldPvpPursuitStartMs_, nowMs,
                 bot->IsWithinDist(enemy, sPlayerbotAIConfig.sightDistance)))
@@ -442,10 +444,10 @@ bool AttackEnemyPlayerAction::Execute(Event& event)
     if (!target)
         return true;
 
-    if (!bot->InBattleGround() && WorldPvpSeekChecks::IsSeeking(ai, bot))
+    if (!bot->InBattleground() && WorldPvpSeekChecks::IsSeeking(ai, bot))
     {
         uint32 const nowMs = WorldTimer::getMSTime();
-        uint32 const targetLow = target->GetGUIDLow();
+        uint32 const targetLow = target->GetGUID().GetCounter();
         if (ai->worldPvpPursuitGuidLow_ != targetLow)
         {
             ai->worldPvpPursuitGuidLow_ = targetLow;
@@ -486,7 +488,7 @@ bool AttackEnemyFlagCarrierAction::isUseful()
     // but never actually attacked once they caught up. The check belongs on
     // the TARGET (confirming it's genuinely still an active flag carrier),
     // not on the attacker.
-    return target && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.getDistance2d(bot, target), 75.0f) && (target->HasAura(23333) || target->HasAura(23335));
+    return target && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, target), 75.0f) && (target->HasAura(23333) || target->HasAura(23335));
 }
 
 bool SelectNewTargetAction::Execute(Event& event)
@@ -495,7 +497,7 @@ bool SelectNewTargetAction::Execute(Event& event)
     if (target && sServerFacade.UnitIsDead(target))
     {
         // Save the dead target for later looting
-        ObjectGuid guid = target->getObjectGuid();
+        ObjectGuid guid = target->GetGUID();
         if (!guid.IsEmpty())
         {
             AI_VALUE(LootObjectStack*, "available loot")->Add(guid);
@@ -532,7 +534,7 @@ bool SelectNewTargetAction::Execute(Event& event)
     }
 
     // Stop attacking
-    bot->SetSelectionGuid(ObjectGuid());
+    bot->SetSelection(ObjectGuid());
     ai->InterruptSpell(true, "target_select");
     bot->AttackStop();
 
@@ -579,13 +581,13 @@ bool SelectNewTargetAction::Execute(Event& event)
             if (creatureAI)
             {
                 // Send pet action packet
-                const ObjectGuid& petGuid = pet->getObjectGuid();
+                const ObjectGuid& petGuid = pet->GetGUID();
                 const ObjectGuid& targetGuid = ObjectGuid();
                 const uint8 flag = ACT_COMMAND;
                 const uint32 spellId = COMMAND_FOLLOW;
                 const uint32 command = (flag << 24) | spellId;
 
-                HandlePetActionCompat(bot->GetSession(), petGuid, command, targetGuid);
+                tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
             }
         }
     }

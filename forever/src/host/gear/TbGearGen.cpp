@@ -465,7 +465,7 @@ static void ApplySpecEnchant(Player* target, Item* item, std::string const& spec
         uint8(target->GetClass()), spec, slot, target->GetLevel(), proto ? uint8(proto->GetQuality()) : uint8(1));
     if (choice.verdict != TortoiseBots::enchant::SpecEnchantVerdict::Apply)
         return;
-    SpellInfo const* spell = sSpellMgr.GetSpellInfo(choice.spellId, DIFFICULTY_NONE);
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(choice.spellId, DIFFICULTY_NONE);
     if (!spell)
         return;
     // The off-hand slot a spec row enchants can hold a shield or a 1H weapon (GearSetPolicy), so the enchant must fit what is actually worn:
@@ -838,7 +838,7 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
             varietyItems.reserve(ranked.size());
             for (ai::GearItemCandidate const& c : ranked)
             {
-                ItemTemplate const* tpl = sObjectMgr.GetItemTemplate(c.itemId);
+                ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(c.itemId);
                 varietyItems.push_back({ c.itemId, c.score, c.itemLevel, c.quality, tpl && tpl->GetItemSet() != 0 });
             }
             varietyBestScore = varietyItems[0].score;

@@ -25,7 +25,7 @@ PROT = WARRIOR / "ProtectionWarriorStrategy.cpp"
 BASE = WARRIOR / "WarriorStrategy.cpp"
 CONTEXT = WARRIOR / "WarriorAiObjectContext.cpp"
 CONFIG_CPP = ROOT / "ai/playerbot/PlayerbotAIConfig.cpp"
-CONF_DIST = ROOT / "ai/playerbot/aiplayerbot.conf.dist.in"
+CONF_DIST = ROOT / "forever/conf/aiplayerbot.conf.dist"
 
 ROW = re.compile(
     r'TriggerNode\(\s*"([^"]+)",\s*NextAction::array\(0, new NextAction\("([^"]+)", ([^)]+)\), NULL\)\)'

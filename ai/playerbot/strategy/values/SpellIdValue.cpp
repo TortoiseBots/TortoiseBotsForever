@@ -4,6 +4,8 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/SpellPickPolicy.h"
+#include "host/TbGridHelpers.h"
+#include "compat/TbSpellEntry.h"
 
 using namespace ai;
 
@@ -88,7 +90,7 @@ uint32 SpellIdValue::Calculate()
     Pet* pet = bot->GetPet();
     if (spellIds.empty() && pet)
     {
-        for (uint32 const spellId : PetSpellIdsCompat(pet))
+        for (uint32 const spellId : TortoiseBots::units::PetSpellIds(pet))
         {
             if (!ids.empty())
             {
@@ -143,7 +145,7 @@ uint32 SpellIdValue::Calculate()
     for (std::set<uint32>::reverse_iterator i = spellIds.rbegin(); i != spellIds.rend(); ++i)
     {
         if (!highestSpellId) highestSpellId = *i;
-        if (IsHighRankOfSpellCompat(*i, highestSpellId)) highestSpellId = *i;
+        if (tbcompat::SpellIsHigherRank(*i, highestSpellId)) highestSpellId = *i;
         if (saveMana == rank) return *i;
         lowestSpellId = *i;
         rank++;

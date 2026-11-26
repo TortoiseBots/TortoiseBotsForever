@@ -1,9 +1,9 @@
 // Pool lineages on ForeverCore, see host/pool/TbPoolLineageStore.h. Every statement goes through the characters-database
-// guard (compat/TbCompat_CharStore.h): ForeverCore aborts the world on a statement naming a missing table or column.
+// guard (host/TbCharStore.h): ForeverCore aborts the world on a statement naming a missing table or column.
 #include "host/pool/TbPoolLineageStore.h"
 
 #include "ai/playerbot/policy/world/PoolCompositionPolicy.h"
-#include "compat/TbCompat_CharStore.h"
+#include "host/TbCharStore.h"
 
 #include "DatabaseEnv.h"
 #include "Log.h"
@@ -72,13 +72,13 @@ bool EnsureSchema()
 {
     static bool tried = false;
     static bool warned = false;
-    if (CharacterSchemaHasCompat(kTableName, kColumns))
+    if (TbCharStore::HasColumns(kTableName, kColumns))
         return true;
     if (!tried)
     {
         tried = true;
-        CharacterExecuteGuardedCompat(kCreate);
-        if (CharacterSchemaHasCompat(kTableName, kColumns))
+        TbCharStore::Execute(kCreate);
+        if (TbCharStore::HasColumns(kTableName, kColumns))
             return true;
     }
     if (!warned)
@@ -120,7 +120,7 @@ void Load()
     if (!EnsureSchema())
         return;
     s.ready = true;
-    QueryResult result = CharacterQueryGuardedCompat(kSelect);
+    QueryResult result = TbCharStore::Query(kSelect);
     if (!result)                     // the core's Query is null for an empty set too
         return;
     do
@@ -147,8 +147,8 @@ void Reset()
     s.lines.clear();
     s.lastCreatedAt = 0;
     s.pending.clear();
-    if (CharacterSchemaHasCompat(kTableName, {}))
-        CharacterExecuteGuardedCompat(Trinity::StringFormat("DELETE FROM `{}`", kTableName));
+    if (TbCharStore::HasColumns(kTableName, {}))
+        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}`", kTableName));
 }
 
 bool Ready()
@@ -214,12 +214,12 @@ bool Record(Alt const& alt)
     // Every write re-probes: a table dropped after the load must switch lineages off, never reach the core's abort.
     if (!EnsureSchema())
         return false;
-    CharacterExecuteGuardedCompat(Trinity::StringFormat(
+    TbCharStore::Execute(Trinity::StringFormat(
         "INSERT INTO `{}` (`guid`, `parent_guid`, `founder_guid`, `name`, `race`, `class`, `created_at`, `reached_60_at`) "
         "VALUES ('{}', '{}', '{}', {}, '{}', '{}', '{}', '0')",
         kTableName, alt.guid, alt.parentGuid, alt.founderGuid, Text(alt.name), unsigned(alt.race), unsigned(alt.klass), alt.createdAt));
     // A one-way statement cannot answer: the row is read back, and memory changes only when the table really holds it.
-    QueryResult check = CharacterQueryGuardedCompat(Trinity::StringFormat("SELECT COUNT(*) FROM `{}` WHERE `guid` = '{}'", kTableName, alt.guid));
+    QueryResult check = TbCharStore::Query(Trinity::StringFormat("SELECT COUNT(*) FROM `{}` WHERE `guid` = '{}'", kTableName, alt.guid));
     if (!check || check->Fetch()[0].GetUInt64() != 1)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: lineage row for {} (#{}) was not stored (the row is not there after the write)", alt.name, alt.guid);
@@ -241,7 +241,7 @@ void NoteLevel(std::uint32_t guid, std::uint32_t level, std::uint32_t maxLevel, 
     if (!EnsureSchema())
         return;
     itr->second.reached60At = now;
-    CharacterExecuteGuardedCompat(Trinity::StringFormat("UPDATE `{}` SET `reached_60_at` = '{}' WHERE `guid` = '{}'", kTableName, now, guid));
+    TbCharStore::Execute(Trinity::StringFormat("UPDATE `{}` SET `reached_60_at` = '{}' WHERE `guid` = '{}'", kTableName, now, guid));
 }
 
 Totals Count(int64_t now)

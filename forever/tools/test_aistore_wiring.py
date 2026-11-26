@@ -8,7 +8,7 @@ What it proves (each is a bug the build alone does not catch):
   * the real PlayerbotDbStore::Load/Save live in forever/src/slice/SliceDbStore.cpp (VALUES only),
     the SliceLinkStubs no-ops are gone, and Reset/InvalidateStrategySnapshots stay undefined (#135's);
   * the store makes no direct database call (tools/test_forever_no_direct_queries.py gate): every
-    statement runs after the schema probe, through compat/TbCompat_CharStore.h;
+    statement runs after the schema probe, through forever/src/host/TbCharStore.h;
   * the characters migration ships the table TB's schema demands, idempotently, and the module's own
     CREATE names the same columns (the two cannot drift);
   * the brain saves values on teardown by its stored guidLow (no Player touched);
@@ -126,8 +126,8 @@ class StoreWiring(unittest.TestCase):
             self.assertIsNotNone(m, func)
             body = m.group(1)
             self.assertIn("SchemaReady()", body, func)
-            self.assertLess(body.index("SchemaReady()"), body.index("GuardedCompat("), func)
-        self.assertIn("CharacterTransactGuardedCompat(", store)
+            self.assertLess(body.index("SchemaReady()"), body.index("TbCharStore::"), func)
+        self.assertIn("TbCharStore::Transaction(", store)
 
     def test_teardown_saves_by_stored_guid_and_create_preserves_loaded_movement(self):
         engine = code_only(ENGINE.read_text())

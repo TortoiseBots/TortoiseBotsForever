@@ -7,9 +7,15 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbAreaTriggers.h"
+#include "host/TbGuidKey.h"
+#include "AreaTrigger.h"
+#include "DynamicObject.h"
+#include "Map.h"
 using namespace ai;
 
 #include <set>
+
 
 std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
 {
@@ -31,7 +37,7 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
             {
                 // The group's own rule, by guid: an unrelated low-health attacker beside a healthy member is no
                 // member and stays in the density.
-                if (LinkedDeathHoldsMember(scan.param, scan.members, GuidKeyCompat(guid)))
+                if (LinkedDeathHoldsMember(scan.param, scan.members, TortoiseBots::guid::Key(guid)))
                     continue;
                 kept.push_back(guid);
             }
@@ -48,7 +54,7 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
         },
         [](Unit* unit, Unit* other)
         {
-            return sServerFacade.getDistance2d(unit, other);
+            return sServerFacade.GetDistance2d(unit, other);
         },
         bot, range, sPlayerbotAIConfig.aoeRadius, sPlayerbotAIConfig.targetPosRecalcDistance);
 }
@@ -68,14 +74,14 @@ WorldLocation AoePositionValue::Calculate()
         if (!unit)
             continue;
 
-        if (first || x1 > unit->getPositionX())
-            x1 = unit->getPositionX();
-        if (first || x2 < unit->getPositionX())
-            x2 = unit->getPositionX();
-        if (first || y1 > unit->getPositionY())
-            y1 = unit->getPositionY();
-        if (first || y2 < unit->getPositionY())
-            y2 = unit->getPositionY();
+        if (first || x1 > unit->GetPositionX())
+            x1 = unit->GetPositionX();
+        if (first || x2 < unit->GetPositionX())
+            x2 = unit->GetPositionX();
+        if (first || y1 > unit->GetPositionY())
+            y1 = unit->GetPositionY();
+        if (first || y2 < unit->GetPositionY())
+            y2 = unit->GetPositionY();
         first = false;
     }
 
@@ -84,7 +90,7 @@ WorldLocation AoePositionValue::Calculate()
 
     float x = (x1 + x2) / 2;
     float y = (y1 + y2) / 2;
-    float z = bot->getPositionZ() + CONTACT_DISTANCE;
+    float z = bot->GetPositionZ() + CONTACT_DISTANCE;
     bot->UpdateAllowedPositionZ(x, y, z);
     return WorldLocation(bot->GetMapId(), x, y, z, 0);
 }
@@ -120,10 +126,10 @@ bool HasAreaDebuffValue::Calculate()
             if (!spellProto)
                 continue;
 
-            if (IsPositiveEffect(spellProto, DynamicObjectEffectIndexCompat(go)))
+            if (IsPositiveEffect(spellProto, TortoiseBots::hazards::DynamicObjectEffectIndex(go)))
                 continue;
 
-            if (DynamicObjectAffectsCompat(go, checkTarget))
+            if (checkTarget->HasAura(go->GetSpellId(), go->GetCasterGUID()))
                 return true;
         }
     }
@@ -135,8 +141,8 @@ bool HasAreaDebuffValue::Calculate()
     std::list<ObjectGuid> nearestRings = *context->GetValue<std::list<ObjectGuid> >("nearest area triggers no los");
     for (std::list<ObjectGuid>::iterator i = nearestRings.begin(); i != nearestRings.end(); ++i)
     {
-        AreaTriggerHazardInfo info;
-        if (!GetAreaTriggerInfoCompat(bot, *i, info))
+        TortoiseBots::hazards::LiveAreaTrigger info;
+        if (!TortoiseBots::hazards::AreaTriggerInfo(bot, *i, info))
             continue;
         SpellEntry const* spellProto = GetSpellEntryCompat(info.spellId);
         if (!spellProto)

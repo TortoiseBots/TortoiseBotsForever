@@ -70,14 +70,14 @@ bool FollowChatShortcutAction::Execute(Event& event)
 
         WorldPosition relPos(bot);
 
-        if (!ai->IsSafe(requester) || sServerFacade.getDistance2d(bot, requester) > sPlayerbotAIConfig.reactDistance) //Use default formation location.
+        if (!ai->IsSafe(requester) || sServerFacade.GetDistance2d(bot, requester) > sPlayerbotAIConfig.reactDistance) //Use default formation location.
         {
             relPos = WorldPosition(bot->GetMapId(), cos(GetFollowAngle()) * ai->GetRange("follow"), sin(GetFollowAngle()) * ai->GetRange("follow"), 0);
         }
         else //Use relative location.
         {
             relPos -= WorldPosition(ai->GetMaster());
-            relPos.rotateXY(-1 * ai->GetMaster()->getOrientation());
+            relPos.rotateXY(-1 * ai->GetMaster()->GetOrientation());
         }
 
         pos.Set(relPos.getX(), relPos.getY(), relPos.getZ(), relPos.GetMapId());
@@ -91,7 +91,7 @@ bool FollowChatShortcutAction::Execute(Event& event)
     // bot-to-bot invite ends in this shortcut, so when another pool bot asked,
     // the announcement is chat nobody asked to read.
     bool announce = !targetName.empty() &&
-        !TortoiseBots::BotManager::Instance().IsBot(requester->getObjectGuid());
+        !TortoiseBots::BotManager::Instance().IsBot(requester->GetGUID());
 
     if (sServerFacade.IsInCombat(bot))
     {
@@ -120,7 +120,7 @@ bool StayChatShortcutAction::Execute(Event& event)
 
     // Latest explicit order wins: a pending summon must not put this bot
     // back on follow when it lands.
-    TortoiseBots::PlayerConvenience::Instance().NoteHoldOrder(bot->GetObjectGuid());
+    TortoiseBots::PlayerConvenience::Instance().NoteHoldOrder(bot->GetGUID());
 
     ai->Reset();
     // Keep Stay in the reaction engine as well as combat/non-combat so a
@@ -146,7 +146,7 @@ bool GuardChatShortcutAction::Execute(Event& event)
         return false;
 
     // Latest explicit order wins over a pending summon's follow restore.
-    TortoiseBots::PlayerConvenience::Instance().NoteHoldOrder(bot->GetObjectGuid());
+    TortoiseBots::PlayerConvenience::Instance().NoteHoldOrder(bot->GetGUID());
 
     ai->Reset();
     // M4: route through the central setter so the REACTION engine cannot keep
@@ -209,7 +209,7 @@ bool FleeChatShortcutAction::Execute(Event& event)
 
     PrintStrategies(ai, event);
 
-    if (bot->GetMapId() != requester->GetMapId() || sServerFacade.getDistance2d(bot, requester) > sPlayerbotAIConfig.sightDistance)
+    if (bot->GetMapId() != requester->GetMapId() || sServerFacade.GetDistance2d(bot, requester) > sPlayerbotAIConfig.sightDistance)
     {
         ai->TellPlayerNoFacing(requester, BOT_TEXT("fleeing_far"));
         return true;

@@ -371,7 +371,7 @@ namespace ai
 
             nextPoint = nextSq->GetNextPoint(point, chancesToGoFar, true);
 
-            MANGOS_ASSERT(nextPoint);
+            ASSERT(nextPoint);
 
             return nextPoint;
         }

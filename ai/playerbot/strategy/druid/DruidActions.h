@@ -321,7 +321,7 @@ namespace ai
             Unit* target = GetTarget();
             bool ok = CastSpellTargetAction::Execute(event);
             if (ok && target && bot->GetGroup() && target != bot)
-                BuffClaimRegistry::Claim(bot->GetObjectGuid(), target->GetObjectGuid(), "innervate");
+                BuffClaimRegistry::Claim(bot->GetGUID(), target->GetGUID(), "innervate");
             return ok;
         }
 
@@ -357,7 +357,7 @@ namespace ai
             float maxRange = 0.0f;
             if (!ai->GetSpellRange("innervate", &maxRange))
                 return false;
-            if (sServerFacade.getDistance2d(bot, target) > maxRange)
+            if (sServerFacade.GetDistance2d(bot, target) > maxRange)
                 return false;
             return CastSpellAction::isUseful();
         }
