@@ -113,41 +113,16 @@ void HandleTradeVerb(Player* requester, std::string_view args)
 
     Player* bot = nullptr;
     if (parsed.hasBotName)
-    {
         bot = ObjectAccessor::FindPlayerByName(parsed.botName);
-    }
-    else
-    {
-        Unit* selected = requester->GetSelectedUnit();
-        bot = selected ? selected->ToPlayer() : nullptr;
-    }
 
-    if (!bot || !BotMgr::Instance().IsBot(bot->GetGUID()) || !bot->IsInWorld())
+    std::string code, detail, botName;
+    if (!Request(requester, bot, code, detail, botName))
     {
-        addon::Err(requester, "trade", "no-bot", "Target an alive companion bot to trade.");
+        addon::Err(requester, "trade", code, detail);
         return;
     }
 
-    player::Verdict const verdict = CheckOwnerVerdict(requester, bot);
-    if (verdict != player::Verdict::Allowed)
-    {
-        addon::Err(requester, "trade", player::CodeOf(verdict), "You cannot trade with that bot.");
-        return;
-    }
-
-    if (!bot->IsAlive())
-    {
-        addon::Err(requester, "trade", "dead", "The bot must be alive.");
-        return;
-    }
-
-    if (!OpenTradeWith(bot, requester))
-    {
-        addon::Err(requester, "trade", "busy", "Trade could not be opened (busy, too far, or in combat).");
-        return;
-    }
-
-    std::string const scope = "bot:" + addon::Safe(bot->GetName());
+    std::string const scope = "bot:" + addon::Safe(botName);
     addon::Ack(requester, "trade", scope, 1, "open");
 }
 
@@ -252,6 +227,50 @@ public:
     }
 };
 } // namespace
+
+// TB's `.bot trade` (commands/Upkeep.cpp HandleTrade) and the addon's `trade` verb: the trade window with `bot`,
+// or with the requester's selection when `bot` is null. `openedWith` is the bot the window opened with.
+bool Request(Player* requester, Player* bot, std::string& code, std::string& detail, std::string& openedWith)
+{
+    if (!requester || !requester->GetSession())
+    {
+        code = "requester";
+        detail = "Requester must be in world.";
+        return false;
+    }
+    if (!bot)
+    {
+        Unit* selected = requester->GetSelectedUnit();
+        bot = selected ? selected->ToPlayer() : nullptr;
+    }
+    if (!bot || !BotMgr::Instance().IsBot(bot->GetGUID()) || !bot->IsInWorld())
+    {
+        code = "no-bot";
+        detail = "Target an alive companion bot to trade.";
+        return false;
+    }
+    player::Verdict const verdict = CheckOwnerVerdict(requester, bot);
+    if (verdict != player::Verdict::Allowed)
+    {
+        code = player::CodeOf(verdict);
+        detail = "You cannot trade with that bot.";
+        return false;
+    }
+    if (!bot->IsAlive())
+    {
+        code = "dead";
+        detail = "The bot must be alive.";
+        return false;
+    }
+    if (!OpenTradeWith(bot, requester))
+    {
+        code = "busy";
+        detail = "Trade could not be opened (busy, too far, or in combat).";
+        return false;
+    }
+    openedWith = bot->GetName();
+    return true;
+}
 
 void RegisterAddonVerbsTrade()
 {
@@ -372,6 +391,12 @@ namespace trade
 void RegisterAddonVerbsTrade() { }
 bool HandleItemTrade(Player*, std::string_view) { return false; }
 bool PlaceItemInOpenTrade(Player*, Player*, Item*, std::uint8_t, std::uint8_t) { return false; }
+bool Request(Player*, Player*, std::string& code, std::string& detail, std::string&)
+{
+    code = "no-engine";
+    detail = "the engine is not built in";
+    return false;
+}
 } // namespace trade
 } // namespace TortoiseBots
 

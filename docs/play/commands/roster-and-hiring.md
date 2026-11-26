@@ -198,4 +198,4 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Not on ForeverCore Yet
 
-Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, `.bot role` spec ids, and the chat `.bot release` / `.bot corpse run` / `.bot learn` / `.bot trade` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+Raid hiring (`.bot hire raid`), recruiter menus, capital world-buff services, mercenary contracts, `.bot invite` / `.bot uninvite`, `.bot gear` tier and preset names, `.bot role` spec ids, and the chat `.bot release` / `.bot corpse run` / `.bot learn` commands are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.

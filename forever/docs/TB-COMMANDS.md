@@ -38,7 +38,7 @@ account. A caller also gets the tactical verbs on a bot it is master of, command
 a real player. A GameMaster (RBAC 371, the `.tb` permission) may use every verb on every bot. A bot in a running dungeon run refuses every
 `.bot` order to everyone, GMs included. Refusals name a stable code and never an account.
 
-The verbs of rounds R1-R3 (`forever/docs/PC-R1-NOTES.md` .. `PC-R3-NOTES.md`; every later verb answers `unknown-verb` until its round):
+The player `.bot` surface (rounds R1-R3 in `forever/docs/PC-R1-NOTES.md` .. `PC-R3-NOTES.md`; the fight/camp verbs and the object, trade, formation and strategy verbs were added with #301):
 
 | Command | What it does |
 |---|---|
@@ -48,6 +48,14 @@ The verbs of rounds R1-R3 (`forever/docs/PC-R1-NOTES.md` .. `PC-R3-NOTES.md`; ev
 | `.bot logout <bot>` (alias `remove`) | logs the caller's bot out; an alt playing on its own ends its session with its summary |
 | `.bot alts` | one away-summary line per alt of the caller playing on its own (`AiPlayerbot.AltBots`): level, gold, quests, deaths, newly equipped items, zone and what it is doing |
 | `.bot follow <bot> [member]`, `.bot stay <bot>`, `.bot attack <bot>`, `.bot flee <bot>` | tactical orders queued for the bot's engine tick (`attack` reads the caller's selected unit; `flee` runs from the fight) |
+| `.bot guard <bot>`, `.bot free <bot>`, `.bot interrupt <bot>` | queued on the named bot: hold the spot it stands on (`guard chat shortcut`), move on its own again (`free chat shortcut`, the h3 `freemove` order), or interrupt the caller's selected caster (the picked interrupt action is the order's argument). `interrupt` refuses `no-target`, `dead-target`, `not-casting`, `no-interrupt` |
+| `.bot action <intent>` | one intent through the addon's executor (`host/TbAddonActions.cpp`): TB's grammar, dynamic scope and order path, answered in chat with the same `TBM:ACTION_ACK\|<intent>\|<scope>\|<count>\|<detail>` / `TBM:ACTION_ERR\|<intent>\|<code>\|<message>` line the addon gets. `use [bot]` and `trade` act at once; `raid ...`, the behaviour toggles, party CC picks and ready checks refuse with their reason |
+| `.bot use [bot]` | TB's nearest usable object to the caller (`runtime/PlayerUseObjectPolicy.h`) is used by the best scoped bot through the object task engine (`run::tasks::BeginCommander`); the bot and the object are named in the ok line. Refusals: `no-bot`, `not-allowed`, `unavailable`, `unreachable`, and the task engine's lock and reach codes |
+| `.bot trade [bot]` | the trade window with the named bot, or with the selected one (`TbAddonTrade.cpp`'s headless driver). Owner tier; `no-bot`, `not-yours`, `dead`, `busy` |
+| `.bot pullback`, `.bot repair`, `.bot sell`, `.bot rest` (aliases `drink`, `eat`) | TB's camp orders over the dynamic scope: the queued `pullback`, `repair`, `sell` and `rest` verbs (a vendor or trainer the bot's own action finds) |
+| `.bot formation [botName] <default\|melee\|queue\|chaos\|circle\|line\|shield\|arrow\|near\|far>` | the engine's `formation` action on the named bot or the whole dynamic scope (TB's public word list; the action's own `reset`, `show` and custom names are not player words) |
+| `.bot strategy <+/-/~>name[,name...] [@tank\|@heal\|@dps\|@melee\|@ranged\|botName]`, `.bot strategy reset` | `ChangeStrategy` in all three engine states over the dynamic scope, one role's bots or one bot, then saved. Every name must be a strategy the scope registers, or nothing changes (`unknown-strategy`); `reset` restores the kit (`host/player/TbPlayerOps.cpp`) |
+| `.bot downtime [bot]` | refused `unsupported`: the bot town errand (`DowntimeService`) is not in the slice |
 | `.bot stats` | TB's fleet line: how many bots the caller may see are online, how many of those the caller owns, and how many run an engine |
 | `.bot stats <bot>` | one line from the bot's own objects: level, class, health %, mana %, money in `g/s/c`, zone id and name, `alive|dead`, and the movement it keeps (`follow|stay|free`) |
 | `.bot ah <status\|reload\|empty\|update>` (alias `.bot ahbot`) | the offline auction-house seller (TBF #304), GameMaster only: `status` prints the seller account, its characters, the item pool, each house's listings against its target and the counters; `reload` re-reads `AiPlayerbot.AhBot.*`, the item pool and prices; `empty` removes every seller listing (a bidder is mailed his money back); `update` runs the expiry sweep and one sell cycle now. The same four verbs live under `.tb ahbot` |
@@ -189,6 +197,7 @@ Each bot of the address gets the order QUEUED at once; the engine runs it right 
 | `endpull` (or `end pull`) | - | `end pull` | - |
 | `hold` | - | strategy `+passive` in combat and non-combat (`hold=yes` in the state line) | the strategy is not registered |
 | `free` | - | `ResetStrategies`, movement `follow`, the explicit attack target cleared | - |
+| `freemove` | - | `free chat shortcut`: movement `free`, the bot's holds dropped (what the player's `.bot free` and `action free` queue) | the action or the `free` strategy is not registered |
 | `assist` | a party member's name | one shot: `attack` on what that member is attacking when the order runs | the member is not in the party, or has no attackable victim now |
 | `co` / `nc` | `+name,-name` | `ChangeStrategy(arg, combat / non-combat)`: a debug switch | characters other than letters, digits, space, `+ - , _` |
 | `release` | - | `release` (the dead bot releases its spirit; inside a dungeon the core revives it at the instance's entrance, section 8) | the instance has no entrance point (`no-entrance`: the release is held, never a graveyard outside) |

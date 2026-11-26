@@ -146,8 +146,8 @@ static void TestClassify()
     CHECK(act::Classify("hold") == K::ComeAt);
     CHECK(act::Classify("come") == K::ComeAt);
     CHECK(act::Classify("comestay") == K::ComeAt);
-    CHECK(act::Classify("use") == K::Unsupported);
-    CHECK(act::Classify("trade") == K::Unsupported);
+    CHECK(act::Classify("use") == K::UseObject);
+    CHECK(act::Classify("trade") == K::TradeWindow);
     CHECK(act::Classify("ready") == K::Unsupported);
     CHECK(act::Classify("corpse run") == K::Order);
     CHECK(act::Classify("cc moon") == K::CcMark);
@@ -186,6 +186,8 @@ static void TestOrderMap()
     CHECK(act::MapToOrder("stance", "turnback").arg == "turnback");
     CHECK(act::MapToOrder("pull", "5 ranged").verb == "pull");
     CHECK(act::MapToOrder("pull", "5 ranged").arg == "5 ranged");
+    // `free` is TB's free-move shortcut; h3 `free` is the whole kit reset on `.tb order` and stays its own verb.
+    CHECK(act::MapToOrder("free", "").verb == "freemove");
 }
 
 static void TestSupport()
@@ -207,6 +209,8 @@ static void TestSupport()
     CHECK(act::IsSupported("auto cc"));
     CHECK(act::IsSupported("sap"));
     CHECK(!act::IsSupported("ready"));
+    CHECK(act::IsSupported("use"));
+    CHECK(act::IsSupported("trade"));
     CHECK(!act::IsSupported("raid status"));
     CHECK(!act::IsSupported("strategy +grind"));
     CHECK(act::AdvertiseToken("follow") == "action:follow");
