@@ -455,3 +455,11 @@ ai/playerbot/BossStandMgr.cpp
 # The due trigger is header-only (ai/playerbot/strategy/triggers/RaidConsumableTrigger.h), so it needs no line.
 ai/playerbot/strategy/generic/RaidConsumablesStrategy.cpp
 ai/playerbot/strategy/actions/RaidConsumableAction.cpp
+
+# TBF #20 round 2 (SPEC-TortoiseBotsForever-20.md, the brain wiring): the resistance-gear strategy, its two triggers and
+# its two actions, appended so the W1 prefix stays verbatim. They compile against either core through
+# ai/playerbot/TbCompatResist.h (the Turtle twins are inert), and SliceAiFactory gives the strategy to a bot only while
+# TortoiseBots.RaidResistGear.Enable is on. The host side (forever/src/host/TbResistGear.cpp) is round 1's.
+ai/playerbot/strategy/generic/ResistGearStrategy.cpp
+ai/playerbot/strategy/triggers/ResistGearTriggers.cpp
+ai/playerbot/strategy/actions/ResistGearActions.cpp

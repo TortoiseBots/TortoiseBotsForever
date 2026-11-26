@@ -41,6 +41,7 @@
 #include <chrono>
 #include <memory>
 #include <set>
+#include <utility>
 
 namespace TortoiseBots
 {
@@ -183,6 +184,14 @@ std::vector<RunRec*> All()
         out.push_back(rec.get());
     std::sort(out.begin(), out.end(), [](RunRec const* a, RunRec const* b) { return a->leaderName < b->leaderName; });
     return out;
+}
+
+bool LiveRunMember(ObjectGuid bot)
+{
+    for (auto const& [guid, rec] : Table())
+        if (rec && !rec->endedMs && (rec->leader == bot || rec->bound.count(bot)))
+            return true;
+    return false;
 }
 
 std::vector<ai::DungeonPlan const*> PlansInUse()
@@ -744,6 +753,32 @@ void NoteSpot(std::vector<RunSpot>& list, RunRec const& rec, uint32 nowMs, float
 }
 
 // ---- events and counters from what a tick saw ----
+// #313 (c): one `off-map` event per member per sighting (RunRec::offPlanSeen holds who was seen last time), with what this code knows.
+void NoteOffMap(RunRec& rec, uint32 nowMs, int32 current, std::set<std::string> offNow)
+{
+    for (std::string const& name : offNow)
+        if (!rec.offPlanSeen.count(name))
+        {
+            Player* member = ObjectAccessor::FindPlayerByName(name);
+            std::string why = name + " is alive off the plan's map";
+            if (member)
+            {
+                why += " (map " + std::to_string(member->GetMapId()) + ")";
+                ObjectGuid const commander = h3::CommanderGuid(member->GetGUID());
+                if (Player* who = ObjectAccessor::FindPlayer(commander))
+                    why += ", commander " + std::string(who->GetName());
+                else if (!commander.IsEmpty())
+                    why += ", its commander is offline";
+                else
+                    why += ", no commander";
+                if (rec.bound.count(member->GetGUID()))
+                    why += ", bound by the run";
+            }
+            Note(rec, nowMs, "off-map", current, why);
+        }
+    rec.offPlanSeen = std::move(offNow);
+}
+
 void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
 {
     DungeonRun::Run const& run = rec.run;
@@ -783,7 +818,19 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
         rec.pauseCode.clear();
     }
     if (!f)
+    {
+        // A paused run reads no facts but still sees who left the map: the living members of its party that stand on another map.
+        if (run.state == State::Paused && plan)
+        {
+            std::set<std::string> offNow;
+            for (ObjectGuid guid : PartyGuids(rec))
+                if (Player* member = InWorld(guid))
+                    if (member->IsAlive() && member->GetMapId() != plan->map)
+                        offNow.insert(member->GetName());
+            NoteOffMap(rec, nowMs, current, std::move(offNow));
+        }
         return;
+    }
     if (run.phase == Phase::Rest && rec.seenPhase != Phase::Rest)
         Note(rec, nowMs, "rest", current);
     rec.seenPhase = run.phase;
@@ -838,6 +885,14 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
                 rec.bossDead[entry] = false;
         }
     }
+    // #313 (c): a run member alive off the plan's map is the sighting a live run needs to explain bots leaving the instance (the abandoned-instance
+    // sweep, a stray teleport, a commander's move): one `off-map` event per member per sighting, with what this code knows (its map, its commander,
+    // whether the run bound it). An honest "it left" beats a guessed reason. A paused run reads no facts, so it reads the party itself.
+    std::set<std::string> offNow;
+    for (DungeonRun::MemberFact const& m : f->members)
+        if (!m.name.empty() && m.offPlanMap)
+            offNow.insert(m.name);
+    NoteOffMap(rec, nowMs, current, std::move(offNow));
 }
 
 // The run ends (stopped or done): the party stays, the binding goes back, the facts glue forgets the run. The record stays for `status` and `events`.
@@ -1095,7 +1150,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
     {
         if (run.leadOffMapPaused)
         {
-            bool const back = lead && !lead->IsBeingTeleported() && lead->IsAlive() && lead->GetMapId() == plan->map;
+            // #313: a dead lead bot on the plan's map counts as back (it is a corpse or a ghost there, the policy's death rules deal with it), so a
+            // pause whose cause died is not left to a human resume; a dead lead away from the plan's map is still off it.
+            bool const back = lead && !DungeonRun::LeadCountsOffMap(true, lead->IsInWorld(), lead->IsAlive(), lead->IsBeingTeleported(),
+                lead->GetMapId(), plan->map);
             if (DungeonRun::LeadBackWhilePaused(run, back, dt))
                 BaselineOrders(rec);
         }
@@ -1109,22 +1167,22 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
 
     // ---- running ----
-    // The leader is not in the world (between maps, logged out): the run waits, and goes on by itself once it is back (LeadBackWhilePaused).
-    if (!lead || !lead->IsInWorld())
+    // The leader is not in the world (between maps, logged out): the run waits, and goes on by itself once it is back (LeadBackWhilePaused). A DEAD lead bot
+    // on the plan's map is not off it (#313): it is a corpse or a ghost there until its corpse run or the run's revive brings it back, and PauseLeadOffMap
+    // left a Ragefire Chasm run stopped for the rest of its budget when the tank died at leg 8 step 76. A dead lead on ANOTHER map (it left the instance
+    // and died out there) is off the map like a living one (LeadCountsOffMap), as is a lead mid-teleport.
+    if (DungeonRun::LeadCountsOffMap(lead != nullptr, lead && lead->IsInWorld(), lead && lead->IsAlive(), lead && lead->IsBeingTeleported(),
+            lead ? lead->GetMapId() : 0u, plan->map))
     {
         DungeonRun::PauseLeadOffMap(run, plan->map);
         PauseWith(rec, "lead-off-map");
         Observe(rec, nowMs, nullptr);
         return;
     }
-    // A living leader off the plan's map pauses; a dead one is a ghost on the graveyard's map and the policy's regroup deals with it.
-    if (lead->IsAlive() && lead->GetMapId() != plan->map)
-    {
-        DungeonRun::PauseLeadOffMap(run, plan->map);
-        PauseWith(rec, "lead-off-map");
-        Observe(rec, nowMs, nullptr);
-        return;
-    }
+    // What the dead-lead rule costs a tick: a release or a resurrection takes the lead out of the world (InWorldPlayer, TbRunFacts.cpp) and no facts can be
+    // read. On the plan's map that is not a pause: the run waits for the next tick, when the ghost stands again and its death is what the policy sees. A
+    // dead lead AWAY from the plan's map is an off-map pause (LeadCountsOffMap), so an unreadable tick of it pauses as it always has.
+    bool const leadDeadOnPlan = lead && !lead->IsAlive() && lead->GetMapId() == plan->map;
     std::string who, verb;
     if (playerLed)
         NotePlayerOrders(rec);
@@ -1175,6 +1233,12 @@ void TickRun(RunRec& rec, uint32 nowMs)
     DungeonRun::Facts facts;
     if (!ReadFacts(rec, nowMs, facts))
     {
+        if (leadDeadOnPlan)
+        {
+            // #313: its release or resurrection teleport on the plan's map, one or two ticks. No pause: the next tick reads the ghost.
+            Observe(rec, nowMs, nullptr);
+            return;
+        }
         DungeonRun::PauseLeadOffMap(run, plan->map);
         PauseWith(rec, "lead-off-map");
         Observe(rec, nowMs, nullptr);

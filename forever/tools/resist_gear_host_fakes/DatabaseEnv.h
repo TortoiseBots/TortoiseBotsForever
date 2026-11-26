@@ -4,8 +4,8 @@
 // commit is a write that really did not happen.
 //
 // Statements are the shapes TbResistGear.cpp builds (one table, its own literal): the information_schema probe, the
-// hold's two SELECTs (with the hold's state column), the CREATE, the DELETE by guid (all slots or a slot list), the
-// UPDATE that marks a hold releasing, and the VALUES-only INSERT with the state.
+// hold's two SELECTs (with the hold's boss entry and state columns), the CREATE, the DELETE by guid (all slots or a slot
+// list), the UPDATE that marks a hold releasing, and the VALUES-only INSERT with the boss entry and the state.
 #pragma once
 
 #include "Define.h"
@@ -58,6 +58,7 @@ struct HoldRow
     uint64 guid = 0;
     uint8 slot = 0;
     uint8 school = 0;
+    uint32 bossEntry = 0;
     uint64 own = 0;
     uint64 resist = 0;
     bool releasing = false;
@@ -83,7 +84,7 @@ class FakeDatabase
 {
 public:
     std::vector<HoldRow> rows;
-    int availableColumns = 6;   // how many of the hold's columns information_schema reports (0 = no table, 5 = the old shape)
+    int availableColumns = 7;   // how many of the hold's columns information_schema reports (0 = no table, 5/6 = an old shape)
     bool failWrites = false;    // a statement or a transaction that is dropped instead of landing
     int selects = 0;            // every query
     int probes = 0;             // the information_schema existence/column probes
@@ -109,7 +110,7 @@ public:
             }
             return MakeResult({ { Num(std::min<uint64>(uint64(availableColumns), requested)) } });
         }
-        if (sql.rfind("SELECT `guid`, `slot`, `school`, `own_guid`, `resist_guid`, `releasing` FROM `tortoise_bots_resist_hold`", 0) == 0)
+        if (sql.rfind("SELECT `guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `tortoise_bots_resist_hold`", 0) == 0)
         {
             ++holdReads;
             std::vector<HoldRow> sorted = rows;
@@ -119,10 +120,10 @@ public:
             });
             std::vector<std::vector<Field>> out;
             for (HoldRow const& row : sorted)
-                out.push_back({ Num(row.guid), Num(row.slot), Num(row.school), Num(row.own), Num(row.resist), Num(row.releasing ? 1 : 0) });
+                out.push_back({ Num(row.guid), Num(row.slot), Num(row.school), Num(row.bossEntry), Num(row.own), Num(row.resist), Num(row.releasing ? 1 : 0) });
             return MakeResult(std::move(out));
         }
-        if (sql.rfind("SELECT `slot`, `school`, `own_guid`, `resist_guid`, `releasing` FROM `tortoise_bots_resist_hold`", 0) == 0)
+        if (sql.rfind("SELECT `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `tortoise_bots_resist_hold`", 0) == 0)
         {
             ++holdReads;
             uint64 const guid = FilterGuid(sql);
@@ -133,7 +134,7 @@ public:
             std::sort(sorted.begin(), sorted.end(), [](HoldRow const& a, HoldRow const& b) { return a.slot < b.slot; });
             std::vector<std::vector<Field>> out;
             for (HoldRow const& row : sorted)
-                out.push_back({ Num(row.slot), Num(row.school), Num(row.own), Num(row.resist), Num(row.releasing ? 1 : 0) });
+                out.push_back({ Num(row.slot), Num(row.school), Num(row.bossEntry), Num(row.own), Num(row.resist), Num(row.releasing ? 1 : 0) });
             return MakeResult(std::move(out));
         }
         return nullptr;
@@ -211,6 +212,7 @@ public:
                 row.guid = Number(sql, at);
                 row.slot = uint8(Number(sql, at));
                 row.school = uint8(Number(sql, at));
+                row.bossEntry = uint32(Number(sql, at));
                 row.own = Number(sql, at);
                 row.resist = Number(sql, at);
                 row.releasing = Number(sql, at) != 0;

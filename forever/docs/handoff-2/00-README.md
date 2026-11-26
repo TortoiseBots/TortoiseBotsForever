@@ -74,7 +74,6 @@ Gates every item passes before its PR (quote the result lines, as you did in #93
 | Pure checks (`forever/tools/test_*.cpp`, standalone g++ C++17) | `PASS` / `0 failed`, the named failing case first |
 | Wiring pins (`forever/tools/test_*_wiring.py`) with a `--mutate` mode | OK; mutation FAILS |
 | `slice_registry_check.py`, `slice_gen_context.py --check` | `(a)=0`, up to date |
-| Turtle build + unit tests | only when a file outside `forever/` changed |
 | Live boot, the item's acceptance check | as written in the item file |
 
 ## Rules that bite (all five items)

@@ -10,14 +10,14 @@ Branch `feat/run-knobs-139` on `tbf/dev`, **zero ForeverCore changes**. Everythi
 
 ## Part 1: the knobs
 
-TB reads **105** `AiPlayerbot.DungeonRun*` / `AiPlayerbot.BossStand*` keys (`ai/playerbot/PlayerbotAIConfig.cpp`, `LoadDungeonRunKeys` and
+TB reads **109** `AiPlayerbot.DungeonRun*` / `AiPlayerbot.BossStand*` keys (`ai/playerbot/PlayerbotAIConfig.cpp`, `LoadDungeonRunKeys` and
 its neighbours); the config reaches TBF unchanged (the same `PlayerbotAIConfig.cpp` is in the slice list). "Read" means a source of the
 TBF build reads the config member: `forever/src/**`, the files of `forever/SLICE-W4.txt`, `runtime/CombatMonitorService.cpp`
 (`forever/tools/test_run_knobs.py` computes this, it is not a hand count).
 
 | status | keys | meaning |
 |---|---|---|
-| read | 30 | 11 by the run glue (`ReadConfig` in `TbRunFacts.cpp`, `TickRun` in `TbRun.cpp`), 19 by the bot-side files that are compiled (threat, taunt, charm yield, aura targets, ...); for the 19 the run-glue half of the key is not ported, the table says so |
+| read | 34 | 15 by the run glue (`ReadConfig` in `TbRunFacts.cpp`, `TickRun` in `TbRun.cpp`, the pull hold in `TbOrders.cpp`), 19 by the bot-side files that are compiled (threat, taunt, charm yield, aura targets, ...); for the 19 the run-glue half of the key is not ported, the table says so |
 | ported-now | 3 | `DungeonRunPlayerLed`, `DungeonRunPlayerLedPullYd`, `DungeonRunPlayerLedAwayMinutes`: read by Part 2 |
 | ported-other | 1 | `DungeonRunLootFfa`: the detour is never needed, a run starts and goes on only on group loot or need-before-greed (`StartRun` refuses `loot-method`, `TickRun` pauses on it every tick) |
 | hard-coded | 10 | raid keys (the run refuses a raid group, `StartRun` `group-raid`), `RezHold` = 1, `WalkBackRescue`/`DryWalk`/`BotKeysForPlayers` = 0, `FactJudgeCharmedLead` = 1 |

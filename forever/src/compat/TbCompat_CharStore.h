@@ -6,7 +6,8 @@
 // Split: the store parses the query form and its table (compat/TbSqlNames.h) and checks the row's columns before every write; this file does the raw
 // information_schema probe and the guarded SELECT / synchronous statement / synchronous transaction. These are the only raw characters statements in
 // forever/src: a caller never passes unchecked text (tools/test_forever_no_direct_queries.py counts the three calls here: the probe, the SELECT and
-// the statement; the transaction below adds no direct call of the counted forms).
+// the statement; the transaction below adds no direct call of the counted forms). The probe answers two ways: the yes/no of a store whose columns are
+// all there, or how many of a set are (a store created by an older migration must be told apart from one never created).
 #pragma once
 
 #include "DatabaseEnv.h"
@@ -15,7 +16,7 @@
 #include <string>
 #include <vector>
 
-inline bool CharacterSchemaHasCompat(std::string const& table, std::set<std::string> const& columns)
+inline uint64 CharacterSchemaColumnCountCompat(std::string const& table, std::set<std::string> const& columns)
 {
     std::string sql = "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + table + "'";
     if (!columns.empty())
@@ -31,8 +32,16 @@ inline bool CharacterSchemaHasCompat(std::string const& table, std::set<std::str
     }
     QueryResult count = CharacterDatabase.Query(sql.c_str());
     if (!count)
-        return false;
-    uint64 const found = count->Fetch()[0].GetUInt64();
+        return 0;
+    return count->Fetch()[0].GetUInt64();
+}
+
+// How many of the columns the table really has (0: no such table here). A store that must tell "never created" from
+// "created by an older migration, one column short" asks this instead of the yes/no below: the second shape is a store
+// every statement would abort on, and the operator has to know the migration has not run.
+inline bool CharacterSchemaHasCompat(std::string const& table, std::set<std::string> const& columns)
+{
+    uint64 const found = CharacterSchemaColumnCountCompat(table, columns);
     return columns.empty() ? found > 0 : found == columns.size();
 }
 

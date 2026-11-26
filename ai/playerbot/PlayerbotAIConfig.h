@@ -1249,6 +1249,16 @@ public:
     float dungeonReviveHoldYd;
     bool dungeonRunFightForward;
     bool dungeonRunLightRest;
+    // A run's own pull keeps each healer where it stands (TbOrders.cpp HoldRunPullHealers: on "stay" under the pull window,
+    // heals only) while the tank is within the pull healer's reach and in its sight; 0: the healer follows as before.
+    bool dungeonRunPullHoldHealer;
+    // A member revived away from the party walks the plan's cleared points back instead of following the lead through the
+    // packs the party never cleared (DungeonRunPolicy.h RouteReturnTick); 0: the old follow.
+    bool dungeonRunReviveRouteReturn;
+    // ... and no progress to its next point for this long stops the member where it stands and pauses the run naming it.
+    uint32 dungeonRunRouteReturnStallSec;
+    // ... and starts only for a member this far from the lead bot (or at the instance entrance): a resurrection near the party just follows.
+    float dungeonRunRouteReturnFarYd;
     // A run leader loot step whose item is another member's under the group's loot rules sets free-for-all for the
     // carrier's loot and puts the method back (DungeonRunPolicy.h LootFfaStep; default off).
     bool dungeonRunLootFfa;

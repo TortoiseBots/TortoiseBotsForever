@@ -11,6 +11,7 @@ namespace HighGuid
 enum Kind : uint32
 {
     Player = 0,
+    Creature = 1,
     Item = 6,
 };
 }

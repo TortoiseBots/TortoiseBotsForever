@@ -53,7 +53,8 @@ byte-identical. If a file named in `SliceLinkStubs.cpp` is ported into the slice
 | `BotManager::RemoveBot` | `BotMgr::Logout` | idle-logout path |
 | `AltBotService::IsAutonomous` | false | no autonomous alts |
 | `RandomBotFacade::IsRandomBot / IsFreeBot / GetValue` | false / false / 0 | not a pool bot |
-| `HireLifecycle::IsHired / GetMaster`, `ClaimLifecycle::IsClaimedByPlayer`, `BotActivityLeaseManager::GetActivity` (Idle) | not hired, not claimed, no lease | |
+| `HireLifecycle::IsHired / GetMaster`, `ClaimLifecycle::IsClaimedByPlayer` | not hired, not claimed | |
+| `BotActivityLeaseManager::GetActivity` | Idle unless commanded; `PlayerMaster` for a commanded bot without a release entrance; otherwise `Dungeon`, a lease that is answered for a live run's member or leader too (issue #313 (c): the abandoned-instance sweep exempts a Dungeon crew) | `H4` lease answer: a commanded bot is a dungeon crew for its instance (`runtime/RunReleaseHold.h`), and a run's leader has no commander entry of its own while its binding is what keeps it inside |
 | `PlayerConvenience::RequestSummon` | false, counted | the host's own placement teleports a far bot next to its master |
 | `AhBotSellerAccount`, `RandomBotAccountRegistry` (`LoadValidatedAccounts` leaves it unvalidated) | none | |
 | `GuildOrders::Find / GetEnchantTrade / IsOrderProtectedItem / DisenchantQueued / Note*` | nullopt / empty / false / no-op | no order store |

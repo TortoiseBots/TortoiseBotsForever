@@ -4,12 +4,14 @@
 #pragma once
 
 #include "Bag.h"
+#include "Creature.h"
 #include "Define.h"
 #include "Group.h"
 #include "Item.h"
 #include "Map.h"
 #include "ObjectGuid.h"
 
+#include <cmath>
 #include <map>
 #include <memory>
 #include <string>
@@ -27,11 +29,30 @@ public:
 
     bool IsAlive() const { return _alive; }
     bool IsInCombat() const { return _inCombat; }
+    // The core's cast question: a swap is deferred while the bot casts or channels.
+    bool IsNonMeleeSpellCast(bool withDelayed) const { (void)withDelayed; return _casting; }
     Map* GetMap() const { return _map; }
     Group* GetGroup() const { return _group; }
 
+    // The core's WorldObject::GetDistance: the boss facts' range test.
+    float GetDistance(Creature const* creature) const
+    {
+        float const dx = creature->GetPositionX() - _x;
+        float const dy = creature->GetPositionY() - _y;
+        float const dz = creature->GetPositionZ() - _z;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    void SetPosition(float x, float y, float z)
+    {
+        _x = x;
+        _y = y;
+        _z = z;
+    }
+
     void SetAlive(bool alive) { _alive = alive; }
     void SetInCombat(bool inCombat) { _inCombat = inCombat; }
+    void SetCasting(bool casting) { _casting = casting; }
     void SetMap(Map* map) { _map = map; }
     void SetGroup(Group* group) { _group = group; }
 
@@ -145,8 +166,12 @@ private:
     std::string _name;
     bool _alive = true;
     bool _inCombat = false;
+    bool _casting = false;
     Map* _map = nullptr;
     Group* _group = nullptr;
+    float _x = 0.0f;
+    float _y = 0.0f;
+    float _z = 0.0f;
     std::map<uint16, Item*> _pos;
     std::vector<BagSlot> _bags;
 };

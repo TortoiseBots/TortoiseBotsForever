@@ -231,11 +231,20 @@ The run protects itself with these rules:
 - It never pulls what a later step owns.
 - It ends a pull or boss step past the 180 s fight ceiling once the game confirms that step's own units are dead or gone from the map (a unit that merely dropped out of the run's reads is not dead) and lets the walk go on, even while unrelated mobs (respawning trash, a patrol that walked in) still fight: those are fought by the bots' ordinary combat and do not hold the step. A boss step ends as soon as the boss's corpse is confirmed, whatever keeps the party in the combat afterwards. Younger fights, a combat flag with nothing engaged, and a row with its own units left keep the rules as before.
 - It judges no unseen pack or boss, only what the lead bot sees within 60 yd.
-- A healer on stay is held 9 yd behind the tank and heals only.
+- At a pull each healer is held where it stands (the spot it already has, never one 9 yd behind the tank), heals only, and is released with the rest of the
+  party when the pack is on the tank. It is held only while the tank is within 30 yd of it and in its sight, and let go the moment either fails: a healer
+  left farther away cannot heal from there. `AiPlayerbot.DungeonRunPullHoldHealer` (default `1`) turns this off: `0` is the old free healer that follows the
+  tank in.
 - A reaching pull ends once any creature has a party victim.
 - A big pack (8+ joiners) stand walk is watched every tick.
 - It regroups by itself after 3 dead or a wipe, within the fight ceiling of 180 s (420 s on a boss), by reviving the party, gathering it, and walking back.
-- It waits for every fallen member until that bot is back alive within 20 yd of the lead bot.
+- It waits for every fallen member until that bot is back alive within 20 yd of the lead bot. A member the core revived far from the party (60 yd or more,
+  `AiPlayerbot.DungeonRunRouteReturnFarYd`) or at the instance entrance is not told to follow: it walks the plan's own points the party already cleared,
+  in order, one walk per point, starting at the point nearest it and never an earlier one, so it never takes the navmesh's shortest path through packs the
+  party has not pulled (`AiPlayerbot.DungeonRunReviveRouteReturn`, default `1`; `0` is the old follow). A member resurrected near its party just follows,
+  and a player-led run always keeps the follow (the bots follow the player). If the member makes no progress to its next point for 30 s
+  (`AiPlayerbot.DungeonRunRouteReturnStallSec`; the time the walk is held back by a party fight does not count), or meets a fight the party is not in, it
+  stops where it stands and the run pauses naming it. A member still dead is revived meanwhile.
 - It pauses when the same member dies 3 times at one step, naming it: a bot revived at the entrance that walks back alone through the same pack would otherwise die and revive without end. Deaths while the lead bot is down or the party is at the wipe level are not counted, a bot that is only teleporting or loading is not dead, and the pause waits for the fight to end. A resume or the next step starts the count over; the lead bot's own deaths and wipes keep their own limits.
 - It recovers a lead bot that is back at the entrance alone by regrouping on it and walking back over the plan's own points.
 - It always holds for a party resurrection when a living resurrector is available (`AiPlayerbot.DungeonRunRezHold` is hard-coded on in ForeverCore; the setting has no effect).
@@ -256,6 +265,11 @@ The run protects itself with these rules:
 - With `AiPlayerbot.DungeonRunLinkedDeath = 1` (default `0`), linked deaths run the die-together tactic with a `fighting: linked` line.
 - It bounds every wait (gather 30 s, summon 10 s, walk back 90 s, pull 25 s, fight 180 s and boss 420 s, ritual answer 5 s, rest 60 s, task 90 s, step 300 s out of combat, and at most 20 pulls per step).
 - It pauses at ceilings and nothing loops forever.
+- A dead lead bot is off the map only away from the plan's map: a corpse or ghost on the plan's map is what the run's own death rules (regroup, revive,
+  the lead's corpse run) deal with, so it never pauses, while a lead bot that died on another map (its ghost at an overland graveyard the run's revive cannot
+  reach) pauses for `lead-off-map`. The pause also goes out for a living lead bot away from the plan's map, one teleporting, or one not in the world, and it
+  ends by itself once the lead bot is back on the plan's map (alive or dead there) or alive. A tick or two in which a dead lead bot on the plan's map cannot
+  be read (its release or resurrection teleport) is waited out, not paused.
 - It applies the player-led rules below.
 - Orders go to bots only, and summon and revive never pause the run.
 - A rest walk is resent once when the lead gains under 2 yd in 3 s.

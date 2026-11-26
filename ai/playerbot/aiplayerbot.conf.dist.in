@@ -2515,6 +2515,38 @@ AiPlayerbot.DungeonRunFightForward = 1
 # Only read while AiPlayerbot.DungeonSelfClear = 1.
 AiPlayerbot.DungeonRunLightRest = 1
 
+# The run leader's own pull holds each party healer where it stands (on the spot it
+# already has, heals only, under the pull's own hold and release) while the tank is
+# within 30 yd of it and in its sight; it is let go the moment either fails.
+# 0 - off: the healer follows the tank into the pack, as before
+# 1 - on (Default)
+# Only read while AiPlayerbot.DungeonSelfClear = 1.
+AiPlayerbot.DungeonRunPullHoldHealer = 1
+
+# A member the core revives away from the party (at the instance entrance) walks the
+# plan's own cleared points back, one walk per point, instead of following the lead
+# along the navmesh's shortest path through packs the party never pulled. When it
+# arrives, or has walked every cleared point, the ordinary regroup takes over.
+# 0 - off: the revived member follows the lead, as before
+# 1 - on (Default)
+# Only read while AiPlayerbot.DungeonSelfClear = 1.
+AiPlayerbot.DungeonRunReviveRouteReturn = 1
+
+# A route-returning member that makes no progress to its next point for this long
+# (or meets a fight the party is not in) stops where it stands and the run pauses
+# naming it; `.tb run resume` goes on.
+# 5 - 600 seconds; 30 - half a minute (Default)
+# Only read while AiPlayerbot.DungeonRunReviveRouteReturn = 1.
+AiPlayerbot.DungeonRunRouteReturnStallSec = 30
+
+# The route return starts only for a revived member this far from the lead bot, or at the
+# instance entrance (within 40 yards of the plan's first point). A resurrection in place
+# leaves the member within about 30 yards of its party (the spell's reach): it just
+# follows, as before. The walk starts at the plan point nearest the member and goes forward.
+# 25 - 500 yards; 60 (Default)
+# Only read while AiPlayerbot.DungeonRunReviveRouteReturn = 1.
+AiPlayerbot.DungeonRunRouteReturnFarYd = 60
+
 # The run leader's time limit, in minutes from `.bot run start` (a pause counts).
 # At the limit the run ends and its status line says "time limit reached (3h)".
 # 0 - no limit

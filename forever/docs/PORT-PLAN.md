@@ -5,8 +5,11 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
 ## Rules
 
 1. No change to the core. A need for one is written down and asked, never patched.
-2. One repository, two cores. The Turtle build (`TortoiseBots.cmake`) and the ForeverCore build (`CMakeLists.txt`)
-   both stay green on this branch. A change that breaks the Turtle build is not finished.
+2. A standalone module for ForeverCore. This repository builds against ForeverCore only (`CMakeLists.txt`).
+   TortoiseBots (TB) is a separate module for Turtle WoW 1.18.1 in its own repository; it is the source of the
+   behaviour we port, not a second target of this one. The Turtle-era files still in the tree (`TortoiseBots.cmake`,
+   the `ai/cmangos-compat-*` twins, the Turtle side of the compile guards) came with the copy of TB's code. The Turtle
+   build is not a gate here.
 3. The core pin (`forever/PINNED_CORE`) moves on purpose, in its own commit, with the gates re-run. The item mirror
    (`forever/src/compat/TbItemPrototype.*`) is filled once, from `WorldScript::OnWorldInitialized`: the core has no item
    template reload at the pin (`LoadItemTemplates` is called once, `World.cpp:1625`), so a moved pin must re-check that
@@ -61,9 +64,8 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
 
 ## How the port actually proceeds: vertical slices
 
-A slice is a set of legacy files that must compile, link and pass a live test together on ForeverCore, while the
-Turtle build and its unit tests stay green. Slice 1 is the bot engine and the warrior; its files are listed in
-`forever/SLICE1.txt` (`SLICE1-R9-NOTES.md`).
+A slice is a set of legacy files that must compile, link and pass a live test together on ForeverCore. Slice 1 is
+the bot engine and the warrior; its files are listed in `forever/SLICE1.txt` (`SLICE1-R9-NOTES.md`).
 The cut is a slice registry in `forever/src/slice`, switched on by one CMake option, `TORTOISEBOTS_SLICE1`
 (`SLICE1-R2-NOTES.md`).
 Features that live in slice files but are not ported yet go through a closed table: `ai/playerbot/UnportedFeatures.h`,
@@ -81,7 +83,7 @@ Three kinds of code, three treatments:
 |---|---|---|
 | Core-free (`*Policy.h`, most of `runtime/policy`) | 564 files, 114.5k lines | Shared as it is. Included by repository path from `forever/src`. |
 | Host side (`host/`, hooks, session, packets, commands) | ~5k lines + parts of `runtime/` | Written new for ForeverCore in `forever/src`. Same behaviour, different seams. |
-| Bot brain on the MaNGOS API (`ai/`, most of `runtime/`, `commands/`) | ~1,250 files | Made to compile on both cores, in place, a feature at a time. |
+| Bot brain on the MaNGOS API (`ai/`, most of `runtime/`, `commands/`) | ~1,250 files | Made to compile on ForeverCore, in place, a feature at a time. |
 
 For the third kind, the differences between the cores are closed in this order, cheapest first:
 
@@ -111,7 +113,6 @@ For the third kind, the differences between the cores are closed in this order, 
 | Module compiles on ForeverCore | `forever-build/build.sh 8 tortoisebots` on the build VM | ~2 min |
 | Server links | `forever-build/build.sh 12 "worldserver bnetserver"` | ~8 min warm |
 | Core-free tests on the ForeverCore toolchain | `forever-build/policy-tests.sh` | ~3 min |
-| Turtle build still compiles | `vm-build <worktree> --wait` | as today |
 | Live boot | `rsync -aL --delete --exclude .git --exclude 'src/modules/TortoiseBots/.git' ~/ForeverCore/ <build VM>:forever-build/src/`, `forever-build/build.sh 12 worldserver`, `forever-run/setup.sh && world.sh start`, then poll `logs/world.out` (15 s, 3 min) for `ready...`, no `ASSERTION FAILED` and the item mirrors line, and drive `world.sh cmd "tb item <entry>"`; stop with `world.sh stop`. A build gate does not prove the module starts. | ~5 min |
 | Live boot with the engine | the same boot, with the worldserver built as `FOREVER_CMAKE_EXTRA=-DTORTOISEBOTS_SLICE1=ON` (`SLICE1-R8-NOTES.md`, section 13). Console: `world.sh cmd "tb login <bot> <master>"`, `"tb engine <bot> on"`, `"tb where <bot>"`, `"tb unported"`; then `world.sh stop` | not recorded |
 | Slice census | `FOREVER_CENSUS_LIST=forever/SLICE-W4.txt` with `forever/tools/port_census.py` (on the build VM: `forever/tools/vm-census.sh`); see `CENSUS.md` for the local command | ~3.5 min on a 12-thread PC |

@@ -55,6 +55,7 @@
 // kits' "cc" (Scare Beast, Freezing Trap through Feign Death, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
 #include "compat/botpch_forever.h"
 #include "compat/TbCompat_Unit.h"
+#include "compat/TbCompat_Resist.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -393,6 +394,16 @@ void ApplyBattlegroundNonCombatKit(Player* player, PlayerbotAI* const facade, En
         nonCombatEngine->removeStrategy("follow");
     }
 }
+
+// #20 round 2: the resistance-gear rows, given only while the host's key is on (the swap refuses a key that is off, but
+// these rows walk a bot's bags, so a realm that never turned the feature on does not get them). The kit is built at
+// login and on every role/master change, which is when a bot picks the rows up.
+void ApplyResistGearNonCombatKit(Player* player, Engine* nonCombatEngine)
+{
+    if (!player || !nonCombatEngine || !ResistGearEnabledCompat())
+        return;
+    nonCombatEngine->addStrategy("resist gear");
+}
 } // namespace
 
 void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* combatEngine)
@@ -521,6 +532,7 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         if (nonCombatEngine && TortoiseBots::raidcons::Enabled())
             nonCombatEngine->addStrategy("raid consumables");
     });
+    AtScopeExit const resistGearKit([&] { ApplyResistGearNonCombatKit(player, nonCombatEngine); });
     if (nonCombatEngine)
     {
         nonCombatEngine->addStrategy("maintenance");

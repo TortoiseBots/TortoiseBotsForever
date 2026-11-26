@@ -188,10 +188,17 @@ TortoiseBots.Orders.Tactical = 1
 #                     the bank) keeps the rest waiting and tries again: every 5 s at first, then once a minute for as long as the
 #                     bot lives, so a bag slot that frees up later still gets the set off. The held set is stored in the
 #                     characters database (tortoise_bots_resist_hold), with its state (the set is on, or a release is in
-#                     flight), so a crash or a restart restores the normal set on the next login; the swap itself is refused
-#                     when that record cannot be written. Turning this off while a set is held puts it back at once and keeps a
-#                     hold it could not finish until the pieces are really back. Nothing arms the swap automatically in this
-#                     build. Off by default: with it at 0 no bot ever swaps.
+#                     flight) and the boss entry it went on for, so a crash or a restart restores the normal set on the next login;
+#                     the swap itself is refused when that record cannot be written, and it waits while the bot casts or channels.
+#                     With it on, the bot arms the set itself out of combat and alive, once the nearest boss of the table is alive
+#                     inside Range, and takes it off again only when its reason is really gone: no boss of that set's school is left
+#                     alive, or none has been inside Range + 20 yd for ReleaseSeconds (0 means as soon as that reason is gone, never
+#                     while one is still there), or the nearest boss at hand asks for another school (a mixed-school raid, where
+#                     the set comes off before that pull and the right one arms after it). The world also puts it back when the bot
+#                     leaves the raid group or the raid map, and a bot that dies keeps the set through the ghost and the run back
+#                     while a boss of its school is alive, or while its boss's grid is unloaded (the core drops it when the raid
+#                     waits outside). Turning this off while a set is held puts it back at once and keeps a hold it could not
+#                     finish until the pieces are really back. Off by default: with it at 0 no bot ever swaps.
 #        Default:     0
 #
 
@@ -200,10 +207,12 @@ TortoiseBots.RaidResistGear.Enable = 0
 #
 #    TortoiseBots.RaidResistGear.Range
 #    TortoiseBots.RaidResistGear.ReleaseSeconds
-#        Description: Range (yd, 5-200): the arming distance of the automatic boss-range step, and ReleaseSeconds (s, 0-600):
-#                     how long after the last listed boss left the range the bot's own pieces go back on. Both are read at load;
-#                     nothing arms the swap automatically in this build, so neither changes what you see yet. A logout restores
-#                     at once.
+#        Description: Range (yd, 5-200): the arming distance of the automatic step (the nearest boss of the table alive inside it
+#                     puts that boss's set on before the pull, and another school's boss inside it releases a set held for a fight
+#                     that is over). The set comes off only once no boss of its school has been dead or 20 yd past this distance
+#                     for ReleaseSeconds (s, 0-600), counted from the moment the reason is first seen gone: 0 means as soon as
+#                     that reason is gone, never while one is still inside it. Both are read at load; a bot picks the arming rows
+#                     up when its kit is built (at login and on a role or master change). A logout restores at once.
 #        Default:     60 / 15
 #
 
