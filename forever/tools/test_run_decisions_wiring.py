@@ -48,7 +48,10 @@ class RunDecisionsWiring(unittest.TestCase):
 
     def test_access_is_the_shared_run_check(self):
         body = decision_body()
-        self.assertIn("h3::CheckRunObserverAccess(handler, rec->leader, code, detail)", body)
+        # The live rows use the run's shared observer check; a kept window uses
+        # the same rule over the scope frozen when the run started (#318).
+        self.assertIn("h3::CheckRunObserverAccess(handler, leader, code, detail)", body)
+        self.assertIn("h3::CheckFinishedRunAccess(handler, frozen, code, detail)", body)
         self.assertIn('Fail(handler, args, "run", code, detail)', body)
 
     def test_capture_off_is_a_refusal_that_names_the_toggle(self):
