@@ -72,7 +72,7 @@ bool GreetAction::Execute(Event& event)
     ObjectGuid oldSel = bot->GetTarget();
     bot->SetSelection(guid);
     //bot->HandleEmote(EMOTE_ONESHOT_WAVE);
-    ai->PlayEmote(TEXTEMOTE_HELLO);
+    ai->PlayEmote(TEXT_EMOTE_HELLO);
     bot->SetSelection(oldSel);
 
     alreadySeenPlayers.insert(guid);

@@ -501,7 +501,7 @@ bool RpgUseTrigger::IsActive()
     // finish, leaving it untargetable until logout. The per-tick backstop in
     // PlayerbotAI::UpdateAI would end it, but do not seek cameras out.
     case GAMEOBJECT_TYPE_FISHINGNODE:                   // 17 fishing bobber
-    case GAMEOBJECT_TYPE_SUMMONING_RITUAL:              // 18
+    case GAMEOBJECT_TYPE_RITUAL:              // 18
     // The auction-house and lottery-kiosk types are Turtle's: the Forever client has no such object, so no bot can meet
     // one (the same two rows of the list answer nothing there).
 #if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER

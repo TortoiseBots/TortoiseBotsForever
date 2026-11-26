@@ -1310,7 +1310,7 @@ uint32 ItemUsageValue::GetAhDepositCost(ItemPrototype const* proto, uint32 count
     if (deposit < min_deposit)
         deposit = min_deposit;
 
-    deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+    deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
     return deposit;
 }

@@ -190,7 +190,7 @@ uint32 MoneyNeededForValue::Calculate()
             if (deposit < min_deposit)
                 deposit = min_deposit;
 
-            deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+            deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
             totalDeposit += deposit;
         }
@@ -206,7 +206,7 @@ uint32 MoneyNeededForValue::Calculate()
             if (deposit < min_deposit)
                 deposit = min_deposit;
 
-            deposit *= WorldFloatConfigW2(CONFIG_FLOAT_RATE_AUCTION_DEPOSIT);
+            deposit *= WorldFloatConfigW2(RATE_AUCTION_DEPOSIT);
 
             totalDeposit += deposit;
 

@@ -2682,7 +2682,7 @@ void TravelNodeMap::generateTransportNodes()
     {
         auto data = sGOStorage.LookupEntry<GameObjectTemplate>(entry);
 
-        if (data && (data->type == GAMEOBJECT_TYPE_TRANSPORT || data->type == GAMEOBJECT_TYPE_MO_TRANSPORT))
+        if (data && (data->type == GAMEOBJECT_TYPE_TRANSPORT || data->type == GAMEOBJECT_TYPE_MAP_OBJ_TRANSPORT))
         {
             if (data->displayId == 808) //Remove plunger
                 continue;

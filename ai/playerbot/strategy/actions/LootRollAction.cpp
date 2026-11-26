@@ -1098,7 +1098,7 @@ namespace
         c.isGuildOrderStock = bot->GetGuildId() != 0 && GuildOrderConsumesItem(bot, proto->ItemId);
         c.isQuestItem = proto->ItemId != kBoneChewToyItemId &&
             (proto->Class == ITEM_CLASS_QUEST || proto->StartQuest != 0 ||
-             proto->Bonding == BIND_QUEST_ITEM ||
+             proto->Bonding == BIND_QUEST ||
              ItemUsageValue::IsNeededForQuest(bot, proto->ItemId, true) ||
              (ai->GetMaster() && sPlayerbotAIConfig.syncQuestWithPlayer &&
               ItemUsageValue::IsNeededForQuest(ai->GetMaster(), proto->ItemId, true)));

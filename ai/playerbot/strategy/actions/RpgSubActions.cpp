@@ -138,7 +138,7 @@ bool RpgEmoteAction::Execute(Event& event)
 
     if (unit && unit->GetEntry() == 620)
     {
-        type = TEXTEMOTE_CHICKEN;
+        type = TEXT_EMOTE_CHICKEN;
         PlayTextEmoteCompat(bot, type, 1, rpg->guidP());
     }
     else
@@ -148,7 +148,7 @@ bool RpgEmoteAction::Execute(Event& event)
 
     RpgHandleEmoteCompat(bot, type);
 
-    if (type != TEXTEMOTE_CHICKEN)
+    if (type != TEXT_EMOTE_CHICKEN)
         rpg->AfterExecute();
     else if(unit && !RpgNpcIfCanInteractCompat(bot, rpg->guidP(), UNIT_NPC_FLAG_QUESTGIVER) && AI_VALUE(TravelTarget*, "travel target")->GetEntry() == 620)
         rpg->AfterExecute(true,false, "rpg emote");

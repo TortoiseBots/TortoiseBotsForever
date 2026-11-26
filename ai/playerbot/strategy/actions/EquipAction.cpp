@@ -552,7 +552,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         uint32 status;
         p >> status;
 
-        if (status != TRADE_STATUS_TRADE_ACCEPT)
+        if (status != TRADE_STATUS_ACCEPTED)
         {
             return false;
         }

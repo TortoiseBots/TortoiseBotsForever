@@ -12,7 +12,7 @@ namespace ai
         const auto form = ai->GetBot()->GetShapeshiftForm();
         return ai->HasStrategy("oom melee", BotState::BOT_STATE_COMBAT) &&
             ai->HasStrategy("balance", BotState::BOT_STATE_COMBAT) &&
-            (form == FORM_NONE || form == FORM_MOONKIN) &&
+            (form == FORM_NONE || form == FORM_MOONKIN_FORM) &&
             !ai->HasStrategy("tank feral", BotState::BOT_STATE_COMBAT) &&
             !ai->HasStrategy("dps feral", BotState::BOT_STATE_COMBAT);
     }
