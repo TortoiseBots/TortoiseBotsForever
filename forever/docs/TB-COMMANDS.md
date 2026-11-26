@@ -1282,11 +1282,11 @@ TortoiseBots: LFG fill: released Mtank (player left)
 tank, healer, dps, dps`, `TortoiseBots: lfg: waiting for Stratholme (39) as dps; need ...; filled ...`,
 `TortoiseBots: lfg: left; released 2 bot(s)`, and a refusal as `TortoiseBots: lfg: refused <code>: <text>`.
 
-## Spell-school switch read-out (#48 round 1)
+## Spell-school switch read-out (#48)
 
 ### `.tb school <bot|party [leader]> [#token]`
 READ ONLY: what the school switch sees of one bot and its current target (the unit it is fighting, else the one it selected).
-The switch itself is round 2; this round only answers the question, so a live test can prove the reads before anything casts.
+It answers the question the bot's own rotation asks; with the key on, the cast below acts on the same answer.
 `school-begin`, one `school` line per bot, `school-end`.
 
 | Key | Meaning |
@@ -1311,6 +1311,50 @@ Config keys (`forever/conf/tortoisebots.conf.dist`): `TortoiseBots.SpellSchool.E
 switches, and no spell name is looked up) and `TortoiseBots.SpellSchool.VulnerableMinPct` (default `10`; how many percentage
 points above the main school's taken percent a fallback school must take before a caster leaves its main school; `0` to
 `1000`).
+
+### The cast (#48)
+
+With `TortoiseBots.SpellSchool.Enable = 1` the five caster kits (mage, warlock, shadow priest, balance druid, elemental shaman)
+switch inside their own rotation: no command, no extra row and no changed priorities. The switch replaces only the filler cast:
+the one default row each kit casts when nothing else applies (the lowest-priority row: Fireball, Frostbolt or Arcane Missiles
+for the mage specs, Shadow Bolt for the three warlock specs, Mind Flay for the shadow priest, Wrath for the balance druid,
+Lightning Bolt for the elemental shaman). Only that row asks the same read-out question the `.tb school` command shows: is the
+target immune to the spec's main school (`school-nukes.csv`'s order-0 spell), or does a fallback the spec knows take at least
+`VulnerableMinPct` percentage points more? The fallback takes the filler's own slot: the row casts the table's spell for the
+picked school (the spec's row for that school), at the bot's best rank of it and with that spell's own range, reach, cooldown
+and power, when the ordinary cast checks accept it now. Otherwise the filler is cast exactly as before, so a fallback on
+cooldown or short of mana never leaves the bot idle.
+
+Every other row keeps the plain action and casts exactly what it always cast, whenever it fired before: upkeep rows (DoTs,
+curses, debuffs), proc rows (Nightfall's Shadow Bolt, the balance eclipse Wrath, Hot Streak), cooldown rows (the shadow
+priest's Mind Blast) and a mage's Fireball debuff row never switch, keep their priorities and still win the tick. A kit's own
+trigger that refuses a cast stays refused (the shadow priest's Mind Blast row is gated on Mind Blast being castable, so against
+a shadow-immune target that row stays off instead of being forced open). When the target is immune to the spec's main school
+and no fallback can take the filler's turn, the filler stands down instead of spending a cast that could not land (this covers
+an aura or data-row immunity the rotation's own template-mask gate cannot see), and the kit's other rows decide. An untrained
+fallback, a row the boot log skipped (for example a name the spell store disagrees with), a spec with no rows (every healer
+and melee spec), the Turtle build and the key at `0` all leave the bot exactly as it was.
+
+While the switch is on the filler keeps a queue turn of its own: a kit row for the same spell (the mage's Fireball debuff row,
+the frost mage's Frostbolt row, the warlock's Nightfall row) runs on its own and cannot consume the filler's, so a row that
+cannot land costs only its own attempt and the filler still casts the picked fallback in the same tick. With the key at `0`
+the two are one queue entry again, exactly as before the switch.
+
+Known limit: only the filler switches. Other spells of the same school in the kit (a shadow priest's Mind Blast and Shadow
+Word: Pain, a balance druid's Insect Swarm, an elemental shaman's Earth Shock, and the rest) still cast into an aura or data-row
+immunity the template-mask gate cannot see; they keep their normal priorities and their casts.
+
+Known limit: the filler gets only the ticks its kit's own row for the main spell leaves it. The frost mage's Frostbolt row
+(`ACTION_NORMAL + 1`, fired whenever Frostbolt can be cast at all) takes them all, so a frost mage casts plain Frostbolt into a
+frost-vulnerable target and switches school only when that row is off or cannot land. The fire mage's Fireball debuff row sits
+in the same tier, so against a frost-vulnerable target that mage alternates Fireball (the row, while the burn is missing) and
+Frostbolt (the filler, while the burn ticks); against a fire-immune target the row can never land, and the filler casts
+Frostbolt every time it gets the turn.
+
+To watch it live, the observability combat log's `spell_go` for the bot carries the fallback's own spell name (`Frostbolt`
+from a fire mage against the Death Talon frost vulnerability, `Fireball` from a frost mage against a frost-immune Water
+Elemental), and the bot action log's `spell=` fields name the same id; `.tb school` keeps showing the school the same tick's
+pick names.
 
 ## 24. Issue #308: the server line of sight, `.tb los <a> <b> [map=<id>]`
 

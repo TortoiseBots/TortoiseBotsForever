@@ -10,6 +10,10 @@
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/TargetFacingPolicy.h"
+#include "playerbot/SchoolSwitchCast.h"
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+#include "host/TbSchool.h"
+#endif
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/values/LastSpellCastValue.h"
 #include "strategy/values/PositionValue.h"
@@ -2288,4 +2292,50 @@ uint32 PlayerbotAI::GetBuffedCount(Player* player, std::string spellname)
         }
     }
     return bcount;
+}
+
+namespace ai
+{
+SchoolCast SchoolSwitchCasts(PlayerbotAI* ai, Unit* target, std::string const& spellName, std::string& fallback)
+{
+    fallback.clear();
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    if (!ai || !target || spellName.empty())
+        return kSchoolCastMain;
+    Player* bot = ai->GetBot();
+    // The cached talent spec value, not GetPlayerSpecTab: this runs on a bot tick and the talent scan is a store walk.
+    int const talentSpec = int(ai->GetTalentSpec());
+    if (!TortoiseBots::school::IsMainNuke(bot, spellName.c_str(), talentSpec))
+        return kSchoolCastMain;
+    std::string const pick = TortoiseBots::school::PickSpellName(bot, target, talentSpec);
+    bool castable = false;
+    if (!pick.empty())
+    {
+        // "Castable now" is the ordinary cast question, asked of the picked spell: the engine's best rank of it, its power,
+        // cooldown, range, reach and the target's immunity. A pick that cannot take this tick leaves the main nuke in place, so
+        // the switch never costs the slot a cast (a fallback on cooldown or out of mana must not idle the bot). The probe asks
+        // for its own result and neither logs nor feeds the commander's failure feed.
+        SpellCastResult probe = SPELL_CAST_OK;
+        castable = ai->CanCastSpell(pick, target, 0, nullptr, false, false, false, &probe);
+    }
+    SchoolCast const cast = CastChoice(TortoiseBots::school::MainSchoolImmune(bot, target, talentSpec), castable);
+    if (cast == kSchoolCastFallback)
+        fallback = pick;
+    return cast;
+#else
+    (void)ai;
+    (void)target;
+    (void)spellName;
+    return kSchoolCastMain;
+#endif
+}
+
+bool SchoolSwitchOn()
+{
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    return TortoiseBots::school::Enabled();
+#else
+    return false;
+#endif
+}
 }

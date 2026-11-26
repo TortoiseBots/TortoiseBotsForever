@@ -334,6 +334,7 @@ namespace ai
                 creators["create soul shard"] = [](PlayerbotAI* ai) { return new CastCreateSoulShardAction(ai); };
                 creators["destroy soul shard"] = [](PlayerbotAI* ai) { return new DestroySoulShardAction(ai); };
                 creators["shadow bolt"] = [](PlayerbotAI* ai) { return new CastShadowBoltAction(ai); };
+                creators["shadow bolt filler"] = [](PlayerbotAI* ai) { return (new CastShadowBoltAction(ai))->AsSchoolFiller(); };
                 creators["incinerate"] = [](PlayerbotAI* ai) { return new CastIncinerateAction(ai); };
                 creators["drain mana"] = [](PlayerbotAI* ai) { return new CastDrainManaAction(ai); };
                 creators["health funnel"] = [](PlayerbotAI* ai) { return new CastHealthFunnelAction(ai); };

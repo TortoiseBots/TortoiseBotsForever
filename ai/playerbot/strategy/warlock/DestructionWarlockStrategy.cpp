@@ -14,7 +14,7 @@ ai::NextAction** DestructionWarlockStrategy::GetDefaultCombatActions()
     // node is spent and for fire-immune targets (the school veto).
     return NextAction::array(0,
         new NextAction("incinerate", 5.6f),
-        new NextAction("shadow bolt", 5.5f),
+        new NextAction("shadow bolt filler", 5.5f),
         NULL);
 }
 

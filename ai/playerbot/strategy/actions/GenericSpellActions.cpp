@@ -24,6 +24,7 @@
 #include "playerbot/MountDismountPolicy.h"
 #include "Database/DBCStores.h"
 #include "BotActionLog.h"
+#include "playerbot/SchoolSwitchCast.h"
 
 #include <algorithm>
 #include <map>
@@ -192,6 +193,7 @@ bool BuffClaimRegistry::IsTargetClaimedByOther(Player* caster, Unit* target, std
 CastSpellAction::CastSpellAction(PlayerbotAI* ai, std::string spell)
 : Action(ai, spell)
 , range(ai->GetRange("spell"))
+, mainSpellName(spell)
 {
     SetSpellName(spell);
 
@@ -202,8 +204,35 @@ CastSpellAction::CastSpellAction(PlayerbotAI* ai, std::string spell)
     }
 }
 
+bool CastSpellAction::RefreshSchoolSwitch()
+{
+    // Only the kit's filler row asks (a proc, debuff or cooldown row naming the same spell casts what it always cast: the switch
+    // would keep it armed every GCD). Asked with the kit's own name, never with a name this action may itself have set
+    // (blessings, aspects, stings and pets rename per target and rank): only the spec's main nuke is ever answered otherwise.
+    if (!schoolFiller)
+        return true;
+    std::string fallback;
+    SchoolCast const cast = SchoolSwitchCasts(ai, GetTarget(), schoolMainNuke, fallback);
+    if (cast == kSchoolCastFallback)
+    {
+        SetSpellName(fallback);
+        schoolSwitchSwapped = true;
+        return true;
+    }
+    // Put the kit's own spell back after a pick: the swap is this action's alone and must not leak into the next tick. An
+    // action that never borrowed the slot keeps whatever name its owner set.
+    if (schoolSwitchSwapped)
+    {
+        SetSpellName(mainSpellName);
+        schoolSwitchSwapped = false;
+    }
+    return cast != kSchoolStepAside;
+}
+
 bool CastSpellAction::Execute(Event& event)
 {
+    if (!RefreshSchoolSwitch())
+        return false;
     if (bot->GetMapId() == 533 && (IsRaidHealerFiller(spellName) || IsRaidHealerFiller(getName())) &&
         RaidHealerShouldHoldDamage(ai))
         return false;
@@ -285,6 +314,8 @@ bool CastSpellAction::Execute(Event& event)
 
 bool CastSpellAction::isPossible()
 {
+    if (!RefreshSchoolSwitch())
+        return false;
     if (spellName == "mount")
     {
         if (!bot->IsMounted() && !bot->IsInCombat())
@@ -366,6 +397,8 @@ bool CastSpellAction::isPossible()
 
 bool CastSpellAction::isUseful()
 {
+    if (!RefreshSchoolSwitch())
+        return false;
     if (FankrissBlocksAoe(ai, spellId))
         return false;
     // A Patchwerk healer spends no cast on damage filler while a Patchwerk tank is hurt.
