@@ -1,4 +1,7 @@
 #pragma once
+#include "host/TbSpellHelpers.h"
+
+#include <algorithm>
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/GenericActions.h"
@@ -109,11 +112,11 @@ namespace ai
             Unit* target = GetTarget();
             if (!target || !target->IsInWorld() || sServerFacade.IsFrozen(target))
                 return false;
-            if (SpellEntry const* spellInfo = sServerFacade.LookupSpellInfo(GetSpellID()))
+            if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE))
             {
-                for (int32 i = EFFECT_INDEX_0; i <= EFFECT_INDEX_2; ++i)
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
                 {
-                    if (IsImmuneToSpellEffectCompat(target, spellInfo, i, false, bot))
+                    if (TbSpellHelpers::IsImmuneToSpellEffect(target, spellInfo, uint32(i), false, bot))
                         return false;
                 }
             }

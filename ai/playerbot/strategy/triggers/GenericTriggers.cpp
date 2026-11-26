@@ -264,7 +264,7 @@ bool HealerShouldAttackTrigger::IsActive()
 bool WandBlocksCastTrigger::IsWanding()
 {
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    return autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo) && GetSpellEntryCompat(autoRepeat->m_spellInfo)->Category == WAND_SHOOT_CATEGORY;
+    return autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->GetCategory() == WAND_SHOOT_CATEGORY;
 }
 
 WandSpellProbe WandBlocksCastTrigger::ProbeSpell(std::string const& spell, Unit* target, bool checkForm)
@@ -281,7 +281,7 @@ WandCastBlockers WandBlocksCastTrigger::CastBlockers(std::string const& spell, U
 {
     WandCastBlockers blockers;
     uint32 const spellId = AI_VALUE2(uint32, "spell id", spell);
-    SpellEntry const* spellInfo = spellId ? sServerFacade.LookupSpellInfo(spellId) : nullptr;
+    SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
     if (!spellInfo)
         return blockers;
 
@@ -290,7 +290,7 @@ WandCastBlockers WandBlocksCastTrigger::CastBlockers(std::string const& spell, U
     if (spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE)
     {
         blockers.silenced = bot->HasAuraType(SPELL_AURA_MOD_SILENCE);
-        blockers.lockedOut = SpellProhibitedCompat(bot, spellInfo);
+        blockers.lockedOut = bot->GetSpellHistory()->IsSchoolLocked(spellInfo->GetSchoolMask());
     }
     else if (spellInfo->PreventionType == SPELL_PREVENTION_TYPE_PACIFY)
         blockers.silenced = bot->HasUnitFlag(UNIT_FLAG_PACIFIED);
@@ -303,7 +303,7 @@ WandCastBlockers WandBlocksCastTrigger::CastBlockers(std::string const& spell, U
 
     // Spell::CheckCast form check (e.g. Smite and heals in Shadowform).
     if (checkForm)
-        blockers.wrongForm = spellInfo->GetErrorAtShapeshiftedCast(bot->GetShapeshiftForm()) != SPELL_CAST_OK;
+        blockers.wrongForm = spellInfo->CheckShapeshift(bot->GetShapeshiftForm()) != SPELL_CAST_OK;
 
     // Spell::CheckCast line-of-sight check, for a target other than the caster.
     if (target && target != bot && !(spellInfo->AttributesEx2 & SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
@@ -838,7 +838,7 @@ bool SuccessorWhiteCapTrigger::IsActive()
     // Each attack mode is judged on its own target (SuccessorWhiteStopsOf): melee on the boss with the wand on an add stops
     // the swing only, and the reverse interrupts the auto-repeat only.
     Spell* const autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    const bool repeating = autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo);
+    const bool repeating = autoRepeat && autoRepeat->m_spellInfo;
     const bool meleeOnSuccessor = bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && bot->GetVictim() == target;
     // Compare the guid the cast holds: its cached unit-target pointer can point at a unit the map freed this tick.
     const bool autoRepeatOnSuccessor = repeating && autoRepeat->m_targets.GetUnitTargetGUID() == target->GetGUID();
@@ -875,7 +875,7 @@ bool ThreatResetWhiteStopTrigger::IsActive()
     if (!ThreatResetHolds(ai, bot, target))
         return false;
     Spell* const autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    const bool repeating = autoRepeat && GetSpellEntryCompat(autoRepeat->m_spellInfo);
+    const bool repeating = autoRepeat && autoRepeat->m_spellInfo;
     const bool meleeOnTarget = bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && bot->GetVictim() == target;
     // Compare the guid the cast holds: its cached unit-target pointer can point at a unit the map freed this tick.
     const bool autoRepeatOnTarget = repeating && autoRepeat->m_targets.GetUnitTargetGUID() == target->GetGUID();
@@ -1185,7 +1185,7 @@ bool DeflectSpellTrigger::IsActive()
     if (!spellid)
         return false;
 
-    SpellEntry const *deflectSpell = sServerFacade.LookupSpellInfo(spellid);
+    SpellInfo const *deflectSpell = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
     if (!deflectSpell)
         return false;
 
@@ -1193,16 +1193,17 @@ bool DeflectSpellTrigger::IsActive()
     if (spell == "feedback")
         return true;
 
-    SpellSchoolMask deflectSchool = SpellSchoolMask(deflectSpell->EffectMiscValue[0]);
+    int32 const miscValue0 = deflectSpell->GetEffects().empty() ? 0 : deflectSpell->GetEffects()[0].MiscValue;
+    SpellSchoolMask deflectSchool = SpellSchoolMask(miscValue0);
     SpellSchoolMask attackSchool = SPELL_SCHOOL_MASK_NONE;
 
     Spell* spell = target->GetCurrentSpell(CURRENT_GENERIC_SPELL);
     if (spell)
     {
-        SpellEntry const* tarSpellInfo = GetSpellEntryCompat(spell->m_spellInfo);
+        SpellInfo const* tarSpellInfo = spell->m_spellInfo;
         if (tarSpellInfo)
         {
-            attackSchool = GetSpellSchoolMask(tarSpellInfo);
+            attackSchool = tarSpellInfo->GetSchoolMask();
             if (deflectSchool == attackSchool)
                 return true;
         }
@@ -1539,13 +1540,12 @@ bool WandBlocksCcTrigger::ComputeCcCastWaiting()
         // counts: one the bot cannot reach (a stay order, a root, no path)
         // would otherwise keep the wand off while the CC never goes out.
         uint32 const spellId = AI_VALUE2(uint32, "spell id", spell);
-        SpellEntry const* spellInfo = spellId ? sServerFacade.LookupSpellInfo(spellId) : nullptr;
-        SpellRangeEntry const* rangeEntry = spellInfo ? sSpellRangeStore.LookupEntry(spellInfo->rangeIndex) : nullptr;
+        SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+        SpellRangeEntry const* rangeEntry = spellInfo ? spellInfo->RangeEntry : nullptr;
         if (!rangeEntry)
             continue;
         float maxRange = SpellRangeMax(rangeEntry);
-        if (SpellInfo const* rangeInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
-            bot->ApplySpellMod(rangeInfo, SpellModOp::Range, maxRange);
+        bot->ApplySpellMod(spellInfo, SpellModOp::Range, maxRange);
         if (bot->GetDistance(target) > maxRange)
             continue;
 
@@ -1882,43 +1882,26 @@ bool TargetOfCastedAuraTypeTrigger::IsActive()
         Unit* attacker = ai->GetUnit(attackerGuid);
         if (attacker)
         {
+            auto hasAuraType = [this](Spell const* s) {
+                SpellInfo const* spellInfo = s ? s->m_spellInfo : nullptr;
+                if (!spellInfo)
+                    return false;
+                for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
+                {
+                    SpellEffectInfo const& eff = spellInfo->GetEffects()[i];
+                    if (eff.Effect == SPELL_EFFECT_APPLY_AURA && eff.ApplyAuraName == auraType)
+                        return true;
+                }
+                return false;
+            };
             const Spell* auraTypeSpell = nullptr;
-            const Spell* genericSpell = attacker->GetCurrentSpell(CurrentSpellTypes::CURRENT_GENERIC_SPELL);
-            if (genericSpell)
-            {
-                const SpellEntry* spellInfo = GetSpellEntryCompat(genericSpell->m_spellInfo);
-                if (spellInfo)
-                {
-                    for (int32 i = SpellEffectIndex::EFFECT_INDEX_0; i <= SpellEffectIndex::EFFECT_INDEX_2; i++)
-                    {
-                        if ((spellInfo->Effect[i] == SPELL_EFFECT_APPLY_AURA) && (spellInfo->EffectApplyAuraName[i] == auraType))
-                        {
-                            auraTypeSpell = genericSpell;
-                            break;
-                        }
-                    }
-                }
-            }
-
+            if (const Spell* genericSpell = attacker->GetCurrentSpell(CurrentSpellTypes::CURRENT_GENERIC_SPELL))
+                if (hasAuraType(genericSpell))
+                    auraTypeSpell = genericSpell;
             if (!auraTypeSpell)
-            {
-                const Spell* channeledSpell = attacker->GetCurrentSpell(CurrentSpellTypes::CURRENT_CHANNELED_SPELL);
-                if (channeledSpell)
-                {
-                    const SpellEntry* spellInfo = GetSpellEntryCompat(channeledSpell->m_spellInfo);
-                    if (spellInfo)
-                    {
-                        for (int32 i = SpellEffectIndex::EFFECT_INDEX_0; i <= SpellEffectIndex::EFFECT_INDEX_2; i++)
-                        {
-                            if ((spellInfo->Effect[i] == SPELL_EFFECT_APPLY_AURA) && (spellInfo->EffectApplyAuraName[i] == auraType))
-                            {
-                                auraTypeSpell = channeledSpell;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
+                if (const Spell* channeledSpell = attacker->GetCurrentSpell(CurrentSpellTypes::CURRENT_CHANNELED_SPELL))
+                    if (hasAuraType(channeledSpell))
+                        auraTypeSpell = channeledSpell;
 
             if (auraTypeSpell)
             {
@@ -1950,7 +1933,7 @@ bool DispelOnTargetTrigger::IsActive()
         const std::vector<Aura*> auras = ai->GetAuras(target);
         for (const Aura* aura : auras)
         {
-            const SpellEntry* spellInfo = GetSpellEntryCompat(aura->GetSpellInfo());
+            SpellInfo const* spellInfo = aura->GetSpellInfo();
             if (spellInfo && ((1 << spellInfo->Dispel) & dispelMask))
             {
                 return true;

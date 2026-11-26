@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "PriestMultipliers.h"
 #include "PriestActions.h"
+#include "host/TbSpellHelpers.h"
 
 using namespace ai;
 
@@ -27,10 +28,10 @@ bool ai::PriestShouldSuppressLesserHeal(PlayerbotAI* ai)
     // probe prices it. Mana only: a cast in progress or a cooldown on Heal no longer lets Lesser Heal through (walk 55,
     // Durgrim), but a priest that cannot pay the probed rank keeps Lesser Heal as its low-mana fallback.
     uint32 const probedId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", "heal")->Get();
-    SpellEntry const* spellInfo = probedId ? sServerFacade.LookupSpellInfo(probedId) : nullptr;
+    SpellInfo const* spellInfo = probedId ? sSpellMgr->GetSpellInfo(probedId, DIFFICULTY_NONE) : nullptr;
     if (!spellInfo)
         return false;
-    uint32 const cost = SpellPowerCostCompat(spellInfo, bot);
+    uint32 const cost = TbSpellHelpers::PowerCost(spellInfo, bot);
     return PriestSuppressLesserHeal(true, PriestProbedHealAffordable(cost, bot->GetPower(POWER_MANA)));
 }
 
