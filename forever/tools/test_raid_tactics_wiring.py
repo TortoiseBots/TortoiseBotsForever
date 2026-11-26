@@ -68,12 +68,16 @@ def check_exec_branch(actions_src):
 
 def check_status_before_gate(actions_src):
     body = raid_branch_body(actions_src)
+    gate = body.index('if (sub != "status" && !tactics::Enabled())')
     status = body.index('if (sub == "status")')
-    gate = body.index("if (!tactics::Enabled())")
-    if status > gate:
-        raise AssertionError("raid status is read-only and must answer before the tactical gate")
+    if gate > status:
+        raise AssertionError("the tactical gate must stand before the status branch")
     if "HandleToggle" in body:
         raise AssertionError("the raid handler must not route a toggle")
+    after_status = body[status:]
+    end = after_status.index("std::int64_t const now")
+    if "tactics::Enabled()" in after_status[:end]:
+        raise AssertionError("raid status is read-only and must answer even when the orders are off")
 
 
 def check_cooldown(actions_src):
@@ -201,10 +205,13 @@ def mutation_proof():
     except AssertionError:
         print("MUTATION CAUGHT: raid-id")
 
-    # 3. The status branch is moved behind the tactical gate.
-    gate = '    if (!tactics::Enabled())\n    {\n        ReplyErr(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");\n        return;\n    }\n'
-    status_start = actions.index('    if (sub == "status")')
-    mutated = actions[:status_start] + gate + actions[status_start:]
+    # 3. The status branch is put behind the tactical gate.
+    status_block = '    if (sub == "status")\n    {\n'
+    status_start = actions.index(status_block)
+    inserted = status_block + ('        if (!tactics::Enabled())\n        {\n'
+                               '            ReplyErr(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");\n'
+                               '            return;\n        }\n')
+    mutated = actions[:status_start] + inserted + actions[status_start + len(status_block):]
     try:
         check_status_before_gate(mutated)
         print("MUTATION NOT CAUGHT: gate", file=sys.stderr)

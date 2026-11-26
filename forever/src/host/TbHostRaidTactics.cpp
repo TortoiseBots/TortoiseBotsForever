@@ -238,10 +238,10 @@ Outcome Douse(Player* bot)
 
     pure::DousePick const pick = pure::PickDouse(keptRows,
         [bot](std::uint32_t item) { return bot->GetItemCount(item, false); },
-        [&nearest](std::uint32_t entry, float range)
+        [&nearest, bot](std::uint32_t entry, float range)
         {
             GameObject* object = nearest(entry, range);
-            return object ? 1.0f : -1.0f;
+            return object ? bot->GetDistance(object) : -1.0f;
         });
     if (!pick.ok)
     {

@@ -391,6 +391,13 @@ void HandleRaid(Player* requester, std::string const& intent, std::vector<Player
     bool hadCandidates)
 {
     std::string const sub = intent.substr(5);   // status | tankface | douse
+    // Status is a read and answers under any settings; the two orders are tactical and refuse as the other ones do, before
+    // the scope answer (a player with no bots is still told the orders are off).
+    if (sub != "status" && !tactics::Enabled())
+    {
+        ReplyErr(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");
+        return;
+    }
     if (scope.empty())
     {
         ReplyErr(requester, intent, hadCandidates ? "not-allowed" : "no-bots",
@@ -422,11 +429,6 @@ void HandleRaid(Player* requester, std::string const& intent, std::vector<Player
         return;
     }
 
-    if (!tactics::Enabled())
-    {
-        ReplyErr(requester, intent, "disabled", "TortoiseBots.Orders.Tactical is 0");
-        return;
-    }
     std::int64_t const now = static_cast<std::int64_t>(getMSTime());
     if (!RaidCooldownOk(requester->GetGUID().GetCounter(), now))
     {
