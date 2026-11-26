@@ -24,8 +24,9 @@ void AddScripts();
 
 bool Enabled();
 
-// A player's own opt-out (`.bot raidchat off|on`), per Battle.net account: a group where every real player opted out
-// hears nothing. Kept in RAM, like `.bot language`, and forgotten on a restart.
+// A player's own opt-out (`.bot raidchat off|on`), per Battle.net account: a line is sent only to the group members
+// who have not opted out, so a group where every real player opted out hears nothing. Kept in RAM, like
+// `.bot language`, and forgotten on a restart.
 void SetOptOut(std::uint32_t bnet, bool optOut);
 bool OptedOut(std::uint32_t bnet);
 

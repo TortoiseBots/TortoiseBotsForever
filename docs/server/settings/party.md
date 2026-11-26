@@ -329,9 +329,9 @@ The bots are silent by default (the module's chatter removal still rules): this 
 
 Fear, stun, root, freezing trap and charm are not called out: they break by design or are placed before the pull. The bot never changes what it does because of a line; the feature only talks.
 
-**Who hears it.** Only a party or raid that has at least one real player in the world. A bots-only group gets nothing, and a battleground or arena map gets nothing. The line is sent as raid chat in a raid group and as party chat in a party, always in the common language. A player can stop the lines for their own groups with `.bot raidchat off` (kept in RAM until the server restarts): a group hears the calls while at least one real player in it is not opted out.
+**Who hears it.** Only a party or raid that has at least one real player in the world. A bots-only group gets nothing, and a battleground or arena map gets nothing. A line goes only to the group members who are real players in the world and have not opted out; a player held in a battleground raid is not one of them, even though the server keeps their party reference. The line is sent as raid chat in a raid group and as party chat in a party, always in the common language. A player can stop the lines for themselves with `.bot raidchat off` (kept in RAM until the server restarts); a group where every real player opted out hears nothing.
 
-**Limits.** Per bot one line per 8 seconds; the same bot, event and subject once per 30 seconds; per group a 3-second gap and at most 6 lines per minute; the same event and subject from any bot in the group once per 10 seconds; a wipe once per 120 seconds per group. Bomb and charmed calls skip only the 3-second group gap. A line the limits drop is never queued, so nothing arrives late.
+**Limits.** Per bot one line per 8 seconds; the same bot, event and subject once per 30 seconds; per group a 3-second gap and at most 6 lines per minute; the same event and subject from any bot in the group once per 10 seconds, with a bomb counted per carrier so two bots carrying the same bomb both call it out; a wipe once per 120 seconds per group. Bomb and charmed calls skip only the 3-second group gap. A line the limits drop is never queued, so nothing arrives late.
 
 </details>
 

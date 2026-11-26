@@ -13,6 +13,10 @@ The core calls cannot run without a server, so these pin them in the source:
   8 the bomb ids come from ai::kRaidBombSpellIds, never a copied literal
   9 AddScripts() and LoadConfig() sit under the slice switch in TbScripts.cpp, and `.tb raidchat status` is registered
  10 a player's `.bot raidchat off|on|status` opt-out is answered
+ 11 the wipe check counts the unit being killed as dead (the core marks it dead after the hook)
+ 12 a queued crowd-control cast is pinned to the group and instance it was cast in
+ 13 a line is sent only to the audience: real, in the world, not opted out, in this group
+ 14 group deduplication keys a bomb by its carrier
 
 RAIDCHAT_MUTATE=1 runs the same checks against mutated text and expects each to fail.
 """
@@ -76,6 +80,23 @@ def hook_body(name):
     text = read(HOST_CPP)
     match = re.search(r"void\s+" + re.escape(name) + r"\s*\([^)]*\)\s*override\s*", text)
     assert match, f"{name} is not overridden in TbHostRaidChat.cpp"
+    start = text.index("{", match.end())
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:index]
+    raise AssertionError(f"unbalanced body of {name}")
+
+
+def function_body(name):
+    """The body of the free function named `name` (defined at column 0 of the host file)."""
+    text = read(HOST_CPP)
+    match = re.search(r"^[A-Za-z_][^\n;{}]*\b" + re.escape(name) + r"\s*\(", text, re.MULTILINE)
+    assert match, f"{name} is not defined in TbHostRaidChat.cpp"
     start = text.index("{", match.end())
     depth = 0
     for index in range(start, len(text)):
@@ -174,6 +195,31 @@ class TestRaidChatWiring(unittest.TestCase):
             self.assertIn("TORTOISEBOTS_SLICE1", guard, f"{call} must sit under the slice switch")
         table = read(SCRIPTS)
         self.assertRegex(table, r'\{\s*"raidchat",', "`.tb raidchat status` is not in the command table")
+
+    def test_wipe_counts_the_dying_member_as_dead(self):
+        body = hook_body("OnUnitDeath")
+        self.assertIn("pure::CountsAsDeadOnMap(member->IsAlive(), member->GetGUID() == victim->GetGUID())", body,
+                      "the wipe test must count the unit whose death hook is running as dead")
+
+    def test_cc_cast_stays_in_its_origin(self):
+        self.assertIn("OriginOf(group, map)", hook_body("OnSpellCast"),
+                      "the queued cast must record its group and map instance")
+        self.assertGreaterEqual(read(HOST_CPP).count("pure::SameOrigin"), 2,
+                                "the drained cast and its track must both be checked against their origin")
+
+    def test_line_goes_only_to_the_audience(self):
+        self.assertIn("player->GetGroup() == group", function_body("AudienceMember"),
+                      "a member held in another active group (a battleground raid) is not in the audience")
+        say = function_body("Say")
+        self.assertIn("AudienceMember(group, member)", say, "the line must go only to the audience")
+        self.assertIn("member->SendDirectMessage(data)", say)
+        self.assertNotIn("BroadcastPacket", read(HOST_CPP),
+                         "a group broadcast would reach the members who opted out")
+
+    def test_bomb_dedup_keys_on_the_carrier(self):
+        say = function_body("Say")
+        self.assertIn("bot->GetGUID().GetCounter()", say, "a bomb call must carry its carrier")
+        self.assertIn("s_limits, carrier)", say, "the limits must see the carrier")
 
     def test_player_opt_out_is_answered(self):
         cmd = read(PLAYER_CMD)

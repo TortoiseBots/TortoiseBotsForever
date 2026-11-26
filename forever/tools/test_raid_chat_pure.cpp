@@ -43,6 +43,81 @@ static void BombBypassesGroupGap()
     CHECK(pure::Check(botC, group, pure::Event::CcApplied, 333, 1000, l) == pure::Verdict::GroupGap);
 }
 
+// Two bots carrying the same bomb are two warnings: the line names the carrier only through its sender ("on me"),
+// so group deduplication keys on the carrier; the same carrier and spell twice inside the window stays one event.
+static void TwoBombCarriersAreTwoWarnings()
+{
+    pure::Limits const l;
+    pure::BotLog botA;
+    pure::BotLog botB;
+    pure::BotLog botC;
+    pure::GroupLog group;
+    CHECK(pure::Check(botA, group, pure::Event::Bomb, 111, 0, l, 101) == pure::Verdict::Send);
+    pure::Record(botA, group, pure::Event::Bomb, 111, 0, l, 101);
+    CHECK(pure::Check(botB, group, pure::Event::Bomb, 111, 1000, l, 202) == pure::Verdict::Send);
+    pure::Record(botB, group, pure::Event::Bomb, 111, 1000, l, 202);
+    // the same carrier and spell again inside the window is still one warning
+    CHECK(pure::Check(botC, group, pure::Event::Bomb, 111, 2000, l, 101) == pure::Verdict::Dedup);
+}
+
+// The core runs OnUnitDeath before it marks the victim dead, so the unit whose death is being handled still reads
+// alive; the last death of a wipe only registers when that unit counts as dead.
+static void DyingMemberCountsAsDeadOnMap()
+{
+    CHECK(!pure::CountsAsDeadOnMap(true, false));
+    CHECK(pure::CountsAsDeadOnMap(false, false));
+    CHECK(pure::CountsAsDeadOnMap(true, true));
+    CHECK(pure::CountsAsDeadOnMap(false, true));
+}
+
+static void TheLastDeathCompletesTheWipe()
+{
+    bool const alive[5] = {false, false, false, false, true};
+    bool const dying[5] = {false, false, false, false, true};
+    std::uint32_t dead = 0;
+    for (int index = 0; index < 5; ++index)
+        if (pure::CountsAsDeadOnMap(alive[index], dying[index]))
+            ++dead;
+    CHECK(pure::IsWipe(5, dead));
+}
+
+// A queued crowd-control cast only announces in the group and instance where it was cast: a bot that changed group
+// or instance would otherwise warn players who never saw the cast.
+static void CrowdControlStaysInItsGroupAndInstance()
+{
+    pure::Origin const cast{7, 33, 12};
+    CHECK(pure::SameOrigin(cast, pure::Origin{7, 33, 12}));
+    CHECK(!pure::SameOrigin(cast, pure::Origin{8, 33, 12}));
+    CHECK(!pure::SameOrigin(cast, pure::Origin{7, 34, 12}));
+    CHECK(!pure::SameOrigin(cast, pure::Origin{7, 33, 13}));
+}
+
+// A line reaches a member of the delivery audience only: in the world, a real player, not opted out, and still in
+// this group. A player held in a battleground raid keeps an original party reference but is not in that party's
+// broadcast, so it must not enable the calls for the members who opted out.
+static void OnlyAnAudienceMemberCanEnableTheCalls()
+{
+    pure::Audience member;
+    member.inWorld = true;
+    member.activeGroup = true;
+    CHECK(pure::CountsAsAudience(member));
+
+    member.bot = true;
+    CHECK(!pure::CountsAsAudience(member));
+    member.bot = false;
+
+    member.optedOut = true;
+    CHECK(!pure::CountsAsAudience(member));
+    member.optedOut = false;
+
+    member.activeGroup = false;
+    CHECK(!pure::CountsAsAudience(member));
+
+    member.activeGroup = true;
+    member.inWorld = false;
+    CHECK(!pure::CountsAsAudience(member));
+}
+
 static void GroupCapHoldsSixLinesAMinute()
 {
     pure::Limits const l;
@@ -172,6 +247,11 @@ int main()
 {
     SecondBombCallInsideBotGapIsDropped();
     BombBypassesGroupGap();
+    TwoBombCarriersAreTwoWarnings();
+    DyingMemberCountsAsDeadOnMap();
+    TheLastDeathCompletesTheWipe();
+    CrowdControlStaysInItsGroupAndInstance();
+    OnlyAnAudienceMemberCanEnableTheCalls();
     GroupCapHoldsSixLinesAMinute();
     SameEventAndSubjectFromAnotherBotIsDeduped();
     SameBotSameTargetRepeatsOnlyAfterThirtySeconds();

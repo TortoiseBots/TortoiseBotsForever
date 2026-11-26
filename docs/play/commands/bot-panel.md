@@ -76,7 +76,7 @@ The pool bots' quest-group offers (`TortoiseBots.World.QuestGroupOffer`). `off` 
 .bot raidchat off|on|status
 ```
 
-The bots' mechanic calls in party and raid chat (`TortoiseBots.RaidChat.Enable`). `off` stops every bot from calling out a bomb on it, a charm, its crowd control, a boss kill or a wipe in your groups, for your whole Battle.net account, until the server restarts; `on` restores them. `status`, or the bare word, prints your setting and the server switch. A group keeps hearing the calls while at least one real player in it has not opted out. The setting lives in RAM: a logout keeps it, a server restart clears it. The command answers even when `TortoiseBots.Player.Commands = 0`.
+The bots' mechanic calls in party and raid chat (`TortoiseBots.RaidChat.Enable`). `off` stops the bots' bomb, charm, crowd-control, boss and wipe lines from reaching you in any group, for your whole Battle.net account, until the server restarts; `on` restores them. `status`, or the bare word, prints your setting and the server switch. The other players in your group keep hearing the calls unless they opted out too, and a group where every real player opted out hears nothing. The setting lives in RAM: a logout keeps it, a server restart clears it. The command answers even when `TortoiseBots.Player.Commands = 0`.
 
 ### `.bot help`
 

@@ -74,6 +74,7 @@ struct CcTrack
     std::int64_t castMs = 0;
     bool confirmed = false;
     std::int32_t maxDurationMs = 0;
+    pure::Origin origin;
 };
 
 struct BotState
@@ -102,6 +103,7 @@ struct PendingCc
     std::uint32_t spellId = 0;
     std::int64_t castMs = 0;
     std::int32_t maxDurationMs = 0;
+    pure::Origin origin;
 };
 
 struct PendingDeath
@@ -130,15 +132,30 @@ bool IsBotPlayer(Player* player)
     return session != nullptr && session->IsBot();
 }
 
-// A real player who has not opted out: the audience a bot line needs.
-bool CountsAsAudience(Player* player)
+// A real player who is in the world, has not opted out and is still in the group the line goes to: the delivery
+// audience, and the only player who may enable the calls for the group.
+bool AudienceMember(Group* group, Player* player)
 {
-    if (!player || !player->IsInWorld())
+    if (!group || !player)
         return false;
     WorldSession* session = player->GetSession();
-    if (!session || session->IsBot())
+    if (!session)
         return false;
-    return !OptedOut(session->GetBattlenetAccountId());
+    pure::Audience member;
+    member.inWorld = player->IsInWorld();
+    member.bot = session->IsBot();
+    member.optedOut = OptedOut(session->GetBattlenetAccountId());
+    member.activeGroup = player->GetGroup() == group;
+    return pure::CountsAsAudience(member);
+}
+
+pure::Origin OriginOf(Group* group, Map* map)
+{
+    pure::Origin origin;
+    origin.group = group ? group->GetGUID().GetCounter() : 0;
+    origin.mapId = map ? map->GetId() : 0;
+    origin.instanceId = map ? static_cast<std::int32_t>(map->GetInstanceId()) : 0;
+    return origin;
 }
 
 // The map thread cannot read the opt-out set safely, so it only asks whether any real player is in the group; the
@@ -163,12 +180,12 @@ bool EligibleGroup(Group* group, Player*& localeReceiver)
     if (!group)
         return false;
     Player* leader = ObjectAccessor::FindConnectedPlayer(group->GetLeaderGUID());
-    if (leader && leader->GetGroup() == group && CountsAsAudience(leader))
+    if (AudienceMember(group, leader))
         localeReceiver = leader;
     for (GroupReference const& ref : group->GetMembers())
     {
         Player* member = ref.GetSource();
-        if (!CountsAsAudience(member))
+        if (!AudienceMember(group, member))
             continue;
         if (!localeReceiver)
             localeReceiver = member;
@@ -246,7 +263,8 @@ void Say(Player* bot, Group* group, pure::Event event, std::uint64_t subject, st
         return;
     BotState& botState = StateOf(bot->GetGUID(), now);
     GroupState& groupState = GroupStateOf(group, now);
-    pure::Verdict const verdict = pure::Check(botState.log, groupState.log, event, subject, now, s_limits);
+    std::uint64_t const carrier = bot->GetGUID().GetCounter();
+    pure::Verdict const verdict = pure::Check(botState.log, groupState.log, event, subject, now, s_limits, carrier);
     if (verdict != pure::Verdict::Send)
     {
         ++s_dropped[static_cast<std::size_t>(verdict)];
@@ -257,8 +275,14 @@ void Say(Player* bot, Group* group, pure::Event event, std::uint64_t subject, st
         return;
     WorldPackets::Chat::Chat packet;
     packet.Initialize(group->isRaidGroup() ? CHAT_MSG_RAID : CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, nullptr, text);
-    group->BroadcastPacket(packet.Write(), true);
-    pure::Record(botState.log, groupState.log, event, subject, now, s_limits);
+    WorldPacket const* data = packet.Write();
+    for (GroupReference const& ref : group->GetMembers())
+    {
+        Player* member = ref.GetSource();
+        if (AudienceMember(group, member))
+            member->SendDirectMessage(data);
+    }
+    pure::Record(botState.log, groupState.log, event, subject, now, s_limits, carrier);
     ++s_sent[static_cast<std::size_t>(event)];
     TC_LOG_DEBUG("tortoisebots", "raid chat {}: {} {}", bot->GetName(), pure::EventKey(event), subject);
 }
@@ -281,10 +305,16 @@ std::vector<std::string> CcArgs(Group* group, Player* localeReceiver, std::uint3
 void WriteCcTracks(Player* bot, BotState& state, Group* group, Player* localeReceiver, std::int64_t now)
 {
     Map* map = bot->GetMap();
+    pure::Origin const origin = OriginOf(group, map);
     for (std::size_t index = 0; index < state.cc.size();)
     {
         CcTrack& track = state.cc[index];
-        Creature* target = map ? map->GetCreature(track.target) : nullptr;
+        if (!map || !pure::SameOrigin(track.origin, origin))
+        {
+            state.cc.erase(state.cc.begin() + index);
+            continue;
+        }
+        Creature* target = map->GetCreature(track.target);
         if (!target)
         {
             state.cc.erase(state.cc.begin() + index);
@@ -380,13 +410,15 @@ void DrainPending(std::int64_t now)
             if (!bot || !bot->IsInWorld())
                 continue;
             Group* group = bot->GetGroup();
+            Map* map = bot->GetMap();
             Player* localeReceiver = nullptr;
-            if (!EligibleGroup(group, localeReceiver))
+            pure::Origin const origin = OriginOf(group, map);
+            if (!group || !map || !pure::SameOrigin(cast.origin, origin) || !EligibleGroup(group, localeReceiver))
                 continue;
             BotState& state = StateOf(bot->GetGUID(), now);
             if (state.cc.size() >= kMaxCcTracksPerBot)
                 state.cc.erase(state.cc.begin());
-            state.cc.push_back({ cast.target, cast.spellId, cast.castMs, false, cast.maxDurationMs });
+            state.cc.push_back({ cast.target, cast.spellId, cast.castMs, false, cast.maxDurationMs, cast.origin });
         }
     }
     if (!s_boss)
@@ -499,9 +531,11 @@ public:
         if (!creature || !player->IsHostileTo(creature))
             return;
         Group* group = player->GetGroup();
-        if (!HasRealPlayer(group))
+        Map* map = player->GetMap();
+        if (!map || !HasRealPlayer(group))
             return;
-        PendingCc cast{ player->GetGUID(), creature->GetGUID(), info->Id, NowMs(), info->GetMaxDuration() };
+        PendingCc cast{ player->GetGUID(), creature->GetGUID(), info->Id, NowMs(), info->GetMaxDuration(),
+            OriginOf(group, map) };
         std::lock_guard<std::mutex> lock(s_pendingLock);
         if (s_pendingCc.size() < kMaxPendingCc)
             s_pendingCc.push_back(cast);
@@ -550,7 +584,9 @@ public:
             if (!memberMap || memberMap->GetId() != map->GetId() || memberMap->GetInstanceId() != map->GetInstanceId())
                 continue;
             ++onMap;
-            if (!member->IsAlive())
+            // The core runs this hook before it marks the victim dead, so the unit being killed still reports
+            // alive; without it the last death of a wipe never counts and the call is lost.
+            if (pure::CountsAsDeadOnMap(member->IsAlive(), member->GetGUID() == victim->GetGUID()))
                 ++dead;
         }
         if (!pure::IsWipe(onMap, dead))
