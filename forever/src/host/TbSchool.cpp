@@ -213,7 +213,7 @@ int MinGainPct()
 void BuildIndex()
 {
     auto index = std::make_shared<Index>();
-    // The spell mirror answers nothing while the module itself is off, so a resolve would only log 22 skips at boot.
+    // The core's spell store answers nothing while the module itself is off, so a resolve would only log 22 skips at boot.
     bool const resolve = Enabled() && true && BotMgr::Instance().Enabled();
 
     for (data::NukeRow const& row : data::kNukes)

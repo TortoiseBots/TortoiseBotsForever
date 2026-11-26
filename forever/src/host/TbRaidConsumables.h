@@ -38,12 +38,11 @@ namespace raidcons
 void LoadConfig();
 bool Enabled();
 
-// Builds the index of the rows that resolve on this server: the item exists in the item mirror (< 25000, a classic id, or
-// one of the listed custom ids), the item lists that spell, and the spell leaves that aura (a weapon row instead carries
-// the temporary-enchant effect, whose enchant id is kept: that id, and no other, is what "the stone is on the weapon"
-// means). A row that fails, or a weapon row with an unknown or missing family, is logged and dropped, never guessed at. Safe
-// to call again; answers nothing until the spell mirror is ready (a lazy build then). The table's not-covered lines are
-// logged here too.
+// Builds the index of the rows that resolve on this server: the item exists in the core's item store (< 25000, a classic
+// id, or one of the listed custom ids), the item lists that spell, and the spell leaves that aura (a weapon row instead
+// carries the temporary-enchant effect, whose enchant id is kept: that id, and no other, is what "the stone is on the
+// weapon" means). A row that fails, or a weapon row with an unknown or missing family, is logged and dropped, never
+// guessed at. Safe to call again. The table's not-covered lines are logged here too.
 void BuildIndex();
 
 // The mode this bot gets now: Off when the key is 0 (or the character is not a bot), else the pure policy's EffectiveMode

@@ -460,11 +460,6 @@ inline void ReleaseLootIfFarCompat(Player* /*bot*/, GuidPos& lootObject, bool /*
 // (MSG_MOVE_SET_FACING from the mover) has nothing left to do.
 inline void BroadcastFacingCompat(Player* /*bot*/) {}
 
-// The debug aura command: T builds a SpellAuraHolder with one Aura per aura effect and stores it on the unit; F's
-// Unit::AddAura(SpellInfo const*, effMask, target) creates the same auras from the core's spell record (Unit.cpp:13078-13109),
-// with the unit as caster and target as on T. The mask covers the aura effects of the first three slots, the slots the mirror
-// spell entry keeps (T's MAX_EFFECT_INDEX loop).
-
 // Whether a bot may enter an area trigger's map: the instance is full, an encounter is in progress, or the bot is locked to a
 // different instance. T asks its dungeon persistent state and player bind; F asks the instance locks, in the same order its own
 // InstanceMap::CannotEnter applies (Map.cpp:3145-3175), so a bot and a player disagree on nothing.
@@ -699,7 +694,7 @@ inline void SendChatPacketCompat(Facade& /*facade*/, Player* /*from*/, Player* /
 // SPELLS (PlayerbotAISpells.cpp)
 // ===============================================================================================================
 // The charges of an item's spell by its legacy (1.12) slot index (T `Item::GetSpellCharges(index)`). ForeverCore keeps
-// the charges per ItemEffectEntry, whose LegacySlotIndex is the slot the mirror prototype's Spells[] used.
+// the charges per ItemEffectEntry, whose LegacySlotIndex is that legacy slot.
 inline int32 ItemSpellChargesCompat(Item const* item, uint8 index)
 {
     if (!item)

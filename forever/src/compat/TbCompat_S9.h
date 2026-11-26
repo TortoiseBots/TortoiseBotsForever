@@ -121,14 +121,8 @@ inline int32 SkillLineCategoryCompat(SkillLineEntry const* line) { return line->
 inline uint32 SkillLineAbilitySkillCompat(SkillLineAbilityEntry const* ability) { return ability->SkillLine; }
 inline uint32 SkillLineAbilitySpellCompat(SkillLineAbilityEntry const* ability) { return uint32(ability->Spell); }
 
-// The 1.12 honour rank requirement: ForeverCore has no honour ranks, so 0 ("requires no rank").
-
-// ForeverCore selects the disenchant loot by item level and quality at the moment of the cast, so 0 ("not disenchantable").
-
 // The equipped ammo: this client has no ammo slot, so 0.
 inline uint32 PlayerAmmoIdCompat(Player* /*player*/) { return 0; }
-
-// ForeverCore's FindEquipSlot takes an Item: NULL_SLOT ("no slot"), so the caller answers "not a future upgrade".
 
 // The legacy vendor queries name a 1.12 table that does not exist here: true = the caller keeps its lists empty.
 inline bool VendorItemListsUnportedCompat() { return true; }

@@ -9,7 +9,7 @@
 //     is the number the bot compares.
 //
 // The name lookup is the only place a CSV row is turned into an id: the spell store is scanned once per wanted name (the table
-// is 22 names, at OnWorldInitialized only) and the id handed to the spell mirror, whose `School` field is what the row is
+// is 22 names, at OnWorldInitialized only) and the id handed to the spell store, whose school mask is what the row is
 // compared against (never a guess from the name).
 #pragma once
 
@@ -67,7 +67,7 @@ inline int TakenPct(Unit const* target, int school)
     return int(pct);
 }
 
-// Resolve a spell name to the id of the first (lowest) spell of that name and the school the mirror has for it. False when
+// Resolve a spell name to the id of the first (lowest) spell of that name and the school the core has for it. False when
 // no spell carries the name.
 inline bool ResolveByName(std::string const& name, std::uint32_t& spellId, std::uint32_t& school)
 {

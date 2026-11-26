@@ -473,9 +473,9 @@ bool Held(Player* bot, ai::raidcons::Category category, std::uint32_t& auraId)
         return false;
     if (category == Category::Weapon)
         return TableWeaponEnchant(bot) != 0;
-    // The compiled table, not the checked index: a bot's auras are a fact even while the feature is off (the index needs
-    // the spell mirror, which a module that starts off leaves down, and `.tb state` still says what the bot carries). The
-    // weapon slot is the exception: which enchantments count is the table's own answer, so it needs the checked index.
+    // The compiled table, not the checked index: a bot's auras are a fact even while the feature is off, and `.tb state`
+    // still says what the bot carries. The weapon slot is the exception: which enchantments count is the table's own
+    // answer, so it needs the checked index.
     for (std::size_t i = 0; i < tbdata::raidcons::kConsumableCount; ++i)
     {
         tbdata::raidcons::ConsumableRow const& source = tbdata::raidcons::kConsumables[i];

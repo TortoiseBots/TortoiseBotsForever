@@ -14,7 +14,6 @@ inline QueryResult WeightScaleQueryCompat(char const* sql, bool* schemaMissing =
 inline uint32 EnchantEffectTypeCompat(SpellItemEnchantmentEntry const* e, int s) { return e->Effect[s]; }
 inline int32 EnchantEffectAmountCompat(SpellItemEnchantmentEntry const* e, int s) { return e->EffectPointsMin[s]; }
 inline uint32 EnchantEffectSpellCompat(SpellItemEnchantmentEntry const* e, int s) { return e->EffectArg[s]; }
-inline uint32 RandomPropertyEnchantIdCompat(uint32, uint8) { return 0; }
 
 
 // equip

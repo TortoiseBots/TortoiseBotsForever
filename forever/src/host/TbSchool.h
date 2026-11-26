@@ -37,7 +37,7 @@ int MinGainPct();
 
 // World thread, once the spell store is loaded (the module's OnWorldInitialized). Off: only the
 // spec skeleton from the CSV (no spell is looked up, so `.tb school` still names a bot's main school). On: every spell name is
-// resolved in the mirror and its school compared against the row; a name the store lacks or a school that differs is logged
+// resolved in the core's spell store and its school compared against the row; a name the store lacks or a school that differs is logged
 // and that row is skipped. Also called on a config reload that turns the switch on.
 void BuildIndex();
 

@@ -306,7 +306,7 @@ public:
     // `reload all` is the operator's "read the database again". The plan tables are the module's own (ai_dungeon_plan and
     // ai_dungeon_step_unit in the world DB): no core reload reads them, so this hook (WorldScript::OnAfterReload, ScriptMgr.h:295)
     // refreshes them through the same all-or-nothing path as `.tb plan reload`. The other core reloads do not touch anything the
-    // module caches: the item, spell and talent mirrors come from the DB2 stores (never reloaded), the commander bindings from the
+    // module caches: item, spell and talent data come from the DB2 stores (never reloaded), the commander bindings from the
     // character DB (no core reload reads them) and the engine config through OnConfigLoad above.
     void OnAfterReload(std::string_view command) override
     {
@@ -381,12 +381,12 @@ public:
         // question asked from an earlier hook would otherwise build the table from a half-loaded store.
         TortoiseBots::spells::MarkStoreReady();
         TortoiseBots::spells::Init();
-        // The spell-school tables (#48): the names resolve in the spell mirror, which is ready just above.
+        // The spell-school tables (#48): the names resolve in the core's spell data, which is loaded by now.
         TortoiseBots::school::BuildIndex();
-        // #22: the raid-consumable table, every row checked against the item and spell mirrors now that they answer.
+        // #22: the raid-consumable table, every row checked against the core's item and spell data.
         TortoiseBots::raidcons::LoadConfig();
         TortoiseBots::raidcons::BuildIndex();
-        // #20: the boss -> school table, every row checked against its evidence spell's school now that the mirror answers.
+        // #20: the boss -> school table, every row checked against its evidence spell's school.
         TortoiseBots::resistgear::BuildIndex();
         // #20: every stored resist-gear hold (a crash or a restart while a set was on), and a restore for a bot already in the world.
         TortoiseBots::resistgear::LoadAtStartup();

@@ -1,5 +1,6 @@
 
 #include "playerbot/strategy/ItemVisitors.h"
+#include "host/TbItemCast.h"
 #include "playerbot/playerbot.h"
 #include "FankrissFocusActions.h"
 #include "PatchwerkSoakerActions.h"

@@ -260,8 +260,6 @@ inline SpellTargetPosition const* SpellTargetPositionCompat(uint32 spellId)
     return sSpellMgr->GetSpellTargetPosition(spellId, EFFECT_0);
 }
 
-// The name of a spell for a log line and a node name: T `SpellName[0]` (a char*), F `SpellName[LOCALE_enUS]` (a std::string).
-
 // ===============================================================================================================
 // TAXI TABLES (getCost, getPrice, generateTaxiPaths)
 // ===============================================================================================================
