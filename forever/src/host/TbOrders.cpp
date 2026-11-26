@@ -1005,6 +1005,98 @@ std::string JoinFrom(std::vector<std::string> const& words, size_t from)
         out += (out.empty() ? "" : " ") + words[i];
     return out;
 }
+
+}
+
+bool QueueRekit(Player* bot, std::string& code, uint32* seq)
+{
+    if (!AiOf(bot))
+    {
+        code = "no-engine";
+        return false;
+    }
+    Order order;
+    order.verb = "rekit";
+    order.owner = bot->GetGUID();
+    std::string detail;
+    uint32 number = 0;
+    if (!Enqueue(bot, std::move(order), code, detail, number))
+        return false;
+    if (seq)
+        *seq = number;
+    return true;
+}
+
+void ApplyMaster(Player* commander, std::vector<Player*> const& bots, Player* leader, std::vector<MasterRow>& rows)
+{
+    bool const release = commander == nullptr;
+    // BG2 live row 5 (review F2): the KIND is per bot, read from the core's own instance and team facts for that bot, with the
+    // commander's instance beside it.
+    uint32 const commanderInstance = (!release && commander) ? commander->GetBattlegroundId() : 0;
+    if (rows.size() < bots.size())
+        rows.resize(bots.size());
+    std::vector<Player*> boundBots;   // what really bound or released: h3's table, after the host's answer
+    std::vector<cmd::life::Kind> boundKinds;   // one per boundBots entry
+    for (size_t i = 0; i < bots.size(); ++i)
+    {
+        Player* bot = bots[i];
+        MasterRow& row = rows[i];
+        row.bot = bot;
+        if (!bot || row.refused)
+            continue;
+        ObjectGuid const guid = bot->GetGUID();
+        cmd::life::Kind kind = cmd::life::Kind::Normal;
+        if (release)
+        {
+            // N4b: the host's answer is checked; on a failure nothing changes (the binding table is written only after the host accepted it).
+            if (!TortoiseBots::BotManager::Instance().ClearBotMaster(guid))
+            {
+                row.refused = true;
+                row.code = "release-failed";
+                row.detail = "the host could not release the master of this bot (it is not a logged-in host bot)";
+                continue;
+            }
+            SetCommander(guid, ObjectGuid::Empty);
+        }
+        else
+        {
+            // What the engine's own hire flow does with a master (BotManager::BindBotMaster: the host's master guid and the engine's pointer), and the
+            // binding `IsInCommandedGroup` answers from. The party is not touched: the commander stays outside it (spec D2).
+            if (!TortoiseBots::BotManager::Instance().BindBotMaster(guid, commander->GetGUID()))
+            {
+                row.refused = true;
+                row.code = "bind-failed";
+                row.detail = "the host refused to bind this bot to that commander (it is not a logged-in host bot)";
+                continue;
+            }
+            SetCommander(guid, commander->GetGUID());
+            // The kind THIS bot gets, decided where the binding check will read it: both in one match instance and on one team.
+            cmd::master_bind::Facts bgFacts;
+            bgFacts.botInstance = bot->GetBattlegroundId();
+            bgFacts.commanderInstance = commanderInstance;
+            bgFacts.sameTeam = bot->GetBGTeam() == commander->GetBGTeam();
+            kind = cmd::master_bind::IsBgBind(bgFacts) ? cmd::life::Kind::Bg : cmd::life::Kind::Normal;
+            Group* group = bot->GetGroup();
+            row.commanderName = commander->GetName();
+            row.commanderInParty = group && group->IsMember(commander->GetGUID());
+        }
+        row.bound = true;
+        boundBots.push_back(bot);
+        boundKinds.push_back(kind);
+        // The kit depends on the binding (the commanded threat back-off, AiFactory.cpp:633-642): a running engine rebuilds it at its next tick.
+        if (AiOf(bot))
+        {
+            std::string code;
+            row.seq = 0;
+            row.queued = QueueRekit(bot, code, &row.seq);
+            if (!row.queued)
+            {
+                row.rekitRefused = true;
+                row.rekitCode = code;
+            }
+        }
+    }
+    cmd::NoteMaster(boundBots, boundKinds, leader, commander, commanderInstance);   // P1: the commander record (lead, boundAt) beside h3's table — only what really bound (or was released), each with its own kind
 }
 
 // ---- the engine hooks ----
@@ -2248,93 +2340,59 @@ bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (bot == commander)
             return Fail(handler, args, "master", "self-master", "a bot cannot command itself");
 
+    // One row per addressed bot; the BG verdict of the plain refusal is the caller's own pre-refusal, and h3::ApplyMaster
+    // (the body `.bot commander bind` shares) does the writes, the kit rebuild and the card note.
+    std::vector<MasterRow> rows(who.bots.size());
+    for (size_t i = 0; i < who.bots.size(); ++i)
+    {
+        Player* bot = who.bots[i];
+        MasterRow& row = rows[i];
+        row.bot = bot;
+        if (!verdicts.empty())
+        {
+            // BG2 row 5: the commander is another real player; only a bot inside the same match instance and on the same team binds.
+            auto const itr = verdicts.find(bot->GetGUID());
+            cmd::master_bind::Verdict const verdict = itr == verdicts.end() ? cmd::master_bind::Verdict::NotAllowed : itr->second;
+            if (verdict != cmd::master_bind::Verdict::Allowed)
+            {
+                row.refused = true;
+                row.code = cmd::master_bind::CodeOf(verdict);
+                row.detail = cmd::master_bind::DetailOf(verdict, name);
+            }
+        }
+    }
+    ApplyMaster(commander, who.bots, who.leader, rows);
+
     uint32 done = 0, queued = 0, refused = 0;
-    std::vector<Player*> boundBots;   // what really bound or released: h3's table, after the host's answer
-    // BG2 live row 5 (review F2): the KIND is per bot. A bot bound while it and the commander stand in one battleground instance on one team is a bg
-    // member (never stored; it ends only with that match, host/cmd/TbCmdBindingLifePure.h BgBook/CheckBg); any other bot is normal. Each kind is
-    // read from the core's own instance and team facts for that bot and handed to the binding check beside it; the instance is the commander's.
-    std::vector<cmd::life::Kind> boundKinds;   // one per boundBots entry
-    uint32 const commanderInstance = (!release && commander) ? commander->GetBattlegroundId() : 0;
     Reply reply(handler, args, "master");
     reply.Begin();
-    auto const emit = [&](Rec const& rec) { reply.Line(rec); };
-    for (Player* bot : who.bots)
+    for (MasterRow const& row : rows)
     {
-        ObjectGuid const guid = bot->GetGUID();
         Rec rec("master");
-        rec.S("bot", bot->GetName());
-        cmd::life::Kind kind = cmd::life::Kind::Normal;
-        if (release)
+        rec.S("bot", row.bot->GetName());
+        if (row.refused)
         {
-            // N4b: the host's answer is checked; on a failure nothing changes (the binding table is written only after the host accepted it).
-            if (!TortoiseBots::BotManager::Instance().ClearBotMaster(guid))
-            {
-                ++refused;
-                rec.S("status", "refused").S("code", "release-failed").S("msg", "the host could not release the master of this bot (it is not a logged-in host bot)");
-                emit(rec);
-                continue;
-            }
-            SetCommander(guid, ObjectGuid::Empty);
-            rec.S("commander", "");
+            ++refused;
+            rec.S("status", "refused").S("code", row.code).S("msg", row.detail);
         }
         else
         {
-            if (!verdicts.empty())
-            {
-                // BG2 row 5: the commander is another real player; only a bot inside the same match instance and on the same team binds.
-                auto const itr = verdicts.find(guid);
-                cmd::master_bind::Verdict const verdict = itr == verdicts.end() ? cmd::master_bind::Verdict::NotAllowed : itr->second;
-                if (verdict != cmd::master_bind::Verdict::Allowed)
-                {
-                    ++refused;
-                    rec.S("status", "refused").S("code", cmd::master_bind::CodeOf(verdict)).S("msg", cmd::master_bind::DetailOf(verdict, name));
-                    emit(rec);
-                    continue;
-                }
-            }
-            // What the engine's own hire flow does with a master (BotManager::BindBotMaster: the host's master guid and the engine's pointer), and the
-            // binding `IsInCommandedGroup` answers from. The party is not touched: the commander stays outside it (spec D2).
-            if (!TortoiseBots::BotManager::Instance().BindBotMaster(guid, commander->GetGUID()))
-            {
-                ++refused;
-                rec.S("status", "refused").S("code", "bind-failed").S("msg", "the host refused to bind this bot to that commander (it is not a logged-in host bot)");
-                emit(rec);
-                continue;
-            }
-            SetCommander(guid, commander->GetGUID());
-            // The kind THIS bot gets, decided where the binding check will read it: both in one match instance and on one team.
-            cmd::master_bind::Facts bgFacts;
-            bgFacts.botInstance = bot->GetBattlegroundId();
-            bgFacts.commanderInstance = commanderInstance;
-            bgFacts.sameTeam = bot->GetBGTeam() == commander->GetBGTeam();
-            kind = cmd::master_bind::IsBgBind(bgFacts) ? cmd::life::Kind::Bg : cmd::life::Kind::Normal;
-            Group* group = bot->GetGroup();
-            rec.S("commander", commander->GetName()).B("commander_in_party", group && group->IsMember(commander->GetGUID()));
-        }
-        ++done;
-        boundBots.push_back(bot);
-        boundKinds.push_back(kind);
-        // The kit depends on the binding (the commanded threat back-off, AiFactory.cpp:633-642): a running engine rebuilds it at its next tick.
-        if (PlayerbotAI* ai = AiOf(bot))
-        {
-            Order order;
-            order.verb = "rekit";
-            order.owner = guid;
-            std::string code, detail;
-            uint32 seq = 0;
-            if (Enqueue(bot, std::move(order), code, detail, seq))
+            ++done;
+            rec.S("commander", row.commanderName);
+            if (!release)
+                rec.B("commander_in_party", row.commanderInParty);
+            if (row.queued)
             {
                 ++queued;
-                rec.N("seq", seq).S("status", "queued");
+                rec.N("seq", row.seq).S("status", "queued");
             }
+            else if (row.rekitRefused)
+                rec.S("status", "bound").S("rekit", "refused").S("code", row.rekitCode);
             else
-                rec.S("status", "bound").S("rekit", "refused").S("code", code);
+                rec.S("status", "bound");
         }
-        else
-            rec.S("status", "bound");
-        emit(rec);
+        reply.Line(rec);
     }
-    cmd::NoteMaster(boundBots, boundKinds, who.leader, commander, commanderInstance);   // P1: the commander record (lead, boundAt) beside h3's table — only what really bound (or was released), each with its own kind
     Rec end("master");
     end.P("target", LabelParts(who.label)).S("commander", release ? std::string() : std::string(commander->GetName())).N("bots", who.bots.size()).N("bound", done).N("queued", queued).N("refused", refused);
     reply.End(end);
@@ -2411,6 +2469,28 @@ bool HandleSpec(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     end.P("target", LabelParts(who.label)).N("bots", who.bots.size()).N("queued", queued);
     reply.End(end);
     return true;
+}
+}
+}
+
+namespace TortoiseBots
+{
+namespace player
+{
+namespace cmdr
+{
+// The player commander's three switches: read here, in the host file that already reads the bot configuration and owns the
+// shared binding writes (h3::ApplyMaster), so the player-side handler needs no compat pre-include of its own. Every gate is
+// the shared pure rule over these (runtime/RemoteCommanderPolicy.h).
+RemoteCommander::FeatureGates Gates()
+{
+    PlayerbotAIConfig const& config = PlayerbotAIConfig::instance();
+    RemoteCommander::FeatureGates gates;
+    gates.remoteCommander = config.remoteCommander;
+    gates.dungeonSelfClear = config.dungeonSelfClear;
+    gates.botLfgGroups = config.botLfgGroups;
+    return gates;
+}
 }
 }
 }

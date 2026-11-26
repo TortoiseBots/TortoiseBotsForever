@@ -1,0 +1,489 @@
+// The player commander (TBF #300 round R1): `.bot commander bind|unbind|status`. The rule (who, which shape, which refusal
+// first) is host/player/TbPlayerCommanderPure.h; this file reads the live objects, calls the same h3 body `.tb master` uses
+// (h3::ApplyMaster) and answers over one builder, chat or the addon channel.
+//
+// No group surgery: the bind never invites, kicks, promotes or moves anyone; a player makes the Remote shape with the client
+// (invite the bots, promote the lead, leave) and the InParty shape by staying. Owner-only: a bot of another Battle.net
+// account is refused `not-yours` (a hired companion too; the spec ships that until the owner answers).
+#include "host/player/TbPlayerCommander.h"
+#include "host/player/TbPlayerCommanderPure.h"
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+
+#include "CharacterCache.h"
+#include "Group.h"
+#include "Map.h"
+#include "ObjectAccessor.h"
+#include "ObjectGuid.h"
+#include "Player.h"
+
+#include "TbBotMgr.h"
+#include "host/TbAddonPure.h"
+#include "host/TbH3.h"
+#include "host/TbOrdersApi.h"
+#include "host/cmd/TbCmdBinding.h"
+#include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerCmd.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace player
+{
+namespace cmdr
+{
+namespace RC = ::TortoiseBots::RemoteCommander;
+
+namespace
+{
+std::string LowerWord(std::string_view word)
+{
+    std::string out;
+    out.reserve(word.size());
+    for (char c : word)
+        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    return out;
+}
+
+std::vector<std::string> SplitWords(std::string_view text)
+{
+    std::vector<std::string> words;
+    std::size_t i = 0;
+    while (i < text.size())
+    {
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
+            ++i;
+        std::size_t const begin = i;
+        while (i < text.size() && !std::isspace(static_cast<unsigned char>(text[i])))
+            ++i;
+        if (i > begin)
+            words.emplace_back(text.substr(begin, i - begin));
+    }
+    return words;
+}
+
+std::string_view AfterFirstWord(std::string_view text)
+{
+    std::size_t i = 0;
+    while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
+        ++i;
+    while (i < text.size() && !std::isspace(static_cast<unsigned char>(text[i])))
+        ++i;
+    while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
+        ++i;
+    return text.substr(i);
+}
+
+bool InBattleground(Player const* player)
+{
+    if (!player || !player->GetMap())
+        return false;
+    return player->GetBattlegroundId() != 0 || player->GetMap()->IsBattlegroundOrArena();
+}
+
+bool Online(Player const* player)
+{
+    return player && player->IsInWorld();
+}
+
+std::string NameOf(ObjectGuid guid)
+{
+    if (Player* player = ObjectAccessor::FindPlayer(guid))
+        if (!player->GetName().empty())
+            return player->GetName();
+    std::string name;
+    if (sCharacterCache->GetCharacterNameByGuid(guid, name))
+        return name;
+    return "a bound bot";
+}
+
+// One answer of one verb: the human lines a player reads, then one wire line. The chat path says every line; the addon path
+// captures them (player::SetReplySink) and sends them as addon messages. One builder, two transports.
+struct Outcome
+{
+    std::string intent;
+    bool ok = true;
+    std::string scope;
+    std::uint32_t count = 0;
+    std::string detail;
+    std::string code;
+    std::string message;
+    std::vector<std::string> lines;
+};
+
+void Emit(Player* player, Outcome const& outcome)
+{
+    for (std::string const& line : outcome.lines)
+        Say(player, line);
+    Say(player, outcome.ok
+        ? addon::pure::AckLine(outcome.intent, outcome.scope, outcome.count, outcome.detail)
+        : addon::pure::ErrLine(outcome.intent, outcome.code, outcome.message));
+}
+
+Outcome Refused(std::string intent, std::string code, std::string text)
+{
+    Outcome outcome;
+    outcome.intent = std::move(intent);
+    outcome.ok = false;
+    outcome.code = std::move(code);
+    outcome.message = std::move(text);
+    outcome.lines.push_back("TortoiseBots: " + outcome.intent + ": refused " + outcome.code + ": " + outcome.message);
+    return outcome;
+}
+
+constexpr char const* kUsage =
+    ".bot commander bind <LeadBot> [<Bot> ...] [inparty] | .bot commander unbind | .bot commander status";
+
+bool HasToken(std::vector<std::string> const& words)
+{
+    for (std::string const& word : words)
+        if (!word.empty() && word[0] == '#')
+            return true;
+    return false;
+}
+
+// The result of one bind: the decision, the bots it would take (lead first) and the facts it read.
+struct BindAttempt
+{
+    BindFacts facts;
+    std::vector<Player*> bots;   // lead first, host bots in the group's own order
+};
+
+BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope const& scope, std::vector<std::string> const& names,
+    bool inPartyWord, bool raidWord)
+{
+    BindAttempt attempt;
+    BindFacts& facts = attempt.facts;
+    facts.gates = Gates();
+    facts.inPartyWord = inPartyWord;
+    facts.raidWord = raidWord;
+    facts.nameCount = names.size();
+    facts.callerInBg = InBattleground(player);
+    facts.callerAlreadyBound = [&]
+    {
+        ObjectGuid lead;
+        std::vector<ObjectGuid> members;
+        return cmd::ResolveBinding(player->GetGUID(), lead, members);
+    }();
+    if (names.empty())
+        return attempt;
+
+    facts.leadName = names.front();
+    Player* lead = nullptr;
+    std::string code;
+    ResolveBot(names.front(), lead, code);
+    facts.leadFound = Online(lead);
+    facts.leadIsBot = facts.leadFound && BotMgr::Instance().IsBot(lead->GetGUID());
+    if (!facts.leadIsBot)
+        return attempt;
+    facts.leadInBg = InBattleground(lead);
+
+    Group* group = lead->GetGroup();
+    facts.leadGrouped = group != nullptr;
+    if (!group)
+        return attempt;
+    facts.leadLeadsParty = group->GetLeaderGUID() == lead->GetGUID();
+    facts.partyIsRaid = group->isRaidGroup();
+    facts.partySize = group->GetMembersCount();
+    facts.callerInLeadParty = group->IsMember(player->GetGUID());
+    facts.callerLeadsParty = group->GetLeaderGUID() == player->GetGUID();
+
+    std::vector<std::string> named;
+    named.reserve(names.size() > 0 ? names.size() - 1 : 0);
+    for (std::size_t i = 1; i < names.size(); ++i)
+        named.push_back(LowerWord(names[i]));
+
+    auto const readMember = [&](Player* member)
+    {
+        Member entry;
+        entry.name = member->GetName();
+        entry.verdict = Decide(caller, FactsOf(player, member, scope), Tier::Owner);
+        std::string guardCode, guardDetail;
+        if (!h3::CheckBotAccess(player, member->GetGUID(), guardCode, guardDetail))
+        {
+            entry.foreign = true;
+            entry.foreignCode = guardCode;
+        }
+        facts.members.push_back(std::move(entry));
+        attempt.bots.push_back(member);
+    };
+    readMember(lead);
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (slot.guid == lead->GetGUID())
+            continue;
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member || !BotMgr::Instance().IsBot(slot.guid))
+        {
+            if (slot.guid != player->GetGUID())
+                facts.otherPlayerInRemoteParty = true;
+            continue;
+        }
+        readMember(member);
+    }
+
+    // InParty: every host bot of the party other than the lead must be named (TB keptPartyHasUnnamedBot).
+    for (std::size_t i = 1; i < facts.members.size(); ++i)
+        if (std::find(named.begin(), named.end(), LowerWord(facts.members[i].name)) == named.end())
+            facts.unnamedBotInParty = true;
+    // Every named bot must stand in the lead's party.
+    for (std::string const& name : named)
+    {
+        bool found = false;
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (LowerWord(slot.name) == name)
+            {
+                found = true;
+                break;
+            }
+        if (!found)
+        {
+            facts.namedNotInParty = name;
+            break;
+        }
+    }
+    return attempt;
+}
+
+// Releases the binding only (h3's table, not the master): these are the caller's own characters, and a released bot
+// keeps following the player (only `.tb master none` clears a master). Each kit follows the binding at the next engine tick.
+void ReleaseBinding(std::vector<Player*> const& bots)
+{
+    std::vector<cmd::life::Kind> kinds;
+    kinds.reserve(bots.size());
+    for (Player* bot : bots)
+    {
+        h3::SetCommander(bot->GetGUID(), ObjectGuid::Empty);
+        std::string code;
+        h3::QueueRekit(bot, code);
+        kinds.push_back(cmd::life::Kind::Normal);
+    }
+    cmd::NoteMaster(bots, kinds, nullptr, nullptr, 0);
+}
+
+Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    std::vector<std::string> words = SplitWords(tail);
+    bool inPartyWord = false;
+    bool raidWord = false;
+    while (!words.empty())
+    {
+        std::string const last = LowerWord(words.back());
+        if (last == "inparty")
+        {
+            inPartyWord = true;
+            words.pop_back();
+            continue;
+        }
+        if (last == "raid")
+        {
+            raidWord = true;
+            words.pop_back();
+            continue;
+        }
+        break;
+    }
+
+    BindAttempt attempt = ReadBindAttempt(player, caller, scope, words, inPartyWord, raidWord);
+    BindDecision const decision = JudgeBind(attempt.facts);
+    if (decision.refusal != BindRefusal::None)
+        return Refused("commander bind", decision.code, decision.text);
+
+    if (attempt.bots.empty())
+        return Refused("commander bind", "bind-failed", "the party holds no bot to command.");
+
+    Player* lead = attempt.bots.front();
+    std::vector<h3::MasterRow> rows(attempt.bots.size());
+    for (std::size_t i = 0; i < attempt.bots.size(); ++i)
+        rows[i].bot = attempt.bots[i];
+    h3::ApplyMaster(player, attempt.bots, lead, rows);
+
+    std::vector<Player*> boundBots;
+    h3::MasterRow const* failure = nullptr;
+    for (h3::MasterRow const& row : rows)
+    {
+        if (row.refused)
+        {
+            if (!failure)
+                failure = &row;
+        }
+        else if (row.bound)
+            boundBots.push_back(row.bot);
+    }
+    if (failure)
+    {
+        // All or nothing: a row the host refused releases the rows that bound, so a half-bound party never stands. The
+        // release keeps the caller's master (the bots are its own characters).
+        if (!boundBots.empty())
+            ReleaseBinding(boundBots);
+        return Refused("commander bind", "bind-failed", failure->detail.empty() ? "the bots could not be bound right now." : failure->detail);
+    }
+
+    std::string names;
+    for (Player* bot : boundBots)
+    {
+        if (!names.empty())
+            names += ", ";
+        names += bot->GetName();
+    }
+    Outcome outcome;
+    outcome.intent = "commander bind";
+    outcome.scope = "party";
+    outcome.count = static_cast<std::uint32_t>(boundBots.size());
+    outcome.detail = lead->GetName();
+    outcome.lines.push_back("TortoiseBots: commander bind " + lead->GetName() + ": ok you command " +
+        std::to_string(boundBots.size()) + " bots: " + names + "; orders: .bot cmd <order>" +
+        (inPartyWord ? "; you stay in the party" : ""));
+    return outcome;
+}
+
+Outcome Unbind(Player* player)
+{
+    ObjectGuid leadGuid;
+    std::vector<ObjectGuid> members;
+    if (!cmd::ResolveBinding(player->GetGUID(), leadGuid, members))
+        return Refused("commander unbind", "not-bound",
+            "you command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+
+    // Every member leaves the table, online or not (the guid is the key); the online ones rebuild their kit and are noted.
+    std::vector<Player*> bots;
+    for (ObjectGuid guid : members)
+    {
+        h3::SetCommander(guid, ObjectGuid::Empty);
+        if (Player* bot = ObjectAccessor::FindPlayer(guid); Online(bot))
+            bots.push_back(bot);
+    }
+    ReleaseBinding(bots);
+    // TB: the lead holds where it stands.
+    if (Player* lead = ObjectAccessor::FindPlayer(leadGuid))
+    {
+        h3::OrderSpec stay;
+        stay.verb = "stay";
+        std::string code, detail;
+        std::uint32_t seq = 0;
+        h3::QueueOrder(lead, stay, code, detail, seq);
+    }
+
+    Outcome outcome;
+    outcome.intent = "commander unbind";
+    outcome.scope = "party";
+    outcome.count = static_cast<std::uint32_t>(bots.size());
+    outcome.detail = NameOf(leadGuid);
+    outcome.lines.push_back("TortoiseBots: commander unbind: ok you no longer command " + outcome.detail +
+        "'s group; it holds where it stands");
+    return outcome;
+}
+
+Outcome Status(Player* player)
+{
+    ObjectGuid leadGuid;
+    std::vector<ObjectGuid> members;
+    if (!cmd::ResolveBinding(player->GetGUID(), leadGuid, members))
+        return Refused("commander status", "not-bound",
+            "you command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+
+    std::vector<ObjectGuid> ordered;
+    ordered.push_back(leadGuid);
+    for (ObjectGuid guid : members)
+        if (guid != leadGuid)
+            ordered.push_back(guid);
+    std::string list;
+    for (ObjectGuid guid : ordered)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(guid);
+        if (!list.empty())
+            list += ", ";
+        list += (bot ? bot->GetName() : NameOf(guid));
+        if (bot && !bot->IsAlive())
+            list += " (dead)";
+    }
+
+    Outcome outcome;
+    outcome.intent = "commander status";
+    outcome.scope = "party";
+    outcome.count = static_cast<std::uint32_t>(ordered.size());
+    outcome.detail = NameOf(leadGuid);
+    outcome.lines.push_back("TortoiseBots: commander status: you command " + outcome.detail + "'s group: " + list);
+    return outcome;
+}
+} // namespace
+
+
+bool SurfaceOn()
+{
+    return RC::CommanderSurfaceOn(Gates());
+}
+
+bool HandleCommander(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+{
+    if (!player)
+        return false;
+
+    std::vector<std::string> const words = SplitWords(tail);
+    if (HasToken(words))
+    {
+        Emit(player, Refused("commander", "usage", "tokens are for .tb"));
+        return true;
+    }
+    std::string const verb = words.empty() ? std::string() : LowerWord(words.front());
+    std::string_view const args = AfterFirstWord(tail);
+    if (verb == "bind")
+    {
+        Emit(player, Bind(player, caller, scope, args));
+        return true;
+    }
+    if (verb == "unbind")
+    {
+        if (!SplitWords(args).empty())
+        {
+            Emit(player, Refused("commander unbind", "usage", ".bot commander unbind"));
+            return true;
+        }
+        Emit(player, Unbind(player));
+        return true;
+    }
+    if (verb == "status")
+    {
+        if (!SplitWords(args).empty())
+        {
+            Emit(player, Refused("commander status", "usage", ".bot commander status"));
+            return true;
+        }
+        Emit(player, Status(player));
+        return true;
+    }
+    if (verb == "view")
+    {
+        Emit(player, Refused("commander view", "unsupported", "the live view is not ported yet; nothing to show."));
+        return true;
+    }
+    Emit(player, Refused("commander", "usage", kUsage));
+    return true;
+}
+}
+}
+}
+
+#else   // no engine: `.bot` stays the core's, and nothing of the commander surface exists
+
+namespace TortoiseBots
+{
+namespace player
+{
+namespace cmdr
+{
+RemoteCommander::FeatureGates Gates() { return RemoteCommander::FeatureGates{}; }
+bool SurfaceOn() { return false; }
+bool HandleCommander(Player*, Caller const&, OwnerScope const&, std::string_view) { return false; }
+}
+}
+}
+
+#endif

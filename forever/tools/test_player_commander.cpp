@@ -1,0 +1,366 @@
+// Standalone test of the player commander rule (forever/src/host/player/TbPlayerCommanderPure.h, TBF #300 round R1):
+//   g++ -std=c++17 -O1 -Wall -Wextra -I forever/src -I . forever/tools/test_player_commander.cpp -o /tmp/test_player_commander
+//
+// The cases are the spec's R1 list: the refusal table in its order (one block each, plus the pairs where an earlier row must
+// win), the two gates, the owner rule over every member, and the failing case the round exists for: a Remote party whose
+// LEAD is owned but whose third member is a pool bot answers `not-yours` naming it.
+#include "host/player/TbPlayerCommanderPure.h"
+
+#include <cstdio>
+#include <utility>
+#include <vector>
+#include <string>
+
+namespace c = TortoiseBots::player::cmdr;
+namespace p = TortoiseBots::player;
+
+static int g_checks = 0, g_fail = 0;
+#define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_fail; std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+namespace
+{
+p::Verdict const Owned = p::Verdict::Allowed;
+p::Verdict const Pool = p::Verdict::NotYours;
+
+// A valid Remote bind: the tank leads a party of four, every member the caller's own character, the caller outside it.
+c::BindFacts Remote()
+{
+    c::BindFacts f;
+    f.gates.remoteCommander = true;
+    f.leadName = "Mtank";
+    f.nameCount = 1;
+    f.leadFound = true;
+    f.leadIsBot = true;
+    f.leadGrouped = true;
+    f.leadLeadsParty = true;
+    f.partySize = 4;
+    f.members = {
+        { "Mtank", Owned, false, "" },
+        { "Mheal", Owned, false, "" },
+        { "Mdps1", Owned, false, "" },
+        { "Mdps2", Owned, false, "" },
+    };
+    return f;
+}
+
+// A valid InParty bind: the caller leads a party of five with the tank bot and three named bots in it.
+c::BindFacts InParty()
+{
+    c::BindFacts f = Remote();
+    f.inPartyWord = true;
+    f.gates.remoteCommander = false;
+    f.gates.dungeonSelfClear = true;
+    f.nameCount = 4;
+    f.partySize = 5;
+    f.callerInLeadParty = true;
+    f.callerLeadsParty = true;
+    return f;
+}
+
+bool Refused(c::BindFacts const& f, c::BindRefusal expected, char const* code)
+{
+    c::BindDecision const decision = c::JudgeBind(f);
+    if (decision.refusal != expected || decision.code != code)
+    {
+        std::printf("FAIL expected %d/%s, got %d/%s (%s)\n", int(expected), code, int(decision.refusal),
+            decision.code.c_str(), decision.text.c_str());
+        return false;
+    }
+    return true;
+}
+}
+
+int main()
+{
+    // THE FAILING CASE (the round's mutation target): a Remote party where only a NON-LEAD member is another account's bot.
+    // The owner rule must walk every member, not stop at the lead.
+    // case: bind_refuses_foreign_member_not_lead
+    {
+        c::BindFacts f = Remote();
+        f.members[2].verdict = Pool;                    // a pool bot in the lead's party
+        CHECK(!c::OwnerOfAll(f));
+        c::BindDecision const decision = c::JudgeBind(f);
+        CHECK(decision.refusal == c::BindRefusal::NotOwned);
+        CHECK(decision.code == "not-yours");
+        CHECK(decision.name == "Mdps1");
+        CHECK(decision.text.find("Mdps1") != std::string::npos);
+        CHECK(decision.text.find("not one of your characters") != std::string::npos);
+    }
+
+    // A valid bind in both shapes is accepted with no code and no text.
+    // case: valid_remote_and_inparty_bind
+    {
+        c::BindDecision const remote = c::JudgeBind(Remote());
+        CHECK(remote.refusal == c::BindRefusal::None);
+        CHECK(remote.code.empty());
+        c::BindDecision const inparty = c::JudgeBind(InParty());
+        CHECK(inparty.refusal == c::BindRefusal::None);
+    }
+
+    // Row 1: no lead name, and more than five names.
+    // case: no_lead_name_usage
+    {
+        c::BindFacts f = Remote();
+        f.nameCount = 0;
+        f.leadName.clear();
+        CHECK(Refused(f, c::BindRefusal::Usage, "usage"));
+    }
+
+    // case: six_names_usage
+    {
+        c::BindFacts f = Remote();
+        f.nameCount = 6;
+        CHECK(Refused(f, c::BindRefusal::Usage, "usage"));
+        f.nameCount = 5;                                // five is the ceiling
+        CHECK(c::DecideBind(f) == c::BindRefusal::None);
+    }
+
+    // Row 2: the `raid` word, before any switch and any world fact.
+    // case: raid_word_unsupported
+    {
+        c::BindFacts f = Remote();
+        f.raidWord = true;
+        f.gates.remoteCommander = false;                // still row 2, not row 3
+        CHECK(Refused(f, c::BindRefusal::Unsupported, "unsupported"));
+    }
+
+    // Row 3: the shape's own switch.
+    // case: remote_off_when_RemoteCommander_0
+    {
+        c::BindFacts f = Remote();
+        f.gates.remoteCommander = false;
+        f.gates.dungeonSelfClear = true;
+        CHECK(Refused(f, c::BindRefusal::Disabled, "disabled"));
+        c::BindDecision const decision = c::JudgeBind(f);
+        CHECK(decision.text.find("AiPlayerbot.RemoteCommander = 0") != std::string::npos);
+    }
+
+    // case: inparty_on_with_selfclear_only
+    {
+        c::BindFacts f = InParty();
+        f.gates.dungeonSelfClear = true;
+        CHECK(c::DecideBind(f) == c::BindRefusal::None);
+        f.gates.dungeonSelfClear = false;               // neither key: the in-party shape is off too
+        CHECK(Refused(f, c::BindRefusal::Disabled, "disabled"));
+    }
+
+    // Row 4: a battleground or arena.
+    // case: battleground_refused_for_caller_or_lead
+    {
+        c::BindFacts f = Remote();
+        f.callerInBg = true;
+        CHECK(Refused(f, c::BindRefusal::Battleground, "battleground"));
+        f = Remote();
+        f.leadInBg = true;
+        CHECK(Refused(f, c::BindRefusal::Battleground, "battleground"));
+    }
+
+    // Row 5: one binding per commander.
+    // case: already_bound_refused
+    {
+        c::BindFacts f = Remote();
+        f.callerAlreadyBound = true;
+        CHECK(Refused(f, c::BindRefusal::AlreadyBound, "already-bound"));
+    }
+
+    // Row 6: the lead must be an online host bot.
+    // case: lead_not_found_or_not_a_bot
+    {
+        c::BindFacts f = Remote();
+        f.leadFound = false;
+        CHECK(Refused(f, c::BindRefusal::NotFound, "not-found"));
+        f = Remote();
+        f.leadIsBot = false;
+        CHECK(Refused(f, c::BindRefusal::NotABot, "not-a-bot"));
+    }
+
+    // Row 7: the lead is in no party (and a Remote party of one has nothing to command).
+    // case: lead_not_grouped_refused
+    {
+        c::BindFacts f = Remote();
+        f.leadGrouped = false;
+        f.partySize = 0;
+        CHECK(Refused(f, c::BindRefusal::NotGrouped, "not-grouped"));
+        f = Remote();
+        f.partySize = 1;
+        CHECK(Refused(f, c::BindRefusal::NotGrouped, "not-grouped"));
+    }
+
+    // Row 8: a raid group, or more than five characters.
+    // case: raid_group_refused
+    {
+        c::BindFacts f = Remote();
+        f.partyIsRaid = true;
+        CHECK(Refused(f, c::BindRefusal::Raid, "raid"));
+        f = Remote();
+        f.partySize = 6;
+        CHECK(Refused(f, c::BindRefusal::Raid, "raid"));
+    }
+
+    // Row 9: Remote, but the caller stands in the lead's party.
+    // case: caller_in_lead_party_needs_inparty
+    {
+        c::BindFacts f = Remote();
+        f.callerInLeadParty = true;
+        CHECK(Refused(f, c::BindRefusal::InParty, "in-party"));
+        CHECK(c::JudgeBind(f).text.find("Add inparty") != std::string::npos);
+    }
+
+    // Row 10: the caller is not in the party (InParty shape), or a named bot is elsewhere.
+    // case: inparty_shape_needs_caller_in_party
+    {
+        c::BindFacts f = InParty();
+        f.callerInLeadParty = false;
+        CHECK(Refused(f, c::BindRefusal::NotInParty, "not-in-party"));
+    }
+
+    // case: named_bot_not_in_party_refused
+    {
+        c::BindFacts f = InParty();
+        f.namedNotInParty = "Mheal";
+        CHECK(Refused(f, c::BindRefusal::NotInParty, "not-in-party"));
+        CHECK(c::JudgeBind(f).text.find("Mheal") != std::string::npos);
+    }
+
+    // Row 11: the leader of the party is somebody else.
+    // case: lead_does_not_lead_its_party
+    {
+        c::BindFacts f = Remote();
+        f.leadLeadsParty = false;
+        CHECK(Refused(f, c::BindRefusal::NotLeader, "not-leader"));
+    }
+
+    // case: inparty_caller_does_not_lead
+    {
+        c::BindFacts f = InParty();
+        f.callerLeadsParty = false;
+        CHECK(Refused(f, c::BindRefusal::NotLeader, "not-leader"));
+    }
+
+    // Row 12: a Remote party holding another real player.
+    // case: remote_party_with_player_refused
+    {
+        c::BindFacts f = Remote();
+        f.otherPlayerInRemoteParty = true;
+        CHECK(Refused(f, c::BindRefusal::PlayerInParty, "player-in-party"));
+        // InParty allows other real players: only their bots are refused (row 14).
+        c::BindFacts inparty = InParty();
+        inparty.otherPlayerInRemoteParty = false;
+        CHECK(c::DecideBind(inparty) == c::BindRefusal::None);
+    }
+
+    // Row 13: InParty and a bot of the party was not named.
+    // case: inparty_unnamed_bot_refused
+    {
+        c::BindFacts f = InParty();
+        f.unnamedBotInParty = true;
+        CHECK(Refused(f, c::BindRefusal::UnnamedBot, "unnamed-bot"));
+    }
+
+    // Row 14: the owner rule over the lead too; an in-run bot keeps Decide's own code.
+    // case: owner_of_all_includes_lead
+    {
+        c::BindFacts f = Remote();
+        f.members[0].verdict = Pool;
+        CHECK(!c::OwnerOfAll(f));
+        CHECK(Refused(f, c::BindRefusal::NotOwned, "not-yours"));
+        CHECK(c::JudgeBind(f).name == "Mtank");
+        f.members[0].verdict = p::Verdict::InRun;
+        CHECK(Refused(f, c::BindRefusal::NotOwned, "in-run"));
+    }
+
+    // case: gm_owner_rows_pass
+    // A GameMaster's rows arrive as Allowed from Decide (its GM pass, test_player_auth.cpp), so the pure rule sees a plain
+    // valid bind: no owner refusal of its own.
+    {
+        c::BindFacts f = Remote();
+        CHECK(c::OwnerOfAll(f));
+        CHECK(c::DecideBind(f) == c::BindRefusal::None);
+    }
+
+    // Row 15: the ownership guard, with its own two codes.
+    // case: foreign_member_refused_after_owner_rows
+    {
+        c::BindFacts f = Remote();
+        f.members[1].foreign = true;
+        f.members[1].foreignCode = "foreign-bot";
+        c::BindDecision const decision = c::JudgeBind(f);
+        CHECK(decision.refusal == c::BindRefusal::Foreign);
+        CHECK(decision.code == "foreign-bot");
+        CHECK(decision.name == "Mheal");
+        f.members[1].foreignCode = "foreign-lead";
+        CHECK(c::JudgeBind(f).code == "foreign-lead");
+        // An owned-but-elsewhere bot passes the owner rule, so the guard is what refuses it.
+        CHECK(c::OwnerOfAll(f));
+    }
+
+    // ---- the pairs where an earlier row must win ----
+
+    // Row 4 beats row 5: standing in a battleground is said before "you already command".
+    // case: battleground_wins_over_already_bound
+    {
+        c::BindFacts f = Remote();
+        f.callerInBg = true;
+        f.callerAlreadyBound = true;
+        CHECK(Refused(f, c::BindRefusal::Battleground, "battleground"));
+    }
+
+    // Row 9 beats row 11: "add inparty" is the useful answer even when the lead is not the leader.
+    // case: caller_in_party_wins_over_not_leader
+    {
+        c::BindFacts f = Remote();
+        f.callerInLeadParty = true;
+        f.leadLeadsParty = false;
+        CHECK(Refused(f, c::BindRefusal::InParty, "in-party"));
+    }
+
+    // Row 13 beats row 14: an unnamed party bot is the shape's fault, not the owner's.
+    // case: unnamed_bot_wins_over_owner
+    {
+        c::BindFacts f = InParty();
+        f.unnamedBotInParty = true;
+        f.members[3].verdict = Pool;
+        CHECK(Refused(f, c::BindRefusal::UnnamedBot, "unnamed-bot"));
+    }
+
+    // Every refusal answers a non-empty code and player text, and the code is a lower-case dashed word (the stable words
+    // the docs and the addon read), never an account.
+    // case: every_refusal_has_a_stable_code_and_text
+    {
+        std::vector<c::BindFacts> const fixtures = [&]
+        {
+            std::vector<c::BindFacts> out;
+            c::BindFacts f = Remote(); f.nameCount = 0; out.push_back(f);
+            f = Remote(); f.raidWord = true; out.push_back(f);
+            f = Remote(); f.gates.remoteCommander = false; out.push_back(f);
+            f = Remote(); f.callerInBg = true; out.push_back(f);
+            f = Remote(); f.callerAlreadyBound = true; out.push_back(f);
+            f = Remote(); f.leadFound = false; out.push_back(f);
+            f = Remote(); f.leadIsBot = false; out.push_back(f);
+            f = Remote(); f.leadGrouped = false; out.push_back(f);
+            f = Remote(); f.partyIsRaid = true; out.push_back(f);
+            f = Remote(); f.callerInLeadParty = true; out.push_back(f);
+            f = InParty(); f.callerInLeadParty = false; out.push_back(f);
+            f = Remote(); f.leadLeadsParty = false; out.push_back(f);
+            f = Remote(); f.otherPlayerInRemoteParty = true; out.push_back(f);
+            f = InParty(); f.unnamedBotInParty = true; out.push_back(f);
+            f = Remote(); f.members[0].verdict = Pool; out.push_back(f);
+            f = Remote(); f.members[0].foreign = true; f.members[0].foreignCode = "foreign-lead"; out.push_back(f);
+            return out;
+        }();
+        for (c::BindFacts const& f : fixtures)
+        {
+            c::BindDecision const decision = c::JudgeBind(f);
+            CHECK(decision.refusal != c::BindRefusal::None);
+            CHECK(!decision.code.empty());
+            CHECK(!decision.text.empty());
+            for (char ch : decision.code)
+                CHECK((ch >= 'a' && ch <= 'z') || ch == '-');
+            CHECK(decision.text.find("account") == std::string::npos);
+            CHECK(decision.text.find('@') == std::string::npos);
+        }
+    }
+
+    std::printf("%d checks, %d failed\n", g_checks, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

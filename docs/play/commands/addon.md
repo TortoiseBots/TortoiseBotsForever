@@ -67,6 +67,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `ai` | Saved strategy presets. |
 | `features` | The server's player-facing switches; `features all <text>` searches the module's settings. |
 | `run` | Run status, the nearest plan (`run here`) and the plan list. |
+| `commander bind <LeadBot> [<Bot> ...] [inparty]` / `commander unbind` / `commander status` | The player's binding of its own bots (`AiPlayerbot.RemoteCommander`/`AiPlayerbot.DungeonSelfClear`): the same handler and the same human lines as `.bot commander`, sent as addon lines plus the one `TBM:ACTION_ACK`/`TBM:ACTION_ERR` with the intent `commander bind`, `commander unbind` or `commander status`. Advertised as `commander`, `commander:bind`, `commander:unbind`, `commander:status`; `commander:view` arrives with the perception feed. |
 
 A verb the server cannot run answers one `TBM:ACTION_ERR|<verb>|<code>|<text>` line, so the addon never waits forever. The addon's Free button sends `action free` (older panels sent a bare `free`); both are the free-move order now.
 

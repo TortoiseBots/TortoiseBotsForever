@@ -72,6 +72,11 @@ void PublishOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, st
 // bot's errands still exist).
 void ForgetBotRecords(Player* bot);
 
+// A bound bot's kit follows its binding (the commanded threat back-off, AiFactory.cpp:633-642): queues the `rekit` order,
+// which a running engine rebuilds at its next tick. False with `code` when the bot has no running engine or its queue is
+// full (a bot without an engine keeps the kit it has). World thread only.
+bool QueueRekit(Player* bot, std::string& code, uint32* seq = nullptr);
+
 // The two role calls the dungeon finder's fill needs, the same ones `.tb role` makes. `BotNaturalRoles` is the bot's own spec mask
 // (ai::BotRoles from AiFactory::GetPlayerRoles; 0 for no bot). `SetBotRole` commits a role now: the stored role, the role map, the
 // strategy snapshots and the kit rebuild, then `follow` of its master; a tank order on a class this slice gives no tank kit is

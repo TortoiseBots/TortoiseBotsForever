@@ -192,14 +192,15 @@ def check_bg_bind_life(src):
     # The kind's rule is pure and reads the core's three facts.
     assert "inline bool IsBgBind(Facts const& facts)" in header, "the BG bind kind must be a pure rule"
     assert "facts.botInstance != 0 && facts.botInstance == facts.commanderInstance && facts.sameTeam" in header
-    # The handler reads the kind per bot at the check and hands it, per bound bot, with the commander's instance.
-    body = orders[orders.index("bool HandleMaster("):]
-    body = body[:body.index("// ---- `.tb spec")]
+    # The shared write body (`.tb master` and `.bot commander bind` both call `h3::ApplyMaster`) reads the kind per bot at the
+    # check and hands it, per bound bot, with the commander's instance.
+    body = orders[orders.index("void ApplyMaster("):]
+    body = body[:body.index("// ---- the engine hooks ----")]
     assert "uint32 const commanderInstance = (!release && commander) ? commander->GetBattlegroundId() : 0;" in body
     assert "kind = cmd::master_bind::IsBgBind(bgFacts) ? cmd::life::Kind::Bg : cmd::life::Kind::Normal;" in body, \
         "the bot's kind is not read from its match facts"
     assert "boundBots.push_back(bot);\n        boundKinds.push_back(kind);" in body, "the kind is not kept beside each bound bot"
-    assert "cmd::NoteMaster(boundBots, boundKinds, who.leader, commander, commanderInstance);" in body, \
+    assert "cmd::NoteMaster(boundBots, boundKinds, leader, commander, commanderInstance);" in body, \
         "the per-bot kind (or the commander's instance) never reaches the binding check"
     assert "bool bgBind" not in body, "a single command-wide flag is back"
     # The record has no kind of its own: the bg members are a per-bot book beside it.

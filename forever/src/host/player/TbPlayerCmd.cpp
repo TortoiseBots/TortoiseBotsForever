@@ -5,6 +5,7 @@
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbUpkeep.h"
 
@@ -271,6 +272,12 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot service <bot> [portal <spellId> | conjure <food|water|healthstone>] - what a bot can conjure or portal");
     Say(player, "TortoiseBots: help: .bot hire <class> [race] [male/female] [tank/healer/dps|spec] [tier] [level=<n>] - hire a companion (recruiter unless HireAnywhere)");
     Say(player, "TortoiseBots: help: .bot lfg join <dungeon id> <tank|healer|dps> | status | leave - the dungeon fill for your own character");
+    if (cmdr::SurfaceOn())
+    {
+        Say(player, "TortoiseBots: help: .bot commander bind <LeadBot> [<Bot> ...] [inparty] - command your own bots from outside their party, or from inside it");
+        Say(player, "TortoiseBots: help: .bot commander unbind - release them; they keep you as master and hold where they stand");
+        Say(player, "TortoiseBots: help: .bot commander status - the group you command");
+    }
     return true;
 }
 
@@ -1083,6 +1090,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleHire(player, AfterFirstWord(rest));
     if (verb == "lfg")
         return lfg::HandlePlayerLfg(player, AfterFirstWord(rest));
+    if (verb == "commander")
+        return cmdr::HandleCommander(player, caller, scope, AfterFirstWord(rest));
 
     Refuse(player, verb, "unknown-verb", "no such command; try .bot help");
     return true;
