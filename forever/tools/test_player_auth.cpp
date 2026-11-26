@@ -219,6 +219,25 @@ int main()
         CHECK(p::MayLoginOwned(42, 42, true, 99, 0, code));    // a GM is not capped
     }
 
+    // TortoiseBots.Player.MaxBots is the cap as configured, 0..39; a value above 39 is clamped.
+    // case: max_bots_follows_config
+    // case: max_bots_clamped_at_39
+    {
+        std::string code;
+        CHECK(p::MaxBotsCap(10) == 10);
+        // A configured 10 leaves the fifth owned login allowed: the cap is no longer pinned at 4.
+        CHECK(p::MayLoginOwned(42, 42, false, 4, p::MaxBotsCap(10), code));
+        CHECK(code.empty());
+        CHECK(p::MaxBotsCap(0) == 0);                          // 0 still refuses every owned login
+        CHECK(p::MaxBotsCap(-1) == 0);
+        CHECK(p::MaxBotsCap(50) == 39);
+        CHECK(p::MaxBotsCap(39) == 39);
+        // 39 owns the player's own party plus a full 40-player raid; the fortieth bot is refused.
+        CHECK(p::MayLoginOwned(42, 42, false, 38, p::MaxBotsCap(50), code));
+        CHECK(!p::MayLoginOwned(42, 42, false, 39, p::MaxBotsCap(50), code));
+        CHECK(code == "too-many");
+    }
+
     // D-8: the summon cooldown, stamped only by a teleport that started, and GMs are exempt.
     // case: cooldown_left_and_gm_exempt
     {

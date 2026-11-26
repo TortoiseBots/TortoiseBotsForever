@@ -18,7 +18,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 ## Before you go in
 
 - The server must be built with the bot engine (`TORTOISEBOTS_SLICE1=ON`) and the module enabled.
-- Your party is made of your own characters (`.bot add <Name>`, up to four) and, if the server runs a pool, free bots that joined you.
+- Your party is made of your own characters (`.bot add <Name>`, four by default; `TortoiseBots.Player.MaxBots` allows up to 39) and, if the server runs a pool, free bots that joined you.
 - Bring a tank and a healer. A bot picks its role from its talents; a protection warrior or bear druid tanks, a holy/restoration bot heals.
 - Everything in the instance, including the loot rules below, applies to bots in your group. A free bot that is not grouped with you is not yours to order.
 

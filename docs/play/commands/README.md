@@ -68,7 +68,7 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 - **Your bots** are the characters on your Battle.net account; a GameMaster may name any bot. Ownership is read fresh on every command, so a moved game account stops being yours at once.
 - **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `who`, `roster`/`list`, `stats`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else needs the owner or a GM.
 - **A running dungeon run refuses every bot verb, GMs included.** Pause or stop the run instead.
-- The switch `TortoiseBots.Player.Commands` (default `1`) turns the player `.bot` verbs off; `TortoiseBots.Player.MaxBots` (default `4`, capped at `4`) caps how many owned bots one account logs in.
+- The switch `TortoiseBots.Player.Commands` (default `1`) turns the player `.bot` verbs off; `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
 
 ## GameMaster commands (`.tb`)
 
