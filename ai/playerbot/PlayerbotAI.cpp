@@ -346,7 +346,7 @@ static bool HasSeatedAura(Player* bot)
     for (auto const& entry : AuraHolderMapCompat(bot))
     {
         SpellEntry const* spell = entry.second ? GetSpellEntryCompat(entry.second->GetSpellInfo()) : nullptr;
-        if (spell && (spell->AuraInterruptFlags & AURA_INTERRUPT_FLAG_NOT_SEATED))
+        if (spell && (spell->AuraInterruptFlags & SpellAuraInterruptFlags::Standing))
             return true;
     }
 
@@ -360,7 +360,7 @@ bool PlayerbotAI::HasSeatedMeal(bool drink) const
     for (auto const& entry : AuraHolderMapCompat(bot))
     {
         SpellEntry const* spell = entry.second ? GetSpellEntryCompat(entry.second->GetSpellInfo()) : nullptr;
-        if (!spell || !(spell->AuraInterruptFlags & AURA_INTERRUPT_FLAG_NOT_SEATED))
+        if (!spell || !(spell->AuraInterruptFlags & SpellAuraInterruptFlags::Standing))
             continue;
         for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
         {

@@ -403,8 +403,8 @@ class Bg2Mutations(unittest.TestCase):
         self.assertFails(check_policy_wired, self.mutate("enemy", "candidate.hitsOurCarrier = true;", ""))
 
     def test_master_target_mutation(self):
-        self.assertFails(check_policy_wired, self.mutate("enemy", "masterTargetGuid = master->GetSelectionGuid();",
-                                                         'masterTargetGuid = AI_VALUE(Unit*, "master target")->getObjectGuid();'))
+        self.assertFails(check_policy_wired, self.mutate("enemy", "masterTargetGuid = master->GetTarget();",
+                                                         'masterTargetGuid = AI_VALUE(Unit*, "master target")->GetGUID();'))
 
     def test_policy_core_include_mutation(self):
         self.assertFails(check_policy_pure, self.mutate("policy", '#include <vector>', '#include "Player.h"'))

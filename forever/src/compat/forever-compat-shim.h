@@ -73,9 +73,6 @@ namespace MaNGOS
 #define SPELL_INTERRUPT_FLAG_AUTOATTACK   0x00000008
 #define SPELL_INTERRUPT_FLAG_ABORT_ON_DMG 0x00000010
 
-// Aura interrupt flag the bot tests: 0x00040000, "standing up", the classic bit (ForeverCore: SpellAuraInterruptFlags::Standing).
-#define AURA_INTERRUPT_FLAG_NOT_SEATED 0x00040000
-
 // SpellRange ids the bot compares a spell's range index with (the client's SpellRange.dbc ids on both cores).
 #define SPELL_RANGE_IDX_SELF_ONLY 1
 #define SPELL_RANGE_IDX_COMBAT    2

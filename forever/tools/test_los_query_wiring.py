@@ -366,8 +366,8 @@ def run_mutations():
         ("hidden-map-leaks", "if (a.state.mapKnown && !hideWorld)", "if (a.state.mapKnown)", check_no_oracle),
         ("instance-dropped", "out.state.instanceId = unit->GetInstanceId();", "out.state.instanceId = 0;",
          check_instance_order),
-        ("first-instance-guessed", "return sMapMgr.FindMap(mapId, FirstInstanceIdCompat(mapId));",
-         "return sMapMgr.FindMap(mapId, 0);", check_instance_order),
+        ("first-instance-guessed", "return sMapMgr->FindMap(mapId, FirstInstanceIdCompat(mapId));",
+         "return sMapMgr->FindMap(mapId, 0);", check_instance_order),
         ("gm-log-flood", "if (!isGm)\n        {", "if (true)\n        {", check_gm_skips_access),
     ]
     for name, original, mutant, check in cpp_mutants:

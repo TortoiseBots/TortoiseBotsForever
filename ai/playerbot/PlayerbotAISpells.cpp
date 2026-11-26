@@ -1115,12 +1115,12 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
     }
 }
 
-uint8 PlayerbotAI::GetHealthPercent(const Unit& target) const
+uint8 PlayerbotAI::GetHealthPct(const Unit& target) const
 {
    return (static_cast<float>(target.GetHealth()) / target.GetMaxHealth()) * 100;
 }
 
-uint8 PlayerbotAI::GetHealthPercent() const
+uint8 PlayerbotAI::GetHealthPct() const
 {
    return GetHealthPct(*bot);
 }

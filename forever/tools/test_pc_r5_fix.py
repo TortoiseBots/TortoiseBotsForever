@@ -265,7 +265,7 @@ class R5OwnerGate(unittest.TestCase):
         mutations = [
             # the pre-fix line is back: game accounts compared again
             (0, self.player_ai.replace("return BotOwnedBySenderCompat(bot, fromPlayer, senderAccount);",
-                                       "return AccountIdOfCharacterCompat(bot->getObjectGuid()) == senderAccount;", 1)),
+                                       "return AccountIdOfCharacterCompat(bot->GetGUID()) == senderAccount;", 1)),
             # the host compares the sender's game account with the bot's
             (2, self.player_cmd.replace("return ChatOwnerAllowed(", "return sender.GetSession()->GetAccountId() == gameAccount || ChatOwnerAllowed(", 1)),
             # the host drops the fresh Battle.net read

@@ -543,7 +543,7 @@ class Scheduler(unittest.TestCase):
         # PR #129 (player commands R2) appended `bool owned` for `.bot add`; the pool arguments stay as they were.
         # The hire piece appended `bool engine` after them.
         self.assertIn("std::string Login(ObjectGuid characterGuid, ObjectGuid master, bool free = false, bool pool = false, "
-                      "bool owned = false,\n        bool engine = false);", MGR_H)
+                      "bool owned = false,\n        bool engine = false, bool allowRaid = false);", MGR_H)
         login = func(MGR_CPP, "std::string BotMgr::Login(")
         self.assertIn("bot.pool = pool;", login)
         self.assertIn("if (pool && !free)", login)
@@ -557,11 +557,11 @@ class Scheduler(unittest.TestCase):
         # The scheduler logs in through that call, and decides "bound" from pool + free (BindMaster clears free).
         pass_body = func(SCHED, "bool Pass(")
         self.assertIn("BotMgr::Instance().Login(PlayerGuidOf(guid), ObjectGuid::Empty, true, true)", pass_body)
-        # The scheduler is built after the Forever prelude, where sWorld is the core's World reference.
-        self.assertIn("sWorld.IsShuttingDown()", pass_body)
+        # The scheduler is built after the Forever prelude, where sWorld is the core's World pointer.
+        self.assertIn("sWorld->IsShuttingDown()", pass_body)
         states = func(SCHED, "std::vector<world::PoolBotState> StatesOf(")
         self.assertIn("BotMgr::Instance().BotAccounts()", states)
-        self.assertIn("sWorld.FindSession(state.accountId)", states)
+        self.assertIn("sWorld->FindSession(state.accountId)", states)
         self.assertIn("std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId)", states)
         sync = func(SCHED, "void Sync(")
         self.assertIn("BotMgr::Instance().IsPoolBot(guid)", sync)

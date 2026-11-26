@@ -365,7 +365,7 @@ MUTATIONS = (
      "#include <cstdint>",
      '#include "Define.h"'),
     ("no-cast-guard", "state-gates", ACTION_CPP,
-     "bot->IsNonMeleeSpellCasted(",
+     "bot->IsNonMeleeSpellCast(",
      "false && ("),
     ("weapon-no-target", "weapon-target", HOST,
      "if (weaponUse)\n        use.target = equipped;",
