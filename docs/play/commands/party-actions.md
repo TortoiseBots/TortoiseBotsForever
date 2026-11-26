@@ -17,8 +17,8 @@ You do not micromanage abilities: you give an order and the bots carry it out wi
 
 | Surface | Who | What it covers |
 | :--- | :--- | :--- |
-| `.bot <verb> <bot>` chat | a player who owns, masters or commands the bot, or leads its party as a real player | `follow`, `stay`, `attack`, `flee` for one named bot |
-| Addon buttons (`action <intent>` over the addon channel) | the same players | the combat and upkeep buttons of the TortoiseBotsForeverManager party and actions panels |
+| `.bot <verb> <bot>` chat | a player who owns, masters or commands the bot, or leads its party as a real player | `follow`, `stay`, `attack`, `flee`, `guard`, `free`, `interrupt`, plus the scope-wide `pullback`, `repair`, `sell`, `rest`, `formation`, `strategy`, `use` and `trade` |
+| `.bot action <intent>` chat and the addon buttons (`action <intent>` over the addon channel) | the same players | TB's party orders: the combat and upkeep buttons of the TortoiseBotsForeverManager party and actions panels, and the same intents typed in chat |
 | `.tb cmd ...`, `.tb order ...`, `.tb cc ...`, `.tb strategy ...` | GameMaster (chat or console) | every party order, crowd control, strategies, object tasks |
 
 A bot inside a running dungeon run refuses every `.bot` order, GameMasters included; use `.tb run pause` first.
@@ -30,13 +30,42 @@ A bot inside a running dungeon run refuses every `.bot` order, GameMasters inclu
 .bot stay <bot>
 .bot attack <bot>
 .bot flee <bot>
+.bot guard <bot>
+.bot free <bot>
+.bot interrupt <bot>
 ```
 
 - The bot must be online and a bot; ownership is by Battle.net account, and a bot's master, the commander of a binding, and the real player who leads the bot's party may also order it.
 - `follow` with a member name makes the bot follow that party member instead of its master.
 - `attack` reads your current selection and refuses with `no-selection` when nothing is selected.
 - `flee` sends the bot to the flee behaviour.
-- Answers are `TortoiseBots: <verb> <Bot>: ok order <seq>`; refusals name a code (`not-found`, `not-a-bot`, `not-yours`, `in-run`, `no-selection`, `no-engine`, `queue-full`).
+- `guard` holds the spot the bot stands on; `free` lets it move on its own again; `interrupt` makes it interrupt your selected caster (`no-target`, `not-casting` when nothing is castable, `no-interrupt` when the bot has no ready interrupt).
+- Answers are `TortoiseBots: <verb> <Bot>: ok order <seq>` (`guard`, `free` and `interrupt` answer through the order queue too); refusals name a code (`not-found`, `not-a-bot`, `not-yours`, `in-run`, `no-selection`, `no-engine`, `queue-full`).
+
+## Scope-Wide Chat Orders
+
+These are TB's party verbs; without a bot name they run over the dynamic scope (your selected bot, else the bots of your party you may order, else the bots you master):
+
+```text
+.bot pullback
+.bot repair
+.bot sell
+.bot rest            (also: .bot drink, .bot eat)
+.bot formation [botName] <default|melee|queue|chaos|circle|line|shield|arrow|near|far>
+.bot strategy <+/-/~>name[,name...] [@tank|@heal|@dps|@melee|@ranged|botName]
+.bot strategy reset
+.bot use [bot]
+.bot trade [bot]
+.bot downtime [bot]
+```
+
+- `pullback` needs a live non-bot target and a tank bot in the scope (see the addon table below for the codes).
+- `repair`, `sell` and `rest` run the bot's own repair, junk-sale and meal actions on each scoped bot (a vendor must be in reach of the bot); `rest` sits them until they are full or the fight starts.
+- `formation` sets that formation on every scoped bot (or on the named bot); the accepted words are the engine's public formations listed above (the action's own `reset`, `show` and custom names are not player words).
+- `strategy` changes the strategies of every scoped bot in all three states and saves them; `@tank`/`@heal`/`@dps`/`@melee`/`@ranged` narrows the scope to that role, and a trailing bot name narrows it to that bot. Every name must be a strategy the scope registers, or nothing changes (`unknown-strategy`).
+- `use` takes the nearest usable object to you (door, lever, chest, quest object) and has the best scoped bot walk to and use it; the bot that took it answers `TortoiseBots: use <Bot>: ok <object>`.
+- `trade` opens a trade window with the named bot, or with your selected bot; it is owner tier (a GameMaster may trade with any bot).
+- `downtime` is refused: the bot town errand is not in the Forever build. Use `.bot repair`, `.bot sell` or `.bot action learn` beside the NPC.
 
 ## Addon Action Buttons
 
@@ -63,6 +92,9 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `repair` / `sell` | Repairs, or sells grey junk, at a nearby vendor. |
 | `learn` | Trains at a nearby trainer. |
 | `rest` / `drink` / `eat` | Sits, eats and drinks. |
+| `free` | Ends the bot's holds (stay, guard, an engage window) and switches it to the free movement mode. |
+| `use [bot]` | The nearest usable object to you is used by the best scoped bot; answers with the object's name. |
+| `trade` | Opens a trade window with your selected bot. |
 
 The scope is your selected bot when it is a live bot you may order, otherwise the bots of your party you may order, or, when you are ungrouped, the bots you master. Refusals come back as `TBM:ACTION_ERR|<intent>|<code>|<message>`; success as `TBM:ACTION_ACK|<intent>|<scope>|<count>|<detail>`.
 
@@ -146,6 +178,4 @@ Changes the bot's combat (`co`) or non-combat (`nc`) strategy set; `reset` resto
 
 ## Not on ForeverCore Yet
 
-These Turtle actions are absent here: `.bot action ...`; the other single-bot chat commands (`.bot guard`, `.bot free`, `.bot ready`, `.bot interrupt`, `.bot pullback`, `.bot formation`, `.bot strategy`, `.bot loot`, `.bot repair`, `.bot sell`, `.bot rest`, `.bot downtime`, `.bot use`); per-bot focus marks; ready checks; trade from an order; the `raid ...` intents; auto-CC and Sap from an addon action; and the `use-object` button. Some remain reachable in another form: crowd control through `.tb cc` / `.tb cmd cc`, toggles through `.tb cmd aoe|autocc|sap` and `.bot behavior`, and object use through `.tb cmd open`.
-
-The addon's Free button (the `free` order) is accepted by the parser but currently refused by the server as `unknown-verb`.
+Remaining Turtle actions absent here: `.bot ready` and ready checks; per-bot focus marks; the `raid ...` intents (the boss rules, dungeon strategies and douse/tank-face actions are not in the slice); auto-CC and Sap from an addon action; behaviour toggles from an addon action; the corpse run order; and `.bot downtime` (the town errand service is not in the slice). Some remain reachable in another form: crowd control through `.tb cc` / `.tb cmd cc`, toggles through `.tb cmd aoe|autocc|sap` and `.bot behavior`, and object use through `.tb cmd open` (the player's `.bot use` and the addon's `action use` run the same task engine on the nearest object).
