@@ -208,7 +208,10 @@ inline void RollUpParty(Facts& f, std::vector<PartyEntry> const& party)
             ++f.dead;
             f.deadNames.push_back(e.name);
             if (!e.present)
+            {
+                f.absentNames.push_back(e.name);
                 f.maxMemberYd = std::max(f.maxMemberYd, 1000.0f);
+            }
             continue;
         }
         ++f.alive;
