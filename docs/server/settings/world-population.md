@@ -286,11 +286,11 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.PoolShareMobs.FarYd` | `60` | The wider ring: inside it a pool bot leaves the mobs that player's open quests still need, and picks no grind spot he works (never tighter than `NearYd`, at most 150). |
 | `TortoiseBots.World.PoolShareMobs.QuestSpotCap` | `3` | How many workers one quest objective site feeds before a pool bot past the cap gives that objective up (1-10). |
 | `TortoiseBots.World.PoolShareMobs.GiveUpSeconds` | `600` | How long a pool bot that lost a quest spot to the cap leaves that objective alone (60-3600 seconds). |
-| `TortoiseBots.World.QuestGroupOffer` | `0` | A pool bot fighting the same quest mob as a nearby ungrouped player offers him a party (invite plus one whisper); it follows and fights for him, then leaves and returns to the pool. Off by default. |
+| `TortoiseBots.World.QuestGroupOffer` | `0` | A pool bot fighting the same quest mob as a nearby ungrouped player offers him a party (invite plus one whisper); it follows and fights for him, then leaves and returns to the pool. A decline ends the offers for that login session; `.bot offers off` stops them account-wide. Off by default. |
 | `TortoiseBots.World.QuestGroupOffer.RangeYd` | `30` | How near the bot must be to offer, in yards (10-60). |
-| `TortoiseBots.World.QuestGroupOffer.PlayerCooldownMin` | `30` | After one offer to a player, how long before any bot offers him again (5-240). |
+| `TortoiseBots.World.QuestGroupOffer.PlayerCooldownMin` | `30` | After an accepted offer ends, how long before any bot offers that player again (5-240); a declined or expired invite ends the offers for the rest of the login session. |
 | `TortoiseBots.World.QuestGroupOffer.BotCooldownMin` | `10` | After one bot's offer, how long before that bot offers again (1-120). |
-| `TortoiseBots.World.QuestGroupOffer.InviteExpireSec` | `60` | How long an unaccepted invite stands before it is taken down and counts as declined (20-120). |
+| `TortoiseBots.World.QuestGroupOffer.InviteExpireSec` | `60` | How long an unaccepted invite stands before it is taken down and counts as declined for the rest of the session (20-120). |
 | `TortoiseBots.World.QuestGroupOffer.MaxMinutes` | `30` | The longest a quest buddy stays in the player's group (5-120), then it leaves and returns to the pool. |
 | `TortoiseBots.World.CapitalErrands` | `1` | Bank, mailbox, trainer and auction errands, bot duels, and learning riding and buying a mount at 40/60. |
 | `TortoiseBots.World.Guilds` | `1` | Guild invites in both directions, the 1000-member line and the owner's guild whispers. |
