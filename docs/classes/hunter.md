@@ -42,7 +42,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ### Survival (Melee / Ranged Hybrid)
 - Fights at range with the full shot kit and weaves melee strikes when enemies close in.
-- On Forever, the Survival hunter casts *Strider Kick* whenever a mob is in melee reach; the row exists only in the Forever build.
+- On Forever, the Survival hunter casts *Strider Kick* whenever a mob is in melee reach; the row exists only in the Forever build. No trainer on this core teaches the spell and the automated `.tb train` pass did not apply it, so a pooled bot needs `.tb learn` before the row can fire.
 - Uses *Raptor Strike* and *Mongoose Bite* on cooldown without requiring a dodge proc.
 
 ### Dead-Zone & Melee Weaving
