@@ -183,6 +183,13 @@ namespace ai
         // double-freed it (heap corruption, SIGABRT on .bot action commands).
         // Callers that queue or delete a node take a copy and own it; the
         // NextAction arrays are cloned so each side destroys only its own.
+        // The same node under another name (a filler row reuses the alternatives and prerequisites of the plain action's node).
+        ActionNode(ActionNode const& other, std::string const& newName) : ActionNode(other)
+        {
+            this->name = newName;
+            this->action = NULL;
+        }
+
         ActionNode(ActionNode const& other)
         {
             this->action = other.action;

@@ -23,6 +23,21 @@ CASTER_CLASSES = {
     "shaman": ("ShamanStrategy.cpp", "ShamanAiObjectContext.cpp"),
 }
 
+# The one row per kit the switch may rewrite: the kit's filler (default combat action), queued as "<spell> filler". Each entry is
+# (strategy file under ai/playerbot/strategy, the filler row, the class context that registers it, the plain action it is built
+# from). The switch is asked with the spec's main nuke; the shadow priest's filler is Mind Flay, standing in for Mind Blast.
+FILLER_ROWS = {
+    "warlock/AfflictionWarlockStrategy.cpp": ('new NextAction("shadow bolt filler", ACTION_IDLE)', "warlock", "shadow bolt", "CastShadowBoltAction"),
+    "warlock/DemonologyWarlockStrategy.cpp": ('new NextAction("shadow bolt filler", ACTION_IDLE)', "warlock", "shadow bolt", "CastShadowBoltAction"),
+    "warlock/DestructionWarlockStrategy.cpp": ('new NextAction("shadow bolt filler", 5.5f)', "warlock", "shadow bolt", "CastShadowBoltAction"),
+    "priest/ShadowPriestStrategy.cpp": ('new NextAction("mind flay filler", ACTION_IDLE)', "priest", "mind flay", "CastMindFlayAction"),
+    "druid/BalanceDruidStrategy.cpp": ('new NextAction("wrath filler", ACTION_IDLE)', "druid", "wrath", "CastWrathAction"),
+    "shaman/ElementalShamanStrategy.cpp": ('new NextAction("lightning bolt filler", ACTION_IDLE)', "shaman", "lightning bolt", "CastLightningBoltAction"),
+    "mage/FireMageStrategy.cpp": ('new NextAction("fireball filler", ACTION_IDLE)', "mage", "fireball", "CastFireballAction"),
+    "mage/FrostMageStrategy.cpp": ('new NextAction("frostbolt filler", ACTION_IDLE)', "mage", "frostbolt", "CastFrostboltAction"),
+    "mage/ArcaneMageStrategy.cpp": ('new NextAction("arcane missiles filler", ACTION_IDLE)', "mage", "arcane missiles", "CastArcaneMissilesAction"),
+}
+
 FOREVER_GUARD = "#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER"
 
 
@@ -40,7 +55,10 @@ def sources():
         "seam_h": (ROOT / "ai/playerbot/SchoolSwitchCast.h").read_text(),
         "seam_cpp": (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text(),
         "docs": (FOREVER / "docs" / "TB-COMMANDS.md").read_text(),
+        "engine": (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text(),
     }
+    for path in FILLER_ROWS:
+        out["kit:" + path] = (ROOT / "ai/playerbot/strategy" / path).read_text()
     for cls, (strategy, context) in CASTER_CLASSES.items():
         out["strategy:" + cls] = (ROOT / "ai/playerbot/strategy" / cls / strategy).read_text()
         out["context:" + cls] = (ROOT / "ai/playerbot/strategy" / cls / context).read_text()
@@ -216,13 +234,13 @@ def check_action_keeps_the_base_gates(s):
     # CC-splash and skip-spell gates all apply to the spell actually cast.
     assert "bool RefreshSchoolSwitch();" in s["spells_h"], "the base cast action carries the switch"
     assert "std::string const mainSpellName;" in s["spells_h"], \
-        "the action keeps the kit's own spell name, so the switch is asked with the same name every tick"
+        "the action keeps the kit's own spell name, so a keep restores it"
     assert "bool schoolSwitchSwapped = false;" in s["spells_h"], \
         "only a name this switch put there is put back: blessings, aspects and stings rename themselves"
     assert ", mainSpellName(spell)" in s["spells_cpp"], "the constructor records the kit's own spell"
     body = function_body(s["spells_cpp"], "bool CastSpellAction::RefreshSchoolSwitch()")
-    assert "SchoolSwitchCasts(ai, GetTarget(), mainSpellName, fallback)" in body, \
-        "the seam decides for the current target and the kit's own spell (never a name the action set itself)"
+    assert "SchoolSwitchCasts(ai, GetTarget(), schoolMainNuke, fallback)" in body, \
+        "the seam decides for the current target and the spec's main nuke (never a name the action set itself)"
     assert "if (cast == kSchoolCastFallback)" in body and "SetSpellName(fallback);" in body, \
         "the fallback goes through the base name resolution (best rank) and the base checks run on it"
     assert "if (schoolSwitchSwapped)" in body and "SetSpellName(mainSpellName);" in body, \
@@ -237,15 +255,80 @@ def check_action_keeps_the_base_gates(s):
         assert head in fn, "CastSpellAction::%s must settle the slot first and then run on the spell it picked" % method
 
 
+def check_only_the_filler_swaps(s):
+    # The team rule: this feature must not change which spell any non-filler row casts or when it fires. The shared cast action
+    # therefore never swaps by itself: only an instance marked by AsSchoolFiller asks the switch, and only the kit's filler row
+    # (the default combat action, queued as "<spell> filler") is built that way.
+    body = function_body(s["spells_cpp"], "bool CastSpellAction::RefreshSchoolSwitch()")
+    guard = "if (!schoolFiller)\n        return true;"
+    assert guard in body, "an action that is not marked as a filler is answered keep before the switch is asked"
+    assert body.index(guard) < body.index("SchoolSwitchCasts("), "the filler mark is tested before the switch is asked"
+    assert "CastSpellAction* AsSchoolFiller(" in s["spells_h"], "the action can be marked as its kit's filler"
+    assert "    public:\n        // Issue #48: marks this action instance" in s["spells_h"], \
+        "the marker is public: the contexts' creators call it (a protected one fails the build)"
+    assert "bool schoolFiller = false;" in s["spells_h"], "an action is a plain action until it is marked"
+
+    # (a) the swap-enabled action is referenced only by the filler row of each kit, and (b) every other row naming the main nuke
+    # is the plain action: no strategy file outside the nine default rows names a "<spell> filler" row, and the marker is
+    # applied in exactly the seven creators below, each next to its plain creator.
+    expected = {path: row for path, (row, _cls, _spell, _action) in FILLER_ROWS.items()}
+    for path in sorted((ROOT / "ai" / "playerbot").rglob("*.cpp")) + sorted((ROOT / "ai" / "playerbot").rglob("*.h")):
+        text = path.read_text()
+        rel = str(path.relative_to(ROOT / "ai/playerbot/strategy")) if "strategy" in path.parts else path.name
+        named = [m for m in re.findall(r'NextAction\("([^"]* filler)"', text)]
+        if rel in expected:
+            assert len(named) == 1 and ('NextAction("%s"' % named[0]) in expected[rel], \
+                "%s must name its filler row once and nothing else filler" % rel
+        else:
+            assert not named, "%s names a filler row; only the kit's default row may" % rel
+    for path, (row, cls, spell, action) in FILLER_ROWS.items():
+        kit = s["kit:" + path]
+        assert row in kit, "%s: the kit's default row is the filler row" % path
+        ctx = s["context:" + cls]
+        plain = [l for l in ctx.splitlines() if 'creators["%s"] = ' % spell in l and ("new %s(ai)" % action) in l]
+        filler = [l for l in ctx.splitlines() if 'creators["%s filler"]' % spell in l]
+        assert plain and all("AsSchoolFiller" not in l for l in plain), \
+            "%s: the plain '%s' action must not swap, every proc/debuff/cooldown row uses it" % (cls, spell)
+        assert len(filler) == 1 and ("(new %s(ai))->AsSchoolFiller(" % action) in filler[0], \
+            "%s: '%s filler' is the plain action's class marked as the filler" % (cls, spell)
+    marked = sum(s["context:" + cls].count("->AsSchoolFiller(") for cls in CASTER_CLASSES)
+    assert marked == 7, "the marker is applied in exactly the seven filler creators, not %d" % marked
+    for path in sorted((ROOT / "ai" / "playerbot" / "strategy").rglob("*.cpp")):
+        if path.name.endswith("AiObjectContext.cpp"):
+            continue
+        assert "AsSchoolFiller(" not in path.read_text() or path.name == "GenericSpellActions.cpp", \
+            "%s marks an action as a filler; only the contexts' filler creators may" % path.name
+
+    # The shadow priest's rows: Mind Blast keeps its ACTION_HIGH cooldown row as the plain action (it re-armed every GCD with a
+    # fallback in it), and the filler stands in for Mind Blast when the switch is asked.
+    priest = s["strategy:priest"]
+    shadow = s["kit:priest/ShadowPriestStrategy.cpp"]
+    assert 'NextAction("mind blast", ACTION_HIGH)' in shadow, "the Mind Blast cooldown row is the plain action"
+    assert "mind blast filler" not in shadow + priest, "no Mind Blast row may switch"
+    assert '(new CastMindFlayAction(ai))->AsSchoolFiller("mind blast")' in s["context:priest"], \
+        "the shadow priest filler asks the switch with the spec's main nuke, Mind Blast"
+    # The other kits' proc / debuff rows, by name: they stay plain.
+    assert 'NextAction("shadow bolt", ACTION_HIGH + 2)' in s["strategy:warlock"], "the Nightfall row is the plain action"
+    assert 'NextAction("wrath", ACTION_HIGH + 3)' in s["kit:druid/BalanceDruidStrategy.cpp"], "the Eclipse row is the plain action"
+    assert 'NextAction("fireball", ACTION_NORMAL + 1)' in s["kit:mage/FireMageStrategy.cpp"], "the Fireball debuff row is the plain action"
+
+    # The filler row's node is the plain action's node under its own name, so alternatives (wand, Smite) survive.
+    assert 'constexpr char const* kSchoolFillerSuffix = " filler";' in s["policy"], "the filler suffix is the policy's"
+    assert "SchoolFillerBase(name)" in s["engine"] and "new ActionNode(*plain, name)" in s["engine"], \
+        "the engine builds a filler row's node from the plain action's node"
+
+
 def check_docs_describe_the_cast(s):
     docs = s["docs"]
     block = docs[docs.index("## Spell-school switch read-out (#48)"):]
-    assert "takes the main nuke's\nown slot" in block, "the docs must say the fallback borrows the main nuke's own slot"
+    assert "The switch replaces only the filler cast" in block, "the docs must say the switch replaces only the filler cast"
+    assert "Every other row keeps the plain action" in block, "the docs must say proc, upkeep and cooldown rows never switch"
+    assert "takes the main nuke's\nown slot" not in block, "the fallback takes the filler's slot, not every main-nuke row's"
     assert "adds one row" not in block, "the docs must not describe a rotation row the feature no longer adds"
     assert "`school nuke`" not in block, "the docs must not name an action the feature no longer has"
     assert "Mind Flay" in block and "Insect Swarm" in block and "Earth Shock" in block, \
         "the docs must name the same-school spells that keep casting into an immunity (the known limit)"
-    assert "trigger already refuses" in block and "Mind Blast" in block, \
+    assert "trigger that refuses a cast" in block and "Mind Blast" in block, \
         "the docs must say a row whose own trigger refuses the cast is not forced open (the shadow priest's immune case)"
 
 
@@ -282,7 +365,17 @@ MUTATIONS = {
                     '                creators["fireball"] = [](PlayerbotAI* ai) { return new FireballTrigger(ai); };\n',
                     '                creators["school switch"] = [](PlayerbotAI* ai) { return new SchoolSwitchTrigger(ai); };\n'
                     '                creators["fireball"] = [](PlayerbotAI* ai) { return new FireballTrigger(ai); };\n'),
-    "docs_nuke": ("docs", "takes the main nuke's\nown slot", "adds one row"),
+    "docs_nuke": ("docs", "The switch replaces only the filler cast", "The switch replaces the main nuke"),
+    # The round-2 defect: the shared action swapped for every row naming the main nuke.
+    "swap_every_row": ("spells_cpp", "    if (!schoolFiller)\n        return true;\n", ""),
+    "proc_row_swaps": ("context:warlock",
+                       '                creators["shadow bolt"] = [](PlayerbotAI* ai) { return new CastShadowBoltAction(ai); };',
+                       '                creators["shadow bolt"] = [](PlayerbotAI* ai) { return (new CastShadowBoltAction(ai))->AsSchoolFiller(); };'),
+    "mind_blast_row_swaps": ("kit:priest/ShadowPriestStrategy.cpp", 'NextAction("mind blast", ACTION_HIGH)',
+                             'NextAction("mind blast filler", ACTION_HIGH)'),
+    "filler_row_lost": ("kit:mage/FireMageStrategy.cpp", 'new NextAction("fireball filler", ACTION_IDLE)',
+                        'new NextAction("fireball", ACTION_IDLE)'),
+    "engine_node": ("engine", "new ActionNode(*plain, name)", "new ActionNode(name)"),
 }
 
 CHECKS = {
@@ -303,6 +396,11 @@ CHECKS = {
     "kit_row": check_no_school_row_outranks_upkeep,
     "context_row": check_no_school_row_outranks_upkeep,
     "docs_nuke": check_docs_describe_the_cast,
+    "swap_every_row": check_only_the_filler_swaps,
+    "proc_row_swaps": check_only_the_filler_swaps,
+    "mind_blast_row_swaps": check_only_the_filler_swaps,
+    "filler_row_lost": check_only_the_filler_swaps,
+    "engine_node": check_only_the_filler_swaps,
 }
 
 
@@ -330,6 +428,9 @@ class SpellSchoolWiring(unittest.TestCase):
 
     def test_action_keeps_the_base_gates(self):
         check_action_keeps_the_base_gates(sources())
+
+    def test_only_the_filler_swaps(self):
+        check_only_the_filler_swaps(sources())
 
     def test_docs_nuke(self):
         check_docs_describe_the_cast(sources())

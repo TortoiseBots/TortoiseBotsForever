@@ -1264,26 +1264,29 @@ points above the main school's taken percent a fallback school must take before 
 ### The cast (#48)
 
 With `TortoiseBots.SpellSchool.Enable = 1` the five caster kits (mage, warlock, shadow priest, balance druid, elemental shaman)
-switch inside their own rotation: no command, no extra row and no changed priorities. The spec's main-school nuke keeps its row
-(`school-nukes.csv`'s order-0 spell: Fireball, Frostbolt, Arcane Missiles, Shadow Bolt, Mind Blast, Wrath or Lightning Bolt) and,
-when that row casts, asks the same read-out question the `.tb school` command shows: is the target immune to the main school,
-or does a fallback the spec knows take at least `VulnerableMinPct` percentage points more? The fallback takes the main nuke's
-own slot: the action casts the table's spell for the picked school (`school-nukes.csv`: the spec's row for that school), at the
-bot's best rank of it and with that spell's own range, reach, cooldown and power, when the ordinary cast checks accept it now.
-Otherwise the main-school spell is cast exactly as before, so a fallback on cooldown or short of mana never leaves the bot idle.
+switch inside their own rotation: no command, no extra row and no changed priorities. The switch replaces only the filler cast:
+the one default row each kit casts when nothing else applies (the lowest-priority row: Fireball, Frostbolt or Arcane Missiles
+for the mage specs, Shadow Bolt for the three warlock specs, Mind Flay for the shadow priest, Wrath for the balance druid,
+Lightning Bolt for the elemental shaman). Only that row asks the same read-out question the `.tb school` command shows: is the
+target immune to the spec's main school (`school-nukes.csv`'s order-0 spell), or does a fallback the spec knows take at least
+`VulnerableMinPct` percentage points more? The fallback takes the filler's own slot: the row casts the table's spell for the
+picked school (the spec's row for that school), at the bot's best rank of it and with that spell's own range, reach, cooldown
+and power, when the ordinary cast checks accept it now. Otherwise the filler is cast exactly as before, so a fallback on
+cooldown or short of mana never leaves the bot idle.
 
-The upkeep rows (DoTs, curses, debuffs) and the proc rows keep their slots and their priorities and still win the tick; the
-switch only changes what fills the main nuke's turn, and it changes nothing for a cast the kit's own trigger already refuses
-(the shadow priest's Mind Blast row is gated on Mind Blast being castable, so against a shadow-immune target that row stays off
-instead of being forced open; the kit's shadow spells then behave as before). When the target is immune to the spec's main
-school and no fallback can take the tick, the main nuke's slot stands down instead of spending a cast that could not land (this
-covers an aura or data-row immunity the rotation's own template-mask gate cannot see), and the kit's other rows decide. An
-untrained fallback, a row the boot log skipped (for example a name the spell store disagrees with), a spec with no rows (every
-healer and melee spec) and the key at `0` all leave the bot exactly as it was.
+Every other row keeps the plain action and casts exactly what it always cast, whenever it fired before: upkeep rows (DoTs,
+curses, debuffs), proc rows (Nightfall's Shadow Bolt, the balance eclipse Wrath, Hot Streak), cooldown rows (the shadow
+priest's Mind Blast) and a mage's Fireball debuff row never switch, keep their priorities and still win the tick. A kit's own
+trigger that refuses a cast stays refused (the shadow priest's Mind Blast row is gated on Mind Blast being castable, so against
+a shadow-immune target that row stays off instead of being forced open). When the target is immune to the spec's main school
+and no fallback can take the filler's turn, the filler stands down instead of spending a cast that could not land (this covers
+an aura or data-row immunity the rotation's own template-mask gate cannot see), and the kit's other rows decide. An untrained
+fallback, a row the boot log skipped (for example a name the spell store disagrees with), a spec with no rows (every healer
+and melee spec), the Turtle build and the key at `0` all leave the bot exactly as it was.
 
-Known limit: only the spec's main nuke switches. Other spells of the same school in the kit (a shadow priest's Mind Flay, a
-balance druid's Insect Swarm, an elemental shaman's Earth Shock, and the rest) still cast into an aura or data-row immunity the
-template-mask gate cannot see; they keep their normal priorities and their casts.
+Known limit: only the filler switches. Other spells of the same school in the kit (a shadow priest's Mind Blast and Shadow
+Word: Pain, a balance druid's Insect Swarm, an elemental shaman's Earth Shock, and the rest) still cast into an aura or data-row
+immunity the template-mask gate cannot see; they keep their normal priorities and their casts.
 
 To watch it live, the observability combat log's `spell_go` for the bot carries the fallback's own spell name (`Frostbolt`
 from a fire mage against the Death Talon frost vulnerability, `Fireball` from a frost mage against a frost-immune Water

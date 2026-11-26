@@ -216,6 +216,7 @@ namespace ai
                 creators["arcane power"] = [](PlayerbotAI* ai) { return new CastArcanePowerAction(ai); };
                 creators["presence of mind"] = [](PlayerbotAI* ai) { return new CastPresenceOfMindAction(ai); };
                 creators["frostbolt"] = [](PlayerbotAI* ai) { return new CastFrostboltAction(ai); };
+                creators["frostbolt filler"] = [](PlayerbotAI* ai) { return (new CastFrostboltAction(ai))->AsSchoolFiller(); };
                 creators["blizzard"] = [](PlayerbotAI* ai) { return new CastBlizzardAction(ai); };
                 creators["frost nova"] = [](PlayerbotAI* ai) { return new CastFrostNovaAction(ai); };
                 creators["arcane intellect"] = [](PlayerbotAI* ai) { return new CastArcaneIntellectAction(ai); };
@@ -229,6 +230,7 @@ namespace ai
                 creators["ice armor"] = [](PlayerbotAI* ai) { return new CastIceArmorAction(ai); };
                 creators["frost armor"] = [](PlayerbotAI* ai) { return new CastFrostArmorAction(ai); };
                 creators["fireball"] = [](PlayerbotAI* ai) { return new CastFireballAction(ai); };
+                creators["fireball filler"] = [](PlayerbotAI* ai) { return (new CastFireballAction(ai))->AsSchoolFiller(); };
                 creators["pyroblast"] = [](PlayerbotAI* ai) { return new CastPyroblastAction(ai); };
                 creators["flamestrike"] = [](PlayerbotAI* ai) { return new CastFlamestrikeAction(ai); };
                 creators["fire blast"] = [](PlayerbotAI* ai) { return new CastFireBlastAction(ai); };
@@ -243,6 +245,7 @@ namespace ai
                 creators["polymorph"] = [](PlayerbotAI* ai) { return new CastPolymorphAction(ai); };
                 creators["evocation"] = [](PlayerbotAI* ai) { return new CastEvocationAction(ai); };
                 creators["arcane missiles"] = [](PlayerbotAI* ai) { return new CastArcaneMissilesAction(ai); };
+                creators["arcane missiles filler"] = [](PlayerbotAI* ai) { return (new CastArcaneMissilesAction(ai))->AsSchoolFiller(); };
                 creators["arcane blast"] = [](PlayerbotAI* ai) { return new CastArcaneBlastAction(ai); };
                 creators["arcane wrath"] = [](PlayerbotAI* ai) { return new CastArcaneWrathAction(ai); };
                 creators["ice lance"] = [](PlayerbotAI* ai) { return new CastIceLanceAction(ai); };

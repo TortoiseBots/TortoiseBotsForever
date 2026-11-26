@@ -24,7 +24,7 @@ FireMageStrategy::FireMageStrategy(PlayerbotAI* ai) : MageStrategy(ai)
 
 NextAction** FireMageStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("fireball", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("fireball filler", ACTION_IDLE), NULL);
 }
 
 void FireMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

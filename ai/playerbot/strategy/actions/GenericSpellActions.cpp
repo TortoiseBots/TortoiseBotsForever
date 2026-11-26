@@ -206,10 +206,13 @@ CastSpellAction::CastSpellAction(PlayerbotAI* ai, std::string spell)
 
 bool CastSpellAction::RefreshSchoolSwitch()
 {
-    // Asked with the kit's own name, never with a name this action may itself have set (blessings, aspects, stings and pets
-    // rename per target and rank): only the spec's main nuke is ever answered otherwise.
+    // Only the kit's filler row asks (a proc, debuff or cooldown row naming the same spell casts what it always cast: the switch
+    // would keep it armed every GCD). Asked with the kit's own name, never with a name this action may itself have set
+    // (blessings, aspects, stings and pets rename per target and rank): only the spec's main nuke is ever answered otherwise.
+    if (!schoolFiller)
+        return true;
     std::string fallback;
-    SchoolCast const cast = SchoolSwitchCasts(ai, GetTarget(), mainSpellName, fallback);
+    SchoolCast const cast = SchoolSwitchCasts(ai, GetTarget(), schoolMainNuke, fallback);
     if (cast == kSchoolCastFallback)
     {
         SetSpellName(fallback);

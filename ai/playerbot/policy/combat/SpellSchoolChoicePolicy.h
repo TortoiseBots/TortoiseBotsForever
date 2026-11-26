@@ -26,6 +26,7 @@
 // lifetime of the host's one reading per bot.
 
 #include <cstdint>
+#include <string>
 
 namespace ai
 {
@@ -81,6 +82,21 @@ namespace ai
                 return false;
         }
         return *a == *b;
+    }
+
+    // The switch lives in one row of each kit: its filler, the lowest-priority "cast the main nuke when nothing else applies"
+    // default row. That row is queued under the action's own name plus this suffix ("shadow bolt filler"), registered only for
+    // the five caster kits; every other row naming the same spell (a proc, a debuff upkeep, a cooldown) keeps the plain action
+    // and so casts exactly what it always cast.
+    constexpr char const* kSchoolFillerSuffix = " filler";
+
+    // The plain action name behind a filler row name, "" when `name` is not one.
+    inline std::string SchoolFillerBase(std::string const& name)
+    {
+        std::string const suffix = kSchoolFillerSuffix;
+        if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+            return std::string();
+        return name.substr(0, name.size() - suffix.size());
     }
 
     inline char const* SchoolWord(int school)

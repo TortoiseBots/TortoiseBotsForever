@@ -37,7 +37,7 @@ BalanceDruidStrategy::BalanceDruidStrategy(PlayerbotAI* ai) : DruidStrategy(ai)
 
 NextAction** BalanceDruidStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("wrath", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("wrath filler", ACTION_IDLE), NULL);
 }
 
 void OomMeleeStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)

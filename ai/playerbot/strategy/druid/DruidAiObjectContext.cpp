@@ -317,6 +317,7 @@ namespace ai
                 creators["hibernate"] = [](PlayerbotAI* ai) { return new CastHibernateAction(ai); };
                 creators["hibernate on cc"] = [](PlayerbotAI* ai) { return new CastHibernateCcAction(ai); };
                 creators["wrath"] = [](PlayerbotAI* ai) { return new CastWrathAction(ai); };
+                creators["wrath filler"] = [](PlayerbotAI* ai) { return (new CastWrathAction(ai))->AsSchoolFiller(); };
                 creators["insect swarm"] = [](PlayerbotAI* ai) { return new CastInsectSwarmAction(ai); };
                 creators["moonfire"] = [](PlayerbotAI* ai) { return new CastMoonfireAction(ai); };
                 creators["starfire"] = [](PlayerbotAI* ai) { return new CastStarfireAction(ai); };

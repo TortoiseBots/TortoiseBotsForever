@@ -71,17 +71,33 @@ namespace ai
 
         virtual NextAction** getPrerequisites() override;
 
+    public:
+        // Issue #48: marks this action instance as its kit's filler row, the one row the spell-school switch may rewrite. Only
+        // the contexts' "<spell> filler" creators call it; a proc, debuff or cooldown row naming the same spell is the plain
+        // action and never asks the switch. `mainNukeName` is the spec's main nuke the switch is asked about when the filler
+        // casts another spell (the shadow priest's Mind Flay stands in for Mind Blast); empty means the action's own spell.
+        CastSpellAction* AsSchoolFiller(std::string const& mainNukeName = std::string())
+        {
+            schoolFiller = true;
+            schoolMainNuke = mainNukeName.empty() ? mainSpellName : mainNukeName;
+            return this;
+        }
+        bool IsSchoolFiller() const { return schoolFiller; }
+
     protected:
 		float range;
 
     private:
-        // Issue #48: the switch owns no row of the rotation. The spec's main-nuke action asks it which spell its own slot
-        // casts: the picked fallback while that can be cast now, the kit's own spell otherwise, no cast while its school is
-        // immune and nothing can replace it. Every other cast action is answered "keep" at once.
+        // Issue #48: the switch owns no row of the rotation. A kit's filler action (and only that action) asks it which spell
+        // its own slot casts: the picked fallback while that can be cast now, the kit's own spell otherwise, no cast while its
+        // school is immune and nothing can replace it. Every other cast action is answered "keep" without asking.
         bool RefreshSchoolSwitch();
 
+        bool schoolFiller = false;         // set by AsSchoolFiller on the kit's default row only
+        std::string schoolMainNuke;        // the spec's main nuke name the filler asks the switch with
+
         std::string spellName;
-        std::string const mainSpellName;   // the kit's own spell, the name the switch compares with the table's main row
+        std::string const mainSpellName;   // the kit's own spell: what a filler casts when the switch keeps it, and what it goes back to
         bool schoolSwitchSwapped = false;  // the current name is a fallback this switch put here; a keep restores the kit's
         uint32 spellId;
         // Rank override from SetSpellId (0 = none, cast by spell name).

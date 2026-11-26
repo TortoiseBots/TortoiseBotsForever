@@ -215,6 +215,20 @@ void TheMemoLastsAQuarterSecond()
     CHECK(P::MemoFresh(7, 23, 0xFFFFFFE0u, 7, 23, 0x00000010u));   // 48 ms across the wrap
 }
 
+void TheFillerRowIsTheOnlyRowWithAFillerName()
+{
+    // The switch rewrites one row per kit, the filler, queued as "<spell> filler". The engine derives that row's node from the
+    // plain action's node, so the base name must come back exactly, and no plain action name may look like a filler row.
+    CHECK(P::SchoolFillerBase("shadow bolt filler") == "shadow bolt");
+    CHECK(P::SchoolFillerBase("arcane missiles filler") == "arcane missiles");
+    CHECK(P::SchoolFillerBase("mind blast").empty());
+    CHECK(P::SchoolFillerBase("mind flay").empty());
+    CHECK(P::SchoolFillerBase("filler").empty());
+    CHECK(P::SchoolFillerBase(" filler").empty());
+    CHECK(P::SchoolFillerBase("").empty());
+    CHECK(P::SchoolFillerBase("fireball filler extra").empty());
+}
+
 void GainIsTheMainSchoolsPercentPlusMin()
 {
     // Warlock: shadow main at 100, Searing Pain (fire) at 150. A 60 point minimum refuses the row, a 50 point one takes it
@@ -250,6 +264,7 @@ int main()
     SpellNamesMatchLikeTheCsvAndTheAction();
     TheChoiceTakesTheMainNukesOwnSlot();
     TheMemoLastsAQuarterSecond();
+    TheFillerRowIsTheOnlyRowWithAFillerName();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);
