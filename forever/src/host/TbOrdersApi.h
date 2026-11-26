@@ -27,6 +27,7 @@ struct OrderSpec
     std::string verb;
     std::string arg;
     ObjectGuid unit;
+    ObjectGuid who;             // assist: the member whose victim the bot takes (the `.tb order assist` form)
     float x = 0, y = 0, z = 0;
     uint32 map = 0;
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (0 = not recorded); two copies of a dungeon share the map id
@@ -44,9 +45,32 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
 // Preflight, then queue (the bot's engine runs it at its next tick). `seq` is the order's number for `h3::LastOrder`.
 bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::string& detail, uint32& seq);
 
+// What `.tb order` does right after it queues a verb (HandleOrder's own rule, TBF-B2): the Onyxia ground watch survives only the bot's own pull
+// at its ground boss; any other queued order drops it (`onyxia::ForgetGround`), so a later pull is not still watched as the old one. A caller that
+// queues the `.tb order` verbs without a command line (the ForeverLua provider) calls this at the same point the console does. World thread only.
+void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit);
+
+// TBF-B2 (SPEC-forever-lua-bot-api.md section 7, item 4): the newest result word of an order by its sequence number, from the bounded
+// per-order outcome ring TbOrders.cpp writes at every site that sets an order's result (`queued`, `ok`, `fail:<code>`,
+// `pending:interrupt`, `fail:cancelled`). False when the ring holds no entry for it (0 = a synchronous verb has no sequence; a seq
+// older than the ring's 4096 orders was dropped, and its ticket reads `fail:evicted` instead). The ForeverLua provider's outcomes()
+// answers from it; world thread only.
+bool OrderOutcome(uint32 seq, std::string& result);
+
+// TBF-B2: a number from the queue's own counter for an order that answers in more than one step without being queued (a run stop that waits
+// for the fight to end keeps its ticket open under it). A later PublishOrderOutcome gives it its terminal word; world thread only.
+uint32 ReserveOrderSeq();
+
+// TBF-B2: the terminal word of a sequence ReserveOrderSeq handed out, written to the same bounded ring OrderOutcome reads (and to the bot's
+// transition ring when it still has one, exactly as a queued order's result is). World thread only.
+void PublishOrderOutcome(ObjectGuid bot, uint32 seq, std::string const& verb, std::string const& result);
+
 // TBF-B1 (review finding 7): the bot's per-bot order state goes with it at logout: the order record and its transition ring, and the
-// accept and role-check wait clocks (the three maps the review found growing with every bot guid). Called from BotMgr::OnPlayerLogout.
-void ForgetBotRecords(ObjectGuid bot);
+// accept and role-check wait clocks (the three maps the review found growing with every bot guid). Before the record goes, every sequence
+// it still owed ends with one terminal word (`fail:logged-out`, or the errand's own finished word) through the same helper normal
+// cancellation uses: the queued orders, the pending interrupt and the multi-tick errand. Called from BotMgr::OnPlayerLogout (while the
+// bot's errands still exist).
+void ForgetBotRecords(Player* bot);
 
 // The two role calls the dungeon finder's fill needs, the same ones `.tb role` makes. `BotNaturalRoles` is the bot's own spec mask
 // (ai::BotRoles from AiFactory::GetPlayerRoles; 0 for no bot). `SetBotRole` commits a role now: the stored role, the role map, the
