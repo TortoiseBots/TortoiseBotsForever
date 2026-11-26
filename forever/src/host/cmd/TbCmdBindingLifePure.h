@@ -106,6 +106,23 @@ inline std::vector<uint64_t> ReleaseSet(uint64_t lead, std::vector<uint64_t> con
     return out;
 }
 
+// May a release clear this bot's entry in h3's table? Only an entry the releasing commander really wrote. The filtered read (CommanderGuid) is not
+// the answer: it reads empty while the bot is offline, and the entry the release wrote outlives that read - the pair reads valid again when the
+// member is back under the same master, so "you no longer command" would be false and a fresh bind would answer already-bound. An entry another
+// commander holds now is theirs: the record forgets the bot, that bind stays.
+inline bool ReleaseClearsEntry(uint64_t storedCommander, uint64_t commander)
+{
+    return commander != 0 && storedCommander == commander;
+}
+
+// May a released binding still tell its lead to hold where it stands? Only the lead this release really took: a record lead another commander took
+// since is no member of this release, and a stay order queued for it would be owned by that commander and interrupt their bot. The caller must also
+// still be the bot's host master (the engine can move a master under the entry).
+inline bool MayHoldAfterRelease(bool leadReleased, bool callerIsMaster)
+{
+    return leadReleased && callerIsMaster;
+}
+
 // A battleground bind's authorisation (BG2 live row 5): the same question for a bot that stands in a match, read from its own live facts. The
 // 1 Hz check (CheckBg) ends a stale row, but it runs between two ticks at most: an authorisation that only read the stored member would keep
 // commanding after the commander left the match (or was moved out of it) until the next tick. The check itself therefore requires both in the

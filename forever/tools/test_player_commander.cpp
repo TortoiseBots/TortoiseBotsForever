@@ -393,6 +393,46 @@ int main()
         CHECK(gone[0].find("holds where it stands") == std::string::npos);
     }
 
+    // A release whose stored row could not be deleted is not answered as a success: the human text drops the "ok" and says the
+    // release is incomplete, and the caller has the wire text for its ERR. A complete release says neither.
+    // case: unbind_says_an_incomplete_release
+    {
+        c::UnbindFacts f;
+        f.leadName = "Mtank";
+        f.released = 3;
+        f.rowKept = true;
+        std::vector<std::string> const lines = c::UnbindLines(f);
+        CHECK(lines.size() == 2);
+        CHECK(lines[0].find("ok ") == std::string::npos);
+        CHECK(lines[0].find("you no longer command Mtank's group") != std::string::npos);
+        CHECK(lines[1].find("incomplete") != std::string::npos);
+        CHECK(lines[1].find("could not be deleted") != std::string::npos);
+        CHECK(lines[1].find("restart") != std::string::npos);
+        CHECK(c::UnbindKeptText().find("could not be deleted") != std::string::npos);
+        f.rowKept = false;
+        std::vector<std::string> const done = c::UnbindLines(f);
+        CHECK(done.size() == 1);
+        CHECK(done[0].find("ok you no longer command Mtank's group") != std::string::npos);
+        CHECK(done[0].find("incomplete") == std::string::npos);
+    }
+
+    // The hold order goes only to a lead the release really took: one another commander holds now is reported as theirs, and no
+    // stay is claimed for it. (The host reads the two facts with cmd::life::MayHoldAfterRelease.)
+    // case: unbind_holds_only_a_lead_it_released
+    {
+        c::UnbindFacts f;
+        f.leadName = "Mtank";
+        f.released = 2;
+        f.stay = c::StayOutcome::Elsewhere;
+        std::vector<std::string> const lines = c::UnbindLines(f);
+        CHECK(lines.size() == 1);
+        CHECK(lines[0].find("you no longer command Mtank's group") != std::string::npos);
+        CHECK(lines[0].find("not under your command") != std::string::npos);
+        CHECK(lines[0].find("no hold order") != std::string::npos);
+        CHECK(lines[0].find("holds where it stands") == std::string::npos);
+        CHECK(lines[0].find(".bot stay") == std::string::npos);
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

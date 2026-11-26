@@ -120,11 +120,12 @@ class Wiring(unittest.TestCase):
     def test_unbind_releases_the_whole_saved_binding(self):
         unbind = function_body(self.handler, r"Outcome Unbind\(Player\* player\)\s*\{")
         # The saved record is the truth, not ResolveBinding's live-party filter: a member that left the party or is offline goes too.
-        self.assertIn("cmd::ReleasePlayerBinding(player->GetGUID(), leadGuid, released)", unbind)
+        self.assertIn("cmd::ReleasePlayerBinding(player->GetGUID(), binding)", unbind)
+        self.assertIn("cmd::ReleaseResult::NotBound", unbind)
         self.assertNotIn("ResolveBinding", unbind)
         self.assertNotIn("ClearBotMaster", unbind)                      # the caller owns the bots: the master stays
         release = function_body(self.binding,
-            r"bool ReleasePlayerBinding\(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& bots\)\s*\{")
+            r"ReleaseResult ReleasePlayerBinding\(ObjectGuid commander, ReleasedBinding& out\)\s*\{")
         self.assertIn("it->second.members", release)                    # the record's members as saved
         self.assertIn("NormalBoundTo(commander)", release)              # and h3's live pairs
         self.assertIn("L::ReleaseSet(", release)
@@ -134,8 +135,47 @@ class Wiring(unittest.TestCase):
         self.assertIn("DropPending(commander)", release)
         self.assertNotIn("ClearBotMaster", release)
         self.assertNotIn("ApplyPartyAction", release)                   # the player bind never made a party to clean up
-        self.assertIn("bool ReleasePlayerBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& bots);",
+        self.assertIn("ReleaseResult ReleasePlayerBinding(ObjectGuid commander, ReleasedBinding& out);",
             self.binding_hdr)
+        self.assertIn("enum class ReleaseResult", self.binding_hdr)
+        self.assertIn("struct ReleasedBinding", self.binding_hdr)
+
+    def test_unbind_ends_the_entry_of_an_offline_member(self):
+        # The failing case of the re-check: a saved member is offline, so h3's filtered read answers unbound for it while its entry is still
+        # there. The release must clear the entry the binding wrote, or the pair reads valid again on a re-login under the same master and the
+        # player's unbind is undone ("already-bound" for a fresh bind, the bot on the caller's card).
+        release = function_body(self.binding,
+            r"ReleaseResult ReleasePlayerBinding\(ObjectGuid commander, ReleasedBinding& out\)\s*\{")
+        self.assertIn("L::ReleaseClearsEntry(h3::StoredCommander(guid).GetCounter(), commander.GetCounter())", release)
+        self.assertNotIn("CommanderGuid", release)                      # the live pair alone is not the release's source of truth
+        # The same entry rule ends a binding a group hook released, and one battleground bind.
+        lifecycle = function_body(self.binding,
+            r"void ReleaseCommander\(ObjectGuid commander, L::End end(?:, Group\* partyGroup = nullptr, bool partyKnown = false)?\)\s*\{")
+        self.assertIn("L::ReleaseClearsEntry(h3::StoredCommander(member).GetCounter(), commander.GetCounter())", lifecycle)
+        bg = self.binding[self.binding.index("void ReleaseBgMember("):self.binding.index("void RunBgCheck(")]
+        self.assertIn("h3::StoredCommander(botGuid) == commanderGuid", bg)
+
+    def test_unbind_says_an_incomplete_release_and_holds_only_a_lead_it_took(self):
+        # HIGH 2: the row's DELETE is confirmed before the answer claims the binding is over; a kept row is an ERR with the incomplete text.
+        release = function_body(self.binding,
+            r"ReleaseResult ReleasePlayerBinding\(ObjectGuid commander, ReleasedBinding& out\)\s*\{")
+        self.assertIn("store::PendingErase(commander.GetCounter())", release)
+        self.assertIn("ReleaseResult::RowKept", release)
+        self.assertIn("L::MayHoldAfterRelease(", release)
+        self.assertIn("out.hold = out.lead", release)
+        unbind = function_body(self.handler, r"Outcome Unbind\(Player\* player\)\s*\{")
+        self.assertIn("cmd::ReleaseResult::RowKept", unbind)
+        self.assertIn("facts.rowKept =", unbind)
+        self.assertIn('"release-incomplete"', unbind)
+        self.assertIn("UnbindKeptText()", unbind)
+        self.assertIn("binding.hold", unbind)                           # the stay goes to the released lead, never to the saved one blindly
+        self.assertIn("binding.leadReleased", unbind)                   # an offline released lead is still reported as offline
+        self.assertIn("StayOutcome::Elsewhere", unbind)
+        self.assertIn("facts.released = binding.bots.size()", unbind)   # the count is the bots really released
+        pure = self.pure
+        self.assertIn("bool rowKept = false;", pure)
+        self.assertIn("Elsewhere,", pure)
+        self.assertIn("UnbindKeptText()", pure)
 
     def test_a_bind_waits_for_a_pending_release(self):
         # The already-bound fact must include a release a group hook recorded and the tick has not run: ResolveBinding
@@ -289,7 +329,8 @@ class Wiring(unittest.TestCase):
             "gm_owner_rows_pass", "foreign_member_refused_after_owner_rows",
             "battleground_wins_over_already_bound", "caller_in_party_wins_over_not_leader",
             "unnamed_bot_wins_over_owner", "every_refusal_has_a_stable_code_and_text",
-            "unbind_reports_the_hold_that_really_happened",
+            "unbind_reports_the_hold_that_really_happened", "unbind_says_an_incomplete_release",
+            "unbind_holds_only_a_lead_it_released",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
         # The failing case comes first, before any other block.
@@ -321,6 +362,8 @@ MUTANTS = [
     ("unnamed-bot-skipped", "if (facts.inPartyWord && facts.unnamedBotInParty)", "if (false)"),
     ("already-bound-dropped", "if (facts.callerAlreadyBound)", "if (false)"),
     ("unbind-claims-a-refused-hold", "switch (facts.stay)", "switch (StayOutcome::Queued)"),
+    ("unbind-acks-a-kept-row", "    if (facts.rowKept)\n        lines.push_back", "    if (false)\n        lines.push_back"),
+    ("unbind-holds-a-reassigned-lead", "case StayOutcome::Elsewhere:", "case StayOutcome::Queued:"),
 ]
 
 

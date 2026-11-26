@@ -79,9 +79,30 @@ bool BindingBusy(ObjectGuid commander);
 
 // `.bot commander unbind`: ends the caller's binding outright. Unlike ReleaseCommander it clears no master (the bots are the caller's own characters
 // and keep following) and touches no party. The whole saved record leaves - every member it holds, offline or gone from the lead's party - and every
-// bot h3 still binds to the caller, and the stored row goes with it, so a restart cannot restore what the player ended. `lead` and `bots` (the lead
-// first) are what it released; false when the caller commands nothing (a pending release is left to the tick that runs it).
-bool ReleasePlayerBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& bots);
+// bot h3 still binds to the caller, and the stored row goes with it, so a restart cannot restore what the player ended.
+//
+// The release answers three ways, and only the middle one is a completed release: the caller commands nothing; the binding ended and a restart cannot
+// bring it back (its row went, or there was none); or the binding ended in memory while the stored row's DELETE did not land (the upkeep retries it,
+// and a restart before it does can restore the row - the answer may not claim the binding is over).
+enum class ReleaseResult : uint8_t
+{
+    NotBound,
+    Released,
+    RowKept,
+};
+
+// What the release ended: the lead the binding named (the record's - what the answer names), whether that lead was part of the release, the lead it may
+// still tell to hold (only when the release took it and the caller is still its master), and the bots whose table entry it cleared, the lead first, an
+// offline member included.
+struct ReleasedBinding
+{
+    ObjectGuid lead;
+    bool leadReleased = false;
+    ObjectGuid hold;
+    std::vector<ObjectGuid> bots;
+};
+
+ReleaseResult ReleasePlayerBinding(ObjectGuid commander, ReleasedBinding& out);
 
 // The cards as the dashboard's bindings, one per commander (a run's card included, without its `run` section: the run feed fills that, matched by the
 // card's `lead` guid). `runLeadersShown` are the leaders (guid counters) of runs the caller reports itself (an ended run that lingers on the tab): a card

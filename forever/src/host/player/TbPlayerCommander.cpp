@@ -343,28 +343,33 @@ Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std:
 
 Outcome Unbind(Player* player)
 {
-    ObjectGuid leadGuid;
-    std::vector<ObjectGuid> released;
-    if (!cmd::ReleasePlayerBinding(player->GetGUID(), leadGuid, released))
+    cmd::ReleasedBinding binding;
+    cmd::ReleaseResult const result = cmd::ReleasePlayerBinding(player->GetGUID(), binding);
+    if (result == cmd::ReleaseResult::NotBound)
         return Refused("commander unbind", "not-bound",
             "you command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
 
     // Only a bot in the world has an engine to rebuild: its kit follows the binding, so it follows the release at the next tick.
-    for (ObjectGuid guid : released)
+    for (ObjectGuid guid : binding.bots)
         if (Player* bot = ObjectAccessor::FindPlayer(guid); Online(bot))
         {
             std::string code;
             h3::QueueRekit(bot, code);
         }
 
-    // TB: the release hands the lead a stay order, and the answer says what really happened when it cannot be queued. The binding is gone
-    // either way, so the player is given the command that still works (a second unbind answers not-bound and retries nothing).
+    // TB: the release hands the lead a stay order, and the answer says what really happened when it cannot be queued. Only the lead this release
+    // really took is told to hold: one another commander holds now is theirs, and a stay queued for it would run under that commander.
     UnbindFacts facts;
-    facts.leadName = NameOf(leadGuid);
-    facts.released = released.size();
-    Player* lead = ObjectAccessor::FindPlayer(leadGuid);
-    if (!Online(lead))
+    facts.leadName = NameOf(binding.lead);
+    facts.released = binding.bots.size();
+    facts.rowKept = result == cmd::ReleaseResult::RowKept;
+    Player* lead = ObjectAccessor::FindPlayer(binding.lead);
+    if (!binding.leadReleased)
+        facts.stay = StayOutcome::Elsewhere;    // the saved lead answers another commander now: that bind is theirs
+    else if (!Online(lead))
         facts.stay = StayOutcome::NoLead;
+    else if (binding.hold.IsEmpty())
+        facts.stay = StayOutcome::Elsewhere;    // its master moved under the entry: a stay would run under that master
     else
     {
         h3::OrderSpec stay;
@@ -384,9 +389,16 @@ Outcome Unbind(Player* player)
     Outcome outcome;
     outcome.intent = "commander unbind";
     outcome.scope = "party";
-    outcome.count = static_cast<std::uint32_t>(released.size());
+    outcome.count = static_cast<std::uint32_t>(facts.released);
     outcome.detail = facts.leadName;
     outcome.lines = UnbindLines(facts);
+    if (facts.rowKept)
+    {
+        // The release happened, but its saved copy is still there: an ERR, so neither a player nor the addon reads the unbind as complete.
+        outcome.ok = false;
+        outcome.code = "release-incomplete";
+        outcome.message = UnbindKeptText();
+    }
     return outcome;
 }
 

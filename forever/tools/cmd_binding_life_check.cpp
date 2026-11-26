@@ -5,6 +5,7 @@
 #include "forever/src/host/cmd/TbCmdBindingLifePure.h"
 
 #include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -562,6 +563,89 @@ void TestReleaseSet()
     }
 }
 
+// A miniature of h3's commander table and its filtered read: `master` is a bot's live host master (absent = logged out, as it is for a bot that
+// is not in the world), `table` the entry SetCommander wrote. CommanderGuid answers an entry only while the live master still names it, so an
+// offline member reads unbound while its entry is still there.
+struct MiniTable
+{
+    std::map<uint64_t, uint64_t> table;
+    std::map<uint64_t, uint64_t> master;
+
+    uint64_t Live(uint64_t bot) const
+    {
+        auto const entry = table.find(bot);
+        auto const live = master.find(bot);
+        return entry != table.end() && live != master.end() && live->second == entry->second && entry->second ? entry->second : 0;
+    }
+    std::vector<uint64_t> BoundTo(uint64_t commander) const
+    {
+        std::vector<uint64_t> bots;
+        for (auto const& [bot, entry] : table)
+            if (Live(bot) == commander)
+                bots.push_back(bot);
+        return bots;
+    }
+    void ReleaseLiveOnly(uint64_t commander)    // the rule this round removed: only a pair the filtered read still answers
+    {
+        for (auto& [bot, entry] : table)
+            if (Live(bot) == commander)
+                entry = 0;
+    }
+    void Release(uint64_t commander)            // the rule: every entry this commander wrote, an offline member's included
+    {
+        for (auto& [bot, entry] : table)
+            if (L::ReleaseClearsEntry(entry, commander))
+                entry = 0;
+    }
+};
+
+void TestReleaseEntries()
+{
+    // THE FAILING CASE (an offline member): the record holds Tank and Heal, the table binds both to Cmd, and Heal has logged out - no live
+    // master, so the filtered read answers unbound. A release that clears only the live pairs leaves Heal's entry behind: when the member is
+    // back under the same master the pair reads valid again, so "you no longer command" is false and a fresh bind answers already-bound.
+    {
+        MiniTable t;
+        t.table = { { Tank, Cmd }, { Heal, Cmd } };
+        t.master = { { Tank, Cmd }, { Heal, 0 } };
+        CHECK((t.BoundTo(Cmd) == std::vector<uint64_t>{ Tank }));
+        t.ReleaseLiveOnly(Cmd);
+        t.master[Heal] = Cmd;                               // the member logs back in under the same master
+        CHECK((t.BoundTo(Cmd) == std::vector<uint64_t>{ Heal }));   // what the live-pair-only release left: the binding is back
+    }
+    // The release clears the entry the binding really wrote, so the re-login cannot revive it; another commander's entry stays theirs.
+    {
+        MiniTable t;
+        t.table = { { Tank, Cmd }, { Heal, Cmd }, { Dps, LeadOther } };
+        t.master = { { Tank, Cmd }, { Heal, 0 }, { Dps, LeadOther } };
+        t.Release(Cmd);
+        CHECK(t.table[Heal] == 0);
+        CHECK(t.table[Tank] == 0);
+        CHECK(t.table[Dps] == LeadOther);
+        t.master[Heal] = Cmd;
+        CHECK(t.BoundTo(Cmd).empty());
+        CHECK(!L::BindingPresent(L::PresentFacts{ false, t.BoundTo(Cmd).size(), false }));
+        CHECK(t.Live(Dps) == LeadOther);
+    }
+    // The rule itself: only an entry the releasing commander wrote, never an empty guid as the commander.
+    {
+        CHECK(L::ReleaseClearsEntry(Cmd, Cmd));
+        CHECK(!L::ReleaseClearsEntry(LeadOther, Cmd));
+        CHECK(!L::ReleaseClearsEntry(0, Cmd));
+        CHECK(!L::ReleaseClearsEntry(Cmd, 0));
+    }
+}
+
+void TestHoldAfterRelease()
+{
+    // The stay order goes only to a lead the release really took: a record lead another commander holds now is not part of this release, and a
+    // stay order queued for it would be owned by that commander.
+    CHECK(!L::MayHoldAfterRelease(false, true));
+    // ... and only while the caller is still the bot's host master: the engine can move a master under the entry.
+    CHECK(!L::MayHoldAfterRelease(true, false));
+    CHECK(L::MayHoldAfterRelease(true, true));
+}
+
 void TestBgCommandGate()
 {
     // A bg member bound to this commander, both in the record's instance, both online, one team: commands may use it.
@@ -744,6 +828,8 @@ int main()
     TestMayCommand();
     TestBindingPresent();
     TestReleaseSet();
+    TestReleaseEntries();
+    TestHoldAfterRelease();
     TestBgCommandGate();
     TestPickLead();
     TestDepartedFollowers();

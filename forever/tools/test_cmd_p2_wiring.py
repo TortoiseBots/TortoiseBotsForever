@@ -130,6 +130,9 @@ class Wiring(unittest.TestCase):
         self.assertIn("RestoreFollower(follower, m.lead)", release)         # the followers' own follow targets come back
         self.assertIn("ClearBotMaster(bot)", release)                       # a released bot keeps its former commander as neither master nor...
         self.assertIn("s.log.Retain(", release)                             # ...and the released card's order log goes with it at once
+        # A saved member that is offline is no live pair any more, so the release must end its table entry by the entry the table holds:
+        # left behind, the pair reads valid again on a re-login under the same master.
+        self.assertIn("L::ReleaseClearsEntry(h3::StoredCommander(member).GetCounter(), commander.GetCounter())", release)
         self.assertIn("RC::DecideReleaseParty", function_body(self.cpp, r"void ApplyPartyAction\(ObjectGuid commander, Meta const& m, L::End end, Group\* group\)\s*\{"))
         # A shutdown keeps everything (that is what the next start restores); the two timers are the only delayed releases.
         logout = function_body(self.cpp, r"void NoteLogout\(Player\* player\)\s*\{")
@@ -640,6 +643,11 @@ MUTATIONS = {
                          "if (c < '0' || c > '9')"),
     "claimed-steal": ("bool const foreign = owner && ((owner->commander && owner->commander != commander) ||",
                       "bool const foreign = false && ((owner->commander && owner->commander != commander) ||"),
+    # the pre-fix release: only a pair the filtered read still answers is cleared, so an offline member's entry survives and comes back on a
+    # re-login under the same master
+    "release-keeps-an-offline-entry": ("return commander != 0 && storedCommander == commander;", "return false;"),
+    # a stay order released to a lead another commander holds now (or to one whose master moved)
+    "release-holds-a-foreign-lead": ("return leadReleased && callerIsMaster;", "return true;"),
 }
 
 # The store check compiles TbCmdBindingStore.cpp itself, so these mutation steps edit that file; each list is applied in order.

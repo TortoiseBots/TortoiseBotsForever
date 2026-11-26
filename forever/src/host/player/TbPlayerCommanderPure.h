@@ -213,14 +213,16 @@ inline BindRefusal DecideBind(BindFacts const& facts)
     return JudgeBind(facts).refusal;
 }
 
-// What the unbind's hold order really did: queued for the lead, refused by its engine (`stayCode`/`stayDetail` are h3::QueueOrder's answer), or no
-// lead in the world to reach. The binding is gone either way, so a second unbind answers not-bound and retries nothing: a hold that did not happen
+// What the unbind's hold order really did: queued for the lead, refused by its engine (`stayCode`/`stayDetail` are h3::QueueOrder's answer), no lead
+// in the world to reach, or a lead that does not answer the caller's command any more (another commander holds it, or its binding entry had lapsed), so
+// no stay may be queued under it. The binding is gone either way, so a second unbind answers not-bound and retries nothing: a hold that did not happen
 // says so, and names the command that still does (`.bot stay <Lead>`, a player's own single-bot order).
 enum class StayOutcome : uint8_t
 {
     Queued,
     Refused,
     NoLead,
+    Elsewhere,
 };
 
 struct UnbindFacts
@@ -230,7 +232,14 @@ struct UnbindFacts
     StayOutcome stay = StayOutcome::Queued;
     std::string stayCode;
     std::string stayDetail;
+    bool rowKept = false;       // the stored row's DELETE did not land: the binding may come back after a restart, so the answer is not a success
 };
+
+// The sentence an incomplete release answers with (the human line and the wire ERR read the same words).
+inline std::string UnbindKeptText()
+{
+    return "the release ended the binding, but its saved row could not be deleted: the delete is retried, and a restart before it lands could restore the binding";
+}
 
 inline std::vector<std::string> UnbindLines(UnbindFacts const& facts)
 {
@@ -240,7 +249,9 @@ inline std::vector<std::string> UnbindLines(UnbindFacts const& facts)
     switch (facts.stay)
     {
         case StayOutcome::Queued:
-            lines.push_back("TortoiseBots: commander unbind: ok you no longer command " + lead + "'s group; it holds where it stands");
+            // "ok" is only for a release nothing can undo: a kept row makes the answer incomplete, and its own line says why.
+            lines.push_back("TortoiseBots: commander unbind: " + std::string(facts.rowKept ? "" : "ok ") + "you no longer command " + lead +
+                "'s group; it holds where it stands");
             break;
         case StayOutcome::Refused:
         {
@@ -253,7 +264,13 @@ inline std::vector<std::string> UnbindLines(UnbindFacts const& facts)
         case StayOutcome::NoLead:
             lines.push_back(release + "; " + lead + " is not in the world, so the hold order could not be given");
             break;
+        case StayOutcome::Elsewhere:
+            lines.push_back(release + "; no hold order was given: " + lead +
+                " is not under your command any more (another commander holds it, or the engine had already let it go)");
+            break;
     }
+    if (facts.rowKept)
+        lines.push_back("TortoiseBots: commander unbind: incomplete: " + UnbindKeptText());
     return lines;
 }
 }
