@@ -35,6 +35,7 @@ Administrative auction house commands are documented in [Admin commands](../admi
 | [`AiPlayerbot.LowLevelVendorMaxDistance`](#aiplayerbotlowlevelvendormaxdistance) | `600` | Maximum yard radius below level 5 bots travel to a vendor. |
 | [`AiPlayerbot.MountBreakEvenFactor`](#aiplayerbotmountbreakevenfactor) | `1.5` | Safety factor on the distance before a bot mounts up. |
 | [`AiPlayerbot.PoolGearTopUpOnLevel`](#aiplayerbotpoolgeartopuponlevel) | `0` | Opt-in: fill a pool bot's empty or outdated gear slots when it levels up. |
+| [`AiPlayerbot.AhBot.Enabled`](#aiplayerbotahbotenabled) | `1` | The standalone offline auction-house seller stocks the houses on its own. |
 
 ## Settings
 
@@ -205,13 +206,29 @@ A pool bot at level 5 or higher gets its empty slots, and grey or white items si
 
 </details>
 
+### `AiPlayerbot.AhBot.Enabled`
+The offline auction-house seller stocks the neutral, alliance and horde houses on its own.
+**Default:** `1` on ForeverCore (the Turtle build keeps `0`) · **Values:** `0` off, `1` on · **Restart:** no (`.tb ahbot reload`)
+
+<details>
+<summary>How it works in detail</summary>
+
+A dedicated seller account (`AiPlayerbot.AhBot.AccountName`, default `TBAHBOT`) is created on the first run with a random password that is never stored or logged; `AiPlayerbot.AhBot.SellersPerFaction` characters per faction are created on it. They never log in: they exist so a listing shows a seller name and the core has a mailbox for a sale. The characters are recorded in `tortoise_bots_ahbot_seller` (`forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql`, applied like the other module tables; without it the seller still works from the account's own character rows, but the dashboard cannot list the sellers).
+
+Every `AiPlayerbot.AhBot.MinutesBetweenSellCycle` it tops each house up to `AiPlayerbot.AhBot.<Alliance|Horde|Neutral>.MinItems` (at most `.ItemsPerCycle` new listings per cycle), choosing items and prices with TB's rules: `ListedItemLevel*`, `EquipLevel*`, `ListProportions`, `PriceMultiplier.*`, `PriceMinimumCenterBase.*`, `ListingExpireTimeInSecondsMin/Max` and the rest of the `AiPlayerbot.AhBot.*` keys in [config-keys.md](../../server/config-keys.md). Unsold listings are removed about a minute before they expire, so the seller mailbox only receives sale notices, which it purges; a listing a player or bot buys lands in that buyer's mailbox as usual.
+
+The organic bot market (`AiPlayerbot.AhMarketEnabled`) keeps running beside it. The seller adds at most three copies of one item per house, and only one when another listing of that item already stands there; its unit price is capped at five times the cheapest foreign unit price and never goes below the item's vendor sell price, so it fills gaps instead of flooding a page. The neutral (1), alliance (2) and horde (6) houses are stocked, the same houses the core's own AHBot fills; with `AllowTwoSide.Interaction.Auction = 1` only the neutral house is used. The goblin houses (7) are not stocked.
+
+The core's own AuctionHouseBot is refused: while `AuctionHouseBot.Seller.Enabled` or `AuctionHouseBot.Buyer.Enabled` is on, the module's seller logs one error and does nothing. `.tb ahbot status|reload|empty|update` reads, reloads, empties or forces it.
+
+TB's offline buyer (`AiPlayerbot.AhBot.Buyer.*`) is not ported.
+
+</details>
+
 ## Features and keys the Forever build does not use
 
-### `AiPlayerbot.AhBot.Enabled`
-**Not on ForeverCore yet.** The offline AHBot stock service (seller account, listing pool, house targets, `AhBot.*` keys) is not built; the host answers "no auction bot sellers".
-
 ### `AiPlayerbot.AhBot.Buyer.Enabled`
-**Not on ForeverCore yet.** The offline AHBot buyer is not built either.
+**Not on ForeverCore yet.** The offline AHBot buyer is not built; the seller service above only lists.
 
 ### `AiPlayerbot.PoolMoneyTopUp`
 **Not on ForeverCore yet.** The level-up money top-up for pool bots is not built.

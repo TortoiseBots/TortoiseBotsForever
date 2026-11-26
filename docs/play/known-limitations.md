@@ -31,7 +31,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 | Turtle custom raids, dungeons, spells and races | None of that content exists on the Forever client. |
 | Travel destinations outside the reduced set (trainer, auction house, mailbox, boss, gathering node) | Bots travel for grind spots, towns, vendors, repairs and leaving an outgrown zone; walk or fly to the other NPCs yourself. |
 | Camp spots and Traveler's Tents | None. The camp tables are not loaded. |
-| The separate offline auction-house seller (`AiPlayerbot.AhBot.*`) | The organic bot market and its settings still exist. |
+| The offline auction-house buyer (`AiPlayerbot.AhBot.Buyer.*`) | The seller stocks the houses; no separate account bids on other listings. The organic bot buyer still runs when `TortoiseBots.World.Auction = 1` and `AiPlayerbot.AhMarketBuyer = 1`. |
 | Pool lineages and adopting old bot accounts | The Forever pool creates its own characters and resets only its own rows. |
 | Alterac Valley, arenas and the random queue | Battleground fill covers Warsong Gulch and Arathi Basin only, and only when `TortoiseBots.Bg.Enable = 1`. |
 | Assigning a party crowd-control mark (`cc <mark>`) | `cc clear` works. A GameMaster can set one mark with `.tb cc`. |
