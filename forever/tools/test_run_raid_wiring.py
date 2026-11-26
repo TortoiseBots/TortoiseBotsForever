@@ -126,6 +126,58 @@ def check_player_led_unchanged(run_cpp=None):
         raise AssertionError("StartPlayerLedRun no longer hands its group facts to the player-led policy")
 
 
+def check_absent_role(facts_cpp=None):
+    """W8: an absent member's raid role comes from the record's cache, which a raid tick rebuilds from the members in the world."""
+    body = region(facts_cpp if facts_cpp is not None else FACTS_CPP, "void ReadParty(", "// Both objects stand on the SAME Map object")
+    absent = body.index("if (!e.present)")
+    block = body[absent:body.index("party.push_back(e);", absent)]
+    if "raidRoles" not in block:
+        raise AssertionError("an absent member no longer gets its last known raid role: the raid's core-down test would miss it")
+    if "IsTankMember(" not in body or body.count("roles[order[i]] =") < 2:
+        raise AssertionError("a present member's raid role is not recorded for the ticks it is out of the world")
+    if "c.rec->raidRoles = std::move(roles)" not in body:
+        raise AssertionError("the raid role cache is never committed: the next tick reads nothing")
+
+
+def check_party_exclusive(run_cpp=None):
+    """W9: a start over a bot another live run holds is refused before anything changes."""
+    body = start_run_body(run_cpp)
+    prepare = body.index("CommitStartRoles(")
+    if "PartyConflict(" not in body:
+        raise AssertionError("StartRun takes the party without asking whether a live run holds one of its bots")
+    if body.index("PartyConflict(") >= prepare:
+        raise AssertionError("the live-run check reads only the world: it goes before the role commit")
+    for token in ("other->bound", "other->roleChanges"):
+        if token not in body:
+            raise AssertionError("the live-run check ignores " + token + ": a bot it holds could be taken")
+    if "already-running" not in body[body.index("PartyConflict("):prepare]:
+        raise AssertionError("a party a live run holds is not refused with already-running")
+
+
+def check_left_role_restored(run_cpp=None):
+    """W10: a member that left the party gets its temporary role back at once."""
+    body = region(run_cpp if run_cpp is not None else RUN_CPP, "void SyncBinding(", "void BaselineOrders(")
+    at = body.index("for (ObjectGuid guid : left)")
+    block = body[at:body.index("}", body.index("ReleaseMember(rec, guid);", at))]
+    if "RetireStartRole(" not in block:
+        raise AssertionError("a member that left the party keeps the run's temporary role")
+    retire = region(run_cpp if run_cpp is not None else RUN_CPP, "void RetireStartRole(", "void LogRunTank(")
+    if "RestoreRoleChange(" not in retire or "rec.roleChanges.erase(" not in retire:
+        raise AssertionError("RetireStartRole must put the role back and drop the change")
+
+
+def check_combat_budget(facts_cpp=None):
+    """W11: the combat read is bounded by visits, resolves members without a roster scan, and a cut read is incomplete."""
+    body = region(facts_cpp if facts_cpp is not None else FACTS_CPP, "void ReadEngaged(Ctx& c, Facts& f)", "// ---- the guard reads")
+    if "fx::CombatBudget" not in body or "budget.Complete()" not in body:
+        raise AssertionError("the fight read visits every attacker set and combat reference: its budget is gone")
+    if "budget.Take()" not in body:
+        raise AssertionError("the fight read spends no visit on the candidates it walks")
+    members = body[body.index("for (MemberFact& m : f.members)"):]
+    if re.search(r"for\s*\(\s*Player\s*\*\s*\w+\s*:\s*c\.bots\s*\)", members):
+        raise AssertionError("each fighting member scans the roster again: resolve its bot once")
+
+
 def check_boundaries():
     """W7: no compat file, no shared policy file, no DB query in the files this change touches."""
     def git(*args):
@@ -196,6 +248,12 @@ class RaidStart(unittest.TestCase):
     def test_player_led_unchanged(self):
         check_player_led_unchanged()
 
+    def test_party_a_live_run_holds_is_refused(self):
+        check_party_exclusive()
+
+    def test_a_member_that_left_gets_its_role_back(self):
+        check_left_role_restored()
+
 
 class RaidFacts(unittest.TestCase):
     def test_raid_rollup_after_the_party_one(self):
@@ -206,6 +264,12 @@ class RaidFacts(unittest.TestCase):
 
     def test_party_path_reads_no_raid_fact(self):
         check_party_path_isolated()
+
+    def test_absent_member_keeps_its_role(self):
+        check_absent_role()
+
+    def test_combat_read_is_bounded(self):
+        check_combat_budget()
 
 
 class Boundaries(unittest.TestCase):
@@ -242,6 +306,10 @@ if __name__ == "__main__":
             ("bg-after-raid", lambda: check_pure(swap_conditions(HEADER))),
             ("dead-party-roles", lambda: check_party_path_isolated(
                 re.sub(r"\n\s*if \(raidRun\)\n\s*\{\n", "\n", FACTS_CPP, count=1))),
+            ("absent-role-dropped", lambda: check_absent_role(FACTS_CPP.replace("c.rec->raidRoles = std::move(roles);", ""))),
+            ("no-party-conflict", lambda: check_party_exclusive(RUN_CPP.replace("PartyConflict(", "PartyConflictDisabled("))),
+            ("left-keeps-role", lambda: check_left_role_restored(RUN_CPP.replace('RetireStartRole(rec, guid, "left the party");', ""))),
+            ("unbounded-combat", lambda: check_combat_budget(FACTS_CPP.replace("budget.Take()", "true"))),
         ]
         missed = 0
         for name, run in mutations:

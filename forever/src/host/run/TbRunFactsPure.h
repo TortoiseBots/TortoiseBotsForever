@@ -43,6 +43,31 @@ constexpr std::uint32_t kWalkBackPullCap = 40;  // pulls a walk back may make on
 constexpr float kWalkBackSeeYd = 30.0f;          // a walk back pulls the hostile that stands this close to the lead bot (see ReadHopUnits)
 constexpr std::size_t kHandleCap = 4096;        // guid handles kept per run
 
+// #351: the fight read's own budget. `engagedUnits` keeps kMaxListed units, and the glue visits at most this many candidates (an attacker set entry,
+// a victim, a PvE combat reference) to find them: four a kept unit, enough to meet a pack's units more than once. Without it a raid in a dense pull
+// visits every reference of every bot, so the tick grows with the pack instead of the group.
+constexpr std::size_t kMaxCombatVisits = 4 * kMaxListed;
+
+// One fight read's visit budget: `Take` once per candidate the glue is about to look at; false = the budget is spent, and the read is incomplete this
+// tick (`cut` counts the candidates it did not reach). A candidate never visited may be an engaged unit, so an incomplete read never claims nothing
+// is engaged.
+struct CombatBudget
+{
+    std::size_t visits = 0;
+    std::size_t cut = 0;
+    bool Take()
+    {
+        if (visits >= kMaxCombatVisits)
+        {
+            ++cut;
+            return false;
+        }
+        ++visits;
+        return true;
+    }
+    bool Complete() const { return cut == 0; }
+};
+
 // ---- configuration ----
 // What the reader takes from the module's `aiplayerbot.conf` (the keys of PlayerbotAIConfig). Plain numbers, filled by TbRunFacts.cpp.
 struct Config
@@ -262,23 +287,25 @@ inline void RollUpRaid(Facts& f, std::vector<PartyEntry> const& party, Config co
     std::vector<std::uint32_t> health, mana;   // the living, present members' readings (an absent one is no reading)
     for (PartyEntry const& e : party)
     {
-        if (!e.present)
-            continue;                          // judged by the member loop (not-bot) at the start, and dead and far here
+        // An absent member is not "alive and able" (spec 5.3 "Roster, roles"): its last known role keeps it in the role totals, counted dead, the
+        // same way RollUpParty counts it in the group's dead. A raid that loses its only healer therefore reads every healer dead (the core down),
+        // not zero healers, and the wipe check sees the loss of all healing.
+        bool const able = e.present && e.alive;
         bool const tank = e.tank;
         bool const heal = !e.tank && e.healer;
         if (tank)
         {
             ++f.raid.tanksTotal;
-            if (!e.alive)
+            if (!able)
                 ++f.raid.tanksDead;
         }
         if (heal)
         {
             ++f.raid.healersTotal;
-            if (!e.alive)
+            if (!able)
                 ++f.raid.healersDead;
         }
-        if (!e.alive)
+        if (!able)
             continue;
         health.push_back(e.healthPct);
         if (e.usesMana && !e.healer)
@@ -875,8 +902,10 @@ inline UnitFact EngagedFact(EngagedObs const& e)
 }
 
 // The fight reads of one tick, as plain lists: the engaged units (one entry each), the fight's own units resolved by the glue and the plan's kill_first.
+// `complete` is false when the glue ran out of its visit budget (CombatBudget): the units it never visited may be engaged, so an incomplete read does
+// not claim the flag is stale (`staleCombat` is what lets the run treat a fight as kept on by nothing).
 inline void ReadFightFacts(Facts& f, ai::DungeonPlan const* plan, std::vector<EngagedObs> const& engaged,
-    std::vector<DungeonRun::OwnUnitFact> const* ownFight, std::size_t* cut)
+    std::vector<DungeonRun::OwnUnitFact> const* ownFight, std::size_t* cut, bool complete = true)
 {
     for (EngagedObs const& e : engaged)
     {
@@ -889,7 +918,7 @@ inline void ReadFightFacts(Facts& f, ai::DungeonPlan const* plan, std::vector<En
         f.engagedUnits.push_back(EngagedFact(e));
     }
     f.engagedRead = true;
-    f.staleCombat = f.engagedUnits.empty();
+    f.staleCombat = complete && f.engagedUnits.empty();
     if (plan && !plan->killFirst.empty())
         for (EngagedObs const& e : engaged)
             if (plan->KillFirstRank(e.entry) >= 0)

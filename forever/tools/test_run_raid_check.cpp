@@ -1,7 +1,7 @@
 // Standalone check of raid-size runs (forever/src/host/run/TbRunRaidPure.h and the raid half of the run facts, TbRunFactsPure.h
 // RollUpRaid), and of what the shared policy makes of those facts:
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_run_raid_check.cpp -o /tmp/t && /tmp/t
-// Sections: G (the start's group-kind check), F (RollUpRaid over a 20-member party), P (the policy read through those facts).
+// Sections: G (the start's group-kind check), F (RollUpRaid over a 20-member party), P (the policy read through those facts), R (the fight read's visit budget).
 #include "forever/src/host/run/TbRunRaidPure.h"
 #include "forever/src/host/run/TbRunFactsPure.h"
 
@@ -260,6 +260,37 @@ void FactsChecks()
         Check(!f.raid.on && f.raid.tanksTotal == 0 && f.raid.healersTotal == 0 && f.raid.tanksDead == 0 && f.raid.healersDead == 0 &&
             f.raid.tanks.empty() && f.raid.offTanksAlive.empty(), "F8 a party run reads no raid fact");
     }
+
+    // F9: an absent member keeps its role in the raid's totals and counts dead there (out of the world is not "alive and able").
+    {
+        std::vector<Row> rows = BaseRows();
+        rows[2].present = false;                 // the slot is still in the roster, the member is out of the world
+        Facts f;
+        fx::ApplyConfig(f, cfg);
+        std::vector<fx::PartyEntry> const party = Party(rows);
+        fx::RollUpParty(f, party);
+        fx::RollUpRaid(f, party, cfg);
+        Check(f.raid.healersTotal == 4 && f.raid.healersDead == 1, "F9 an absent healer stays in the total and counts dead");
+        Check(f.raid.tanksTotal == 2 && f.raid.tanksDead == 0, "F9 an absent healer is no tank");
+        Check(f.dead == 1 && f.absentNames.size() == 1, "F9 the party roll-up still counts the absent member dead and far");
+    }
+
+    // F10: a raid that loses its only healer reads the core down, not zero healers: the wipe check sees the loss of all healing.
+    {
+        std::vector<Row> rows(kRows);
+        rows[0].tank = true;
+        rows[1].healer = true;
+        rows[1].usesMana = true;
+        rows[1].present = false;                 // the only healer disconnects with the slot still in the roster
+        Facts f;
+        fx::ApplyConfig(f, cfg);
+        std::vector<fx::PartyEntry> const party = Party(rows);
+        fx::RollUpParty(f, party);
+        fx::RollUpRaid(f, party, cfg);
+        Check(f.raid.healersTotal == 1 && f.raid.healersDead == 1, "F10 the only healer's absence is a dead healer");
+        Check(f.dead == 1 && f.dead < WipeDead(f), "F10 one dead is below the members' wipe level");
+        Check(WipeLevel(f, f.dead), "F10 losing the raid's only healer is the core down");
+    }
 }
 
 // ---- P: the shared policy through the raid facts ----
@@ -356,6 +387,37 @@ void PolicyChecks()
         Check(r.state == State::Running, "P4 a refused raid summon does not pause the run");
     }
 }
+
+// ---- R: the fight read's budget (#351) ----
+void BudgetChecks()
+{
+    // R1: the visit budget is four a kept unit, and a spent budget counts what it did not reach.
+    {
+        Check(fx::kMaxCombatVisits == 4 * fx::kMaxListed, "R1 the fight read visits four candidates a kept unit");
+        fx::CombatBudget budget;
+        std::size_t taken = 0;
+        while (budget.Take())
+            ++taken;
+        Check(taken == fx::kMaxCombatVisits, "R1 a read visits at most kMaxCombatVisits candidates");
+        Check(budget.cut == 1 && !budget.Complete(), "R1 the candidate the budget refused is counted and the read is incomplete");
+        Check(budget.Take() == false && budget.cut == 2, "R1 every later candidate is counted, none is visited");
+    }
+
+    // R2: an incomplete read never claims nothing is engaged; a complete one still does.
+    {
+        Facts f;
+        std::vector<fx::EngagedObs> const none;
+        fx::ReadFightFacts(f, nullptr, none, nullptr, nullptr, false);
+        Check(f.engagedRead && !f.staleCombat, "R2 a cut fight read does not read as a stale combat flag");
+        Facts whole;
+        fx::ReadFightFacts(whole, nullptr, none, nullptr, nullptr, true);
+        Check(whole.engagedRead && whole.staleCombat, "R2 a complete read with nothing engaged is the stale flag");
+        std::vector<fx::EngagedObs> const one(1);
+        Facts some;
+        fx::ReadFightFacts(some, nullptr, one, nullptr, nullptr, false);
+        Check(some.engagedUnits.size() == 1 && !some.staleCombat, "R2 a cut read keeps the units it did see");
+    }
+}
 }
 
 int main()
@@ -363,6 +425,7 @@ int main()
     StartChecks();
     FactsChecks();
     PolicyChecks();
+    BudgetChecks();
     if (failed)
         std::printf("RESULT: FAIL, %d checks, %d failed\n", checks, failed);
     else

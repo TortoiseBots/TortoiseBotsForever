@@ -127,22 +127,38 @@ std::vector<RunRec::RoleChange> CommitStartRoles(Player* tank, std::vector<Playe
 // The run's end puts back what its start set, in reverse order, and only where the stored role is still the one the run set: a `.tb role`
 // during the run is somebody's newer decision, not the run's to undo. A bot that is offline (or has no engine yet) gets the role stored,
 // and its kit follows at its next engine tick.
+void RestoreRoleChange(RunRec::RoleChange const& change, char const* when)
+{
+    uint8 const storedNow = PlayerbotAIStorage::Instance().GetPlayerForcedRole(change.guid);
+    roles::Change const plan{ 0, change.previous, change.set };
+    if (!roles::ShouldRestore(plan, storedNow))
+    {
+        sLog.outString("TortoiseBots run: role of %s left as %u (changed during the run)", change.name.c_str(), unsigned(storedNow));
+        return;
+    }
+    std::string how;
+    h3::RestoreBotRole(change.guid, change.previous, how);
+    sLog.outString("TortoiseBots run: role of %s back to %u at %s (%s)", change.name.c_str(), unsigned(change.previous), when, how.c_str());
+}
+
 void RestoreStartRoles(std::vector<RunRec::RoleChange>& changes, char const* when)
 {
     for (auto it = changes.rbegin(); it != changes.rend(); ++it)
-    {
-        uint8 const storedNow = PlayerbotAIStorage::Instance().GetPlayerForcedRole(it->guid);
-        roles::Change const change{ 0, it->previous, it->set };
-        if (!roles::ShouldRestore(change, storedNow))
-        {
-            sLog.outString("TortoiseBots run: role of %s left as %u (changed during the run)", it->name.c_str(), unsigned(storedNow));
-            continue;
-        }
-        std::string how;
-        h3::RestoreBotRole(it->guid, it->previous, how);
-        sLog.outString("TortoiseBots run: role of %s back to %u at %s (%s)", it->name.c_str(), unsigned(it->previous), when, how.c_str());
-    }
+        RestoreRoleChange(*it, when);
     changes.clear();
+}
+
+// A member that left the party is no longer the run's: its temporary role goes back now, so the bot another run takes up next records its own
+// role as the one to restore (the run's end would otherwise write the role this run set, after the other run had put its own back).
+void RetireStartRole(RunRec& rec, ObjectGuid guid, char const* when)
+{
+    for (auto it = rec.roleChanges.begin(); it != rec.roleChanges.end(); ++it)
+        if (it->guid == guid)
+        {
+            RestoreRoleChange(*it, when);
+            rec.roleChanges.erase(it);
+            return;
+        }
 }
 
 void LogRunTank(Player* tank, bool roleSetNow)
@@ -729,7 +745,10 @@ void SyncBinding(RunRec& rec, Group* group, Player* lead)
         if (!inGroup.count(entry.first))
             left.push_back(entry.first);
     for (ObjectGuid guid : left)
+    {
         ReleaseMember(rec, guid);
+        RetireStartRole(rec, guid, "left the party");
+    }
 }
 
 void BaselineOrders(RunRec& rec)
@@ -1680,6 +1699,34 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         if (h3::CommanderGuid(slot.guid).IsEmpty())
             return refuse("not-commanded", slot.name + " has no commander yet: bind the party first (.tb master party " + name + " <commander>)");
         others.push_back(member);
+    }
+    // One live run per party (the rule StartPlayerLedRun already applies): a bot another run holds keeps that run's orders and its temporary role, so
+    // a second run over it would take both, and the role the first run set would never be put back. A run holds its leader, the bots it bound and the
+    // bots whose role change its end still has to restore.
+    {
+        std::vector<std::uint64_t> party;
+        party.push_back(GuidKeyCompat(leader->GetGUID()));
+        for (Player* member : others)
+            party.push_back(GuidKeyCompat(member->GetGUID()));
+        std::vector<LiveRunHold> live;
+        std::vector<std::string> liveNames;
+        for (RunRec* other : All())
+        {
+            if (Ended(*other))
+                continue;                       // a finished run's bots are its own to give back, and its roles are already restored
+            LiveRunHold hold;
+            hold.leader = GuidKeyCompat(other->leader);
+            for (auto const& entry : other->bound)
+                hold.bots.push_back(GuidKeyCompat(entry.first));
+            for (RunRec::RoleChange const& change : other->roleChanges)
+                hold.bots.push_back(GuidKeyCompat(change.guid));
+            live.push_back(std::move(hold));
+            liveNames.push_back(other->leaderName);
+        }
+        std::size_t const conflict = PartyConflict(live, party);
+        if (conflict < live.size())
+            return refuse("already-running", "the party is in a run already (.tb run status " + liveNames[conflict] + "): .tb run stop " +
+                liveNames[conflict] + " first");
     }
     // S9 (C9): the group's loot method is group loot or need-before-greed: the bots vote both, so any other method would leave rolls un-voted
     // (master loot) or items to chance (free-for-all, round robin), and personal loot is a method the policy does not know. A new group is created in

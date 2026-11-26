@@ -16,7 +16,7 @@ relates_to:
 
 > Work in progress: this page describes an unfinished feature that is still changing.
 
-`.tb run` lets a bound party of bots clear a stored dungeon plan by itself. It needs `AiPlayerbot.DungeonSelfClear = 1` (default `1`, on) and a party of host bots that one bot leads; every other member must already be bound with `.tb master party <leader> <commander>` (or `.tb master <bot> <commander>`). `start` sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends, so the leader needs no separate role step. A `.tb role` someone changed during the run is kept. The run sends at most one order per second, through the same order judge as a commander's own orders.
+`.tb run` lets a bound party of bots clear a stored dungeon plan by itself. It needs `AiPlayerbot.DungeonSelfClear = 1` (default `1`, on) and a party of host bots that one bot leads; every other member must already be bound with `.tb master party <leader> <commander>` (or `.tb master <bot> <commander>`). `start` sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends, so the leader needs no separate role step. A `.tb role` someone changed during the run is kept, and a member that leaves the party gets the role the run set back at once. The run sends at most one order per second, through the same order judge as a commander's own orders.
 
 The command is a GameMaster command: in game, on the console, over remote access or over SOAP. Its shape:
 
@@ -30,7 +30,7 @@ The command is a GameMaster command: in game, on the console, over remote access
 .tb run decisions <leader|run> [since=<seq>] [limit=<n>]
 ```
 
-`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
+`start` refuses a leader that is not a host bot leading a party (a raid group is refused unless the ForeverCore build has the raid-run key on and the plan's map is a raid instance; only a warrior tank or a bear druid can lead a run as its tank), a plan the server has not loaded, a party member that is not a host bot, offline or in another instance, a member with too few free bag slots, a member with no commander, a party with a bot another live run still holds, and a party whose loot method is neither group loot nor need-before-greed. `status all` also prints the run's tick cost.
 
 ### Reloading the plans (`.tb plan reload`)
 
@@ -361,7 +361,7 @@ Staying away from the dungeon instance for over `AiPlayerbot.DungeonRunPlayerLed
 ### Raids
 
 A run is a party feature by default. A raid group is refused at start (`group-raid`) on the Turtle core, and so is everything but a party on the ForeverCore build until `AiPlayerbot.DungeonRunRaid = 1` (
-`group-bg`, `group-too-large`, `raid-map`, `mixed-faction` are the other group refusals). On the ForeverCore build with that key on, a raid group starts a run of its own on a raid map: up to 40 members, the leader the one main tank, the raid's regroup, wipe level, rest floor and near-wipe stop, and pathing and trash only (no raid boss rules, no off-tank guard order, no healer guard, no per-subgroup pulls). Raid fights and their tactics belong to the bots' own combat AI and to the raid material outside the run.
+`group-bg`, `group-too-large`, `raid-map`, `mixed-faction` are the other group refusals). On the ForeverCore build with that key on, a raid group starts a run of its own on a raid map: up to 40 members, the leader the one main tank, the raid's regroup, wipe level, rest floor and near-wipe stop (a member out of the world counts dead in its role, so a raid that loses its only healer reads the core down), and pathing and trash only (no raid boss rules, no off-tank guard order, no healer guard, no per-subgroup pulls). Raid fights and their tactics belong to the bots' own combat AI and to the raid material outside the run.
 
 ### Plans on the server
 
