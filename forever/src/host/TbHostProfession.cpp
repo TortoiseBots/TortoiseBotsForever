@@ -14,7 +14,7 @@
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "DatabaseEnv.h"
-#include "compat/TbCompat_S5.h"
+#include "host/TbSqlNames.h"
 #include "GameObject.h"
 #include "GameObjectPackets.h"
 #include "GridNotifiers.h"

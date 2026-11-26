@@ -54,9 +54,9 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
         if MUTATE:
             access = access.replace("QueryGuarded(sql, \"guild_rank\")", "CharacterDatabase.Query(sql)")
-        self.assertIn("CharacterSchemaHasCompat", access)
-        self.assertIn("CharacterQueryGuardedCompat", access)
-        self.assertIn("CharacterExecuteGuardedCompat", access)
+        self.assertIn("TbCharStore::HasColumns", access)
+        self.assertIn("TbCharStore::Query", access)
+        self.assertIn("TbCharStore::Execute", access)
         self.assertNotIn("CharacterDatabase.Query", access)
         self.assertNotIn("CharacterDatabase.PQuery", access)
         self.assertNotIn("CharacterDatabase.DirectExecute", access)

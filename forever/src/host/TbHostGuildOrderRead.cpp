@@ -13,7 +13,7 @@
 #include "Chat.h"
 #include "DB2Stores.h"
 #include "DatabaseEnv.h"
-#include "compat/TbCompat_S5.h"
+#include "host/TbSqlNames.h"
 #include "GameObject.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
@@ -171,7 +171,7 @@ void LoadLootTable(char const* tableName, LootMap& out)
 {
     std::string const sql = std::string("SELECT `Entry`, `ItemType`, `Item` FROM `") + tableName + "`";
     bool schemaMissing = false;
-    QueryResult result = WorldQueryCompat(sql.c_str(), &schemaMissing);
+    QueryResult result = TbSqlNames::Query(sql.c_str(), &schemaMissing);
     if (schemaMissing || !result)
         return;
     do

@@ -1,8 +1,8 @@
 #include "host/TbHostGuildOrderAccess.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_CharStore.h"
-#include "compat/TbSqlNames.h"
+#include "host/TbCharStore.h"
+#include "host/TbSqlNames.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildOrderAccessPure.h"
 #include "host/pool/TbPoolRegistry.h"
@@ -78,14 +78,14 @@ QueryResult QueryGuarded(std::string const& sql, char const* expectedTable)
 {
     std::string table;
     std::set<std::string> columns;
-    if (!WorldQueryNamesCompat(sql, table, columns) || table != expectedTable)
+    if (!TbSqlNames::SelectNames(sql, table, columns) || table != expectedTable)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: guild-rank query refused: {}", sql);
         return QueryResult();
     }
-    if (!CharacterSchemaHasCompat(table, columns))
+    if (!TbCharStore::HasColumns(table, columns))
         return QueryResult();
-    return CharacterQueryGuardedCompat(sql);
+    return TbCharStore::Query(sql);
 }
 
 bool EnsureSchema(State& s, bool create)
@@ -93,10 +93,10 @@ bool EnsureSchema(State& s, bool create)
     if (create && !s.createTried)
     {
         s.createTried = true;
-        CharacterExecuteGuardedCompat(kCreate);
+        TbCharStore::Execute(kCreate);
     }
     std::set<std::string> const columns = { "guild_id", "bot_rank", "updated_at" };
-    s.available = CharacterSchemaHasCompat(kRankTable, columns);
+    s.available = TbCharStore::HasColumns(kRankTable, columns);
     if (!s.available && !s.warned)
     {
         s.warned = true;
@@ -404,7 +404,7 @@ bool SetBotRank(uint32_t guildId, uint32_t wanted, std::string* outCode, std::st
         std::string const sql = "REPLACE INTO `tortoise_bots_guild_bot_rank` (`guild_id`, `bot_rank`, `updated_at`) VALUES ("
             + std::to_string(guildId) + ", " + std::to_string(wanted) + ", "
             + std::to_string(static_cast<uint64_t>(std::time(nullptr))) + ")";
-        CharacterExecuteGuardedCompat(sql);
+        TbCharStore::Execute(sql);
         s.ranks[guildId] = wanted;
     }
 

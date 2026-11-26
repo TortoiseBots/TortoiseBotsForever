@@ -13,15 +13,15 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 
-#include "compat/TbCompat_S5.h"      // the schema guard WorldQueryCompat and FieldTextCompat
-
+#include "host/TbSqlNames.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
 
-// The schema guard's log line (compat/TbCompat_S5.h declares it; the guard cannot use the core's log macros under the legacy shim).
+// The log line the world-database guard of TbCompat_S5.h still calls (the plan loader's header that other packages
+// include until they move to host/TbSqlNames.h).
 void WorldGuardLogCompat(std::string const& message)
 {
     TC_LOG_ERROR("tortoisebots", "{}", message);
@@ -106,7 +106,7 @@ constexpr char const* kUnitSelect = "SELECT `plan`, `leg`, `seq`, `idx`, `entry`
 
 bool ReadUnitRows(std::vector<RawUnitRow>& rows, bool& missing)
 {
-    QueryResult result = WorldQueryCompat(kUnitSelect, &missing);
+    QueryResult result = TbSqlNames::Query(kUnitSelect, &missing);
     if (missing)
         return false;
     if (result)
@@ -115,7 +115,7 @@ bool ReadUnitRows(std::vector<RawUnitRow>& rows, bool& missing)
         {
             Field* fields = result->Fetch();
             RawUnitRow row;
-            row.plan = FieldTextCompat(fields[0]);
+            row.plan = fields[0].GetString();
             row.leg = fields[1].GetUInt32();
             row.seq = fields[2].GetUInt32();
             row.idx = fields[3].GetUInt32();
@@ -123,7 +123,7 @@ bool ReadUnitRows(std::vector<RawUnitRow>& rows, bool& missing)
             row.x = fields[5].GetFloat();
             row.y = fields[6].GetFloat();
             row.z = fields[7].GetFloat();
-            row.role = FieldTextCompat(fields[8]);
+            row.role = fields[8].GetString();
             rows.push_back(std::move(row));
         } while (result->NextRow());
     }
@@ -287,7 +287,7 @@ void FillUnitReloadHost(ai::PlanReloadHost& host)
     bool missing = false;
     if (!LoadState().read)
     {
-        (void)WorldQueryCompat("SELECT COUNT(*) FROM `ai_dungeon_step_unit`", &missing);
+        (void)TbSqlNames::Query("SELECT COUNT(*) FROM `ai_dungeon_step_unit`", &missing);
         if (missing)
             return;
     }

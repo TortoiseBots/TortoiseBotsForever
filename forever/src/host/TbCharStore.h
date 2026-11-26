@@ -1,0 +1,72 @@
+// The characters-database side of the module's schema guard: the commander binding store
+// (host/cmd/TbCmdBindingStore.cpp), the pool tables (host/pool/), the guild-order and hire stores, and the VALUES-only
+// ai_playerbot_db_store persistence (slice/SliceDbStore.cpp). TbSqlNames.h is the world-database side; ForeverCore aborts the
+// world on a statement naming a missing table or column on ANY pool (MySQLConnection.cpp: ER_NO_SUCH_TABLE /
+// ER_BAD_FIELD_ERROR), so these stores check their statements here.
+//
+// The probe answers two ways: the yes/no of a store whose columns are all there, or how many of a set are (a store created by
+// an older migration must be told apart from one never created).
+#pragma once
+
+#include "DatabaseEnv.h"
+
+#include <set>
+#include <string>
+#include <vector>
+
+namespace TbCharStore
+{
+inline uint64 ColumnCount(std::string const& table, std::set<std::string> const& columns)
+{
+    std::string sql = "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + table + "'";
+    if (!columns.empty())
+    {
+        sql += " AND COLUMN_NAME IN (";
+        bool first = true;
+        for (std::string const& column : columns)
+        {
+            sql += (first ? "'" : ", '") + column + "'";
+            first = false;
+        }
+        sql += ")";
+    }
+    QueryResult count = CharacterDatabase.Query(sql.c_str());
+    if (!count)
+        return 0;
+    return count->Fetch()[0].GetUInt64();
+}
+
+// How many of the columns the table really has (0: no such table here). A store that must tell "never created" from
+// "created by an older migration, one column short" asks this instead of the yes/no below: the second shape is a store
+// every statement would abort on, and the operator has to know the migration has not run.
+inline bool HasColumns(std::string const& table, std::set<std::string> const& columns)
+{
+    uint64 const found = ColumnCount(table, columns);
+    return columns.empty() ? found > 0 : found == columns.size();
+}
+
+// The store has already parsed the SQL (single table, this store's own literal) and checked the columns: this is the statement itself.
+inline QueryResult Query(std::string const& sql)
+{
+    return CharacterDatabase.Query(sql.c_str());
+}
+
+// One synchronous statement: a queued one could land after another, and the store reads its effect back at once.
+inline void Execute(std::string const& sql)
+{
+    CharacterDatabase.DirectExecute(sql.c_str());
+}
+
+// One synchronous transaction of statements (the ai_playerbot_db_store save: DELETE then INSERTs, which must land together).
+// The caller probed the schema first with HasColumns and built every statement from its own literals plus escaped values;
+// like the statement above, none is queued, so a read right after sees the write.
+inline void Transaction(std::vector<std::string> const& statements)
+{
+    if (statements.empty())
+        return;
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    for (std::string const& sql : statements)
+        trans->Append(sql.c_str());
+    CharacterDatabase.DirectCommitTransaction(trans);
+}
+} // namespace TbCharStore

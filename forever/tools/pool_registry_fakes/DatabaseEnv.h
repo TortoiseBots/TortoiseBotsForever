@@ -911,3 +911,4 @@ private:
 
 inline FakePoolDatabase CharacterDatabase;
 inline FakePoolDatabase LoginDatabase;
+inline FakePoolDatabase WorldDatabase;

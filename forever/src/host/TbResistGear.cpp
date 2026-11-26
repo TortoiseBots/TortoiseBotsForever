@@ -24,7 +24,7 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 
-#include "compat/TbCompat_CharStore.h"
+#include "host/TbCharStore.h"
 #include "compat/TbItemPrototype.h"
 #include "compat/TbSpellEntry.h"
 #include "host/data/TbResistData.gen.h"
@@ -104,7 +104,7 @@ uint64 lastStoredScanMs = 0;
 
 // The characters store (forever/sql/characters/2026_11_24_11_tb_resist_hold.sql): one row per held piece, so a crash
 // or a logout that could not put everything back is restored on the next login. Read and written through the schema
-// guard (compat/TbCompat_CharStore.h): a missing table degrades to a memory-only hold with one warning.
+// guard (host/TbCharStore.h): a missing table degrades to a memory-only hold with one warning.
 char const* const kHoldTable = "tortoise_bots_resist_hold";
 char const* const kHoldCreate =
     "CREATE TABLE IF NOT EXISTS `tortoise_bots_resist_hold` ("
@@ -292,11 +292,11 @@ bool EnsureStore(bool mayCreate)
     {
         if (mayCreate)
         {
-            CharacterExecuteGuardedCompat(kHoldCreate);
+            TbCharStore::Execute(kHoldCreate);
             storeCreated = true;
         }
         static std::set<std::string> const columns = { "guid", "slot", "school", "boss_entry", "own_guid", "resist_guid", "releasing" };
-        uint64 const present = CharacterSchemaColumnCountCompat(kHoldTable, columns);
+        uint64 const present = TbCharStore::ColumnCount(kHoldTable, columns);
         storeAvailable = present == columns.size();
         storeProbed = true;
         if (!storeAvailable && present > 0 && !storeShapeWarned)
@@ -319,7 +319,7 @@ Hold ReadStoredHold(uint64 playerKey)
     Hold hold;
     if (!playerKey || !EnsureStore(config.enabled))
         return hold;
-    QueryResult result = CharacterQueryGuardedCompat("SELECT `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
+    QueryResult result = TbCharStore::Query("SELECT `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
         + std::string(kHoldTable) + "` WHERE `guid` = " + std::to_string(playerKey) + " ORDER BY `slot`");
     if (!result)
         return hold;
@@ -362,7 +362,7 @@ bool PersistHold(uint64 playerKey, Hold const& hold)
         first = false;
     }
     statements.push_back(insert);
-    CharacterTransactGuardedCompat(statements);
+    TbCharStore::Transaction(statements);
 
     // A one-way transaction cannot answer, so the rows are read back (the commander binding store does the same): the
     // swap happens only after the database really holds every piece it is about to put on.
@@ -383,7 +383,7 @@ void PersistReleasing(uint64 playerKey)
 {
     if (!playerKey || !EnsureStore(config.enabled))
         return;
-    CharacterExecuteGuardedCompat("UPDATE `" + std::string(kHoldTable) + "` SET `releasing` = 1 WHERE `guid` = " + std::to_string(playerKey));
+    TbCharStore::Execute("UPDATE `" + std::string(kHoldTable) + "` SET `releasing` = 1 WHERE `guid` = " + std::to_string(playerKey));
 }
 
 // A restore was asked for this hold: that is the one state the world tick retries, and the durable row keeps it.
@@ -408,7 +408,7 @@ void ForgetPieces(uint64 playerKey, std::vector<uint8> const& slots)
             sql += (i ? "," : "") + std::to_string(slots[i]);
         sql += ")";
     }
-    CharacterExecuteGuardedCompat(sql);
+    TbCharStore::Execute(sql);
 }
 
 // Every row at startup (one query, O(rows)): the bot may already be in the world when the module starts, and a login
@@ -418,7 +418,7 @@ void LoadStoredHolds()
     storedHolds.clear();
     if (!EnsureStore(config.enabled))
         return;
-    QueryResult result = CharacterQueryGuardedCompat("SELECT `guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
+    QueryResult result = TbCharStore::Query("SELECT `guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `"
         + std::string(kHoldTable) + "` ORDER BY `guid`, `slot`");
     if (!result)
         return;
