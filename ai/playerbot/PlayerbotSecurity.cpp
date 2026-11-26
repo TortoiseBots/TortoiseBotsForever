@@ -206,7 +206,7 @@ bool PlayerbotSecurity::CheckLevelFor(PlayerbotSecurityLevel level, bool silent,
                 uint32 area = sServerFacade.GetAreaId(bot);
                 if (area)
                 {
-					const AreaTableEntry* entry = GetAreaEntryByAreaID(area);
+					const AreaTableEntry* entry = sAreaTableStore.LookupEntry(area);
                     if (entry)
                     {
                         out << " |cffffffff(|cffff0000" << AreaNameCompat(entry) << "|cffffffff)";

@@ -191,7 +191,7 @@ inline bool TeleportToCompat(Player* player, uint32 mapId, float x, float y, flo
 
 // A server float setting the bot reads: how far a yell carries. T `sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_YELL)`
 // (World.h:517), F `getFloatConfig(CONFIG_LISTEN_RANGE_YELL)` (World.h:233, :737). The two cores' own configured values.
-inline float ListenRangeYellCompat() { return sWorld.getFloatConfig(CONFIG_LISTEN_RANGE_YELL); }
+inline float ListenRangeYellCompat() { return sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL); }
 
 // Stop the unit's emote loop. T Unit.h:643 HandleEmoteState(id) (0 = none); F Unit.h:892 SetEmoteState.
 inline void HandleEmoteStateCompat(Unit* unit, uint32 emote)

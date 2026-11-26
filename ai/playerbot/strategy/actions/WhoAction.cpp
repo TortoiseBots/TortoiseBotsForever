@@ -47,7 +47,7 @@ bool WhoAction::Execute(Event& event)
 
     if (!out.str().empty())
     {
-        if (AreaTableEntry const* areaEntry = GetAreaEntryByAreaID(sServerFacade.GetAreaId(bot)))
+        if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(sServerFacade.GetAreaId(bot)))
         {
             out << ", (|cffb04040" << AreaNameCompat(areaEntry) << "|r)";
         }

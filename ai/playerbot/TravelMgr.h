@@ -220,7 +220,7 @@ namespace ai
 	class EntryTravelDestination : public TravelDestination
 	{
 	public:
-		EntryTravelDestination(TravelDestinationPurpose purpose, int32 entry) : TravelDestination(), purpose(purpose), entry(entry) { if (entry > 0) creatureInfo = sObjectMgr.GetCreatureTemplate(entry); else goInfo = sObjectMgr.GetGameObjectInfo(-1 * entry); }
+		EntryTravelDestination(TravelDestinationPurpose purpose, int32 entry) : TravelDestination(), purpose(purpose), entry(entry) { if (entry > 0) creatureInfo = sObjectMgr->GetCreatureTemplate(entry); else goInfo = sObjectMgr->GetGameObjectInfo(-1 * entry); }
 		virtual int32 GetEntry() const override { return entry; }
 		virtual GameObjectTemplate const* GetGoInfo() const { return goInfo; }
 		virtual CreatureTemplate const* GetCreatureInfo() const { return creatureInfo; }
@@ -239,7 +239,7 @@ namespace ai
 	class QuestTravelDestination : public EntryTravelDestination
 	{
 	public:
-		QuestTravelDestination(TravelDestinationPurpose purpose, uint32 questId, int32 entry) : EntryTravelDestination(purpose, entry), questId(questId) { questTemplate = sObjectMgr.GetQuestTemplate(questId); };
+		QuestTravelDestination(TravelDestinationPurpose purpose, uint32 questId, int32 entry) : EntryTravelDestination(purpose, entry), questId(questId) { questTemplate = sObjectMgr->GetQuestTemplate(questId); };
 
 		virtual bool IsActive(Player* bot, const PlayerTravelInfo& info) const override { return bot->IsActiveQuest(questId); }
 

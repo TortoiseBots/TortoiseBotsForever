@@ -402,7 +402,7 @@ inline Access const* LootTemplateOfGuidCompat(ObjectGuid const& guid, LootType t
             tbcompat::Unported(tbcompat::Feature::GatheringLoot);
             return nullptr;
         }
-        CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(guid.GetEntry());
+        CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(guid.GetEntry());
         CreatureDifficulty const* difficulty = info ? info->GetDifficulty(DIFFICULTY_NONE) : nullptr;
         return difficulty && difficulty->LootID ? tbs9::LootTemplateOf<Access>("creature_loot_template", difficulty->LootID) : nullptr;
     }
@@ -413,7 +413,7 @@ inline Access const* LootTemplateOfGuidCompat(ObjectGuid const& guid, LootType t
             tbcompat::Unported(tbcompat::Feature::GatheringLoot);
             return nullptr;
         }
-        GameObjectTemplate const* info = sObjectMgr.GetGameObjectTemplate(guid.GetEntry());
+        GameObjectTemplate const* info = sObjectMgr->GetGameObjectTemplate(guid.GetEntry());
         return info && info->GetLootId() ? tbs9::LootTemplateOf<Access>("gameobject_loot_template", info->GetLootId()) : nullptr;
     }
     if (guid.IsItem())

@@ -123,7 +123,7 @@ inline bool TravelGenParallelCompat()
 // terrain grid of both ends. False when the map has no terrain (the caller does less: no path from that tile).
 inline bool MmapTileLoadCompat(uint32 mapId, uint32 instanceId, int x, int y)
 {
-    std::shared_ptr<TerrainInfo> terrain = sTerrainMgr.LoadTerrain(mapId);
+    std::shared_ptr<TerrainInfo> terrain = TerrainMgr::Instance().LoadTerrain(mapId);
     if (!terrain)
         return false;
 
@@ -257,7 +257,7 @@ inline uint32 GameObjectMoTransportTaxiPathCompat(GameObjectTemplate const* data
 // (SpellMgr.h:695); effect 0 is the one the legacy call answered.
 inline SpellTargetPosition const* SpellTargetPositionCompat(uint32 spellId)
 {
-    return sSpellMgr.GetSpellTargetPosition(spellId, EFFECT_0);
+    return sSpellMgr->GetSpellTargetPosition(spellId, EFFECT_0);
 }
 
 // The name of a spell for a log line and a node name: T `SpellName[0]` (a char*), F `SpellName[LOCALE_enUS]` (a std::string).

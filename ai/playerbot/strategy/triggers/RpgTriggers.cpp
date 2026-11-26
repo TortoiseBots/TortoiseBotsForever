@@ -56,7 +56,7 @@ bool RpgTaxiTrigger::IsActive()
     if (guidP.IsHostileTo(bot))
         return false;
 
-    uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
     if (!node)
         return false;
@@ -92,7 +92,7 @@ bool RpgDiscoverTrigger::IsActive()
     if (bot->IsTaxiCheater())
         return false;
 
-    uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
     if (PlayerTaxiMaskKnowsCompat(bot, node))
         return false;
@@ -718,7 +718,7 @@ bool RpgDuelTrigger::IsActive()
     if (RpgInDuelCompat(bot) || RpgInDuelCompat(player) || !player->GetSocial() || RpgSocialIgnoreCompat(player, bot))
         return false;
 
-    AreaTableEntry const* targetAreaEntry = GetAreaEntryByAreaID(sServerFacade.GetAreaId(player));
+    AreaTableEntry const* targetAreaEntry = sAreaTableStore.LookupEntry(sServerFacade.GetAreaId(player));
     if (targetAreaEntry && !RpgAreaAllowsDuelCompat(targetAreaEntry))
     {
         // Dueling isn't allowed here

@@ -19,12 +19,12 @@ VendorMap* VendorMapValue::Calculate()
 
     for (uint32 entry = 0; entry < sCreatureStorage.GetMaxEntry(); entry++)
     {
-        CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
+        CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(entry);
 
         if (!cInfo)
             continue;
 
-        VendorItemData const* vItems = sObjectMgr.GetNpcVendorItemList(entry);
+        VendorItemData const* vItems = sObjectMgr->GetNpcVendorItemList(entry);
 
         for (VendorItem const* vItem : VendorItemRefsCompat(vItems))
             if (!vItem->maxcount) //Ignore limited amount items.
@@ -65,13 +65,13 @@ std::list<int32> ItemVendorListValue::Calculate()
 bool VendorHasUsefulItemValue::Calculate()
 {
     uint32 entry = std::stoi(this->GetQualifier());
-    CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(entry);
+    CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(entry);
 
     if (!cInfo)
         return false;
 
     std::vector<VendorItem const*> vendorItems;
-    for (VendorItem const* vItem : VendorItemRefsCompat(sObjectMgr.GetNpcVendorItemList(entry)))
+    for (VendorItem const* vItem : VendorItemRefsCompat(sObjectMgr->GetNpcVendorItemList(entry)))
         vendorItems.push_back(vItem);
 
     uint32 vendorId = VendorTemplateIdCompat(cInfo);

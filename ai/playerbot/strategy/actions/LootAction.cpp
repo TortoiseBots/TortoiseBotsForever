@@ -305,7 +305,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     {
         // herb-like quest objects
         bool isForQuest = false;
-        if (go && sObjectMgr.IsGameObjectForQuests(lootObject.guid.GetEntry()))
+        if (go && sObjectMgr->IsGameObjectForQuests(lootObject.guid.GetEntry()))
         {
             if (go->ActivateToQuest(bot))
             {
@@ -479,7 +479,7 @@ static void DescribeLootSource(PlayerbotAI* ai, ObjectGuid guid, uint32 gatherSk
         if (Creature* creature = ai->GetCreature(guid))
             name = creature->GetName();
         if (name.empty())
-            if (CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(guid.GetEntry()))
+            if (CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(guid.GetEntry()))
                 name = CreatureNameCompat(info);
         return;
     }
@@ -488,7 +488,7 @@ static void DescribeLootSource(PlayerbotAI* ai, ObjectGuid guid, uint32 gatherSk
     if (GameObject* go = ai->GetGameObject(guid))
         goInfo = go->GetGOInfo();
     if (!goInfo)
-        goInfo = sObjectMgr.GetGameObjectInfo(guid.GetEntry());
+        goInfo = sObjectMgr->GetGameObjectInfo(guid.GetEntry());
 
     if (goInfo && goInfo->type == GAMEOBJECT_TYPE_CHEST)
         type = "chest";
@@ -861,7 +861,7 @@ bool StoreLootAction::IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *a
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         uint32 entry = GetQuestSlotIdCompat(ai->GetBot(), slot);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(entry);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
         if (!quest)
             continue;
 

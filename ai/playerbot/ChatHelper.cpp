@@ -406,7 +406,7 @@ std::string ChatHelper::formatGameobject(const GameObject* go)
     std::string name = go->GetGOInfo()->name;
     if (loc_idx >= 0)
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(go->GetEntry());
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(go->GetEntry());
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -427,7 +427,7 @@ std::string ChatHelper::formatWorldobject(const WorldObject* wo)
     if (name.empty()) name = "unknown:" + std::to_string(wo->GetEntry());
     if (loc_idx >= 0 && wo->IsGameObject())
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(wo->GetEntry());
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(wo->GetEntry());
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -446,9 +446,9 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
     GameObjectTemplate const* gInfo = NULL;
 
     if (entry > 0)
-        cInfo = sObjectMgr.GetCreatureTemplate(entry);
+        cInfo = sObjectMgr->GetCreatureTemplate(entry);
     else
-        gInfo = sObjectMgr.GetGameObjectInfo(entry * -1);
+        gInfo = sObjectMgr->GetGameObjectInfo(entry * -1);
 
     std::ostringstream out;
     out << "|cFFFFFF00|Hentry:" << abs(entry) << ":" << "|h[";
@@ -465,7 +465,7 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
 
     if (loc_idx >= 0 && entry < 0)
     {
-        GameObjectLocale const* gl = sObjectMgr.GetGameObjectLocale(entry);
+        GameObjectLocale const* gl = sObjectMgr->GetGameObjectLocale(entry);
         if (gl)
         {
             if ((int32)gl->Name.size() > loc_idx && !gl->Name[loc_idx].empty())
@@ -474,7 +474,7 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
     }
     if (loc_idx >= 0 && entry > 0)
     {
-        if (CreatureLocale const* locale = sObjectMgr.GetCreatureLocale(entry))
+        if (CreatureLocale const* locale = sObjectMgr->GetCreatureLocale(entry))
             if (static_cast<size_t>(loc_idx) < locale->Name.size() && !locale->Name[loc_idx].empty())
                 name = locale->Name[loc_idx];
     }

@@ -862,7 +862,7 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (!proto || !proto->StartQuest)
         return false;
 
-    const Quest* quest = sObjectMgr.GetQuestTemplate(proto->StartQuest);
+    const Quest* quest = sObjectMgr->GetQuestTemplate(proto->StartQuest);
     if (!quest)
         return false;
 
@@ -1385,7 +1385,7 @@ bool UseRandomQuestItemAction::Execute(Event& event)
         const ItemPrototype* proto = GetItemProtoCompat(questItem);
         if (proto->StartQuest)
         {
-            Quest const* qInfo = sObjectMgr.GetQuestTemplate(proto->StartQuest);
+            Quest const* qInfo = sObjectMgr->GetQuestTemplate(proto->StartQuest);
             if (!qInfo)
                 continue;
             if (bot->CanTakeQuest(qInfo, false))

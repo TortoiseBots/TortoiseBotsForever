@@ -178,7 +178,7 @@ bool RpgTaxiAction::Execute(Event& event)
 
     ai->Unmount();
 
-    uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
     std::vector<uint32> nodes;
     for (uint32 i = 0; i < sTaxiPathStore.GetNumRows(); ++i)
@@ -260,7 +260,7 @@ bool RpgDiscoverAction::Execute(Event& event)
 
     GuidPosition guidP = rpg->guidP();
 
-    uint32 node = sObjectMgr.GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
+    uint32 node = sObjectMgr->GetNearestTaxiNode(guidP.getX(), guidP.getY(), guidP.getZ(), guidP.getMapId(), bot->GetTeam());
 
     if (!node)
         return false;
@@ -497,7 +497,7 @@ bool RpgDuelAction::isUseful()
         return false;
 
     // Players can only fight a duel with each other outside (=not inside dungeons and not in capital cities)
-    AreaTableEntry const* casterAreaEntry = GetAreaEntryByAreaID(sServerFacade.GetAreaId(bot));
+    AreaTableEntry const* casterAreaEntry = sAreaTableStore.LookupEntry(sServerFacade.GetAreaId(bot));
     if (casterAreaEntry && !RpgAreaAllowsDuelCompat(casterAreaEntry))
     {
         // Dueling isn't allowed here

@@ -35,11 +35,11 @@ namespace ai
         virtual std::string to_string() const override;
 
         // Penqle's sObjectMgr.GetCreatureData returns const CreatureData*.
-        CreatureData const* GetCreatureData() const { return IsCreature() ? sObjectMgr.GetCreatureData(GetCounter()) : nullptr; }
-        CreatureTemplate const* GetCreatureTemplate() const { return IsCreature() ? sObjectMgr.GetCreatureTemplate(GetEntry()) : nullptr; };
+        CreatureData const* GetCreatureData() const { return IsCreature() ? sObjectMgr->GetCreatureData(GetCounter()) : nullptr; }
+        CreatureTemplate const* GetCreatureTemplate() const { return IsCreature() ? sObjectMgr->GetCreatureTemplate(GetEntry()) : nullptr; };
 
-        GameObjectData const* GetGameObjectData() const { return IsGameObject() ? sObjectMgr.GetGOData(GetCounter()) : nullptr; }
-        GameObjectTemplate const* GetGameObjectInfo() const { return IsGameObject() ? sObjectMgr.GetGameObjectInfo(GetEntry()) : nullptr; };
+        GameObjectData const* GetGameObjectData() const { return IsGameObject() ? sObjectMgr->GetGOData(GetCounter()) : nullptr; }
+        GameObjectTemplate const* GetGameObjectInfo() const { return IsGameObject() ? sObjectMgr->GetGameObjectInfo(GetEntry()) : nullptr; };
 
         WorldObject* GetWorldObject(uint32 m_instanceId) const { return getMap(m_instanceId) ? GetWorldObjectCompat(getMap(m_instanceId), *this) : nullptr; }
         Creature* GetCreature(uint32 instanceId) const;

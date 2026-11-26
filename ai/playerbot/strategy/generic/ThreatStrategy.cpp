@@ -213,7 +213,7 @@ float ThreatMultiplier::GetValue(Action* action)
         Unit* const interruptTarget = action->GetTarget();
         interruptBotThreat = ThreatValue::GetThreat(bot, interruptTarget);
         interruptTankThreat = ThreatValue::GetTankThreat(ai, interruptTarget);
-        if (SpellThreatEntry const* threatEntry = sSpellMgr.GetSpellThreatEntry(interruptAction->GetSpellID()))
+        if (SpellThreatEntry const* threatEntry = sSpellMgr->GetSpellThreatEntry(interruptAction->GetSpellID()))
             interruptFlatThreat = SpellFlatThreatCompat(*threatEntry);
         // The core's own test for the 110 % rule: can the mob reach this attacker with a melee swing.
         interruptRanged = !interruptTarget || !interruptTarget->CanReachWithMeleeAutoAttack(bot);

@@ -1332,7 +1332,7 @@ bool ItemUsageValue::IsNeededForQuest(Player* player, uint32 itemId, bool ignore
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         uint32 entry = GetQuestSlotIdCompat(player, slot);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(entry);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
         if (!quest)
             continue;
 

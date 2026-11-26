@@ -1201,7 +1201,7 @@ void TickIdle(Player* bot, std::uint32_t diffMs, bool enabled)
         return;
     }
 
-    std::uint32_t const areaId = sTerrainMgr.GetAreaId(bot->GetPhaseShift(), bot->GetMapId(), cast.x, cast.y, cast.z);
+    std::uint32_t const areaId = TerrainMgr::Instance().GetAreaId(bot->GetPhaseShift(), bot->GetMapId(), cast.x, cast.y, cast.z);
     std::int32_t const zoneSkill = tbcompat::FishingBaseSkill(areaId);
     if (!ai::FishingZoneSkillOk(zoneSkill, bot->GetSkillValue(SKILL_FISHING)))
     {

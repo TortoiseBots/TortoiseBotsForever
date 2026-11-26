@@ -113,7 +113,7 @@ void PassingBuffsService::Update(uint32_t diff)
     m_elapsedMs = 0;
 
     std::vector<Player*> realPlayers;
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (!session || !HasNetworkTransportCompat(session))
@@ -258,7 +258,7 @@ bool PassingBuffsService::TryBuff(Player* bot, Player* player, time_t now)
             return false;
         if (rankInfo->MaxTargetLevel == 0 || playerLevel <= rankInfo->MaxTargetLevel)
             break;
-        uint32_t prev = sSpellMgr.GetPrevSpellInChain(spellId);
+        uint32_t prev = sSpellMgr->GetPrevSpellInChain(spellId);
         if (!prev || !ai->HasSpell(prev))
             return false;
         spellId = prev;

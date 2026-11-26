@@ -94,7 +94,7 @@ void WorldPosition::set(const ObjectGuid& guid, const uint32 mapId, const uint32
     {
     case HIGHGUID_PLAYER:
     {
-        Player* player = sObjectAccessor.FindPlayer(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
         if (player)
         {
             set(player);
@@ -489,7 +489,7 @@ bool WorldPosition::isEnemyHomeZoneFor(Team team) const
 
     uint32 areaTeam = AreaTeamCompat(area);
     if (areaTeam == AREATEAM_NONE && AreaZoneIdCompat(area))
-        if (AreaTableEntry const* zone = GetAreaEntryByAreaID(AreaZoneIdCompat(area)))
+        if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(AreaZoneIdCompat(area)))
             areaTeam = AreaTeamCompat(zone);
 
     return (areaTeam == AREATEAM_ALLY  && team == HORDE)
@@ -533,7 +533,7 @@ void WorldPosition::EnsureHostileTownIndex()
                 // bots refuse to assault towers as "hostile towns".
                 if (mapId != 0 && mapId != 1)
                     return false;
-                CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(entry);
+                CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
                 if (!info || !info->faction)
                     return false;
                 // Civilians never guard: excludes vendors/quest NPCs whose name
@@ -647,7 +647,7 @@ void WorldPosition::EnsurePointDangerIndex()
                 uint32 mapId = spawnLocation.mapId;
                 if (mapId != 0 && mapId != 1)
                     return false;
-                CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate(entry);
+                CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(entry);
                 if (!info || CreatureIsCivilianCompat(info))
                     return false;
                 // Invisible triggers and no-target spawns never aggro.
@@ -861,7 +861,7 @@ std::string WorldPosition::getAreaName(const bool fullName, const bool zoneName)
 
         while (zoneId > 0)
         {
-            AreaTableEntry const* parentArea = GetAreaEntryByAreaID(zoneId);
+            AreaTableEntry const* parentArea = sAreaTableStore.LookupEntry(zoneId);
 
             if (!parentArea)
                 break;
@@ -897,7 +897,7 @@ bool WorldPosition::HasAreaFlag(const AreaFlags flag) const
     if (areaEntry)
     {
         if (AreaZoneIdCompat(areaEntry))
-            areaEntry = GetAreaEntryByAreaID(AreaZoneIdCompat(areaEntry));
+            areaEntry = sAreaTableStore.LookupEntry(AreaZoneIdCompat(areaEntry));
 
         if (areaEntry && AreaHasFlagsCompat(areaEntry, flag))
             return true;
@@ -1297,7 +1297,7 @@ bool WorldPosition::loadVMap(uint32 mapId, int x, int y)
     if (isVmapLoaded(mapId, x, y))
         return true;
 
-    return VmapLoadTileCompat(sWorld.GetDataPath().c_str(), mapId, x, y);
+    return VmapLoadTileCompat(sWorld->GetDataPath().c_str(), mapId, x, y);
 }
 
 std::vector<WorldPosition> WorldPosition::fromPointsArray(const std::vector<G3D::Vector3>& path) const

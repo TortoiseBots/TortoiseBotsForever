@@ -362,7 +362,7 @@ bool FindCorpseAction::Execute(Event& event)
         AreaTriggerEntry const* entranceTrigger = nullptr;
         AreaTriggerTeleport const* entranceTeleport = nullptr;
         if (!FindInstanceEntranceTrigger(dungeonMapId, botPos.GetMapId(), botPos, corpsePos, true, entranceTrigger, entranceTeleport))
-            entranceTeleport = sObjectMgr.GetMapEntranceTrigger(dungeonMapId);
+            entranceTeleport = sObjectMgr->GetMapEntranceTrigger(dungeonMapId);
         if (entranceTeleport)
         {
             sLog.outBasic("[BOT CORPSE] %s: instance corpse run timeout (%llds >= 300s), appearing revived at dungeon entrance (map %u, trigger %u)",

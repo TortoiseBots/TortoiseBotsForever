@@ -57,39 +57,8 @@ namespace MaNGOS
 // ---------------------------------------------------------------------------------------------------------------
 // 2. SINGLETONS
 // ---------------------------------------------------------------------------------------------------------------
-#undef sObjectMgr
-#define sObjectMgr (*ObjectMgr::instance())                 // templates, spawn data, quest store
-#undef sWorld
-#define sWorld (*World::instance())                         // server settings and rates
-#undef sSpellMgr
-#define sSpellMgr (*SpellMgr::instance())                   // spell chains, target positions, training
-#undef sGuildMgr
-#define sGuildMgr (*GuildMgr::instance())                   // guilds by id
-#undef sMapMgr
-#define sMapMgr (*MapManager::instance())                   // maps and instances
-#undef sConfig
-#define sConfig (*ConfigMgr::instance())                    // the configuration file store
-#undef sBattleGroundMgr
-#define sBattleGroundMgr (*BattlegroundMgr::instance())     // battleground templates, queues, instances
-
-// sObjectAccessor: cmangos's accessor object; ForeverCore has the same lookups as free functions in the
-// `ObjectAccessor` namespace. Each member below is the one call with the same reach:
-//   FindPlayer            in-world player by guid            ObjectAccessor::FindPlayer
-//   FindPlayerNotInWorld  player even while loading/teleporting ObjectAccessor::FindConnectedPlayer
-//   FindPlayerByName      in-world player by name            ObjectAccessor::FindPlayerByName
-//   FindPlayerPointer     as FindPlayerNotInWorld; there is no MasterPlayer on ForeverCore, so no second fallback
-//   GetUnit / GetPlayers  same names, same reach             ObjectAccessor::GetUnit / GetPlayers
-struct CmangosObjectAccessorProxy
-{
-    Player* FindPlayer(ObjectGuid guid) const { return ObjectAccessor::FindPlayer(guid); }
-    Player* FindPlayerNotInWorld(ObjectGuid guid) const { return ObjectAccessor::FindConnectedPlayer(guid); }
-    Player* FindPlayerByName(char const* name) const { return ObjectAccessor::FindPlayerByName(name); }
-    Player* FindPlayerPointer(ObjectGuid guid) const { return ObjectAccessor::FindConnectedPlayer(guid); }
-    Unit* GetUnit(WorldObject const& obj, ObjectGuid guid) const { return ObjectAccessor::GetUnit(obj, guid); }
-    HashMapHolder<Player>::MapType const& GetPlayers() const { return ObjectAccessor::GetPlayers(); }
-};
-#undef sObjectAccessor
-#define sObjectAccessor (CmangosObjectAccessorProxy())
+// (Pure singleton renames removed: call sites use native ForeverCore sObjectMgr->, sWorld->, sSpellMgr->,
+// sGuildMgr->, sMapMgr->, sConfigMgr->, sBattlegroundMgr->, and ObjectAccessor::*.)
 
 // ---------------------------------------------------------------------------------------------------------------
 // 3. MEMBER NAMES
@@ -261,10 +230,6 @@ struct CmangosObjectAccessorProxy
 #define CONFIG_UINT32_SKILL_CHANCE_YELLOW CONFIG_SKILL_CHANCE_YELLOW
 #define CONFIG_UINT32_SKILL_GAIN_CRAFTING CONFIG_SKILL_GAIN_CRAFTING
 
-// ---- free functions ----
-// The area record by id; ForeverCore keeps it in the area table store.
-inline AreaTableEntry const* GetAreaEntryByAreaID(uint32 id) { return sAreaTableStore.LookupEntry(id); }
-
 // ---- spells: the old free functions over the mirror (TbSpellEntry.h) ----
 // cmangos had these as free functions over a SpellEntry; the mirror answers each by asking the core (its SpellInfo), never by
 // re-deriving it from the mirrored fields.
@@ -389,7 +354,7 @@ struct CmangosItemStorageProxy
     // cmangos returned its own ItemPrototype; the bot brain reads the old fields, so the proxy hands back our mirror.
     template <typename T = ItemPrototype>
     T const* LookupEntry(uint32 id) const { return tbcompat::ItemProto(id); }
-    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr.GetItemTemplateStore()); }
+    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr->GetItemTemplateStore()); }
 
 private:
     mutable CmangosMaxEntryCache<ItemTemplateContainer> _max;
@@ -399,8 +364,8 @@ inline CmangosItemStorageProxy sItemStorage;
 struct CmangosCreatureStorageProxy
 {
     template <typename T = CreatureTemplate>
-    T const* LookupEntry(uint32 id) const { return sObjectMgr.GetCreatureTemplate(id); }
-    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr.GetCreatureTemplates()); }
+    T const* LookupEntry(uint32 id) const { return sObjectMgr->GetCreatureTemplate(id); }
+    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr->GetCreatureTemplates()); }
 
 private:
     mutable CmangosMaxEntryCache<CreatureTemplateContainer> _max;
@@ -410,8 +375,8 @@ inline CmangosCreatureStorageProxy sCreatureStorage;
 struct CmangosGOStorageProxy
 {
     template <typename T = GameObjectTemplate>
-    T const* LookupEntry(uint32 id) const { return sObjectMgr.GetGameObjectTemplate(id); }
-    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr.GetGameObjectTemplates()); }
+    T const* LookupEntry(uint32 id) const { return sObjectMgr->GetGameObjectTemplate(id); }
+    uint32 GetMaxEntry() const { return _max.Get(sObjectMgr->GetGameObjectTemplates()); }
 
 private:
     mutable CmangosMaxEntryCache<GameObjectTemplateContainer> _max;

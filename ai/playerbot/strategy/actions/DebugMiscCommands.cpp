@@ -226,7 +226,7 @@ bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string
             if (!questId)
                 continue;
 
-            Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
             std::string name = pQuest ? QuestTitleW3(pQuest) : "Unknown";
             QuestStatus status = bot->GetQuestStatus(questId);
             std::string statusStr = (status == QUEST_STATUS_COMPLETE) ? "[COMPLETE]" : "[INCOMPLETE]";
@@ -323,7 +323,7 @@ bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string
                 break;
             }
 
-            Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
             if (!pQuest)
                 break;
 
@@ -361,7 +361,7 @@ bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string
                 }
                 else if (creature > 0)
                 {
-                    if (CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(creature))
+                    if (CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(creature))
                         for (uint16 z = 0; z < creaturecount; ++z)
                             bot->KilledMonster(cInfo, ObjectGuid());
                 }
@@ -454,7 +454,7 @@ bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string
             return true;
         }
 
-        Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
         if (!pQuest)
         {
             std::ostringstream out;
@@ -491,7 +491,7 @@ bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string
             return true;
         }
 
-        Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
         if (!pQuest)
         {
             std::ostringstream out;
@@ -533,7 +533,7 @@ bool DebugAction::HandleQuest(Event& event, Player* requester, const std::string
     // Handle 'info' or just quest ID - show info about quest
     if (!subcmd.empty() && questId)
     {
-        Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
         if (!pQuest)
         {
             std::ostringstream out;
@@ -623,9 +623,9 @@ bool DebugAction::HandleNPC(Event& event, Player* requester, const std::string& 
 
     if (guidP.GetArea() && guidP.GetAreaLevel())
         out << " level: " << guidP.GetAreaLevel();
-    if (AreaZoneIdCompat(guidP.GetArea()) && GetAreaEntryByAreaID(AreaZoneIdCompat(guidP.GetArea())))
+    if (AreaZoneIdCompat(guidP.GetArea()) && sAreaTableStore.LookupEntry(AreaZoneIdCompat(guidP.GetArea())))
     {
-        out << " z:" << AreaNameCompat(GetAreaEntryByAreaID(AreaZoneIdCompat(guidP.GetArea())));
+        out << " z:" << AreaNameCompat(sAreaTableStore.LookupEntry(AreaZoneIdCompat(guidP.GetArea())));
         if (sTravelMgr.GetAreaLevel(AreaZoneIdCompat(guidP.GetArea())))
             out << " level: " << sTravelMgr.GetAreaLevel(AreaZoneIdCompat(guidP.GetArea()));
     }

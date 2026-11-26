@@ -92,7 +92,7 @@ static Creature* StuckHandInTaker(PlayerbotAI* ai, uint32 questId, int32 takerEn
         return nullptr;
 
     // Only a finished quest the bot can be paid for right now.
-    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
     if (!quest || bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || bot->GetQuestRewardStatus(questId) || !bot->CanRewardQuest(quest, false))
         return nullptr;
 
@@ -141,7 +141,7 @@ static bool TakerUnwalkable(Player* bot, Creature* taker)
 bool MoveToTravelTargetAction::SettleUnreachableTakerHandIn(PlayerbotAI* ai, uint32 questId, int32 takerEntry, std::string const& reason)
 {
     Player* bot = ai->GetBot();
-    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
     if (!quest)
         return false;
 
@@ -264,7 +264,7 @@ bool MoveToTravelTargetAction::CheckServiceArrival(TravelTarget* target, std::st
 
     if (entry > 0)
     {
-        CreatureTemplate const* info = sObjectMgr.GetCreatureTemplate((uint32)entry);
+        CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate((uint32)entry);
         uint32 const flags = info ? info->npc_flags : 0;
         float const arrival = ServiceTripArrivalRadius(flags);
         if (bot->FindNearestCreature((uint32)entry, arrival))
@@ -646,7 +646,7 @@ void ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
     if (tripDistance < ai::FLIGHT_TRANSPORT_MIN_TRIP_YD)
         return;
 
-    uint32 const fromNode = sObjectMgr.GetNearestTaxiNode(botLocation.getX(), botLocation.getY(),
+    uint32 const fromNode = sObjectMgr->GetNearestTaxiNode(botLocation.getX(), botLocation.getY(),
         botLocation.getZ(), botLocation.GetMapId(), bot->GetTeam());
     if (!fromNode || !PlayerTaxiMaskKnowsCompat(bot, fromNode))
         return;
@@ -657,7 +657,7 @@ void ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
     if (TaxiNodeMapIdCompat(fromEntry) != botLocation.GetMapId())
         return;
 
-    uint32 const toNode = sObjectMgr.GetNearestTaxiNode(location.getX(), location.getY(),
+    uint32 const toNode = sObjectMgr->GetNearestTaxiNode(location.getX(), location.getY(),
         location.getZ(), location.GetMapId(), bot->GetTeam());
     if (!toNode || toNode == fromNode)
         return;
@@ -670,7 +670,7 @@ void ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
 
     uint32 taxiPath = 0;
     uint32 fare = 0;
-    sObjectMgr.GetTaxiPath(fromNode, toNode, taxiPath, fare);
+    sObjectMgr->GetTaxiPath(fromNode, toNode, taxiPath, fare);
     if (!taxiPath)
         return;
 
@@ -683,7 +683,7 @@ void ai::DecideFlightPlanForTarget(PlayerbotAI* ai, Player* bot, TravelTarget co
     int32 destAreaLevel = 0;
     if (!sTravelMgr.TryGetValidatedAreaLevel(destZoneId, destAreaLevel) || destAreaLevel <= 0)
         return;
-    AreaTableEntry const* destZone = GetAreaEntryByAreaID(destZoneId);
+    AreaTableEntry const* destZone = sAreaTableStore.LookupEntry(destZoneId);
     bool const destZoneIsCapital = AreaHasFlagsCompat(destZone, AREA_FLAG_CAPITAL);
     uint32 const botLevel = bot->GetLevel();
     // Bot's own tile is always resident (the bot stands on it): no vmap load.

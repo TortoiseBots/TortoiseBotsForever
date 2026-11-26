@@ -353,7 +353,7 @@ namespace ai
             }
 
             bool useHomebindOverride = RepopUsesHomebindCompat(bot);
-            PlayerInfo const* defaultPlayerInfo = useHomebindOverride ? nullptr : sObjectMgr.GetPlayerInfo(bot->GetRace(), bot->GetClass());
+            PlayerInfo const* defaultPlayerInfo = useHomebindOverride ? nullptr : sObjectMgr->GetPlayerInfo(bot->GetRace(), bot->GetClass());
             if (defaultPlayerInfo)
             {
                 sLog.outDetail("Repop: Teleporting bot #%d %s:%d <%s> to spawn", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), CStrCompat(bot->GetName()));

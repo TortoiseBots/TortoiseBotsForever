@@ -306,7 +306,7 @@ namespace ai
             // cmangos has CreatureData::id; Penqle has creature_id[] array.
             // CreatureInfo's display name is `name` (lowercase) in Penqle, `Name` in cmangos.
             // GetCreatureTemplate is non-static in Penqle's ObjectMgr; access via singleton.
-            CreatureTemplate const* bmTemplate = sObjectMgr.GetCreatureTemplate(CreatureEntryOfCompat(creatureDataPair->second));
+            CreatureTemplate const* bmTemplate = sObjectMgr->GetCreatureTemplate(CreatureEntryOfCompat(creatureDataPair->second));
             return creatureDataPair ? CreatureNameCompat(bmTemplate).c_str() : "<none>";
         }
     };

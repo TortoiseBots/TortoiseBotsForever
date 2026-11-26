@@ -18,7 +18,7 @@ namespace ai
         {
             uint32 path = 0;
             uint32 cost = 0;
-            sObjectMgr.GetTaxiPath(nodes[i - 1], nodes[i], path, cost);
+            sObjectMgr->GetTaxiPath(nodes[i - 1], nodes[i], path, cost);
             if (!TaxiPathAllowed(path, sPlayerbotAIConfig.allowRepairedTaxiPaths))
                 return false;
         }

@@ -73,7 +73,7 @@ std::pair<ObjectGuid::LowType const, CreatureData> const* BgMasterValue::Nearest
         if (rbmPair && rDist <= dist)
             continue;
 
-        CreatureTemplate const* bmTemplate = sObjectMgr.GetCreatureTemplate(bmPair->second.creature_id[0]);
+        CreatureTemplate const* bmTemplate = sObjectMgr->GetCreatureTemplate(bmPair->second.creature_id[0]);
 
         if (!bmTemplate)
             continue;
@@ -134,7 +134,7 @@ BattlegroundTypeId RpgBgTypeValue::Calculate()
 
             BattlegroundTypeId bgTypeId = sServerFacade.BgTemplateId(queueTypeId);
 
-            Battleground* bg = sBattleGroundMgr.GetBattleGroundTemplate(bgTypeId);
+            Battleground* bg = sBattlegroundMgr->GetBattleGroundTemplate(bgTypeId);
             if (!bg)
                 continue;
 

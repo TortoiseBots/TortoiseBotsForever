@@ -658,11 +658,11 @@ bool PlayerbotAIConfig::Initialize()
     // message that names a file but not where it looked for it. Three places are
     // tried now, most explicit first: a path given in mangosd.conf, then next to
     // whichever mangosd.conf is actually in use, then the compiled-in default.
-    std::string botConfigFile = sConfig.GetStringDefault("AiPlayerbot.ConfigFile", "");
+    std::string botConfigFile = sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "");
 
     if (botConfigFile.empty())
     {
-        std::string const mainConfig = sConfig.GetFilename();
+        std::string const mainConfig = sConfigMgr->GetFilename();
         size_t const slash = mainConfig.find_last_of("/\\");
         if (slash != std::string::npos)
             botConfigFile = mainConfig.substr(0, slash + 1) + "aiplayerbot.conf";
@@ -1249,7 +1249,7 @@ bool PlayerbotAIConfig::Initialize()
         // Character creation is the authoritative class/race contract. This
         // includes Tortoise rows such as Goblin and High Elf and avoids making
         // the bot module maintain a second expansion-specific matrix.
-        return sObjectMgr.GetPlayerInfo(race, cls) != nullptr;
+        return sObjectMgr->GetPlayerInfo(race, cls) != nullptr;
     };
 
     for (uint32 race = 1; race < MAX_RACES; ++race)
@@ -1462,7 +1462,7 @@ bool PlayerbotAIConfig::Initialize()
     healerDiagnostics = config.GetBoolDefault("AiPlayerbot.HealerDiagnostics", false);
     botLogFile = config.GetStringDefault("AiPlayerbot.BotLogFile", "");
     {
-        std::string logsDir = sConfig.GetStringDefault("LogsDir", "");
+        std::string logsDir = sConfigMgr->GetStringDefault("LogsDir", "");
         bool botLogDebug = config.GetBoolDefault("AiPlayerbot.BotLogDebug", false);
         BotLog::Instance().Initialize(botLogFile.c_str(), logsDir.c_str(), botLogDebug);
     }
@@ -1960,7 +1960,7 @@ bool PlayerbotAIConfig::openLogLocked(std::string const& fileName, char const* m
 
 std::string PlayerbotAIConfig::logsDirPath()
 {
-    std::string logsDir = sConfig.GetStringDefault("LogsDir", "");
+    std::string logsDir = sConfigMgr->GetStringDefault("LogsDir", "");
     if (!logsDir.empty())
     {
         if ((logsDir.at(logsDir.length() - 1) != '/') && (logsDir.at(logsDir.length() - 1) != '\\'))

@@ -267,10 +267,10 @@ std::string EnsureConfig()
     // (PlayerbotAIConfig.cpp:650-658; findings item 19). The CMake CONFIGS list puts the .dist file in worldserver.conf.d, where
     // the core's own parser would read it as part of the main config; the deployment copies it one directory up. Say so when it
     // is missing, instead of leaving only the engine's "No configuration file" line.
-    std::string const mainConfig = sConfig.GetFilename();
+    std::string const mainConfig = sConfigMgr->GetFilename();
     size_t const slash = mainConfig.find_last_of("/\\");
     std::string const engineConfig = (slash == std::string::npos ? std::string() : mainConfig.substr(0, slash + 1)) + "aiplayerbot.conf";
-    if (std::string(sConfig.GetStringDefault("AiPlayerbot.ConfigFile", "")).empty() && !std::filesystem::exists(engineConfig))
+    if (std::string(sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "")).empty() && !std::filesystem::exists(engineConfig))
     {
         result = "no " + engineConfig + " (copy aiplayerbot.conf.dist from worldserver.conf.d to that path)";
         return result;

@@ -131,7 +131,7 @@ inline bool AreaPreferParentCompat()
 // The level cap the explore rule compares against (Turtle `DEFAULT_MAX_LEVEL`, ForeverCore the world's configured cap).
 inline uint32 DefaultMaxLevelWL4()
 {
-    return uint32(sWorld.getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+    return uint32(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
 }
 
 // ===============================================================================================================
@@ -522,7 +522,7 @@ inline bool GuildBankerGossipWL4(CreatureTemplate const* info)
     bool sawItems = false;
     for (uint32 menuId : info->GossipMenuIds)
     {
-        auto bounds = sObjectMgr.GetGossipMenuItemsMapBounds(menuId);
+        auto bounds = sObjectMgr->GetGossipMenuItemsMapBounds(menuId);
         for (auto itr = bounds.begin(); itr != bounds.end(); ++itr)
         {
             sawItems = true;
@@ -532,7 +532,7 @@ inline bool GuildBankerGossipWL4(CreatureTemplate const* info)
     }
     if (!sawItems)
     {
-        auto bounds = sObjectMgr.GetGossipMenuItemsMapBounds(0);
+        auto bounds = sObjectMgr->GetGossipMenuItemsMapBounds(0);
         for (auto itr = bounds.begin(); itr != bounds.end(); ++itr)
             if (itr->second.OptionNpc == GossipOptionNpc::GuildBanker)
                 return true;

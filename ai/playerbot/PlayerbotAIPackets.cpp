@@ -330,7 +330,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
                 // master/group gate below. Giver-only, Enchanting only.
                 if (msgtype == CHAT_MSG_WHISPER && lang != LANG_ADDON)
                 {
-                    if (Player* sender = sObjectAccessor.FindPlayer(guid1))
+                    if (Player* sender = ObjectAccessor::FindPlayer(guid1))
                     {
                         std::optional<TortoiseBots::GuildOrders::OrderRecord> enchantRow =
                             TortoiseBots::GuildOrders::Find(bot->GetGUIDLow());
@@ -372,7 +372,7 @@ void PlayerbotAI::HandleBotOutgoingPacket(const WorldPacket& packet)
                 // Dispatch party chat and whispers from authorized real players (group master / members) to HandleCommand
                 if ((msgtype == CHAT_MSG_PARTY || msgtype == CHAT_MSG_WHISPER) && lang != LANG_ADDON)
                 {
-                    if (Player* sender = sObjectAccessor.FindPlayer(guid1))
+                    if (Player* sender = ObjectAccessor::FindPlayer(guid1))
                     {
                         if (isRealPlayer_Helper(sender))
                         {

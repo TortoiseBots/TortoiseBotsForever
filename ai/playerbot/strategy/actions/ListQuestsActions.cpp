@@ -122,7 +122,7 @@ int ListQuestsAction::ListQuests(Player* requester, bool completed, bool silent,
     {
         std::ostringstream out;
 
-        Quest const* pQuest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* pQuest = sObjectMgr->GetQuestTemplate(questId);
         out << chat->formatQuest(pQuest);
 
         if (travelDetail == QUEST_TRAVEL_DETAIL_NONE)

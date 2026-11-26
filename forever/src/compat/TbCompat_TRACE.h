@@ -24,7 +24,7 @@ inline uint32 SpellCooldownDelaySecondsCompat(Player* player, uint32 spellId)
 {
     if (!player)
         return 0;
-    SpellInfo const* info = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!info)
         return 0;
     return static_cast<uint32>(player->GetSpellHistory()->GetRemainingCooldown(info).count() / 1000);

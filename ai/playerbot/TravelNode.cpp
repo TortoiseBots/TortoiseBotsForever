@@ -74,7 +74,7 @@ void TravelNodePath::calculateCost(bool distanceOnly)
                 for (auto& creaturePair : point.GetCreaturesNear(50)) //Agro radius + 5
                 {
                     CreatureData const cData = creaturePair->second;
-                    CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(SpawnEntryCompat(cData));
+                    CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(SpawnEntryCompat(cData));
 
                     if (cInfo)
                     {
@@ -2406,7 +2406,7 @@ void TravelNodeMap::generateNpcNodes()
     for (auto& creaturePair : WorldPosition().GetCreaturesNear())
     {
         GuidPosition guidP(creaturePair);
-        CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(guidP.GetEntry());
+        CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(guidP.GetEntry());
 
         if (!cInfo)
             continue;
@@ -2451,7 +2451,7 @@ void TravelNodeMap::generateNpcNodes()
         if (!guidP)
             continue;
 
-        CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(guidP.GetEntry());
+        CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(guidP.GetEntry());
 
         if (!cInfo)
             continue;
@@ -2480,7 +2480,7 @@ void TravelNodeMap::generateStartNodes()
     {
         for (uint32 j = 0; j < MAX_CLASSES; j++)
         {
-            PlayerInfo const* info = sObjectMgr.GetPlayerInfo(i, j);
+            PlayerInfo const* info = sObjectMgr->GetPlayerInfo(i, j);
 
             if (!info)
                 continue;

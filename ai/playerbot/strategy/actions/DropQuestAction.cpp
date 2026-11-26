@@ -24,7 +24,7 @@ bool DropQuestAction::Execute(Event& event)
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         uint32 questId = GetQuestSlotIdCompat(bot, slot);
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
         if (!quest)
             continue;
 
@@ -178,7 +178,7 @@ bool CleanQuestLogAction::Execute(Event& event)
         if (!questId || (status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE && status != QUEST_STATUS_FAILED))
             continue;
 
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
         // Banned quests (CLUCK!, inactive templates) drop even when upkeep
         // is off or the bot is owned: they can never pay off, and IsDroppable
         // returns them before any upkeep-gated branch.
@@ -216,7 +216,7 @@ bool CleanQuestLogAction::Execute(Event& event)
             // Issue #872: an autonomous alt only abandons quests it took itself.
             if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUIDLow(), questId))
                 continue;
-            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             if (!IsDroppable(quest, status, upkeep, true))
                 continue;
             int rank = ai::QuestTriageRank((int)QuestLevelCompat(quest), bot->GetLevel(),
@@ -232,7 +232,7 @@ bool CleanQuestLogAction::Execute(Event& event)
         {
             if (freeSlots >= 2)
                 break;
-            Quest const* quest = sObjectMgr.GetQuestTemplate(candidate.second);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(candidate.second);
             ai->DropQuest(candidate.second);
             ai->TellPlayer(requester, BOT_TEXT("quest_remove") + " " + chat->formatQuest(quest),
                            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);

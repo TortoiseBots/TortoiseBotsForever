@@ -69,11 +69,11 @@ inline ObjectGuid GuidReadCompat(std::istream& in)
 #define TEAM_BOTH_ALLOWED TEAM_NONE
 
 // Server settings by their Turtle names (T World.h eConfig*Values, F World.h WorldIntConfigs/WorldBoolConfigs).
-inline bool WorldBoolConfigCompat(WorldBoolConfigs index) { return sWorld.getBoolConfig(index); }
+inline bool WorldBoolConfigCompat(WorldBoolConfigs index) { return sWorld->getBoolConfig(index); }
 
 // The highest level a character can reach. T `DEFAULT_MAX_LEVEL` is the compile-time 60 (SharedDefines.h); F has no such
 // constant (the level cap is the setting MaxPlayerLevel, CONFIG_MAX_PLAYER_LEVEL, World.h:288).
-inline uint32 MaxLevelCompat() { return sWorld.getIntConfig(CONFIG_MAX_PLAYER_LEVEL); }
+inline uint32 MaxLevelCompat() { return sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Players, units.
@@ -183,7 +183,7 @@ inline bool IsContestedPvpCompat(Player const* player) { return player->HasPlaye
 // (ObjectMgr.h:1116), 0 when there is none.
 inline uint32 GameObjectFactionCompat(GameObjectTemplate const* tpl)
 {
-    GameObjectTemplateAddon const* addon = sObjectMgr.GetGameObjectTemplateAddon(tpl->entry);
+    GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(tpl->entry);
     return addon ? addon->Faction : 0;
 }
 
@@ -226,7 +226,7 @@ inline int32 SkillBonusTemporaryCompat(Player const* player, uint32 skill) { ret
 
 // A text of the server's string table by id and locale index. T `sObjectMgr.GetMangosString`, F `GetTrinityString` (ObjectMgr.h:1594).
 // Both tables are the core's own: the ids are the shared names of Language.h (LANG_REP_*), the words each core's own.
-inline char const* MangosStringCompat(uint32 id, int locale) { return sObjectMgr.GetTrinityString(id, LocaleConstant(locale)); }
+inline char const* MangosStringCompat(uint32 id, int locale) { return sObjectMgr->GetTrinityString(id, LocaleConstant(locale)); }
 
 // Whether a string holds digits only (empty counts). T shared/Util.h:358 takes a std::string, F's isNumeric takes a C string
 // (Util.h:217); same loop.
@@ -239,7 +239,7 @@ inline std::string QuestTitleCompat(Quest const* quest, int locale)
 {
     std::string title = quest->GetLogTitle();
     if (locale >= 0)
-        if (QuestTemplateLocale const* texts = sObjectMgr.GetQuestLocale(quest->GetQuestId()))
+        if (QuestTemplateLocale const* texts = sObjectMgr->GetQuestLocale(quest->GetQuestId()))
             if (static_cast<size_t>(locale) < texts->LogTitle.size() && !texts->LogTitle[locale].empty())
                 title = texts->LogTitle[locale];
     return title;
@@ -251,7 +251,7 @@ inline int32 QuestLevelCompat(Quest const* quest) { return quest->GetClassicQues
 inline std::string ItemLocalizedNameCompat(uint32 itemId, int locale, std::string const& fallback)
 {
     if (locale >= 0)
-        if (ItemTemplate const* tpl = sObjectMgr.GetItemTemplate(itemId))
+        if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(itemId))
             if (char const* name = tpl->GetName(LocaleConstant(locale)))
                 if (*name)
                     return name;
@@ -300,14 +300,14 @@ inline std::string MapNameOrEmptyCompat(MapEntry const* map)
 template <class Worker>
 inline void DoCreatureDataCompat(Worker& worker)
 {
-    for (auto const& pair : sObjectMgr.GetAllCreatureData())
+    for (auto const& pair : sObjectMgr->GetAllCreatureData())
         if (worker(pair))
             break;
 }
 template <class Worker>
 inline void DoGameObjectDataCompat(Worker& worker)
 {
-    for (auto const& pair : sObjectMgr.GetAllGameObjectData())
+    for (auto const& pair : sObjectMgr->GetAllGameObjectData())
         if (worker(pair))
             break;
 }
@@ -388,7 +388,7 @@ inline Transport* TransportOfCompat(WorldObject const* object) { return dynamic_
 inline std::set<Transport*> TransportsOnMapCompat(uint32 mapId, uint32 entry)
 {
     std::set<Transport*> transports;
-    sMapMgr.DoForAllMapsWithMapId(mapId, [&](Map* map)
+    sMapMgr->DoForAllMapsWithMapId(mapId, [&](Map* map)
     {
         for (Transport* transport : map->GetTransports())
             if (transport && (!entry || transport->GetEntry() == entry))

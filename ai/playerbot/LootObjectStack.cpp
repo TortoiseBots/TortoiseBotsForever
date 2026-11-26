@@ -182,7 +182,7 @@ static bool IsCommonWorldProp(Player* bot, GameObject* go, bool playerOrder)
     facts.onlyCommonLoot = CollectCommonChestLoot(pickupLoot, items, 0);
     if (facts.onlyCommonLoot)
     {
-        facts.questObject = sObjectMgr.IsGameObjectForQuests(go->GetEntry()) || go->ActivateToQuest(bot);
+        facts.questObject = sObjectMgr->IsGameObjectForQuests(go->GetEntry()) || go->ActivateToQuest(bot);
         for (uint32 itemId : items)
             facts.questObject = facts.questObject || ItemUsageValue::IsNeededForQuest(bot, itemId);
     }
@@ -499,7 +499,7 @@ bool LootObject::IsLootPossible(Player* bot)
             // Ignore for mining nodes and herbs
             if (skillId != SKILL_MINING && skillId != SKILL_HERBALISM)
             {
-                if (sObjectMgr.IsGameObjectForQuests(guid.GetEntry()))
+                if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
                     if (!go->ActivateToQuest(bot))
                     {
@@ -511,7 +511,7 @@ bool LootObject::IsLootPossible(Player* bot)
             // herb-like quest objects
             if (skillId == SKILL_HERBALISM && reqSkillValue == 1)
             {
-                if (sObjectMgr.IsGameObjectForQuests(guid.GetEntry()))
+                if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
                     if (go->ActivateToQuest(bot))
                     {

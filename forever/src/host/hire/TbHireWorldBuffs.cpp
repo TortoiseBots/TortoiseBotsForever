@@ -422,7 +422,7 @@ void ApplyUnlockFees()
         for (bool horde : { false, true })
         {
             uint32 const questId = UnlockQuestFor(purchase, horde);
-            if (Quest* quest = const_cast<Quest*>(sObjectMgr.GetQuestTemplate(questId)))
+            if (Quest* quest = const_cast<Quest*>(sObjectMgr->GetQuestTemplate(questId)))
                 quest->SetClassicMoney(-static_cast<int32>(fee), 0);
         }
     }

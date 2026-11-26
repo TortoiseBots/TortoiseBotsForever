@@ -915,7 +915,7 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
     {
         std::string condition = "group or::{following party,need quest objective::{" + std::to_string(dest->GetQuestId()) + "," + std::to_string((uint8)dest->getObjective()) + "}}";
         oldTarget->AddCondition(condition);
-        if (Quest const* q = sObjectMgr.GetQuestTemplate(dest->GetQuestId()))
+        if (Quest const* q = sObjectMgr->GetQuestTemplate(dest->GetQuestId()))
             sPlayerbotAIConfig.logEvent(ai, "QuestTravelToObjective", QuestTitleW3(q), std::to_string(dest->GetQuestId()));
     }
     else if (QuestRelationTravelDestination* dest = dynamic_cast<QuestRelationTravelDestination*>(oldTarget->GetDestination()))
@@ -929,7 +929,7 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
             condition = "group or::{following party,can turn in quest npc::" + qualifier + "}";
 
         oldTarget->AddCondition(condition);
-        if (Quest const* q = sObjectMgr.GetQuestTemplate(dest->GetQuestId()))
+        if (Quest const* q = sObjectMgr->GetQuestTemplate(dest->GetQuestId()))
         {
             std::string eventName = (dest->GetPurpose() == TravelDestinationPurpose::QuestGiver) ? "QuestTravelToGiver" : "QuestTravelToTaker";
             sPlayerbotAIConfig.logEvent(ai, eventName, QuestTitleW3(q), std::to_string(dest->GetQuestId()));
@@ -2539,7 +2539,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         std::string meetingLocation;
         if (bot->GetGuildId())
         {
-            Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
+            Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId());
             if (guild)
             {
                 std::string motd = guild->GetMOTD();
@@ -3154,7 +3154,7 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
         std::vector<int32> focusEntries;
         for (uint32 entry = 0; entry < sGOStorage.GetMaxEntry(); ++entry)
         {
-            GameObjectTemplate const* goInfo = sObjectMgr.GetGameObjectInfo(entry);
+            GameObjectTemplate const* goInfo = sObjectMgr->GetGameObjectInfo(entry);
             if (goInfo && SpellFocusIdWL4(goInfo) == focusId)
                 focusEntries.push_back(-(int32)entry);
         }
@@ -3384,7 +3384,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
             if (QuestStatusRewardedWL4(questStatus))
                 continue;
 
-            Quest const* questTemplate = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* questTemplate = sObjectMgr->GetQuestTemplate(questId);
 
             if (!questTemplate)
                 continue;
@@ -3455,7 +3455,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
 
             if (onlyClassQuest && destinationFetches.size() > 1) //Only do class quests if we have any.
             {
-                Quest const* firstQuest = sObjectMgr.GetQuestTemplate(std::get<1>(destinationFetches[1]));
+                Quest const* firstQuest = sObjectMgr->GetQuestTemplate(std::get<1>(destinationFetches[1]));
 
                 if (firstQuest->GetRequiredClasses() && !questTemplate->GetRequiredClasses())
                     continue;
@@ -3697,7 +3697,7 @@ bool FocusTravelTargetAction::Execute(Event& event)
 
             for (auto questId : questIds)
             {
-                const Quest* quest = sObjectMgr.GetQuestTemplate(questId);
+                const Quest* quest = sObjectMgr->GetQuestTemplate(questId);
 
                 if (quest)
                     out << ChatHelper::formatQuest(quest);
@@ -3741,7 +3741,7 @@ bool FocusTravelTargetAction::Execute(Event& event)
 
         for (auto questId : questIds)
         {
-            const Quest* quest = sObjectMgr.GetQuestTemplate(questId);
+            const Quest* quest = sObjectMgr->GetQuestTemplate(questId);
 
             if (quest)
                 out << ChatHelper::formatQuest(quest);

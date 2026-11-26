@@ -145,7 +145,7 @@ bool AcceptAllQuestsAction::OffersAcceptableQuest(PlayerbotAI* ai, Player* bot, 
         if (!QuestMenuItemIsAvailableCompat(item)) //Only what the bot could take now.
             continue;
 
-        Quest const* quest = sObjectMgr.GetQuestTemplate(QuestMenuItemIdCompat(item));
+        Quest const* quest = sObjectMgr->GetQuestTemplate(QuestMenuItemIdCompat(item));
 
         if (quest && WouldAcceptQuest(ai, bot, quest, questGiver))
             return true;
@@ -227,7 +227,7 @@ bool AcceptQuestAction::Execute(Event& event)
     if (!quest || guid.IsEmpty() || quest == 80388)
         return false;
 
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
     if (!qInfo)
         return false;
 
@@ -258,7 +258,7 @@ bool AcceptQuestShareAction::Execute(Event& event)
     p.rpos(0);
     uint32 quest;
     p >> quest;
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
 
     if (!qInfo || !PlayerSharingQuestCompat(bot))
         return false;
@@ -293,7 +293,7 @@ bool ConfirmQuestAction::Execute(Event& event)
     p.rpos(0);
     uint32 quest;
     p >> quest;
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
     if (!qInfo)
         return false;
 
@@ -342,7 +342,7 @@ bool QuestDetailsAction::Execute(Event& event)
     uint32 quest;
     p >> guid;
     p >> quest;
-    Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
+    Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
 
     if (!qInfo)
         return false;

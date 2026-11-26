@@ -268,7 +268,7 @@ class ServerFacade
         BattlegroundTypeId BgTemplateId(BattlegroundQueueTypeId queueTypeId)
         {
             return UnportedBlockResultCompat(tbcompat::Feature::BattlegroundQueue, BattlegroundTypeId(),
-                [](auto& mgr, auto queueType) { return mgr.BGTemplateId(queueType); }, sBattleGroundMgr, queueTypeId);
+                [](auto& mgr, auto queueType) { return mgr.BGTemplateId(queueType); }, *sBattlegroundMgr, queueTypeId);
         }
 
         BattlegroundTypeId BGTemplateId(BattlegroundQueueTypeId queueTypeId)

@@ -1740,7 +1740,7 @@ namespace ai
                 QuestStatus status = questId ? bot->GetQuestStatus(questId) : QUEST_STATUS_NONE;
                 if (!questId || (status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE && status != QUEST_STATUS_FAILED))
                     continue;
-                Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+                Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
                 if (!quest || quest->GetRequiredClasses())
                     continue;
                 // Refused quests (same predicate the clean action drops

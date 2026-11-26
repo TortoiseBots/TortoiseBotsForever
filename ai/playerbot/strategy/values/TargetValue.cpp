@@ -565,7 +565,7 @@ Unit* PullTargetValue::Get()
     Unit* unit = nullptr;
     if (!guid.IsEmpty())
     {
-        unit = sObjectAccessor.GetUnit(*bot, guid);
+        unit = ObjectAccessor::GetUnit(*bot, guid);
     }
 
     return unit;

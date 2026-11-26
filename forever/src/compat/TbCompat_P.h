@@ -314,7 +314,7 @@ inline std::vector<std::pair<uint32, Aura*>> AuraHolderMapCompat(Unit const* uni
 // The zone at a point. T sTerrainMgr.getZoneId(map, x, y, z), F TerrainMgr::GetZoneId with the empty phase shift (TerrainMgr.h:151).
 inline uint32 ZoneIdAtCompat(uint32 mapId, float x, float y, float z)
 {
-    return sTerrainMgr.GetZoneId(PhasingHandler::GetEmptyPhaseShift(), mapId, x, y, z);
+    return TerrainMgr::Instance().GetZoneId(PhasingHandler::GetEmptyPhaseShift(), mapId, x, y, z);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

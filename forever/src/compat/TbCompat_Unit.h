@@ -166,7 +166,7 @@ inline Item* GetWeaponForAttackCompat(Player const* player, WeaponAttackType att
 inline bool CreatureHasWeaponCompat(Creature const* creature)
 {
     uint32 const itemId = creature->GetVirtualItemId(0);
-    ItemTemplate const* tpl = itemId ? sObjectMgr.GetItemTemplate(itemId) : nullptr;
+    ItemTemplate const* tpl = itemId ? sObjectMgr->GetItemTemplate(itemId) : nullptr;
     return tpl && tpl->GetClass() == ITEM_CLASS_WEAPON;
 }
 
@@ -220,7 +220,7 @@ inline uint32 FirstInstanceIdCompat(uint32 mapId)
 {
     uint32 instanceId = 0;
     bool found = false;
-    sMapMgr.DoForAllMapsWithMapId(mapId, [&](Map* map)
+    sMapMgr->DoForAllMapsWithMapId(mapId, [&](Map* map)
     {
         if (!found)
         {
@@ -238,7 +238,7 @@ inline float VisibilityDistanceCompat(Map const* map, bool overworld)
 {
     if (map)
         return map->GetVisibilityRange();
-    return sWorld.getFloatConfig(overworld ? CONFIG_MAX_VISIBILITY_DISTANCE_CONTINENT : CONFIG_MAX_VISIBILITY_DISTANCE_INSTANCE);
+    return sWorld->getFloatConfig(overworld ? CONFIG_MAX_VISIBILITY_DISTANCE_CONTINENT : CONFIG_MAX_VISIBILITY_DISTANCE_INSTANCE);
 }
 
 // Whether the area carries any of the flags. T AreaTableEntry::Flags is one word; F keeps two (AreaTableEntry::Flags[0] is
@@ -368,7 +368,7 @@ inline float UnitMaxDamageCompat(Unit const* unit) { return unit->GetWeaponDamag
 
 // A server setting by its enum. T World::getConfig(eConfigUInt32Values), F World::getIntConfig (World.h); the shim's
 // CONFIG_UINT32_* names are the F enumerators.
-inline uint32 WorldIntConfigCompat(WorldIntConfigs index) { return sWorld.getIntConfig(index); }
+inline uint32 WorldIntConfigCompat(WorldIntConfigs index) { return sWorld->getIntConfig(index); }
 
 // The spell a trap game object casts. T GameObjectInfo::trap.spellId, F GameObjectTemplate::trap.spell (GameObjectData.h:185-196).
 inline uint32 GameObjectTrapSpellIdCompat(GameObjectTemplate const* info) { return info->trap.spell; }
@@ -547,7 +547,7 @@ inline int32 SpellCalculateDamageCompat(Spell* spell, uint32 effect, Unit* targe
 // ApplySpellMod(SpellInfo const*, SpellModOp::Range, range).
 inline void ApplySpellModRangeCompat(Player* player, uint32 spellId, float& range)
 {
-    if (SpellInfo const* info = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE))
+    if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
         player->ApplySpellMod(info, SpellModOp::Range, range);
 }
 

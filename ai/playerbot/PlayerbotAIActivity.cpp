@@ -22,7 +22,7 @@ bool HasNetworkHumanNearby(Player* bot)
     if (!bot || !bot->IsInWorld())
         return false;
     // Cheap O(humans) squared-distance walk; the grid scan it gates is O(cells).
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (!session || !HasNetworkTransportCompat(session))
@@ -151,7 +151,7 @@ ActivePiorityType PlayerbotAI::GetPriorityType()
     // scanned every headless random bot (N bots x N ticks) even though
     // headless bots never befriend anyone. Only network-transport players
     // can hold a real friend entry for this bot.
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (!session || !HasNetworkTransportCompat(session))
@@ -375,7 +375,7 @@ bool PlayerbotAI::HasPlayerRelation()
     if (!sRandomBotFacade.IsRandomBot(bot))
         return true;
 
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (!session || !HasNetworkTransportCompat(session))

@@ -259,7 +259,7 @@ bool ai::HasRewardableFinishedQuest(PlayerbotAI* ai)
         if (!QuestStatusCompleteWL4(status))
             continue;
 
-        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
         if (quest && bot->CanRewardQuest(quest, false))
             return true;

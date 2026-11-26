@@ -329,7 +329,7 @@ inline void NoteDefault(char const* turtleKey, char const* turtleValue)
 }
 }
 
-inline uint32 WorldU32ConfigW2(WorldIntConfigs key) { return sWorld.getIntConfig(key); }
+inline uint32 WorldU32ConfigW2(WorldIntConfigs key) { return sWorld->getIntConfig(key); }
 inline uint32 WorldU32ConfigW2(TbW2U32Key key)
 {
     static std::atomic<uint32> seen{0};
@@ -348,9 +348,9 @@ inline uint32 WorldU32ConfigW2(TbW2U32Key key)
 
 // The Turtle int32 store. ForeverCore keeps every integer setting as uint32; Quests.LowLevelHideDiff is the one int32 key read
 // (default 4, World.cpp:849), so the value is read back as signed, as the Turtle getter returns it.
-inline int32 WorldI32ConfigW2(WorldIntConfigs key) { return int32(sWorld.getIntConfig(key)); }
+inline int32 WorldI32ConfigW2(WorldIntConfigs key) { return int32(sWorld->getIntConfig(key)); }
 
-inline bool WorldBoolConfigW2(WorldBoolConfigs key) { return sWorld.getBoolConfig(key); }
+inline bool WorldBoolConfigW2(WorldBoolConfigs key) { return sWorld->getBoolConfig(key); }
 inline bool WorldBoolConfigW2(TbW2BoolKey key)
 {
     static std::atomic<uint32> seen{0};
@@ -359,8 +359,8 @@ inline bool WorldBoolConfigW2(TbW2BoolKey key)
     return false;   // the Turtle default
 }
 
-inline float WorldFloatConfigW2(WorldFloatConfigs key) { return sWorld.getFloatConfig(key); }
-inline float WorldFloatConfigW2(Rates key) { return sWorld.getRate(key); }
+inline float WorldFloatConfigW2(WorldFloatConfigs key) { return sWorld->getFloatConfig(key); }
+inline float WorldFloatConfigW2(Rates key) { return sWorld->getRate(key); }
 inline float WorldFloatConfigW2(TbW2FloatKey key)
 {
     switch (key)

@@ -371,7 +371,7 @@ inline ItemSpellUseCompat CastItemSpellCompat(AiType* ai, Player* bot, ItemProto
         return out;
     }
 
-    SpellInfo const* coreSpell = sSpellMgr.GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
+    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
     int32 const castTimeMs = coreSpell ? coreSpell->CalcCastTime() : 0;
     bool const channeled = coreSpell && coreSpell->IsChanneled();
     if (TortoiseBots::ShouldStopMovingForItemCast(foodOrDrink, castTimeMs, channeled))
@@ -443,7 +443,7 @@ inline bool CastItemOnTargetCompat(Player* bot, Unit* target, Item* item, ItemPr
     if (!spellId)
         return false;
 
-    SpellInfo const* coreSpell = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (coreSpell && (coreSpell->CalcCastTime() > 0 || coreSpell->IsChanneled()))
         bot->StopMoving();
 
@@ -504,7 +504,7 @@ inline void QueueUseItemPacketCompat(Player* bot, uint8 bagIndex, uint8 slot, ui
         targets.SetUnitTarget(targetUnit);
     }
 
-    SpellInfo const* coreSpell = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+    SpellInfo const* coreSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (coreSpell && (coreSpell->CalcCastTime() > 0 || coreSpell->IsChanneled()))
         bot->StopMoving();
 

@@ -102,10 +102,6 @@ enum TbLegacyUnitState : uint32
 // (the core's melee range between the two, same map and phase). The core's own answer on each; the numbers differ by design.
 #define CanReachWithMeleeAutoAttack IsWithinMeleeRange
 
-// The terrain manager: T `sTerrainMgr` (a singleton by reference), F TerrainMgr::Instance() (TerrainMgr.h:142). The calls on it
-// differ (a phase shift, the map id first); the bot's own uses go through the helpers in TbCompat_Unit.h.
-#define sTerrainMgr (TerrainMgr::Instance())
-
 // "How long does this aura still last, in ms" (-1 = no end). T Spells/SpellAuras.h:188,475 (Aura asks its holder, the holder's
 // duration), F Aura::GetDuration (the remaining duration, -1 when it never ends). No bot class defines a member of this name.
 #define GetAuraDuration GetDuration

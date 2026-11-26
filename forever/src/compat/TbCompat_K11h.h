@@ -52,7 +52,7 @@ inline bool IsTameBeastSpellCompat(SpellEntry const* spell)
 {
     if (!spell)
         return false;
-    SpellInfo const* si = sSpellMgr.GetSpellInfo(spell->Id, DIFFICULTY_NONE);
+    SpellInfo const* si = sSpellMgr->GetSpellInfo(spell->Id, DIFFICULTY_NONE);
     return si && si->HasEffect(SPELL_EFFECT_TAMECREATURE);
 }
 
@@ -64,7 +64,7 @@ inline std::string CreatureFamilyNameCompat(CreatureTemplate const* info)
 
 inline bool IsReservedNameCompat(std::string const& name)
 {
-    return sObjectMgr.IsReservedName(name);
+    return sObjectMgr->IsReservedName(name);
 }
 
 inline void SetPetNameTimestampCompat(Pet* pet, uint32 ts)

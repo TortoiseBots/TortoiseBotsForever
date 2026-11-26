@@ -49,7 +49,7 @@ bool TravelAction::Execute(Event& event)
             dynamic_cast<QuestObjectiveTravelDestination*>(target->GetDestination()))
         {
             uint32 const questId = dest->GetQuestId();
-            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             QuestStatusMap& statuses = bot->getQuestStatusMap();
             auto statusIt = statuses.find(questId);
             std::string const anchorKey = "quest objective stall::" + std::to_string(questId);
@@ -112,7 +112,7 @@ bool TravelAction::Execute(Event& event)
         if (QuestObjectiveTravelDestination* objective =
             dynamic_cast<QuestObjectiveTravelDestination*>(target->GetDestination()))
         {
-            Quest const* quest = sObjectMgr.GetQuestTemplate(objective->GetQuestId());
+            Quest const* quest = sObjectMgr->GetQuestTemplate(objective->GetQuestId());
             uint32 const itemId = quest ? QuestReqItemIdWL4(quest, objective->GetObjective()) : 0;
             uint32 const itemCount = quest ? QuestReqItemCountWL4(quest, objective->GetObjective()) : 0;
             ItemPrototype const* proto = itemId ? GetItemProtoByIdCompat(itemId) : nullptr;

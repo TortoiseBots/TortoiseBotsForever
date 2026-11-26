@@ -37,7 +37,7 @@ ChatChannelSource PlayerbotAI::GetChatChannelSource(Player* bot, uint32 type, st
                     return ChatChannelSource::SRC_UNDEFINED;
                 }
 
-                auto* channel = cMgr->GetChannel(channelName, sObjectAccessor.FindPlayerPointer(bot->GetObjectGuid()));
+                auto* channel = cMgr->GetChannel(channelName, ObjectAccessor::FindConnectedPlayer(bot->GetObjectGuid()));
 
                 if (channel)
                 {
@@ -130,13 +130,13 @@ bool PlayerbotAI::SayToGuild(std::string msg, bool likePlayer)
 
     if (bot->GetGuildId())
     {
-        if (Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId()))
+        if (Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId()))
         {
 
             for (auto& player : sRandomBotFacade.GetPlayers())
             {
                 // The facade view can outlive removed bots; resolve by GUID.
-                Player* guildBot = sObjectAccessor.FindPlayer(PlayerGuidCompat(player.first));
+                Player* guildBot = ObjectAccessor::FindPlayer(PlayerGuidCompat(player.first));
                 if (!guildBot || !guildBot->IsInWorld())
                     continue;
 
@@ -468,7 +468,7 @@ bool PlayerbotAI::TellPlayer(Player* player, std::string text, PlayerbotSecurity
 bool PlayerbotAI::ChannelHasRealPlayer(std::string channelName)
 {
     (void)channelName;
-    for (auto const& entry : sObjectAccessor.GetPlayers())
+    for (auto const& entry : ObjectAccessor::GetPlayers())
     {
         Player* player = entry.second;
         if (player && player != bot && player->IsInWorld() && !PlayerbotAIStorage::Instance().GetAI(player))

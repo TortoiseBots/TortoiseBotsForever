@@ -289,7 +289,7 @@ bool QuestRelationTravelDestination::IsActive(Player* bot, const PlayerTravelInf
         // The npc-level "can accept quest" check below passes when the giver
         // offers any quest; this quest itself may sit behind an unfinished
         // chain (Virulence 60113 behind 367) and never show in the menu.
-        if (Quest const* quest = sObjectMgr.GetQuestTemplate(GetQuestId()))
+        if (Quest const* quest = sObjectMgr->GetQuestTemplate(GetQuestId()))
             if (!bot->SatisfyQuestPreviousQuest(quest, false) || !PlayerSatisfyQuestPrevChainWL4(bot, quest) ||
                 bot->GetLevel() < QuestMinLevelWL4(quest))
                 return false;
@@ -618,7 +618,7 @@ bool RpgTravelDestination::IsPossible(const PlayerTravelInfo& info) const
             destAreaLevel > 0 && destAreaLevel + 10 < (int32)info.GetLevel())
         {
             uint32 destZoneId = area ? (AreaZoneIdOrSelfWL4(area)) : 0;
-            AreaTableEntry const* destZone = destZoneId ? GetAreaEntryByAreaID(destZoneId) : nullptr;
+            AreaTableEntry const* destZone = destZoneId ? sAreaTableStore.LookupEntry(destZoneId) : nullptr;
             if (!destZone || !AreaHasFlagsCompat(destZone, AREA_FLAG_CAPITAL))
                 return false;
         }
@@ -1746,7 +1746,7 @@ int32 TravelMgr::GetAreaLevel(uint32 area_id)
     if (areaLevelsFrozen)
         return -2;
 
-    AreaTableEntry const* area = GetAreaEntryByAreaID(area_id);
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(area_id);
 
     if (!area)
     {
@@ -1834,7 +1834,7 @@ bool TravelMgr::TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const
         outLevel = it->second;
         return true;
     }
-    AreaTableEntry const* area = GetAreaEntryByAreaID(areaId);
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId);
     if (!area)
         return false;
     if (AreaZoneIdCompat(area))
@@ -1853,7 +1853,7 @@ bool TravelMgr::TryGetValidatedAreaLevel(uint32 areaId, int32& outLevel) const
     }
     if (AreaZoneIdCompat(area))
     {
-        if (AreaTableEntry const* parent = GetAreaEntryByAreaID(AreaZoneIdCompat(area)))
+        if (AreaTableEntry const* parent = sAreaTableStore.LookupEntry(AreaZoneIdCompat(area)))
             if (AreaLevelCompat(parent) > 0)
             {
                 outLevel = AreaLevelCompat(parent);
@@ -2130,7 +2130,7 @@ void TravelMgr::LoadQuestTravelTable()
         for (auto& creaturePair : WorldPosition().GetCreaturesNear())
         {
             CreatureData const cData = creaturePair->second;
-            CreatureTemplate const* cInfo = sObjectMgr.GetCreatureTemplate(SpawnCreatureEntryWL4(cData));
+            CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(SpawnCreatureEntryWL4(cData));
 
             if (!cInfo)
                 continue;

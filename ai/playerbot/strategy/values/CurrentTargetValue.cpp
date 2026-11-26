@@ -11,7 +11,7 @@ Unit* CurrentTargetValue::Get()
     if (selection.IsEmpty())
         return NULL;
 
-    Unit* unit = sObjectAccessor.GetUnit(*bot, selection);
+    Unit* unit = ObjectAccessor::GetUnit(*bot, selection);
     // An explicit attack order carries the walk to the target: keep it as the current
     // target out to the order range so the reach chain can close the distance. Every
     // other target keeps the background sight-distance ceiling.

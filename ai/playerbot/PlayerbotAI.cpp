@@ -287,7 +287,7 @@ Player* PlayerbotAI::GetLiveMaster()
     if (!master)
         return nullptr;
 
-    Player* live = !masterGuid.IsEmpty() ? sObjectAccessor.FindPlayer(masterGuid) : nullptr;
+    Player* live = !masterGuid.IsEmpty() ? ObjectAccessor::FindPlayer(masterGuid) : nullptr;
     if (live != master)
     {
         master = nullptr;
@@ -433,7 +433,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // we never deref the cached `master` pointer in this check.
     if (master)
     {
-        Player* live = !masterGuid.IsEmpty() ? sObjectAccessor.FindPlayer(masterGuid) : nullptr;
+        Player* live = !masterGuid.IsEmpty() ? ObjectAccessor::FindPlayer(masterGuid) : nullptr;
         if (live != master)
         {
             master = nullptr;
@@ -4424,7 +4424,7 @@ Unit* PlayerbotAI::GetUnit(ObjectGuid guid)
     if (!guid || !bot->IsInWorld() || !bot->FindMap())
         return NULL;
 
-    return sObjectAccessor.GetUnit(*bot, guid);
+    return ObjectAccessor::GetUnit(*bot, guid);
 }
 
 Unit* PlayerbotAI::GetUnit(std::pair<ObjectGuid::LowType const, CreatureData> const* creatureDataPair)
@@ -4439,7 +4439,7 @@ Unit* PlayerbotAI::GetUnit(std::pair<ObjectGuid::LowType const, CreatureData> co
         if (!guid)
             return NULL;
 
-        auto* map = sMapMgr.FindMap(creatureDataPair->second.position.mapId);
+        auto* map = sMapMgr->FindMap(creatureDataPair->second.position.mapId);
 
         if (!map)
             return NULL;
@@ -4497,7 +4497,7 @@ GameObject* PlayerbotAI::GetGameObject(std::pair<ObjectGuid::LowType const, Game
         if (!guid)
             return NULL;
 
-        auto* map = sMapMgr.FindMap(gameObjectDataPair->second.position.mapId);
+        auto* map = sMapMgr->FindMap(gameObjectDataPair->second.position.mapId);
 
         if (!map)
             return NULL;
@@ -4541,12 +4541,12 @@ std::vector<Player*> PlayerbotAI::GetPlayersInGroup()
 
 const AreaTableEntry* PlayerbotAI::GetCurrentArea()
 {
-    return GetAreaEntryByAreaID(sServerFacade.GetAreaId(bot));
+    return sAreaTableStore.LookupEntry(sServerFacade.GetAreaId(bot));
 }
 
 const AreaTableEntry* PlayerbotAI::GetCurrentZone()
 {
-    return GetAreaEntryByAreaID(ZoneIdAtCompat(bot->GetMapId(), bot->getPositionX(), bot->getPositionY(), bot->getPositionZ()));
+    return sAreaTableStore.LookupEntry(ZoneIdAtCompat(bot->GetMapId(), bot->getPositionX(), bot->getPositionY(), bot->getPositionZ()));
 }
 
 /*
@@ -4560,7 +4560,7 @@ std::string PlayerbotAI::GetLocalizedAreaName(const AreaTableEntry* entry)
 
 bool PlayerbotAI::IsInCapitalCity()
 {
-    AreaTableEntry const* current_area = GetAreaEntryByAreaID(sServerFacade.GetAreaId(bot));
+    AreaTableEntry const* current_area = sAreaTableStore.LookupEntry(sServerFacade.GetAreaId(bot));
     if (!current_area)
     {
         return false;
@@ -4681,7 +4681,7 @@ uint32 PlayerbotAI::GetMaxPreferedGuildSize()
 
     if (!bot->GetGuildId()) return maxSize;
 
-    Guild* guild =sGuildMgr.GetGuildById(bot->GetGuildId());
+    Guild* guild =sGuildMgr->GetGuildById(bot->GetGuildId());
 
     uint32 maxRank = 0;
     uint32 botRank = 0;
@@ -4710,7 +4710,7 @@ static std::vector<ObjectGuid> const& RealPlayerGuids()
     built = true;
     builtAtLoop = loop;
     guids.clear();
-    for (auto const& entry : sWorld.GetAllSessions())
+    for (auto const& entry : sWorld->GetAllSessions())
     {
         WorldSession* session = entry.second;
         if (session && HasNetworkTransportCompat(session))
@@ -4729,7 +4729,7 @@ bool PlayerbotAI::HasPlayerNearby(WorldPosition pos, float range)
     bool nearPlayer = false;
     for (ObjectGuid const& guid : RealPlayerGuids())
     {
-        Player* player = sObjectAccessor.FindPlayer(guid);
+        Player* player = ObjectAccessor::FindPlayer(guid);
         if (!player || !player->IsInWorld())
             continue;
 
@@ -5472,9 +5472,9 @@ std::string PlayerbotAI::HandleRemoteCommand(std::string command)
     {
         std::ostringstream out; out << bot->getPositionX() << " " << bot->getPositionY() << " " << bot->getPositionZ() << " " << bot->GetMapId() << " " << bot->getOrientation();
         uint32 area = sServerFacade.GetAreaId(bot);
-        if (const AreaTableEntry* areaEntry = GetAreaEntryByAreaID(area))
+        if (const AreaTableEntry* areaEntry = sAreaTableStore.LookupEntry(area))
         {
-            if (AreaTableEntry const* zoneEntry = AreaZoneIdCompat(areaEntry) ? GetAreaEntryByAreaID(AreaZoneIdCompat(areaEntry)) : areaEntry)
+            if (AreaTableEntry const* zoneEntry = AreaZoneIdCompat(areaEntry) ? sAreaTableStore.LookupEntry(AreaZoneIdCompat(areaEntry)) : areaEntry)
                 out << " |" << AreaNameOrEmptyCompat(zoneEntry) << "|";
         }
         return out.str();
@@ -5925,7 +5925,7 @@ bool PlayerbotAI::IsInRealGuild()
     if (!bot->GetGuildId())
         return false;
 
-    Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
+    Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId());
     if (!guild)
         return false;
 
@@ -5974,7 +5974,7 @@ float PlayerbotAI::GetLevelFloat() const
         level++;
         xp -= nextLevelXp;
 
-        nextLevelXp = sObjectMgr.GetXPForLevel(level);
+        nextLevelXp = sObjectMgr->GetXPForLevel(level);
     }
 
     level += float(xp) / float(nextLevelXp);

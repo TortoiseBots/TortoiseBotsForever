@@ -361,7 +361,7 @@ bool KnowsSpellLine(Player* bot, char const* lineName)
     {
         if (playerSpell.state == PLAYERSPELL_REMOVED || playerSpell.disabled)
             continue;
-        SpellInfo const* info = sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!info || !info->SpellName)
             continue;
         char const* rawName = info->SpellName->Str[LOCALE_enUS];
@@ -381,7 +381,7 @@ std::vector<std::uint32_t> KnownPortalIds(Player* bot)
     ai::MagePortalSpell const* table = ai::MagePortalTable(&count);
     for (std::size_t i = 0; i < count; ++i)
     {
-        if (sSpellMgr.GetSpellInfo(table[i].spellId, DIFFICULTY_NONE) && bot->HasSpell(table[i].spellId))
+        if (sSpellMgr->GetSpellInfo(table[i].spellId, DIFFICULTY_NONE) && bot->HasSpell(table[i].spellId))
             known.push_back(table[i].spellId);
     }
     return known;
@@ -417,7 +417,7 @@ void HandleServicePortal(Player* requester, Player* bot, PlayerbotAI* ai, std::u
     facts.isMage = (bot->GetClass() == CLASS_MAGE);
     facts.requesterGrouped = requester && requester->IsInSameRaidWith(bot);
 
-    bool const knowsSpell = listed && sSpellMgr.GetSpellInfo(spellId, DIFFICULTY_NONE) && bot->HasSpell(spellId);
+    bool const knowsSpell = listed && sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) && bot->HasSpell(spellId);
     ai::PortalCastDecision const decision = !listed
         ? ai::PortalCastDecision{ ai::PortalRefusal::UnknownCity, false, false }
         : ai::DecidePortalCast(facts, spellId, knowsSpell,
