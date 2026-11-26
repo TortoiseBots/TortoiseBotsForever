@@ -4,6 +4,7 @@
 #include "playerbot/AiFactory.h"
 #include "TbChatLinkPure.h"
 #include "playerbot/ChatLinkScan.h"
+#include "host/TbSpellHelpers.h"
 #include "strategy/values/ItemUsageValue.h"
 #include <numeric>
 #include <iomanip>
@@ -489,11 +490,18 @@ std::string ChatHelper::formatWorldEntry(int32 entry)
     return out.str();
 }
 
+std::string ChatHelper::formatSpell(SpellInfo const *sInfo)
+{
+    if (!sInfo)
+        return "";
+    std::ostringstream out;
+    out << "|cffffffff|Hspell:" << sInfo->Id << "|h[" << TbSpellHelpers::SpellName(sInfo, LOCALE_enUS) << "]|h|r";
+    return out.str();
+}
+
 std::string ChatHelper::formatSpell(SpellEntry const *sInfo)
 {
-    std::ostringstream out;
-    out << "|cffffffff|Hspell:" << sInfo->Id << "|h[" << sInfo->SpellName[LOCALE_enUS] << "]|h|r";
-    return out.str();
+    return sInfo ? formatSpell(tbcompat::SpellCore(sInfo)) : "";
 }
 
 std::string ChatHelper::formatItem(ItemQualifier& itemQualifier, int count, int total)
@@ -1192,19 +1200,18 @@ inline std::string toInitCap(const std::string& str) {
 void ChatHelper::PopulateSpellNameList()
 {
     spellIds.clear();
-    for (uint32 i = 0; i < GetSpellStore()->GetMaxEntry(); ++i)
+    sSpellMgr->ForEachSpellInfo([&](SpellInfo const* tempSpell)
     {
-        SpellEntry const* tempSpell = GetSpellStore()->LookupEntry<SpellEntry>(i);
+        if (!tempSpell || tempSpell->Difficulty != DIFFICULTY_NONE)
+            return;
 
-        if (!tempSpell)
-            continue;
-
-        std::string lowerSpellName = tempSpell->SpellName[0];
+        std::string spellName = TbSpellHelpers::SpellName(tempSpell);
+        std::string lowerSpellName = spellName;
         strToLower(lowerSpellName);
 
-        spellIds[tempSpell->SpellName[0]].push_back(tempSpell->Id);
+        spellIds[spellName].push_back(tempSpell->Id);
         spellIds[lowerSpellName].push_back(tempSpell->Id);
-    }
+    });
 }
 
 std::vector<uint32> ChatHelper::SpellIds(const std::string& name)

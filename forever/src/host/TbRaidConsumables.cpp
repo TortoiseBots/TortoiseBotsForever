@@ -21,10 +21,11 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 
 #include "TbBotMgr.h"
 #include "compat/TbItemPrototype.h"
-#include "compat/TbSpellEntry.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/AiFactory.h"
@@ -90,14 +91,14 @@ bool ListedCustomItem(std::uint32_t /*itemId*/)
 // Whether the spell leaves `aura` on its caster: the aura is the spell itself (a flask, an elixir, a food spell that
 // applies its own buff) or a spell one of its effects triggers (the pin's food rows: "Nutritious Food" triggers the
 // 15-minute "Well Fed"). A spell with no aura effect of its own and no such trigger does not qualify.
-bool AuraOfSpell(SpellEntry const& spell, std::uint32_t aura)
+bool AuraOfSpell(SpellInfo const& spell, std::uint32_t aura)
 {
     if (aura == spell.Id)
-        for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
-            if (spell.EffectApplyAuraName[effect] != 0)
+        for (SpellEffectInfo const& effect : spell.GetEffects())
+            if (effect.ApplyAuraName != 0)
                 return true;
-    for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
-        if (spell.EffectTriggerSpell[effect] == aura)
+    for (SpellEffectInfo const& effect : spell.GetEffects())
+        if (effect.TriggerSpell == aura)
             return true;
     return false;
 }
@@ -105,12 +106,12 @@ bool AuraOfSpell(SpellEntry const& spell, std::uint32_t aura)
 // A weapon row's effect: the temporary enchantment of the main-hand item (sharpen stones and the oils), and the enchant id
 // it leaves there (the spell effect's misc value). The core names two spell effects for it (SharedDefines.h: the classic
 // 1.60 one and the older one); 0 means the spell is not such an effect.
-std::uint32_t TemporaryEnchantId(SpellEntry const& spell)
+std::uint32_t TemporaryEnchantId(SpellInfo const& spell)
 {
-    for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
-        if (spell.Effect[effect] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY ||
-            spell.Effect[effect] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY_2)
-            return static_cast<std::uint32_t>(spell.EffectMiscValue[effect]);
+    for (SpellEffectInfo const& effect : spell.GetEffects())
+        if (effect.Effect == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY ||
+            effect.Effect == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY_2)
+            return static_cast<std::uint32_t>(effect.MiscValue);
     return 0;
 }
 
@@ -185,18 +186,7 @@ void BuildIndex()
     indexViews.clear();
     weaponEnchants.clear();
     indexBuilt = false;
-    // The rows are checked against the item and spell mirrors, which answer nothing until their stores are ready. Leave the
-    // index unbuilt then and let the first answer try again (a world that starts with the module off must not cache an
-    // empty table for good).
-    if (tbcompat::MaxSpellId() == 0)
-    {
-        if (!unbuiltLogged)
-        {
-            unbuiltLogged = true;
-            LogAt("server.loading", LOG_LEVEL_INFO, "TortoiseBots: raid consumables index left unbuilt (the spell store is not ready); the first lookup builds it");
-        }
-        return;
-    }
+    (void)unbuiltLogged;
 
     for (std::size_t i = 0; i < tbdata::raidcons::kConsumableCount; ++i)
     {
@@ -231,7 +221,7 @@ void BuildIndex()
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: the item's spells do not include {}", uint32(source.item), source.note, uint32(source.spell));
             continue;
         }
-        SpellEntry const* spell = tbcompat::SpellProto(source.spell);
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(source.spell, DIFFICULTY_NONE);
         if (!spell)
         {
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: spell {} is not in the spell store", uint32(source.item), source.note, uint32(source.spell));

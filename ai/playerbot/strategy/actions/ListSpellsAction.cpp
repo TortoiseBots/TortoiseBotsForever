@@ -5,6 +5,7 @@
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/policy/class/SpellListNamePolicy.h"
 #include "playerbot/ServerFacade.h"
+#include "host/TbSpellHelpers.h"
 
 using namespace ai;
 
@@ -13,10 +14,10 @@ std::set<uint32> ListSpellsAction::vendorItems;
 
 bool CompareSpells(std::pair<uint32, std::string>& s1, std::pair<uint32, std::string>& s2)
 {
-    const SpellEntry* const si1 = sServerFacade.LookupSpellInfo(s1.first);
-    const SpellEntry* const si2 = sServerFacade.LookupSpellInfo(s2.first);
-    int p1 = si1->School * 20000;
-    int p2 = si2->School * 20000;
+    SpellInfo const* const si1 = sSpellMgr->GetSpellInfo(s1.first, DIFFICULTY_NONE);
+    SpellInfo const* const si2 = sSpellMgr->GetSpellInfo(s2.first, DIFFICULTY_NONE);
+    int p1 = TbSpellHelpers::SchoolId(si1->SchoolMask) * 20000;
+    int p2 = TbSpellHelpers::SchoolId(si2->SchoolMask) * 20000;
 
     uint32 skill1 = 0, skill2 = 0;
     uint32 skillValue1 = 0, skillValue2 = 0;
@@ -44,7 +45,7 @@ bool CompareSpells(std::pair<uint32, std::string>& s1, std::pair<uint32, std::st
 
     if (p1 == p2)
     {
-        return strcmp(si1->SpellName[0].c_str(), si1->SpellName[1].c_str()) > 0;
+        return strcmp(TbSpellHelpers::SpellName(si1, LOCALE_enUS), TbSpellHelpers::SpellName(si1, LocaleConstant(1))) > 0;
     }
 
     return p1 > p2;
@@ -127,7 +128,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
         if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled || IsPassiveSpell(spellId))
             continue;
 
-        const SpellEntry* const pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* const pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!pSpellInfo)
             continue;
 
@@ -135,11 +136,12 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
         if (skill != SKILL_NONE && (!skillLine || skillLine->SkillLine != skill))
             continue;
 
-        std::string comp = pSpellInfo->SpellName[0];
+        char const* spellName = TbSpellHelpers::SpellName(pSpellInfo);
+        std::string comp = spellName;
         if (ai::SpellListHasName(ignoreList, comp) || ai::SpellListHasName(alreadySeenList, comp))
             continue;
 
-        if (!filter.empty() && !strstri(pSpellInfo->SpellName[0], filter.c_str()))
+        if (!filter.empty() && !strstri(spellName, filter.c_str()))
             continue;
 
         bool first = true;
@@ -152,8 +154,8 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                 continue;
             }
 
-            uint32 itemid = pSpellInfo->Reagent[x];
-            uint32 reagentsRequired = pSpellInfo->ReagentCount[x];
+            uint32 itemid = uint32(pSpellInfo->Reagent[x]);
+            uint32 reagentsRequired = pSpellInfo->ReagentCount[x] < 0 ? 0u : uint32(pSpellInfo->ReagentCount[x]);
             if (itemid)
             {
                 ItemPrototype const* proto = GetItemProtoByIdCompat(itemid);
@@ -187,11 +189,13 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
         bool filtered = false;
         if (skillLine)
         {
-            for (int i = 0; i < 3; ++i)
+            auto const& effects = pSpellInfo->GetEffects();
+            size_t const effectCount = std::min<size_t>(3, effects.size());
+            for (size_t i = 0; i < effectCount; ++i)
             {
-                if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM)
+                if (effects[i].Effect == SPELL_EFFECT_CREATE_ITEM)
                 {
-                    ItemPrototype const* proto = GetItemProtoByIdCompat(pSpellInfo->EffectItemType[i]);
+                    ItemPrototype const* proto = GetItemProtoByIdCompat(effects[i].ItemType);
                     if (proto)
                     {
                         if (craftCount)
@@ -248,7 +252,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
             continue;
 
         spells.push_back(std::pair<uint32, std::string>(spellId, out.str()));
-        alreadySeenList += pSpellInfo->SpellName[0];
+        alreadySeenList += spellName;
         alreadySeenList += ",";
     }
 

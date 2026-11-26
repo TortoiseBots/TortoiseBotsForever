@@ -161,11 +161,14 @@ namespace ai
                                 continue;
                             }
 
-                            const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+                            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
                             if (spellInfo)
                             {
-                                bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
-                                AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
+                                if (SpellHistory* history = bot->GetSpellHistory())
+                                {
+                                    history->ResetCooldown(spellInfo->Id, false);
+                                    history->StartCooldown(spellInfo, proto->ItemId);
+                                }
                                 break;
                             }
                         }
@@ -287,11 +290,14 @@ namespace ai
                                 continue;
                             }
 
-                            const SpellEntry* spellInfo = GetSpellEntryCompat(spellData.SpellId);
+                            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellData.SpellId, DIFFICULTY_NONE);
                             if (spellInfo)
                             {
-                                bot->GetSpellHistory()->ResetCooldown(spellInfo->Id, false);
-                                AddSpellAndCategoryCooldownsCompat(bot, spellInfo, proto->ItemId);
+                                if (SpellHistory* history = bot->GetSpellHistory())
+                                {
+                                    history->ResetCooldown(spellInfo->Id, false);
+                                    history->StartCooldown(spellInfo, proto->ItemId);
+                                }
                                 break;
                             }
                         }
@@ -782,7 +788,7 @@ namespace ai
 
                 float drinkDuration = SitFor();
 
-                const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(24355);
+                SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(24355, DIFFICULTY_NONE);
                 if (!pSpellInfo)
                     return false;
 
@@ -797,7 +803,7 @@ namespace ai
 
                 if (AI_VALUE(bool, "should eat"))
                 {
-                    const SpellEntry* pSpellInfo2 = sServerFacade.LookupSpellInfo(24005);
+                    SpellInfo const* pSpellInfo2 = sSpellMgr->GetSpellInfo(24005, DIFFICULTY_NONE);
                     if (pSpellInfo2)
                     {
                         ai->AddAura(bot, 24005);
@@ -885,7 +891,7 @@ namespace ai
 
                 float eatDuration = SitFor();
 
-                const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(24005);
+                SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(24005, DIFFICULTY_NONE);
                 if (!pSpellInfo)
                     return false;
 
@@ -898,7 +904,7 @@ namespace ai
                 // Eat and drink at the same time
                 if (AI_VALUE(bool, "should drink"))
                 {
-                    const SpellEntry* pSpellInfo2 = sServerFacade.LookupSpellInfo(24355);
+                    SpellInfo const* pSpellInfo2 = sSpellMgr->GetSpellInfo(24355, DIFFICULTY_NONE);
                     if (pSpellInfo2)
                     {
                         ai->AddAura(bot, 24355);

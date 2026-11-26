@@ -8,7 +8,6 @@
 #include "playerbot/ServerFacade.h"
 #include "Maps/Map.h"
 #include "Phasing/PhasingHandler.h"
-#include "TbSpellEntry.h"
 #include "playerbot/PullStartPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/NamedObjectContext.h"
@@ -784,13 +783,10 @@ namespace ai
             // and range modifiers (Spell::CheckRange), instead of chasing into it.
             if (!spellName.empty())
             {
-                SpellEntry const* spell = sServerFacade.LookupSpellInfo(
-                    AI_VALUE2(uint32, "spell id", spellName));
-                if (spell && spell->rangeIndex == SPELL_RANGE_IDX_COMBAT)
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(
+                    AI_VALUE2(uint32, "spell id", spellName), DIFFICULTY_NONE);
+                if (info && info->RangeEntry && info->RangeEntry->ID == SPELL_RANGE_IDX_COMBAT)
                 {
-                    SpellInfo const* info = tbcompat::SpellCore(spell);
-                    if (!info)
-                        return false;
                     SpellRange const spellRange = Spell::CalcMinMaxRange(bot, target, false, info, false);
                     return bot->GetExactDistSq(target) <= spellRange.Max * spellRange.Max;
                 }
@@ -1262,12 +1258,14 @@ namespace ai
             std::uint32_t spellId = AI_VALUE2(std::uint32_t, "spell id", totemSpell);
             if (!spellId)
                 return false;
-            SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
             if (!info)
                 return false;
-            for (std::uint32_t effect = 0; effect < (std::uint32_t)MAX_EFFECT_INDEX; ++effect)
+            auto const& effects = info->GetEffects();
+            size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, effects.size());
+            for (size_t effect = 0; effect < effectCount; ++effect)
             {
-                std::uint32_t auraId = info->EffectTriggerSpell[effect];
+                std::uint32_t auraId = effects[effect].TriggerSpell;
                 if (!auraId)
                     continue;
                 if (ai->HasAura(auraId, member))

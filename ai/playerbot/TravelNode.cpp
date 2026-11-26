@@ -14,6 +14,7 @@
 #include "ObjectMgr.h"
 #include "PlayerbotAI.h"
 #include "SpellMgr.h"
+#include "host/TbSpellHelpers.h"
 #include "DB2Stores.h"
 #include "Maps/MoveMapSharedDefines.h"
 #include "Maps/PathFinder.h"
@@ -2414,12 +2415,12 @@ void TravelNodeMap::generatePortalNodes()
         if (data->type != GAMEOBJECT_TYPE_SPELLCASTER)
             continue;
 
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(data->spellCaster.spell);
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(data->spellCaster.spell, DIFFICULTY_NONE);
 
-        if(pSpellInfo->EffectTriggerSpell[0])
-            pSpellInfo = sServerFacade.LookupSpellInfo(pSpellInfo->EffectTriggerSpell[0]);
+        if (pSpellInfo && !pSpellInfo->GetEffects().empty() && pSpellInfo->GetEffects()[0].TriggerSpell)
+            pSpellInfo = sSpellMgr->GetSpellInfo(pSpellInfo->GetEffects()[0].TriggerSpell, DIFFICULTY_NONE);
 
-        if (pSpellInfo->Effect[0] != SPELL_EFFECT_TELEPORT_UNITS && pSpellInfo->Effect[1] != SPELL_EFFECT_TELEPORT_UNITS && pSpellInfo->Effect[2] != SPELL_EFFECT_TELEPORT_UNITS)
+        if (!pSpellInfo || !pSpellInfo->HasEffect(SPELL_EFFECT_TELEPORT_UNITS))
             continue;
 
         SpellTargetPosition const* pos = sSpellMgr->GetSpellTargetPosition(pSpellInfo->Id, EFFECT_0);
@@ -2439,37 +2440,36 @@ void TravelNodeMap::generatePortalNodes()
     }
 
     //Portal spell destinations.
-    for (uint32 i = 0; i < GetSpellStore()->GetMaxEntry(); ++i)
+    sSpellMgr->ForEachSpellInfo([&](SpellInfo const* pSpellInfo)
     {
-        const SpellEntry* pSpellInfo = GetSpellStore()->LookupEntry<SpellEntry>(i);
+        if (!pSpellInfo || pSpellInfo->Difficulty != DIFFICULTY_NONE)
+            return;
+
+        if (!pSpellInfo->GetEffects().empty() && pSpellInfo->GetEffects()[0].TriggerSpell)
+            pSpellInfo = sSpellMgr->GetSpellInfo(pSpellInfo->GetEffects()[0].TriggerSpell, DIFFICULTY_NONE);
 
         if (!pSpellInfo)
-            continue;
+            return;
 
-        if (pSpellInfo->EffectTriggerSpell[0])
-            pSpellInfo = sServerFacade.LookupSpellInfo(pSpellInfo->EffectTriggerSpell[0]);
-
-        if (!pSpellInfo)
-            continue;
-
-        if (pSpellInfo->Effect[0] != SPELL_EFFECT_TELEPORT_UNITS && pSpellInfo->Effect[1] != SPELL_EFFECT_TELEPORT_UNITS && pSpellInfo->Effect[2] != SPELL_EFFECT_TELEPORT_UNITS)
-            continue;
+        if (!pSpellInfo->HasEffect(SPELL_EFFECT_TELEPORT_UNITS))
+            return;
 
         SpellTargetPosition const* pos = sSpellMgr->GetSpellTargetPosition(pSpellInfo->Id, EFFECT_0);
 
         if (!pos)
-            continue;
+            return;
 
         WorldPosition outPos(pos);
 
         if (outPos.isOverworld() && outPos.currentHeight() > 0.5f && outPos.currentHeight() < 50.0f)
         {
-            sLog.outError("%s adjusting height down from %f", pSpellInfo->SpellName[LOCALE_enUS].c_str(), outPos.currentHeight());
+            sLog.outError("%s adjusting height down from %f", TbSpellHelpers::SpellName(pSpellInfo, LOCALE_enUS), outPos.currentHeight());
             outPos.setZ(outPos.getZ() - outPos.currentHeight() + 0.5f);
         }
 
-        TravelNode* destNode = sTravelNodeMap.addNode(outPos, pSpellInfo->SpellName[LOCALE_enUS].c_str(), true, true);
-    }
+        TravelNode* destNode = sTravelNodeMap.addNode(outPos, TbSpellHelpers::SpellName(pSpellInfo, LOCALE_enUS), true, true);
+        (void)destNode;
+    });
 }
 
 void TravelNodeMap::makeDockNode(TravelNode* node, WorldPosition pos, std::string dockName, uint32 transportEntry)
