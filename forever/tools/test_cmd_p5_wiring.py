@@ -87,21 +87,23 @@ class Wiring(unittest.TestCase):
         self.assertLess(append.index("out.push_back(P::BindingOf(h.view));"), append.index("combat::FillWindow(out.back());"))
 
     def test_the_monitor_writes_no_database_query_of_its_own(self):
-        # The service's one read (the aura watch table) goes through the compat helper; the feed file names no database at all.
+        # The service's one read (the aura watch table) goes through the world schema guard, never the raw connection: a
+        # database without the table answers "no rows" after one log line instead of aborting the server. The feed file
+        # names no database at all.
         combat = code(self.combat)
         for forbidden in ("WorldDatabase", "CharacterDatabase", "PQuery", "Query(", "Execute("):
             self.assertNotIn(forbidden, combat, f"the feed must not touch the database ({forbidden})")
         service = (ROOT / "runtime" / "CombatMonitorService.cpp").read_text()
-        self.assertIn("AuraWatchRowsCompat()", service)
+        self.assertIn('WorldQueryCompat("SELECT `spell_id` FROM `ai_combat_aura_watch`")', service)
         self.assertNotIn("WorldDatabase.Query", service)
-        # The query text lives in the two compat files only.
+        # The query text lives in the guarded read only: the monitor on ForeverCore, the compat helper on Turtle.
         candidates = list((ROOT / "forever" / "src").rglob("*")) + list((ROOT / "runtime").rglob("*.cpp")) + \
             list((ROOT / "runtime").rglob("*.h")) + list((ROOT / "ai").glob("*.h")) + list((ROOT / "ai" / "playerbot").glob("*.h"))
         holders = [p for p in candidates
                    if p.is_file() and p.suffix in (".h", ".cpp") and "FROM `ai_combat_aura_watch`" in p.read_text(errors="ignore")]
         rel = {str(p.relative_to(ROOT)) for p in holders}
-        self.assertEqual(rel, {"forever/src/compat/TbCompat_C5.h", "ai/cmangos-compat-c5.h"},
-                         f"the watch table is read through the compat helper only: {sorted(rel)}")
+        self.assertEqual(rel, {"runtime/CombatMonitorService.cpp", "ai/cmangos-compat-c5.h"},
+                         f"the watch table is read through the schema guard only: {sorted(rel)}")
 
     def test_the_gate_and_the_costs(self):
         combat = code(self.combat)
