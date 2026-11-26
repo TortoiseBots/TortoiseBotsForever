@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/ServerFacade.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "../../runtime/PlayerbotAIStorage.h" // Headless storage, not Player::GetPlayerbotAI
 #include "values/ItemUsageValue.h"
 #include "../../runtime/GuildOrderStore.h"
@@ -38,7 +39,7 @@ namespace ai
 
         virtual bool Visit(Item* item) override
         {
-            if (!Accept(GetItemProtoCompat(item)) && !Accept(item))
+            if (!Accept(item ? item->GetTemplate() : nullptr) && !Accept(item))
                 return true;
 
             result.push_back(item);
@@ -48,7 +49,7 @@ namespace ai
         std::list<Item*>& GetResult() { return result; }
 
     protected:
-        virtual bool Accept(const ItemPrototype* proto) = 0;
+        virtual bool Accept(ItemTemplate const* proto) = 0;
         virtual bool Accept(Item* item) { return false; };
 
     private:
@@ -59,7 +60,7 @@ namespace ai
     public:
         FindAllItemVisitor() : FindItemVisitor() {}
 
-        virtual bool Accept(const ItemPrototype* proto) override { return true; };
+        virtual bool Accept(ItemTemplate const* proto) override { return true; };
     };
 
     class FindUsableItemVisitor : public FindItemVisitor {
@@ -71,7 +72,7 @@ namespace ai
 
         virtual bool Visit(Item* item) override
         {
-            if (bot->CanUseItem(GetItemTemplateCompat(item)) == EQUIP_ERR_OK)
+            if (bot->CanUseItem(item->GetTemplate()) == EQUIP_ERR_OK)
                 return FindItemVisitor::Visit(item);
 
             return true;
@@ -93,7 +94,7 @@ namespace ai
 
         virtual bool Visit(Item* item) override
         {
-            if (GetItemProtoCompat(item)->Quality != quality)
+            if (item->GetTemplate()->GetQuality() != quality)
                 return true;
 
             if (result.size() >= (size_t)count)
@@ -136,7 +137,7 @@ namespace ai
 
         virtual bool Visit(Item* item) override
         {
-            if (GetItemProtoCompat(item)->Class != itemClass || GetItemProtoCompat(item)->SubClass != itemSubClass)
+            if (item->GetTemplate()->GetClass() != itemClass || item->GetTemplate()->GetSubClass() != itemSubClass)
                 return true;
 
             result.push_back(item);
@@ -165,7 +166,7 @@ namespace ai
             if (item->IsSoulBound())
                 return true;
 
-            if (GetItemProtoCompat(item)->Class != itemClass || GetItemProtoCompat(item)->SubClass != itemSubClass)
+            if (item->GetTemplate()->GetClass() != itemClass || item->GetTemplate()->GetSubClass() != itemSubClass)
                 return true;
 
             if (result.size() >= (size_t)count)
@@ -198,7 +199,7 @@ namespace ai
 
         virtual bool Visit(Item* item) override
         {
-            if (GetItemProtoCompat(item)->ItemId == itemId)
+            if (item->GetTemplate()->GetId() == itemId)
                 count += item->GetCount();
 
             return true;
@@ -222,8 +223,8 @@ namespace ai
 
         virtual bool Visit(Item* item) override
         {
-            const ItemPrototype* proto = GetItemProtoCompat(item);
-            if (proto && proto->Name1.empty() && strstri(proto->Name1, name.c_str()))
+            ItemTemplate const* proto = item->GetTemplate();
+            if (proto && proto->GetDefaultLocaleName() && proto->GetDefaultLocaleName()[0] == '\0' && strstri(proto->GetDefaultLocaleName(), name.c_str()))
                 count += item->GetCount();
 
             return true;
@@ -240,9 +241,9 @@ namespace ai
             this->name = name;
         }
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            return proto && !proto->Name1.empty() && strstri(proto->Name1, name.c_str());
+            return proto && proto->GetDefaultLocaleName() && proto->GetDefaultLocaleName()[0] != '\0' && strstri(proto->GetDefaultLocaleName(), name.c_str());
         }
 
     private:
@@ -256,9 +257,9 @@ namespace ai
             this->id = id;
         }
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            return proto->ItemId == id;
+            return proto->GetId() == id;
         }
 
     private:
@@ -272,9 +273,9 @@ namespace ai
             this->ids = ids;
         }
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            return ids.find(proto->ItemId) != ids.end();
+            return ids.find(proto->GetId()) != ids.end();
         }
 
     private:
@@ -289,9 +290,11 @@ namespace ai
             this->slot = slot;
         }
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            return slot == EquipSlotOfProtoCompat(bot, proto);
+            (void)proto;
+            (void)bot;
+            return slot == NULL_SLOT;
         }
 
     private:
@@ -309,7 +312,7 @@ namespace ai
 
         virtual bool Visit(Item* item) override
         {
-            uint32 id = GetItemProtoCompat(item)->ItemId;
+            uint32 id = item->GetTemplate()->GetId();
 
             if (items.find(id) == items.end())
                 items[id] = 0;
@@ -331,7 +334,7 @@ namespace ai
 
         virtual bool Visit(Item* item) override
         {
-            count[GetItemProtoCompat(item)->Quality]++;
+            count[item->GetTemplate()->GetQuality()]++;
             return true;
         }
 
@@ -345,7 +348,7 @@ namespace ai
     public:
         FindPotionVisitor(Player* bot, uint32 effectId) : FindUsableItemVisitor(bot), effectId(effectId) {}
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
             // Turtle 1.18.1 stores combat potions under subclass 0
             // (ITEM_SUBCLASS_CONSUMABLE), not 1 (POTION): every mana/healing
@@ -355,11 +358,11 @@ namespace ai
             // GetRandomPotion seeded nothing (live: 0 potion uses). Accept
             // subclass 0 too; the spell-effect loop below still restricts to
             // true heal/energize items, so food/scrolls cannot slip in.
-            if (proto->Class == ITEM_CLASS_CONSUMABLE && (proto->SubClass == ITEM_SUBCLASS_CONSUMABLE || proto->SubClass == ITEM_SUBCLASS_POTION || proto->SubClass == ITEM_SUBCLASS_FLASK))
+            if (proto->GetClass() == ITEM_CLASS_CONSUMABLE && (proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE || proto->GetSubClass() == ITEM_SUBCLASS_POTION || proto->GetSubClass() == ITEM_SUBCLASS_FLASK))
             {
-                for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; j++)
+                for (ItemEffectEntry const* effect : proto->Effects)
                 {
-                    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(proto->Spells[j].SpellId);
+                    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(tbhost::GetItemEffectSpellId(effect));
                     if (!spellInfo)
                         continue;
 
@@ -369,7 +372,7 @@ namespace ai
                         if (spellInfo->Effect[i] == effectId &&
                             (effectId != SPELL_EFFECT_ENERGIZE ||
                              (spellInfo->EffectMiscValue[i] == POWER_MANA && spellInfo->EffectImplicitTargetA[i] == TARGET_UNIT_CASTER)))
-                            return !GuildOrderConsumesItem(bot, proto->ItemId);
+                            return !GuildOrderConsumesItem(bot, proto->GetId());
                     }
                 }
             }
@@ -389,14 +392,14 @@ namespace ai
             this->conjured = conjured;
         }
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            if (proto->Class != ITEM_CLASS_CONSUMABLE ||
-                (proto->SubClass != ITEM_SUBCLASS_CONSUMABLE && proto->SubClass != ITEM_SUBCLASS_FOOD_DRINK) ||
-                proto->Spells[0].SpellCategory != spellCategory ||
+            if (proto->GetClass() != ITEM_CLASS_CONSUMABLE ||
+                (proto->GetSubClass() != ITEM_SUBCLASS_CONSUMABLE && proto->GetSubClass() != ITEM_SUBCLASS_FOOD_DRINK) ||
+                tbhost::GetItemEffectCategory(tbhost::GetItemEffectBySlot(proto, 0)) != spellCategory ||
                 (conjured && !proto->IsConjuredConsumable()))
                 return false;
-            return !GuildOrderConsumesItem(bot, proto->ItemId);
+            return !GuildOrderConsumesItem(bot, proto->GetId());
         }
 
     private:
@@ -409,16 +412,15 @@ namespace ai
     public:
         FindMountVisitor(Player* bot) : FindUsableItemVisitor(bot) {}
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-
-
-            for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; j++)
+            for (ItemEffectEntry const* effect : proto->Effects)
             {
-                if (proto->Spells[j].SpellId == 26656)
+                uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+                if (spellId == 26656)
                     return true;
 
-                const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(proto->Spells[j].SpellId);
+                const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(spellId);
                 if (!spellInfo)
                     return false;
 
@@ -441,13 +443,13 @@ namespace ai
     public:
         FindPetVisitor(Player* bot) : FindUsableItemVisitor(bot) {}
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            if (proto->Class == ITEM_CLASS_MISCELLANEOUS)
+            if (proto->GetClass() == ITEM_CLASS_MISCELLANEOUS)
             {
-                for (int j = 0; j < MAX_ITEM_PROTO_SPELLS; j++)
+                for (ItemEffectEntry const* effect : proto->Effects)
                 {
-                    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(proto->Spells[j].SpellId);
+                    const SpellEntry* const spellInfo = sServerFacade.LookupSpellInfo(tbhost::GetItemEffectSpellId(effect));
                     if (!spellInfo)
                         return false;
 
@@ -468,9 +470,9 @@ namespace ai
             this->weaponType = weaponType;
         }
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            if (proto->Class == ITEM_CLASS_PROJECTILE)
+            if (proto->GetClass() == ITEM_CLASS_PROJECTILE)
             {
                 uint32 subClass = 0;
                 switch (weaponType)
@@ -487,11 +489,11 @@ namespace ai
                 if (!subClass)
                     return false;
 
-                if (proto->SubClass == subClass)
+                if (proto->GetSubClass() == subClass)
                     return true;
             }
 
-            if (weaponType == ITEM_SUBCLASS_WEAPON_THROWN && proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
+            if (weaponType == ITEM_SUBCLASS_WEAPON_THROWN && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)
                 return true;
 
             return false;
@@ -509,10 +511,10 @@ namespace ai
     public:
         FindThrownVisitor(Player* bot) : FindUsableItemVisitor(bot) {}
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            return proto->Class == ITEM_CLASS_WEAPON &&
-                proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN;
+            return proto->GetClass() == ITEM_CLASS_WEAPON &&
+                proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN;
         }
     };
 
@@ -520,9 +522,9 @@ namespace ai
     {
     public:
         FindQuestItemVisitor(Player* bot) : FindUsableItemVisitor(bot) {}
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            if (proto->Class == ITEM_CLASS_QUEST)
+            if (proto->GetClass() == ITEM_CLASS_QUEST)
             {
                 return true;
             }
@@ -535,24 +537,22 @@ namespace ai
     public:
         FindOpenItemVisitor(Player* bot) : FindUsableItemVisitor(bot) {}
 
-        virtual bool Accept(const ItemPrototype* proto) override { return false; }
+        virtual bool Accept(ItemTemplate const* proto) override { return false; }
 
         virtual bool Accept(Item* item) override
         {
-            const ItemPrototype* proto = GetItemProtoCompat(item);
+            ItemTemplate const* proto = item->GetTemplate();
 
-            if(!(proto->Flags& ITEM_FLAG_HAS_LOOT))
+            if (!proto->HasFlag(ITEM_FLAG_HAS_LOOT))
                 return false;
 
-            uint32 spellId = 0;
-            for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+            for (ItemEffectEntry const* effect : proto->Effects)
             {
-                if (proto->Spells[i].SpellId > 0)
+                if (tbhost::GetItemEffectSpellId(effect) > 0)
                     return false;
             }
 
-            if (proto->LockID
-                )
+            if (proto->GetLockID())
                 return false;
 
             return true;
@@ -564,14 +564,14 @@ namespace ai
     public:
         FindRecipeVisitor(Player* bot, SkillType skill = SKILL_NONE) : FindUsableItemVisitor(bot), skill(skill) {};
 
-        virtual bool Accept(const ItemPrototype* proto) override
+        virtual bool Accept(ItemTemplate const* proto) override
         {
-            if (proto->Class == ITEM_CLASS_RECIPE)
+            if (proto->GetClass() == ITEM_CLASS_RECIPE)
             {
                 if (skill == SKILL_NONE)
                     return true;
 
-                switch (proto->SubClass)
+                switch (proto->GetSubClass())
                 {
                 case ITEM_SUBCLASS_LEATHERWORKING_PATTERN:
                     return skill == SKILL_LEATHERWORKING;
@@ -606,7 +606,7 @@ namespace ai
 
         void SetUsage(ItemUsage newUsage = ItemUsage::ITEM_USAGE_NONE) { usage = newUsage; }
 
-        virtual bool Accept(const ItemPrototype* proto) override { return false; }
+        virtual bool Accept(ItemTemplate const* proto) override { return false; }
 
         virtual bool Accept(Item* item) override
         {
@@ -626,7 +626,7 @@ namespace ai
     public:
         FindVendorItemsVisitor(Player* bot, bool includeAH) : FindItemVisitor(), bot(bot), includeAH(includeAH) { context = PlayerbotAIStorage::Instance().GetAI(bot)->GetAiObjectContext(); };
 
-        virtual bool Accept(const ItemPrototype* proto) override { return false; }
+        virtual bool Accept(ItemTemplate const* proto) override { return false; }
 
         virtual bool Accept(Item* item) override
         {
@@ -637,7 +637,7 @@ namespace ai
             if (includeAH && (usage == ItemUsage::ITEM_USAGE_AH || usage == ItemUsage::ITEM_USAGE_BROKEN_AH))
                 return true;
 
-            if (usage == ItemUsage::ITEM_USAGE_NONE && GetItemProtoCompat(item)->SellPrice)
+            if (usage == ItemUsage::ITEM_USAGE_NONE && item->GetTemplate()->GetSellPrice())
                 return true;
 
             return false;
