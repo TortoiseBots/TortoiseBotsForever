@@ -150,14 +150,17 @@ enum class TripOutcome
     Refused,    // the caller landed elsewhere (the core sent them to their bind): return the fee
 };
 
-// What became of a started trip, read from the caller's live state. A near teleport never changes the map, so its arrival is the
-// same map and instance the caller already stood on: the destination is what tells the two apart, not the map change. A trip the
-// core still reports in the air is never written off: the fee was taken at the start, and only a landing at the destination may keep
-// it, so a slow client cannot turn into a refund followed by a free landing.
-inline TripOutcome SettleGotoTrip(GotoTrip const& trip, bool travelling, std::uint32_t mapId, std::uint32_t instanceId)
+// What became of a started trip, read from the caller's live state. `admitted` is the map-entry record: the core put the caller on
+// the destination map and instance, which is the arrival even when the same session then moves them again (a raid's pending bind
+// repops a logging-out caller at the graveyard before the character is written). Without that record a near teleport still arrives
+// on the destination the caller already stood on, and a trip the core reports in the air is never written off: the fee was taken at
+// the start, and only a landing at the destination may keep it, so a slow client cannot become a refund followed by a free landing.
+inline TripOutcome SettleGotoTrip(GotoTrip const& trip, bool admitted, bool travelling, std::uint32_t mapId, std::uint32_t instanceId)
 {
     if (!trip.pending)
         return TripOutcome::None;
+    if (admitted)
+        return TripOutcome::Arrived;
     if (travelling)
         return TripOutcome::Waiting;
     if (mapId == trip.mapId && instanceId == trip.instanceId)
@@ -170,6 +173,34 @@ inline TripOutcome SettleGotoTrip(GotoTrip const& trip, bool travelling, std::ui
 inline std::uint32_t TripRefundCopper(TripOutcome outcome, std::uint32_t paidCopper)
 {
     return outcome == TripOutcome::Refused ? paidCopper : 0;
+}
+
+// How a settled refusal returns that fee. The core's ModifyMoney refuses a credit that would pass the money cap and changes nothing
+// then, so a purse that cannot take the fee today is not a reason to drop it: the same amount goes by mail.
+enum class TripRefund
+{
+    Nothing,   // the trip was free
+    Paid,      // credited straight back to the purse
+    Mailed,    // the purse could not take it, so the fee is mailed
+};
+
+inline TripRefund RefundRoute(TripOutcome outcome, std::uint32_t paidCopper, bool creditAccepted)
+{
+    if (!TripRefundCopper(outcome, paidCopper))
+        return TripRefund::Nothing;
+    return creditAccepted ? TripRefund::Paid : TripRefund::Mailed;
+}
+
+// The player is told only what was done with the fee, never what was meant.
+inline char const* TripRefundText(TripRefund refund)
+{
+    switch (refund)
+    {
+        case TripRefund::Nothing: return "the destination would not admit you and you were not charged";
+        case TripRefund::Paid:    return "the destination would not admit you and your fee was returned";
+        case TripRefund::Mailed:  return "the destination would not admit you and your fee was sent by mail";
+    }
+    return "";
 }
 }
 }

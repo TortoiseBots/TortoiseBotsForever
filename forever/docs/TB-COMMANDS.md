@@ -103,8 +103,11 @@ nothing). The exact fee is taken when the teleport starts, before it is asked fo
 advertised amount. A started trip stays recorded: a far teleport answers started before the client loads the map, and the map-load
 answer can still refuse the instance and send the caller to its bind, so the world tick that sees the caller land keeps the fee on the
 destination map and instance and stamps the wait once (a near trip inside one map counts the same way), while a landing anywhere else
-answers `arrival-refused` and returns exactly that fee. The character save settles a trip before the character is written, so a logout
-mid-trip can neither save a free trip nor charge for one that was refused. The shared teleport's own refusals pass through unchanged
+answers `arrival-refused` and returns exactly that fee. The map that admits the caller is recorded as the arrival, so a logout after a
+successful entry keeps the fee and the wait even when the same logout then sends the character to a graveyard (a raid's pending bind
+does). A purse that cannot take the returned fee (the money cap) gets it by mail instead; the reply says which happened. The character
+save settles a trip before the character is written, so a logout mid-trip can neither save a free trip nor charge for one that was
+refused. The shared teleport's own refusals pass through unchanged
 (`dead`, `in-combat`, `in-flight`, `teleporting`, `already-on-map`, `not-in-group`, `teleport-refused`, entry codes, ...). The addon's
 "Go to" menu entry is not part of this round.
 

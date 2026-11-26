@@ -282,8 +282,8 @@ Copper charged for one `.bot goto` trip.
 
 The fee is taken when the trip starts, before the teleport is asked for, so the landing always keeps exactly the amount the caller was
 told: a balance that changes in between cannot shorten it. A landing the destination turns away at the map load returns exactly that
-fee. A caller who cannot pay is refused `poor` before anything is taken. A second trip cannot start while the first is still in the
-air (`trip-pending`). A GameMaster pays nothing.
+fee, by mail when the purse is too full to take the credit (the money cap). A caller who cannot pay is refused `poor` before anything
+is taken. A second trip cannot start while the first is still in the air (`trip-pending`). A GameMaster pays nothing.
 
 </details>
 

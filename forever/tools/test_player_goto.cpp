@@ -222,12 +222,12 @@ int main()
     // case: settle_arrival_settles_once
     {
         p::GotoTrip trip = Trip(33, 7);
-        CHECK(p::SettleGotoTrip(trip, true, 0, 0) == p::TripOutcome::Waiting);     // still on its way
-        CHECK(p::SettleGotoTrip(trip, false, 33, 7) == p::TripOutcome::Arrived);   // landed on the destination
+        CHECK(p::SettleGotoTrip(trip, false, true, 0, 0) == p::TripOutcome::Waiting);     // still on its way
+        CHECK(p::SettleGotoTrip(trip, false, false, 33, 7) == p::TripOutcome::Arrived);   // landed on the destination
         CHECK(p::TripRefundCopper(p::TripOutcome::Arrived, 250) == 0);             // the fee taken at the start is kept
         CHECK(p::TripRefundCopper(p::TripOutcome::Arrived, 0) == 0);               // a free trip stays free
         trip.pending = false;                                                      // the host clears it on arrival
-        CHECK(p::SettleGotoTrip(trip, false, 33, 7) == p::TripOutcome::None);
+        CHECK(p::SettleGotoTrip(trip, false, false, 33, 7) == p::TripOutcome::None);
         CHECK(p::TripRefundCopper(p::TripOutcome::None, 250) == 0);
     }
 
@@ -236,9 +236,9 @@ int main()
     // case: settle_refusal_returns_the_exact_fee
     {
         p::GotoTrip trip = Trip(33, 7);
-        CHECK(p::SettleGotoTrip(trip, false, 0, 0) == p::TripOutcome::Refused);
+        CHECK(p::SettleGotoTrip(trip, false, false, 0, 0) == p::TripOutcome::Refused);
         CHECK(p::TripRefundCopper(p::TripOutcome::Refused, 250) == 250);
-        CHECK(p::SettleGotoTrip(trip, false, 33, 8) == p::TripOutcome::Refused);
+        CHECK(p::SettleGotoTrip(trip, false, false, 33, 8) == p::TripOutcome::Refused);
         CHECK(p::TripRefundCopper(p::TripOutcome::Refused, 0) == 0);               // a free trip returns nothing
     }
 
@@ -247,18 +247,45 @@ int main()
     // case: settle_never_writes_off_a_travelling_trip
     {
         p::GotoTrip trip = Trip(33, 7);
-        CHECK(p::SettleGotoTrip(trip, true, 0, 0) == p::TripOutcome::Waiting);
-        CHECK(p::SettleGotoTrip(trip, true, 33, 7) == p::TripOutcome::Waiting);    // even standing on the destination map id
-        CHECK(p::SettleGotoTrip(trip, true, 0, 0) == p::TripOutcome::Waiting);
-        CHECK(p::SettleGotoTrip(trip, false, 33, 7) == p::TripOutcome::Arrived);   // and settles the moment the core reports it
+        CHECK(p::SettleGotoTrip(trip, false, true, 0, 0) == p::TripOutcome::Waiting);
+        CHECK(p::SettleGotoTrip(trip, false, true, 33, 7) == p::TripOutcome::Waiting);    // even standing on the destination map id
+        CHECK(p::SettleGotoTrip(trip, false, true, 0, 0) == p::TripOutcome::Waiting);
+        CHECK(p::SettleGotoTrip(trip, false, false, 33, 7) == p::TripOutcome::Arrived);   // and settles the moment the core reports it
     }
 
     // A trip inside one map never changes the map: standing on the destination still counts as the arrival.
     // case: near_trip_arrives_without_a_map_change
     {
         p::GotoTrip trip = Trip(1, 0);
-        CHECK(p::SettleGotoTrip(trip, false, 1, 0) == p::TripOutcome::Arrived);
-        CHECK(p::SettleGotoTrip(trip, true, 1, 0) == p::TripOutcome::Waiting);
+        CHECK(p::SettleGotoTrip(trip, false, false, 1, 0) == p::TripOutcome::Arrived);
+        CHECK(p::SettleGotoTrip(trip, false, true, 1, 0) == p::TripOutcome::Waiting);
+    }
+
+    // The destination admitted the caller: the map entry recorded it, and a later move of the same session (a logging-out caller
+    // repop'd by a raid's pending bind) is not a refusal. The same map without that record still refuses.
+    // case: admitted_arrival_wins_over_a_later_map
+    {
+        p::GotoTrip trip = Trip(33, 7);
+        CHECK(p::SettleGotoTrip(trip, true, false, 0, 0) == p::TripOutcome::Arrived);      // the save reads the bind map
+        CHECK(p::SettleGotoTrip(trip, true, true, 0, 0) == p::TripOutcome::Arrived);       // still mid-transfer as well
+        CHECK(p::SettleGotoTrip(trip, true, false, 33, 8) == p::TripOutcome::Arrived);     // the record outranks the map read
+        CHECK(p::TripRefundCopper(p::TripOutcome::Arrived, 250) == 0);                     // an admission keeps the fee
+        CHECK(p::SettleGotoTrip(trip, false, false, 33, 8) == p::TripOutcome::Refused);    // no record: a refusal
+    }
+
+    // A refused trip never loses its fee: the credit is either paid into the purse or mailed when the purse cannot take it (the
+    // core refuses a credit past the money cap and changes nothing), and the player is told only what was done.
+    // case: refused_fee_is_paid_or_mailed_never_dropped
+    {
+        CHECK(p::RefundRoute(p::TripOutcome::Refused, 250, true) == p::TripRefund::Paid);
+        CHECK(p::RefundRoute(p::TripOutcome::Refused, 250, false) == p::TripRefund::Mailed);
+        CHECK(p::RefundRoute(p::TripOutcome::Refused, 0, true) == p::TripRefund::Nothing);
+        CHECK(p::RefundRoute(p::TripOutcome::Refused, 0, false) == p::TripRefund::Nothing);  // a free trip never mails
+        CHECK(p::RefundRoute(p::TripOutcome::Arrived, 250, true) == p::TripRefund::Nothing);
+        CHECK(p::RefundRoute(p::TripOutcome::Waiting, 250, true) == p::TripRefund::Nothing);
+        CHECK(std::string(p::TripRefundText(p::TripRefund::Paid)).find("returned") != std::string::npos);
+        CHECK(std::string(p::TripRefundText(p::TripRefund::Mailed)).find("mail") != std::string::npos);
+        CHECK(std::string(p::TripRefundText(p::TripRefund::Nothing)).find("not charged") != std::string::npos);
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

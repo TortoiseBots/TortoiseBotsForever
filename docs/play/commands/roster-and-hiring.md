@@ -164,9 +164,11 @@ raid needs the bot to be in your group and the instance's own entry rule to pass
 - The fee is `AiPlayerbot.PlayerGotoOwnBotCostCopper` in copper (`0` = free, 10000 = one gold), taken when the trip starts, never on
   the landing: the exact amount leaves your purse before the teleport begins, so a landing can never collect less. A landing the
   destination refuses (the instance filled up or its encounter started while you were in transit, so the server puts you at your home
-  bind instead) returns exactly that fee. A GameMaster pays nothing and is not held by the wait.
+  bind instead) returns exactly that fee; if your purse is too full to take it back, the same amount arrives by mail. A GameMaster pays
+  nothing and is not held by the wait.
 - A started trip stays recorded until the server knows where you landed (or the character is saved), so a slow map load cannot become
-  a free landing.
+  a free landing. The moment the destination's map takes you in counts as the landing, even if the same logout then moves you on
+  (a raid's bind warning sends you to the graveyard as you log out).
 - Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `in-run`, `usage`, `disabled`, `in-combat`, `dead`, `in-flight`,
   `teleporting`, `trip-pending`, `battleground`, `on-cooldown`, `poor`, plus the shared teleport's. A trip that started and then
   failed to land answers `arrival-refused`.

@@ -65,6 +65,33 @@ def function_body(source, signature_regex):
     raise AssertionError("unbalanced braces")
 
 
+def brace_blocks(source):
+    """(open, close) offsets of every matched brace pair."""
+    stack, blocks = [], []
+    for i, ch in enumerate(source):
+        if ch == "{":
+            stack.append(i)
+        elif ch == "}" and stack:
+            blocks.append((stack.pop(), i))
+    return blocks
+
+
+def innermost_block(blocks, index):
+    """The smallest brace block that contains `index`."""
+    best = None
+    for start, end in blocks:
+        if start < index < end and (best is None or start > best[0]):
+            best = (start, end)
+    return best
+
+
+def definition_before(source, block_start):
+    """The declaration that opens the block at `block_start` (from the previous `;` or `}`)."""
+    head = source[:block_start]
+    cut = max(head.rfind(";"), head.rfind("}"))
+    return head[cut + 1:]
+
+
 class Wiring(unittest.TestCase):
     def setUp(self):
         self.cpp = read(PLAYER / "TbPlayerCmd.cpp")
@@ -116,10 +143,10 @@ class Wiring(unittest.TestCase):
         # instance and send the caller to its bind. The exact fee is therefore taken before the teleport starts, so no later
         # balance change can make the landing collect less, and the record keeps the destination and that paid fee.
         handler = function_body(self.cpp, HANDLER)
-        self.assertIn("SummonCooldownLeft(", handler)          # the same pure wait rule `.bot summon` uses
+        self.assertIn("GotoCooldownLeft(", handler)            # the same pure wait rule `.bot summon` uses, under the lock
         self.assertIn("NowMs()", handler)                      # 64-bit monotonic, no getMSTime wrap
         tele = handler.index("h4::TeleportBotNextTo(")
-        self.assertLess(handler.index("SummonCooldownLeft("), tele)
+        self.assertLess(handler.index("GotoCooldownLeft("), tele)
         debit = handler.index("player->ModifyMoney(-static_cast<int64>(fee))")
         self.assertLess(debit, tele)                                        # the fee is taken before the trip can start
         self.assertLess(handler.index("if (refusal != GotoRefusal::None)"), debit)   # and never for a refused command
@@ -128,10 +155,13 @@ class Wiring(unittest.TestCase):
         self.assertIn("player->ModifyMoney(static_cast<int64>(fee))", handler[refused:])   # a refused start returns it
         record = handler.index("GotoTrips()[")
         self.assertLess(refused, record)
-        self.assertIn("in.tripPending = GotoTrips()", handler)
+        self.assertIn("in.tripPending = GotoTripPending(", handler)   # the same map the settlement erases from
         self.assertIn("player->GetTeleportDest()", handler)    # the core's own destination record
         self.assertIn("pending.paidCopper = fee", handler)
         self.assertNotIn("GotoStamps()[", handler)             # the wait is stamped by the settlement, not the start
+        # The cooldown read goes through the locked helper: the stamps are written on a map thread by a save.
+        self.assertIn("GotoCooldownLeft(", handler)
+        self.assertNotIn("GotoStampOf(", handler)
 
     def test_a_save_settles_the_trip_before_the_character_is_written(self):
         # The core completes a pending far transfer and saves the character before it calls OnPlayerLogout, and SaveToDB writes the
@@ -147,23 +177,71 @@ class Wiring(unittest.TestCase):
         self.assertIn("SettleGotoTrips();", self.cpp)                   # and the world tick runs it
 
     def test_settlement_keeps_or_returns_the_paid_fee_once(self):
+        claim = function_body(self.cpp, r"ClaimedGoto ClaimGotoTrip\(Player\* player, bool landed\)\s*\{")
+        self.assertIn("SettleGotoTrip(", claim)
+        self.assertIn("it->second.admitted", claim)            # the map-entry record outranks the live map
+        self.assertIn("GotoStamps()[guid] = NowMs();", claim)
+        self.assertIn("GotoTrips().erase(it)", claim)
+        self.assertNotIn("ModifyMoney(", claim)                # no player call while the maps are locked
+        self.assertNotIn("ModifyMoney(-", claim)               # never debits at the landing: the fee was taken at the start
+        # The stamp sits in the arrival branch.
+        arrived = claim.index("outcome == TripOutcome::Arrived")
+        self.assertLess(arrived, claim.index("GotoStamps()["))
         settle = function_body(self.cpp, r"bool SettleGotoTripFor\(Player\* player, bool landed, bool announce\)\s*\{")
-        self.assertIn("SettleGotoTrip(", settle)
-        self.assertIn("TripRefundCopper(", settle)
-        self.assertNotIn("ModifyMoney(-", settle)              # never debits at the landing: the fee was taken at the start
-        self.assertIn("player->ModifyMoney(static_cast<int64>(refund))", settle)
-        self.assertIn("GotoStamps()[guid] = NowMs();", settle)
-        self.assertIn("GotoTrips().erase(it)", settle)
-        # The stamp sits in the arrival branch, and only a refusal returns money.
-        arrived = settle.index("outcome == TripOutcome::Arrived")
-        self.assertLess(arrived, settle.index("GotoStamps()["))
-        self.assertLess(settle.index("TripRefundCopper("), settle.index("ModifyMoney("))
+        self.assertIn("ClaimGotoTrip(player, landed)", settle)
+        self.assertIn("ReturnGotoFee(", settle)
+        self.assertIn("TripRefundText(refund)", settle)
         self.assertIn('"arrival-refused"', settle)                     # a landing elsewhere is told to the caller
         self.assertNotIn('"trip-timeout"', settle)                     # a trip is never written off on a guess
         self.assertNotIn("Expired", settle)
         tick = function_body(self.cpp, r"void SettleGotoTrips\(\)\s*\{")
         self.assertIn("ObjectAccessor::FindConnectedPlayer(", tick)     # still sees a player whose far teleport is in the air
         self.assertIn("SettleGotoTripFor(player, false, true)", tick)
+
+    def test_the_arrival_is_recorded_at_map_entry(self):
+        # A logout completes the far transfer, and a raid's pending bind then repops the caller at the graveyard before the
+        # character is written: the save alone would read the graveyard and refund a trip the instance did admit. The map that
+        # admits the caller is the record, taken at the core's map-entry hook.
+        changed = function_body(self.cpp, r"void OnMapChanged\(Player\* player\) override\s*\{")
+        self.assertIn("RecordGotoAdmission(player)", changed)
+        record = function_body(self.cpp, r"void RecordGotoAdmission\(Player\* player\)\s*\{")
+        self.assertIn("player->GetMapId()", record)
+        self.assertIn("player->GetInstanceId()", record)
+        self.assertIn("it->second.trip.mapId == mapId", record)
+        self.assertIn("it->second.trip.instanceId == instanceId", record)
+        self.assertIn("it->second.admitted = true", record)
+
+    def test_every_trip_and_stamp_access_takes_the_one_lock(self):
+        # A save runs on a map thread, so two saves on different maps, the world tick and a `.bot goto` line can all be inside
+        # these two maps at once. One mutex makes each access whole; the settlement's player calls run after the lock is gone.
+        self.assertIn("std::mutex& GotoLock()", self.cpp)
+        self.assertIn("static std::mutex lock;", function_body(self.cpp, r"std::mutex& GotoLock\(\)\s*\{"))
+        unlocked = []
+        source = strip_comments(self.cpp)
+        blocks = brace_blocks(source)
+        for match in re.finditer(r"\bGotoTrips\(\)|\bGotoStamps\(\)", source):
+            block = innermost_block(blocks, match.start())
+            self.assertIsNotNone(block, f"map access outside any block: {match.group(0)}")
+            start, end = block
+            head = definition_before(source, start)
+            if re.search(r"&\s*GotoTrips\(\)|&\s*GotoStamps\(\)", head):
+                continue                                      # the accessor hands out the map, it does not use it
+            if "std::lock_guard lock(GotoLock());" not in source[start:end]:
+                unlocked.append(match.group(0))
+        self.assertEqual(unlocked, [], "trip or stamp maps touched outside GotoLock")
+
+    def test_a_refused_fee_is_paid_or_mailed(self):
+        # Player::ModifyMoney refuses a credit past the money cap and changes nothing then, so the refund checks its answer and
+        # mails the same fee instead of dropping it, and the player is told only what was done.
+        fee = function_body(self.cpp, r"TripRefund ReturnGotoFee\(Player\* player, TripOutcome outcome, std::uint32_t paidCopper\)\s*\{")
+        self.assertIn("TripRefundCopper(outcome, paidCopper)", fee)
+        self.assertIn("if (player->ModifyMoney(static_cast<int64>(copper)))", fee)
+        self.assertIn("return TripRefund::Paid;", fee)
+        self.assertIn("MailDraft(", fee)
+        self.assertIn(".AddMoney(copper)", fee)
+        self.assertIn("MailReceiver(player->GetGUID().GetCounter())", fee)
+        self.assertIn("return TripRefund::Mailed;", fee)
+        self.assertNotIn("player->ModifyMoney(static_cast<int64>(copper));", fee)   # the answer is never ignored
 
     def test_config_keys_and_fallbacks(self):
         # The switch and its two companions are engine keys (aiplayerbot.conf): the member receives the read, and the handler
@@ -220,6 +298,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("trip-pending", roster)          # a second trip while one is in the air
         self.assertIn("taken when the trip starts", roster)   # the fee is reserved before the teleport, not at the landing
         self.assertIn("returned", roster)              # a refusal gives the exact fee back
+        self.assertIn("by mail", roster)               # and mails it when the purse cannot take it back
+        self.assertIn("counts as the landing", roster) # the map that admits the caller, not its last map before the save
         for key in ("AiPlayerbot.PlayerGotoOwnBot", "AiPlayerbot.PlayerGotoOwnBotCooldown",
                     "AiPlayerbot.PlayerGotoOwnBotCostCopper"):
             self.assertIn(key, roster)
@@ -230,7 +310,7 @@ class Wiring(unittest.TestCase):
         commands_doc = read(ROOT / "forever" / "docs" / "TB-COMMANDS.md")
         section = commands_doc.split("## 1a. `.bot` (players)", 1)[1].split("\n## ", 1)[0]
         for needle in (".bot goto", "PlayerGotoOwnBot", "battleground", "on-cooldown", "not-yours", "trip-pending",
-                       "arrival-refused"):
+                       "arrival-refused", "by mail"):
             self.assertIn(needle, section)
 
 
@@ -270,6 +350,13 @@ MUTANTS = [
     ("refund-on-arrival",
      "return outcome == TripOutcome::Refused ? paidCopper : 0;",
      "return outcome == TripOutcome::Arrived ? paidCopper : 0;"),
+    ("admission-ignored",
+     "    if (admitted)\n        return TripOutcome::Arrived;\n", ""),
+    ("mail-fallback-dropped",
+     "return creditAccepted ? TripRefund::Paid : TripRefund::Mailed;", "return TripRefund::Paid;"),
+    ("mailed-worded-as-returned",
+     'case TripRefund::Mailed:  return "the destination would not admit you and your fee was sent by mail";',
+     'case TripRefund::Mailed:  return "the destination would not admit you and your fee was returned";'),
 ]
 
 

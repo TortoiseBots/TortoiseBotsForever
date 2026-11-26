@@ -34,6 +34,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -61,6 +62,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -1047,18 +1049,21 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
 
 namespace
 {
-// AiPlayerbot.PlayerGotoOwnBotCooldown: when each caller last travelled, per character guid, in this process only (world thread
-// only, like the summon stamps). A restart forgets the waits, which is right for a courtesy cooldown.
+// The started trips and the waits are settled from a save as well, and the core saves from its map threads: with more than one map
+// thread two saves can be inside these two maps at the same time. One mutex makes every access whole; the player calls that follow a
+// settlement (money, chat, mail) stay outside it.
+std::mutex& GotoLock()
+{
+    static std::mutex lock;
+    return lock;
+}
+
+// AiPlayerbot.PlayerGotoOwnBotCooldown: when each caller last travelled, per character guid, in this process only (guarded by
+// GotoLock). A restart forgets the waits, which is right for a courtesy cooldown.
 std::unordered_map<std::uint64_t, std::uint64_t>& GotoStamps()
 {
     static std::unordered_map<std::uint64_t, std::uint64_t> stamps;
     return stamps;
-}
-
-std::uint64_t GotoStampOf(std::uint64_t guid)
-{
-    auto const it = GotoStamps().find(guid);
-    return it == GotoStamps().end() ? 0 : it->second;
 }
 
 // The monotonic millisecond clock the waits are stamped with (64-bit, no getMSTime wrap).
@@ -1068,51 +1073,126 @@ std::uint64_t NowMs()
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-// One started trip: the pure record, the fee already taken when it started, and the words its settlement replies use.
+// One started trip: the pure record, the fee already taken when it started, whether the destination's map admitted the caller, and
+// the words its settlement replies use.
 struct PendingGoto
 {
     GotoTrip trip;
     ObjectGuid caller;
     std::uint32_t paidCopper = 0;
+    bool admitted = false;
     std::string botName;
 };
 
-// The started trips, per caller guid counter, in this process only and on the world thread, like the stamps above.
+// The started trips, per caller guid counter, in this process only (guarded by GotoLock).
 std::unordered_map<std::uint64_t, PendingGoto>& GotoTrips()
 {
     static std::unordered_map<std::uint64_t, PendingGoto> trips;
     return trips;
 }
 
-// Ends one started trip against the caller's live state: a landing on the destination map and instance keeps the fee taken at the
-// start and stamps the wait, a landing anywhere else (the core sent the caller to its bind) returns exactly that fee. `landed` is
-// the save reading: SaveToDB writes the teleport destination for a same-map trip still waiting for its client answer, so the caller
-// is saved on the destination the trip gave them. Returns true when the record was settled and erased.
-bool SettleGotoTripFor(Player* player, bool landed, bool announce)
+// The wait left for one caller, 0 = ready: the stamps are written by a settlement on a map thread too.
+std::uint32_t GotoCooldownLeft(std::uint64_t guid, std::uint64_t nowMs, std::uint32_t cooldownS, bool gm)
+{
+    std::lock_guard lock(GotoLock());
+    auto const it = GotoStamps().find(guid);
+    std::uint32_t left = 0;
+    SummonCooldownLeft(nowMs, it == GotoStamps().end() ? 0 : it->second, cooldownS, gm, left);
+    return left;
+}
+
+bool GotoTripPending(std::uint64_t guid)
+{
+    std::lock_guard lock(GotoLock());
+    return GotoTrips().count(guid) != 0;
+}
+
+// The map-entry record: the core adds the caller to the destination map and instance through the worldport answer, then may move
+// them again before the character is written (a raid's pending bind repops a logging-out caller at the graveyard). The arrival is
+// therefore recorded here, once, and a later save reads the record instead of the caller's map.
+void RecordGotoAdmission(Player* player)
+{
+    std::uint32_t const mapId = player->GetMapId();
+    std::uint32_t const instanceId = player->GetInstanceId();
+    std::lock_guard lock(GotoLock());
+    auto const it = GotoTrips().find(player->GetGUID().GetCounter());
+    if (it == GotoTrips().end() || it->second.admitted)
+        return;
+    if (it->second.trip.pending && it->second.trip.mapId == mapId && it->second.trip.instanceId == instanceId)
+        it->second.admitted = true;
+}
+
+// One trip claimed under the lock, ready for its player calls.
+struct ClaimedGoto
+{
+    bool settled = false;
+    TripOutcome outcome = TripOutcome::None;
+    std::uint32_t paidCopper = 0;
+    std::string botName;
+};
+
+// Claims the caller's trip: decides its outcome from the recorded admission and the caller's live state, erases the record and
+// stamps the wait on an arrival. Holding the lock here rather than around the settlement is what keeps the maps whole while a
+// player call (money, chat, mail) runs.
+ClaimedGoto ClaimGotoTrip(Player* player, bool landed)
 {
     std::uint64_t const guid = player->GetGUID().GetCounter();
+    bool const travelling = landed ? false : (player->IsBeingTeleported() || !player->IsInWorld());
+    std::uint32_t const mapId = player->GetMapId();
+    std::uint32_t const instanceId = player->GetInstanceId();
+    ClaimedGoto claimed;
+    std::lock_guard lock(GotoLock());
     auto const it = GotoTrips().find(guid);
     if (it == GotoTrips().end())
-        return false;
-    bool const travelling = landed ? false : (player->IsBeingTeleported() || !player->IsInWorld());
-    TripOutcome const outcome = SettleGotoTrip(it->second.trip, travelling, player->GetMapId(), player->GetInstanceId());
+        return claimed;
+    TripOutcome const outcome = SettleGotoTrip(it->second.trip, it->second.admitted, travelling, mapId, instanceId);
     if (outcome == TripOutcome::Waiting)
-        return false;
-    PendingGoto const pending = it->second;   // keep the name after the record goes
+        return claimed;
+    claimed.settled = true;
+    claimed.outcome = outcome;
+    claimed.paidCopper = it->second.paidCopper;
+    claimed.botName = it->second.botName;
     GotoTrips().erase(it);
     if (outcome == TripOutcome::Arrived)
-    {
         GotoStamps()[guid] = NowMs();
+    return claimed;
+}
+
+// Returns the exact fee taken at the start, once. Player::ModifyMoney refuses a credit that would pass the money cap and changes
+// nothing then, so a purse that cannot take the fee today gets it by mail instead of losing it.
+TripRefund ReturnGotoFee(Player* player, TripOutcome outcome, std::uint32_t paidCopper)
+{
+    std::uint32_t const copper = TripRefundCopper(outcome, paidCopper);
+    if (!copper)
+        return TripRefund::Nothing;
+    if (player->ModifyMoney(static_cast<int64>(copper)))
+        return TripRefund::Paid;
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    MailDraft("Your goto fee", "The destination would not admit you, so your fee is returned by mail.")
+        .AddMoney(copper)
+        .SendMailTo(trans, MailReceiver(player->GetGUID().GetCounter()), MailSender(MAIL_NORMAL, 0, MAIL_STATIONERY_GM));
+    CharacterDatabase.CommitTransaction(trans);
+    return TripRefund::Mailed;
+}
+
+// Ends one started trip: a landing on the destination map and instance keeps the fee taken at the start and stamps the wait, a
+// landing anywhere else (the core sent the caller to its bind) returns exactly that fee. `landed` is the save reading: SaveToDB
+// writes the teleport destination for a same-map trip still waiting for its client answer, so the caller is saved on the destination
+// the trip gave them. Returns true when the record was settled and erased.
+bool SettleGotoTripFor(Player* player, bool landed, bool announce)
+{
+    ClaimedGoto const claimed = ClaimGotoTrip(player, landed);
+    if (!claimed.settled)
+        return false;
+    if (claimed.outcome == TripOutcome::Arrived)
+    {
         if (announce)
-            Say(player, "TortoiseBots: goto " + pending.botName + ": ok arrived");
+            Say(player, "TortoiseBots: goto " + claimed.botName + ": ok arrived");
         return true;
     }
-    std::uint32_t const refund = TripRefundCopper(outcome, pending.paidCopper);
-    if (refund)
-        player->ModifyMoney(static_cast<int64>(refund));
+    TripRefund const refund = ReturnGotoFee(player, claimed.outcome, claimed.paidCopper);
     if (announce)
-        Refuse(player, "goto", "arrival-refused", refund ? "the destination would not admit you and your fee was returned"
-                                                         : "the destination would not admit you and you were not charged");
+        Refuse(player, "goto", "arrival-refused", TripRefundText(refund));
     return true;
 }
 
@@ -1121,12 +1201,13 @@ bool SettleGotoTripFor(Player* player, bool landed, bool announce)
 // by a landing elsewhere; a save that ends the session settles it before the character is written.
 void SettleGotoTrips()
 {
-    if (GotoTrips().empty())
-        return;
     std::vector<ObjectGuid> callers;
-    callers.reserve(GotoTrips().size());
-    for (auto const& entry : GotoTrips())
-        callers.push_back(entry.second.caller);
+    {
+        std::lock_guard lock(GotoLock());
+        callers.reserve(GotoTrips().size());
+        for (auto const& entry : GotoTrips())
+            callers.push_back(entry.second.caller);
+    }
     for (ObjectGuid const& caller : callers)
     {
         // FindConnectedPlayer still returns a player whose far teleport is in the air (out of the world); a player that is gone
@@ -1134,6 +1215,7 @@ void SettleGotoTrips()
         Player* player = ObjectAccessor::FindConnectedPlayer(caller);
         if (!player)
         {
+            std::lock_guard lock(GotoLock());
             GotoTrips().erase(caller.GetCounter());
             continue;
         }
@@ -1145,6 +1227,7 @@ void SettleGotoTrips()
 // would leave behind, whose fee was never written either.
 void ForgetGotoTrip(ObjectGuid caller)
 {
+    std::lock_guard lock(GotoLock());
     GotoTrips().erase(caller.GetCounter());
 }
 }
@@ -1181,13 +1264,10 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
     in.dead = !player->IsAlive();
     in.inFlight = player->IsInFlight();
     in.teleporting = player->IsBeingTeleported();
-    in.tripPending = GotoTrips().count(player->GetGUID().GetCounter()) != 0;
+    in.tripPending = GotoTripPending(player->GetGUID().GetCounter());
     in.playerInBattleground = player->InBattleground();
     in.botInBattleground = bot->InBattleground();
-    std::uint32_t left = 0;
-    if (SummonCooldownLeft(nowMs, GotoStampOf(player->GetGUID().GetCounter()), sPlayerbotAIConfig.playerGotoOwnBotCooldown,
-            caller.gm, left))
-        in.cooldownLeftS = left;
+    in.cooldownLeftS = GotoCooldownLeft(player->GetGUID().GetCounter(), nowMs, sPlayerbotAIConfig.playerGotoOwnBotCooldown, caller.gm);
     in.costCopper = caller.gm ? 0 : sPlayerbotAIConfig.playerGotoOwnBotCostCopper;
     in.money = player->GetMoney();
     GotoRefusal const refusal = DecideGoto(in);
@@ -1224,7 +1304,10 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
     pending.caller = player->GetGUID();
     pending.paidCopper = fee;
     pending.botName = bot->GetName();
-    GotoTrips()[player->GetGUID().GetCounter()] = pending;
+    {
+        std::lock_guard lock(GotoLock());
+        GotoTrips()[player->GetGUID().GetCounter()] = pending;
+    }
     std::string cost = fee ? "; it cost " + CopperText(fee) + ", returned if the destination refuses you" : std::string();
     Say(player, "TortoiseBots: goto " + bot->GetName() + ": ok started" + cost);
     return true;
@@ -1674,6 +1757,14 @@ public:
     {
         if (player)
             SettleGotoTripFor(player, true, false);
+    }
+
+    // The arrival itself: the map that admits the caller is the destination the trip was started for. Recorded here because a save
+    // may read a map the caller left afterwards (a raid's pending bind repops a logging-out caller at the graveyard).
+    void OnMapChanged(Player* player) override
+    {
+        if (player)
+            RecordGotoAdmission(player);
     }
 
     // A trip cannot outlive the session it belongs to. The save above settled it; this drops only a record a save-less logout
