@@ -46,6 +46,7 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. Point the daemon's `-data-dir` at that folder. |
 | `TortoiseBots.Dashboard.Runs` | 1 | Send dungeon runs to the Commanders tab. Engine build only, and only while the dashboard is enabled. |
 | `TortoiseBots.Dashboard.RunSummaryDir` | empty | Folder for `<run>.summary.json` files (Dungeon runs tab). Empty = no summary files. |
+| `TortoiseBots.Dashboard.Behaviour` | 1 | Count bot deaths, trips and item uses next to the players' published shares for the Server tab. In memory, no database; lost on restart. 0 stops counting and hides the panels. |
 | `TortoiseBots.Dashboard.TraceDir` | empty | Folder for a summary of every dungeon or raid run with bots. Empty = `<LogsDir>/runs`. |
 
 Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder.
@@ -126,6 +127,31 @@ The Forever sender also builds a `pool` block into `SERVER_INFO` once a minute, 
 ### Pool vs census (Server tab)
 The Forever sender also builds a `pool_census` block into `SERVER_INFO` once a minute, from the pool registry in memory — its class, race, gender and rolled spec counts, plus the live shares the pool picker uses. The Server tab draws it as three panels: class, race, and gender with the per-class spec mix. Each row shows the pool count and share next to the census share, so the pool can be checked against the live game. The level row is a reference only: a fresh pool bot rolls a start level between 1 and 60 and then levels by playing, so its levels are not expected to match the census's. Nothing here reads the characters table.
 
+### Bot behaviour vs players (Server tab)
+
+The module counts what the bots do and shows each share next to the players' published behaviour ([the behaviour statistics data set](../../forever/data/aotc/behaviour-stats.csv)). The player numbers are used exactly as published and never renormalised, so the shares add to 99-101% where the site itself rounds. The counts live in memory: nothing here reads or writes the database. The tally starts at world start (the first time the switch is on), is not reset by a config reload, by a bot logging out or by turning the dashboard feed off, and is lost on a server restart. Turning `TortoiseBots.Dashboard.Behaviour` back on resumes the old tally.
+
+The Server tab draws the three groups plus the far-off note from the `behaviour` block of `SERVER_INFO` (sent once a minute, so no extra request), and `GET /api/v1/behaviour` returns the same block.
+
+**What is counted**, one call at each event site, for bots without an active player master and not in a battleground (the engine's own rule for its death count):
+
+| Group | Kinds | Counted where |
+| :--- | :--- | :--- |
+| Deaths by cause | Monsters · Dungeons and raids · Other players · Environment | The bot's death handling, once per death, from the killer it already recorded |
+| Trips | Flight paths taken · Times hearthed | A taxi path that activated · a hearthstone whose cast started |
+| Items used | Beverages · Food · Health potions · Bandages · Mana potions · Elixirs · Healthstones | Every successful item use, plus a "free meal" the item cheat gives a bot without taking it from a bag |
+
+**How to read the numbers**
+
+- **Deaths:** the environment (a fall, drowning, fatigue) wins first; then a player killer, which stays "other players" even inside a dungeon; then a creature inside a dungeon or raid, which reads as "dungeons and raids" because the published category means "died in a dungeon or raid"; every other creature is a monster. A death with no known killer is counted apart (`unknown_deaths`) and is not in the group's total. A player's pet or guardian that lands the killing blow has a creature entry, so it counts as a monster or an instance kill.
+- **Trips:** a hearth counts when the cast starts; a fight that interrupts it is not subtracted. Summons and mage portals are listed with their player share but never counted: the engine cannot accept a summon on this core, and it has no bot portal handler. The page shows them as "not possible on this build", and they stay out of the shares and out of the far-off note.
+- **Items:** a use counts when the item's on-use spell started. Flasks, scrolls and protection potions are consumables too, but they are not one of the published kinds and are not counted. A free meal (item cheat) counts as the meal kind it replaces and is also reported as `cheat_meals`.
+- **Use check:** from one hour of uptime the block names any of bandages, health potions and mana potions that are still at zero. It answers "do bots use these at all", not how the share compares; a zero there is the finding.
+
+**Shares and the far-off note.** A bot share is its count over the group's wired kinds, in per mille, rounded half up. A kind is judged only once its group has 50 events; before that it reads "collecting". A kind is far below when the players use it at 5% or more and the bots reach less than a third of that, or when it is 10 points behind whatever the player share; far above is the same with triple and leading. The far-off block lists the kinds that trip those rules, and the diagnostic report repeats them.
+
+**The log.** Once an hour the module logs one line per group and the far-off list under the `tortoisebots` logger at INFO, and at WARN when the use check still misses a kind, for example `behaviour use check: bandage=0 health_potion=12 mana_potion=4 MISSING bandage`.
+
 ### State census
 
 | State | Meaning |
@@ -183,6 +209,7 @@ Selected REST endpoints (login required, same GM rank):
 
 - `GET /api/v1/status`, `/api/v1/bots`, `/api/v1/issues`
 - `GET /api/v1/armory/bots`, `/api/v1/armory/bot/{guid}`
+- `GET /api/v1/behaviour`
 - `GET /api/v1/commanders`, `/api/v1/dungeons`, `/api/v1/raids`
 - `GET /api/v1/dungeon-runs`, `/api/v1/dungeon-runs/<map>/runs`
 - `GET /api/v1/activity`, `/api/v1/activity/loot`, `/api/v1/activity/quests`

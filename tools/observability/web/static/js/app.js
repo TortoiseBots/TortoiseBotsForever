@@ -2390,6 +2390,7 @@
           ${botRows.length ? settingsSection('BOTS · SLICE', botRows) : ''}
           ${diagRows.length ? settingsSection('DIAGNOSTICS · CORE', diagRows) : ''}
           ${poolCensusSection(info.pool_census, num)}
+          ${behaviourSection(info.behaviour, num)}
         </div>`;
       return;
     }
@@ -2449,6 +2450,7 @@
         ])}
         ${poolSection(info.pool, num, cfg)}
         ${poolCensusSection(info.pool_census, num)}
+        ${behaviourSection(info.behaviour, num)}
         ${settingsSection('DIAGNOSTICS · LOGS', [
           ['PerfMon', flagBadge(diag.perf_mon), cfg('PerfMonEnabled')],
           ['bot_events log', flagBadge(diag.bot_events), 'forwarded activity stream (bot_events.csv)'],
@@ -2528,6 +2530,66 @@
       + settingsSection('POOL · CENSUS GENDER & SPEC', flags.concat(genderRows, specRows));
   }
 
+  // Bot behaviour vs the players' published shares (#278): one panel per group with the bot share next to the
+  // player share, then the far-off note and the bandage/potion use check. Everything comes from the pushed
+  // SERVER_INFO behaviour block, so drawing it costs no request.
+  const BEHAVIOUR_TITLES = {
+    deaths: 'BOT BEHAVIOUR · DEATHS',
+    trips: 'BOT BEHAVIOUR · TRIPS',
+    items: 'BOT BEHAVIOUR · ITEMS'
+  };
+  function behaviourSection(b, num) {
+    if (!b || !Array.isArray(b.groups) || !b.groups.length) return '';
+    const pct10 = v => `${(Number(v || 0) / 10).toFixed(1)}%`;
+    const sample = Number(b.min_sample) || 50;
+    const since = Number(b.since) > 0 ? new Date(Number(b.since) * 1000).toLocaleString() : '?';
+    const verdictBadge = {
+      far_below: ' <span class="badge badge-warn">far below</span>',
+      far_above: ' <span class="badge badge-warn">far above</span>'
+    };
+    const sections = b.groups.map(group => {
+      const total = Number(group.total || 0);
+      const rows = [['Events', `<strong>${num(total)}</strong> <span class="setting-dim">since ${esc(since)}</span>`, '']];
+      (Array.isArray(group.kinds) ? group.kinds : []).forEach(k => {
+        if (k.wired === 0 || k.verdict === 'not_wired') {
+          rows.push([k.name, '<span class="setting-dim">not possible on this build</span>', k.why || '']);
+        } else if (k.verdict === 'too_few') {
+          rows.push([k.name, `<strong>${num(k.bots)}</strong> <span class="setting-dim">collecting (${num(total)}/${num(sample)})</span>`, '']);
+        } else {
+          rows.push([k.name, `<strong>${num(k.bots)}</strong> · ${pct10(k.bot_pm)} <span class="setting-dim">/ players ${pct10(k.player_pm)}</span>${verdictBadge[k.verdict] || ''}`, '']);
+        }
+      });
+      return settingsSection(BEHAVIOUR_TITLES[group.id] || `BOT BEHAVIOUR · ${esc(String(group.id || '').toUpperCase())}`, rows);
+    });
+    const farOff = Array.isArray(b.far_off) ? b.far_off : [];
+    const farRows = farOff.map(e => [
+      e.name,
+      `bots ${pct10(e.bot_pm)} vs players ${pct10(e.player_pm)} (${esc(String(e.verdict || '').replace('_', ' '))})`,
+      ''
+    ]);
+    if (!farRows.length) {
+      const collecting = b.groups.filter(g => Number(g.total || 0) < sample)
+        .map(g => `${esc(String(g.id || ''))} ${num(g.total)}/${num(sample)}`);
+      farRows.push(['Far off', collecting.length
+        ? `<span class="setting-dim">Collecting: ${collecting.join(', ')}</span>`
+        : 'No kind is far off (threshold: 10 points, or a kind players use at 5% or more below a third / above triple).', '']);
+    }
+    const uc = b.use_check || {};
+    if (uc.checked) {
+      farRows.push(['Bandages, health and mana potions', `${num(uc.bandage)} / ${num(uc.health_potion)} / ${num(uc.mana_potion)}`, '']);
+      (Array.isArray(uc.missing) ? uc.missing : []).forEach(kind => {
+        const hours = Math.floor(Number(b.uptime_s || 0) / 3600);
+        farRows.push(['Use check', `<span class="badge badge-error">none used in ${num(hours)} h</span> ${esc(kind)}`, '']);
+      });
+    } else {
+      farRows.push(['Bandages, health and mana potions', '<span class="setting-dim">checked after an hour of uptime</span>', '']);
+    }
+    farRows.push(['Free meals (item cheat)', num(b.cheat_meals), '']);
+    farRows.push(['Deaths with no known killer', num(b.unknown_deaths), '']);
+    sections.push(settingsSection('BOT BEHAVIOUR · FAR OFF', farRows));
+    return sections.join('');
+  }
+
   // Pool gear summary for the diagnostic report: average equipped item level
   // over the swept bots plus the quality census of their equipped pieces.
   function gearDiagLine() {
@@ -2564,6 +2626,7 @@
       `- pool: tracked=${g.bots_tracked || 0} gaining=${g.bots_gaining_xp || 0} (${Math.round(g.pct_gaining_xp || 0)}%) median_xp/h=${Math.round(g.median_xp_hour || 0)} total_xp/h=${Math.round(g.total_xp_hour || 0)} deaths/min=${(g.deaths_per_min || 0).toFixed(1)} died5m=${Math.round(g.pct_died_5min || 0)}% states=${['combat', 'moving', 'busy', 'stalled', 'resting', 'idle', 'dead'].map(k => `${k}=${((g.state_counts || {})[k]) || 0}`).join(' ')}`,
       `- levels: ${(Array.isArray(g.level_bands) ? g.level_bands : []).map(b => `${b.lo === b.hi ? `L${b.lo}` : `${b.lo}-${b.hi}`}=${b.count || 0}${b.gear_bots ? `/ilvl${b.avg_item_level.toFixed(1)}` : ''}`).join(' ')}`,
       `- gear: ${gearDiagLine()}`,
+      `- behaviour: ${(() => { const b = info.behaviour; if (!b || !Array.isArray(b.groups)) return 'no data'; const kinds = b.groups.flatMap(g => (Array.isArray(g.kinds) ? g.kinds : []).filter(k => k.wired !== 0 && k.verdict !== 'not_wired').map(k => `${k.id}=${k.bot_pm}/${k.player_pm}`)); const far = Array.isArray(b.far_off) ? b.far_off.map(e => `${e.group}/${e.kind}`) : []; return `${kinds.join(' ')} far_off=${far.join(',') || 'none'}`; })()}`,
       `- lineages: ${(() => { const p = info.pool; if (!p) return 'no data'; return `on=${on(p.lineage)} pool=${p.total}/${p.ceiling} ceiling_reached=${on(p.ceiling_reached)} below60=${p.low_pool}/${p.low_wanted} sixty=${p.sixty} alts=${p.alts} alts24h=${p.alts_24h} A/H=${p.alts_alliance}/${p.alts_horde} oldest60=${Math.round((p.oldest_sixty_unseen_sec || 0) / 3600)}h cycle=${Math.round((p.sixty_cycle_sec || 0) / 3600)}h db=${Math.round((p.character_db_bytes || 0) / 1048576)}MB`; })()}`,
       `- issues: active=${state.issues.active.length} persistent=${state.issues.active.filter(i => i.severity === 'persistent').length}`,
       `- server: online=${state.server.online} stale=${state.server.stale} uptime=${state.server.uptime}s tick=${state.server.diff}ms humans=${state.server.humans} bots=${state.server.bots}`,

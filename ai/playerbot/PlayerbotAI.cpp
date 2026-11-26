@@ -125,6 +125,7 @@
 #include "TerrainMgr.h"
 #include "PhasingHandler.h"
 #include "host/TbGuidKey.h"
+#include "host/TbBehaviourStats.h"
 
 #include <string_view>
 
@@ -2058,6 +2059,15 @@ void PlayerbotAI::OnDeath()
             return;
         }
         deathHandled_ = true;
+
+        // Counted here because lastKiller_ is still set: it is cleared at the end of this block.
+        {
+            bool const counted = !HasActivePlayerMaster() && !bot->InBattleground();
+            Map* const map = bot->GetMap();
+            tbhost::behaviour::NoteDeath(counted, lastKiller_.isEnvironment, !lastKiller_.name.empty(),
+                !lastKiller_.isEnvironment && lastKiller_.entry == 0 && !lastKiller_.name.empty(),
+                map && (map->IsDungeon() || map->IsRaid()));
+        }
 
         StopMoving();
 

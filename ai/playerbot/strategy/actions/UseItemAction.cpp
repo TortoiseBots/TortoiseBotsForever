@@ -6,6 +6,7 @@
 #include "PatchwerkSoakerActions.h"
 #include "UseItemAction.h"
 #include "UseItemNamePolicy.h"
+#include "host/TbBehaviourStats.h"
 #include "playerbot/DoorLockPolicy.h"
 #include <sstream>
 // Trail (mage-mana-2): item-cast outcome logging needs the AI handle and
@@ -548,6 +549,10 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
             ai->TellPlayerNoFacing(requester, BOT_TEXT2(replyStr.str(), replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
 
+        bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+        tbhost::behaviour::NoteItem(counted,
+            { proto->Class, proto->SubClass, IsFood(proto), IsDrink(proto), getName() });
+
         RESET_AI_VALUE2(uint32, "item count", itemId);
 
         return true;
@@ -960,6 +965,9 @@ bool UseHearthStoneAction::Execute(Event& event)
     if (used)
     {
         sPlayerbotAIConfig.logEvent(ai, "UseHearthStoneAction", event.GetParam(), event.getSource());
+        // The cast has started; a fight that interrupts it is not subtracted (the csv counts hearthed trips too).
+        bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+        tbhost::behaviour::NoteTrip(counted, THearth);
         RESET_AI_VALUE(bool, "combat::self target");
 
         // Do NOT reset "current position" here. This line runs when the cast *starts*;

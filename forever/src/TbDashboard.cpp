@@ -2,6 +2,7 @@
 #include "TbBotMgr.h"
 #include "dash/TbDashEndpoint.h"
 #include "dash/TbDashboardStatePure.h"
+#include "host/TbBehaviourStats.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbTalents.h"
 #include "host/TbTalentsPure.h"
@@ -516,8 +517,19 @@ void SendServerInfo()
     std::string const health = BuildPoolHealth();
     if (!health.empty())
         ss << ",\"pool\":" << health;
+    std::string const behaviourJson = TortoiseBots::behaviour::BuildJson(GameTime::GetUptime());
+    if (!behaviourJson.empty())
+        ss << ",\"behaviour\":" << behaviourJson;
     ss << '}';
     Send(ss.str());
+
+    // SERVER_INFO goes out once a minute, so every sixtieth one is an hour: the behaviour lines land in the log too.
+    static uint32_t behaviourCalls = 0;
+    if (++behaviourCalls >= 60)
+    {
+        behaviourCalls = 0;
+        TortoiseBots::behaviour::HourlyLog(GameTime::GetUptime());
+    }
 }
 
 // Deaths come from the kill hook; this catches the other ones (fall, drowning, a player) and STUCK.
@@ -1355,6 +1367,9 @@ void LoadConfig()
 {
     Sender& s = Get();
     s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Enable", true);
+    // Counting has its own key and does not need the feed on; the block and the hourly log line ride SERVER_INFO,
+    // so those appear only while the feed is enabled.
+    TortoiseBots::behaviour::SetEnabled(sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Behaviour", true));
     s.intervalMs = uint32(std::max(500, sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.IntervalMs", 2000)));
     std::string const host = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.Host", "127.0.0.1");
     int32 const port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", 9195);
