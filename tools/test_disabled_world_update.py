@@ -22,6 +22,7 @@ class DisabledWorldUpdateTest(unittest.TestCase):
         fixture = r'''
 #include <atomic>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 using uint32 = uint32_t;
