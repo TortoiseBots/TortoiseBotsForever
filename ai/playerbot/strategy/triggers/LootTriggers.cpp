@@ -23,7 +23,7 @@ namespace
             Unit* unit = ai->GetUnit(guid);
             if (!unit || !unit->IsAlive() || !bot->IsHostileTo(unit))
                 continue;
-            if (HasUnitFlagCompat(unit, UNIT_FLAG_UNINTERACTIBLE | UNIT_FLAG_NOT_ATTACKABLE_1))
+            if (unit->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_UNINTERACTIBLE | UNIT_FLAG_NOT_ATTACKABLE_1)))
                 continue;
             return true;
         }

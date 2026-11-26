@@ -63,7 +63,7 @@ namespace
         // holding a far order is wedged, not pulling.
         if (!attackGuid.IsEmpty() && target->GetGUID() == attackGuid &&
             bot->IsWithinDistInMap(target, sPlayerbotAIConfig.reactDistance) &&
-            (sServerFacade.isMoving(bot) || IsMovingCompat(bot)))
+            (sServerFacade.isMoving(bot) || (bot && bot->isMoving())))
             return true;
         // Someone else's fight the bot walked into: a target already in
         // core combat with threat on anyone holds while it is close enough

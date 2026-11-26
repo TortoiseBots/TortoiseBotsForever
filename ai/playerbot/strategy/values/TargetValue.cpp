@@ -85,6 +85,58 @@ namespace
     // hit a mob that is already fighting).
     char const* const GraceCcSpells[] = { "polymorph", "shackle undead", "hibernate", "banish", "turn undead",
         "fear", "scare beast" };
+
+    // Seconds since the creature entered combat, -1 when it is not in combat. The first question about a creature in
+    // combat starts its clock, and a question that finds it out of combat drops it.
+    time_t CombatTime(Creature const* creature)
+    {
+        static std::mutex lock;
+        static TortoiseBots::CombatClock clock;
+        if (!creature)
+            return time_t(-1);
+        bool const inCombat = creature->IsInCombat() && creature->IsAlive();
+        uint64 const key = TortoiseBots::guid::Key(creature->GetGUID());
+        std::lock_guard<std::mutex> guard(lock);
+        return time_t(clock.Observe(key, inCombat, time(nullptr)));
+    }
+
+    // One aura effect of a type, as the spell mirror reads it.
+    struct AuraOfType
+    {
+        SpellEntry const* spell;   // the spell, mirror entry (null when the core has no such spell)
+        uint32 effIndex;           // the effect of the spell this aura carries
+        Unit* caster;              // the unit that cast it, null when gone
+    };
+
+    // Calls fn(AuraOfType const&) for each aura of that type on the unit; fn returns true to stop. True when it stopped.
+    // The mirror holds MAX_EFFECT_INDEX effect slots, so an effect past them is not visited.
+    template <class Fn>
+    bool ForEachAuraOfType(Unit const* unit, AuraType type, Fn&& fn)
+    {
+        for (AuraEffect const* effect : unit->GetAuraEffectsByType(type))
+        {
+            if (!effect)
+                continue;
+            if (effect->GetEffIndex() >= MAX_EFFECT_INDEX)
+                continue;
+            AuraOfType const view{ GetSpellEntryCompat(effect->GetSpellInfo()), effect->GetEffIndex(), effect->GetCaster() };
+            if (fn(view))
+                return true;
+        }
+        return false;
+    }
+
+    // The ground point a cast was aimed at; false when it has none.
+    bool SpellGroundDestination(Spell const* spell, float& x, float& y, float& z)
+    {
+        if (!spell->m_targets.HasDst())
+            return false;
+        auto const* dst = spell->m_targets.GetDstPos();
+        x = dst->GetPositionX();
+        y = dst->GetPositionY();
+        z = dst->GetPositionZ();
+        return true;
+    }
 }
 
 Unit* TargetValue::FindLastCcTarget()
