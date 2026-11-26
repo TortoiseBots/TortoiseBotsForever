@@ -204,6 +204,11 @@ python3 -m unittest forever/tools/test_forever_row_gates.py
 echo "✓ Forever config keys and rotation-row gates verified."
 
 echo ""
+echo "=== 8d. Verifying the Cast Gate's Spell-Targeting Override ==="
+python3 -m unittest forever/tools/test_spell_targeting_wiring.py
+echo "✓ Cast-gate targeting override verified."
+
+echo ""
 echo "=========================================="
 echo "🎉 ALL TORTOISEBOTS CHECKS PASSED CLEANLY!"
 echo "=========================================="
