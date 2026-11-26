@@ -553,6 +553,43 @@ static void TestHisFightOrderHoldsOneTick()
     CHECK(PL::Tick(r, pl, f, a) == "pullback 11");
 }
 
+// #313: a bot revived at the entrance of a player-led run follows the player (no route return): no walk, no `stay <member>` after 30 s and no
+// "no progress" pause. The route return belongs to the bot-led run, whose lead is the one the member walks back to.
+static void TestPlayerLedHasNoRouteReturn()
+{
+    DungeonPlan plan = Route();
+    Run r = Start(&plan);
+    PL::State pl = Led();
+    PL::Anchor a = Player(10);
+    PL::Pick(r, pl, a, {});
+    CHECK(pl.picked == 1 && r.step == 1);
+    r.waitFor.insert("Healy");                   // seen dead since the party was last together, alive again at the entrance
+    Facts f = Seen({});
+    f.reviveRouteReturn = true;                  // the key is on (its default)
+    f.routeReturnFarYd = 60.0f;
+    f.routeReturnStallMs = 30000;
+    MemberFact healer;
+    healer.name = "Healy";
+    healer.yd = 400.0f;
+    healer.x = -400.0f;
+    f.members.push_back(healer);
+    f.maxMemberYd = 400.0f;
+    for (int i = 0; i < 45; ++i)
+    {
+        std::string const order = PL::Tick(r, pl, f, a);
+        CHECK(order.rfind("walk Healy", 0) != 0);
+        CHECK(order.rfind("stay Healy", 0) != 0);
+        CHECK(r.state == State::Running);
+    }
+    CHECK(r.routeReturn.empty());
+    CHECK(r.note.find("route return") == std::string::npos);
+    // The same facts in a bot-led run do start the walk: the difference the mode makes.
+    Run b = Start(&plan);
+    b.step = 1;
+    b.waitFor.insert("Healy");
+    CHECK(Tick(b, f).rfind("walk Healy", 0) == 0);
+}
+
 // A cleared pack is done; the move after it is never run; the next pick is the next pack near him.
 static void TestClearedPackIsDoneAndMovesNeverRun()
 {
@@ -1468,6 +1505,7 @@ int main()
     TestStayHoldsThePull();
     TestHisFightOrderHoldsOneTick();
     TestClearedPackIsDoneAndMovesNeverRun();
+    TestPlayerLedHasNoRouteReturn();
     TestEngagedPackIsAdopted();
     TestWalkedAwayDropsThePick();
     TestTeamFloorAndRange();

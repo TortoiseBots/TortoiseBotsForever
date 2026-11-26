@@ -39,6 +39,47 @@ static AbandonedInstanceFacts MakeAbandonedBase()
     return f;
 }
 
+// #313 (c) TestRunMemberNotEvicted: each reason for the Dungeon lease keeps the bot inside the instance on its own, and a bot with neither is
+// still evicted.
+static void TestRunMemberNotEvicted()
+{
+    // The run's own binding alone (a run's leader has no commander entry; a member's can lapse for a second while the engine repairs it).
+    {
+        AbandonedInstanceFacts f = MakeAbandonedBase();
+        bool const lease = DungeonCrewActivity(/*commanded=*/false, /*runMember=*/true);
+        CHECK(lease);
+        f.dungeonCrew = lease;
+        CHECK(!IsAbandonedInInstance(f));
+    }
+    // A commander entry alone (a commanded bot outside any run, as before).
+    {
+        AbandonedInstanceFacts f = MakeAbandonedBase();
+        bool const lease = DungeonCrewActivity(/*commanded=*/true, /*runMember=*/false);
+        CHECK(lease);
+        f.dungeonCrew = lease;
+        CHECK(!IsAbandonedInInstance(f));
+    }
+    // Both.
+    CHECK(DungeonCrewActivity(true, true));
+    // Neither: a free bot holds no lease and the sweep still evicts it.
+    {
+        AbandonedInstanceFacts f = MakeAbandonedBase();
+        bool const lease = DungeonCrewActivity(/*commanded=*/false, /*runMember=*/false);
+        CHECK(!lease);
+        f.dungeonCrew = lease;
+        CHECK(IsAbandonedInInstance(f));
+    }
+    // The run member's lease is the only thing that separates the two bots: the same facts evict it without the binding.
+    {
+        AbandonedInstanceFacts withRun = MakeAbandonedBase();
+        AbandonedInstanceFacts without = MakeAbandonedBase();
+        withRun.dungeonCrew = DungeonCrewActivity(false, true);
+        without.dungeonCrew = DungeonCrewActivity(false, false);
+        CHECK(!IsAbandonedInInstance(withRun));
+        CHECK(IsAbandonedInInstance(without));
+    }
+}
+
 int main()
 {
     // Base abandoned random/autonomous bot inside an instance is eligible.
@@ -120,6 +161,8 @@ int main()
         f.inWorldLifecycle = false;
         CHECK(!IsAbandonedInInstance(f));
     }
+
+    TestRunMemberNotEvicted();
 
     // Grace period boundaries.
     CHECK(!AbandonedInstanceGraceElapsed(1000, 1089, 90));

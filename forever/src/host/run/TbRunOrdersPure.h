@@ -216,11 +216,22 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
         out.verb = Verb::Focus;
         return true;
     }
-    if (verb == "rest" || verb == "stay" || verb == "follow" || verb == "hold")
+    if (verb == "stay")
+    {
+        // The run's own stop of ONE member (RouteReturnTick: a route-returning bot that stalls stops where it stands); `.tb cmd stay`
+        // stays party-wide. The bot token is resolved like `walk`'s and must name a bot of the party.
+        if (args.size() > 1)
+            return invalid("stay [bot]");
+        out.verb = Verb::Stay;
+        if (args.size() == 1)
+            out.bot = args[0];
+        return true;
+    }
+    if (verb == "rest" || verb == "follow" || verb == "hold")
     {
         if (!args.empty())
             return invalid(verb);
-        out.verb = verb == "rest" ? Verb::Rest : verb == "stay" ? Verb::Stay : verb == "follow" ? Verb::Follow : Verb::Hold;
+        out.verb = verb == "rest" ? Verb::Rest : verb == "follow" ? Verb::Follow : Verb::Hold;
         return true;
     }
     if (verb == "revive")

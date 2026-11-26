@@ -49,6 +49,9 @@ struct Config
     bool linkedDeath = false;
     bool fightForward = true;
     bool lightRest = true;
+    bool reviveRouteReturn = true;
+    std::uint32_t routeReturnStallSec = 30;
+    float routeReturnFarYd = 60.0f;
     bool walkBackAfterWonFight = false;
     bool retreatAt2Dead = false;
     float packClearMarginYd = 0.0f;
@@ -66,6 +69,9 @@ inline void ApplyConfig(Facts& f, Config const& c)
 {
     f.fightForward = c.fightForward;
     f.lightRest = c.lightRest;
+    f.reviveRouteReturn = c.reviveRouteReturn;
+    f.routeReturnStallMs = c.routeReturnStallSec * 1000u;
+    f.routeReturnFarYd = c.routeReturnFarYd;
     f.walkBackAfterWonFight = c.walkBackAfterWonFight;
     f.retreatAt2Dead = c.retreatAt2Dead;
     f.packClearMarginYd = c.packClearMarginYd;
