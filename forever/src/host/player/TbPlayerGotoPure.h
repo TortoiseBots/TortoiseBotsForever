@@ -30,8 +30,9 @@ enum class GotoRefusal
 };
 
 // The facts the host reads once per command. `ownership` is `Decide(caller, facts, Tier::Owner)`, the same owner rule `.bot summon`
-// uses (the caller's Battle.net account owns the bot, or a GM). `hiredByCaller` widens that to a hire whose master is the caller:
-// a hire character lives on a module hire account, so the account test alone would never see it as the hirer's.
+// uses (the caller's Battle.net account owns the bot, or a GM). `hiredByCaller` widens that to a hire whose durable record names
+// the caller as its master: a hire character lives on a module hire account, so the account test alone would never see it as the
+// hirer's.
 struct GotoFacts
 {
     Verdict ownership = Verdict::NotYours;

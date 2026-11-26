@@ -86,10 +86,13 @@ class Wiring(unittest.TestCase):
     def test_ownership_is_the_summon_rule(self):
         handler = function_body(self.cpp, HANDLER)
         self.assertIn("Decide(caller, facts, Tier::Owner)", handler)
-        # A hire's character sits on a module hire account, so it is the caller's when the caller is its master.
-        self.assertIn("HireLifecycle::Instance().IsHired(bot->GetGUID())", handler)
-        self.assertIn("facts.master == caller.guid", handler)
+        # A hire's character sits on a module hire account, so it is the caller's when the hire's DURABLE record names the caller.
+        # The runtime master binding is not authorization: a stranger's group invite can adopt a bot as its master.
+        self.assertIn("HireLifecycle::Instance().GetMaster(bot->GetGUID())", handler)
+        self.assertIn("hireMaster.GetCounter() == caller.guid", handler)
         self.assertIn("hiredByCaller", handler)
+        self.assertNotIn("facts.master", handler)
+        self.assertNotIn("IsHired(bot->GetGUID())", handler)
 
     def test_player_and_bot_state_are_read(self):
         handler = function_body(self.cpp, HANDLER)
@@ -154,10 +157,10 @@ class Wiring(unittest.TestCase):
                 self.assertFalse(invalid, f"TbPlayerGotoPure.h includes a core header: {line.strip()}")
 
     def test_required_cases_are_named(self):
-        for case in ("own_bot_allowed", "stranger_refused_not_yours", "not_a_bot_refused", "in_run_refused",
-                     "disabled_refuses_own_bot", "refusal_order_combat_dead_flight", "battleground_either_side_refused",
-                     "cooldown_before_cost", "cost_free_exact_and_short", "hired_by_master_allowed",
-                     "hire_stranger_and_run_refused", "every_refusal_has_a_message"):
+        for case in ("own_bot_allowed", "gm_owner_verdict_allows", "stranger_refused_not_yours", "not_a_bot_refused",
+                     "in_run_refused", "disabled_refuses_own_bot", "refusal_order_combat_dead_flight",
+                     "battleground_either_side_refused", "cooldown_before_cost", "cost_free_exact_and_short",
+                     "hired_by_master_allowed", "hire_stranger_and_run_refused", "every_refusal_has_a_message"):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
 
     def test_player_docs(self):

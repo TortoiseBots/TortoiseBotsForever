@@ -30,11 +30,21 @@ int main()
     {
         CHECK(p::DecideGoto(Yours()) == p::GotoRefusal::None);
         CHECK(std::string_view(p::CodeOf(p::GotoRefusal::None)).empty());
-        // A GM is the owner rule's Allowed, too: the pure rule needs no separate branch.
-        p::GotoFacts gm = Yours();
-        CHECK(p::DecideGoto(gm) == p::GotoRefusal::None);
         // The verb is an owner verb (TierOf's default, fail closed).
         CHECK(p::TierOf("goto") == p::Tier::Owner);
+    }
+
+    // A GameMaster's ownership verdict is Allowed even on a stranger's bot (Decide), which the goto rule then accepts.
+    // case: gm_owner_verdict_allows
+    {
+        p::Caller const gm{true, 43, 300};
+        p::BotFacts other;
+        other.isBot = true;
+        other.account = 99;
+        p::GotoFacts facts = Yours();
+        facts.ownership = p::Decide(gm, other, p::Tier::Owner);
+        CHECK(facts.ownership == p::Verdict::Allowed);
+        CHECK(p::DecideGoto(facts) == p::GotoRefusal::None);
     }
 
     // A stranger's bot is refused before the server's switch is considered.
@@ -142,7 +152,7 @@ int main()
         CHECK(p::TextOf(p::GotoRefusal::Poor, facts).find("1g 0s 0c") != std::string::npos);
     }
 
-    // A hire lives on a module hire account: its master may go to it even though the account test said NotYours.
+    // A hire lives on a module hire account: its recorded master may go to it even though the account test said NotYours.
     // case: hired_by_master_allowed
     {
         p::GotoFacts facts = Yours();

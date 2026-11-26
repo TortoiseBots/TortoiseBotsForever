@@ -25,7 +25,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
 | [`.bot summon`](#summon) | owner, hirer or GM | Brings a bot to your side. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
-| [`.bot goto`](#go-to) | owner or GM | Takes you to one of your own bots (server switch, wait and fee). |
+| [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, bandages and ammo, repairs and saves. |
 | [`.bot autogear`](#gearing) | owner | Equips better gear up to a quality or item-level cap. |
 | [`.bot regear`](#gearing) | owner or GM | Re-rolls a companion's gear within the same strength. |
@@ -155,7 +155,7 @@ raid needs the bot to be in your group and the instance's own entry rule to pass
 
 - It is off until the server sets `AiPlayerbot.PlayerGotoOwnBot = 1` (`0` by default), because some servers consider it a free
   teleport.
-- You may go only to your own bots (the same ownership `.bot summon` uses), including a hire whose master you are. A bot inside a
+- You may go only to your own bots (the same ownership `.bot summon` uses), including a hire whose recorded master you are. A bot inside a
   running dungeon run is refused.
 - You must be alive, out of combat, not on a taxi and not being teleported; the trip is never into or out of a battleground. Those
   refusals come first; then the wait and the fee.

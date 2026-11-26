@@ -1085,8 +1085,11 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
     GotoFacts in;
     in.ownership = Decide(caller, facts, Tier::Owner);   // the same owner rule `.bot summon` uses (and its run refusal)
-    // A hire stands on a module hire account, so the account test alone never sees it as the hirer's: its master's binding does.
-    in.hiredByCaller = facts.master != 0 && facts.master == caller.guid && HireLifecycle::Instance().IsHired(bot->GetGUID());
+    // A hire stands on a module hire account, so the account test alone never sees it as the hirer's. The hire's durable record
+    // is the authority, never the runtime master binding: a stranger's group invite adopts a bot as its master (AcceptInvitationAction),
+    // while the recorded hirer never changes.
+    ObjectGuid const hireMaster = HireLifecycle::Instance().GetMaster(bot->GetGUID());
+    in.hiredByCaller = !hireMaster.IsEmpty() && hireMaster.GetCounter() == caller.guid;
     in.enabled = sPlayerbotAIConfig.playerGotoOwnBot;
     in.inCombat = player->IsInCombat();
     in.dead = !player->IsAlive();

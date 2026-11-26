@@ -254,8 +254,8 @@ Enables `.bot goto <bot>`, which takes you to one of your own bots.
 
 `.bot goto <CharacterName>` is the reverse of `.bot summon`: you travel to the bot through the same shared teleport, so the map,
 instance and entry rules and the refusal codes are the same. Going into a dungeon or raid needs the bot to be in your group and the
-instance's own entry rule to pass. Only your own bots may be named (the same ownership `.bot summon` uses, plus a hire whose master
-you are), and a bot inside a running dungeon run is refused. The caller must be alive, out of combat, not on a taxi and not being
+instance's own entry rule to pass. Only your own bots may be named (the same ownership `.bot summon` uses, plus a hire whose
+recorded master you are), and a bot inside a running dungeon run is refused. The caller must be alive, out of combat, not on a taxi and not being
 teleported, and the trip is never into or out of a battleground. Off by default because some servers see it as a free teleport.
 
 </details>
