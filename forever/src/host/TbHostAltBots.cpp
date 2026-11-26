@@ -8,6 +8,7 @@
 #include "host/TbHostAltBots.h"
 
 #include "TbBotMgr.h"
+#include "host/TbAddonInfoPure.h"
 #include "runtime/AltBotPolicy.h"
 #include "runtime/AltBotService.h"
 #include "runtime/HireLifecycle.h"
@@ -569,6 +570,13 @@ std::vector<std::pair<std::string, std::string>> AwayLines(uint32_t ownerBnet)
     }
     std::sort(out.begin(), out.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
     return out;
+}
+
+std::vector<std::string> FeatureLines()
+{
+    return {
+        TortoiseBots::addoninfo::FeatureLine("alt-bots", sPlayerbotAIConfig.altBots ? "on" : "off", "Alt bots"),
+    };
 }
 
 bool CanTakeBack(Player* requester, Player* bot, bool gm)

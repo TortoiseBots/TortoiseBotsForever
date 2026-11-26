@@ -7,6 +7,7 @@
 #include "TbBotMgr.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "host/TbCc.h"
+#include "host/TbHostAltBots.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/run/TbRun.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -107,6 +108,9 @@ void HandleFeatures(Player* requester, std::string_view args)
         // The hire switches live in the engine's own config file (AiPlayerbot.*), which sConfigMgr does not read: the
         // hire piece answers their live values so the Info window never shows a stale default.
         for (std::string const& line : hire::FeatureLines())
+            addon::Send(requester, line);
+        // Same file: the two alt-bot switches.
+        for (std::string const& line : tbhost::altbots::FeatureLines())
             addon::Send(requester, line);
 #endif
         return;

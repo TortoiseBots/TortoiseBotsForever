@@ -162,6 +162,10 @@ class Config(unittest.TestCase):
         self.assertIn("sPlayerbotAIConfig.altBots", ALT)
         self.assertIn("sPlayerbotAIConfig.altBotsLogoutWithOwner", ALT)
 
+    def test_the_info_window_shows_the_switch(self):
+        self.assertIn("tbhost::altbots::FeatureLines()", read("forever/src/host/TbAddonInfo.cpp"))
+        self.assertIn('FeatureLine("alt-bots"', ALT)
+
 
 class Header(unittest.TestCase):
     def test_the_service_header_is_core_light(self):

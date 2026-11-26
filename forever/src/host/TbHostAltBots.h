@@ -42,6 +42,9 @@ uint32_t OwnerBnetOf(uint32_t guidLow);
 std::vector<std::string> Names(uint32_t ownerBnet);
 std::vector<std::pair<std::string, std::string>> AwayLines(uint32_t ownerBnet);
 
+// The addon Info window's FEATURE lines for the two engine keys (AiPlayerbot.* live in aiplayerbot.conf, not sConfigMgr).
+std::vector<std::string> FeatureLines();
+
 // `.bot add` on an autonomous alt: it joins the requester's party again and the master binding ends the session. Empty string =
 // done, else the refusal. `gm` may take any alt back.
 bool CanTakeBack(Player* requester, Player* bot, bool gm);
