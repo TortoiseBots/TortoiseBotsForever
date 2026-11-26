@@ -917,7 +917,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (274 of its keys)
+    // the registry of ValueContext (275 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1136,6 +1136,7 @@ namespace slice
             creators["warlock spread attacker my aura"] = [](PlayerbotAI* ai) { return new WarlockSpreadAttackerTargetValue(ai, "warlock spread attacker my aura", true, true, false, false); };
             creators["warlock spread attacker"] = [](PlayerbotAI* ai) { return new WarlockSpreadAttackerTargetValue(ai, "warlock spread attacker", false, false, true, false); };
             creators["warlock spread attacker manual"] = [](PlayerbotAI* ai) { return new WarlockSpreadAttackerTargetValue(ai, "warlock spread attacker manual", false, false, true, true); };
+            creators["bane of havoc target"] = [](PlayerbotAI* ai) { return new BaneOfHavocTargetValue(ai); };
             creators["manual saved string"] = [](PlayerbotAI* ai) { return new StringManualSetSavedValue(ai); };
             creators["all targets"] = [](PlayerbotAI* ai) { return new AllTargetsValue(ai); };
             creators["keepout set aside"] = [](PlayerbotAI* ai) { return new KeepoutSetAsideValue(ai); };
@@ -1201,7 +1202,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 89, kActions = 226, kTriggers = 251, kValues = 274;
+    constexpr unsigned kStrategies = 89, kActions = 226, kTriggers = 251, kValues = 275;
 }
 }
 

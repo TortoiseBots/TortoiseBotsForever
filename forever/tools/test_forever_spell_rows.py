@@ -325,12 +325,19 @@ class ForeverTriggerGatesTest(unittest.TestCase):
         fn = function(read('ai/playerbot/strategy/mage/MageTriggers.cpp'), 'bool IceLanceTrigger::IsActive()')
         self.assertLess(fn.index('SpellCanBeCastedTrigger::IsActive()'), fn.index('IsFrozen(target)'))
 
-    def test_heating_up_reads_the_proc_id(self):
+    def test_heating_up_reads_the_proc_and_spends_it_before_expiry(self):
         fn = function(read('ai/playerbot/strategy/mage/MageTriggers.cpp'), 'bool HeatingUpTrigger::IsActive()')
-        self.assertIn('400625', fn)
+        # The proc id and the spend rule live in the policy header (tools/test_heating_up_policy.cpp proves the
+        # cap and expiry branches); the trigger feeds it the bot's own stack and the aura's remaining time.
+        self.assertIn('HEATING_UP_PROC', fn)
         self.assertIn('GetStackAmount', fn)
+        self.assertIn('GetAuraDuration', fn)
         self.assertIn('HasSpell("pyroblast")', fn)
         self.assertIn('StackAmount', fn)
+        self.assertIn('ShouldCastHeatingUpPyroblast', fn)
+        policy = read('ai/playerbot/policy/class/HeatingUpPolicy.h')
+        self.assertIn('HEATING_UP_PROC = 400625', policy)
+        self.assertIn('remainingMs <= HEATING_UP_SPEND_WITHIN_MS', policy)
         # The alive check is about the target the Pyroblast lands on, not the
         # mage: Trigger::GetTarget() is the self target.
         self.assertIn('AI_VALUE(Unit*, "current target")', fn)

@@ -68,7 +68,7 @@ Mage	Arcane	Arcane Wrath	in preset	forever/data/waterys/talent-builds.csv (node 
 Mage	Arcane	Missile Barrage (proc)	in preset	forever/data/waterys/talent-builds.csv (node 105809)	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp	proc aura 400589 spent on Arcane Missiles
 Mage	Frost	Ice Lance	available	forever/data/waterys/talent-builds.csv (node 105767)	ai/playerbot/strategy/mage/FrostMageStrategy.cpp	frozen target or Fingers of Frost aura 400669; 8 s cooldown
 Mage	Arcane	Arcane Barrage	not in preset	forever/data/waterys/forever-rotation-spells.csv	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:60	trait-taught (acquire 3) and not in the current Arcane preset: the row is dormant until the preset takes it
-Mage	Fire	Heating Up (Pyroblast cast-time proc)	in preset	forever/data/waterys/forever-rotation-spells.csv	ai/playerbot/strategy/mage/FireMageStrategy.cpp:60	proc aura 400625; Pyroblast fires at the aura's last stack, Fire and Arcane presets
+Mage	Fire	Heating Up (Pyroblast cast-time proc)	in preset	forever/data/waterys/forever-rotation-spells.csv	ai/playerbot/strategy/mage/FireMageStrategy.cpp:60	proc aura 400625 (CumulativeAura 3, 20 s); Pyroblast fires at the aura's last stack or with a partial stack in the last 3 s, Fire and Arcane presets
 Mage	Arcane	Arcane Power, Presence of Mind	in preset	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:267-271	burst cooldowns
 Mage	Fire	Combustion, Pyroblast, Blast Wave	in preset	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/mage/FireMageStrategy.cpp:52-325	Fire kit
 Mage	Frost	Cold Snap, Ice Block, Ice Barrier	in preset	forever/data/waterys/talent-builds.csv	ai/playerbot/strategy/mage/FrostMageStrategy.cpp:206-256	Frost kit

@@ -67,8 +67,8 @@ void ArcaneMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "missile barrage",
         NextAction::array(0, new NextAction("arcane missiles", ACTION_NORMAL + 3), NULL)));
 
-    // The Arcane preset takes the same fire talent (node 105786), so a full
-    // Heating Up stack is spent here too, below the Missile Barrage proc.
+    // The Arcane preset takes the same fire talent (node 105786), so the
+    // Heating Up proc is spent here too, below the Missile Barrage proc.
 #if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "heating up",

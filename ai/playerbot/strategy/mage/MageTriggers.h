@@ -179,9 +179,9 @@ namespace ai
     };
 
     // Forever fire talent Heating Up (proc aura 400625): critical strikes stack
-    // a cast-time cut on the next Pyroblast; at the aura's own full stack the
-    // cast is instant. Id-based like HotStreakTrigger, because the talent and
-    // its proc share the name.
+    // a cast-time cut on the next Pyroblast, up to the aura's own 3 stacks; a
+    // partial stack is spent before the aura expires. Id-based like
+    // HotStreakTrigger, because the talent and its proc share the name.
     class HeatingUpTrigger : public Trigger
     {
     public:
