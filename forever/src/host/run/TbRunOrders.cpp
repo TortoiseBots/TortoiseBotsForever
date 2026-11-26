@@ -863,13 +863,17 @@ OrderAnswer DoCcClear(RunRec* rec, Party const& ctx, ResolvedParty const& party,
 }
 
 // A party-wide order with no argument (rest, stay, follow, hold): the bots that pass their pre-flight take it; at least one must. `verbFor` names the verb per bot.
+// `only` (a bot name, empty for the whole party): the run's own single-bot `stay` (RouteReturnTick's stop of a stalled member).
 template <class VerbFor>
-OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::string const& order, uint32 nowMs, VerbFor verbFor)
+OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::string const& order, uint32 nowMs, VerbFor verbFor,
+    std::string const& only = std::string())
 {
     Batch batch(ctx.fromRun);
     for (Player* bot : party.bots)
     {
         if (!bot->IsAlive())
+            continue;
+        if (!only.empty() && strcasecmp(bot->GetName().c_str(), only.c_str()) != 0)
             continue;
         std::string const verb = verbFor(bot);
         if (verb == "follow" && h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
@@ -877,11 +881,14 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
         batch.Add(bot, verb, true, false);
     }
     OrderAnswer refusal;
-    if (batch.items.empty() || !PreflightBatch(batch, refusal))
-        return batch.items.empty() ? Refuse("failed", "No bot of the group accepted the order.") : refusal;
+    if (batch.items.empty())
+        return Refuse(only.empty() ? "failed" : "no-bot",
+            only.empty() ? "No bot of the group accepted the order." : std::string("That bot is not in your commanded group."));
+    if (!PreflightBatch(batch, refusal))
+        return refusal;
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
-    return Accept(answer, "party", answer.bots);
+    return Accept(answer, only.empty() ? "party" : "bot:" + only, answer.bots);
 }
 
 // `revive party`: every dead bot releases its spirit (slice 4: inside the instance the core revives it at the entrance, D2), every living member follows the
@@ -909,8 +916,15 @@ OrderAnswer DoReviveParty(Party const& ctx, ResolvedParty const& party, std::str
             continue;
         }
         batch.Add(bot, "release", true, false);
-        // After its release the revived bot follows the lead again (the follow runs in the same tick, after the release).
-        if ((bot != party.lead || !ctx.commander.IsEmpty()) && h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander)
+        // After its release the revived bot follows the lead again (the follow runs in the same tick, after the release). With
+        // AiPlayerbot.DungeonRunReviveRouteReturn on (the default) a bot-led run's revived member gets no follow: the core revives it at
+        // the instance entrance and the run walks it back over the plan's own cleared points (DungeonRunPolicy.h RouteReturnTick). A
+        // follow is the navmesh's shortest path, straight through every pack the party never cleared: Ragefire Chasm leg 8 step 76, the
+        // healer revived at the entrance was killed on that path five times before the run's next step. A player-led run keeps the
+        // follow: its driver (`PlayerLed::Tick`) has no route return, and the revived bot follows the player it belongs to.
+        bool const routeReturn = sPlayerbotAIConfig.dungeonRunReviveRouteReturn && ctx.commander.IsEmpty();
+        if (!routeReturn && (bot != party.lead || !ctx.commander.IsEmpty()) &&
+            h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander)
             batch.Add(bot, "follow", false, false);
     }
     if (!dead)
@@ -956,7 +970,7 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         case od::Verb::Rest:
             return DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string("rest"); });
         case od::Verb::Stay:
-            return DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string("stay"); });
+            return DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string("stay"); }, p.bot);
         case od::Verb::Follow:
             return DoPartyWide(ctx, party, order, nowMs, [&](Player* bot) { return std::string((ctx.fromRun && bot == party.lead && ctx.commander.IsEmpty()) ? "stay" : "follow"); });
         case od::Verb::Hold:

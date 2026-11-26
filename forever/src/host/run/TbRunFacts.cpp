@@ -149,6 +149,9 @@ fx::Config ReadConfig()
     c.linkedDeath = sPlayerbotAIConfig.dungeonRunLinkedDeath;
     c.fightForward = sPlayerbotAIConfig.dungeonRunFightForward;
     c.lightRest = sPlayerbotAIConfig.dungeonRunLightRest;
+    c.reviveRouteReturn = sPlayerbotAIConfig.dungeonRunReviveRouteReturn;
+    c.routeReturnStallSec = sPlayerbotAIConfig.dungeonRunRouteReturnStallSec;
+    c.routeReturnFarYd = sPlayerbotAIConfig.dungeonRunRouteReturnFarYd;
     c.walkBackAfterWonFight = sPlayerbotAIConfig.dungeonRunWalkBackAfterWonFight;
     c.retreatAt2Dead = sPlayerbotAIConfig.dungeonRunRetreatAt2Dead;
     c.packClearMarginYd = sPlayerbotAIConfig.dungeonRunPackClearMarginYd;

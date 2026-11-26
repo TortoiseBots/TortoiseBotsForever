@@ -238,6 +238,7 @@ namespace ai
                 creators["leveling rejuvenation"] = [](PlayerbotAI* ai) { return new LevelingRejuvenationTrigger(ai); };
                 creators["nature's grasp"] = [](PlayerbotAI* ai) { return new NaturesGraspTrigger(ai); };
                 creators["tiger's fury"] = [](PlayerbotAI* ai) { return new TigersFuryTrigger(ai); };
+                creators["shifting power"] = [](PlayerbotAI* ai) { return new ShiftingPowerTrigger(ai); };
                 creators["rake"] = [](PlayerbotAI* ai) { return new RakeTrigger(ai); };
                 creators["mark of the wild"] = [](PlayerbotAI* ai) { return new MarkOfTheWildTrigger(ai); };
                 creators["mark of the wild on party"] = [](PlayerbotAI* ai) { return new MarkOfTheWildOnPartyTrigger(ai); };
@@ -338,6 +339,7 @@ namespace ai
                 creators["remove curse on party"] = [](PlayerbotAI* ai) { return new CastRemoveCurseOnPartyAction(ai); };
                 creators["berserk"] = [](PlayerbotAI* ai) { return new CastBerserkAction(ai); };
                 creators["tiger's fury"] = [](PlayerbotAI* ai) { return new CastTigersFuryAction(ai); };
+                creators["shifting power"] = [](PlayerbotAI* ai) { return new CastShiftingPowerAction(ai); };
                 creators["mark of the wild"] = [](PlayerbotAI* ai) { return new CastMarkOfTheWildAction(ai); };
                 creators["mark of the wild on party"] = [](PlayerbotAI* ai) { return new CastMarkOfTheWildOnPartyAction(ai); };
                 creators["gift of the wild on party"] = [](PlayerbotAI* ai) { return new CastGiftOfTheWildOnPartyAction(ai); };

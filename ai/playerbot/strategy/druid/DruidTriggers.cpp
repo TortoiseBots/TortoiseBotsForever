@@ -208,3 +208,17 @@ bool HurricaneChannelCheckTrigger::IsActive()
     CcGuard ccGuard(ai);
     return ccGuard.CcInRunningArea(spell);
 }
+
+bool ShiftingPowerTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    if (!ai->HasAura("cat form", bot))
+        return false;
+
+    if (AI_VALUE2(uint8, "energy", "self target") >= 30)
+        return false;
+
+    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
+}

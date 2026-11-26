@@ -337,3 +337,36 @@ bool VolleyChannelCheckTrigger::IsActive()
     }
     return false;
 }
+
+bool SummonHawkTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    if (!target || PossibleAttackTargetsValue::HoldsBreakableCc(ai, target, bot))
+        return false;
+
+    // Range is checked here, unlike the base gate: the shot shares Arcane
+    // Shot's cooldown, so a shot it cannot land now must not take the slot.
+    return ai->CanCastSpell("summon hawk", target, 0, nullptr, false);
+}
+
+bool SniperShotTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    // No range probe here: the base gate ignores range by design, so the
+    // action's "reach spell" step can walk the hunter in before the cast.
+    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
+}
+
+bool StriderKickTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    return target && bot->CanReachWithMeleeAutoAttack(target);
+}

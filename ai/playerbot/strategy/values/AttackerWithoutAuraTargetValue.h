@@ -25,6 +25,24 @@ namespace ai
         AttackerWithoutMyAuraTargetValue(PlayerbotAI* ai) : AttackerWithoutAuraTargetValue(ai, "attacker without my aura", true) {}
     };
 
+    // Bane of Havoc's second target: the attacker that is not the current
+    // target, outside crowd control and inside spell range, with the highest
+    // health. Ties pick the lowest GUID, so two checks of one pull agree.
+    class BaneOfHavocTargetValue : public UnitCalculatedValue, public Qualified
+    {
+    public:
+        BaneOfHavocTargetValue(PlayerbotAI* ai) : UnitCalculatedValue(ai, "bane of havoc target"), Qualified() {}
+
+    protected:
+        Unit* Calculate() override;
+    };
+
+    // True when a periodic damage spell must not land on the unit: a held CC
+    // mark, or (with the run's automatic crowd control on) any CC mark or
+    // damage-breakable crowd control. Shared by the DoT-spread values and the
+    // Bane of Havoc trigger, so the rule is written once.
+    bool DotTargetBlockedByCc(PlayerbotAI* botAi, Unit* unit);
+
     // Warlock DoT/curse spread: the same scan filtered by the raid rotation
     // policy (AiPlayerbot.WarlockRaidRotation), so a low-health or capped-out
     // attacker does not hide a later legal one. The trigger and its action

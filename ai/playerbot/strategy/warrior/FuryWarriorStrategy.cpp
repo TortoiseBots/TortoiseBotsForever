@@ -59,6 +59,15 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "target critical health",
         NextAction::array(0, new NextAction("execute", ACTION_NORMAL + 4), NULL)));
 
+    // Forever's kill-window strike: free damage and a heal while the 402975
+    // aura lasts. It sits above the plain rotation; Fury keeps Execute in the
+    // normal band, so the free hit takes the tick while its window is open.
+#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
+    triggers.push_back(new TriggerNode(
+        "victory rush",
+        NextAction::array(0, new NextAction("victory rush", ACTION_HIGH + 1), NULL)));
+#endif
+
     triggers.push_back(new TriggerNode(
         "bloodthirst",
         NextAction::array(0, new NextAction("bloodthirst", ACTION_NORMAL + 3), NULL)));
@@ -241,7 +250,7 @@ void FuryWarriorBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
 
     triggers.push_back(new TriggerNode(
         "feared",
-        NextAction::array(0, new NextAction("berserker rage", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("berserker rage fear", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
         "stunned",

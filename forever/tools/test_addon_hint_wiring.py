@@ -350,7 +350,9 @@ def check_behavioural_tests():
     if guard not in source:
         raise AssertionError("cannot find the seenMutex block to mutate")
     mutated = source.replace(guard, guard.replace("std::lock_guard", "std::unique_lock"))
-    send = ("                std::string const text = pure::HintText(g_url);\n"
+    send = ("                std::string const text = g_url.empty()\n"
+            "                    ? tbtext::For(player, \"tb_addon_hint_no_url\")\n"
+            "                    : tbtext::For(player, \"tb_addon_hint\", { g_url });\n"
             "                ChatHandler(player->GetSession()).SendSysMessage(text);")
     if send not in mutated:
         raise AssertionError("cannot find the send to mutate")

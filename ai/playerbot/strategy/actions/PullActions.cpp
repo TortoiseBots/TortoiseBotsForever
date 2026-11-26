@@ -7,6 +7,9 @@
 #include "PullActions.h"
 #include "PatchwerkSoakerActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "Maps/PathFinder.h"           // #313: the healer stand's navmesh check
+#include "playerbot/WorldPosition.h"   // #313: ai::WorldPosition::ExcludeSteepSlopes
+#include "runtime/DungeonRunPolicy.h"  // #313: DungeonRun::HealerBackPoint / kHealerBackYd
 #include "../../runtime/BotManager.h"
 #include "../../runtime/PlayerbotAIStorage.h"
 
@@ -145,6 +148,44 @@ void ai::PausePartyPullHold(Player* tank, uint32 joinDelaySeconds, bool leadKeye
     }
 }
 
+// #313: see PullActions.h. The chat path's version of this point (commands/Commander.cpp CommanderContext's healerStand) and the command layer's
+// PausePartyDpsForPull ask the same question, so they ask it here once.
+bool ai::FindPullHealerStand(Player* lead, Unit* target, Player* healer, float& ox, float& oy, float& oz)
+{
+    if (!lead || !target || !healer || !lead->IsInWorld() || healer->GetMap() != lead->GetMap())
+        return false;
+    Map* map = lead->GetMap();
+    float const leadX = lead->GetPositionX(), leadY = lead->GetPositionY(), leadZ = lead->GetPositionZ();
+    float const backs[] = {TortoiseBots::DungeonRun::kHealerBackYd, TortoiseBots::DungeonRun::kHealerBackYd * 0.5f};
+    for (float back : backs)
+    {
+        float px = 0.0f, py = 0.0f;
+        if (!TortoiseBots::DungeonRun::HealerBackPoint(leadX, leadY, target->GetPositionX(), target->GetPositionY(), back, px, py) ||
+            !MaNGOS::IsValidMapCoord(px, py, leadZ))
+            return false;
+        float const ground = GetHeightCompat(map, px, py, leadZ + 3.0f);
+        if (ground <= INVALID_HEIGHT || std::fabs(ground - leadZ) > 3.0f)
+            continue;
+        if (!IsInLineOfSightCompat(map, leadX, leadY, leadZ + 2.0f, px, py, ground + 2.0f))
+            continue;
+        PathFinder path(healer);
+        WorldPosition::ExcludeSteepSlopes(path);
+        // The route must be calculated before it is read: a fresh PathFinder's end is (0, 0, 0), so the distance check rejected EVERY stand and the
+        // healer never took its pull spot (the chat path's bug, found 2026-11-13).
+        PathCalculateCompat(path, px, py, ground, false);
+        if (PathTypeCompat(path) & PATHFIND_NOPATH)
+            continue;
+        G3D::Vector3 const end = PathActualEndCompat(path);
+        float const ex = end.x - px, ey = end.y - py, ez = end.z - ground;
+        if (ex * ex + ey * ey + ez * ez > 9.0f)   // the route ends more than 3 yd from the stand: a detour, not a walk there
+            continue;
+        ox = px;
+        oy = py;
+        oz = ground;
+        return true;
+    }
+    return false;
+}
 
 Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai)
 {

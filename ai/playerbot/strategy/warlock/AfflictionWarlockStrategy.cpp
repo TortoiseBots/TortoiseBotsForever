@@ -24,6 +24,8 @@ void AfflictionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "medium health",
         NextAction::array(0, new NextAction("drain life", ACTION_NORMAL + 2), NULL)));
 
+    // No Forever spell carries either name: the rows stay for the Turtle build only.
+#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "low mana",
         NextAction::array(0, new NextAction("dark pact", ACTION_HIGH + 2), NULL)));
@@ -35,6 +37,7 @@ void AfflictionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     triggers.push_back(new TriggerNode(
         "dark harvest",
         NextAction::array(0, new NextAction("dark harvest", ACTION_NORMAL + 3), NULL)));
+#endif
 
     triggers.push_back(new TriggerNode(
         "siphon life",

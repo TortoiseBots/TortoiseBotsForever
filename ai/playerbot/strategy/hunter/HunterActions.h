@@ -68,6 +68,16 @@ public:
         virtual bool isUseful() override { return HunterHasRangedAmmo(ai) && CastSpellAction::isUseful(); }
     END_SPELL_ACTION()
 
+    // Forever's Beast Mastery dive-bomb, a shot on Arcane Shot's cooldown.
+    BEGIN_RANGED_SPELL_ACTION(CastSummonHawkAction, "summon hawk")
+        virtual bool isUseful() override { return HunterHasRangedAmmo(ai) && CastSpellAction::isUseful(); }
+    END_SPELL_ACTION()
+
+    // Forever's Marksmanship instant damage shot.
+    BEGIN_RANGED_SPELL_ACTION(CastSniperShotAction, "sniper shot")
+        virtual bool isUseful() override { return HunterHasRangedAmmo(ai) && CastSpellAction::isUseful(); }
+    END_SPELL_ACTION()
+
     BEGIN_RANGED_SPELL_ACTION(CastAimedShotAction, "aimed shot")
         virtual bool isUseful() override { return HunterHasRangedAmmo(ai) && CastSpellAction::isUseful(); }
     END_SPELL_ACTION()
@@ -407,6 +417,8 @@ public:
     SPELL_ACTION(CastKillCommandAction, "kill command");
     MELEE_ACTION(CastLacerateAction, "lacerate");
     MELEE_ACTION(CastCarveAction, "carve");
+    // Forever's Survival melee kick, the spec's in-melee button.
+    MELEE_ACTION(CastStriderKickAction, "strider kick");
 
     class TameBeastAction : public CastSpellAction
     {

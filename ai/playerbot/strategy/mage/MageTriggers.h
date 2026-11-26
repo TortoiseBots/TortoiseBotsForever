@@ -178,6 +178,17 @@ namespace ai
         bool IsActive() override;
     };
 
+    // Forever fire talent Heating Up (proc aura 400625): critical strikes stack
+    // a cast-time cut on the next Pyroblast, up to the aura's own 3 stacks; a
+    // partial stack is spent before the aura expires. Id-based like
+    // HotStreakTrigger, because the talent and its proc share the name.
+    class HeatingUpTrigger : public Trigger
+    {
+    public:
+        HeatingUpTrigger(PlayerbotAI* ai) : Trigger(ai, "heating up") {}
+        bool IsActive() override;
+    };
+
     class ManaShieldTrigger : public BuffTrigger
     {
     public:
@@ -197,6 +208,7 @@ namespace ai
     CAN_CAST_TRIGGER(FireBlastTrigger, "fire blast");
     CAN_CAST_TRIGGER(ArcaneBlastTrigger, "arcane blast");
     CAN_CAST_TRIGGER(ArcaneWrathTrigger, "arcane wrath");
+    CAN_CAST_TRIGGER(ArcaneBarrageTrigger, "arcane barrage");
 
     // Two Forever talents grant a proc aura with the same name as the
     // passive that produces it, so the trigger reads the proc ids.

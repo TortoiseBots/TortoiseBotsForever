@@ -21,6 +21,7 @@
 #include "playerbot/MountDismountPolicy.h"
 #include "strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
+#include "forever/src/host/TbSpellTargetingPure.h"
 #include <shared_mutex>
 #include <unordered_map>
 
@@ -482,7 +483,7 @@ SpellCastResult PlayerbotAI::CheckSpellTargetAlignment(SpellEntry const* spellIn
     if (neutralSpell)
         return SPELL_CAST_OK;
 
-    const bool positiveSpell = IsPositiveSpell(spellInfo);
+    const bool positiveSpell = !TortoiseBots::spelltarget::TargetsEnemy(spellInfo->Id, IsPositiveSpell(spellInfo));
     if (positiveSpell && sServerFacade.IsHostileTo(bot, target))
         return SPELL_FAILED_TARGET_ENEMY;
 
@@ -707,7 +708,7 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
         const bool neutralSpell = std::find(neutralSpells.begin(), neutralSpells.end(), spellid) != neutralSpells.end();
         if(!neutralSpell)
         {
-            const bool positiveSpell = IsPositiveSpell(spellInfo);
+            const bool positiveSpell = !TortoiseBots::spelltarget::TargetsEnemy(spellInfo->Id, IsPositiveSpell(spellInfo));
             if (positiveSpell && sServerFacade.IsHostileTo(bot, target))
             {
                 if (checkResult)

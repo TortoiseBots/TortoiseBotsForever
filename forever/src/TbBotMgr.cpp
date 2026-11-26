@@ -20,6 +20,7 @@
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostRitualFill.h"
 #include "host/TbHostShareMobs.h"
+#include "host/TbHostQuestOffer.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
 #include "AreaTriggerPackets.h"
@@ -290,6 +291,21 @@ void BotMgr::LoadConfig()
     shareMobs.questSpotCap = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.PoolShareMobs.QuestSpotCap", 3), 0, 1000));
     shareMobs.giveUpSeconds = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.PoolShareMobs.GiveUpSeconds", 600), 0, 100000));
     _shareMobs = world::ClampShareMobsConfig(shareMobs);
+    // #42: a pool bot that fights the same quest mob as a real player offers him a group. Off until the live rows prove it; the
+    // five numbers are clamped by the pure rule (range 10-60 yd, cooldowns 5-240 and 1-120 min, invite 20-120 s, group 5-120 min).
+    tbhost::quest_offer::QuestOfferConfig questOffer;
+    questOffer.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false);
+    questOffer.rangeYd = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.RangeYd", int32(tbhost::quest_offer::kDefaultRangeYd)),
+        int32(tbhost::quest_offer::kMinRangeYd), int32(tbhost::quest_offer::kMaxRangeYd)));
+    questOffer.playerCooldownMin = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.PlayerCooldownMin",
+        int32(tbhost::quest_offer::kDefaultPlayerCooldownMin)), int32(tbhost::quest_offer::kMinPlayerCooldownMin), int32(tbhost::quest_offer::kMaxPlayerCooldownMin)));
+    questOffer.botCooldownMin = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.BotCooldownMin",
+        int32(tbhost::quest_offer::kDefaultBotCooldownMin)), int32(tbhost::quest_offer::kMinBotCooldownMin), int32(tbhost::quest_offer::kMaxBotCooldownMin)));
+    questOffer.inviteExpireSec = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.InviteExpireSec",
+        int32(tbhost::quest_offer::kDefaultInviteExpireSec)), int32(tbhost::quest_offer::kMinInviteExpireSec), int32(tbhost::quest_offer::kMaxInviteExpireSec)));
+    questOffer.maxMinutes = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.World.QuestGroupOffer.MaxMinutes",
+        int32(tbhost::quest_offer::kDefaultMaxMinutes)), int32(tbhost::quest_offer::kMinMaxMinutes), int32(tbhost::quest_offer::kMaxMaxMinutes)));
+    _questOfferConfig = tbhost::quest_offer::ClampQuestOfferConfig(questOffer);
     if (_engineByDefault && !engine::Built())
     {
         TC_LOG_WARN("tortoisebots", "BotMgr: TortoiseBots.Slice.EngineByDefault is 1 but the engine is not built in (TORTOISEBOTS_SLICE1 is off); bots use the spike behaviour");
@@ -792,6 +808,14 @@ void BotMgr::OnPlayerLogout(Player* player)
     {
         if (guid == leaving || bot.master != leaving)
             continue;
+        // #42: a quest buddy exists only while its player is there. The offer tick leaves the party and hands the bot back
+        // to the pool; no grace and no logout, whatever MasterGraceSeconds is.
+        if (bot.questBuddy)
+        {
+            DropBrain(bot);
+            bot.wantParty = false;
+            continue;
+        }
         // D-3: an owned bot is in the world only while its owner is: no grace, it leaves with the owner (a pending login too: the
         // session logs the Player out as soon as its load finishes).
         if (bot.session->LogoutRequested() || bot.owned)
@@ -805,6 +829,15 @@ void BotMgr::OnPlayerLogout(Player* player)
         }
         DetachFromMaster(bot);
     }
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // #42: the offer memory and any quest-buddy binding go with the character. A buddy's player is released here, before the
+    // early return below: a real player is not in `_bots`, and the bot must still get back to the pool.
+    if (IsKnownBot(leaving))
+        tbhost::quest_offer::ForgetBot(leaving);
+    else
+        tbhost::quest_offer::ForgetPlayer(leaving);
+#endif
 
     auto itr = _bots.find(leaving);
     if (itr == _bots.end())
@@ -1065,6 +1098,47 @@ bool BotMgr::SetMaster(ObjectGuid characterGuid, ObjectGuid master)
         return false;
     BindMaster(itr->second, master);
     return true;
+}
+
+// #42: the player accepted the offer. The host has already made him the leader of the two-member group; the bot takes him
+// as its master (the engine's own follow and assist then play it for him) and remembers why.
+bool BotMgr::BindQuestBuddy(ObjectGuid botGuid, ObjectGuid playerGuid)
+{
+    auto itr = _bots.find(botGuid);
+    if (itr == _bots.end() || playerGuid.IsEmpty())
+        return false;
+    BindMaster(itr->second, playerGuid);
+    itr->second.questBuddy = true;
+    itr->second.wantParty = false;
+    return true;
+}
+
+// #42: the group is over (the player left, the map changed, the need ended or MaxMinutes ran out). The caller has removed
+// the bot from the party; the bot goes back to the pool's free kit, exactly as a group-quest leader is handed back by
+// TickQuestGroups: the engine's master pointer goes before the flag says masterless, so its master-strip cannot undo the
+// free strategies on the next tick.
+void BotMgr::ReturnToFreeKit(ObjectGuid botGuid)
+{
+    auto itr = _bots.find(botGuid);
+    if (itr == _bots.end())
+        return;
+    Bot& bot = itr->second;
+    Player* me = bot.session->GetPlayer();
+    if (bot.brain)
+        engine::BindMaster(bot.brain.get(), nullptr);
+    bot.master = ObjectGuid::Empty;
+    bot.masterAway = false;
+    bot.masterSeenGone = false;
+    bot.graceLeftMs = 0;
+    bot.wantParty = false;
+    bot.questBuddy = false;
+    bot.chasing.Clear();
+    bot.following = false;
+    bot.free = true;
+    bot.useEngine = true;
+    if (bot.brain)
+        engine::ReapplyStrategies(bot.brain.get(), true);
+    TC_LOG_INFO("tortoisebots", "BotMgr: {} is a free bot again (its quest group ended)", me ? me->GetName() : botGuid.ToString());
 }
 
 
@@ -1885,6 +1959,8 @@ void BotMgr::Update(uint32 diff)
     // #24: the real-player table the pool-share rule reads, rebuilt once a second on this thread (the engine's own pick runs in the
     // same world-thread pass, so no lock is taken). One branch a tick while the switch is off.
     tbhost::sharemobs::Tick(diff);
+    // #42: the offers, the standing invites and the quest buddies, every 5 s on this thread; one branch a tick while the switch is off.
+    tbhost::quest_offer::Tick(diff);
 #endif
 
     // The engine's cumulative action_counts.csv snapshot every five minutes of tick time. The dump itself
@@ -2134,7 +2210,21 @@ void BotMgr::Think(Bot& bot, Player* me)
         bool const masterInInstance = master->GetMap()->Instanceable();
         std::string reason;
         bool wanted = true;
-        if (me->IsInCombat() || master->IsInCombat())
+        if (bot.questBuddy)
+        {
+            // #42: a quest buddy follows its player on foot. A catch-up teleport would break the party it accepted, so this
+            // branch diverts before any other cause, and the block is recorded for `.tb state` (a map change releases it).
+            reason = "quest buddy";
+            wanted = false;
+            if (sameMap)
+            {
+                bot.followBlocked = true;
+                bot.followBlockedMap = master->GetMapId();
+                bot.followBlockedInstance = master->GetInstanceId();
+                bot.followBlockedWhy = reason;
+            }
+        }
+        else if (me->IsInCombat() || master->IsInCombat())
             reason = "in combat";
         else if (!me->IsAlive() || !master->IsAlive())
             reason = "dead";

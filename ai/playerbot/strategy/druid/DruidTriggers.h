@@ -489,6 +489,17 @@ namespace ai
         bool IsActive() override;
     };
 
+    // Shifting Power (1322605, Feral trait): converts mana into energy, so it
+    // only makes sense in cat form with a drained energy bar and enough mana to
+    // pay for it. Self-cast: the base gate must read the bot, not a target.
+    class ShiftingPowerTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        ShiftingPowerTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "shifting power") {}
+        std::string GetTargetName() override { return "self target"; }
+        bool IsActive() override;
+    };
+
     BOOST_TRIGGER(BerserkTrigger, "berserk");
 
     class RebirthTrigger : public SpellTargetTrigger

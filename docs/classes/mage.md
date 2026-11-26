@@ -38,6 +38,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ### Fire Mage
 - Casts *Fireball* as primary filler and weaves *Scorch* to maintain Fire Vulnerability debuffs (refreshing before the 7-second expiry).
+- On Forever, critical strikes with *Fireball*, *Frostfire Bolt*, *Fire Blast* and *Scorch* stack *Heating Up* on the mage (up to the client's 3 stacks, 20 seconds). Each stack shortens the next *Pyroblast*'s cast time; the bot spends the proc at the last stack, and also spends a partial stack in the last 3 seconds before the aura expires rather than let it go unused. The Turtle *Hot Streak* row is not on Forever: its proc ids are absent from the client.
 - Consumes *Presence of Mind* with instant *Pyroblast*.
 - Uses *Fire Blast* as an instant finishing blow below 20% target health.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
@@ -46,6 +47,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 ### Arcane Mage
 - Casts *Arcane Blast* as the primary filler (short cast, 15% base mana, and its cost climbs with each stack of its own buff); falls back to *Arcane Missiles* while the blast is not learned yet or out of mana reach.
 - Consumes a *Missile Barrage* proc with a shorter, cheaper *Arcane Missiles* channel before the next blast.
+- Casts *Heating Up*'s *Pyroblast* at the proc's last stack, or with a partial stack just before it expires (the Arcane preset takes the same fire talent).
+- Casts *Arcane Barrage* when the build has the talent. The current Arcane preset does not buy it, so the row stays quiet until it does; the spell is instant and can trigger *Missile Barrage*.
 - Spends *Arcane Wrath* whenever its 6-second cooldown is ready; the nuke scales with maximum mana.
 - Uses *Presence of Mind* for instant burst spells.
 - Casts *Arcane Explosion* at point-blank range when enemies close in (no density or crowd-control gate, unlike Frost and Fire).
@@ -67,6 +70,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - **Evocation:** Arms below 40% mana, channels *Evocation* when out of spell reach, and cancels the channel at 95% mana to resume combat.
 - **Arcane Rupture:** Not on ForeverCore yet.
 - **Icicles:** Not on ForeverCore yet.
+- **Hot Streak:** Not on ForeverCore yet; Forever's version of the proc is *Heating Up* above.
 
 ---
 

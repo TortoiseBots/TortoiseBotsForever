@@ -481,6 +481,14 @@ namespace ai
         CastTigersFuryAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "tiger's fury") {}
     };
 
+    // Forever's Feral energy refill: a self-cast with no aura, so the trigger
+    // owns the "worth it" decision (cat form, low energy, enough mana).
+    class CastShiftingPowerAction : public CastBuffSpellAction
+    {
+    public:
+        CastShiftingPowerAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "shifting power") {}
+    };
+
     class CastRakeAction : public CastMeleeDebuffSpellAction
     {
     public:

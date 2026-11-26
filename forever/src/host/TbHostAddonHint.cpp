@@ -3,6 +3,7 @@
 // line. The rule without the core is host/TbHostAddonHintPure.h.
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostAddonHintPure.h"
+#include "host/TbText.h"
 
 #include "TbBotMgr.h"
 #include "host/TbCharStore.h"
@@ -274,7 +275,9 @@ void Tick(uint32_t nowMs)
             }
             else if (step == pure::HintStep::Send && sent < pure::kMaxHintsPerTick)
             {
-                std::string const text = pure::HintText(g_url);
+                std::string const text = g_url.empty()
+                    ? tbtext::For(player, "tb_addon_hint_no_url")
+                    : tbtext::For(player, "tb_addon_hint", { g_url });
                 ChatHandler(player->GetSession()).SendSysMessage(text);
                 settled = true;
                 flag = true;

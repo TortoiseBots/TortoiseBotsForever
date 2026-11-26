@@ -382,6 +382,16 @@ namespace ai
         bool IsActive() override;
     };
 
+    // Destruction talent Bane of Havoc (aura 1225228): the base cast check
+    // first (known, cooldown, mana), then the second-target rule
+    // (policy/class/WarlockHavocPolicy.h).
+    class BaneOfHavocTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        BaneOfHavocTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "bane of havoc") {}
+        bool IsActive() override;
+    };
+
     class DemonicSacrificeTrigger : public Trigger
     {
     public:
