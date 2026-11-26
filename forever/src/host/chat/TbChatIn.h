@@ -10,6 +10,9 @@
 // heard messages, sees a `.tb` line (the core parses those first) or validates a link (the core does that; the engine's parsers read
 // the link text with the S1-R1 rules).
 //
+// Before the inbox push, `Resolve` (and `.tb hear`) lets a host claim answer the line: the guild-join request and the #14 object words
+// (`host/TbHostObjectUse.h`). A claimed line never reaches the engine.
+//
 // The hook exists in both builds; without the engine no bot has a brain, so every line is refused with `no-engine` and the hook is inert.
 #pragma once
 

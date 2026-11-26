@@ -12,6 +12,7 @@
 #include "host/TbHostTown.h"
 #include "host/TbHostTransport.h"
 #include "host/TbIgnore.h"   // I13: explicit orders take a listed mob off the commander's ignore list
+#include "host/TbHostRitualFill.h"   // #14: an explicit movement order ends a named-use hold
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "host/TbOnyxiaGround.h"
 #include "MiscPackets.h"
@@ -1432,7 +1433,12 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.passiveToken = spec.passiveToken;
     Player* commander = CommanderOf(bot);
     order.owner = (commander && !spec.fromRun) ? commander->GetGUID() : bot->GetGUID();
-    return Enqueue(bot, std::move(order), code, detail, seq);
+    bool const queued = Enqueue(bot, std::move(order), code, detail, seq);
+    // #14: an explicit movement order ends the bot's hold (a `use` hold or the fill's); a held bot's engine is idle, so the
+    // order would otherwise never run. Released after the order is queued, so a refused order never frees the bot.
+    if (queued && (spec.verb == "follow" || spec.verb == "stay" || spec.verb == "attack"))
+        tbhost::ritualfill::ReleaseForOrder(bot);
+    return queued;
 }
 
 // The ground watch of `.tb order` (TbOrdersApi.h): the one place the console and the script provider agree on when a queued order drops it.

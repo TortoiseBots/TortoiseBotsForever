@@ -36,7 +36,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 | Alterac Valley, arenas and the random queue | Battleground fill covers Warsong Gulch and Arathi Basin only, and only when `TortoiseBots.Bg.Enable = 1`. |
 | Assigning a party crowd-control mark (`cc <mark>`) | `cc clear` works. A GameMaster can set one mark with `.tb cc`. |
 | Herbs and ore looted by the bot brain | The host gathers them when `TortoiseBots.World.Professions = 1` (off by default). |
-| Engines that use game objects through the old use packet, item casts without an owned item, and the old taxi/transport model | The host provides its own flight, ride, fishing, lockbox and profession errands where it needs them. |
+| Engines that use game objects through the old use packet, item casts without an owned item, and the old taxi/transport model | The host provides its own flight, ride, fishing, lockbox, profession errands and multi-user object use where it needs them. |
 
 The `not ported yet` list also covers internals with no player-visible switch: the 1.12 packet tables, random item properties, keyring/bank slot assumptions, creature/game-object loot as a public member, emotes, talent-spec tables, bot texts and help topics, chat filters, and the old pool, hire, claim and guild-order stores. A server admin can see which ones the engine actually reached with `.tb unported`; the first reach also writes one `TortoiseBots: not ported yet: ...` line to the server log.
 

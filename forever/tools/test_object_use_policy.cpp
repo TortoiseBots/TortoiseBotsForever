@@ -180,6 +180,56 @@ static void DisabledFillRecordsNothing()
     CHECK(queue.items.empty());
 }
 
+// The queue is bounded: a burst of uses between two ticks keeps the newest kClickQueueCap and drops the oldest, so a click
+// queue can never grow without bound. A zero cap records nothing.
+static void ClickQueueIsBounded()
+{
+    ou::ClickQueue<int> queue;
+    CHECK(ou::kClickQueueCap >= 64);                                                       // a tick's worth of real clicks fits
+    queue.cap = 3;
+    for (int i = 0; i < 10; ++i)
+        CHECK(queue.Record(i));
+    CHECK(queue.items.size() == 3);
+    CHECK(queue.items.front() == 7 && queue.items.back() == 9);                             // the oldest three were dropped
+    std::vector<int> drained = queue.Drain();
+    CHECK(drained.size() == 3 && drained[0] == 7 && drained[2] == 9);
+
+    ou::ClickQueue<int> none;
+    none.cap = 0;
+    CHECK(!none.Record(1));
+    CHECK(none.items.empty());
+}
+
+// The fill's off switch releases the fill's own holds only; a hold a chat word started belongs to the words' setting and is
+// stepped with the fill off (the service walks its tick either way).
+static void FillSwitchKeepsANamedHold()
+{
+    CHECK(ou::ReleasedWhenFillOff(false));       // the fill's own: released
+    CHECK(!ou::ReleasedWhenFillOff(true));       // `use`/`ritual` on order: kept
+
+    ou::HoldFacts named;
+    named.named = true;
+    CHECK(!ou::JudgeHold(named).release);        // and still judged only by its own exits
+}
+
+// A named hold begins with a real distance, so its first step does not release it "out-of-range": 0 there would free the bot
+// one second after `use` without anything going wrong in the world (the mutation a text pin missed).
+static void NamedHoldRangeIsReal()
+{
+    float const named = ou::HoldRangeYd(true, ou::kDefaultRangeYd);
+    CHECK(named == ou::kObjectUseYd);
+    CHECK(named > 0.0f);
+    CHECK(ou::HoldRangeYd(false, 25.0f) == 25.0f);                                         // the fill keeps its own setting
+
+    ou::HoldFacts facts;
+    facts.named = true;
+    facts.outOfRange = 1.0f > named;                                                       // the first step's range test
+    CHECK(!ou::JudgeHold(facts).release);
+    facts.outOfRange = named + 1.0f > named;
+    ou::HoldVerdict const verdict = ou::JudgeHold(facts);
+    CHECK(verdict.release && std::string(verdict.code) == "out-of-range");
+}
+
 static void BattlegroundNeverFills()
 {
     std::vector<ou::Candidate> bots;
@@ -243,28 +293,71 @@ static void HoldReleasesWhenObjectGone()
     CHECK(verdict.release && std::string(verdict.code) == "timeout");
 }
 
-static void NamedUseHoldsUntilFollow()
+// Every hold, named or automatic, ends on the same exits: the bot's own state, the object, its owner and the hard timeout.
+// A named hold only adds the explicit order; it loses none of the others, so a bot is never held forever.
+static void NamedUseEndsOnEveryExit()
 {
-    ou::HoldFacts named;
-    named.named = true;
-    named.objectPresent = false;                  // a named bot does not walk off because its object is gone
-    named.objectReady = false;
-    named.holdElapsed = true;
-    CHECK(!ou::JudgeHold(named).release);
+    ou::HoldFacts quiet;
+    quiet.named = true;
+    CHECK(!ou::JudgeHold(quiet).release);          // a quiet named hold stays
 
-    named.releasedByCommand = true;
-    ou::HoldVerdict verdict = ou::JudgeHold(named);
-    CHECK(verdict.release && std::string(verdict.code) == "ordered");
+    auto check = [](char const* code, void (*set)(ou::HoldFacts&))
+    {
+        ou::HoldFacts facts;
+        facts.named = true;
+        set(facts);
+        ou::HoldVerdict const verdict = ou::JudgeHold(facts);
+        CHECK(verdict.release);
+        CHECK(std::string(verdict.code) == code);
+    };
 
-    ou::HoldFacts kept;
-    kept.named = true;
-    CHECK(!ou::JudgeHold(kept).release);
-    kept.inCombat = true;
-    verdict = ou::JudgeHold(kept);
-    CHECK(verdict.release && std::string(verdict.code) == "combat");
-    kept.inCombat = false;
-    kept.offMap = true;
-    CHECK(ou::JudgeHold(kept).release);
+    check("ordered", [](ou::HoldFacts& f) { f.releasedByCommand = true; });
+    check("object-gone", [](ou::HoldFacts& f) { f.objectPresent = false; });
+    check("object-not-ready", [](ou::HoldFacts& f) { f.objectReady = false; });
+    check("out-of-range", [](ou::HoldFacts& f) { f.outOfRange = true; });
+    check("channel-ended", [](ou::HoldFacts& f) { f.ownedRitual = true; f.ownerChanneling = false; });
+    check("ritual-complete", [](ou::HoldFacts& f) { f.ritualComplete = true; });
+    check("combat", [](ou::HoldFacts& f) { f.inCombat = true; });
+    check("dead", [](ou::HoldFacts& f) { f.dead = true; });
+    check("off-map", [](ou::HoldFacts& f) { f.offMap = true; });
+    check("owner-gone", [](ou::HoldFacts& f) { f.ownerPresent = false; });   // logged out
+    check("owner-gone", [](ou::HoldFacts& f) { f.ownerHere = false; });      // left the group or the map
+    check("not-yours", [](ou::HoldFacts& f) { f.ownerAuthorized = false; }); // no longer its master or commander
+    check("timeout", [](ou::HoldFacts& f) { f.holdElapsed = true; });
+}
+
+// A master who asks from another map (not grouped with the bot) still gets the walk and the use; the timeout bounds it.
+static void NamedUseFromAfarIsStillBounded()
+{
+    ou::HoldFacts far;
+    far.named = true;
+    far.ownerHere = false;
+    far.ownerWasHere = false;
+    CHECK(!ou::JudgeHold(far).release);
+    far.holdElapsed = true;
+    ou::HoldVerdict const verdict = ou::JudgeHold(far);
+    CHECK(verdict.release && std::string(verdict.code) == "timeout");
+}
+
+// The automatic fill ends on its owner too: the player who started it leaving the group, the map or the world, and on a bot
+// that drifted out of the fill's range.
+static void FillHoldEndsOnOwnerAndRange()
+{
+    ou::HoldFacts quiet;
+    CHECK(!ou::JudgeHold(quiet).release);
+
+    auto codeIs = [](char const* code, void (*set)(ou::HoldFacts&))
+    {
+        ou::HoldFacts facts;
+        set(facts);
+        ou::HoldVerdict const verdict = ou::JudgeHold(facts);
+        return verdict.release && std::string(verdict.code) == code;
+    };
+
+    CHECK(codeIs("out-of-range", [](ou::HoldFacts& f) { f.outOfRange = true; }));
+    CHECK(codeIs("owner-gone", [](ou::HoldFacts& f) { f.ownerPresent = false; }));
+    CHECK(codeIs("owner-gone", [](ou::HoldFacts& f) { f.ownerHere = false; }));
+    CHECK(codeIs("not-yours", [](ou::HoldFacts& f) { f.ownerAuthorized = false; }));
 }
 
 static void BarePartyUseNotClaimed()
@@ -307,6 +400,60 @@ static void NameMatchCaseAndEntry()
     CHECK(!ou::NameMatches("Blackrock Altar", 175706, ""));
 }
 
+static void OrderWordsAddressOneBot()
+{
+    using Kind = ou::VerbWord::Kind;
+    CHECK(ou::ParseVerbWord(false, "follow", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(false, "  STAY ", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(false, "attack", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(false, "flee", "Bot1").kind == Kind::None);
+    CHECK(ou::ParseVerbWord(false, "followers", "Bot1").kind == Kind::None);
+
+    CHECK(ou::ParseVerbWord(true, "Bot1 follow", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(true, "bot1 stay", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(true, "all attack", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(true, "follow", "Bot1").kind == Kind::Order);       // a bare party order is the broadcast
+    CHECK(ou::ParseVerbWord(true, "  STAY  ", "Bot1").kind == Kind::Order);
+    CHECK(ou::ParseVerbWord(true, "followers", "Bot1").kind == Kind::None);     // still not an order word
+    CHECK(ou::ParseVerbWord(true, "Bot2 follow", "Bot1").kind == Kind::None);
+    CHECK(ou::ParseVerbWord(false, "Bot1 follow", "Bot1").kind == Kind::None);  // a whisper carries the bare verb
+}
+
+// The M1 rule: a bare party `follow`/`stay`/`attack` frees a held bot of its owner (the same own-bot check every word uses),
+// and the line still goes to the engine. The same word from another group member frees nothing.
+static void BareOrderFreesTheOwnerOnly()
+{
+    using Kind = ou::VerbWord::Kind;
+    ou::VerbWord const party = ou::ParseVerbWord(true, "follow", "Bot1");
+    CHECK(party.kind == Kind::Order);
+    CHECK(ou::OrderReleasesHold(party.kind == Kind::Order, true));                          // the owner: released at once
+    CHECK(!ou::OrderReleasesHold(party.kind == Kind::Order, false));                        // a group member: the hold stays
+    CHECK(!ou::OrderReleasesHold(false, true));                                             // not an order: no release
+
+    ou::VerbWord const whisper = ou::ParseVerbWord(false, "stay", "Bot1");
+    CHECK(whisper.kind == Kind::Order && ou::OrderReleasesHold(true, true));
+}
+
+static void RitualAndSoulstoneWords()
+{
+    using Kind = ou::VerbWord::Kind;
+    ou::VerbWord ritual = ou::ParseVerbWord(false, "ritual Bob", "Bot1");
+    CHECK(ritual.kind == Kind::Ritual && ritual.arg == "Bob");
+    CHECK(ou::ParseVerbWord(false, " RITUAL   bob  ", "Bot1").arg == "bob");
+    CHECK(ou::ParseVerbWord(false, "ritual", "Bot1").kind == Kind::None);
+
+    ou::VerbWord bare = ou::ParseVerbWord(false, "soulstone", "Bot1");
+    CHECK(bare.kind == Kind::Soulstone && bare.arg.empty());
+    ou::VerbWord named = ou::ParseVerbWord(false, "Soulstone Bob", "Bot1");
+    CHECK(named.kind == Kind::Soulstone && named.arg == "Bob");
+    CHECK(ou::ParseVerbWord(false, "soulstones", "Bot1").kind == Kind::None);
+    CHECK(ou::ParseVerbWord(false, "use altar", "Bot1").kind == Kind::None);
+
+    CHECK(ou::ParseVerbWord(true, "Bot1 ritual Bob", "Bot1").kind == Kind::None);   // party carries the orders only
+    CHECK(ou::ParseVerbWord(true, "all soulstone", "Bot1").kind == Kind::None);
+    CHECK(ou::ParseVerbWord(true, "Bot1 soulstone Bob", "Bot1").kind == Kind::None);
+}
+
 static void RitualRefusalOrder()
 {
     ou::RitualFacts facts;
@@ -330,6 +477,9 @@ static void RitualRefusalOrder()
     facts.authorized = false;
     CHECK(codeIs(facts, "not-yours"));
     facts.authorized = true;
+    facts.inRun = true;
+    CHECK(codeIs(facts, "in-run"));                // a dungeon run owns the bot's next move
+    facts.inRun = false;
     facts.warlock = false;
     CHECK(codeIs(facts, "not-warlock"));
     facts.warlock = true;
@@ -380,6 +530,9 @@ static void SoulstoneBareTargetsSender()
     facts.authorized = false;
     CHECK(codeIs(facts, "not-yours"));
     facts.authorized = true;
+    facts.inRun = true;
+    CHECK(codeIs(facts, "in-run"));
+    facts.inRun = false;
     facts.warlock = false;
     CHECK(codeIs(facts, "not-warlock"));
     facts.warlock = true;
@@ -414,12 +567,20 @@ int main()
     PickerSkipsUsedBot();
     TargetMemoryOutlivesRelease();
     DisabledFillRecordsNothing();
+    ClickQueueIsBounded();
+    FillSwitchKeepsANamedHold();
     BattlegroundNeverFills();
     HoldReleasesOnCombat();
     HoldReleasesWhenObjectGone();
-    NamedUseHoldsUntilFollow();
+    NamedUseEndsOnEveryExit();
+    NamedHoldRangeIsReal();
+    NamedUseFromAfarIsStillBounded();
+    FillHoldEndsOnOwnerAndRange();
     BarePartyUseNotClaimed();
     NameMatchCaseAndEntry();
+    OrderWordsAddressOneBot();
+    BareOrderFreesTheOwnerOnly();
+    RitualAndSoulstoneWords();
     RitualRefusalOrder();
     SoulstoneBareTargetsSender();
 

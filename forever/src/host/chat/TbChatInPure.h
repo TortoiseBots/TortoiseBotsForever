@@ -42,6 +42,7 @@ constexpr std::size_t MaxTextBytes = 255;
 enum class Code
 {
     Accepted,
+    Claimed,         // answered by a host claim before the inbox (the #14 object words); never queued for the engine
     Kind,            // not a whisper, a party or a party-leader line (say, yell, raid, guild, channel...)
     Addon,           // LANG_ADDON / LANG_ADDON_LOGGED: addon traffic never commands a bot
     Self,            // the sender is the bot itself: its own reply re-enters the hook
@@ -53,13 +54,14 @@ enum class Code
     Dropped,         // accepted, then thrown away on the way to the engine (sender gone, authority lost, bot not acting)
 };
 
-// The refusal words the state block, `.tb hear` and the log use; `accepted` is the word for a line that was queued, `dropped`
-// for one that was queued and never ran.
+// The refusal words the state block, `.tb hear` and the log use; `accepted` is the word for a line that was queued, `claimed`
+// for one a host claim answered instead, `dropped` for one that was queued and never ran.
 inline char const* CodeName(Code code)
 {
     switch (code)
     {
         case Code::Accepted: return "accepted";
+        case Code::Claimed: return "claimed";
         case Code::Kind: return "kind";
         case Code::Addon: return "addon";
         case Code::Self: return "self";
