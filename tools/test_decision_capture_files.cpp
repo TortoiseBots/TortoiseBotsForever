@@ -629,7 +629,13 @@ void TestFinishedWindow()
     std::uint64_t now = kStart;
     DecisionCaptureRegistry registry(settings, {}, [&now] { return now; });
 
-    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", now, 42);
+    // The host freezes who owns the run when it starts (#318); the window
+    // carries that copy, never the leader's live state at read time.
+    DecisionCapture::AccessScope owner;
+    owner.resolved = true;
+    owner.master = {7, 1};
+    owner.chainEndsAtPlayer = true;
+    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", now, 42, owner);
     CHECK(!id.empty());
     CHECK(!registry.Finished(1));
     Run run;
@@ -662,6 +668,12 @@ void TestFinishedWindow()
     CHECK(found.runId == 42);
     CHECK(found.captureId == id);
     CHECK(found.rows != nullptr && found.rows->Size() == 3);
+    CHECK(found.access.resolved);
+    CHECK(found.access.master.low == 7 && found.access.master.high == 1);
+    CHECK(found.access.chainEndsAtPlayer);
+    DecisionCapture::AccessScope kept;
+    CHECK(registry.FinishedScope(1, kept));
+    CHECK(kept.resolved && kept.master.low == 7 && kept.chainEndsAtPlayer);
     DecisionCaptureRegistry::FinishedRun byId;
     CHECK(registry.FindFinished("42", byId));
     CHECK(byId.leaderRaw == 1);
@@ -683,7 +695,10 @@ void TestFinishedWindow()
     CHECK(!registry.FindFinished("Fionaa", found));
 
     // The next run of the same leader replaces a kept window at once.
-    std::string const second = registry.Begin(1, "Fionaa", "zul_gurub", now, 43);
+    DecisionCapture::AccessScope secondOwner;
+    secondOwner.resolved = true;
+    secondOwner.master = {9, 1};
+    std::string const second = registry.Begin(1, "Fionaa", "zul_gurub", now, 43, secondOwner);
     CHECK(!second.empty());
     CHECK(!registry.Finished(1));
     CHECK(registry.CaptureId(1) == second);
@@ -695,6 +710,7 @@ void TestFinishedWindow()
     CHECK(registry.CaptureId(1) == second);
     CHECK(registry.FindFinished("43", found));
     CHECK(found.rows != nullptr && found.rows->Empty());
+    CHECK(found.access.master.low == 9);
 
     for (int attempt = 0; attempt < 400 && registry.HasWork(); ++attempt)
     {
@@ -724,6 +740,89 @@ void TestFinishedWindowOff()
     CHECK(!registry.FindFinished("Fionaa", found));
     WaitRegistryIdle(registry);
     registry.Shutdown();
+}
+
+// A capture begun without an owner scope (a path that resolves none) keeps its
+// rows for its live key only: after the run record is gone there is no name or
+// run id to address it by, so no read can fall back to an empty scope.
+void TestFinishedWindowWithoutOwnerIsNotAddressable()
+{
+    std::string const dir = (Root() / "finished-ownerless").string();
+    DecisionCaptureSettings settings = SmallSettings(dir, 1);
+    settings.lastRunMinutes = 5;
+    DecisionCaptureRegistry registry(settings);
+    std::string const id = registry.Begin(1, "Fionaa", "zul_gurub", kStart, 7);
+    CHECK(!id.empty());
+    Run run;
+    Facts facts;
+    ++run.step;
+    registry.BeforeTick(1, run, facts, 1000);
+    registry.AfterTick(1, run, "walk");
+    registry.End(1, "stopped");
+
+    DecisionCaptureRegistry::FinishedRun found;
+    CHECK(!registry.FindFinished("Fionaa", found));
+    CHECK(!registry.FindFinished("7", found));
+    DecisionCapture::AccessScope kept;
+    CHECK(registry.FinishedScope(1, kept));
+    CHECK(!kept.resolved);
+    // The live read path, which still authorizes against the leader, answers.
+    CHECK(registry.Rows(1) != nullptr);
+    CHECK(registry.Finished(1));
+    registry.Shutdown();
+}
+
+// #318: the kept windows are one cache and bounded as a whole, oldest first, so
+// a day of finished runs across a fleet cannot grow the world thread without
+// bound while LastRunMinutes is large.
+void TestFinishedWindowsStayWithinBudget()
+{
+    std::string const dir = (Root() / "finished-budget").string();
+    DecisionCaptureSettings settings = SmallSettings(dir, 4);
+    settings.lastRunMinutes = 60;
+    std::uint64_t now = kStart;
+    std::size_t const budget = 16 * 1024;
+    DecisionCaptureRegistry registry(settings, {}, [&now] { return now; }, budget);
+    std::vector<std::string> logged;
+    registry.SetLog([&logged](std::string const& line) { logged.push_back(line); });
+
+    constexpr std::uint64_t kLeaders = 40;
+    for (std::uint64_t key = 1; key <= kLeaders; ++key)
+    {
+        DecisionCapture::AccessScope owner;
+        owner.resolved = true;
+        owner.master = {key, 1};
+        std::string const id = registry.Begin(key, "Leader" + std::to_string(key), "zul_gurub", now,
+            static_cast<std::uint32_t>(key), owner);
+        CHECK(!id.empty());
+        Run run;
+        Facts facts;
+        for (int i = 0; i < 2; ++i)
+        {
+            ++run.step;
+            now += kTickMs;
+            registry.BeforeTick(key, run, facts, 1000);
+            registry.AfterTick(key, run, "walk");
+        }
+        registry.End(key, "stopped");
+        CHECK(registry.FinishedBytes() <= budget);
+    }
+    CHECK(registry.FinishedWindows() < kLeaders);
+    CHECK(registry.FinishedEvicted() > 0);
+    // Deterministic oldest-first: the newest window answers, the first is gone.
+    DecisionCaptureRegistry::FinishedRun found;
+    CHECK(registry.FindFinished("Leader" + std::to_string(kLeaders), found));
+    CHECK(found.leaderRaw == kLeaders);
+    CHECK(!registry.FindFinished("Leader1", found));
+    CHECK(!registry.FindFinished("1", found));
+    // Every eviction is logged, so a reader losing a window can see why.
+    std::size_t loggedEvictions = 0;
+    for (std::string const& line : logged)
+        if (line.find("finished window evicted") != std::string::npos)
+            ++loggedEvictions;
+    CHECK(loggedEvictions == registry.FinishedEvicted());
+    registry.Shutdown();
+    CHECK(registry.FinishedWindows() == 0);
 }
 
 void TestWriterFailureStatus()
@@ -1104,6 +1203,8 @@ int main()
     TestSweepMeasuresOffWorldThread();
     TestFinishedWindow();
     TestFinishedWindowOff();
+    TestFinishedWindowWithoutOwnerIsNotAddressable();
+    TestFinishedWindowsStayWithinBudget();
     TestWriterFailureStatus();
     TestShutdownLeavesIncomplete();
     TestRotationOpenFailureMarksFailed();

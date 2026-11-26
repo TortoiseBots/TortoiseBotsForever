@@ -143,6 +143,17 @@ private:
     std::deque<Row> rows_;
 };
 
+// What a window's rows hold, for the registry's aggregate budget: every row
+// with its deque entry, plus the text the three strings actually allocated
+// (their capacity, so a shrinking string stays counted until it is freed).
+inline std::size_t RowLogBytes(RowLog const& log)
+{
+    std::size_t bytes = 0;
+    for (Row const& row : log.Rows())
+        bytes += sizeof(Row) + sizeof(void*) + row.order.capacity() + row.note.capacity() + row.say.capacity();
+    return bytes;
+}
+
 // One page of rows: its first row's index in the log, how many, the cursor to
 // pass next time, and whether a newer row is waiting past the last returned.
 struct Page

@@ -118,7 +118,7 @@ class RunDecisionsWiring(unittest.TestCase):
         body = decision_body()
         # The header says the rows are the finished window's; the read path is
         # the same rows and the same capture id.
-        self.assertIn("DecisionCaptureService::Instance().Finished(captureKey)", body)
+        self.assertIn("DecisionCaptureService::Instance().FinishedScope(captureKey, frozen)", body)
         self.assertIn('head.B("ended", true)', body)
         capture = text("runtime/DecisionCapture.h")
         self.assertIn("std::unordered_map<std::uint64_t, FinishedWindow> finished_", capture)
@@ -149,6 +149,45 @@ class RunDecisionsWiring(unittest.TestCase):
         self.assertIn("entry.second.runId", capture)
         run_cpp = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("raw->runId", run_cpp)
+
+    def test_a_finished_run_keeps_the_boundary_frozen_at_its_start(self):
+        cpp = text("forever/src/host/run/TbRunCommands.cpp")
+        # The read of a finished window authorizes against the scope frozen when
+        # the run began, never against the (gone) leader's live state.
+        self.assertIn("FinishedScope(captureKey, frozen)", cpp)
+        self.assertIn("CheckFinishedRunAccess(handler, frozen, code, detail)", cpp)
+        self.assertIn("CheckRunObserverAccess(handler, leader, code, detail)", cpp)
+        capture = text("runtime/DecisionCapture.h")
+        self.assertIn("bool FinishedScope(std::uint64_t commanderRaw, DecisionCapture::AccessScope& out) const", capture)
+        self.assertIn("window.access = it->second.access", capture)
+        # A window whose start recorded no owner has no name or run id to
+        # address it by, so no read can fall back to an allowed empty scope.
+        self.assertIn("entry.second.access.resolved", capture)
+        host = text("forever/src/host/TbH3.cpp")
+        self.assertIn("DecisionCapture::AccessScope CaptureAccessScope(ObjectGuid botGuid)", host)
+        self.assertIn("guard::CheckFrozenAccess(scope", host)
+        guard = text("forever/src/host/TbGuardPure.h")
+        self.assertIn("CheckFrozenAccess(DecisionCapture::AccessScope const& scope", guard)
+        run_cpp = text("forever/src/host/run/TbRun.cpp")
+        self.assertIn("h3::CaptureAccessScope(leader)", run_cpp)
+        off = text("forever/src/host/TbH3Off.cpp")
+        self.assertIn("CheckFinishedRunAccess(", off)
+        # The user-visible boundary is in the manual.
+        docs = text("docs/server/decision-capture.md")
+        self.assertIn("frozen", docs)
+
+    def test_the_kept_windows_are_bounded_as_a_whole(self):
+        capture = text("runtime/DecisionCapture.h")
+        self.assertIn("kFinishedWindowBudgetBytes", capture)
+        self.assertIn("TrimFinished()", capture)
+        self.assertIn("finished window evicted", capture)
+        self.assertIn("FinishedEvicted()", capture)
+        rows = text("runtime/DecisionCaptureRows.h")
+        self.assertIn("RowLogBytes", rows)
+        cpp = text("tools/test_decision_capture_files.cpp")
+        self.assertIn("TestFinishedWindowsStayWithinBudget", cpp)
+        docs = text("docs/server/decision-capture.md")
+        self.assertIn("32 MiB", docs)
 
     def test_the_field_table_is_documented_as_the_stable_interface(self):
         page = text("docs/play/dungeon-run-leader.md")

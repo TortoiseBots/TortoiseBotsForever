@@ -291,10 +291,20 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             if (leader.IsEmpty() || CaptureKey(leader) != finished.leaderRaw)
                 return Fail(handler, args, "run", "no-run", leaderName + " has no run and no readable finished capture (.tb run status all shows the runs)");
         }
+        std::uint64_t const captureKey = rec ? CaptureKey(rec->leader) : finished.leaderRaw;
+        // #318: a kept window is authorized against the ownership scope frozen
+        // when the run started. The live check derives it from the leader's
+        // current commander and party, which are gone once the leader left the
+        // world, so it would allow an unrelated reader; a live capture keeps
+        // that live check unchanged.
+        DecisionCapture::AccessScope frozen;
+        bool const frozenRows = DecisionCaptureService::Instance().FinishedScope(captureKey, frozen);
         // The same shared check the run's controlling verbs use (console, a GM,
         // the run's owner or observer): a reader may not see more than the run.
         std::string code, detail;
-        if (!h3::CheckRunObserverAccess(handler, leader, code, detail))
+        bool const allowed = frozenRows ? h3::CheckFinishedRunAccess(handler, frozen, code, detail)
+                                        : h3::CheckRunObserverAccess(handler, leader, code, detail);
+        if (!allowed)
             return Fail(handler, args, "run", code, detail);
         // The capture's own toggle is the feature's: no second key, and off is
         // a refusal that names it.
@@ -304,7 +314,6 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         // that, rather than a capture that never had a row.
         if (rec && IsPlayerLed(*rec))
             return Fail(handler, args, "run", "no-capture", "this is a player-led run: the capture records the leader policy's ticks, and a player-led run does not tick it (a bot-led run does)");
-        std::uint64_t const captureKey = rec ? CaptureKey(rec->leader) : finished.leaderRaw;
         DecisionCapture::RowLog const* rows = DecisionCaptureService::Instance().Rows(captureKey);
         if (!rows)
         {
@@ -317,7 +326,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         std::uint32_t const runId = rec ? rec->runId : finished.runId;
         std::string const leadName = rec ? rec->leaderName : finished.leaderName;
         std::string const planName = rec ? rec->planName : finished.planName;
-        bool const ended = rec ? DecisionCaptureService::Instance().Finished(captureKey) : true;
+        bool const ended = frozenRows;
         Reply reply(handler, args, "run");
         reply.Begin();
         {

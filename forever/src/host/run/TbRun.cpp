@@ -156,7 +156,7 @@ RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan
     // player-led run asks for none: nothing ticks the policy, so the capture would stay empty (#307).
     if (captureTicks)
         DecisionCaptureService::Instance().Begin(CaptureKey(leader), leaderName, plan->name, DecisionCaptureNowUnixMs(),
-            raw->runId);
+            raw->runId, h3::CaptureAccessScope(leader));
     return raw;
 }
 
