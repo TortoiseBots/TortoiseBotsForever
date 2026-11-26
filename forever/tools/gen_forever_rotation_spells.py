@@ -10,7 +10,9 @@ committed.
 
 A name with no class skill-line row does not resolve. The input line must then say `live` and carry the id (the
 hotfix-only case: no client row at all, or a talent/rune spell the client's SkillLineAbility table does not list);
-the name proof for those is the live `.tb spells <bot>` line. Any other unresolved line stops the run with exit 1.
+the name proof for those is the live `.tb spells <bot>` line. A live id must be one the client's name table gives
+that spell, unless the table names the id nowhere at all (then the live line is its only name). Any other
+unresolved line stops the run with exit 1.
 
 Input columns:  class,action,spell_name,name_source,spell_id
 Output columns: class,action,spell_name,spell_id,skill_line,acquire,name_source
@@ -83,16 +85,22 @@ def ability_rows(dbc_dir):
     return rows
 
 
-def live_id_proven(spell_name, spell_id, names):
+def live_id_proven(spell_name, spell_id, names, named_ids=None):
     """True when a live line is consistent with the client name table.
 
     The `live` marker covers a name the client's SkillLineAbility table does not
     teach (talent/rune-learned) or does not carry at all (hotfix-only). When the
     client does name the spell, the id on the line must be one of that name's ids:
-    a mistyped or unrelated id would otherwise bless a wrong spell.
+    a mistyped or unrelated id would otherwise bless a wrong spell. An id the
+    client names nowhere is the hotfix-only case (no SpellName row at all), so the
+    live line is its only name; `named_ids` is the set of every id the table names.
     """
-    ids = names.get(spell_name.lower())
-    return not ids or spell_id in ids
+    ids = set(names.get(spell_name.lower(), ()))
+    if spell_id in ids:
+        return True
+    if named_ids is not None:
+        return spell_id not in named_ids
+    return not ids
 
 
 def resolve_spell(spell_name, skill_lines, names, abilities):
@@ -114,6 +122,7 @@ def generate(dbc_dir, in_list, out_csv):
 
     names = spell_names(dbc_dir)
     abilities = ability_rows(dbc_dir)
+    named_ids = {spell_id for ids in names.values() for spell_id in ids}
 
     output = []
     failed = []
@@ -131,7 +140,7 @@ def generate(dbc_dir, in_list, out_csv):
                 failed.append('%s: a live line needs a spell id' % action)
                 continue
             spell_id = int(row['spell_id'])
-            if not live_id_proven(spell_name, spell_id, names):
+            if not live_id_proven(spell_name, spell_id, names, named_ids):
                 failed.append('%s: live id %d is not "%s" in the client name table'
                               % (action, spell_id, spell_name))
                 continue
