@@ -272,9 +272,9 @@ void BotMgr::LoadConfig()
     _fishingEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Fishing", true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     tbhost::altguild::LoadConfig();
-    for (auto& [guid, bot] : _bots)
-        if (bot.session)
-            bot.session->SetGuildOfferSink(bot.owned && tbhost::altguild::Enabled());
+    for (auto& entry : _bots)
+        if (entry.second.session)
+            entry.second.session->SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled());
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
     tbhost::downtime::LoadConfig(); // TortoiseBots.World.Downtime.* (off by default)
 #endif
