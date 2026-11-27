@@ -1,5 +1,6 @@
-// Autonomous profession grants for pool bots reaching level 5 (two primary professions + First Aid + Cooking).
-// Pure selection rules live in host/TbAutoProfsPure.h; this file applies them on the world thread.
+// Autonomous profession grants, level-appropriate skill/rank growth, and Classic trainer recipe
+// catch-up for pool bots reaching level 5 (two primary professions + First Aid + Cooking).
+// Pure selection and scaling rules live in host/TbAutoProfsPure.h; this file applies them on the world thread.
 #pragma once
 
 #include <cstdint>
@@ -15,8 +16,9 @@ namespace autoprofs
 void LoadConfig();
 bool Enabled();
 
-// Grants primary pair + First Aid + Cooking if eligible (pool bot, level >= 5, missing skills).
-// Returns count of skills taught.
+// Grants missing primary pair + First Aid + Cooking, raises held professions' skill/ranks to fit
+// the bot's level, and teaches eligible Classic tradeskill trainer recipes.
+// Returns count of skills/recipes updated or taught.
 std::uint32_t Sync(Player* bot, char const* why);
 
 } // namespace autoprofs
