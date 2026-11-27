@@ -308,6 +308,10 @@ class DayRhythmWiring(unittest.TestCase):
         self.assertIn("dayrhythm", host_api)
         self.assertIn("day rhythm", changelog.lower())
 
+    def test_a_stopped_pool_takes_a_new_population_target_directly(self):
+        population = func(SCHED, "SwitchResult SetPopulation(")
+        self.assertIn("if (!s.settings.dayRhythm || !s.running)", population)
+
 
 if __name__ == "__main__":
     unittest.main()

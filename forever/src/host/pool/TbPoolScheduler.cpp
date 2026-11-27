@@ -346,7 +346,8 @@ std::string DayRhythmLine(State const& s)
         s.settings.targetOnline, dayrhythm::Walking());
 }
 
-// A stop or the switch going off ends every walk at once: the drain then logs those bots out at its own rate.
+// A stop ends every walk at once: the drain then logs those bots out at its own rate. Turning the rhythm off also ends the
+// walks, but the pool's target returns to the configured peak, so the walkers rejoin that pass's plan instead.
 void EndAllDepartures(State& s)
 {
     for (auto& [guid, track] : s.bots)
@@ -408,6 +409,7 @@ void TickDepartures(State& s, std::int64_t now)
         {
             dayrhythm::EndDeparture(id);
             bot.departingSinceMs = 0;
+            track.departureFromTarget = false;
             continue;
         }
         std::int64_t const walkedSeconds = (now - bot.departingSinceMs) / 1000;
@@ -856,7 +858,9 @@ SwitchResult SetPopulation(std::string const& word)
     }
     std::uint32_t const previous = s.baseTarget;
     s.baseTarget = resolved.target;
-    if (!s.settings.dayRhythm)
+    // Running, the rhythm's ramp takes the new peak to the hour's goal; a stopped pool has no pass to ramp, and its status
+    // reads the effective target, so it takes the peak directly (LoadConfig already treats a stopped pool that way).
+    if (!s.settings.dayRhythm || !s.running)
         s.settings.targetOnline = resolved.target;
     char const* then = s.stopping ? "the pool is stopping: it applies at the next start"
         : (!s.running ? "the pool is not running: run `.tb pool start`" : "the pool adds or logs out bots gradually");
