@@ -52,6 +52,15 @@ int main()
 
     // 3. ResolveKitSpecTab: forced spec wins; otherwise role overrides tank/non-tank prot
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleTank, 11, 0, 0) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleTank, 0, 11, 0) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 6, -1, hy::RoleTank, 0, 0, 0) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleTank, 11, 0, 0) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleTank, 0, 0, 11) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 6, -1, hy::RoleTank, 0, 0, 0) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassDruid, 20, -1, hy::RoleTank, 11, 0, 0) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassDruid, 20, -1, hy::RoleTank, 0, 0, 11) == 1);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleTank | hy::RoleDps, 0, 0, 11) == 2);
+    CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleTank | hy::RoleDps, 0, 11, 0) == 1);
     CHECK(sp::ResolveKitSpecTab(sp::ClassWarrior, 20, -1, hy::RoleDps, 0, 0, 11) == 0);
     CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleDps, 0, 11, 0) == 2);
     CHECK(sp::ResolveKitSpecTab(sp::ClassPaladin, 20, -1, hy::RoleHealer, 0, 11, 0) == 0);
