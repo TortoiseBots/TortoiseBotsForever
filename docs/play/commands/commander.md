@@ -134,7 +134,9 @@ A player binds its **own** characters, and the companions it hired, without a Ga
 
 To make a Remote party with the client, because the command never changes a group: invite the bots (`/invite <Bot>`), promote the lead bot (`/promote <LeadBot>`), then leave (`/leave`). Each bot must be one of your own characters (`.bot add`), which is also what makes it a host bot.
 
-A companion you hired (`.bot hire`) is accepted by the rule like an owned character: the hire ledger records you as its hirer. Bind it in the `inparty` shape and stay in the party. Making a Remote party means leaving it, and leaving the party of a hire ends the hire (its character is logged off and deleted), so a hired companion cannot be commanded from outside the party yet; that waits for the hire bind transitions. The end of a binding never takes your own hires out of the party or away from you: they keep you as their master, and the hire still ends on your logout grace or when you dismiss it.
+A companion you hired (`.bot hire`) is accepted by the rule like an owned character: the hire ledger records you as its hirer. Bind it in the `inparty` shape and stay in the party. Making a Remote party means leaving it, and leaving the party of a hire ends the hire (its character is logged off and deleted), so a hired companion cannot be commanded from outside the party yet; that waits for the hire bind transitions. A Remote bind that would take a companion you hired answers `hire-in-party`, naming it, instead of binding it. The end of a binding never takes your own hires out of the party or away from you: they keep you as their master, and the hire still ends on your logout grace or when you dismiss it.
+
+With `TortoiseBots.Commander.KeepBindings`, a saved binding is restored after a restart only while the characters it names still exist. A saved lead the server no longer has expires the binding (it is deleted, so the next bind is not refused `already-bound`); every hire is deleted with the restart it was hired in, and a character you deleted is the same fact. A member that is only offline stays in the saved row, which restores when it logs back in.
 
 Named bots in the Remote shape are optional: each must be in the lead's party (`not-in-party`), and party bots you do not name are bound too.
 
@@ -158,6 +160,7 @@ The first that applies, in this order:
 | `player-in-party` | the Remote party holds another real player |
 | `unnamed-bot` | `inparty` and a bot of the party was not named |
 | `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text: another account's bot or another player's hire, a bot inside a running run, or a character that is not a host bot |
+| `hire-in-party` | Remote, and a member (the lead included) is a companion you hired: a hire is bound only in the `inparty` shape, because leaving its party ends it |
 | `foreign-bot`, `foreign-lead` | the first member another commander already binds |
 
 A bot inside a running dungeon run refuses the bind (`in-run`); `unbind` with no binding answers `not-bound`, and an `unbind` whose saved row's delete is not confirmed answers `release-incomplete`. A GameMaster's GM pass covers the ownership rows, but `.tb master` remains the way to bind other players' bots and pool bots.

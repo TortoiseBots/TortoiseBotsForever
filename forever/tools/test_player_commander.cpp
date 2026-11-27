@@ -4,7 +4,8 @@
 // The cases are the spec's R1 list: the refusal table in its order (one block each, plus the pairs where an earlier row must
 // win), the two gates, the owner rule over every member, and the failing case the round exists for: a Remote party whose
 // LEAD is owned but whose third member is a pool bot answers `not-yours` naming it. R1b adds the hire cases: a companion the
-// caller hired passes the owner row (lead or member), while another player's hire and an in-run hire are still refused.
+// caller hired passes the owner row (lead or member), but only in the `inparty` shape; the Remote shape refuses it
+// `hire-in-party`, and another player's hire and an in-run hire are still refused.
 #include "host/player/TbPlayerCommanderPure.h"
 
 #include <cstdio>
@@ -272,21 +273,56 @@ int main()
 
     // A companion the caller HIRED passes the owner rows exactly as an owned character does (owner decision 2026-11-26):
     // the hire ledger's recorded hirer is the caller, so Decide answers not-yours (the hire account is not the caller's
-    // Battle.net account) and the hire fact is what the rule accepts. It holds for the lead and for a member.
-    // case: bind_accepts_the_callers_hire
+    // Battle.net account) and the hire fact is what the rule accepts. The in-party shape is the one that takes it: there
+    // the caller stays in the party the companion lives in. It holds for the lead and for a member.
+    // case: bind_accepts_the_callers_hire_inparty
     {
-        c::BindFacts f = Remote();
+        c::BindFacts f = InParty();
         f.members[1].verdict = Pool;
         f.members[1].hireOfCaller = true;
         CHECK(c::MemberOwned(f.members[1]));
         CHECK(c::OwnerOfAll(f));
         CHECK(c::DecideBind(f) == c::BindRefusal::None);
 
-        c::BindFacts hiredLead = Remote();
+        c::BindFacts hiredLead = InParty();
         hiredLead.members[0].verdict = Pool;               // the hired tank leads
         hiredLead.members[0].hireOfCaller = true;
         CHECK(c::OwnerOfAll(hiredLead));
         CHECK(c::DecideBind(hiredLead) == c::BindRefusal::None);
+    }
+
+    // The Remote shape never takes a hire, the lead included: a Remote party is made by leaving the lead's party, and the
+    // hire lifecycle reads that departure as a dismissal (the companion is logged off and its character deleted). A hire
+    // queued for a dismissal that has not drained yet is still in the ledger, so "the ledger records the caller" is not a
+    // licence to bind it from outside the party either.
+    // case: remote_bind_refuses_the_callers_hire
+    {
+        c::BindFacts f = Remote();
+        f.members[1].verdict = Pool;
+        f.members[1].hireOfCaller = true;
+        CHECK(c::OwnerOfAll(f));                            // the owner row itself has no objection...
+        c::BindDecision const decision = c::JudgeBind(f);
+        CHECK(decision.refusal == c::BindRefusal::HireOutOfParty);
+        CHECK(decision.code == "hire-in-party");
+        CHECK(decision.name == "Mheal");
+        CHECK(decision.text.find("Mheal") != std::string::npos);
+        CHECK(decision.text.find("companion you hired") != std::string::npos);
+        CHECK(decision.text.find("inparty") != std::string::npos);
+
+        c::BindFacts hiredLead = Remote();
+        hiredLead.members[0].verdict = Pool;
+        hiredLead.members[0].hireOfCaller = true;
+        CHECK(Refused(hiredLead, c::BindRefusal::HireOutOfParty, "hire-in-party"));
+        CHECK(c::JudgeBind(hiredLead).name == "Mtank");
+    }
+
+    // A bind a hire has already left the ledger for is no hire any more: the owner row refuses the companion as another
+    // account's character, so a Remote bind is answered not-yours rather than accepted.
+    // case: remote_bind_refuses_a_delisted_hire
+    {
+        c::BindFacts f = Remote();
+        f.members[1].verdict = Pool;                        // hireOfCaller false: the ledger no longer names the caller
+        CHECK(Refused(f, c::BindRefusal::NotOwned, "not-yours"));
     }
 
     // The hire fact covers the not-yours row only: a hire inside a running run is refused with Decide's own code, and one
@@ -386,6 +422,7 @@ int main()
             f = Remote(); f.otherPlayerInRemoteParty = true; out.push_back(f);
             f = InParty(); f.unnamedBotInParty = true; out.push_back(f);
             f = Remote(); f.members[0].verdict = Pool; out.push_back(f);
+            f = Remote(); f.members[0].verdict = Pool; f.members[0].hireOfCaller = true; out.push_back(f);
             f = Remote(); f.members[0].foreign = true; f.members[0].foreignCode = "foreign-lead"; out.push_back(f);
             return out;
         }();

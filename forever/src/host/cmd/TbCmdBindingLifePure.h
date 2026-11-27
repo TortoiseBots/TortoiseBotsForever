@@ -714,6 +714,27 @@ inline RestorePlan PlanRestore(Stored const& stored, bool commanderInWorld, std:
     return plan;
 }
 
+// `gone`: the stored members whose character the server no longer holds (deleted from the characters table, or marked deleted). No login can ever
+// bring them back, so waiting for one - what PlanRestore does with every offline member - would hold the row pending forever: a stored lead that is
+// gone ends the row whole (a restore is never ready without it, and the pending row answers `already-bound` to every later bind), another member's
+// end drops only that member. A member that is merely offline is not gone and keeps the retry path.
+struct EndedRow
+{
+    bool leadEnded = false;
+    std::vector<uint64_t> members;      // stored order, the lead first; the gone members are not in it
+};
+
+inline EndedRow DropEnded(Stored const& stored, std::vector<uint64_t> const& gone)
+{
+    EndedRow out;
+    auto const isGone = [&](uint64_t guid) { return guid && std::find(gone.begin(), gone.end(), guid) != gone.end(); };
+    out.leadEnded = isGone(stored.lead);
+    for (uint64_t member : stored.members)
+        if (!isGone(member))
+            out.members.push_back(member);
+    return out;
+}
+
 // ---- which bot leads the binding ----
 
 // What a bind knows when it picks the lead. `namedLeader` is the `who.leader` the command was addressed through. A host bot this commander commands is

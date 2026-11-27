@@ -9,6 +9,10 @@ Base: `tbf/dev` with R1 merged (PR 377). Branch `feat/300-r1b-hires`.
   `cmdr::MemberOwned`: a member passes when `Decide` allows it, or when the hire ledger's recorded hirer is the caller and
   `Decide` answered `not-yours`. `FirstNotOwned`/`OwnerOfAll` read it, so the row still walks every member, the lead included.
   Only the `not-yours` row is covered: an in-run hire keeps `in-run`, and a character that is not a host bot keeps `not-a-bot`.
+- The shape: `FirstHireOutOfParty` refuses a hire in the Remote shape (`hire-in-party`, the member named), because a Remote
+  party is made by leaving the lead's party and the hire lifecycle reads that departure as a dismissal (logoff and character
+  deletion). The row sits after the owner row (an in-run hire still answers `in-run`) and before the ownership guard. A hire
+  that the ledger no longer records for this caller is no hire at all: the owner row answers `not-yours` for it as before.
 - The host: `forever/src/host/player/TbPlayerCommander.cpp` reads the fact per member with `HiredBy(caller, bot)`, which is
   `HireLifecycle::Instance().GetMaster(bot) == caller` (`runtime/HireLifecycle.h`). The current master guid is not the fact: a
   hire account is not the caller's Battle.net account, so `Decide`'s owner row answers `not-yours` for it, and the ledger's
@@ -22,45 +26,65 @@ Base: `tbf/dev` with R1 merged (PR 377). Branch `feat/300-r1b-hires`.
   dismissal, so the end of a binding (the lead logged out, the lead left the party, the commander left the party) would have
   logged off and deleted a paid companion. A hire of the commander is left in the party and keeps the hirer as its master;
   only the binding entry goes. A hire of another member is no bot of this binding and is taken as before.
+- A saved binding never waits for a character the server no longer has (`cmd::life::DropEnded` in `TbCmdBindingLifePure.h`,
+  read in `TbCmdBinding.cpp` with `CharacterGone`): no hire survives a restart (every ledger row a fresh process finds is
+  deleted), so a saved row whose lead was a hire would otherwise stay pending forever and answer `already-bound` to every
+  later bind. The host reads the character cache - loaded from the `characters` table at startup, kept current by every
+  create and delete - and a pending row whose saved lead is gone is expired: the record and the saved row are erased at once.
+  A gone member only drops itself from the row; a member that is merely offline keeps the restore's retry path.
 
 ## Tests
 
-- `forever/tools/test_player_commander.cpp` (standalone g++, `-I forever/src -I .`): 328 checks, 0 failed.
-  - Failing case `bind_accepts_the_callers_hire` (the round's mutation target): a Remote party whose second member is a hired
-    companion (`verdict == NotYours`, `hireOfCaller`) binds; the hired lead binds too. Fails on the R1 code because neither
-    the field nor `MemberOwned` exists there.
+- `forever/tools/test_player_commander.cpp` (standalone g++, `-I forever/src -I .`): 356 checks, 0 failed.
+  - Failing case `remote_bind_refuses_the_callers_hire`: a Remote party whose second member is a hired companion
+    (`verdict == NotYours`, `hireOfCaller`) answers `hire-in-party` naming it, and the hired lead does too. Fails on the
+    commit that added the hire fact: there the Remote bind was accepted.
+  - `bind_accepts_the_callers_hire_inparty`: the same companion binds in the `inparty` shape, lead and member.
+  - `remote_bind_refuses_a_delisted_hire`: a companion the ledger no longer records for this caller (the dismissal drained)
+    is refused `not-yours`, so the window between the queued dismissal and its drain never binds it.
   - `hire_does_not_cover_other_rows_or_other_hirers`: a hired member inside a running run still answers `in-run` naming it,
     and another player's hire still answers `not-yours`.
   - The R1 cases are unchanged.
 - `forever/tools/test_player_commander_wiring.py`: 22 tests green. New pins: the pure rule covers only the not-yours row, the
-  host sets `hireOfCaller` from `HiredBy`, `HiredBy` reads the ledger (`GetMaster`, the caller's guid) with the include, and the
-  release spares the commander's hires (both the party kick and the master clear consult `L::ReleaseTakes`). Mutation
-  `hire-fact-dropped` (the pure acceptance replaced by `false`) turns the unit test red; all ten mutations are caught.
-- `forever/tools/cmd_binding_life_check.cpp`: 217 checks, 0 failed. New case `TestBindReleaseTakes`: `L::ReleaseTakes` takes a
-  host bot, never the commander's hire, and never a real player.
+  hire row follows the owner row and precedes the ownership guard, the host sets `hireOfCaller` from `HiredBy`, `HiredBy`
+  reads the ledger (`GetMaster`, the caller's guid) with the include, and the release spares the commander's hires (both the
+  party kick and the master clear consult `L::ReleaseTakes`). Mutations `hire-fact-dropped` and `remote-hire-accepted` turn
+  the unit test red; all mutations are caught.
+- `forever/tools/cmd_binding_life_check.cpp`: 229 checks, 0 failed. New cases `TestBindReleaseTakes` (`L::ReleaseTakes`
+  takes a host bot, never the commander's hire, and never a real player) and `TestDropEnded` (a gone lead ends the row, a
+  gone member drops only itself, a member merely offline stays, and the pruned row still restores).
+- `forever/tools/test_cmd_p2_wiring.py`: 26 tests green. New pin: the pending-row prune reads the character cache (never a
+  per-tick query), runs only for an unrestored row and before the commander's own presence is read, and `ExpireRow` erases
+  both the record and the saved row. Mutations `gone-lead-still-waits` and `gone-member-kept` turn the pure check red.
 
 ## Docs
 
-`docs/play/commands/commander.md` (player section: hires accepted as yours, the `inparty` note and the Remote limit, the
-ownership refusal row), `docs/play/commands/README.md` (the row), `forever/docs/TB-COMMANDS.md` (section 1a row).
+`docs/play/commands/commander.md` (player section: hires accepted as yours, the `inparty` note and the `hire-in-party`
+refusal, the restart expiry, the refusal table), `docs/play/commands/README.md` (the row), `forever/docs/TB-COMMANDS.md`
+(section 1a row).
 
 ## Build
 
-`TORTOISEBOTS_SLICE1=ON`: `TbPlayerCommander.cpp` compiles (the new include is a host header already used by `TbPlayerCmd.cpp`).
-`TORTOISEBOTS_SLICE1=OFF`: the file compiles to its stubs as before. `tbf-premerge` gate: see the report.
+`TORTOISEBOTS_SLICE1=ON`: `TbPlayerCommander.cpp` and `TbCmdBinding.cpp` compile. `TORTOISEBOTS_SLICE1=OFF`: both compile to
+their stubs as before. `tbf-premerge` gate: see the report.
 
 ## Live check (owed, not run here)
 
 1. Non-GM account, `AiPlayerbot.RemoteCommander = 1`, `AiPlayerbot.DungeonSelfClear = 1`, hires enabled. Hire one companion
    (`.bot hire`), keep it in the party, promote the tank, bind `inparty` naming every bot: the ok line counts the hire.
-2. A second non-GM account's `.bot commander bind <that lead>` answers `not-yours`/`foreign-bot` naming the hire.
-3. `.bot commander unbind`, then `.bot commander status` answers `not-bound`.
-4. Binds of the caller's own characters (R1's live check) still answer as before.
+2. With the same hire as the party's lead and the caller outside it, `.bot commander bind <that lead>` answers
+   `hire-in-party` naming it, and nothing is written.
+3. A second non-GM account's `.bot commander bind <that lead>` answers `not-yours`/`foreign-bot` naming the hire.
+4. `.bot commander unbind`, then `.bot commander status` answers `not-bound`.
+5. With `TortoiseBots.Commander.KeepBindings = 1`, bind an `inparty` group whose lead is a hire, restart the server, log back
+   in: the companion is deleted with the restart, the saved row is expired (one info line), and `.bot commander bind` of a
+   fresh group is accepted rather than answered `already-bound`.
+6. Binds of the caller's own characters (R1's live check) still answer as before.
 
 ## Limits
 
 - Hire bind transitions (`HireLifecycle::BeginCommand`/`ConfirmCommand`/`EndCommand`, the bound-hire sweep) are not wired:
-  leaving the party of a hire ends the hire (the departure rule dismisses it), so a Remote binding of hired companions needs
-  that work first. The `inparty` binding works while the caller stays in the party, and the binding's own end no longer takes
-  the hire out of it (above). Documented in commander.md.
+  leaving the party of a hire ends the hire (the departure rule dismisses it), so the Remote shape refuses a hire outright
+  (`hire-in-party`). The `inparty` binding works while the caller stays in the party, and the binding's own end no longer
+  takes the hire out of it (above). Documented in commander.md.
 - Round R2's order-time check is not here yet; it reads the same `hireOfCaller` fact when it lands.

@@ -4,7 +4,8 @@
 //
 // No group surgery: the bind never invites, kicks, promotes or moves anyone; a player makes the Remote shape with the client
 // (invite the bots, promote the lead, leave) and the InParty shape by staying. A bot of another Battle.net account is refused
-// `not-yours`; a companion the caller HIRED passes that row, the hire ledger's recorded hirer being the caller.
+// `not-yours`; a companion the caller HIRED passes that row, the hire ledger's recorded hirer being the caller, and only in
+// the in-party shape (a Remote party is made by leaving the lead's party, which ends the hire).
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerCommanderPure.h"
 

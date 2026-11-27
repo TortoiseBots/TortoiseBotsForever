@@ -663,6 +663,25 @@ void RefuseRow(ObjectGuid commander, char const* why)
     store::Erase(commander.GetCounter());
 }
 
+// The stored row can never stand again: a character it names has permanently ended, so no login restores it. Unlike a refusal this is the ordinary
+// end of a binding whose lead is gone (every hire is deleted with the restart it was hired in), so it is said once at info level and the row is
+// erased now - that is what lets the player bind again without unbinding a group that no longer exists.
+void ExpireRow(ObjectGuid commander, char const* why)
+{
+    sLog.outString("TortoiseBots: stored commander binding of %s expired (%s)", NameOf(commander).c_str(), why);
+    Get().metas.erase(commander);
+    store::Erase(commander.GetCounter());
+}
+
+// Does the server still hold this character at all? The character cache is the host's own answer: it is loaded from the characters table at startup
+// and every character creation and deletion keeps it current, so a guid it no longer knows (or holds as deleted) can never come online again. A
+// character that is merely offline is still here.
+bool CharacterGone(ObjectGuid guid)
+{
+    CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid);
+    return !entry || entry->IsDeleted;
+}
+
 void RestoreOne(ObjectGuid commander)
 {
     State& s = Get();
@@ -674,6 +693,30 @@ void RestoreOne(ObjectGuid commander)
     Meta& m = it->second;
     if (m.lead.IsEmpty())
         return;     // a card record made by Read (a run's tank), not a binding this module restores
+    // A member whose character the server no longer holds can never come online again, so it must not hold a PENDING row forever: the saved
+    // lead's end ends the row whole (every hire is deleted with the restart it was hired in, and a player's deleted alt is the same fact), another
+    // member's end drops only that member. A member merely offline is still there and keeps the restore's retry path. A standing binding is not
+    // pruned here - its own verdicts release it with the party actions a row erase would skip.
+    if (!m.restored)
+    {
+        std::vector<uint64_t> ended;
+        for (ObjectGuid member : m.members)
+            if (CharacterGone(member))
+                ended.push_back(member.GetCounter());
+        if (!ended.empty())
+        {
+            L::EndedRow const kept = L::DropEnded(RowOf(commander, m), ended);
+            if (kept.leadEnded)
+            {
+                ExpireRow(commander, "its lead character no longer exists");
+                return;
+            }
+            m.members.clear();
+            for (uint64_t member : kept.members)
+                m.members.push_back(PlayerGuid(member));
+            SaveRow(commander, m);
+        }
+    }
     Player* commanderPlayer = InWorld(commander);
     if (!commanderPlayer || !AuthorizedCommander(commanderPlayer))
         return;

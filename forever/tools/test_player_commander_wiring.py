@@ -277,6 +277,7 @@ class Wiring(unittest.TestCase):
             "facts.otherPlayerInRemoteParty",
             "facts.unnamedBotInParty",
             "FirstNotOwned(facts)",
+            "FirstHireOutOfParty(facts)",
             "FirstForeign(facts)",
         ]
         positions = []
@@ -286,7 +287,8 @@ class Wiring(unittest.TestCase):
         self.assertEqual(positions, sorted(positions), "the refusal rows are out of order")
         # The pure rule names every code of the table.
         for code in ("usage", "unsupported", "disabled", "battleground", "already-bound", "not-found", "not-a-bot",
-                     "not-grouped", "raid", "in-party", "not-in-party", "not-leader", "player-in-party", "unnamed-bot"):
+                     "not-grouped", "raid", "in-party", "not-in-party", "not-leader", "player-in-party", "unnamed-bot",
+                     "hire-in-party"):
             self.assertIn(f'"{code}"', self.pure, f"refusal code {code} missing")
 
     def test_battleground_and_tokens_come_first(self):
@@ -359,7 +361,8 @@ class Wiring(unittest.TestCase):
             "caller_in_lead_party_needs_inparty", "inparty_shape_needs_caller_in_party",
             "named_bot_not_in_party_refused", "lead_does_not_lead_its_party", "inparty_caller_does_not_lead",
             "remote_party_with_player_refused", "inparty_unnamed_bot_refused", "owner_of_all_includes_lead",
-            "bind_accepts_the_callers_hire", "hire_does_not_cover_other_rows_or_other_hirers",
+            "bind_accepts_the_callers_hire_inparty", "remote_bind_refuses_the_callers_hire",
+            "remote_bind_refuses_a_delisted_hire", "hire_does_not_cover_other_rows_or_other_hirers",
             "gm_owner_rows_pass", "foreign_member_refused_after_owner_rows",
             "battleground_wins_over_already_bound", "caller_in_party_wins_over_not_leader",
             "unnamed_bot_wins_over_owner", "every_refusal_has_a_stable_code_and_text",
@@ -389,6 +392,9 @@ MUTANTS = [
     ("hire-fact-dropped",
      "return member.hireOfCaller && member.verdict == Verdict::NotYours;",
      "return false;"),
+    ("remote-hire-accepted",
+     "    if (facts.inPartyWord)\n        return nullptr;\n    for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (facts.members[i].hireOfCaller)",
+     "    for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (facts.members[i].hireOfCaller)"),
     ("owner-check-lead-only",
      "for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (!MemberOwned(facts.members[i]))",
      "for (std::size_t i = 1; i < facts.members.size(); ++i)\n        if (!MemberOwned(facts.members[i]))"),
