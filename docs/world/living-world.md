@@ -45,6 +45,8 @@ flowchart TD
 
 A pool bot's session ends after 30 to 90 minutes (rolled), it stays away for 5 to 20 minutes and comes back. A bot that gets a master leaves the pool's online count and is not logged out by the pool.
 
+With `AiPlayerbot.WorldDayRhythm = 1` the population follows the clock: fewer bots at night, a full world in the evening, the online target sliding toward the hour's goal a few bots a minute. A bot leaving at its session's end, or because the day's target dropped, walks away instead of vanishing: into the nearest inn when you are looking, or to a spot well away and out of your sight when no inn is near, and it comes back at that same spot only when nobody is standing there. Grouped bots, traders and bots in an instance, a battleground or an errand are left alone, and a server shutdown winds the pool down a few bots a second rather than in one burst. Off by default; see [The scheduler](../server/bot-pool.md#day-rhythm).
+
 ## Open-world activities
 
 | Activity | How it works |

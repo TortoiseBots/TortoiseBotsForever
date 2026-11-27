@@ -39,8 +39,10 @@ The pool owns its own accounts (`TBPOOL0001` ...) and characters. See [Managing 
 | `.tb pool prune confirm` | Remove them after re-checking the database. Requires the account-delete permission. |
 | `.tb pool start` | Start the login scheduler (also restarts one that is draining). |
 | `.tb pool stop` | Drain every pool bot, at five logouts per second. A bot in a running battleground is held until its match ends or `TortoiseBots.Bg.MaxMinutes`. |
-| `.tb pool status` | One status block: scheduler state and target, online bots and factions, pool size, returns due, battleground holds, logins in the last minute, the drain queue, the last pass cost, and the reset line `reset=... phase=... targets=... applied=...`. |
-| `.tb pool population <n\|low\|high>` | Change the online target for this run. `low`/`high` use `TortoiseBots.Pool.PopulationLow` (10) and `PopulationHigh` (50). `.reload config` restores `TargetOnline`. |
+| `.tb pool status` | One status block: scheduler state and target, online bots and factions, pool size, returns due, battleground holds, logins in the last minute, the drain queue, the last pass cost, and the reset line `reset=... phase=... targets=... applied=...`. With the day rhythm on it adds `rhythm=on hour=03 pct=30 goal=12 effective=12 walking=0`: the server-local hour (or the pinned one), the curve's percent, the curve's goal, the effective target the pass plans with, and the bots walking out. |
+| `.tb pool population <n\|low\|high>` | Change the online target for this run. `low`/`high` use `TortoiseBots.Pool.PopulationLow` (10) and `PopulationHigh` (50). `.reload config` restores `TargetOnline`. With the day rhythm on this is the day's peak; the effective target follows the curve. |
+| `.tb pool rhythm` | The day rhythm's status fragment: the hour, the curve's percent, the goal, the effective target and the bots walking out. With `AiPlayerbot.WorldDayRhythm = 0` it answers that the rhythm is off and fails. |
+| `.tb pool rhythm hour <0-23\|off>` | Pin the curve's hour in memory (the switch for a live check): `hour 3` pins the night's goal even at noon, and the effective target ramps down to it at `RampPerMinute`. `off` unpins; `.reload config` clears it too. |
 
 `.tb pool status` adds `capped by accounts: N` when the target is above the accounts the pool can still use (one session per account; a bound bot keeps its account).
 

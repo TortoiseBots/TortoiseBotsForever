@@ -106,6 +106,8 @@ struct PoolBotState
     bool alive = true;
     bool inCombat = false;             // a living bot in a fight is not logged out (stop is the exception)
     bool inBg = false;                 // BG: inside a match; its session is held (nothing logs it out)
+    bool busy = false;                 // day rhythm: grouped, trading, in an instance, queueing, on a flight, an errand
+    std::int64_t departingSinceMs = 0; // day rhythm: walking out of sight before the logout (0 = not departing)
     std::int64_t sessionStartMs = 0;
     std::int64_t sessionEndsMs = 0;    // 0 = not known (a session the scheduler did not start)
     std::int64_t lastLogoutMs = 0;     // when it last went offline, 0 = never
@@ -128,6 +130,9 @@ struct PoolScheduleSettings
     bool levelLadder = true;
     std::uint32_t levelLadderBandSize = 5;
     std::uint32_t levelLadderMaxLevelSharePct = 10;
+    // Day rhythm (AiPlayerbot.WorldDayRhythm): a busy bot is not taken away, and a lowered target gives up the sessions due
+    // soonest end first. Off, both new fields are not read and the pass plans what it always did.
+    bool dayRhythm = false;
 };
 
 struct PoolPassInput
@@ -508,6 +513,22 @@ inline std::uint32_t PoolRecentCount(std::vector<std::int64_t> const& times, std
     return count;
 }
 
+// The logouts one pass may still ask for inside the roll window. Every logout the scheduler asks for shares it: the drain, a
+// lowered target, and the end of a walk that only left to lower the population.
+inline std::uint32_t PoolLogoutAllowance(std::vector<std::int64_t> const& recentLogoutsMs, std::int64_t nowMs)
+{
+    std::uint32_t const recent = PoolRecentCount(recentLogoutsMs, nowMs, kPoolLogoutWindowMs);
+    return recent >= kPoolLogoutsPerSecond ? 0u : kPoolLogoutsPerSecond - recent;
+}
+
+// The countdown a shutdown needs to log `bots` out inside the ordinary allowance, plus two passes of margin for the last
+// requests to reach the core before the world stops. A countdown with less left still drains what it can; a longer one keeps
+// the pool playing until this point, so an hour-long restart warning does not empty the world.
+inline std::uint32_t PoolShutdownDrainSeconds(std::uint32_t bots)
+{
+    return (bots + kPoolLogoutsPerSecond - 1) / kPoolLogoutsPerSecond + 2;
+}
+
 // The newest sessions first: a lowered target gives up the bots that have played least (the spec's order).
 inline bool PoolNewestSessionFirst(PoolBotState const& a, PoolBotState const& b)
 {
@@ -615,15 +636,14 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
 
     // Logouts. A session's end is not rate limited (the rolled lengths spread it); the drain of a stop and of a lowered target
     // is, at the spec's 5 per second.
-    std::uint32_t const recentLogoutsInWindow = PoolRecentCount(recentLogouts, in.nowMs, kPoolLogoutWindowMs);
-    std::uint32_t const allowancePerSecond = recentLogoutsInWindow >= kPoolLogoutsPerSecond ? 0u
-        : kPoolLogoutsPerSecond - recentLogoutsInWindow;
+    std::uint32_t const allowancePerSecond = PoolLogoutAllowance(recentLogouts, in.nowMs);
 
     std::vector<PoolBotState const*> candidates;
-    // A slot still being held by a bot that is on its way out (Leaving) is not excess: it is about to free itself.
+    // A slot still being held by a bot that is on its way out (Leaving) is not excess: it is about to free itself. The same
+    // goes for a bot walking out of sight: it is online until it logs out, but its slot is already given up.
     std::uint32_t active = 0;
     for (PoolBotState const& bot : bots)
-        if (!bot.bound && (bot.phase == PoolPhase::Online || bot.phase == PoolPhase::Loading))
+        if (!bot.bound && !bot.departingSinceMs && (bot.phase == PoolPhase::Online || bot.phase == PoolPhase::Loading))
             ++active;
     std::uint32_t excess = in.stopping ? 0 : (active > settings.targetOnline ? active - settings.targetOnline : 0);
     if (in.stopping)
@@ -643,8 +663,11 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
 
     for (PoolBotState const& bot : bots)
     {
-        if (bot.bound || bot.phase != PoolPhase::Online || bot.inBg || !bot.sessionEndsMs || in.nowMs < bot.sessionEndsMs)
+        if (bot.bound || bot.phase != PoolPhase::Online || bot.inBg || bot.departingSinceMs || !bot.sessionEndsMs
+            || in.nowMs < bot.sessionEndsMs)
             continue;
+        if (settings.dayRhythm && bot.busy)
+            continue;                     // a grouped, trading or errand bot is not taken away: its end waits
         // A corpse still gets its ten minutes (W1's corpse run) unless it is alive again; a living bot keeps its session until
         // the fight it is in has ended.
         if (!bot.alive)
@@ -663,21 +686,24 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
     if (excess)
     {
         // A lowered target: the excess goes newest session first, inside the same 5 per second (the sessions that just ended
-        // are part of the excess too).
+        // are part of the excess too). With the day rhythm the sessions due to end soonest go first, and a busy bot waits.
         std::uint32_t already = std::uint32_t(out.logouts.size());
         excess = excess > already ? excess - already : 0;
         std::vector<PoolBotState const*> live;
         for (PoolBotState const& bot : bots)
         {
-            if (bot.bound || (bot.phase != PoolPhase::Online && bot.phase != PoolPhase::Loading))
+            if (bot.bound || bot.departingSinceMs || (bot.phase != PoolPhase::Online && bot.phase != PoolPhase::Loading))
                 continue;
             if (!bot.alive || bot.inCombat || bot.inBg)
                 continue;                     // a corpse, a fight and a match are left alone; a later pass takes them
+            if (settings.dayRhythm && bot.busy)
+                continue;
             if (std::find(out.logouts.begin(), out.logouts.end(), bot.guid) != out.logouts.end())
                 continue;
             live.push_back(&bot);
         }
-        std::sort(live.begin(), live.end(), PoolNewestSessionFirstPtr);
+        std::sort(live.begin(), live.end(),
+                  settings.dayRhythm ? PoolOldestEndFirstPtr : PoolNewestSessionFirstPtr);
         std::uint32_t added = 0;
         for (PoolBotState const* bot : live)
         {

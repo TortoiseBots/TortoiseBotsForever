@@ -535,6 +535,17 @@ public:
 #endif
     }
 
+    void OnShutdownInitiate(ShutdownExitCode /*code*/, ShutdownMask /*mask*/) override
+    {
+        // The countdown is the pool's last chance to log out at the ordinary rate; the teardown below cannot wait.
+        TortoiseBots::pool::PoolScheduler::ShutdownInitiated();
+    }
+
+    void OnShutdownCancel() override
+    {
+        TortoiseBots::pool::PoolScheduler::ShutdownCancelled();
+    }
+
     void OnShutdown() override
     {
 #ifdef TORTOISEBOTS_SLICE1
@@ -815,6 +826,7 @@ public:
             { "stop",   HandlePoolStop,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "status", HandlePoolStatus, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "population", HandlePoolPopulation, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // F-population: the online target at runtime
+            { "rhythm", HandlePoolRhythm, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // the day rhythm, with an hour pin for a live check
         };
         static ChatCommandTable tbTable =
         {
@@ -1176,6 +1188,24 @@ public:
     static bool HandlePoolPopulation(ChatHandler* handler, std::string word)
     {
         TortoiseBots::pool::PoolScheduler::SwitchResult const result = TortoiseBots::pool::PoolScheduler::SetPopulation(Lower(word));
+        handler->PSendSysMessage("TortoiseBots: %s", result.message.c_str());
+        if (!result.ok)
+            handler->SetSentErrorMessage(true);
+        return result.ok;
+    }
+
+    // `.tb pool rhythm` (the day rhythm when AiPlayerbot.WorldDayRhythm is on): the status fragment; `.tb pool rhythm hour
+    // <0-23|off>` pins the curve's hour in memory, the switch a live check uses to put the server at night or at noon.
+    static bool HandlePoolRhythm(ChatHandler* handler, Tail args)
+    {
+        std::vector<std::string> const words = WordsOf(args);
+        TortoiseBots::pool::PoolScheduler::SwitchResult result;
+        if (words.empty())
+            result = TortoiseBots::pool::PoolScheduler::RhythmStatus();
+        else if (words.size() >= 2 && Lower(words[0]) == "hour")
+            result = TortoiseBots::pool::PoolScheduler::SetRhythmHour(Lower(words[1]));
+        else
+            return Fail(handler, "usage: `.tb pool rhythm` or `.tb pool rhythm hour <0-23|off>`.");
         handler->PSendSysMessage("TortoiseBots: %s", result.message.c_str());
         if (!result.ok)
             handler->SetSentErrorMessage(true);
