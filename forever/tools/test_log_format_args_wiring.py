@@ -10,12 +10,16 @@ only place the mistake is visible.
 
 The check reads every module C++ file, finds the printf-style log calls whose first
 argument is a literal format string, and pairs each conversion with its argument.
-An argument that is a bare `something.GetCounter()` under an integer conversion
-that is 4 bytes on a supported build (`%d`, `%u`, `%lu`, ...) is an error; a cast
-to a fixed width (`(unsigned long long)`, `uint32(...)`) or a conversion that is
-8 bytes on every supported build (`%llu`, `%zu`) is accepted. A `tbhost::GuidKey`
-argument must use one of those 64-bit conversions too, because `%lu` is 8 bytes
-only on LP64.
+Every argument that prints a guid counter or a `tbhost::GuidKey` must hand the
+conversion the width it reads: a bare `GetCounter()` or key needs `%llu`/`%zu`
+(8 bytes on every supported build), an explicit 32-bit cast may pair with a 4-byte
+conversion (`%u`), and a platform-sized cast (`unsigned long`) or a cast of the
+other width is an error. `%lu` alone is 8 bytes only on LP64, so on its own it
+never carries the value.
+
+The loot trace shares one key: every `[BOT LOOT]` line prints `tbhost::GuidKey`,
+never a raw `GetCounter()`, so a stuck loot can be followed from the queue line to
+the movement and open lines.
 """
 import re
 import unittest
@@ -42,34 +46,81 @@ SPEC_RE = re.compile(
     r"(?P<conv>[diouxXeEfgGaAcspn%])"
 )
 INT_CONVERSIONS = set("diouxX")
-# 4 bytes on at least one supported build: `long` is 32 bits on Windows, so `%lu` does
-# not carry the 64-bit counter there.
-THIRTY_TWO_BIT_LENGTHS = {"", "h", "hh", "l"}
-SIXTY_FOUR_BIT_LENGTHS = {"ll", "j", "z", "t"}
 
 # The 64-bit guid key the loot logs print (TbGuidKey.h). `%lu` is only 8 bytes on
 # LP64, 4 on Windows, so the key needs a fixed 64-bit conversion.
 GUID_KEY_RE = re.compile(r'tbhost::GuidKey\s*\(')
 
-# A cast in front of the argument supplies the width: `(unsigned long long)`,
-# `static_cast<...>(...)`, or a fixed-width function-style cast like `uint32(...)`.
-CAST_PREFIX_RE = re.compile(
-    r'^(?:\(\s*(?:unsigned\s+long\s+long|unsigned\s+long|long\s+long|unsigned\s+int|'
-    r'unsigned|signed|int|long|uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|int64_t|'
-    r'size_t|std::size_t)\s*\)'
-    r'|static_cast\s*<[^<>]+>\s*\('
-    r'|(?:unsigned\s+long\s+long|unsigned\s+long|unsigned\s+int|long\s+long|'
-    r'uint8|uint16|uint32|uint64|int8|int16|int32|int64|uint8_t|uint16_t|uint32_t|uint64_t|'
-    r'int8_t|int16_t|int32_t|int64_t|size_t|unsigned|signed|int|long)\s*\()'
+# A cast in front of the argument fixes the width it hands the conversion. A cast alone is
+# not a fix: `(unsigned long long)` under `%u` still hands printf 8 bytes for a 4-byte
+# read, and `(unsigned long)` still narrows the counter to 4 bytes on Windows.
+_CAST_TYPE = (
+    r'(?:unsigned\s+long\s+long|unsigned\s+long|unsigned\s+short|unsigned\s+int|long\s+long|short|'
+    r'unsigned|signed|int|long|'
+    r'uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|int64_t|'
+    r'uint8|uint16|uint32|uint64|int8|int16|int32|int64|'
+    r'std::size_t|size_t|ssize_t|ptrdiff_t|intmax_t|uintmax_t)'
+)
+CAST_RE = re.compile(
+    r'^(?:\(\s*(?P<c>' + _CAST_TYPE + r')\s*\)'
+    r'|static_cast\s*<\s*(?P<s>' + _CAST_TYPE + r')\s*>\s*\('
+    r'|(?P<f>' + _CAST_TYPE + r')\s*\()'
 )
 
-# The argument ends at `GetCounter()`: the whole value is the counter, no cast.
-BARE_COUNTER_TAIL_RE = re.compile(r"\.GetCounter\s*\(\s*\)\s*\)*$")
+CAST_32 = {
+    "int", "unsigned", "signed", "unsigned int", "short", "unsigned short",
+    "uint8", "uint16", "uint32", "int8", "int16", "int32",
+    "uint8_t", "uint16_t", "uint32_t", "int8_t", "int16_t", "int32_t",
+}
+CAST_64 = {
+    "long long", "unsigned long long", "uint64", "int64",
+    "uint64_t", "int64_t", "intmax_t", "uintmax_t",
+}
+# 8 bytes on every supported 64-bit build, and the type `%z` names.
+CAST_SIZE = {"size_t", "std::size_t", "ssize_t", "ptrdiff_t"}
+
+# The loot trace shares one 64-bit key across every line so a stuck loot can be followed.
+LOOT_LOG_TAG = '[BOT LOOT]'
 
 
-def is_bare_counter(arg):
-    """True for `bot->GetGUID().GetCounter()` and false for a cast form or any other expression."""
-    return bool(BARE_COUNTER_TAIL_RE.search(arg)) and not CAST_PREFIX_RE.match(arg)
+def cast_width(arg):
+    """'32', 'platform', 'size' or '64' for the cast in front of an argument, or None."""
+    m = CAST_RE.match(arg)
+    if not m:
+        return None
+    name = re.sub(r'\s+', ' ', m.group('c') or m.group('s') or m.group('f')).strip()
+    if name in CAST_32:
+        return '32'
+    if name in CAST_64:
+        return '64'
+    if name in CAST_SIZE:
+        return 'size'
+    return 'platform'
+
+
+def is_guid_argument(arg):
+    """True when the argument prints a 64-bit guid value: a guid counter or the shared key."""
+    return 'GetCounter' in arg or GUID_KEY_RE.search(arg) is not None
+
+
+def spec_width(length):
+    """'32', 'platform', 'size' or '64': the width one integer conversion reads."""
+    if length in ('', 'h', 'hh'):
+        return '32'
+    if length == 'l':
+        return 'platform'
+    if length == 'z':
+        return 'size'
+    return '64'
+
+
+def guid_width_matches(spec, width):
+    """A 64-bit guid value may only be narrowed by an explicit 32-bit cast under a 4-byte read."""
+    if spec == '32':
+        return width == '32'
+    if spec == 'platform':
+        return False
+    return width in ('64', 'size')
 
 
 def strip_comments(text):
@@ -173,8 +224,8 @@ def literal_concat(expr):
     return ''.join(parts) if not rest else None
 
 
-def bad_counter_args(fmt, args):
-    """The offending (specifier, argument) pairs of one log call: GetCounter under 4 bytes."""
+def _bad_width_args(fmt, args):
+    """(specifier, argument) pairs where a guid value's printed width does not match its conversion."""
     bad = []
     index = 0
     for m in SPEC_RE.finditer(fmt):
@@ -185,15 +236,28 @@ def bad_counter_args(fmt, args):
             return bad
         arg = args[index + consumed - 1]
         index += consumed
-        conv = m.group('conv')
-        length = m.group('len') or ''
-        if conv in INT_CONVERSIONS and length in THIRTY_TWO_BIT_LENGTHS and is_bare_counter(arg):
+        if m.group('conv') not in INT_CONVERSIONS or not is_guid_argument(arg):
+            continue
+        width = cast_width(arg) or '64'
+        if not guid_width_matches(spec_width(m.group('len') or ''), width):
             bad.append((m.group(0), arg))
     return bad
 
 
+def bad_counter_args(fmt, args):
+    """The offending (specifier, argument) pairs of one log call: a guid counter under a conversion whose width it does not match."""
+    return [(spec, arg) for spec, arg in _bad_width_args(fmt, args) if 'GetCounter' in arg]
+
+
 def bad_guid_key_args(fmt, args):
-    """The offending pairs of one log call: a 64-bit GuidKey under a conversion that is 4 bytes on Windows."""
+    """The offending pairs of one log call: the shared key under a conversion that is 4 bytes on Windows."""
+    return [(spec, arg) for spec, arg in _bad_width_args(fmt, args) if GUID_KEY_RE.search(arg)]
+
+
+def bad_loot_trace_args(fmt, args):
+    """The offending pairs of one `[BOT LOOT]` call: a raw counter where the shared key belongs."""
+    if LOOT_LOG_TAG not in fmt:
+        return []
     bad = []
     index = 0
     for m in SPEC_RE.finditer(fmt):
@@ -204,10 +268,7 @@ def bad_guid_key_args(fmt, args):
             return bad
         arg = args[index + consumed - 1]
         index += consumed
-        if m.group('conv') not in INT_CONVERSIONS:
-            continue
-        # `long` is 32 bits on Windows, so `%lu` does not carry a 64-bit key there.
-        if (m.group('len') or '') not in SIXTY_FOUR_BIT_LENGTHS and GUID_KEY_RE.search(arg):
+        if m.group('conv') in INT_CONVERSIONS and 'GetCounter' in arg:
             bad.append((m.group(0), arg))
     return bad
 
@@ -231,12 +292,12 @@ def iter_log_calls(text):
 
 
 def scan_source(name, text, check=bad_counter_args):
-    """(line number, specifier, argument) for every argument `check` rejects in one file."""
-    return [
+    """(line number, specifier, argument) for every argument `check` rejects in one file, in line order."""
+    return sorted(
         (text[:offset].count('\n') + 1, spec, arg)
         for offset, fmt, args in iter_log_calls(text)
         for spec, arg in check(fmt, args)
-    ]
+    )
 
 
 def module_sources():
@@ -253,20 +314,25 @@ _MODULE_PROBLEMS = None
 
 
 def module_problems():
-    """(counter findings, guid-key findings) over every module source, scanned once."""
+    """(counter findings, guid-key findings, loot-trace findings) over every module source, scanned once."""
     global _MODULE_PROBLEMS
     if _MODULE_PROBLEMS is None:
-        counter, key = [], []
+        counter, key, loot = [], [], []
         for path in module_sources():
             text = path.read_text(encoding='utf-8', errors='replace')
             name = path.relative_to(ROOT)
-            for offset, fmt, args in iter_log_calls(text):
-                line = text[:offset].count('\n') + 1
-                for spec, arg in bad_counter_args(fmt, args):
-                    counter.append(f"{name}:{line}: {spec} <- {arg}")
-                for spec, arg in bad_guid_key_args(fmt, args):
-                    key.append(f"{name}:{line}: {spec} <- {arg}")
-        _MODULE_PROBLEMS = (counter, key)
+            found = sorted(
+                (text[:offset].count('\n') + 1, kind, spec, arg)
+                for offset, fmt, args in iter_log_calls(text)
+                for kind, check in (('counter', bad_counter_args),
+                                    ('key', bad_guid_key_args),
+                                    ('loot', bad_loot_trace_args))
+                for spec, arg in check(fmt, args)
+            )
+            for line, kind, spec, arg in found:
+                entry = f"{name}:{line}: {spec} <- {arg}"
+                (counter if kind == 'counter' else key if kind == 'key' else loot).append(entry)
+        _MODULE_PROBLEMS = (counter, key, loot)
     return _MODULE_PROBLEMS
 
 
@@ -286,6 +352,39 @@ void f(Player* bot) {
             (4, '%u', 'bot->GetGUID().GetCounter()'),
             (5, '%u', 'bot->GetGUID().GetCounter()'),
             (6, '%lu', 'bot->GetGUID().GetCounter()'),
+        ])
+
+    def test_detector_catches_a_cast_that_does_not_match_the_conversion(self):
+        bad_source = '''
+void f(Player* bot) {
+    sLog.outDetail("bot #%u <%s>", (unsigned long long)bot->GetGUID().GetCounter(), "bot");
+    SC_LOG("bot #%u", (unsigned long long)bot->GetGUID().GetCounter());
+    sLog.outDetail("bot #%llu <%s>", (unsigned int)bot->GetGUID().GetCounter(), "bot");
+    sLog.outDetail("bot #%lu <%s>", (long long)bot->GetGUID().GetCounter(), "bot");
+    sLog.outDetail("bot #%llu <%s>", (unsigned long)bot->GetGUID().GetCounter(), "bot");
+}
+'''
+        findings = scan_source('inline.cpp', bad_source)
+        self.assertEqual(findings, [
+            (3, '%u', '(unsigned long long)bot->GetGUID().GetCounter()'),
+            (4, '%u', '(unsigned long long)bot->GetGUID().GetCounter()'),
+            (5, '%llu', '(unsigned int)bot->GetGUID().GetCounter()'),
+            (6, '%lu', '(long long)bot->GetGUID().GetCounter()'),
+            (7, '%llu', '(unsigned long)bot->GetGUID().GetCounter()'),
+        ])
+
+    def test_detector_catches_raw_counter_in_the_loot_trace(self):
+        bad_source = '''
+void f(Player* bot, LootObject loot) {
+    sLog.outDebug("[BOT LOOT] %s: MoveToLoot guid=%llu dist=%.1f", "bot", (unsigned long long)loot.guid.GetCounter(), 1.0f);
+    sLog.outDebug("[BOT LOOT] %s: MoveToLoot abort guid=%llu (IsLootPossible=false)", "bot", (unsigned long long)loot.guid.GetCounter());
+    sLog.outDebug("[BOT LOOT] %s: MoveToLoot guid=%llu dist=%.1f", "bot", (unsigned long long)tbhost::GuidKey(loot.guid), 1.0f);
+}
+'''
+        findings = scan_source('inline.cpp', bad_source, bad_loot_trace_args)
+        self.assertEqual(findings, [
+            (3, '%llu', '(unsigned long long)loot.guid.GetCounter()'),
+            (4, '%llu', '(unsigned long long)loot.guid.GetCounter()'),
         ])
 
     def test_detector_accepts_64bit_conversion_and_cast(self):
@@ -314,12 +413,16 @@ void f(Player* bot) {
         ])
 
     def test_module_log_calls_pass_counter_correctly(self):
-        counter, _ = module_problems()
+        counter, _, _ = module_problems()
         self.assertEqual(counter, [], "\nGetCounter() under a 4-byte integer conversion:\n" + "\n".join(counter))
 
     def test_module_loot_guid_keys_use_a_64bit_conversion(self):
-        _, key = module_problems()
+        _, key, _ = module_problems()
         self.assertEqual(key, [], "\nGuidKey under a conversion that is 4 bytes on Windows:\n" + "\n".join(key))
+
+    def test_module_loot_trace_prints_the_shared_key(self):
+        _, _, loot = module_problems()
+        self.assertEqual(loot, [], "\n[BOT LOOT] line printing a raw guid counter instead of the shared key:\n" + "\n".join(loot))
 
 
 if __name__ == '__main__':
