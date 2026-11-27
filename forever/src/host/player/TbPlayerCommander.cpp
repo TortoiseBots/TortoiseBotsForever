@@ -3,8 +3,8 @@
 // (h3::ApplyMaster) and answers over one builder, chat or the addon channel.
 //
 // No group surgery: the bind never invites, kicks, promotes or moves anyone; a player makes the Remote shape with the client
-// (invite the bots, promote the lead, leave) and the InParty shape by staying. Owner-only: a bot of another Battle.net
-// account is refused `not-yours` (a hired companion too; the spec ships that until the owner answers).
+// (invite the bots, promote the lead, leave) and the InParty shape by staying. A bot of another Battle.net account is refused
+// `not-yours`; a companion the caller HIRED passes that row, the hire ledger's recorded hirer being the caller.
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerCommanderPure.h"
 
@@ -16,6 +16,8 @@
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "Player.h"
+
+#include "runtime/HireLifecycle.h"
 
 #include "TbBotMgr.h"
 #include "host/TbAddonPure.h"
@@ -102,6 +104,16 @@ std::string NameOf(ObjectGuid guid)
     if (sCharacterCache->GetCharacterNameByGuid(guid, name))
         return name;
     return "a bound bot";
+}
+
+// The hire ledger's recorded hirer, never the current master: a companion is created on a hire account, so the caller's
+// Battle.net account owns nothing of it, and the ledger is what says whose hire it is.
+bool HiredBy(Player const* hirer, Player const* bot)
+{
+    if (!hirer || !bot)
+        return false;
+    ObjectGuid const recorded = HireLifecycle::Instance().GetMaster(bot->GetGUID());
+    return !recorded.IsEmpty() && recorded == hirer->GetGUID();
 }
 
 // One answer of one verb: the human lines a player reads, then one wire line. The chat path says every line; the addon path
@@ -202,6 +214,7 @@ BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope con
         Member entry;
         entry.name = member->GetName();
         entry.verdict = Decide(caller, FactsOf(player, member, scope), Tier::Owner);
+        entry.hireOfCaller = HiredBy(player, member);
         std::string guardCode, guardDetail;
         if (!h3::CheckBotAccess(player, member->GetGUID(), guardCode, guardDetail))
         {

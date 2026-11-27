@@ -224,9 +224,39 @@ class Wiring(unittest.TestCase):
         self.assertIn("Tier::Owner", self.handler)
         first = function_body(self.pure, r"inline Member const\* FirstNotOwned\(BindFacts const& facts\)\s*\{")
         self.assertIn("for (std::size_t i = 0; i < facts.members.size(); ++i)", first)
-        self.assertIn("if (facts.members[i].verdict != Verdict::Allowed)", first)
+        self.assertIn("if (!MemberOwned(facts.members[i]))", first)
         owner = function_body(self.pure, r"inline bool OwnerOfAll\(BindFacts const& facts\)\s*\{")
         self.assertIn("FirstNotOwned(facts) == nullptr", owner)
+
+    def test_a_hire_of_the_caller_counts_as_owned(self):
+        # A hired companion is not on the caller's Battle.net account, so Decide answers not-yours for it; the recorded
+        # hirer is what makes it the caller's for the bind. The host reads it from the hire ledger, and the pure rule
+        # covers only the not-yours row.
+        member = function_body(self.pure, r"inline bool MemberOwned\(Member const& member\)\s*\{")
+        self.assertIn("member.verdict == Verdict::Allowed", member)
+        self.assertIn("member.hireOfCaller && member.verdict == Verdict::NotYours", member)
+        self.assertIn("bool hireOfCaller = false;", self.pure)
+        attempt = function_body(self.handler, r"BindAttempt ReadBindAttempt\([^)]*\)\s*\{")
+        self.assertIn("entry.hireOfCaller = HiredBy(player, member);", attempt)
+        hired = function_body(self.handler, r"bool HiredBy\(Player const\* hirer, Player const\* bot\)\s*\{")
+        self.assertIn("HireLifecycle::Instance().GetMaster(bot->GetGUID())", hired)
+        self.assertIn("recorded == hirer->GetGUID()", hired)
+        self.assertIn('#include "runtime/HireLifecycle.h"', self.handler)
+
+    def test_the_binding_end_spares_the_commanders_hire(self):
+        # The end of an in-party binding takes the party's bots out of the group and clears their master. A companion the commander
+        # hired is neither: the hire lifecycle reads a removed hire as a dismissal (the character is deleted), and the hirer is the
+        # master the hire follows.
+        party = function_body(self.binding, r"void ApplyPartyAction\(ObjectGuid commander, Meta const& m, L::End end, Group\* group\)\s*\{")
+        self.assertIn("L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HiredByCommander(slot.guid, commander))", party)
+        release = function_body(self.binding,
+            r"void ReleaseCommander\(ObjectGuid commander, L::End end(?:, Group\* partyGroup = nullptr, bool partyKnown = false)?\)\s*\{")
+        self.assertIn("if (L::ReleaseTakes(BotMgr::Instance().IsBot(bot), HiredByCommander(bot, commander)))", release)
+        self.assertIn("h3::SetCommander(bot, ObjectGuid::Empty)", release)
+        hired = function_body(self.binding, r"bool HiredByCommander\(ObjectGuid bot, ObjectGuid commander\)\s*\{")
+        self.assertIn("HireLifecycle::Instance().GetMaster(bot) == commander", hired)
+        self.assertIn('#include "runtime/HireLifecycle.h"', self.binding)
+        self.assertIn("return isHostBot && !hiredByCommander;", self.life)
 
     def test_the_refusal_order_is_the_table(self):
         judge = function_body(self.pure, r"inline BindDecision JudgeBind\(BindFacts const& facts\)\s*\{")
@@ -329,6 +359,7 @@ class Wiring(unittest.TestCase):
             "caller_in_lead_party_needs_inparty", "inparty_shape_needs_caller_in_party",
             "named_bot_not_in_party_refused", "lead_does_not_lead_its_party", "inparty_caller_does_not_lead",
             "remote_party_with_player_refused", "inparty_unnamed_bot_refused", "owner_of_all_includes_lead",
+            "bind_accepts_the_callers_hire", "hire_does_not_cover_other_rows_or_other_hirers",
             "gm_owner_rows_pass", "foreign_member_refused_after_owner_rows",
             "battleground_wins_over_already_bound", "caller_in_party_wins_over_not_leader",
             "unnamed_bot_wins_over_owner", "every_refusal_has_a_stable_code_and_text",
@@ -355,9 +386,12 @@ class Wiring(unittest.TestCase):
 
 
 MUTANTS = [
+    ("hire-fact-dropped",
+     "return member.hireOfCaller && member.verdict == Verdict::NotYours;",
+     "return false;"),
     ("owner-check-lead-only",
-     "for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (facts.members[i].verdict != Verdict::Allowed)",
-     "for (std::size_t i = 1; i < facts.members.size(); ++i)\n        if (facts.members[i].verdict != Verdict::Allowed)"),
+     "for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (!MemberOwned(facts.members[i]))",
+     "for (std::size_t i = 1; i < facts.members.size(); ++i)\n        if (!MemberOwned(facts.members[i]))"),
     ("bg-check-dropped", "if (facts.callerInBg || facts.leadInBg)", "if (false)"),
     ("remote-gate-uses-inparty",
      "RC::BindingKind const kind = facts.inPartyWord ? RC::BindingKind::InParty : RC::BindingKind::Remote;",

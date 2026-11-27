@@ -33,6 +33,7 @@
 #include "World.h"
 
 #include "runtime/BotManager.h"
+#include "runtime/HireLifecycle.h"
 
 #include "playerbot/GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -364,6 +365,14 @@ Group* ReleaseGroup(ObjectGuid commander, Meta const& m)
     return nullptr;
 }
 
+// The commander's own hired companion: the hire ledger records the hirer, so the companion is the hirer's and not the binding's. A
+// release that removed it would end the hire (the hire lifecycle reads a removed hire as a dismissal and deletes the character),
+// and clearing its master would take away the hirer it follows.
+bool HiredByCommander(ObjectGuid bot, ObjectGuid commander)
+{
+    return !commander.IsEmpty() && HireLifecycle::Instance().GetMaster(bot) == commander;
+}
+
 // An in-party binding's end: with the commander gone the bots leave the party (so no other player becomes their master) and the lead goes to a living
 // player of it; with him there the lead goes back to him. A classic binding has nothing to do. `group` is the group the release may touch now (looked
 // up by counter for a deferred hook event, never held across a tick); null means the party is already gone.
@@ -399,7 +408,7 @@ void ApplyPartyAction(ObjectGuid commander, Meta const& m, L::End end, Group* gr
                 }
             std::vector<ObjectGuid> leaving;
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
-                if (BotMgr::Instance().IsBot(slot.guid))
+                if (L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HiredByCommander(slot.guid, commander)))
                     leaving.push_back(slot.guid);
             for (ObjectGuid const& guid : leaving)
                 if (group->IsMember(guid))
@@ -441,8 +450,10 @@ void ReleaseCommander(ObjectGuid commander, L::End end, Group* partyGroup = null
     for (ObjectGuid bot : NormalBoundTo(commander))
     {
         // A released bot must not keep its former commander as its master (review fix: it kept following and teleporting to him; the `.tb master
-        // none` command clears the master the same way).
-        TortoiseBots::BotManager::Instance().ClearBotMaster(bot);
+        // none` command clears the master the same way). The commander's own hired companion is the exception: the hirer is the master it
+        // follows, and only the binding entry goes.
+        if (L::ReleaseTakes(BotMgr::Instance().IsBot(bot), HiredByCommander(bot, commander)))
+            TortoiseBots::BotManager::Instance().ClearBotMaster(bot);
         h3::SetCommander(bot, ObjectGuid::Empty);
     }
     // A saved member that is offline is no live pair any more, but its table entry is this binding's: left behind, the pair reads valid again when

@@ -475,6 +475,14 @@ inline bool ReleaseReachesParty(Kind kind, uint32_t flags)
     return kind == Kind::Normal && (flags & FlagInParty) != 0;
 }
 
+// May the end of a commander's binding take this bot out of the party, and clear its master? Every host bot of it, except a companion the
+// commander hired: the hire ledger records the hirer, the hire lifecycle reads a removed hire as a dismissal (the character is deleted), and
+// the master is what the hire follows. A hire of anybody else is no bot of this binding and is taken as before.
+inline bool ReleaseTakes(bool isHostBot, bool hiredByCommander)
+{
+    return isHostBot && !hiredByCommander;
+}
+
 // What the world says about one standing binding now. Timers are in milliseconds; a grace of 0 releases at once.
 struct Facts
 {

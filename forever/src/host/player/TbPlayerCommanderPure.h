@@ -51,12 +51,14 @@ enum class BindRefusal : uint8_t
 };
 
 // One bot the bind would take under command, the lead first. `verdict` is player::Decide's answer for the caller's owner
-// tier; `foreign` is h3::CheckBotAccess refusing the bot (another commander binds it, or another player leads its party),
-// with the code that check answered.
+// tier; `hireOfCaller` says the hire ledger records the caller as this bot's hirer (a hire account is not the caller's
+// Battle.net account, so Decide answers not-yours for it); `foreign` is h3::CheckBotAccess refusing the bot (another
+// commander binds it, or another player leads its party), with the code that check answered.
 struct Member
 {
     std::string name;
     Verdict verdict = Verdict::Allowed;
+    bool hireOfCaller = false;
     bool foreign = false;
     std::string foreignCode;
 };
@@ -93,11 +95,21 @@ struct BindDecision
     std::string name;   // the bot a member refusal is about, else ""
 };
 
+// A member passes the owner row when Decide allows it, or when the caller hired it: the recorded hirer is the caller, so
+// the binding takes the companion as it takes an owned character. Only the not-yours row is covered; an in-run or non-bot
+// hire keeps Decide's own refusal.
+inline bool MemberOwned(Member const& member)
+{
+    if (member.verdict == Verdict::Allowed)
+        return true;
+    return member.hireOfCaller && member.verdict == Verdict::NotYours;
+}
+
 // The first member the owner rule refuses, the lead included.
 inline Member const* FirstNotOwned(BindFacts const& facts)
 {
     for (std::size_t i = 0; i < facts.members.size(); ++i)
-        if (facts.members[i].verdict != Verdict::Allowed)
+        if (!MemberOwned(facts.members[i]))
             return &facts.members[i];
     return nullptr;
 }

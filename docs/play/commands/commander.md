@@ -113,7 +113,7 @@ A player with no GameMaster account has the four single-bot orders in chat: `.bo
 
 ## Player Commander (`.bot`)
 
-A player binds its **own** characters without a GameMaster: no group is changed, nothing is invited, promoted or moved, and the bots keep the player as their master (only `.tb master none` clears that).
+A player binds its **own** characters, and the companions it hired, without a GameMaster: no group is changed, nothing is invited, promoted or moved, and the bots keep the player as their master (only `.tb master none` clears that).
 
 ```text
 .bot commander bind <LeadBot> [<Bot> ...] [inparty]
@@ -133,6 +133,8 @@ A player binds its **own** characters without a GameMaster: no group is changed,
 | **InParty** (`inparty`) | You and the lead bot are in the same non-raid party of at most five, you lead it, and every other bot of it is named. Other players may be in it (the parties of their bots are refused `not-yours`). | `AiPlayerbot.RemoteCommander = 1` or `AiPlayerbot.DungeonSelfClear = 1` |
 
 To make a Remote party with the client, because the command never changes a group: invite the bots (`/invite <Bot>`), promote the lead bot (`/promote <LeadBot>`), then leave (`/leave`). Each bot must be one of your own characters (`.bot add`), which is also what makes it a host bot.
+
+A companion you hired (`.bot hire`) is accepted by the rule like an owned character: the hire ledger records you as its hirer. Bind it in the `inparty` shape and stay in the party. Making a Remote party means leaving it, and leaving the party of a hire ends the hire (its character is logged off and deleted), so a hired companion cannot be commanded from outside the party yet; that waits for the hire bind transitions. The end of a binding never takes your own hires out of the party or away from you: they keep you as their master, and the hire still ends on your logout grace or when you dismiss it.
 
 Named bots in the Remote shape are optional: each must be in the lead's party (`not-in-party`), and party bots you do not name are bound too.
 
@@ -155,7 +157,7 @@ The first that applies, in this order:
 | `not-leader` | Remote: the lead bot does not lead its party; `inparty`: you do not lead it |
 | `player-in-party` | the Remote party holds another real player |
 | `unnamed-bot` | `inparty` and a bot of the party was not named |
-| `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text (hired companions are not yours) |
+| `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text: another account's bot or another player's hire, a bot inside a running run, or a character that is not a host bot |
 | `foreign-bot`, `foreign-lead` | the first member another commander already binds |
 
 A bot inside a running dungeon run refuses the bind (`in-run`); `unbind` with no binding answers `not-bound`, and an `unbind` whose saved row's delete is not confirmed answers `release-incomplete`. A GameMaster's GM pass covers the ownership rows, but `.tb master` remains the way to bind other players' bots and pool bots.

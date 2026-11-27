@@ -671,6 +671,17 @@ void TestHoldAfterRelease()
     CHECK(L::MayHoldAfterRelease(true, true));
 }
 
+void TestBindReleaseTakes()
+{
+    // The end of a commander's binding takes every host bot of the party, and clears every released bot's master - except a companion the
+    // commander hired: the hire ledger records the hirer, the hire lifecycle reads a removed hire as a dismissal (the character is deleted),
+    // and the master is what the hire follows. A hire of anybody else is no bot of this binding and is taken as before.
+    CHECK(L::ReleaseTakes(true, false));
+    CHECK(!L::ReleaseTakes(true, true));
+    CHECK(!L::ReleaseTakes(false, true));
+    CHECK(!L::ReleaseTakes(false, false));       // a real player was never a bot of the party to take
+}
+
 void TestBgCommandGate()
 {
     // A bg member bound to this commander, both in the record's instance, both online, one team: commands may use it.
@@ -855,6 +866,7 @@ int main()
     TestReleaseSet();
     TestReleaseEntries();
     TestHoldAfterRelease();
+    TestBindReleaseTakes();
     TestBgCommandGate();
     TestPickLead();
     TestDepartedFollowers();
