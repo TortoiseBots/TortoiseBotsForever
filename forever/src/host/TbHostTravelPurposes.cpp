@@ -1,7 +1,7 @@
+#include "host/TbCoreGlue.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/travel/TbTrainerTripPlan.h"
 
-#include "compat/botpch_forever.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/strategy/AiObjectContext.h"
