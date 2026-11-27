@@ -444,6 +444,7 @@ public:
         TortoiseBots::addonhint::LoadAtStartup();
         TortoiseBots::poolspawn::LoadAtStartup();   // the spawn row's table, so a fresh bot can record its spawn
 #endif
+        TortoiseBots::pool::PoolScheduler::StartAtStartup();
     }
 
     void OnBeforeMapsUpdate(uint32 diff) override
