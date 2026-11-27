@@ -20,7 +20,7 @@
 #pragma once
 
 #include "TbCompat_S5.h"           // WorldQueryCompat (slice 5): the guarded world database read the loot table copy uses
-#include "playerbot/policy/loot/SkinningLootPolicy.h"   // CorpseReadyForSkinning: the core's own skinning gate
+#include "ai/playerbot/policy/loot/SkinningLootPolicy.h"   // CorpseReadyForSkinning: the core's own skinning gate
 
 #include <algorithm>
 #include <sstream>

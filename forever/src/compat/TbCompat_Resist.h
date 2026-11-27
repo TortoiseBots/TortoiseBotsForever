@@ -7,7 +7,7 @@
 #pragma once
 
 #include "host/TbResistGear.h"
-#include "playerbot/policy/raid/ResistArmPolicy.h"   // ai::ListedBoss / ai::HeldBossFacts, the facts' shape
+#include "ai/playerbot/policy/raid/ResistArmPolicy.h"   // ai::ListedBoss / ai::HeldBossFacts, the facts' shape
 
 // The bot is wearing a resist set this module put on it (the auto-equip gate in TbCompat_W6.h asks this).
 inline bool ResistGearHoldingCompat(Player* bot)
