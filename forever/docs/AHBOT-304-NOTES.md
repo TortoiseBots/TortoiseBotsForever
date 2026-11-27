@@ -87,8 +87,9 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 - The buyout is the core AHBot's own sequence (`AuctionHouseObject::BuyEntry`): previous non-seller bidder
   refunded (`SendAuctionOutbid`), the listing removed (`RemoveAuction`), the removed node copied with
   `Bidder`/`BidAmount` set, `SendAuctionSold` for the poster, and the bought items deleted through the item
-  lifecycle (`FSetState(ITEM_REMOVED)`/`SaveToDB`) - all in that one transaction, so the characters database
-  either has the whole settlement or none of it and the item rows cannot go while the auction stays.
+  lifecycle (`FSetState(ITEM_REMOVED)`/`SaveToDB`) only once that transaction is confirmed: `SaveToDB` destroys
+  the Item object, so it cannot run while a rejected settlement might still put the listing back. A cleanup that
+  fails leaves item rows no auction names (the auction row is already gone), never a second payout.
 - The commit answer is not proof of a sale: `MySQLConnection::ExecuteTransaction` ignores the result of its
   `COMMIT`, so a connection lost at that point still answers true. The sale is counted (`Bought=`, `Spent=`) only
   when the auction row is read back as gone (`TbCharStore::AuctionListed`); a row still there means the commit

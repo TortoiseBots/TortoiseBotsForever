@@ -547,10 +547,10 @@ bool StepBuyOne(State& state)
     if (buyer.IsEmpty() || buyer == posting->Owner)
         return true;
 
-    // The core's own buyout order (AuctionHouseObject::BuyEntry): the outbid bidder's refund, the removal, the
-    // poster's sold mail and the bought items' deletion all go into one transaction, so the characters database
-    // either has the whole sale or none of it. The item deletes ride with the auction delete: a settlement that
-    // does not land cannot leave the items gone while their auction survives.
+    // The core's own buyout order (AuctionHouseObject::BuyEntry): the outbid bidder's refund, the removal and the
+    // poster's sold mail go into one transaction, so the characters database either has the sale or none of it. The
+    // bought items are deleted only after the sale is confirmed: Item::SaveToDB with ITEM_REMOVED destroys the Item
+    // (delete this), so it cannot run while a rejected settlement might still put the listing back.
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     std::map<std::uint32_t, AuctionPosting>::node_type removedNode = house->RemoveAuction(trans, posting);
 
@@ -563,13 +563,6 @@ bool StepBuyOne(State& state)
     settled.BidAmount = total;
     house->SendAuctionSold(&settled, nullptr, trans);
 
-    // The bought items leave the world through the core's item lifecycle, inside the same transaction.
-    for (Item* item : settled.Items)
-    {
-        item->FSetState(ITEM_REMOVED);
-        item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
-    }
-
     PendingSettlement settlement;
     settlement.houseId = houseId;
     settlement.auctionId = auctionId;
@@ -580,10 +573,10 @@ bool StepBuyOne(State& state)
     return true;
 }
 
-// A settlement the database rejected puts its listing back: the item rows never went (their deletes were in the
-// same transaction), so their in-memory state is put back too, and the extracted node returns to the house with a
-// null transaction (the rows are still there). Nobody was paid: both parties were offline, so the mails only
-// existed inside the transaction that rolled back.
+// A settlement the database rejected puts its listing back untouched: its auction row never went, its items were
+// never deleted (they are deleted only after a confirmed sale), and the extracted node returns to the house with a
+// null transaction. Nobody was paid: both parties were offline, so the mails only existed inside the transaction
+// that rolled back.
 void RestoreSettlement(PendingSettlement& settlement, char const* reason)
 {
     AuctionHouseObject* house = HouseById(settlement.houseId);
@@ -594,12 +587,28 @@ void RestoreSettlement(PendingSettlement& settlement, char const* reason)
             settlement.auctionId, reason, settlement.houseId);
         return;
     }
-    for (Item* item : settlement.node.mapped().Items)
-        item->FSetState(ITEM_UNCHANGED);
     house->AddAuction(CharacterDatabaseTransaction(), std::move(settlement.node.mapped()));
     TC_LOG_ERROR("tortoisebots",
         "TortoiseBots: AhBot buyout of auction {} in house {} was not committed ({}); the listing was restored and nothing was paid",
         settlement.auctionId, settlement.houseId, reason);
+}
+
+// The bought items leave the world through the core's item lifecycle, and only once the sale is durable: SaveToDB
+// with ITEM_REMOVED deletes the Item object itself, so it cannot run while the listing may still come back. The row
+// deletes are one transaction of their own; a cleanup that fails leaves item rows no auction names (the auction row
+// is already gone), never a second payout.
+void DisposeBoughtItems(PendingSettlement& settlement)
+{
+    std::vector<Item*> const items = settlement.node.mapped().Items;  // the objects die in SaveToDB
+    if (items.empty())
+        return;
+    CharacterDatabaseTransaction cleanup = CharacterDatabase.BeginTransaction();
+    for (Item* item : items)
+    {
+        item->FSetState(ITEM_REMOVED);
+        item->SaveToDB(cleanup);  // ITEM_REMOVED: SaveToDB deletes the item itself
+    }
+    CharacterDatabase.CommitTransaction(cleanup);
 }
 
 bool AnyUnconfirmedSettlement(State const& state)
@@ -662,6 +671,7 @@ void ProcessSettlements(State& state)
         }
         else
         {
+            DisposeBoughtItems(settlement);
             ++state.bought;
             state.copperSpent += settlement.total;
         }

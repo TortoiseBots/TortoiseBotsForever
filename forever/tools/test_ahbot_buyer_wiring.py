@@ -51,13 +51,15 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     step = function_body(service, "bool StepBuyOne(")
     settle = function_body(service, "void ProcessSettlements(")
     restore = function_body(service, "void RestoreSettlement(")
+    dispose = function_body(service, "void DisposeBoughtItems(")
     facts = function_body(service, "BuyCandidateFacts CandidateFactsFor(")
     owner = function_body(service, "tbhost::ahbot::OwnerKind OwnerKindFor(")
     kind = function_body(service, "tbhost::ahbot::OwnerKind CandidateKind(")
     read_back = function_body(store, "inline std::optional<bool> AuctionListed(")
-    if not enqueue or not step or not settle or not restore or not facts or not owner or not kind or not read_back:
+    if not enqueue or not step or not settle or not restore or not dispose or not facts or not owner or not kind or not read_back:
         raise AssertionError("TbHostAhBot.cpp must have EnqueueBuyCycle, StepBuyOne, ProcessSettlements, "
-                             "RestoreSettlement, CandidateFactsFor and OwnerKindFor, and TbCharStore.h AuctionListed")
+                             "RestoreSettlement, DisposeBoughtItems, CandidateFactsFor and OwnerKindFor, and "
+                             "TbCharStore.h AuctionListed")
 
     # --- Finding 1: no gold can be claimed from a settlement that has not landed. ---
     # One transaction holds the refund, the sold mail, the auction delete and the bought items' deletes (no
@@ -65,14 +67,15 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     # connected player's mailbox before the commit.
     require(step, "StepBuyOne", "if (state.buyBlocked)", "house->RemoveAuction(trans, posting)",
             "CharacterDatabase.AsyncCommitTransaction(trans)", "settlement.node = std::move(removedNode)",
-            "house->SendAuctionSold(", "house->SendAuctionOutbid(", "item->SaveToDB(trans)")
+            "house->SendAuctionSold(", "house->SendAuctionOutbid(")
     if step.count("BeginTransaction(") != 1:
-        raise AssertionError("the settlement must be one transaction: mails, auction delete and item deletes")
-    if "CharacterDatabase.CommitTransaction(" in step:
-        raise AssertionError("the settlement's items must not be deleted by a second transaction")
+        raise AssertionError("the settlement must be one transaction: the refund, the removal and the sold mail")
+    if "item->SaveToDB(" in step or "FSetState(" in step:
+        raise AssertionError("the items must not be deleted before the sale is confirmed: SaveToDB destroys them, "
+                             "and a rejected settlement puts the listing back with its items")
     if "++state.bought" in step or "state.copperSpent" in step:
         raise AssertionError("StepBuyOne must not count a sale before the database has it")
-    if "SendAuctionWon(" in step or "SendAuctionWon(" in settle or "SendAuctionWon(" in restore:
+    if "SendAuctionWon(" in step or "SendAuctionWon(" in settle or "SendAuctionWon(" in dispose:
         raise AssertionError("bought items are deleted with the auction, not mailed to the offline buyer")
 
     require(facts, "CandidateFactsFor", "ObjectAccessor::FindConnectedPlayer(", "OwnerKindFor(")
@@ -85,8 +88,12 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     # when it is gone, a row still there restores the listing with its items' state, and a read that does not
     # answer keeps the settlement unresolved and stops new buyouts.
     require(settle, "ProcessSettlements", "wait_for(", "TbCharStore::AuctionListed(",
-            "if (!settlement.commit.get())", "if (*listed)", "++state.bought",
+            "if (!settlement.commit.get())", "if (*listed)", "DisposeBoughtItems(settlement)", "++state.bought",
             "state.copperSpent += settlement.total", "state.buyBlocked = AnyUnconfirmedSettlement(")
+    require(dispose, "DisposeBoughtItems", "FSetState(ITEM_REMOVED)", "item->SaveToDB(cleanup)",
+            "CharacterDatabase.CommitTransaction(cleanup)", "the objects die in SaveToDB")
+    if "DisposeBoughtItems(" in settle[settle.find("Phase::Waiting"):settle.find("Phase::Verifying")]:
+        raise AssertionError("the items must not be deleted before the read-back confirms the sale")
     waiting_at = settle.find("Phase::Waiting")
     verifying_at = settle.find("Phase::Verifying", waiting_at)
     if waiting_at < 0 or verifying_at < 0:
@@ -103,13 +110,16 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("the count must sit in the branch where the auction row is gone")
     require(settle, "ProcessSettlements", "retryAtMs", "kSettlementRetryMs", "kSettlementReadAttempts",
             "could not be checked in the characters database")
-    require(restore, "RestoreSettlement", "FSetState(ITEM_UNCHANGED)", "AddAuction(CharacterDatabaseTransaction()")
+    require(restore, "RestoreSettlement", "AddAuction(CharacterDatabaseTransaction()")
+    if "FSetState(" in restore or "SaveToDB(" in restore:
+        raise AssertionError("the restore must not touch the listing's items: they are deleted only after a "
+                             "confirmed sale, and SaveToDB would have destroyed them")
     require(read_back, "TbCharStore::AuctionListed", "`auctionhouse`", "COUNT(*)", "std::uint32_t auctionId")
     if "std::optional" not in read_back:
         raise AssertionError("the read-back must tell a failed read from a present row")
 
     for forbidden in ("DELETE FROM", "PExecute", "Query(", "Execute("):
-        if forbidden in step or forbidden in settle or forbidden in restore or forbidden in enqueue:
+        if forbidden in step or forbidden in settle or forbidden in restore or forbidden in dispose or forbidden in enqueue:
             raise AssertionError(f"the buyer must not use {forbidden}")
 
     update_body = function_body(service, "void Update(")
