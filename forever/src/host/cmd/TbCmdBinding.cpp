@@ -693,22 +693,23 @@ void RestoreOne(ObjectGuid commander)
     Meta& m = it->second;
     if (m.lead.IsEmpty())
         return;     // a card record made by Read (a run's tank), not a binding this module restores
-    // A member whose character the server no longer holds can never come online again, so it must not hold a PENDING row forever: the saved
-    // lead's end ends the row whole (every hire is deleted with the restart it was hired in, and a player's deleted alt is the same fact), another
-    // member's end drops only that member. A member merely offline is still there and keeps the restore's retry path. A standing binding is not
-    // pruned here - its own verdicts release it with the party actions a row erase would skip.
+    // A member that can never come online again must not hold a PENDING row forever: the saved lead's end ends the row whole (every hire is
+    // deleted with the restart it was hired in, and a player's deleted alt is the same fact), another member's end drops only that member. Two
+    // facts say so - the character cache no longer holds the character, or the hire lifecycle recorded the hire's end and its deletion was
+    // deferred or abandoned (the cache still holds that character). A member merely offline is still there and keeps the restore's retry path.
+    // A standing binding is not pruned here - its own verdicts release it with the party actions a row erase would skip.
     if (!m.restored)
     {
         std::vector<uint64_t> ended;
         for (ObjectGuid member : m.members)
-            if (CharacterGone(member))
+            if (CharacterGone(member) || HireLifecycle::Instance().HireEnded(member))
                 ended.push_back(member.GetCounter());
         if (!ended.empty())
         {
             L::EndedRow const kept = L::DropEnded(RowOf(commander, m), ended);
             if (kept.leadEnded)
             {
-                ExpireRow(commander, "its lead character no longer exists");
+                ExpireRow(commander, "its lead character is deleted, or was a hire whose hire has ended");
                 return;
             }
             m.members.clear();

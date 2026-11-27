@@ -216,6 +216,8 @@ BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope con
         entry.name = member->GetName();
         entry.verdict = Decide(caller, FactsOf(player, member, scope), Tier::Owner);
         entry.hireOfCaller = HiredBy(player, member);
+        if (entry.hireOfCaller)
+            entry.pendingDismissal = HireLifecycle::Instance().IsDismissalPending(member->GetGUID());
         std::string guardCode, guardDetail;
         if (!h3::CheckBotAccess(player, member->GetGUID(), guardCode, guardDetail))
         {

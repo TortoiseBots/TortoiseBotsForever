@@ -243,6 +243,21 @@ class Wiring(unittest.TestCase):
         self.assertIn("recorded == hirer->GetGUID()", hired)
         self.assertIn('#include "runtime/HireLifecycle.h"', self.handler)
 
+    def test_a_hire_whose_end_is_queued_is_refused(self):
+        # A companion removed from its group is queued for dismissal and deleted on a later tick whatever party it stands in
+        # by then (the drain reads the hire record, not the group). The host asks the lifecycle, and the pure rule refuses
+        # before any write, in both shapes.
+        self.assertIn("bool pendingDismissal = false;", self.pure)
+        ending = function_body(self.pure, r"inline Member const\* FirstEndingHire\(BindFacts const& facts\)\s*\{")
+        self.assertIn("facts.members[i].hireOfCaller && facts.members[i].pendingDismissal", ending)
+        attempt = function_body(self.handler, r"BindAttempt ReadBindAttempt\([^)]*\)\s*\{")
+        self.assertIn("entry.pendingDismissal = HireLifecycle::Instance().IsDismissalPending(member->GetGUID());", attempt)
+        self.assertLess(attempt.index("entry.hireOfCaller = HiredBy(player, member);"),
+                        attempt.index("IsDismissalPending(member->GetGUID())"))
+        judge = function_body(self.pure, r"inline BindDecision JudgeBind\(BindFacts const& facts\)\s*\{")
+        self.assertLess(judge.index("FirstEndingHire(facts)"), judge.index("FirstHireOutOfParty(facts)"))
+        self.assertIn('"hire-ending"', self.pure)
+
     def test_the_binding_end_spares_the_commanders_hire(self):
         # The end of an in-party binding takes the party's bots out of the group and clears their master. A companion the commander
         # hired is neither: the hire lifecycle reads a removed hire as a dismissal (the character is deleted), and the hirer is the
@@ -277,6 +292,7 @@ class Wiring(unittest.TestCase):
             "facts.otherPlayerInRemoteParty",
             "facts.unnamedBotInParty",
             "FirstNotOwned(facts)",
+            "FirstEndingHire(facts)",
             "FirstHireOutOfParty(facts)",
             "FirstForeign(facts)",
         ]
@@ -288,7 +304,7 @@ class Wiring(unittest.TestCase):
         # The pure rule names every code of the table.
         for code in ("usage", "unsupported", "disabled", "battleground", "already-bound", "not-found", "not-a-bot",
                      "not-grouped", "raid", "in-party", "not-in-party", "not-leader", "player-in-party", "unnamed-bot",
-                     "hire-in-party"):
+                     "hire-ending", "hire-in-party"):
             self.assertIn(f'"{code}"', self.pure, f"refusal code {code} missing")
 
     def test_battleground_and_tokens_come_first(self):
@@ -363,6 +379,7 @@ class Wiring(unittest.TestCase):
             "remote_party_with_player_refused", "inparty_unnamed_bot_refused", "owner_of_all_includes_lead",
             "bind_accepts_the_callers_hire_inparty", "remote_bind_refuses_the_callers_hire",
             "remote_bind_refuses_a_delisted_hire", "hire_does_not_cover_other_rows_or_other_hirers",
+            "bind_refuses_a_hire_that_is_already_ending",
             "gm_owner_rows_pass", "foreign_member_refused_after_owner_rows",
             "battleground_wins_over_already_bound", "caller_in_party_wins_over_not_leader",
             "unnamed_bot_wins_over_owner", "every_refusal_has_a_stable_code_and_text",
@@ -378,7 +395,7 @@ class Wiring(unittest.TestCase):
         doc = read(ROOT / "docs" / "play" / "commands" / "commander.md")
         self.assertIn("## Player Commander", doc)
         for needle in (".bot commander bind", ".bot commander unbind", ".bot commander status", "not-yours",
-                       "already-bound", "unnamed-bot", "AiPlayerbot.RemoteCommander"):
+                       "already-bound", "unnamed-bot", "hire-ending", "hire-in-party", "AiPlayerbot.RemoteCommander"):
             self.assertIn(needle, doc)
         commands = read(ROOT / "forever" / "docs" / "TB-COMMANDS.md")
         section = commands.split("## 1a. `.bot` (players)", 1)[1].split("\n## ", 1)[0]
@@ -392,6 +409,10 @@ MUTANTS = [
     ("hire-fact-dropped",
      "return member.hireOfCaller && member.verdict == Verdict::NotYours;",
      "return false;"),
+    # a hire whose end is already queued taken in anyway: the drain deletes it on a later tick, after the bind was written
+    ("ending-hire-bound",
+     "if (facts.members[i].hireOfCaller && facts.members[i].pendingDismissal)",
+     "if (false)"),
     ("remote-hire-accepted",
      "    if (facts.inPartyWord)\n        return nullptr;\n    for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (facts.members[i].hireOfCaller)",
      "    for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (facts.members[i].hireOfCaller)"),

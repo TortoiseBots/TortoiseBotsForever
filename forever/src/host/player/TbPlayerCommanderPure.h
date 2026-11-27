@@ -47,6 +47,7 @@ enum class BindRefusal : uint8_t
     PlayerInParty,
     UnnamedBot,
     NotOwned,
+    HireEnding,
     HireOutOfParty,
     Foreign,
 };
@@ -54,6 +55,7 @@ enum class BindRefusal : uint8_t
 // One bot the bind would take under command, the lead first. `verdict` is player::Decide's answer for the caller's owner
 // tier; `hireOfCaller` says the hire ledger records the caller as this bot's hirer (a hire account is not the caller's
 // Battle.net account, so Decide answers not-yours for it; the in-party shape is the only one that takes a hire);
+// `pendingDismissal` says that hire's end is already queued (it was removed from its group and has not been deleted yet);
 // `foreign` is h3::CheckBotAccess refusing the bot (another commander binds it, or another player leads its party), with
 // the code that check answered.
 struct Member
@@ -61,6 +63,7 @@ struct Member
     std::string name;
     Verdict verdict = Verdict::Allowed;
     bool hireOfCaller = false;
+    bool pendingDismissal = false;
     bool foreign = false;
     std::string foreignCode;
 };
@@ -116,10 +119,20 @@ inline Member const* FirstNotOwned(BindFacts const& facts)
     return nullptr;
 }
 
+// The first companion the caller hired whose end is already queued: it was removed from its group (kicked, regrouped after a
+// removal) and the dismissal drain, which re-reads the hire record rather than the group, deletes it on a later tick whatever
+// party it stands in then. A bind taken now would be followed by that deletion, so it is refused in both shapes.
+inline Member const* FirstEndingHire(BindFacts const& facts)
+{
+    for (std::size_t i = 0; i < facts.members.size(); ++i)
+        if (facts.members[i].hireOfCaller && facts.members[i].pendingDismissal)
+            return &facts.members[i];
+    return nullptr;
+}
+
 // The first companion the caller hired in a Remote bind. A Remote party is made by leaving the lead's party, and the hire
 // lifecycle reads that departure as a dismissal (the companion is logged off and its character deleted), so a hire is taken
-// only in the in-party shape, where the caller stays in the party. A hire queued for a dismissal that has not drained yet is
-// still in the ledger, and this refusal is what keeps a bind out of that window.
+// only in the in-party shape, where the caller stays in the party.
 inline Member const* FirstHireOutOfParty(BindFacts const& facts)
 {
     if (facts.inPartyWord)
@@ -221,6 +234,15 @@ inline BindDecision JudgeBind(BindFacts const& facts)
         decision.refusal = BindRefusal::NotOwned;
         decision.code = CodeOf(member->verdict);
         decision.text = MemberRefusalText(*member);
+        decision.name = member->name;
+        return decision;
+    }
+    if (Member const* member = FirstEndingHire(facts))
+    {
+        BindDecision decision;
+        decision.refusal = BindRefusal::HireEnding;
+        decision.code = "hire-ending";
+        decision.text = member->name + " is a companion you hired that is already ending: it is being dismissed and deleted, so it cannot be bound.";
         decision.name = member->name;
         return decision;
     }
