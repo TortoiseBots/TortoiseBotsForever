@@ -148,7 +148,17 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     require(drop, "DropSettlementObjects", "delete item;", "Items.clear()")
     if "DropSettlementObjects(settlement)" not in restore:
         raise AssertionError("the missing-house restore must free the settlement's Item objects")
-    require(settle, "ProcessSettlements", "kSettlementChecksPerTick", "checks >= kSettlementChecksPerTick")
+    require(settle, "ProcessSettlements", "kSettlementChecksPerTick", "SettlementReadPlan(")
+
+    # --- One failed read-back must not hold up the auctions behind it. ---
+    # Every held auction is resolved on its own: an entry the database has not answered for, or one inside its
+    # retry delay, is skipped and keeps its place, and an entry behind it is still restored or counted this tick.
+    require(settle, "ProcessSettlements", "SettlementSlot", "SettlementReadPlan(", "settlements.size()")
+    require(pure, "TbHostAhBotBuyerPure.h", "struct SettlementSlot", "inline std::vector<bool> SettlementReadPlan(")
+    if "settlements.front()" in settle:
+        raise AssertionError("the pass must visit every held settlement, not just the queue front")
+    if "break;" in settle:
+        raise AssertionError("a held settlement must not stop the pass: the entries behind it are independent")
     require(service, "AnyUnconfirmedSettlement", "settlement.readFailures > 0")
     require(read_back, "TbCharStore::AuctionListed", "`auctionhouse`", "COUNT(*)", "std::uint32_t auctionId")
     if "std::optional" not in read_back:

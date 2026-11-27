@@ -380,6 +380,35 @@ int main()
             CHECK(SettlementAfterReadBack(std::nullopt) == SettlementVerdict::Retry);
     }
 
+    // A held auction that cannot be read back this tick must not hold up the ones behind it (review: a failed
+    // read-back stranded every later resolved buyout out of the live house until the front one answered). Each
+    // entry is independent; only the tick's read budget stops entries behind it.
+    {
+        auto slot = [](bool commitReady, bool retryDue) { SettlementSlot s; s.commitReady = commitReady; s.retryDue = retryDue; return s; };
+
+        std::vector<bool> plan = SettlementReadPlan({}, 4);
+        CHECK(plan.empty());
+
+        // The front has no answer yet, the second backs off, the third is ready: the third is read this pass.
+        plan = SettlementReadPlan({ slot(false, true), slot(true, false), slot(true, true) }, 4);
+        CHECK(plan.size() == 3);
+        CHECK(!plan[0] && !plan[1] && plan[2]);
+
+        // A waiting entry does not spend the read budget: two due entries behind it are both read.
+        plan = SettlementReadPlan({ slot(false, true), slot(true, true), slot(true, true) }, 2);
+        CHECK(!plan[0] && plan[1] && plan[2]);
+
+        // The budget caps the reads in queue order; the rest keep their place for the next tick.
+        plan = SettlementReadPlan({ slot(true, true), slot(true, true), slot(true, true) }, 2);
+        CHECK(plan[0] && plan[1] && !plan[2]);
+        plan = SettlementReadPlan({ slot(true, true), slot(true, true), slot(true, true) }, 0);
+        CHECK(!plan[0] && !plan[1] && !plan[2]);
+
+        // A backed-off entry does not spend the budget either.
+        plan = SettlementReadPlan({ slot(true, false), slot(true, true) }, 1);
+        CHECK(!plan[0] && plan[1]);
+    }
+
     // The split a reconnect makes (the pinned core retries a statement on a new autocommit connection): the
     // statements before the loss roll back, the one that hit it and every later one commit on their own. With the
     // auction delete LAST (the order StepBuyOne appends), an auction row still present after a true answer means

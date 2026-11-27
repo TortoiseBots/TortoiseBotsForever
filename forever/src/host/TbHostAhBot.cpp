@@ -649,57 +649,74 @@ bool AnyUnconfirmedSettlement(State const& state)
 // the read itself does not answer, the settlement is kept with its listing, the buyer starts no new buyout and the
 // read is asked again every kSettlementRetryMs for as long as it takes: a settlement is never given up, because
 // that would leave the auction in the database but out of the live house, where its seller cannot cancel it.
+// Every held auction is resolved on its own: the ones the database has not answered for, or that are inside their
+// retry delay, are skipped in place, so one unanswered read cannot hold up the rest of the queue.
 void ProcessSettlements(State& state)
 {
     std::uint64_t const nowMs = NowMs();
-    std::uint32_t checks = 0;
-    while (!state.settlements.empty())
+
+    std::vector<tbhost::ahbot::SettlementSlot> slots;
+    slots.reserve(state.settlements.size());
+    for (PendingSettlement const& settlement : state.settlements)
     {
-        PendingSettlement& settlement = state.settlements.front();
+        bool const commitReady = settlement.phase == PendingSettlement::Phase::Verifying ||
+            settlement.commit.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        slots.push_back({ commitReady, nowMs >= settlement.retryAtMs });
+    }
+    std::vector<bool> const readPlan = tbhost::ahbot::SettlementReadPlan(slots, kSettlementChecksPerTick);
+
+    std::deque<PendingSettlement> held;
+    for (std::size_t i = 0; i < state.settlements.size(); ++i)
+    {
+        PendingSettlement settlement = std::move(state.settlements[i]);
+        bool resolved = false;
         if (settlement.phase == PendingSettlement::Phase::Waiting)
         {
-            if (settlement.commit.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-                break;
+            if (!slots[i].commitReady)
+            {
+                held.push_back(std::move(settlement));
+                continue;  // its answer is still with the database worker; the queue behind it does not wait
+            }
             if (SettlementAfterCommit(settlement.commit.get()) == SettlementVerdict::Restore)
             {
                 RestoreSettlement(settlement, "the database rejected a statement");
-                state.settlements.pop_front();
-                continue;
+                resolved = true;
             }
-            settlement.phase = PendingSettlement::Phase::Verifying;
+            else
+                settlement.phase = PendingSettlement::Phase::Verifying;
         }
 
-        if (nowMs < settlement.retryAtMs)
-            break;
-        if (checks >= kSettlementChecksPerTick)
-            break;  // the rest of the burst is checked on the next tick
-        ++checks;
-
-        std::optional<bool> const listed = TbCharStore::AuctionListed(settlement.auctionId);
-        SettlementVerdict const verdict = SettlementAfterReadBack(listed);
-        if (verdict == SettlementVerdict::Retry)
+        if (!resolved && readPlan[i])
         {
-            ++settlement.readFailures;
-            settlement.retryAtMs = nowMs + kSettlementRetryMs;
-            if (settlement.readFailures == 1 || settlement.readFailures % kSettlementLogEveryFailures == 0)
-                TC_LOG_ERROR("tortoisebots",
-                    "TortoiseBots: AhBot buyout of auction {} in house {} could not be checked in the characters database ({} attempt(s)); the listing is held, no further buyout starts, and it is checked again until the database answers",
-                    settlement.auctionId, settlement.houseId, settlement.readFailures);
-            break;
+            std::optional<bool> const listed = TbCharStore::AuctionListed(settlement.auctionId);
+            SettlementVerdict const verdict = SettlementAfterReadBack(listed);
+            if (verdict == SettlementVerdict::Retry)
+            {
+                ++settlement.readFailures;
+                settlement.retryAtMs = nowMs + kSettlementRetryMs;
+                if (settlement.readFailures == 1 || settlement.readFailures % kSettlementLogEveryFailures == 0)
+                    TC_LOG_ERROR("tortoisebots",
+                        "TortoiseBots: AhBot buyout of auction {} in house {} could not be checked in the characters database ({} attempt(s)); the listing is held, no further buyout starts, and it is checked again until the database answers",
+                        settlement.auctionId, settlement.houseId, settlement.readFailures);
+            }
+            else
+            {
+                if (verdict == SettlementVerdict::Restore)
+                    RestoreSettlement(settlement, "the commit did not reach the database");
+                else
+                {
+                    DisposeBoughtItems(settlement);
+                    ++state.bought;
+                    state.copperSpent += settlement.total;
+                }
+                resolved = true;
+            }
         }
 
-        if (verdict == SettlementVerdict::Restore)
-        {
-            RestoreSettlement(settlement, "the commit did not reach the database");
-        }
-        else
-        {
-            DisposeBoughtItems(settlement);
-            ++state.bought;
-            state.copperSpent += settlement.total;
-        }
-        state.settlements.pop_front();
+        if (!resolved)
+            held.push_back(std::move(settlement));
     }
+    state.settlements = std::move(held);
     state.buyBlocked = AnyUnconfirmedSettlement(state);
 }
 

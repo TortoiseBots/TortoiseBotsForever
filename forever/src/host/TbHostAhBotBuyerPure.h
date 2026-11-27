@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <vector>
 
 namespace tbhost
 {
@@ -113,6 +114,30 @@ inline SettlementVerdict SettlementAfterReadBack(std::optional<bool> auctionRowP
     if (!auctionRowPresent)
         return SettlementVerdict::Retry;
     return *auctionRowPresent ? SettlementVerdict::Restore : SettlementVerdict::Sold;
+}
+
+// What one held settlement offers a pass: whether its transaction has answered, and whether its next read is due.
+struct SettlementSlot
+{
+    bool commitReady = false;  // the transaction has answered (a settlement already past it counts as ready)
+    bool retryDue = true;      // its next read is due (a read that did not answer waits before the next)
+};
+
+// Which held settlements one pass reads back, in queue order. The entries are independent: one the database has
+// not answered for, or one still inside its retry delay, is skipped and keeps its place, so an auction behind it
+// whose transaction did answer is restored (or counted) in the same pass instead of being stranded outside the
+// live house. Only the pass's read budget stops entries behind a due one; they keep their place for the next tick.
+inline std::vector<bool> SettlementReadPlan(std::vector<SettlementSlot> const& slots, std::uint32_t readsLeft)
+{
+    std::vector<bool> plan(slots.size(), false);
+    for (std::size_t i = 0; i < slots.size() && readsLeft > 0; ++i)
+    {
+        if (!slots[i].commitReady || !slots[i].retryDue)
+            continue;
+        plan[i] = true;
+        --readsLeft;
+    }
+    return plan;
 }
 
 // The TB buyer rule is uint32 copper; a posting worth more is not bought.

@@ -94,23 +94,31 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 - Why the delete is last: the pinned core's `MySQLConnection::Execute` reconnects on a lost connection and
   retries the statement on a new autocommit connection, so a transaction can split into a rolled-back head and a
   committed tail. With the delete last, every committed tail contains it, so an auction row still in the
-  database proves nothing of the buyout was paid, and putting the listing back cannot pay twice.
+  database proves nothing of the buyout was paid, and putting the listing back cannot pay twice. The opposite
+  split - the delete committing with the refund and the sold mail rolled back - is the core limitation below.
 - The commit answer is not proof of a sale: `MySQLConnection::ExecuteTransaction` ignores the result of its
   `COMMIT`, so a connection lost at that point still answers true. The sale is counted (`Bought=`, `Spent=`) only
   when the auction row is read back as gone (`TbCharStore::AuctionListed`); a row still there means nothing
   landed, and the extracted node goes back into the live house unchanged and nobody paid. A read that does not
   answer keeps the settlement (and its listing) held, stops new buyouts (logged on the first failure and every
   20th) and is retried every 30 s for as long as it takes: it is never given up, because that would leave the
-  auction in the database but out of the live house, where its seller cannot cancel it. At most four settlements
-  are checked a tick, so a burst of resolved commits cannot hold the world thread.
-- Residual core limit (core request for ForeverCore): a transaction that splits on a reconnect AND then hits a
-  hard SQL error before its last statement answers false with part of its tail (a refund or sold mail)
-  committed and the auction row still present. The buyer then restores a listing whose payout may already be
-  in a mailbox; the same split leaves the core's own buyer and player buyouts with a live auction row after a
-  restart. The fix belongs in the core: `MySQLConnection::Execute` must not reconnect-and-retry inside a
-  transaction but fail it, so `TransactionTask` rolls the whole transaction back and retries it whole, and
-  `ExecuteTransaction` should report its `COMMIT` result. Gold to the poster is conjured as TB and the core
-  AHBot do.
+  auction in the database but out of the live house, where its seller cannot cancel it. Every held auction is
+  resolved on its own: one whose transaction has not answered, or one inside its 30 s retry delay, is skipped in
+  place and the entries behind it are still checked, restored or counted on the same tick. At most four
+  settlements are read a tick, so a burst of resolved commits cannot hold the world thread.
+- Known limit (core limitation, tracked as Karrz1/ForeverCore#424): the pinned core splits a transaction at a
+  lost connection and retries the remaining statements one by one on an autocommit connection, and
+  `ExecuteTransaction` discards a failed `COMMIT`. With the delete last, no split leaves a live auction row with
+  its payout committed, so a restore cannot pay twice. A split whose tail is the delete alone does leave the
+  row gone while the refund and the sold mail rolled back: the read-back then counts the sale and deletes the
+  items, and the poster was never paid. A hard SQL error after a split can answer false with part of the tail
+  committed and the row still present, and the buyer then restores a listing whose payout may already be in a
+  mailbox. The core's own buyer and player buyouts share the path and end half-applied the same way. The fix
+  belongs in the core: fail a transaction whose connection was lost instead of retrying one statement, publish
+  mail only after a confirmed `COMMIT` (a mailbox loaded at login has no reload, so a player who logs in between
+  a mail write and the commit sees the payout only after relogging), and report the `COMMIT` result. It takes a
+  lost connection at one specific statement while the buyer is on; gold to the poster is conjured as TB and the
+  core AHBot do.
 - The scan gives each house at most one pass per buy cycle (`NextBuyScanAction`): a house whose sweep
   completed is finished and the scan moves to the next house before the index is read again; the next cycle
   (the next configured interval) re-reads it from a new rotation.
