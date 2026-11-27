@@ -1646,25 +1646,10 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
         end.CalculatePassengerOffset(transport);
     }
 
-    bool const grounded = !bot || (!bot->IsFlying() && !bot->IsInFlight() && !dynamic_cast<Transport*>(bot->GetTransport()));
-    if (grounded)
-        ExcludeSteepSlopes(*pathfinder);
+    // One query: ForeverCore's PathGenerator has no steep-slope exclusion (ExcludeSteepSlopes is empty here), so the
+    // strict-then-permissive retry the Turtle build runs would repeat the identical search and double every failed step.
     pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
-    PathType strictType = PathType(static_cast<uint32>(pathfinder->GetPathType()));
-    // The flag over-marks stairs a player walks: when strict does not reach,
-    // one permissive query runs, and its path is walked only when a player
-    // could climb it. A refused grade falls back to the strict answer below.
-    bool const fellBack = grounded && FellBackToPermissive(strictType);
-    Movement::PointsArray strictPoints = pathfinder->GetPath();
-    bool permissiveKept = false;
-    if (fellBack)
-    {
-        pathfinder = std::make_unique<PathGenerator>(bot);
-        pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
-        permissiveKept = PermissivePathWalkable(pathfinder->GetPath());
-    }
-
-    points = permissiveKept ? pathfinder->GetPath() : strictPoints;
+    points = pathfinder->GetPath();
 
     if (bot && dynamic_cast<Transport*>(bot->GetTransport()))
     {
@@ -1678,7 +1663,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
         }
     }
 
-    type = permissiveKept ? PathType(static_cast<uint32>(pathfinder->GetPathType())) : strictType;
+    type = PathType(static_cast<uint32>(pathfinder->GetPathType()));
     LastPathStepType() = static_cast<uint32>(type);
 
     std::vector<WorldPosition> retvec = fromPointsArray(points);
