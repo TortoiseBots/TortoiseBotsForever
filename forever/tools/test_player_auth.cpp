@@ -165,6 +165,27 @@ int main()
         CHECK(p::DecideOwnerOrHirer(hirer, hire) == p::Verdict::Allowed);
     }
 
+    // The owner change: an owned bot or a hire outside the caller's party and raid may be summoned and revived. Ownership is the
+    // Battle.net account or the recorded hire; no party, raid or master binding is asked (BotMgr::Ungroup clears the binding of a
+    // bot its owner still owns, and a hire follows the hirer without a group).
+    // case: ungrouped_owned_and_hire_may_summon_and_revive
+    {
+        p::Caller owner{false, 42, 100};
+        p::BotFacts owned;
+        owned.isBot = true;
+        owned.account = 42;
+        owned.master = 0;                 // ungrouped: the binding was cleared, the bot is still the caller's
+        CHECK(p::DecideOwnerOrHirer(owner, owned) == p::Verdict::Allowed);
+        CHECK(p::OwnsBot(owner, owned));
+        p::BotFacts followsAnother = owned;
+        followsAnother.master = 200;      // grouped with another character of the same Battle.net account
+        CHECK(p::DecideOwnerOrHirer(owner, followsAnother) == p::Verdict::Allowed);
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.hirer = 100;
+        CHECK(p::DecideOwnerOrHirer(owner, hire) == p::Verdict::Allowed);
+    }
+
     // Another player is not the hire's hirer, and a hire in a running dungeon run refuses even its hirer.
     // case: hire_other_player_refused
     {

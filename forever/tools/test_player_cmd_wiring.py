@@ -383,11 +383,11 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("SummonStamps()[", summon[refused:stamp])           # ... and stamps nothing
         self.assertIn("GetCounter()", summon)                                # keyed on the bot's guid, the file's own accessor
 
-    def test_summon_owner_tier_master_rule_and_flight_refusal(self):
+    def test_summon_owner_tier_and_flight_refusal(self):
         cmd = read(PLAYER / "TbPlayerCmd.cpp")
         summon = function_body(cmd, self.SUMMON)
         self.assertIn("DecideOwnerOrHirer(caller, facts)", summon)           # the run refusal is Decide's, for GMs too
-        self.assertIn('"not-master"', summon)                               # D-8: only the master, unless GM
+        self.assertNotIn('"not-master"', summon)                            # ownership is the whole permission: no master binding
         self.assertIn('"on-cooldown"', summon)
         self.assertIn("IsInFlight()", summon)                               # D-8: never from a taxi
         self.assertIn('"in-flight"', summon)
@@ -451,7 +451,7 @@ class Wiring(unittest.TestCase):
         doc = read(ROOT / "forever" / "docs" / "TB-COMMANDS.md")
         self.assertIn("## 1a. `.bot` (players)", doc)
         section = doc.split("## 1a. `.bot` (players)", 1)[1].split("\n## ", 1)[0]
-        for needle in (".bot summon", ".bot stats", "on-cooldown", "not-master", "in-flight", "OwnedBotSummonCooldown"):
+        for needle in (".bot summon", ".bot stats", "on-cooldown", "not-yours", "in-flight", "OwnedBotSummonCooldown"):
             self.assertIn(needle, section)
 
 
@@ -459,7 +459,8 @@ MUTANTS = [
     ("gm-branch-dropped",
      "    if (caller.gm)\n        return Verdict::Allowed;\n", ""),
     ("account-zero-allowed",
-     "caller.account != 0 && bot.account != 0 && caller.account == bot.account", "caller.account == bot.account"),
+     "if (caller.account != 0 && bot.account != 0 && caller.account == bot.account)\n        return Verdict::Allowed;",
+     "if (caller.account == bot.account)\n        return Verdict::Allowed;"),
     ("logout-tactical",
      '    if (word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "revive")\n        return Tier::Owner;',
      '    if (word == "logout")\n        return Tier::Tactical;\n    if (word == "add" || word == "remove" || word == "summon" || word == "revive")\n        return Tier::Owner;'),

@@ -122,15 +122,24 @@ inline Verdict Decide(Caller const& caller, BotFacts const& bot, Tier tier)
     return Verdict::NotYours;
 }
 
+// The owner half of the rule on its own, with no answer about acting now: the bot's own Battle.net account (two game accounts
+// of one Battle.net account own the same bots) or the recorded hirer of a hire. A guid of 0 is never an owner and account 0 is
+// "unknown", never a match; a GameMaster's way in is Decide's, and `.bot revive all` asks `boundToCaller` for a GM instead.
+inline bool OwnsBot(Caller const& caller, BotFacts const& bot)
+{
+    if (caller.account != 0 && bot.account != 0 && caller.account == bot.account)
+        return true;
+    return bot.hirer != 0 && bot.hirer == caller.guid;
+}
+
 // A hired companion lives on a hire account, not on its hirer's Battle.net account, so `Decide` alone answers `not-yours` to the
-// player who hired it. This is the owner rule plus that one recorded way in; `Decide` itself is unchanged, so every other verb
-// keeps its behaviour until a ticket widens it. A guid of 0 is still never an owner, and the run refusal stays first.
+// player who hired it. This is `OwnsBot` before the codes `Decide` reports; `Decide` itself is unchanged, so every other verb keeps
+// its behaviour until a ticket widens it, and a run still refuses its owner.
 inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
 {
-    Verdict const verdict = Decide(caller, bot, Tier::Owner);
-    if (verdict == Verdict::NotYours && bot.hirer != 0 && bot.hirer == caller.guid)
+    if (bot.isBot && !bot.inRun && OwnsBot(caller, bot))
         return Verdict::Allowed;
-    return verdict;
+    return Decide(caller, bot, Tier::Owner);
 }
 
 // The owner tier of the chat words (R5 fix, ADR 0005: ownership is the Battle.net account). The legacy whisper gate

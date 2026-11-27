@@ -67,24 +67,35 @@ int main()
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::InBattleground)) == "in-battleground");
     }
 
-    // An instance only raises a bot that shares the caller's group; a GM may raise any bot there.
-    // case: instance_not_in_group_refused_player_allowed_gm
+    // `.bot revive all` sweeps the caller's own bots and its recorded hires, alive or not by the `botDead` flag alone: no party,
+    // raid or master binding is asked. A stranger's bot is never a candidate, and a GM sweeps only the bots bound to it.
+    // case: all_candidates_ownership_only
     {
-        p::ReviveFacts facts = DeadBot();
-        facts.botInInstance = true;
-        facts.botInCallerGroup = false;
-        CHECK(p::DecideRevive(false, facts, On) == p::ReviveRefusal::NotInGroup);
-        CHECK(p::DecideRevive(false, facts, Test) == p::ReviveRefusal::NotInGroup);   // test mode lifts no placement rule
-        CHECK(p::DecideRevive(true, facts, On) == p::ReviveRefusal::None);
-        CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::NotInGroup)) == "not-in-group");
-    }
+        p::Caller owner{false, 42, 100};
+        p::BotFacts owned;
+        owned.isBot = true;
+        owned.account = 42;
+        owned.master = 0;                       // BotMgr::Ungroup cleared the binding; the bot is still the caller's
+        CHECK(p::ReviveAllCandidate(owner, owned, true, false));
+        CHECK(!p::ReviveAllCandidate(owner, owned, false, false));   // nothing to raise
 
-    // case: in_group_instance_allowed
-    {
-        p::ReviveFacts facts = DeadBot();
-        facts.botInInstance = true;
-        facts.botInCallerGroup = true;
-        CHECK(p::DecideRevive(false, facts, On) == p::ReviveRefusal::None);
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.account = 0;                       // a hire account is not the hirer's Battle.net account
+        hire.master = 0;
+        hire.hirer = 100;
+        CHECK(p::ReviveAllCandidate(owner, hire, true, false));
+
+        p::BotFacts stranger;
+        stranger.isBot = true;
+        stranger.account = 43;
+        stranger.master = 200;
+        stranger.hirer = 200;
+        CHECK(!p::ReviveAllCandidate(owner, stranger, true, false));
+
+        p::Caller gm{true, 42, 100};
+        CHECK(p::ReviveAllCandidate(gm, stranger, true, true));       // bound to the GM
+        CHECK(!p::ReviveAllCandidate(gm, stranger, true, false));     // never the whole world
     }
 
     // A dead caller cannot revive, unless the server runs the test mode; a GM may.
@@ -130,11 +141,10 @@ int main()
         aliveInBattleground.botAlive = true;
         aliveInBattleground.botInBattleground = true;
         CHECK(p::DecideRevive(false, aliveInBattleground, On) == p::ReviveRefusal::NotDead);
-        p::ReviveFacts hardcoreInInstance = DeadBot();
-        hardcoreInInstance.hardcoreRealm = true;
-        hardcoreInInstance.botInInstance = true;
-        hardcoreInInstance.botInCallerGroup = false;
-        CHECK(p::DecideRevive(false, hardcoreInInstance, On) == p::ReviveRefusal::Hardcore);
+        p::ReviveFacts hardcoreFighting = DeadBot();
+        hardcoreFighting.hardcoreRealm = true;
+        hardcoreFighting.callerInCombat = true;
+        CHECK(p::DecideRevive(false, hardcoreFighting, On) == p::ReviveRefusal::Hardcore);
         p::ReviveFacts offAndAlive = DeadBot();
         offAndAlive.botAlive = true;
         CHECK(p::DecideRevive(false, offAndAlive, Off) == p::ReviveRefusal::Off);
@@ -193,7 +203,6 @@ int main()
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::NotDead)) == "not-dead");
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::Hardcore)) == "hardcore");
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::InBattleground)) == "in-battleground");
-        CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::NotInGroup)) == "not-in-group");
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::Teleporting)) == "teleporting");
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::RequesterDead)) == "requester-dead");
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::InCombat)) == "in-combat");

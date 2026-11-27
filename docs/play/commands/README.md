@@ -49,8 +49,8 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 | `.bot logout <bot>` (also `remove`) | Logs your bot out; on a hired companion it dismisses the hire and deletes its character. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot alts` | What your alts did while they played on their own (`AiPlayerbot.AltBots`). | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot hire <class> [race] [male/female] [tank/healer/dps\|spec] [tier] [level=<n>]` | Hires a companion at the recruiter; works anywhere only with `AiPlayerbot.HireAnywhere`. | [Roster and Hiring](roster-and-hiring.md) |
-| `.bot summon <bot>` | Brings the bot to your side; its master only (or the player who hired it), with a per-bot wait, and not in a battleground. | [Roster and Hiring](roster-and-hiring.md) |
-| `.bot revive <bot\|all> [here]` | Raises a dead bot of yours, or every dead bot of yours, with full health and mana; `here` brings it to you too. | [Roster and Hiring](roster-and-hiring.md#revive) |
+| `.bot summon <bot>` | Brings your own bot, or the companion you hired, to your side (no party needed), with a per-bot wait, and not in a battleground. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot revive <bot\|all> [here]` | Raises a dead bot of yours, or every dead bot you may raise, with full health and mana; `here` brings it to you too. | [Roster and Hiring](roster-and-hiring.md#revive) |
 | `.bot follow <bot> [member]` | The bot follows you, the named member or your target. | [Party Actions](party-actions.md) |
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
 | `.bot attack <bot>` | The bot attacks your selected target. | [Party Actions](party-actions.md) |

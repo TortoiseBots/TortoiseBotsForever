@@ -31,6 +31,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
+#include "MapManager.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -691,17 +692,13 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     BotFacts const facts = FactsOf(player, bot, scope);
-    // D-4: owner or GM, a hired companion's recorded hirer, and a running dungeon run refuses everyone.
+    // D-4: owner or GM, a hired companion's recorded hirer, and a running dungeon run refuses everyone. Ownership is the whole
+    // permission: the bot needs no place in the caller's party or raid, and no current master binding (BotMgr::Ungroup clears the
+    // binding of a bot its owner still owns).
     Verdict const verdict = DecideOwnerOrHirer(caller, facts);
     if (verdict != Verdict::Allowed)
     {
         Refuse(player, "summon", CodeOf(verdict), "you may not summon that bot");
-        return true;
-    }
-    // The bot would walk back to its own master, so only that master (or a GM) may bring it over.
-    if (!caller.gm && (facts.master == 0 || facts.master != caller.guid))
-    {
-        Refuse(player, "summon", "not-master", "that bot follows another master; only its master may summon it");
         return true;
     }
     if (player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena()) || bot->InBattleground() ||
@@ -757,8 +754,6 @@ ReviveFacts ReviveFactsOf(Player* player, Player* bot)
     facts.botAlive = bot->IsAlive();
     Map* const botMap = bot->GetMap();
     facts.botInBattleground = bot->InBattleground() || (botMap && botMap->IsBattlegroundOrArena());
-    facts.botInInstance = botMap && botMap->Instanceable();
-    facts.botInCallerGroup = player->GetGroup() && bot->GetGroup() == player->GetGroup();
     facts.botTeleporting = bot->IsBeingTeleported();
     facts.callerAlive = player->IsAlive();
     facts.callerInCombat = player->IsInCombat();
@@ -768,20 +763,15 @@ ReviveFacts ReviveFactsOf(Player* player, Player* bot)
 }
 
 // The destination rules `revive ... here` shares with `.bot summon`, for the caller as the landing side. True = refused, with the
-// code and text set; the raise happens only after every one of them passed, so a refused `here` raises nothing.
-bool HereDestinationRefused(Player* player, Player* bot, Caller const& caller, BotFacts const& facts, ReviveFacts const& live,
-                            std::uint64_t nowMs, std::string& code, std::string& text)
+// code and text set; the raise happens only after every one of them passed, so a refused `here` raises nothing. Ownership was
+// already answered for the raise itself and is not asked again: a bot needs no master binding to be brought over.
+bool HereDestinationRefused(Player* player, Player* bot, Caller const& caller, ReviveFacts const& live, std::uint64_t nowMs,
+                            std::string& code, std::string& text)
 {
     if (!player->IsAlive())
     {
         code = "requester-dead";
         text = "you are dead; you must be alive to bring a bot here";
-        return true;
-    }
-    if (!caller.gm && (facts.master == 0 || facts.master != caller.guid))
-    {
-        code = "not-master";
-        text = "that bot follows another master; only its master may bring it here";
         return true;
     }
     if (player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena()) || live.botInBattleground)
@@ -820,7 +810,6 @@ char const* ReviveText(ReviveRefusal refusal)
         case ReviveRefusal::NotDead:        return "nothing to raise";
         case ReviveRefusal::Hardcore:       return "death is permanent on this realm";
         case ReviveRefusal::InBattleground: return "a battleground is no place to raise a bot";
-        case ReviveRefusal::NotInGroup:     return "that bot is in an instance its party does not share with you";
         case ReviveRefusal::Teleporting:    return "that bot is being teleported; try again when it lands";
         case ReviveRefusal::RequesterDead:  return "you are dead; you must be alive to revive";
         case ReviveRefusal::InCombat:       return "revive is out of combat for both of you";
@@ -831,6 +820,37 @@ char const* ReviveText(ReviveRefusal refusal)
 
 namespace
 {
+// The body is converted where it lies. A released ghost can stand on another map than its corpse (a graveyard row on another
+// map, Player::RepopAtGraveyard), and Player::SpawnCorpseBones only asks the map the bot stands on now; so the corpse's own map is
+// asked first, and its object and its saved row go together. An instance corpse carries no instance id in the stored location and
+// no saved row, and a map that is not loaded has no corpse object to convert: both are left to that map's own cleanup.
+void ClearCorpse(Player* bot)
+{
+    Map* const map = bot->GetMap();
+    bool convertedElsewhere = false;
+    if (map && bot->HasCorpse())
+    {
+        std::uint32_t const corpseMapId = bot->GetCorpseLocation().GetMapId();
+        if (corpseMapId != map->GetId())
+        {
+            MapEntry const* const entry = sMapStore.LookupEntry(corpseMapId);
+            Map* corpseMap = sMapMgr->FindMap(corpseMapId, 0);
+            if (!corpseMap && entry && entry->IsSplitByFaction())
+                corpseMap = sMapMgr->FindMap(corpseMapId, bot->GetTeamId());
+            if (corpseMap && corpseMap != map && !corpseMap->Instanceable())
+            {
+                corpseMap->ConvertCorpseToBones(bot->GetGUID());
+                convertedElsewhere = true;
+            }
+        }
+    }
+    bot->SpawnCorpseBones();
+    // The save SpawnCorpseBones makes itself only when the body lay on this map; the raise is saved here instead, so a relog
+    // cannot come back as the ghost of a body that is gone.
+    if (convertedElsewhere)
+        bot->SaveToDB();
+}
+
 // The per-bot revive wait, in the shape and lifetime of the summon stamps: per bot guid, in this process only (world thread only),
 // and a restart forgets it. A raise that the core leaves dead stamps nothing.
 std::unordered_map<std::uint64_t, std::uint64_t>& ReviveStamps()
@@ -866,10 +886,18 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
     std::vector<Player*> bots;
     if (args.all)
     {
-        // The caller's own followers (`BotMgr::BotsOfMaster`), never the world; a GM's own followers too. Only the dead need raising.
-        for (Player* bot : BotMgr::Instance().BotsOfMaster(player->GetGUID()))
-            if (bot && bot->IsInWorld() && !bot->IsAlive())
+        // Every online dead bot this caller may raise (`ReviveAllCandidate`): its own bots, its hires, and for a GM the bots bound
+        // to it. The master binding alone would miss an owned bot whose binding was cleared (BotMgr::Ungroup).
+        for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
+        {
+            Player* bot = BotMgr::Instance().FindBot(guid);
+            if (!bot || !bot->IsInWorld())
+                continue;
+            bool const boundToCaller = BotMgr::Instance().MasterOf(guid) == player->GetGUID();
+            if (ReviveAllCandidate(caller, FactsOf(player, bot, scope), !bot->IsAlive(), boundToCaller))
                 bots.push_back(bot);
+        }
+        std::sort(bots.begin(), bots.end(), [](Player* left, Player* right) { return left->GetName() < right->GetName(); });
         if (bots.size() > 40)
             bots.resize(40);
         if (bots.empty())
@@ -877,7 +905,6 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
             Refuse(player, "revive", "no-dead-bots", "none of your bots is dead");
             return true;
         }
-        std::sort(bots.begin(), bots.end(), [](Player* left, Player* right) { return left->GetName() < right->GetName(); });
     }
     else
     {
@@ -921,14 +948,14 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
             code = "on-cooldown";
             text = "that bot was raised moments ago; try again in " + std::to_string(waitLeft) + " s";
         }
-        else if (args.here && HereDestinationRefused(player, bot, caller, facts, live, nowMs, code, text))
+        else if (args.here && HereDestinationRefused(player, bot, caller, live, nowMs, code, text))
         {
             // A refused destination raises nothing: every `here` rule ran before any state changed.
         }
         else
         {
             bot->ResurrectPlayer(1.0f, false);
-            bot->SpawnCorpseBones();
+            ClearCorpse(bot);
             if (!bot->IsAlive())
             {
                 code = "other";

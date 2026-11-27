@@ -1,7 +1,10 @@
-// The `.bot revive` rule without the core: which refusal stops a raise, and how the arguments read. No core header and no legacy
-// type; tested standalone by forever/tools/test_player_revive_rule.cpp. The host half that reads the live objects is
-// forever/src/host/player/TbPlayerCmd.cpp (`HandleRevive`); the per-bot wait reuses `SummonCooldownLeft` (TbPlayerAuthPure.h).
+// The `.bot revive` rule without the core: which refusal stops a raise, which bots an `all` sweeps, and how the arguments read.
+// No core header and no legacy type; tested standalone by forever/tools/test_player_revive_rule.cpp. The host half that reads the
+// live objects is forever/src/host/player/TbPlayerCmd.cpp (`HandleRevive`); the per-bot wait reuses `SummonCooldownLeft`
+// (TbPlayerAuthPure.h).
 #pragma once
+
+#include "host/player/TbPlayerAuthPure.h"
 
 #include <cctype>
 #include <cstdint>
@@ -18,8 +21,6 @@ struct ReviveFacts
 {
     bool botAlive = false;
     bool botInBattleground = false;
-    bool botInInstance = false;
-    bool botInCallerGroup = false;
     bool botTeleporting = false;
     bool callerAlive = true;
     bool callerInCombat = false;
@@ -41,14 +42,14 @@ enum class ReviveRefusal
     NotDead,
     Hardcore,
     InBattleground,
-    NotInGroup,
     Teleporting,
     RequesterDead,
     InCombat,
 };
 
 // The first failing check answers, in the order a raise reads best: the switch, nothing to raise, permanent death, the
-// battleground, the instance party rule, the bot mid-teleport, then the caller-side rules the test mode lifts for a non-GM.
+// battleground, the bot mid-teleport, then the caller-side rules the test mode lifts for a non-GM. Where the bot stands is never a
+// rule: an instance or a party of its own does not matter, only that the caller owns it (`DecideOwnerOrHirer` in the host half).
 inline ReviveRefusal DecideRevive(bool gm, ReviveFacts const& facts, ReviveSettings const& settings)
 {
     if (!gm && !settings.enabled)
@@ -59,8 +60,6 @@ inline ReviveRefusal DecideRevive(bool gm, ReviveFacts const& facts, ReviveSetti
         return ReviveRefusal::Hardcore;
     if (facts.botInBattleground)
         return ReviveRefusal::InBattleground;
-    if (facts.botInInstance && !gm && !facts.botInCallerGroup)
-        return ReviveRefusal::NotInGroup;
     if (facts.botTeleporting)
         return ReviveRefusal::Teleporting;
     if (!gm && !settings.testMode)
@@ -82,12 +81,24 @@ inline char const* ReviveCodeOf(ReviveRefusal refusal)
         case ReviveRefusal::NotDead:        return "not-dead";
         case ReviveRefusal::Hardcore:       return "hardcore";
         case ReviveRefusal::InBattleground: return "in-battleground";
-        case ReviveRefusal::NotInGroup:     return "not-in-group";
         case ReviveRefusal::Teleporting:    return "teleporting";
         case ReviveRefusal::RequesterDead:  return "requester-dead";
         case ReviveRefusal::InCombat:       return "in-combat";
     }
     return "";
+}
+
+// `.bot revive all`: which dead bots the sweep considers, before the per-bot rules answer each one. Ownership is the whole answer
+// (`OwnsBot`: the caller's Battle.net account or its recorded hire), with no party, raid or master binding asked, so a bot whose
+// master was cleared is still the caller's. A GameMaster sweeps the bots bound to it, never the whole world. A dead bot of the
+// caller's in a running run is still a candidate: its row then says `in-run`, as the named form does.
+inline bool ReviveAllCandidate(Caller const& caller, BotFacts const& bot, bool botDead, bool boundToCaller)
+{
+    if (!botDead)
+        return false;
+    if (caller.gm)
+        return boundToCaller;
+    return OwnsBot(caller, bot);
 }
 
 // `.bot revive <bot|all> [here]`: the target name (`all` case-insensitively is the flag, never a name), the `here` flag, and

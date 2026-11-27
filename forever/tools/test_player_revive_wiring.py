@@ -2,18 +2,20 @@
 """Wiring pins and mutations for `.bot revive` and the summon changes beside it.
 
 The core calls cannot run without a server, so these tests pin where the handler stands, what it calls, which keys it reads and
-which files it must not reach into; the pure rule behind it (facts, refusals, argument parsing) is tested standalone by
-forever/tools/test_player_revive_rule.cpp. Every assertion fails on the pre-revive source (no verb, no handler, no keys). With
-PLAYER_CMD_MUTATE=1 (run on the build VM) each mutation of the pure headers is compiled with the real unit test and must turn it
-red:
+which files it must not reach into; the pure rule behind it (facts, refusals, the `all` sweep, argument parsing) is tested
+standalone by forever/tools/test_player_revive_rule.cpp. Every assertion fails on the pre-revive source (no verb, no handler, no
+keys). With PLAYER_CMD_MUTATE=1 (run on the build VM) each mutation of the pure headers is compiled with the real unit test and
+must turn it red:
   hirer-branch-dropped                the hirer's extra way in dropped (a hire is nobody's)
   hirer-zero-matches                  two zero guids treated as the same owner
   battleground-gm-exempt              a GameMaster allowed to raise a bot in a battleground
   hardcore-gm-exempt                  a GameMaster allowed to raise a bot on a hardcore realm
-  instance-group-check-dropped        the instance group rule not enforced
   combat-check-dropped                combat not refusing a player's revive
-  test-mode-lifts-ownership           the test mode also lifting the instance group rule
+  test-mode-never-lifts               the test mode lifting nothing
   order-swapped-battleground-before-not-dead   an alive bot in a battleground answered before "not dead"
+  all-gm-sweeps-the-world             a GM's `revive all` sweeping every bot in the world
+  all-raises-the-living               `all` taking a living bot
+  all-ignores-ownership               `all` taking a stranger's bot
 """
 import os
 import re
@@ -72,27 +74,58 @@ class Wiring(unittest.TestCase):
         body = function_body(self.cpp, r"bool HandleRevive\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
         self.assertIn("DecideOwnerOrHirer(caller, facts)", body)        # the hire's hirer may raise, `Decide` itself is unchanged
         self.assertIn("ResurrectPlayer(1.0f, false)", body)             # full health and mana, no resurrection sickness
-        self.assertIn("SpawnCorpseBones()", body)
+        self.assertIn("ClearCorpse(bot)", body)
         self.assertIn("MarkPractice(bot->GetGUID())", body)
-        self.assertLess(body.index("ResurrectPlayer(1.0f, false)"), body.index("SpawnCorpseBones()"))
+        self.assertLess(body.index("ResurrectPlayer(1.0f, false)"), body.index("ClearCorpse(bot)"))
         self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec)", body)   # the one teleport path, no revive at the landing point
         self.assertIn('"PRACTICE: `.bot revive` raised {} for {}"', body)
         self.assertIn("ParseReviveArgs(", body)
 
     def test_revive_reads_the_facts_it_needs(self):
         facts = function_body(self.cpp, r"ReviveFacts ReviveFactsOf\(Player\* player, Player\* bot\)\s*\{")
-        for needle in ("CONFIG_CLASSIC_HARDCORE", "InBattleground()", "IsBattlegroundOrArena()", "Instanceable()",
-                       "IsBeingTeleported()", "IsInCombat()", "IsAlive()", "GetGroup()"):
+        for needle in ("CONFIG_CLASSIC_HARDCORE", "InBattleground()", "IsBattlegroundOrArena()",
+                       "IsBeingTeleported()", "IsInCombat()", "IsAlive()"):
             self.assertIn(needle, facts)
+        # Where the bot stands is no revive rule (the owner change): no instance or party fact is gathered, and the pure rule
+        # has no refusal for one.
+        for gone in ("Instanceable()", "GetGroup()", "botInInstance", "botInCallerGroup"):
+            self.assertNotIn(gone, facts)
+        for gone in ("botInInstance", "botInCallerGroup", "NotInGroup", "not-in-group"):
+            self.assertNotIn(gone, self.rule)
         self.assertIn("HireLifecycle::Instance().IsHired(", self.cpp)   # FactsOf fills the hirer
 
-    def test_summon_uses_the_hirer_rule_and_the_battleground_refusal(self):
+    def test_revive_all_sweeps_owned_and_hired_bots(self):
+        # `all` comes from the bot table and the ownership rule, never from the master binding: an owned bot whose binding was
+        # cleared is still raised, and a hire is raised for its hirer.
+        body = function_body(self.cpp, r"bool HandleRevive\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
+        self.assertIn("BotMgr::Instance().BotGuids()", body)
+        self.assertIn("ReviveAllCandidate(caller, FactsOf(player, bot, scope), !bot->IsAlive(), boundToCaller)", body)
+        self.assertIn("MasterOf(guid) == player->GetGUID()", body)      # a GM's sweep stays its own bound bots
+        self.assertNotIn("BotsOfMaster", body)
+        self.assertLess(body.index("ReviveAllCandidate("), body.index("bots.resize(40)"))
+        self.assertIn("args.all", body)
+
+    def test_corpse_is_cleared_where_it_lies(self):
+        # A released ghost can stand on another map than its corpse; SpawnCorpseBones alone would leave that body and its row.
+        body = function_body(self.cpp, r"void ClearCorpse\(Player\* bot\)\s*\{")
+        for needle in ("HasCorpse()", "GetCorpseLocation()", "sMapMgr->FindMap(", "ConvertCorpseToBones(", "SpawnCorpseBones()"):
+            self.assertIn(needle, body)
+        self.assertLess(body.index("ConvertCorpseToBones("), body.index("SpawnCorpseBones()"))
+
+    def test_summon_uses_the_owner_rule_and_the_battleground_refusal(self):
         body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
         self.assertIn("DecideOwnerOrHirer(caller, facts)", body)
         self.assertIn('"in-battleground"', body)
         self.assertIn('raise it first with `.bot revive', body)
-        self.assertIn('"not-master"', body)                             # unchanged: only the master, unless GM
+        # The owner change: ownership (or the recorded hire) is the whole permission; no master binding is asked.
+        self.assertNotIn('"not-master"', body)
+        self.assertNotIn("facts.master", body)
         self.assertIn("h4::TeleportBotNextTo(bot, player, false, rec)", body)
+        here = function_body(self.cpp, r"bool HereDestinationRefused\(Player\* player, Player\* bot, Caller const& caller, ReviveFacts const& live, std::uint64_t nowMs,\s*std::string& code, std::string& text\)\s*\{")
+        self.assertNotIn("not-master", here)
+        self.assertNotIn("facts.master", here)
+        self.assertIn('"in-battleground"', here)
+        self.assertIn("SummonCooldownLeft(", here)
 
     def test_config_keys_and_the_shipped_defaults(self):
         cfg = function_body(self.cpp, r"void LoadConfig\(\)\s*\{")
@@ -140,22 +173,21 @@ def read_of(repo, ref, path):
 
 
 MUTANTS = [
-    ("hirer-branch-dropped", "auth",
-     "    if (verdict == Verdict::NotYours && bot.hirer != 0 && bot.hirer == caller.guid)\n        return Verdict::Allowed;\n", ""),
+    ("hirer-branch-dropped", "auth", "    return bot.hirer != 0 && bot.hirer == caller.guid;\n", "    return false;\n"),
     ("hirer-zero-matches", "auth", "bot.hirer != 0 && bot.hirer == caller.guid", "bot.hirer == caller.guid"),
     ("battleground-gm-exempt", "rule", "    if (facts.botInBattleground)\n", "    if (facts.botInBattleground && !gm)\n"),
     ("hardcore-gm-exempt", "rule", "    if (facts.hardcoreRealm)\n", "    if (facts.hardcoreRealm && !gm)\n"),
-    ("instance-group-check-dropped", "rule", "if (facts.botInInstance && !gm && !facts.botInCallerGroup)",
-     "if (false)"),
     ("combat-check-dropped", "rule", "if (facts.callerInCombat || facts.botInCombat)",
      "if (false && (facts.callerInCombat || facts.botInCombat))"),
-    ("test-mode-lifts-ownership", "rule", "if (facts.botInInstance && !gm && !facts.botInCallerGroup)",
-     "if (facts.botInInstance && !gm && !facts.botInCallerGroup && !settings.testMode)"),
+    ("test-mode-never-lifts", "rule", "if (!gm && !settings.testMode)", "if (!gm)"),
     ("order-swapped-battleground-before-not-dead", "rule",
      "    if (facts.botAlive)\n        return ReviveRefusal::NotDead;\n    if (facts.hardcoreRealm)\n        return ReviveRefusal::Hardcore;\n"
      "    if (facts.botInBattleground)\n        return ReviveRefusal::InBattleground;\n",
      "    if (facts.botInBattleground)\n        return ReviveRefusal::InBattleground;\n    if (facts.botAlive)\n        return ReviveRefusal::NotDead;\n"
      "    if (facts.hardcoreRealm)\n        return ReviveRefusal::Hardcore;\n"),
+    ("all-gm-sweeps-the-world", "rule", "    if (caller.gm)\n        return boundToCaller;\n", "    if (caller.gm)\n        return true;\n"),
+    ("all-raises-the-living", "rule", "    if (!botDead)\n        return false;\n", "    if (false)\n        return false;\n"),
+    ("all-ignores-ownership", "rule", "    return OwnsBot(caller, bot);", "    return true;"),
 ]
 
 
