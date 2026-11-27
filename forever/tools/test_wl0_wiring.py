@@ -602,12 +602,12 @@ class Scheduler(unittest.TestCase):
         self.assertIn('"pool target"', SCHED)
         # The spec's constants and the fix round's rules live in the policy.
         for text in ("kPoolLoginWindowMs = kPoolMinuteMs", "kPoolLogoutWindowMs = 1000", "kPoolLogoutsPerSecond = 5",
-                     "kPoolLoginsPerPass = 1", "kPoolDeadWaitMs = 10 * kPoolMinuteMs",
+                     "kPoolLoginsPerPass = 30", "kPoolDeadWaitMs = 10 * kPoolMinuteMs",
                      "PoolOccupiedAccounts(", "bool inCombat", "bool shuttingDown", "PoolTrackKept("):
             self.assertIn(text, SCHED_POLICY)
 
     def test_the_config_keys_are_the_shipped_ones(self):
-        for key, value in (("TortoiseBots.Pool.TargetOnline", 0), ("TortoiseBots.Pool.LoginsPerMinute", 20),
+        for key, value in (("TortoiseBots.Pool.TargetOnline", 0), ("TortoiseBots.Pool.LoginsPerMinute", 1800),
                            ("TortoiseBots.Pool.SessionMinutes.Min", 30), ("TortoiseBots.Pool.SessionMinutes.Max", 90),
                            ("TortoiseBots.Pool.OfflineMinutes.Min", 5), ("TortoiseBots.Pool.OfflineMinutes.Max", 20)):
             self.assertIn(f'GetIntDefault("{key}", {value})', SCHED)

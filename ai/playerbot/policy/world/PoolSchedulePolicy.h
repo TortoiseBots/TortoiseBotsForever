@@ -7,8 +7,8 @@
 // The rules of the round, in the words of the spec's row:
 //  - the online count is the pool's own: a bot that got a master (BindMaster clears its free flag) leaves the count and is never
 //    logged out by the pool;
-//  - at most LoginsPerMinute logins in any 60 s window, and at most one per pass (a pass is one second): the spec's "50 within
-//    3 min" is a floor to reach, not a licence for twenty sessions in one tick;
+//  - at most LoginsPerMinute logins in any 60 s window, and at most 30 per pass (a pass is one second): the same pace as
+//    the Turtle module (30 logins a second), so a restarted server fills its pool in about a minute;
 //  - logins alternate factions; within the faction the bot that has been offline longest goes first (`last_logout`, never
 //    logged out first);
 //  - the level ladder (on by default): the levels are cut into bands of LevelLadderBandSize (1-5, 6-10, ...) plus the level
@@ -47,7 +47,7 @@ inline constexpr std::int64_t kPoolMinuteMs = 60000;
 inline constexpr std::int64_t kPoolLoginWindowMs = kPoolMinuteMs;
 inline constexpr std::int64_t kPoolLogoutWindowMs = 1000;
 inline constexpr std::uint32_t kPoolLogoutsPerSecond = 5;
-inline constexpr std::uint32_t kPoolLoginsPerPass = 1;
+inline constexpr std::uint32_t kPoolLoginsPerPass = 30;
 // The config ceiling of the online target (TortoiseBots.Pool.TargetOnline clamps here) and of `.tb pool population`.
 inline constexpr std::uint32_t kPoolTargetMax = 5000;
 
@@ -115,7 +115,8 @@ struct PoolBotState
 struct PoolScheduleSettings
 {
     std::uint32_t targetOnline = 0;
-    std::uint32_t loginsPerMinute = 20;
+    std::uint32_t loginsPerMinute = 1800;
+    std::uint32_t loginsPerPass = kPoolLoginsPerPass;
     std::uint32_t populationLow = 10;
     std::uint32_t populationHigh = 50;
     std::int64_t sessionMinMs = 30 * kPoolMinuteMs;
@@ -704,7 +705,7 @@ inline PoolPass PlanPoolPass(PoolPassInput const& in)
         allowed = 0;
     if (in.shuttingDown)
         allowed = 0;                      // the server is going down: the logouts still run, no session starts
-    allowed = allowed < kPoolLoginsPerPass ? allowed : kPoolLoginsPerPass;
+    allowed = allowed < settings.loginsPerPass ? allowed : settings.loginsPerPass;
     if (allowed > out.eligible)
         allowed = out.eligible;
 

@@ -164,9 +164,9 @@ bool StoreCharacter(Character const& character);   // INSERT (a claim in `creati
 bool UpdateCharacter(Character const& character);  // UPDATE by name
 bool DeleteCharacterRow(std::string const& name);
 
-// The scheduler's stamps, written when a pool bot logs in and when its session has ended (unix seconds). Each writes its one
-// column through the guard and reads the row back; false = the database does not hold it (one error line), and the scheduler
-// carries on with the time it knows.
+// The scheduler's stamps, written when a pool bot logs in and when its session has ended (unix seconds). Each queues its one
+// column's write through the guard and updates the cached row; false = the pool table is not ready, and the scheduler carries on
+// with the time it knows.
 bool MarkLogin(std::string const& name, std::int64_t when);
 bool MarkLogout(std::string const& name, std::int64_t when);
 

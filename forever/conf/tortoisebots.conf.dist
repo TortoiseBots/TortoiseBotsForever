@@ -730,11 +730,11 @@ TortoiseBots.Pool.TargetOnline = 0
 
 #
 #    TortoiseBots.Pool.LoginsPerMinute
-#        Description: At most this many pool logins in any 60 s window, and at most one per second. 0 = no logins. 1 to 600.
-#        Default:     20
+#        Description: At most this many pool logins in any 60 s window, and at most 30 per second. 0 = no logins. 1 to 1800.
+#        Default:     1800
 #
 
-TortoiseBots.Pool.LoginsPerMinute = 20
+TortoiseBots.Pool.LoginsPerMinute = 1800
 
 #
 #    TortoiseBots.Pool.SessionMinutes.Min / .Max
