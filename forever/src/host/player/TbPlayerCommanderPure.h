@@ -580,6 +580,8 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
     bool confirmed = false;              // the end record carried the executor's own count
     std::uint32_t confirmedCount = 0;
     std::uint32_t records = 0;
+    std::string firstRefusalCode;
+    std::string firstRefusalMsg;
     for (std::string const& line : lines)
     {
         CmdReplyRecord rec;
@@ -646,6 +648,11 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
                 rows.push_back(CmdRecordText(rec));
             continue;
         }
+        if ((status == "refused" || status == "failed") && firstRefusalCode.empty() && firstRefusalMsg.empty())
+        {
+            firstRefusalCode = CmdFieldValue(rec, "code");
+            firstRefusalMsg = EncDecode(CmdFieldValue(rec, "msg"));
+        }
         rows.push_back(CmdRecordText(rec));
     }
     if (sawError && !head && records == 0)
@@ -668,6 +675,12 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
     }
     if (confirmed)
         out.count = confirmedCount;
+    if (confirmed && confirmedCount == 0 && out.refused > 0)
+    {
+        out.ok = false;
+        out.code = firstRefusalCode.empty() ? std::string("refused") : firstRefusalCode;
+        out.message = firstRefusalMsg.empty() ? (std::to_string(out.refused) + " bot(s) refused") : firstRefusalMsg;
+    }
     std::string const prefix = "TortoiseBots: " + (out.verb.empty() ? std::string("cmd") : "cmd " + out.verb) + ": ";
     for (std::size_t i = 0; i < rows.size(); ++i)
     {
@@ -754,6 +767,101 @@ inline std::vector<std::string> UnbindLines(UnbindFacts const& facts)
     if (facts.rowKept)
         lines.push_back("TortoiseBots: commander unbind: incomplete: " + UnbindKeptText());
     return lines;
+}
+
+// ---- R2 execution budget: shared per-player rate bucket and per-world-tick cap ----
+
+class OrderRateBucket
+{
+public:
+    static constexpr std::uint32_t kCapacity = 5;
+    static constexpr std::uint32_t kRefillMs = 200;
+    static constexpr std::uint64_t kIdleMs = 2000;
+
+    bool Take(std::uint64_t nowMs)
+    {
+        if (!_started)
+        {
+            _started = true;
+            _lastMs = nowMs;
+            _tokens = kCapacity;
+        }
+        std::uint64_t const elapsed = nowMs > _lastMs ? nowMs - _lastMs : 0;
+        std::uint64_t const slices = elapsed / kRefillMs;
+        if (slices)
+        {
+            _lastMs += slices * kRefillMs;
+            std::uint64_t const refilled = std::uint64_t(_tokens) + slices;
+            _tokens = refilled > kCapacity ? kCapacity : static_cast<std::uint32_t>(refilled);
+        }
+        if (_tokens == 0)
+            return false;
+        --_tokens;
+        return true;
+    }
+
+    bool Idle(std::uint64_t nowMs) const
+    {
+        if (!_started)
+            return true;
+        std::uint64_t const elapsed = nowMs > _lastMs ? nowMs - _lastMs : 0;
+        std::uint64_t const refilled = std::uint64_t(_tokens) + elapsed / kRefillMs;
+        return refilled >= kCapacity && elapsed >= kIdleMs;
+    }
+
+private:
+    std::uint32_t _tokens = kCapacity;
+    std::uint64_t _lastMs = 0;
+    bool _started = false;
+};
+
+class OrderTickBudget
+{
+public:
+    static constexpr std::uint32_t kMaxOrdersPerTick = 12;
+    static constexpr std::uint64_t kMaxWorkUsPerTick = 4000;
+
+    bool TryBegin()
+    {
+        if (_orders >= kMaxOrdersPerTick || _workUs >= kMaxWorkUsPerTick)
+            return false;
+        ++_orders;
+        return true;
+    }
+
+    void RecordWork(std::uint64_t elapsedUs)
+    {
+        _workUs += elapsedUs;
+    }
+
+    void Reset()
+    {
+        _orders = 0;
+        _workUs = 0;
+    }
+
+    std::uint32_t Orders() const { return _orders; }
+    std::uint64_t WorkUs() const { return _workUs; }
+
+private:
+    std::uint32_t _orders = 0;
+    std::uint64_t _workUs = 0;
+};
+
+struct OrderBudgetVerdict
+{
+    bool allowed = true;
+    std::string code;
+    std::string text;
+};
+
+inline OrderBudgetVerdict JudgeOrderBudget(bool playerRateOk, bool tickBudgetOk)
+{
+    if (!playerRateOk)
+        return { false, "rate-limited", "too many commander orders at once; wait a moment and try again" };
+    if (!tickBudgetOk)
+        return { false, "busy", "the server's commander queue is busy this tick; try again in a moment" };
+    return {};
 }
 }
 }

@@ -396,6 +396,7 @@ class Wiring(unittest.TestCase):
             "read_cmd_reply_error_before_a_head_is_not_the_answer", "read_cmd_reply_result_words_after_the_scope",
             "read_cmd_reply_read_head_keeps_its_payload", "read_cmd_reply_confirmed_count_is_what_took_the_order",
             "read_cmd_reply_place_with_nothing_placed", "read_cmd_reply_end_without_a_count_keeps_the_head",
+            "cmd_rate_limit_and_tick_budget",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
         # The failing case comes first, before any other block.
@@ -524,6 +525,40 @@ class Wiring(unittest.TestCase):
         self.assertIn("`commander", addon)
         self.assertIn("`cmd ", addon)
 
+    def test_cmd_rate_limit_and_tick_budget_before_dispatch(self):
+        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        self.assertIn("cmdr::AllowOrderDispatch(player, AfterFirstWord(rest))", dispatch)
+        self.assertLess(dispatch.index("cmdr::AllowOrderDispatch("), dispatch.index("ScopeOf("))
+        self.assertIn("cmdr::ForgetOrderBudget(", self.cmd)
+        # Addon cmd verb routes through the same Dispatch, so chat and addon share the rate limit and tick budget.
+        addon_body = function_body(self.addon, r"void HandleCapturedVerb\(Player\* requester, std::string_view word, std::string_view args\)\s*\{")
+        self.assertIn("Dispatch(requester, rest)", addon_body)
+        # Execution budget and per-player bucket live in TbPlayerCmdOrders.cpp and reset once per world tick.
+        self.assertIn("OrderRateBucket", self.orders_players)
+        self.assertIn("OrderTickBudget", self.orders_players)
+        self.assertIn("RecordWork(", self.orders_players)
+        self.assertIn("ResetOrderTickBudget()", self.scripts)
+
+    def test_direct_move_checks_distance_and_queue_before_follower_pathfinding(self):
+        run_orders = read(SRC / "host" / "run" / "TbRunOrders.cpp")
+        do_move = function_body(run_orders, r"OrderAnswer DoMove\([^)]*\)\s*\{")
+        direct_block = do_move[do_move.index("if (p.direct)"):do_move.index("MoveCheck const check = CheckLeadMove(")]
+        path_idx = direct_block.index("PathGenerator path(bot)")
+        self.assertLess(direct_block.index("DirectStepPrecheck("), path_idx)
+        self.assertLess(direct_block.index("h3::PreflightOrder(lead,"), path_idx)
+        self.assertLess(direct_block.index("h3::PreflightOrder(lead,"), direct_block.index("GetHeightCompat("))
+        self.assertLess(direct_block.index("CheckDirectGround("), direct_block.index("IsInLineOfSightCompat("))
+        self.assertLess(direct_block.index("CheckDirectLos("), path_idx)
+        # Non-direct DoMove and DoWalk also check lead/bot queue capacity before CheckLeadMove pathfinds.
+        non_direct = do_move[do_move.index("MoveCheck const check = CheckLeadMove("):]
+        self.assertIn("h3::PreflightOrder(lead,", do_move[do_move.index("if (p.direct)"):])
+        do_walk = function_body(run_orders, r"OrderAnswer DoWalk\([^)]*\)\s*\{")
+        self.assertLess(do_walk.index("h3::PreflightOrder(bot,"), do_walk.index("CheckLeadMove("))
+
+    def test_zero_confirmed_with_refusals_is_error_preserving_rows(self):
+        reply_fn = function_body(self.pure, r"inline CmdOutcome ReadCmdReply\(std::vector<std::string> const& lines\)\s*\{")
+        self.assertIn("confirmedCount == 0 && out.refused > 0", reply_fn)
+
 
 MUTANTS = [
     ("hire-fact-dropped",
@@ -568,6 +603,10 @@ MUTANTS = [
     ("confirmed-count-ignored", "    if (confirmed)\n        out.count = confirmedCount;", "    if (false)\n        out.count = confirmedCount;"),
     # R2: the player and the addon are not told how many bots refused
     ("refused-count-dropped", "out.refused = CmdCountValue(refused->value);", "out.refused = 0;"),
+    # R2 fix: a placement with zero confirmed bots and refusals is reported as ok instead of an error
+    ("zero-confirmed-refusals-as-ok",
+     "if (confirmed && confirmedCount == 0 && out.refused > 0)",
+     "if (false)"),
 ]
 
 

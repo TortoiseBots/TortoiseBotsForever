@@ -19,8 +19,10 @@
 #include "host/cmd/TbPlace.h"
 #include "host/player/TbPlayerCmd.h"
 
+#include <chrono>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -64,6 +66,24 @@ std::string OrderText(std::vector<std::string> const& words)
     for (std::size_t i = 0; i < words.size(); ++i)
         order += (i ? " " : "") + words[i];
     return order;
+}
+
+std::unordered_map<std::uint64_t, OrderRateBucket>& OrderBuckets()
+{
+    static std::unordered_map<std::uint64_t, OrderRateBucket> buckets;
+    return buckets;
+}
+
+OrderTickBudget& TickBudget()
+{
+    static OrderTickBudget budget;
+    return budget;
+}
+
+std::uint64_t NowOrderMs()
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
 void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
@@ -143,7 +163,11 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
     SessionCapture capture(player->GetSession());
     Trinity::ChatCommands::Tail handleTail;
     handleTail = std::string_view(order);
+    auto const started = std::chrono::steady_clock::now();
     cmd::HandleCmd(&capture, handleTail);
+    auto const elapsedUs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - started).count());
+    TickBudget().RecordWork(elapsedUs);
 
     CmdOutcome const reply = ReadCmdReply(capture.lines);
     Outcome outcome;
@@ -167,6 +191,42 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
 }
 } // namespace
 
+bool AllowOrderDispatch(Player* player, std::string_view tail)
+{
+    if (!player)
+        return false;
+    std::uint64_t const nowMs = NowOrderMs();
+    std::uint64_t const key = player->GetGUID().GetCounter();
+    auto& buckets = OrderBuckets();
+    for (auto it = buckets.begin(); it != buckets.end();)
+    {
+        if (it->first != key && it->second.Idle(nowMs))
+            it = buckets.erase(it);
+        else
+            ++it;
+    }
+    bool const rateOk = buckets[key].Take(nowMs);
+    bool const tickOk = rateOk ? TickBudget().TryBegin() : true;
+    OrderBudgetVerdict const verdict = JudgeOrderBudget(rateOk, tickOk);
+    if (!verdict.allowed)
+    {
+        std::string const verb = CmdVerbOf(h3::Split(tail).w);
+        Emit(player, Refused(verb.empty() ? std::string("cmd") : "cmd " + verb, verdict.code, verdict.text));
+        return false;
+    }
+    return true;
+}
+
+void ResetOrderTickBudget()
+{
+    TickBudget().Reset();
+}
+
+void ForgetOrderBudget(std::uint64_t guidCounter)
+{
+    OrderBuckets().erase(guidCounter);
+}
+
 bool HandleCmdOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
 {
     if (!player)
@@ -186,6 +246,9 @@ namespace player
 {
 namespace cmdr
 {
+bool AllowOrderDispatch(Player*, std::string_view) { return false; }
+void ResetOrderTickBudget() { }
+void ForgetOrderBudget(std::uint64_t) { }
 bool HandleCmdOrder(Player*, Caller const&, OwnerScope const&, std::string_view) { return false; }
 }
 }

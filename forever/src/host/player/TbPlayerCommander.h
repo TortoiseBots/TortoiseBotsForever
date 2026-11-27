@@ -34,6 +34,10 @@ bool SurfaceOn();
 bool HandleCommander(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail);
 // `.bot cmd <order>`: the `.tb cmd` body over a session-bound capture, read back by the pure ReadCmdReply.
 bool HandleCmdOrder(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail);
+// Shared per-player rate limit and per-world-tick execution budget enforced before dispatch for chat and addon `.bot cmd` orders.
+bool AllowOrderDispatch(Player* player, std::string_view tail);
+void ResetOrderTickBudget();
+void ForgetOrderBudget(std::uint64_t guidCounter);
 // The addon channel's dedicated verbs (host/player/TbPlayerCommanderAddon.cpp): the same handlers with the reply sink set,
 // then every captured line (the human ones and the one ACK/ERR) sent as an addon message.
 void RegisterAddonVerbsCommander();

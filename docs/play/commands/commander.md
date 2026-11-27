@@ -184,9 +184,10 @@ The order runs on the same binding the bind made. The bots execute it on their n
 | `disabled` | the player commander is off (`AiPlayerbot.RemoteCommander = 0` and `AiPlayerbot.DungeonSelfClear = 0`), or the card's own shape is off — an InParty card with `AiPlayerbot.RemoteCommander = 0` takes no orders (the run leader's own words are then the only orders) |
 | `not-bound` | you command no group (`.bot commander bind ...` first) |
 | `battleground` | you stand in a battleground or arena |
+| `rate-limited`, `busy` | you sent too many `.bot cmd` orders at once (shared between chat and addon), or the server's per-tick commander budget is full |
 | `not-yours`, `in-run`, `not-a-bot` | the first member the ownership rule refuses, named in the text: another account's bot, a bot inside a running run, or a character that is not a host bot. A hire you hired passes like an owned character. An order never pauses a run: a running run refuses every order to everyone, and a paused run accepts them (`.bot run pause`). |
 
-`.tb cmd`'s own codes pass through unchanged (`no-target`, `unreachable`, `invalid-target`, `no-bot`, ...). The answer is `TortoiseBots: cmd <order>: ok <n> bots - <result>` (`ok <n> bots (<m> refused)` when bots refused), then any bot rows, then one wire line: `TBM:ACTION_ACK|cmd <order>|<scope>|<n>|<result>` or `TBM:ACTION_ERR|cmd <order>|<code>|<text>`; the `<n>` of the line and of the wire is the same confirmed count. The addon's `cmd` verb sends the same lines.
+`.tb cmd`'s own codes pass through unchanged (`no-target`, `unreachable`, `invalid-target`, `no-bot`, ...). The answer is `TortoiseBots: cmd <order>: ok <n> bots - <result>` (`ok <n> bots (<m> refused)` when bots refused), then any bot rows, then one wire line: `TBM:ACTION_ACK|cmd <order>|<scope>|<n>|<result>` or `TBM:ACTION_ERR|cmd <order>|<code>|<text>`; the `<n>` of the line and of the wire is the same confirmed count. When zero bots take the order and at least one refuses, the refused bot rows are still printed and the wire line is `TBM:ACTION_ERR`. The addon's `cmd` verb sends the same lines.
 
 `lootmethod` sets the group's rule through whichever character leads it: the lead bot in a Remote binding, you in an `inparty` one (the client's own loot-method request, sent for you). A party led by someone else answers `lead-unavailable`.
 

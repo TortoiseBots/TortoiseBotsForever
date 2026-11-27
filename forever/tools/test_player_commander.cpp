@@ -765,7 +765,9 @@ int main()
             lines.push_back("cmd bot=M" + std::to_string(i) + " verb=rebuff status=refused code=in-combat msg=a%20bot%20in%20a%20fight #b1");
         lines.push_back("cmd-end count=16 records=16 verb=rebuff lead=Mtank bots=15 ok=0 refused=15 #b1");
         c::CmdOutcome const bounded = c::ReadCmdReply(lines);
-        CHECK(bounded.ok);
+        CHECK(!bounded.ok);
+        CHECK(bounded.code == "in-combat");
+        CHECK(bounded.message == "a bot in a fight");
         CHECK(bounded.count == 0);         // the end record's `ok=0`: not one bot took the order
         CHECK(bounded.refused == 15);
         CHECK(bounded.lines.size() == 13);
@@ -788,7 +790,8 @@ int main()
         CHECK(c::CmdOkLine("aoe", aoe) == "TortoiseBots: cmd aoe: ok 1 bot (2 refused) - party 3");
     }
 
-    // A placement that put nobody in its slot is an ok with nothing placed: the ack says 0, never the 4 bots it selected.
+    // A placement (or fallback) that put nobody in its slot with refusals is an error, never an ACK: the refusal rows
+    // stay preserved, and the error carries the first refusal's code and message.
     // case: read_cmd_reply_place_with_nothing_placed
     {
         c::CmdOutcome const place = c::ReadCmdReply({
@@ -799,10 +802,25 @@ int main()
             "cmd bot=Mdps1 verb=place role=melee slot=2 status=refused code=no-room msg=no%20free%20slot #p3",
             "cmd bot=Mdps2 verb=place role=ranged slot=3 status=refused code=no-room msg=no%20free%20slot #p3",
             "cmd-end count=5 records=5 verb=place lead=Mtank bots=4 placed=0 refused=4 #p3" });
-        CHECK(place.ok);
+        CHECK(!place.ok);
+        CHECK(place.code == "no-room");
+        CHECK(place.message == "no free slot");
         CHECK(place.count == 0);
         CHECK(place.refused == 4);
-        CHECK(c::CmdOkLine("place", place) == "TortoiseBots: cmd place: ok 0 bots (4 refused)");
+        CHECK(place.lines.size() == 4);
+        CHECK(place.lines[0].find("bot=Mrogue") != std::string::npos);
+
+        c::CmdOutcome const fb = c::ReadCmdReply({
+            "cmd-begin #f1",
+            "cmd verb=fallback status=accepted bots=2 gap=normal from=here rally=1.0,2.0,3.0 slots=2 #f1",
+            "cmd bot=Mtank verb=fallback role=tank slot=0 status=refused code=queue-full msg=the%20bot%27s%20engine%20is%20not%20ticking%3A%2016%20orders%20wait #f1",
+            "cmd bot=Mheal verb=fallback role=healer slot=1 status=refused code=queue-full msg=the%20bot%27s%20engine%20is%20not%20ticking%3A%2016%20orders%20wait #f1",
+            "cmd-end count=3 records=3 verb=fallback lead=Mtank bots=2 placed=0 refused=2 #f1" });
+        CHECK(!fb.ok);
+        CHECK(fb.code == "queue-full");
+        CHECK(fb.count == 0);
+        CHECK(fb.refused == 2);
+        CHECK(fb.lines.size() == 2);
     }
 
     // An end record that carries no count of its own (a read, a waiting placement) leaves the head's number alone.
@@ -954,6 +972,38 @@ int main()
         CHECK(lines[0].find("no hold order") != std::string::npos);
         CHECK(lines[0].find("holds where it stands") == std::string::npos);
         CHECK(lines[0].find(".bot stay") == std::string::npos);
+    }
+
+    // Per-player rate bucket and per-world-tick execution budget for `.bot cmd` (shared by chat and addon).
+    // case: cmd_rate_limit_and_tick_budget
+    {
+        c::OrderRateBucket bucket;
+        std::uint64_t t = 1000;
+        for (std::uint32_t i = 0; i < c::OrderRateBucket::kCapacity; ++i)
+            CHECK(bucket.Take(t));
+        CHECK(!bucket.Take(t));
+        CHECK(!bucket.Take(t - 50));      // clock moving backwards refills nothing
+        CHECK(!bucket.Take(t + c::OrderRateBucket::kRefillMs - 1));
+        CHECK(bucket.Take(t + c::OrderRateBucket::kRefillMs));
+        CHECK(!bucket.Take(t + c::OrderRateBucket::kRefillMs));
+        CHECK(!bucket.Idle(t + c::OrderRateBucket::kRefillMs));
+        CHECK(bucket.Idle(t + c::OrderRateBucket::kRefillMs +
+            std::uint64_t(c::OrderRateBucket::kCapacity) * c::OrderRateBucket::kRefillMs + c::OrderRateBucket::kIdleMs));
+
+        c::OrderTickBudget tick;
+        for (std::uint32_t i = 0; i < c::OrderTickBudget::kMaxOrdersPerTick; ++i)
+            CHECK(tick.TryBegin());
+        CHECK(!tick.TryBegin());
+        tick.Reset();
+        CHECK(tick.TryBegin());
+        tick.RecordWork(c::OrderTickBudget::kMaxWorkUsPerTick);
+        CHECK(!tick.TryBegin());
+
+        c::OrderBudgetVerdict const rateRefusal = c::JudgeOrderBudget(false, true);
+        CHECK(!rateRefusal.allowed && rateRefusal.code == "rate-limited");
+        c::OrderBudgetVerdict const busyRefusal = c::JudgeOrderBudget(true, false);
+        CHECK(!busyRefusal.allowed && busyRefusal.code == "busy");
+        CHECK(c::JudgeOrderBudget(true, true).allowed);
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

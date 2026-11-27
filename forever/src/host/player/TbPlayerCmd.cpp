@@ -1666,6 +1666,8 @@ bool Dispatch(Player* player, std::string_view rest)
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
         return true;
     }
+    if (verb == "cmd" && !cmdr::AllowOrderDispatch(player, AfterFirstWord(rest)))
+        return true;
 
     // Revive and summon judge only logged-in bots, whose Battle.net account their own sessions carry: they take the caller's
     // session id as is, so no blocking login-DB read runs on the world thread for them (a sweep can meet a crowd of strangers).
@@ -1779,7 +1781,10 @@ public:
     void OnLogout(Player* player) override
     {
         if (player)
+        {
             ForgetGotoTrip(player->GetGUID());
+            cmdr::ForgetOrderBudget(player->GetGUID().GetCounter());
+        }
     }
 };
 
