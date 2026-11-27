@@ -896,7 +896,7 @@ TortoiseBots.Player.Revive = 1
 #    TortoiseBots.Player.ReviveTestMode
 #        Description: Test servers only. 1 lifts, for a non-GameMaster caller, the rules "the caller is alive" and "out of combat
 #                     on both sides" and the per-bot wait, so a raid test can raise bots at once from inside a fight. Ownership,
-#                     the running-dungeon-run refusal, a hardcore realm, a battleground and the instance party rule still apply.
+#                     the running-dungeon-run refusal, a hardcore realm and a battleground still apply.
 #        Default:     0
 #
 

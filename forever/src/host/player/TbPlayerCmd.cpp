@@ -263,7 +263,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot features - the server's player-facing switches");
     Say(player, "TortoiseBots: help: .bot offers on|off|status - bots on your quest target may offer you a group (off stops them, until the server restarts)");
     Say(player, "TortoiseBots: help: .bot language auto|en|status - bot whispers in your client's language or in English (until the server restarts)");
-    Say(player, "TortoiseBots: help: .bot summon <bot> - bring it to your side (its master only; a short per-bot wait; not in a battleground)");
+    Say(player, "TortoiseBots: help: .bot summon <bot> - bring your own bot or your hire to your side (a short per-bot wait; not in a battleground)");
     Say(player, "TortoiseBots: help: .bot revive <bot|all> [here] - raise a dead bot of yours with full health and mana (out of combat; a short per-bot wait)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
     Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
@@ -834,9 +834,11 @@ void ClearCorpse(Player* bot)
         if (corpseMapId != map->GetId())
         {
             MapEntry const* const entry = sMapStore.LookupEntry(corpseMapId);
-            Map* corpseMap = sMapMgr->FindMap(corpseMapId, 0);
-            if (!corpseMap && entry && entry->IsSplitByFaction())
-                corpseMap = sMapMgr->FindMap(corpseMapId, bot->GetTeamId());
+            // A split-by-faction map keeps one copy per team under the team id (0 is the Alliance copy): ask the bot's own first.
+            bool const splitByFaction = entry && entry->IsSplitByFaction();
+            Map* corpseMap = splitByFaction ? sMapMgr->FindMap(corpseMapId, bot->GetTeamId()) : nullptr;
+            if (!corpseMap)
+                corpseMap = sMapMgr->FindMap(corpseMapId, 0);
             if (corpseMap && corpseMap != map && !corpseMap->Instanceable())
             {
                 corpseMap->ConvertCorpseToBones(bot->GetGUID());
@@ -887,14 +889,19 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
     if (args.all)
     {
         // Every online dead bot this caller may raise (`ReviveAllCandidate`): its own bots, its hires, and for a GM the bots bound
-        // to it. The master binding alone would miss an owned bot whose binding was cleared (BotMgr::Ungroup).
+        // to it. The master binding alone would miss an owned bot whose binding was cleared (BotMgr::Ungroup). The living are
+        // dropped before their facts are read: `FactsOf` asks the login database once per game account (the session's own copy)
+        // and the alive majority never needs an answer.
         for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
         {
-            Player* bot = BotMgr::Instance().FindBot(guid);
-            if (!bot || !bot->IsInWorld())
+            Player* bot = BotMgr::Instance().FindBot(guid);   // null for a bot still loading or off the world
+            if (!bot || bot->IsAlive())
                 continue;
             bool const boundToCaller = BotMgr::Instance().MasterOf(guid) == player->GetGUID();
-            if (ReviveAllCandidate(caller, FactsOf(player, bot, scope), !bot->IsAlive(), boundToCaller))
+            BotFacts facts;   // a GM's sweep answers from the binding alone, so it reads no account
+            if (!caller.gm)
+                facts = FactsOf(player, bot, scope);
+            if (ReviveAllCandidate(caller, facts, boundToCaller))
                 bots.push_back(bot);
         }
         std::sort(bots.begin(), bots.end(), [](Player* left, Player* right) { return left->GetName() < right->GetName(); });

@@ -88,14 +88,13 @@ inline char const* ReviveCodeOf(ReviveRefusal refusal)
     return "";
 }
 
-// `.bot revive all`: which dead bots the sweep considers, before the per-bot rules answer each one. Ownership is the whole answer
-// (`OwnsBot`: the caller's Battle.net account or its recorded hire), with no party, raid or master binding asked, so a bot whose
-// master was cleared is still the caller's. A GameMaster sweeps the bots bound to it, never the whole world. A dead bot of the
-// caller's in a running run is still a candidate: its row then says `in-run`, as the named form does.
-inline bool ReviveAllCandidate(Caller const& caller, BotFacts const& bot, bool botDead, bool boundToCaller)
+// `.bot revive all`: which online bots the sweep considers (the caller has already dropped the living), before the per-bot rules
+// answer each one. Ownership is the whole answer (`OwnsBot`: the caller's Battle.net account or its recorded hire), with no party,
+// raid or master binding asked, so a bot whose master was cleared is still the caller's. A GameMaster sweeps the bots bound to it,
+// never the whole world. A dead bot of the caller's in a running run is still a candidate: its row then says `in-run`, as the
+// named form does.
+inline bool ReviveAllCandidate(Caller const& caller, BotFacts const& bot, bool boundToCaller)
 {
-    if (!botDead)
-        return false;
     if (caller.gm)
         return boundToCaller;
     return OwnsBot(caller, bot);

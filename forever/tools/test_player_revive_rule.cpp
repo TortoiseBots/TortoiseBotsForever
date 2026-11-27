@@ -67,8 +67,8 @@ int main()
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::InBattleground)) == "in-battleground");
     }
 
-    // `.bot revive all` sweeps the caller's own bots and its recorded hires, alive or not by the `botDead` flag alone: no party,
-    // raid or master binding is asked. A stranger's bot is never a candidate, and a GM sweeps only the bots bound to it.
+    // `.bot revive all` sweeps the caller's own bots and its recorded hires: no party, raid or master binding is asked (the
+    // caller drops the living before asking). A stranger's bot is never a candidate, and a GM sweeps only the bots bound to it.
     // case: all_candidates_ownership_only
     {
         p::Caller owner{false, 42, 100};
@@ -76,26 +76,25 @@ int main()
         owned.isBot = true;
         owned.account = 42;
         owned.master = 0;                       // BotMgr::Ungroup cleared the binding; the bot is still the caller's
-        CHECK(p::ReviveAllCandidate(owner, owned, true, false));
-        CHECK(!p::ReviveAllCandidate(owner, owned, false, false));   // nothing to raise
+        CHECK(p::ReviveAllCandidate(owner, owned, false));
 
         p::BotFacts hire;
         hire.isBot = true;
         hire.account = 0;                       // a hire account is not the hirer's Battle.net account
         hire.master = 0;
         hire.hirer = 100;
-        CHECK(p::ReviveAllCandidate(owner, hire, true, false));
+        CHECK(p::ReviveAllCandidate(owner, hire, false));
 
         p::BotFacts stranger;
         stranger.isBot = true;
         stranger.account = 43;
         stranger.master = 200;
         stranger.hirer = 200;
-        CHECK(!p::ReviveAllCandidate(owner, stranger, true, false));
+        CHECK(!p::ReviveAllCandidate(owner, stranger, false));
 
         p::Caller gm{true, 42, 100};
-        CHECK(p::ReviveAllCandidate(gm, stranger, true, true));       // bound to the GM
-        CHECK(!p::ReviveAllCandidate(gm, stranger, true, false));     // never the whole world
+        CHECK(p::ReviveAllCandidate(gm, stranger, true));              // bound to the GM
+        CHECK(!p::ReviveAllCandidate(gm, stranger, false));            // never the whole world
     }
 
     // A dead caller cannot revive, unless the server runs the test mode; a GM may.

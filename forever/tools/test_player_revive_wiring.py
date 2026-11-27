@@ -14,7 +14,6 @@ must turn it red:
   test-mode-never-lifts               the test mode lifting nothing
   order-swapped-battleground-before-not-dead   an alive bot in a battleground answered before "not dead"
   all-gm-sweeps-the-world             a GM's `revive all` sweeping every bot in the world
-  all-raises-the-living               `all` taking a living bot
   all-ignores-ownership               `all` taking a stranger's bot
 """
 import os
@@ -99,11 +98,14 @@ class Wiring(unittest.TestCase):
         # cleared is still raised, and a hire is raised for its hirer.
         body = function_body(self.cpp, r"bool HandleRevive\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
         self.assertIn("BotMgr::Instance().BotGuids()", body)
-        self.assertIn("ReviveAllCandidate(caller, FactsOf(player, bot, scope), !bot->IsAlive(), boundToCaller)", body)
+        self.assertIn("ReviveAllCandidate(caller, facts, boundToCaller)", body)
+        self.assertIn("if (!caller.gm)\n                facts = FactsOf(player, bot, scope);", body)   # a GM reads no account
         self.assertIn("MasterOf(guid) == player->GetGUID()", body)      # a GM's sweep stays its own bound bots
         self.assertNotIn("BotsOfMaster", body)
         self.assertLess(body.index("ReviveAllCandidate("), body.index("bots.resize(40)"))
         self.assertIn("args.all", body)
+        # The living are dropped before their facts are read: FactsOf asks the login database once per game account.
+        self.assertLess(body.index("bot->IsAlive()"), body.index("FactsOf(player, bot, scope)"))
 
     def test_corpse_is_cleared_where_it_lies(self):
         # A released ghost can stand on another map than its corpse; SpawnCorpseBones alone would leave that body and its row.
@@ -111,6 +113,8 @@ class Wiring(unittest.TestCase):
         for needle in ("HasCorpse()", "GetCorpseLocation()", "sMapMgr->FindMap(", "ConvertCorpseToBones(", "SpawnCorpseBones()"):
             self.assertIn(needle, body)
         self.assertLess(body.index("ConvertCorpseToBones("), body.index("SpawnCorpseBones()"))
+        # A split-by-faction map keeps one copy per team (0 is the Alliance copy): the bot's own team is asked first.
+        self.assertLess(body.index("IsSplitByFaction()"), body.index("FindMap(corpseMapId, 0)"))
 
     def test_summon_uses_the_owner_rule_and_the_battleground_refusal(self):
         body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
@@ -186,7 +190,6 @@ MUTANTS = [
      "    if (facts.botInBattleground)\n        return ReviveRefusal::InBattleground;\n    if (facts.botAlive)\n        return ReviveRefusal::NotDead;\n"
      "    if (facts.hardcoreRealm)\n        return ReviveRefusal::Hardcore;\n"),
     ("all-gm-sweeps-the-world", "rule", "    if (caller.gm)\n        return boundToCaller;\n", "    if (caller.gm)\n        return true;\n"),
-    ("all-raises-the-living", "rule", "    if (!botDead)\n        return false;\n", "    if (false)\n        return false;\n"),
     ("all-ignores-ownership", "rule", "    return OwnsBot(caller, bot);", "    return true;"),
 ]
 
