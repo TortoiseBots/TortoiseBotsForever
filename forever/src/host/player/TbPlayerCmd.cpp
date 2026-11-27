@@ -960,7 +960,6 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
         else
         {
             bot->ResurrectPlayer(1.0f, false);
-            ClearCorpse(bot);
             if (!bot->IsAlive())
             {
                 code = "other";
@@ -968,6 +967,9 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
             }
             else
             {
+                // Only a raise that happened clears the body: a core refusal (a realm rule) leaves the corpse for its map's
+                // own cleanup.
+                ClearCorpse(bot);
                 ReviveStamps()[bot->GetGUID().GetCounter()] = nowMs;
                 BotMgr::Instance().MarkPractice(bot->GetGUID());
                 TC_LOG_INFO("tortoisebots", "PRACTICE: `.bot revive` raised {} for {}", bot->GetName(), player->GetName());
