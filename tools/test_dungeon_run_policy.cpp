@@ -38588,7 +38588,8 @@ static void TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach()
 // A resume after a player pause restores the walk-back checkpoint to the nearest
 // reached route point (StartWalkBack), unless the lead bot was walked back to the
 // run's first move point or a direct step lies in the way; a restore across a
-// hole the lead bot never crossed replays the hole.
+// hole the lead bot never crossed replays the hole, whether the walk back finds
+// no approach (out of sight) or the glue refuses the move (in sight).
 static void TestPlayerPauseResumeKeepsNearestRoutePoint()
 {
     // 1. A player pause where the lead bot moves > kRouteSpotYd while paused (so CheckRoute drops
@@ -38642,35 +38643,10 @@ static void TestPlayerPauseResumeKeepsNearestRoutePoint()
         CHECK(!CheckpointKnown(r));
     }
 
-    // 3. Even without MoveDirect, a failed ReplayWalkBack point must NOT restart at step 0 (the entrance)
-    // when step 0 is far from the lead bot: a pause's walk back keeps its restored floor.
-    {
-        DungeonPlan plan;
-        plan.steps = {
-            Step(PlanStepKind::Move, 0),
-            Step(PlanStepKind::Move, 120),
-            Step(PlanStepKind::Move, 180),
-            Step(PlanStepKind::Pull, 210),
-        };
-        Run r = Start(&plan, 3);
-        r.pausedByPlayer = true; // a resume from a player pause
-        r.walkBack = true;
-        r.walkBackDirect = false;
-        r.walkBackIdx = r.walkBackStart = 2; // nearest point (x=180)
-        EnterPhase(r, Phase::Begin);
-        Facts f = Party(175.0f); // no approachKnown -> noWay on step 2
-        f.seen = false; // the point out of sight: the approach below is what fails
-        f.approachRead = true;
-        f.approachKnown = false;
-        Tick(r, f);
-        // Must pass step 2 rather than restarting at step 0 (x=0, 175 yd away).
-        CHECK(!r.walkBackRestarted);
-        CHECK(r.walkBackIdx != 0);
-    }
-
-    // 3b. A wipe recovery's walk back keeps the bounded retry at its first allowed point: a near
+    // 3. A wipe recovery's walk back keeps the bounded retry at its first allowed point: a near
     // point across a wall has no path, and the point at the mouth of the corridor (far, but the
-    // way the party came) is tried once.
+    // way the party came) is tried once. The run already resumed from a player pause (the cause
+    // flag is set), which must not turn the retry off for a later walk back.
     {
         DungeonPlan plan;
         plan.steps = {
@@ -38680,6 +38656,7 @@ static void TestPlayerPauseResumeKeepsNearestRoutePoint()
             Step(PlanStepKind::Pull, 210),
         };
         Run r = Start(&plan, 3);
+        r.pausedByPlayer = true; // a player pause earlier in the run, resumed
         r.walkBack = true;
         r.walkBackDirect = false;
         r.walkBackIdx = r.walkBackStart = 2; // the near point (x=180), across a wall from the lead bot
@@ -38750,6 +38727,43 @@ static void TestPlayerPauseResumeKeepsNearestRoutePoint()
         CHECK(r.walkBack);
         CHECK(r.walkBackIdx == 4);
         Tick(r, f);              // no way there: the plan's points from before the hole
+        CHECK(r.walkBackRestarted);
+        CHECK(r.checkpoint == 1);
+        CHECK(FirstUncrossedDirect(r) == 2);
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 1);
+    }
+
+    // 6. The same fold inside kSeeYd: the restored point is 15 yd above the lead bot, so the walk
+    // back's move goes out and the glue refuses it as unreachable (no navmesh route over the hole).
+    // The refusal must replay the plan's points from before the hole too, not pass the point with
+    // the checkpoint still claimed on the far side.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0, 0, 0),
+            Step(PlanStepKind::Move, 500, 0, 0),
+            Step(PlanStepKind::MoveDirect, 600, 0, 0),
+            Step(PlanStepKind::Move, 650, 0, 0),
+            Step(PlanStepKind::Move, 150, 0, -15), // 15 yd below the near side, past the hole in the plan
+            Step(PlanStepKind::Pull, 20, 0, -15),
+        };
+        Run r = Start(&plan, 5);
+        NoteCheckpoint(r, 4);
+        r.leadSeen = true;
+        r.leadLastX = 150.0f;
+        r.leadLastY = 0.0f;
+        r.leadLastZ = -15.0f;
+        PausePlayer(r, "paused by .bot run pause");
+        CHECK(Resume(r));
+        Facts f = Party(150.0f); // 15 yd above the reached checkpoint, across the hole
+        f.leadZ = 0.0f;
+        Tick(r, f); // straight to the nearer checkpoint
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 4);
+        std::string const order = Tick(r, f); // the point is in sight: the move goes out
+        CHECK(order.compare(0, 5, "move ") == 0);
+        OrderRefused(r, order, "unreachable: The lead bot has no walkable path to that point.");
         CHECK(r.walkBackRestarted);
         CHECK(r.checkpoint == 1);
         CHECK(FirstUncrossedDirect(r) == 2);

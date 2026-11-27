@@ -7848,6 +7848,7 @@ inline bool RefusedFromIsland(Run& r, const std::string& order, const std::strin
 
 inline std::size_t LastReachedBefore(const Run& r, std::size_t idx);
 inline bool ReplayWalkBack(Run& r, const Facts& f); // defined below (StrandFailed's fallback); body pins ReplayStartPoint
+inline bool PauseRestoreHoleReplay(Run& r, const std::string& why); // defined below (WalkBack's no-way path); also FailingOrder's refusal
 inline bool RequestRescueScan(Run& r, std::size_t idx); // defined below (RescueDue): the rescue point's live read
 
 // The last resort for a stranded lead bot (owner decision 2026-10-23; Sunken
@@ -8324,6 +8325,13 @@ inline void OrderRefused(Run& r, const std::string& order, const std::string& an
                     "gather the party at the point before it, then .bot run resume");
                 return;
             }
+            // A pause's restored checkpoint can lie across a navmesh hole the lead bot never crossed (a
+            // folded route): the glue refuses the move as unreachable, and the plan's points are replayed
+            // from before the hole instead of the point being passed on the wrong side.
+            if (IsPathRefusal(answer) &&
+                PauseRestoreHoleReplay(r, "the point of step " + std::to_string(r.walkBackIdx + 1) + " was refused (" +
+                    answer + ")"))
+                return;
             if (IsPathRefusal(answer) && StrandedLead(r, answer))
             {
                 // No hop off and no way back: the teleport, the next walk-back tick out of combat.
@@ -14408,6 +14416,7 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
     if (r.walkBackIdx >= r.step)
     {
         r.walkBack = false;
+        r.pausedByPlayer = false; // the resume's walk back is over: a later walk back is a wipe's, not the pause's
         r.stepIdleMs = 0;
         r.note = "walked back to step " + std::to_string(r.step + 1);
         EnterPhase(r, Phase::Begin);
@@ -14520,12 +14529,13 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
             // A replay that cannot even begin (its first point has no walkable
             // path from where the lead bot stands) goes back to the first point
             // the route allows (ReplayFloor: the checkpoint when known, else
-            // the plan's first point), once. A pause's walk back never does: its
-            // restored checkpoint already bounds the floor (a lead bot walked
-            // back to the first point has no checkpoint: StartWalkBack), and the
-            // retry would only walk the party back across the instance.
+            // the plan's first point), once. A resume from a player pause needs
+            // no bound of its own: the restored checkpoint is the floor
+            // (StartWalkBack), so the point it goes back to is on that stretch,
+            // and a restore across a hole is replayed before this point
+            // (PauseRestoreHoleReplay).
             std::size_t const first = FirstReplayPoint(r);
-            if (!r.pausedByPlayer && !r.walkBackRestarted && r.walkBackIdx == r.walkBackStart &&
+            if (!r.walkBackRestarted && r.walkBackIdx == r.walkBackStart &&
                 first != static_cast<std::size_t>(-1) && first < r.walkBackIdx)
             {
                 r.walkBackRestarted = true;
