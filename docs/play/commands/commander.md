@@ -180,7 +180,7 @@ The order runs on the same binding the bind made. The bots execute it on their n
 | :--- | :--- |
 | `usage` | no order word, or a `#` token (tokens are the GameMaster `.tb` surface's) |
 | `unknown-verb` | a word outside the list above (a GameMaster-only `.tb cmd` verb never reaches players) |
-| `unsupported` | the `cursor` anchor of `place`: it waits for the GameMaster surface's minimap ping. Place with `here`, `target`, `tank` or `at:<x>,<y>[,<z>]` |
+| `unsupported` | `place` with the `cursor` anchor: it is not part of `.bot cmd`. Place with `here`, `target`, `tank` or `at:<x>,<y>[,<z>]` |
 | `disabled` | the player commander is off (`AiPlayerbot.RemoteCommander = 0` and `AiPlayerbot.DungeonSelfClear = 0`), or the card's own shape is off — an InParty card with `AiPlayerbot.RemoteCommander = 0` takes no orders (the run leader's own words are then the only orders) |
 | `not-bound` | you command no group (`.bot commander bind ...` first) |
 | `battleground` | you stand in a battleground or arena |

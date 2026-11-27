@@ -16,6 +16,7 @@
 #include "host/TbH3.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/cmd/TbCmdOrders.h"
+#include "host/cmd/TbPlace.h"
 #include "host/player/TbPlayerCmd.h"
 
 #include <string>
@@ -89,7 +90,7 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
     if (CmdNamesCursor(args.w, verb))
     {
         Emit(player, Refused("cmd " + verb, "unsupported",
-            "the cursor anchor waits for the `.tb` minimap ping; place with here, target, tank or at:<x>,<y>[,<z>]"));
+            "the cursor anchor is not part of .bot cmd; place with here, target, tank or at:<x>,<y>[,<z>]"));
         return;
     }
 
@@ -132,6 +133,11 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
         Emit(player, Refused("cmd " + verb, decision.code, decision.text));
         return;
     }
+
+    // The order is the commander's later command, and it ends a cursor placement a chat `place` left pending (30 s): answer that
+    // on the caller's own chat first, so the player reads it and the capture holds only the order's own reply.
+    ChatHandler pending(player->GetSession());
+    place::CancelPending(player->GetGUID(), &pending);
 
     std::string const order = OrderText(args.w);
     SessionCapture capture(player->GetSession());

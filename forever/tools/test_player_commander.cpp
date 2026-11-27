@@ -565,10 +565,26 @@ int main()
         CHECK(decision.refusal == c::OrderRefusal::Disabled);
         CHECK(decision.code == "disabled");
         CHECK(decision.text.find("AiPlayerbot.RemoteCommander = 0") != std::string::npos);
+        // The player's text never promises the run leader's in-game words (`enter`, `summon`): this surface refuses them as
+        // unknown words, so the shared OrderOffText sentence would be a false instruction.
+        CHECK(decision.text.find("enter") == std::string::npos);
+        CHECK(decision.text.find("summon") == std::string::npos);
         // A player-led run's card is the same branch of the shared rule: without the remote commander only the run leader's
-        // own in-game words (`enter`, `summon`) would pass, and the player order set has neither.
+        // own in-game words would pass, and the player order set has neither.
         f.kind = c::RC::BindingKind::PlayerLed;
         CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::Disabled);
+        CHECK(c::JudgeOrder(f).text.find("AiPlayerbot.RemoteCommander = 0") != std::string::npos);
+        CHECK(c::JudgeOrder(f).text.find("enter") == std::string::npos);
+        // ...and its own switch is the self-clear key, named as such: with the remote commander on and the self-clear off,
+        // saying "RemoteCommander = 0" would be false.
+        f.gates.remoteCommander = true;
+        f.gates.dungeonSelfClear = false;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::Disabled);
+        CHECK(c::JudgeOrder(f).text.find("AiPlayerbot.DungeonSelfClear = 0") != std::string::npos);
+        CHECK(c::JudgeOrder(f).text.find("RemoteCommander = 0") == std::string::npos);
+        // A player-led card with both switches on is allowed its orders (and the shared rule's in-game word too).
+        f.gates.dungeonSelfClear = true;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::None);
         f.verb = "enter";
         CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::None);
     }
@@ -759,6 +775,65 @@ int main()
         c::CmdOutcome const none = c::ReadCmdReply({});
         CHECK(!none.ok);
         CHECK(none.code == "no-reply");
+    }
+
+    // `cmd::HandleCmd` first answers a pending cursor placement's cancellation with one `error` line, then runs the order.
+    // The order's own head is the answer: a stray error before it never turns an executed order into a refusal.
+    // case: read_cmd_reply_error_before_a_head_is_not_the_answer
+    {
+        c::CmdOutcome const cancelled = c::ReadCmdReply({
+            "error code=cancelled cmd=cmd msg=a%20later%20command%20from%20the%20commander%20replaced%20this%20cursor%20request #c1",
+            "cmd-begin #c1",
+            "cmd verb=stay status=accepted bots=4 result=party%204 #c1",
+            "cmd-end count=1 records=1 verb=stay lead=Mtank bots=4 ok=4 refused=0 #c1" });
+        CHECK(cancelled.ok);
+        CHECK(cancelled.verb == "stay");
+        CHECK(cancelled.count == 4);
+        CHECK(cancelled.scope == "party");
+    }
+
+    // A result may carry words after its scope (`cc` answers `bot:<Name> 1 family=<f>`): the scope is its first word.
+    // case: read_cmd_reply_result_words_after_the_scope
+    {
+        c::CmdOutcome const cc = c::ReadCmdReply({
+            "cmd-begin #c4",
+            "cmd verb=cc status=accepted bots=1 result=bot%3AMage%201%20family%3Dwolf #c4",
+            "cmd-end count=1 records=1 verb=cc lead=Mtank bots=1 ok=1 refused=0 #c4" });
+        CHECK(cc.ok);
+        CHECK(cc.scope == "bot:Mage");
+        CHECK(cc.count == 1);
+        CHECK(cc.result == "bot:Mage 1 family=wolf");
+    }
+
+    // A read answers in its head: `aoe status` (`state=`), a bare `rally` (`set=`/`pos=`/`map=`) and `lootmethod`
+    // (`method=`/`threshold=`) must print that payload, not only the ok line.
+    // case: read_cmd_reply_read_head_keeps_its_payload
+    {
+        c::CmdOutcome const status = c::ReadCmdReply({
+            "cmd-begin #t1",
+            "cmd verb=aoe status=read bots=4 state=on #t1",
+            "cmd-end count=1 records=1 verb=aoe #t1" });
+        CHECK(status.ok);
+        CHECK(status.lines.size() == 1);
+        CHECK(status.lines[0].find("state=on") != std::string::npos);
+
+        c::CmdOutcome const rally = c::ReadCmdReply({
+            "cmd-begin #r1",
+            "cmd verb=rally status=shown set=yes pos=-9100.80,-2005.30,132.90 map=1 inst=0 #r1",
+            "cmd-end count=1 records=1 verb=rally set=1 #r1" });
+        CHECK(rally.ok);
+        CHECK(rally.lines.size() == 1);
+        CHECK(rally.lines[0].find("set=yes") != std::string::npos);
+        CHECK(rally.lines[0].find("pos=-9100.80,-2005.30,132.90") != std::string::npos);
+
+        c::CmdOutcome const method = c::ReadCmdReply({
+            "cmd-begin #m1",
+            "cmd verb=lootmethod status=ok method=ffa threshold=2 #m1",
+            "cmd-end count=1 records=1 verb=lootmethod #m1" });
+        CHECK(method.ok);
+        CHECK(method.lines.size() == 1);
+        CHECK(method.lines[0].find("method=ffa") != std::string::npos);
+        CHECK(method.lines[0].find("threshold=2") != std::string::npos);
     }
 
     // The unbind's answer says what really happened: a hold that was refused is not reported as a group that holds, and the

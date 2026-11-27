@@ -13,11 +13,14 @@ Branch `feat/300-r2`.
     card's own `OrderAllowed` row (`disabled`, `OrderOffText`), the battleground, then every member (the lead included) under
     `MemberOwned` (so a hire the caller hired passes, R1b's rule) with `CodeOf` and a player-word text (`.bot run pause`, never
     `.tb run pause`).
-  - `ReadCmdReply`: the captured grammar-v2 reply read into one outcome. The one-line `error` is a refusal with its decoded
-    message; the accepted (or `waiting`) `cmd` head — or a task start naming its bot — is the ok with its `bots=`, its decoded
-    `result=` and the scope derived from `party <n>`/`bot:<Name> 1`; every other record (a refused bot row, a place slot, a
-    `task` row of `state`) is one human line with decoded values, at most 12 then a count; no record at all is `no-reply`.
-    `<kind>+` continuation lines are folded into the record before them, and `#token` is dropped everywhere.
+  - `ReadCmdReply`: the captured grammar-v2 reply read into one outcome. The accepted (or `waiting`) `cmd` head — or a task
+    start naming its bot — is the ok with its `bots=`, its decoded `result=` and the scope derived from the result's first word
+    (`party <n>`/`bot:<Name> 1`; `cc` adds `family=` after it). A read head (`status=read|shown|ok`, so `aoe status`, a bare
+    `rally`, `lootmethod`) also prints its payload (`state=`, `set=`/`pos=`, `method=`/`threshold=`). Every other record (a
+    refused bot row, a place slot, a `task` row of `state`) is one human line with decoded values, at most 12 then a count.
+    The one-line `error` is the refusal only when the reply holds no record: `cmd::HandleCmd` first answers a pending cursor
+    placement's cancellation with one and then runs the order. `<kind>+` continuation lines are folded into the record before
+    them (a split head keeps its tail), and `#token` is dropped everywhere. No record at all is `no-reply`.
 - The host (`forever/src/host/player/TbPlayerCmdOrders.cpp`): `SessionCapture final : ChatHandler` holds the caller's session,
   so `h3::SenderPlayer` is the caller and the `.tb cmd` body (`cmd::HandleCmd`) runs unchanged — `CheckBotAccess`, the place
   access check, the run's outside-order rule and the card log (`NoteRunOrder`) included. The file keeps no copy of the order
@@ -25,10 +28,16 @@ Branch `feat/300-r2`.
   card (`ResolveBinding` + the new `cmd::BindingKindOf`, which answers the flags the bind recorded), the world and the members'
   `Decide(..., Tier::Owner)` + `HiredByCaller`, answers a refusal through `Refused`, otherwise runs `HandleCmd`, reads the reply
   and emits one `Outcome` (`Emit`): a summary line, the row lines, then the `TBM:ACTION_ACK`/`ERR` wire line.
-- The binding read: `cmd::BindingKindOf(ObjectGuid, RemoteCommander::BindingKind&)` in `TbCmdBinding.cpp/.h` (card flags:
-  PlayerLed, InParty, System, Remote; false when there is no restored card). Off build: a stub.
+- The binding read: `cmd::BindingKindOf(ObjectGuid, RemoteCommander::BindingKind&)` in `TbCmdBinding.cpp/.h` (card flags: System,
+  then InParty, then PlayerLed, else Remote; false when there is no restored card). The player-led flag is a LIVE fact — every
+  in-party binding whose commander holds the party's lead carries it, and a player's in-party bind must lead the party — so it
+  cannot choose the order gate; the in-party kind is the broad one (`RemoteCommander` OR `DungeonSelfClear`), which is also what
+  a real player-led run card passes (a player-led run cannot start without `DungeonSelfClear`). Off build: a stub.
 - Shared with R1: `Outcome`, `Emit`, `Refused`, `InBattleground` and the hire predicate moved from R1's file-local helpers to
   `TbPlayerCommander.h`/`.cpp` (`HiredByCaller`), so the bind and the orders read one implementation; no behaviour changed.
+- The off text: `PlayerOrderOffText` in the pure header names the key that really blocks the card (the remote commander for an
+  in-party card, the self-clear key for a player-led one) and offers no word the allowlist refuses; the shared `OrderOffText`
+  promises the run leader's `enter`/`summon`, which `.bot cmd` answers `unknown-verb`.
 - Dispatch: `if (verb == "cmd")` next to `commander`; `.bot help` gains the `.bot cmd` row under `cmdr::SurfaceOn()`.
 - Addon: `RegisterAddonVerbsCommander` registers `cmd` (advertises `cmd`), and the commander/cmd verbs share one capture helper
   (`HandleCapturedVerb`), so both transports answer the same `Outcome`.
@@ -42,12 +51,15 @@ Branch `feat/300-r2`.
   `cmd_place_cursor_refused`, `order_off_inparty_when_remote_0`, `order_needs_the_surface_and_a_card`,
   `battleground_refused_after_the_switch`, `cmd_refuses_in_run_member`, `cmd_accepts_the_callers_hire`,
   `read_cmd_reply_stance_and_engage`, `read_cmd_reply_bot_scope`, `read_cmd_reply_error`, `read_cmd_reply_place_rows`,
-  `read_cmd_reply_waiting_head`, `read_cmd_reply_tasks`, `read_cmd_reply_is_bounded`, `read_cmd_reply_no_reply`. The reply cases
-  use the real lines of TB-COMMANDS.md sections 14, 20 and 23.
+  `read_cmd_reply_waiting_head`, `read_cmd_reply_tasks`, `read_cmd_reply_is_bounded`, `read_cmd_reply_no_reply`,
+  `read_cmd_reply_error_before_a_head_is_not_the_answer`, `read_cmd_reply_result_words_after_the_scope`,
+  `read_cmd_reply_read_head_keeps_its_payload`. The reply cases use the real lines of TB-COMMANDS.md sections 14, 20 and 23.
 - `forever/tools/test_player_commander_wiring.py`: new pins that Dispatch routes `cmd`, the handler runs `cmd::HandleCmd` on a
   session-bound `SessionCapture` (and holds no `run::Issue`), the owner rule runs before the order, the words are gated before
   the card, the answer goes through the one `Emit`, the addon registers `cmd` and the docs list the round. Mutations
-  `owner-check-skipped`, `allowlist-open`, `cursor-allowed` and `reply-error-as-ok` turn the unit test red.
+  `owner-check-skipped`, `allowlist-open`, `cursor-allowed`, `reply-error-as-ok`, `stray-error-refuses-an-order`,
+  `scope-takes-last-word` and `read-head-payload-dropped` turn the unit test red. The binding-kind precedence and the pending
+  cursor cancellation are pinned too.
 - The R1/R1b cases are unchanged except the two pins that name the now-shared `HiredByCaller` and the `Outcome` declaration in
   the header (one definition, not two).
 
@@ -70,6 +82,10 @@ From an R1 Remote binding (non-GM, `AiPlayerbot.RemoteCommander = 1`), away from
 2. Select a mob near the bots, take its guid from a GM `.tb state`, `.bot cmd attack <guid>` -> they fight.
 3. `.bot cmd place line here` -> ok; `.bot cmd place line cursor` -> `unsupported`; `.bot cmd tele` -> `unknown-verb`;
    `.bot cmd move #p1 1 2 3` -> `usage`.
+3b. Type `place line cursor` in party chat (a pending placement), then within 30 s `.bot cmd stay`: the chat gets the
+   `cancelled` notice, and the order's answer is an ok (never `refused cancelled`).
+3c. `.bot cmd aoe status` prints `state=<on|off>`; a bare `.bot cmd rally` prints `set=`/`pos=`; `.bot cmd cc skull <guid>`
+   answers `family=` after the bot scope in chat (the ACK scope stays `bot:<Name>`).
 4. A GM-made `.tb master party <poolLead> <player>`, then `.bot cmd stay` -> `not-yours`.
 5. `.tb commander status` shows the orders on the card (the `.tb cmd` body's `NoteRunOrder`).
 6. With `AiPlayerbot.RemoteCommander = 0` the same card answers `disabled`.

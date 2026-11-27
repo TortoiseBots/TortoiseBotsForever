@@ -318,8 +318,9 @@ inline bool OrderHasToken(std::vector<std::string> const& words)
     return false;
 }
 
-// `.bot` has no minimap-ping reader (the cursor anchor is `.tb`'s own pending request), so a `place` naming `cursor` is refused
-// `unsupported`; the player places with `here|target|tank|at:<x>,<y>[,<z>]`. Another verb's `cursor` word is that verb's business.
+// The cursor anchor is not part of the player order surface: its answer arrives later, on the GameMaster surface's pending
+// request, so a `place` naming `cursor` is refused `unsupported`; the player places with `here|target|tank|at:<x>,<y>[,<z>]`.
+// Another verb's `cursor` word is that verb's business.
 inline bool CmdNamesCursor(std::vector<std::string> const& words, std::string const& verb)
 {
     if (verb != "place")
@@ -373,6 +374,29 @@ inline std::string OrderMemberText(Member const& member)
     return std::string();
 }
 
+// The player order surface's own off text. The shared OrderOffText promises the run leader's in-game words (`enter`, `summon`),
+// which `.bot cmd` does not carry (they are `unknown-verb` here), and names the remote commander for a player-led card whose
+// switch is really the self-clear one; this text names the key that blocks the order and offers no word the allowlist refuses.
+inline std::string PlayerOrderOffText(RC::BindingKind kind, RC::FeatureGates const& gates)
+{
+    switch (kind)
+    {
+        case RC::BindingKind::Remote:
+            return "The remote commander is off (AiPlayerbot.RemoteCommander = 0).";
+        case RC::BindingKind::InParty:
+            return "With AiPlayerbot.RemoteCommander = 0 an in-party binding takes no .bot cmd orders; a GameMaster gives them "
+                "with .tb cmd, or set AiPlayerbot.RemoteCommander = 1.";
+        case RC::BindingKind::PlayerLed:
+            if (!gates.dungeonSelfClear)
+                return "Player-led groups are off (AiPlayerbot.DungeonSelfClear = 0).";
+            return "With AiPlayerbot.RemoteCommander = 0 a player-led group takes no .bot cmd orders; the run leader's own "
+                "orders still work.";
+        case RC::BindingKind::System:
+            return "Only the run leader orders a server-owned party.";
+    }
+    return "Orders are off.";
+}
+
 // The order's decision, in the order the docs print it: the surface switch, the caller's card, the card's own switch, the
 // battleground, then every member (the lead included) under the owner rule, a hire of the caller counting as its own.
 inline OrderDecision JudgeOrder(OrderFacts const& facts)
@@ -393,7 +417,7 @@ inline OrderDecision JudgeOrder(OrderFacts const& facts)
         return fixed(OrderRefusal::NotBound, "not-bound",
             "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
     if (!RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb))
-        return fixed(OrderRefusal::Disabled, "disabled", RC::OrderOffText(facts.kind));
+        return fixed(OrderRefusal::Disabled, "disabled", PlayerOrderOffText(facts.kind, facts.gates));
     if (facts.callerInBg)
         return fixed(OrderRefusal::Battleground, "battleground", "Orders are not given from a battleground or arena.");
     for (Member const& member : facts.members)
@@ -508,10 +532,12 @@ inline std::string CmdRecordText(CmdReplyRecord const& rec)
 
 constexpr std::size_t kMaxCmdDetailLines = 12;
 
-// What the captured `.tb cmd` reply means to a player. The one-line `error` is a refusal; the accepted head (a `cmd` record
-// with a status, or a task start naming its bot) is the ok, its count and its result the wire line; every other record (a
-// per-bot refused row, a place slot, a `task` row) is one human line, at most twelve then a count. A reply with no record at
-// all is `no-reply`, never a silent ok.
+// What the captured `.tb cmd` reply means to a player. The accepted head (a `cmd` record with a status, or a task start naming
+// its bot) is the ok, its count and its result the wire line; a read head (`status=read|shown|ok`) also prints its payload
+// (`state=`, `set=`, `method=`); every other record (a per-bot refused row, a place slot, a `task` row) is one human line, at
+// most twelve then a count. The one-line `error` is the refusal ONLY when the reply holds no record: `cmd::HandleCmd` answers a
+// pending cursor placement's cancellation with one before the order's own records, and the order still runs. A reply with no
+// record at all is `no-reply`, never a silent ok.
 struct CmdOutcome
 {
     bool ok = false;
@@ -529,7 +555,7 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
     CmdOutcome out;
     std::vector<std::string> rows;
     bool sawReply = false;
-    bool refused = false;
+    bool sawError = false;
     bool head = false;
     std::uint32_t records = 0;
     for (std::string const& line : lines)
@@ -548,12 +574,14 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
         {
             if (!rows.empty())
                 rows.back() += " " + CmdRecordText(rec);
+            else if (head)
+                rows.push_back(CmdRecordText(rec));   // a head split past the line budget: keep the tail it carried
             continue;
         }
         if (rec.kind == "error")
         {
             sawReply = true;
-            refused = true;
+            sawError = true;
             out.code = CmdFieldValue(rec, "code");
             out.message = EncDecode(CmdFieldValue(rec, "msg"));
             continue;
@@ -566,7 +594,8 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
         bool const botRow = HasCmdField(rec, "bot");
         // The head: `cmd verb=.. status=accepted|waiting ...`, or a task start (`cmd verb=loot bot=Name status=accepted`). A
         // refused row and a place slot row are extras.
-        if (!head && !status.empty() && status != "refused" && status != "failed" && (!botRow || status == "accepted"))
+        if (!head && rec.kind == "cmd" && !status.empty() && status != "refused" && status != "failed" &&
+            (!botRow || status == "accepted"))
         {
             head = true;
             out.verb = EncDecode(CmdFieldValue(rec, "verb"));
@@ -581,14 +610,18 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
                 out.scope = "party";
             else if (out.result.rfind("bot:", 0) == 0)
             {
-                std::size_t const space = out.result.rfind(' ');
+                // The first word is the scope: a result can add its own words after it (`bot:<Name> 1 family=<f>` from `cc`).
+                std::size_t const space = out.result.find(' ');
                 out.scope = space == std::string::npos ? out.result : out.result.substr(0, space);
             }
+            // A read answers with its payload in the head (`state=`, `set=`, `method=`): the ok line alone would throw the answer away.
+            if (status == "read" || status == "shown" || status == "ok")
+                rows.push_back(CmdRecordText(rec));
             continue;
         }
         rows.push_back(CmdRecordText(rec));
     }
-    if (refused)
+    if (sawError && !head && records == 0)
     {
         out.ok = false;
         return out;

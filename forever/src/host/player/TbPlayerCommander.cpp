@@ -113,6 +113,8 @@ std::string NameOf(ObjectGuid guid)
 
 } // namespace
 
+// The hire ledger's recorded hirer, never the current master: a companion is created on a hire account, so the caller's
+// Battle.net account owns nothing of it, and the ledger is what says whose hire it is.
 bool HiredByCaller(Player const* hirer, Player const* bot)
 {
     if (!hirer || !bot)

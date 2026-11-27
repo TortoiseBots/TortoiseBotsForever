@@ -393,6 +393,8 @@ class Wiring(unittest.TestCase):
             "read_cmd_reply_stance_and_engage", "read_cmd_reply_bot_scope", "read_cmd_reply_error",
             "read_cmd_reply_place_rows", "read_cmd_reply_waiting_head", "read_cmd_reply_tasks",
             "read_cmd_reply_is_bounded", "read_cmd_reply_no_reply",
+            "read_cmd_reply_error_before_a_head_is_not_the_answer", "read_cmd_reply_result_words_after_the_scope",
+            "read_cmd_reply_read_head_keeps_its_payload",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
         # The failing case comes first, before any other block.
@@ -424,6 +426,10 @@ class Wiring(unittest.TestCase):
         self.assertIn("WorldSession*", file)
         handler = function_body(file, r"void RunOrder\([^)]*\)\s*\{")
         self.assertIn("SessionCapture capture(player->GetSession())", handler)
+        # A cursor placement a chat `place` left pending is answered on the caller's own chat before the capture, so its
+        # `error code=cancelled` line is not read as the order's refusal.
+        self.assertIn("place::CancelPending(player->GetGUID(), &pending)", handler)
+        self.assertIn('#include "host/cmd/TbPlace.h"', file)
         self.assertIn("ReadCmdReply(capture.lines)", handler)
         self.assertLess(handler.index("cmd::HandleCmd("), handler.index("ReadCmdReply(capture.lines)"))
 
@@ -433,7 +439,7 @@ class Wiring(unittest.TestCase):
         self.assertLess(handler.index("JudgeOrder(facts)"), handler.index("cmd::HandleCmd("))
         judge = function_body(self.pure, r"inline OrderDecision JudgeOrder\(OrderFacts const& facts\)\s*\{")
         order = ("RC::CommanderSurfaceOn(facts.gates)", "!facts.bound", "RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb)",
-                 "RC::OrderOffText(facts.kind)", "facts.callerInBg", "!MemberOwned(member)")
+                 "PlayerOrderOffText(facts.kind, facts.gates)", "facts.callerInBg", "!MemberOwned(member)")
         positions = []
         for needle in order:
             self.assertIn(needle, judge, f"order row missing: {needle}")
@@ -449,6 +455,13 @@ class Wiring(unittest.TestCase):
         self.assertIn("Tier::Owner", handler)
         self.assertIn("FactsOf(player, bot, scope)", handler)
         self.assertIn("HiredByCaller(player, bot)", handler)
+
+    def test_binding_kind_reads_inparty_before_playerled(self):
+        # The card's player-led flag is a live fact (the commander holds the party's lead) and an in-party bind must lead the
+        # party, so PlayerLed cannot choose the order gate: an in-party card is InParty, the broad kind.
+        kind = function_body(self.binding, r"bool BindingKindOf\(ObjectGuid commander, RemoteCommander::BindingKind& kind\)\s*\{")
+        self.assertIn("L::FlagSystem", kind)
+        self.assertLess(kind.index("L::FlagInParty"), kind.index("L::FlagPlayerLed"))
 
     def test_cmd_words_are_gated_before_any_card(self):
         handler = function_body(self.orders_players, r"void RunOrder\([^)]*\)\s*\{")
@@ -543,9 +556,13 @@ MUTANTS = [
     # R2: the cursor anchor reaches the `.tb` pending request from `.bot`
     ("cursor-allowed", '    if (verb != "place")\n        return false;', "    if (false)\n        return false;"),
     # R2: the one-line error reply reads as an ok
-    ("reply-error-as-ok",
-     '            refused = true;\n            out.code = CmdFieldValue(rec, "code");\n            out.message = EncDecode(CmdFieldValue(rec, "msg"));',
-     '            out.code = CmdFieldValue(rec, "code");\n            out.message = EncDecode(CmdFieldValue(rec, "msg"));'),
+    ("reply-error-as-ok", "if (sawError && !head && records == 0)", "if (false)"),
+    # R2: a pending placement's cancellation line turns a running order into a refusal
+    ("stray-error-refuses-an-order", "if (sawError && !head && records == 0)", "if (sawError)"),
+    # R2: a result's words after its scope become part of the scope (`bot:Mage 1`)
+    ("scope-takes-last-word", "out.result.find(' ')", "out.result.rfind(' ')"),
+    # R2: a read head's payload (`state=`, `set=`, `method=`) is thrown away
+    ("read-head-payload-dropped", 'if (status == "read" || status == "shown" || status == "ok")', "if (false)"),
 ]
 
 

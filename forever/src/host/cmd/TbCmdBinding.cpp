@@ -1680,12 +1680,16 @@ bool BindingKindOf(ObjectGuid commander, RemoteCommander::BindingKind& kind)
     if (it == s.metas.end() || !it->second.restored)
         return false;
     uint32 const flags = it->second.flags;
+    // FlagPlayerLed is a live fact, not a run marker: every in-party binding whose commander holds the party's lead carries it,
+    // and a player's in-party bind must lead the party. So it cannot choose the order gate: an in-party card is InParty (its
+    // kind needs `RemoteCommander` OR `DungeonSelfClear`), which is also the gate a real player-led run's card passes, because
+    // such a run cannot start without `DungeonSelfClear`. PlayerLed stays for a card that carries only that flag.
     if (flags & L::FlagSystem)
         kind = RC::BindingKind::System;
-    else if (flags & L::FlagPlayerLed)
-        kind = RC::BindingKind::PlayerLed;
     else if (flags & L::FlagInParty)
         kind = RC::BindingKind::InParty;
+    else if (flags & L::FlagPlayerLed)
+        kind = RC::BindingKind::PlayerLed;
     else
         kind = RC::BindingKind::Remote;
     return true;
