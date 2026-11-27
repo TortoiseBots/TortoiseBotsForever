@@ -79,6 +79,23 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     if "SendAuctionWon(" in step or "SendAuctionWon(" in settle or "SendAuctionWon(" in dispose:
         raise AssertionError("bought items are deleted with the auction, not mailed to the offline buyer")
 
+    # --- Review s, finding 1: a reconnect must not leave a paid auction live. ---
+    # The pinned core retries a statement on a new autocommit connection after a lost connection, so a
+    # transaction can split into a rolled-back head and a committed tail. The auction delete is the LAST statement:
+    # every committed tail then contains it, and a row still present proves nothing was paid.
+    remove_at = step.find("house->RemoveAuction(trans, posting)")
+    sold_at = step.find("house->SendAuctionSold(")
+    outbid_at = step.find("house->SendAuctionOutbid(")
+    commit_at = step.find("CharacterDatabase.AsyncCommitTransaction(trans)")
+    if not (0 <= outbid_at < sold_at < remove_at < commit_at):
+        raise AssertionError("the buyout must append the refund, then the sold mail, then the auction delete LAST, "
+                             "then commit: a split transaction must never commit a payout without the delete")
+    tail = step[remove_at + len("house->RemoveAuction(trans, posting)"):commit_at]
+    if "trans" in tail.replace("// Last statement of the transaction", ""):
+        raise AssertionError("nothing may be appended to the buyout transaction after the auction delete")
+    if "removedNode.mapped()" in step[:remove_at]:
+        raise AssertionError("the mails must be built from the live posting, before it is removed")
+
     require(facts, "CandidateFactsFor", "ObjectAccessor::FindConnectedPlayer(", "OwnerKindFor(")
     require(pure, "TbHostAhBotBuyerPure.h", "ownerConnected", "bidderConnected")
     market_rule = function_body(pure, "inline bool IsMarketListing(")
@@ -89,7 +106,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     # when it is gone, a row still there restores the listing with its items' state, and a read that does not
     # answer keeps the settlement unresolved and stops new buyouts.
     require(settle, "ProcessSettlements", "wait_for(", "TbCharStore::AuctionListed(",
-            "if (!settlement.commit.get())", "if (*listed)", "DisposeBoughtItems(settlement)", "++state.bought",
+            "SettlementAfterCommit(settlement.commit.get())", "verdict == SettlementVerdict::Restore", "DisposeBoughtItems(settlement)", "++state.bought",
             "state.copperSpent += settlement.total", "state.buyBlocked = AnyUnconfirmedSettlement(")
     require(dispose, "DisposeBoughtItems", "FSetState(ITEM_REMOVED)", "item->SaveToDB(cleanup)",
             "CharacterDatabase.CommitTransaction(cleanup)", "the objects die in SaveToDB")
@@ -106,11 +123,21 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     restore_at = settle.find('RestoreSettlement(settlement, "the commit did not reach the database")', listed_at)
     if listed_at < 0 or count_at < 0 or restore_at < 0:
         raise AssertionError("a settlement must be counted only when the read-back says its row is gone")
-    count_branch = settle.find("if (*listed)", listed_at)
+    count_branch = settle.find("if (verdict == SettlementVerdict::Restore)", listed_at)
     if count_branch < 0 or count_branch > count_at:
         raise AssertionError("the count must sit in the branch where the auction row is gone")
-    require(settle, "ProcessSettlements", "retryAtMs", "kSettlementRetryMs", "kSettlementReadAttempts",
-            "could not be checked in the characters database")
+    require(settle, "ProcessSettlements", "retryAtMs", "kSettlementRetryMs",
+            "could not be checked in the characters database", "SettlementAfterCommit(",
+            "SettlementAfterReadBack(listed)", "SettlementVerdict::Retry")
+
+    # --- Review s, finding 2: a settlement whose read does not answer is never given up. ---
+    # Giving up would leave the auction in the database but out of the live house, where its seller cannot cancel
+    # it: the settlement and its listing are held and the read is asked again until the database answers.
+    for forbidden in ("kSettlementReadAttempts", "it is given up", "DropSettlementObjects(", "readFailures >="):
+        if forbidden in settle or forbidden in service.replace(drop, "").replace(restore, ""):
+            raise AssertionError(f"a settlement must never be given up ({forbidden})")
+    require(pure, "TbHostAhBotBuyerPure.h", "inline SettlementVerdict SettlementAfterReadBack(",
+            "inline SettlementVerdict SettlementAfterCommit(")
     require(restore, "RestoreSettlement", "AddAuction(CharacterDatabaseTransaction()")
     if "FSetState(" in restore or "SaveToDB(" in restore:
         raise AssertionError("the restore must not touch the listing's items: they are deleted only after a "
@@ -119,9 +146,8 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     # A settlement that is never restored frees the Item objects (RemoveAuction untracked them) but leaves their
     # rows alone, because the database may still hold the auction row; read-backs are capped per world tick.
     require(drop, "DropSettlementObjects", "delete item;", "Items.clear()")
-    for name, body in (("the give-up path", settle), ("the missing-house restore", restore)):
-        if "DropSettlementObjects(settlement)" not in body:
-            raise AssertionError(f"{name} must free the settlement's Item objects")
+    if "DropSettlementObjects(settlement)" not in restore:
+        raise AssertionError("the missing-house restore must free the settlement's Item objects")
     require(settle, "ProcessSettlements", "kSettlementChecksPerTick", "checks >= kSettlementChecksPerTick")
     require(service, "AnyUnconfirmedSettlement", "settlement.readFailures > 0")
     require(read_back, "TbCharStore::AuctionListed", "`auctionhouse`", "COUNT(*)", "std::uint32_t auctionId")
@@ -176,6 +202,22 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("Update must schedule the buy scan for the budgeted slice")
     if "state.buyCycleActive" not in update_body:
         raise AssertionError("Update must wake the slice while a buy cycle is still being walked")
+
+    # --- Review s, finding 3: a completed sweep is finished before the index is read again. ---
+    # One pass per house per cycle: the Finish branch comes before the Index branch, so a house whose sweep just
+    # completed moves the scan to the next house instead of starting a second pass.
+    require(enqueue, "EnqueueBuyCycle", "NextBuyScanAction(scan.indexed, scan.doneThisCycle)",
+            "action == BuyScanAction::Finish", "action == BuyScanAction::Index")
+    finish_at = enqueue.find("action == BuyScanAction::Finish")
+    index_at = enqueue.find("action == BuyScanAction::Index")
+    advance_at = enqueue.find("++state.buyHouseIndex;", finish_at)
+    if not (0 <= finish_at < advance_at < index_at):
+        raise AssertionError("a finished house must move the scan to the next house before any index read")
+    if "if (!scan.indexed)" in enqueue or "if (scan.doneThisCycle)" in enqueue:
+        raise AssertionError("the scan's next step must come from NextBuyScanAction")
+    next_rule = function_body(pure, "inline BuyScanAction NextBuyScanAction(")
+    if next_rule.find("if (doneThisCycle)") < 0 or next_rule.find("if (doneThisCycle)") > next_rule.find("if (!indexed)"):
+        raise AssertionError("NextBuyScanAction must finish a done house before reading its index again")
 
     # --- Finding 4: a full candidate queue leaves the cursor on the first unexamined listing. ---
     full_at = enqueue.find("scan.candidates.size() >= state.buyTarget")

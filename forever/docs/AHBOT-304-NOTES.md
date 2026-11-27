@@ -84,22 +84,36 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   left alone: the core has no public offline `PlaceBid` and writing `CHAR_UPD_AUCTION_BID` itself would leave
   `_playerBidderAuctions` stale. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its place in the rule but changes
   nothing; `Buyer.BidAgainstPlayers` is not read yet.
-- The buyout is the core AHBot's own sequence (`AuctionHouseObject::BuyEntry`): previous non-seller bidder
-  refunded (`SendAuctionOutbid`), the listing removed (`RemoveAuction`), the removed node copied with
-  `Bidder`/`BidAmount` set, `SendAuctionSold` for the poster, and the bought items deleted through the item
-  lifecycle (`FSetState(ITEM_REMOVED)`/`SaveToDB`) only once that transaction is confirmed: `SaveToDB` destroys
-  the Item object, so it cannot run while a rejected settlement might still put the listing back. A cleanup that
-  fails leaves item rows no auction names (the auction row is already gone), never a second payout.
+- The buyout is the core's own buyout sequence (`AuctionBotBuyer::BuyEntry`, `HandleAuctionPlaceBid`) in ONE
+  transaction through the core's own calls: previous non-seller bidder refunded (`SendAuctionOutbid`), a copy of
+  the posting with `Bidder`/`BidAmount` set for `SendAuctionSold`, and the listing removed (`RemoveAuction`) as
+  the transaction's LAST statement. The bought items are deleted through the item lifecycle
+  (`FSetState(ITEM_REMOVED)`/`SaveToDB`) only once that transaction is confirmed: `SaveToDB` destroys the Item
+  object, so it cannot run while a rejected settlement might still put the listing back. A cleanup that fails
+  leaves item rows no auction names (the auction row is already gone), never a second payout.
+- Why the delete is last: the pinned core's `MySQLConnection::Execute` reconnects on a lost connection and
+  retries the statement on a new autocommit connection, so a transaction can split into a rolled-back head and a
+  committed tail. With the delete last, every committed tail contains it, so an auction row still in the
+  database proves nothing of the buyout was paid, and putting the listing back cannot pay twice.
 - The commit answer is not proof of a sale: `MySQLConnection::ExecuteTransaction` ignores the result of its
   `COMMIT`, so a connection lost at that point still answers true. The sale is counted (`Bought=`, `Spent=`) only
-  when the auction row is read back as gone (`TbCharStore::AuctionListed`); a row still there means the commit
-  did not land, and the extracted node goes back into the live house with its items' state restored and nobody
-  paid. A read that does not answer keeps the settlement unresolved, stops new buyouts (logged) and is retried
-  every 30 s, up to ten attempts; at most four settlements are checked a tick, so a burst of resolved commits
-  cannot hold the world thread. A settlement that is never restored frees its Item objects (nothing else owns
-  them) and leaves their rows as they are. The core request behind this read-back: report the COMMIT result from
-  `ExecuteTransaction` (and make a transaction's mail publishable after the commit). Gold to the poster is
-  conjured as TB and the core AHBot do.
+  when the auction row is read back as gone (`TbCharStore::AuctionListed`); a row still there means nothing
+  landed, and the extracted node goes back into the live house unchanged and nobody paid. A read that does not
+  answer keeps the settlement (and its listing) held, stops new buyouts (logged on the first failure and every
+  20th) and is retried every 30 s for as long as it takes: it is never given up, because that would leave the
+  auction in the database but out of the live house, where its seller cannot cancel it. At most four settlements
+  are checked a tick, so a burst of resolved commits cannot hold the world thread.
+- Residual core limit (core request for ForeverCore): a transaction that splits on a reconnect AND then hits a
+  hard SQL error before its last statement answers false with part of its tail (a refund or sold mail)
+  committed and the auction row still present. The buyer then restores a listing whose payout may already be
+  in a mailbox; the same split leaves the core's own buyer and player buyouts with a live auction row after a
+  restart. The fix belongs in the core: `MySQLConnection::Execute` must not reconnect-and-retry inside a
+  transaction but fail it, so `TransactionTask` rolls the whole transaction back and retries it whole, and
+  `ExecuteTransaction` should report its `COMMIT` result. Gold to the poster is conjured as TB and the core
+  AHBot do.
+- The scan gives each house at most one pass per buy cycle (`NextBuyScanAction`): a house whose sweep
+  completed is finished and the scan moves to the next house before the index is read again; the next cycle
+  (the next configured interval) re-reads it from a new rotation.
 
 ## Not ported
 

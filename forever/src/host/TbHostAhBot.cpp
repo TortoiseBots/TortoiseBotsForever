@@ -70,9 +70,10 @@ constexpr std::uint32_t kOwnerLookupsPerTick = 4;
 // A common login-database query fails repeatedly while the database is down; the account is not asked again for
 // this long, so a scan cannot turn one failure into a query per listing per cycle.
 constexpr std::uint64_t kOwnerLookupRetryMs = 60000;
-// A settlement whose read-back did not answer is retried this often, and given up after this many attempts.
+// A settlement whose read-back did not answer is retried this often, for as long as it takes: it is never given
+// up, because its listing is out of the live house until the database answers. Its log line repeats this rarely.
 constexpr std::uint64_t kSettlementRetryMs = 30000;
-constexpr std::uint32_t kSettlementReadAttempts = 10;
+constexpr std::uint32_t kSettlementLogEveryFailures = 20;
 // Read-backs are synchronous round trips on the world thread: a burst of resolved commits is checked a few a
 // tick, and the rest wait for the next one.
 constexpr std::uint32_t kSettlementChecksPerTick = 4;
@@ -473,8 +474,8 @@ bool StepSellOne(State& state, CharacterDatabaseTransaction trans)
 
 // One candidate from the current house's queue: re-check it on the live posting, price it with the TB rule and,
 // when that says buy out, remove the listing and queue one transaction for it. That transaction is the whole
-// settlement - the outbid bidder's refund, the auction delete, the poster's sold mail and the bought items' rows -
-// and both parties are offline (IsMarketListing), so nothing it writes can be claimed before the database has it.
+// settlement - the outbid bidder's refund, the poster's sold mail and, last, the auction delete - and both parties
+// are offline (IsMarketListing), so nothing it writes can be claimed before the database has it.
 bool StepBuyOne(State& state)
 {
     if (state.buyBlocked)
@@ -550,21 +551,27 @@ bool StepBuyOne(State& state)
     if (buyer.IsEmpty() || buyer == posting->Owner)
         return true;
 
-    // The core's own buyout order (AuctionHouseObject::BuyEntry): the outbid bidder's refund, the removal and the
-    // poster's sold mail go into one transaction, so the characters database either has the sale or none of it. The
-    // bought items are deleted only after the sale is confirmed: Item::SaveToDB with ITEM_REMOVED destroys the Item
-    // (delete this), so it cannot run while a rejected settlement might still put the listing back.
+    // The core's own buyout (AuctionBotBuyer::BuyEntry, WorldSession::HandleAuctionPlaceBid): the outbid bidder's
+    // refund, the poster's sold mail and the removal go into ONE transaction through the core's own calls, so the
+    // characters database has the whole sale or none of it. The removal is appended LAST: the pinned core retries a
+    // statement on a new autocommit connection after a lost connection, which can split a transaction into a
+    // rolled-back head and a committed tail, and with the delete last every committed tail contains it - so an
+    // auction row still present after the answer proves nothing was paid (SettlementAfterReadBack), and a restore
+    // can never pay twice. The bought items are deleted only after the sale is confirmed: Item::SaveToDB with
+    // ITEM_REMOVED destroys the Item (delete this), so it cannot run while the listing might still be put back.
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    std::map<std::uint32_t, AuctionPosting>::node_type removedNode = house->RemoveAuction(trans, posting);
 
-    // The sold mail names the buyer and the price it paid; the extracted node keeps the bidder and bid the listing
-    // had, so a settlement the database rejects can put the listing back exactly as it was.
-    AuctionPosting settled = removedNode.mapped();
-    if (!settled.Bidder.IsEmpty() && !Seller::Instance().IsSeller(settled.Bidder))
-        house->SendAuctionOutbid(&settled, buyer, total, trans);
+    // The refund reads the listing's own bidder and bid; the sold mail names the buyer and the price it paid. The
+    // posting itself is not changed, so the extracted node keeps the listing exactly as it was for a restore.
+    if (!posting->Bidder.IsEmpty() && !Seller::Instance().IsSeller(posting->Bidder))
+        house->SendAuctionOutbid(posting, buyer, total, trans);
+    AuctionPosting settled = *posting;
     settled.Bidder = buyer;
     settled.BidAmount = total;
     house->SendAuctionSold(&settled, nullptr, trans);
+
+    // Last statement of the transaction: the auction delete. Nothing may be appended to trans after it.
+    std::map<std::uint32_t, AuctionPosting>::node_type removedNode = house->RemoveAuction(trans, posting);
 
     PendingSettlement settlement;
     settlement.houseId = houseId;
@@ -637,9 +644,11 @@ bool AnyUnconfirmedSettlement(State const& state)
 
 // The answers that arrived since the last tick. A true future only says every statement ran - the core's
 // transaction API does not report its COMMIT (MySQLConnection::ExecuteTransaction ignores it) - so the sale is
-// counted only when the auction row is gone from the characters database; a row still there means the commit did
-// not land, and the listing goes back. When the read itself does not answer, the settlement stays unresolved, the
-// buyer starts no new buyout and logs why, until the read answers or the attempts run out.
+// counted only when the auction row is gone from the characters database. A row still there means nothing of the
+// buyout landed (the delete is the transaction's last statement, see StepBuyOne), and the listing goes back. When
+// the read itself does not answer, the settlement is kept with its listing, the buyer starts no new buyout and the
+// read is asked again every kSettlementRetryMs for as long as it takes: a settlement is never given up, because
+// that would leave the auction in the database but out of the live house, where its seller cannot cancel it.
 void ProcessSettlements(State& state)
 {
     std::uint64_t const nowMs = NowMs();
@@ -651,7 +660,7 @@ void ProcessSettlements(State& state)
         {
             if (settlement.commit.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
                 break;
-            if (!settlement.commit.get())
+            if (SettlementAfterCommit(settlement.commit.get()) == SettlementVerdict::Restore)
             {
                 RestoreSettlement(settlement, "the database rejected a statement");
                 state.settlements.pop_front();
@@ -667,26 +676,19 @@ void ProcessSettlements(State& state)
         ++checks;
 
         std::optional<bool> const listed = TbCharStore::AuctionListed(settlement.auctionId);
-        if (!listed)
+        SettlementVerdict const verdict = SettlementAfterReadBack(listed);
+        if (verdict == SettlementVerdict::Retry)
         {
             ++settlement.readFailures;
             settlement.retryAtMs = nowMs + kSettlementRetryMs;
-            if (settlement.readFailures >= kSettlementReadAttempts)
-            {
+            if (settlement.readFailures == 1 || settlement.readFailures % kSettlementLogEveryFailures == 0)
                 TC_LOG_ERROR("tortoisebots",
-                    "TortoiseBots: AhBot buyout of auction {} in house {} could not be checked in the characters database after {} attempts; it is given up (not counted, not restored)",
+                    "TortoiseBots: AhBot buyout of auction {} in house {} could not be checked in the characters database ({} attempt(s)); the listing is held, no further buyout starts, and it is checked again until the database answers",
                     settlement.auctionId, settlement.houseId, settlement.readFailures);
-                DropSettlementObjects(settlement);
-                state.settlements.pop_front();
-                continue;
-            }
-            TC_LOG_ERROR("tortoisebots",
-                "TortoiseBots: AhBot buyout of auction {} in house {} could not be checked in the characters database; no further buyout starts until the database answers",
-                settlement.auctionId, settlement.houseId);
             break;
         }
 
-        if (*listed)
+        if (verdict == SettlementVerdict::Restore)
         {
             RestoreSettlement(settlement, "the commit did not reach the database");
         }
@@ -858,7 +860,20 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
         }
 
         BuyScan& scan = state.buyScan[houseId];
-        if (!scan.indexed)
+        BuyScanAction const action = NextBuyScanAction(scan.indexed, scan.doneThisCycle);
+        if (action == BuyScanAction::Finish)
+        {
+            // Before any re-index: a sweep that completed this cycle left the index stale and the house done, and
+            // this house's pass is over until the next cycle.
+            if (!scan.candidates.empty())
+                state.pendingBuy.push_back(PendingBuy{ houseId, state.buyTarget, std::move(scan.candidates) });
+            scan.candidates.clear();
+            scan.doneThisCycle = false;
+            ++state.buyHouseIndex;
+            continue;
+        }
+
+        if (action == BuyScanAction::Index)
         {
             // One unit of work: the house's ids, read from a rotating position. Checked against the budget above.
             scan.ids.clear();
@@ -868,16 +883,6 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
                 scan.ids.empty() ? 0 : urand(0, static_cast<std::uint32_t>(scan.ids.size() - 1)));
             scan.indexed = true;
             scan.doneThisCycle = scan.cursor.Complete();
-            continue;
-        }
-
-        if (scan.doneThisCycle)
-        {
-            if (!scan.candidates.empty())
-                state.pendingBuy.push_back(PendingBuy{ houseId, state.buyTarget, std::move(scan.candidates) });
-            scan.candidates.clear();
-            scan.doneThisCycle = false;
-            ++state.buyHouseIndex;
             continue;
         }
 

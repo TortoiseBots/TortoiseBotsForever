@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace
@@ -311,6 +312,101 @@ int main()
         for (std::size_t i = 0; i < 3; ++i)
             cursor.Step();
         CHECK(cursor.Complete());
+    }
+
+    // A finished house is finished before its index is read again (review: a completed sweep restarted the same
+    // house indefinitely). One pass per house per cycle, and the next house is reached.
+    {
+        CHECK(NextBuyScanAction(false, true) == BuyScanAction::Finish);
+        CHECK(NextBuyScanAction(true, true) == BuyScanAction::Finish);
+        CHECK(NextBuyScanAction(false, false) == BuyScanAction::Index);
+        CHECK(NextBuyScanAction(true, false) == BuyScanAction::Examine);
+
+        // The scan loop over two houses: the first has three listings and no candidate, the second one candidate.
+        struct House { std::size_t size; std::size_t candidateAt; BuyScanCursor cursor; bool indexed = false;
+                       bool done = false; std::size_t examined = 0; std::size_t candidates = 0; };
+        std::vector<House> houses = { { 3, std::size_t(-1), {} }, { 2, 1, {} } };
+        std::size_t houseIndex = 0;
+        std::size_t steps = 0;
+        std::size_t indexReads = 0;
+        while (houseIndex < houses.size() && steps < 1000)
+        {
+            ++steps;
+            House& h = houses[houseIndex];
+            switch (NextBuyScanAction(h.indexed, h.done))
+            {
+                case BuyScanAction::Finish:
+                    h.done = false;
+                    ++houseIndex;
+                    break;
+                case BuyScanAction::Index:
+                    ++indexReads;
+                    h.cursor.Begin(h.size, 0);
+                    h.indexed = true;
+                    h.done = h.cursor.Complete();
+                    break;
+                case BuyScanAction::Examine:
+                {
+                    std::size_t const id = h.cursor.Index();
+                    h.cursor.Step();
+                    ++h.examined;
+                    if (h.cursor.Complete())
+                    {
+                        h.indexed = false;
+                        h.done = true;
+                    }
+                    if (id == h.candidateAt)
+                        ++h.candidates;
+                    break;
+                }
+            }
+        }
+        CHECK(houseIndex == houses.size());          // the cycle ends: it reached the second house and finished
+        CHECK(houses[0].examined == 3);              // one pass over the first house, not a second
+        CHECK(houses[1].examined == 2 && houses[1].candidates == 1);
+        CHECK(indexReads == 2);                      // each house's index read once this cycle
+        CHECK(!houses[0].indexed && !houses[1].indexed);  // the next cycle reads them again
+    }
+
+    // Settlement verdicts: a failed read is never a verdict and never gives up (review: exhausted read-backs
+    // stranded a player's auction out of the house).
+    {
+        CHECK(SettlementAfterCommit(false) == SettlementVerdict::Restore);
+        CHECK(SettlementAfterCommit(true) == SettlementVerdict::Verify);
+        CHECK(SettlementAfterReadBack(std::optional<bool>()) == SettlementVerdict::Retry);
+        CHECK(SettlementAfterReadBack(true) == SettlementVerdict::Restore);
+        CHECK(SettlementAfterReadBack(false) == SettlementVerdict::Sold);
+        for (int attempt = 0; attempt < 10000; ++attempt)
+            CHECK(SettlementAfterReadBack(std::nullopt) == SettlementVerdict::Retry);
+    }
+
+    // The split a reconnect makes (the pinned core retries a statement on a new autocommit connection): the
+    // statements before the loss roll back, the one that hit it and every later one commit on their own. With the
+    // auction delete LAST (the order StepBuyOne appends), an auction row still present after a true answer means
+    // no payout committed, so the Restore verdict can never pay twice. With the delete first (the old order) the
+    // same split leaves the row and a committed payout - the review's reconnect finding.
+    {
+        enum Stmt { Refund, SoldMail, DeleteAuction };
+        auto restoreIsSafe = [](std::vector<Stmt> const& order)
+        {
+            for (std::size_t split = 0; split <= order.size(); ++split)   // split == size: the COMMIT was lost
+            {
+                bool rowPresent = true;
+                bool paid = false;
+                for (std::size_t i = split; i < order.size(); ++i)       // the committed tail
+                {
+                    if (order[i] == DeleteAuction)
+                        rowPresent = false;
+                    else
+                        paid = true;
+                }
+                if (rowPresent && paid)
+                    return false;   // the read-back would restore a listing whose payout landed
+            }
+            return true;
+        };
+        CHECK(restoreIsSafe({ Refund, SoldMail, DeleteAuction }));
+        CHECK(!restoreIsSafe({ DeleteAuction, Refund, SoldMail }));
     }
 
     std::printf("PASS: %d checks\n", checks);

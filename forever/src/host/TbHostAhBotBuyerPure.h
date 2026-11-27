@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace tbhost
 {
@@ -62,6 +63,57 @@ struct BuyScanCursor
         }
     }
 };
+
+// What the buy scan does next with one house. A house whose part of the cycle is over is finished (its candidates
+// queued, the scan moved to the next house) before anything else: a sweep that completed this cycle marks the
+// index stale and the house done together, and reading the index again first would start a second pass over the
+// same house in the same cycle - with no candidate in it, a pass that never ends and never reaches the next house.
+// So one house gets at most one pass per buy cycle (per configured interval), and the next cycle re-reads it.
+enum class BuyScanAction
+{
+    Finish,   // queue the house's candidates and move to the next house
+    Index,    // read the house's listing ids (a new sweep)
+    Examine   // examine the listing under the cursor
+};
+
+inline BuyScanAction NextBuyScanAction(bool indexed, bool doneThisCycle)
+{
+    if (doneThisCycle)
+        return BuyScanAction::Finish;
+    if (!indexed)
+        return BuyScanAction::Index;
+    return BuyScanAction::Examine;
+}
+
+// What happens to a bought listing once the database has answered for it. The buyout is one transaction whose
+// LAST statement is the auction delete (the outbid refund and the sold mail come first). The pinned core's
+// connection retries a statement on a new, autocommit connection after a lost connection, so a transaction can
+// split: what ran before the loss rolls back and the rest commits one statement at a time. Because the delete is
+// last, any committed part of a split always contains it: an auction row still in the database therefore proves
+// that no payout of this buyout committed, and putting the listing back cannot pay anyone twice.
+enum class SettlementVerdict
+{
+    Verify,    // the statements ran; read the auction row back (the core does not report the COMMIT itself)
+    Restore,   // nothing of the buyout is in the database: the listing goes back as it was
+    Sold,      // the auction row is gone: the sale is durable
+    Retry      // the read did not answer: keep the settlement and its listing, stop new buyouts, ask again later
+};
+
+// The transaction's answer: false means a statement failed and the transaction was rolled back.
+inline SettlementVerdict SettlementAfterCommit(bool statementsRan)
+{
+    return statementsRan ? SettlementVerdict::Verify : SettlementVerdict::Restore;
+}
+
+// The read-back of the auction row. A read that does not answer is never a verdict and never gives up: the
+// listing stays held (and recoverable) until the database answers, because giving up would leave the auction in
+// the database but gone from the live house, where its seller can neither see nor cancel it.
+inline SettlementVerdict SettlementAfterReadBack(std::optional<bool> auctionRowPresent)
+{
+    if (!auctionRowPresent)
+        return SettlementVerdict::Retry;
+    return *auctionRowPresent ? SettlementVerdict::Restore : SettlementVerdict::Sold;
+}
 
 // The TB buyer rule is uint32 copper; a posting worth more is not bought.
 inline constexpr std::uint64_t kBuyerMaxCopper = 0x7fffffffULL;
