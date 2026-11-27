@@ -103,6 +103,51 @@ static void ReplacePlaceholdersSkipsTheEmptyFrom()
     CHECK(text == "b");
 }
 
+static void LegacyUseCommandNormalizesTargetPlaceholder()
+{
+    bottexts::Entry legacy = EntryOf("Using <target>", {
+        { 2, "Utilisation de <target>" },
+        { 3, "Benutze <target>" },
+        { 4, "使用 <target>" },
+        { 6, "Usando <target>" },
+    });
+    bottexts::NormalizeEntry("use_command", legacy);
+
+    bottexts::Entry shipped = EntryOf("Using %target", {
+        { 2, "Utilisation de %target" },
+        { 3, "Benutze %target" },
+        { 4, "使用 %target" },
+        { 6, "Usando %target" },
+    });
+    bottexts::NormalizeEntry("use_command", shipped);
+
+    bottexts::Table table;
+    table["use_command"].push_back(legacy);
+    table["use_command"].push_back(shipped);
+
+    std::map<std::string, std::string> args = { { "%target", "[Hearthstone]" } };
+    for (std::uint32_t rnd = 0; rnd < 4; ++rnd)
+    {
+        std::string const rendered = bottexts::GetBotText(table, true, "use_command", args, rnd);
+        CHECK(rendered == "Using [Hearthstone]");
+        CHECK(rendered.find("<target>") == std::string::npos);
+    }
+    CHECK(bottexts::GetBotText(table, true, "use_command", args, 0, 3) == "Benutze [Hearthstone]");
+
+    bottexts::Entry taunt = EntryOf("Bite me, <target>!", { { 3, "Beiß mich, <target>!" } });
+    bottexts::NormalizeEntry("taunt", taunt);
+    CHECK(taunt.text == "Bite me, <target>!");
+    CHECK(taunt.loc[3] == "Beiß mich, <target>!");
+}
+
+static void QuestAcceptPrivacyFollowsToggle()
+{
+    CHECK(bottexts::QuestAcceptIsPrivate(true, true));
+    CHECK(!bottexts::QuestAcceptIsPrivate(true, false));
+    CHECK(!bottexts::QuestAcceptIsPrivate(false, true));
+    CHECK(!bottexts::QuestAcceptIsPrivate(false, false));
+}
+
 int main()
 {
     LoadedRowAnswersWithToggleOn();
@@ -111,6 +156,8 @@ int main()
     PlaceholderFormFallsBackToTheName();
     ReplaceAllTerminates();
     ReplacePlaceholdersSkipsTheEmptyFrom();
+    LegacyUseCommandNormalizesTargetPlaceholder();
+    QuestAcceptPrivacyFollowsToggle();
 
     if (g_fail)
     {

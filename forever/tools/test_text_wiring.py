@@ -21,6 +21,10 @@ CONF = ROOT / "forever" / "conf" / "tortoisebots.conf.dist"
 SLICE_STUBS = SRC / "slice" / "SliceLinkStubs.cpp"
 SLICE_TEXTS = SRC / "slice" / "SliceBotTexts.cpp"
 HOST_TEXTS = HOST / "text" / "TbBotTexts.cpp"
+QUEST_ACTION = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "QuestAction.cpp"
+ACCEPT_QUEST_ACTION = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "AcceptQuestAction.cpp"
+USE_ITEM_ACTION = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "UseItemAction.cpp"
+PLAYERBOT_AI_CHAT = ROOT / "ai" / "playerbot" / "PlayerbotAIChat.cpp"
 TB_DOCS = ROOT / "forever" / "docs" / "TB-COMMANDS.md"
 UNPORTED_DOCS = ROOT / "forever" / "docs" / "UNPORTED.md"
 FEATURES_DOCS = ROOT / "docs" / "play" / "features.md"
@@ -181,6 +185,37 @@ def check_bot_texts_wiring(slice_texts, host_texts, conf_text):
         raise AssertionError("tortoisebots.conf.dist must state Default: 0 for TortoiseBots.BotTexts.Enable")
 
 
+def check_quest_accept_privacy(quest_action, accept_quest_action, use_item_action, ai_chat):
+    qa = strip_comments(quest_action)
+    accept_body = function_body(qa, r"bool\s+QuestAction::AcceptQuest\s*\([^)]*\)\s*\{")
+    if "QuestAcceptIsPrivate(success, TortoiseBots::bottexts::Enabled())" not in accept_body:
+        raise AssertionError("QuestAction::AcceptQuest must gate isPrivate with QuestAcceptIsPrivate(success, TortoiseBots::bottexts::Enabled())")
+    if re.search(r"ai->TellPlayer\s*\(\s*requester\s*,\s*outputMessage\s*,\s*[^,]+,\s*false\s*\)", accept_body):
+        raise AssertionError("QuestAction::AcceptQuest still passes literal isPrivate=false on quest_accepted")
+
+    aq = strip_comments(accept_quest_action)
+    for fn_sig in (
+        r"bool\s+AcceptQuestShareAction::Execute\s*\([^)]*\)\s*\{",
+        r"bool\s+ConfirmQuestAction::Execute\s*\([^)]*\)\s*\{",
+        r"bool\s+QuestDetailsAction::Execute\s*\([^)]*\)\s*\{",
+    ):
+        body = function_body(aq, fn_sig)
+        if 'BOT_TEXT("quest_accept")' not in body:
+            raise AssertionError(f"{fn_sig} missing quest_accept reply")
+        if "QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled())" not in body:
+            raise AssertionError(f"{fn_sig} must pass QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled())")
+
+    ui = strip_comments(use_item_action)
+    use_quest_body = function_body(ui, r"bool\s+UseAction::UseQuestGiverItem\s*\([^)]*\)\s*\{")
+    if "QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled())" not in use_quest_body:
+        raise AssertionError("UseAction::UseQuestGiverItem must pass QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled())")
+
+    chat = strip_comments(ai_chat)
+    tell_body = function_body(chat, r"bool\s+PlayerbotAI::TellPlayerNoFacing\s*\([^)]*\)\s*\{")
+    if "if (!isPrivate && bot->GetGroup())" not in tell_body:
+        raise AssertionError("TellPlayerNoFacing must keep !isPrivate guard before group party/raid routing")
+
+
 def check_r2_sites(src_texts):
     # Every module whisper site in R2 routes through tbtext.
     guild_join = strip_comments(src_texts["forever/src/host/TbHostGuildJoin.cpp"])
@@ -245,6 +280,10 @@ class TextWiring(unittest.TestCase):
         self.stubs_cpp = read(SLICE_STUBS)
         self.slice_texts = read(SLICE_TEXTS)
         self.host_texts = read(HOST_TEXTS)
+        self.quest_action = read(QUEST_ACTION)
+        self.accept_quest_action = read(ACCEPT_QUEST_ACTION)
+        self.use_item_action = read(USE_ITEM_ACTION)
+        self.ai_chat = read(PLAYERBOT_AI_CHAT)
         self.src_texts = {
             str(p.relative_to(ROOT)).replace(os.sep, "/"): p.read_text(encoding="utf-8", errors="replace")
             for p in list(SRC.rglob("*.cpp")) + list(SRC.rglob("*.h"))
@@ -282,6 +321,9 @@ class TextWiring(unittest.TestCase):
 
     def test_bot_texts_wiring(self):
         check_bot_texts_wiring(self.slice_texts, self.host_texts, self.conf_text)
+
+    def test_quest_accept_whispers_requester_when_enabled(self):
+        check_quest_accept_privacy(self.quest_action, self.accept_quest_action, self.use_item_action, self.ai_chat)
 
     def test_r2_whispers_wired(self):
         check_r2_sites(self.src_texts)

@@ -7,6 +7,8 @@
 #include "UseItemAction.h"
 #include "UseItemNamePolicy.h"
 #include "host/TbBehaviourStats.h"
+#include "host/text/TbBotTexts.h"
+#include "host/text/TbBotTextsPure.h"
 #include "playerbot/DoorLockPolicy.h"
 #include <sstream>
 // Trail (mage-mana-2): item-cast outcome logging needs the AI handle and
@@ -625,7 +627,8 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     {
         std::map<std::string, std::string> replyArgs;
         replyArgs["%quest"] = chat->formatQuest(quest);
-        ai->TellPlayerNoFacing(requester, BOT_TEXT2("quest_accepted", replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayerNoFacing(requester, BOT_TEXT2("quest_accepted", replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+            TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
     }
 
     return true;

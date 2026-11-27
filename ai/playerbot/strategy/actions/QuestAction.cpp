@@ -6,6 +6,8 @@
 #include "../../../runtime/policy/hire/HireQuestPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "host/TbQuestHelpers.h"
+#include "host/text/TbBotTexts.h"
+#include "host/text/TbBotTextsPure.h"
 
 using namespace ai;
 
@@ -224,7 +226,8 @@ bool QuestAction::AcceptQuest(Player* requester, Quest const* quest, ObjectGuid 
     }
 
     if (success || !ai->GetMaster() || sServerFacade.GetDistance2d(bot, ai->GetMaster()) < sPlayerbotAIConfig.reactDistance || ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
-        ai->TellPlayer(requester, outputMessage, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        ai->TellPlayer(requester, outputMessage, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+            TortoiseBots::bottexts::QuestAcceptIsPrivate(success, TortoiseBots::bottexts::Enabled()));
 
     return success;
 }

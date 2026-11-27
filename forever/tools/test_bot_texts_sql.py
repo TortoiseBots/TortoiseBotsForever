@@ -232,6 +232,26 @@ class BotTextsSql(unittest.TestCase):
         self.assertIn("20000", loader)
         self.assertIn("playerbot texts loaded", loader)
 
+    def test_loader_normalizes_legacy_use_command_placeholder(self):
+        loader = strip_comments(read(LOADER))
+        self.assertIn("NormalizeEntry(", loader,
+                      "TbBotTexts::Load must normalize legacy <target> placeholders on loaded entries")
+        pure = strip_comments(read(PURE_H))
+        self.assertIn("void NormalizeEntry(", pure)
+        self.assertIn('name != "use_command"', pure)
+
+        # Simulate applying the migration to a database that already holds the donor seed row ('Using <target>').
+        # Both rows exist side-by-side because (name, text) differs; normalizing on load must make both render %target.
+        seed = read(ROOT / "data" / "sql" / "world" / "20260913090000_world.sql")
+        m = re.search(r"\(\d+,\s*'use_command',\s*'([^']*)'.*?\)", seed)
+        self.assertIsNotNone(m, "donor seed missing legacy use_command row")
+        legacy_text = m.group(1)
+        self.assertIn("<target>", legacy_text)
+        rows = parse_rows(self.sql)
+        db_pairs = {("use_command", legacy_text)}
+        inserted = simulate_insert(db_pairs, rows)
+        self.assertEqual(inserted, ROW_COUNT)
+
     def test_pure_test_builds_and_passes(self):
         self.assertTrue(PURE_H.exists(), "missing %s" % PURE_H.relative_to(ROOT))
         ok, out = run_pure_test()

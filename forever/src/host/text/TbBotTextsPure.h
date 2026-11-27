@@ -57,6 +57,24 @@ inline void ReplacePlaceholders(std::string& text, std::map<std::string, std::st
         ReplaceAll(text, placeholder.first, placeholder.second);
 }
 
+// Legacy donor seeds of `use_command` spell the item slot `<target>` while UseItemAction fills `%target`;
+// normalizing on load prevents a legacy row alongside the shipped row from printing the raw `<target>` slot.
+inline void NormalizeEntry(std::string const& name, Entry& entry)
+{
+    if (name != "use_command")
+        return;
+    ReplaceAll(entry.text, "<target>", "%target");
+    for (std::string& cell : entry.loc)
+        ReplaceAll(cell, "<target>", "%target");
+}
+
+// With bot texts enabled, quest-accept confirmations whisper the requester privately instead of announcing to party/raid;
+// with the switch off, keep isPrivate=false so the disabled transcript stays unchanged.
+inline bool QuestAcceptIsPrivate(bool success, bool botTextsEnabled)
+{
+    return success && botTextsEnabled;
+}
+
 // The one-argument lookup: off or no row answers the empty text (as the stand-in did, and as TB does with no rows).
 inline std::string GetBotText(Table const& table, bool enabled, std::string const& name, std::uint32_t rnd, std::int32_t locale = -1)
 {

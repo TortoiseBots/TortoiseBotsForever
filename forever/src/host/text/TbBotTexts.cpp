@@ -66,11 +66,13 @@ void Load()
                 break;
             }
             Field* fields = result->Fetch();
+            std::string name = fields[0].GetString();
             Entry entry;
             entry.text = fields[1].GetString();
             for (std::size_t i = 0; i < 8; ++i)
                 entry.loc[i + 1] = fields[i + 2].GetString();
-            s_table[fields[0].GetString()].push_back(std::move(entry));
+            NormalizeEntry(name, entry);
+            s_table[std::move(name)].push_back(std::move(entry));
             ++count;
         } while (result->NextRow());
     }
