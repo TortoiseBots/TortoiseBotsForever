@@ -93,3 +93,28 @@ func TestUISwitchWired(t *testing.T) {
 		t.Error("index.html has no UI toggle button")
 	}
 }
+
+// TestV2CSSPerfGuards keeps the v2 skin free of the CSS properties that caused
+// heavy repaints on 1000-bot maps, roster scrolling, and profile drawer opens.
+func TestV2CSSPerfGuards(t *testing.T) {
+	checks := []struct {
+		file   string
+		forbid []string
+	}{
+		{"static/css/v2-base.css", []string{"background-attachment: fixed"}},
+		{"static/css/v2-map.css", []string{"backdrop-filter:", "drop-shadow("}},
+		{"static/css/v2-profile.css", []string{".profile-drawer::before", ".profile-drawer::after"}},
+	}
+	for _, c := range checks {
+		data, err := web.FS.ReadFile(c.file)
+		if err != nil {
+			t.Fatalf("read %s: %v", c.file, err)
+		}
+		src := string(data)
+		for _, bad := range c.forbid {
+			if strings.Contains(src, bad) {
+				t.Errorf("%s must not contain %q", c.file, bad)
+			}
+		}
+	}
+}
