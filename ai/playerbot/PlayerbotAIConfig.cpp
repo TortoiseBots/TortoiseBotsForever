@@ -1476,6 +1476,7 @@ bool PlayerbotAIConfig::Initialize()
     actionLogMaxAgeDays = static_cast<uint32>(std::max(0, config.GetIntDefault("AiPlayerbot.ActionLogMaxAgeDays", 3)));
     actionLogMaxTotalMB = static_cast<uint32>(std::max(0, config.GetIntDefault("AiPlayerbot.ActionLogMaxTotalMB", 2048)));
     actionLogMaxFileMB = static_cast<uint32>(std::max(0, config.GetIntDefault("AiPlayerbot.ActionLogMaxFileMB", 100)));
+    actionLogDir = ai::botdiag::ActionLogDir(logsDirPath());
     actionCountsLog = config.GetBoolDefault("AiPlayerbot.ActionCountsLog", false);
     healerDiagnostics = config.GetBoolDefault("AiPlayerbot.HealerDiagnostics", false);
     botLogFile = config.GetStringDefault("AiPlayerbot.BotLogFile", "");

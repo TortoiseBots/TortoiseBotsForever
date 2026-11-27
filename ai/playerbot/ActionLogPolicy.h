@@ -6,7 +6,7 @@
 //
 //   AiPlayerbot.ActionLogScope      all | commanded | none
 //   AiPlayerbot.ActionLogMaxAgeDays files older than this are deleted (0 = no age limit)
-//   AiPlayerbot.ActionLogMaxTotalMB logs/bots may hold this much (0 = no size limit)
+//   AiPlayerbot.ActionLogMaxTotalMB the action log folder may hold this much (0 = no size limit)
 //   AiPlayerbot.ActionLogMaxFileMB  one bot file rotates at this size (0 = no cap)
 
 #include <algorithm>
@@ -75,6 +75,18 @@ constexpr int64_t kActionLogScopeRecheckMs = 15000;
 
 constexpr uint64_t kActionLogMB = 1024ull * 1024ull;
 
+// The folder the per-bot files live in: "<LogsDir>/bots" when the server sets
+// LogsDir, "" when it does not (the caller then keeps the legacy layout
+// relative to the working directory). A LogsDir already ending in a separator,
+// "/" or "\", gets no second one, and the result never ends in one.
+inline std::string ActionLogDir(std::string const& logsDir)
+{
+    if (logsDir.empty())
+        return std::string();
+    bool const endsWithSeparator = logsDir.back() == '/' || logsDir.back() == '\\';
+    return logsDir + (endsWithSeparator ? "" : "/") + "bots";
+}
+
 // True when appending addBytes to a file of `bytes` would pass the cap.
 inline bool ActionLogFileFull(uint64_t bytes, uint64_t addBytes, uint32_t maxFileMB)
 {
@@ -82,9 +94,10 @@ inline bool ActionLogFileFull(uint64_t bytes, uint64_t addBytes, uint32_t maxFil
 }
 
 // The cleanup only ever touches what BotActionLog::BuildPath writes:
-// <botname>_acc<id>_<YYYYMMDD-HHMMSS>[-<n>].log, directly inside logs/bots. Any
-// other name, a path, a symlink or a directory is left alone, so a server that
-// keeps its own files in that folder loses none of them.
+// <botname>_acc<id>_<YYYYMMDD-HHMMSS>[-<n>].log, directly inside the action log
+// folder (ActionLogDir). Any other name, a path, a symlink or a directory is
+// left alone, so a server that keeps its own files in that folder loses none of
+// them.
 inline bool IsActionLogFileName(std::string const& name)
 {
     static std::regex const pattern("^[^/\\\\]+_acc[0-9]+_[0-9]{8}-[0-9]{6}(-[0-9]+)?\\.log$");

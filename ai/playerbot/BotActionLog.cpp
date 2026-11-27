@@ -69,10 +69,18 @@ static void MakeDirIdempotent(const char* path)
 
 void BotActionLog::EnsureLogDir()
 {
-    // mangosd's CWD depends on how it was launched. The typical live-server
-    // layout puts it in bin/ (so logs/ is at ../logs), but CMake test-runs
-    // launch it from the build dir where logs/ is adjacent. Try both;
-    // MakeDirIdempotent silently ignores EEXIST.
+    // LogsDir is resolved once at config load; empty means the server has no
+    // logs folder configured and the working-directory layouts below apply.
+    std::string const& configured = sPlayerbotAIConfig.actionLogDir;
+    if (!configured.empty())
+    {
+        MakeDirIdempotent(configured.c_str());
+        return;
+    }
+    // Without LogsDir, mangosd's CWD depends on how it was launched. The
+    // typical live-server layout puts it in bin/ (so logs/ is at ../logs), but
+    // CMake test-runs launch it from the build dir where logs/ is adjacent. Try
+    // both; MakeDirIdempotent silently ignores EEXIST.
     const char* roots[] = { "../logs", "logs", nullptr };
     for (int i = 0; roots[i]; ++i)
     {
@@ -102,8 +110,9 @@ std::string BotActionLog::BuildPath(Player* bot, uint32 seq)
 
     uint32 sessionId = bot->GetSession() ? bot->GetSession()->GetAccountId() : 0u;
 
+    std::string const& dir = sPlayerbotAIConfig.actionLogDir;
     std::ostringstream oss;
-    oss << "../logs/bots/"
+    oss << (dir.empty() ? std::string("../logs/bots") : dir) << "/"
         << bot->GetName() << "_acc" << sessionId << "_" << tsBuf;
     if (seq)
         oss << "-" << seq;   // a rotation in the same second as the file it follows
@@ -218,6 +227,7 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     // not reopened just to rotate again.
     FILE* f = nullptr;
     std::string path;
+    bool const legacyLayout = sPlayerbotAIConfig.actionLogDir.empty();
     for (uint32 seq = 0; seq < 100 && !f; ++seq)
     {
         path = BuildPath(bot, seq);
@@ -225,9 +235,13 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
         FILE* candidate = fopen(path.c_str(), "a");
         if (!candidate)
         {
-            // Fallback: mangosd may have been launched from the layout root rather
-            // than from bin/, in which case ../logs/bots/ doesn't exist but
-            // logs/bots/ does. Retry with the bare path.
+            // Fallback for the LogsDir-less layout only: mangosd may have been
+            // launched from the layout root rather than from bin/, in which
+            // case ../logs/bots/ doesn't exist but logs/bots/ does. With
+            // LogsDir set the path is the configured one, and a guessed
+            // fallback would write somewhere nobody expects.
+            if (!legacyLayout)
+                break;
             const char* prefix = "../logs/bots/";
             std::string alt = path;
             if (alt.compare(0, std::strlen(prefix), prefix) == 0)
@@ -563,8 +577,8 @@ void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid cas
 }
 
 // ---------------------------------------------------------------------------
-// Retention. logs/bots holds one file per summoned bot; left on, a busy realm
-// wrote ~8 GB a day. Sweep() deletes the oldest files until both
+// Retention. The action log folder holds one file per summoned bot; left on, a
+// busy realm wrote ~8 GB a day. Sweep() deletes the oldest files until both
 // ActionLogMaxAgeDays and ActionLogMaxTotalMB hold (ActionLogPolicy.h picks
 // them), and never a file a bot has open. It lists one folder and deletes, so
 // it runs at startup and then hourly from Maintain(), never per tick.
@@ -573,6 +587,14 @@ namespace fs = std::filesystem;
 
 static fs::path ResolveBotLogDir()
 {
+    std::string const& configured = sPlayerbotAIConfig.actionLogDir;
+    if (!configured.empty())
+    {
+        // The configured folder is the only one this run writes to, so it is
+        // also the only one the cleanup may look at.
+        std::error_code ec;
+        return fs::is_directory(configured, ec) ? fs::path(configured) : fs::path();
+    }
     // Same two layouts as EnsureLogDir/Open: bin/ as the working directory
     // ("../logs") or the layout root ("logs").
     const char* roots[] = { "../logs/bots", "logs/bots", nullptr };

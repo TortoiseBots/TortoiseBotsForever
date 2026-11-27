@@ -34,7 +34,7 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | [`AiPlayerbot.EnableActionLog`](#aiplayerbotenableactionlog) | `1` | Turns per-bot action log files on or off. |
 | [`AiPlayerbot.ActionLogScope`](#aiplayerbotactionlogscope) | `commanded` | Which bots get an action log file. |
 | [`AiPlayerbot.ActionLogMaxAgeDays`](#aiplayerbotactionlogmaxagedays) | `3` | Age limit for action log files. |
-| [`AiPlayerbot.ActionLogMaxTotalMB`](#aiplayerbotactionlogmaxtotalmb) | `2048` | Total size limit for the `logs/bots/` folder. |
+| [`AiPlayerbot.ActionLogMaxTotalMB`](#aiplayerbotactionlogmaxtotalmb) | `2048` | Total size limit for the per-bot action log folder. |
 | [`AiPlayerbot.ActionLogMaxFileMB`](#aiplayerbotactionlogmaxfilemb) | `100` | Size at which one bot's log file is rotated. |
 | [`AiPlayerbot.ActionCountsLog`](#aiplayerbotactioncountslog) | `0` | Writes cumulative action success/failure counts to CSV. |
 | [`AiPlayerbot.HealerDiagnostics`](#aiplayerbothealerdiagnostics) | `0` | Writes healer snapshots and failed heal checks to `bot_events.csv`. |
@@ -111,7 +111,9 @@ Turns the per-bot action logs on or off.
 <details>
 <summary>How it works in detail</summary>
 
-With this on, eligible bots write a file under `logs/bots/`, named `<botname>_acc<account>_<timestamp>.log`, with their decision, target and ability-evaluation lines. Which bots are eligible is set by `ActionLogScope`; the files are pruned by the three limits below.
+With this on, eligible bots write a file named `<botname>_acc<account>_<timestamp>.log` with their decision, target and ability-evaluation lines. Which bots are eligible is set by `ActionLogScope`; the files are pruned by the three limits below.
+
+The files go to the server's `bots` folder: `<LogsDir>/bots` when `worldserver.conf` sets `LogsDir`, and `logs/bots` (next to the server binary, or one level up when it runs from `bin/`) when `LogsDir` is empty. The folder is created if it is missing.
 
 Logging every bot at once produces gigabytes per day, so keep the scope narrow.
 
@@ -139,12 +141,12 @@ Delete action log files older than this.
 <details>
 <summary>How it works in detail</summary>
 
-Files in `logs/bots/` whose last write is older than this are deleted during the periodic cleanup. Only the module's own file names are touched.
+Files in the action log folder whose last write is older than this are deleted during the periodic cleanup. Only the module's own file names are touched.
 
 </details>
 
 ### `AiPlayerbot.ActionLogMaxTotalMB`
-Size limit for the `logs/bots/` folder.
+Size limit for the action log folder.
 **Default:** `2048` · **Values:** megabytes (`0` unlimited) · **Restart:** needed
 
 <details>

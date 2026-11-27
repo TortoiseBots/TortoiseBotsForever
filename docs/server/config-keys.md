@@ -676,7 +676,7 @@ relates_to:
 | `AiPlayerbot.ActionCountsLog` | `0` | bool | yes | `ai/playerbot/BotDiagnostics.cpp` |
 | `AiPlayerbot.HealerDiagnostics` | `0` | bool | yes | `ai/playerbot/HealerDiagnostics.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h` |
 | `AiPlayerbot.BotLogFile` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1484`) |
+| `AiPlayerbot.BotLogDebug` | `0` | bool | yes | the config accessor (`PlayerbotAIConfig.cpp:1485`) |
 | `AiPlayerbot.EnableOffSpecStrategies` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.UseWanderAsDefaultFollowStrategy` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DefaultFormation` | `chaos` | string | yes | `ai/playerbot/strategy/values/Formations.cpp` |

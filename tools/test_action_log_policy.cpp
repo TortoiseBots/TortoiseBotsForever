@@ -202,6 +202,21 @@ int main()
         CHECK(!ActionLogEntryDeletable("../evil.log", true, false));
     }
 
+    // Where the files go: <LogsDir>/bots when the server sets LogsDir, and no
+    // folder at all when it does not (the legacy working-directory layout).
+    {
+        CHECK(ActionLogDir("") == "");
+        CHECK(ActionLogDir("logs") == "logs/bots");
+        CHECK(ActionLogDir("logs/") == "logs/bots");       // LogsDir may end in a separator
+        CHECK(ActionLogDir("/srv/wow/logs") == "/srv/wow/logs/bots");
+        CHECK(ActionLogDir("/srv/wow/logs/") == "/srv/wow/logs/bots");
+        CHECK(ActionLogDir("/") == "/bots");               // the filesystem root
+        CHECK(ActionLogDir("C:\\wow\\logs") == "C:\\wow\\logs/bots");
+        CHECK(ActionLogDir("C:\\wow\\logs\\") == "C:\\wow\\logs\\bots");   // keeps the separator it was given
+        CHECK(ActionLogDir("C:\\") == "C:\\bots");
+        CHECK(ActionLogDir("two words") == "two words/bots");
+    }
+
     // Cleanup schedule.
     {
         CHECK(ActionLogSweepDue(false, 0, 0, 2048));                    // startup
