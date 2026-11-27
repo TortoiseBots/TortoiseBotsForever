@@ -19,6 +19,7 @@ struct TrainerTripFacts
     bool anyLearnable = false;     // some class trainer teaches it a spell it can learn now, the price left out
     uint32_t cheapestRank = 0;     // the cheapest of those spells (only read when anyLearnable)
     uint32_t spendable = 0;        // TrainerSpendableMoney(ai, TRAINER_TYPE_CLASS): what the visit may spend
+    bool trainerInReach = false;   // an active trainer of those inside the window the search uses (ClassTrainerRequestMaxDistance)
 };
 
 // One learnable rank is worth the walk when the visit could pay for it. The same money the visit spends (`free money
@@ -29,12 +30,42 @@ inline bool RankFitsPurse(uint32_t cost, uint32_t spendable)
     return cost <= spendable;
 }
 
-// "should travel named::trainer class".
-inline bool TrainerTripNeeded(TrainerTripFacts const& f)
+// Everything but the reach: the reach probe (a destination search) is the costly part, so it only runs when this holds.
+inline bool TrainerTripWorthProbing(TrainerTripFacts const& f)
 {
     if (!f.freeBot || f.realPlayerMaster || f.parked || !f.anyLearnable)
         return false;
     return RankFitsPurse(f.cheapestRank, f.spendable);
+}
+
+// "should travel named::trainer class". The reach matters as on the Turtle side: without it a bot far from any of its
+// trainers raised the need, the search came back empty and parked the purpose for a minute, every minute (~1000 empty
+// searches in 20 min there). The need is also the walking trip's stored condition; a picked trainer is inside the window
+// it was picked from, so it stays true on the way.
+inline bool TrainerTripNeeded(TrainerTripFacts const& f)
+{
+    return TrainerTripWorthProbing(f) && f.trainerInReach;
+}
+
+// What the per-bot learnable list depends on, besides the static trainer data: the level, the spells the bot knows (a
+// learn adds one, an unlearn or a talent reset removes some) and the skill values the class's rows require. Money is
+// not in it: the price is compared against the cached rows on every ask.
+struct TrainerStateKey
+{
+    uint32_t level = 0;
+    uint32_t knownSpells = 0;
+    uint64_t requiredSkills = 0;
+
+    bool operator==(TrainerStateKey const& o) const
+    {
+        return level == o.level && knownSpells == o.knownSpells && requiredSkills == o.requiredSkills;
+    }
+};
+
+// The cached list is rebuilt only when there is none yet or the key moved.
+inline bool TrainerStateStale(bool cached, TrainerStateKey const& had, TrainerStateKey const& now)
+{
+    return !cached || !(had == now);
 }
 
 // One spell row of a trainer, as the host reads it for this bot.

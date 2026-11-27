@@ -20,6 +20,7 @@ T::TrainerTripFacts Ready()
     f.anyLearnable = true;
     f.cheapestRank = 100;
     f.spendable = 500;
+    f.trainerInReach = true;
     return f;
 }
 
@@ -83,6 +84,7 @@ T::TrainerTripFacts FreeBot(uint32_t spendable)
     T::TrainerTripFacts f;
     f.freeBot = true;
     f.spendable = spendable;
+    f.trainerInReach = true;
     return f;
 }
 
@@ -131,6 +133,49 @@ void TestTheCheapestCountedRankWins()
     f.spendable = 100;
     CHECK(T::TrainerTripNeeded(f));
 }
+
+// Review of 1da79fe7b (medium 1): a bot with a learnable, payable rank but no active trainer inside the search window must
+// not ask (the search finds nothing and parks a minute, every minute). The probe only runs when everything else holds.
+void TestNoTrainerInReachStaysHome()
+{
+    T::TrainerTripFacts f = Ready();
+    f.trainerInReach = false;
+    CHECK(T::TrainerTripWorthProbing(f));
+    CHECK(!T::TrainerTripNeeded(f));
+    f.trainerInReach = true;
+    CHECK(T::TrainerTripNeeded(f));
+    // Nothing to learn or no money: not even worth the probe.
+    f = Ready();
+    f.anyLearnable = false;
+    CHECK(!T::TrainerTripWorthProbing(f));
+    f = Ready();
+    f.spendable = 50;
+    CHECK(!T::TrainerTripWorthProbing(f));
+}
+
+// Review of 1da79fe7b (medium 2): the per-bot learnable list is rebuilt only when the level, the known spell count or the
+// required skills move; money is compared on every ask, so it is not in the key.
+void TestTrainerStateKeyDecidesTheRebuild()
+{
+    T::TrainerStateKey had;
+    had.level = 32;
+    had.knownSpells = 140;
+    had.requiredSkills = 0;
+    CHECK(T::TrainerStateStale(false, had, had));          // nothing cached yet
+    CHECK(!T::TrainerStateStale(true, had, had));          // same state: reuse
+    T::TrainerStateKey now = had;
+    now.level = 33;                                        // level-up
+    CHECK(T::TrainerStateStale(true, had, now));
+    now = had;
+    now.knownSpells = 141;                                 // a spell learned
+    CHECK(T::TrainerStateStale(true, had, now));
+    now = had;
+    now.knownSpells = 139;                                 // a spell lost (unlearn, talent reset)
+    CHECK(T::TrainerStateStale(true, had, now));
+    now = had;
+    now.requiredSkills = 7;                                // a required skill moved
+    CHECK(T::TrainerStateStale(true, had, now));
+}
 } // namespace
 
 int main()
@@ -144,6 +189,8 @@ int main()
     TestNothingLearnableStaysHomeEvenWithRidingAndProfessionRows();
     TestTooLittleMoneyStaysHomeEvenWithACheapProfessionRow();
     TestTheCheapestCountedRankWins();
+    TestNoTrainerInReachStaysHome();
+    TestTrainerStateKeyDecidesTheRebuild();
     std::printf("test_trainer_trip_plan: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
