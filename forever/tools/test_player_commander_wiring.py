@@ -84,10 +84,11 @@ class Wiring(unittest.TestCase):
         surface = function_body(self.handler, r"bool SurfaceOn\(\)\s*\{")
         self.assertIn("CommanderSurfaceOn(Gates())", surface)
         # The three switches are read once, in the host file that already reads the bot configuration (TbOrders.cpp), so the
-        # new player file needs no compat pre-include of its own; the native accessor, never the legacy macro.
+        # new player file needs no compat pre-include of its own. The read is the singleton the engine's Initialize fills;
+        # PlayerbotAIConfig::instance() is a separate function-static object nobody initializes, so it always reads defaults.
         gates = function_body(self.orders, r"RemoteCommander::FeatureGates Gates\(\)\s*\{")
-        self.assertIn("PlayerbotAIConfig::instance()", gates)
-        self.assertNotIn("sPlayerbotAIConfig", gates)
+        self.assertIn("sPlayerbotAIConfig", gates)
+        self.assertNotIn("PlayerbotAIConfig::instance()", gates)
         for key in ("remoteCommander", "dungeonSelfClear", "botLfgGroups"):
             self.assertIn(f"config.{key}", gates)
         self.assertNotIn("PlayerbotAIConfig.h", self.handler)

@@ -45,6 +45,15 @@ Branch `feat/300-r1-commander-bind`.
   no CMake edit (GLOB_RECURSE). Both new sources sit behind `TORTOISEBOTS_SLICE1`; the OFF build keeps the `.bot` word the
   core's and links its own empty definitions.
 
+## Fix: the gate read a configuration nobody loads
+
+A live check refused every `.bot commander bind` with `disabled: In-party bindings are off ...` although
+`AiPlayerbot.RemoteCommander` and `AiPlayerbot.DungeonSelfClear` were `1`. `Gates()` read `PlayerbotAIConfig::instance()`,
+a function-static object that is never `Initialize()`d, so its three switches were the C++ defaults; the engine loads
+`sPlayerbotAIConfig` (`TbEngineBrain.cpp` calls `Initialize()` on its first brain). `Gates()` now reads
+`sPlayerbotAIConfig`, so a reloaded key takes effect on the next command. A module-wide wiring test
+(`test_aiplayerbot_config_wiring.py`) fails if a source reads the uninitialized copy again.
+
 ## Tests
 
 - `forever/tools/test_player_commander.cpp` (standalone g++, `-I forever/src -I .`): 317 checks. The failing case is
@@ -65,6 +74,8 @@ Branch `feat/300-r1-commander-bind`.
   `life::ReleaseSet` (a departed or offline record member is released; the lead comes first, each guid once),
   `life::ReleaseClearsEntry` (a miniature of the table and its filtered read: the offline member's entry is cleared, so the
   re-login cannot revive it, and another commander's entry stays) and `life::MayHoldAfterRelease`; 207 checks.
+- `forever/tools/test_aiplayerbot_config_wiring.py`: no C++ source in the module calls `PlayerbotAIConfig::instance()`
+  (the function-static copy nothing initializes), and `player::cmdr::Gates()` reads `sPlayerbotAIConfig` plus the three keys.
 - Existing `.tb master` tests: `test_master_bind_pure.cpp` is untouched and green. The two wiring pins that looked for
   `SetCommander`/`NoteMaster`/`IsBgBind` literally inside `HandleMaster`'s braces had to follow the extraction: the same
   assertions now check `ApplyMaster`'s body and `HandleMaster`'s call, because the extraction the spec asks for moves those
@@ -75,8 +86,8 @@ Branch `feat/300-r1-commander-bind`.
 `TORTOISEBOTS_SLICE1=OFF` compiles (the `.bot` word stays the core's; `TbPlayerCommander.cpp` and its addon file compile
 to their stubs). On `TORTOISEBOTS_SLICE1=ON` every translation unit of this round compiles: `TbScripts.cpp`, `TbOrders.cpp`
 (which also holds `player::cmdr::Gates()`), `TbPlayerCmd.cpp`, `TbPlayerCommander.cpp` and `TbPlayerCommanderAddon.cpp`. The
-new player file reads no bot configuration itself, so it needs no compat pre-include; `Gates()` reads
-`PlayerbotAIConfig::instance()`, never the legacy `sPlayerbotAIConfig` macro.
+new player file reads no bot configuration itself, so it needs no compat pre-include; `Gates()` reads the loaded
+`sPlayerbotAIConfig` singleton (the one `Initialize()` fills), never the uninitialized `PlayerbotAIConfig::instance()` copy.
 
 The ON build still stops, in files this round does not touch: `ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp`,
 `MovementActions.cpp`, `ReleaseSpiritAction.cpp`, `ChooseTravelTargetAction.cpp` and `strategy/rogue/RogueActions.cpp` fail on

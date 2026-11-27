@@ -2484,7 +2484,7 @@ namespace cmdr
 // the shared pure rule over these (runtime/RemoteCommanderPolicy.h).
 RemoteCommander::FeatureGates Gates()
 {
-    PlayerbotAIConfig const& config = PlayerbotAIConfig::instance();
+    PlayerbotAIConfig const& config = sPlayerbotAIConfig;
     RemoteCommander::FeatureGates gates;
     gates.remoteCommander = config.remoteCommander;
     gates.dungeonSelfClear = config.dungeonSelfClear;
