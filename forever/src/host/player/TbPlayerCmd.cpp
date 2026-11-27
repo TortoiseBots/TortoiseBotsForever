@@ -823,30 +823,26 @@ char const* ReviveText(ReviveRefusal refusal)
 namespace
 {
 // The body is converted where it lies. A released ghost can stand on another map than its corpse (a graveyard row on another
-// map, Player::RepopAtGraveyard), and Player::SpawnCorpseBones only asks the map the bot stands on now; so the corpse's own map is
-// asked first, and its object and its saved row go together. An instance corpse carries no instance id in the stored location and
-// no saved row, and a map that is not loaded has no corpse object to convert: both are left to that map's own cleanup.
+// map, Player::RepopAtGraveyard), and Player::SpawnCorpseBones and Player::GetCorpse only ask the map the bot stands on now. One
+// map id can hold several copies (a split-by-faction pair, every instance of a dungeon) and the stored corpse location carries no
+// instance id, so every loaded copy is asked; the corpse's object and its saved row then go together. A copy that is gone (an
+// unloaded instance) keeps neither, and a corpse on the standing map is SpawnCorpseBones's own.
 void ClearCorpse(Player* bot)
 {
-    Map* const map = bot->GetMap();
+    Map* const standingMap = bot->GetMap();
+    ObjectGuid const guid = bot->GetGUID();
     bool convertedElsewhere = false;
-    if (map && bot->HasCorpse())
+    if (standingMap && bot->HasCorpse() && !standingMap->GetCorpseByPlayer(guid))
     {
         std::uint32_t const corpseMapId = bot->GetCorpseLocation().GetMapId();
-        if (corpseMapId != map->GetId())
+        sMapMgr->DoForAllMapsWithMapId(corpseMapId, [&](Map* map)
         {
-            MapEntry const* const entry = sMapStore.LookupEntry(corpseMapId);
-            // A split-by-faction map keeps one copy per team under the team id (0 is the Alliance copy): ask the bot's own first.
-            bool const splitByFaction = entry && entry->IsSplitByFaction();
-            Map* corpseMap = splitByFaction ? sMapMgr->FindMap(corpseMapId, bot->GetTeamId()) : nullptr;
-            if (!corpseMap)
-                corpseMap = sMapMgr->FindMap(corpseMapId, 0);
-            if (corpseMap && corpseMap != map && !corpseMap->Instanceable())
+            if (!convertedElsewhere && map != standingMap && map->GetCorpseByPlayer(guid))
             {
-                corpseMap->ConvertCorpseToBones(bot->GetGUID());
+                map->ConvertCorpseToBones(guid);
                 convertedElsewhere = true;
             }
-        }
+        });
     }
     bot->SpawnCorpseBones();
     // The save SpawnCorpseBones makes itself only when the body lay on this map; the raise is saved here instead, so a relog

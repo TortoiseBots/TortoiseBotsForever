@@ -110,11 +110,18 @@ class Wiring(unittest.TestCase):
     def test_corpse_is_cleared_where_it_lies(self):
         # A released ghost can stand on another map than its corpse; SpawnCorpseBones alone would leave that body and its row.
         body = function_body(self.cpp, r"void ClearCorpse\(Player\* bot\)\s*\{")
-        for needle in ("HasCorpse()", "GetCorpseLocation()", "sMapMgr->FindMap(", "ConvertCorpseToBones(", "SpawnCorpseBones()"):
+        for needle in ("HasCorpse()", "GetCorpseLocation()", "DoForAllMapsWithMapId(", "GetCorpseByPlayer(",
+                       "ConvertCorpseToBones(", "SpawnCorpseBones()", "SaveToDB()"):
             self.assertIn(needle, body)
         self.assertLess(body.index("ConvertCorpseToBones("), body.index("SpawnCorpseBones()"))
-        # A split-by-faction map keeps one copy per team (0 is the Alliance copy): the bot's own team is asked first.
-        self.assertLess(body.index("IsSplitByFaction()"), body.index("FindMap(corpseMapId, 0)"))
+        # One map id can hold several loaded copies (a split-by-faction pair, every instance of a dungeon) and the stored
+        # location has no instance id: the corpse is looked for in all of them, never in one chosen copy. A corpse on the
+        # standing map stays SpawnCorpseBones's own, so the ordinary case takes one lookup.
+        self.assertIn("!standingMap->GetCorpseByPlayer(guid)", body)
+        self.assertNotIn("Instanceable()", body)
+        self.assertNotIn("FindMap(", body)
+        self.assertNotIn("IsSplitByFaction()", body)
+        self.assertNotIn("GetTeamId()", body)
 
     def test_summon_uses_the_owner_rule_and_the_battleground_refusal(self):
         body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
