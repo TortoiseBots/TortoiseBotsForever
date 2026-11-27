@@ -2,7 +2,7 @@
 id: world-queues
 title: Dungeon & battleground queues
 category: world
-summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch and Arathi Basin.
+summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch, Arathi Basin and Alterac Valley.
 tags: [world, queues, dungeons, battlegrounds, pvp]
 relates_to:
   - world-living-world
@@ -38,19 +38,24 @@ Filling is demand-driven: with nobody waiting in the queue, no bot is grouped. T
 The fill never teleports anyone: the party walks to the instance portal. To bring a straggler, use [`.bot summon`](../play/commands/roster-and-hiring.md#bot-summon).
 
 <a id="battleground-auto-queue-human-demand"></a>
-## Battlegrounds: Warsong Gulch and Arathi Basin
+## Battlegrounds: Warsong Gulch, Arathi Basin and Alterac Valley
 
 Bot battlegrounds are a separate round, **off by default** ([`TortoiseBots.Bg.Enable`](../server/settings/queues.md#tortoisebotsbgenable)). With it on:
 
-- **Two maps only:** Warsong Gulch and Arathi Basin ([`TortoiseBots.Bg.Maps`](../server/settings/queues.md#tortoisebotsbgmaps)). Alterac Valley, the arenas and the random queue are not filled.
-- **Human demand first:** while a real player waits in a WSG or AB queue, pool bots of that bracket and faction queue on **both** sides until each side holds the module minimum plus one (five plus one by default). At most five bots per side enter the queue per five-second check.
+- **Three maps, AV opt-in:** Warsong Gulch, Arathi Basin and Alterac Valley ([`TortoiseBots.Bg.Maps`](../server/settings/queues.md#tortoisebotsbgmaps)). AV is off until an operator adds `av`: it needs ten players a side. The arenas and the random queue are not filled.
+- **Human demand first:** while a real player waits in one of those queues, pool bots of that bracket and faction queue on **both** sides until each side holds the module minimum plus one (five plus one by default; ten plus one for AV, never below the map's own minimum). At most five bots per side enter the queue per five-second check.
 - **No half match:** the core is not allowed to start an instance before both sides reach that target, so a fill does not open a 1v1 and leave the rest waiting. A side that stays short for three minutes gets one system line to the waiting players, naming the side and its count.
+- **Short pool or a small bot cap:** if the pool cannot bring a map to the players it needs per side on **both** sides, or both sides' shortfall does not fit under [`TortoiseBots.Bg.MaxBots`](../server/settings/queues.md#tortoisebotsbgmaxbots), the fill queues none of them and returns the ones it had waiting. AV needs ten a side, so a smaller pool — or a cap too small for one AV — stays free for a WSG or AB queue in the same level range instead of waiting behind an AV that cannot start. Lowering the cap while bots already wait hands back what the smaller cap cannot pay for, starting with the extra bots above each side's minimum.
+- **Removing a map:** taking a map out of [`TortoiseBots.Bg.Maps`](../server/settings/queues.md#tortoisebotsbgmaps) and reloading the config empties that map's bot queues (a waiting bot leaves; an invited one declines), also for a bot queued for several maps at once: its other queues stay. That includes a bot waiting for one map while playing another match: the waiting entry goes, the match it is playing finishes.
 - **Invitations:** a queued bot accepts after a short delay. A bot whose human leaves the queue or the world leaves with them, and a queue entry nobody wants is dropped.
 - **Caps:** at most two instances hold bots, and at most fifty bots are held for battlegrounds server-wide, counting queued, invited and inside.
 - **Leaving:** bots leave a finished match instead of waiting for the instance to shut down, and a bot still inside after 45 minutes leaves without the Deserter debuff.
 - **After a death:** the bot releases at once, walks to the area spirit healer and waits there to be revived in the core's resurrection waves.
+- **Alterac Valley:** the module loads the map's fifteen banner nodes and both generals at boot from the core's own spawn data, and turns the map off with one error line if one is missing. The fill itself is the same as for the other maps; AV tactics (assaulting towers and graveyards, defending them, pushing a general) are not there yet.
 
 Bot objective play is not there yet: a bot in a match fights the players who attack it, but it does not run flags, capture nodes, defend objectives or follow a leader.
+
+If the server also runs Karrz's Playerbot module, leave this fill off (`TortoiseBots.Bg.Enable = 0`) and let that module run its own Alterac Valley fill: two fills queue the same pool bots against each other.
 
 <a id="battlegrounds-with-your-own-party-bots"></a>
 ## Joining a battleground with your own bots
@@ -63,4 +68,5 @@ Your own bots (alts) queue the normal way through the battlemaster's **Join as G
 - The Looking for Turtles dungeon tool; the module's `.bot lfg` queue replaces it.
 - Bot-only battleground matches with no real player in the queue.
 - Warsong Gulch flag roles and Arathi Basin node strategies.
-- Alterac Valley, Sunnyglade Valley and the Blood Ring arena fills.
+- Alterac Valley battle tactics (towers, graveyards, generals); the map itself can be filled.
+- Sunnyglade Valley and the Blood Ring arena fills.

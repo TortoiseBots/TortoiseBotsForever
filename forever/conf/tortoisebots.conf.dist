@@ -822,8 +822,11 @@ TortoiseBots.Bg.Enable = 0
 
 #
 #    TortoiseBots.Bg.Maps
-#        Description: The maps this round plays, comma separated: `wsg` (Warsong Gulch, map 489) and `ab` (Arathi Basin, map 529).
-#                     AV, arenas and the random queue are out. A map whose flag stands / node banners or start locations are
+#        Description: The maps this round plays, comma separated: `wsg` (Warsong Gulch, map 489), `ab` (Arathi Basin, map 529) and
+#                     `av` (Alterac Valley, map 30). AV stays off until you add it: it needs 10 players a side, so it is the most
+#                     expensive map for the pool. If the server also runs Karrz's Playerbot module, leave our fill off there
+#                     (Bg.Enable = 0) and let that module run its own AV; two fills queue the same bots against each other. Arenas
+#                     and the random queue are out. A map whose flag stands / node banners, generals or start locations are
 #                     missing in the core's data is off with one error line at boot.
 #        Default:     "wsg,ab"
 #
@@ -853,12 +856,24 @@ TortoiseBots.Bg.Autonomous = 0
 
 #
 #    TortoiseBots.Bg.MinPlayersPerTeam
-#        Description: The module's own match minimum per side. The core's BattlemasterList rows for 489/529 say 1 (R0), so a match
-#                     would start at 1v1; the fill target is this plus one, clamped to the template's team size. 0 to 40.
+#        Description: The module's own match minimum per side for WSG and AB. The core's BattlemasterList rows for 489/529 say 1
+#                     (R0), so a match would start at 1v1; the fill target is this plus one, clamped to the template's team size,
+#                     and never below the core's own minimum for the map. 0 to 40. AV has its own key below.
 #        Default:     5
 #
 
 TortoiseBots.Bg.MinPlayersPerTeam = 5
+
+#
+#    TortoiseBots.Bg.Av.MinPlayersPerTeam
+#        Description: The module's match minimum per side for Alterac Valley, used only when `av` is in Bg.Maps. AV's
+#                     BattlemasterList row asks for 10 a side, so the fill target is 10 plus one and never below the row's 10.
+#                     10 a side is enough for one full match on a normal pool; each side's bots walk and fight at once, so raise it
+#                     only on a server with room to spare. 0 to 40.
+#        Default:     10
+#
+
+TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
 
 #
 #    TortoiseBots.Bg.MaxInstancesWithBots

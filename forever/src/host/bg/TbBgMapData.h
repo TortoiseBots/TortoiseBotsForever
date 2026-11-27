@@ -3,12 +3,16 @@
 // a missing spawn turns that map off with one error line, so a data change shows up at boot instead of as a bot walking nowhere.
 //
 // Positions live here because BG3 (WSG) and BG4 (AB) move bots to them; BG1 loads them and uses the enabled flag (the queue fill
-// skips a map whose data is incomplete) and prints them in `.tb bg status`. World thread only; plain data after Load().
+// skips a map whose data is incomplete) and prints them in `.tb bg status`. Alterac Valley's 15 nodes and two generals are loaded
+// the same way (R1 of the AV spec); its nodes are the smallest spawn id of the banner entries sharing one spawn group, the decode
+// the core's own (AvNodeOfSpawnGroup). World thread only; plain data after Load().
 #pragma once
 
 #include <array>
 #include <cstdint>
 #include <string>
+
+#include "ai/playerbot/policy/bg/BgIds.h"
 
 namespace TortoiseBots
 {
@@ -28,6 +32,7 @@ enum class BgMapKind : std::uint8_t
     None = 0,
     Wsg = 1,
     Ab = 2,
+    Av = 3,
 };
 
 struct BgMapInfo
@@ -42,6 +47,9 @@ struct BgMapInfo
     std::array<BgPoint, 2> flags = {};             // WSG: the spawns of 179830 (Silverwing) and 179831 (Warsong)
     std::array<BgPoint, 5> nodes = {};             // AB: the spawns of the five neutral node banners, in the core's NodeData order
     std::uint32_t nodesLoaded = 0;                 // AB only
+    std::array<BgPoint, kAvNodeCount> avNodes = {};  // AV: one banner spawn per node (0-14, the core's NodeData order)
+    std::uint32_t avNodesLoaded = 0;               // AV only
+    std::array<BgPoint, 2> generals = {};          // AV: [0] Vanndar (Alliance), [1] Drek'Thar (Horde)
 };
 
 // Loads both maps from the core's stores (call it once the stores are loaded, OnWorldInitialized). Logs one line per map.

@@ -967,24 +967,27 @@ output** (BG1 shipped without a live run); the live checks are listed in the not
 ### `.tb bg status [#token]`
 
 The config line, the loaded maps, one line per instance holding bots, one line per bot inside and one per bot waiting in a queue.
-`role` and `objective` are `-` until the WSG/AB rounds compute them.
+`role` and `objective` are `-` until an objective round computes them.
 ```
-bg: enabled=1 maps=wsg,ab fill=1 autonomous=0 min_per_team=5 max_instances=2 max_bots=50 max_minutes=45 queued=6 inside=9 events=15
-bg maps: wsg map=489 list=2 enabled=1 stands=2 ab map=529 list=3 enabled=1 nodes=5
+bg: enabled=1 maps=wsg,ab fill=1 autonomous=0 min_per_team=5 av_min_per_team=10 max_instances=2 max_bots=50 max_minutes=45 queued=6 inside=9 events=15
+bg maps: wsg map=489 list=2 enabled=1 stands=2 ab map=529 list=3 enabled=1 nodes=5 av map=30 list=1 enabled=1 nodes=15
 bg instance=3 map=wsg status=wait-join score=0-0 alliance=1h+5b horde=0h+6b
 bg bot=Mwarrior role=- objective=- map=wsg instance=3 team=alliance alive=1 move_age=2s
 bg queued bot=Mother map=wsg bracket=10-19 since=3s invited=0
 bg-end verb=status lines=5 #s1
 ```
-`bg maps` says `enabled=0` and the boot log carries the one error line when a flag stand, node banner or start location is missing in the
-core's data; a disabled map gets no fill.
+`bg maps` says `enabled=0` and the boot log carries the one error line when a flag stand, node banner, AV general or start
+location is missing in the core's data; a disabled map gets no fill, and a map that is loaded but not listed in
+`TortoiseBots.Bg.Maps` gets none either.
 
 ### `.tb bg events [since=<seq>] [#token]`
 
 The ring of the last 1024 events, oldest first. `since=` asks for the events above a seq (a watchdog keeps `last=` and sees that nothing
 new arrived); a `since` below `oldest=` means the ring dropped events instead of there being a gap. Kinds: `queue`, `join`, `leave` (with
 `why=`: `match-over`, `max-minutes`, `master-gone`, `declined`, `ineligible` (`bound`/`run`/`left-pool`), `no-human`, `queue-timeout`,
-`logout`, `out`, `queue-end`, `port-failed:N`),
+`unfillable` (the pool cannot reach the map's minimum per side), `max-bots` (the whole shortfall does not fit under
+`TortoiseBots.Bg.MaxBots`), `map-off` (the map was removed from the config and its queue slots
+drained), `logout`, `out`, `queue-end`, `port-failed:N`),
 and the later rounds' `role`, `objective`, `flag-pick|drop|return|capture`, `node assault|defend|occupied`, `fallback`.
 ```
 bg event seq=15 t=214 kind=queue bot=Mwarrior map=wsg team=alliance instance=0 flag=- node=- why=
