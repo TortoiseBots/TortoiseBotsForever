@@ -66,8 +66,8 @@ def check_seed(skills):
         raise AssertionError("EnsureHunterRangedSkill does not read the ranged slot")
     if "GetSkill()" not in seed:
         raise AssertionError("EnsureHunterRangedSkill does not read the equipped weapon's skill")
-    if "bot->SetSkill(skill, 0, 1, maxValue);" not in seed:
-        raise AssertionError("EnsureHunterRangedSkill does not seed the skill at the core's create value (1/cap)")
+    if "bot->SetSkill(skill, 0, maxValue, maxValue);" not in seed or "CombatSkillMaxForLevel(bot->GetLevel())" not in seed:
+        raise AssertionError("EnsureHunterRangedSkill does not seed the skill at the level's maximum (like every weapon skill)")
 
     sync = function_body(skills, "std::uint32_t Sync(Player* bot, char const* why)")
     if "EnsureHunterRangedSkill(bot);" not in sync:
