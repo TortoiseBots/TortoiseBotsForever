@@ -92,6 +92,18 @@ int main()
     CHECK(TortoiseBots::HumanBgSideTarget(bg::BgSideMin(5, 1, 10), 10) == 6);     // WSG unchanged
     CHECK(TortoiseBots::HumanBgSideTarget(bg::BgSideMin(0, 10, 40), 40) == 11);   // 0 uses the core's minimum
 
+    // R1 fix: a bucket is only filled when both sides can reach the core's own minimum with the pool it has. One Alliance human,
+    // five Alliance bots and six Horde bots can never start an AV (10 a side), so it takes none of them: the same bots stay free
+    // for a WSG or AB queue in that level range that can form. A bucket at the minimum on both sides is worth filling.
+    CHECK(!bg::BgBucketCanMatch(10, 1, 5, 0, 6));     // the review's short AV pool: six a side at best
+    CHECK(!bg::BgBucketCanMatch(10, 10, 0, 9, 0));    // one side one short, no candidate left
+    CHECK(bg::BgBucketCanMatch(10, 10, 0, 9, 1));     // ... and one candidate is enough
+    CHECK(bg::BgBucketCanMatch(10, 1, 9, 0, 10));     // exactly ten a side: it can start
+    CHECK(bg::BgBucketCanMatch(10, 10, 0, 10, 0));    // everyone already held
+    CHECK(bg::BgBucketCanMatch(1, 1, 0, 0, 1));       // WSG/AB: the core starts at one a side
+    CHECK(bg::BgBucketCanMatch(0, 0, 0, 0, 0));       // no core minimum: never a reason to hold back
+    CHECK(!bg::BgBucketCanMatch(1, 0, 0, 0, 1));      // and a side nobody can fill still stops it
+
     // Orphan and timeout: a module bot leaves a bucket that lost its human after the grace, and leaves any queue on the hard
     // timeout; neither fires before its own time.
     CHECK(bg::kOrphanQueueGraceMs == 10000);

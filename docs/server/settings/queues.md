@@ -72,7 +72,7 @@ With it off no bot queues for a battleground, no invitation is answered and noth
 Which battlegrounds the round plays.
 **Default:** `"wsg,ab"` · **Values:** a comma-separated list of `wsg`, `ab`, `av` · **Restart:** not needed (`.reload config` re-reads it)
 
-Warsong Gulch, Arathi Basin and Alterac Valley are the supported maps; any other word is refused with a warning. Alterac Valley stays off until you add `av`: it needs ten players a side, so it is the most expensive map for the pool. A map whose start data is missing at boot is turned off with one error line.
+Warsong Gulch, Arathi Basin and Alterac Valley are the supported maps; any other word is refused with a warning. Alterac Valley stays off until you add `av`: it needs ten players a side, so it is the most expensive map for the pool. A map whose start data is missing at boot is turned off with one error line. A map is filled only while both sides can reach its own minimum from the pool the server has; a pool too small for it keeps its bots free for the other maps. Removing a map and reloading the config empties that map's bot queues (a match already running finishes).
 
 If the server also runs Karrz's Playerbot module, leave this fill off there (`TortoiseBots.Bg.Enable = 0`) and let that module run its own Alterac Valley fill. Two fills queue the same pool bots against each other, and the core's AV minimum key belongs to that other module.
 

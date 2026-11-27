@@ -401,6 +401,69 @@ void RemoveFromQueue(Player* player, Track& track)
         BattlegroundBracketId(track.bracket));
 }
 
+// A bucket the pool cannot bring to the core's minimum keeps no module reservation: the bots go back to the pool for a queue
+// that can still form. Only the fill's own waiting bots are taken back; an invited bot already has an instance that exists, and
+// a leftover whose humans are inside the running match stays for its free-slot fill, as the caps count treats it.
+void ReleaseBucketReservations(std::uint32_t listId, std::uint32_t bracket)
+{
+    std::vector<ObjectGuid> release;
+    for (auto const& [guid, track] : S().bots)
+    {
+        if (track.inside || track.invited || !track.ours || !track.weQueued)
+            continue;
+        if (track.listId != listId || track.bracket != bracket || DemandInInstance(track.serves, listId))
+            continue;
+        release.push_back(PlayerGuidOf(guid));
+    }
+    for (ObjectGuid const guid : release)
+    {
+        Player* player = BotMgr::Instance().FindBot(guid);
+        auto const found = S().bots.find(guid.GetCounter());
+        if (!player || found == S().bots.end())
+            continue;
+        Track& track = found->second;
+        RemoveFromQueue(player, track);
+        LogEvent("leave", track, "unfillable", TeamWord(player->GetTeam()));
+        TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} leaves the {} queue (the pool cannot reach its minimum per side)",
+            player->GetName(), BgMapName(listId));
+    }
+}
+
+// `Bg.Maps` lost a map on `.reload config`: its tracked entries are drained through the core's own calls instead of waiting for
+// a match, or taking an invitation, that the round would not answer once the map is off. A bot already inside keeps playing its
+// match; the leave rules end it as usual.
+void DrainMap(std::uint32_t listId)
+{
+    std::vector<ObjectGuid> guids;
+    for (auto const& [guid, track] : S().bots)
+        if (!track.inside && track.listId == listId)
+            guids.push_back(PlayerGuidOf(guid));
+    for (ObjectGuid const guid : guids)
+    {
+        Player* player = BotMgr::Instance().FindBot(guid);
+        auto const found = S().bots.find(guid.GetCounter());
+        if (!player || found == S().bots.end())
+            continue;
+        Track& track = found->second;
+        if (track.invited)
+        {
+            // The core's own decline removes the queue entry and re-schedules the queue; a missing slot leaves it to the pair.
+            if (SendPort(player, listId, false))
+                track.leaving = true;
+            else
+                RemoveFromQueue(player, track);
+            track.invited = false;
+            track.inviteDeadlineMs = 0;
+            track.invitedAtMs = 0;
+        }
+        else
+            RemoveFromQueue(player, track);
+        LogEvent("leave", track, "map-off", TeamWord(player->GetTeam()));
+        TC_LOG_INFO("tortoisebots", "TortoiseBots bg: {} leaves the {} queue (Bg.Maps no longer lists it)", player->GetName(),
+            BgMapName(listId));
+    }
+}
+
 // D6: release at once, then queue at the nearest area spirit healer (the core sets Waiting to Resurrect and revives in waves).
 void SpiritHealer(Player* player, Track& track, std::uint32_t now)
 {
@@ -1100,7 +1163,7 @@ void FillHumanQueues(std::uint32_t now)
             map && map->mapId ? DB2Manager::GetBattlegroundBracketById(map->mapId, BattlegroundBracketId(demand.bracket)) : nullptr;
         if (!map || !demandBracket)
             continue;
-        BgBucketFacts const bucket = BucketFacts(demand.listId, demand.bracket, now);
+        BgBucketFacts bucket = BucketFacts(demand.listId, demand.bracket, now);
         std::uint32_t const target = bucket.target;
         std::uint32_t need[2];
         for (std::uint32_t side = 0; side < 2; ++side)
@@ -1117,13 +1180,28 @@ void FillHumanQueues(std::uint32_t now)
             if (need[side] && need[1 - side] && available[1 - side] == 0)
                 pairMissing = true;
 
+        // The core starts a map only once both sides reach its own minimum (Alterac Valley: ten a side). A pool that can never
+        // bring this bucket that far must not reserve bots: they would wait for a match that cannot start while a WSG or AB
+        // queue in the same level range goes without them. Reservations already made go back to the pool the same way.
+        BattlegroundTemplate const* templ = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(demand.listId));
+        std::uint32_t const coreMin =
+            templ ? std::min<std::uint32_t>(templ->GetMinPlayersPerTeam(), templ->GetMaxPlayersPerTeam()) : 0;
+        bool const canMatch = BgBucketCanMatch(coreMin, BgSideHeld(bucket, 0), available[0], BgSideHeld(bucket, 1), available[1]);
+        if (!canMatch)
+        {
+            ReleaseBucketReservations(demand.listId, demand.bracket);
+            bucket = BucketFacts(demand.listId, demand.bracket, now);
+            for (std::uint32_t side = 0; side < 2; ++side)
+                need[side] = BgSideNeed(bucket, side);
+        }
+
         BattlegroundQueueTypeId const queueId =
             BattlegroundMgr::BGQueueTypeId(uint16(demand.listId), BattlegroundQueueIdType::Battleground, false, 0);
         for (std::uint32_t side = 0; side < 2; ++side)
         {
             std::uint64_t const key = DeficitKey(demand.listId, demand.bracket, side);
             std::uint32_t queued = 0;
-            if (need[side] && !pairMissing)
+            if (need[side] && !pairMissing && canMatch)
             {
                 for (ObjectGuid const guid : guids)
                 {
@@ -1228,6 +1306,7 @@ struct InstanceView
 void LoadConfig()
 {
     State& s = S();
+    bool const wasOn[3] = { s.mapOn[0], s.mapOn[1], s.mapOn[2] };
     s.configured = true;
     s.enabled = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Enable", 0) != 0;
     s.fillHumanQueues = sConfigMgr->GetIntDefault("TortoiseBots.Bg.FillHumanQueues", 1) != 0;
@@ -1266,6 +1345,12 @@ void LoadConfig()
     s.mapOn[0] = maps[0];
     s.mapOn[1] = maps[1];
     s.mapOn[2] = maps[2];
+    // `.reload config` can drop a map: its queue entries are the module's and go back through the core's own calls, so no bot
+    // keeps waiting for, or takes an invitation to, a map the round no longer plays. A match already running finishes.
+    std::uint32_t const listIds[3] = { kWsgListId, kAbListId, kAvListId };
+    for (int slot = 0; slot < 3; ++slot)
+        if (wasOn[slot] && !s.mapOn[slot])
+            DrainMap(listIds[slot]);
 }
 
 bool Enabled()

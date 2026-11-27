@@ -240,6 +240,17 @@ inline std::uint32_t BgSideNeed(BgBucketFacts const& facts, std::uint32_t side)
     return held >= facts.target ? 0 : facts.target - held;
 }
 
+// The core creates a match only once BOTH sides reach its own minimum for the map (BattlemasterList's MinPlayers, which Alterac
+// Valley's row puts at ten a side). A bucket the pool can never bring that far is not filled: its bots would wait for a match
+// that cannot start while a WSG or AB queue in the same level range goes without them. `held` is BgSideHeld and `available` the
+// further candidates the fill could queue, so a module bot already waiting in the bucket counts in `held` and a bot the fill
+// releases counts in `available` afterwards -- the answer does not change when its own reservation is taken back.
+inline bool BgBucketCanMatch(std::uint32_t coreMin, std::uint32_t held0, std::uint32_t available0, std::uint32_t held1,
+                             std::uint32_t available1)
+{
+    return held0 + available0 >= coreMin && held1 + available1 >= coreMin;
+}
+
 // True while the core must not create an instance for this bucket: a human waits and the fill can still reach the target, or
 // nobody but the module's bots is queued (D4.3 bot-only matches are off). A bucket whose pool cannot fill it is released after
 // the deficit window, so an empty pool never blocks a real queue forever.

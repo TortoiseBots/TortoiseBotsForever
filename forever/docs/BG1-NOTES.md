@@ -67,20 +67,20 @@ call is a public `WorldSession`/`Player`/`BattlegroundMgr`/`ScriptMgr` member th
 
 ```
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_queue_policy.cpp       # 59 checks
-g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 76 checks: need/veto/drop/accept/caps/leftovers/follow/AV target
+g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_bucket_policy.cpp      # 84 checks: need/veto/drop/accept/caps/leftovers/follow/AV target/capacity
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_bg_join_leave_policy.cpp  # 8234 checks: rolls, invites, MaxMinutes, master grace
 g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_schedule_policy.cpp  # the BG hold and the stop skip
 g++ -std=c++17 -O1 -Wall -Wextra tools/test_human_bg_demand_policy.cpp              # the min-5 case (reuses the shared policy)
-python3 -m unittest forever.tools.test_bg1_wiring                                   # the wiring pins (62 tests; the core-text pins skip without a checkout)
-BG_MUTATE=1 python3 -m unittest forever.tools.test_bg1_wiring                       # each pin fails on its own mutation (37)
+python3 -m unittest forever.tools.test_bg1_wiring                                   # the wiring pins (29 tests; the core-text pins skip without a checkout)
+BG_MUTATE=1 python3 -m unittest forever.tools.test_bg1_wiring                       # each pin fails on its own mutation (52)
 python3 forever/tools/slice_gen_context.py --check                                  # clean
 ```
 
 The pure cases are the ones that can fail before their code exists; the host paths (demand bracket, caps snapshot and own bucket,
 orphan drop and bound follow including the human's own battleground, veto wiring, bound-master enter and leave, the presence rule
-for invitations, the managed-map join gate, map off reason) are pinned on the source text, and `BG_MUTATE=1` reverts each
-guarantee in turn and requires the suite to fail (37 mutations). The `test_human_bg_demand_policy.cpp` case exercises the shared
-`HumanBgDemandPolicy.h` that BG1 reuses rather than new code.
+for invitations, the managed-map join gate, the pool-capacity gate and the reload drain, map off reason) are pinned on the source
+text, and `BG_MUTATE=1` reverts each guarantee in turn and requires the suite to fail (52 mutations). The
+`test_human_bg_demand_policy.cpp` case exercises the shared `HumanBgDemandPolicy.h` that BG1 reuses rather than new code.
 
 Gates: module ON and OFF (`-DTORTOISEBOTS_SLICE1=ON|OFF`), the full `worldserver` link, and `tbf-premerge`. The audit note
 The round's audit note carries the R0 facts used and the live checks the lead's queue still owes (L-Q).
@@ -106,14 +106,22 @@ AV is the third map of the same round and needs no new mechanism: `BgMapKind::Av
   22 bots for the fill.
 - **Status**: `.tb bg status` prints `av_min_per_team=` and the `av map=30 list=1 ... nodes=15` line, and an AV instance's score
   comes from world states 3127/3128.
+- **Short pool** (`policy/bg/BgQueuePolicy.h` `BgBucketCanMatch`, `host/bg/TbBgQueue.cpp` `ReleaseBucketReservations`): a bucket
+  is filled only while both sides can reach the core's own minimum from what the queue already holds and what the pool offers.
+  AV's ten a side is the floor the core starts at, so a queue that can never reach it takes no bots (and gives back the ones it
+  holds, `why=unfillable`): a WSG or AB queue in the same level range keeps those candidates instead of waiting behind a match
+  that cannot start.
+- **Reload** (`host/bg/TbBgQueue.cpp` `DrainMap`): dropping a map from `Bg.Maps` on `.reload config` drains its tracked entries
+  (`why=map-off`): a waiting bot leaves through the core's pair, an invited one declines through the port handler, and a bot
+  already inside keeps playing its match.
 - **Living with another bot module**: on a server that also runs Karrz's Playerbot module, keep `Bg.Enable = 0` and let that
   module run its own AV fill; the core's `Playerbot.Bg.Av.MinPlayersPerTeam` key is that module's, and the module never sets it.
 - **Not in this round:** AV tactics (BG/R2: node assaults, defends, generals) and the random queue (R3). An AV bot fights what
   attacks it and follows the normal queue, join, leave and death paths.
 
-Tests: the AV target cases in `test_bg_bucket_policy.cpp`, `AvNodeOfSpawnGroup` in `test_bg_queue_policy.cpp`, and
-`test_bg1_wiring.py` tests 26/27 (core-text pins for the id set and the banner SQL, `av` parse and default, `BgSideMin` in the
-bucket, the 15-node/general off rules) with their mutations.
+Tests: the AV target and pool-capacity cases in `test_bg_bucket_policy.cpp`, `AvNodeOfSpawnGroup` in `test_bg_queue_policy.cpp`,
+and `test_bg1_wiring.py` tests 26-29 (core-text pins for the id set and the banner SQL, `av` parse and default, `BgSideMin` in the
+bucket, the 15-node/general off rules, the capacity gate with its release, the reload drain) with their mutations.
 
 Live rows owed (test server, `Bg.Enable = 1`, `Bg.Maps = "wsg,ab,av"`, at least 11 pool bots per faction at level 51-60):
 
