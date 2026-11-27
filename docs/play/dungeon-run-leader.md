@@ -250,6 +250,7 @@ The run protects itself with these rules:
 - It always holds for a party resurrection when a living resurrector is available (`AiPlayerbot.DungeonRunRezHold` is hard-coded on in ForeverCore; the setting has no effect).
 - A revived bot over 40 yd away or 8 yd of height walks back; the run leader does not summon bots on ForeverCore (summon orders are refused as `unsupported`).
 - It regroups on resume by reviving, gathering over 60-180 s, and walking back.
+- When a player pause moves the lead bot off its last spot, a resume starts the walk back from the nearest route point the party had already reached rather than from the entrance, and from the point before a direct-step hole when the pause moved it behind one; the whole way is still walked from the first move point when the lead bot was brought back there.
 - It gathers back on the run's anchor when a fight left the lead bot off it.
 - It passes hop pulls that draw no fight for the rest of the run.
 - It walks back over the plan's own points across a navmesh hole.
