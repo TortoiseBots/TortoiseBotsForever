@@ -11,7 +11,7 @@
 #include "playerbot/CampMgr.h"
 #include "runtime/ObservabilityEmitter.h"
 #include "TbDashboard.h"
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 
 namespace TortoiseBots
 {

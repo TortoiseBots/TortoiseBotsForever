@@ -1,6 +1,6 @@
 // #24 host service: see TbHostShareMobs.h. World thread only, memory only, no database read: the rows are built from the online
 // players the core already holds, and the loot question is the core's own LootStore answer. Slice OFF: not compiled.
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbHostShareMobs.h"
 
 
@@ -24,7 +24,7 @@
 #include "WorldSession.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "host/TbHostGuildOrders.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/TravelMgr.h"

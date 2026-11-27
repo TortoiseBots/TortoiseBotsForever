@@ -2,8 +2,8 @@
 // Turtle side: ai/cmangos-compat-w6.h.
 #pragma once
 
-#include "TbCompat_S5.h"
-#include "TbCompat_Resist.h"   // #20: ResistGearHoldingCompat (the host's hold, host/TbResistGear.h)
+#include "host/TbWorldQueryHelpers.h"
+#include "host/TbResistHelpers.h"   // #20: ResistGearHoldingCompat (the host's hold, host/TbResistGear.h)
 
 // weights
 inline QueryResult WeightScaleQueryCompat(char const* sql, bool* schemaMissing = nullptr)

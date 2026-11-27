@@ -1,5 +1,5 @@
 // Slice 5, host package H5: see TbRun.h. Built with TORTOISEBOTS_SLICE1 only.
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/run/TbRun.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

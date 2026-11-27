@@ -6,7 +6,7 @@
 // The two shims include this pair (forever-compat-shim.h / ai/cmangos-compat-shim.h); the loader files need no include of their own.
 #pragma once
 
-#include "TbSqlNames.h"
+#include "host/TbSqlNames.h"
 
 // Needs DatabaseEnv.h before it (botpch_forever.h has it on the shim path; the host files TbPlanUnits.cpp and TbPlanCommands.cpp include it first).
 // The guard cannot use the core's log macros: under the shim `sLog` is the legacy printf proxy. It reports through this one function, defined in

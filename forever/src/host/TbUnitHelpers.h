@@ -6,7 +6,7 @@
 // ForeverCore src/server/game).
 #pragma once
 
-#include "TbCombatClockPure.h"
+#include "host/TbCombatClockPure.h"
 
 #include <ctime>
 #include <mutex>

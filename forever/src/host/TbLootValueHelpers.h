@@ -19,7 +19,7 @@
 //    findings item 2 still holds: nothing here proves a map thread cannot touch the same corpse while a tick runs).
 #pragma once
 
-#include "TbCompat_S5.h"           // WorldQueryCompat (slice 5): the guarded world database read the loot table copy uses
+#include "host/TbWorldQueryHelpers.h"           // WorldQueryCompat (slice 5): the guarded world database read the loot table copy uses
 #include "ai/playerbot/policy/loot/SkinningLootPolicy.h"   // CorpseReadyForSkinning: the core's own skinning gate
 
 #include <algorithm>

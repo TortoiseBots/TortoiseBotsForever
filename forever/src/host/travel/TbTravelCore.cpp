@@ -1,11 +1,11 @@
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/travel/TbTravelCore.h"
 
 #include <memory>
 #include <mutex>
 #include <set>
 
-#include "compat/TbCompat_S5.h"
+#include "host/TbWorldQueryHelpers.h"
 
 #include "Entities/Creature/CreatureData.h"
 #include "Entities/Creature/GossipDef.h"

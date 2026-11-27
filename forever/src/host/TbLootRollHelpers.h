@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "host/TbLootHelpers.h"
-#include "TbCompat_Quest.h"
+#include "host/TbQuestActionHelpers.h"
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollVote.h"
 

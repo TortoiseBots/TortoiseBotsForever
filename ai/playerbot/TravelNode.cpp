@@ -1,4 +1,4 @@
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "TravelNode.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"

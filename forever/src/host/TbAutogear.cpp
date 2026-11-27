@@ -1,4 +1,4 @@
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbAutogear.h"
 #include "host/TbAutogearPure.h"
 #include "host/player/TbPlayerAuthPure.h"

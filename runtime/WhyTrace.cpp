@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <string_view>
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"

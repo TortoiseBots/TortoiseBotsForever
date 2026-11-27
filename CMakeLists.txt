@@ -49,7 +49,7 @@ option(TORTOISEBOTS_SLICE1 "Also build the slice-1 legacy bot engine (forever/SL
 # follows the same rule (host/chat/TbChatCmd.cpp: it names the engine's reply types); the chat hook itself (TbChatIn.cpp) is in both builds and inert here.
 # `.tb snapshot` (host/TbSnapshot.cpp) shares the reply grammar those files define, so it is slice-only with a stub there too.
 if(NOT TORTOISEBOTS_SLICE1)
-  list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/compat/(TbCompat_C|TbCompat_Config|TbCompat_Unported|TbCompat_V|TbCompat_WL4)\\.cpp$")
+  list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/(TbEngineGlue|TbUnported|TbValueHelpers|TbTravelHelpers)\\.cpp$")
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/travel/[^/]*\\.cpp$")
   list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/host/(TbH3|TbOrders|TbPartyState|TbRaidLayout|TbTestKit|TbLuaBots|TbSnapshot|chat/TbChatCmd)\\.cpp$")
   # The hire provisioner is the engine's (it logs a bot in, levels it and gears it): forever/src/host/hire is slice-only.
@@ -154,10 +154,8 @@ if(TORTOISEBOTS_SLICE1)
   # Only this build registers its scripts and feeds it (forever/src/host/cmd/TbCmdCombat.cpp); the option-OFF build has neither.
   target_sources(tortoisebots PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/CombatMonitorService.cpp)
 
-  # forever/src/compat first, the legacy include folders AFTER the core's own (-idirafter),
+  # The legacy include folders go AFTER the core's own (-idirafter),
   # so a legacy header never shadows a core header of the same name.
-  target_include_directories(tortoisebots PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/forever/src/compat)
   set(TB_SLICE_OLD_DIRS
     ai ai/playerbot ai/playerbot/strategy ai/playerbot/strategy/actions ai/playerbot/strategy/triggers
     ai/playerbot/strategy/values runtime)

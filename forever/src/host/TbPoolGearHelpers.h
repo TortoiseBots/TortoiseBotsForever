@@ -49,3 +49,8 @@ inline uint32 PoolGearTopUpRunCompat(Player* bot, uint32 level)
 {
     return tbs_poolgear::TopUp(bot, level);
 }
+
+inline bool IsPoolBotCompat(Player* bot)
+{
+    return PoolGearTopUpIsPoolBotCompat(bot);
+}

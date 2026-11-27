@@ -1,4 +1,4 @@
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbRaidLayout.h"
 #include "host/TbH3.h"
 #include "host/TbRaidGroupsPure.h"

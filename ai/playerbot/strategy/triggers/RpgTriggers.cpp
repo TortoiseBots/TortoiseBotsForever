@@ -11,7 +11,7 @@
 #include "../../runtime/policy/hire/HireQuestPolicy.h"
 #include "../../../runtime/AltBotService.h"
 #include "../../../runtime/DowntimeService.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbTownActionHelpers.h"
 #include "host/TbHostTown.h"
 #include "playerbot/strategy/values/TrainerValues.h"
 #include "playerbot/CampMgr.h"

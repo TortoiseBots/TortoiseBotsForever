@@ -7,7 +7,7 @@
 // none), never a pool bot. The functions below keep the legacy names and signatures and answer exactly that; every answer is
 // listed in forever/docs/SLICE1-R6B-NOTES.md (section 3, choice c). Nothing here keeps state of its own.
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
 
 #include "ObjectAccessor.h"

@@ -32,7 +32,7 @@
 #include "Globals/ObjectMgr.h"
 #include "Map.h"
 #include "Quests/QuestDef.h"
-#include "TbCompat_S5.h"   // WorldQueryCompat: a missing module table answers no rows, never an abort
+#include "host/TbWorldQueryHelpers.h"   // WorldQueryCompat: a missing module table answers no rows, never an abort
 #include "World/World.h"
 
 // The bot's own types (idempotent: TravelMgr.h/TravelValues.h/QuestValues.h are included by the callers first).

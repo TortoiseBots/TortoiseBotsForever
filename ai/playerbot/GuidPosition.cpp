@@ -1,4 +1,4 @@
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "GuidPosition.h"
 #include <numeric>
 #include <iomanip>

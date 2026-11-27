@@ -18,7 +18,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/TravelMgr.h"
 #include "host/TbGuidKey.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbTownActionHelpers.h"
 #include "SharedValueContext.h"
 #include "playerbot/WorldPosition.h"
 

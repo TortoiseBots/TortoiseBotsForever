@@ -6,7 +6,7 @@
  * or (at your option) any later version.
  */
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "NearestUnitsValue.h"
 
 // The Tortoise-compatible implementation is inline in the header.

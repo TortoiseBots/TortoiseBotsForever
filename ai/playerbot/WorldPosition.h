@@ -1,7 +1,7 @@
 #pragma once
 #define DT_POLYREF64 1
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 
 #include "ObjectMgr.h"
 #include "DB2Stores.h"

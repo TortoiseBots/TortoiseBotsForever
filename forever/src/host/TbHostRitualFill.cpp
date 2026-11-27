@@ -10,7 +10,7 @@
 //     JudgeHold) against the object, the channel, its own state, its owner and HoldSeconds. Only the starter's own bots are
 //     ever held, and no hold outlives its owner's presence. The fill's switch ends the fill's holds and targets; a hold a chat
 //     word started is the commands setting's and is stepped here under either switch.
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbHostRitualFill.h"
 
 #include "host/TbObjectUsePure.h"
@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 
 #include "Config.h"
 #include "Group.h"

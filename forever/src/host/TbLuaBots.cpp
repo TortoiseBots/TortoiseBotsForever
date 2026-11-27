@@ -14,7 +14,7 @@
 // Threading: available() and g_shutdown are read from map threads, so they are atomic words the world thread writes (no
 // game read). snapshot(), takeRunEvents(), Flush() and the run stream/cursor they own run on the world thread only
 // (ForeverLua's WorldScript::OnUpdate, and the world loop's OnShutdown on the main thread).
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbLuaBots.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA

@@ -3,7 +3,7 @@
 // The clock: a wall-clock base taken at the first call plus the process's steady clock, so the 60 s login window and a session's
 // end are exact to the millisecond while a clock step of the host does not move them. `tb_pool_character`'s stamps are unix
 // seconds, as the registry's `created` is.
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/pool/TbPoolScheduler.h"
 
 #include <algorithm>

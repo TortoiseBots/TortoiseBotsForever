@@ -6,7 +6,7 @@
  * or (at your option) any later version.
  */
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "SelfTargetValue.h"
 
 // Implemented inline by the Tortoise value header.

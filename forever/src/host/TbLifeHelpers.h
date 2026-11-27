@@ -24,7 +24,7 @@
 #include "TradePackets.h"
 #include "WorldSession.h"
 
-#include "TbCompat_W2Town.h"   // TrainerSpell, CollectTrainerSpellsCompat, CanTeachTrainerSpellForeverCompat
+#include "host/TbTownActionHelpers.h"   // TrainerSpell, CollectTrainerSpellsCompat, CanTeachTrainerSpellForeverCompat
 #include "playerbot/GuidPosition.h"
 
 // The server's game time as a wall clock (T `sWorld.GetGameTime()`, F GameTime::GetGameTime, Time/GameTime.h:32). Used

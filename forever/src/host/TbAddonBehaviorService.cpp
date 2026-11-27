@@ -5,7 +5,7 @@
 // - `service <bot>` and `service <bot> portal <spellId|city>`:
 //   stateless query of food/water/healthstone/portals (`TBM:SERVICE`) and
 //   MagePortalPolicy-validated portal cast.
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbAddonBehaviorService.h"
 #include "host/TbAddonBehaviorServicePure.h"
 

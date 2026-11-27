@@ -1,6 +1,6 @@
 #include "DecisionCapture.h"
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "../ai/playerbot/PlayerbotAI.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
 #include "../host/ModuleLog.h"

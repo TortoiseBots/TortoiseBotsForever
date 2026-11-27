@@ -1,5 +1,5 @@
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "SubStrategyValue.h"
 
 using namespace ai;

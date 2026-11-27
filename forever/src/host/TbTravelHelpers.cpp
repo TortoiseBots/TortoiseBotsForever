@@ -3,9 +3,9 @@
 // (TORTOISEBOTS_SLICE1); it includes the bot brain, so the OFF build leaves it out (CMakeLists.txt filters it like
 // TbCompat_C.cpp).
 
-#include "compat/forever-compat-shim.h"
-#include "TbCompat_WL4.h"
-#include "TbCompat_Fishing.h"
+#include "host/TbCoreGlue.h"
+#include "host/TbTravelHelpers.h"
+#include "host/TbFishingStore.h"
 
 #include "playerbot/TravelMgr.h"
 #include "playerbot/TravelNode.h"

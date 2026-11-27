@@ -1,7 +1,7 @@
 // Slice 3, host package H3: what the bots are doing, as an interface (`.tb state`, `.tb party`, `.tb threat`) and the party forming
 // (`.tb party <leader> <member>...`). The line grammar is in forever/docs/TB-COMMANDS.md; every reply goes to the sender of the command
 // through the core's ChatHandler (TbH3.h, Say).
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "ObjectMgr.h"
@@ -48,10 +48,10 @@
 #include "Unit.h"
 
 #include "TbBotSession.h"
-#include "compat/TbCompat_Unit.h"
-#include "compat/TbCompat_P.h"
-#include "compat/TbCompat_V.h"
-#include "compat/TbCompat_W6.h"
+#include "host/TbUnitHelpers.h"
+#include "host/TbAiHelpers.h"
+#include "host/TbValueHelpers.h"
+#include "host/TbEquipHelpers.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/RandomItemMgr.h"

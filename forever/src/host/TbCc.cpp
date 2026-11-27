@@ -1,6 +1,6 @@
 // Slice 8, host package H8: see TbCc.h. The command parsing and the replies use the core and TbH3.h only; the engine-facing part is behind TORTOISEBOTS_SLICE1
 // exactly as TbOrders.cpp keeps it, and the default build answers `error code=engine-not-built` (the second half of this file).
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbCc.h"
 #include "host/TbCcPure.h"
 #include "slice/SliceCustomStrategyPure.h"
@@ -25,7 +25,7 @@
 #include "ObjectAccessor.h"
 #include "Unit.h"
 
-#include "compat/TbCompat_V.h"
+#include "host/TbValueHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotDbStore.h"

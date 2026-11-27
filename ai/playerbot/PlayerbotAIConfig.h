@@ -3,8 +3,8 @@
 #include <array>
 #include <string>
 #include <unordered_set>
-#include "compat/forever-compat-shim.h"
-#include "TbCompat_Config.h"
+#include "host/TbCoreGlue.h"
+#include "host/TbLegacyConfig.h"
 #include "Talentspec.h"
 #include "ActionLogPolicy.h"
 #include "LogFileRotation.h"

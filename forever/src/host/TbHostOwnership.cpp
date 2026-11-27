@@ -10,7 +10,7 @@
 // GuildOrderStore.cpp, commands/Commander.cpp, behavior/PlayerConvenience.cpp) are not part of the slice: if one is ported, its
 // function must leave this file (a duplicate symbol at link says so).
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "behavior/PlayerConvenience.h"
 #include "runtime/AhBotSellerAccount.h"
 #include "runtime/BotActivityLease.h"

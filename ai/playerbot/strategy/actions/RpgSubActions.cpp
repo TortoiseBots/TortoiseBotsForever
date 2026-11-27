@@ -14,11 +14,11 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
-#include "playerbot/TbCompatW2.h"
+#include "host/TbAltBotHelpers.h"
 #include "host/TbRpgHelpers.h"
 #include "host/TbTextEmote.h"
-#include "playerbot/TbCompatWL4.h"
-#include "playerbot/TbCompatWL4n.h"
+#include "host/TbTravelHelpers.h"
+#include "host/TbTravelNodeHelpers.h"
 
 
 using namespace ai;

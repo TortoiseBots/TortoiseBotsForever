@@ -5,7 +5,7 @@
 // leisure: grind, travel, food, loot, roll, quests as configured) and keeps everything the player owns: no auction house, mail,
 // guild joining or bank errands, no mount/bag buys, no talent spending, no gear upkeep, no forced PvP flag. The action-level
 // gates are TB's own, already compiled in the slice (they ask AltBotService::IsAutonomous).
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbHostAltBots.h"
 
 #include "TbBotMgr.h"

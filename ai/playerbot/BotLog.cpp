@@ -1,5 +1,5 @@
 #include "BotLog.h"
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 
 #include <chrono>
 #include <cstdarg>

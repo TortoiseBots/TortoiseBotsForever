@@ -2,7 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "ResetAiAction.h"
 #include "playerbot/PlayerbotDbStore.h"
-#include "playerbot/TbCompatW3.h"
+#include "host/TbQuestLogHelpers.h"
 
 using namespace ai;
 

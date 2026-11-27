@@ -1,7 +1,7 @@
 // Out-of-line part of the "not ported yet" list (TbCompat_Unported.h). Compiled with the module, WITHOUT the cmangos shim in
 // front: this file only sees the core's own headers.
 #define TB_UNPORTED_TABLE_ONLY 1
-#include "TbCompat_Unported.h"
+#include "host/TbUnported.h"
 
 #include "Log.h"
 #include "DB2Stores.h"

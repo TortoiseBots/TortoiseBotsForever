@@ -13,7 +13,7 @@
 #include "AcceptQuestAction.h"
 #include "playerbot/TravelMgr.h"
 #include "host/TbQuestHelpers.h"
-#include "playerbot/TbCompatW3.h"
+#include "host/TbQuestLogHelpers.h"
 
 
 using namespace ai;

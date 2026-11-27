@@ -8,7 +8,7 @@
 // compiled), so the next fight drops the loadout. Cross-session persistence
 // of those values is piece c-store's; until it lands, orders hold in
 // session (the missing value reads as "" = auto, never crashes).
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbAddonTotem.h"
 #include "host/TbAddonTotemPure.h"
 

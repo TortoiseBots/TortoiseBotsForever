@@ -1,7 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "TravelValues.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatWL4.h"
+#include "host/TbTravelHelpers.h"
 
 // The value bodies live in the both-core pair (TbCompatWL4.h + ai/cmangos-compat-wl4.h): their Turtle answers read the
 // guild-order, alt/hire and trainer services of the full build, their ForeverCore answers the reduced data this core

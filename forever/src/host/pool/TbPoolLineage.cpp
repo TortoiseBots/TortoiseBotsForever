@@ -4,7 +4,7 @@
 // and from the character cache otherwise (the scheduler's own two sources), so the bands below the cap are the pool's whole
 // stock, not only the bots online. Nothing here reads a character table: the registry rows are in memory and the cache is a
 // hash lookup.
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/pool/TbPoolLineage.h"
 
 #include <algorithm>

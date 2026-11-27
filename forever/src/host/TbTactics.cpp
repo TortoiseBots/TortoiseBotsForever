@@ -1,6 +1,6 @@
 // Tactical orders M1: see TbTactics.h. The command surfaces and the order queue call Preflight when the order is typed and Run on the bot's
 // next tick; nothing here runs on a command's own tick.
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbTactics.h"
 #include "host/TbH3.h"
 #include "host/TbTacticsPure.h"
@@ -20,7 +20,7 @@
 
 #include "TbBotMgr.h"
 #include "host/TbCc.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"

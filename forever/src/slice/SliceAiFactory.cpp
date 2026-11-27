@@ -54,8 +54,8 @@
 // level 1); the manual "pet voidwalker" here would be read as a player order and would stand the spec pet rows down. Left out on purpose (the spec's list): the full
 // kits' "cc" (Scare Beast, Freezing Trap through Feign Death, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
 #include "playerbot/playerbot.h"
-#include "compat/TbCompat_Unit.h"
-#include "compat/TbCompat_Resist.h"
+#include "host/TbUnitHelpers.h"
+#include "host/TbResistHelpers.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/ReactionEngine.h"

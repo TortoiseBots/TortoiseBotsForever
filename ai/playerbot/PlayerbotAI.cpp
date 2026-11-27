@@ -134,9 +134,9 @@
 #endif
 #include "strategy/values/GuildValues.h"
 #include "PlayerbotAIPackets.h"
-#include "playerbot/TbCompatP11.h"
+#include "host/TbPetActionHelpers.h"
 #include "host/player/TbPlayerCmd.h"
-#include "TbChatLinkPure.h"
+#include "host/TbChatLinkPure.h"
 
 using namespace ai;
 

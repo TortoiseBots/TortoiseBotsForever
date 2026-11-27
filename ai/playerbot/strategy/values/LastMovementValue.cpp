@@ -6,7 +6,7 @@
  * or (at your option) any later version.
  */
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "LastMovementValue.h"
 
 // The Tortoise-compatible LastMovement model is implemented inline in the

@@ -317,20 +317,20 @@ private:
 // ---------------------------------------------------------------------------------------------------------------
 // 5. TOPIC FILES (slice 1, round R3): one file per topic, each included here by one line.
 // ---------------------------------------------------------------------------------------------------------------
-#include "TbCompat_Config.h"      // Config (ini reader with the Turtle class's interface), ACE_TString
-#include "TbCompat_Names.h"       // constants, unit states, member names a macro can carry
-#include "TbCompat_Unit.h"        // both-core helpers: line of sight, height, angle, session, respawn point
-#include "TbCompat_V.h"           // slice 1, round R4V: values
-#include "TbCompat_A.h"           // slice 1, round R4A: actions, triggers, generic strategies, warrior
-#include "TbCompat_P.h"           // slice 1, round R4P: the PlayerbotAI class
-#include "TbCompat_C.h"           // slice 1, round R4C: engine core, config, log, positions
-#include "TbCompat_Unported.h"    // slice 1, round R6A: features that do not work on ForeverCore yet (counted, logged once)
-#include "TbCompat_V2.h"          // slice 2, package V2: loot values, corpses, dispel target, the loot object stack
-#include "TbCompat_I2.h"          // slice 2, package I2: loot, add loot and use item actions
-#include "TbCompat_S3.h"          // slice 3: group fight on orders (threat/tank, pull, orders)
-#include "TbCompat_D4.h"          // slice 4, package P4: death and resurrection (dead strategy, release spirit, accept resurrect)
-#include "TbCompat_I13.h"          // issue 13: the leave-it-alone list (host/TbIgnore.cpp answers, `.tb ignore` owns it)
-#include "TbCompat_S5.h"          // slice 5: the plan loader (world query, field text)
-#include "TbCompat_S9.h"          // slice 9, package L9: item loot, group loot rolls (honest votes), the item usage value
-#include "TbCompat_W6.h"          // W6a: item weight scales and auto-equip
-#include "TbCompat_Quest.h"       // W3: quests (objectives, direct accept/reward/abandon/share, vanilla filter)
+#include "host/TbLegacyConfig.h"      // Config (ini reader with the Turtle class's interface), ACE_TString
+#include "host/TbCoreNames.h"       // constants, unit states, member names a macro can carry
+#include "host/TbUnitHelpers.h"        // both-core helpers: line of sight, height, angle, session, respawn point
+#include "host/TbValueHelpers.h"           // slice 1, round R4V: values
+#include "host/TbActionHelpers.h"           // slice 1, round R4A: actions, triggers, generic strategies, warrior
+#include "host/TbAiHelpers.h"           // slice 1, round R4P: the PlayerbotAI class
+#include "host/TbEngineGlue.h"           // slice 1, round R4C: engine core, config, log, positions
+#include "host/TbUnported.h"    // slice 1, round R6A: features that do not work on ForeverCore yet (counted, logged once)
+#include "host/TbLootValueHelpers.h"          // slice 2, package V2: loot values, corpses, dispel target, the loot object stack
+#include "host/TbLootActionHelpers.h"          // slice 2, package I2: loot, add loot and use item actions
+#include "host/TbGroupOrderHelpers.h"          // slice 3: group fight on orders (threat/tank, pull, orders)
+#include "host/TbDeathHelpers.h"          // slice 4, package P4: death and resurrection (dead strategy, release spirit, accept resurrect)
+#include "host/TbIgnoreHelpers.h"          // issue 13: the leave-it-alone list (host/TbIgnore.cpp answers, `.tb ignore` owns it)
+#include "host/TbWorldQueryHelpers.h"          // slice 5: the plan loader (world query, field text)
+#include "host/TbLootRollHelpers.h"          // slice 9, package L9: item loot, group loot rolls (honest votes), the item usage value
+#include "host/TbEquipHelpers.h"          // W6a: item weight scales and auto-equip
+#include "host/TbQuestActionHelpers.h"       // W3: quests (objectives, direct accept/reward/abandon/share, vanilla filter)

@@ -14,7 +14,7 @@
 #include "MotionMaster.h"
 #include "SpellAuras.h"
 #include "Guild.h"
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 
 #include "playerbotDefs.h"
 #include "playerbot/PlayerbotAIAware.h"

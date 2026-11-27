@@ -1,5 +1,5 @@
 #pragma once
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include <string>
 
 #ifndef GenerateBotHelp

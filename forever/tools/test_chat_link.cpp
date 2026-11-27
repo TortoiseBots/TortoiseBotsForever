@@ -3,7 +3,7 @@
 //
 // The first case is the bug: the port read the modern item link's field 3 (a gem) as 1.12's random property, so
 // `|cnIQ4:|Hitem:19019::3:...` named item 19019 with a random property of 3 instead of none.
-#include "forever/src/compat/TbChatLinkPure.h"
+#include "forever/src/host/TbChatLinkPure.h"
 
 #include <cstdio>
 #include <cstdlib>

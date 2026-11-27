@@ -19,7 +19,7 @@
 #include "Group.h"
 #include "Map.h"
 #include "host/TbItemTemplateHelpers.h"
-#include "playerbot/TbCompatW2.h"
+#include "host/TbAltBotHelpers.h"
 using namespace ai;
 
 namespace

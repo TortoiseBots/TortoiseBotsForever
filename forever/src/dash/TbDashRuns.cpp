@@ -3,7 +3,7 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 
 
 #include "dash/TbDashLink.h"

@@ -9,7 +9,7 @@
 #include <string_view>
 #include <system_error>
 
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "BotManager.h"
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"

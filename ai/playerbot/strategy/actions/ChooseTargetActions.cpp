@@ -1,4 +1,4 @@
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "playerbot/strategy/Action.h"
 #include "host/TbGuidKey.h"
 #include "host/TbPetHelpers.h"

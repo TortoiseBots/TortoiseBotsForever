@@ -1,4 +1,4 @@
-#include "compat/forever-compat-shim.h"
+#include "host/TbCoreGlue.h"
 #include "MountValues.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/ChatHelper.h"

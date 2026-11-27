@@ -10,7 +10,7 @@
 #include "SpellMgr.h"
 #include "SpellHistory.h"
 
-#include "ItemUseCastPolicy.h"
+#include "host/ItemUseCastPolicy.h"
 #include "TbBotSession.h"
 
 namespace tbhost
