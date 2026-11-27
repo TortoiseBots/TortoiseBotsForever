@@ -18,8 +18,10 @@ other width is an error. `%lu` alone is 8 bytes only on LP64, so on its own it
 never carries the value.
 
 The loot trace shares one key: every `[BOT LOOT]` line prints `tbhost::GuidKey`,
-never a raw `GetCounter()`, so a stuck loot can be followed from the queue line to
-the movement and open lines.
+never a raw `GetCounter()`, and prints it whole: a 4-byte conversion or a narrowing
+cast truncates the key, and the line could no longer be matched to the others for the
+same loot. So a stuck loot can be followed from the queue line to the movement and
+open lines.
 """
 import re
 import unittest
@@ -121,6 +123,11 @@ def guid_width_matches(spec, width):
     if spec == 'platform':
         return False
     return width in ('64', 'size')
+
+
+def key_prints_whole(length, arg):
+    """A loot-trace key must print whole: a 64-bit or `%z` conversion and no narrowing cast in front of it."""
+    return spec_width(length) in ('64', 'size') and (cast_width(arg) or '64') in ('64', 'size')
 
 
 def strip_comments(text):
@@ -255,7 +262,7 @@ def bad_guid_key_args(fmt, args):
 
 
 def bad_loot_trace_args(fmt, args):
-    """The offending pairs of one `[BOT LOOT]` call: a raw counter where the shared key belongs."""
+    """The offending pairs of one `[BOT LOOT]` call: a raw counter, or the shared key under a conversion that drops half of it."""
     if LOOT_LOG_TAG not in fmt:
         return []
     bad = []
@@ -268,7 +275,11 @@ def bad_loot_trace_args(fmt, args):
             return bad
         arg = args[index + consumed - 1]
         index += consumed
-        if m.group('conv') in INT_CONVERSIONS and 'GetCounter' in arg:
+        if m.group('conv') not in INT_CONVERSIONS:
+            continue
+        if 'GetCounter' in arg:
+            bad.append((m.group(0), arg))
+        elif GUID_KEY_RE.search(arg) is not None and not key_prints_whole(m.group('len') or '', arg):
             bad.append((m.group(0), arg))
     return bad
 
@@ -385,6 +396,22 @@ void f(Player* bot, LootObject loot) {
         self.assertEqual(findings, [
             (3, '%llu', '(unsigned long long)loot.guid.GetCounter()'),
             (4, '%llu', '(unsigned long long)loot.guid.GetCounter()'),
+        ])
+
+    def test_detector_catches_narrowed_key_in_the_loot_trace(self):
+        bad_source = '''
+void f(Player* bot, LootObject loot) {
+    sLog.outDebug("[BOT LOOT] %s: MoveToLoot guid=%u dist=%.1f", "bot", (unsigned int)tbhost::GuidKey(loot.guid), 1.0f);
+    sLog.outDebug("[BOT LOOT] %s: MoveToLoot guid=%llu", "bot", (unsigned int)tbhost::GuidKey(loot.guid));
+    sLog.outDebug("[BOT LOOT] %s: DoLoot target=%u", "bot", tbhost::GuidKey(loot.guid));
+    sLog.outDebug("[BOT LOOT] %s: keep guid=%llu queued", "bot", (unsigned long long)tbhost::GuidKey(loot.guid));
+}
+'''
+        findings = scan_source('inline.cpp', bad_source, bad_loot_trace_args)
+        self.assertEqual(findings, [
+            (3, '%u', '(unsigned int)tbhost::GuidKey(loot.guid)'),
+            (4, '%llu', '(unsigned int)tbhost::GuidKey(loot.guid)'),
+            (5, '%u', 'tbhost::GuidKey(loot.guid)'),
         ])
 
     def test_detector_accepts_64bit_conversion_and_cast(self):
