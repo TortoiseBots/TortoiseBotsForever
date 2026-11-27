@@ -10,9 +10,21 @@ relates_to:
 
 # TB is the behaviour reference, ForeverCore is the data source
 
-TortoiseBots (TB) is the tested baseline for how bots behave: login pace, level spread, gear, enchants, professions,
-weapon skills, travel. When TBF's behaviour is unclear or differs, the default is to match TB, and TB changes are
-audited for parity and filed as issues. The data is not shared: spell, skill, enchant, item and area ids differ on
-ForeverCore (Classic 1.60.1), so every table the module uses comes from ForeverCore's own data (DB2 stores, world DB),
-never copied from Turtle ids. For example the enchant picker reads ForeverCore's enchant list (172 permanent enchants)
-because 158 of TB's 426 Turtle enchant candidates do not exist on Forever.
+## Context
+
+TortoiseBots (TB) is the tested baseline for bot behaviour, and the owner keeps improving it. ForeverCore is Classic
+1.60.1: its spell, skill, enchant, item and area ids differ from Turtle 1.18.1.
+
+## Decision
+
+- Behaviour: when TBF's behaviour is unclear or differs, match TB (login pace, level spread, gear, enchants, professions, weapon skills, travel). TB changes are audited for parity and filed as issues.
+- Data: every table the module uses comes from ForeverCore's own data (DB2 stores, world DB), never copied from Turtle ids.
+
+## Considered Options
+
+- Import TB's data tables: rejected, many ids do not exist on Forever (158 of TB's 426 Turtle enchant candidates are missing), and the rest would drift.
+
+## Consequences
+
+- Ports rebuild their lookups from ForeverCore data (for example the enchant picker reads ForeverCore's 172 permanent enchants).
+- A parity issue names the TB commits and states what TBF does today.

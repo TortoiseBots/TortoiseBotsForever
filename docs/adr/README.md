@@ -10,9 +10,9 @@ relates_to:
 
 # Architecture Decision Records
 
-One short file per decision: what was decided and why, often a single paragraph. Record a decision only when it is hard to
-reverse, surprising without context, and the result of a real choice between alternatives. Number them in order
-(`0001-...`); never rewrite an old one: write a new record that supersedes it.
+One file per decision that is hard to reverse, surprising without context, and the result of a real choice between
+alternatives. Name it `NNNN-short-slug.md` (next free number) with the sections Context, Decision, Considered Options and
+Consequences, kept short. Never rewrite an old record: write a new one that supersedes it and say so in both.
 
 - [0001 TBF is a ForeverCore-only module](0001-forevercore-only-module.md)
 - [0002 The core is read-only; everything lives in the module](0002-core-is-read-only.md)

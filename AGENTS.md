@@ -17,6 +17,8 @@ It is a hobby project built for its owner and interested players: pragmatic, sma
 
 `docs/` is the source of truth for architecture, commands, configuration, classes and mechanics; start at [`docs/README.md`](docs/README.md) / [`docs/manifest.yaml`](docs/manifest.yaml). The code is the truth when they disagree — fix the doc.
 
+**Decision records** ([`docs/adr/`](docs/adr/README.md)) say why the port is built the way it is. Read the matching record before you change the build, the core boundary, a data source or a default that looks wrong, or undo anything that looks deliberate; if the record still holds, keep the decision.
+
 | When you change | Update | Gate |
 | :--- | :--- | :--- |
 | Commands / actions (`forever/src/host/player/*`, `ai/playerbot/strategy/actions/*`) | [`docs/play/commands/README.md`](docs/play/commands/README.md) | `python3 tools/verify_okf.py`, `python3 tools/verify_command_docs.py` |
@@ -25,6 +27,7 @@ It is a hobby project built for its owner and interested players: pragmatic, sma
 | Host seams, sessions, lifecycle (`forever/src/*`) | [`docs/developers/host-api.md`](docs/developers/host-api.md), [`docs/developers/architecture.md`](docs/developers/architecture.md) | `python3 forever/tools/slice_registry_check.py --quiet` |
 | Ported donor behaviour | source repo + SHA in the PR description; a new donor project in [`docs/developers/licensing-audit.md`](docs/developers/licensing-audit.md) | — |
 | Doc structure | `docs/manifest.yaml`, `docs/README.md` | `python3 tools/verify_okf.py` |
+| A hard-to-reverse choice with real alternatives (build shape, core boundary, data source, a surprising default) | a new decision record `docs/adr/NNNN-slug.md` (Context, Decision, Considered Options, Consequences) | `python3 tools/verify_okf.py` |
 | Observability daemon (`tools/observability`) | [`tools/observability/README.md`](tools/observability/README.md) | see that file |
 
 ## Reading large files
@@ -35,8 +38,6 @@ Some files are too big to read whole. Search them first and read only the part y
 - `docs/developers/data/capabilities.tsv` (about 48 KB) is a data table: query it, do not read it as prose.
 
 ## Architecture invariants
-
-Decisions that look odd without their reason are recorded in [`docs/adr/`](docs/adr/README.md): read it before undoing one, and add a record when you make a hard-to-reverse choice.
 
 Full rules and rationale: [`docs/developers/architecture.md`](docs/developers/architecture.md). The ones you will hit:
 

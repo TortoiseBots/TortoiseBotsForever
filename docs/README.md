@@ -112,7 +112,6 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | :--- | :--- |
 | [Developer index](developers/README.md) | Contributor workflows, coding standards, tools and tests. |
 | [Architecture invariants](developers/architecture.md) | Modularity, headless sessions and the core boundary. |
-| [Decision records](adr/README.md) | Why the port is built the way it is: hard-to-reverse decisions and their reasons. |
 | [Guild supply chain](developers/guild-supply.md) | Supply ladder, bank withdrawals and sub-orders. |
 | [Strategy engine](developers/strategy-engine.md) | AI update loop, action baskets, triggers and multipliers. |
 | [Bot mechanics](developers/bot-mechanics.md) | Targeting, threat, movement, interrupts and resting. |

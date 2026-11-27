@@ -10,7 +10,20 @@ relates_to:
 
 # No shaman tanks on Forever
 
-Shaman tanking is a Turtle 1.18.1 feature; WoW Forever has no shaman tank spec. The inherited shaman-tank code stays in
-the tree (strategy, gear weights, slot rules) because removing it would be a large diff, but `AiPlayerbot.ShamanTankEnabled`
-defaults to 0 and the role check never treats a shaman as a tank while it is off, so hiring, role orders, gear scoring and
-loot rules cannot produce one. Revisit only if Forever adds such a spec.
+## Context
+
+Shaman tanking is a Turtle 1.18.1 feature; WoW Forever has no shaman tank spec. TBF inherited the whole shaman-tank code
+from TB (strategy, gear weights, slot rules, hire roles).
+
+## Decision
+
+`AiPlayerbot.ShamanTankEnabled` defaults to 0, and the role check never treats a shaman as a tank while it is off, so
+hiring, role orders, gear scoring and loot rules cannot produce one.
+
+## Considered Options
+
+- Delete the shaman-tank code: rejected for now, a large diff for no behaviour change; it stays dormant behind the switch.
+
+## Consequences
+
+- Revisit only if Forever adds such a spec.

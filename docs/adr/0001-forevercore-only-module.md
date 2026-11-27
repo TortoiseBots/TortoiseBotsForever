@@ -10,9 +10,23 @@ relates_to:
 
 # TBF is a ForeverCore-only module
 
-TBF started as a fork of TortoiseBots (TB) that built on both cores through a translation layer. In November 2026 the
-owner decided TBF is a standalone ForeverCore module and TB stays the separate Turtle 1.18.1 module, so the Turtle build
-and the whole compatibility layer were removed (PRs #364, #374, #382, #390) and the code calls ForeverCore directly.
-Keeping both cores in one tree doubled every change and its tests for a build nobody ships; TB changes now reach TBF by
-porting behaviour (see [0004](0004-tb-behaviour-forevercore-data.md)), not by sharing files. Do not reintroduce a compat
-layer or a Turtle build target; the premerge gate is the ForeverCore build with the slice on and off.
+## Context
+
+TBF began as a fork of TortoiseBots (TB) that built on both the Turtle core and ForeverCore through a translation layer
+(`forever/src/compat`). Every change and every test had to work on two cores, although only the ForeverCore build is shipped.
+
+## Decision
+
+TBF is a standalone ForeverCore module and TB stays the separate Turtle 1.18.1 module (owner, November 2026). The Turtle
+build and the whole compatibility layer were removed (#364, #374, #382, #390); the code calls ForeverCore directly. The
+premerge gate is the ForeverCore build with the slice on and off.
+
+## Considered Options
+
+- Keep one tree for both cores: rejected, it doubled the work for a build nobody ships.
+- Share files with TB through a common library: rejected, the two cores' APIs differ too much; behaviour is ported instead (ADR 0004).
+
+## Consequences
+
+- TB changes reach TBF by porting behaviour, audited for parity, never by merging TB history.
+- Turtle-era leftovers (`ai/cmangos-compat-*`, Turtle guard branches) are dead code to delete, not a build to keep green.
