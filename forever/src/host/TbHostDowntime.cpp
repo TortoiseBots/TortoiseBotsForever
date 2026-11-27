@@ -529,7 +529,8 @@ void AdvanceWindow(Player* bot, Window& window)
 void RecallBot(Player* bot, Window const& window, char const* note)
 {
     Player* owner = window.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(window.master);
-    bool const ownerHere = owner && owner->IsInWorld() && owner != bot;
+    // A battleground is not a place a bot may be dropped into: an owner there gets no recall.
+    bool const ownerHere = owner && owner->IsInWorld() && owner != bot && !owner->InBattleground();
     bool const gaveUp = std::string_view(note) == kNoteGaveUp;
     float const fromStart = window.startMapId == bot->GetMapId()
         ? bot->GetExactDist(window.startX, window.startY, window.startZ)
