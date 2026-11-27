@@ -96,6 +96,62 @@ struct Spot
     std::string name;
 };
 
+// Why the startup index keeps or drops one row of the table. The point must be the core's own safe loc, on a
+// continent, inside an area the store knows, and the core's terrain data must place that point in the zone the row
+// names; the row's own level is evidence only, so a zone the world rates nothing drops the row too.
+enum class Drop : std::uint8_t
+{
+    None,
+    NoSafeLoc,
+    Elsewhere,
+    NoMap,
+    NotContinent,
+    NoZone,
+    PointUnplaced,
+    ZoneMismatch,
+    NoLevel
+};
+
+inline char const* DropText(Drop why)
+{
+    switch (why)
+    {
+        case Drop::None: return "kept";
+        case Drop::NoSafeLoc: return "no such safe loc";
+        case Drop::Elsewhere: return "the safe loc is elsewhere";
+        case Drop::NoMap: return "no such map";
+        case Drop::NotContinent: return "the map is not a continent";
+        case Drop::NoZone: return "no such zone";
+        case Drop::PointUnplaced: return "the terrain data cannot place its point";
+        case Drop::ZoneMismatch: return "its point lies in another zone";
+        case Drop::NoLevel: return "the world rates its zone no level";
+    }
+    return "the world rates its zone no level";
+}
+
+// The order is the order the host checks the stores, so the log line names the first answer that is missing.
+inline Drop WhyDropSpot(bool safeLocKnown, bool samePoint, bool mapKnown, bool continent, bool zoneKnown,
+    bool pointPlaced, std::uint32_t placedZone, std::uint32_t rowZone, bool levelKnown)
+{
+    if (!safeLocKnown)
+        return Drop::NoSafeLoc;
+    if (!samePoint)
+        return Drop::Elsewhere;
+    if (!mapKnown)
+        return Drop::NoMap;
+    if (!continent)
+        return Drop::NotContinent;
+    if (!zoneKnown)
+        return Drop::NoZone;
+    if (!pointPlaced || !placedZone)
+        return Drop::PointUnplaced;
+    if (placedZone != rowZone)
+        return Drop::ZoneMismatch;
+    if (!levelKnown)
+        return Drop::NoLevel;
+    return Drop::None;
+}
+
 // The shape of the shared level-fitting rule: a zone within +-window of the bot's level, clamped to 1..60; a capital
 // never fits (capitals carry a nominal level of 10).
 inline bool InWindow(std::int32_t zoneLevel, std::int32_t botLevel, int window, bool capital)

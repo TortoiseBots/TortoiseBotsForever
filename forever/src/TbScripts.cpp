@@ -401,10 +401,6 @@ public:
         TortoiseBots::raidcons::BuildIndex();
         // #20: the boss -> school table, every row checked against its evidence spell's school.
         TortoiseBots::resistgear::BuildIndex();
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        // The alt level-zone spots, every row checked against the safe-loc, map and area stores now that they answer.
-        tbhost::altlevelzone::BuildIndex();
-#endif
         // #20: every stored resist-gear hold (a crash or a restart while a set was on), and a restore for a bot already in the world.
         TortoiseBots::resistgear::LoadAtStartup();
         // The class quests' spells, once, from the loaded quest store; a quest reload rebuilds it.
@@ -424,6 +420,11 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                // The alt level-zone spots, after the engine's config read has loaded the world's area levels: each
+                // row's zone is rated by that same data, and its point is checked against the core's terrain.
+                tbhost::altlevelzone::BuildIndex();
+#endif
                 TortoiseBots::hire::AdvertiseAddonCaps();   // TBM:CAPS after the engine config, not at script registration
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised
                 TortoiseBots::gear::InitGearIndex();

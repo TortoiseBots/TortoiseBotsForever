@@ -12,7 +12,8 @@ namespace altlevelzone
 // TortoiseBots.AltBots.LevelZone, read by OnConfigLoad so `.reload config` applies.
 void LoadConfig();
 
-// Once, after the area, map and graveyard stores are loaded: keeps the table rows the core agrees with and warns about
+// Once, after the area, map and graveyard stores and the engine's world area levels are loaded: keeps the rows whose
+// point the core's terrain places in the zone the row names, rates them by the world's own zone level, and warns about
 // the levels no row covers.
 void BuildIndex();
 

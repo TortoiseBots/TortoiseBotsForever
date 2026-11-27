@@ -4,10 +4,12 @@
 // band, never below level 10, never in an instance, and never while a real player shares its group.
 //
 // The spots are a committed data table (forever/data/zones/alt-level-spots.csv, compiled in as
-// host/data/TbAltLevelSpots.gen.h), each checked against the core's own safe-loc, map and area stores at startup: the
-// module never invents a coordinate and never queries the world database for one. The engine answers the current
-// zone's level, the AiPlayerbot.AvoidHostileTowns switch and the guarded-town test through host/TbEngineBrain.h, so this
-// file itself reads no legacy header.
+// host/data/TbAltLevelSpots.gen.h), each checked at startup against the core's own safe-loc, map and area stores and
+// against the terrain data itself: a row is kept only when the core places its point in the zone the row names, and its
+// destination level is the world's own zone level, the same answer the start check reads. The module never invents a
+// coordinate and never queries the world database for one. The engine answers the current zone's level, the
+// AiPlayerbot.AvoidHostileTowns switch and the guarded-town test through host/TbEngineBrain.h, so this file itself reads
+// no legacy header.
 #include "host/TbHostAltLevelZone.h"
 
 #include "TbBotMgr.h"
@@ -23,9 +25,11 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Phasing/PhaseShift.h"
 #include "Player.h"
 #include "Random.h"
 #include "SharedDefines.h"
+#include "TerrainMgr.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -115,46 +119,63 @@ void BuildIndex()
 {
     g_spots.clear();
     std::vector<std::uint32_t> dropped;
+    std::size_t otherLevel = 0;
+    PhaseShift const phaseShift;   // the creature-load phase: a point's own terrain, no phase overlay
     for (std::size_t i = 0; i < kAltLevelSpotCount; ++i)
     {
         AltLevelSpotRow const& row = kAltLevelSpots[i];
         WorldSafeLocsEntry const* safeLoc = sObjectMgr->GetWorldSafeLoc(row.safeLoc);
         MapEntry const* map = sMapStore.LookupEntry(row.map);
-        AreaTableEntry const* area = sAreaTableStore.LookupEntry(row.zone);
-        char const* why = nullptr;
-        if (!safeLoc)
-            why = "no such safe loc";
-        else if (!MatchesSafeLoc(safeLoc->Loc, row))
-            why = "the safe loc is elsewhere";
-        else if (!map)
-            why = "no such map";
-        else if (!map->IsContinent() || map->Instanceable())
-            why = "the map is not a continent";
-        else if (!area)
-            why = "no such zone";
-        if (why)
+        AreaTableEntry const* zone = sAreaTableStore.LookupEntry(row.zone);
+        bool const continent = map && map->IsContinent() && !map->Instanceable();
+
+        // Where the core's own terrain data places the point the alt would land on; the row's zone name is the claim
+        // that answer is checked against, so a row whose point lies in a capital or over a border is dropped.
+        std::uint32_t placedZone = 0;
+        std::uint32_t placedArea = 0;
+        bool const pointKnown = safeLoc && continent && zone;
+        if (pointKnown)
+            sTerrainMgr.GetZoneAndAreaId(phaseShift, placedZone, placedArea, row.map, safeLoc->Loc.GetPositionX(),
+                safeLoc->Loc.GetPositionY(), safeLoc->Loc.GetPositionZ());
+
+        // The zone level the world plays by, through the same engine lookup the start check uses; the level compiled
+        // into the table is only evidence, since the stored world rows win over the shipped seed.
+        std::int32_t level = 0;
+        bool const levelKnown = TortoiseBots::engine::TryGetValidatedAreaLevel(row.zone, level) && level > 0;
+
+        pure::Drop const why = pure::WhyDropSpot(safeLoc != nullptr, safeLoc && MatchesSafeLoc(safeLoc->Loc, row),
+            map != nullptr, continent, zone != nullptr, placedZone != 0, placedZone, row.zone, levelKnown);
+        if (why != pure::Drop::None)
         {
             TC_LOG_DEBUG("server", "TortoiseBots: alt level-zone spot {} (zone {}, map {}) dropped: {}", row.safeLoc,
-                row.zone, row.map, why);
+                row.zone, row.map, pure::DropText(why));
             dropped.push_back(row.safeLoc);
             continue;
         }
 
+        // The area the alt lands in carries the capital and faction answers; the zone it resolves to decides the level.
+        AreaTableEntry const* landed = zone;
+        if (placedArea != row.zone)
+            if (AreaTableEntry const* subArea = sAreaTableStore.LookupEntry(placedArea))
+                landed = subArea;
+
         pure::Spot spot;
         spot.safeLoc = row.safeLoc;
         spot.zone = row.zone;
-        spot.level = row.level;
+        spot.level = level;
         spot.map = row.map;
-        spot.x = row.x;
-        spot.y = row.y;
-        spot.z = row.z;
-        spot.homeMask = area->FactionGroupMask;
-        if (spot.homeMask == AREATEAM_NONE && area->ParentAreaID)
-            if (AreaTableEntry const* parent = sAreaTableStore.LookupEntry(area->ParentAreaID))
+        spot.x = safeLoc->Loc.GetPositionX();
+        spot.y = safeLoc->Loc.GetPositionY();
+        spot.z = safeLoc->Loc.GetPositionZ();
+        spot.homeMask = landed->FactionGroupMask;
+        if (spot.homeMask == AREATEAM_NONE && landed->ParentAreaID)
+            if (AreaTableEntry const* parent = sAreaTableStore.LookupEntry(landed->ParentAreaID))
                 spot.homeMask = parent->FactionGroupMask;
-        spot.capital = area->GetFlags().HasFlag(AreaFlags::LinkedChat);
+        spot.capital = landed->GetFlags().HasFlag(AreaFlags::LinkedChat);
         spot.name = row.zoneName;
         g_spots.push_back(spot);
+        if (level != row.level)
+            ++otherLevel;
     }
 
     if (dropped.empty())
@@ -171,6 +192,9 @@ void BuildIndex()
         TC_LOG_INFO("server", "TortoiseBots: alt level-zone spots kept {} of {}; dropped: {}", g_spots.size(),
             kAltLevelSpotCount, ids);
     }
+    if (otherLevel)
+        TC_LOG_INFO("server", "TortoiseBots: alt level-zone: {} of the {} kept spots play at a level other than the "
+            "shipped one; the world's value is used", otherLevel, g_spots.size());
 
     for (pure::Team const team : {pure::Team::Alliance, pure::Team::Horde})
     {

@@ -9,7 +9,11 @@ forever/tools/test_alt_level_zone_pure.cpp, which this file builds and runs. The
     real player in the group, the engine's zone level, then the teleport;
   * the file reads no database and no translation-layer header, and carries no zone, map or safe-loc id of its own (the
     data is the generated table);
-  * TbScripts.cpp loads the key and builds the index inside the slice guard, and BuildIndex checks the core's stores;
+  * TbScripts.cpp loads the key and builds the index inside the slice guard, after the engine's config read has filled
+    the world area levels, and BuildIndex checks the core's stores;
+  * BuildIndex rates every destination with the world's own zone level (the engine lookup the start check uses, never the
+    level compiled into the table) and keeps a spot only when the core's terrain data places its point in the zone the
+    row names;
   * the alt start calls the move only when the exit picker asked for nothing (an instance/BG release stays first).
 
 ALTLEVELZONE_MUTATE=1 runs the same checks against mutated text and expects each pin to fail (one check per mutation). It
@@ -112,6 +116,21 @@ def check_group_guard(cpp):
     assert "return true;" in guard
 
 
+def check_world_level(cpp):
+    build = body(cpp, "void BuildIndex()")
+    assert "TortoiseBots::engine::TryGetValidatedAreaLevel(row.zone, level)" in build, \
+        "the destination level is the world's own zone level, the same lookup the start check uses"
+    assert "spot.level = row.level" not in build, "the shipped level must not reach the selector"
+
+
+def check_landing_zone(cpp):
+    build = body(cpp, "void BuildIndex()")
+    assert "sTerrainMgr.GetZoneAndAreaId(phaseShift, placedZone, placedArea, row.map," in build, \
+        "the core's terrain data places the landing point"
+    assert "placedZone, row.zone, levelKnown" in build, "a point outside the named zone is refused"
+    assert '#include "TerrainMgr.h"' in cpp
+
+
 def check_no_compat_or_db(cpp):
     for token in ("compat/", "Database", "QueryResult", "WorldDatabase", "CharacterDatabase"):
         assert token not in cpp, f"the host file must not use {token}"
@@ -193,6 +212,15 @@ class TheMove(unittest.TestCase):
         self.assertIn("UncoveredLevels(", build)
         self.assertIn("no spot for", build)
 
+    def test_the_destination_level_is_the_world_value_not_the_shipped_seed(self):
+        check_world_level(CPP)
+        self.assertIn("Drop::NoLevel", PURE)
+
+    def test_a_spot_is_kept_only_when_the_core_places_its_point_in_the_named_zone(self):
+        check_landing_zone(CPP)
+        self.assertIn("pure::WhyDropSpot(", CPP)
+        self.assertIn("Drop::ZoneMismatch", PURE)
+
     def test_the_engine_facts_go_through_the_host_seam(self):
         check_engine_seam()
         self.assertIn("TortoiseBots::engine::TryGetValidatedAreaLevel(", CPP)
@@ -209,6 +237,16 @@ class TheWiring(unittest.TestCase):
     def test_build_index_follows_the_stores_it_reads(self):
         self.assertLess(SCRIPTS.index("TortoiseBots::resistgear::BuildIndex();"),
                         SCRIPTS.index("tbhost::altlevelzone::BuildIndex();"))
+
+    def test_build_index_runs_after_the_engine_loads_the_world_area_levels(self):
+        # The row levels come from the engine's own cache, which the config read fills; a build before it would rate
+        # every destination from the client's exploration level while the start check used the world's average.
+        world = body(SCRIPTS, "void OnWorldInitialized() override")
+        at = world.index("tbhost::altlevelzone::BuildIndex();")
+        config = world.index("LoadEngineConfig();")
+        enabled = world.rindex("if (BotMgr::Instance().Enabled())", 0, config)
+        self.assertLess(enabled, config, "the engine config read is the enabled block's first step")
+        self.assertLess(config, at, "the index is built after the engine's area levels are loaded")
 
     def test_try_start_calls_the_move_only_when_the_exit_picker_asked_for_nothing(self):
         start = body(ALT, "void TryStart(ObjectGuid guid, ObjectGuid queuedOwner)")
@@ -241,7 +279,10 @@ class ThePureRules(unittest.TestCase):
         for case in ("InWindow matches LevelFittingTeleportAllowsZone", "WhySkip", "EnemyHome", "Improves", "Candidates",
                      "every near spot is planned", "the near band leaves the wider band its reserve",
                      "the wider band uses its whole reserve", "an overlapping spot is planned once",
-                     "distance 7 is inside +-8", "levels 46..60 are uncovered", "every reason word is unique"):
+                     "distance 7 is inside +-8", "levels 46..60 are uncovered", "every reason word is unique",
+                     "every drop word is unique", "an agreeing row is kept",
+                     "a point in the capital the row does not name drops", "a zone the world rates no level drops",
+                     "the zone is checked before the level"):
             self.assertIn(case, UNIT, f"missing case {case}")
 
     def test_the_pure_header_is_core_free(self):
@@ -255,6 +296,10 @@ MUTANTS = [
     ("key-defaults-off", lambda text: text.replace(KEY, KEY.replace(", true)", ", false)")), check_switch),
     ("start-level-reads-the-subarea", lambda text: text.replace(START_LEVEL, START_LEVEL.replace(
         "bot->GetZoneId()", "bot->GetAreaId()")), check_start_level),
+    ("destination-level-from-the-seed", lambda text: text.replace("spot.level = level;", "spot.level = row.level;"),
+     check_world_level),
+    ("landing-zone-not-checked", lambda text: text.replace("placedZone, row.zone, levelKnown",
+                                                            "row.zone, row.zone, true"), check_landing_zone),
 ]
 
 

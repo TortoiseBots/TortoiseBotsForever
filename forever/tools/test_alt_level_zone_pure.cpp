@@ -206,6 +206,61 @@ void ReasonText()
     Check(words.size() == 13, "every reason word is unique");
 }
 
+void DropText()
+{
+    pure::Drop const all[] = {pure::Drop::None, pure::Drop::NoSafeLoc, pure::Drop::Elsewhere, pure::Drop::NoMap,
+        pure::Drop::NotContinent, pure::Drop::NoZone, pure::Drop::PointUnplaced, pure::Drop::ZoneMismatch,
+        pure::Drop::NoLevel};
+    char const* expected[] = {"kept", "no such safe loc", "the safe loc is elsewhere", "no such map",
+        "the map is not a continent", "no such zone", "the terrain data cannot place its point",
+        "its point lies in another zone", "the world rates its zone no level"};
+    Check(sizeof(all) / sizeof(all[0]) == 9 && sizeof(expected) / sizeof(expected[0]) == 9, "9 drops");
+    std::set<std::string> words;
+    for (std::size_t i = 0; i < sizeof(all) / sizeof(all[0]); ++i)
+    {
+        std::string const text = pure::DropText(all[i]);
+        Check(text == expected[i], "drop word", int(i));
+        words.insert(text);
+    }
+    Check(words.size() == 9, "every drop word is unique");
+}
+
+// A complete, agreeing row: only the named answer changes from case to case.
+pure::Drop Drop(bool safeLocKnown, bool samePoint, bool mapKnown, bool continent, bool zoneKnown, bool pointPlaced,
+    std::uint32_t placedZone, bool levelKnown)
+{
+    return pure::WhyDropSpot(safeLocKnown, samePoint, mapKnown, continent, zoneKnown, pointPlaced, placedZone, 10,
+        levelKnown);
+}
+
+void WhyDropSpot()
+{
+    pure::Drop const kept = Drop(true, true, true, true, true, true, 10, true);
+    Check(kept == pure::Drop::None, "an agreeing row is kept", int(kept));
+    Check(Drop(false, true, true, true, true, true, 10, true) == pure::Drop::NoSafeLoc, "an unknown safe loc drops");
+    Check(Drop(true, false, true, true, true, true, 10, true) == pure::Drop::Elsewhere, "a moved safe loc drops");
+    Check(Drop(true, true, false, true, true, true, 10, true) == pure::Drop::NoMap, "an unknown map drops");
+    Check(Drop(true, true, true, false, true, true, 10, true) == pure::Drop::NotContinent, "an instance map drops");
+    Check(Drop(true, true, true, true, false, true, 10, true) == pure::Drop::NoZone, "an unknown zone drops");
+    Check(Drop(true, true, true, true, true, false, 0, true) == pure::Drop::PointUnplaced,
+        "a point the terrain cannot place drops");
+    Check(Drop(true, true, true, true, true, true, 0, true) == pure::Drop::PointUnplaced,
+        "a point that resolves to no zone drops");
+    // The finding this rule answers: a row named Mulgore whose point the core places in Thunder Bluff, or a Duskwood
+    // row that lands in Westfall, is refused instead of rated and filtered as the zone it names.
+    Check(Drop(true, true, true, true, true, true, 1638, true) == pure::Drop::ZoneMismatch,
+        "a point in the capital the row does not name drops");
+    Check(Drop(true, true, true, true, true, true, 40, true) == pure::Drop::ZoneMismatch,
+        "a point in a neighbour zone drops");
+    // The row's shipped level is evidence: only the world's own answer makes a spot usable.
+    Check(Drop(true, true, true, true, true, true, 10, false) == pure::Drop::NoLevel,
+        "a zone the world rates no level drops");
+    // The first missing answer is the one the log names.
+    Check(Drop(false, false, false, false, false, false, 0, false) == pure::Drop::NoSafeLoc, "the order starts at the safe loc");
+    Check(Drop(true, true, true, true, true, true, 1638, false) == pure::Drop::ZoneMismatch,
+        "the zone is checked before the level");
+}
+
 } // namespace
 
 int main()
@@ -219,6 +274,8 @@ int main()
     WideWindowPass();
     UncoveredLevels();
     ReasonText();
+    DropText();
+    WhyDropSpot();
     std::printf("test_alt_level_zone_pure: %d checks passed\n", g_checks - g_failed);
     return g_failed ? 1 : 0;
 }
