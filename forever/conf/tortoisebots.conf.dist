@@ -476,8 +476,10 @@ TortoiseBots.World.CapitalErrands = 1
 #    TortoiseBots.World.Downtime
 #        Description: Allow a player to send one of their own alts on a town errand (`.bot downtime`): the bot walks
 #                     to its class trainer, learns every rank it can pay for, sells its grey junk, repairs its gear,
-#                     then comes back. Only an owned alt that follows its player may go (never a pool bot, a hire or
-#                     an alt playing on its own), and a movement order on the bot ends the errand at once.
+#                     then comes back. Only an owned alt that follows its player may go, and only where the two of
+#                     them stand together (never a pool bot, a hire or an alt playing on its own). Any order on the
+#                     bot ends the errand at once, the owner leaving its map or entering a dungeon ends it, and a bot
+#                     that gave up is put back on the spot where it started or with its owner.
 #        Default:     0
 #
 

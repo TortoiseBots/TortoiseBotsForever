@@ -22,13 +22,14 @@ enum class Errand : uint8_t
     Repair
 };
 
-// Only a living, owned, non-autonomous alt gets the errands.
+// Only a living, owned, non-autonomous alt gets the errands, and only while its owner stands with it.
 enum class StartRefusal : uint8_t
 {
     None = 0,
     Dead,
     NotOwnedAlt,
-    Autonomous
+    Autonomous,
+    NotTogether
 };
 
 // Every refusal a start can answer, in the order the player-facing code names them.
@@ -41,12 +42,15 @@ enum class Refusal : uint8_t
     NotOwnedAlt,
     Autonomous,
     AlreadyOut,
+    NotTogether,
     NothingNeeded,
     NothingInRange
 };
 
 inline constexpr uint32_t kTickMs = 2000;
 inline constexpr uint32_t kVisitSeconds = 90;
+// The distance at which a walk home is the long way round (the engine's own catch-up teleport uses 100 yd).
+inline constexpr float kRecallDistanceYd = 100.0f;
 
 inline constexpr uint32_t kDefaultMaxDistanceYd = 300;
 inline constexpr uint32_t kMinMaxDistanceYd = 50;
@@ -63,7 +67,7 @@ inline constexpr char const* kNoteBrokeOff = "broke off its errands";
 inline constexpr char const* kNoteHadToBreakOff = "had to break off its errands";
 inline constexpr char const* kNoteGaveUp = "gave up on the rest of its errands";
 
-inline StartRefusal CheckStart(bool alive, bool ownedAlt, bool hired, bool randomPool, bool autonomous)
+inline StartRefusal CheckStart(bool alive, bool ownedAlt, bool hired, bool randomPool, bool autonomous, bool together)
 {
     if (!alive)
         return StartRefusal::Dead;
@@ -71,7 +75,22 @@ inline StartRefusal CheckStart(bool alive, bool ownedAlt, bool hired, bool rando
         return StartRefusal::NotOwnedAlt;
     if (autonomous)
         return StartRefusal::Autonomous;
+    if (!together)
+        return StartRefusal::NotTogether;
     return StartRefusal::None;
+}
+
+// Two characters are together when they share the map and, on an instance map, the instance too.
+inline bool SamePlace(uint32_t mapA, uint32_t instanceA, uint32_t mapB, uint32_t instanceB)
+{
+    return mapA == mapB && instanceA == instanceB;
+}
+
+// The arm belongs to the map it was picked on. Map 0 (Eastern Kingdoms) is a map like any other, so both
+// ids are compared: a truthy "there is an armed map" test would let an errand armed there survive a trip elsewhere.
+inline bool ArmStranded(uint32_t armedMap, uint32_t currentMap)
+{
+    return armedMap != currentMap;
 }
 
 // Trainer first, then the junk vendor, then repair. An errand already tried in this window is
@@ -118,6 +137,26 @@ inline bool VisitExpired(time_t deadline, time_t now)
     return deadline != 0 && now >= deadline;
 }
 
+// Where an ending window puts the bot. `Owner` is the only way back into an instance (the engine's
+// catch-up never enters one) and is taken whenever the two are not together; `Start` is the give-up
+// trip home, and only when the walk back would be the long way round.
+enum class Recall : uint8_t
+{
+    None = 0,
+    Start,
+    Owner
+};
+
+inline Recall PlanRecall(bool gaveUp, bool ownerKnown, uint32_t botMap, uint32_t botInstance,
+    uint32_t ownerMap, uint32_t ownerInstance, float distanceFromStartYd, float returnDistanceYd)
+{
+    if (ownerKnown && !SamePlace(botMap, botInstance, ownerMap, ownerInstance))
+        return Recall::Owner;
+    if (gaveUp && distanceFromStartYd > returnDistanceYd)
+        return Recall::Start;
+    return Recall::None;
+}
+
 // The shared vendorable-junk rule: a bag-only grey with a sell price that is neither soulbound nor
 // worn. The need probe and the sale use this one predicate so they cannot disagree.
 inline bool IsJunk(uint32_t quality, uint32_t sellPrice, bool soulbound, bool equipped)
@@ -146,6 +185,7 @@ inline std::string RefusalCode(Refusal refusal)
         case Refusal::NotOwnedAlt: return "not-own-alt";
         case Refusal::Autonomous: return "autonomous";
         case Refusal::AlreadyOut: return "already-out";
+        case Refusal::NotTogether: return "not-together";
         case Refusal::NothingNeeded: return "nothing-needed";
         case Refusal::NothingInRange: return "nothing-in-range";
         default: return "failed";
@@ -168,6 +208,8 @@ inline std::string RefusalText(Refusal refusal, std::string const& botName)
             return botName + " already plays on its own and runs its own errands.";
         case Refusal::AlreadyOut:
             return botName + " is already out on its errands.";
+        case Refusal::NotTogether:
+            return botName + " is not with you: the town errand starts only where you both stand.";
         case Refusal::NothingNeeded:
             return botName + " needs nothing: no affordable spell rank, no junk, no repairs.";
         case Refusal::NothingInRange:

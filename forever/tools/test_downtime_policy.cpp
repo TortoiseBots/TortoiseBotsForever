@@ -53,14 +53,51 @@ int main()
         ++passed;
     }
 
-    // 4. Start gate: a dead bot is refused before anything else; only an owned alt gets through.
+    // 4. Start gate: a dead bot is refused before anything else; only an owned alt gets through, and only
+    //    while its owner stands with it.
     {
-        assert(CheckStart(false, false, true, true, true) == StartRefusal::Dead);
-        assert(CheckStart(true, false, false, false, true) == StartRefusal::NotOwnedAlt);   // not an owned alt
-        assert(CheckStart(true, false, true, false, false) == StartRefusal::NotOwnedAlt);   // hired
-        assert(CheckStart(true, false, false, true, false) == StartRefusal::NotOwnedAlt);   // pool
-        assert(CheckStart(true, true, false, false, true) == StartRefusal::Autonomous);
-        assert(CheckStart(true, true, false, false, false) == StartRefusal::None);
+        assert(CheckStart(false, false, true, true, true, true) == StartRefusal::Dead);
+        assert(CheckStart(true, false, false, false, true, true) == StartRefusal::NotOwnedAlt);   // not an owned alt
+        assert(CheckStart(true, false, true, false, false, true) == StartRefusal::NotOwnedAlt);   // hired
+        assert(CheckStart(true, false, false, true, false, true) == StartRefusal::NotOwnedAlt);   // pool
+        assert(CheckStart(true, true, false, false, true, true) == StartRefusal::Autonomous);
+        assert(CheckStart(true, true, false, false, false, false) == StartRefusal::NotTogether);
+        assert(CheckStart(true, true, false, false, false, true) == StartRefusal::None);
+        ++passed;
+    }
+
+    // 4b. Together means the same map and, on an instance map, the same instance.
+    {
+        assert(SamePlace(0, 0, 0, 0));          // Eastern Kingdoms is a map like any other
+        assert(!SamePlace(0, 0, 1, 0));         // another map
+        assert(!SamePlace(30, 4, 30, 5));       // another instance of the same map
+        assert(!SamePlace(30, 4, 31, 4));       // another map with the same instance number
+        ++passed;
+    }
+
+    // 4c. The arm belongs to its map; map 0 is not "no map", so an errand armed there is stranded elsewhere.
+    {
+        assert(!ArmStranded(0, 0));
+        assert(ArmStranded(0, 1));
+        assert(ArmStranded(1, 0));
+        assert(ArmStranded(489, 0));
+        ++passed;
+    }
+
+    // 4d. The end's recall: with the owner elsewhere it goes to the owner; a give-up goes back to the start
+    //     only when the walk is the long way round; a finished errand walks home.
+    {
+        // Owner in an instance the bot is not in (same map, another instance): the bot must be put with it.
+        assert(PlanRecall(false, true, 30, 0, 30, 7, 0.0f, kRecallDistanceYd) == Recall::Owner);
+        // Owner on another map (the errand must never end with the bot on the wrong one).
+        assert(PlanRecall(false, true, 0, 0, 1, 0, 0.0f, kRecallDistanceYd) == Recall::Owner);
+        // No owner known and a give-up far from the start: back to the spot the errand started from.
+        assert(PlanRecall(true, false, 0, 0, 0, 0, 250.0f, kRecallDistanceYd) == Recall::Start);
+        // Far enough is strictly more than the return distance.
+        assert(PlanRecall(true, true, 0, 0, 0, 0, kRecallDistanceYd, kRecallDistanceYd) == Recall::None);
+        assert(PlanRecall(true, true, 0, 0, 0, 0, kRecallDistanceYd + 1.0f, kRecallDistanceYd) == Recall::Start);
+        // A finished errand with the owner beside it walks home; no teleport.
+        assert(PlanRecall(false, true, 0, 0, 0, 0, 250.0f, kRecallDistanceYd) == Recall::None);
         ++passed;
     }
 
@@ -98,7 +135,9 @@ int main()
         assert(RefusalCode(Refusal::NothingNeeded) == "nothing-needed");
         assert(RefusalCode(Refusal::NothingInRange) == "nothing-in-range");
         assert(RefusalCode(Refusal::AlreadyOut) == "already-out");
+        assert(RefusalCode(Refusal::NotTogether) == "not-together");
         assert(RefusalText(Refusal::NothingNeeded, "Alty").find("Alty needs nothing") == 0);
+        assert(RefusalText(Refusal::NotTogether, "Alty").find("Alty is not with you") == 0);
         assert(RefusalText(Refusal::Autonomous, "Alty").find("Alty already plays on its own") == 0);
         assert(StartLine("Alty", "train spells, sell junk") ==
             "Alty is off on its errands: train spells, sell junk. It comes back to you afterwards.");

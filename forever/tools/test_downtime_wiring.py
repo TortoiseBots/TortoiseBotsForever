@@ -29,6 +29,7 @@ CONF = read("forever/conf/tortoisebots.conf.dist")
 HOST_CPP = read("forever/src/host/TbHostDowntime.cpp")
 HOST_H = read("forever/src/host/TbHostDowntime.h")
 PURE = read("forever/src/host/TbHostDowntimePure.h")
+ORDERS = read("forever/src/host/TbOrders.cpp")
 
 
 def check_command(player_ops):
@@ -94,8 +95,51 @@ def check_combat_gate(botmgr):
 
 
 def check_map_guard(cpp):
-    if "window.mapId != bot->GetMapId()" not in cpp:
-        raise AssertionError("a window must end when the bot lands on another map")
+    if "ArmStranded(window.mapId, bot->GetMapId())" not in cpp:
+        raise AssertionError("a window must end when the bot lands on another map (map 0 is a map too)")
+
+
+def check_owner_place_guard(cpp):
+    tick = cpp.split("void Tick(")[1].split("bool IsActive")[0]
+    if "!SamePlace(bot->GetMapId(), bot->GetInstanceId(), master->GetMapId(), master->GetInstanceId())" not in tick:
+        raise AssertionError("the tick must end the window when the owner is no longer on the bot's map/instance")
+
+
+def check_together_gate(cpp):
+    if "SamePlace(bot->GetMapId(), bot->GetInstanceId(), master->GetMapId(), master->GetInstanceId())" not in cpp:
+        raise AssertionError("the start must require the bot and its owner in the same place")
+    if "Refusal::NotTogether" not in cpp:
+        raise AssertionError("the start must answer not-together")
+    if "not-together" not in PURE:
+        raise AssertionError("the not-together code must be in the pure header")
+
+
+def check_recall(cpp):
+    end = cpp.split("void End(Player* bot")[1].split("void OnBotLogout")[0]
+    if "RecallBot(bot, window, note)" not in end:
+        raise AssertionError("End must hand the bot back through the recall")
+    if "PlanRecall(" not in cpp:
+        raise AssertionError("the recall must be the pure rule PlanRecall")
+    if "TeleportBotNextTo(" not in cpp:
+        raise AssertionError("an owner in another place must get the bot through the one teleport path")
+    if "kNoteGaveUp" not in cpp:
+        raise AssertionError("the give-up note must be the one that puts the bot back on its start spot")
+
+
+def check_order_cancel(orders):
+    queue = orders.split("bool QueueOrder(")[1].split("\n}")[0]
+    if "    if (queued)\n        tbhost::downtime::End(" not in queue:
+        raise AssertionError("every accepted order must end a downtime window: the engine is paused there, so the order would wait")
+
+
+def check_walk(cpp):
+    if "void WalkTo(Player* bot" not in cpp or "GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE" not in cpp:
+        raise AssertionError("the walk must replace a leftover movement generator rather than test isMoving()")
+    advance = cpp.split("void AdvanceWindow(")[1].split("void RecallBot(")[0]
+    if advance.count("WalkTo(bot,") != 2:
+        raise AssertionError("both walks (to the spawn, then to the NPC) must go through WalkTo")
+    if "isMoving()" in advance:
+        raise AssertionError("the walk must not skip its point move while a foreign generator is moving the bot")
 
 
 def check_repair_money(cpp):
@@ -142,6 +186,19 @@ class DowntimeWiring(unittest.TestCase):
         check_owner_gate(HOST_CPP)
         check_repair_money(HOST_CPP)
         check_map_guard(HOST_CPP)
+        check_together_gate(HOST_CPP)
+
+    def test_owner_leaving_ends_the_window(self):
+        check_owner_place_guard(HOST_CPP)
+
+    def test_end_hands_the_bot_back(self):
+        check_recall(HOST_CPP)
+
+    def test_any_order_ends_the_window(self):
+        check_order_cancel(read("forever/src/host/TbOrders.cpp"))
+
+    def test_the_walk_replaces_foreign_movement(self):
+        check_walk(HOST_CPP)
 
     def test_bounds(self):
         check_no_sql_or_compat(HOST_CPP)
@@ -169,7 +226,27 @@ def mutations():
         ("owner-gate-dropped", check_owner_gate, HOST_CPP.replace("AddingOwnerBnetOf", "0")),
         ("pause-in-combat", check_combat_gate, BOTMGR.replace("bot.owned && !me->IsInCombat() && tbhost::downtime::IsActive(guid)", "bot.owned && tbhost::downtime::IsActive(guid)")),
         ("repair-without-money", check_repair_money, HOST_CPP.replace("GetMoney() > 0", "GetMoney() >= 0")),
-        ("map-guard-dropped", check_map_guard, HOST_CPP.replace("window.mapId != bot->GetMapId()", "false")),
+        ("map-guard-dropped", check_map_guard, HOST_CPP.replace("ArmStranded(window.mapId, bot->GetMapId())", "false")),
+        ("map-guard-truthy", check_map_guard,
+         HOST_CPP.replace("ArmStranded(window.mapId, bot->GetMapId())", "window.mapId && window.mapId != bot->GetMapId()")),
+        ("owner-place-guard-dropped", check_owner_place_guard,
+         HOST_CPP.replace(
+             "    if (ArmStranded(window.mapId, bot->GetMapId()) ||\n"
+             "        !SamePlace(bot->GetMapId(), bot->GetInstanceId(), master->GetMapId(), master->GetInstanceId()))\n"
+             "    {\n"
+             "        End(bot, kNoteHadToBreakOff, false);",
+             "    if (ArmStranded(window.mapId, bot->GetMapId()))\n"
+             "    {\n"
+             "        End(bot, kNoteHadToBreakOff, false);")),
+        ("together-gate-dropped", check_together_gate,
+         HOST_CPP.replace("    if (gate == StartRefusal::NotTogether)\n        return refuse(Refusal::NotTogether);\n", "")),
+        ("recall-dropped", check_recall, HOST_CPP.replace("RecallBot(bot, window, note);", "// no hand-back")),
+        ("order-verb-list", check_order_cancel,
+         ORDERS.replace("    if (queued)\n        tbhost::downtime::End(",
+             "    if (queued && (spec.verb == \"follow\" || spec.verb == \"stay\"))\n        tbhost::downtime::End(")),
+        ("walk-skips-on-isMoving", check_walk,
+         HOST_CPP.replace("            WalkTo(bot, window.x, window.y, window.z);",
+             "            if (!bot->isMoving())\n                bot->GetMotionMaster()->MovePoint(0, window.x, window.y, window.z);")),
     ]
 
 

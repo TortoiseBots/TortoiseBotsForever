@@ -2,6 +2,8 @@
 #include "host/TbHostDowntime.h"
 
 #include "TbBotMgr.h"
+#include "host/TbH3.h"
+#include "host/TbH4.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostTown.h"
 #include "host/TbUnitHelpers.h"
@@ -32,7 +34,9 @@
 #include <atomic>
 #include <cmath>
 #include <ctime>
+#include <limits>
 #include <list>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -69,11 +73,17 @@ struct Window
     time_t startedAt = 0;
     Errand current = Errand::None;
     std::vector<Errand> tried;
-    uint32_t mapId = 0;
+    uint32_t mapId = 0;         // the map the armed leg was picked on
     uint32_t entry = 0;
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
+    // Where the window opened: the spot a give-up puts the bot back on.
+    uint32_t startMapId = 0;
+    float startX = 0.0f;
+    float startY = 0.0f;
+    float startZ = 0.0f;
+    float startO = 0.0f;
     ObjectGuid target;
     bool searched = false;
     time_t visitDeadline = 0;
@@ -396,8 +406,30 @@ void TellMaster(Window const& window, std::string const& text)
         ChatHandler(master->GetSession()).SendSysMessage("TortoiseBots: " + text);
 }
 
-void FinishLeg(Window& window)
+// The window owns the bot's feet while it is open, but `StopMoving` only stops the spline: a follow, chase
+// or point generator left behind starts the bot again, so it is cleared and the bot idles.
+void StandDown(Player* bot)
 {
+    bot->StopMoving();
+    MotionMaster* motion = bot->GetMotionMaster();
+    if (motion && motion->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+    {
+        motion->Clear();
+        motion->MoveIdle();
+    }
+}
+
+// One point move per leg. `isMoving()` alone is not the question: a leftover generator (a fight's chase, the
+// engine's follow while combat paused the window) keeps it true and the walk to the NPC never starts.
+void WalkTo(Player* bot, float x, float y, float z)
+{
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+        bot->GetMotionMaster()->MovePoint(0, x, y, z);
+}
+
+void FinishLeg(Player* bot, Window& window)
+{
+    StandDown(bot);
     if (window.current != Errand::None)
         window.tried.push_back(window.current);
     window.current = Errand::None;
@@ -410,7 +442,7 @@ void FinishLeg(Window& window)
 void RunLeg(Player* bot, Window& window, Creature* npc)
 {
     Errand const errand = window.current;
-    bot->StopMoving();
+    StandDown(bot);
 
     uint32_t count = 0;
     if (town::NpcIfCanInteract(bot, npc->GetGUID(), NpcFlagFor(errand)))
@@ -429,7 +461,7 @@ void RunLeg(Player* bot, Window& window, Creature* npc)
         TellMaster(window, line);
     TC_LOG_INFO("tortoisebots", "[W6] downtime-leg bot={} errand={} npc={} count={}",
         bot->GetName(), ErrandName(errand), npc->GetEntry(), count);
-    FinishLeg(window);
+    FinishLeg(bot, window);
 }
 
 void AdvanceWindow(Player* bot, Window& window)
@@ -447,8 +479,7 @@ void AdvanceWindow(Player* bot, Window& window)
     {
         TC_LOG_DEBUG("tortoisebots", "[W6] downtime-visit-timeout bot={} errand={}",
             bot->GetName(), ErrandName(window.current));
-        bot->StopMoving();
-        FinishLeg(window);
+        FinishLeg(bot, window);
         return;
     }
 
@@ -461,8 +492,7 @@ void AdvanceWindow(Player* bot, Window& window)
         // One search per arm, once the bot is close to the spawn point.
         if (bot->GetDistance(window.x, window.y, window.z) > kSearchRadiusYd)
         {
-            if (!bot->isMoving())
-                bot->GetMotionMaster()->MovePoint(0, window.x, window.y, window.z);
+            WalkTo(bot, window.x, window.y, window.z);
             return;
         }
 
@@ -472,7 +502,7 @@ void AdvanceWindow(Player* bot, Window& window)
         {
             TC_LOG_DEBUG("tortoisebots", "[W6] downtime-no-npc bot={} errand={} entry={}",
                 bot->GetName(), ErrandName(window.current), window.entry);
-            FinishLeg(window);
+            FinishLeg(bot, window);
             return;
         }
     }
@@ -481,7 +511,7 @@ void AdvanceWindow(Player* bot, Window& window)
     {
         // The NPC the search found left the world or died: stop waiting for the visit cap.
         if (!window.target.IsEmpty())
-            FinishLeg(window);
+            FinishLeg(bot, window);
         return;
     }
 
@@ -490,8 +520,50 @@ void AdvanceWindow(Player* bot, Window& window)
         RunLeg(bot, window, target);
         return;
     }
-    if (!bot->isMoving())
-        bot->GetMotionMaster()->MovePoint(0, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+    WalkTo(bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+}
+
+// The window's end hands the bot back. A give-up puts it on the spot the errand started from; an owner
+// that is no longer in the bot's place (another map, or an instance the bot never entered) gets the bot
+// teleported beside it, which is the only way in: the engine's catch-up never enters an instance.
+void RecallBot(Player* bot, Window const& window, char const* note)
+{
+    Player* owner = window.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(window.master);
+    bool const ownerHere = owner && owner->IsInWorld() && owner != bot;
+    bool const gaveUp = std::string_view(note) == kNoteGaveUp;
+    float const fromStart = window.startMapId == bot->GetMapId()
+        ? bot->GetExactDist(window.startX, window.startY, window.startZ)
+        : std::numeric_limits<float>::max();
+    Recall const plan = PlanRecall(gaveUp, ownerHere,
+        bot->GetMapId(), bot->GetInstanceId(),
+        ownerHere ? owner->GetMapId() : 0, ownerHere ? owner->GetInstanceId() : 0,
+        fromStart, kRecallDistanceYd);
+    if (plan == Recall::None || !bot->IsAlive() || bot->InBattleground())
+        return;
+    if (bot->IsBeingTeleported() || bot->IsInFlight())
+        return;   // the core refuses both itself; the resumed engine walks the bot home instead
+
+    if (plan == Recall::Owner)
+    {
+        TortoiseBots::h3::Rec rec("downtime-recall");
+        if (TortoiseBots::h4::TeleportBotNextTo(bot, owner, false, rec))
+        {
+            TC_LOG_INFO("tortoisebots", "[W6] downtime-recall bot={} to=owner map={} instance={}",
+                bot->GetName(), owner->GetMapId(), owner->GetInstanceId());
+            return;
+        }
+        std::string reason = "teleport-refused";
+        for (auto const& [key, value] : rec.Pairs())
+            if (key == "code")
+                reason = value;
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-recall-refused bot={} to=owner reason={}", bot->GetName(), reason);
+        return;
+    }
+
+    if (bot->TeleportTo(WorldLocation(window.startMapId, window.startX, window.startY, window.startZ, window.startO)))
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-recall bot={} to=start map={}", bot->GetName(), window.startMapId);
+    else
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-recall-refused bot={} to=start map={}", bot->GetName(), window.startMapId);
 }
 
 } // namespace
@@ -608,14 +680,18 @@ std::string Start(Player* bot, Player* master, bool& ok, Refusal* refusal)
     WorldSession* masterSession = master->GetSession();
     uint32_t const ownerBnet = masterSession ? masterSession->GetBattlenetAccountId() : 0;
     bool const sameOwner = ownerBnet != 0 && ownerBnet == manager.AddingOwnerBnetOf(guid);
+    bool const together = master->IsInWorld() &&
+        SamePlace(bot->GetMapId(), bot->GetInstanceId(), master->GetMapId(), master->GetInstanceId());
 
-    StartRefusal const gate = CheckStart(bot->IsAlive(), owned && sameOwner, hired, pool, autonomous);
+    StartRefusal const gate = CheckStart(bot->IsAlive(), owned && sameOwner, hired, pool, autonomous, together);
     if (gate == StartRefusal::Dead)
         return refuse(Refusal::Dead);
     if (gate == StartRefusal::NotOwnedAlt)
         return refuse(Refusal::NotOwnedAlt);
     if (gate == StartRefusal::Autonomous)
         return refuse(Refusal::Autonomous);
+    if (gate == StartRefusal::NotTogether)
+        return refuse(Refusal::NotTogether);
     if (Windows().find(guid) != Windows().end())
         return refuse(Refusal::AlreadyOut);
 
@@ -627,6 +703,11 @@ std::string Start(Player* bot, Player* master, bool& ok, Refusal* refusal)
     window.master = master->GetGUID();
     window.ownerBnet = ownerBnet;
     window.startedAt = time(nullptr);
+    window.startMapId = bot->GetMapId();
+    window.startX = bot->GetPositionX();
+    window.startY = bot->GetPositionY();
+    window.startZ = bot->GetPositionZ();
+    window.startO = bot->GetOrientation();
     if (!ArmNextErrand(bot, window))
         return refuse(Refusal::NothingInRange);
 
@@ -644,7 +725,7 @@ std::string Start(Player* bot, Player* master, bool& ok, Refusal* refusal)
     }
 
     Windows()[guid] = window;
-    bot->StopMoving();
+    StandDown(bot);
     TC_LOG_INFO("tortoisebots", "[W6] downtime-start bot={} master={} errands={}",
         bot->GetName(), master->GetName(), errands);
     ok = true;
@@ -685,8 +766,11 @@ void Tick(Player* bot, uint32_t diffMs)
     if (bot->IsInCombat())
         return;
 
-    // A teleport to another map strands the arm: the walk would head for the old map's coordinates.
-    if (window.mapId && window.mapId != bot->GetMapId())
+    // An errand never crosses maps: the arm's coordinates belong to the map it was picked on, and map 0
+    // (Eastern Kingdoms) is a map like any other. The owner leaving the bot's map or instance ends it too:
+    // the end's recall is what puts the bot back with its owner.
+    if (ArmStranded(window.mapId, bot->GetMapId()) ||
+        !SamePlace(bot->GetMapId(), bot->GetInstanceId(), master->GetMapId(), master->GetInstanceId()))
     {
         End(bot, kNoteHadToBreakOff, false);
         return;
@@ -708,16 +792,16 @@ void End(Player* bot, char const* note, bool silent)
     if (it == Windows().end())
         return;
 
-    ObjectGuid const master = it->second.master;
+    Window const window = it->second;
     Windows().erase(it);
 
     if (bot->IsInWorld())
     {
-        if (bot->isMoving())
-            bot->StopMoving();
+        StandDown(bot);
+        RecallBot(bot, window, note);
         if (!silent)
         {
-            Player* owner = master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(master);
+            Player* owner = window.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(window.master);
             if (owner && owner->GetSession())
                 ChatHandler(owner->GetSession()).SendSysMessage("TortoiseBots: " + EndLine(bot->GetName(), note));
         }
