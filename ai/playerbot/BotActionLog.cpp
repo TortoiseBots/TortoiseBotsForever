@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdarg>
 #include <cstring>
@@ -52,30 +53,38 @@ static std::mutex sFilesMutex;
 // the bots wrote a quarter of the size limit.
 static std::atomic<uint64> sWrittenSinceSweep{0};
 
+// A destination that failed to open is left alone until this brake runs out,
+// and the first failure of an outage is the only one reported. GetHandle()
+// reaches Open() from every eligible event, so a persistent bad folder would
+// otherwise put a mkdir+fopen and an error line on the bot's update.
+static std::atomic<int64> sOpenRetryAtMs{0};
+static std::atomic<bool> sOpenFailureReported{false};
+
 static int64 NowMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-static void MakeDirIdempotent(const char* path)
+static int MakeDirIdempotent(const char* path)
 {
 #ifdef _WIN32
-    _mkdir(path);
+    return _mkdir(path);
 #else
-    mkdir(path, 0755);
+    return mkdir(path, 0755);
 #endif
 }
 
-void BotActionLog::EnsureLogDir()
+bool BotActionLog::EnsureLogDir()
 {
     // LogsDir is resolved once at config load; empty means the server has no
     // logs folder configured and the working-directory layouts below apply.
     std::string const& configured = sPlayerbotAIConfig.actionLogDir;
     if (!configured.empty())
     {
-        MakeDirIdempotent(configured.c_str());
-        return;
+        // EEXIST may be the folder or a file wearing its name; the fopen that
+        // follows tells the two apart and reports the path either way.
+        return MakeDirIdempotent(configured.c_str()) == 0 || errno == EEXIST;
     }
     // Without LogsDir, mangosd's CWD depends on how it was launched. The
     // typical live-server layout puts it in bin/ (so logs/ is at ../logs), but
@@ -88,6 +97,7 @@ void BotActionLog::EnsureLogDir()
         std::string sub = std::string(roots[i]) + "/bots";
         MakeDirIdempotent(sub.c_str());
     }
+    return true;
 }
 
 std::string BotActionLog::BuildPath(Player* bot, uint32 seq)
@@ -220,7 +230,22 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
             return nullptr;
     }
 
-    EnsureLogDir();
+    // A destination that failed is not touched again until the brake runs out:
+    // this point is reached from every eligible event.
+    int64 const now = NowMs();
+    if (!ActionLogOpenRetryDue(now, sOpenRetryAtMs.load(std::memory_order_relaxed)))
+        return nullptr;
+
+    if (!EnsureLogDir())
+    {
+        int const error = errno;
+        sOpenRetryAtMs.store(now + kActionLogOpenRetryMs, std::memory_order_relaxed);
+        if (!sOpenFailureReported.exchange(true))
+            sLog.outError("BotActionLog: cannot create %s (%s); bot action logs are paused for %d s",
+                          sPlayerbotAIConfig.actionLogDir.c_str(), strerror(error),
+                          int(kActionLogOpenRetryMs / 1000));
+        return nullptr;
+    }
 
     // A file of the same name (a rotation within the same second) is never
     // appended to: the next free "-N" name is taken instead, so a full file is
@@ -261,10 +286,18 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     }
     if (!f)
     {
-        SC_LOG("BotActionLog::Open FAILED for bot=%s path=%s",
-               bot->GetName().c_str(), path.c_str());
+        int const error = errno;
+        sOpenRetryAtMs.store(now + kActionLogOpenRetryMs, std::memory_order_relaxed);
+        if (!sOpenFailureReported.exchange(true))
+            sLog.outError("BotActionLog: cannot open %s (%s); bot action logs are paused for %d s",
+                          path.c_str(), strerror(error), int(kActionLogOpenRetryMs / 1000));
         return nullptr;
     }
+
+    // The destination works again: clear the brake and let a later outage
+    // report itself once more.
+    sOpenRetryAtMs.store(0, std::memory_order_relaxed);
+    sOpenFailureReported.store(false, std::memory_order_relaxed);
 
     {
         std::lock_guard<std::mutex> g(sFilesMutex);

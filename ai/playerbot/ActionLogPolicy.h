@@ -177,6 +177,18 @@ inline bool ActionLogSweepDue(bool everSwept, int64_t secondsSinceSweep, uint64_
     return maxTotalMB != 0 && bytesSinceSweep >= static_cast<uint64_t>(maxTotalMB) * kActionLogMB / 4;
 }
 
+// A destination that cannot be opened (a file where the folder should be, a
+// full disk, a permission error) is tried again only after this pause, and the
+// first failure is reported once. Every eligible log event reaches the open
+// path, so without the pause a persistent misconfiguration costs a mkdir+fopen
+// and an error line on the bot's update.
+constexpr int64_t kActionLogOpenRetryMs = 300000;
+
+inline bool ActionLogOpenRetryDue(int64_t nowMs, int64_t retryAtMs)
+{
+    return nowMs >= retryAtMs;
+}
+
 // Shutdown transition: the per-tick Maintain closes every open descriptor
 // when the log is switched off or the scope narrows to none, so logged-out
 // bots stop holding one fd each until the table fills.

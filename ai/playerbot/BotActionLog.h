@@ -125,9 +125,9 @@ private:
     // Helper: build the per-bot log path. `<botname>_<sessionId>_<date>.log`.
     static std::string BuildPath(Player* bot, uint32 seq = 0);
 
-    // Helper: ensure the log folder exists. Cheap (CreateDirectory ignores
-    // ERROR_ALREADY_EXISTS).
-    static void EnsureLogDir();
+    // Helper: ensure the log folder exists. False only for a configured folder
+    // that could not be created; the caller reports it and backs off.
+    static bool EnsureLogDir();
 };
 
 }}  // namespace ai::botdiag

@@ -113,7 +113,7 @@ Turns the per-bot action logs on or off.
 
 With this on, eligible bots write a file named `<botname>_acc<account>_<timestamp>.log` with their decision, target and ability-evaluation lines. Which bots are eligible is set by `ActionLogScope`; the files are pruned by the three limits below.
 
-The files go to the server's `bots` folder: `<LogsDir>/bots` when `worldserver.conf` sets `LogsDir`, and `logs/bots` (next to the server binary, or one level up when it runs from `bin/`) when `LogsDir` is empty. The folder is created if it is missing.
+The files go to the server's `bots` folder: `<LogsDir>/bots` when `worldserver.conf` sets `LogsDir`, and `logs/bots` (next to the server binary, or one level up when it runs from `bin/`) when `LogsDir` is empty. The folder is created if it is missing. If that folder cannot be created or written (a file with its name, a full disk, a permission error), the server log names the path and the reason once, and action logging pauses for five minutes before it tries again.
 
 Logging every bot at once produces gigabytes per day, so keep the scope narrow.
 

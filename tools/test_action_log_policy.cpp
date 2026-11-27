@@ -217,6 +217,19 @@ int main()
         CHECK(ActionLogDir("two words") == "two words/bots");
     }
 
+    // A blocked destination: the open path brakes for a while before touching
+    // the filesystem again, so a broken folder costs one line, not one line
+    // and a mkdir+fopen per event.
+    {
+        CHECK(kActionLogOpenRetryMs >= 60000 && kActionLogOpenRetryMs <= 3600000);
+        CHECK(ActionLogOpenRetryDue(0, 0));                 // never backed off
+        CHECK(!ActionLogOpenRetryDue(1000, 2000));          // still cooling down
+        CHECK(ActionLogOpenRetryDue(2000, 2000));           // the retry moment itself
+        CHECK(ActionLogOpenRetryDue(2001, 2000));           // the delay has passed
+        CHECK(ActionLogOpenRetryDue(5, 1));                 // a stale brake never blocks
+        CHECK(ActionLogOpenRetryDue(kActionLogOpenRetryMs, 0));
+    }
+
     // Cleanup schedule.
     {
         CHECK(ActionLogSweepDue(false, 0, 0, 2048));                    // startup
