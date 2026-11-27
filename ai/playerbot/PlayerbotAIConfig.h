@@ -349,6 +349,8 @@ public:
     bool ahBotBuyerAlwaysBidMaxCalculatedPrice = false;
     bool ahBotBuyerPreventOverpayingForVendorItems = true;
     bool ahBotBuyerBidAgainstPlayers = false;
+    bool ahBotBuyerIncludeBotListings = false;
+    uint32 ahBotBuyerMinListingAgeSeconds = 300;
     uint32 ahBotTickBudgetUs = 2000;
     uint32 ahBotMaxListingsPerTick = 10;
     //

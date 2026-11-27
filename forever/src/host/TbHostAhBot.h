@@ -12,6 +12,10 @@
 // AuctionHouseBot is refused: while `AuctionHouseBot.Seller.Enabled` or `.Buyer.Enabled` is on, the seller
 // logs once and does nothing.
 //
+// The buyer (TBF #358, `AiPlayerbot.AhBot.Buyer.Enabled`, off by default) buys players' listings out at TB's
+// fair price with the same seller characters; round 1 is buyouts only (a Bid verdict waits for a core
+// PlaceBid) and pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1`.
+//
 // World thread only (WorldScript::OnBeforeMapsUpdate in TbScripts.cpp).
 
 #include "ChatCommand.h"
@@ -43,10 +47,10 @@ std::string Reload();
 // `.tb ahbot empty`: remove every seller listing (a bidder is mailed his money back).
 std::uint32_t Empty();
 
-// `.tb ahbot update`: run the expiry sweep and one sell cycle now.
+// `.tb ahbot update`: run the expiry sweep and one sell and buy cycle now.
 void ForceUpdate();
 
-// One line: enabled state, account, pool, per-house counts and targets, counters.
+// One line: enabled state, account, pool, per-house counts and targets, counters (including the buyer's).
 std::string Status();
 
 // `.tb ahbot status|reload|empty|update|help`.

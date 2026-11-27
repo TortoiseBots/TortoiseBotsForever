@@ -1,0 +1,194 @@
+// Standalone policy test for the offline auction-house buyer's ForeverCore rules
+// (forever/src/host/TbHostAhBotBuyerPure.h) and the TB verdict it acts on
+// (runtime/policy/ah/AhBotServicePolicy.h).
+// Build and run:
+//   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp -o /tmp/test_ahbot_buyer_policy && /tmp/test_ahbot_buyer_policy
+
+#include "../src/host/TbHostAhBotBuyerPure.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+
+namespace
+{
+int checks = 0;
+#define CHECK(cond) do { \
+    ++checks; \
+    if (!(cond)) { \
+        std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        std::exit(1); \
+    } \
+} while (0)
+
+using namespace tbhost::ahbot;
+
+BuyCandidateFacts APlayerListing()
+{
+    BuyCandidateFacts facts;
+    facts.ageSeconds = 3600;
+    facts.buyoutOrUnitPrice = 1000;
+    return facts;
+}
+
+bool Accepted(BuyCandidateFacts const& facts, bool includeBotListings = false)
+{
+    return IsBuyCandidate(facts, includeBotListings, 300);
+}
+} // namespace
+
+int main()
+{
+    // A listing the seller itself owns (a seller character, or the seller account) is not a market offer: buying
+    // it would move gold from nowhere to the seller.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        facts.ownerIsSeller = true;
+        CHECK(!Accepted(facts));
+
+        facts = APlayerListing();
+        facts.ownerIsSellerAccount = true;
+        CHECK(!Accepted(facts));
+
+        facts = APlayerListing();
+        facts.ownerEmpty = true;
+        CHECK(!Accepted(facts));
+
+        // The plain player listing is the baseline every other case departs from.
+        CHECK(Accepted(APlayerListing()));
+    }
+
+    // A listing a seller character already bid on is left alone.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        facts.bidderIsSeller = true;
+        CHECK(!Accepted(facts));
+    }
+
+    // Pool bots' listings are skipped by default (conjured-gold loop); IncludeBotListings restores TB parity.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        facts.ownerIsPoolCharacter = true;
+        CHECK(!Accepted(facts));
+        CHECK(Accepted(facts, true));
+    }
+
+    // A listing posted 10 s ago is too fresh to judge; the threshold itself is old enough.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        facts.ageSeconds = 10;
+        CHECK(!Accepted(facts));
+
+        facts.ageSeconds = 299;
+        CHECK(!Accepted(facts));
+
+        facts.ageSeconds = 300;
+        CHECK(Accepted(facts));
+    }
+
+    // Expired and buyout-less listings are never candidates.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        facts.expired = true;
+        CHECK(!Accepted(facts));
+
+        facts = APlayerListing();
+        facts.buyoutOrUnitPrice = 0;
+        CHECK(!Accepted(facts));
+    }
+
+    // A listing with no buyout only takes a bid: never a candidate, but counted in skipped-bid.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        facts.buyoutOrUnitPrice = 0;
+        CHECK(!Accepted(facts));
+        CHECK(IsBidOnlyListing(facts, false, 300));
+
+        // The seller's own, a seller bid and a pool listing are not counted either.
+        facts.ownerIsSeller = true;
+        CHECK(!IsBidOnlyListing(facts, false, 300));
+
+        facts = APlayerListing();
+        facts.buyoutOrUnitPrice = 0;
+        facts.ownerIsPoolCharacter = true;
+        CHECK(!IsBidOnlyListing(facts, false, 300));
+        CHECK(IsBidOnlyListing(facts, true, 300));
+
+        facts = APlayerListing();
+        facts.buyoutOrUnitPrice = 0;
+        facts.ageSeconds = 10;
+        CHECK(!IsBidOnlyListing(facts, false, 300));
+
+        // A listing with a buyout is a candidate, not a skipped bid.
+        CHECK(!IsBidOnlyListing(APlayerListing(), false, 300));
+    }
+
+    // A commodity costs unit price times every item; anything else costs its one price.
+    {
+        bool overflow = true;
+        CHECK(BuyoutTotal(true, 25, 20, overflow) == 500);
+        CHECK(!overflow);
+        CHECK(BuyoutTotal(false, 500, 20, overflow) == 500);
+        CHECK(!overflow);
+
+        // A product that does not fit uint64 is refused, not wrapped.
+        CHECK(BuyoutTotal(true, std::numeric_limits<std::uint64_t>::max(), 2, overflow) == 0);
+        CHECK(overflow);
+        CHECK(!BuyerAmountFits(0));
+
+        // A price over the uint32 buyer rule is refused.
+        CHECK(!BuyerAmountFits(kBuyerMaxCopper + 1));
+        CHECK(BuyerAmountFits(kBuyerMaxCopper));
+        CHECK(BuyerAmountFits(1));
+    }
+
+    // The TB rule answers Bid when there is no buyout (or when the bid stays under a buyout): round 1 must not
+    // act on that. A buyout under the fair value is acted on.
+    {
+        ai::AhBotBuyEval const bid = ai::EvaluateAhBotBuyerCandidate(
+            /*buyout*/ 0, /*currentBid*/ 0, /*startbid*/ 100, /*outbidIncrement*/ 5,
+            /*fairPerUnit*/ 1000, /*stackCount*/ 1, /*vendorSellPrice*/ 0,
+            /*alwaysBidMax*/ false, /*preventOverpay*/ true);
+        CHECK(bid.action == ai::AhBotBuyDecision::Bid);
+        CHECK(!ActOn(bid));
+
+        ai::AhBotBuyEval const buyout = ai::EvaluateAhBotBuyerCandidate(
+            500, 0, 100, 5, 1000, 1, 0, false, true);
+        CHECK(buyout.action == ai::AhBotBuyDecision::Buyout);
+        CHECK(ActOn(buyout));
+
+        ai::AhBotBuyEval const tooExpensive = ai::EvaluateAhBotBuyerCandidate(
+            5000, 0, 100, 5, 1000, 1, 0, false, true);
+        CHECK(tooExpensive.action != ai::AhBotBuyDecision::Buyout);
+        CHECK(!ActOn(tooExpensive));
+    }
+
+    // The vendor guard: an item the pool's vendor set holds is not bought above its vendor sell price.
+    {
+        ai::AhBotBuyEval const overVendor = ai::EvaluateAhBotBuyerCandidate(
+            500, 0, 100, 5, 1000, 1, /*vendorSellPrice*/ 400, false, /*preventOverpay*/ true);
+        CHECK(overVendor.action == ai::AhBotBuyDecision::Skip);
+        CHECK(!ActOn(overVendor));
+
+        ai::AhBotBuyEval const underVendor = ai::EvaluateAhBotBuyerCandidate(
+            300, 0, 100, 5, 1000, 1, 400, false, true);
+        CHECK(underVendor.action == ai::AhBotBuyDecision::Buyout);
+
+        // With the guard off the same posting is bought.
+        ai::AhBotBuyEval const guardOff = ai::EvaluateAhBotBuyerCandidate(
+            500, 0, 100, 5, 1000, 1, 400, false, false);
+        CHECK(guardOff.action == ai::AhBotBuyDecision::Buyout);
+    }
+
+    // The per-cycle candidate count comes from TB's "a-b" range.
+    {
+        CHECK(PickCount({ 1, 1 }, 0) == 1);
+        CHECK(PickCount({ 3, 7 }, 0) == 3);
+        CHECK(PickCount({ 3, 7 }, 4) == 7);
+        CHECK(PickCount({ 3, 7 }, 5) == 3);
+        CHECK(PickCount({ 5, 2 }, 9) == 5);   // ParseAhBotRange never yields this; the count still cannot exceed it
+    }
+
+    std::printf("PASS: %d checks\n", checks);
+    return 0;
+}

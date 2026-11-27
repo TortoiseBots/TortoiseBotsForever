@@ -52,10 +52,32 @@ neutral house is stocked. House 7 (goblin) is left to nobody, as before.
 While `AuctionHouseBot.Seller.Enabled` or `AuctionHouseBot.Buyer.Enabled` is set, the module seller logs one error
 and does nothing, so the two never stock the same houses. `TortoiseBots` does not touch that config.
 
+## The offline buyer (TBF #358)
+
+`AiPlayerbot.AhBot.Buyer.Enabled` (default `0`) makes the seller's own characters buy players' listings out at
+TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenBuyCycle`, both already read).
+
+- Candidates (`TbHostAhBotBuyerPure.h`): a player's listing with a buyout, older than
+  `Buyer.MinListingAgeSeconds`, still running, not owned by a seller character or the seller account, and not
+  bid on by one. Pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1` (TB parity; the default
+  keeps conjured buyer gold from turning back into pool gold). A scan reads at most `kBuyerScanCap` listings
+  per house per cycle and resumes after the last id it saw.
+- Price: `Pricing::BuyerFairValuePerUnit` = TB's `CalculateBuyerFairValuePerUnit` with
+  `Buyer.AcceptablePriceModifier`; a commodity's whole price is unit price x items. The vendor overpay guard
+  reads the pool's existing `npc_vendor` set (`ItemPool::IsVendorItem`, no second query) and never pays above
+  the item's vendor sell price; trade goods are exempt.
+- **Buyouts only in this round.** `EvaluateAhBotBuyerCandidate` answering `Bid` is counted `SkippedBid=` and
+  left alone: the core has no public offline `PlaceBid` and writing `CHAR_UPD_AUCTION_BID` itself would leave
+  `_playerBidderAuctions` stale. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its place in the rule but changes
+  nothing; `Buyer.BidAgainstPlayers` is not read yet.
+- The buyout is the core AHBot's `BuyEntry` sequence: previous non-seller bidder refunded
+  (`SendAuctionOutbid`), `Bidder`/`BidAmount` set, `RemoveAuction`, then `SendAuctionSold` and `SendAuctionWon`
+  on the removed node, all in the slice's transaction. Gold to the poster is conjured as TB and the core AHBot
+  do; the item goes to the seller character's mailbox and the next seller cycle's `PurgeMail` deletes it.
+
 ## Not ported
 
-- TB's offline **buyer** (`AiPlayerbot.AhBot.Buyer.*`): still off/unbuilt; `.tb ahbot status` and
-  [economy settings](../../docs/server/settings/economy.md) say so.
+- Bids (round 2 once the core has `AuctionHouseObject::PlaceBid`): round 1 buys out only.
 - TB's legacy owner-0 listing cleanup (no such listings exist on ForeverCore).
 - TB's per-faction password rotation (the account password is random, used once, never stored).
 
@@ -65,6 +87,7 @@ and does nothing, so the two never stock the same houses. `TortoiseBots` does no
 | :--- | :--- |
 | `forever/src/host/TbHostAhBot.h/.cpp` | the service: sell/expiry cycles, house ids and targets, core-AHBot guard, `.tb ahbot` |
 | `forever/src/host/TbHostAhBotPure.h` | pure houses/coexistence/commodity/guard rules; test `tools/test_ahbot_seller_policy.cpp` |
+| `forever/src/host/TbHostAhBotBuyerPure.h` | pure buyer candidate/price/verdict rules; test `forever/tools/test_ahbot_buyer_policy.cpp` |
 | `forever/src/host/TbHostAhBotPool.h/.cpp` | TB item pool fed from ForeverCore `ItemTemplate` + loot/vendor/quest/craft data |
 | `forever/src/host/TbHostAhBotPricing.h/.cpp` | TB pricing config from the `AiPlayerbot.AhBot.*` price keys |
 | `forever/src/host/TbHostAhBotSeller.h/.cpp` | seller account, characters, registry, mail purge |
@@ -75,11 +98,14 @@ and does nothing, so the two never stock the same houses. `TortoiseBots` does no
 | `forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql` | `tortoise_bots_ahbot_seller` (the module also creates it) |
 | `tools/observability/internal/armory/auctions.go` | the daemon's AH-bot mail-rate query and the missing-registry note |
 | `forever/tools/test_ahbot_seller_wiring.py` | wiring/guard/default/alias test (`--mutate` must fail) |
+| `forever/tools/test_ahbot_buyer_wiring.py` | buyer write order/no-DB/budget/default test (`--mutate` must fail) |
 
 ## Verification
 
 - `g++ -std=c++17 -Wall -Wextra -I. tools/test_ahbot_seller_policy.cpp` → PASS, 43 checks.
+- `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp` → PASS, 44 checks.
 - `python3 -m unittest forever/tools/test_ahbot_seller_wiring.py` → OK; `--mutate` exits 1.
+- `python3 -m unittest forever/tools/test_ahbot_buyer_wiring.py` → OK; `--mutate` exits 1.
 - `python3 forever/tools/gen_aiplayerbot_conf.py --check` → matches (707 keys, 528 wired; house targets 300).
 - `python3 tools/verify_config_defaults.py` and `tools/verify_command_docs.py` → OK (`.bot ah`/`ahbot` documented).
 - `cd tools/observability && go test ./internal/armory/` → ok.
@@ -103,3 +129,16 @@ and does nothing, so the two never stock the same houses. `TortoiseBots` does no
    than 1 beside a bot copy).
 8. The daemon's `GET /api/v1/auctions` `ahbot` section lists the sellers (registry present); with the table absent
    it says the registry is missing instead of claiming the AH bot does not exist, and the page still answers.
+
+## Live test plan, buyer (`AiPlayerbot.AhBot.Buyer.Enabled = 1`)
+
+1. A player posts an item at ~0.8x fair price with a buyout: within a few cycles it sells, the poster gets the
+   sold mail with gold minus the cut, `.tb ahbot status` shows `Bought=` +1 and `Spent=` up.
+2. The same item at 5x fair price: never bought.
+3. A bid-only listing (no buyout): untouched, `SkippedBid=` grows.
+4. A commodity stack (e.g. Linen Cloth): the whole posting is bought, `Spent=` equals unit x count; a player
+   holding a quote on it gets the core's normal refusal on confirm.
+5. A pool bot's listing is untouched with the default; `Buyer.IncludeBotListings = 1` buys it.
+6. The seller mailbox stays small (`PurgeMail` runs each seller cycle); `Buyer.Enabled = 0` + `.tb ahbot reload`
+   buys nothing.
+7. `.tb ahbot status` `max-slice-us` stays under `AiPlayerbot.AhBot.TickBudgetUs`.

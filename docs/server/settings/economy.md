@@ -36,6 +36,9 @@ Administrative auction house commands are documented in [Admin commands](../admi
 | [`AiPlayerbot.MountBreakEvenFactor`](#aiplayerbotmountbreakevenfactor) | `1.5` | Safety factor on the distance before a bot mounts up. |
 | [`AiPlayerbot.PoolGearTopUpOnLevel`](#aiplayerbotpoolgeartopuponlevel) | `0` | Opt-in: fill a pool bot's empty or outdated gear slots when it levels up. |
 | [`AiPlayerbot.AhBot.Enabled`](#aiplayerbotahbotenabled) | `1` | The standalone offline auction-house seller stocks the houses on its own. |
+| [`AiPlayerbot.AhBot.Buyer.Enabled`](#aiplayerbotahbotbuyerenabled) | `0` | The seller buys players' listings out at TB's fair price. |
+| [`AiPlayerbot.AhBot.MinutesBetweenBuyCycle`](#aiplayerbotahbotminutesbetweenbuycycle) | `1` | Minutes between buyer scans (TB "a-b" range). |
+| [`AiPlayerbot.AhBot.Buyer.IncludeBotListings`](#aiplayerbotahbotbuyerincludebotlistings) | `0` | Also buy pool bots' listings (off: players only). |
 
 ## Settings
 
@@ -221,14 +224,56 @@ The organic bot market (`AiPlayerbot.AhMarketEnabled`) keeps running beside it. 
 
 The core's own AuctionHouseBot is refused: while `AuctionHouseBot.Seller.Enabled` or `AuctionHouseBot.Buyer.Enabled` is on, the module's seller logs one error and does nothing. `.tb ahbot status|reload|empty|update` reads, reloads, empties or forces it.
 
-TB's offline buyer (`AiPlayerbot.AhBot.Buyer.*`) is not ported.
+The buyer below (`AiPlayerbot.AhBot.Buyer.Enabled`) is part of the same service and uses the same seller characters.
 
 </details>
 
-## Features and keys the Forever build does not use
-
 ### `AiPlayerbot.AhBot.Buyer.Enabled`
-**Not on ForeverCore yet.** The offline AHBot buyer is not built; the seller service above only lists.
+The seller's characters buy players' auction listings out at TB's fair price.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** no (`.tb ahbot reload`)
+
+<details>
+<summary>How it works in detail</summary>
+
+Every [`AiPlayerbot.AhBot.MinutesBetweenBuyCycle`](#aiplayerbotahbotminutesbetweenbuycycle) each house is scanned for listings it may take, and up to [`Buyer.BuyCandidatesPerBuyCycle`](#aiplayerbotahbotbuyerbuycandidatesperbuycycle) of them are looked at under the same per-tick op cap and time budget as the seller (`.tb ahbot status` shows `Bought=`, `SkippedBid=`, `SkippedPrice=` and `Spent=`).
+
+A listing qualifies when a player owns it, it is older than [`Buyer.MinListingAgeSeconds`](#aiplayerbotahbotbuyerminlistingageseconds), it has a buyout, it is still running, and no seller character owns or bid on it. Pool bots' listings are skipped unless [`Buyer.IncludeBotListings`](#aiplayerbotahbotbuyerincludebotlistings) is on, so extra gold cannot circulate back into the pool.
+
+The price is TB's fair value for the item, [`Buyer.AcceptablePriceModifier`](#aiplayerbotahbotbuyeracceptablepricemodifier) applied; a posting whose whole price is above it is left alone. A commodity's whole price is its unit price times every item in the posting. With [`Buyer.PreventOverpayingForVendorItems`](#aiplayerbotahbotbuyerpreventoverpayingforvendoritems) on (the default), an item any vendor stocks is never bought above its vendor sell price; trade goods are exempt because their vendor price is meaningless as a market value.
+
+**Buyouts only, for now:** a listing the rule would bid on instead is counted in `SkippedBid=` and left untouched, so no player is outbid by the seller. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its TB place in the rule but changes nothing while bids are not placed; `Buyer.BidAgainstPlayers` is not read at all yet.
+
+A buyout follows the core's own auction-house bot: the whole posting is bought in one transaction, the previous bidder (if any) is mailed his money back, the poster gets the sold mail with the gold minus the house cut, and the item goes to the seller character's mailbox, which the next seller cycle purges, so bought items leave the world. The gold paid is conjured, exactly as the core's own buyer does it; it is not taken from any character's purse.
+
+`.tb ahbot reload` re-reads the keys; `Buyer.Enabled = 0` stops new purchases and leaves the queue empty.
+
+</details>
+
+### `AiPlayerbot.AhBot.MinutesBetweenBuyCycle`
+Minutes between buyer scans.
+**Default:** `1` · **Values:** `1` or a TB `"a-b"` range in minutes (1..1440) · **Restart:** no (`.tb ahbot reload`)
+
+### `AiPlayerbot.AhBot.Buyer.BuyCandidatesPerBuyCycle`
+How many listings one buyer cycle looks at.
+**Default:** `1` · **Values:** `1` or a TB `"a-b"` range, clamped 1..1000 · **Restart:** no
+
+### `AiPlayerbot.AhBot.Buyer.MinListingAgeSeconds`
+How old a listing must be before the buyer may take it.
+**Default:** `300` · **Values:** seconds, clamped 0..86400 · **Restart:** no
+
+### `AiPlayerbot.AhBot.Buyer.IncludeBotListings`
+Also buy the free pool bots' listings, TB parity.
+**Default:** `0` · **Values:** `0` players only, `1` pool bots too · **Restart:** no
+
+### `AiPlayerbot.AhBot.Buyer.PreventOverpayingForVendorItems`
+Never buy a vendored item above its vendor sell price.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** no
+
+### `AiPlayerbot.AhBot.Buyer.AcceptablePriceModifier`
+Multiplier on the buyer's fair value.
+**Default:** `1.0` · **Values:** float, `0` = buy nothing · **Restart:** no (`.tb ahbot reload`)
+
+## Features and keys the Forever build does not use
 
 ### `AiPlayerbot.PoolMoneyTopUp`
 **Not on ForeverCore yet.** The level-up money top-up for pool bots is not built.
@@ -239,5 +284,7 @@ TB's offline buyer (`AiPlayerbot.AhBot.Buyer.*`) is not ported.
 ### Unused economy keys
 
 `AiPlayerbot.AhMarketBuyValue` and `AiPlayerbot.AhMarketVariance` are read into the settings object and appear in the shipped template, but no code the Forever build compiles uses them: the organic buyer prices with the fixed three-times-unit-value ceiling above. Setting either changes nothing.
+
+`AiPlayerbot.AhBot.Buyer.BidAgainstPlayers` is not read by the Forever build while the buyer only buys out, and `AiPlayerbot.AhBot.Buyer.AlwaysBidMaxCalculatedPrice` only affects a bid, so neither changes anything yet.
 
 Legacy synthetic-supply keys (`AiPlayerbot.AhMarketSyntheticSupply`, `AhMarketChanceSell`, `AhMarketMaxQuality`, `AhMarketMaxLevel`, `AhMarketDynamicLevel`, `AhMarketLevelRefresh`, `AhMarketBidMin`, `AhMarketBidMax`, `AhMarketTimeMin`, `AhMarketTimeMax`) are not read by any build here; the config reader ignores unknown keys, so old lines load cleanly and do nothing.

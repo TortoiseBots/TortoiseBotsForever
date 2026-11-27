@@ -31,7 +31,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 | Turtle custom raids, dungeons, spells and races | None of that content exists on the Forever client. |
 | Travel destinations outside the reduced set (auction house, mailbox, boss, gathering node) | Bots travel for grind spots, towns, vendors, repairs, a class trainer and leaving an outgrown zone; walk or fly to the other NPCs yourself. |
 | Camp spots and Traveler's Tents | None. The camp tables are not loaded. |
-| The offline auction-house buyer (`AiPlayerbot.AhBot.Buyer.*`) | The seller stocks the houses; no separate account bids on other listings. The organic bot buyer still runs when `TortoiseBots.World.Auction = 1` and `AiPlayerbot.AhMarketBuyer = 1`. |
+| The offline auction-house buyer (`AiPlayerbot.AhBot.Buyer.*`) | Off by default. When on, the seller buys players' listings out below TB's fair price (never bids, and never pool bots' listings unless `Buyer.IncludeBotListings = 1`). The organic bot buyer still runs when `TortoiseBots.World.Auction = 1` and `AiPlayerbot.AhMarketBuyer = 1`. |
 | Adopting old bot accounts | The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. (Its level 60s do roll level-1 lineage alts.) |
 | Arenas and the random queue | Battleground fill covers Warsong Gulch and Arathi Basin, and Alterac Valley when `av` is added to `TortoiseBots.Bg.Maps`; it all runs only when `TortoiseBots.Bg.Enable = 1`. |
 | Herbs and ore looted by the bot brain | The host gathers them when `TortoiseBots.World.Professions = 1` (off by default). |

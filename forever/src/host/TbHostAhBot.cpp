@@ -1,19 +1,22 @@
-// The offline auction-house seller (TBF #304). Ported from TB runtime/AhBotService.cpp (itself ported from
-// mod-ah-bot-plus AuctionHouseBot.cpp@f6858329); the ForeverCore half is the auction creation itself, which
-// TB's 1.12 AuctionHouseMgr calls do not have: an AuctionPosting is built and added to the core's house object
-// exactly as the core's own AuctionHouseBot does it, and the TB item pool and prices
+// The offline auction-house seller and buyer (TBF #304, #358). Ported from TB runtime/AhBotService.cpp (itself
+// ported from mod-ah-bot-plus AuctionHouseBot.cpp@f6858329); the ForeverCore half is the auction creation
+// itself, which TB's 1.12 AuctionHouseMgr calls do not have: an AuctionPosting is built and added to the core's
+// house object exactly as the core's own AuctionHouseBot does it, and the TB item pool and prices
 // (runtime/policy/ah/AhBotItemPoolPolicy.h, AhBotPricingPolicy.h) choose what it lists and for how much. See
-// TbHostAhBot.h for the rules and TbHostAhBotPure.h for the coexistence caps.
+// TbHostAhBot.h for the rules, TbHostAhBotPure.h for the coexistence caps and TbHostAhBotBuyerPure.h for what
+// the buyer may take.
 #include "host/TbCoreGlue.h"
 #include "host/TbHostAhBot.h"
 
 
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "host/TbHostAhBotBuyerPure.h"
 #include "host/TbHostAhBotPool.h"
 #include "host/TbHostAhBotPricing.h"
 #include "host/TbHostAhBotPure.h"
 #include "host/TbHostAhBotSeller.h"
+#include "host/TbHostGuild.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/policy/ah/AhBotServicePolicy.h"
 
@@ -72,16 +75,27 @@ struct PendingSell
     std::uint32_t remaining = 0;
 };
 
+struct PendingBuy
+{
+    std::uint32_t houseId = 0;
+    std::uint32_t remaining = 0;
+    std::vector<std::uint32_t> candidateIds;
+};
+
 struct State
 {
     bool coreAhBotWarned = false;
 
     std::uint32_t sellElapsedMs = 0;
     std::uint32_t sellIntervalMs = 60000;
+    std::uint32_t buyElapsedMs = 0;
+    std::uint32_t buyIntervalMs = 60000;
     std::uint32_t expireElapsedMs = 0;
 
     std::deque<std::uint32_t> expireIds;
     std::deque<PendingSell> pendingSell;
+    std::deque<PendingBuy> pendingBuy;
+    std::unordered_map<std::uint32_t, std::uint32_t> buyScanCursor;
     std::unordered_map<std::uint32_t, HouseState> houses;
 
     std::uint64_t lastSliceUs = 0;
@@ -90,6 +104,10 @@ struct State
     std::uint64_t expired = 0;
     std::uint64_t retiredRemoved = 0;
     std::uint64_t mailsPurged = 0;
+    std::uint64_t bought = 0;
+    std::uint64_t skippedBid = 0;
+    std::uint64_t skippedPrice = 0;
+    std::uint64_t copperSpent = 0;
 };
 
 State& Get()
@@ -176,6 +194,25 @@ void DropFromSnapshot(State& state, std::uint32_t houseId, std::uint32_t itemId,
 AuctionHouseObject* HouseById(std::uint32_t houseId)
 {
     return sAuctionMgr->GetAuctionsById(houseId);
+}
+
+ObjectGuid SellerAccountGuid()
+{
+    return ObjectGuid::Create<HighGuid::WowAccount>(Seller::Instance().AccountId());
+}
+
+BuyCandidateFacts CandidateFactsFor(AuctionPosting const& posting, SystemTimePoint now)
+{
+    BuyCandidateFacts facts;
+    facts.ownerEmpty = posting.Owner.IsEmpty();
+    facts.ownerIsSeller = Seller::Instance().IsSeller(posting.Owner);
+    facts.ownerIsSellerAccount = !posting.OwnerAccount.IsEmpty() && posting.OwnerAccount == SellerAccountGuid();
+    facts.bidderIsSeller = !posting.Bidder.IsEmpty() && Seller::Instance().IsSeller(posting.Bidder);
+    facts.ownerIsPoolCharacter = tbhost::guild::IsPoolCharacter(posting.Owner);
+    facts.expired = posting.EndTime <= now;
+    facts.ageSeconds = std::chrono::duration_cast<std::chrono::seconds>(now - posting.StartTime).count();
+    facts.buyoutOrUnitPrice = posting.BuyoutOrUnitPrice;
+    return facts;
 }
 
 bool ListOne(std::uint32_t houseId, AuctionHouseObject* house, ItemTemplate const* proto,
@@ -298,6 +335,95 @@ bool StepSellOne(State& state, CharacterDatabaseTransaction trans)
     return false;
 }
 
+// One candidate from the current house's queue: re-check it on the live posting, price it with the TB rule and,
+// when that says buy out, run the core's own BuyEntry sequence (mails from the node RemoveAuction returns).
+bool StepBuyOne(State& state, CharacterDatabaseTransaction trans)
+{
+    while (!state.pendingBuy.empty() &&
+           (state.pendingBuy.front().remaining == 0 || state.pendingBuy.front().candidateIds.empty()))
+        state.pendingBuy.pop_front();
+    if (state.pendingBuy.empty())
+        return false;
+
+    PendingBuy& job = state.pendingBuy.front();
+    std::uint32_t const houseId = job.houseId;
+    std::uint32_t const pick = urand(0, static_cast<std::uint32_t>(job.candidateIds.size() - 1));
+    std::uint32_t const auctionId = job.candidateIds[pick];
+    job.candidateIds[pick] = job.candidateIds.back();
+    job.candidateIds.pop_back();
+    --job.remaining;
+    if (job.remaining == 0 || job.candidateIds.empty())
+        state.pendingBuy.pop_front();
+
+    AuctionHouseObject* house = HouseById(houseId);
+    if (!house)
+        return true;
+
+    AuctionPosting* posting = house->GetAuction(auctionId);
+    if (!posting || posting->Items.empty())
+        return true;
+
+    SystemTimePoint const now = GameTime::GetSystemTime();
+    if (!IsBuyCandidate(CandidateFactsFor(*posting, now), sPlayerbotAIConfig.ahBotBuyerIncludeBotListings,
+            sPlayerbotAIConfig.ahBotBuyerMinListingAgeSeconds))
+        return true;
+
+    ItemTemplate const* proto = posting->Items[0]->GetTemplate();
+    if (!proto)
+        return true;
+
+    std::uint32_t const count = posting->GetTotalItemCount();
+    bool overflow = false;
+    std::uint64_t const total = BuyoutTotal(posting->IsCommodity(), posting->BuyoutOrUnitPrice, count, overflow);
+    if (overflow || !BuyerAmountFits(total))
+    {
+        ++state.skippedPrice;
+        return true;
+    }
+
+    std::uint64_t const fairPerUnit = Pricing::Instance().BuyerFairValuePerUnit(proto);
+    std::uint32_t vendorSellPrice = 0;
+    if (sPlayerbotAIConfig.ahBotBuyerPreventOverpayingForVendorItems &&
+        ItemPool::Instance().IsVendorItem(proto->GetId()) && proto->GetClass() != ITEM_CLASS_TRADE_GOODS)
+        vendorSellPrice = proto->GetSellPrice();
+
+    ai::AhBotBuyEval const eval = ai::EvaluateAhBotBuyerCandidate(
+        static_cast<std::uint32_t>(total), posting->BidAmount, posting->MinBid, posting->CalculateMinIncrement(),
+        fairPerUnit, count, vendorSellPrice, sPlayerbotAIConfig.ahBotBuyerAlwaysBidMaxCalculatedPrice,
+        sPlayerbotAIConfig.ahBotBuyerPreventOverpayingForVendorItems);
+
+    if (eval.action == ai::AhBotBuyDecision::Bid)
+    {
+        ++state.skippedBid;
+        return true;
+    }
+    if (!ActOn(eval))
+    {
+        ++state.skippedPrice;
+        return true;
+    }
+
+    ObjectGuid const buyer = Seller::Instance().PickGuid(houseId);
+    if (buyer.IsEmpty() || buyer == posting->Owner)
+        return true;
+
+    if (!posting->Bidder.IsEmpty() && !Seller::Instance().IsSeller(posting->Bidder))
+        house->SendAuctionOutbid(posting, buyer, total, trans);
+
+    posting->Bidder = buyer;
+    posting->BidAmount = total;
+
+    // SendAuctionWon unloads the items of an offline bidder, so both mails are built on the removed node.
+    std::map<std::uint32_t, AuctionPosting>::node_type removedNode = house->RemoveAuction(trans, posting);
+    AuctionPosting& removed = removedNode.mapped();
+    house->SendAuctionSold(&removed, nullptr, trans);
+    house->SendAuctionWon(&removed, nullptr, trans);
+
+    ++state.bought;
+    state.copperSpent += total;
+    return true;
+}
+
 bool StepExpireRemoval(State& state, CharacterDatabaseTransaction trans)
 {
     if (state.expireIds.empty())
@@ -381,6 +507,69 @@ void EnqueueSellCycle(State& state)
     }
 }
 
+// Candidate ids only, at most kBuyerScanCap listings per house, resuming after the last id the previous cycle
+// saw. The step re-checks each one on the live posting before any money moves.
+void EnqueueBuyCycle(State& state)
+{
+    if (!sPlayerbotAIConfig.ahBotBuyerEnabled || !state.pendingBuy.empty())
+        return;
+
+    ai::AhBotCycleRange const range = ai::ParseAhBotRange(
+        sPlayerbotAIConfig.ahBotBuyerBuyCandidatesPerBuyCycle, 1, 1, 1000);
+    std::uint32_t const target = PickCount(range, range.max > range.min ? urand(0, range.max - range.min) : 0);
+    if (target == 0)
+        return;
+
+    // The vendor overpay guard reads the seller's pool; an unloaded pool would silently drop that guard.
+    if (!ItemPool::Instance().IsLoaded())
+    {
+        ItemPool::Instance().Load();
+        if (!ItemPool::Instance().IsLoaded())
+            return;
+    }
+
+    SystemTimePoint const now = GameTime::GetSystemTime();
+    bool const includeBotListings = sPlayerbotAIConfig.ahBotBuyerIncludeBotListings;
+    std::uint32_t const minAge = sPlayerbotAIConfig.ahBotBuyerMinListingAgeSeconds;
+
+    for (std::uint32_t houseId : EnabledHouseIds())
+    {
+        AuctionHouseObject* house = HouseById(houseId);
+        if (!house)
+            continue;
+
+        PendingBuy job;
+        job.houseId = houseId;
+        job.remaining = target;
+
+        std::uint32_t& cursor = state.buyScanCursor[houseId];
+        std::uint32_t scanned = 0;
+        std::uint32_t lastId = 0;
+        auto consider = [&](std::uint32_t auctionId, AuctionPosting const& posting)
+        {
+            ++scanned;
+            lastId = auctionId;
+            BuyCandidateFacts const facts = CandidateFactsFor(posting, now);
+            if (IsBuyCandidate(facts, includeBotListings, minAge))
+                job.candidateIds.push_back(auctionId);
+            else if (IsBidOnlyListing(facts, includeBotListings, minAge))
+                ++state.skippedBid;
+        };
+
+        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd() && scanned < kBuyerScanCap; ++it)
+            if (it->first > cursor)
+                consider(it->first, it->second);
+        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd() && scanned < kBuyerScanCap; ++it)
+            if (it->first <= cursor)
+                consider(it->first, it->second);
+
+        if (lastId != 0)
+            cursor = lastId;
+        if (!job.candidateIds.empty())
+            state.pendingBuy.push_back(std::move(job));
+    }
+}
+
 bool RemoveRetiredListings(State& state, CharacterDatabaseTransaction trans)
 {
     std::vector<std::uint32_t> const retired = Seller::Instance().TakeRetired();
@@ -436,6 +625,8 @@ void RunBudgetedSlice(State& state)
             didWork = StepExpireRemoval(state, trans);
         else if (!state.pendingSell.empty())
             didWork = StepSellOne(state, trans);
+        else if (!state.pendingBuy.empty())
+            didWork = StepBuyOne(state, trans);
 
         if (!didWork)
             break;
@@ -527,7 +718,19 @@ void Update(std::uint32_t diff)
         state.mailsPurged += Seller::Instance().PurgeMail(kMailPurgeBatchSize);
     }
 
-    if (!state.expireIds.empty() || !state.pendingSell.empty() || Seller::Instance().HasRetired())
+    if (state.buyIntervalMs == 0)
+        state.buyIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenBuyCycle);
+
+    state.buyElapsedMs += diff;
+    if (state.buyElapsedMs >= state.buyIntervalMs)
+    {
+        state.buyElapsedMs = 0;
+        state.buyIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenBuyCycle);
+        EnqueueBuyCycle(state);
+    }
+
+    if (!state.expireIds.empty() || !state.pendingSell.empty() || !state.pendingBuy.empty() ||
+        Seller::Instance().HasRetired())
         RunBudgetedSlice(state);
 }
 
@@ -547,10 +750,14 @@ std::string Reload()
 
     State& state = Get();
     state.pendingSell.clear();
+    state.pendingBuy.clear();
+    state.buyScanCursor.clear();
     state.expireIds.clear();
     state.sellElapsedMs = 0;
+    state.buyElapsedMs = 0;
     state.expireElapsedMs = 0;
     state.sellIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenSellCycle);
+    state.buyIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenBuyCycle);
     state.houses.clear();
 
     if (Enabled())
@@ -597,6 +804,7 @@ std::uint32_t Empty()
         CharacterDatabase.CommitTransaction(trans);
 
     state.pendingSell.clear();
+    state.pendingBuy.clear();
     state.expireIds.clear();
     state.houses.clear();
     TC_LOG_INFO("tortoisebots", "TortoiseBots: AhBot removed {} seller listing(s) across the houses", removed);
@@ -613,9 +821,11 @@ void ForceUpdate()
 
     State& state = Get();
     state.sellElapsedMs = 0;
+    state.buyElapsedMs = 0;
     state.expireElapsedMs = 0;
     EnqueueExpiringListings(state);
     EnqueueSellCycle(state);
+    EnqueueBuyCycle(state);
     state.mailsPurged += Seller::Instance().PurgeMail(kMailPurgeBatchSize);
     RunBudgetedSlice(state);
 }
@@ -638,12 +848,21 @@ std::string Status()
     std::uint32_t pendingSell = 0;
     for (PendingSell const& job : state.pendingSell)
         pendingSell += job.remaining;
+    std::uint32_t pendingBuy = 0;
+    for (PendingBuy const& job : state.pendingBuy)
+        pendingBuy += job.remaining;
     out << " pending-sell=" << pendingSell
+        << " pending-buy=" << pendingBuy
         << " pending-expire=" << state.expireIds.size()
         << " listed=" << state.listed
         << " expired=" << state.expired
         << " retired-removed=" << state.retiredRemoved
         << " mails-purged=" << state.mailsPurged
+        << " Buyer=" << (sPlayerbotAIConfig.ahBotBuyerEnabled ? "on" : "off")
+        << " Bought=" << state.bought
+        << " SkippedBid=" << state.skippedBid
+        << " SkippedPrice=" << state.skippedPrice
+        << " Spent=" << state.copperSpent
         << " last-slice-us=" << state.lastSliceUs
         << " max-slice-us=" << state.maxSliceUs;
     return out.str();
@@ -664,6 +883,7 @@ bool HandleCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     {
         handler->PSendSysMessage("TortoiseBots: .tb ahbot status | reload | empty | update");
         handler->PSendSysMessage("TortoiseBots: the seller stocks the auction houses on its own; AiPlayerbot.AhBot.Enabled turns it off.");
+        handler->PSendSysMessage("TortoiseBots: AiPlayerbot.AhBot.Buyer.Enabled (default 0) lets it buy players' listings out at a fair price.");
         return true;
     }
 
