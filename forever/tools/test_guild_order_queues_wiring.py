@@ -12,7 +12,12 @@ through the deposit-only money seam and only when the row still holds gold,
 and a finished or cancelled row holding gold parks instead of disappearing.
 """
 import os
+import pathlib
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -72,6 +77,53 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         self.assertIn("refund stub the refund pass pays", orders)
         reassign = read("forever/src/host/TbHostGuildOrderReassign.cpp")
         self.assertIn("stub.cancelled = true;", reassign)
+
+    def test_compiled_refund_queue_behaviour(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="guild-order-queues-") as tmp:
+            exe = os.path.join(tmp, "test_guild_order_queues")
+            cmd = [
+                gxx, "-std=c++17", "-O1", "-Wall", "-Wextra",
+                "-I", os.path.join(ROOT, "forever", "tools", "guild_order_queues_fakes"),
+                "-I", os.path.join(ROOT, "forever", "src"),
+                "-I", ROOT,
+                os.path.join(ROOT, "forever", "tools", "test_guild_order_queues.cpp"),
+                os.path.join(ROOT, "forever", "src", "host", "TbHostGuildOrderQueues.cpp"),
+                "-o", exe,
+            ]
+            built = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            ran = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+
+    def test_replacing_order_preserves_unspent_guild_gold_or_rejects(self):
+        orders = read("forever/src/host/TbHostGuildOrders.cpp")
+        m = re.search(r"bool GiveOrder\(OrderRecord record\)\s*\{(.*?)\n\}", orders, re.S)
+        self.assertIsNotNone(m, "GiveOrder body not found")
+        give_body = m.group(1)
+        # Replacing an active order or cancelled refund stub holding guild gold
+        # must either preserve the debt in the separate refund ledger or reject.
+        self.assertIn("IsOrderReplacement", give_body)
+        self.assertIn("existing.guildGoldHeld > 0", give_body)
+        self.assertIn("tortoise_bots_guild_order_refund", give_body)
+        self.assertIn("return false;", give_body)
+
+        # Reassign must not copy targetRow's held gold onto the moved order.
+        reassign = read("forever/src/host/TbHostGuildOrderReassign.cpp")
+        self.assertNotIn("targetRow->guildGoldHeld", reassign)
+        self.assertIn("moved.guildGoldHeld = 0;", reassign)
+
+        # Separate durable refund migration and pool reset cleanup.
+        sql_path = os.path.join(ROOT, "forever/sql/characters/2026_11_27_01_tb_guild_order_refund.sql")
+        self.assertTrue(os.path.exists(sql_path), "missing 2026_11_27_01_tb_guild_order_refund.sql")
+        sql = read("forever/sql/characters/2026_11_27_01_tb_guild_order_refund.sql")
+        for col in ("bot_guid", "guild_id", "gold_owed", "updated_at"):
+            self.assertIn(f"`{col}`", sql)
+            self.assertIn(f"`{col}`", orders)
+        self.assertIn("tortoise_bots_guild_order_refund", read("forever/src/host/pool/TbPoolReset.cpp"))
+        self.assertIn("tortoise_bots_guild_order_refund", read("forever/sql/README.md"))
 
 
 if __name__ == "__main__":

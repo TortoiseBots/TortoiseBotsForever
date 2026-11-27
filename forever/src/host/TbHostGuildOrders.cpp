@@ -86,6 +86,30 @@ namespace
 using namespace TortoiseBots::GuildOrders;
 
 constexpr char const* kOrderTable = "tortoise_bots_guild_order";
+constexpr char const* kRefundTable = "tortoise_bots_guild_order_refund";
+
+constexpr char const* kRefundCreate =
+    "CREATE TABLE IF NOT EXISTS `tortoise_bots_guild_order_refund` ("
+    "`bot_guid` int unsigned NOT NULL,"
+    "`guild_id` int unsigned NOT NULL,"
+    "`gold_owed` int unsigned NOT NULL DEFAULT '0',"
+    "`updated_at` bigint unsigned NOT NULL DEFAULT '0',"
+    "PRIMARY KEY (`bot_guid`, `guild_id`),"
+    "KEY `idx_guild` (`guild_id`)"
+    ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+struct RefundEntry
+{
+    uint32_t botGuidLow = 0;
+    uint32_t guildId = 0;
+    uint32_t goldOwed = 0;
+    uint64_t updatedAt = 0;
+};
+
+uint64_t RefundKey(uint32_t botGuidLow, uint32_t guildId)
+{
+    return (uint64_t(botGuidLow) << 32) | uint64_t(guildId);
+}
 
 struct StoreState
 {
@@ -93,8 +117,13 @@ struct StoreState
     bool loaded = false;
     bool available = false;
     bool warned = false;
+    bool refundCreateTried = false;
+    bool refundAvailable = false;
+    bool refundWarned = false;
     std::unordered_map<uint32_t, OrderRecord> orders;
+    std::unordered_map<uint64_t, RefundEntry> refunds;
     std::unordered_set<uint32_t> workingBots;
+    std::unordered_set<uint32_t> pendingAuctionGold;
     std::unordered_map<uint32_t, tbhost::guild::OrderTickThrottleState> tickThrottle;
 };
 
@@ -117,6 +146,14 @@ std::set<std::string> const& RequiredColumns()
     return cols;
 }
 
+std::set<std::string> const& RequiredRefundColumns()
+{
+    static std::set<std::string> const cols = {
+        "bot_guid", "guild_id", "gold_owed", "updated_at"
+    };
+    return cols;
+}
+
 bool EnsureSchema(StoreState& s)
 {
     if (s.available)
@@ -134,6 +171,28 @@ bool EnsureSchema(StoreState& s)
     return true;
 }
 
+bool EnsureRefundSchema(StoreState& s)
+{
+    if (s.refundAvailable)
+        return true;
+    if (!s.refundCreateTried)
+    {
+        s.refundCreateTried = true;
+        TbCharStore::Execute(kRefundCreate);
+    }
+    if (!TbCharStore::HasColumns(kRefundTable, RequiredRefundColumns()))
+    {
+        if (!s.refundWarned)
+        {
+            s.refundWarned = true;
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: `{}` is missing or lacks columns; order replacement while guild gold is held will be refused. Apply forever/sql/characters/2026_11_27_01_tb_guild_order_refund.sql.", kRefundTable);
+        }
+        return false;
+    }
+    s.refundAvailable = true;
+    return true;
+}
+
 QueryResult GuildOrderQueryCompat(std::string const& sql)
 {
     std::string table;
@@ -146,6 +205,38 @@ QueryResult GuildOrderQueryCompat(std::string const& sql)
     if (!TbCharStore::HasColumns(table, columns))
         return QueryResult();
     return TbCharStore::Query(sql);
+}
+
+QueryResult GuildRefundQueryCompat(std::string const& sql)
+{
+    std::string table;
+    std::set<std::string> columns;
+    if (!TbSqlNames::SelectNames(sql, table, columns) || table != kRefundTable)
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: guild order refund query refused: {}", sql);
+        return QueryResult();
+    }
+    if (!TbCharStore::HasColumns(table, columns))
+        return QueryResult();
+    return TbCharStore::Query(sql);
+}
+
+void ReserveAuctionGold(uint32_t botGuidLow)
+{
+    if (!botGuidLow)
+        return;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.pendingAuctionGold.insert(botGuidLow);
+}
+
+void ReleaseAuctionGold(uint32_t botGuidLow)
+{
+    if (!botGuidLow)
+        return;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.pendingAuctionGold.erase(botGuidLow);
 }
 
 std::string EscapeSql(std::string value)
@@ -447,7 +538,10 @@ public:
         }
 
         if (std::optional<bool> const done = ResolvePendingStep(bot, botGuidLow, outReason))
+        {
+            ReleaseAuctionGold(botGuidLow);
             return *done;
+        }
 
         if (auto mit = _pendingAhMail.find(botGuidLow); mit != _pendingAhMail.end())
         {
@@ -512,6 +606,7 @@ public:
                     tbhost::craft_order::DecideCraftReagentStep(reqs);
                 if (rdec.action == tbhost::craft_order::CraftReagentAction::CraftSub)
                 {
+                    ReleaseAuctionGold(botGuidLow);
                     uint32_t const subSpell = tbhost::prof::FindCraftSpellForItem(bot, rdec.reagentItemId);
                     std::string stateOut, detail;
                     if (subSpell && tbhost::prof::StartCraft(bot, subSpell, 1, 0, stateOut, detail))
@@ -525,6 +620,7 @@ public:
                 }
                 if (rdec.action == tbhost::craft_order::CraftReagentAction::Gather)
                 {
+                    ReleaseAuctionGold(botGuidLow);
                     std::string stateOut, detail;
                     if (tbhost::prof::StartGatherNearest(bot, 150.0f, 0, stateOut, detail, rdec.reagentItemId))
                     {
@@ -546,11 +642,13 @@ public:
                 }
                 if (rdec.action == tbhost::craft_order::CraftReagentAction::MissingReagents)
                 {
+                    ReleaseAuctionGold(botGuidLow);
                     outReason = "missing-reagents";
                     return false;
                 }
             }
 
+            ReleaseAuctionGold(botGuidLow);
             std::string stateOut, detail;
             if (tbhost::prof::StartCraft(bot, spellId, 1, 0, stateOut, detail))
             {
@@ -562,6 +660,7 @@ public:
             return false;
         }
 
+        ReleaseAuctionGold(botGuidLow);
         return StepFarmItem(bot, botGuidLow, itemId, outReason);
     }
 
@@ -695,13 +794,17 @@ class HostAuctionBuyProvider final : public IAuctionBuyProvider
 
     // What a listing may cost: the purse plus what a banker trip could add for
     // it, never past the order's cap (0 maxCopper = no cap). A listing whose
-    // banker leg already moved nothing gets the purse alone.
+    // banker leg already moved nothing gets the purse alone, and unrefunded
+    // guild gold owed from an earlier order is kept out of the budget.
     uint64_t SpendableFor(uint32_t botGuidLow, Player* bot, uint32_t maxCopper, uint32_t auctionId,
         uint64_t drawable) const
     {
         bool const legSpent = auctionId != 0 && FailedAuctionId(botGuidLow) == auctionId;
         uint64_t const guildAdd = (drawable && !legSpent && !GoldTopUpCooling(botGuidLow)) ? drawable : 0;
-        uint64_t spendable = bot->GetMoney() + guildAdd;
+        uint32_t const priorDebt = PendingGuildGoldRefund(botGuidLow, bot->GetGuildId());
+        uint64_t const purse = bot->GetMoney();
+        uint64_t const usablePurse = purse > priorDebt ? purse - priorDebt : 0;
+        uint64_t spendable = usablePurse + guildAdd;
         if (maxCopper > 0)
             spendable = std::min<uint64_t>(spendable, maxCopper);
         return spendable;
@@ -745,17 +848,21 @@ public:
         Player* bot = FindOnlineBot(botGuidLow);
         if (!bot)
         {
+            ReleaseAuctionGold(botGuidLow);
             outReason = "not-in-world";
             return false;
         }
         Creature* auctioneer = tbhost::ah::FindNearestFactionAuctioneer(bot, kW2MaxVisitDistYd);
         if (!auctioneer)
         {
+            ReleaseAuctionGold(botGuidLow);
             outReason = "cannot: travel";
             return false;
         }
         if (!tbhost::ah::NpcIfCanInteract(bot, auctioneer->GetGUID()))
         {
+            if (auto const row = FindOrder(botGuidLow); row && row->guildGoldHeld > 0)
+                ReserveAuctionGold(botGuidLow);
             bot->GetMotionMaster()->MovePoint(0, auctioneer->GetPositionX(), auctioneer->GetPositionY(), auctioneer->GetPositionZ());
             outReason = "walking";
             return false;
@@ -764,6 +871,7 @@ public:
         auto listings = tbhost::ah::QueryMarketByItemId(bot, auctioneer, itemId);
         if (listings.empty())
         {
+            ReleaseAuctionGold(botGuidLow);
             outReason = "no-listing";
             return false;
         }
@@ -828,6 +936,7 @@ public:
             }
         }
 
+        ReleaseAuctionGold(botGuidLow);
         outReason = "no-affordable-listing";
         return false;
     }
@@ -1142,9 +1251,33 @@ void LoadOrders()
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     s.orders.clear();
+    s.refunds.clear();
+    s.pendingAuctionGold.clear();
     TortoiseBots::h3::guild_read::ForgetAllOrderHistory();
     s.loaded = true;
     s.available = false;
+    s.refundAvailable = false;
+
+    if (EnsureRefundSchema(s))
+    {
+        std::string const refundSql =
+            "SELECT `bot_guid`, `guild_id`, `gold_owed`, `updated_at` FROM `tortoise_bots_guild_order_refund`";
+        if (QueryResult rres = GuildRefundQueryCompat(refundSql))
+        {
+            do
+            {
+                Field* fields = rres->Fetch();
+                RefundEntry entry;
+                entry.botGuidLow = fields[0].GetUInt32();
+                entry.guildId = fields[1].GetUInt32();
+                entry.goldOwed = fields[2].GetUInt32();
+                entry.updatedAt = fields[3].GetUInt64();
+                if (entry.botGuidLow && entry.guildId && entry.goldOwed)
+                    s.refunds[RefundKey(entry.botGuidLow, entry.guildId)] = entry;
+            } while (rres->NextRow());
+        }
+        TC_LOG_INFO("tortoisebots", "[W9] loaded {} guild order refund(s)", uint32_t(s.refunds.size()));
+    }
 
     if (!EnsureSchema(s))
         return;
@@ -1260,6 +1393,24 @@ bool GiveOrder(OrderRecord record)
         return false;
 
     uint64_t const now = uint64_t(std::time(nullptr));
+    bool replacing = false;
+    uint32_t carryGuildId = 0;
+    uint32_t carryGold = 0;
+    if (auto const existingIt = s.orders.find(record.botGuidLow); existingIt != s.orders.end())
+    {
+        OrderRecord const& existing = existingIt->second;
+        replacing = guild_order_supply::IsOrderReplacement(
+            existing.createdAt, existing.itemId, uint8_t(existing.type), existing.guildId, existing.cancelled,
+            record.createdAt, record.itemId, uint8_t(record.type), record.guildId, record.cancelled);
+        if (replacing && existing.guildGoldHeld > 0)
+        {
+            if (!existing.guildId || !EnsureRefundSchema(s))
+                return false;
+            carryGuildId = existing.guildId;
+            carryGold = existing.guildGoldHeld;
+        }
+    }
+
     if (!record.createdAt)
         record.createdAt = now;
     record.updatedAt = now;
@@ -1292,8 +1443,30 @@ bool GiveOrder(OrderRecord record)
         record.ahGoldSpent);
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    std::optional<RefundEntry> carryRefund;
+    if (carryGold > 0)
+    {
+        uint64_t const key = RefundKey(record.botGuidLow, carryGuildId);
+        uint32_t const currentOwed = s.refunds.count(key) ? s.refunds[key].goldOwed : 0u;
+        uint32_t const nextOwed = (carryGold > UINT32_MAX - currentOwed) ? UINT32_MAX : (currentOwed + carryGold);
+        std::string const refundSql = Trinity::StringFormat(
+            "REPLACE INTO `tortoise_bots_guild_order_refund` (`bot_guid`, `guild_id`, `gold_owed`, `updated_at`) "
+            "VALUES ({}, {}, {}, {})",
+            record.botGuidLow, carryGuildId, nextOwed, now);
+        trans->Append(refundSql.c_str());
+        carryRefund = RefundEntry{ record.botGuidLow, carryGuildId, nextOwed, now };
+    }
     trans->Append(sql.c_str());
     CharacterDatabase.CommitTransaction(trans);
+
+    if (carryRefund)
+    {
+        s.refunds[RefundKey(carryRefund->botGuidLow, carryRefund->guildId)] = *carryRefund;
+        TC_LOG_INFO("tortoisebots", "[W9] preserved guild gold debt on replace bot={} guild={} moved={} owed={}",
+            carryRefund->botGuidLow, carryRefund->guildId, carryGold, carryRefund->goldOwed);
+    }
+    if (replacing)
+        s.pendingAuctionGold.erase(record.botGuidLow);
 
     bool fresh = true;
     if (auto const existing = s.orders.find(record.botGuidLow); existing != s.orders.end())
@@ -1362,6 +1535,7 @@ bool CancelOrder(uint32_t botGuidLow)
     CharacterDatabase.CommitTransaction(trans);
 
     s.orders.erase(it);
+    s.pendingAuctionGold.erase(botGuidLow);
     TortoiseBots::h3::guild_read::ForgetOrderHistory(botGuidLow);
     return true;
 }
@@ -1377,6 +1551,7 @@ void NoteGuildGoldWithdrawn(uint32_t botGuidLow, uint32_t copper)
         ? UINT32_MAX : row->guildGoldWithdrawn + copper;
     row->guildGoldHeld = (copper > UINT32_MAX - row->guildGoldHeld)
         ? UINT32_MAX : row->guildGoldHeld + copper;
+    ReserveAuctionGold(botGuidLow);
     GiveOrder(*row);
     TC_LOG_INFO("tortoisebots", "[W9] order guild gold bot={} copper={} drawn={} held={}",
         botGuidLow, copper, row->guildGoldWithdrawn, row->guildGoldHeld);
@@ -1389,12 +1564,77 @@ void RecordOrderPurchase(uint32_t botGuidLow, uint32_t copper)
     std::optional<OrderRecord> row = FindOrder(botGuidLow);
     if (!row)
         return;
-    uint32_t const fromGuild = guild_order_supply::GuildGoldShare(copper, row->guildGoldHeld);
-    row->guildGoldHeld -= fromGuild;
-    uint32_t const fromOwn = copper - fromGuild;
-    row->ahGoldSpent = (fromOwn > UINT32_MAX - row->ahGoldSpent)
-        ? UINT32_MAX : row->ahGoldSpent + fromOwn;
+    guild_order_supply::ApplyOrderPurchase(copper, row->guildGoldHeld, row->ahGoldSpent);
     GiveOrder(*row);
+}
+
+bool CanRefundOrderHeldGold(uint32_t botGuidLow)
+{
+    if (!botGuidLow)
+        return false;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.orders.find(botGuidLow);
+    if (it == s.orders.end())
+        return false;
+    OrderRecord const& ord = it->second;
+    bool const working = s.workingBots.count(botGuidLow) > 0;
+    bool const pendingAh = s.pendingAuctionGold.count(botGuidLow) > 0;
+    return guild_order_supply::RefundAllowedForOrder(
+        true, ord.cancelled, IsFinished(ord.state), working, pendingAh);
+}
+
+uint32_t PendingGuildGoldRefund(uint32_t botGuidLow, uint32_t guildId)
+{
+    if (!botGuidLow || !guildId)
+        return 0;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    auto const it = s.refunds.find(RefundKey(botGuidLow, guildId));
+    return it != s.refunds.end() ? it->second.goldOwed : 0;
+}
+
+bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t moved)
+{
+    if (!botGuidLow || !guildId || !moved)
+        return false;
+    StoreState& s = State();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    uint64_t const key = RefundKey(botGuidLow, guildId);
+    auto it = s.refunds.find(key);
+    if (it == s.refunds.end() || it->second.goldOwed == 0)
+        return false;
+    if (!EnsureRefundSchema(s))
+        return false;
+
+    uint32_t const left = moved >= it->second.goldOwed ? 0 : (it->second.goldOwed - moved);
+    uint64_t const now = uint64_t(std::time(nullptr));
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    if (left == 0)
+    {
+        std::string const sql = Trinity::StringFormat(
+            "DELETE FROM `tortoise_bots_guild_order_refund` WHERE `bot_guid` = {} AND `guild_id` = {}",
+            botGuidLow, guildId);
+        trans->Append(sql.c_str());
+    }
+    else
+    {
+        std::string const sql = Trinity::StringFormat(
+            "REPLACE INTO `tortoise_bots_guild_order_refund` (`bot_guid`, `guild_id`, `gold_owed`, `updated_at`) "
+            "VALUES ({}, {}, {}, {})",
+            botGuidLow, guildId, left, now);
+        trans->Append(sql.c_str());
+    }
+    CharacterDatabase.CommitTransaction(trans);
+
+    if (left == 0)
+        s.refunds.erase(it);
+    else
+    {
+        it->second.goldOwed = left;
+        it->second.updatedAt = now;
+    }
+    return true;
 }
 
 IGatherCraftProvider& GatherCraft() { return *g_gatherCraft; }
@@ -1417,7 +1657,10 @@ void SetOrderWorking(uint32_t botGuidLow, bool working)
         s.tickThrottle.erase(botGuidLow);
     }
     else
+    {
         s.workingBots.erase(botGuidLow);
+        s.pendingAuctionGold.erase(botGuidLow);
+    }
 }
 
 void OnBotLogout(uint32_t botGuidLow)
@@ -1431,6 +1674,7 @@ void OnBotLogout(uint32_t botGuidLow)
     StoreState& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     s.workingBots.erase(botGuidLow);
+    s.pendingAuctionGold.erase(botGuidLow);
     s.tickThrottle.erase(botGuidLow);
 }
 
@@ -1531,6 +1775,7 @@ void TickBotOrder(Player* bot)
     switch (dec.action)
     {
         case OrderStepAction::Complete:
+            ReleaseAuctionGold(botGuidLow);
             rec.state = OrderState::Done;
             rec.reason = OrderReason::None;
             GiveOrder(rec);
@@ -1542,6 +1787,7 @@ void TickBotOrder(Player* bot)
         case OrderStepAction::DeliverBank:
         case OrderStepAction::DeliverMail:
         {
+            ReleaseAuctionGold(botGuidLow);
             rec.state = OrderState::Delivering;
             if (std::string(dec.reason) == "bags-full")
                 rec.reason = OrderReason::BagsFull;
@@ -1604,6 +1850,8 @@ void TickBotOrder(Player* bot)
         case OrderStepAction::Craft:
         case OrderStepAction::Gather:
         {
+            if (dec.action == OrderStepAction::Gather)
+                ReleaseAuctionGold(botGuidLow);
             // A farm order with full bags and none of the item throws out grey
             // or white junk to make room; with nothing to throw out it ends now
             // instead of walking past sources it cannot loot.
@@ -1692,6 +1940,7 @@ void TickBotOrder(Player* bot)
         case OrderStepAction::CannotTravel:
         default:
         {
+            ReleaseAuctionGold(botGuidLow);
             // A farm order that can neither craft nor gather the item may be a
             // fishing order: the bot brain's fishing path is not built here, so
             // the store reports the verdict the fishing plan itself would give

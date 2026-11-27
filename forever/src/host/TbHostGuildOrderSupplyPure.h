@@ -70,5 +70,65 @@ inline bool BankTopUpCoolingDown(uint64_t nowMs, uint64_t failedMs)
     return failedMs != 0 && nowMs - failedMs < kBankTopUpCooldownMs;
 }
 
+// Split one purchase across guild gold in hand first, then the bot's own
+// purse, recording only the bot's own spend in `ownSpent`.
+inline void ApplyOrderPurchase(uint32_t copper, uint32_t& guildHeld, uint32_t& ownSpent)
+{
+    uint32_t const fromGuild = GuildGoldShare(copper, guildHeld);
+    guildHeld -= fromGuild;
+    uint32_t const fromOwn = copper - fromGuild;
+    ownSpent = (fromOwn > std::numeric_limits<uint32_t>::max() - ownSpent)
+        ? std::numeric_limits<uint32_t>::max() : ownSpent + fromOwn;
+}
+
+// Return `deposited` copper of held guild gold to the bank: reduce both held
+// and withdrawn (saturated) so refunded copper never counts as spent.
+inline void ApplyGuildGoldRefund(uint32_t deposited, uint32_t& guildWithdrawn, uint32_t& guildHeld)
+{
+    uint32_t const repaid = deposited < guildHeld ? deposited : guildHeld;
+    guildHeld -= repaid;
+    guildWithdrawn = guildWithdrawn > repaid ? guildWithdrawn - repaid : 0;
+}
+
+// Whether the active order may refund its held guild gold now. Cancelled stubs,
+// finished orders, and orders not currently holding a pending auction purchase
+// reservation are refundable; funds withdrawn for a pending buy stay reserved.
+inline bool RefundAllowedForOrder(bool hasOrder, bool cancelled, bool finished,
+    bool orderWorking, bool auctionPurchasePending)
+{
+    if (!hasOrder)
+        return false;
+    if (cancelled || finished)
+        return true;
+    return !orderWorking || !auctionPurchasePending;
+}
+
+// Purse copper available to repay prior debts without dipping into guild gold
+// currently reserved for an active auction purchase.
+inline uint32_t AvailableRefundCash(uint64_t purseCopper, uint64_t reservedHeldCopper)
+{
+    if (purseCopper <= reservedHeldCopper)
+        return 0;
+    uint64_t const avail = purseCopper - reservedHeldCopper;
+    uint64_t const maxU32 = std::numeric_limits<uint32_t>::max();
+    return uint32_t(avail > maxU32 ? maxU32 : avail);
+}
+
+// True when an incoming order write replaces a distinct prior order or
+// cancelled stub rather than updating the existing row in place.
+inline bool IsOrderReplacement(uint64_t existingCreatedAt, uint32_t existingItemId, uint8_t existingType,
+    uint32_t existingGuildId, bool existingCancelled,
+    uint64_t newCreatedAt, uint32_t newItemId, uint8_t newType,
+    uint32_t newGuildId, bool newCancelled)
+{
+    if (newCreatedAt == 0 || newCreatedAt != existingCreatedAt)
+        return true;
+    if (newItemId != existingItemId || newType != existingType || newGuildId != existingGuildId)
+        return true;
+    if (existingCancelled && !newCancelled)
+        return true;
+    return false;
+}
+
 } // namespace guild_order_supply
 } // namespace tbhost

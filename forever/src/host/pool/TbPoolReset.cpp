@@ -439,6 +439,7 @@ void DeleteModuleRows(std::uint64_t guid)
         { "ai_playerbot_custom_strategy", "owner" },
         { "tb_commander_binding", "commander_guid" },
         { "tortoise_bots_guild_order", "bot_guid" },
+        { "tortoise_bots_guild_order_refund", "bot_guid" },
         { "tortoise_bots_guild_disenchant", "bot_guid" },
     };
     for (Table const& table : tables)

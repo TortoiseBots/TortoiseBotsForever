@@ -33,6 +33,16 @@ void NoteGuildGoldWithdrawn(uint32_t botGuidLow, uint32_t copper);
 // hand pays first, the rest is the bot's own gold, and the whole price counts
 // against the order's cap.
 void RecordOrderPurchase(uint32_t botGuidLow, uint32_t copper);
+// True when the bot's current order row may refund its held guild gold now
+// (cancelled stubs, finished orders, or active orders without a pending auction
+// purchase reservation).
+bool CanRefundOrderHeldGold(uint32_t botGuidLow);
+// Unspent guild gold owed by `botGuidLow` to `guildId` in the durable refund
+// ledger (preserved when an earlier order or stub was replaced).
+uint32_t PendingGuildGoldRefund(uint32_t botGuidLow, uint32_t guildId);
+// Record `moved` copper repaid against the bot's durable refund ledger debt
+// for `guildId`. Returns false if the store update could not be persisted.
+bool RecordGuildGoldRefunded(uint32_t botGuidLow, uint32_t guildId, uint32_t moved);
 // A shop sells the item without a stock limit and no vendor sells it in
 // limited stock: a farm order has nothing to farm and is refused up front.
 bool IsUnlimitedShopItem(uint32_t itemId);

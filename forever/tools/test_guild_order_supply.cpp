@@ -79,6 +79,58 @@ int main()
         ++passed;
     }
 
+    // 7. Purchases and refunds stay distinct in the cap ledger: refunding
+    //    unspent guild gold reduces both held and withdrawn without counting as
+    //    purchase spending.
+    {
+        uint32_t withdrawn = 500;
+        uint32_t held = 500;
+        uint32_t ownSpent = 0;
+        ApplyOrderPurchase(300, held, ownSpent);
+        assert(held == 200);
+        assert(ownSpent == 0);
+        assert(OrderCapRemaining(true, 1000, ownSpent, withdrawn, held) == 700);
+        ApplyGuildGoldRefund(200, withdrawn, held);
+        assert(held == 0);
+        assert(withdrawn == 300);
+        assert(OrderCapRemaining(true, 1000, ownSpent, withdrawn, held) == 700);
+        // Full refund of unspent withdrawal leaves full budget intact.
+        uint32_t fullWithdrawn = 400;
+        uint32_t fullHeld = 400;
+        ApplyGuildGoldRefund(400, fullWithdrawn, fullHeld);
+        assert(fullWithdrawn == 0 && fullHeld == 0);
+        assert(OrderCapRemaining(true, 1000, 0, fullWithdrawn, fullHeld) == 1000);
+        ++passed;
+    }
+
+    // 8. Active pending-buy reservation blocks early refund; released,
+    //    finished, or cancelled rows allow it, and available refund cash
+    //    never dips into reserved held gold.
+    {
+        assert(!RefundAllowedForOrder(true, false, false, true, true));
+        assert(RefundAllowedForOrder(true, false, false, true, false));
+        assert(RefundAllowedForOrder(true, false, false, false, true));
+        assert(RefundAllowedForOrder(true, true, false, true, true));
+        assert(RefundAllowedForOrder(true, false, true, true, true));
+        assert(!RefundAllowedForOrder(false, false, false, false, false));
+        assert(AvailableRefundCash(900, 300) == 600);
+        assert(AvailableRefundCash(300, 300) == 0);
+        assert(AvailableRefundCash(200, 300) == 0);
+        ++passed;
+    }
+
+    // 9. Replacement detection distinguishes in-place updates from new orders
+    //    or clearing a cancelled stub.
+    {
+        assert(!IsOrderReplacement(100, 2840, 1, 7, false, 100, 2840, 1, 7, false));
+        assert(!IsOrderReplacement(100, 2840, 1, 7, false, 100, 2840, 1, 7, true)); // CancelOrder stub
+        assert(!IsOrderReplacement(100, 2840, 1, 7, true, 100, 2840, 1, 7, true));  // stub partial refund
+        assert(IsOrderReplacement(100, 2840, 1, 7, false, 0, 2840, 1, 7, false));   // fresh create
+        assert(IsOrderReplacement(100, 2840, 1, 7, false, 101, 2840, 1, 7, false)); // different order
+        assert(IsOrderReplacement(100, 2840, 1, 7, true, 100, 2840, 1, 7, false));  // un-cancelling stub
+        ++passed;
+    }
+
     std::cout << "PASS: test_guild_order_supply (" << passed << " checks, 0 failed)\n";
     return 0;
 }

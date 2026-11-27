@@ -140,7 +140,13 @@ bool ReassignOrder(uint32_t fromBotGuidLow, uint32_t toBotGuidLow,
     OrderRecord const original = *source;
     OrderRecord moved = original;
     moved.botGuidLow = toBotGuidLow;
-    moved.guildGoldHeld = targetRow ? targetRow->guildGoldHeld : 0;
+    // Unspent guild gold on either bot stays with the bot whose purse holds
+    // it: the old bot keeps a refund stub, and GiveOrder moves any prior debt
+    // on `toBotGuidLow` into the separate refund ledger.
+    moved.guildGoldHeld = 0;
+    moved.guildGoldWithdrawn = original.guildGoldWithdrawn > original.guildGoldHeld
+        ? original.guildGoldWithdrawn - original.guildGoldHeld
+        : 0;
     moved.reportedHave = original.delivered;
     ResetWorkState(moved);
 
