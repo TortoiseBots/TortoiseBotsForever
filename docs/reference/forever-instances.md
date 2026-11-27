@@ -30,9 +30,12 @@ python3 forever/tools/forever_instances.py --core <core checkout> \
 ```
 
 `--check` exits 1 when a committed output is stale. The run refuses a checkout whose `HEAD` is not the pin, one whose
-instance scripts or core SQL have uncommitted changes, and one that does not have those inputs at all; `--core` may be
+instance scripts, core SQL or base schema (`sql/base/dev/world_database.sql`, the column order a statement without a
+column list is read through) have uncommitted changes, and one that does not have those inputs at all; `--core` may be
 any path inside the checkout, because the worktree root is what it reads. An imported world dump (`--tdb`) is read
-first as a baseline, so a spawn a core migration deletes stays deleted.
+first as a baseline, so a spawn or an entrance a core migration deletes stays deleted; the entrance tables are replayed
+in file order by primary key, so a teleport, trigger or safe location a later migration deletes, replaces or updates is
+read the way the core ends up with it.
 
 ## How to read a verdict
 

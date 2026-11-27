@@ -11,11 +11,14 @@ Every value comes from the pinned core's own text: the instance scripts under
 ability table. Nothing is hand-written here, and the two outputs are never edited by hand: a statement that carries no
 column list is read through the column order in the core's own base schema. `--core` may be any path inside the
 checkout: the Git worktree root is used, so a path that resolves to different inputs cannot change the table. The
-checkout's HEAD must be `forever/PINNED_CORE`, and its scripts and SQL must be committed and present (exit 2
-otherwise), so a table generated from a different, edited or incomplete core cannot be committed by accident.
+checkout's HEAD must be `forever/PINNED_CORE`, and its scripts, SQL and base schema must be committed and present
+(exit 2 otherwise), so a table generated from a different, edited or incomplete core cannot be committed by accident.
 
-`--tdb` is an imported world dump used as a baseline: it is read before the core's own SQL, so a spawn a core
-migration deletes stays deleted.
+The entrance tables are kept by primary key and replayed in file order, so a teleport, trigger or safe location a
+later migration deletes, replaces or updates is read the way the core ends up with it.
+
+`--tdb` is an imported world dump used as a baseline: it is read before the core's own SQL, so a spawn or an
+entrance a core migration removes stays removed.
 
 Rows: every `classic_instance_*.cpp` whose map is not a vanilla 1.12 instance map, every non-vanilla
 `instance_template` row in `sql/custom/world`, every instance in the aotc boss CSV that the core does not have, and
@@ -80,6 +83,19 @@ NOT_IN_CORE = [
 # trigger, and the enter_cmd and verdict columns follow.
 ENTRY_KINDS_SUPPORTED = ("client-at",)
 LIVE_PASS = {"pass", "yes", "ok", "clear", "cleared"}
+
+# The entrance tables, keyed by their primary key as the core's own schema declares it. Only the columns the
+# classification reads are kept; `columns` is also the core's own column order, the fallback for a statement that
+# carries no column list and no base schema.
+ENTRANCE_TABLES = {
+    "areatrigger_teleport": {"keys": ("id",), "columns": ("id", "portlocid")},
+    "world_safe_locs": {"keys": ("id",), "columns": ("id", "mapid")},
+    "areatrigger_template_actions": {"keys": ("areatriggerid", "iscustom"),
+                                     "columns": ("areatriggerid", "iscustom", "actiontype", "actionparam")},
+    "areatrigger_create_properties": {"keys": ("id", "iscustom"),
+                                      "columns": ("id", "iscustom", "areatriggerid", "isareatriggercustom")},
+    "areatrigger": {"keys": ("spawnid",), "columns": ("spawnid", "areatriggercreatepropertiesid", "iscustom")},
+}
 
 
 def fold_name(name):
@@ -390,11 +406,7 @@ class CoreData:
         self.maps = set(maps)
         self.boss_entries = set(boss_entries)
         self.instance_template = {}     # map -> script
-        self.safe_locs = {}             # id -> map
-        self.teleports = []             # areatrigger_teleport PortLocID values
-        self.at_props = {}              # (id, is_custom) -> (area_trigger_id, is_custom_area)
-        self.at_actions = []            # (area_trigger_id, is_custom, action_type, param)
-        self.at_spawns = []             # (create_props_id, is_custom)
+        self.rows = {table: {} for table in ENTRANCE_TABLES}  # table -> primary key -> row fields
         self.creature = {}              # (map, entry) -> set(guid)
         self.smart_flags = set()        # boss entries with an event-pull SmartAI comment
         self.ai_state = {}              # entry -> {"ainame":..., "script":...}
@@ -449,14 +461,21 @@ class CoreData:
                     continue
                 table = head.group(1).casefold()
                 end = statement_end(text, head.end())
-                self._update(table, text[head.end():end])
+                if table in ENTRANCE_TABLES:
+                    self._entrance_update(table, text[head.end():end])
+                else:
+                    self._update(table, text[head.end():end])
             else:  # DELETE
                 head = _DELETE_HEAD.match(text, match.end())
-                if not head or head.group(1).casefold() != "creature":
+                if not head or head.group(1).casefold() not in interesting:
                     continue
+                table = head.group(1).casefold()
                 end = statement_end(text, head.end())
+                if table in ENTRANCE_TABLES:
+                    self._entrance_delete(table, text[head.end():end])
+                    continue
                 where = re.search(r"(?is)\bWHERE\b", text[head.end():end])
-                if where:
+                if table == "creature" and where:
                     self._delete_creature(text[head.end() + where.end():end])
 
     def _read_headers(self, text):
@@ -478,7 +497,9 @@ class CoreData:
 
     # -- INSERT/REPLACE rows
     def _insert(self, table, cols, text, start, end):
-        if table == "creature":
+        if table in ENTRANCE_TABLES:
+            self._entrance_insert(table, cols, text, start, end)
+        elif table == "creature":
             self._creature(cols, text, start, end)
         elif table == "creature_template":
             self._creature_template(cols, text, start, end)
@@ -486,36 +507,72 @@ class CoreData:
             self._smart_scripts(cols, text, start, end)
         elif table == "instance_template":
             self._instance_template(cols, text, start, end)
-        elif table == "world_safe_locs":
-            self._safe_locs(cols, text, start, end)
-        elif table == "areatrigger_teleport":
-            for fields in iter_tuples(text, start, end):
-                port = self._field(fields, cols, "portlocid", 1)
-                if port is not None:
-                    self.teleports.append(port)
-        elif table == "areatrigger_template_actions":
-            for fields in iter_tuples(text, start, end):
-                area = self._field(fields, cols, "areatriggerid", 0)
-                is_custom = self._field(fields, cols, "iscustom", 1)
-                action = self._field(fields, cols, "actiontype", 2)
-                param = self._field(fields, cols, "actionparam", 3)
-                if area is not None and action is not None and param is not None:
-                    self.at_actions.append((area, is_custom or 0, action, param))
-        elif table == "areatrigger_create_properties":
-            for fields in iter_tuples(text, start, end):
-                prop_id = self._field(fields, cols, "id", 0)
-                is_custom = self._field(fields, cols, "iscustom", 1)
-                area = self._field(fields, cols, "areatriggerid", 2)
-                custom_area = self._field(fields, cols, "isareatriggercustom", None)
-                if prop_id is None or area is None:
-                    continue
-                self.at_props[(prop_id, is_custom or 0)] = (area, custom_area if custom_area is not None else is_custom or 0)
-        elif table == "areatrigger":
-            for fields in iter_tuples(text, start, end):
-                props = self._field(fields, cols, "areatriggercreatepropertiesid", 1)
-                is_custom = self._field(fields, cols, "iscustom", 2)
-                if props is not None:
-                    self.at_spawns.append((props, is_custom or 0))
+
+    # -- the entrance tables, kept by primary key so a later statement replaces the row it names
+    @staticmethod
+    def _entrance_columns(table, cols):
+        if cols:
+            found = {name: cols.index(name) for name in ENTRANCE_TABLES[table]["columns"] if name in cols}
+            if found:
+                return found
+        return {name: index for index, name in enumerate(ENTRANCE_TABLES[table]["columns"])}
+
+    @staticmethod
+    def _entrance_key(table, row):
+        values = [row.get(name) for name in ENTRANCE_TABLES[table]["keys"]]
+        if any(value is None for value in values):
+            return None
+        return values[0] if len(values) == 1 else tuple(values)
+
+    def _entrance_insert(self, table, cols, text, start, end):
+        spec = ENTRANCE_TABLES[table]
+        indexes = self._entrance_columns(table, cols)
+        if any(name not in indexes for name in spec["keys"]):
+            return
+        store = self.rows[table]
+        for fields in iter_tuples(text, start, end):
+            row = {}
+            for name, index in indexes.items():
+                if index < len(fields):
+                    value = as_int(fields[index])
+                    if value is not None:
+                        row[name] = value
+            key = self._entrance_key(table, row)
+            if key is not None:
+                store[key] = row
+
+    def _entrance_update(self, table, body):
+        where_at = re.search(r"(?is)\bWHERE\b", body)
+        if not where_at:
+            return
+        assignments = split_assignments(body[:where_at.start()])
+        columns = ENTRANCE_TABLES[table]["columns"]
+        values = {name: as_int(value) for name, value in assignments.items() if name in columns}
+        values = {name: value for name, value in values.items() if value is not None}
+        if not values:
+            return
+        keys = ENTRANCE_TABLES[table]["keys"]
+        store = self.rows[table]
+        for key, row in list(store.items()):
+            if not _row_matches(body[where_at.end():], row):
+                continue
+            row.update(values)
+            if any(name in values for name in keys):
+                del store[key]
+                moved = self._entrance_key(table, row)
+                if moved is not None:
+                    store[moved] = row
+
+    def _entrance_delete(self, table, body):
+        where_at = re.search(r"(?is)\bWHERE\b", body)
+        store = self.rows[table]
+        if not where_at:
+            store.clear()
+            return
+        where = body[where_at.end():]
+        for key, row in list(store.items()):
+            if _row_matches(where, row):
+                del store[key]
 
     @staticmethod
     def _index(cols, name, fallback):
@@ -625,13 +682,6 @@ class CoreData:
             if map_id is not None:
                 self.instance_template[map_id] = unquote(fields[2]) if len(fields) > 2 else ""
 
-    def _safe_locs(self, cols, text, start, end):
-        for fields in iter_tuples(text, start, end):
-            loc_id = self._field(fields, cols, "id", 0)
-            map_id = self._field(fields, cols, "mapid", 1)
-            if loc_id is not None and map_id is not None:
-                self.safe_locs[loc_id] = map_id
-
     # -- UPDATE rows
     def _update(self, table, body):
         where_at = re.search(r"(?is)\bWHERE\b", body)
@@ -701,6 +751,53 @@ def _where_matches(where, guid, entry, map_id):
                 allowed = {int(number) for number in re.findall(r"-?\d+", group.group(2))}
                 field = {"map": map_id, "id": entry, "guid": guid}.get(group.group(1).casefold())
                 matched = matched and field in allowed
+            else:
+                matched = False
+        if matched:
+            return True
+    return False
+
+
+def _row_matches(where, row):
+    """Evaluate a WHERE clause against one entrance row; a condition the parser does not know never matches."""
+    where = _strip_outer_parens(where)
+    for branch in re.split(r"(?i)\bOR\b", where):
+        branch = _strip_outer_parens(branch)
+        between = re.search(r"(?is)`?(\w+)`?\s+BETWEEN\s+(-?\d+)\s+AND\s+(-?\d+)", branch)
+        if between:
+            value = row.get(between.group(1).casefold())
+            if value is None or not int(between.group(2)) <= value <= int(between.group(3)):
+                continue
+            branch = branch[:between.start()] + branch[between.end():]
+        matched = True
+        for cond in re.split(r"(?i)\bAND\b", branch):
+            cond = _strip_outer_parens(cond.strip())
+            if not cond:
+                continue
+            compare = re.match(r"(?is)^`?(\w+)`?\s*(!=|<>|=)\s*'?(-?\d+)'?$", cond)
+            listed = re.match(r"(?is)^`?(\w+)`?\s+IN\s*\(([^)]*)\)$", cond)
+            pairs = re.match(r"(?is)^\(\s*`?(\w+)`?\s*,\s*`?(\w+)`?\s*\)\s+IN\s*\((.*)\)$", cond)
+            null = re.match(r"(?is)^`?(\w+)`?\s+IS\s+(NOT\s+)?NULL$", cond)
+            value = row.get(compare.group(1).casefold()) if compare else None
+            if compare:
+                wanted = int(compare.group(3))
+                if value is None:
+                    matched = False
+                elif compare.group(2) == "=":
+                    matched = matched and value == wanted
+                else:
+                    matched = matched and value != wanted
+            elif pairs:
+                allowed = {tuple(int(field) for field in pair)
+                           for pair in re.findall(r"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", pairs.group(3))}
+                key = (row.get(pairs.group(1).casefold()), row.get(pairs.group(2).casefold()))
+                matched = matched and key in allowed
+            elif listed:
+                allowed = {int(number) for number in re.findall(r"-?\d+", listed.group(2))}
+                matched = matched and row.get(listed.group(1).casefold()) in allowed
+            elif null:
+                is_null = row.get(null.group(1).casefold()) is None
+                matched = matched and (not is_null if null.group(2) else is_null)
             else:
                 matched = False
         if matched:
@@ -817,26 +914,29 @@ def load_mmaps(path):
 # ------------------------------------------------------------------------------------------------- build
 
 def entry_kind(map_id, data):
-    client = any(data.safe_locs.get(port) == map_id for port in data.teleports)
-    if client:
-        return "client-at"
-    server = False
-    for props_id, is_custom in data.at_spawns:
-        prop = (data.at_props.get((props_id, is_custom)) or data.at_props.get((props_id, 0))
-                or (props_id, is_custom))
-        area, custom_area = prop
-        for action_area, action_custom, action_type, param in data.at_actions:
-            if action_area != area or action_custom != custom_area:
-                continue
-            if action_type != 2:
-                continue
-            if data.safe_locs.get(param) == map_id:
-                server = True
-                break
-        if server:
-            break
-    if server:
-        return "server-at"
+    safe_locs = data.rows["world_safe_locs"]
+    for teleport in data.rows["areatrigger_teleport"].values():
+        loc = safe_locs.get(teleport.get("portlocid"))
+        if loc and loc.get("mapid") == map_id:
+            return "client-at"
+    for spawn in data.rows["areatrigger"].values():
+        props = spawn.get("areatriggercreatepropertiesid")
+        if props is None:
+            continue
+        is_custom = spawn.get("iscustom") or 0
+        prop = (data.rows["areatrigger_create_properties"].get((props, is_custom))
+                or data.rows["areatrigger_create_properties"].get((props, 0)))
+        if not prop:
+            continue
+        area = prop.get("areatriggerid")
+        custom_area = prop.get("isareatriggercustom")
+        if custom_area is None:
+            custom_area = prop.get("iscustom") or 0
+        action = data.rows["areatrigger_template_actions"].get((area, custom_area))
+        if action and action.get("actiontype") == 2:
+            loc = safe_locs.get(action.get("actionparam"))
+            if loc and loc.get("mapid") == map_id:
+                return "server-at"
     if map_id in data.go_script_maps:
         return "object"
     return "unknown"
@@ -1073,18 +1173,20 @@ def missing_core_inputs(root):
         missing.append(os.path.join("src", "server", "scripts", "Custom", "Classic", "instances"))
     if not glob.glob(os.path.join(root, SQL_DIR, "*.sql")):
         missing.append(SQL_DIR)
+    if not os.path.isfile(os.path.join(root, SCHEMA_FILE)):
+        missing.append(SCHEMA_FILE)  # the column order a statement without a column list is read through
     return missing
 
 
 def dirty_core_inputs(root):
-    """`git status` lines for the two inputs, so a change not in the pinned commit cannot reach the table."""
+    """`git status` lines for the three inputs, so a change not in the pinned commit cannot reach the table."""
     try:
         result = subprocess.run(["git", "-C", root, "status", "--porcelain", "--untracked-files=all", "--",
-                                 SCRIPT_DIR, SQL_DIR], capture_output=True, text=True, timeout=60)
+                                 SCRIPT_DIR, SQL_DIR, SCHEMA_FILE], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
-        return ["the core scripts or SQL (git status failed)"]
+        return ["the core scripts, SQL or base schema (git status failed)"]
     if result.returncode != 0:
-        return ["the core scripts or SQL (git status failed)"]
+        return ["the core scripts, SQL or base schema (git status failed)"]
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 

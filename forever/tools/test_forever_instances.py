@@ -187,6 +187,98 @@ class FixtureTable(unittest.TestCase):
             shutil.rmtree(plans, ignore_errors=True)
 
 
+TDB_ENTRANCE = os.path.join(FIXTURE, "tdb-entrance.sql")
+
+
+class EntranceRows(unittest.TestCase):
+    """The entrance tables are replayed in file order, so a later core migration owns the last word."""
+
+    MIGRATION = "2026_01_07_00_world_test_entry.sql"
+
+    def core_with(self, *statements):
+        core = tempfile.mkdtemp(prefix="fi-core-entry")
+        self.addCleanup(shutil.rmtree, core, True)
+        shutil.copytree(FIXTURE_CORE, core, dirs_exist_ok=True)
+        with open(os.path.join(core, "sql", "custom", "world", self.MIGRATION), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(statements) + "\n")
+        return core
+
+    def test_a_deleted_client_teleport_is_no_entrance(self):
+        core = self.core_with("DELETE FROM `areatrigger_teleport` WHERE `ID` = 10557;")
+        rows = fixture_rows(tdb=TDB_ENTRANCE, core=core)
+        kroldok = row(rows, 3039)  # the dump's only way in; the core migration removes it
+        self.assertEqual(kroldok["entry"], "unknown")
+        self.assertEqual(kroldok["enter_cmd"], "no")
+
+    def test_a_deleted_entrance_keeps_the_verdict_no(self):
+        core = self.core_with("DELETE FROM `areatrigger_teleport` WHERE `ID` = 10557;")
+        plans = tempfile.mkdtemp(prefix="fi-plans")
+        self.addCleanup(shutil.rmtree, plans, True)
+        with open(os.path.join(plans, "plan.sql"), "w", encoding="utf-8") as handle:
+            handle.write("INSERT INTO `ai_dungeon_plan` (`plan`, `map`) VALUES ('kroldok_stronghold', 3039);\n")
+        mmaps = os.path.join(plans, "mmaps.txt")
+        with open(mmaps, "w", encoding="utf-8") as handle:
+            handle.write("2999.mmap\n3001.mmap\n3039.mmap\n")
+        live = os.path.join(plans, "live.csv")
+        with open(live, "w", encoding="utf-8") as handle:
+            handle.write("map,date,result,report\n3039,2026-11-27,pass,fixture clear\n")
+        rows = fi.build(
+            core=core,
+            bosses_csv=FIXTURE_CSV,
+            abilities_csv=os.path.join(FIXTURE_MODULE, "boss_abilities.csv"),
+            plans_dir=plans,
+            tdb=TDB_ENTRANCE,
+            mmaps_list=mmaps,
+            live_csv=live,
+        )
+        self.assertEqual(row(rows, 3039)["verdict"], "no")  # plan, mmap and a live pass are not enough without a door
+
+    def test_a_replaced_client_teleport_repoints_the_entrance(self):
+        core = self.core_with("REPLACE INTO `areatrigger_teleport` (`ID`,`PortLocID`) VALUES (10557,1104100);")
+        rows = fixture_rows(tdb=TDB_ENTRANCE, core=core)
+        self.assertEqual(row(rows, 3039)["entry"], "unknown")
+        self.assertEqual(row(rows, 2999)["entry"], "client-at")
+
+    def test_an_updated_client_teleport_stops_matching_the_map(self):
+        core = self.core_with("UPDATE `areatrigger_teleport` SET `PortLocID` = 1104101 WHERE `ID` = 10557;")
+        rows = fixture_rows(tdb=TDB_ENTRANCE, core=core)
+        self.assertEqual(row(rows, 3039)["entry"], "unknown")
+
+    def test_a_whole_table_delete_clears_the_entrances(self):
+        core = self.core_with("DELETE FROM `areatrigger_teleport`;")
+        rows = fixture_rows(tdb=TDB_ENTRANCE, core=core)
+        self.assertEqual(row(rows, 3001)["entry"], "unknown")
+        self.assertEqual(row(rows, 3039)["entry"], "unknown")
+
+    def test_a_deleted_safe_loc_removes_the_client_teleport(self):
+        core = self.core_with("DELETE FROM `world_safe_locs` WHERE `ID` IN (1104200,1104300);")
+        rows = fixture_rows(tdb=TDB_ENTRANCE, core=core)
+        self.assertEqual(row(rows, 3001)["entry"], "unknown")
+
+    def test_a_deleted_server_trigger_removes_the_server_entrance(self):
+        core = self.core_with("DELETE FROM `areatrigger` WHERE `SpawnId` IN (5,6);")
+        rows = fixture_rows(core=core)
+        self.assertEqual(row(rows, 2999)["entry"], "unknown")
+
+    def test_a_deleted_trigger_action_removes_the_server_entrance(self):
+        core = self.core_with(
+            "DELETE FROM `areatrigger_template_actions` WHERE `IsCustom` = 1 AND `AreaTriggerId` IN (300,301);")
+        rows = fixture_rows(core=core)
+        self.assertEqual(row(rows, 2999)["entry"], "unknown")
+
+    def test_a_composite_key_delete_removes_the_trigger_properties(self):
+        core = self.core_with(
+            "DELETE FROM `areatrigger_create_properties` WHERE (`Id`,`IsCustom`) IN ((300,1),(301,1));")
+        rows = fixture_rows(core=core)
+        self.assertEqual(row(rows, 2999)["entry"], "unknown")
+
+    def test_a_composite_key_delete_removes_the_trigger_actions(self):
+        core = self.core_with(
+            "DELETE FROM `areatrigger_template_actions` WHERE (`AreaTriggerId`,`IsCustom`) IN ((300,1),(301,1));")
+        rows = fixture_rows(core=core)
+        self.assertEqual(row(rows, 2999)["entry"], "unknown")
+
+
 def make_checkout(tmp, scripts=True, sql=True):
     """A Git checkout of the fixture core's inputs; returns its HEAD."""
     for name, wanted in (("src", scripts), ("sql", sql)):
@@ -194,6 +286,15 @@ def make_checkout(tmp, scripts=True, sql=True):
             shutil.copytree(os.path.join(FIXTURE_CORE, name), os.path.join(tmp, name))
     subprocess.run(["git", "init", "-q", tmp], check=True)
     for command in (["add", "."], ["commit", "-q", "-m", "core"]):
+        subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.com"] + command,
+                       check=True)
+    return subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def commit_all(tmp, message):
+    """Stage and commit everything in the fixture checkout; returns its HEAD."""
+    for command in (["add", "-A"], ["commit", "-q", "-m", message]):
         subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.com"] + command,
                        check=True)
     return subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], check=True,
@@ -244,6 +345,37 @@ class CoreInputs(unittest.TestCase):
             with open(os.path.join(tmp, "sql", "custom", "world", "2026_01_06_00_world_test_edit.sql"), "w",
                       encoding="utf-8") as handle:
                 handle.write("DELETE FROM `creature` WHERE `guid` = 21300000;\n")
+            out = os.path.join(tmp, "out", "table.csv")
+            md = os.path.join(tmp, "out", "table.md")
+            with mock.patch.object(fi, "read_pin", return_value=head):
+                code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+            self.assertEqual(code, 2)
+            self.assertFalse(os.path.exists(out) or os.path.exists(md))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_an_uncommitted_schema_edit_writes_nothing(self):
+        tmp = tempfile.mkdtemp(prefix="fi-core")
+        try:
+            head = make_checkout(tmp)
+            with open(os.path.join(tmp, "sql", "base", "dev", "world_database.sql"), "a",
+                      encoding="utf-8") as handle:
+                handle.write("\n-- a local edit changes how a column-less insert is read\n")
+            out = os.path.join(tmp, "out", "table.csv")
+            md = os.path.join(tmp, "out", "table.md")
+            with mock.patch.object(fi, "read_pin", return_value=head):
+                code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+            self.assertEqual(code, 2)
+            self.assertFalse(os.path.exists(out) or os.path.exists(md))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_checkout_without_the_base_schema_writes_nothing(self):
+        tmp = tempfile.mkdtemp(prefix="fi-core")
+        try:
+            make_checkout(tmp)
+            os.remove(os.path.join(tmp, "sql", "base", "dev", "world_database.sql"))
+            head = commit_all(tmp, "drop the base schema")
             out = os.path.join(tmp, "out", "table.csv")
             md = os.path.join(tmp, "out", "table.md")
             with mock.patch.object(fi, "read_pin", return_value=head):
