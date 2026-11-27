@@ -48,8 +48,9 @@ struct Outcome
 
 // Which check an answer belongs to. An incoming core check names the group the core sent it for, the player who
 // started it and the pending start the poll raised it from, so the answer is refused unless the bot is still in that
-// party and that exact start is still the one waiting; a manual order (`.bot action ready`, the addon) answers the
-// bot's own party and names nothing.
+// party and that exact start is still waiting (the session drops a start when the core ends the bot's membership in
+// its group, so a start cannot answer a check the bot missed while it was away); a manual order (`.bot action ready`,
+// the addon) answers the bot's own party, names nothing, and retires the automatic answer waiting for that same check.
 struct Check
 {
     int8 partyIndex = -1;    // the check's group category (-1: the bot's own party)

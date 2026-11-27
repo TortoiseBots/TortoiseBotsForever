@@ -279,6 +279,53 @@ int main()
         CHECK(pending.Peek(out, serial) && out.party == 32, "the two newest stay");
     }
 
+    // 14. A start belongs to the bot's membership in its party: when that membership ends, every start for that party
+    //     is dropped, so an event queued from it cannot answer a check of the same surviving group after a rejoin (the
+    //     bot missed that check's start) or a check of another party. Other parties' starts stay.
+    {
+        struct StubStart
+        {
+            int8_t partyIndex;
+            uint64_t party;
+        };
+        PendingStarts<StubStart> pending;
+        pending.Add({ 0, 10 });
+        pending.Add({ 1, 20 });
+        CHECK(pending.DropWhere([](StubStart const& s) { return s.party == 10; }) == 1,
+            "the left party's start is dropped");
+        StubStart out{};
+        uint64_t serial = 0;
+        CHECK(pending.Peek(out, serial) && out.party == 20, "the other party's start stays");
+        CHECK(pending.DropWhere([](StubStart const& s) { return s.party == 99; }) == 0, "an unknown party drops nothing");
+        CHECK(pending.Peek(out, serial) && out.party == 20, "the surviving start is untouched by a no-op drop");
+        pending.Add({ 0, 10 });
+        CHECK(pending.DropWhere([](StubStart const&) { return true; }) == 2, "every accepted start is dropped");
+        CHECK(pending.Empty(), "nothing is left");
+    }
+
+    // 15. A manual order answers the check running in the bot's group; the automatic response queued for that same
+    //     group category is retired with it, so the queued event cannot vote a second time. The other category's check
+    //     (the instance party, say) keeps waiting.
+    {
+        struct StubStart
+        {
+            int8_t partyIndex;
+            uint64_t party;
+        };
+        PendingStarts<StubStart> pending;
+        pending.Add({ 0, 10 });
+        pending.Add({ 1, 20 });
+        CHECK(pending.DropCategory(0), "the home category's start is retired");
+        StubStart out{};
+        uint64_t serial = 0;
+        CHECK(pending.Peek(out, serial) && out.partyIndex == 1 && out.party == 20,
+            "the instance category's check is still waiting");
+        CHECK(!pending.DropCategory(0), "the retired category has nothing left to retire");
+        CHECK(pending.DropCategory(1), "the instance category's start is retired next");
+        CHECK(pending.Empty(), "nothing is left");
+        CHECK(!pending.DropCategory(1), "an empty queue retires nothing");
+    }
+
     if (g_failures == 0)
         std::printf("PASS: ready check answer (%d checks)\n", g_checks);
     return g_failures == 0 ? 0 : 1;

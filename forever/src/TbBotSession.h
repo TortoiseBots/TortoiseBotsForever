@@ -141,6 +141,9 @@ public:
     // Removes the start with this serial once its answer has run; false when it is no longer held (answered, or a newer
     // check in the same category replaced it).
     bool ConsumeReadyCheckStart(uint64_t serial);
+    // Retires the automatic answer waiting for the group category a manual order just voted in, so that queued event
+    // cannot vote a second time; the other category's check keeps waiting. False when nothing was held for it.
+    bool ConsumeReadyCheckCategory(uint8_t category);
     // The cheap tick exit: true while a start is waiting, without taking the lock.
     bool HasReadyCheckStart() const;
 
@@ -149,6 +152,7 @@ private:
     void CaptureCastResult(WorldPacket const& packet);
     void CaptureSpellDelay(WorldPacket const& packet);
     void CaptureReadyCheckStart(WorldPacket const& packet);
+    void CapturePartyUpdate(WorldPacket const& packet);
 
     std::function<void()> _teleportAckHook;
     ObjectGuid _characterGuid;

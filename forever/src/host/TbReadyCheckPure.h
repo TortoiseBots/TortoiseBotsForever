@@ -176,6 +176,12 @@ inline std::array<uint8_t, 2> AnswerPayload(bool ready, uint8_t partyIndex)
 // check into the same queue entry, whose merge keeps the older event, and the later check would be lost. Every Add
 // hands out a serial, so the answer drops the exact start its event came from and an event whose check a newer one
 // replaced (or that was already answered) is refused instead of answering late.
+//
+// A start is also bound to the bot's membership in its party. The core only sends a check's start to the members it
+// has at that moment; a bot that left a group and rejoined the surviving group has missed any check started while it
+// was away, and its old start must not answer that stranger check. DropWhere (the session runs it on the core's
+// "party destroyed for this player" update) ends the binding, and DropCategory retires the one automatic answer a
+// manual order answered in its place.
 template <typename Start>
 class PendingStarts
 {
@@ -223,6 +229,34 @@ public:
             return true;
         }
         return false;
+    }
+
+    // Removes every start the predicate accepts, and returns how many were removed. The bot's membership in a party is
+    // what makes its starts answerable: when the membership ends, the starts it raised are dropped here, so a queued
+    // answer cannot vote in a check the bot missed while away or in one of another party.
+    template <class Pred>
+    size_t DropWhere(Pred pred)
+    {
+        size_t removed = 0;
+        for (typename std::vector<Held>::iterator it = _starts.begin(); it != _starts.end();)
+        {
+            if (!pred(it->start))
+            {
+                ++it;
+                continue;
+            }
+            it = _starts.erase(it);
+            ++removed;
+        }
+        return removed;
+    }
+
+    // Removes the start held for this group category, if any (the queue keeps at most one per category): a manual
+    // answer votes in the check that start was waiting for, so that queued automatic answer is retired with it. The
+    // other category's check is untouched. False when the category held nothing.
+    bool DropCategory(int8_t partyIndex)
+    {
+        return DropWhere([partyIndex](Start const& start) { return start.partyIndex == partyIndex; }) != 0;
     }
 
     bool Empty() const { return _starts.empty(); }

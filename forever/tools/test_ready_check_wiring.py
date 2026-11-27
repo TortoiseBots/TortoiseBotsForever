@@ -123,6 +123,14 @@ class ReadyCheckWiring(unittest.TestCase):
         # A start stays held until its answer runs: the peek does not remove it.
         self.assertIn("_readyCheckStarts.Peek(out, serial)", self.session_cpp)
         self.assertIn("_readyCheckStarts.Drop(serial)", self.session_cpp)
+        # The start is bound to the bot's membership: the core's own "party destroyed for this player" update (sent by
+        # RemoveMember and Disband) drops that party's starts, so a start cannot answer a check the bot missed while it
+        # was out of the group, even if it rejoins the same surviving group before the next poll.
+        self.assertIn("SMSG_PARTY_UPDATE", self.session_cpp)
+        self.assertIn("CapturePartyUpdate", self.session_cpp)
+        self.assertIn("GROUP_FLAG_DESTROYED", self.session_cpp)
+        self.assertIn("DropWhere", self.session_cpp)
+        self.assertIn("_readyCheckStarts.DropCategory", self.session_cpp)
 
     # 4. The trigger's poll raises one check per turn; the start stays held until its answer runs, so a check the
     #    engine queues behind another action cannot be lost when a second check is pushed.
@@ -163,6 +171,10 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn("ConsumeReadyCheckStart(check.serial)", self.impl)
         self.assertIn("group->GetGUID() != check.party", self.impl)
         self.assertIn("IsMember(requester->GetGUID())", self.impl)
+        # A manual order retires the automatic answer waiting for the same check (one per group category), so the
+        # queued event cannot vote a second time; the other category's check keeps waiting.
+        self.assertIn("ConsumeReadyCheckCategory(uint8_t(group->GetGroupCategory()))", self.impl)
+        self.assertIn("ConsumeReadyCheckCategory", self.session_h)
         self.assertIn('if (name == "ready check")', self.compat)
         self.assertIn("tbhost::readycheck::Poll(bot, trigger)", self.compat)
 
@@ -230,6 +242,9 @@ class ReadyCheckWiring(unittest.TestCase):
             "one per group category",
             "a second peek still sees the home check",
             "the replaced check's serial is stale",
+            "the left party's start is dropped",
+            "the automatic response queued for that same",
+            "group category is retired with it",
         ):
             self.assertIn(case, unit, f"missing case {case}")
 

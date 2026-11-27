@@ -50,6 +50,14 @@ Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const&
         if (!requester || !group->IsMember(requester->GetGUID()))
             requester = nullptr;
     }
+    else if (botSession && group)
+    {
+        // A manual order answers the check running in the bot's group. The automatic answer still waiting for that same
+        // check is retired here, or it would vote a second time: the core broadcasts every response while a check stays
+        // open, and that later vote judges from a different requester than the player's order did. The other group
+        // category's check keeps waiting.
+        botSession->ConsumeReadyCheckCategory(uint8_t(group->GetGroupCategory()));
+    }
 
     // TB whispers the report to the requester (ReportReadiness -> TellPlayer). A bot's own session has no socket, so the
     // whisper goes to the requester's session; a bot requester (a commander bot, say) is not told.
