@@ -118,8 +118,8 @@ The server advertises one token per intent in its list (`action:<intent>`), plus
 **The three orders.**
 
 - `raid status` is read-only and always answers. Each scoped bot gets one `TBM:ACTION_ACK` line with its scope `bot:<Name>`, saying what raid work it runs: `boss tactics` (the fight table has this map), `raid reactions` (with `AiPlayerbot.RaidReactions` on), `raid consumables`, `resist gear`. With none of them the line is `instance map N, no raid strategy` in an instance (raid maps included) or `outdoor`. In chat at most 10 bots are listed, then one line `more bots: select one to see it`; the addon shows all 40. It changes nothing.
-- `raid tankface` is the manual boss turn. Only the tank the boss is attacking moves: it steps one pull straight away from the raid's centroid (the mean position of the live group members within 60 yards of it), 6 yards past its distance to the boss and never more than 20; the landing must be on a floor within 4 yards of the tank's own and reachable on a real walkable route (at most 1.5x the straight line, and built by the navmesh: a straight-line fallback across a gap or a partial route is refused). The boss follows its victim, which is what turns its front off the raid. It targets nothing, changes no strategy and touches no threat, and the bot attacks or heals exactly as before.
-- `raid douse` uses an item on a rune game object within 5 yards of the bot, from where it already stands (no walking). The table is the Eternal Quintessence first, then the Aqual Quintessence, on any of the seven rune objects. It does not walk to the rune: the bot must already be close enough. A rune that is already doused is skipped, and a bot counts only when the rune itself goes out: a spent item or a started cast is not success.
+- `raid tankface` is the manual boss turn. Only the tank the boss is attacking moves: it steps one pull straight away from the raid's centroid (the mean position of the live group members within 60 yards of it), 6 yards past its distance to the boss and never more than 20; the landing must be on a floor within 4 yards of the tank's own and reachable on a real walkable route (at most 1.5x the straight line, and built by the navmesh: a straight-line fallback across a gap or a partial route is refused). The tank walks exactly that checked route, and an interrupted step ends instead of being re-pathed. The boss follows its victim, which is what turns its front off the raid. It targets nothing, changes no strategy and touches no threat; the bot's own rotation resumes when the step ends.
+- `raid douse` uses an item on a rune game object within 5 yards of the bot, from where it already stands (no walking). The table is the Eternal Quintessence first, then the Aqual Quintessence, on any of the seven rune objects. It does not walk to the rune: the bot must already be close enough. A rune the instance already records as doused is skipped, and a bot counts only when the instance's record for that rune turns to done: a spent item, a started cast or a rune button that re-armed is not success.
 
 `raid status` answers even when `TortoiseBots.Orders.Tactical = 0`. The two orders answer `disabled` then, and both answer `cooldown` to a second call from the same player within 2 seconds.
 
@@ -132,9 +132,9 @@ The server advertises one token per intent in its list (`action:<intent>`), plus
 | `no-anchor` | Nobody else of the group is alive within 60 yards of the tank, or the tank stands on the raid's centre. |
 | `no-path` | No floor within 4 yards, no line of sight, or no real walkable route within the detour limit (a straight-line fallback does not count). |
 | `no-item` | Neither quintessence is in the bot's bags. |
-| `no-rune` | The bot stands more than 5 yards from every rune of the table, or the only rune in reach is already doused. |
-| `cast-failed` | The core refused the item's use (the `SpellCastResult` number is in the text), the bot is busy, or the rune did not go out. |
-| `unsupported` | The table has no rune this server's data knows, so nothing can be doused. |
+| `no-rune` | The bot stands more than 5 yards from every rune of the table, or the only rune in reach is already recorded as doused. |
+| `cast-failed` | The core refused the item's use (the `SpellCastResult` number is in the text), the bot is busy, or the instance did not record the rune as doused. |
+| `unsupported` | The table has no rune this server's data knows, or this map's instance does not track the table's runes, so nothing can be doused. |
 
 The other codes (`no-bots`, `not-allowed`, `in-run`, `requester`, `disabled`, `cooldown`) are the shared `.bot action` refusals.
 

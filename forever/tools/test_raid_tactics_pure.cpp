@@ -167,9 +167,17 @@ static void Cooldowns()
 
 static void RuneDouse()
 {
-    // The core's rune AI leaves a rune ready when it refuses the use and turns it active when the douse takes.
-    CHECK(pure::RuneDoused(false));
-    CHECK(!pure::RuneDoused(true));
+    // A rune the instance already records as done is not a candidate: the item would be spent and nothing would change.
+    CHECK(pure::RuneEligible(false));
+    CHECK(!pure::RuneEligible(true));
+
+    // Only the instance's own record moving from not done to done counts this use.
+    CHECK(pure::RuneDoused(false, true));
+    // A repeat use on a completed rune whose button has re-armed moves the record nowhere.
+    CHECK(!pure::RuneDoused(true, true));
+    // A refused use (the boss still alive) or a use whose rune object lookup could not be confirmed changes nothing either.
+    CHECK(!pure::RuneDoused(false, false));
+    CHECK(!pure::RuneDoused(true, false));
 }
 
 static void StatusCaps()

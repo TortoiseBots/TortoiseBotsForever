@@ -98,6 +98,7 @@ struct DouseRow
     std::uint32_t item = 0;
     std::uint32_t object = 0;
     float range = 0.0f;
+    std::uint32_t runeData = 0;   // the owning instance script's completion record for this rune
 };
 
 struct DousePick
@@ -108,11 +109,18 @@ struct DousePick
     std::string reason;   // no-item | no-rune | ""
 };
 
-// A douse is done only when the rune left its ready game-object state: the core's rune AI turns an accepted use active
-// and leaves the rune ready when it refuses (the boss still alive), so a cast that changed nothing doused nothing.
-inline bool RuneDoused(bool goStateReadyAfter)
+// A rune the instance already records as done is skipped: using a quintessence on it spends the item and changes nothing.
+inline bool RuneEligible(bool done)
 {
-    return !goStateReadyAfter;
+    return !done;
+}
+
+// A douse counts only when the instance's own record for that rune moved from not done to done. The rune game object is
+// a button that re-arms after its auto-close timer and the core's rune AI accepts another use on a completed rune, so
+// its active state afterwards is not proof; and a use the core refuses, or that leaves the record alone, doused nothing.
+inline bool RuneDoused(bool doneBefore, bool doneAfter)
+{
+    return !doneBefore && doneAfter;
 }
 
 // The first row in file order whose item the bot carries and whose object it stands within range of. The item count

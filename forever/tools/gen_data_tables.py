@@ -604,16 +604,20 @@ def build_resist(resist_path):
 
 # ---- the raid douse table (TBF #357) ----
 
-# The item is used on the object: `range_yd` is how close the bot must already stand (no walking, as in TB).
-DOUSE_COLUMNS = ("item_id", "object_entry", "range_yd", "note")
+# The item is used on the object: `range_yd` is how close the bot must already stand (no walking, as in TB), and
+# `rune_data` is the instance script's own record of that rune, the only proof a douse took.
+DOUSE_COLUMNS = ("item_id", "object_entry", "range_yd", "rune_data", "note")
 DOUSE_MAX_ROWS = 64
+# The core instance script that owns the rune_data ids (InstanceScript::GetHeader of the pinned core's Molten Core
+# script). The rune objects exist only there; in another instance script the same ids mean something else.
+DOUSE_INSTANCE_HEADER = "CMC"
 
 
 class DouseRow:
-    __slots__ = ("item", "object", "range", "note", "line")
+    __slots__ = ("item", "object", "range", "rune", "note", "line")
 
-    def __init__(self, item, object, range, note, line):
-        self.item, self.object, self.range, self.note, self.line = item, object, range, note, line
+    def __init__(self, item, object, range, rune, note, line):
+        self.item, self.object, self.range, self.rune, self.note, self.line = item, object, range, rune, note, line
 
 
 def parse_douse(text, path="douse.csv"):
@@ -622,9 +626,10 @@ def parse_douse(text, path="douse.csv"):
         if len(cells) != len(DOUSE_COLUMNS):
             raise RowError("%s:line %d: %d columns, expected %d (%s)" %
                            (path, number, len(cells), len(DOUSE_COLUMNS), ",".join(DOUSE_COLUMNS)))
-        item, object, rangeText, note = cells
+        item, object, rangeText, runeText, note = cells
         item = number_cell(path, number, "item_id", item, 1)
         object = number_cell(path, number, "object_entry", object, 1)
+        rune = number_cell(path, number, "rune_data", runeText, 0)
         try:
             distance = float(rangeText)
         except ValueError:
@@ -634,18 +639,24 @@ def parse_douse(text, path="douse.csv"):
         if not note:
             raise RowError("%s:line %d: empty note (say where the row comes from)" % (path, number))
         literal_cell(path, number, "note", note)
-        parsed.append(DouseRow(item, object, distance, note, number))
+        parsed.append(DouseRow(item, object, distance, rune, note, number))
     if not parsed:
         raise RowError("%s:line 1: the table has no rows" % path)
     if len(parsed) > DOUSE_MAX_ROWS:
         raise RowError("%s:line %d: %d rows, at most %d" % (path, parsed[DOUSE_MAX_ROWS].line, len(parsed), DOUSE_MAX_ROWS))
     seen = {}
+    runes = {}
     for row in parsed:
         key = (row.item, row.object)
         if key in seen:
             raise RowError("%s:line %d: duplicate item %d on object %d (first on line %d)" %
                            (path, row.line, row.item, row.object, seen[key]))
         seen[key] = row.line
+        # Both quintessences are used on the same rune: one object has one completion record.
+        first = runes.setdefault(row.object, (row.rune, row.line))
+        if first[0] != row.rune:
+            raise RowError("%s:line %d: object %d has rune_data %d here and %d on line %d" %
+                           (path, row.line, row.object, row.rune, first[0], first[1]))
     return parsed
 
 
@@ -663,7 +674,8 @@ def render_douse(douse_rows):
     out.append("{")
     out.append("// The `raid douse` rows: the item a bot uses on the rune object, in file order (the preference). The module")
     out.append("// drops a row at boot when the item or the object is not in the core's stores, or the item has no on-use")
-    out.append("// effect; `range` is how close the bot must already stand.")
+    out.append("// effect; `range` is how close the bot must already stand, and `runeData` is the owning instance script's")
+    out.append("// own completion record for the rune.")
     out.append("namespace douse")
     out.append("{")
     out.append("struct DouseRow")
@@ -671,11 +683,16 @@ def render_douse(douse_rows):
     out.append("    std::uint32_t item;      // item_id")
     out.append("    std::uint32_t object;    // object_entry")
     out.append("    float range;             // range_yd")
+    out.append("    std::uint32_t runeData;  // rune_data")
     out.append("};")
+    out.append("")
+    out.append("// The instance script (InstanceScript::GetHeader) that owns the runeData ids. In another instance's script the")
+    out.append("// same ids are that script's data, so no rune is read or doused there.")
+    out.append("inline constexpr char const* kDouseInstanceHeader = \"%s\";" % DOUSE_INSTANCE_HEADER)
     out.append("")
     out.append("inline constexpr DouseRow kDouseRows[] = {")
     for row in douse_rows:
-        out.append("    { %du, %du, %.1ff }," % (row.item, row.object, row.range))
+        out.append("    { %du, %du, %.1ff, %du }," % (row.item, row.object, row.range, row.rune))
     out.append("};")
     out.append("inline constexpr std::size_t kDouseRowCount = sizeof(kDouseRows) / sizeof(kDouseRows[0]);")
     out.append("}")

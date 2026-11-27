@@ -104,19 +104,30 @@ def check_tankface_real_path(host_src):
         raise AssertionError("tankface must accept only a plain PATHFIND_NORMAL route")
     if "PathOk(path.GetPathLength(), straight, navigable)" not in body:
         raise AssertionError("the accepted route must be the one passed to the pure path rule")
+    # The checked route itself must be the one walked. A destination-only order paths again at launch and after an
+    # interrupt, and its generator takes the straight-line fallback the preflight just refused.
+    if "MoveCharge(path" not in body:
+        raise AssertionError("tankface must walk the accepted path points, not path to the landing again")
+    if "MovePoint(" in body:
+        raise AssertionError("MovePoint re-paths at launch and after an interrupt and loses the checked route")
 
 
 def check_douse_confirmation(host_src):
     body = function_body(host_src, "Outcome Douse(")
-    if "GetGoState() != GO_STATE_READY" not in body:
-        raise AssertionError("douse must skip a rune that is already doused")
-    if "GetGameObject(runeGuid)" not in body:
-        raise AssertionError("douse must re-read the rune after the cast")
-    if "pure::RuneDoused(" not in body:
-        raise AssertionError("douse counts a bot only through the rune's own state")
-    for token in ("HasAura(spellId)", "GetSpellHistory()", "GetItemCount(pick.item, false) <"):
+    # The rune is a button that re-arms: only the owning instance script's record says whether a rune is out, and only a
+    # not-done -> done move counts. A button state, a spent item or a started cast is not proof.
+    if "script->GetHeader() != tbdata::douse::kDouseInstanceHeader" not in body:
+        raise AssertionError("douse must read the rune record only in the instance script that owns the ids")
+    if "script->GetData(" not in body:
+        raise AssertionError("douse must read the instance's own rune record")
+    if "pure::RuneEligible(done(" not in body:
+        raise AssertionError("douse must skip a rune the instance already records as done")
+    if "pure::RuneDoused(doneBefore, done(pick.object))" not in body:
+        raise AssertionError("douse counts a bot only through the instance record's not-done -> done change")
+    for token in ("GetGoState()", "GetGameObject(runeGuid)", "HasAura(spellId)", "GetSpellHistory()",
+                  "GetItemCount(pick.item, false) <"):
         if token in body:
-            raise AssertionError("a consumed item or a started cast is not a douse (%s)" % token)
+            raise AssertionError("a transient button state, a vanished object or a started cast is not a douse (%s)" % token)
 
 
 def check_refusal_details(actions_src):
@@ -281,8 +292,25 @@ def mutation_proof():
     except AssertionError:
         print("MUTATION CAUGHT: tankface-path")
 
-    # 4. The douse goes back to counting a consumed item as success.
-    mutated = host.replace("if (!pure::RuneDoused(readyAfter))", "if (false)")
+    # 4. The checked route is thrown away for a destination-only order that paths again at launch.
+    mutated = host.replace("bot->GetMotionMaster()->MoveCharge(path, bot->GetSpeed(MOVE_RUN));",
+                           "bot->GetMotionMaster()->MovePoint(0, landing.x, landing.y, landZ, true);")
+    if mutated == host:
+        print("MUTATION NOT APPLIED: tankface-move", file=sys.stderr)
+        return 1
+    try:
+        check_tankface_real_path(mutated)
+        print("MUTATION NOT CAUGHT: tankface-move", file=sys.stderr)
+        return 1
+    except AssertionError:
+        print("MUTATION CAUGHT: tankface-move")
+
+    # 5. The douse goes back to counting the rune button's transient state as success.
+    mutated = host.replace("if (!pure::RuneDoused(doneBefore, done(pick.object)))",
+                           "if (!pure::RuneDoused(rune->GetGoState() != GO_STATE_READY, true))")
+    if mutated == host:
+        print("MUTATION NOT APPLIED: douse-rune", file=sys.stderr)
+        return 1
     try:
         check_douse_confirmation(mutated)
         print("MUTATION NOT CAUGHT: douse-rune", file=sys.stderr)
@@ -290,7 +318,7 @@ def mutation_proof():
     except AssertionError:
         print("MUTATION CAUGHT: douse-rune")
 
-    # 5. The refusal's detail is dropped from the ERR text again.
+    # 6. The refusal's detail is dropped from the ERR text again.
     mutated = actions.replace('outcome.code.empty() ? "failed" : outcome.code, outcome.detail });',
                               'outcome.code.empty() ? "failed" : outcome.code, std::string() });')
     if mutated == actions:
@@ -303,7 +331,7 @@ def mutation_proof():
     except AssertionError:
         print("MUTATION CAUGHT: refusal-detail")
 
-    # 6. The clock is widened to 64 bits again.
+    # 7. The clock is widened to 64 bits again.
     mutated = actions.replace("std::uint32_t const now = getMSTime();",
                               "std::int64_t const now = static_cast<std::int64_t>(getMSTime());")
     try:
@@ -313,7 +341,7 @@ def mutation_proof():
     except AssertionError:
         print("MUTATION CAUGHT: wrap-clock")
 
-    # 7. The cooldown goes back to a plain subtraction of the wrapped clock.
+    # 8. The cooldown goes back to a plain subtraction of the wrapped clock.
     mutated = actions.replace("pure::CooldownOk(getMSTimeDiff(found->second, now))",
                               "pure::CooldownOk(now - found->second)")
     try:
@@ -323,7 +351,7 @@ def mutation_proof():
     except AssertionError:
         print("MUTATION CAUGHT: wrap-diff")
 
-    # 8. The status branch is put behind the tactical gate.
+    # 9. The status branch is put behind the tactical gate.
     status_block = '    if (sub == "status")\n    {\n'
     status_start = actions.index(status_block)
     inserted = status_block + ('        if (!tactics::Enabled())\n        {\n'

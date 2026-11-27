@@ -1,24 +1,26 @@
 # The `raid douse` table (TBF #357): the item a bot uses on the rune game object.
 #
-# item_id    the quintessence in the bot's bags: Eternal first, then Aqual (the order is the preference)
+# item_id      the quintessence in the bot's bags: Eternal first, then Aqual (the order is the preference)
 # object_entry the rune game object; both items are used on the same seven objects
-# range_yd   the bot must already stand this close to the rune (TB's 5 yd check, no walking)
-# note       where the row comes from
+# range_yd     the bot must already stand this close to the rune (TB's 5 yd check, no walking)
+# rune_data    the instance script's own completion record for this rune, written when a douse takes: the core script's
+#              rune data ids. Outside that instance script the ids mean another script's data, so nothing is read there.
+# note         where the row comes from
 #
 # The object entries are TB's MCRunesValue list. They are checked against this ForeverCore's game-object store at startup,
 # together with the item and its on-use effect; a row the core does not know is dropped and logged, never guessed at.
-item_id,object_entry,range_yd,note
-22754,176951,5,from TB MCRunesValue; verified at startup
-22754,176952,5,from TB MCRunesValue; verified at startup
-22754,176953,5,from TB MCRunesValue; verified at startup
-22754,176954,5,from TB MCRunesValue; verified at startup
-22754,176955,5,from TB MCRunesValue; verified at startup
-22754,176956,5,from TB MCRunesValue; verified at startup
-22754,176957,5,from TB MCRunesValue; verified at startup
-17333,176951,5,from TB MCRunesValue; verified at startup
-17333,176952,5,from TB MCRunesValue; verified at startup
-17333,176953,5,from TB MCRunesValue; verified at startup
-17333,176954,5,from TB MCRunesValue; verified at startup
-17333,176955,5,from TB MCRunesValue; verified at startup
-17333,176956,5,from TB MCRunesValue; verified at startup
-17333,176957,5,from TB MCRunesValue; verified at startup
+item_id,object_entry,range_yd,rune_data,note
+22754,176951,5,16,from TB MCRunesValue; verified at startup
+22754,176952,5,17,from TB MCRunesValue; verified at startup
+22754,176953,5,18,from TB MCRunesValue; verified at startup
+22754,176954,5,19,from TB MCRunesValue; verified at startup
+22754,176955,5,20,from TB MCRunesValue; verified at startup
+22754,176956,5,21,from TB MCRunesValue; verified at startup
+22754,176957,5,22,from TB MCRunesValue; verified at startup
+17333,176951,5,16,from TB MCRunesValue; verified at startup
+17333,176952,5,17,from TB MCRunesValue; verified at startup
+17333,176953,5,18,from TB MCRunesValue; verified at startup
+17333,176954,5,19,from TB MCRunesValue; verified at startup
+17333,176955,5,20,from TB MCRunesValue; verified at startup
+17333,176956,5,21,from TB MCRunesValue; verified at startup
+17333,176957,5,22,from TB MCRunesValue; verified at startup

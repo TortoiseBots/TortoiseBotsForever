@@ -10,6 +10,7 @@
 #include "GameObject.h"
 #include "GridDefines.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Item.h"
 #include "Log.h"
 #include "Map.h"
@@ -95,6 +96,7 @@ void BuildIndex()
         kept.item = row.item;
         kept.object = row.object;
         kept.range = row.range;
+        kept.runeData = row.runeData;
         keptRows.push_back(kept);
     }
     std::string line = "TortoiseBots: raid douse rows kept " + std::to_string(keptRows.size()) + " of " +
@@ -179,7 +181,10 @@ Outcome TankFace(Player* bot, Unit* enemy)
         return out;
     }
 
-    bot->GetMotionMaster()->MovePoint(0, landing.x, landing.y, landZ, true);
+    // The route the checks accepted is the route the tank walks. MovePoint would path again at launch and again after an
+    // interrupt, and that generator accepts the straight-line fallback a missing navmesh tile returns; the charge
+    // generator replays exactly these points and ends when the spline is interrupted instead of re-pathing across a gap.
+    bot->GetMotionMaster()->MoveCharge(path, bot->GetSpeed(MOVE_RUN));
     out.ok = true;
     return out;
 }
@@ -202,6 +207,28 @@ Outcome Douse(Player* bot)
         return out;
     }
 
+    // The rune ids are one instance script's own data: in another instance script the same ids mean something else, so
+    // the order can neither read nor count the rune there.
+    Map* map = bot->GetMap();
+    InstanceMap* instance = map ? map->ToInstanceMap() : nullptr;
+    InstanceScript* script = instance ? instance->GetInstanceScript() : nullptr;
+    if (!script || script->GetHeader() != tbdata::douse::kDouseInstanceHeader)
+    {
+        out.code = "unsupported";
+        out.detail = "this map's instance does not track the douse table's runes";
+        return out;
+    }
+    std::unordered_map<std::uint32_t, std::uint32_t> runeRecord;
+    for (pure::DouseRow const& row : keptRows)
+        runeRecord[row.object] = row.runeData;
+    // The instance's record is the only proof a rune is out: the game object is a button that re-arms after its
+    // auto-close timer, and its ready/active state then says nothing about the raid's progress.
+    auto done = [script, &runeRecord](std::uint32_t entry)
+    {
+        auto const found = runeRecord.find(entry);
+        return found != runeRecord.end() && script->GetData(found->second) == DONE;
+    };
+
     // One scan per object entry, at the row's own reach; a scan is made only when the pick asks about that entry, and
     // never on a tick.
     std::unordered_map<std::uint32_t, std::vector<GameObject*>> scanned;
@@ -220,11 +247,12 @@ Outcome Douse(Player* bot)
         list.assign(objects.begin(), objects.end());
         return list;
     };
-    // The nearest rune of an entry a douse can still act on. A rune whose use has already turned it active was doused,
-    // so it is not a candidate; `dousedInReach` lets a refusal say so instead of "stand closer".
+    // The nearest rune of an entry a douse can still act on. A rune the instance already records as done is skipped, and
+    // `dousedInReach` lets a refusal say so instead of "stand closer".
     bool dousedInReach = false;
     auto nearest = [&](std::uint32_t entry, float range) -> GameObject*
     {
+        bool const eligible = pure::RuneEligible(done(entry));
         GameObject* best = nullptr;
         float bestDistance = 0.0f;
         for (GameObject* object : scanEntry(entry))
@@ -234,7 +262,7 @@ Outcome Douse(Player* bot)
             float const distance = bot->GetDistance(object);
             if (distance > range)
                 continue;
-            if (object->GetGoState() != GO_STATE_READY)
+            if (!eligible)
             {
                 dousedInReach = true;
                 continue;
@@ -309,7 +337,8 @@ Outcome Douse(Player* bot)
     BotSession::EngineTickScope castScope(session);
     CastResult stale;
     session->TakeInTickRefusal(stale);
-    ObjectGuid const runeGuid = rune->GetGUID();
+    // The pick, the cast and the re-read run on this thread without a gap, so this is the record the use starts from.
+    bool const doneBefore = done(pick.object);
     SpellCastTargets targets;
     targets.SetGOTarget(rune);
     bot->CastItemUseSpell(item, spellId, targets, ObjectGuid::Empty, { 0, 0, 0 });
@@ -321,15 +350,14 @@ Outcome Douse(Player* bot)
         out.detail = "the cast was refused (SpellCastResult " + std::to_string(refusal.reason) + ")";
         return out;
     }
-    // The rune's own handler runs inside the use and turns an accepted rune active; a refused use (its boss still alive)
-    // leaves it ready. Count the bot only through that state, never through the item being consumed or a cast starting:
-    // the consumable is spent either way, and only a doused rune opens the next boss.
-    GameObject* const runeAfter = bot->GetMap() ? bot->GetMap()->GetGameObject(runeGuid) : nullptr;
-    bool const readyAfter = runeAfter && runeAfter->GetGoState() == GO_STATE_READY;
-    if (!pure::RuneDoused(readyAfter))
+    // The rune's own handler runs inside the use and writes the instance's completion record when it takes; a refused use
+    // (its boss still alive), a re-armed button or a vanished object leaves the record alone. Count the bot only through
+    // the record, never through the item being consumed or a cast starting: the consumable is spent either way, and only
+    // a recorded douse opens the next boss.
+    if (!pure::RuneDoused(doneBefore, done(pick.object)))
     {
         out.code = "cast-failed";
-        out.detail = "the core did not douse the rune";
+        out.detail = "the core did not record the rune as doused";
         return out;
     }
     out.ok = true;

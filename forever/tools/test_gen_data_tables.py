@@ -42,7 +42,7 @@ CONSUMABLES_OUT = ROOT / "forever/src/host/data/TbConsumableData.gen.h"
 
 DOUSE = ROOT / "forever/data/raid/douse.csv"
 DOUSE_OUT = ROOT / "forever/src/host/data/TbDouseData.gen.h"
-DOUSE_HEADER = "item_id,object_entry,range_yd,note\n"
+DOUSE_HEADER = "item_id,object_entry,range_yd,rune_data,note\n"
 
 HEADER = "class,spec,school,spell_name,order\n"
 CONSUMABLE_HEADER = "role,category,item_id,spell_id,aura_id,min_level,weapon,note\n"
@@ -409,21 +409,30 @@ class ShippedDouse(unittest.TestCase):
         self.assertEqual([row.object for row in rows[:7]], list(range(176951, 176958)))
         self.assertEqual([row.object for row in rows[7:]], list(range(176951, 176958)))
         self.assertTrue(all(row.range == 5.0 for row in rows))
+        # Each rune keeps one instance record, and the two quintessences name the same one.
+        self.assertEqual([row.rune for row in rows[:7]], list(range(16, 23)))
+        self.assertEqual([row.rune for row in rows[:7]], [row.rune for row in rows[7:]])
 
     def test_the_committed_header_is_current(self):
         self.assertEqual(DOUSE_OUT.read_text(), gen.build_douse(DOUSE))
 
     def test_range_zero_is_refused_with_its_line(self):
         with self.assertRaises(gen.RowError) as caught:
-            parse_douse(DOUSE_HEADER + "22754,176951,0,the rune\n")
+            parse_douse(DOUSE_HEADER + "22754,176951,0,16,the rune\n")
         self.assertIn("line 2", str(caught.exception))
         self.assertIn("range_yd 0 is outside 1..40", str(caught.exception))
 
     def test_a_duplicate_item_and_object_is_refused(self):
         with self.assertRaises(gen.RowError) as caught:
-            parse_douse(DOUSE_HEADER + "22754,176951,5,the rune\n22754,176951,8,the same rune\n")
+            parse_douse(DOUSE_HEADER + "22754,176951,5,16,the rune\n22754,176951,8,16,the same rune\n")
         self.assertIn("line 3", str(caught.exception))
         self.assertIn("duplicate item 22754 on object 176951", str(caught.exception))
+
+    def test_one_object_has_one_rune_record(self):
+        with self.assertRaises(gen.RowError) as caught:
+            parse_douse(DOUSE_HEADER + "22754,176951,5,16,the rune\n17333,176951,5,17,the other item\n")
+        self.assertIn("line 3", str(caught.exception))
+        self.assertIn("object 176951 has rune_data 17 here and 16 on line 2", str(caught.exception))
 
 
 class BadRows(unittest.TestCase):
