@@ -34,10 +34,18 @@ namespace
 constexpr std::int64_t kSecond = 1000;
 constexpr std::int64_t kMinute = w::kPoolMinuteMs;
 
+// The pick-order cases below read one login per pass; the shipped pace has its own case.
+w::PoolScheduleSettings OnePerPass()
+{
+    w::PoolScheduleSettings s;
+    s.loginsPerPass = 1;
+    return s;
+}
+
 struct Sim
 {
     std::vector<w::PoolBotState> bots;
-    w::PoolScheduleSettings settings;
+    w::PoolScheduleSettings settings = OnePerPass();
     std::vector<std::int64_t> logins;
     std::vector<std::int64_t> logouts;
     w::PoolFaction next = w::PoolFaction::Alliance;
@@ -232,6 +240,25 @@ int main()
         // No burst: one login per pass, whatever the window allows.
         for (std::size_t i = 1; i < sim.logins.size(); ++i)
             CHECK(sim.logins[i] != sim.logins[i - 1]);
+    }
+
+    // (1b) the shipped pace (the Turtle module's 30 logins a second): 1000 due bots fill in about 34 s, never more
+    // than 30 in one pass.
+    {
+        Sim sim;
+        sim.settings = w::PoolScheduleSettings();
+        sim.settings.targetOnline = 1000;
+        for (std::uint64_t i = 0; i < 1000; ++i)
+            sim.bots.push_back(OfflineBot(i + 1, std::uint8_t(1 + i % 8), 0));
+        for (int second = 0; second < 40; ++second)
+        {
+            sim.now = second * kSecond;
+            sim.Sync();
+            std::size_t const before = sim.logins.size();
+            sim.Apply(sim.Pass());
+            CHECK(sim.logins.size() - before <= 30);
+        }
+        CHECK(sim.logins.size() == 1000);
     }
 
     // (2) a session past its end logs out once.
@@ -621,7 +648,7 @@ int main()
     // (8f) the phase transitions the host asks the policy for: a master seen on the switch to Online, a bot freed again with a
     // fresh session, and a bound bot that left the world (the master's grace) back in the pool's count.
     {
-        w::PoolScheduleSettings settings;
+        w::PoolScheduleSettings settings = OnePerPass();
         std::uint32_t roll = 0;
         auto nextRoll = [&roll] { return roll++; };
 
@@ -690,7 +717,7 @@ int main()
     // is deferred, the pass logs it out only after it comes out, and `.tb pool stop` skips it (the battleground module's
     // Bg.MaxMinutes bring it out, the next stop pass drains it).
     {
-        w::PoolScheduleSettings settings;
+        w::PoolScheduleSettings settings = OnePerPass();
         settings.targetOnline = 1;
         auto roll = [] { return 0u; };
 
@@ -910,7 +937,7 @@ int main()
 
     // (8k) the level the host feeds the track: a known level is clamped into 1..maxLevel, an unknown one keeps the track's.
     {
-        w::PoolScheduleSettings settings;
+        w::PoolScheduleSettings settings = OnePerPass();
         w::PoolBotState bot = OfflineBot(1, 1, 0);
         bot.level = 7;
         w::PoolBotFacts facts;
