@@ -142,7 +142,61 @@ namespace ai
 
     CD_TRIGGER(CrusaderStrikeTrigger, "crusader strike");
     CD_TRIGGER(HolyStrikeTrigger, "holy strike");
-    CD_TRIGGER(BulwarkTrigger, "bulwark of the righteous");
+
+    // Forever Protection: Hammer of the Righteous is the class-line holy
+    // threat button; Swift Judgement is the second judgement, on its own
+    // cooldown and without spending the Seal. The hammer row takes the plain
+    // readiness gate the other strike rows use: the action's own cast check is
+    // what refuses a moment the spell cannot be cast, so the row still reaches
+    // the candidate list (and the trace) while it waits.
+    class HammerOfTheRighteousTrigger : public SpellNoCooldownTrigger
+    {
+    public:
+        HammerOfTheRighteousTrigger(PlayerbotAI* ai) : SpellNoCooldownTrigger(ai, "hammer of the righteous") {}
+        bool IsActive() override;
+    };
+
+    // The strike slot holds one of the two rows: they share client cooldown
+    // category 2404, so the fallback refuses for the whole time the hammer is
+    // known and only covers a bot whose class line has not taught it yet.
+    class HolyStrikeFallbackTrigger : public SpellNoCooldownTrigger
+    {
+    public:
+        HolyStrikeFallbackTrigger(PlayerbotAI* ai) : SpellNoCooldownTrigger(ai, "holy strike") {}
+        std::string getName() override { return "holy strike fallback"; }
+        bool IsActive() override;
+    };
+
+    // Swift Judgement unleashes the active Seal's judgement, so it leaves no
+    // aura of its own: the cast gate (known, cooldown, mana) is what keeps the
+    // row from re-queueing during its cooldown.
+    class SwiftJudgementTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SwiftJudgementTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "swift judgement") {}
+        bool IsActive() override;
+    };
+
+    // Holy setup casts on the group's main tank. Light's Vigil makes the next
+    // Holy Shock on that ally cooldown-free, so it is only worth casting when
+    // the paladin also knows Holy Shock.
+    class LightsVigilTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        LightsVigilTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "light's vigil") {}
+        bool IsActive() override;
+        std::string GetTargetName() override { return "main tank"; }
+        std::string getName() override { return "light's vigil on tank"; }
+    };
+
+    class OathOfLightTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        OathOfLightTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "oath of light") {}
+        bool IsActive() override;
+        std::string GetTargetName() override { return "main tank"; }
+        std::string getName() override { return "oath of light on tank"; }
+    };
 
     // Holy melee-weave (AiPlayerbot.HolyPaladinMeleeWeave): walk in and swing
     // only while the group is healthy and the target is not a raid one.

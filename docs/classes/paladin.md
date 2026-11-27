@@ -29,6 +29,8 @@ Paladins provide resilient group utility, customizable auras, coordinated blessi
 - Uses *Flash of Light* for efficient maintenance and *Holy Light* for heavy damage spikes.
 - Downranks direct heals (*Holy Light*, *Flash of Light*) to match wounds per [shared downranking rules](overview.md#shared-bot-behaviors).
 - Casts *Holy Shock* on allies below 50% health (`LowHealth` default).
+- On Forever, keeps *Oath of Light* on the group's main tank: while the oath holds, the paladin's *Holy Light* and *Flash of Light* heal that ally harder. It is kept up outside combat too (normal-priority band), so the tank has it before the pull.
+- On Forever, also keeps *Light's Vigil* on the main tank while the tank is in combat, below every real heal: the next *Holy Shock* on that ally costs no cooldown. It only fires when the paladin knows *Holy Shock*.
 - Weaves *Holy Strike* only when already in melee reach, without moving out of healing position.
 - Deals off-spec damage (*Hammer of Wrath* on dying targets, *Holy Shock*, *Judgement*, *Exorcism* on Undead or Demon targets, *Consecration* into packs) per [healer off-DPS rules](overview.md#shared-bot-behaviors).
 - Casts *Divine Shield* (Bubble) when personally critically wounded.
@@ -38,11 +40,15 @@ Paladins provide resilient group utility, customizable auras, coordinated blessi
 - Has no taunt on ForeverCore: *Hand of Reckoning* exists only as a runecarving glove rune (the Libram of Justice grants the engraving), and *Righteous Defense* does not exist here, so the tank holds threat with damage and *Judgement* and cannot pull a mob off a party member.
 - Drops *Consecration* against 3 or more attackers in melee reach while above medium mana (40% default), or against 2 at 70%+ mana.
 - Keeps *Holy Shield* active on cooldown for block rating and reflective holy damage.
+- On Forever, presses *Hammer of the Righteous* on cooldown while the target is in melee and mana is at or above the low-mana floor: a class-line holy-damage hit on the target and the enemies around it, the tank's threat button. It shares its client cooldown category with *Holy Strike*: the hammer row is the only one offered once the bot knows it, so the cheap strike can never spend the category cooldown in the hammer's face. *Holy Strike* covers a bot without the hammer (below level 40, or before the class line teaches it).
+- On Forever, adds *Swift Judgement* beside *Judgement* in the same 10-yard band, listed first so it wins the tie: a second judgement on its own cooldown that needs a Seal up but neither shares Judgement's cooldown nor spends the Seal.
+- On Forever, *Templar's Bulwark* replaces *Bulwark of the Righteous*: below the low-health line in combat it casts the self absorb (a share of max health) and stands down while *Forbearance* is up, so the paladin never queues a cast the core will refuse. *Bulwark of the Righteous* is not on Forever.
+- The automated `.tb train` pass does not apply *Templar's Bulwark*, *Hammer of the Righteous* or *Oath of Light*: the class-line pass keys the line by spell family and spell level, and these rows have one or the other missing (*Templar's Bulwark* and *Hammer of the Righteous* carry no paladin spell family, *Templar's Bulwark* and *Oath of Light* no spell level), so a paladin bot needs `.tb learn <bot> 1311015 1328548 407632` (the same way a warrior needs it for *Victory Rush*) before those rows can fire. The class spell lists are not the module's to change.
 - Judges *Seal of Righteousness* on the primary target for sustained threat.
 
 ### Retribution (Melee DPS)
 - Maintains *Seal of Command* (falling back to *Seal of Righteousness*) and unleashes *Judgement* on cooldown.
-- Uses *Holy Strike* as its melee strike.
+- Uses *Holy Strike* as its melee strike. *Crusader Strike* is not on Forever (no class can learn the client's 2537), so the strike row and its action node are compiled out; without that node's melee fallback, *Holy Strike* gets the tick.
 - Fires *Exorcism* instantly upon *Art of War* procs (procced Exorcism hits any enemy; unprocced Exorcism only hits Undead and Demon targets).
 - Casts *Hammer of Wrath* as an execute when targets drop below 20% health.
 - Off-heals wounded allies (*Lay on Hands* at critical health, *Holy Light* at low health, *Blessing of Protection* on an attacked ally) per [off-healing rules](overview.md#shared-bot-behaviors).
@@ -63,9 +69,9 @@ When enabled, paladin bots coordinate to maintain *Judgement of Wisdom* and *Jud
 
 ## Custom abilities
 
-- **Holy Strike:** Forever's paladin melee strike, used by Retribution and Protection.
+- **Holy Strike:** Forever's paladin melee strike, the Retribution strike and Protection's strike below level 40 (or before the bot learns *Hammer of the Righteous*; the two share one cooldown category).
 - **The Art of War:** a proc that lets *Exorcism* hit any enemy instead of only Undead and Demons.
-- **Bulwark of the Righteous:** Not on ForeverCore yet.
+- **Templar's Bulwark:** Forever's Bulwark, a self absorb worth a share of max health that also applies *Forbearance*; the Protection tank uses it below the low-health line. **Bulwark of the Righteous:** Not on ForeverCore yet.
 - **Crusader Aura:** Not on ForeverCore yet.
 
 ---
@@ -74,7 +80,7 @@ When enabled, paladin bots coordinate to maintain *Judgement of Wisdom* and *Jud
 
 - **Blessings Coordination:** Coordinates blessings across party classes (*Kings*, *Might*, *Wisdom*, *Light*). Each paladin assigns one blessing per member, and multiple paladins stack distinct blessing families. Buff claims prevent duplicate casts. Holy healers never re-buff mid-fight; blessings are an out-of-combat job. *Blessing of Salvation* and *Blessing of Sanctuary* are Not on ForeverCore yet.
 - **Manual Blessing Assignment:** [`.bot blessing`](../play/commands/bot-panel.md#bot-blessing) sets, per paladin, the blessing each class gets; classes left on `auto` keep the coordination above.
-- **Hands & Blessings:** Casts *Blessing of Protection* on non-tank allies facing physical danger (checking *Forbearance* to prevent wasted casts) and *Blessing of Freedom* on rooted tanks (Holy) or rooted allies (other specs). *Hand of Freedom* is Not on ForeverCore yet.
+- **Hands & Blessings:** Casts *Blessing of Protection* on non-tank allies facing physical danger (checking *Forbearance* to prevent wasted casts) and *Blessing of Freedom* on rooted tanks (Holy) or rooted allies (other specs). On Forever the rows cast *Blessing of Freedom* itself; the Turtle *Hand of Freedom* does not exist there.
 - **Auras:** Holy runs *Concentration Aura*, Protection runs *Retribution Aura*, and Retribution runs *Sanctity Aura*. In raids, the first paladin bot in the fight auto-swaps to *Fire* or *Shadow Resistance Aura* on applicable bosses, then drops it out of combat. [`.bot choice`](../play/commands/bot-panel.md#bot-choice) orders one aura per paladin instead; the spec upkeep and the raid swap both stand down.
 - **Cleansing:** Uses *Cleanse* and *Purify* to remove poisons, diseases, and magic debuffs from self and allies.
 - **Crowd Control & Stuns:** Casts *Hammer of Justice* to stun dangerous casters or runners. *Repentance* interrupts with no humanoid restriction and *Turn Undead* covers assigned-CC undead.

@@ -51,9 +51,16 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "holy shield",
         NextAction::array(0, new NextAction("holy shield", ACTION_HIGH + 3), NULL)));
 
+    // The tank's Bulwark is Templar's Bulwark: an absorb worth a share of max
+    // health, applied when the tank is already hurt. It applies Forbearance,
+    // so the action stands down while that aura is up.
     triggers.push_back(new TriggerNode(
-        "bulwark of the righteous",
-        NextAction::array(0, new NextAction("bulwark of the righteous", ACTION_HIGH + 2), NULL)));
+        "low health",
+        NextAction::array(0, new NextAction("templar's bulwark", ACTION_EMERGENCY - 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "hammer of the righteous",
+        NextAction::array(0, new NextAction("hammer of the righteous", ACTION_HIGH + 1), NULL)));
 
     // AiPlayerbot.ProtPaladinDungeonWisdom: one wanted-Seal decision
     // (runtime/policy/class/JudgementUpkeepPolicy.h ProtPaladinWantedSeal)
@@ -72,9 +79,20 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "prot seal of righteousness",
         NextAction::array(0, new NextAction("seal of righteousness", ACTION_NORMAL + 2), NULL)));
 
+    // The strike slot holds one of the two: they share client cooldown
+    // category 2404, so a Holy Strike cast starts the cooldown the hammer's
+    // readiness reads. The fallback therefore refuses for the whole time the
+    // hammer is known and covers only a bot whose class line has not taught it
+    // (below level 40, or before it is learned).
     triggers.push_back(new TriggerNode(
-        "holy strike",
+        "holy strike fallback",
         NextAction::array(0, new NextAction("holy strike", ACTION_NORMAL + 1), NULL)));
+
+    // Same band as Judgement, listed first so it wins the tie: its own
+    // cooldown, and it does not spend the Seal.
+    triggers.push_back(new TriggerNode(
+        "swift judgement",
+        NextAction::array(0, new NextAction("swift judgement", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "judgement",

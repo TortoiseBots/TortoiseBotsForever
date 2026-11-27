@@ -7,6 +7,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
+#include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
 
 using namespace ai;
@@ -615,4 +616,57 @@ bool HolyMeleeWeaveAttackTrigger::IsActive()
     if (!bot->IsWithinMeleeRange(target))
         return false;
     return bot->GetVictim() != target || !bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+}
+
+bool HammerOfTheRighteousTrigger::IsActive()
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+
+    TortoiseBots::protstrike::HammerRowInput row;
+    row.resolvable = SpellNoCooldownTrigger::IsActive();
+    row.inMelee = target && bot->IsWithinMeleeRange(target);
+    row.manaPct = AI_VALUE2(uint8, "mana", "self target");
+    row.manaFloor = sPlayerbotAIConfig.lowMana;
+    return TortoiseBots::protstrike::OffersHammer(row);
+}
+
+bool HolyStrikeFallbackTrigger::IsActive()
+{
+    return TortoiseBots::protstrike::OffersHolyStrikeFallback(
+        ai->HasSpell("hammer of the righteous"), SpellNoCooldownTrigger::IsActive());
+}
+
+bool SwiftJudgementTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", NULL))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && bot->GetDistance(target) <= kJudgementRangeYd;
+}
+
+bool LightsVigilTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+    if (!ai->HasSpell("holy shock"))
+        return false;
+
+    Unit* tank = GetTarget();
+    if (!tank || !tank->IsInCombat())
+        return false;
+
+    return ai->GetAura("light's vigil", tank, true) == nullptr;
+}
+
+bool OathOfLightTrigger::IsActive()
+{
+    if (!SpellCanBeCastedTrigger::IsActive())
+        return false;
+
+    Unit* tank = GetTarget();
+    return tank && ai->GetAura("oath of light", tank, true) == nullptr;
 }

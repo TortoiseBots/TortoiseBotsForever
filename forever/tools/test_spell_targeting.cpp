@@ -31,6 +31,15 @@ void VictoryRushIsHarmful()
     Check(TargetsEnemy(402927, false), "Victory Rush is an enemy spell if the core ever flips its answer");
 }
 
+void SwiftJudgementIsHarmful()
+{
+    // 1310994 is one SCRIPT_EFFECT on an enemy target; the core has no harmful
+    // effect to read, reports it positive, and the Protection row never became a
+    // candidate. The override keeps the enemy target the spell is built for.
+    Check(TargetsEnemy(1310994, true), "Swift Judgement is an enemy spell though the core calls it positive");
+    Check(TargetsEnemy(1310994, false), "Swift Judgement is an enemy spell if the core ever flips its answer");
+}
+
 void PositiveSpellStaysOffEnemies()
 {
     // The guard the override must not break: a truly positive spell is still
@@ -52,6 +61,7 @@ void HarmfulSpellStaysOnEnemies()
 int main()
 {
     VictoryRushIsHarmful();
+    SwiftJudgementIsHarmful();
     PositiveSpellStaysOffEnemies();
     HarmfulSpellStaysOnEnemies();
 

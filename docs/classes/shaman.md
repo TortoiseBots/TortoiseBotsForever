@@ -69,11 +69,14 @@ Shamans maintain 4-element totem sets tailored to group composition:
 - **Water Shield:** a shaman shield that restores mana; the elemental kit keeps it up.
 - **Riptide:** instant heal plus a HoT on a 12 s cooldown; the restoration ladder opens the low and medium bands with it.
 - **Fire Nova:** bursts fire damage around the active fire totem (10 yd, 10 s cooldown). It needs a totem standing; no totem, no burst.
-- **Totemic Recall:** refunds the standing totem set after a fight.
-- **Earthquake:** Not on ForeverCore yet.
-- **Lightning Strike:** Not on ForeverCore yet.
+- **Totemic Recall:** refunds the standing totem set after a fight. The class line teaches it on Forever, so the row runs there.
+- **Earth Shield:** Not on ForeverCore yet; no class line teaches it there (the client's 379 has no skill-line row), so no bot can learn it and there is no row.
+- **Earthquake:** Not on ForeverCore yet; no class can learn it there, so the kit has no row.
+- **Lightning Strike:** Not on ForeverCore yet; no class can learn it there, so the Enhancement and tank kits have no row.
+- **Elemental Mastery:** Not on ForeverCore yet; no shaman ability carries the name, so the kit has no row.
+- **Totemic Slam:** Not on ForeverCore yet; the name is absent, so there is no row or action node.
 - **Spirit Link:** Not on ForeverCore yet.
-- **Ancestral Swiftness:** Not on ForeverCore yet.
+- **Ancestral Swiftness:** Not on ForeverCore yet; the name is absent, so the Restoration kit has no row.
 - **Bloodlust:** Not on ForeverCore yet.
 - **Earthshaker Slam:** Not on ForeverCore yet; the shaman tank kit has no taunt, so its lost-aggro answer is *Earth Shock*.
 

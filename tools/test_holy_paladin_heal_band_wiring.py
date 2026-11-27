@@ -126,6 +126,30 @@ class HolyPaladinHealBandWiringTest(unittest.TestCase):
             combat = rows(method_body(path, cls, "InitCombatTriggers"))
             self.assertTrue(any(trigger == seal for trigger, _, _ in combat), path.name)
 
+    def test_light_vigil_stays_below_every_health_band_heal(self):
+        # Light's Vigil is a setup buff on the tank: a heal that is due on the
+        # same tick must take the cast, as Blessing of Freedom on a rooted tank
+        # does. The row can therefore never sit in or above the light-heal band.
+        ranked = ranked_actions(method_body(STRATEGY, "HolyPaladinStrategy", "InitCombatTriggers"))
+        vigil = [value for trigger, action, value in ranked if action == "light's vigil on tank"]
+        self.assertEqual(1, len(vigil), "light's vigil on tank row")
+        health_band = [value for trigger, action, value in ranked
+                       if trigger in ("low health", "party member low health",
+                                      "medium health", "party member medium health",
+                                      "almost full health", "party member almost full health")]
+        self.assertTrue(health_band, "health-band heal rows")
+        self.assertLess(vigil[0], min(health_band),
+                        "a heal due on the same tick must outrank the vigil setup cast")
+
+        # The cure strategy's rescue cast on a rooted tank sits one band below the
+        # heals too; the setup buff must not tie with it, or the tick's winner is
+        # whatever the merged trigger list happens to hold first.
+        cure = ranked_actions(method_body(STRATEGY, "HolyPaladinCureStrategy", "InitCombatTriggers"))
+        freedom = [value for trigger, action, value in cure if action == "blessing of freedom on tank"]
+        self.assertEqual(1, len(freedom), "blessing of freedom on tank row")
+        self.assertLess(vigil[0], freedom[0],
+                        "a rooted tank's freedom cast must outrank the vigil setup cast")
+
     def test_heal_bands_unchanged(self):
         combat = rows(method_body(STRATEGY, "HolyPaladinStrategy", "InitCombatTriggers"))
         self.assertIn(("party member medium health", "holy light on party",

@@ -59,10 +59,6 @@ void EnhancementShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         NextAction::array(0, new NextAction("stormstrike", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "lightning strike",
-        NextAction::array(0, new NextAction("lightning strike", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "flame shock upkeep",
         NextAction::array(0, new NextAction("flame shock", ACTION_NORMAL + 1), NULL)));
 

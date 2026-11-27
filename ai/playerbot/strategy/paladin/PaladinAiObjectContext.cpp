@@ -314,7 +314,11 @@ namespace ai
                 creators["holy strike"] = [](PlayerbotAI* ai) { return new HolyStrikeTrigger(ai); };
                 creators["holy melee weave reach"] = [](PlayerbotAI* ai) { return new HolyMeleeWeaveReachTrigger(ai); };
                 creators["holy melee weave attack"] = [](PlayerbotAI* ai) { return new HolyMeleeWeaveAttackTrigger(ai); };
-                creators["bulwark of the righteous"] = [](PlayerbotAI* ai) { return new BulwarkTrigger(ai); };
+                creators["hammer of the righteous"] = [](PlayerbotAI* ai) { return new HammerOfTheRighteousTrigger(ai); };
+                creators["holy strike fallback"] = [](PlayerbotAI* ai) { return new HolyStrikeFallbackTrigger(ai); };
+                creators["swift judgement"] = [](PlayerbotAI* ai) { return new SwiftJudgementTrigger(ai); };
+                creators["light's vigil on tank"] = [](PlayerbotAI* ai) { return new LightsVigilTrigger(ai); };
+                creators["oath of light on tank"] = [](PlayerbotAI* ai) { return new OathOfLightTrigger(ai); };
                 // Tortoise Holy Paladin Daybreak target-prioritization:
                 creators["party member has daybreak"] = [](PlayerbotAI* ai) { return new PartyMemberHasDaybreakTrigger(ai); };
             }
@@ -383,7 +387,11 @@ namespace ai
                 creators["holy strike"] = [](PlayerbotAI* ai) { return new CastHolyStrikeAction(ai); };
                 creators["holy strike in reach"] = [](PlayerbotAI* ai) { return new CastHolyStrikeInReachAction(ai); };
                 creators["holy melee attack"] = [](PlayerbotAI* ai) { return new CastHolyMeleeAttackAction(ai); };
-                creators["bulwark of the righteous"] = [](PlayerbotAI* ai) { return new CastBulwarkAction(ai); };
+                creators["templar's bulwark"] = [](PlayerbotAI* ai) { return new CastTemplarsBulwarkAction(ai); };
+                creators["hammer of the righteous"] = [](PlayerbotAI* ai) { return new CastHammerOfTheRighteousAction(ai); };
+                creators["swift judgement"] = [](PlayerbotAI* ai) { return new CastSwiftJudgementAction(ai); };
+                creators["light's vigil on tank"] = [](PlayerbotAI* ai) { return new CastLightsVigilOnTankAction(ai); };
+                creators["oath of light on tank"] = [](PlayerbotAI* ai) { return new CastOathOfLightOnTankAction(ai); };
                 creators["retribution aura"] = [](PlayerbotAI* ai) { return new CastRetributionAuraAction(ai); };
                 creators["shadow resistance aura"] = [](PlayerbotAI* ai) { return new CastShadowResistanceAuraAction(ai); };
                 creators["fire resistance aura"] = [](PlayerbotAI* ai) { return new CastFireResistanceAuraAction(ai); };
