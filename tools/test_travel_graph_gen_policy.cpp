@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -196,7 +197,54 @@ int main()
     CHECK(!ai::TravelGenGridInBounds(48, 64, 64));
     CHECK(!ai::TravelGenGridInBounds(64, 0, 64));
 
-    // First-boot walk-link estimate: minutes are spent time scaled by the pairs left over the pairs done.
+    // First-boot progress is counted in start nodes, never in candidate attempts: a node on missing tiles can fail any
+    // number of pairs, so attempts have no bounded total and must not drive the counter or the log interval.
+    CHECK(ai::kTravelGenProgressUpdates == 25);
+    CHECK(ai::TravelGenProgressStep(0) == 0);
+    CHECK(ai::TravelGenProgressStep(1) == 1);
+    CHECK(ai::TravelGenProgressStep(25) == 1);
+    CHECK(ai::TravelGenProgressStep(40) == 2);
+    CHECK(ai::TravelGenProgressStep(1000) == 40);
+    CHECK(!ai::TravelGenProgressDue(0, 1000, 0));
+    CHECK(!ai::TravelGenProgressDue(39, 1000, 0));
+    CHECK(ai::TravelGenProgressDue(40, 1000, 0));
+    CHECK(!ai::TravelGenProgressDue(79, 1000, 40));
+    CHECK(ai::TravelGenProgressDue(80, 1000, 40));
+    CHECK(ai::TravelGenProgressDue(1000, 1000, 960));
+    CHECK(!ai::TravelGenProgressDue(1000, 1000, 1000));
+    CHECK(!ai::TravelGenProgressDue(1, 0, 0));
+
+    // A node that fails every attempt still finishes once: 500 failed pairs are one logged node, not 500/8 of a pair
+    // total, and a 1000-node pass logs 25 lines however many attempts its nodes spend.
+    {
+        auto simulate = [](std::uint32_t totalNodes, std::uint32_t attemptsPerNode) {
+            std::uint32_t doneNodes = 0, loggedNodes = 0, lines = 0, pairs = 0;
+            for (std::uint32_t node = 0; node < totalNodes; ++node)
+            {
+                for (std::uint32_t attempt = 0; attempt < attemptsPerNode; ++attempt)
+                    ++pairs;
+                ++doneNodes;
+                if (ai::TravelGenProgressDue(doneNodes, totalNodes, loggedNodes))
+                {
+                    loggedNodes = doneNodes;
+                    ++lines;
+                }
+            }
+            return std::make_tuple(doneNodes, pairs, lines);
+        };
+
+        auto const [oneDone, onePairs, oneLines] = simulate(1, 500);
+        CHECK(oneDone == 1);
+        CHECK(onePairs == 500);
+        CHECK(oneLines == 1);
+
+        auto const [manyDone, manyPairs, manyLines] = simulate(1000, 500);
+        CHECK(manyDone == 1000);
+        CHECK(manyPairs == 500000);
+        CHECK(manyLines == 25);
+    }
+
+    // First-boot walk-link estimate: minutes are spent time scaled by the nodes left over the nodes done.
     CHECK(ai::TravelGenEtaMinutes(0, 0, 100) == 0);
     CHECK(ai::TravelGenEtaMinutes(600, 50, 50) == 10);
     CHECK(ai::TravelGenEtaMinutes(120, 100, 0) == 0);

@@ -530,7 +530,7 @@ namespace ai
         void generateNodes();                     //Call all above methods.
 
         void generateWalkPathMap(uint32 mapId, BarGoLink* bar);   //Pathfind from all nodes to all nodes in a specific map. Create a path for all attemps and a link for all paths that actually reach the end node.
-        void generateWalkPathMapSync(uint32 mapId, uint32& donePairs, uint32& linkedPairs, uint32 logEvery, uint32& sinceLog, uint32 totalPairs, uint32& doneNodes, uint32 totalNodes, uint32 startMs); // The first-boot pass: Detour straight on the navmesh, no bot.
+        void generateWalkPathMapSync(uint32 mapId, uint32& doneNodes, uint32 totalNodes, uint32& donePairs, uint32& linkedPairs, uint32& loggedNodes, uint32 startMs); // The first-boot pass: Detour straight on the navmesh, no bot. Progress is counted in finished nodes.
         void generateWalkPaths();                 //Call above method for all maps async.
 
         //Helper nodes take a long time to generate and have limited impact. Disable is generation time becomes an issue. It does make some places connected to the network though like some caves and tauren start.

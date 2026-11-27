@@ -332,16 +332,18 @@ class Generator(unittest.TestCase):
         # pair is (x, y): no transpose.
         self.assertIn("loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y)", func(world, "bool NavMeshLoadTile("))
 
-    def test_the_first_boot_walk_pass_warns_and_shows_time_left(self):
+    def test_the_first_boot_walk_pass_warns_and_counts_nodes_not_failed_pairs(self):
         all_fn = func(TRAVEL, "void TravelNodeMap::generateAll()")
         self.assertIn("building the bot travel map. This happens once, on the first start only.", all_fn)
         sync = func(TRAVEL, "void TravelNodeMap::generateWalkPathMapSync(")
-        self.assertIn("uint32& doneNodes, uint32 totalNodes, uint32 startMs", sync)
+        self.assertIn("uint32& doneNodes, uint32 totalNodes, uint32& donePairs", sync)
+        self.assertIn("ai::TravelGenProgressDue(doneNodes, totalNodes, loggedNodes)", sync)
         self.assertIn("ai::TravelGenEtaMinutes(elapsedSec, doneNodes, leftNodes)", sync)
         self.assertIn("++doneNodes;", sync)
-        self.assertIn("min left", sync)
-        self.assertIn("generateWalkPathMapSync(mapId, donePairs, linkedPairs, logEvery, sinceLog, totalPairs, doneNodes, totalNodes, startMs);",
-            func(TRAVEL, "void TravelNodeMap::generatePaths("))
+        self.assertNotIn("%u/%u pairs", sync)
+        paths = func(TRAVEL, "void TravelNodeMap::generatePaths(")
+        self.assertIn("generateWalkPathMapSync(mapId, doneNodes, totalNodes, donePairs, linkedPairs, loggedNodes, startMs);", paths)
+        self.assertIn("travel walk links started for %u nodes.", paths)
 
 
 class StandIns(unittest.TestCase):

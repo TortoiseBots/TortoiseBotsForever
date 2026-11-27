@@ -71,13 +71,31 @@ namespace ai
         return gridX >= 0 && gridX < maxGrids && gridY >= 0 && gridY < maxGrids;
     }
 
-    // Minutes left of the first-boot walk-link pass: the seconds spent scaled by the pairs still to try over the pairs done.
-    // 0 until a pair is done (no rate to scale) or with nothing left.
-    inline std::uint32_t TravelGenEtaMinutes(std::uint32_t elapsedSec, std::uint32_t donePairs, std::uint32_t leftPairs)
+    // First-boot progress is counted in start nodes, not in candidate attempts: a node on missing tiles or across
+    // uncrossable terrain can fail any number of candidates before eight links succeed, so attempts have no bounded
+    // total. One line per step of finished nodes gives about 25 lines for the whole pass.
+    constexpr std::uint32_t kTravelGenProgressUpdates = 25;
+
+    inline std::uint32_t TravelGenProgressStep(std::uint32_t totalNodes)
     {
-        if (!donePairs || !leftPairs)
+        return totalNodes ? (totalNodes + kTravelGenProgressUpdates - 1) / kTravelGenProgressUpdates : 0;
+    }
+
+    // True when a progress line is due: one step of finished nodes since the last line, and always on the last node.
+    inline bool TravelGenProgressDue(std::uint32_t doneNodes, std::uint32_t totalNodes, std::uint32_t loggedNodes)
+    {
+        if (!totalNodes || doneNodes <= loggedNodes)
+            return false;
+        return doneNodes >= totalNodes || doneNodes - loggedNodes >= TravelGenProgressStep(totalNodes);
+    }
+
+    // Minutes left of the first-boot walk-link pass: the seconds spent scaled by the nodes still to do over the nodes done.
+    // 0 until a node is done (no rate to scale) or with nothing left.
+    inline std::uint32_t TravelGenEtaMinutes(std::uint32_t elapsedSec, std::uint32_t doneNodes, std::uint32_t leftNodes)
+    {
+        if (!doneNodes || !leftNodes)
             return 0;
-        return std::uint32_t(std::uint64_t(elapsedSec) * leftPairs / donePairs / 60);
+        return std::uint32_t(std::uint64_t(elapsedSec) * leftNodes / doneNodes / 60);
     }
 
     // Directed reachability in removeLowNodes: when node A reaches a small cluster {A, C} (< 5 nodes) and node B -> C
