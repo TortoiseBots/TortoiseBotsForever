@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <vector>
 
 namespace
 {
@@ -210,6 +211,106 @@ int main()
         CHECK(PickCount({ 3, 7 }, 4) == 7);
         CHECK(PickCount({ 3, 7 }, 5) == 3);
         CHECK(PickCount({ 5, 2 }, 9) == 5);   // ParseAhBotRange never yields this; the count still cannot exceed it
+    }
+
+    // A connected poster or bidder is left alone: the settlement's mail would reach their live mailbox before the
+    // database has the sale, and a rolled-back settlement would then pay gold out of nowhere.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        facts.ownerConnected = true;
+        CHECK(!Accepted(facts));
+        CHECK(!Accepted(facts, true));
+        CHECK(!IsBidOnlyListing(facts, true, 300));
+
+        facts = APlayerListing();
+        facts.bidderConnected = true;
+        CHECK(!Accepted(facts));
+        CHECK(!Accepted(facts, true));
+        CHECK(!IsBidOnlyListing(facts, true, 300));
+    }
+
+    // The scan cursor: a rotated start, one wrap so the ids before it are still examined, then a rebuild.
+    {
+        BuyScanCursor cursor;
+        cursor.Begin(10, 0);
+        CHECK(cursor.Index() == 0);
+        for (std::size_t i = 0; i < 10; ++i)
+        {
+            CHECK(cursor.Index() == i);
+            CHECK(!cursor.Complete());
+            cursor.Step();
+        }
+        CHECK(cursor.Complete());
+        CHECK(cursor.examined == 10);
+
+        // The rotation is taken modulo the house size: 13 % 10 = 3, so the sweep starts at 3 and wraps to 0..2.
+        cursor.Begin(10, 13);
+        CHECK(cursor.Index() == 3);
+        std::size_t const order[10] = { 3, 4, 5, 6, 7, 8, 9, 0, 1, 2 };
+        for (std::size_t i = 0; i < 10; ++i)
+        {
+            CHECK(cursor.Index() == order[i]);
+            CHECK(!cursor.Complete());
+            cursor.Step();
+        }
+        CHECK(cursor.Complete());
+
+        // An empty house is complete at once (the caller queues nothing and moves on).
+        cursor.Begin(0, 5);
+        CHECK(cursor.Complete());
+        CHECK(cursor.examined == 0);
+        cursor.Step();
+        CHECK(cursor.examined == 0);
+
+        // One id: the first step wraps back onto the start and completes the sweep.
+        cursor.Begin(1, 0);
+        CHECK(cursor.Index() == 0);
+        CHECK(!cursor.Complete());
+        cursor.Step();
+        CHECK(cursor.Complete());
+    }
+
+    // The starvation regression: at the default target of one, an overpriced first listing fills the cycle's
+    // candidates and the cursor stays on the listing after it, so the affordable second listing is examined by the
+    // next cycle instead of waiting for the sweep to wrap (or never).
+    {
+        BuyScanCursor cursor;
+        cursor.Begin(2, 0);
+        std::vector<std::size_t> examined;
+        std::size_t candidates = 0;
+        std::size_t const target = 1;
+        // Cycle one: examine the first listing, find a candidate, stop.
+        while (!cursor.Complete() && candidates < target && cursor.examined < kBuyerScanCap)
+        {
+            examined.push_back(cursor.Index());
+            cursor.Step();
+            ++candidates;
+        }
+        CHECK(candidates == 1);
+        CHECK(examined.size() == 1 && examined[0] == 0);
+        // Cycle two starts where the first stopped: the second listing is reached, not skipped.
+        cursor.examined = 0;
+        candidates = 0;
+        while (!cursor.Complete() && candidates < target && cursor.examined < kBuyerScanCap)
+        {
+            examined.push_back(cursor.Index());
+            cursor.Step();
+            ++candidates;
+        }
+        CHECK(examined.size() == 2 && examined[1] == 1);
+        CHECK(cursor.Complete());
+
+        // A house larger than the per-cycle cap: the sweep continues on the next cycle instead of restarting.
+        cursor.Begin(5, 0);
+        for (std::size_t i = 0; i < 2; ++i)   // cycle one, cap 2
+            cursor.Step();
+        CHECK(cursor.examined == 2);
+        CHECK(cursor.Index() == 2 && !cursor.Complete());
+        cursor.examined = 0;                  // cycle two
+        CHECK(cursor.Index() == 2);
+        for (std::size_t i = 0; i < 3; ++i)
+            cursor.Step();
+        CHECK(cursor.Complete());
     }
 
     std::printf("PASS: %d checks\n", checks);

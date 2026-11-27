@@ -10,6 +10,7 @@
 
 #include "runtime/policy/ah/AhBotServicePolicy.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -18,9 +19,49 @@ namespace tbhost
 namespace ahbot
 {
 
-// One house's scan reads at most this many listings per buy cycle; the next cycle resumes after the last id
-// it saw, so a house with more listings is covered over several cycles instead of in one burst.
+// One house's scan reads at most this many listings per buy cycle; the next cycle resumes where it stopped, so a
+// house with more listings is covered over several cycles instead of in one burst.
 inline constexpr std::uint32_t kBuyerScanCap = 2000;
+
+// The scan's cursor over one house's id index. A sweep starts at a rotated position and wraps once, so every
+// listing is examined before the index is read again, and a sweep cut short by the tick budget or by the cap
+// resumes at the first listing it did not examine instead of skipping the rest of the window. The caller stops
+// at a candidate it did not act on: the cursor only moves over a listing once that listing was examined.
+struct BuyScanCursor
+{
+    std::size_t size = 0;       // ids in the index
+    std::size_t start = 0;      // the rotation point of this sweep
+    std::size_t next = 0;       // the id to examine now
+    std::size_t examined = 0;   // ids examined this cycle
+    bool wrapped = false;
+
+    void Begin(std::size_t houseSize, std::size_t rotation)
+    {
+        size = houseSize;
+        start = houseSize != 0 ? rotation % houseSize : 0;
+        next = start;
+        examined = 0;
+        wrapped = false;
+    }
+
+    // The sweep examined every id (or the house was empty): the index is read again next cycle.
+    bool Complete() const { return size == 0 || (wrapped && next >= start); }
+
+    std::size_t Index() const { return next; }
+
+    void Step()
+    {
+        if (size == 0)
+            return;
+        ++examined;
+        ++next;
+        if (next >= size)
+        {
+            wrapped = true;
+            next = 0;
+        }
+    }
+};
 
 // The TB buyer rule is uint32 copper; a posting worth more is not bought.
 inline constexpr std::uint64_t kBuyerMaxCopper = 0x7fffffffULL;
@@ -42,6 +83,8 @@ struct BuyCandidateFacts
     bool ownerIsSeller = false;
     bool ownerIsSellerAccount = false;
     bool bidderIsSeller = false;
+    bool ownerConnected = false;
+    bool bidderConnected = false;
     OwnerKind ownerKind = OwnerKind::Unknown;
     bool expired = false;
     std::int64_t ageSeconds = 0;
@@ -51,10 +94,17 @@ struct BuyCandidateFacts
 // TB's ownership, age and lifetime rules, shared by a buyable listing and one that only takes a bid: the seller
 // must not own or have bid on it, ownership must be verified (a player, or a pool account it may include), and a
 // pool character's listing is a conjured-gold loop unless the owner asks for it.
+//
+// The poster and the current bidder must also be offline. The settlement writes their mail (the sold payout, the
+// refund of an outbid bidder) inside its transaction, and the core hands mail to a connected player's mailbox the
+// moment it is written (MailDraft::SendMailTo), before the commit. A connected party could then claim gold from a
+// sale the database rolled back, so their listing waits for them to log off.
 inline bool IsMarketListing(BuyCandidateFacts const& facts, bool includeBotListings,
     std::uint32_t minListingAgeSeconds)
 {
     if (facts.ownerEmpty || facts.ownerIsSeller || facts.ownerIsSellerAccount || facts.bidderIsSeller)
+        return false;
+    if (facts.ownerConnected || facts.bidderConnected)
         return false;
     if (facts.expired)
         return false;

@@ -59,13 +59,23 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 
 - Candidates (`TbHostAhBotBuyerPure.h`): a player's listing with a buyout, older than
   `Buyer.MinListingAgeSeconds`, still running, not owned by a seller character or the seller account, and not
-  bid on by one. Ownership is a tri-state (`OwnerKind`): `guild::ClassifyPoolOwnership` says Player only when the
-  character cache and the login account lookup both name the account; a failed lookup stays Unknown (and is not
-  cached), and Unknown is never bought. Pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1`
-  (TB parity; the default keeps conjured buyer gold from turning back into pool gold). A house's listing ids are
-  read once into an index; each cycle evaluates at most `kBuyerScanCap` entries of it, at most `target` owners,
-  and the index is rebuilt when the sweep ends. There is no ordered seek into the core's house map, so the
-  rebuild is the one linear walk per sweep.
+  bid on by one. The poster and the current bidder must be offline: the settlement writes their mail inside its
+  transaction, and `MailDraft::SendMailTo` hands mail to a connected receiver's mailbox at once, before the
+  commit, so a connected party could claim gold from a sale that rolled back. Ownership is a tri-state
+  (`OwnerKind`): `guild::ClassifyPoolOwnership` says Player only when the character cache and the login account
+  lookup both name the account; a failed lookup stays Unknown (and is not cached), and Unknown is never bought.
+  Pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1` (TB parity; the default keeps conjured
+  buyer gold from turning back into pool gold).
+- The scan (`EnqueueBuyCycle`) is a bounded step of the tick slice: a house's listing ids are read into an index
+  once per sweep, the tick budget is checked before every unit of work (an index rebuild, one listing), and a
+  step that runs out of budget resumes on the next tick from the same id. Each cycle examines at most
+  `kBuyerScanCap` entries per house and stops on the first listing it did not examine once its candidate queue is
+  full, so a later affordable listing is reached by the next cycle instead of being skipped for a whole sweep.
+  A sweep starts at a rotated position and wraps once, so every id is examined and the ids after the start are
+  reached first. Owner verdicts are memoised per account for the cycle (`kOwnerLookupsPerTick` new lookups a
+  tick, `kOwnerLookupRetryMs` backoff after a failed one), so a degraded login database sees a few lookups a tick
+  instead of one per listing. There is no ordered seek into the core's house map, so the rebuild is the one
+  linear walk per sweep (a copy of the ids, no database work).
 - Price: `Pricing::BuyerFairValuePerUnit` = TB's `CalculateBuyerFairValuePerUnit` with
   `Buyer.AcceptablePriceModifier`; a commodity's whole price is unit price x items. The vendor overpay guard
   reads the pool's existing `npc_vendor` set (`ItemPool::IsVendorItem`, no second query) and never pays above
@@ -74,12 +84,19 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   left alone: the core has no public offline `PlaceBid` and writing `CHAR_UPD_AUCTION_BID` itself would leave
   `_playerBidderAuctions` stale. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its place in the rule but changes
   nothing; `Buyer.BidAgainstPlayers` is not read yet.
-- The buyout is one transaction per listing: previous non-seller bidder refunded (`SendAuctionOutbid`), the
-  removed node copied with `Bidder`/`BidAmount` set, `SendAuctionSold` for the poster, then `RemoveAuction`. The
-  commit is asynchronous and its answer is polled on the world thread. Only `true` publishes the sale (`Bought=`,
-  `Spent=` and the item cleanup through `FSetState(ITEM_REMOVED)`/`SaveToDB`); `false` puts the extracted node
-  back into the live house with a null transaction (the rows rolled back) and pays nobody. Gold to the poster
-  is conjured as TB and the core AHBot do.
+- The buyout is the core AHBot's own sequence (`AuctionHouseObject::BuyEntry`): previous non-seller bidder
+  refunded (`SendAuctionOutbid`), the listing removed (`RemoveAuction`), the removed node copied with
+  `Bidder`/`BidAmount` set, `SendAuctionSold` for the poster, and the bought items deleted through the item
+  lifecycle (`FSetState(ITEM_REMOVED)`/`SaveToDB`) - all in that one transaction, so the characters database
+  either has the whole settlement or none of it and the item rows cannot go while the auction stays.
+- The commit answer is not proof of a sale: `MySQLConnection::ExecuteTransaction` ignores the result of its
+  `COMMIT`, so a connection lost at that point still answers true. The sale is counted (`Bought=`, `Spent=`) only
+  when the auction row is read back as gone (`TbCharStore::AuctionListed`); a row still there means the commit
+  did not land, and the extracted node goes back into the live house with its items' state restored and nobody
+  paid. A read that does not answer keeps the settlement unresolved, stops new buyouts (logged) and is retried
+  every 30 s, up to ten attempts. The core request behind this read-back: report the COMMIT result from
+  `ExecuteTransaction` (and make a transaction's mail publishable after the commit). Gold to the poster is
+  conjured as TB and the core AHBot do.
 
 ## Not ported
 

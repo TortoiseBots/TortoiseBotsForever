@@ -10,6 +10,7 @@
 
 #include "DatabaseEnv.h"
 
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -66,6 +67,19 @@ inline void Execute(std::string const& sql)
 inline void ExecuteAsync(std::string const& sql)
 {
     CharacterDatabase.Execute(sql.c_str());
+}
+
+// The core's auction row by id, as a buyout settlement reads it back: true while the characters database still has
+// it (the commit did not land), false when it is gone (the sale is durable), and nothing when the read did not
+// answer. `auctionhouse` is a core table the server cannot run without, so no column probe is owed; COUNT always
+// returns one row, which tells an empty answer from a failed one.
+inline std::optional<bool> AuctionListed(std::uint32_t auctionId)
+{
+    QueryResult result = CharacterDatabase.Query(
+        ("SELECT COUNT(*) FROM `auctionhouse` WHERE `id` = " + std::to_string(auctionId)).c_str());
+    if (!result)
+        return std::nullopt;
+    return result->Fetch()[0].GetUInt64() != 0;
 }
 
 // The characters database's size in bytes (data plus indexes), for the pool health panel: one information_schema read over
