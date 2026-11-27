@@ -1,8 +1,8 @@
 #include "playerbot/playerbot.h"
 #include "ItemCountValue.h"
 #include "host/TbItemTemplateHelpers.h"
-#include "Objects/Item.h"
-#include "Objects/Player.h"
+#include "Item.h"
+#include "Player.h"
 #include <unordered_map>
 #include <ctime>
 

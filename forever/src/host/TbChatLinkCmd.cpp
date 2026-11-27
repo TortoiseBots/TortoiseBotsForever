@@ -1,7 +1,7 @@
 #include "host/TbChatLinkCmd.h"
 
 #include "Chat.h"
-#include "compat/TbChatLinkPure.h"
+#include "host/TbChatLinkPure.h"
 
 #include <cctype>
 #include <cstdint>

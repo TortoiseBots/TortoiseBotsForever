@@ -8,7 +8,7 @@
 #ifndef PLAYERBOTS_DPSROGUESTRATEGY_H
 #define PLAYERBOTS_DPSROGUESTRATEGY_H
 
-#include "CombatStrategy.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/strategy/generic/MeleeCombatStrategy.h"
 
 class PlayerbotAI;

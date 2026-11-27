@@ -1,5 +1,6 @@
 // Commander P6: task orders (objects, loot windows, gossip, lootmethod, state).
 // Calls `run::tasks::BeginCommander`, `run::tasks::SetLootMethodForParty` and `run::tasks::BotStatesOf` so `.tb cmd` and `.tb run` share one task engine.
+#include "host/TbCoreGlue.h"
 #include "host/cmd/TbCmdTasks.h"
 
 #include "Chat.h"
@@ -7,7 +8,6 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "Creature.h"
 #include "GameObject.h"

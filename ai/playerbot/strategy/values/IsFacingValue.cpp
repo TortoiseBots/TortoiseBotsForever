@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "host/TbCoreGlue.h"
 #include "IsFacingValue.h"
 
 // Implemented inline by the Tortoise value header.

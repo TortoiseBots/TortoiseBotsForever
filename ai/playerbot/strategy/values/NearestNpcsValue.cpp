@@ -4,9 +4,9 @@
 
 #include "playerbot/ServerFacade.h"
 #include "host/TbGridHelpers.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 
 using namespace ai;
 using namespace MaNGOS;

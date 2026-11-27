@@ -24,20 +24,20 @@ class HireNeverLeavesWiringTest(unittest.TestCase):
     def test_leave_far_away_refuses_hire_and_commanded_group(self):
         fn = body(LEAVE, "bool LeaveFarAwayAction::isUseful()", "\n    }\n}")
         guard = fn.index("ai::FarAwayLeaveAllowed(")
-        self.assertIn("HireLifecycle::Instance().IsHired(bot->GetObjectGuid())", fn[guard:guard + 300])
+        self.assertIn("HireLifecycle::Instance().IsHired(bot->GetGUID())", fn[guard:guard + 300])
         self.assertIn("BotCommands::IsInCommandedGroup(bot)", fn[guard:guard + 300])
         # Before anything can return true.
         self.assertLess(guard, fn.index("return true;"))
 
     def test_adoption_asks_the_hire_policy(self):
         fn = body(AI, "bool const dungeonCrew =", "// fix bots in BG not having proper strategies")
-        self.assertIn("FindPlayerNotInWorldCompat(hirerGuid)", fn)
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(hirerGuid)", fn)
         self.assertIn("bool const hirerBetweenMaps = hirer && !hirer->IsInWorld();", fn)
         self.assertIn(
             "TortoiseBots::HireAllowsMasterAdoption(hired, hirerBetweenMaps, IsRealPlayer(newMaster))", fn)
         # The guard sits on the adoption itself, before any BindBotMaster.
         adopt = fn.index("HireAllowsMasterAdoption(")
-        self.assertLess(adopt, fn.index("BindBotMaster(\n                    bot->GetObjectGuid(), newMaster->GetObjectGuid())"))
+        self.assertLess(adopt, fn.index("BindBotMaster(\n                    bot->GetGUID(), newMaster->GetGUID())"))
 
     def test_hirer_restored_before_the_master_strip(self):
         fn = body(AI, "bool const dungeonCrew =", "// fix bots in BG not having proper strategies")

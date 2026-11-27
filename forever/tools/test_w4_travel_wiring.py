@@ -31,7 +31,7 @@ STUBS = "forever/src/slice/SliceLinkStubs.cpp"
 KIT = "ai/playerbot/policy/world/FreeKitPolicy.h"
 KIT_TEST = "forever/tools/test_free_kit_policy.cpp"
 CONF = "forever/conf/aiplayerbot.conf.dist"
-WL4_F = "forever/src/compat/TbCompat_WL4.h"
+WL4_F = "forever/src/host/TbTravelHelpers.h"
 WL4_T = "ai/cmangos-compat-wl4.h"
 
 SOURCES = (

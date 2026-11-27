@@ -3,7 +3,7 @@
 #include "HazardsValue.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/strategy/AiObjectContext.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 
 using namespace ai;
 

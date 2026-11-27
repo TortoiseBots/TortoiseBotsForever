@@ -30,7 +30,7 @@
 // pi-lens-ignore: clang:pp_file_not_found
 #include "Player.h"
 // pi-lens-ignore: clang:pp_file_not_found
-#include "Group/Group.h"
+#include "Group.h"
 
 class LiveGroupMembers
 {

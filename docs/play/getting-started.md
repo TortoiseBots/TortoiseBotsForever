@@ -48,9 +48,10 @@ Claimed guild bots from the Turtle WoW build are not on ForeverCore: a guild inv
 - Up to four of your own characters can be online as bots at once by default (`TortoiseBots.Player.MaxBots`; a server may raise it to 39). An account can hold only one session, so a character already logged in by a person cannot become a bot.
 - Want to play the alt yourself? Log into it from the character screen; the bot session ends by itself.
 - `.bot stats` shows the fleet in one line; `.bot stats <Name>` shows one bot's level, class, health, mana, money, zone and whether it follows, stays or is free.
-- A summoned bot arrives next to you only when neither of you is in combat, the bot is alive, and neither of you is on a taxi or being teleported; the same bot has a short wait between summons (`AiPlayerbot.OwnedBotSummonCooldown`, 300 seconds by default).
+- A summoned bot arrives next to you only when neither of you is in combat, the bot is alive, neither of you is on a taxi or being teleported, and neither of you is in a battleground; the same bot has a short wait between summons (`AiPlayerbot.OwnedBotSummonCooldown`, 300 seconds by default).
+- A dead bot is raised where it fell with `.bot revive <Name>` (or `.bot revive all`); with the word `here` it is raised and brought to you. You must be alive and out of combat, both of you, and the same short wait applies.
 
-`.bot help` prints the commands your server allows. The player `.bot` verbs are: `add`, `logout`, `who`, `stats`, `summon`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `autogear`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`.
+`.bot help` prints the commands your server allows. The player `.bot` verbs are: `add`, `logout`, `who`, `stats`, `summon`, `revive`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `autogear`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`.
 
 ## Ordering bots in the field
 

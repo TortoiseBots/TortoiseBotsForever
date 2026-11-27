@@ -4,16 +4,16 @@
 #include "TravelAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 #include "playerbot/policy/quest/QuestGiverStallPolicy.h"
 #include "playerbot/policy/quest/QuestStallPolicy.h"
 #include <cstdlib>
 #include "AcceptQuestAction.h"
 #include "playerbot/TravelMgr.h"
 #include "host/TbQuestHelpers.h"
-#include "playerbot/TbCompatW3.h"
+#include "host/TbQuestLogHelpers.h"
 
 
 using namespace ai;

@@ -1,6 +1,6 @@
 """Wiring pins for slice 9, package L9 (item loot, group loot rolls, the item usage value).
 
-The both-core helpers of forever/src/compat/TbCompat_S9.h have a Turtle twin, ai/cmangos-compat-s9.h, whose bodies hold
+The both-core helpers of forever/src/host/TbLootRollHelpers.h have a Turtle twin, ai/cmangos-compat-s9.h, whose bodies hold
 the original expressions. These pins prove, by reading the sources, that (1) the two headers define the same helper names, (2) the Turtle bodies hold
 the original expressions, (3) the policy of the slice holds in the code: HONEST VOTES (TB's need/greed/pass reaches the wire, constrained only by
 the roll's own vote mask), one sink for every vote, a won roll is announced once and logged, a roll is announced once,
@@ -14,13 +14,13 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-F_HEADER = (ROOT / "forever/src/compat/TbCompat_S9.h").read_text()
+F_HEADER = (ROOT / "forever/src/host/TbLootRollHelpers.h").read_text()
 ROLL = (ROOT / "ai/playerbot/strategy/actions/LootRollAction.cpp").read_text()
 LOOT = (ROOT / "ai/playerbot/strategy/actions/LootAction.cpp").read_text()
 TRIGGER = (ROOT / "ai/playerbot/strategy/triggers/WorldPacketTrigger.h").read_text()
-I2 = (ROOT / "forever/src/compat/TbCompat_I2.h").read_text()
+I2 = (ROOT / "forever/src/host/TbLootActionHelpers.h").read_text()
 LOOT_H = (ROOT / "forever/src/host/TbLootHelpers.h").read_text()
-V2 = (ROOT / "forever/src/compat/TbCompat_V2.h").read_text()
+V2 = (ROOT / "forever/src/host/TbLootValueHelpers.h").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 
 HELPER = re.compile(r"^(?:template\s*<[^>]*>\s*)?inline\s+(?:[\w:<>,\s\*&]+?)\s+(\w+Compat)\s*\(", re.M)
@@ -49,7 +49,7 @@ class L9Wiring(unittest.TestCase):
         self.assertGreaterEqual(len(names(F_HEADER)), 20)
 
     def test_the_shim_includes_the_header(self):
-        self.assertIn('#include "TbCompat_S9.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
+        self.assertIn('#include "host/TbLootRollHelpers.h"', (ROOT / "forever/src/host/TbCoreGlue.h").read_text())
 
     def test_honest_votes_on_forevercore(self):
         # no forcing helper anywhere: TB's need/greed/pass reaches the wire

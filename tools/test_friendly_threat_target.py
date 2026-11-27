@@ -25,15 +25,14 @@ struct Unit {
     unsigned GetEntry() const { return entry; }
     Unit* GetVictim() const { return victim; }
     bool IsInWorld() const { return true; }
-    Guid getObjectGuid() const { return guid; }
+    Guid GetGUID() const { return guid; }
 };
+struct CreatureTemplate { unsigned flags_extra = 0; };
+enum { CREATURE_FLAG_EXTRA_NO_TAUNT = 0x100 };
 struct Creature : Unit {
-    bool immune = false;
-    bool HasImmunityFlag(int) const { return immune; }
+    CreatureTemplate info;
+    CreatureTemplate const* GetCreatureTemplate() const { return &info; }
 };
-enum { CREATURE_IMMUNITY_TAUNT = 0x02 };
-// The Turtle side of the both-core helper (ai/cmangos-compat-r4v.h): the call ThreatValues.cpp always made.
-inline bool CreatureTauntImmuneCompat(Creature const* creature) { return creature->HasImmunityFlag(CREATURE_IMMUNITY_TAUNT); }
 struct Player;
 struct Group { std::vector<Player*> members; };
 struct Player : Unit {
@@ -41,7 +40,7 @@ struct Player : Unit {
     float threat = 42; Guid charmer;
     bool IsBeingTeleported() const { return false; }
     Group* GetGroup() const { return group; }
-    Guid GetCharmerGuid() const { return charmer; }
+    Guid GetCharmerGUID() const { return charmer; }
 };
 struct PlayerbotAI {
     Player* bot;
@@ -50,7 +49,7 @@ struct PlayerbotAI {
     bool IsTank(Player* p) const { return p->tank; }
     bool HasAura(unsigned, Player*) const { return false; }
 };
-struct ThreatManager { float getThreat(Player* p) const { return p->threat; } };
+struct ThreatManager { float GetThreat(Player* p) const { return p->threat; } };
 struct RaidTankRoles { std::vector<Player*> tanks; };
 RaidTankRoles GetRaidTankRoles(PlayerbotAI* ai)
 {

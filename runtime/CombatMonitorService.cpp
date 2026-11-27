@@ -12,10 +12,9 @@
 #ifdef COMBAT_MONITOR_TEST_CONFIG
 #include "playerbot/PlayerbotAIConfig.h"
 #else
+#include "host/TbCoreGlue.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"
-#include "Database/DatabaseEnv.h"
-#include "Log.h"
-#include "TbCompat_S5.h"   // WorldQueryCompat: the timeline watch table is optional on a database without it
+#include "host/TbWorldQueryHelpers.h"   // WorldQueryCompat: the timeline watch table is optional on a database without it
 #endif
 
 #include <memory>

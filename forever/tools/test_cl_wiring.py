@@ -33,7 +33,7 @@ def code_only(text):
 PLAYERBOT_AI_H = read("ai/playerbot/PlayerbotAI.h")
 PLAYERBOT_AI_CPP = read("ai/playerbot/PlayerbotAI.cpp")
 CHATHELPER_CPP = read("ai/playerbot/ChatHelper.cpp")
-PURE_H = read("forever/src/compat/TbChatLinkPure.h")
+PURE_H = read("forever/src/host/TbChatLinkPure.h")
 SCRIPTS = read("forever/src/TbScripts.cpp")
 CMD_CPP = read("forever/src/host/TbChatLinkCmd.cpp")
 CMD_H = read("forever/src/host/TbChatLinkCmd.h")
@@ -54,7 +54,7 @@ def check_wiring(playerbot_ai_h, playerbot_ai_cpp, chathelper_cpp, pure_h, scrip
         raise AssertionError("PlayerbotChatHandler::extractSpellId must read chatlink::SpellId(str)")
 
     chat = code_only(chathelper_cpp)
-    if '#include "TbChatLinkPure.h"' not in chathelper_cpp:
+    if '#include "host/TbChatLinkPure.h"' not in chathelper_cpp:
         raise AssertionError("ChatHelper.cpp must include TbChatLinkPure.h")
     if "ai::chatlink::ItemLinks(text)" not in chat:
         raise AssertionError("ChatHelper::parseItemQualifiers must read ai::chatlink::ItemLinks(text)")
@@ -191,7 +191,6 @@ class ChatTextParsersWiring(unittest.TestCase):
             (1, ITEMUSAGE.replace("ai::chatlink::SignedFieldValue(numbers[2])", "ai::chatlink::FieldValue(numbers[2])")),
             (2, SCAN.replace("std::size_t i = 0; i < text.size()", "std::uint8_t i = 0; i < text.size()")),
             (3, PURE_H.replace("SignedFieldValue(fields[i])", "FieldValue(fields[i])")),
-            (4, dict(CHAT_ACTIONS, **{ah: CHAT_ACTIONS[ah].replace("size_t pos = text.find", "int pos = text.find")})),
             (5, NAMED_H.replace("int level = 0;", "int8 level = 0;")),
             (5, NAMED_H.replace("for (size_t i = 0; i < qualifiers.size()", "for (uint8 i = 0; i < qualifiers.size()")),
             (5, NAMED_H.replace("if (ai::chatlink::ParseSigned(qualifiers[pos], value))", "value = stoi(qualifiers[pos]); if (true)")),

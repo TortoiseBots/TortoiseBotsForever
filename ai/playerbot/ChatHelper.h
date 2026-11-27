@@ -1,4 +1,5 @@
 #pragma once
+#include "playerbot/PlayerbotAIAware.h"
 #include <set>
 #include <string>
 #include <map>

@@ -27,7 +27,7 @@
 #ifdef TORTOISEBOTS_SLICE1      // the engine's unported-feature counters exist only in the build that has the engine (R9)
 #include "host/TbPetFactory.h"
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
-#include "compat/TbCompat_Unported.h"
+#include "host/TbUnported.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
@@ -139,6 +139,7 @@
 #include "host/TbAddonActions.h"
 #include "host/TbAddonTotem.h"
 #include "host/TbAddonVerbs.h"
+#include "host/player/TbPlayerCommander.h"
 #include "host/TbAddonRoster.h"
 #include "host/TbAddonBlessing.h"
 #include "host/TbAddonChoice.h"
@@ -2232,6 +2233,7 @@ void AddSC_tortoisebots()
     TortoiseBots::action::RegisterAddonVerbsActions();   // #130 f-actions: the `action` verb + `action:<intent>` tokens
     TortoiseBots::totem::RegisterAddonVerbsTotem();   // #133 c-totem: the `totem` verb + `totem` cap (host/TbAddonTotem.cpp)
     TortoiseBots::addonverbs::RegisterAddonVerbsPassthrough();   // #130 f-verbs: the `.bot` words the player layer answers (host/TbAddonVerbs.cpp)
+    TortoiseBots::player::cmdr::RegisterAddonVerbsCommander();   // #300 R1: the `commander` verb + its three tokens (host/player/TbPlayerCommanderAddon.cpp)
     TortoiseBots::roster::RegisterAddonVerbsRoster();   // #130: `roster`/`list`/`alts` + handshake/BOTSTATE over the TBM channel (host/TbAddonRoster.cpp)
     TortoiseBots::blessing::RegisterAddonVerbsBlessing(); // #133 c-blessing: `blessing` verb + `blessing`/`blessing-player` caps (host/TbAddonBlessing.cpp)
     TortoiseBots::choice::RegisterAddonVerbsChoice();   // #133 c-choice: `choice` verb + `choice` cap (host/TbAddonChoice.cpp)

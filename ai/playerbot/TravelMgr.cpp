@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/GuildOrderSources.h"
 #include "runtime/GuildOrderSourcesPolicy.h"
@@ -17,7 +18,7 @@
 
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/strategy/values/TravelValues.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 #include "TravelNode.h"
 #include "PlayerbotAI.h"
 #include "playerbot/RandomBotFacade.h"

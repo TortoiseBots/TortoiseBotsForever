@@ -12,7 +12,7 @@
 #include "QuestPackets.h"
 #include "Player.h"
 #include "World.h"
-#include "playerbot/policy/quest/QuestFilterPolicy.h"
+#include "ai/playerbot/policy/quest/QuestFilterPolicy.h"
 
 #include <algorithm>
 #include <unordered_set>

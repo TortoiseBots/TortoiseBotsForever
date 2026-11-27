@@ -44,13 +44,13 @@ class TestFishingWiring(unittest.TestCase):
         self.assertIn("fishing::ClearErrand(botGuid)", prof)
 
     def test_travel_fish_store_is_real_on_forevercore(self):
-        compat = read("forever/src/compat/TbCompat_WL4.h")
+        compat = read("forever/src/host/TbTravelHelpers.h")
         self.assertIn("inline bool TravelFishingCompat() { return true; }", compat)
         self.assertIn("AreaIdOfStoredFishFlagWL4", compat)
         self.assertIn("FishingBaseSkillQuietWL4", compat)
         travel = read("ai/playerbot/TravelMgr.cpp")
         self.assertIn("bool TravelMgr::NearestFishSpotOnMap", travel)
-        bridge = read("forever/src/compat/TbCompat_WL4.cpp")
+        bridge = read("forever/src/host/TbTravelHelpers.cpp")
         self.assertIn("NearestFishingSpot", bridge)
         self.assertIn("FishingStoreLoaded", bridge)
 
@@ -125,9 +125,9 @@ class TestFishingWiring(unittest.TestCase):
         self.assertIn("HasActiveIdleErrand", header)
 
     def test_spot_guard_bridge_uses_the_static_spawn_index(self):
-        compat = read("forever/src/compat/TbCompat_Fishing.h")
+        compat = read("forever/src/host/TbFishingStore.h")
         self.assertIn("bool SpotGuarded(", compat)
-        impl = read("forever/src/compat/TbCompat_WL4.cpp")
+        impl = read("forever/src/host/TbTravelHelpers.cpp")
         if MUTATE:
             impl = impl.replace("getHighestHostileLevelNear", "getHighestUnrelatedLevelNear")
         self.assertIn("getHighestHostileLevelNear", impl)

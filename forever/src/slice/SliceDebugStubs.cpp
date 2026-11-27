@@ -8,7 +8,6 @@
 // Everything the engine can answer without those files (values, the last action, strategies,
 // combat facts, quest and level state) is the real DebugEngineCommands.cpp and
 // DebugMiscCommands.cpp.
-#include "compat/botpch_forever.h"
 #include "playerbot/playerbot.h"
 #include "DebugAction.h"
 

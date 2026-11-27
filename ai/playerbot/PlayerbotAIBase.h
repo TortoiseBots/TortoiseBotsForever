@@ -1,4 +1,5 @@
 #pragma once
+#include "host/TbCoreGlue.h"
 
 class Player;
 class ChatHandler;

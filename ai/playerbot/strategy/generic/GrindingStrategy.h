@@ -1,5 +1,5 @@
 #pragma once
-#include "NonCombatStrategy.h"
+#include "playerbot/strategy/generic/NonCombatStrategy.h"
 
 namespace ai
 {

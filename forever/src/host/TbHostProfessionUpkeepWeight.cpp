@@ -6,7 +6,6 @@
 // holds no logging of its own.
 #include "host/TbHostProfessionUpkeep.h"
 
-#include "compat/botpch_forever.h"
 #include "host/TbSpecEnchant.h"
 #include "playerbot/RandomItemMgr.h"
 

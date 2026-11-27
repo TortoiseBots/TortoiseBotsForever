@@ -1,6 +1,7 @@
 // Commander port, packages P1 (the binding card) and P2 (binding lifecycle and persistence): see TbCmdBinding.h. The decisions are in
 // TbCmdBindingLifePure.h and TbCmdBindingPure.h and are tested standalone; this file reads the live objects, runs the lifecycle hooks and writes the
 // replies.
+#include "host/TbCoreGlue.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/cmd/TbCmdCombat.h"
 
@@ -13,8 +14,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
-#include "compat/botpch_forever.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "host/TbH3.h"
 #include "host/cmd/TbCmdBindingStore.h"
 #include "host/cmd/TbPlace.h"
@@ -445,13 +445,19 @@ void ReleaseCommander(ObjectGuid commander, L::End end, Group* partyGroup = null
         TortoiseBots::BotManager::Instance().ClearBotMaster(bot);
         h3::SetCommander(bot, ObjectGuid::Empty);
     }
-    // A delete that does not land leaves the row durable; it stays pending (retried by the upkeep, never restored) and the release is not complete.
-    bool const erased = store::Erase(commander.GetCounter());
+    // A saved member that is offline is no live pair any more, but its table entry is this binding's: left behind, the pair reads valid again when
+    // the member is back under the same master. A bot the book binds inside a match keeps that bind, which ends with the match.
+    for (ObjectGuid member : m.members)
+        if (!L::FindBg(s.bg, member.GetCounter()) &&
+            L::ReleaseClearsEntry(h3::StoredCommander(member).GetCounter(), commander.GetCounter()))
+            h3::SetCommander(member, ObjectGuid::Empty);
+    // A delete that is not confirmed leaves the row durable; it stays pending (retried by the upkeep, never restored) and the release is not complete.
+    store::EraseResult const erased = store::Erase(commander.GetCounter());
     s.releasing = wasReleasing;
     // The released card's order log goes with it at once, whether the dashboard reads the cards or not.
     s.log.Retain(StandingKeys());
-    if (!erased && store::PendingErase(commander.GetCounter()))
-        sLog.outError("TortoiseBots: the commander binding of %s ended (%s) but its stored row was not deleted: the release is not complete, the row is retried and is not restored", NameOf(commander).c_str(), L::EndCode(end));
+    if (erased == store::EraseResult::Pending)
+        sLog.outError("TortoiseBots: the commander binding of %s ended (%s) but its stored row's delete is not confirmed: the release is not complete, the row is retried and is not restored", NameOf(commander).c_str(), L::EndCode(end));
     else
         sLog.outString("TortoiseBots: the commander binding of %s was released: %s (%s)", NameOf(commander).c_str(), L::EndText(end), L::EndCode(end));
 }
@@ -464,7 +470,9 @@ void ReleaseBgMember(uint64_t bot, uint64_t commander, L::End end)
     L::DropBg(s.bg, bot);
     ObjectGuid const botGuid = PlayerGuid(bot);
     ObjectGuid const commanderGuid = PlayerGuid(commander);
-    if (h3::CommanderGuid(botGuid) == commanderGuid)
+    // The table's own entry: a member that logged out of the match reads unbound while its entry is still there, and a later re-login under the same
+    // master would revive it. An entry another commander holds now is theirs and stays.
+    if (h3::StoredCommander(botGuid) == commanderGuid)
     {
         TortoiseBots::BotManager::Instance().ClearBotMaster(botGuid);
         h3::SetCommander(botGuid, ObjectGuid::Empty);
@@ -1502,6 +1510,82 @@ void NoteRunOrder(ObjectGuid leader, std::string const& order, bool accepted, st
     NoteLog(above.IsEmpty() ? leader : above, P::MakeOrder(NowUnix(), verb, detail, accepted, code, text));
 }
 
+bool BindingBusy(ObjectGuid commander)
+{
+    if (commander.IsEmpty())
+        return false;
+    State const& s = Get();
+    L::PresentFacts facts;
+    facts.releasePending = HasPending(commander);
+    facts.boundCount = BoundTo(commander).size();
+    auto const it = s.metas.find(commander);
+    facts.recordHolds = it != s.metas.end() && (!it->second.lead.IsEmpty() || !it->second.members.empty());
+    return L::BindingPresent(facts);
+}
+
+ReleaseResult ReleasePlayerBinding(ObjectGuid commander, ReleasedBinding& out)
+{
+    out = ReleasedBinding();
+    if (commander.IsEmpty())
+        return ReleaseResult::NotBound;
+    State& s = Get();
+    auto const it = s.metas.find(commander);
+    std::vector<ObjectGuid> const bound = NormalBoundTo(commander);
+    std::vector<uint64_t> record;
+    ObjectGuid recordLead;
+    if (it != s.metas.end())
+    {
+        recordLead = it->second.lead;
+        for (ObjectGuid member : it->second.members)
+            record.push_back(member.GetCounter());
+    }
+    std::vector<uint64_t> live;
+    for (ObjectGuid bot : bound)
+        live.push_back(bot.GetCounter());
+    // The record's members AS SAVED, not the live-party list an order sees: a member that left the party or is offline must leave the row too.
+    std::vector<uint64_t> const all = L::ReleaseSet(recordLead.GetCounter(), record, live);
+    if (all.empty())
+        return ReleaseResult::NotBound;   // nothing to release: a recorded-release-waiting-for-the-tick is left to that tick
+    // The record, its followers and its row go now: an explicit unbind is the player's own command, so nothing of it may restore.
+    if (it != s.metas.end())
+    {
+        Meta const m = std::move(it->second);
+        s.metas.erase(it);
+        for (Follower const& follower : m.followers)
+            RestoreFollower(follower, m.lead);
+    }
+    DropPending(commander);
+    for (uint64_t bot : all)
+    {
+        ObjectGuid const guid = PlayerGuid(bot);
+        // A bot the book binds inside a match keeps that bind (it ends with the match): the record's rules are the normal members' alone.
+        if (L::FindBg(s.bg, bot))
+            continue;
+        // The table's own entry, not the filtered read above: an offline member and a member whose master moved under the entry still hold what this
+        // binding wrote, and an entry left behind reads valid again when the member is back under the same master (the release would be undone).
+        if (!L::ReleaseClearsEntry(h3::StoredCommander(guid).GetCounter(), commander.GetCounter()))
+            continue;   // the table gave it to someone else since: the record entry ends, their bind stays
+        h3::SetCommander(guid, ObjectGuid::Empty);
+        out.bots.push_back(guid);
+    }
+    out.lead = PlayerGuid(all.front());
+    // The stay order goes only to a lead this release really took, and only while the caller is still its host master: a lead another commander holds
+    // now answers them, and a stay queued for it would interrupt their bot under their name.
+    out.leadReleased = !out.bots.empty() && out.bots.front() == out.lead;
+    if (L::MayHoldAfterRelease(out.leadReleased, BotMgr::Instance().MasterOf(out.lead) == commander))
+        out.hold = out.lead;
+    store::EraseResult const erased = store::Erase(commander.GetCounter());
+    s.log.Retain(StandingKeys());
+    bool const rowKept = erased == store::EraseResult::Pending;
+    if (rowKept)
+        sLog.outError("TortoiseBots: the player binding of %s ended but its stored row's delete is not confirmed: the release is not complete, the row is retried and may restore the binding after a restart",
+            NameOf(commander).c_str());
+    else
+        sLog.outString("TortoiseBots: the player binding of %s was released: %s (%s)", NameOf(commander).c_str(), L::EndText(L::End::Unbound),
+            L::EndCode(L::End::Unbound));
+    return rowKept ? ReleaseResult::RowKept : ReleaseResult::Released;
+}
+
 bool ResolveBinding(ObjectGuid commander, ObjectGuid& lead, std::vector<ObjectGuid>& members)
 {
     lead = ObjectGuid::Empty;
@@ -1749,6 +1833,8 @@ void NoteMaster(std::vector<Player*> const&, std::vector<life::Kind> const&, Pla
 void NoteOrder(std::vector<std::pair<Player*, std::string>> const&, std::string const&, std::string const&) {}
 void NoteRunOrder(ObjectGuid, std::string const&, bool, std::string const&, std::string const&) {}
 bool ResolveBinding(ObjectGuid, ObjectGuid&, std::vector<ObjectGuid>&) { return false; }
+bool BindingBusy(ObjectGuid) { return false; }
+ReleaseResult ReleasePlayerBinding(ObjectGuid, ReleasedBinding&) { return ReleaseResult::NotBound; }
 void NoteGroupAdd(Group*, ObjectGuid) {}
 void NoteGroupRemove(Group*, ObjectGuid) {}
 void NoteGroupLeader(Group*, ObjectGuid) {}

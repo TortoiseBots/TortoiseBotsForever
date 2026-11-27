@@ -1,13 +1,13 @@
 // TB's `.bot use [bot]` / `action use [bot]` on ForeverCore: the object order of host/TbPlayerUse.h. The distance,
 // the eligible kinds and the object state are TB's UseObjectPolicy (runtime/PlayerUseObjectPolicy.h); the walk, the
 // use packet, the loot window and the lock judgement are the object task engine's.
+#include "host/TbCoreGlue.h"
 #include "host/player/TbPlayerUse.h"
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbPlayerOpsPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "CellImpl.h"
 #include "GameObject.h"

@@ -25,7 +25,7 @@ class HunterCarveWiringTest(unittest.TestCase):
         start = code.index("class CarveTrigger")
         body = code[start:code.index("\n    };", start)]
         for needle in ("bool IsActive", "HunterCarveAllowed",
-                       "hunterCarveInReachOnly", "SizeFactor::CombatReach"):
+                       "hunterCarveInReachOnly", "bot->GetDistance(target)"):
             self.assertIn(needle, body)
 
     def test_config_key(self):

@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "GuidPosition.h"
 #include <numeric>
 #include <iomanip>

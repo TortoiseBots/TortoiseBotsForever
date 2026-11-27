@@ -26,7 +26,7 @@ def read(rel):
     return (ROOT / rel).read_text()
 
 
-COMPAT = read("forever/src/compat/TbCompat_Unported.h")
+COMPAT = read("forever/src/host/TbUnported.h")
 FEATURES = read("ai/playerbot/UnportedFeatures.h")
 UNPORTED = read("forever/docs/UNPORTED.md")
 MOVEMENT = read("ai/playerbot/strategy/actions/MovementActions.cpp")

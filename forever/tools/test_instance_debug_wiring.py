@@ -19,8 +19,8 @@ def read(rel):
 
 FEATURES = read("ai/playerbot/UnportedFeatures.h")
 UNPORTED = read("forever/docs/UNPORTED.md")
-F_UNPORTED = read("forever/src/compat/TbCompat_Unported.h")
-F_S3 = read("forever/src/compat/TbCompat_S3.h")
+F_UNPORTED = read("forever/src/host/TbUnported.h")
+F_S3 = read("forever/src/host/TbGroupOrderHelpers.h")
 PLAYERBOT_AI = read("ai/playerbot/PlayerbotAI.cpp")
 
 PORTED = ("InstanceBind", "AuraHolders", "SpeedCheat", "DebugVisuals")
@@ -44,7 +44,7 @@ def check_instance(text):
     if "tbcompat::Feature::InstanceBind" in text:
         raise AssertionError("the instance helper still counts InstanceBind")
     if '#include "InstanceLockMgr.h"' not in text:
-        raise AssertionError("TbCompat_Unported.h does not include the instance-lock header")
+        raise AssertionError("TbUnported.h does not include the instance-lock header")
     for needle in ("area->GetMapId()", "sMapMgr->FindInstanceIdForPlayer(mapId, bot)",
                    "instance->GetPlayersCountExceptGMs() >= instance->GetMaxPlayers()",
                    "script && script->IsEncounterInProgress()",

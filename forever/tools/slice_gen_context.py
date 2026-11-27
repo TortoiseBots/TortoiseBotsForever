@@ -173,7 +173,7 @@ def _join(*ds):
     return out
 # Slice 9 (package L9, FOREVER-SLICE9-SPEC section 6, listed with creator file:line in forever/docs/SLICE9-L-NOTES.md): item loot and group loot rolls. The
 # `roll` strategy is the one whose `very often` trigger fires `auto loot roll`; `loot start roll` / `loot vote` are the pass-through names of the
-# `default` strategy (WorldPacketHandlerStrategy::supported), fed by the poll of TbCompat_S9.h. Piece C feeds `loot roll won` from the PollRollWon
+# `default` strategy (WorldPacketHandlerStrategy::supported), fed by the poll of TbLootRollHelpers.h. Piece C feeds `loot roll won` from the PollRollWon
 # host poll (forever/src/host/TbRollWon.*): it remembers the bot's open rolls and raises the event once when a roll disappears with the bot as
 # winner, so `log roll won` logs the win and the already-registered `equip upgrades` action equips it when it is an upgrade. Still left out on
 # purpose (each one does less): `delayed roll`, `equip upgrades` (fed by the maintenance strategy, W6_KEYS), `item push result` (fed by the same
@@ -485,7 +485,7 @@ LIFE_TOWN_KEYS = {
              "nearby service target, should service nearby npc, nearby service fail parks",
 }
 # TBF #156 (guild participation): the owner's `speak` chat word. Its action is the legacy SayAction, whose `/g` branch
-# calls PlayerbotAI::SayToGuild, now backed by the real guild speak right (forever/src/compat/TbCompat_P.h). The trigger
+# calls PlayerbotAI::SayToGuild, now backed by the real guild speak right (forever/src/host/TbAiHelpers.h). The trigger
 # is the ordinary chat command trigger every chat word uses. SayAction.cpp is on the build list (forever/SLICE-W4.txt).
 GUILD_KEYS = {
     "strategy": "",
@@ -685,7 +685,6 @@ def main(argv):
     w("// creators from eight context headers; the slice registers only the keys the warrior's follow / assist / melee")
     w("// kit uses. Each creator is the text of the full header's, inside a context class of the same shape. The warrior")
     w("// entries are not here: WarriorAiObjectContext (compiled as it is) adds them on top of this constructor.")
-    w("#include \"compat/botpch_forever.h\"")
     w("#include \"playerbot/playerbot.h\"")
     w("#include \"SliceLog.h\"")
     w("#include \"playerbot/strategy/AiObjectContext.h\"")

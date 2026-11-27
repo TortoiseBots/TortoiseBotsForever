@@ -35,7 +35,7 @@ class InstanceGrindTargetTest(unittest.TestCase):
                  'bool GrindTargetValue::IsAllowedInstanceTarget(PlayerbotAI*,Unit*) { return true; }')
         first = grind[grind.index('    std::list<ObjectGuid> attackers ='):grind.index('    std::list<ObjectGuid> targets =')]
         fresh_start = grind.index('    for (std::list<ObjectGuid>::iterator tIter = targets.begin();')
-        fresh = grind[fresh_start:grind.index('        if (abs(bot->getPositionZ()', fresh_start)]
+        fresh = grind[fresh_start:grind.index('        if (abs(bot->GetPositionZ()', fresh_start)]
         idle_start = grind.index('    for (Unit* unit : units)', grind.index('Unit* GrindTargetValue::FindIdleFallbackTarget'))
         idle = grind[idle_start:grind.index('        Creature* creature =', idle_start)]
         execute = function(choose, 'bool ai::AttackAnythingAction::Execute(')
@@ -52,7 +52,7 @@ using ObjectGuid = unsigned;
 struct Unit;
 struct Threat {
     std::map<Unit*,float> threat;
-    float getThreat(Unit* u) { return threat[u]; }
+    float GetThreat(Unit* u) { return threat[u]; }
 };
 struct Map { bool dungeon=true; bool IsDungeon() { return dungeon; } };
 struct Unit {
@@ -64,7 +64,7 @@ struct Unit {
     bool IsAlive() { return alive; }
     bool IsInCombat() { return combat; }
     bool IsInMap(Unit* u) { return instance==u->instance; }
-    ObjectGuid GetObjectGuid() { return guid; }
+    ObjectGuid GetGUID() { return guid; }
     Unit* GetVictim() { return victim; }
     Threat& GetThreatManager() { return threat; }
     bool IsCreature() { return entry!=0; }
@@ -73,6 +73,7 @@ struct Creature: Unit {
     bool evade=false, unreachable=false;
     bool IsInEvadeMode() { return evade; }
     bool IsEvadeBecauseTargetNotReachable() { return unreachable; }
+    bool CanNotReachTarget() { return unreachable; }
 };
 struct Player;
 struct Group {
@@ -86,7 +87,7 @@ struct Player: Unit {
     Unit* pet=nullptr;
     Map map;
     bool IsInWorld() { return world; }
-    bool InBattleGround() { return false; }
+    bool InBattleground() { return false; }
     Group* GetGroup() { return group; }
     Map* GetMap() { return &map; }
     Unit* GetPet() { return pet; }

@@ -26,7 +26,7 @@ class GroupInstanceReachTest(unittest.TestCase):
     def test_timeout_gate(self):
         root = Path(os.environ.get('REACH_SOURCE_ROOT', Path(__file__).resolve().parents[1]))
         source = (root/'ai/playerbot/strategy/actions/ReachTargetActions.h').read_text()
-        start = source.index('if (!isFriend && !bot->IsRooted()')
+        start = source.index('if (!isFriend && !bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT)')
         code = body(source, start)
         gate = code.index('if (', code.index('bool const stoodStill'))
         effects = body(code, gate)
@@ -41,20 +41,23 @@ class GroupInstanceReachTest(unittest.TestCase):
 #include <iostream>
 using uint32=uint32_t;
 struct Map { int kind=0; bool IsDungeon(){return kind==1 || kind==2;} };
+struct MovementInfo { bool HasMovementFlag(int) const { return false; } };
 struct Unit {
- bool grouped=false, rooted=false, held=false, combat=false, melee=false, runner=false, unreachable=false;
- Map* map=nullptr; Unit* victim=nullptr;
+ bool grouped=false, combat=false, melee=false, runner=false, unreachable=false;
+ Map* map=nullptr; Unit* victim=nullptr; MovementInfo m_movementInfo;
  void* GetGroup(){return grouped?this:nullptr;} Map* GetMap(){return map;}
  float GetPositionX(){return 0;} float GetPositionY(){return 0;}
- int getObjectGuid(){return 42;} Unit* GetVictim(){return victim;}
+ int GetGUID(){return 42;} Unit* GetVictim(){return victim;}
  bool HasUnitState(int){return runner;} bool IsInCombat(){return combat;}
  bool CanReachWithMeleeAutoAttack(Unit*){return melee;}
+ bool IsWithinMeleeRange(Unit*){return melee;}
+ unsigned GetEntry(){return 1;}
  Unit* GetCharmerOrOwnerPlayerOrPlayerItself(){return this;}
  bool IsCreature(){return true;} bool IsInSameRaidWith(Unit*){return false;}
 };
 using Player=Unit;
 Unit* GetMaster(){return nullptr;}
-const int UNIT_STAT_FLEEING=1, UNIT_STAT_CONFUSED=2;
+const int UNIT_STATE_FLEEING=1, UNIT_STATE_CONFUSED=2, UNIT_STAT_NO_FREE_MOVE=3, MOVEMENTFLAG_ROOT=4;
 struct WorldTimer { static uint32 getMSTime(){return 20000;} };
 bool TargetCannotBeReached(Unit* t){return t->unreachable;}
 // Out of melee and spell reach at 40 yd (ReachTargetAction::IsWithinReach).

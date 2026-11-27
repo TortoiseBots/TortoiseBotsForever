@@ -16,8 +16,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ACTION = (ROOT / "ai/playerbot/strategy/actions/PoolGearTopUpAction.cpp").read_text()
 POLICY = (ROOT / "runtime/PoolGearTopUpPolicy.h").read_text()
-FOREVER = (ROOT / "forever/src/compat/TbCompat_PoolGear.h").read_text()
-SELECTOR = (ROOT / "ai/playerbot/TbCompatPoolGear.h").read_text()
+FOREVER = (ROOT / "forever/src/host/TbPoolGearHelpers.h").read_text()
+SELECTOR = (ROOT / "forever/src/host/TbPoolGearHelpers.h").read_text()
 HOST = (ROOT / "forever/src/host/TbHostPoolGear.cpp").read_text()
 GEAR_GEN = (ROOT / "forever/src/host/gear/TbGearGen.cpp").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
@@ -88,7 +88,6 @@ class PoolGearTopUpWiring(unittest.TestCase):
         self.assertIn("TortoiseBots::PoolGearTopUpDue", ACTION)
 
     def test_selector_and_forever(self):
-        self.assertIn('#include "TbCompat_PoolGear.h"', SELECTOR)
         # Forever: the host's pool flag, never the legacy facade's random-bot answer.
         self.assertIn("tbs_poolgear::IsPoolBot(bot)", FOREVER)
         self.assertIn("tbs_poolgear::TopUp(bot, level)", FOREVER)

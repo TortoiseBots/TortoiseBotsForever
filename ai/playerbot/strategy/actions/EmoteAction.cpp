@@ -5,7 +5,7 @@
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
-#include "playerbot/TbCompatW1.h"
+#include "host/TbPoolHelpers.h"
 #include "host/TbTextEmote.h"
 using namespace ai;
 

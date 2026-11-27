@@ -63,8 +63,8 @@ POLICY = "ai/playerbot/policy/raid/ResistGearPolicy.h"
 HOLD_POLICY = "ai/playerbot/policy/raid/ResistHoldPolicy.h"
 HOST_H = "forever/src/host/TbResistGear.h"
 HOST_CPP = "forever/src/host/TbResistGear.cpp"
-W6 = "forever/src/compat/TbCompat_W6.h"
-RESIST_COMPAT = "forever/src/compat/TbCompat_Resist.h"
+W6 = "forever/src/host/TbEquipHelpers.h"
+RESIST_COMPAT = "forever/src/host/TbResistHelpers.h"
 RESIST_DISPATCH = "ai/playerbot/TbCompatResist.h"
 TURTLE_TWIN = "ai/cmangos-compat-resist.h"
 SCRIPTS = "forever/src/TbScripts.cpp"
@@ -541,7 +541,6 @@ class ResistGearWiring(unittest.TestCase):
                        "ResistGearWipedCompat", "ResistGearClearWipedCompat"):
             self.assertIn(helper, forever)
         self.assertIn("facts.mapChanged = held.mapChanged;", forever)   # the hold's map reaches the release facts
-        self.assertIn('#include "TbCompat_Resist.h"', read(RESIST_DISPATCH))
 
     def test_data_table_is_current_and_seeded(self):
         proc = subprocess.run([sys.executable, str(ROOT / "forever/tools/gen_data_tables.py"), "--check"],

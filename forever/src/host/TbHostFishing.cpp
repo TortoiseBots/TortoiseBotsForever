@@ -7,7 +7,7 @@
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderEnchant.h"
 #include "host/TbHostGuildOrderFish.h"
-#include "compat/TbCompat_Fishing.h"
+#include "host/TbFishingStore.h"
 #include "runtime/GuildOrderFishingPolicy.h"
 
 #include "Bag.h"

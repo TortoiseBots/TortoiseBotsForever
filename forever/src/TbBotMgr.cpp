@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "TbBotMgr.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
@@ -53,7 +54,7 @@
 #include "MiscPackets.h"
 #include "MotionMaster.h"
 #include "Corpse.h"
-#include "compat/TbCompat_W1.h"
+#include "host/TbPoolHelpers.h"
 #include "host/pool/TbPoolDb.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"

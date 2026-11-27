@@ -28,7 +28,7 @@
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
-#include "Database/DBCStores.h"
+#include "DB2Stores.h"
 #include "BotActionLog.h"
 #include "playerbot/SchoolSwitchCast.h"
 

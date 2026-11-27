@@ -60,7 +60,6 @@ void AddScripts()
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "Map.h"
 #include "MapManager.h"
@@ -68,7 +67,8 @@ void AddScripts()
 #include "SharedDefines.h"
 #include "Unit.h"
 
-#include "compat/TbCompat_Unit.h"
+#include "host/TbCoreGlue.h"
+#include "host/TbUnitHelpers.h"
 
 namespace TortoiseBots
 {

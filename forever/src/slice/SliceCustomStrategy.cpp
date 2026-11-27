@@ -1,5 +1,4 @@
 // Piece P135-C (TBF #135): guarded `ai_playerbot_custom_strategy` loader, editor, and `CustomStrategyEditAction`.
-#include "compat/botpch_forever.h"
 
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAI.h"

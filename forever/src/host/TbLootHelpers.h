@@ -27,7 +27,7 @@
 
 #include "host/TbRollMethodsPure.h"
 #include "host/TbRollWon.h"
-#include "playerbot/policy/loot/SkinningLootPolicy.h"
+#include "ai/playerbot/policy/loot/SkinningLootPolicy.h"
 #include "host/TbRollVote.h"
 
 namespace tbhost

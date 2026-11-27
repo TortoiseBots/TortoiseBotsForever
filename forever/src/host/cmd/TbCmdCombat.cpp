@@ -5,15 +5,15 @@
 // runtime/CombatMonitorPolicy.h, runtime/BoundFightPolicy.h): this file only feeds them from ForeverCore's public API and sends what they
 // build. Nothing keeps a Unit or Player pointer past the call that read it: a card's bots are guids, the fight's boss is a guid, and the
 // engaged units are resolved afresh per tick.
+#include "host/TbCoreGlue.h"
 #include "host/cmd/TbCmdCombat.h"
 #include "host/cmd/TbCmdCombatPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "dash/TbDashLink.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"

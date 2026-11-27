@@ -5,10 +5,10 @@
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "ThreatValues.h"
 
-#include "Objects/Creature.h"
+#include "Creature.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/ThreatCapPolicy.h"
-#include "Threat/ThreatManager.h"
+#include "ThreatManager.h"
 #include "host/TbGuidKey.h"
 
 #include <cstdint>

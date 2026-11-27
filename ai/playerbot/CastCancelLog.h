@@ -12,7 +12,8 @@
 // AiPlayerbot.AllowedLogFiles). With the key off each call is one branch on a
 // global bool and writes nothing.
 
-#include "Object.h" // CurrentSpellTypes
+#include "Object.h"
+#include "Unit.h" // CurrentSpellTypes
 
 class PlayerbotAI;
 

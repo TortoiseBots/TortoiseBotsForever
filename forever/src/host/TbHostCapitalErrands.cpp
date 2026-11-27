@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "host/TbHostCapitalErrands.h"
 
 #include "TbBotMgr.h"

@@ -23,7 +23,7 @@ STATE = (ROOT / "forever/src/host/TbPartyState.cpp").read_text()
 REVIVE = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").read_text()
 DEAD = (ROOT / "ai/playerbot/strategy/values/DeadValues.cpp").read_text()
 GRIND = (ROOT / "ai/playerbot/strategy/values/GrindTargetValue.cpp").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/TbPoolHelpers.h").read_text()
 HOSTBOTS = (ROOT / "forever/src/host/TbHostBotManager.cpp").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 CTX = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
@@ -139,20 +139,19 @@ class OneTeleport(unittest.TestCase):
 
 
 class GrindAndState(unittest.TestCase):
-    def test_grind_reads_are_behind_the_compat_pair(self):
-        self.assertIn('#include "playerbot/TbCompatW1.h"', GRIND)
+    def test_grind_reads_are_behind_the_host_helpers(self):
+        self.assertIn('#include "host/TbGridHelpers.h"', GRIND)
+        self.assertIn("TortoiseBots::units::VisitUnfriendlyUnits(", GRIND)
+        self.assertIn('#include "host/TbCreatureRank.h"', GRIND)
+        self.assertIn("TortoiseBots::creature::RankOf(creature)", GRIND)
         self.assertNotIn("->rank", GRIND)
-        self.assertNotIn("GetReputationOnKillEntry", GRIND)
         self.assertNotIn("IsHonorOrXPTarget(unit)", GRIND)
-        self.assertIn("VisitUnfriendlyUnitsCompat(", GRIND)
-        self.assertIn("CreatureRankCompat(creature)", GRIND)
-        self.assertIn("inline bool IsHonorOrXPTargetCompat(Player* bot, Unit* unit)", COMPAT_F)
 
-    def test_dead_values_read_the_graveyard_through_the_pair(self):
+    def test_dead_values_read_the_graveyard_through_the_core(self):
         self.assertNotIn("sMapStorage", DEAD)
         self.assertNotIn("GetClosestGraveYard", DEAD)
-        self.assertIn("ClosestGraveyardCompat(", DEAD)
-        self.assertIn("MapIsDungeonCompat(", DEAD)
+        self.assertIn("ObjectMgr::instance()->GetClosestGraveyard(", DEAD)
+        self.assertIn("corpseMapEntry->IsDungeon()", DEAD)
 
     def test_state_carries_the_w1_keys(self):
         for key in ('"free"', '"xp"', '"xpnext"', '"kills"', '"deaths"', '"grind"', '"corpserun"', '"ghostyd"',
@@ -259,17 +258,17 @@ class FreeGrindTargets(unittest.TestCase):
     def test_the_facts_come_from_the_protected_kinds(self):
         facts = func(GRIND, "FreeGrindFacts FreeGrindFactsOf(")
         for read in ("UNIT_NPC_FLAG_QUESTGIVER", "UNIT_NPC_FLAG_VENDOR", "UNIT_NPC_FLAG_TRAINER", "UNIT_NPC_FLAG_FLIGHTMASTER",
-                     "UNIT_NPC_FLAG_INNKEEPER", "CreatureIsGuardFlagCompat(", "CreatureIsCivilianCompat(",
-                     "KillLowersReputationCompat(", "CreatureHasLootRecipientCompat(", "CreatureIsTappedByCompat(",
+                     "UNIT_NPC_FLAG_INNKEEPER", "CREATURE_FLAG_EXTRA_GUARD", "CREATURE_FLAG_EXTRA_CIVILIAN",
+                     "KillLowersReputation(creature->GetEntry())", "creature->hasLootRecipient()", "creature->isTappedBy(bot)",
                      "GetCharmerOrOwnerPlayerOrPlayerItself()"):
             self.assertIn(read, facts)
-        self.assertEqual(facts.count("UnitHasNpcFlagW1Compat("), 5)
-        self.assertIn("inline bool UnitHasNpcFlagW1Compat(Unit* unit, uint32 flag)", COMPAT_F)
-        self.assertIn("unit->HasNpcFlag(static_cast<NPCFlags>(flag))", COMPAT_F)
-        # And only for a free bot: a commanded bot keeps its player's own rules. ForeverCore only - the gate itself (the Turtle side
-        # answers false) is pinned in tools/test_free_grind_target_wiring.py.
+        self.assertEqual(facts.count("unit->HasNpcFlag("), 5)
+        # The reputation fact is the core's ReputationOnKill row: a kill that lowers a standing is not started.
+        self.assertIn("sObjectMgr->GetReputationOnKilEntry(entry)", GRIND)
+        self.assertIn("rep->RepValue1 < 0 || rep->RepValue2 < 0", GRIND)
+        # And only for a free bot: a commanded bot keeps its player's own rules.
         grind = func(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(")
-        self.assertIn("FreeBotStartFightRuleCompat()", grind)
+        self.assertIn("if (sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster())", grind)
 
 
 if __name__ == "__main__":

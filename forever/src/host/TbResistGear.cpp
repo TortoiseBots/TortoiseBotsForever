@@ -10,7 +10,6 @@
 #include "host/TbResistGear.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-#include "compat/botpch_forever.h"   // the core headers, then the shim: every core include after this one is a no-op
 #endif
 
 #include "Bag.h"

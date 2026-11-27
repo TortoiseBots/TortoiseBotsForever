@@ -4,8 +4,8 @@
 #include <unordered_set>
 #include "playerbot/strategy/actions/SellAction.h"
 #include "runtime/policy/provision/NearbyServicePolicy.h"
-#include "Mail/Mail.h"
-#include "MapNodes/MasterPlayer.h"
+#include "Mail.h"
+#include "Player.h"
 #include "runtime/GuildOrderStore.h"
 #include "playerbot/strategy/values/GuildValues.h"
 #include "TrainerValues.h"
@@ -18,7 +18,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/TravelMgr.h"
 #include "host/TbGuidKey.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbTownActionHelpers.h"
 #include "SharedValueContext.h"
 #include "playerbot/WorldPosition.h"
 
@@ -751,7 +751,7 @@ bool CanGetMailValue::Calculate() {
         return false;
 
     time_t cur_time = time(0);
-    MasterPlayer* master = bot;
+    Player* master = bot;
     if (!master)
         return false;
 
@@ -772,7 +772,7 @@ bool CanGetMailValue::Calculate() {
 bool ShouldGetMailValue::Calculate() {
     time_t cur_time = time(0);
 
-    MasterPlayer* master = bot;
+    Player* master = bot;
     if (!master)
         return false;
 

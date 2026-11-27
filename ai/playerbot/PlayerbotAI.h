@@ -8,6 +8,7 @@
 #include "PlayerbotTextMgr.h"
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
+#include <queue>
 #include <stack>
 #include "strategy/IterateItemsMask.h"
 #include "BotDiagnostics.h"

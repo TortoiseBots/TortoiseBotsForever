@@ -4,13 +4,13 @@
 // lead come from one grid sweep (the Turtle build read the bots' perception cache), the objects from one world-object sweep, the bosses from a spawn
 // cache built once over the creature spawn data and read by spawn id. Everything is a field read on units the core already has; nothing here scans the
 // world or the database per tick, and the two clocks (the collector's 2 s cycle and the position clock) are the only entry points.
+#include "host/TbCoreGlue.h"
 #include "host/cmd/TbCmdFeeds.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
-#include "compat/botpch_forever.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "dash/TbDashLink.h"
 #include "host/TbH3.h"
 #include "host/cmd/TbCmdBinding.h"

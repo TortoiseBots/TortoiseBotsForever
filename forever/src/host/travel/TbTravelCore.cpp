@@ -1,17 +1,17 @@
-#include "compat/botpch_forever.h"
+#include "host/TbCoreGlue.h"
 #include "host/travel/TbTravelCore.h"
 
 #include <memory>
 #include <mutex>
 #include <set>
 
-#include "compat/TbCompat_S5.h"
+#include "host/TbWorldQueryHelpers.h"
 
 #include "Entities/Creature/CreatureData.h"
 #include "Entities/Creature/GossipDef.h"
 #include "Globals/ObjectMgr.h"
 #include "Log.h"
-#include "Maps/Map.h"
+#include "Map.h"
 #include "Maps/TerrainMgr.h"
 #include "Quests/QuestDef.h"
 #include "Timer.h"

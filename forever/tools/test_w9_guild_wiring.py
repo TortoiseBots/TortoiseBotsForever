@@ -91,7 +91,7 @@ class TestW9GuildWiring(unittest.TestCase):
         self.assertIn("ShouldReserveTradeGood", ah_policy)
         self.assertNotIn("AhReserveTradeGoodsForW7", ah_policy)
 
-        wl8 = read("forever/src/compat/TbCompat_WL8.h")
+        wl8 = read("forever/src/host/TbAhActionHelpers.h")
         self.assertIn("AhIsTradeGoodReservedCompat", wl8)
         self.assertIn("IsReagentForBotProfessions", wl8)
         self.assertIn("IsItemNeededByGuildOrder", wl8)

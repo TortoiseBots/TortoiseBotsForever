@@ -300,9 +300,9 @@ def check_no_raw_db():
         hits = [text.count("\n", 0, m.start()) + 1 for m in DIRECT.finditer(text)]
         if hits:
             found[str(path.relative_to(ROOT))] = hits
-    allowed = {"forever/src/compat/TbCompat_S5.h", "forever/src/host/TbCharStore.h",
+    allowed = {"forever/src/host/TbWorldQueryHelpers.h", "forever/src/host/TbCharStore.h",
                "forever/src/host/TbSqlNames.h",
-               "forever/src/compat/TbCompat_Unported.h", "forever/src/compat/TbCompat_WL4n.h",
+               "forever/src/host/TbUnported.h", "forever/src/host/TbTravelNodeHelpers.h",
                "forever/src/host/travel/TbTravelNodeCore.h",
                "forever/src/TbBotMgr.cpp"}
     extra = {k: v for k, v in found.items() if k not in allowed}

@@ -7,7 +7,7 @@
 // bot already owns it wears, and only between a boss's approach and the release delay after the boss is gone.
 #pragma once
 
-#include "NonCombatStrategy.h"
+#include "playerbot/strategy/generic/NonCombatStrategy.h"
 
 namespace ai
 {

@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "host/TbAutogear.h"
 #include "host/TbAutogearPure.h"
 #include "host/player/TbPlayerAuthPure.h"
@@ -39,7 +40,6 @@ inline void LogPlayerAutogear(std::string const& line)
 }
 } // namespace
 
-#include "compat/botpch_forever.h"
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
 #include "World.h"

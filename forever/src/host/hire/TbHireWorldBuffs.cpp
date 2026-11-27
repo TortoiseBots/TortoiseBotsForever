@@ -4,6 +4,7 @@
 // it again for gold. The purchase applies the original aura with the recruiter as caster, so the aura-credit script can
 // tell a bought blessing from an earned one by the caster guid. Everything core-facing sits behind TORTOISEBOTS_SLICE1;
 // the default build answers the contract with "not visible" and registers nothing.
+#include "host/TbCoreGlue.h"
 #include "host/hire/TbHireWorldBuffs.h"
 #include "host/hire/TbHire.h"
 
@@ -27,7 +28,6 @@
 #include "SpellScript.h"
 #include "WorldSession.h"
 
-#include "compat/botpch_forever.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/ChatHelper.h"
 #include "playerbot/PlayerbotAI.h"

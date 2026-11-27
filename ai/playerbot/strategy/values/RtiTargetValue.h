@@ -4,7 +4,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/Value.h"
-#include "Group/Group.h"
+#include "Group.h"
 #include "TargetValue.h"
 #include "PossibleAttackTargetsValue.h"
 #include "FocusMarkPolicy.h"

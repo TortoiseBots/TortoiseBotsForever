@@ -240,8 +240,7 @@ def compiled_sources():
 
 def include_closure(sources, include_dirs):
     """The sources plus every local header they include, relative to the repository root."""
-    preinclude = os.path.join(ROOT, "forever", "src", "compat", "botpch_forever.h")
-    stack = list(sources) + [preinclude]
+    stack = list(sources)
     seen = set()
     while stack:
         path = stack.pop()

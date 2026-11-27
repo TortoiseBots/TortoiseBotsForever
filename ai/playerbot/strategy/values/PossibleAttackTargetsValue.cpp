@@ -8,9 +8,9 @@
 #include "PossibleTargetsValue.h"
 
 #include "playerbot/ServerFacade.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 #include "AttackersValue.h"
 #include "EnemyPlayerValue.h"
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"

@@ -7,7 +7,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomBotFacade.h"
-#include "Spells/SpellAuraDefines.h"
+#include "SpellAuraDefines.h"
 #include "DungeonTriggers.h"
 
 namespace ai

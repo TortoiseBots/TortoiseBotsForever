@@ -4,7 +4,7 @@
 #include <shared_mutex>
 #include <unordered_map>
 #include "WorldPosition.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 
 // The Deeprun Tram map: crossed only by riding the train, which bots cannot board.
 static constexpr uint32 MAP_DEEPRUN_TRAM = 369;

@@ -26,7 +26,9 @@ class RaidSnareWiringTest(unittest.TestCase):
         self.assertIn("SnareAllowedInRaid", chase)
         self.assertIn("inRaidGroup", chase)
         self.assertIn("victimOnTank", chase)
-        self.assertIn("GroupMainTankGuidCompat", code)
+        # The flag holder is read through the raid helper, and the chase branch's tank test uses it.
+        self.assertIn("ObjectGuid const mainTankGuid = group ? MainTankGuid(group) : ObjectGuid();", code)
+        self.assertIn("!mainTankGuid.IsEmpty() && chaseTarget->GetGUID() == mainTankGuid", chase)
 
 
 class DungeonChaseVetoTest(unittest.TestCase):

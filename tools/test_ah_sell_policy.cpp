@@ -28,7 +28,7 @@ static int checks = 0;
 
 static std::string TemplateDefault(char const* key)
 {
-    std::ifstream in("ai/playerbot/aiplayerbot.conf.dist.in");
+    std::ifstream in("forever/conf/aiplayerbot.conf.dist");
     CHECK(in.good());
     std::string line;
     while (std::getline(in, line))

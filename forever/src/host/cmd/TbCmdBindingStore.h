@@ -28,13 +28,22 @@ void LoadConfig();
 // The stored rows (empty when the key is off or the table is not there). Reads the table once per LoadConfig.
 std::vector<life::Stored> Rows();
 bool Enabled();
+// What Erase's answer means. A release may only tell the player the binding is over on `Deleted`; `Pending` says the delete could not be
+// confirmed (the row survived, or the schema probe / read-back never got a database answer), so it stays owed and is retried.
+enum class EraseResult
+{
+    Deleted,        // the DELETE's read-back confirmed the row is gone
+    NotStored,      // persistence is off, or the table/columns are not there: this store cannot hold a row to delete
+    Pending,        // unconfirmed: the row may still be there, it is never restored, and RetryErases owes the delete
+};
+
 // Writes one row (ONE `INSERT ... ON DUPLICATE KEY UPDATE` on a synchronous connection: atomic, so a failure can never leave the binding deleted;
-// the row is read back before the in-memory view changes) and drops one (DELETE, then the same read-back). False when persistence is off or the
-// write did not land. An Erase that did not land leaves the commander pending: Rows() never offers that row again (a restore cannot revive the
+// the row is read back before the in-memory view changes) and drops one (DELETE, then a targeted read-back). False when persistence is off or the
+// write did not land. An Erase that is not confirmed leaves the commander pending: Rows() never offers that row again (a restore cannot revive the
 // binding), and RetryErases() owes the delete until it lands. A later Save of the same commander replaces the pending delete.
 bool Save(life::Stored const& stored);
-bool Erase(uint64_t commander);
-// A row whose DELETE did not land: still durable, not a binding any more. Survives a config reload.
+EraseResult Erase(uint64_t commander);
+// A row whose DELETE did not land or was not confirmed: possibly still durable, not a binding any more. Survives a config reload.
 bool PendingErase(uint64_t commander);
 // Retries every pending DELETE (the 1 Hz upkeep calls it); true when nothing is owed any more.
 bool RetryErases();

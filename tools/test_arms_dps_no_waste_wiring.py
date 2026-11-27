@@ -76,7 +76,7 @@ class ArmsDpsNoWasteWiringTest(unittest.TestCase):
             body = class_body(actions, cls)
             self.assertIn("ShouldSkipThunderClapForArms", body)
             self.assertIn("GetGroup()", body)
-            self.assertIn("InBattleGround()", body)
+            self.assertIn("InBattleground()", body)
             self.assertNotIn("HasActivePlayerMaster", body)
 
     def test_protection_keeps_thunder_clap(self):

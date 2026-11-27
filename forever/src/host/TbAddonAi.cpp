@@ -1,11 +1,11 @@
 // Piece P135-C (TBF #135): `.tb ai <bot> save|load|list|reset [preset]`,
 // `.tb cs <bot> [<name> ? | <name> <idx> [line]]`, and addon verb `ai` (Owner tier).
+#include "host/TbCoreGlue.h"
 #include "host/TbAddonAi.h"
 #include "slice/SliceCustomStrategyPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 #include "host/TbCharStore.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonPure.h"

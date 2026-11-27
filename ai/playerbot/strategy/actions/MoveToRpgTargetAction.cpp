@@ -9,7 +9,7 @@
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/strategy/values/FishValues.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatRIDE.h"
+#include "host/TbMountHelpers.h"
 
 using namespace ai;
 

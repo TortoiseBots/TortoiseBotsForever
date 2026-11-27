@@ -1,7 +1,6 @@
 // Host answers for the pool gear top-up (forever/src/compat/TbCompat_PoolGear.h): the pool identity, the in-memory
 // per-level marker and the incremental gear pass over the W6b gear index. Built only with TORTOISEBOTS_SLICE1
 // (CMakeLists.txt compiles forever/src/host/TbHost*.cpp in that build only).
-#include "compat/botpch_forever.h"
 
 #include "TbBotMgr.h"
 #include "host/gear/TbGearGen.h"

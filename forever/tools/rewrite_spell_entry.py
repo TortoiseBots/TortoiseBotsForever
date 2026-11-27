@@ -27,7 +27,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 DEFAULT_PATHS = ["ai", "runtime", "commands"]
 SKIP_FILES = {
     "ai/cmangos-compat-shim.h",
-    "forever/src/compat/forever-compat-shim.h",
+    "forever/src/host/TbCoreGlue.h",
 }
 # The SpellRange row's two numbers: the old struct spells them minRange/maxRange, ForeverCore RangeMin[i]/RangeMax[i], so the
 # read goes through a helper that exists on both cores (the lookup itself compiles on both).

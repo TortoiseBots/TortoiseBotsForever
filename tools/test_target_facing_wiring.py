@@ -50,20 +50,20 @@ class SpellFacingPrecheck(unittest.TestCase):
         call = UNIT_CHECK.index(
             "ai::TargetFacingRefuses(spellInfo->Attributes, fromBehindOnly, targetFacesCaster)")
         self.assertLess(gate, call)
-        self.assertLess(call, UNIT_CHECK.index("Spell *spell = NewSpellCompat(bot, spellInfo, false);"))
+        self.assertLess(call, UNIT_CHECK.index("Spell *spell = new Spell(bot, spellInfo, TRIGGERED_NONE);"))
         self.assertLess(call, UNIT_CHECK.index("spell->CheckCast(true)"))
         self.assertEqual(UNIT_CHECK.count("ai::TargetFacingRefuses("), 1)
 
     def test_the_core_inputs(self):
         # The core's own tests: IsFromBehindOnlySpell, and HasInArc on the target with the default arc.
-        self.assertIn("bool const fromBehindOnly = spellInfo->IsFromBehindOnlySpell();", UNIT_CHECK)
+        self.assertIn("bool const fromBehindOnly = spellInfo->HasAttribute(SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET);", UNIT_CHECK)
         # The arc is read only for the two facing rules (no angle math for every other spell).
         self.assertIn("bool const facingMatters = fromBehindOnly || "
                       "spellInfo->Attributes == ai::kTargetMustFaceCasterAttributes;", UNIT_CHECK)
-        self.assertIn("bool const targetFacesCaster = facingMatters && HasInArcCompat(target, bot, M_PI_F);", UNIT_CHECK)
+        self.assertIn("bool const targetFacesCaster = facingMatters && target->HasInArc(M_PI_F, bot);", UNIT_CHECK)
         self.assertIn("if (facingMatters && ai::TargetFacingRefuses(", UNIT_CHECK)
         precheck = UNIT_CHECK[UNIT_CHECK.index("if (sPlayerbotAIConfig.spellFacingPrecheck)"):
-                              UNIT_CHECK.index("Spell *spell = NewSpellCompat(bot, spellInfo, false);")]
+                              UNIT_CHECK.index("Spell *spell = new Spell(bot, spellInfo, TRIGGERED_NONE);")]
         self.assertIn(
             "*checkResult = fromBehindOnly && targetFacesCaster ? SPELL_FAILED_NOT_BEHIND : SPELL_FAILED_NOT_INFRONT;",
             precheck)

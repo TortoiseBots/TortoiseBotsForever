@@ -1,6 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "PlayerbotAI.h"
-#include "Chat/ChannelMgr.h"
+#include "ChannelMgr.h"
 #include "ChatPackets.h"
 
 using namespace ai;

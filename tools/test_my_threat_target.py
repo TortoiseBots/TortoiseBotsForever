@@ -16,7 +16,7 @@ class MyThreatTargetTest(unittest.TestCase):
         harness = r"""
 #include <cassert>
 using ObjectGuid = unsigned;
-struct Unit { unsigned guid; float threat; unsigned getObjectGuid() const { return guid; } };
+struct Unit { unsigned guid; float threat; unsigned GetGUID() const { return guid; } };
 Unit* currentTarget = nullptr;
 #define AI_VALUE(type, qualifier) currentTarget
 struct LogCalculatedValue { int resets = 0; void Reset() { ++resets; } };

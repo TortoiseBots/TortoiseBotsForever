@@ -8,7 +8,6 @@
 //
 // Rules this file keeps (forever/docs/SLICE1-FINDINGS.md): a call that cannot be made does LESS (no pet, nothing learned), never something else, and the answer a
 // caller gets is read back from the world after the change.
-#include "compat/botpch_forever.h"
 #include "host/TbSpellHelpers.h"
 
 #include "host/TbPetFactory.h"
@@ -19,8 +18,8 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotFactory.h"
 #include "playerbot/RandomBotFacade.h"
-#include "playerbot/TbCompatP11.h"
-#include "compat/TbCompat_V.h"
+#include "host/TbPetActionHelpers.h"
+#include "host/TbValueHelpers.h"
 #include "runtime/HunterPetPolicy.h"
 #include "runtime/policy/class/HunterStarterAmmoPolicy.h"
 #include "runtime/policy/class/ShamanStarterTotemPolicy.h"

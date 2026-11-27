@@ -12,8 +12,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 IGNORE_H = (ROOT / "forever/src/host/TbIgnore.h").read_text()
 IGNORE_CPP = (ROOT / "forever/src/host/TbIgnore.cpp").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_I13.h").read_text()
-SHIM_F = (ROOT / "forever/src/compat/forever-compat-shim.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/TbIgnoreHelpers.h").read_text()
+SHIM_F = (ROOT / "forever/src/host/TbCoreGlue.h").read_text()
 H3 = (ROOT / "forever/src/host/TbH3.cpp").read_text()
 ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 CC = (ROOT / "forever/src/host/TbCc.cpp").read_text()
@@ -44,9 +44,9 @@ def check_wiring(scripts, ignore_h, ignore_cpp, compat_f,
     if "bool HandleIgnore(" not in ignore_cpp:
         raise AssertionError("TbIgnore.cpp missing the slice HandleIgnore")
     if "IsIgnoredMobCompat" not in compat_f or "i13::IsIgnored(" not in compat_f:
-        raise AssertionError("TbCompat_I13.h must forward IsIgnoredMobCompat to i13::IsIgnored")
-    if "TbCompat_I13.h" not in shim_f:
-        raise AssertionError("forever-compat-shim.h missing TbCompat_I13.h")
+        raise AssertionError("TbIgnoreHelpers.h must forward IsIgnoredMobCompat to i13::IsIgnored")
+    if "host/TbIgnoreHelpers.h" not in shim_f:
+        raise AssertionError("TbCoreGlue.h missing TbIgnoreHelpers.h")
     if "i13::SelfTestRecords(reply);" not in h3:
         raise AssertionError("TbH3.cpp must call i13::SelfTestRecords in the grammar selftest")
     if orders.count("i13::NoteExplicitTarget(bot, ") < 3:

@@ -11,7 +11,7 @@
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
-#include "Maps/Map.h"
+#include "Map.h"
 #include "Phasing/PhasingHandler.h"
 using namespace ai;
 

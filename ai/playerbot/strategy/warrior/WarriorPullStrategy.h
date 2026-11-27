@@ -8,7 +8,7 @@
 #ifndef PLAYERBOTS_WARRIORPULLSTRATEGY_H
 #define PLAYERBOTS_WARRIORPULLSTRATEGY_H
 
-#include "PullStrategy.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 
 class WarriorPullStrategy : public PullStrategy
 {

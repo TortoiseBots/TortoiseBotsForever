@@ -30,8 +30,8 @@ REGISTRY_POLICY_TEST = (ROOT / "forever/tools/test_pool_registry_policy.cpp").re
 MAPCAP_POLICY = (ROOT / "ai/playerbot/policy/world/FreeMapCapPolicy.h").read_text()
 COMPAT_F = (ROOT / "forever/src/host/pool/TbPoolDb.h").read_text()
 CHAR_STORE = (ROOT / "forever/src/host/TbCharStore.h").read_text()
-WL0_BRIDGE = (ROOT / "forever/src/compat/TbCompat_WL0.h").read_text()
-WRAPPER = (ROOT / "ai/playerbot/TbCompatWL0.h").read_text()
+WL0_BRIDGE = (ROOT / "forever/src/host/TbPoolNameHelpers.h").read_text()
+WRAPPER = (ROOT / "forever/src/host/TbPoolNameHelpers.h").read_text()
 NAMES = (ROOT / "runtime/BotNameService.cpp").read_text()
 SQL = (ROOT / "forever/sql/characters/2026_11_20_01_tb_pool.sql").read_text()
 SQL_ROWS = (ROOT / "forever/sql/characters/2026_11_20_02_tb_pool_rows.sql").read_text()
@@ -378,11 +378,10 @@ class Compat(unittest.TestCase):
     def test_both_sides_of_the_name_check_and_the_wrapper(self):
         self.assertIn("inline bool CheckPlayerNameCompat(std::string const& name)", WL0_BRIDGE)
         self.assertIn("ObjectMgr::CheckPlayerName(name, LOCALE_enUS, true) == CHAR_NAME_SUCCESS", COMPAT_F)
-        self.assertIn('#include "TbCompat_WL0.h"', WRAPPER)
         # The name service calls the pair, not the core's signature.
         self.assertIn("CheckPlayerNameCompat(name)", NAMES)
         self.assertNotIn("ObjectMgr::CheckPlayerName(name, true)", NAMES)
-        self.assertIn('#include "playerbot/TbCompatWL0.h"', NAMES)
+        self.assertIn('#include "host/TbPoolNameHelpers.h"', NAMES)
 
 
 class Wiring(unittest.TestCase):
@@ -479,8 +478,8 @@ class Behaviour(unittest.TestCase):
                     "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
                     "forever/src/host/pool/TbPoolReset.cpp",
                     "forever/src/host/pool/TbPoolDb.h",
-                    "forever/src/host/TbCharStore.h", "forever/src/host/TbSqlNames.h",
-                    "forever/src/compat/TbCompat_WL0.h",
+                    "forever/src/host/TbCharStore.h", "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
+                    "forever/src/host/TbPoolNameHelpers.h",
                     "ai/playerbot/policy/world/PoolRegistryPolicy.h", "ai/playerbot/policy/world/PoolCompositionPolicy.h",
                     "ai/playerbot/policy/world/PoolResetSafetyPolicy.h", "runtime/policy/infra/PoolResetPolicy.h"):
             (tmp / rel).parent.mkdir(parents=True, exist_ok=True)

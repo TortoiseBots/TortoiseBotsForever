@@ -10,11 +10,11 @@ import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-F_HEADER = (ROOT / "forever/src/compat/TbCompat_W6.h").read_text()
+F_HEADER = (ROOT / "forever/src/host/TbEquipHelpers.h").read_text()
 EQUIP_HEADER = (ROOT / "forever/src/host/TbCommandedEquipHost.h").read_text()
 EQUIP = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
 ITEM_USAGE = (ROOT / "ai/playerbot/strategy/values/ItemUsageValue.cpp").read_text()
-S9_HEADER = (ROOT / "forever/src/compat/TbCompat_S9.h").read_text()
+S9_HEADER = (ROOT / "forever/src/host/TbLootRollHelpers.h").read_text()
 SLICE9 = (ROOT / "forever/SLICE9.txt").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 PURE = (ROOT / "forever/src/host/TbCommandedEquipPure.h").read_text()
@@ -64,7 +64,7 @@ class E6Wiring(unittest.TestCase):
         )
 
     def test_the_shim_includes_the_header(self):
-        self.assertIn('#include "TbCompat_W6.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
+        self.assertIn('#include "host/TbEquipHelpers.h"', (ROOT / "forever/src/host/TbCoreGlue.h").read_text())
 
     def test_forever_auto_equip_uses_typed_packet(self):
         fn = body(EQUIP_HEADER, "AutoEquip")
