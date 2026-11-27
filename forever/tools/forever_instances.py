@@ -10,12 +10,15 @@ Every value comes from the pinned core's own text: the instance scripts under
 `src/server/scripts/Custom/Classic/instances`, the SQL under `sql/custom/world`, and the module's own plans and boss
 ability table. Nothing is hand-written here, and the two outputs are never edited by hand: a statement that carries no
 column list is read through the column order in the core's own base schema. `--core` may be any path inside the
-checkout: the Git worktree root is used, so a path that resolves to different inputs cannot change the table. The
-checkout's HEAD must be `forever/PINNED_CORE`, and its scripts, SQL and base schema must be committed and present
-(exit 2 otherwise), so a table generated from a different, edited or incomplete core cannot be committed by accident.
+checkout: the Git worktree root is used, and the three inputs are read from the commit `forever/PINNED_CORE` names,
+not from the working directory, so a local edit, an untracked file or an ignored file cannot change the table. The
+checkout's HEAD must be that commit and the commit must carry the inputs (exit 2 otherwise); tracked changes in them
+are reported on stderr and ignored.
 
 The entrance tables are kept by primary key and replayed in file order, so a teleport, trigger or safe location a
-later migration deletes, replaces or updates is read the way the core ends up with it.
+later migration deletes, replaces or updates is read the way the core ends up with it. A WHERE clause on those tables
+that the replay cannot evaluate (a subquery, a function call, a column it does not keep) stops the run with the file
+name instead of leaving a row in place on a guess.
 
 `--tdb` is an imported world dump used as a baseline: it is read before the core's own SQL, so a spawn or an
 entrance a core migration removes stays removed.
@@ -271,6 +274,100 @@ def header_maps(header):
     return {int(match) for match in re.findall(r"\bmap\s+(\d+)\b", header)}
 
 
+# ------------------------------------------------------------------------------------------------- core inputs
+
+class CoreFiles:
+    """The three core inputs the table is built from, as text: a working tree, or the commit the pin names."""
+
+    def script_paths(self):
+        raise NotImplementedError
+
+    def sql_paths(self):
+        raise NotImplementedError
+
+    def headers(self, script):
+        """The sibling headers a script may define its script name in."""
+        raise NotImplementedError
+
+    def read(self, path):
+        raise NotImplementedError
+
+    def has(self, path):
+        raise NotImplementedError
+
+
+class WorktreeFiles(CoreFiles):
+    """A checkout read as it lies on disk: for callers that hand over a tree they trust (the tests, a one-off read)."""
+
+    def __init__(self, root):
+        self.root = root
+
+    def _relative(self, pattern):
+        found = glob.glob(os.path.join(self.root, pattern), recursive=True)
+        return sorted(os.path.relpath(path, self.root).replace(os.sep, "/") for path in found)
+
+    def script_paths(self):
+        return self._relative(SCRIPT_GLOB)
+
+    def sql_paths(self):
+        return self._relative(os.path.join(SQL_DIR, "*.sql"))
+
+    def headers(self, script):
+        return self._relative(os.path.join(os.path.dirname(script), "*.h"))
+
+    def read(self, path):
+        with open(os.path.join(self.root, path), encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+
+    def has(self, path):
+        return os.path.isfile(os.path.join(self.root, path))
+
+
+class GitTreeFiles(CoreFiles):
+    """The pinned commit's tree: neither a working-tree edit nor an ignored file can reach the table through it."""
+
+    def __init__(self, root, commit):
+        self.root = root
+        self.commit = commit
+        self._listed = {}
+
+    def _git(self, *args):
+        result = subprocess.run(["git", "-C", self.root] + list(args), capture_output=True, timeout=300)
+        if result.returncode != 0:
+            raise ValueError("git %s: %s" % (" ".join(args[:2]), result.stderr.decode("utf-8", "replace").strip()))
+        return result.stdout
+
+    def _list(self, path):
+        if path not in self._listed:
+            output = self._git("ls-tree", "-r", "-z", "--name-only", self.commit, "--", path)
+            self._listed[path] = sorted(entry.decode("utf-8", "surrogateescape")
+                                        for entry in output.split(b"\0") if entry)
+        return self._listed[path]
+
+    def script_paths(self):
+        return [path for path in self._list(SCRIPT_DIR)
+                if os.path.basename(path).startswith("classic_instance_")
+                and os.path.basename(path).endswith(".cpp")]
+
+    def sql_paths(self):
+        return [path for path in self._list(SQL_DIR)
+                if os.path.dirname(path) == SQL_DIR and path.endswith(".sql")]
+
+    def headers(self, script):
+        directory = os.path.dirname(script)
+        return [path for path in self._list(directory)
+                if os.path.dirname(path) == directory and path.endswith(".h")]
+
+    def read(self, path):
+        data = self._git("cat-file", "blob", "%s:%s" % (self.commit, path))
+        return data.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+
+    def has(self, path):
+        result = subprocess.run(["git", "-C", self.root, "cat-file", "-e", "%s:%s" % (self.commit, path)],
+                                capture_output=True, timeout=60)
+        return result.returncode == 0
+
+
 # ------------------------------------------------------------------------------------------------- ingest: scripts
 
 _ROWS_IN_TABLE = re.compile(r"\{([^{}]*)\}([ \t]*,?[ \t]*(?://[^\n]*)?)")
@@ -295,33 +392,31 @@ def _boss_display_name(constant, comment):
     return constant
 
 
-def _script_literal(text, path, expr):
+def _script_literal(text, path, expr, files):
     literal = re.match(r'^"([^"]*)"$', expr)
     if literal:
         return literal.group(1)
     defined = re.search(r'#define\s+%s\s+"([^"]+)"' % re.escape(expr), text)
     if defined:
         return defined.group(1)
-    for header in sorted(glob.glob(os.path.join(os.path.dirname(path), "*.h"))):
-        with open(header, encoding="utf-8", errors="replace") as handle:
-            defined = re.search(r'#define\s+%s\s+"([^"]+)"' % re.escape(expr), handle.read())
+    for header in files.headers(path):
+        defined = re.search(r'#define\s+%s\s+"([^"]+)"' % re.escape(expr), files.read(header))
         if defined:
             return defined.group(1)
     return os.path.splitext(os.path.basename(path))[0]
 
 
-def parse_instance_cpp(path):
+def parse_instance_cpp(files, path):
     """The map, script name, header name and encounter table of one classic_instance_*.cpp.
 
     A map id written as a constant the file does not define is left unknown; the caller matches that script back to
     its instance_template row instead (the vanilla scripts name their map that way).
     """
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        text = handle.read()
+    text = files.read(path)
     match = re.search(r"InstanceMapScript\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)", text)
     if not match:
         return None
-    script = _script_literal(text, path, match.group(1).strip())
+    script = _script_literal(text, path, match.group(1).strip(), files)
     map_expr = match.group(2).strip()
     if map_expr.isdigit():
         map_id = int(map_expr)
@@ -365,11 +460,11 @@ def parse_instance_cpp(path):
     return {"map": map_id, "script": script, "name": name, "bosses": bosses, "cpp": True}
 
 
-def load_instance_scripts(core):
+def load_instance_scripts(files):
     instances = {}
     unresolved = []
-    for path in sorted(glob.glob(os.path.join(core, SCRIPT_GLOB), recursive=True)):
-        info = parse_instance_cpp(path)
+    for path in files.script_paths():
+        info = parse_instance_cpp(files, path)
         if not info:
             continue
         if info["map"] is None:
@@ -414,24 +509,21 @@ class CoreData:
         self.go_script_maps = set()     # maps whose SQL header names them and sets a gameobject ScriptName
         self.columns = {}               # table -> column names from the core's base schema
 
-    def schema(self, core):
+    def schema(self, files):
         """The base schema's column order, so a statement without a column list is still read positionally."""
-        path = os.path.join(core, SCHEMA_FILE)
-        if not os.path.isfile(path):
+        if not files.has(SCHEMA_FILE):
             return
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            self.columns = table_columns(handle.read())
+        self.columns = table_columns(files.read(SCHEMA_FILE))
 
-    def templates(self, core):
-        for path in sorted(glob.glob(os.path.join(core, SQL_DIR, "*.sql"))):
-            self._scan_file(path, custom=True)
+    def templates(self, files):
+        for path in files.sql_paths():
+            self._scan_file(files.read(path), path, custom=True)
 
     def tdb(self, path):
-        self._scan_file(path, custom=False)
-
-    def _scan_file(self, path, custom):
         with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
+            self._scan_file(handle.read(), path, custom=False)
+
+    def _scan_file(self, text, path, custom):
         if custom:
             self._read_headers(text)
         interesting = {"instance_template", "world_safe_locs", "areatrigger_teleport", "areatrigger_create_properties",
@@ -462,7 +554,7 @@ class CoreData:
                 table = head.group(1).casefold()
                 end = statement_end(text, head.end())
                 if table in ENTRANCE_TABLES:
-                    self._entrance_update(table, text[head.end():end])
+                    self._entrance_update(path, table, text[head.end():end])
                 else:
                     self._update(table, text[head.end():end])
             else:  # DELETE
@@ -472,7 +564,7 @@ class CoreData:
                 table = head.group(1).casefold()
                 end = statement_end(text, head.end())
                 if table in ENTRANCE_TABLES:
-                    self._entrance_delete(table, text[head.end():end])
+                    self._entrance_delete(path, table, text[head.end():end])
                     continue
                 where = re.search(r"(?is)\bWHERE\b", text[head.end():end])
                 if table == "creature" and where:
@@ -541,7 +633,7 @@ class CoreData:
             if key is not None:
                 store[key] = row
 
-    def _entrance_update(self, table, body):
+    def _entrance_update(self, path, table, body):
         where_at = re.search(r"(?is)\bWHERE\b", body)
         if not where_at:
             return
@@ -553,26 +645,33 @@ class CoreData:
             return
         keys = ENTRANCE_TABLES[table]["keys"]
         store = self.rows[table]
-        for key, row in list(store.items()):
-            if not _row_matches(body[where_at.end():], row):
-                continue
-            row.update(values)
-            if any(name in values for name in keys):
-                del store[key]
-                moved = self._entrance_key(table, row)
-                if moved is not None:
-                    store[moved] = row
+        try:
+            matches = _where_predicate(body[where_at.end():], strict=True)
+            for key, row in list(store.items()):
+                if not matches(row):
+                    continue
+                row.update(values)
+                if any(name in values for name in keys):
+                    del store[key]
+                    moved = self._entrance_key(table, row)
+                    if moved is not None:
+                        store[moved] = row
+        except WhereError as error:
+            raise _clause_error(path, table, error) from None
 
-    def _entrance_delete(self, table, body):
+    def _entrance_delete(self, path, table, body):
         where_at = re.search(r"(?is)\bWHERE\b", body)
         store = self.rows[table]
         if not where_at:
             store.clear()
             return
-        where = body[where_at.end():]
-        for key, row in list(store.items()):
-            if _row_matches(where, row):
-                del store[key]
+        try:
+            matches = _where_predicate(body[where_at.end():], strict=True)
+            for key, row in list(store.items()):
+                if matches(row):
+                    del store[key]
+        except WhereError as error:
+            raise _clause_error(path, table, error) from None
 
     @staticmethod
     def _index(cols, name, fallback):
@@ -618,9 +717,11 @@ class CoreData:
 
     def _delete_creature(self, where):
         """Apply the creature DELETE rows in file order, so a spawn a later file removes is not counted."""
+        matches = _where_predicate(where, strict=False)
         for key in list(self.creature):
             map_id, entry = key
-            guids = {guid for guid in self.creature[key] if not _where_matches(where, guid, entry, map_id)}
+            guids = {guid for guid in self.creature[key]
+                     if not matches({"guid": guid, "id": entry, "map": map_id})}
             if guids:
                 self.creature[key] = guids
             else:
@@ -711,98 +812,359 @@ class CoreData:
         return {"ainame": "", "script": ""}
 
 
-def _strip_outer_parens(text):
-    """`((a AND b))` -> `a AND b`, only while the first `(` pairs with the last `)`."""
-    text = text.strip()
-    while text.startswith("(") and text.endswith(")"):
+# ------------------------------------------------------------------------------------------------ WHERE clauses
+
+class WhereError(ValueError):
+    """A WHERE clause the replay cannot evaluate: the table would be a guess, so the run stops instead."""
+
+    def __init__(self, where, reason):
+        self.where = where
+        self.reason = reason
+        super().__init__("%s: %s" % (reason, " ".join(where.split())))
+
+
+class _Unsupported(Exception):
+    """A WHERE construct the replay does not understand; the caller decides whether that stops the run."""
+
+
+_MISSING = object()
+_WHERE_KEYWORDS = {"and", "or", "not", "in", "is", "null", "between"}
+_WHERE_TOKEN = re.compile(r"\s*(?:"
+                          r"(?P<paren>[()])|"
+                          r"(?P<number>[+-]?\d+(?:\.\d+)?)|"
+                          r"(?P<op><=|>=|<>|!=|=|<|>|[+\-/])|"
+                          r"(?P<comma>,)|"
+                          r"(?P<quoted>'(?:[^'\\]|\\.|'')*')|"
+                          r"(?P<word>[A-Za-z_`][A-Za-z0-9_`]*))")
+_COMPARISONS = {"=", "!=", "<>", "<", ">", "<=", ">="}
+
+
+def _where_tokens(where):
+    tokens = []
+    pos = 0
+    while pos < len(where):
+        match = _WHERE_TOKEN.match(where, pos)
+        if not match:
+            if where[pos:].strip():
+                raise _Unsupported("unexpected text %r" % where[pos:].strip()[:40])
+            break
+        pos = match.end()
+        kind = match.lastgroup
+        tokens.append((kind, match.group(kind), match.start(kind)))
+    return tokens
+
+
+def _compare(value, operator, wanted):
+    try:
+        if operator == "=":
+            return value == wanted
+        if operator in ("!=", "<>"):
+            return value != wanted
+        if operator == "<":
+            return value < wanted
+        if operator == ">":
+            return value > wanted
+        if operator == "<=":
+            return value <= wanted
+        if operator == ">=":
+            return value >= wanted
+    except TypeError:
+        return False
+    return False
+
+
+def _between(value, low, high):
+    try:
+        return low <= value <= high
+    except TypeError:
+        return False
+
+
+def _and(left, right):
+    return lambda row: left(row) and right(row)
+
+
+def _or(left, right):
+    return lambda row: left(row) or right(row)
+
+
+class _WhereParser:
+    """A WHERE clause read with SQL precedence: `AND` binds tighter than `OR`, and parentheses group either."""
+
+    def __init__(self, tokens, where, strict):
+        self.tokens = tokens
+        self.index = 0
+        self.where = where
+        self.strict = strict
+
+    # -- tokens
+    def peek(self, offset=0):
+        index = self.index + offset
+        return self.tokens[index] if index < len(self.tokens) else ("end", "", len(self.where))
+
+    def take(self):
+        token = self.peek()
+        self.index += 1
+        return token
+
+    @staticmethod
+    def keyword(token):
+        return token[1].strip("`").casefold() if token[0] == "word" else ""
+
+    def expect(self, kind, text):
+        token = self.peek()
+        if token[0] != kind or token[1] != text:
+            raise _Unsupported("expected %r" % text)
+        return self.take()
+
+    def column(self):
+        name = self.keyword(self.peek())
+        if not name or name in _WHERE_KEYWORDS:
+            raise _Unsupported("expected a column name")
+        self.take()
+        return name
+
+    def literal(self):
+        kind, value, _ = self.peek()
+        if kind == "number":
+            self.take()
+            return int(value) if re.fullmatch(r"[+-]?\d+", value) else float(value)
+        if kind == "quoted":
+            self.take()
+            text = unquote(value).strip()
+            # the columns this replay keeps are all numeric, and MySQL compares a numeric column to '12' as 12
+            return int(text) if re.fullmatch(r"[+-]?\d+", text) else text
+        raise _Unsupported("expected a value")
+
+    def unsupported(self, error):
+        """An entrance predicate must be readable; a creature scan keeps the spawn when it is not."""
+        if self.strict:
+            raise WhereError(self.where, str(error))
+        self.skip()
+        return lambda row: False
+
+    def skip(self):
+        """Skip the rest of a leaf the replay cannot read, up to the next AND/OR or the closing parenthesis."""
         depth = 0
-        for i, char in enumerate(text):
-            if char == "(":
+        while self.peek()[0] != "end":
+            token = self.peek()
+            if token[0] == "paren" and token[1] == "(":
                 depth += 1
-            elif char == ")":
+            elif token[0] == "paren" and token[1] == ")":
+                if depth == 0:
+                    return
                 depth -= 1
-                if depth == 0 and i != len(text) - 1:
-                    return text
-        text = text[1:-1].strip()
-    return text
+            elif depth == 0 and self.keyword(token) in ("and", "or"):
+                return
+            self.take()
+
+    # -- grammar
+    def expression(self):
+        node = self.conjunction()
+        while self.keyword(self.peek()) == "or":
+            self.take()
+            node = _or(node, self.conjunction())
+        return node
+
+    def conjunction(self):
+        node = self.term()
+        while self.keyword(self.peek()) == "and":
+            self.take()
+            node = _and(node, self.term())
+        return node
+
+    def term(self):
+        try:
+            return self._term()
+        except _Unsupported as error:
+            return self.unsupported(error)
+
+    def _term(self):
+        token = self.peek()
+        if token[0] == "paren" and token[1] == "(":
+            if self.tuple_start():
+                return self.tuple_predicate()
+            self.take()
+            node = self.expression()
+            self.expect("paren", ")")
+            return node
+        if self.keyword(token) == "not":
+            self.take()
+            inner = self.term()
+            return lambda row: not inner(row)
+        return self.predicate()
+
+    def tuple_start(self):
+        return (self.peek(0)[1] == "(" and self.peek(1)[0] == "word"
+                and self.keyword(self.peek(1)) not in _WHERE_KEYWORDS
+                and self.peek(2)[0] == "comma"
+                and self.peek(3)[0] == "word"
+                and self.peek(4)[1] == ")"
+                and self.keyword(self.peek(5)) == "in")
+
+    # -- predicates
+    def predicate(self):
+        column = self.column()
+        token = self.peek()
+        if token[0] == "op":
+            if token[1] not in _COMPARISONS:
+                raise _Unsupported("`%s` is arithmetic, not a comparison on `%s`" % (token[1], column))
+            self.take()
+            return self.value_node(column, token[1], self.literal())
+        keyword = self.keyword(token)
+        if keyword == "in":
+            self.take()
+            allowed = self.literal_list()
+            if allowed is None:
+                raise _Unsupported("IN list is not a list of values")
+            return self.value_node(column, "in", allowed)
+        if keyword == "not":
+            self.take()
+            inner = self.keyword(self.peek())
+            if inner == "in":
+                self.take()
+                allowed = self.literal_list()
+                if allowed is None:
+                    raise _Unsupported("NOT IN list is not a list of values")
+                return self.value_node(column, "not in", allowed)
+            if inner == "between":
+                self.take()
+                low, high = self.between_values()
+                return self.value_node(column, "not between", (low, high))
+            raise _Unsupported("NOT %s" % (inner or "nothing"))
+        if keyword == "between":
+            self.take()
+            low, high = self.between_values()
+            return self.value_node(column, "between", (low, high))
+        if keyword == "is":
+            self.take()
+            negate = False
+            if self.keyword(self.peek()) == "not":
+                self.take()
+                negate = True
+            if self.keyword(self.peek()) != "null":
+                raise _Unsupported("IS without NULL")
+            self.take()
+            return self.value_node(column, "not null" if negate else "null", None)
+        raise _Unsupported("unsupported comparison on `%s`" % column)
+
+    def between_values(self):
+        low = self.literal()
+        if self.keyword(self.peek()) != "and":
+            raise _Unsupported("BETWEEN without AND")
+        self.take()
+        return low, self.literal()
+
+    def literal_list(self):
+        """The values of `IN (...)`, or None when the list is not a short list of literals the replay can read."""
+        self.expect("paren", "(")
+        values = []
+        complete = True
+        try:
+            while True:
+                values.append(self.literal())
+                if self.peek()[0] != "comma":
+                    break
+                self.take()
+        except _Unsupported:
+            complete = False
+            self.skip()
+        self.expect("paren", ")")
+        return values if complete and values else None
+
+    def tuple_list(self):
+        """The pairs of `(a, b) IN ((1, 2), ...)`, or None when a pair is not two literals."""
+        self.expect("paren", "(")
+        pairs = []
+        complete = True
+        try:
+            while True:
+                self.expect("paren", "(")
+                first = self.literal()
+                self.expect("comma", ",")
+                second = self.literal()
+                self.expect("paren", ")")
+                pairs.append((first, second))
+                if self.peek()[0] != "comma":
+                    break
+                self.take()
+        except _Unsupported:
+            complete = False
+            self.skip()
+        self.expect("paren", ")")
+        return pairs if complete and pairs else None
+
+    def tuple_predicate(self):
+        self.expect("paren", "(")
+        left = [self.column()]
+        self.expect("comma", ",")
+        left.append(self.column())
+        self.expect("paren", ")")
+        if self.keyword(self.peek()) != "in":
+            raise _Unsupported("expected IN after a column pair")
+        self.take()
+        allowed = self.tuple_list()
+        if allowed is None:
+            raise _Unsupported("IN list is not a list of value pairs")
+        return self.value_node(left, "in pairs", allowed)
+
+    def value_node(self, columns, test, wanted):
+        """One leaf over a row, run by `test`; a column the replay does not keep fails on an entrance table."""
+        strict = self.strict
+        where = self.where
+        names = columns if isinstance(columns, list) else [columns]
+        allowed = None if test == "in pairs" else set(wanted) if test in ("in", "not in") else None
+
+        def node(row):
+            values = []
+            for name in names:
+                value = row.get(name, _MISSING)
+                if value is _MISSING:
+                    if strict:
+                        raise WhereError(where, "the replay does not keep `%s`" % name)
+                    return False
+                values.append(value)
+            if test == "in pairs":
+                return tuple(values) in wanted
+            value = values[0]
+            if test == "in":
+                return value in allowed
+            if test == "not in":
+                return value not in allowed
+            if test == "between":
+                return _between(value, wanted[0], wanted[1])
+            if test == "not between":
+                return not _between(value, wanted[0], wanted[1])
+            if test == "null":
+                return value is None
+            if test == "not null":
+                return value is not None
+            return _compare(value, test, wanted)
+
+        return node
 
 
-def _where_matches(where, guid, entry, map_id):
-    """Evaluate a creature WHERE clause against one row; an unknown condition never matches (keep the row)."""
-    where = _strip_outer_parens(where)
-    for branch in re.split(r"(?i)\bOR\b", where):
-        branch = _strip_outer_parens(branch)
-        between = re.search(r"(?is)`?guid`?\s+BETWEEN\s+(\d+)\s+AND\s+(\d+)", branch)
-        if between:
-            if not int(between.group(1)) <= guid <= int(between.group(2)):
-                continue
-            branch = branch[:between.start()] + branch[between.end():]
-        matched = True
-        for cond in re.split(r"(?i)\bAND\b", branch):
-            cond = _strip_outer_parens(cond.strip())
-            if not cond:
-                continue
-            single = re.match(r"(?is)^`?(map|id|guid)`?\s*=\s*'?(\d+)'?$", cond)
-            group = re.match(r"(?is)^`?(map|id|guid)`?\s+IN\s*\(([^)]*)\)$", cond)
-            value = {"map": map_id, "id": entry, "guid": guid}.get(single.group(1).casefold()) if single else None
-            if single:
-                matched = matched and value == int(single.group(2))
-            elif group:
-                allowed = {int(number) for number in re.findall(r"-?\d+", group.group(2))}
-                field = {"map": map_id, "id": entry, "guid": guid}.get(group.group(1).casefold())
-                matched = matched and field in allowed
-            else:
-                matched = False
-        if matched:
-            return True
-    return False
+def _where_predicate(where, strict):
+    """Compile a WHERE clause into `row -> bool`; `strict` refuses what it cannot read instead of keeping rows."""
+    try:
+        tokens = _where_tokens(where)
+    except _Unsupported as error:
+        if strict:
+            raise WhereError(where, str(error)) from None
+        return lambda row: False
+    parser = _WhereParser(tokens, where, strict)
+    try:
+        node = parser.expression()
+    except _Unsupported as error:
+        return parser.unsupported(error)
+    if parser.peek()[0] != "end":
+        return parser.unsupported(_Unsupported("unexpected %r" % parser.peek()[1]))
+    return node
 
 
-def _row_matches(where, row):
-    """Evaluate a WHERE clause against one entrance row; a condition the parser does not know never matches."""
-    where = _strip_outer_parens(where)
-    for branch in re.split(r"(?i)\bOR\b", where):
-        branch = _strip_outer_parens(branch)
-        between = re.search(r"(?is)`?(\w+)`?\s+BETWEEN\s+(-?\d+)\s+AND\s+(-?\d+)", branch)
-        if between:
-            value = row.get(between.group(1).casefold())
-            if value is None or not int(between.group(2)) <= value <= int(between.group(3)):
-                continue
-            branch = branch[:between.start()] + branch[between.end():]
-        matched = True
-        for cond in re.split(r"(?i)\bAND\b", branch):
-            cond = _strip_outer_parens(cond.strip())
-            if not cond:
-                continue
-            compare = re.match(r"(?is)^`?(\w+)`?\s*(!=|<>|=)\s*'?(-?\d+)'?$", cond)
-            listed = re.match(r"(?is)^`?(\w+)`?\s+IN\s*\(([^)]*)\)$", cond)
-            pairs = re.match(r"(?is)^\(\s*`?(\w+)`?\s*,\s*`?(\w+)`?\s*\)\s+IN\s*\((.*)\)$", cond)
-            null = re.match(r"(?is)^`?(\w+)`?\s+IS\s+(NOT\s+)?NULL$", cond)
-            value = row.get(compare.group(1).casefold()) if compare else None
-            if compare:
-                wanted = int(compare.group(3))
-                if value is None:
-                    matched = False
-                elif compare.group(2) == "=":
-                    matched = matched and value == wanted
-                else:
-                    matched = matched and value != wanted
-            elif pairs:
-                allowed = {tuple(int(field) for field in pair)
-                           for pair in re.findall(r"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", pairs.group(3))}
-                key = (row.get(pairs.group(1).casefold()), row.get(pairs.group(2).casefold()))
-                matched = matched and key in allowed
-            elif listed:
-                allowed = {int(number) for number in re.findall(r"-?\d+", listed.group(2))}
-                matched = matched and row.get(listed.group(1).casefold()) in allowed
-            elif null:
-                is_null = row.get(null.group(1).casefold()) is None
-                matched = matched and (not is_null if null.group(2) else is_null)
-            else:
-                matched = False
-        if matched:
-            return True
-    return False
+def _clause_error(path, table, error):
+    """The file and table an unevaluable entrance WHERE clause came from."""
+    return WhereError(error.where, "%s: cannot evaluate the %s WHERE clause: %s" % (path, table, error.reason))
 
 
 def _where_entries(where):
@@ -943,15 +1305,19 @@ def entry_kind(map_id, data):
 
 
 def build(core, bosses_csv, abilities_csv=None, plans_dir=None, tdb=None, mmaps_list=None, live_csv=None):
-    """The table as a list of dicts; `boss_detail` is kept for the Markdown, the CSV writes CSV_COLUMNS only."""
-    instances, unresolved = load_instance_scripts(core)
+    """The table as a list of dicts; `boss_detail` is kept for the Markdown, the CSV writes CSV_COLUMNS only.
+
+    `core` is a `CoreFiles` source, or a checkout path whose files on disk are read as they lie.
+    """
+    files = core if isinstance(core, CoreFiles) else WorktreeFiles(core)
+    instances, unresolved = load_instance_scripts(files)
     boss_entries = {boss["entry"] for info in instances.values() for boss in info["bosses"]}
 
     data = CoreData(set(instances), boss_entries)
-    data.schema(core)
+    data.schema(files)
     if tdb:
         data.tdb(tdb)  # the imported baseline first, so a later core DELETE still removes its rows
-    data.templates(core)
+    data.templates(files)
 
     script_maps = {}
     for map_id, script in data.instance_template.items():
@@ -1166,20 +1532,20 @@ def worktree_root(core):
     return os.path.realpath(root) if result.returncode == 0 and root else None
 
 
-def missing_core_inputs(root):
-    """The core text the table is built from that `root` does not have; empty means it has all of it."""
+def missing_core_inputs(files):
+    """The core text the table is built from that `files` does not have; empty means it has all of it."""
     missing = []
-    if not glob.glob(os.path.join(root, SCRIPT_GLOB), recursive=True):
-        missing.append(os.path.join("src", "server", "scripts", "Custom", "Classic", "instances"))
-    if not glob.glob(os.path.join(root, SQL_DIR, "*.sql")):
+    if not files.script_paths():
+        missing.append(SCRIPT_DIR)
+    if not files.sql_paths():
         missing.append(SQL_DIR)
-    if not os.path.isfile(os.path.join(root, SCHEMA_FILE)):
+    if not files.has(SCHEMA_FILE):
         missing.append(SCHEMA_FILE)  # the column order a statement without a column list is read through
     return missing
 
 
-def dirty_core_inputs(root):
-    """`git status` lines for the three inputs, so a change not in the pinned commit cannot reach the table."""
+def changed_core_inputs(root):
+    """The tracked input files that differ from HEAD; the table is read from the commit, so these are only reported."""
     try:
         result = subprocess.run(["git", "-C", root, "status", "--porcelain", "--untracked-files=all", "--",
                                  SCRIPT_DIR, SQL_DIR, SCHEMA_FILE], capture_output=True, text=True, timeout=60)
@@ -1215,29 +1581,37 @@ def main(argv=None):
     if not pin_matches(root, pin):
         print("forever_instances: %s is not at the pinned core %s" % (root, pin), file=sys.stderr)
         return 2
-    missing = missing_core_inputs(root)
+    files = GitTreeFiles(root, pin)
+    try:
+        missing = missing_core_inputs(files)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        print("forever_instances: cannot read the pinned commit in %s: %s" % (root, error), file=sys.stderr)
+        return 2
     if missing:
         print("forever_instances: %s has no %s" % (root, "; no ".join(missing)), file=sys.stderr)
         return 2
-    dirty = dirty_core_inputs(root)
-    if dirty:
-        print("forever_instances: %s has uncommitted changes in %s" % (root, "; ".join(dirty[:3])),
-              file=sys.stderr)
-        return 2
+    changed = changed_core_inputs(root)
+    if changed:
+        print("forever_instances: %s has changes in %s; the table is read from the pinned commit and ignores them"
+              % (root, "; ".join(changed[:3])), file=sys.stderr)
     for name, path in (("--bosses", args.bosses), ("--tdb", args.tdb), ("--mmaps-list", args.mmaps_list)):
         if path and not os.path.isfile(path):
             print("forever_instances: %s %s does not exist" % (name, path), file=sys.stderr)
             return 2
 
-    rows = build(
-        core=root,
-        bosses_csv=args.bosses,
-        abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
-        plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
-        tdb=args.tdb,
-        mmaps_list=args.mmaps_list,
-        live_csv=os.path.join(ROOT, "forever", "data", "forever-instances", "live.csv"),
-    )
+    try:
+        rows = build(
+            core=files,
+            bosses_csv=args.bosses,
+            abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
+            plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
+            tdb=args.tdb,
+            mmaps_list=args.mmaps_list,
+            live_csv=os.path.join(ROOT, "forever", "data", "forever-instances", "live.csv"),
+        )
+    except WhereError as error:
+        print("forever_instances: %s" % error, file=sys.stderr)
+        return 2
     outputs = {args.out: render_csv(rows), args.md: render_md(rows)}
 
     if args.check:

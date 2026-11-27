@@ -278,6 +278,33 @@ class EntranceRows(unittest.TestCase):
         rows = fixture_rows(core=core)
         self.assertEqual(row(rows, 2999)["entry"], "unknown")
 
+    def test_a_quoted_number_still_compares_as_a_number(self):
+        core = self.core_with("DELETE FROM `areatrigger_teleport` WHERE `ID` = '10556';")
+        rows = fixture_rows(core=core)
+        self.assertEqual(row(rows, 3001)["entry"], "unknown")  # MySQL compares a numeric column to '10556' as 10556
+
+    def test_a_grouped_delete_applies_every_condition_inside_the_parentheses(self):
+        core = self.core_with(
+            "DELETE FROM `areatrigger_teleport` WHERE (`ID` = 10556 OR `ID` = 10557) AND `PortLocID` = 1104200;")
+        rows = fixture_rows(tdb=TDB_ENTRANCE, core=core)
+        self.assertEqual(row(rows, 3001)["entry"], "unknown")     # the group's only teleport, deleted
+        self.assertEqual(row(rows, 3039)["entry"], "client-at")   # its landing spot differs, so it stays
+
+    def test_an_entrance_predicate_the_replay_cannot_read_stops_the_run(self):
+        core = self.core_with("DELETE FROM `areatrigger_teleport` WHERE `Name` LIKE 'The Shaper%';")
+        with self.assertRaises(fi.WhereError) as caught:
+            fixture_rows(tdb=TDB_ENTRANCE, core=core)
+        message = str(caught.exception)
+        self.assertIn(self.MIGRATION, message)
+        self.assertIn("LIKE", message)
+
+    def test_an_entrance_column_the_replay_does_not_keep_stops_the_run(self):
+        core = self.core_with("DELETE FROM `areatrigger_teleport` WHERE `Name` = 'The Shaper''s Terrace - entrance';")
+        with self.assertRaises(fi.WhereError) as caught:
+            fixture_rows(tdb=TDB_ENTRANCE, core=core)
+        self.assertIn("does not keep `name`", str(caught.exception))
+        self.assertIn(self.MIGRATION, str(caught.exception))
+
 
 def make_checkout(tmp, scripts=True, sql=True):
     """A Git checkout of the fixture core's inputs; returns its HEAD."""
@@ -338,34 +365,91 @@ class CoreInputs(unittest.TestCase):
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
 
-    def test_an_uncommitted_core_input_writes_nothing(self):
+    def clean_table(self, tmp, head):
+        """The committed checkout's table, written to `tmp/out/clean.csv` and `tmp/out/clean.md`."""
+        out = os.path.join(tmp, "out", "clean.csv")
+        md = os.path.join(tmp, "out", "clean.md")
+        with mock.patch.object(fi, "read_pin", return_value=head):
+            self.assertEqual(fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md]), 0)
+        return out, md
+
+    def test_a_local_sql_edit_is_reported_and_ignored(self):
         tmp = tempfile.mkdtemp(prefix="fi-core")
         try:
             head = make_checkout(tmp)
+            clean = self.clean_table(tmp, head)
             with open(os.path.join(tmp, "sql", "custom", "world", "2026_01_06_00_world_test_edit.sql"), "w",
                       encoding="utf-8") as handle:
-                handle.write("DELETE FROM `creature` WHERE `guid` = 21300000;\n")
+                handle.write("DELETE FROM `areatrigger_teleport` WHERE `ID` = 10556;\n")
             out = os.path.join(tmp, "out", "table.csv")
             md = os.path.join(tmp, "out", "table.md")
-            with mock.patch.object(fi, "read_pin", return_value=head):
+            stderr = io.StringIO()
+            with mock.patch.object(fi, "read_pin", return_value=head), redirect_stderr(stderr):
                 code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
-            self.assertEqual(code, 2)
-            self.assertFalse(os.path.exists(out) or os.path.exists(md))
+            self.assertEqual(code, 0)
+            self.assertIn("2026_01_06_00_world_test_edit.sql", stderr.getvalue())
+            self.assertEqual(read_text(clean[0]), read_text(out))
+            self.assertEqual(read_text(clean[1]), read_text(md))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def test_an_uncommitted_schema_edit_writes_nothing(self):
+    def test_a_local_schema_edit_is_reported_and_ignored(self):
         tmp = tempfile.mkdtemp(prefix="fi-core")
         try:
             head = make_checkout(tmp)
+            clean = self.clean_table(tmp, head)
             with open(os.path.join(tmp, "sql", "base", "dev", "world_database.sql"), "a",
                       encoding="utf-8") as handle:
                 handle.write("\n-- a local edit changes how a column-less insert is read\n")
             out = os.path.join(tmp, "out", "table.csv")
             md = os.path.join(tmp, "out", "table.md")
+            stderr = io.StringIO()
+            with mock.patch.object(fi, "read_pin", return_value=head), redirect_stderr(stderr):
+                code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+            self.assertEqual(code, 0)
+            self.assertIn("world_database.sql", stderr.getvalue())
+            self.assertEqual(read_text(clean[0]), read_text(out))
+            self.assertEqual(read_text(clean[1]), read_text(md))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_an_ignored_sql_file_does_not_reach_the_table(self):
+        tmp = tempfile.mkdtemp(prefix="fi-core")
+        try:
+            head = make_checkout(tmp)
+            clean = self.clean_table(tmp, head)
+            with open(os.path.join(tmp, ".git", "info", "exclude"), "a", encoding="utf-8") as handle:
+                handle.write("sql/custom/world/9999_local.sql\n")
+            local = os.path.join(tmp, "sql", "custom", "world", "9999_local.sql")
+            with open(local, "w", encoding="utf-8") as handle:
+                handle.write("DELETE FROM `areatrigger_teleport` WHERE `ID` = 10556;\n")
+            self.assertEqual(subprocess.run(["git", "-C", tmp, "check-ignore", "-q", "sql/custom/world/9999_local.sql"],
+                                            capture_output=True).returncode, 0)
+            out = os.path.join(tmp, "out", "table.csv")
+            md = os.path.join(tmp, "out", "table.md")
             with mock.patch.object(fi, "read_pin", return_value=head):
+                self.assertEqual(fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md]), 0)
+            self.assertEqual(read_text(clean[0]), read_text(out))
+            self.assertEqual(read_text(clean[1]), read_text(md))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_an_unevaluable_entrance_migration_writes_nothing(self):
+        tmp = tempfile.mkdtemp(prefix="fi-core")
+        try:
+            make_checkout(tmp)
+            with open(os.path.join(tmp, "sql", "custom", "world", "2026_01_06_00_world_test_bad_entry.sql"), "w",
+                      encoding="utf-8") as handle:
+                handle.write("DELETE FROM `areatrigger_teleport` WHERE `Name` LIKE 'The Shaper%';\n")
+            head = commit_all(tmp, "a predicate the replay cannot read")
+            out = os.path.join(tmp, "out", "table.csv")
+            md = os.path.join(tmp, "out", "table.md")
+            stderr = io.StringIO()
+            with mock.patch.object(fi, "read_pin", return_value=head), redirect_stderr(stderr):
                 code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
             self.assertEqual(code, 2)
+            self.assertIn("2026_01_06_00_world_test_bad_entry.sql", stderr.getvalue())
+            self.assertIn("LIKE", stderr.getvalue())
             self.assertFalse(os.path.exists(out) or os.path.exists(md))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

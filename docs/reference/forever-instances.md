@@ -29,13 +29,16 @@ python3 forever/tools/forever_instances.py --core <core checkout> \
     --out forever/data/forever-instances.csv --md forever/docs/FOREVER-INSTANCES.md
 ```
 
-`--check` exits 1 when a committed output is stale. The run refuses a checkout whose `HEAD` is not the pin, one whose
-instance scripts, core SQL or base schema (`sql/base/dev/world_database.sql`, the column order a statement without a
-column list is read through) have uncommitted changes, and one that does not have those inputs at all; `--core` may be
-any path inside the checkout, because the worktree root is what it reads. An imported world dump (`--tdb`) is read
-first as a baseline, so a spawn or an entrance a core migration deletes stays deleted; the entrance tables are replayed
-in file order by primary key, so a teleport, trigger or safe location a later migration deletes, replaces or updates is
-read the way the core ends up with it.
+`--check` exits 1 when a committed output is stale. The run refuses a checkout whose `HEAD` is not the pin and one
+whose commit does not carry the instance scripts, core SQL or base schema (`sql/base/dev/world_database.sql`, the column
+order a statement without a column list is read through); `--core` may be any path inside the checkout. Those three
+inputs are read from the pinned commit, not from the working directory, so an uncommitted, untracked or ignored file
+cannot change the table — a tracked change is reported and ignored. An imported world dump (`--tdb`) is read first as a
+baseline, so a spawn or an entrance a core migration deletes stays deleted; the entrance tables are replayed in file
+order by primary key, so a teleport, trigger or safe location a later migration deletes, replaces or updates is read the
+way the core ends up with it. A WHERE clause on an entrance table that the replay cannot evaluate (a subquery, a
+function call, a column it does not keep) stops the run with the migration's file name instead of leaving a row in
+place on a guess.
 
 ## How to read a verdict
 
