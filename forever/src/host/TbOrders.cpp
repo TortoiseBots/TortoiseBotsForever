@@ -1630,9 +1630,13 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     if (queued && (spec.verb == "follow" || spec.verb == "stay" || spec.verb == "attack"))
         tbhost::ritualfill::ReleaseForOrder(bot);
     // The same goes for a downtime errand window: its engine is paused, so no accepted order (an attack
-    // included) would run until the errand ends. Any owner order ends the window and runs at once.
+    // included) would run until the errand ends. Any owner order ends the window and runs at once, and it
+    // takes a bot the window was still handing back to its owner.
     if (queued)
+    {
         tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false);
+        tbhost::downtime::CancelHandoff(bot->GetGUID());
+    }
     return queued;
 }
 

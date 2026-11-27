@@ -96,6 +96,23 @@ std::unordered_map<ObjectGuid, Window>& Windows()
     return windows;
 }
 
+// The end of a window that refused to teleport the bot to its owner for a passing reason (either side in
+// combat): the bot stays where it stopped and the run's tick keeps the hand-off alive until it lands.
+struct Handoff
+{
+    ObjectGuid master;
+    uint32_t ownerBnet = 0;
+    std::string note;
+    time_t deadline = 0;
+    time_t tryAt = 0;
+};
+
+std::unordered_map<ObjectGuid, Handoff>& Handoffs()
+{
+    static std::unordered_map<ObjectGuid, Handoff> handoffs;
+    return handoffs;
+}
+
 // mapId -> every NPC spawn that can serve an errand. Built once; read on the world thread only.
 std::unordered_map<uint32_t, std::vector<Spawn>>& Index()
 {
@@ -406,6 +423,13 @@ void TellMaster(Window const& window, std::string const& text)
         ChatHandler(master->GetSession()).SendSysMessage("TortoiseBots: " + text);
 }
 
+void TellOwner(ObjectGuid const& owner, std::string const& text)
+{
+    Player* master = owner.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(owner);
+    if (master && master->GetSession())
+        ChatHandler(master->GetSession()).SendSysMessage("TortoiseBots: " + text);
+}
+
 // The window owns the bot's feet while it is open, but `StopMoving` only stops the spline: a follow, chase
 // or point generator left behind starts the bot again, so it is cleared and the bot idles.
 void StandDown(Player* bot)
@@ -523,10 +547,28 @@ void AdvanceWindow(Player* bot, Window& window)
     WalkTo(bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
 }
 
+// What an end's hand-back managed. `Handoff` is a refusal with a passing cause: the bot stays where it
+// stopped and the hand-off map retries; `Failed` is one the core will not clear, and the owner hears it.
+enum class RecallStatus : uint8_t
+{
+    None = 0,
+    Started,
+    Handoff,
+    Failed
+};
+
+std::string RecallReason(TortoiseBots::h3::Rec const& rec)
+{
+    for (auto const& [key, value] : rec.Pairs())
+        if (key == "code")
+            return value;
+    return "teleport-refused";
+}
+
 // The window's end hands the bot back. A give-up puts it on the spot the errand started from; an owner
 // that is no longer in the bot's place (another map, or an instance the bot never entered) gets the bot
 // teleported beside it, which is the only way in: the engine's catch-up never enters an instance.
-void RecallBot(Player* bot, Window const& window, char const* note)
+RecallStatus RecallBot(Player* bot, Window const& window, char const* note, std::string& reason)
 {
     Player* owner = window.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(window.master);
     // A battleground is not a place a bot may be dropped into: an owner there gets no recall.
@@ -540,9 +582,7 @@ void RecallBot(Player* bot, Window const& window, char const* note)
         ownerHere ? owner->GetMapId() : 0, ownerHere ? owner->GetInstanceId() : 0,
         fromStart, kRecallDistanceYd);
     if (plan == Recall::None || !bot->IsAlive() || bot->InBattleground())
-        return;
-    if (bot->IsBeingTeleported() || bot->IsInFlight())
-        return;   // the core refuses both itself; the resumed engine walks the bot home instead
+        return RecallStatus::None;
 
     if (plan == Recall::Owner)
     {
@@ -551,20 +591,96 @@ void RecallBot(Player* bot, Window const& window, char const* note)
         {
             TC_LOG_INFO("tortoisebots", "[W6] downtime-recall bot={} to=owner map={} instance={}",
                 bot->GetName(), owner->GetMapId(), owner->GetInstanceId());
-            return;
+            return RecallStatus::Started;
         }
-        std::string reason = "teleport-refused";
-        for (auto const& [key, value] : rec.Pairs())
-            if (key == "code")
-                reason = value;
+        reason = RecallReason(rec);
         TC_LOG_INFO("tortoisebots", "[W6] downtime-recall-refused bot={} to=owner reason={}", bot->GetName(), reason);
-        return;
+        return TransientRecallRefusal(reason) ? RecallStatus::Handoff : RecallStatus::Failed;
     }
 
-    if (bot->TeleportTo(WorldLocation(window.startMapId, window.startX, window.startY, window.startZ, window.startO)))
-        TC_LOG_INFO("tortoisebots", "[W6] downtime-recall bot={} to=start map={}", bot->GetName(), window.startMapId);
-    else
+    if (bot->IsBeingTeleported() || bot->IsInFlight())
+        return RecallStatus::None;   // the walk home resumes with the engine; this is only the shortcut
+
+    if (!bot->TeleportTo(WorldLocation(window.startMapId, window.startX, window.startY, window.startZ, window.startO)))
+    {
+        // The owner is beside the bot here: the engine's own walk home is the fallback, nothing to report.
         TC_LOG_INFO("tortoisebots", "[W6] downtime-recall-refused bot={} to=start map={}", bot->GetName(), window.startMapId);
+        return RecallStatus::None;
+    }
+    TC_LOG_INFO("tortoisebots", "[W6] downtime-recall bot={} to=start map={}", bot->GetName(), window.startMapId);
+    return RecallStatus::Started;
+}
+
+void StartHandoff(Player* bot, Window const& window, char const* note)
+{
+    time_t const now = time(nullptr);
+    Handoff& handoff = Handoffs()[bot->GetGUID()];
+    handoff.master = window.master;
+    handoff.ownerBnet = window.ownerBnet;
+    handoff.note = note;
+    handoff.deadline = now + kHandoffSeconds;
+    handoff.tryAt = now + kHandoffRetrySeconds;
+    TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff bot={} retry-in={}s bound={}s",
+        bot->GetName(), kHandoffRetrySeconds, kHandoffSeconds);
+}
+
+// Runs from the owned bot's world tick: both characters are read again, then the one teleport path is tried
+// again. The bot waits where it stopped, since walking cannot enter its owner's instance.
+void RetryHandoff(Player* bot)
+{
+    auto it = Handoffs().find(bot->GetGUID());
+    if (it == Handoffs().end())
+        return;
+    Handoff& handoff = it->second;
+    time_t const now = time(nullptr);
+    if (now < handoff.tryAt)
+        return;
+
+    Player* owner = handoff.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(handoff.master);
+    bool const ownerHere = owner && owner->IsInWorld() && owner != bot && !owner->InBattleground();
+    if (!ownerHere || bot->InBattleground())
+    {
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-drop bot={} reason={}", bot->GetName(),
+            ownerHere ? "battleground" : "owner-gone");
+        Handoffs().erase(it);
+        return;
+    }
+    if (SamePlace(bot->GetMapId(), bot->GetInstanceId(), owner->GetMapId(), owner->GetInstanceId()))
+    {
+        // It walked back, the catch-up put it down or the owner left the instance: nothing left to hand over.
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-done bot={} with=owner", bot->GetName());
+        Handoffs().erase(it);
+        return;
+    }
+    if (HandoffExpired(handoff.deadline, now))
+    {
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-failed bot={} bound passed", bot->GetName());
+        TellOwner(handoff.master, HandoffFailedLine(bot->GetName(), handoff.note));
+        Handoffs().erase(it);
+        return;
+    }
+    // A dead bot is left to its own corpse run (no revive here); it can still be handed over once it lives.
+    if (bot->IsAlive())
+    {
+        TortoiseBots::h3::Rec rec("downtime-handoff");
+        if (TortoiseBots::h4::TeleportBotNextTo(bot, owner, false, rec))
+        {
+            TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff bot={} to=owner map={} instance={}",
+                bot->GetName(), owner->GetMapId(), owner->GetInstanceId());
+            Handoffs().erase(it);
+            return;
+        }
+        std::string const reason = RecallReason(rec);
+        if (!TransientRecallRefusal(reason))
+        {
+            TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-failed bot={} reason={}", bot->GetName(), reason);
+            TellOwner(handoff.master, HandoffFailedLine(bot->GetName(), handoff.note));
+            Handoffs().erase(it);
+            return;
+        }
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-wait bot={} reason={}", bot->GetName(), reason);
+    }
+    handoff.tryAt = now + kHandoffRetrySeconds;
 }
 
 } // namespace
@@ -726,6 +842,8 @@ std::string Start(Player* bot, Player* master, bool& ok, Refusal* refusal)
     }
 
     Windows()[guid] = window;
+    // A start needs the owner with the bot, so an outstanding hand-off is already satisfied.
+    Handoffs().erase(guid);
     StandDown(bot);
     TC_LOG_INFO("tortoisebots", "[W6] downtime-start bot={} master={} errands={}",
         bot->GetName(), master->GetName(), errands);
@@ -737,6 +855,8 @@ void Tick(Player* bot, uint32_t diffMs)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap())
         return;
+
+    RetryHandoff(bot);
 
     auto it = Windows().find(bot->GetGUID());
     if (it == Windows().end())
@@ -799,20 +919,33 @@ void End(Player* bot, char const* note, bool silent)
     if (bot->IsInWorld())
     {
         StandDown(bot);
-        RecallBot(bot, window, note);
+        std::string reason;
+        RecallStatus const recall = RecallBot(bot, window, note, reason);
+        if (recall == RecallStatus::Handoff)
+            StartHandoff(bot, window, note);
         if (!silent)
         {
-            Player* owner = window.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(window.master);
-            if (owner && owner->GetSession())
-                ChatHandler(owner->GetSession()).SendSysMessage("TortoiseBots: " + EndLine(bot->GetName(), note));
+            if (recall == RecallStatus::Failed)
+                TellOwner(window.master, HandoffFailedLine(bot->GetName(), note));
+            else if (recall == RecallStatus::Handoff)
+                TellOwner(window.master, HandoffWaitingLine(bot->GetName(), note));
+            else
+                TellMaster(window, EndLine(bot->GetName(), note));
         }
     }
     TC_LOG_INFO("tortoisebots", "[W6] downtime-end bot={} note={}", bot->GetName(), note);
 }
 
+void CancelHandoff(ObjectGuid const& bot)
+{
+    if (Handoffs().erase(bot))
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-cancel bot-guid={}", bot.ToString());
+}
+
 void OnBotLogout(ObjectGuid const& bot)
 {
     Windows().erase(bot);
+    Handoffs().erase(bot);
 }
 
 void OnOwnerLogout(uint32_t ownerBnet)
@@ -824,6 +957,14 @@ void OnOwnerLogout(uint32_t ownerBnet)
     {
         if (it->second.ownerBnet == ownerBnet)
             it = windows.erase(it);
+        else
+            ++it;
+    }
+    auto& handoffs = Handoffs();
+    for (auto it = handoffs.begin(); it != handoffs.end();)
+    {
+        if (it->second.ownerBnet == ownerBnet)
+            it = handoffs.erase(it);
         else
             ++it;
     }

@@ -4,7 +4,8 @@
 The rules are in host/TbHostDowntimePure.h and proven by forever/tools/test_downtime_policy.cpp. This
 file pins the seams a later edit could quietly unhook: the command reaches the host instead of the old
 `unsupported` refusal, the engine's downtime gate forwards to it, the engine is paused and Think stands
-down while the window walks the bot, the tick runs for owned bots, the config defaults and the docs.
+down while the window walks the bot, the tick runs for owned bots, a refused hand-off is retried and
+reported, an accepted object order ends the errand, the config defaults and the docs.
 
 Run:
   python3 -m unittest forever/tools/test_downtime_wiring.py
@@ -30,6 +31,7 @@ HOST_CPP = read("forever/src/host/TbHostDowntime.cpp")
 HOST_H = read("forever/src/host/TbHostDowntime.h")
 PURE = read("forever/src/host/TbHostDowntimePure.h")
 ORDERS = read("forever/src/host/TbOrders.cpp")
+USE = read("forever/src/host/player/TbPlayerUse.cpp")
 
 
 def check_command(player_ops):
@@ -115,8 +117,8 @@ def check_together_gate(cpp):
 
 
 def check_recall(cpp):
-    end = cpp.split("void End(Player* bot")[1].split("void OnBotLogout")[0]
-    if "RecallBot(bot, window, note)" not in end:
+    end = cpp.split("void End(Player* bot")[1].split("void CancelHandoff")[0]
+    if "RecallBot(bot, window, note" not in end:
         raise AssertionError("End must hand the bot back through the recall")
     if "PlanRecall(" not in cpp:
         raise AssertionError("the recall must be the pure rule PlanRecall")
@@ -124,12 +126,49 @@ def check_recall(cpp):
         raise AssertionError("an owner in another place must get the bot through the one teleport path")
     if "kNoteGaveUp" not in cpp:
         raise AssertionError("the give-up note must be the one that puts the bot back on its start spot")
+    if "RecallStatus::Handoff" not in end or "StartHandoff(bot, window, note)" not in end:
+        raise AssertionError("a recall refused for a passing reason must hand over to the retry, not be lost")
+    if "HandoffWaitingLine(" not in end:
+        raise AssertionError("an owner waiting for a handed-over bot must hear that it is still trying")
+    if "HandoffFailedLine(" not in end:
+        raise AssertionError("a recall the core refuses for good must tell the owner the bot could not get back")
+
+
+def check_handoff(cpp):
+    retry = cpp.split("void RetryHandoff(Player* bot)")[1].split("} // namespace")[0]
+    for token in ("FindConnectedPlayer(handoff.master)", "SamePlace(", "HandoffExpired(",
+                  "TransientRecallRefusal(", "TeleportBotNextTo(", "HandoffFailedLine("):
+        if token not in retry:
+            raise AssertionError(f"the hand-off retry must revalidate and report ({token!r} missing)")
+    if "HandoffFailedLine(" not in retry or "TellOwner(" not in retry:
+        raise AssertionError("a failed hand-off must be reported to the owner")
+    tick = cpp.split("void Tick(Player* bot")[1].split("bool IsActive")[0]
+    if "RetryHandoff(bot);" not in tick:
+        raise AssertionError("the owned bot's tick must retry a pending hand-off")
+    logout = cpp.split("void OnBotLogout")[1].split("void OnOwnerLogout")[0]
+    if "Handoffs().erase(bot)" not in logout:
+        raise AssertionError("a logged-out bot's hand-off must go with it")
+    owner_logout = cpp.split("void OnOwnerLogout")[1]
+    if "Handoffs()" not in owner_logout or "it->second.ownerBnet == ownerBnet" not in owner_logout:
+        raise AssertionError("an owner's logout must drop the hand-offs it owns")
+    if "TransientRecallRefusal" not in PURE or "kHandoffSeconds" not in PURE:
+        raise AssertionError("the retry rule and its bound must live in the pure header")
+
+
+def check_use_cancel(use_src):
+    accepted = use_src.split("if (answer.accepted)")[1].split("if (firstCode.empty())")[0]
+    if "tbhost::downtime::End(pair.bot, tbhost::downtime::kNoteBrokeOff" not in accepted:
+        raise AssertionError("an accepted object order must end the errand, in range or not")
+    if use_src.count("tbhost::downtime::End(") != 1:
+        raise AssertionError("only the accepted branch may end the errand: a refused use leaves it running")
 
 
 def check_order_cancel(orders):
     queue = orders.split("bool QueueOrder(")[1].split("\n}")[0]
-    if "    if (queued)\n        tbhost::downtime::End(" not in queue:
+    if "    if (queued)\n    {\n        tbhost::downtime::End(" not in queue:
         raise AssertionError("every accepted order must end a downtime window: the engine is paused there, so the order would wait")
+    if "tbhost::downtime::CancelHandoff(" not in queue:
+        raise AssertionError("an accepted order takes a bot the window was still handing back to its owner")
 
 
 def check_walk(cpp):
@@ -194,6 +233,13 @@ class DowntimeWiring(unittest.TestCase):
     def test_end_hands_the_bot_back(self):
         check_recall(HOST_CPP)
 
+    def test_a_refused_handoff_is_retried_and_reported(self):
+        check_handoff(HOST_CPP)
+
+    def test_an_accepted_use_order_ends_the_errand(self):
+        check_use_cancel(USE)
+        self.assertIn("downtime::End", read("forever/src/host/player/TbPlayerUse.cpp"))
+
     def test_any_order_ends_the_window(self):
         check_order_cancel(read("forever/src/host/TbOrders.cpp"))
 
@@ -240,10 +286,17 @@ def mutations():
              "        End(bot, kNoteHadToBreakOff, false);")),
         ("together-gate-dropped", check_together_gate,
          HOST_CPP.replace("    if (gate == StartRefusal::NotTogether)\n        return refuse(Refusal::NotTogether);\n", "")),
-        ("recall-dropped", check_recall, HOST_CPP.replace("RecallBot(bot, window, note);", "// no hand-back")),
+        ("recall-dropped", check_recall, HOST_CPP.replace("RecallBot(bot, window, note, reason)", "// no hand-back")),
+        ("recall-lost-on-refusal", check_recall, HOST_CPP.replace("StartHandoff(bot, window, note);", "// lost")),
+        ("handoff-not-retried", check_handoff, HOST_CPP.replace("RetryHandoff(bot);", "// no retry")),
+        ("handoff-unbounded", check_handoff, HOST_CPP.replace("HandoffExpired(handoff.deadline, now)", "false")),
+        ("handoff-unreported", check_handoff,
+         HOST_CPP.replace("TellOwner(handoff.master, HandoffFailedLine(bot->GetName(), handoff.note));", "// silent")),
+        ("use-order-keeps-errand", check_use_cancel,
+         USE.replace("tbhost::downtime::End(pair.bot, tbhost::downtime::kNoteBrokeOff, false);", "// errand kept")),
         ("order-verb-list", check_order_cancel,
-         ORDERS.replace("    if (queued)\n        tbhost::downtime::End(",
-             "    if (queued && (spec.verb == \"follow\" || spec.verb == \"stay\"))\n        tbhost::downtime::End(")),
+         ORDERS.replace("    if (queued)\n    {\n        tbhost::downtime::End(",
+             "    if (queued && (spec.verb == \"follow\" || spec.verb == \"stay\"))\n    {\n        tbhost::downtime::End(")),
         ("walk-skips-on-isMoving", check_walk,
          HOST_CPP.replace("            WalkTo(bot, window.x, window.y, window.z);",
              "            if (!bot->isMoving())\n                bot->GetMotionMaster()->MovePoint(0, window.x, window.y, window.z);")),

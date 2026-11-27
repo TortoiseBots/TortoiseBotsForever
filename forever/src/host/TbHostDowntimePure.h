@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <ctime>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace tbhost
@@ -157,6 +158,33 @@ inline Recall PlanRecall(bool gaveUp, bool ownerKnown, uint32_t botMap, uint32_t
     if (gaveUp && distanceFromStartYd > returnDistanceYd)
         return Recall::Start;
     return Recall::None;
+}
+
+// A hand-off that the core refuses for a passing reason (either side in combat, a teleport already running,
+// a dead owner that will revive) is kept and retried; the window is bounded so a bot never chases an owner
+// that stays unreachable.
+inline constexpr uint32_t kHandoffSeconds = 300;
+inline constexpr uint32_t kHandoffRetrySeconds = 2;
+
+inline bool TransientRecallRefusal(std::string_view code)
+{
+    return code == "in-combat" || code == "teleporting" || code == "in-flight" || code == "dead";
+}
+
+// A retry deadline of 0 means "not set"; equality is already expired.
+inline bool HandoffExpired(time_t deadline, time_t now)
+{
+    return deadline != 0 && now >= deadline;
+}
+
+inline std::string HandoffWaitingLine(std::string const& botName, std::string const& note)
+{
+    return botName + " " + note + " and is trying to get back to you.";
+}
+
+inline std::string HandoffFailedLine(std::string const& botName, std::string const& note)
+{
+    return botName + " " + note + " but could not get back to you: it waits where it stopped.";
 }
 
 // The shared vendorable-junk rule: a bag-only grey with a sell price that is neither soulbound nor

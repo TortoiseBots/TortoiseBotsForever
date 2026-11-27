@@ -103,6 +103,33 @@ int main()
         ++passed;
     }
 
+    // 4e. The recall's hand-off: only a passing refusal is retried, and the retry is bounded; a final one
+    //     and a passed bound each tell the owner the bot could not get back.
+    {
+        // Either side in combat, a teleport already running, a taxi or an owner who will revive: the retry
+        // can clear these.
+        assert(TransientRecallRefusal("in-combat"));
+        assert(TransientRecallRefusal("teleporting"));
+        assert(TransientRecallRefusal("in-flight"));
+        assert(TransientRecallRefusal("dead"));
+        // The rest are the core's own verdict: retrying changes nothing.
+        assert(!TransientRecallRefusal("not-in-group"));
+        assert(!TransientRecallRefusal("already-on-map"));
+        assert(!TransientRecallRefusal("teleport-refused"));
+        assert(!TransientRecallRefusal(""));
+        // The bound: an unset deadline never expires; equality already does.
+        time_t const start = 2000;
+        time_t const deadline = start + kHandoffSeconds;
+        assert(!HandoffExpired(deadline, deadline - 1));
+        assert(HandoffExpired(deadline, deadline));
+        assert(!HandoffExpired(0, start));
+        assert(kHandoffSeconds > kHandoffRetrySeconds);
+        assert(HandoffWaitingLine("Alty", kNoteBrokeOff) == "Alty broke off its errands and is trying to get back to you.");
+        assert(HandoffFailedLine("Alty", kNoteBrokeOff) ==
+            "Alty broke off its errands but could not get back to you: it waits where it stopped.");
+        ++passed;
+    }
+
     // 5. Window cap: expired at exactly the cap, not a second before.
     {
         time_t const start = 1000;

@@ -39,8 +39,11 @@ void Tick(Player* bot, uint32_t diffMs);
 bool IsActive(ObjectGuid const& bot);
 
 // Ends the window now: `note` is the end of the master's whisper (kNoteFinished etc.), `silent` skips
-// the whisper. A no-op without a window.
+// the whisper. A no-op without a window. A hand-off the core refused for a passing reason is retried
+// from Tick until it lands or kHandoffSeconds pass; the owner hears when it cannot get back at all.
 void End(Player* bot, char const* note, bool silent);
+// An accepted owner order takes the bot: a pending hand-off to its owner is dropped.
+void CancelHandoff(ObjectGuid const& bot);
 // The bot leaves the world: nothing to restore, the window goes.
 void OnBotLogout(ObjectGuid const& bot);
 // The owner's Battle.net account logs out: every window it opened goes.
