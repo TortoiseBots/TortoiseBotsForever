@@ -472,11 +472,13 @@ Adds the raid survival reactions to every bot.
 
 With this on, every bot's reaction engine gets the raid rows at emergency priority:
 
-- step out of an environmental hazard (a brazier and the like), in or out of combat;
-- run a bomb debuff clear of the raid;
-- flank a dragon's breath attack;
-- spread out when the raid must not stack;
-- rotate away from a Four Horsemen mark at three stacks.
+- step out of an environmental hazard (a brazier, a ground cloud, a trigger NPC) in or out of combat;
+- a bot carrying a bomb or plague debuff (Living Bomb, Burning Adrenaline, Mutating Injection, Emerald Rot, Detonate Mana) runs clear of the group, keeping a healer's reach where one exists;
+- a dragonkin current target is flanked: the head-holding tank stays, everyone else leaves the front breath arc and the rear tail arc for the sides;
+- ranged bots split out from a stacked groupmate while fighting (`AiPlayerbot.HazardEvasionDistance` caps the step);
+- a bot at three stacks of a Four Horsemen mark moves to the next horseman's corner, and a tank only leaves a corner another tank covers.
+
+The content is data, not per-boss scripting: the dragon check is the creature type, the bomb and mark checks are spell ids, and the spread check is group distance. A stay order and a pull hold still win over the spread and the rotation.
 
 Off: the engine has no reaction rows, as before.
 

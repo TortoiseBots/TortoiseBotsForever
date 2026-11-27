@@ -199,7 +199,7 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 
 - **Raid and contract hiring.** Raid hiring (`.bot hire raid`, whole compositions), the recruiter gear-tier contracts and the capital recruiters' world buffs are not built; ordinary companion hiring is.
 - **Claimed guild bots.** A pool bot cannot be claimed as your own by a guild invite.
-- **Boss and raid tactics.** No per-boss interrupt, positioning or add rules; `AiPlayerbot.RaidReactions` is off and the boss-tactic tables are not loaded.
+- **Boss and raid tactics.** No per-boss interrupt, positioning or add rules, and the boss-tactic tables are not loaded. The universal reactions (bomb runout, dragon flank, raid spread, Four Horsemen rotation, hazard step-out) work behind `AiPlayerbot.RaidReactions`, which is off by default.
 - **Turtle custom raids and dungeons.**
 - **Travel destinations outside the reduced set.** Bots travel for quests, grind spots, towns, vendors, repairs and leaving an outgrown zone; a trainer, auction house, mailbox, boss or gathering node is not a travel destination.
 - **Camp spots.**

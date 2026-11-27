@@ -322,13 +322,13 @@ relates_to:
 | `AiPlayerbot.LootDelayDelay` | `1000` | int | yes | `ai/playerbot/strategy/actions/LootAction.cpp` |
 | `AiPlayerbot.FarDistance` | `20.0` | float | yes | `ai/playerbot/strategy/actions/CheckMountStateAction.cpp`, `ai/playerbot/strategy/actions/EmoteAction.cpp`, `ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp` +2 more |
 | `AiPlayerbot.SightDistance` | `60.0` | float | yes | `ai/playerbot/DungeonFollowStallPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIChat.cpp` +56 more |
-| `AiPlayerbot.SpellDistance` | `26.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +9 more |
+| `AiPlayerbot.SpellDistance` | `26.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +10 more |
 | `AiPlayerbot.ShootDistance` | `26.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.HealDistance` | `30.0` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.HealDistanceBg` | `25.0` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/strategy/triggers/GenericTriggers.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` |
 | `AiPlayerbot.ReactDistance` | `150.0` | float | yes | `ai/playerbot/PlayerbotAI.h`, `ai/playerbot/PlayerbotAIActivity.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +36 more |
 | `AiPlayerbot.GrindDistance` | `75.0` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.AggroDistance` | `22.0` | float | yes | `ai/playerbot/HunterSwitchPolicy.h`, `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h` +2 more |
+| `AiPlayerbot.AggroDistance` | `22.0` | float | yes | `ai/playerbot/HunterSwitchPolicy.h`, `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h` +3 more |
 | `AiPlayerbot.LootDistance` | `25.0` | float | yes | `ai/playerbot/LootObjectStack.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/actions/AddLootAction.cpp` +5 more |
 | `AiPlayerbot.GroupMemberLootDistance` | `15.0` | float | yes | `ai/playerbot/strategy/actions/AddLootAction.cpp` |
 | `AiPlayerbot.GatheringDistance` | `15.0` | float | yes | `ai/playerbot/strategy/actions/AddLootAction.cpp` |
@@ -465,8 +465,8 @@ relates_to:
 | `AiPlayerbot.PoolMeleeHoldGround` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.AltBots` | `0` | bool | yes | `forever/src/host/TbHostAltBots.cpp` |
 | `AiPlayerbot.AltBotsLogoutWithOwner` | `0` | bool | yes | `forever/src/host/TbHostAltBots.cpp` |
-| `AiPlayerbot.BombRunoutDistance` | `30.0` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/values/PartyMemberToDispel.cpp` |
-| `AiPlayerbot.HazardEvasionDistance` | `12.0` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
+| `AiPlayerbot.BombRunoutDistance` | `30.0` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbRaidReactions.cpp` |
+| `AiPlayerbot.HazardEvasionDistance` | `12.0` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbRaidReactions.cpp` |
 | `AiPlayerbot.EnableCustomRaidTactics` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.SummonAtInnkeepersEnabled` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.RandomBotMaxLevel` | `60` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |

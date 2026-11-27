@@ -89,7 +89,8 @@ See [Dungeon run leader](dungeon-run-leader.md) for the full command set and rou
 ## Raids
 
 - Generic raid behaviour runs: assist, tank assignment, healing, dispels, hazard avoidance and loot.
-- **Boss-specific tactics are not on ForeverCore yet.** The old per-boss rules (Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, the Turtle custom raids) are not loaded, and `AiPlayerbot.RaidReactions` is off. Do not expect a bot to run out with a bomb, turn a dragon, or take a Patchwerk role on its own.
+- **Universal raid survival is behind `AiPlayerbot.RaidReactions` (off by default).** With it on, every bot runs out with a bomb, flanks a dragon's breath, splits a stacked caster line, rotates off a Four Horsemen mark at three stacks and steps out of environmental hazards. Nothing is tied to one boss: a dragonkin target, a known bomb spell, the Four Horsemen marks and group distance are the data.
+- **Per-boss tactics are not on ForeverCore yet.** The old per-boss rules (Molten Core, Blackwing Lair, Naxxramas, Ahn'Qiraj, the Turtle custom raids) are not loaded; do not expect a Patchwerk role or a boss-specific interrupt on its own.
 - Two player orders do exist: `.bot raid tankface` steps the tank the boss is holding one pull away from the raid so the boss's front turns off it, and `.bot raid douse` uses the Eternal or Aqual Quintessence on a rune within 5 yards of the bot. `.bot raid status` reads back the raid work a bot runs. The automatic boss rules, the automatic rune walk and douse triggers remain absent; see [Party Actions](commands/party-actions.md#raid-tactics).
 
 ## Turtle content

@@ -1,0 +1,555 @@
+// The listeners behind AiPlayerbot.RaidReactions: the trigger and action objects the five universal raid rows in
+// ReactionRowsPolicy.h name (ReactionStrategy.cpp registers the rows). They used to live in the legacy engine's
+// DungeonActions.cpp/DungeonTriggers.cpp, which the ForeverCore-only build no longer compiles, so the rows named
+// objects no context created. Here they are: every check is creature type, spell id, group position or geometry from
+// the live map, never a per-boss branch or a Turtle-only id.
+#include "host/TbCoreGlue.h"
+#include "host/TbRaidReactions.h"
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "SpellAuras.h"
+#include "Group.h"
+#include "Map.h"
+#include "Player.h"
+#include "PlayerbotAIStorage.h"
+#include "Timer.h"
+#include "playerbot/BombRunoutPolicy.h"
+#include "playerbot/CastKeepsRunningPolicy.h"
+#include "playerbot/CombatSpreadPolicy.h"
+#include "playerbot/DragonFlankPolicy.h"
+#include "playerbot/FourHorsemenRotationPolicy.h"
+#include "playerbot/GroupMembers.h"
+#include "playerbot/playerbot.h"
+#include "playerbot/strategy/AiObjectContext.h"
+#include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace
+{
+// Where a reaction step may land: in line of sight, on a pathable spot, and not inside the aggro reach of an unpulled
+// hostile, so a step-out cannot drag the group into the next pack. The reads are the engine's cached values; no grid
+// scan and no pathfinding per candidate beyond the one the move itself does.
+bool FindReactionStep(PlayerbotAI* ai, Player* bot, ai::WorldPosition const& from, float angle, float distance,
+    ai::WorldPosition& out)
+{
+    out = from + ai::WorldPosition(0, distance * cos(angle), distance * sin(angle), 1.0f);
+    out.setZ(out.GetHeight());
+    if (!bot->IsWithinLOS(out.getX(), out.getY(), out.getZ() + bot->GetCollisionHeight()))
+        return false;
+    if (!from.canPathTo(out, bot))
+        return false;
+    std::list<ObjectGuid> const& units = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets")->Get();
+    for (ObjectGuid const& guid : units)
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || unit == bot)
+            continue;
+        if (unit->GetVictim())
+            continue;
+        float const d = unit->GetDistance2d(out.getX(), out.getY());
+        if (d < sPlayerbotAIConfig.aggroDistance)
+            return false;
+    }
+    return true;
+}
+}
+
+namespace ai
+{
+// The carrier's escape, shared by the universal bomb runout (DungeonActions.h's declaration): run once directly away
+// from the centre of the living same-map group until no member is within `radius`, then stay put. Two passes over the
+// candidate angles (PickRunoutAngle): with `requireHealer` a healable end point beats a clear one that strands the
+// carrier; the hard-coded bomb runout passes false.
+bool RunOutFromGroup(MovementAction& mover, PlayerbotAI* ai, Player* bot, float radius, bool requireHealer)
+{
+    Group* group = bot->GetGroup();
+    if (!group)
+        return false;
+    std::vector<DebuffAnchor> members;
+    std::vector<DebuffAnchor> healers;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive())
+            continue;
+        if (member->GetMapId() != bot->GetMapId())
+            continue;
+        DebuffAnchor anchor;
+        anchor.x = member->GetPositionX();
+        anchor.y = member->GetPositionY();
+        members.push_back(anchor);
+        if (requireHealer && PlayerbotAI::IsHeal(member))
+            healers.push_back(anchor);
+    }
+    float const runout = radius > 0.0f ? radius : sPlayerbotAIConfig.bombRunoutDistance;
+    float const botX = bot->GetPositionX();
+    float const botY = bot->GetPositionY();
+    float centreX = 0.0f, centreY = 0.0f, nearestDist = 0.0f;
+    std::size_t nearestIdx = 0;
+    if (!BombRunoutCentre(botX, botY, members.data(), members.size(), centreX, centreY, nearestDist, nearestIdx))
+        return false;
+    if (IsBombRunoutClear(nearestDist, runout))
+        return false;
+    float const away = BombRunoutAwayAngle(botX, botY, centreX, centreY, members[nearestIdx].x, members[nearestIdx].y);
+    WorldPosition const botPos(bot);
+    WorldPosition out(botPos);
+    float const angles[] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f };
+    int const picked = PickRunoutAngle(botX, botY, angles, sizeof(angles) / sizeof(angles[0]), away, nearestDist,
+        runout, members.data(), members.size(), healers.data(), healers.size(),
+        [&](std::size_t idx, float step)
+        {
+            float const angle = away + angles[idx];
+            if (!FindReactionStep(ai, bot, botPos, angle, step, out) ||
+                !mover.MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, mover.IsReaction(),
+                    false, true, "group_runout"))
+                return false;
+            // Hold the reaction until the carrier arrives, so it is not re-planned every tick on the way out.
+            if (mover.IsReaction())
+                mover.WaitForReach(step);
+            return true;
+        });
+    return picked >= 0;
+}
+}
+
+namespace TortoiseBots::raidreactions
+{
+// The Turtle row's trigger name over the module's generic environmental-hazard sensor (traps, ground clouds, trigger
+// NPCs: AoeThreatNearbyTrigger, the one "avoid aoe" already reads). One sensor, two names: the Onyxia ground
+// multiplier and the reaction row spell the Turtle name.
+class EnvironmentalHazardNearbyTrigger : public ai::AoeThreatNearbyTrigger
+{
+public:
+    explicit EnvironmentalHazardNearbyTrigger(PlayerbotAI* ai) : AoeThreatNearbyTrigger(ai) { name = "environmental hazard nearby"; }
+};
+
+class MoveAwayFromHazardAction : public ai::AvoidAoeAction
+{
+public:
+    explicit MoveAwayFromHazardAction(PlayerbotAI* ai) : AvoidAoeAction(ai) { name = "move away from hazard"; }
+};
+
+// Bomb/plague carrier: the spell ids are BombRunoutPolicy.h's one list (Living Bomb, Burning Adrenaline, Mutating
+// Injection, Emerald Rot, Detonate Mana). ReactionEngine::HasReactionAuraWork probes the same list, so the pass runs
+// for a bot whose only danger is the aura.
+class RaidBombDebuffTrigger : public ai::Trigger
+{
+public:
+    explicit RaidBombDebuffTrigger(PlayerbotAI* ai) : Trigger(ai, "raid bomb debuff", 1) {}
+    bool IsActive() override
+    {
+        if (!bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+            return false;
+        for (uint32 spellId : ai::kRaidBombSpellIds)
+        {
+            if (ai->HasAura(spellId, bot))
+                return true;
+        }
+        return false;
+    }
+};
+
+class RaidBombRunoutAction : public ai::MovementAction
+{
+public:
+    explicit RaidBombRunoutAction(PlayerbotAI* ai) : MovementAction(ai, "raid bomb runout") {}
+    bool Execute(Event& event) override
+    {
+        (void)event;
+        return ai::RunOutFromGroup(*this, ai, bot, sPlayerbotAIConfig.bombRunoutDistance, false);
+    }
+    bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+};
+
+// Three stacks of a Four Horsemen mark: the threshold and the mark spell ids are FourHorsemenRotationPolicy.h's data.
+class FourHorsemenMarkTrigger : public ai::Trigger
+{
+public:
+    explicit FourHorsemenMarkTrigger(PlayerbotAI* ai) : Trigger(ai, "four horsemen mark", 1) {}
+    bool IsActive() override
+    {
+        if (!bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+            return false;
+        for (uint32 spellId : ai::kFourHorsemenMarks)
+        {
+            if (Aura* aura = ai->GetAura(spellId, bot))
+            {
+                if (aura->GetStackAmount() >= ai::kFourHorsemenRotateStacks)
+                    return true;
+            }
+        }
+        return false;
+    }
+};
+
+class FourHorsemenRotateAction : public ai::MovementAction
+{
+public:
+    explicit FourHorsemenRotateAction(PlayerbotAI* ai) : MovementAction(ai, "four horsemen rotate") {}
+    bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+    // A stay order (.bot action stay, a pull hold) vetoes the move in any engine state: the player parked this bot
+    // on purpose.
+    bool isUseful() override
+    {
+        return MovementAction::isUseful() &&
+            !ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) &&
+            !ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
+    }
+    bool Execute(Event& event) override
+    {
+        (void)event;
+        ai::HorsemanSpot spots[ai::kFourHorsemenCount];
+        Unit* horsemen[ai::kFourHorsemenCount] = { nullptr, nullptr, nullptr, nullptr };
+        for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
+        {
+            if (Aura* aura = ai->GetAura(ai::kFourHorsemenMarks[i], bot))
+                spots[i].stacks = aura->GetStackAmount();
+        }
+        int const stackingIdx = ai::FourHorsemenStackingIndex(spots);
+        if (stackingIdx < 0)
+            return false;
+        // Live horsemen from the cached attackers list (no world scan): where the tanks hold them is their corner.
+        for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+        {
+            Unit* unit = ai->GetUnit(guid);
+            if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
+                continue;
+            int const idx = ai::FourHorsemenIndexForEntry(unit->GetEntry());
+            if (idx < 0 || horsemen[idx])
+                continue;
+            horsemen[idx] = unit;
+            spots[idx].alive = true;
+            spots[idx].x = unit->GetPositionX();
+            spots[idx].y = unit->GetPositionY();
+        }
+        // The corner the bot stands at now = its nearest living horseman.
+        int currentIdx = -1;
+        float currentDist = FLT_MAX;
+        for (std::size_t i = 0; i < ai::kFourHorsemenCount; ++i)
+        {
+            if (!horsemen[i])
+                continue;
+            float const dist = bot->GetDistance2d(horsemen[i]);
+            if (dist < currentDist)
+            {
+                currentDist = dist;
+                currentIdx = static_cast<int>(i);
+            }
+        }
+        // Keep the corner chosen earlier while that choice holds, so a bot walking diagonally is not captured by
+        // whichever horseman is nearest mid-walk.
+        int const storedFrom = AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey) - 1;
+        int const storedTo = AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey) - 1;
+        bool const keepChoice = ai::FourHorsemenChoiceHolds(spots, storedFrom, storedTo);
+        int const nextIdx = ai::FourHorsemenNextIndex(spots, stackingIdx, keepChoice ? storedTo : currentIdx);
+        if (nextIdx < 0)
+            return false;
+        // A tank only leaves a corner another tank already covers: walking off with nobody to pick the horseman up
+        // drags it through the raid.
+        if (ai->IsTank(bot) && currentIdx >= 0 && currentIdx != nextIdx && horsemen[currentIdx])
+        {
+            bool handedOver = false;
+            if (Group* group = bot->GetGroup())
+            {
+                for (Player* member : LiveGroupMembers(group))
+                {
+                    if (!member || member == bot || !member->IsAlive())
+                        continue;
+                    if (member->GetMapId() != bot->GetMapId() || !PlayerbotAI::IsTank(member))
+                        continue;
+                    if (member->GetDistance2d(horsemen[currentIdx]) <= ai::kFourHorsemenHandoverYd)
+                    {
+                        handedOver = true;
+                        break;
+                    }
+                    if (PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member))
+                    {
+                        int const memberTo = memberAi->GetAiObjectContext()->GetValue<int32>(
+                            "manual int", ai::kFourHorsemenToKey)->Get() - 1;
+                        if (memberTo == currentIdx)
+                        {
+                            handedOver = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!handedOver)
+                return false;
+        }
+        // Remember the choice; the target values read it so assists keep the bot on this horseman.
+        if (!keepChoice || nextIdx != storedTo)
+        {
+            SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenFromKey, stackingIdx + 1);
+            SET_AI_VALUE2(int32, "manual int", ai::kFourHorsemenToKey, nextIdx + 1);
+        }
+        Unit* next = horsemen[nextIdx];
+        bool const healer = ai->IsHeal(bot);
+        // Tanks pick the horseman up, DPS hit the one they now stand at; healers keep their heal target.
+        if (!healer && AI_VALUE(Unit*, "current target") != next)
+            SET_AI_VALUE(Unit*, "current target", next);
+        bool const standOff = healer || (!ai->IsTank(bot) && ai->IsRanged(bot));
+        float const offset = standOff ? ai::kFourHorsemenRangedOffsetYd : ai::kFourHorsemenMeleeOffsetYd;
+        if (ai::FourHorsemenArrived(currentIdx == nextIdx, bot->GetDistance2d(next), offset))
+            return false;
+        float x = 0.0f, y = 0.0f;
+        ai::FourHorsemenCornerSpot(spots, nextIdx, offset, x, y);
+        WorldPosition point(bot->GetMapId(), x, y, next->GetPositionZ());
+        point.setZ(point.GetHeight());
+        return MoveTo(bot->GetMapId(), point.getX(), point.getY(), point.getZ(), false, IsReaction(), false, true,
+            "horsemen_rotate");
+    }
+};
+
+// Dragon breath/tail risk: any dragonkin current target, in the front breath arc or the rear tail arc. Creature type
+// is the data (no per-boss entry list); the geometry is DragonFlankPolicy.h's, shared with the step.
+class DragonBreathRiskTrigger : public ai::Trigger
+{
+public:
+    explicit DragonBreathRiskTrigger(PlayerbotAI* ai) : Trigger(ai, "dragon breath risk", 1) {}
+    std::string GetTargetName() override { return "current target"; }
+    bool IsActive() override
+    {
+        if (!bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+            return false;
+        Unit* target = GetTarget();
+        if (!target || !target->IsAlive() || target->GetCreatureType() != CREATURE_TYPE_DRAGONKIN)
+            return false;
+        // The head-holding tank stays; everyone else flanks, including off-tanks that are not the victim.
+        if (ai->IsTank(bot))
+        {
+            Unit* victim = target->GetVictim();
+            if (!victim || victim->GetGUID() == bot->GetGUID())
+                return false;
+        }
+        if (bot->GetDistance(target) > sPlayerbotAIConfig.spellDistance + 10.0f)
+            return false;
+        return ai::InDragonDangerCone(target->GetOrientation(), target->GetAbsoluteAngle(bot));
+    }
+};
+
+class DragonFlankAction : public ai::MovementAction
+{
+public:
+    explicit DragonFlankAction(PlayerbotAI* ai) : MovementAction(ai, "dragon flank") {}
+    bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+    bool Execute(Event& event) override
+    {
+        (void)event;
+        Unit* target = AI_VALUE(Unit*, "current target");
+        if (!target || !target->IsAlive())
+            return false;
+        ai::WorldPosition const bossPos(target);
+        ai::WorldPosition const botPos(bot);
+        // Flank = 90 degrees off the facing axis, the nearer side first. Only the two side points are candidates: a
+        // side that fails line of sight or the path check is skipped, and when both fail the bot stays put rather
+        // than walking into the breath or the tail sweep.
+        ai::DragonFlankPoint points[ai::kDragonFlankPointCount];
+        ai::DragonFlankPoints(target->GetOrientation(), bossPos.GetAngleTo(botPos), points);
+        float const dist = std::max(botPos.distance(bossPos), 8.0f);
+        int const chosen = ai::PickDragonFlankPoint(points, [&](ai::DragonFlankPoint const& point)
+        {
+            ai::WorldPosition destination = bossPos + ai::WorldPosition(0, dist * cos(point.angle), dist * sin(point.angle), 1.0f);
+            destination.setZ(destination.GetHeight());
+            return bot->IsWithinLOS(destination.getX(), destination.getY(),
+                       destination.getZ() + bot->GetCollisionHeight()) &&
+                bossPos.canPathTo(destination, bot) &&
+                MoveTo(bot->GetMapId(), destination.getX(), destination.getY(), destination.getZ(), false,
+                    IsReaction(), false, true, "dragon_flank");
+        });
+        return chosen >= 0;
+    }
+};
+
+namespace
+{
+// A stacked ranged bot in combat with no hold order: the row's gate. `optIn` is the "spread" strategy (the player
+// asked for spacing), where the manual spread distance or the role default is the radius.
+bool SpreadApplies(PlayerbotAI* ai, Player* bot, bool optIn)
+{
+    if (optIn)
+    {
+        return ai::ShouldOptInSpread(bot->IsInCombat(),
+            ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT),
+            ai->HasStrategy("follow", BotState::BOT_STATE_COMBAT),
+            ai->HasStrategy("guard", BotState::BOT_STATE_COMBAT),
+            ai->HasStrategy("wait for attack", BotState::BOT_STATE_COMBAT),
+            ai->HasStrategy("grind", BotState::BOT_STATE_COMBAT));
+    }
+    // On a raid map the reaction is raid survival, so companions spread too; outside it a player's own companions
+    // keep their player's spacing.
+    return ai::ShouldRaidSurvivalSpread(bot->IsInCombat(), ai->HasRealPlayerMaster(), ai->IsOwnedBot(),
+        bot->GetMap() && bot->GetMap()->IsRaid(),
+        ai::ShouldSpreadStayVeto(ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT), false),
+        ai->HasStrategy("follow", BotState::BOT_STATE_COMBAT),
+        ai->HasStrategy("wait for attack", BotState::BOT_STATE_COMBAT),
+        ai->HasStrategy("grind", BotState::BOT_STATE_COMBAT));
+}
+
+// Nearest other living group member on this map, or nullptr.
+Player* NearestStackedAlly(Player* bot, float& distance)
+{
+    distance = FLT_MAX;
+    Group* group = bot->GetGroup();
+    if (!group)
+        return nullptr;
+    Player* nearest = nullptr;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive())
+            continue;
+        if (member->GetMapId() != bot->GetMapId())
+            continue;
+        float const dist = bot->GetDistance2d(member);
+        if (dist < distance)
+        {
+            distance = dist;
+            nearest = member;
+        }
+    }
+    return nearest;
+}
+}
+
+// The row's trigger: another living groupmate inside the spacing radius, while fighting. The opt-in "spread" strategy
+// asks the same question under its own name and its own radius.
+class RaidSpreadNeededTrigger : public ai::Trigger
+{
+public:
+    RaidSpreadNeededTrigger(PlayerbotAI* ai, std::string name = "raid spread needed", bool optIn = false)
+        : Trigger(ai, name, 2)
+        , optIn(optIn) {}
+    bool IsActive() override
+    {
+        if (!bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+            return false;
+        if (!GetTarget())
+            return false;
+        if (!SpreadApplies(ai, bot, optIn))
+            return false;
+        // Melee and tanks stack by design; spread is a ranged survival behavior.
+        if (!ai->IsRanged(bot))
+            return false;
+        float nearest = FLT_MAX;
+        if (!NearestStackedAlly(bot, nearest))
+            return false;
+        return nearest < Radius();
+    }
+private:
+    float Radius() const
+    {
+        if (!optIn)
+            return ai::kSpreadSettledDistance;
+        return ai::SpreadRadius(AI_VALUE(float, "spread distance"), ai->IsRanged(bot));
+    }
+    bool optIn;
+};
+
+class RaidSpreadAction : public ai::MovementAction
+{
+public:
+    explicit RaidSpreadAction(PlayerbotAI* ai) : MovementAction(ai, "raid spread") {}
+    bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+    // Most spacing passes end in a no-op, so as a reaction it must not break a healer's heal at pick time. A step it
+    // really starts still breaks the cast (MoveTo).
+    bool ReactionYieldsToHealCast() const override { return true; }
+    bool Execute(Event& event) override
+    {
+        (void)event;
+        bool const optIn = ai->HasStrategy("spread", BotState::BOT_STATE_COMBAT);
+        if (!SpreadApplies(ai, bot, optIn))
+            return false;
+        if (optIn)
+        {
+            // Tanks never spread: stepping out drags the boss and its cleave through the raid.
+            if (ai->IsTank(bot))
+                return false;
+        }
+        else if (!ai->IsRanged(bot))
+        {
+            return false;
+        }
+        // One step per cooldown, and never mid-cast: a step started now cancels the bar; the trigger re-fires next
+        // tick.
+        if (ai::MoveBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true), false))
+            return false;
+        ai::LastMovement& lastMove = AI_VALUE(ai::LastMovement&, "last movement");
+        if (ai::IsSpreadOnCooldown(WorldTimer::getMSTime(), lastMove.lastSpreadStepMs))
+            return false;
+        float const radius = optIn
+            ? ai::SpreadRadius(AI_VALUE(float, "spread distance"), ai->IsRanged(bot))
+            : ai::kSpreadSettledDistance;
+        // Step out directly away from the nearest stacked friendly, just past the trigger radius.
+        float nearestDist = FLT_MAX;
+        Player* nearest = NearestStackedAlly(bot, nearestDist);
+        if (!nearest || nearestDist >= radius)
+            return false;
+        ai::WorldPosition const botPos(bot);
+        ai::WorldPosition const nearPos(nearest);
+        float const away = nearPos.GetAngleTo(botPos);
+        float const spread = std::min(radius + 1.0f, sPlayerbotAIConfig.hazardEvasionDistance);
+        float const angles[] = { 0.0f, 0.6f, -0.6f, 1.2f, -1.2f, 3.1415926536f };
+        ai::WorldPosition out(botPos);
+        for (float delta : angles)
+        {
+            if (!FindReactionStep(ai, bot, botPos, away + delta, spread, out))
+                continue;
+            if (MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, IsReaction(), false, true,
+                    "raid_spread"))
+            {
+                lastMove.lastSpreadStepMs = WorldTimer::getMSTime();
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+namespace
+{
+class ActionContext : public ai::NamedObjectContext<ai::Action>
+{
+public:
+    ActionContext()
+    {
+        creators["move away from hazard"] = [](PlayerbotAI* ai) { return new MoveAwayFromHazardAction(ai); };
+        creators["raid bomb runout"] = [](PlayerbotAI* ai) { return new RaidBombRunoutAction(ai); };
+        creators["four horsemen rotate"] = [](PlayerbotAI* ai) { return new FourHorsemenRotateAction(ai); };
+        creators["dragon flank"] = [](PlayerbotAI* ai) { return new DragonFlankAction(ai); };
+        creators["raid spread"] = [](PlayerbotAI* ai) { return new RaidSpreadAction(ai); };
+    }
+};
+
+class TriggerContext : public ai::NamedObjectContext<ai::Trigger>
+{
+public:
+    TriggerContext()
+    {
+        creators["environmental hazard nearby"] = [](PlayerbotAI* ai) { return new EnvironmentalHazardNearbyTrigger(ai); };
+        creators["raid bomb debuff"] = [](PlayerbotAI* ai) { return new RaidBombDebuffTrigger(ai); };
+        creators["four horsemen mark"] = [](PlayerbotAI* ai) { return new FourHorsemenMarkTrigger(ai); };
+        creators["dragon breath risk"] = [](PlayerbotAI* ai) { return new DragonBreathRiskTrigger(ai); };
+        creators["raid spread needed"] = [](PlayerbotAI* ai) { return new RaidSpreadNeededTrigger(ai); };
+        // The opt-in "spread" strategy asks the same question under its own name.
+        creators["spread needed"] = [](PlayerbotAI* ai) { return new RaidSpreadNeededTrigger(ai, "spread needed", true); };
+    }
+};
+}
+
+void InstallRaidReactions(PlayerbotAI* ai)
+{
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    ai->GetAiObjectContext()->AddShared(new ActionContext());
+    ai->GetAiObjectContext()->AddShared(new TriggerContext());
+}
+}
+#else
+namespace TortoiseBots::raidreactions
+{
+void InstallRaidReactions(PlayerbotAI*) { }
+}
+#endif
