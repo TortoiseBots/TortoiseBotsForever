@@ -332,6 +332,18 @@ bool ShouldLootObject::Calculate()
 		if (!lItem->itemid)
 			continue;
 
+		// A roll this bot won: the core keeps the slot for the winner alone, and the win already
+		// decided the item is wanted (a greed win need not pass the loot filter). Only ask whether
+		// it fits now; before the room-making pass it does not, and the corpse is not queued yet.
+		if (!lItem->is_looted && !lItem->is_blocked && !lItem->rollWinnerGUID.IsEmpty() &&
+			lItem->rollWinnerGUID == bot->GetGUID())
+		{
+			ItemPosCountVec dest;
+			if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, lItem->itemid, lItem->count) == EQUIP_ERR_OK)
+				return true;
+			continue;
+		}
+
 		uint32 canLootAmount = AI_VALUE2(uint32, "stack space for item", lItem->itemid);
 
 		if (canLootAmount < lItem->count)
@@ -430,6 +442,16 @@ std::string SeenNeedRolls::Format()
     for (auto& roll : value)
         out << TortoiseBots::guid::Key(std::get<0>(roll.first)) << ":" << std::get<1>(roll.first) << ":" <<
             TortoiseBots::guid::Key(std::get<2>(roll.first)) << "=" << (uint32)roll.second << ",";
+
+    return out.str();
+}
+
+std::string PendingWonLoot::Format()
+{
+    std::ostringstream out;
+
+    for (auto const& entry : value)
+        out << TortoiseBots::guid::Key(entry.lootGuid) << ":" << entry.slot << ":" << entry.itemId << "x" << entry.itemCount << ",";
 
     return out.str();
 }

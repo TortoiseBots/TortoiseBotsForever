@@ -16,11 +16,20 @@
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/policy/provision/GatherToolPolicy.h"
 #include "playerbot/GroupMembers.h"
+#include "playerbot/LootObjectStack.h"
 #include "Group.h"
 #include "Map.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbAltBotHelpers.h"
+
+#include <ctime>
+
 using namespace ai;
+
+static_assert(static_cast<uint8>(ItemUsage::ITEM_USAGE_NONE) == 0, "ItemUsage::ITEM_USAGE_NONE drifted from LootRollPolicy");
+static_assert(static_cast<uint8>(ItemUsage::ITEM_USAGE_AH) == 9, "ItemUsage::ITEM_USAGE_AH drifted from LootRollPolicy");
+static_assert(static_cast<uint8>(ItemUsage::ITEM_USAGE_BROKEN_AH) == 10, "ItemUsage::ITEM_USAGE_BROKEN_AH drifted from LootRollPolicy");
+static_assert(static_cast<uint8>(ItemUsage::ITEM_USAGE_VENDOR) == 12, "ItemUsage::ITEM_USAGE_VENDOR drifted from LootRollPolicy");
 
 namespace
 {
@@ -978,9 +987,10 @@ bool RollWonLogAction::Execute(Event& event)
 {
     // SMSG_LOOT_ROLL_WON layout (Group::SendLootRollWon): [looted guid][slot]
     // [item id][randomSuffix:0][randomPropertyId][winner guid][roll][type].
-    // It reaches every roller, so only the winner logs; the core also stores
-    // the item in the winner's bags before this packet goes out (Group::
-    // CountTheRoll), so no re-fetch or ownership check is needed here.
+    // It reaches every roller, so only the winner acts. The core stores the item
+    // in the winner's bags before this packet goes out, and when the bags cannot
+    // hold it the slot stays on the corpse or chest reserved to the winner: that
+    // case is recorded as pending won loot, made room for and re-looted.
     WorldPacket p(event.GetPacket());
     p.rpos(0);
     ObjectGuid lootGuid;
@@ -1004,6 +1014,38 @@ bool RollWonLogAction::Execute(Event& event)
 
     ItemQualifier itemQualifier(itemId, (int32)randomPropertyId);
     sPlayerbotAIConfig.logEvent(ai, "RollWon", proto->GetDefaultLocaleName(), std::to_string(itemId));
+
+    LootItem const* wonItem = tbhost::loot::WonLootOnSource(bot, lootGuid, slot);
+    if (wonItem)
+    {
+        PendingWonLootList pending = AI_VALUE(PendingWonLootList, "pending won loot");
+        bool found = false;
+        for (PendingWonLootEntry& entry : pending)
+        {
+            if (entry.lootGuid == lootGuid && entry.slot == slot)
+            {
+                entry.itemId = itemId;
+                entry.itemCount = wonItem->count ? wonItem->count : 1;
+                entry.wonAt = time(nullptr);
+                entry.queuedForLoot = false;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            PendingWonLootEntry entry;
+            entry.lootGuid = lootGuid;
+            entry.slot = slot;
+            entry.itemId = itemId;
+            entry.itemCount = wonItem->count ? wonItem->count : 1;
+            entry.wonAt = time(nullptr);
+            pending.push_back(entry);
+        }
+        SET_AI_VALUE(PendingWonLootList, "pending won loot", pending);
+        ai::ServicePendingWonLoot(ai, false);
+    }
+
     return true;
 }
 
@@ -1089,75 +1131,183 @@ namespace
     }
 }
 
-bool ai::MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count)
+namespace
 {
-    if (!ai || !bot || !itemId)
-        return false;
-
-    uint32 const wantCount = count ? count : 1;
-    // A fresh dest each time: CanStoreNewItem appends to it, and a filled
-    // dest makes the next check fail even after a slot was freed.
-    auto canStore = [&]()
+    // Only a genuine "no room" may cost bag items: a unique or MaxCount refusal ("You can't carry any
+    // more of those") would throw junk out and still fail, so it stops before touching a bag.
+    bool StoreFailureIsNoRoom(InventoryResult result)
     {
-        ItemPosCountVec dest;
-        return bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, wantCount) == EQUIP_ERR_OK;
-    };
-    if (canStore())
-        return true;
+        return result == EQUIP_ERR_INV_FULL;
+    }
 
-    ItemQualifier wantedQualifier(itemId, 0);
-
-    // Grey or white junk only: green and better, quest items, tools, ammo,
-    // reagents a spell uses, keys, the hearthstone and order stock stay.
-    while (!canStore())
+    // Destroys grey or white junk until `itemId` fits, or nothing may go. An autonomous alt owns
+    // nothing it may throw out (issue #872: it rolls Greed or Pass), so a won roll frees no room
+    // for it either.
+    bool MakeRoomForItem(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count, bool refuseAutonomousAlt)
     {
-        std::vector<WonLootReliefCandidate> candidates;
-        for (int slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        if (!ai || !bot || !itemId)
+            return false;
+
+        uint32 const wantCount = count ? count : 1;
+        // A fresh dest each time: CanStoreNewItem appends to it, and a filled
+        // dest makes the next check fail even after a slot was freed.
+        auto canStore = [&]()
         {
-            Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-            ItemTemplate const* itemProto = item ? item->GetTemplate() : nullptr;
-            if (!itemProto || itemProto->GetId() == itemId || itemProto->GetQuality() > ITEM_QUALITY_NORMAL)
-                continue;
-            candidates.push_back(BuildReliefCandidate(ai, bot, item, true));
+            ItemPosCountVec dest;
+            return bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, wantCount) == EQUIP_ERR_OK;
+        };
+        {
+            ItemPosCountVec dest;
+            InventoryResult const first = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, wantCount);
+            if (first == EQUIP_ERR_OK)
+                return true;
+            if (!StoreFailureIsNoRoom(first))
+                return false;
         }
+        if (refuseAutonomousAlt && TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
+            return false;
 
-        for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        ItemQualifier wantedQualifier(itemId, 0);
+
+        // Grey or white junk only: green and better, quest items, tools, ammo,
+        // reagents a spell uses, keys, the hearthstone and order stock stay.
+        while (!canStore())
         {
-            Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
-            ItemTemplate const* bagProto = bag ? bag->GetTemplate() : nullptr;
-            if (!bag || !bagProto)
-                continue;
-            // Only a generic bag's free slot helps: a specialty bag holds its
-            // own kind, and those are reagents or ammo the picks keep anyway.
-            bool const bagFits = bagProto->GetBagFamily() == 0;
-            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            std::vector<WonLootReliefCandidate> candidates;
+            for (int slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
             {
-                Item* item = bag->GetItemByPos(slot);
+                Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
                 ItemTemplate const* itemProto = item ? item->GetTemplate() : nullptr;
                 if (!itemProto || itemProto->GetId() == itemId || itemProto->GetQuality() > ITEM_QUALITY_NORMAL)
                     continue;
-                candidates.push_back(BuildReliefCandidate(ai, bot, item, bagFits));
+                candidates.push_back(BuildReliefCandidate(ai, bot, item, true));
             }
+
+            for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+            {
+                Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+                ItemTemplate const* bagProto = bag ? bag->GetTemplate() : nullptr;
+                if (!bag || !bagProto)
+                    continue;
+                // Only a generic bag's free slot helps: a specialty bag holds its
+                // own kind, and those are reagents or ammo the picks keep anyway.
+                bool const bagFits = bagProto->GetBagFamily() == 0;
+                for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+                {
+                    Item* item = bag->GetItemByPos(slot);
+                    ItemTemplate const* itemProto = item ? item->GetTemplate() : nullptr;
+                    if (!itemProto || itemProto->GetId() == itemId || itemProto->GetQuality() > ITEM_QUALITY_NORMAL)
+                        continue;
+                    candidates.push_back(BuildReliefCandidate(ai, bot, item, bagFits));
+                }
+            }
+
+            int const pick = SelectWonLootReliefIndex(candidates.data(), candidates.size(), false);
+            if (pick < 0)
+                return false;
+
+            WonLootReliefCandidate const& chosen = candidates[pick];
+            Item* toDestroy = bot->GetItemByPos(chosen.bag, chosen.slot);
+            if (!toDestroy)
+                return false;
+
+            ItemQualifier destroyedQualifier(toDestroy);
+            bot->DestroyItem(chosen.bag, chosen.slot, true);
+            AiObjectContext* context = ai->GetAiObjectContext();
+            RESET_AI_VALUE(uint8, "bag space");
+
+            ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : bot,
+                "Destroyed " + ChatHelper::formatItem(destroyedQualifier) + " to make room for " + ChatHelper::formatItem(wantedQualifier),
+                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
         }
 
-        int const pick = SelectWonLootReliefIndex(candidates.data(), candidates.size(), false);
-        if (pick < 0)
-            break;
+        return true;
+    }
+}
 
-        WonLootReliefCandidate const& chosen = candidates[pick];
-        Item* toDestroy = bot->GetItemByPos(chosen.bag, chosen.slot);
-        if (!toDestroy)
-            break;
+bool ai::MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count)
+{
+    return MakeRoomForItem(ai, bot, itemId, count, false);
+}
 
-        ItemQualifier destroyedQualifier(toDestroy);
-        bot->DestroyItem(chosen.bag, chosen.slot, true);
-        AiObjectContext* context = ai->GetAiObjectContext();
+bool ai::MakeRoomForWonLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count)
+{
+    return MakeRoomForItem(ai, bot, itemId, count, true);
+}
+
+bool ai::ServicePendingWonLoot(PlayerbotAI* ai, bool explicitPlayerOrder)
+{
+    if (!ai)
+        return false;
+
+    Player* bot = ai->GetBot();
+    if (!bot)
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    PendingWonLootList pending = AI_VALUE(PendingWonLootList, "pending won loot");
+    if (pending.empty())
+        return false;
+
+    time_t const now = time(nullptr);
+    bool queuedAny = false;
+
+    for (auto itr = pending.begin(); itr != pending.end();)
+    {
+        if (ai::WonLootPendingExpired(itr->wonAt, now))
+        {
+            itr = pending.erase(itr);
+            continue;
+        }
+
+        // The loot itself is the ground truth: only this bot may take a resolved roll's slot, and
+        // the corpse need not be open (or ever have been). A taken or despawned slot ends the entry.
+        LootItem const* wonItem = tbhost::loot::WonLootOnSource(bot, itr->lootGuid, itr->slot);
+        if (!wonItem || wonItem->itemid != itr->itemId)
+        {
+            itr = pending.erase(itr);
+            continue;
+        }
+        itr->itemCount = wonItem->count ? wonItem->count : 1;
+
+        if (!ai::MakeRoomForWonLoot(ai, bot, itr->itemId, itr->itemCount))
+        {
+            if (!itr->announcedFullBags)
+            {
+                ItemQualifier wonQualifier(itr->itemId, 0);
+                Player* recipient = ai->GetMaster() ? ai->GetMaster() : bot;
+                ai->TellPlayerNoFacing(recipient,
+                    "I won " + ChatHelper::formatItem(wonQualifier) + " but my bags can not hold it - make room and tell me to loot",
+                    PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
+                itr->announcedFullBags = true;
+            }
+            ++itr;
+            continue;
+        }
+
         RESET_AI_VALUE(uint8, "bag space");
+        RESET_AI_VALUE2(uint32, "stack space for item", std::to_string(itr->itemId));
+        RESET_AI_VALUE2(bool, "should loot object", GuidQualifierCompat(itr->lootGuid));
 
-        ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : bot,
-            "Destroyed " + ChatHelper::formatItem(destroyedQualifier) + " to make room for " + ChatHelper::formatItem(wantedQualifier),
-            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
+        LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot");
+        if (lootStack)
+        {
+            // The win is the bot's own order: it outranks a waiting sweep and any give-up memory
+            // recorded while the item was still under its roll.
+            if (!itr->queuedForLoot || explicitPlayerOrder)
+            {
+                lootStack->NotePlayerOrder(itr->lootGuid);
+                itr->queuedForLoot = true;
+            }
+            lootStack->Add(itr->lootGuid, true);
+        }
+
+        RESET_AI_VALUE(bool, "has available loot");
+        RESET_AI_VALUE(bool, "can loot");
+        queuedAny = true;
+        ++itr;
     }
 
-    return canStore();
+    SET_AI_VALUE(PendingWonLootList, "pending won loot", pending);
+    return queuedAny;
 }

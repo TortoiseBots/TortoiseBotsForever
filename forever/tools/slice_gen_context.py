@@ -183,7 +183,7 @@ SLICE9_KEYS = {
     "strategy": "roll",
     "action": "loot start roll, loot vote, loot roll, auto loot roll, roll, release loot, log roll won",
     "trigger": "loot start roll, loot vote, loot roll, loot roll won",
-    "value": "active rolls, seen need rolls, item usage, skip go loot list",
+    "value": "active rolls, seen need rolls, pending won loot, item usage, skip go loot list",
 }
 # W6a (package E6): auto-equip upgrades for every bot (`equipment audit` 300 s + `item push result` bag-generation poll); commanded bots self-equip iff ClaimedBotSelfEquip.
 # Pool gear top-up rides the same `equipment audit` row (PoolGearTopUpAction.cpp, AiPlayerbot.PoolGearTopUpOnLevel): its gear pass is

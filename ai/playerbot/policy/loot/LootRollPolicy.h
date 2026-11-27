@@ -160,6 +160,16 @@ namespace ai
         return usage == 0 || usage == 9 || usage == 10 || usage == 12;
     }
 
+    // How long a won roll item that stayed on its corpse or chest because the
+    // winner's bags were full is chased for pickup before giving up (matches
+    // LOOT_OBJECT_TTL_SECONDS, the window a queued corpse stays lootable for).
+    inline constexpr std::int64_t kWonLootPendingTimeoutSec = 180;
+
+    inline bool WonLootPendingExpired(std::int64_t wonAtSec, std::int64_t nowSec)
+    {
+        return wonAtSec <= 0 || (nowSec - wonAtSec) >= kWonLootPendingTimeoutSec;
+    }
+
     // One bag slot a room-making pass may throw out. The call site fills it
     // with the facts that make an item untouchable (quest, tool, ammo, a
     // reagent a spell uses, key, hearthstone, a bag, the guild's order stock).

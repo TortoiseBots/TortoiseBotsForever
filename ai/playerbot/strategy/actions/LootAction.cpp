@@ -638,6 +638,11 @@ bool StoreLootAction::Execute(Event& event)
 
         ItemQualifier itemQualifier(itemid, ((int32)randomPropertyId));
 
+        // A roll this bot won that the core kept on this source because the bags were full
+        // (LootItem::rollWinnerGUID): the item is the bot's, so neither the loot filter nor
+        // the bag floor may talk the window out of it. Only its own capacity check remains.
+        bool const isWonItem = tbhost::loot::WonLootSlot(loot, bot, itemindex) != nullptr;
+
 		if (lootslot_type != LOOT_SLOT_TYPE_ALLOW_LOOT
             )
 		{
@@ -645,7 +650,7 @@ bool StoreLootAction::Execute(Event& event)
 			continue;
 		}
 
-        if (commanderOrder)
+        if (commanderOrder && !isWonItem)
         {
             if (!TortoiseBots::RemoteCommander::LootItemWanted(orderedItem, itemid))
                 continue;
@@ -653,7 +658,8 @@ bool StoreLootAction::Execute(Event& event)
             if (!orderedProto || (orderedProto->GetMaxCount() > 0 && bot->HasItemCount(itemid, orderedProto->GetMaxCount(), true)))
                 continue;
         }
-        else if (!ai::ShouldSkipLootFilter((uint32)internalLootType, guid.IsGameObject(), gatherSkill) &&
+        else if (!isWonItem &&
+            !ai::ShouldSkipLootFilter((uint32)internalLootType, guid.IsGameObject(), gatherSkill) &&
             !IsLootAllowed(itemQualifier, ai))
         {
             // A Working skin order needs the corpse empty before the
@@ -667,13 +673,24 @@ bool StoreLootAction::Execute(Event& event)
         }
 
         // The bag floor (F: an item that needs a new slot is left when two or fewer slots are free; T never). An ordered item is exempt.
-        if (!commanderOrder && tbhost::loot::BagFloor(bot, itemid, itemcount))
+        if (!commanderOrder && !isWonItem && tbhost::loot::BagFloor(bot, itemid, itemcount))
         {
             sLog.outDebug("[BOT LOOT] %s: skip item=%u (bag floor)", (bot->GetName()).c_str(), itemid);
             continue;
         }
 
-        if (AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
+        if (isWonItem)
+        {
+            // The room-making pass already freed a slot for it, and a fresh dest is the only test
+            // the core's own store will apply (a filled dest makes a second check fail).
+            ItemPosCountVec dest;
+            if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, itemcount) != EQUIP_ERR_OK)
+            {
+                sLog.outDebug("[BOT LOOT] %s: skip won item=%u (CanStoreNewItem failed, need=%u)", (bot->GetName()).c_str(), itemid, itemcount);
+                continue;
+            }
+        }
+        else if (AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
         {
             sLog.outDebug("[BOT LOOT] %s: skip item=%u (no stack space, need=%u)", (bot->GetName()).c_str(), itemid, itemcount);
             std::optional<TortoiseBots::GuildOrders::OrderRecord> order =
@@ -710,6 +727,23 @@ bool StoreLootAction::Execute(Event& event)
 
         uint32 const countBefore = commanderOrder ? bot->GetItemCount(itemid) : 0;
         tbhost::loot::Autostore(bot, loot, itemindex);
+        if (isWonItem)
+        {
+            LootItem const* slotAfter = loot->GetItemInSlot(itemindex);
+            if (!slotAfter || slotAfter->is_looted)
+            {
+                // The win's pickup is done: a later service pass must not re-queue this source.
+                PendingWonLootList pending = AI_VALUE(PendingWonLootList, "pending won loot");
+                for (auto itr = pending.begin(); itr != pending.end();)
+                {
+                    if (itr->lootGuid == guid && itr->slot == itemindex)
+                        itr = pending.erase(itr);
+                    else
+                        ++itr;
+                }
+                SET_AI_VALUE(PendingWonLootList, "pending won loot", pending);
+            }
+        }
         ++itemsTaken;
         if (commanderOrder)
         {

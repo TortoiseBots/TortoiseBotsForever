@@ -15,6 +15,7 @@
 #include "CellImpl.h"
 
 #include "playerbot/strategy/actions/DestroyItemAction.h"
+#include "LootRollAction.h"
 #include "../../policy/loot/LootWindowPolicy.h"
 #include "../../policy/loot/BlockedTellPolicy.h"
 
@@ -69,6 +70,13 @@ bool AddAllLootAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     bool added = false;
     playerOrder = IsPlayerLootOrder(event.getSource(), event.GetOwner() != nullptr);
+
+    if (playerOrder)
+        RESET_AI_VALUE(uint8, "bag space");
+
+    // A roll this bot won whose item stayed on the corpse is the sweep's first claim: make room
+    // for it (when it can) and queue the source before the ordinary near-loot scan.
+    added |= ServicePendingWonLoot(ai, playerOrder);
 
     std::string text = event.GetParam();
 
