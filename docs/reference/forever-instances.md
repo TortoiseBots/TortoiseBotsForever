@@ -29,10 +29,10 @@ python3 forever/tools/forever_instances.py --core <core checkout> \
     --out forever/data/forever-instances.csv --md forever/docs/FOREVER-INSTANCES.md
 ```
 
-`--check` exits 1 when a committed output is stale. The run refuses a checkout whose `HEAD` is not the pin, and one
-that does not have the instance scripts and core SQL it reads; `--core` may be any path inside the checkout, because
-the worktree root is what it reads. An imported world dump (`--tdb`) is read first as a baseline, so a spawn a core
-migration deletes stays deleted.
+`--check` exits 1 when a committed output is stale. The run refuses a checkout whose `HEAD` is not the pin, one whose
+instance scripts or core SQL have uncommitted changes, and one that does not have those inputs at all; `--core` may be
+any path inside the checkout, because the worktree root is what it reads. An imported world dump (`--tdb`) is read
+first as a baseline, so a spawn a core migration deletes stays deleted.
 
 ## How to read a verdict
 

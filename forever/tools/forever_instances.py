@@ -8,10 +8,11 @@
 
 Every value comes from the pinned core's own text: the instance scripts under
 `src/server/scripts/Custom/Classic/instances`, the SQL under `sql/custom/world`, and the module's own plans and boss
-ability table. Nothing is hand-written here, and the two outputs are never edited by hand. `--core` may be any path
-inside the checkout: the Git worktree root is used, so a path that resolves to different inputs cannot change the
-table. The checkout's HEAD must be `forever/PINNED_CORE` and it must have the scripts and SQL the table is built
-from (exit 2 otherwise), so a table generated from a different or incomplete core cannot be committed by accident.
+ability table. Nothing is hand-written here, and the two outputs are never edited by hand: a statement that carries no
+column list is read through the column order in the core's own base schema. `--core` may be any path inside the
+checkout: the Git worktree root is used, so a path that resolves to different inputs cannot change the table. The
+checkout's HEAD must be `forever/PINNED_CORE`, and its scripts and SQL must be committed and present (exit 2
+otherwise), so a table generated from a different, edited or incomplete core cannot be committed by accident.
 
 `--tdb` is an imported world dump used as a baseline: it is read before the core's own SQL, so a spawn a core
 migration deletes stays deleted.
@@ -57,9 +58,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 PIN_FILE = os.path.join(ROOT, "forever", "PINNED_CORE")
-SCRIPT_GLOB = os.path.join("src", "server", "scripts", "Custom", "Classic", "instances", "**",
-                           "classic_instance_*.cpp")
+SCRIPT_DIR = os.path.join("src", "server", "scripts", "Custom", "Classic", "instances")
+SCRIPT_GLOB = os.path.join(SCRIPT_DIR, "**", "classic_instance_*.cpp")
 SQL_DIR = os.path.join("sql", "custom", "world")
+SCHEMA_FILE = os.path.join("sql", "base", "dev", "world_database.sql")
 
 CSV_COLUMNS = ["instance", "map", "present", "script", "bosses", "boss_spawns", "entry", "enter_cmd", "mmaps",
                "pull_event", "kill_data", "plan", "verdict", "aotc_pct", "note"]
@@ -93,7 +95,9 @@ def fold_name(name):
 
 _STRTOK = re.compile(r"\\.|'")
 _DML = re.compile(r"(?im)(?:^|(?<=;))[ \t]*(INSERT|REPLACE|UPDATE|DELETE)\b")
-_INSERT_HEAD = re.compile(r"(?is)\s*(?:IGNORE|LOW_PRIORITY|HIGH_PRIORITY|DELAYED\s+)*INTO\s+`?([A-Za-z_]\w*)`?")
+_CREATE_HEAD = re.compile(r"(?is)CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`?([A-Za-z_]\w*)`?\s*\(")
+_COLUMN_LINE = re.compile(r"^\s*`([A-Za-z_]\w*)`")
+_INSERT_HEAD = re.compile(r"(?is)\s*(?:(?:IGNORE|LOW_PRIORITY|HIGH_PRIORITY|DELAYED)\s+)*INTO\s+`?([A-Za-z_]\w*)`?")
 _UPDATE_HEAD = re.compile(r"(?is)\s+`?([A-Za-z_]\w*)`?\s+SET\b")
 _DELETE_HEAD = re.compile(r"(?is)\s+FROM\s+`?([A-Za-z_]\w*)`?")
 _VALUES = re.compile(r"(?i)\bVALUES\b")
@@ -361,6 +365,26 @@ def load_instance_scripts(core):
 
 # ------------------------------------------------------------------------------------------------- ingest: SQL
 
+def table_columns(text):
+    """table -> its columns in declaration order, from a `CREATE TABLE` schema."""
+    tables = {}
+    for match in _CREATE_HEAD.finditer(text):
+        start = match.end() - 1
+        depth = 0
+        i = start
+        while i < len(text):
+            if text[i] == "(":
+                depth += 1
+            elif text[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        columns = [_COLUMN_LINE.match(line) for line in text[start + 1:i].splitlines()]
+        tables[match.group(1).casefold()] = [column.group(1).casefold() for column in columns if column]
+    return tables
+
+
 class CoreData:
     def __init__(self, maps, boss_entries):
         self.maps = set(maps)
@@ -376,6 +400,15 @@ class CoreData:
         self.ai_state = {}              # entry -> {"ainame":..., "script":...}
         self.header_flags = {}          # map -> set(flags)
         self.go_script_maps = set()     # maps whose SQL header names them and sets a gameobject ScriptName
+        self.columns = {}               # table -> column names from the core's base schema
+
+    def schema(self, core):
+        """The base schema's column order, so a statement without a column list is still read positionally."""
+        path = os.path.join(core, SCHEMA_FILE)
+        if not os.path.isfile(path):
+            return
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            self.columns = table_columns(handle.read())
 
     def templates(self, core):
         for path in sorted(glob.glob(os.path.join(core, SQL_DIR, "*.sql"))):
@@ -400,11 +433,13 @@ class CoreData:
                     continue
                 table = head.group(1).casefold()
                 cols, pos = column_names(text, head.end(), len(text))
+                if cols is None:
+                    cols = self.columns.get(table)
                 semi = text.find(";", pos)
                 if semi < 0:
                     semi = len(text)
                 values = _VALUES.search(text, pos, semi)
-                if not values:
+                if not values:  # an INSERT ... SELECT: its rows exist only in the database at run time
                     continue
                 end = statement_end(text, values.end())
                 self._insert(table, cols, text, values.end(), end)
@@ -626,10 +661,27 @@ class CoreData:
         return {"ainame": "", "script": ""}
 
 
+def _strip_outer_parens(text):
+    """`((a AND b))` -> `a AND b`, only while the first `(` pairs with the last `)`."""
+    text = text.strip()
+    while text.startswith("(") and text.endswith(")"):
+        depth = 0
+        for i, char in enumerate(text):
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0 and i != len(text) - 1:
+                    return text
+        text = text[1:-1].strip()
+    return text
+
+
 def _where_matches(where, guid, entry, map_id):
     """Evaluate a creature WHERE clause against one row; an unknown condition never matches (keep the row)."""
+    where = _strip_outer_parens(where)
     for branch in re.split(r"(?i)\bOR\b", where):
-        branch = branch.strip()
+        branch = _strip_outer_parens(branch)
         between = re.search(r"(?is)`?guid`?\s+BETWEEN\s+(\d+)\s+AND\s+(\d+)", branch)
         if between:
             if not int(between.group(1)) <= guid <= int(between.group(2)):
@@ -637,7 +689,7 @@ def _where_matches(where, guid, entry, map_id):
             branch = branch[:between.start()] + branch[between.end():]
         matched = True
         for cond in re.split(r"(?i)\bAND\b", branch):
-            cond = cond.strip()
+            cond = _strip_outer_parens(cond.strip())
             if not cond:
                 continue
             single = re.match(r"(?is)^`?(map|id|guid)`?\s*=\s*'?(\d+)'?$", cond)
@@ -796,6 +848,7 @@ def build(core, bosses_csv, abilities_csv=None, plans_dir=None, tdb=None, mmaps_
     boss_entries = {boss["entry"] for info in instances.values() for boss in info["bosses"]}
 
     data = CoreData(set(instances), boss_entries)
+    data.schema(core)
     if tdb:
         data.tdb(tdb)  # the imported baseline first, so a later core DELETE still removes its rows
     data.templates(core)
@@ -1023,6 +1076,18 @@ def missing_core_inputs(root):
     return missing
 
 
+def dirty_core_inputs(root):
+    """`git status` lines for the two inputs, so a change not in the pinned commit cannot reach the table."""
+    try:
+        result = subprocess.run(["git", "-C", root, "status", "--porcelain", "--untracked-files=all", "--",
+                                 SCRIPT_DIR, SQL_DIR], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ["the core scripts or SQL (git status failed)"]
+    if result.returncode != 0:
+        return ["the core scripts or SQL (git status failed)"]
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
 def read_pin():
     with open(PIN_FILE, encoding="utf-8") as handle:
         return handle.read().strip()
@@ -1052,6 +1117,15 @@ def main(argv=None):
     if missing:
         print("forever_instances: %s has no %s" % (root, "; no ".join(missing)), file=sys.stderr)
         return 2
+    dirty = dirty_core_inputs(root)
+    if dirty:
+        print("forever_instances: %s has uncommitted changes in %s" % (root, "; ".join(dirty[:3])),
+              file=sys.stderr)
+        return 2
+    for name, path in (("--bosses", args.bosses), ("--tdb", args.tdb), ("--mmaps-list", args.mmaps_list)):
+        if path and not os.path.isfile(path):
+            print("forever_instances: %s %s does not exist" % (name, path), file=sys.stderr)
+            return 2
 
     rows = build(
         core=root,

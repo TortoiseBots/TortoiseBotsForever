@@ -49,6 +49,11 @@ INSERT INTO `creature` (`guid`,`id`,`map`) VALUES
 (21300030,261809,3001);
 -- the same shape without a column list (canonical TrinityCore order)
 REPLACE INTO `creature` VALUES (21300009,250657,2999,0,0,'1');
+-- the modifier the core's own migrations use
+INSERT IGNORE INTO `creature` (`guid`,`id`,`map`) VALUES
+(21300050,250483,2999);
+-- a template row with no column list either: the entry is Grox (map 3039), and he becomes a SmartAI boss
+REPLACE INTO `creature_template` VALUES (255001,'Grox','SmartAI','');
 
 INSERT INTO `smart_scripts` (`entryorguid`,`source_type`,`id`,`comment`) VALUES
 (250657,0,0,'Rath''mael - Player in range - Attackable'),

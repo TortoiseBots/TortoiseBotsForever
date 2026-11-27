@@ -6,12 +6,14 @@ module (the dungeon plans, the boss ability table and the live rows). Every valu
 the tests run without a core checkout. One test talks to the real core when FOREVER_CORE names one, because the
 generated table's own numbers must come from the pinned text.
 """
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,9 +28,9 @@ FIXTURE_CSV = os.path.join(FIXTURE, "new-forever-bosses.csv")
 MMAPS = os.path.join(FIXTURE_MODULE, "mmaps.txt")
 
 
-def fixture_rows(live="live-empty.csv", tdb=None):
+def fixture_rows(live="live-empty.csv", tdb=None, core=FIXTURE_CORE):
     return fi.build(
-        core=FIXTURE_CORE,
+        core=core,
         bosses_csv=FIXTURE_CSV,
         abilities_csv=os.path.join(FIXTURE_MODULE, "boss_abilities.csv"),
         plans_dir=os.path.join(FIXTURE_MODULE, "sql", "world"),
@@ -79,12 +81,33 @@ class FixtureTable(unittest.TestCase):
 
     def test_spawns_on_another_map_do_not_count(self):
         witherfang = [b for b in row(self.rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
-        self.assertEqual(witherfang["spawns"], 2)
+        self.assertEqual(witherfang["spawns"], 3)  # three rows on map 2999; the map 0 and map 3001 rows do not count
 
     def test_column_less_creature_insert_is_read(self):
         # The fixture has one REPLACE INTO `creature` VALUES row (canonical column order, no column list).
+        rathmael = [b for b in row(self.rows, 2999)["boss_detail"] if b["entry"] == 250657][0]
+        self.assertEqual(rathmael["spawns"], 2)
+
+    def test_insert_ignore_creature_row_is_read(self):
         witherfang = [b for b in row(self.rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
-        self.assertEqual(witherfang["spawns"], 2)
+        self.assertEqual(witherfang["spawns"], 3)  # two columned rows plus one `INSERT IGNORE INTO` row
+
+    def test_column_less_creature_template_row_is_read(self):
+        grox = [b for b in row(self.rows, 3039)["boss_detail"] if b["entry"] == 255001][0]
+        self.assertEqual(grox["ai"], "smart")  # the column-less REPLACE row, read through the base schema
+
+    def test_parenthesised_delete_removes_the_rows(self):
+        core = tempfile.mkdtemp(prefix="fi-core-parens")
+        try:
+            shutil.copytree(FIXTURE_CORE, core, dirs_exist_ok=True)
+            with open(os.path.join(core, "sql", "custom", "world", "2026_01_05_00_world_test_parens.sql"), "w",
+                      encoding="utf-8") as handle:
+                handle.write("DELETE FROM `creature` WHERE (`map` = 3039 AND `guid` = 21300022);\n")
+            rows = fixture_rows(core=core)
+            grox = [b for b in row(rows, 3039)["boss_detail"] if b["entry"] == 255001][0]
+            self.assertEqual(grox["spawns"], 0)
+        finally:
+            shutil.rmtree(core, ignore_errors=True)
 
     def test_instance_names_match_without_apostrophe_or_leading_the(self):
         self.assertEqual(fi.fold_name("Shapers Terrace"), fi.fold_name("Shaper's Terrace"))
@@ -141,7 +164,7 @@ class FixtureTable(unittest.TestCase):
         grox = [b for b in row(rows, 3039)["boss_detail"] if b["entry"] == 255001][0]
         self.assertEqual(grox["spawns"], 1)  # the baseline spawn 21300020 is deleted by the core migration
         witherfang = [b for b in row(rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
-        self.assertEqual(witherfang["spawns"], 3)  # the two from the core SQL plus the baseline row
+        self.assertEqual(witherfang["spawns"], 4)  # the three from the core SQL plus the baseline row
 
     def test_a_plan_does_not_make_an_unsupported_entrance_eligible(self):
         plans = tempfile.mkdtemp(prefix="fi-plans")
@@ -213,6 +236,38 @@ class CoreInputs(unittest.TestCase):
                 self.assertFalse(os.path.exists(md), md)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_an_uncommitted_core_input_writes_nothing(self):
+        tmp = tempfile.mkdtemp(prefix="fi-core")
+        try:
+            head = make_checkout(tmp)
+            with open(os.path.join(tmp, "sql", "custom", "world", "2026_01_06_00_world_test_edit.sql"), "w",
+                      encoding="utf-8") as handle:
+                handle.write("DELETE FROM `creature` WHERE `guid` = 21300000;\n")
+            out = os.path.join(tmp, "out", "table.csv")
+            md = os.path.join(tmp, "out", "table.md")
+            with mock.patch.object(fi, "read_pin", return_value=head):
+                code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+            self.assertEqual(code, 2)
+            self.assertFalse(os.path.exists(out) or os.path.exists(md))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_missing_required_input_writes_nothing(self):
+        tmp = tempfile.mkdtemp(prefix="fi-core")
+        try:
+            head = make_checkout(tmp)
+            out = os.path.join(tmp, "out", "table.csv")
+            md = os.path.join(tmp, "out", "table.md")
+            stderr = io.StringIO()
+            with mock.patch.object(fi, "read_pin", return_value=head), redirect_stderr(stderr):
+                code = fi.main(["--core", tmp, "--bosses", os.path.join(tmp, "missing.csv"),
+                                "--out", out, "--md", md])
+            self.assertEqual(code, 2)
+            self.assertIn("--bosses", stderr.getvalue())
+            self.assertFalse(os.path.exists(out) or os.path.exists(md))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class PinCheck(unittest.TestCase):
