@@ -10,8 +10,9 @@
 // the core's shutdown countdown runs. The level ladder (`AiPlayerbot.LevelLadder`, on): each bot's level comes from the
 // Player in the world or the character cache outside it, and the policy picks the band with the largest shortfall first.
 //
-// `.tb pool start|stop|status` (TbScripts.cpp): start is explicit (decision: player control first), stop drains every pool bot
-// at 5 logouts per second. Everything is off by default (TortoiseBots.Pool.Enable = 0, TargetOnline = 0).
+// `.tb pool start|stop|status` (TbScripts.cpp): starts automatically at world startup when enabled with a positive
+// TargetOnline; `.tb pool stop` drains every pool bot at 5 logouts per second and keeps it stopped until `.tb pool start`
+// or the next restart. Everything is off by default (TortoiseBots.Pool.Enable = 0, TargetOnline = 0).
 #pragma once
 
 #include <cstdint>
@@ -28,6 +29,10 @@ namespace PoolScheduler
 // The `# W0 pool` keys of forever/conf/tortoisebots.conf.dist: TargetOnline, LoginsPerMinute, SessionMinutes.Min/.Max and
 // OfflineMinutes.Min/.Max. Called beside the registry's LoadConfig at boot and on `.reload config`.
 void LoadConfig();
+
+// Called once at the end of OnWorldInitialized (TbScripts.cpp): starts the scheduler when the module and pool are enabled
+// with TargetOnline > 0, or arms it to start once an active startup reset finishes.
+void StartAtStartup();
 
 // One world tick, right after BotMgr::Update (TbScripts.cpp): runs the pass when a second has passed. True = this tick started
 // a login, and the creation step waits a tick (the spec's budget: never a character creation in the same tick as a login).

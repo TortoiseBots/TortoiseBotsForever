@@ -627,7 +627,8 @@ TortoiseBots.Dashboard.TraceDir = ""
 #    TortoiseBots.Pool.Enable
 #        Description: The bot pool: a set of level-1 characters the module creates itself and logs in as free bots on a schedule.
 #                     Off by default. With the key on but its tables missing, the pool is off and one error line names
-#                     forever/sql/characters/2026_11_20_01_tb_pool.sql. The schedule itself starts only with `.tb pool start`.
+#                     forever/sql/characters/2026_11_20_01_tb_pool.sql. Starts automatically when the world is up if
+#                     TargetOnline > 0; `.tb pool stop` drains and pauses it until `.tb pool start` or the next restart.
 #        Default:     0
 #
 
@@ -749,8 +750,8 @@ TortoiseBots.Pool.SessionMinutes.Max = 90
 #
 #    TortoiseBots.Pool.OfflineMinutes.Min / .Max
 #        Description: After its session a pool bot stays away for a length rolled uniformly between these, in minutes (written
-#                     as `last_logout`). Only the login/logout stamps are stored: after a restart the minimum holds, so offline
-#                     periods are shortened and every bot falls due together. `.Max` below `.Min` reads as `.Min`. 0 to 1440.
+#                     as `last_logout`). After a server restart every bot starts due immediately so the pool refills at
+#                     LoginsPerMinute; normal logouts during a run still wait this window. `.Max` below `.Min` reads as `.Min`. 0 to 1440.
 #                     A bot whose body is still there at its session's end (a corpse run) waits until it is alive again or 10 min.
 #        Default:     Min 5, Max 20
 #

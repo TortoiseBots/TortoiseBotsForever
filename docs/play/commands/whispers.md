@@ -124,6 +124,7 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `possible attack targets` | none | Group member | Lists hostile targets the bot can reach. |
 | `jump` | none | Group member | Jumps. |
 | `wait <seconds>` | `<seconds>` | Group member | Pauses the AI for up to 20 seconds. |
+| `teleport <city>` | `<city>` | Owner or GM | Whispered to a mage bot that knows that city's Teleport spell, casts it (reusing the portal city names and unique prefixes). |
 
 ### Pet
 

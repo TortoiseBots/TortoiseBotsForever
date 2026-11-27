@@ -77,6 +77,8 @@ struct State
     bool configured = false;
     bool running = false;
     bool stopping = false;
+    bool operatorStopped = false;
+    bool autoStartPending = false;
     bool warnedOff = false;
     bool warnedReset = false;
     std::uint32_t accMs = 0;
@@ -136,10 +138,7 @@ void Refresh(State& s, std::int64_t now)
             state.accountId = row->accountId;
             state.faction = world::PoolFactionOfRace(row->race);
             state.lastLogoutMs = std::int64_t(row->lastLogout) * 1000;
-            if (row->lastLogin > row->lastLogout)
-                state.offlineUntilMs = now + s.settings.offlineMinMs;                // it logged in after its last logout: it came down with the server
-            else if (row->lastLogout > 0)
-                state.offlineUntilMs = state.lastLogoutMs + s.settings.offlineMinMs; // the rolled length was not stored: at least the minimum
+            state.offlineUntilMs = world::PoolInitialOfflineUntilMs(row->lastLogin, row->lastLogout, now, s.settings.offlineMinMs);
             s.bots.emplace(guid, std::move(bot));
         }
         else
@@ -449,11 +448,57 @@ LadderSettings LadderConfig()
     return out;
 }
 
+void StartAtStartup()
+{
+    State& s = Get();
+    if (!s.configured)
+        LoadConfig();
+    world::PoolAutoStartInput const in{
+        BotMgr::Instance().Enabled(),
+        Enabled(),
+        Reset::PoolAvailable(),
+        s.settings.targetOnline,
+        s.operatorStopped,
+        s.running,
+        s.stopping,
+    };
+    if (world::PoolShouldAutoStart(in))
+    {
+        s.autoStartPending = false;
+        Start();
+        return;
+    }
+    if (in.moduleEnabled && in.poolEnabled && !in.poolAvailable && Reset::Active()
+        && in.targetOnline > 0 && !in.operatorStopped && !in.running && !in.stopping)
+    {
+        s.autoStartPending = true;
+    }
+}
+
 bool Update(std::uint32_t diff)
 {
     State& s = Get();
     if (!s.configured)
         LoadConfig();
+    if (s.autoStartPending)
+    {
+        world::PoolAutoStartInput const in{
+            BotMgr::Instance().Enabled(),
+            Enabled(),
+            Reset::PoolAvailable(),
+            s.settings.targetOnline,
+            s.operatorStopped,
+            s.running,
+            s.stopping,
+        };
+        if (world::PoolShouldAutoStart(in))
+        {
+            s.autoStartPending = false;
+            Start();
+        }
+        else if (!Reset::Active())
+            s.autoStartPending = false;
+    }
     if (!s.running && !s.stopping)
         return false;
     if (!Enabled())
@@ -530,6 +575,8 @@ SwitchResult Start()
     }
     s.running = true;
     s.stopping = false;
+    s.operatorStopped = false;
+    s.autoStartPending = false;
     s.accMs = 0;
     Refresh(s, NowMs());
     result.ok = true;
@@ -543,6 +590,8 @@ SwitchResult Start()
 SwitchResult Stop()
 {
     State& s = Get();
+    s.operatorStopped = true;
+    s.autoStartPending = false;
     SwitchResult result;
     if (!s.running && !s.stopping)
     {
@@ -632,6 +681,8 @@ namespace PoolScheduler
 {
 
 void LoadConfig() {}
+
+void StartAtStartup() {}
 
 bool Update(std::uint32_t /*diff*/)
 {

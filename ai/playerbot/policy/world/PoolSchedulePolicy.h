@@ -539,6 +539,35 @@ inline bool PoolDueOffline(PoolBotState const& bot, std::int64_t nowMs, std::vec
     return !bot.bound && bot.phase == PoolPhase::Offline && !PoolAccountBusy(bot, occupiedAccounts) && nowMs >= bot.offlineUntilMs;
 }
 
+// Whether the pool scheduler should start on its own once the world is up: the module and pool must be enabled, no
+// startup reset may be blocking it, a positive online target must be configured, and the operator must not have
+// stopped it during this run.
+struct PoolAutoStartInput
+{
+    bool moduleEnabled = false;
+    bool poolEnabled = false;
+    bool poolAvailable = false;
+    std::uint32_t targetOnline = 0;
+    bool operatorStopped = false;
+    bool running = false;
+    bool stopping = false;
+};
+
+inline bool PoolShouldAutoStart(PoolAutoStartInput const& in)
+{
+    return in.moduleEnabled && in.poolEnabled && in.poolAvailable && in.targetOnline > 0
+        && !in.operatorStopped && !in.running && !in.stopping;
+}
+
+// Initial offline hold when a registry row is first loaded into the scheduler after a server start (or when a new
+// character is created): timestamps from a previous server run must not hold the pool back after a restart, so loaded
+// bots start due immediately while normal logouts during the run still enforce [OfflineMinutes.Min, .Max].
+inline std::int64_t PoolInitialOfflineUntilMs(std::int64_t /*lastLoginSec*/, std::int64_t /*lastLogoutSec*/,
+                                              std::int64_t /*nowMs*/, std::int64_t /*offlineMinMs*/)
+{
+    return 0;
+}
+
 // The cap's band is only picked while it is short: a full band leaves its remaining characters offline as the reserve.
 inline bool PoolLadderEligible(PoolBotState const& bot, PoolLadderView const& view)
 {

@@ -94,9 +94,84 @@ int main()
     CHECK(std::string(ai::PortalCityName(11416)) == "Ironforge");
     CHECK(std::string(ai::PortalCityName(12345)) == "");
 
-    // Rune item id is Rune of Portals.
+    // Rune item ids: Rune of Portals and Rune of Teleportation.
     CHECK(ai::PortalRuneItemId() == 17032);
+    CHECK(ai::TeleportRuneItemId() == 17031);
 
-    std::puts("  [PASS] portal city matching, refusal order, service formatting");
+    // Mage self-Teleport city matching reuses the same table and prefix rules.
+    CHECK(ai::MatchTeleportCity("Ironforge") == 3562);
+    CHECK(ai::MatchTeleportCity("ironforge") == 3562);
+    CHECK(ai::MatchTeleportCity("STORMWIND") == 3561);
+    CHECK(ai::MatchTeleportCity("Darnassus") == 3565);
+    CHECK(ai::MatchTeleportCity("Orgrimmar") == 3567);
+    CHECK(ai::MatchTeleportCity("Undercity") == 3563);
+    CHECK(ai::MatchTeleportCity("Thunder Bluff") == 3566);
+    CHECK(ai::MatchTeleportCity("iron") == 3562);
+    CHECK(ai::MatchTeleportCity("thera") == 49359);
+    CHECK(ai::MatchTeleportCity("ston") == 49358);
+    CHECK(ai::MatchTeleportCity("Karazhan") == 0);
+    CHECK(ai::MatchTeleportCity("Bob") == 0);
+    CHECK(ai::MatchTeleportCity("s") == 0);
+    CHECK(ai::MatchTeleportCity("") == 0);
+    CHECK(std::string(ai::TeleportCityName(3562)) == "Ironforge");
+    CHECK(std::string(ai::TeleportCityName(0)) == "");
+    CHECK(std::string(ai::TeleportCityName(11416)) == "");
+
+    // Whisper parsing for "teleport <city>".
+    CHECK(ai::ParseMageTeleportWhisper("teleport ironforge") == "ironforge");
+    CHECK(ai::ParseMageTeleportWhisper("  TELEPORT   Thunder Bluff  ") == "Thunder Bluff");
+    CHECK(ai::ParseMageTeleportWhisper("teleport") == "");
+    CHECK(ai::ParseMageTeleportWhisper("teleport   ") == "");
+    CHECK(ai::ParseMageTeleportWhisper("portal ironforge") == "");
+    CHECK(ai::ParseMageTeleportWhisper("teleporting ironforge") == "");
+    CHECK(ai::ParseMageTeleportWhisper("") == "");
+
+    // Routing decision for whispered "teleport <city>".
+    ai::MageTeleportWhisperFacts teleOk;
+    teleOk.isWhisper = true;
+    teleOk.isOwnerOrGm = true;
+    teleOk.isMage = true;
+    teleOk.hasRune = false;
+    teleOk.moving = true;
+
+    ai::MageTeleportWhisperDecision teleGo = ai::DecideMageTeleportWhisper(teleOk, 3562, true);
+    CHECK(teleGo.claimed && teleGo.spellId == 3562 && teleGo.refusal == ai::PortalRefusal::None);
+    CHECK(teleGo.needsRune && teleGo.needsStop);
+
+    // Non-whisper, non-owner, non-mage, unknown city, or unlearned spell must fall through.
+    ai::MageTeleportWhisperFacts notWhisper = teleOk;
+    notWhisper.isWhisper = false;
+    CHECK(!ai::DecideMageTeleportWhisper(notWhisper, 3562, true).claimed);
+
+    ai::MageTeleportWhisperFacts notOwner = teleOk;
+    notOwner.isOwnerOrGm = false;
+    CHECK(!ai::DecideMageTeleportWhisper(notOwner, 3562, true).claimed);
+
+    ai::MageTeleportWhisperFacts notMage = teleOk;
+    notMage.isMage = false;
+    CHECK(!ai::DecideMageTeleportWhisper(notMage, 3562, true).claimed);
+
+    CHECK(!ai::DecideMageTeleportWhisper(teleOk, 0, true).claimed);
+    CHECK(!ai::DecideMageTeleportWhisper(teleOk, 3562, false).claimed);
+
+    // Live-state refusals on a claimed mage city teleport keep the shared refusal order.
+    ai::MageTeleportWhisperFacts teleDead = teleOk;
+    teleDead.alive = false;
+    teleDead.inCombat = true;
+    ai::MageTeleportWhisperDecision deadDec = ai::DecideMageTeleportWhisper(teleDead, 3562, true);
+    CHECK(deadDec.claimed && deadDec.refusal == ai::PortalRefusal::Dead && !deadDec.needsRune && !deadDec.needsStop);
+
+    ai::MageTeleportWhisperFacts teleCombat = teleOk;
+    teleCombat.inCombat = true;
+    teleCombat.casting = true;
+    ai::MageTeleportWhisperDecision combatDec = ai::DecideMageTeleportWhisper(teleCombat, 3562, true);
+    CHECK(combatDec.claimed && combatDec.refusal == ai::PortalRefusal::InCombat && !combatDec.needsRune);
+
+    ai::MageTeleportWhisperFacts teleCasting = teleOk;
+    teleCasting.casting = true;
+    ai::MageTeleportWhisperDecision castDec = ai::DecideMageTeleportWhisper(teleCasting, 3562, true);
+    CHECK(castDec.claimed && castDec.refusal == ai::PortalRefusal::Casting && !castDec.needsRune);
+
+    std::puts("  [PASS] portal and teleport city matching, refusal order, routing, service formatting");
     return 0;
 }

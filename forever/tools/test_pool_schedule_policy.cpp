@@ -1004,6 +1004,83 @@ int main()
         CHECK(average < 500.0);
     }
 
+    // (11) auto-start at world boot: enabled module + enabled pool + available (no reset) + positive target starts
+    // unless already running, stopping, or explicitly stopped by the operator.
+    {
+        w::PoolAutoStartInput base;
+        base.moduleEnabled = true;
+        base.poolEnabled = true;
+        base.poolAvailable = true;
+        base.targetOnline = 50;
+        CHECK(w::PoolShouldAutoStart(base));
+
+        auto off = [&](auto mutate) {
+            w::PoolAutoStartInput copy = base;
+            mutate(copy);
+            return !w::PoolShouldAutoStart(copy);
+        };
+        CHECK(off([](w::PoolAutoStartInput& in) { in.moduleEnabled = false; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.poolEnabled = false; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.poolAvailable = false; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.targetOnline = 0; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.operatorStopped = true; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.running = true; }));
+        CHECK(off([](w::PoolAutoStartInput& in) { in.stopping = true; }));
+    }
+
+    // (12) server restart offline windows: bots loaded from the registry start due immediately regardless of prior
+    // session stamps (whether they came down online with the server or logged out just before the restart), while
+    // normal in-session logouts via PoolGoOffline still enforce [OfflineMinutes.Min, .Max].
+    {
+        std::int64_t const nowSec = 1700000000;
+        std::int64_t const nowMs = nowSec * 1000;
+        std::int64_t const offlineMinMs = 5 * kMinute;
+
+        // Bot that was online when the server stopped (lastLogin > lastLogout).
+        CHECK(w::PoolInitialOfflineUntilMs(nowSec - 60, nowSec - 3600, nowMs, offlineMinMs) == 0);
+        // Bot that logged out 30 s before the restart (lastLogout > lastLogin, within offlineMinMs).
+        CHECK(w::PoolInitialOfflineUntilMs(nowSec - 1800, nowSec - 30, nowMs, offlineMinMs) == 0);
+        // Fresh bot (never logged in or out).
+        CHECK(w::PoolInitialOfflineUntilMs(0, 0, nowMs, offlineMinMs) == 0);
+
+        Sim sim;
+        sim.settings.targetOnline = 10;
+        sim.settings.loginsPerMinute = 20;
+        sim.settings.offlineMinMs = offlineMinMs;
+        sim.now = nowMs;
+
+        // Simulate 4 bots loaded after a restart: 2 came down online, 2 logged out just before restart.
+        for (std::uint64_t i = 0; i < 4; ++i)
+        {
+            w::PoolBotState bot;
+            bot.guid = i + 1;
+            bot.accountId = std::uint32_t(i + 1);
+            bot.faction = (i % 2 == 0) ? w::PoolFaction::Alliance : w::PoolFaction::Horde;
+            bot.phase = w::PoolPhase::Offline;
+            std::int64_t const lastLoginSec = (i < 2) ? (nowSec - 60) : (nowSec - 1800);
+            std::int64_t const lastLogoutSec = (i < 2) ? (nowSec - 3600) : (nowSec - 30);
+            bot.lastLogoutMs = lastLogoutSec * 1000;
+            bot.offlineUntilMs = w::PoolInitialOfflineUntilMs(lastLoginSec, lastLogoutSec, nowMs, offlineMinMs);
+            sim.bots.push_back(bot);
+        }
+        w::PoolPass const afterRestart = sim.Pass();
+        CHECK(afterRestart.eligible == 4);
+        CHECK(afterRestart.logins.size() == 1);
+
+        // Once that bot logs in and later goes offline during this run, OfflineMinutes.Min still holds.
+        sim.Apply(afterRestart);
+        sim.Sync();
+        w::PoolBotState* logged = sim.Find(afterRestart.logins[0]);
+        CHECK(logged != nullptr);
+        if (logged)
+        {
+            w::PoolGoOffline(*logged, sim.settings, nowMs + 10 * kMinute, 0);
+            CHECK(logged->offlineUntilMs == nowMs + 10 * kMinute + offlineMinMs);
+            CHECK(!w::PoolDueOffline(*logged, nowMs + 10 * kMinute + offlineMinMs - 1, {}));
+            CHECK(w::PoolDueOffline(*logged, nowMs + 10 * kMinute + offlineMinMs, {}));
+        }
+    }
+
     if (g_fail)
     {
         std::printf("RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);
