@@ -5,7 +5,8 @@
 //
 // The spots are a committed data table (forever/data/zones/alt-level-spots.csv, compiled in as
 // host/data/TbAltLevelSpots.gen.h), each checked at startup against the core's own safe-loc, map and area stores and
-// against the terrain data itself: a row is kept only when the core places its point in the zone the row names, and its
+// against the terrain data itself: a row is kept only when the core places its point in the zone the row names, read
+// from the destination's loaded tile (the first lookup of a cold tile answers from the grid alone), and its
 // destination level is the world's own zone level, the same answer the start check reads. The module never invents a
 // coordinate and never queries the world database for one. The engine answers the current zone's level, the
 // AiPlayerbot.AvoidHostileTowns switch and the guarded-town test through host/TbEngineBrain.h, so this file itself reads
@@ -73,6 +74,18 @@ bool GroupedWithPlayer(Player* bot)
     return false;
 }
 
+// One terrain answer for a point. Inside the call the core asks the vmap manager before it loads a missing tile, and
+// the manager keeps no tree for a map whose tile was never loaded, so the first answer of a cold destination comes
+// from the grid file alone; the tile is loaded later in that same call. A second call answers from the loaded grid and
+// vmap tile, the answer the server gives a player standing there.
+pure::Placement TerrainPlacement(PhaseShift const& phaseShift, std::uint32_t map, WorldLocation const& loc)
+{
+    pure::Placement placement;
+    sTerrainMgr.GetZoneAndAreaId(phaseShift, placement.zone, placement.area, map, loc.GetPositionX(),
+        loc.GetPositionY(), loc.GetPositionZ());
+    return placement;
+}
+
 // The safe loc must be the core's own point for the row: same map, within a yard.
 bool MatchesSafeLoc(WorldLocation const& loc, AltLevelSpotRow const& row)
 {
@@ -129,14 +142,22 @@ void BuildIndex()
         AreaTableEntry const* zone = sAreaTableStore.LookupEntry(row.zone);
         bool const continent = map && map->IsContinent() && !map->Instanceable();
 
-        // Where the core's own terrain data places the point the alt would land on; the row's zone name is the claim
-        // that answer is checked against, so a row whose point lies in a capital or over a border is dropped.
-        std::uint32_t placedZone = 0;
-        std::uint32_t placedArea = 0;
+        // Where the core's terrain places the point the alt would land on; the row's zone name is the claim that
+        // answer is checked against, so a row whose point lies in a capital or over a border is dropped. The first
+        // ask loads the destination's grid file and vmap tile and can answer from the grid alone; only the answer
+        // after that load is the one a player standing there gets, and it is the one the row is judged by.
+        pure::Placement cold;
+        pure::Placement loaded;
         bool const pointKnown = safeLoc && continent && zone;
         if (pointKnown)
-            sTerrainMgr.GetZoneAndAreaId(phaseShift, placedZone, placedArea, row.map, safeLoc->Loc.GetPositionX(),
-                safeLoc->Loc.GetPositionY(), safeLoc->Loc.GetPositionZ());
+        {
+            cold = TerrainPlacement(phaseShift, row.map, safeLoc->Loc);
+            loaded = TerrainPlacement(phaseShift, row.map, safeLoc->Loc);
+            if (pure::PlacementChanged(cold, loaded))
+                TC_LOG_DEBUG("server", "TortoiseBots: alt level-zone spot {} (zone {}, map {}): the loaded terrain "
+                    "answers zone {} area {} where the cold read answered zone {} area {}", row.safeLoc, row.zone,
+                    row.map, loaded.zone, loaded.area, cold.zone, cold.area);
+        }
 
         // The zone level the world plays by, through the same engine lookup the start check uses; the level compiled
         // into the table is only evidence, since the stored world rows win over the shipped seed.
@@ -144,7 +165,7 @@ void BuildIndex()
         bool const levelKnown = TortoiseBots::engine::TryGetValidatedAreaLevel(row.zone, level) && level > 0;
 
         pure::Drop const why = pure::WhyDropSpot(safeLoc != nullptr, safeLoc && MatchesSafeLoc(safeLoc->Loc, row),
-            map != nullptr, continent, zone != nullptr, placedZone != 0, placedZone, row.zone, levelKnown);
+            map != nullptr, continent, zone != nullptr, cold, loaded, row.zone, levelKnown);
         if (why != pure::Drop::None)
         {
             TC_LOG_DEBUG("server", "TortoiseBots: alt level-zone spot {} (zone {}, map {}) dropped: {}", row.safeLoc,
@@ -155,8 +176,8 @@ void BuildIndex()
 
         // The area the alt lands in carries the capital and faction answers; the zone it resolves to decides the level.
         AreaTableEntry const* landed = zone;
-        if (placedArea != row.zone)
-            if (AreaTableEntry const* subArea = sAreaTableStore.LookupEntry(placedArea))
+        if (loaded.area != row.zone)
+            if (AreaTableEntry const* subArea = sAreaTableStore.LookupEntry(loaded.area))
                 landed = subArea;
 
         pure::Spot spot;

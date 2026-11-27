@@ -225,39 +225,70 @@ void DropText()
     Check(words.size() == 9, "every drop word is unique");
 }
 
-// A complete, agreeing row: only the named answer changes from case to case.
-pure::Drop Drop(bool safeLocKnown, bool samePoint, bool mapKnown, bool continent, bool zoneKnown, bool pointPlaced,
-    std::uint32_t placedZone, bool levelKnown)
+// A complete, agreeing row: only the answers named at the call change from case to case.
+pure::Placement At(std::uint32_t zone, std::uint32_t area)
 {
-    return pure::WhyDropSpot(safeLocKnown, samePoint, mapKnown, continent, zoneKnown, pointPlaced, placedZone, 10,
-        levelKnown);
+    pure::Placement placement;
+    placement.zone = zone;
+    placement.area = area;
+    return placement;
+}
+
+pure::Drop Drop(bool safeLocKnown, bool samePoint, bool mapKnown, bool continent, bool zoneKnown,
+    pure::Placement const& cold, pure::Placement const& loaded, bool levelKnown)
+{
+    return pure::WhyDropSpot(safeLocKnown, samePoint, mapKnown, continent, zoneKnown, cold, loaded, 10, levelKnown);
+}
+
+// The core answers an unloaded tile from the grid file alone, so the host asks for the placement twice and the loaded
+// answer decides. These cases are the rule a cold-only read would have broken: a row whose grid answer names its zone
+// but whose loaded answer places the point in a capital is dropped instead of kept and rated as the zone it names.
+void LoadedPlacement()
+{
+    pure::Placement const here = At(10, 10);
+    pure::Placement const capital = At(1638, 1638);
+    Check(Drop(true, true, true, true, true, here, capital, true) == pure::Drop::ZoneMismatch,
+        "a cold read the loaded terrain corrects drops the row");
+    Check(Drop(true, true, true, true, true, capital, here, true) == pure::Drop::None,
+        "the loaded terrain's answer keeps the row");
+    Check(Drop(true, true, true, true, true, here, At(0, 0), true) == pure::Drop::PointUnplaced,
+        "a point only the cold read placed drops");
+    Check(Drop(true, true, true, true, true, At(0, 0), here, true) == pure::Drop::PointUnplaced,
+        "a point the cold read could not place drops");
+    Check(Drop(true, true, true, true, true, here, here, true) == pure::Drop::None,
+        "an unchanged answer keeps the row");
+    Check(pure::PlacementChanged(At(10, 10), capital), "a changed zone is seen");
+    Check(pure::PlacementChanged(At(10, 10), At(10, 11)), "a changed area is seen");
+    Check(!pure::PlacementChanged(here, here), "the same answer is not a change");
 }
 
 void WhyDropSpot()
 {
-    pure::Drop const kept = Drop(true, true, true, true, true, true, 10, true);
+    pure::Placement const here = At(10, 10);
+    pure::Drop const kept = Drop(true, true, true, true, true, here, here, true);
     Check(kept == pure::Drop::None, "an agreeing row is kept", int(kept));
-    Check(Drop(false, true, true, true, true, true, 10, true) == pure::Drop::NoSafeLoc, "an unknown safe loc drops");
-    Check(Drop(true, false, true, true, true, true, 10, true) == pure::Drop::Elsewhere, "a moved safe loc drops");
-    Check(Drop(true, true, false, true, true, true, 10, true) == pure::Drop::NoMap, "an unknown map drops");
-    Check(Drop(true, true, true, false, true, true, 10, true) == pure::Drop::NotContinent, "an instance map drops");
-    Check(Drop(true, true, true, true, false, true, 10, true) == pure::Drop::NoZone, "an unknown zone drops");
-    Check(Drop(true, true, true, true, true, false, 0, true) == pure::Drop::PointUnplaced,
+    Check(Drop(false, true, true, true, true, here, here, true) == pure::Drop::NoSafeLoc, "an unknown safe loc drops");
+    Check(Drop(true, false, true, true, true, here, here, true) == pure::Drop::Elsewhere, "a moved safe loc drops");
+    Check(Drop(true, true, false, true, true, here, here, true) == pure::Drop::NoMap, "an unknown map drops");
+    Check(Drop(true, true, true, false, true, here, here, true) == pure::Drop::NotContinent, "an instance map drops");
+    Check(Drop(true, true, true, true, false, here, here, true) == pure::Drop::NoZone, "an unknown zone drops");
+    Check(Drop(true, true, true, true, true, At(0, 0), At(0, 0), true) == pure::Drop::PointUnplaced,
         "a point the terrain cannot place drops");
-    Check(Drop(true, true, true, true, true, true, 0, true) == pure::Drop::PointUnplaced,
+    Check(Drop(true, true, true, true, true, here, At(0, 0), true) == pure::Drop::PointUnplaced,
         "a point that resolves to no zone drops");
     // The finding this rule answers: a row named Mulgore whose point the core places in Thunder Bluff, or a Duskwood
     // row that lands in Westfall, is refused instead of rated and filtered as the zone it names.
-    Check(Drop(true, true, true, true, true, true, 1638, true) == pure::Drop::ZoneMismatch,
+    Check(Drop(true, true, true, true, true, here, At(1638, 1638), true) == pure::Drop::ZoneMismatch,
         "a point in the capital the row does not name drops");
-    Check(Drop(true, true, true, true, true, true, 40, true) == pure::Drop::ZoneMismatch,
+    Check(Drop(true, true, true, true, true, here, At(40, 40), true) == pure::Drop::ZoneMismatch,
         "a point in a neighbour zone drops");
     // The row's shipped level is evidence: only the world's own answer makes a spot usable.
-    Check(Drop(true, true, true, true, true, true, 10, false) == pure::Drop::NoLevel,
+    Check(Drop(true, true, true, true, true, here, here, false) == pure::Drop::NoLevel,
         "a zone the world rates no level drops");
     // The first missing answer is the one the log names.
-    Check(Drop(false, false, false, false, false, false, 0, false) == pure::Drop::NoSafeLoc, "the order starts at the safe loc");
-    Check(Drop(true, true, true, true, true, true, 1638, false) == pure::Drop::ZoneMismatch,
+    Check(Drop(false, false, false, false, false, At(0, 0), At(0, 0), false) == pure::Drop::NoSafeLoc,
+        "the order starts at the safe loc");
+    Check(Drop(true, true, true, true, true, here, At(1638, 1638), false) == pure::Drop::ZoneMismatch,
         "the zone is checked before the level");
 }
 
@@ -276,6 +307,7 @@ int main()
     ReasonText();
     DropText();
     WhyDropSpot();
+    LoadedPlacement();
     std::printf("test_alt_level_zone_pure: %d checks passed\n", g_checks - g_failed);
     return g_failed ? 1 : 0;
 }

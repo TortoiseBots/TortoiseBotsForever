@@ -96,9 +96,29 @@ struct Spot
     std::string name;
 };
 
+// One answer the core's terrain gives for a point: the zone it lies in and the area under it.
+struct Placement
+{
+    std::uint32_t zone = 0;
+    std::uint32_t area = 0;
+};
+
+// Did the answer change once the point's tile was loaded? The core answers an unloaded tile from its grid file alone
+// (the vmap manager has no map tree yet), so the first lookup of a destination can name the neighbouring zone where
+// the second names an interior's own. The host logs the difference as the evidence that the load happened.
+inline bool PlacementChanged(Placement const& cold, Placement const& loaded)
+{
+    return cold.zone != loaded.zone || cold.area != loaded.area;
+}
+
 // Why the startup index keeps or drops one row of the table. The point must be the core's own safe loc, on a
 // continent, inside an area the store knows, and the core's terrain data must place that point in the zone the row
 // names; the row's own level is evidence only, so a zone the world rates nothing drops the row too.
+//
+// `cold` is the point's first terrain answer, the lookup that loads its tile, and `loaded` the answer the server gives
+// a player standing there. Only `loaded` decides: a grid answer can name the row's zone while the vmap tile under the
+// point is a capital's floor or a building of a neighbouring zone, and a point neither read can place has no terrain
+// the teleport could use.
 enum class Drop : std::uint8_t
 {
     None,
@@ -131,7 +151,7 @@ inline char const* DropText(Drop why)
 
 // The order is the order the host checks the stores, so the log line names the first answer that is missing.
 inline Drop WhyDropSpot(bool safeLocKnown, bool samePoint, bool mapKnown, bool continent, bool zoneKnown,
-    bool pointPlaced, std::uint32_t placedZone, std::uint32_t rowZone, bool levelKnown)
+    Placement const& cold, Placement const& loaded, std::uint32_t rowZone, bool levelKnown)
 {
     if (!safeLocKnown)
         return Drop::NoSafeLoc;
@@ -143,9 +163,9 @@ inline Drop WhyDropSpot(bool safeLocKnown, bool samePoint, bool mapKnown, bool c
         return Drop::NotContinent;
     if (!zoneKnown)
         return Drop::NoZone;
-    if (!pointPlaced || !placedZone)
+    if (!cold.zone || !loaded.zone)
         return Drop::PointUnplaced;
-    if (placedZone != rowZone)
+    if (loaded.zone != rowZone)
         return Drop::ZoneMismatch;
     if (!levelKnown)
         return Drop::NoLevel;

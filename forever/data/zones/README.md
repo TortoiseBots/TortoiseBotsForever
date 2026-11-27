@@ -6,7 +6,9 @@ graveyard per row, the zone it lies in and that zone's shipped level. The module
 area stores and against its terrain data:
 
 - the safe loc must be the core's own point for the row (same map, within a yard);
-- the terrain must place that point in the zone the row names. A row the world database also lists for the open zone
+- the loaded terrain must place that point in the zone the row names. Each point is asked twice: the first answer loads
+  its map grid and vmap tile and can name the grid's zone where the loaded tile names an interior's, so only the second
+  answer decides (a world without vmap data is placed by its grid, which is then the answer the server gives there). A row the world database also lists for the open zone
   while the point itself lies over a border or inside a capital (safe locs 90, 569 and 851 in the shipped table) is
   dropped with a log line;
 - the destination level is the world's own zone level (`ai_playerbot_zone_level`, read once at start by the engine),

@@ -13,8 +13,8 @@ namespace altlevelzone
 void LoadConfig();
 
 // Once, after the area, map and graveyard stores and the engine's world area levels are loaded: keeps the rows whose
-// point the core's terrain places in the zone the row names, rates them by the world's own zone level, and warns about
-// the levels no row covers.
+// point the core's terrain places in the zone the row names, read from the destination's loaded tile, rates them by
+// the world's own zone level, and warns about the levels no row covers.
 void BuildIndex();
 
 // Moves `bot` once when it starts on its own outside its level band. True only when a teleport was queued; every

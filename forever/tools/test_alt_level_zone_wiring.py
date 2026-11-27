@@ -13,7 +13,8 @@ forever/tools/test_alt_level_zone_pure.cpp, which this file builds and runs. The
     the world area levels, and BuildIndex checks the core's stores;
   * BuildIndex rates every destination with the world's own zone level (the engine lookup the start check uses, never the
     level compiled into the table) and keeps a spot only when the core's terrain data places its point in the zone the
-    row names;
+    row names, read from the destination's loaded tile: the first ask loads the tile, and a cold grid answer that the
+    loaded vmap tile corrects does not admit the row;
   * the alt start calls the move only when the exit picker asked for nothing (an instance/BG release stays first).
 
 ALTLEVELZONE_MUTATE=1 runs the same checks against mutated text and expects each pin to fail (one check per mutation). It
@@ -125,9 +126,17 @@ def check_world_level(cpp):
 
 def check_landing_zone(cpp):
     build = body(cpp, "void BuildIndex()")
-    assert "sTerrainMgr.GetZoneAndAreaId(phaseShift, placedZone, placedArea, row.map," in build, \
+    helper = body(cpp, "pure::Placement TerrainPlacement(")
+    assert "sTerrainMgr.GetZoneAndAreaId(phaseShift, placement.zone, placement.area," in helper, \
         "the core's terrain data places the landing point"
-    assert "placedZone, row.zone, levelKnown" in build, "a point outside the named zone is refused"
+    assert "cold = TerrainPlacement(phaseShift, row.map, safeLoc->Loc);" in build, \
+        "the first ask loads the destination's tile"
+    assert "loaded = TerrainPlacement(phaseShift, row.map, safeLoc->Loc);" in build, \
+        "the answer is read again from the loaded tile"
+    assert build.index("cold = TerrainPlacement(") < build.index("loaded = TerrainPlacement("), \
+        "the loaded answer is the second ask"
+    assert "cold, loaded, row.zone, levelKnown" in build, "the loaded answer is judged against the row's zone"
+    assert "if (loaded.area != row.zone)" in build, "the capital and faction answers come from the loaded area"
     assert '#include "TerrainMgr.h"' in cpp
 
 
@@ -282,7 +291,9 @@ class ThePureRules(unittest.TestCase):
                      "distance 7 is inside +-8", "levels 46..60 are uncovered", "every reason word is unique",
                      "every drop word is unique", "an agreeing row is kept",
                      "a point in the capital the row does not name drops", "a zone the world rates no level drops",
-                     "the zone is checked before the level"):
+                     "the zone is checked before the level", "a cold read the loaded terrain corrects drops the row",
+                     "the loaded terrain's answer keeps the row", "a point only the cold read placed drops",
+                     "a changed zone is seen"):
             self.assertIn(case, UNIT, f"missing case {case}")
 
     def test_the_pure_header_is_core_free(self):
@@ -298,8 +309,13 @@ MUTANTS = [
         "bot->GetZoneId()", "bot->GetAreaId()")), check_start_level),
     ("destination-level-from-the-seed", lambda text: text.replace("spot.level = level;", "spot.level = row.level;"),
      check_world_level),
-    ("landing-zone-not-checked", lambda text: text.replace("placedZone, row.zone, levelKnown",
-                                                            "row.zone, row.zone, true"), check_landing_zone),
+    ("landing-zone-not-checked", lambda text: text.replace("cold, loaded, row.zone, levelKnown",
+                                                            "cold, loaded, loaded.zone, levelKnown"),
+     check_landing_zone),
+    ("landing-tile-not-loaded", lambda text: text.replace(
+        "loaded = TerrainPlacement(phaseShift, row.map, safeLoc->Loc);", "loaded = cold;"), check_landing_zone),
+    ("landed-area-from-the-cold-read", lambda text: text.replace(
+        "if (loaded.area != row.zone)", "if (cold.area != row.zone)"), check_landing_zone),
 ]
 
 
