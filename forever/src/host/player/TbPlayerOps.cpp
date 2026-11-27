@@ -253,7 +253,7 @@ bool HandleFormation(Player* player, std::string_view tail)
         if (ai->DoSpecificAction("formation", ai::Event("formation", request.formation, player), true))
         {
             ++changed;
-            tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false);
+            tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false, tbhost::downtime::HandBack::ToOrder);
         }
     }
     if (!changed)
@@ -289,7 +289,7 @@ bool HandleStrategy(Player* player, std::string_view tail)
                 continue;
             ai->ResetStrategies();
             sPlayerbotDbStore.Save(ai);
-            tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false);
+            tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false, tbhost::downtime::HandBack::ToOrder);
             ++reset;
         }
         if (!reset)
@@ -381,7 +381,7 @@ bool HandleStrategy(Player* player, std::string_view tail)
             continue;
         ai->ChangeStrategy(change, BotState::BOT_STATE_ALL);
         sPlayerbotDbStore.Save(ai);
-        tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false);
+        tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false, tbhost::downtime::HandBack::ToOrder);
         ++applied;
     }
     if (!applied)

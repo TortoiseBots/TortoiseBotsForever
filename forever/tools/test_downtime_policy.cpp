@@ -130,6 +130,46 @@ int main()
         ++passed;
     }
 
+    // 4f. A hand-back's owner: only a logout drops it silently; an owner on a portal's loading screen (out of
+    //     the world, or between maps) is waited for, and a battleground is no place for the bot.
+    {
+        assert(OwnerHandoffState(true, true, false, false) == HandoffOwner::Here);
+        assert(OwnerHandoffState(true, false, false, false) == HandoffOwner::Loading);   // between maps
+        assert(OwnerHandoffState(true, true, true, false) == HandoffOwner::Loading);     // portal still running
+        assert(OwnerHandoffState(true, true, false, true) == HandoffOwner::Battleground);
+        assert(OwnerHandoffState(true, false, false, true) == HandoffOwner::Battleground);
+        assert(OwnerHandoffState(false, false, false, false) == HandoffOwner::Gone);     // logged out
+        assert(OwnerHandoffState(false, true, false, false) == HandoffOwner::Gone);
+        ++passed;
+    }
+
+    // 4g. A teleport that started is not an arrival: the core's worldport acknowledgement can refuse the
+    //     instance and send the bot home, so only the landed map and instance confirm the hand-back. A few
+    //     refused landings are retried, then the owner hears it failed.
+    {
+        assert(HandoffArrival(true, 33, 7, 33, 7) == Arrival::InTransit);
+        assert(HandoffArrival(true, 1, 0, 33, 7) == Arrival::InTransit);       // still on the old map
+        assert(HandoffArrival(false, 33, 7, 33, 7) == Arrival::Arrived);
+        assert(HandoffArrival(false, 1, 0, 33, 7) == Arrival::Lost);           // ported home
+        assert(HandoffArrival(false, 33, 8, 33, 7) == Arrival::Lost);          // another instance of the map
+        assert(HandoffRetryAllowed(0));
+        assert(HandoffRetryAllowed(kHandoffLostTries - 1));
+        assert(!HandoffRetryAllowed(kHandoffLostTries));
+        assert(kHandoffLostTries >= 2);
+        assert(HandoffRefusedLine("Alty") == "Alty could not get in where you are and was sent home.");
+        ++passed;
+    }
+
+    // 4h. An end an accepted order caused is reported as the order taking the bot, never as a return that the
+    //     order dropped; the two hand-back policies are distinct.
+    {
+        assert(HandBack::ToOwner != HandBack::ToOrder);
+        assert(OrderEndLine("Alty", kNoteBrokeOff) == "Alty broke off its errands for your order.");
+        assert(OrderEndLine("Alty", kNoteBrokeOff).find("on its way back") == std::string::npos);
+        assert(HandoffWaitingLine("Alty", kNoteBrokeOff).find("trying to get back") != std::string::npos);
+        ++passed;
+    }
+
     // 5. Window cap: expired at exactly the cap, not a second before.
     {
         time_t const start = 1000;

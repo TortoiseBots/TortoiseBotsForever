@@ -39,9 +39,11 @@ void Tick(Player* bot, uint32_t diffMs);
 bool IsActive(ObjectGuid const& bot);
 
 // Ends the window now: `note` is the end of the master's whisper (kNoteFinished etc.), `silent` skips
-// the whisper. A no-op without a window. A hand-off the core refused for a passing reason is retried
-// from Tick until it lands or kHandoffSeconds pass; the owner hears when it cannot get back at all.
-void End(Player* bot, char const* note, bool silent);
+// the whisper. A no-op without a window. `handBack` picks the hand-back policy: ToOwner is the run's own
+// end, where a recall refused for a passing reason is retried from Tick until the core has landed the bot
+// with its owner (an owner on a dungeon loading screen is waited for), and the owner hears when it cannot
+// land at all; ToOrder is an end an accepted owner order caused, which gets one recall try and no retry.
+void End(Player* bot, char const* note, bool silent, HandBack handBack = HandBack::ToOwner);
 // An accepted owner order takes the bot: a pending hand-off to its owner is dropped.
 void CancelHandoff(ObjectGuid const& bot);
 // The bot leaves the world: nothing to restore, the window goes.

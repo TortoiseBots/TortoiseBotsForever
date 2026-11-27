@@ -165,6 +165,9 @@ inline Recall PlanRecall(bool gaveUp, bool ownerKnown, uint32_t botMap, uint32_t
 // that stays unreachable.
 inline constexpr uint32_t kHandoffSeconds = 300;
 inline constexpr uint32_t kHandoffRetrySeconds = 2;
+// A worldport acknowledgement that refuses the instance (it filled while the bot was on its way) ports the
+// bot home: each such try costs it a round trip, so only a few are made before the owner hears it failed.
+inline constexpr uint32_t kHandoffLostTries = 3;
 
 inline bool TransientRecallRefusal(std::string_view code)
 {
@@ -177,6 +180,62 @@ inline bool HandoffExpired(time_t deadline, time_t now)
     return deadline != 0 && now >= deadline;
 }
 
+// A hand-back's owner. `Gone` (logged out) is the only state that drops the hand-back silently. A `Loading`
+// owner is between maps: the core removes a player from its old map before the portal's acknowledgement, so
+// an owner on a dungeon loading screen is out of the world for its whole length, and the hand-back waits.
+enum class HandoffOwner : uint8_t
+{
+    Here = 0,
+    Loading,
+    Gone,
+    Battleground
+};
+
+inline HandoffOwner OwnerHandoffState(bool connected, bool inWorld, bool teleporting, bool battleground)
+{
+    if (!connected)
+        return HandoffOwner::Gone;
+    if (battleground)
+        return HandoffOwner::Battleground;
+    if (!inWorld || teleporting)
+        return HandoffOwner::Loading;
+    return HandoffOwner::Here;
+}
+
+// A started teleport to the owner is not an arrival. The worldport acknowledgement checks admission again
+// (an instance that filled while the bot was in transit sends the bot to its homebind instead), so only the
+// map and instance the core landed the bot on confirm the hand-back.
+enum class Arrival : uint8_t
+{
+    InTransit = 0,
+    Arrived,
+    Lost
+};
+
+inline Arrival HandoffArrival(bool teleporting, uint32_t botMap, uint32_t botInstance,
+    uint32_t wantedMap, uint32_t wantedInstance)
+{
+    if (teleporting)
+        return Arrival::InTransit;
+    return SamePlace(botMap, botInstance, wantedMap, wantedInstance) ? Arrival::Arrived : Arrival::Lost;
+}
+
+// Whether a hand-back has another try left after this many refused landings.
+inline bool HandoffRetryAllowed(uint32_t lostLandings)
+{
+    return lostLandings < kHandoffLostTries;
+}
+
+// How an end of the window hands the bot back. `ToOwner` is the run's own end (finished, gave up, had to
+// break off, switched off): recall the bot to its owner and keep a retry until the core has landed it there.
+// `ToOrder` is an end an accepted owner order caused: one recall try, but no retry, since the order runs the
+// bot where it stands and a retry would chase a return the order already dropped.
+enum class HandBack : uint8_t
+{
+    ToOwner = 0,
+    ToOrder
+};
+
 inline std::string HandoffWaitingLine(std::string const& botName, std::string const& note)
 {
     return botName + " " + note + " and is trying to get back to you.";
@@ -185,6 +244,18 @@ inline std::string HandoffWaitingLine(std::string const& botName, std::string co
 inline std::string HandoffFailedLine(std::string const& botName, std::string const& note)
 {
     return botName + " " + note + " but could not get back to you: it waits where it stopped.";
+}
+
+// A hand-back the instance refused at the worldport acknowledgement: the core sent the bot home instead.
+inline std::string HandoffRefusedLine(std::string const& botName)
+{
+    return botName + " could not get in where you are and was sent home.";
+}
+
+// An end an accepted order caused: the bot takes the order where it stands, so it is not "on its way back".
+inline std::string OrderEndLine(std::string const& botName, std::string const& note)
+{
+    return botName + " " + note + " for your order.";
 }
 
 // The shared vendorable-junk rule: a bag-only grey with a sell price that is neither soulbound nor

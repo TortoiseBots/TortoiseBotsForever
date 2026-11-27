@@ -105,6 +105,12 @@ struct Handoff
     std::string note;
     time_t deadline = 0;
     time_t tryAt = 0;
+    // A teleport to the owner has started; it is a hand-back only once the core has landed the bot on the
+    // map and instance the owner stood in.
+    bool awaiting = false;
+    uint32_t expectedMapId = 0;
+    uint32_t expectedInstanceId = 0;
+    uint32_t lostLandings = 0;
 };
 
 std::unordered_map<ObjectGuid, Handoff>& Handoffs()
@@ -112,6 +118,15 @@ std::unordered_map<ObjectGuid, Handoff>& Handoffs()
     static std::unordered_map<ObjectGuid, Handoff> handoffs;
     return handoffs;
 }
+
+// Where a recall that started must land to count: the owner's map and instance at the time of the teleport.
+// Map 0 (Eastern Kingdoms) is a map like any other, so a set flag, never an id, says a watch is armed.
+struct ArrivalWatch
+{
+    bool started = false;
+    uint32_t mapId = 0;
+    uint32_t instanceId = 0;
+};
 
 // mapId -> every NPC spawn that can serve an errand. Built once; read on the world thread only.
 std::unordered_map<uint32_t, std::vector<Spawn>>& Index()
@@ -568,20 +583,34 @@ std::string RecallReason(TortoiseBots::h3::Rec const& rec)
 // The window's end hands the bot back. A give-up puts it on the spot the errand started from; an owner
 // that is no longer in the bot's place (another map, or an instance the bot never entered) gets the bot
 // teleported beside it, which is the only way in: the engine's catch-up never enters an instance.
-RecallStatus RecallBot(Player* bot, Window const& window, char const* note, std::string& reason)
+// `arrival` says where a teleport that started must land, so the caller can keep the hand-back until then.
+RecallStatus RecallBot(Player* bot, Window const& window, char const* note, std::string& reason,
+    ArrivalWatch& arrival)
 {
+    arrival = ArrivalWatch();
     Player* owner = window.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(window.master);
+    bool const ownerReal = owner && owner->GetSession() && HasNetworkTransportCompat(owner->GetSession());
     // A battleground is not a place a bot may be dropped into: an owner there gets no recall.
-    bool const ownerHere = owner && owner->IsInWorld() && owner != bot && !owner->InBattleground();
+    bool const ownerHere = ownerReal && owner->IsInWorld() && owner != bot && !owner->InBattleground();
+    // An owner on a loading screen has left its old map but not entered the new one yet, so there is no place
+    // to compare: the hand-back waits for it to land instead of being written off as an end with nowhere to go.
+    bool const ownerLoading = ownerReal && owner != bot && !owner->InBattleground() && !owner->IsInWorld();
     bool const gaveUp = std::string_view(note) == kNoteGaveUp;
     float const fromStart = window.startMapId == bot->GetMapId()
         ? bot->GetExactDist(window.startX, window.startY, window.startZ)
         : std::numeric_limits<float>::max();
+    if (!bot->IsAlive() || bot->InBattleground())
+        return RecallStatus::None;
+    if (ownerLoading)
+    {
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-recall-wait bot={} owner-loading", bot->GetName());
+        return RecallStatus::Handoff;
+    }
     Recall const plan = PlanRecall(gaveUp, ownerHere,
         bot->GetMapId(), bot->GetInstanceId(),
         ownerHere ? owner->GetMapId() : 0, ownerHere ? owner->GetInstanceId() : 0,
         fromStart, kRecallDistanceYd);
-    if (plan == Recall::None || !bot->IsAlive() || bot->InBattleground())
+    if (plan == Recall::None)
         return RecallStatus::None;
 
     if (plan == Recall::Owner)
@@ -589,8 +618,11 @@ RecallStatus RecallBot(Player* bot, Window const& window, char const* note, std:
         TortoiseBots::h3::Rec rec("downtime-recall");
         if (TortoiseBots::h4::TeleportBotNextTo(bot, owner, false, rec))
         {
+            arrival.started = true;
+            arrival.mapId = owner->GetMapId();
+            arrival.instanceId = owner->GetInstanceId();
             TC_LOG_INFO("tortoisebots", "[W6] downtime-recall bot={} to=owner map={} instance={}",
-                bot->GetName(), owner->GetMapId(), owner->GetInstanceId());
+                bot->GetName(), arrival.mapId, arrival.instanceId);
             return RecallStatus::Started;
         }
         reason = RecallReason(rec);
@@ -611,7 +643,7 @@ RecallStatus RecallBot(Player* bot, Window const& window, char const* note, std:
     return RecallStatus::Started;
 }
 
-void StartHandoff(Player* bot, Window const& window, char const* note)
+void StartHandoff(Player* bot, Window const& window, char const* note, ArrivalWatch const* arrival = nullptr)
 {
     time_t const now = time(nullptr);
     Handoff& handoff = Handoffs()[bot->GetGUID()];
@@ -620,12 +652,19 @@ void StartHandoff(Player* bot, Window const& window, char const* note)
     handoff.note = note;
     handoff.deadline = now + kHandoffSeconds;
     handoff.tryAt = now + kHandoffRetrySeconds;
-    TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff bot={} retry-in={}s bound={}s",
-        bot->GetName(), kHandoffRetrySeconds, kHandoffSeconds);
+    // A recall that already started is watched until the core lands the bot where the owner stood.
+    handoff.awaiting = arrival && arrival->started;
+    handoff.expectedMapId = arrival ? arrival->mapId : 0;
+    handoff.expectedInstanceId = arrival ? arrival->instanceId : 0;
+    handoff.lostLandings = 0;
+    TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff bot={} retry-in={}s bound={}s awaiting={}",
+        bot->GetName(), kHandoffRetrySeconds, kHandoffSeconds, handoff.awaiting);
 }
 
 // Runs from the owned bot's world tick: both characters are read again, then the one teleport path is tried
-// again. The bot waits where it stopped, since walking cannot enter its owner's instance.
+// again. The bot waits where it stopped, since walking cannot enter its owner's instance. A teleport that
+// started is only a hand-back once the core has landed the bot: the worldport acknowledgement checks
+// admission again and ports it home when the instance refuses it (Map.cpp: CannotEnter at the ack).
 void RetryHandoff(Player* bot)
 {
     auto it = Handoffs().find(bot->GetGUID());
@@ -633,15 +672,69 @@ void RetryHandoff(Player* bot)
         return;
     Handoff& handoff = it->second;
     time_t const now = time(nullptr);
+
+    if (handoff.awaiting)
+    {
+        Arrival const arrival = HandoffArrival(bot->IsBeingTeleported(), bot->GetMapId(),
+            bot->GetInstanceId(), handoff.expectedMapId, handoff.expectedInstanceId);
+        if (arrival == Arrival::InTransit)
+            return;
+        handoff.awaiting = false;
+        if (arrival == Arrival::Lost)
+        {
+            ++handoff.lostLandings;
+            TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-lost bot={} landed={}/{} wanted={}/{} try={}",
+                bot->GetName(), bot->GetMapId(), bot->GetInstanceId(),
+                handoff.expectedMapId, handoff.expectedInstanceId, handoff.lostLandings);
+            if (!HandoffRetryAllowed(handoff.lostLandings))
+            {
+                TellOwner(handoff.master, HandoffRefusedLine(bot->GetName()));
+                Handoffs().erase(it);
+                return;
+            }
+            handoff.tryAt = now + kHandoffRetrySeconds;
+            return;
+        }
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-landed bot={} map={} instance={}",
+            bot->GetName(), bot->GetMapId(), bot->GetInstanceId());
+        handoff.tryAt = now;   // landed where the owner stood; the owner check below settles it
+    }
+
     if (now < handoff.tryAt)
         return;
 
     Player* owner = handoff.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(handoff.master);
-    bool const ownerHere = owner && owner->IsInWorld() && owner != bot && !owner->InBattleground();
-    if (!ownerHere || bot->InBattleground())
+    HandoffOwner const state = OwnerHandoffState(
+        owner && owner->GetSession() && HasNetworkTransportCompat(owner->GetSession()),
+        owner && owner->IsInWorld(), owner && owner->IsBeingTeleported(),
+        owner && owner->InBattleground());
+    if (state == HandoffOwner::Gone || state == HandoffOwner::Battleground)
     {
+        // A logout is the only silent drop (the hand-back has nobody left to reach); a battleground has no
+        // place for a bot.
         TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-drop bot={} reason={}", bot->GetName(),
-            ownerHere ? "battleground" : "owner-gone");
+            state == HandoffOwner::Gone ? "owner-gone" : "battleground");
+        Handoffs().erase(it);
+        return;
+    }
+    if (state == HandoffOwner::Loading)
+    {
+        // The owner is on a portal's loading screen (out of the world until the acknowledgement): keep the
+        // hand-back and go once it lands, bounded so a stuck screen cannot hold the bot forever.
+        if (HandoffExpired(handoff.deadline, now))
+        {
+            TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-failed bot={} bound passed loading", bot->GetName());
+            TellOwner(handoff.master, HandoffFailedLine(bot->GetName(), handoff.note));
+            Handoffs().erase(it);
+            return;
+        }
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-wait bot={} reason=owner-loading", bot->GetName());
+        handoff.tryAt = now + kHandoffRetrySeconds;
+        return;
+    }
+    if (bot->InBattleground())
+    {
+        TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-drop bot={} reason=battleground", bot->GetName());
         Handoffs().erase(it);
         return;
     }
@@ -665,9 +758,12 @@ void RetryHandoff(Player* bot)
         TortoiseBots::h3::Rec rec("downtime-handoff");
         if (TortoiseBots::h4::TeleportBotNextTo(bot, owner, false, rec))
         {
-            TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff bot={} to=owner map={} instance={}",
+            TC_LOG_INFO("tortoisebots", "[W6] downtime-handoff-start bot={} to=owner map={} instance={}",
                 bot->GetName(), owner->GetMapId(), owner->GetInstanceId());
-            Handoffs().erase(it);
+            // Kept until the landing is confirmed; a started teleport is not an arrival.
+            handoff.awaiting = true;
+            handoff.expectedMapId = owner->GetMapId();
+            handoff.expectedInstanceId = owner->GetInstanceId();
             return;
         }
         std::string const reason = RecallReason(rec);
@@ -875,12 +971,24 @@ void Tick(Player* bot, uint32_t diffMs)
     }
 
     Player* master = window.master.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(window.master);
-    bool const masterGone = !master || !master->IsInWorld() || !HasNetworkTransportCompat(master->GetSession());
+    bool const masterReal = master && HasNetworkTransportCompat(master->GetSession());
+    // The core removes a player from its old map before the portal's acknowledgement, so an owner on a
+    // dungeon loading screen is out of the world for its whole length. That is a hand-back to wait for, not
+    // a logout: only a lost session ends the window silently.
+    bool const masterGone = !masterReal;
+    bool const masterLoading = masterReal && !master->IsInWorld();
     bool const out = !bot->IsAlive() || bot->InBattleground();
     bool const expired = WindowExpired(window.startedAt, time(nullptr), g_maxSeconds.load(std::memory_order_relaxed));
     if (masterGone || out || expired)
     {
         End(bot, expired ? kNoteGaveUp : kNoteHadToBreakOff, masterGone);
+        return;
+    }
+    if (masterLoading)
+    {
+        // The errand is over (its owner left the map) but the bot may not be stranded: the end starts a
+        // bounded hand-back that waits for the owner to land and then runs.
+        End(bot, kNoteHadToBreakOff, true);
         return;
     }
 
@@ -905,7 +1013,7 @@ bool IsActive(ObjectGuid const& bot)
     return Windows().find(bot) != Windows().end();
 }
 
-void End(Player* bot, char const* note, bool silent)
+void End(Player* bot, char const* note, bool silent, HandBack handBack)
 {
     if (!bot)
         return;
@@ -920,12 +1028,27 @@ void End(Player* bot, char const* note, bool silent)
     {
         StandDown(bot);
         std::string reason;
-        RecallStatus const recall = RecallBot(bot, window, note, reason);
-        if (recall == RecallStatus::Handoff)
+        ArrivalWatch arrival;
+        RecallStatus const recall = RecallBot(bot, window, note, reason, arrival);
+        // The hand-back: a refusal with a passing cause is retried until the owner lands and the bot is there,
+        // but only when the run itself ended. An accepted order runs the bot where it stands, so it gets the
+        // one recall try and no retry that the order would drop.
+        if (recall == RecallStatus::Started && arrival.started)
+            StartHandoff(bot, window, note, &arrival);
+        else if (recall == RecallStatus::Handoff && handBack == HandBack::ToOwner)
             StartHandoff(bot, window, note);
         if (!silent)
         {
-            if (recall == RecallStatus::Failed)
+            if (handBack == HandBack::ToOrder)
+            {
+                if (recall == RecallStatus::Started)
+                    TellMaster(window, EndLine(bot->GetName(), note));
+                else if (recall == RecallStatus::None)
+                    TellMaster(window, OrderEndLine(bot->GetName(), note));
+                else
+                    TellOwner(window.master, HandoffFailedLine(bot->GetName(), note));
+            }
+            else if (recall == RecallStatus::Failed)
                 TellOwner(window.master, HandoffFailedLine(bot->GetName(), note));
             else if (recall == RecallStatus::Handoff)
                 TellOwner(window.master, HandoffWaitingLine(bot->GetName(), note));
