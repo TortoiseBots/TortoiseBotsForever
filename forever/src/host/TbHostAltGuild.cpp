@@ -1,6 +1,5 @@
 #include "host/TbHostAltGuild.h"
 
-#include "host/TbHostAltBots.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildJoinPure.h"
 #include "host/TbText.h"
@@ -12,11 +11,14 @@
 #include "GuildMgr.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "Opcodes.h"
 #include "PetitionMgr.h"
 #include "Player.h"
 #include "SharedDefines.h"
 #include "World.h"
 #include "WorldSession.h"
+
+#include <chrono>
 
 namespace tbhost
 {
@@ -29,14 +31,18 @@ namespace
 {
 bool g_enabled = false;
 
-// The alt's owner: an autonomous alt carries the account that started it, a companion alt the account that added
-// it. 0 means no owner and no invite is ever accepted for it.
+// The alt's owner: the Battle.net account that owns the bot character's game account. Never the account that added
+// the bot to the list: `.bot add` lets a GameMaster add another player's character, and BotMgr records the adder as
+// the bot's ownerBnet. 0 means unknown, and no offer is ever accepted for it (fail closed).
 uint32_t OwnerBnetFor(Player* bot)
 {
-    ObjectGuid const guid = bot->GetGUID();
-    if (tbhost::altbots::IsAutonomous(guid))
-        return tbhost::altbots::OwnerBnetOf(guid.GetCounter());
-    return TortoiseBots::BotMgr::Instance().AddingOwnerBnetOf(guid);
+    return TortoiseBots::BotMgr::Instance().OwnerBnetOf(bot->GetGUID());
+}
+
+std::uint32_t NowMs()
+{
+    return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
 void Refused(Player* bot, std::string const& from, char const* kind, char const* reason)
@@ -94,7 +100,7 @@ void HandleInvite(Player* bot, std::string const& inviterName)
     Refused(bot, inviterName, "invite", VerdictCode(verdict));
 }
 
-void HandleCharter(Player* bot, detail::PetitionOffer const& offer)
+void HandleCharter(Player* bot, detail::PetitionOffer const& offer, detail::OfferProof const& proof, std::uint32_t nowMs)
 {
     uint32_t const ownerBnet = OwnerBnetFor(bot);
     Petition const* petition = sPetitionMgr->GetPetition(offer.item);
@@ -105,6 +111,10 @@ void HandleCharter(Player* bot, detail::PetitionOffer const& offer)
     facts.petition = petition != nullptr;
     facts.owner = ownerBnet != 0 && petition && offer.owner == petition->OwnerGuid && owner &&
         owner->GetSession() && owner->GetSession()->GetBattlenetAccountId() == ownerBnet;
+    // The signature list the alt received carries no sender: only the offer the capture saw come from the owner's
+    // own session, for this charter and moments ago, may sign it.
+    facts.offered = facts.owner && proof.valid && proof.item == offer.item && proof.sender == offer.owner &&
+        CharterProofFresh(nowMs, proof.atMs);
     facts.inGuild = bot->GetGuildId() != 0;
     facts.invited = bot->GetGuildIdInvited() != 0;
 
@@ -127,7 +137,76 @@ void HandleCharter(Player* bot, detail::PetitionOffer const& offer)
     tbtext::Whisper(bot, owner, "tb_alt_charter_signed");
 }
 
+// The core keeps its own invite on the alt, and refuses both a new invite and any charter offer while it is set.
+// An invite whose offer is no longer queued (it arrived with the capture off, or the queue was dropped when the
+// switch went off) can never be acted on, and its sender can no longer be checked: clear it so the owner can
+// send a fresh one without the alt relogging.
+void ClearStrandedInvite(Player* bot, bool haveInvite)
+{
+    if (!StrandedInvite(bot->GetGuildId() != 0, bot->GetGuildIdInvited() != 0, haveInvite))
+        return;
+
+    uint64_t const guildId = bot->GetGuildIdInvited();
+    std::string why;
+    if (!guild::DeclineInvite(bot, &why))
+    {
+        Refused(bot, std::string(), "invite", why.empty() ? "core-refused" : why.c_str());
+        return;
+    }
+
+    TC_LOG_INFO("tortoisebots", "[W9] alt-guild-stranded bot={} guild={}", bot->GetName(), guildId);
+}
+
 } // namespace
+
+void OnPacket(WorldSession* session, WorldPacket const& packet)
+{
+    if (!g_enabled || !session || packet.GetOpcode() != CMSG_OFFER_PETITION)
+        return;
+
+    Player* offerer = session->GetPlayer();
+    if (!offerer || !offerer->IsInWorld())
+        return;
+
+    ObjectGuid item;
+    ObjectGuid target;
+    try
+    {
+        WorldPacket in(packet);
+        in.rpos(0);
+        in >> item >> target;
+    }
+    catch (ByteBufferException const&)
+    {
+        detail::LogMalformedOnce("charter-offer");
+        return;
+    }
+
+    if (item.IsEmpty() || target.IsEmpty())
+        return;
+
+    // Only an owned alt has a slot and a tick; any other target is none of this service's business.
+    TortoiseBots::BotMgr& bots = TortoiseBots::BotMgr::Instance();
+    if (!bots.IsOwnedBot(target))
+        return;
+
+    uint32_t const ownerBnet = bots.OwnerBnetOf(target);
+    Petition const* petition = sPetitionMgr->GetPetition(item);
+    bool const owner = ownerBnet != 0 && petition && petition->OwnerGuid == offerer->GetGUID() &&
+        session->GetBattlenetAccountId() == ownerBnet;
+
+    detail::OfferProof proof;
+    proof.item = item;
+    proof.sender = offerer->GetGUID();
+    proof.atMs = NowMs();
+    proof.valid = owner;
+
+    // Newest offer wins, exactly like the slots: an offer from anybody else replaces the owner's proof with one
+    // that cannot sign, so a stranger cannot borrow it by naming the owner's charter.
+    detail::OfferSlots& slots = detail::Slots();
+    std::lock_guard<std::mutex> lock(slots.lock);
+    slots.proofs[target.GetCounter()] = proof;
+}
 
 void LoadConfig()
 {
@@ -140,6 +219,7 @@ void LoadConfig()
         std::lock_guard<std::mutex> lock(slots.lock);
         slots.invites.clear();
         slots.petitions.clear();
+        slots.proofs.clear();
     }
 }
 
@@ -157,6 +237,7 @@ void Tick(Player* bot)
     std::string inviter;
     bool haveInvite = false;
     detail::PetitionOffer offer;
+    detail::OfferProof proof;
     bool haveOffer = false;
     {
         detail::OfferSlots& slots = detail::Slots();
@@ -173,12 +254,19 @@ void Tick(Player* bot)
             slots.petitions.erase(it);
             haveOffer = true;
         }
+        // A proof is an offer event, not a permission: it never outlives the tick that could act on it.
+        if (auto it = slots.proofs.find(key); it != slots.proofs.end())
+        {
+            proof = it->second;
+            slots.proofs.erase(it);
+        }
     }
 
     if (haveInvite)
         HandleInvite(bot, inviter);
+    ClearStrandedInvite(bot, haveInvite);
     if (haveOffer)
-        HandleCharter(bot, offer);
+        HandleCharter(bot, offer, proof, NowMs());
 }
 
 void Forget(ObjectGuid bot)
@@ -188,6 +276,7 @@ void Forget(ObjectGuid bot)
     std::lock_guard<std::mutex> lock(slots.lock);
     slots.invites.erase(key);
     slots.petitions.erase(key);
+    slots.proofs.erase(key);
 }
 
 } // namespace altguild

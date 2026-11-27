@@ -27,6 +27,7 @@ CharterFacts OwnerCharter()
     CharterFacts f;
     f.hasOwner = true;
     f.owner = true;
+    f.offered = true;
     f.petition = true;
     f.inGuild = false;
     f.invited = false;
@@ -86,6 +87,15 @@ int main()
     // The owner's charter offered to an unguilded alt with no standing invite is signed.
     assert(DecideCharter(OwnerCharter()) == AltGuildVerdict::Accept);
 
+    // A charter the owner's account owns but did not offer itself is never signed: the relayed signature-list packet
+    // names no sender, so without the captured offer the alt cannot tell who sent it.
+    {
+        CharterFacts f = OwnerCharter();
+        f.offered = false;
+        assert(DecideCharter(f) == AltGuildVerdict::NotOffered);
+        assert(!VerdictAccepted(DecideCharter(f)));
+    }
+
     // A charter whose owner does not match the captured petition is refused.
     {
         CharterFacts f = OwnerCharter();
@@ -121,11 +131,29 @@ int main()
         assert(DecideCharter(f) == AltGuildVerdict::AlreadyInvited);
     }
 
+    // A core invite with no queue behind it is stranded and cleared; a queued one, or one the alt cannot take, is not.
+    {
+        assert(StrandedInvite(false, true, false));
+        assert(!StrandedInvite(false, true, true));
+        assert(!StrandedInvite(false, false, false));
+        assert(!StrandedInvite(true, true, false));
+    }
+
+    // An offer proof only pairs with a signature list that arrives moments later, and the wraparound of the ms clock
+    // is not a reason to refuse (unsigned subtraction).
+    {
+        assert(CharterProofFresh(1000, 1000));
+        assert(CharterProofFresh(1000, 1000 - kCharterProofMaxAgeMs));
+        assert(!CharterProofFresh(1000, 1000 - kCharterProofMaxAgeMs - 1));
+        assert(CharterProofFresh(16, 0xFFFFFFF0u));
+    }
+
     // Every code is a distinct, non-empty log word.
     {
         assert(std::strcmp(VerdictCode(AltGuildVerdict::Accept), "accept") == 0);
         assert(std::strcmp(VerdictCode(AltGuildVerdict::NotOwner), "not-owner") == 0);
         assert(std::strcmp(VerdictCode(AltGuildVerdict::NoOwner), "no-owner") == 0);
+        assert(std::strcmp(VerdictCode(AltGuildVerdict::NotOffered), "not-offered") == 0);
         assert(std::strcmp(VerdictCode(AltGuildVerdict::InGuild), "in-guild") == 0);
         assert(std::strcmp(VerdictCode(AltGuildVerdict::AlreadyInvited), "already-invited") == 0);
         assert(std::strcmp(VerdictCode(AltGuildVerdict::WrongGuild), "wrong-guild") == 0);

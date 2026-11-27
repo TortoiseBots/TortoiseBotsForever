@@ -39,6 +39,7 @@ HOST_CPP = ROOT / "forever/src/host/TbHostAltGuild.cpp"
 PURE_TEST = ROOT / "forever/tools/test_alt_guild_pure.cpp"
 SESSION_H = ROOT / "forever/src/TbBotSession.h"
 SESSION_CPP = ROOT / "forever/src/TbBotSession.cpp"
+SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
 BOTMGR = ROOT / "forever/src/TbBotMgr.cpp"
 CONF = ROOT / "forever/conf/tortoisebots.conf.dist"
 CATALOG = ROOT / "forever/src/host/TbTextCatalog.h"
@@ -57,6 +58,7 @@ NAMES = {
     "host_cpp": HOST_CPP,
     "session_h": SESSION_H,
     "session_cpp": SESSION_CPP,
+    "scripts": SCRIPTS,
     "botmgr": BOTMGR,
     "conf": CONF,
     "catalog": CATALOG,
@@ -166,8 +168,9 @@ def check(src):
     if len(load) != 2:
         raise AssertionError("the host must load its switch")
     load_body = load[1].split("\n}", 1)[0]
-    if "slots.invites.clear();" not in load_body or "slots.petitions.clear();" not in load_body:
-        raise AssertionError("turning the switch off must drop any pending offer")
+    for key in ("slots.invites.clear();", "slots.petitions.clear();", "slots.proofs.clear();"):
+        if key not in load_body:
+            raise AssertionError("turning the switch off must drop any pending offer (%s)" % key)
     if "bool Enabled();" not in code_host_h or "void LoadConfig();" not in code_host_h:
         raise AssertionError("the host header must declare LoadConfig() and Enabled()")
 
@@ -257,10 +260,10 @@ def check(src):
         raise AssertionError("the inviter must be tested by Battle.net account")
     if "GetGuildIdInvited()" not in code_host_cpp:
         raise AssertionError("the accepted guild must be the id the core invited to")
-    if "IsAutonomous(" not in code_host_cpp or "OwnerBnetOf(" not in code_host_cpp:
-        raise AssertionError("an autonomous alt's owner comes from OwnerBnetOf")
-    if "AddingOwnerBnetOf(" not in code_host_cpp:
-        raise AssertionError("a companion alt's owner comes from AddingOwnerBnetOf")
+    if "BotMgr::Instance().OwnerBnetOf(bot->GetGUID())" not in code_host_cpp:
+        raise AssertionError("the alt's owner must be the Battle.net account that owns its character")
+    if "AddingOwnerBnetOf(" in code_host_cpp or "IsAutonomous(" in code_host_cpp:
+        raise AssertionError("the account that added the alt (a GameMaster's, perhaps) must never authorise it")
     if "FindConnectedPlayerByName(" not in code_host_cpp:
         raise AssertionError("the inviter name must be resolved on the world thread")
     if "OwnerGuid" not in code_host_cpp:
@@ -270,6 +273,36 @@ def check(src):
     for forbidden in ("CharacterDatabase", "WorldDatabase", "QueryResult", "compat/"):
         if forbidden in src["host_h"] or forbidden in src["host_cpp"]:
             raise AssertionError("the alt guild service must not use %s" % forbidden)
+
+    # ---- 7b: a charter is signed only when the owner offered it ----
+    # The signature-list packet names no sender, so the capture records the offering session (the core's packet hook)
+    # and the charter handler requires that proof: same charter, the owner's own character, moments old.
+    if "tbhost::altguild::OnPacket(session, packet);" not in strip_comments(src["scripts"]):
+        raise AssertionError("ServerScript::OnPacketReceive must record who offered a charter")
+    if "void OnPacket(WorldSession* session, WorldPacket const& packet);" not in code_host_h:
+        raise AssertionError("the host header must declare the packet hook")
+    if "packet.GetOpcode() != CMSG_OFFER_PETITION" not in code_host_cpp:
+        raise AssertionError("OnPacket must read the charter offer opcode only")
+    if "session->GetBattlenetAccountId() == ownerBnet" not in code_host_cpp:
+        raise AssertionError("the offering session's Battle.net account must be the alt owner's")
+    if "petition->OwnerGuid == offerer->GetGUID()" not in code_host_cpp:
+        raise AssertionError("the offer must name the petition owner's own character")
+    if "proof.sender == offer.owner" not in code_host_cpp:
+        raise AssertionError("the signature must pair with the proof of the same sender and charter")
+    if "CharterProofFresh(nowMs, proof.atMs)" not in code_host_cpp:
+        raise AssertionError("an old offer proof must not sign a later signature list")
+    if "facts.offered" not in code_host_cpp:
+        raise AssertionError("the charter decision must receive the offer proof")
+    if len(re.findall(r"slots\.proofs\.erase\(key\);", code_host_cpp)) != 1:
+        raise AssertionError("a logout must forget the alt's offer proof too")
+
+    # ---- 7c: a core invite with no queue behind it is cleared, never left blocking the owner ----
+    if "StrandedInvite(" not in code_host_cpp or "ClearStrandedInvite(" not in code_host_cpp:
+        raise AssertionError("the tick must clear a stranded core invite")
+    if "\n    ClearStrandedInvite(bot, haveInvite);" not in code_host_cpp:
+        raise AssertionError("every tick must reconcile the alt's core invite against the queue")
+    if "bot->GetGuildIdInvited() != 0" not in code_host_cpp:
+        raise AssertionError("the stranded case is the core's own pending invite id")
 
     # ---- 8: forget on both logout paths ----
     if code_botmgr.count("tbhost::altguild::Forget(") != 2:
@@ -339,8 +372,16 @@ class AltGuildWiring(unittest.TestCase):
             ("botmgr", self.src["botmgr"].replace("SetGuildOfferSink(entry.second.owned && tbhost::altguild::Enabled())",
                                                    "SetGuildOfferSink(tbhost::altguild::Enabled())")),
             ("host_cpp", self.src["host_cpp"].replace("slots.invites.clear();", "")),
+            ("host_cpp", self.src["host_cpp"].replace("slots.proofs.clear();", "")),
             ("host_cpp", self.src["host_cpp"].replace("guild::DeclineInvite(", "guild::LeaveGuild(")),
             ("host_cpp", self.src["host_cpp"].replace("DecideCharter(", "DecideInvite(")),
+            ("host_cpp", self.src["host_cpp"].replace("BotMgr::Instance().OwnerBnetOf(bot->GetGUID())",
+                                                      "BotMgr::Instance().AddingOwnerBnetOf(bot->GetGUID())")),
+            ("scripts", self.src["scripts"].replace("tbhost::altguild::OnPacket(session, packet);", "")),
+            ("host_cpp", self.src["host_cpp"].replace("packet.GetOpcode() != CMSG_OFFER_PETITION", "false")),
+            ("host_cpp", self.src["host_cpp"].replace("proof.sender == offer.owner &&", "")),
+            ("host_cpp", self.src["host_cpp"].replace("CharterProofFresh(nowMs, proof.atMs)", "true")),
+            ("host_cpp", self.src["host_cpp"].replace("\n    ClearStrandedInvite(bot, haveInvite);", "")),
             ("host_h", self.src["host_h"].replace("ReadBits(6)", "ReadBits(5)")),
             ("catalog", self.src["catalog"].replace('"tb_alt_charter_signed"', '"tb_alt_charter_signed_x"')),
             ("unported_md", self.src["unported_md"] + "\n| incoming: guild and petition | guild invite and petition signature packets |\n"),

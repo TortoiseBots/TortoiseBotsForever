@@ -4,11 +4,13 @@
 // autonomous alt) may join the guild its owner invites it to and sign the charter its owner offers. Everything is
 // passed in, so forever/tools/test_alt_guild_pure.cpp proves the answers without the server.
 //
-// Only the owner's Battle.net account is accepted; there is no GameMaster exception (an alt belongs to a real
-// player, and a GM can invite with the core's own command). The invited guild id is compared too, so a stale
-// offer cannot move the alt into a guild nobody invited it to. A charter needs the petition's owner to be the
-// captured owner, and the alt must have neither a guild nor a standing invite (the core would join it to the
-// invited guild right after the signature).
+// Only the Battle.net account that owns the alt's character is accepted, never the account that added it to the
+// bot list (a GameMaster may add another player's character), and there is no GameMaster exception. The invited
+// guild id is compared too, so a stale offer cannot move the alt into a guild nobody invited it to. A charter
+// needs the petition's owner to be that account, a captured offer the owner itself made, and the alt must have
+// neither a guild nor a standing invite (the core would join it to the invited guild right after the signature).
+
+#include <cstdint>
 
 namespace tbhost
 {
@@ -20,6 +22,7 @@ enum class AltGuildVerdict
     Accept,
     NotOwner,
     NoOwner,
+    NotOffered,
     InGuild,
     AlreadyInvited,
     WrongGuild,
@@ -56,7 +59,8 @@ inline AltGuildVerdict DecideInvite(InviteFacts const& f)
 struct CharterFacts
 {
     bool hasOwner = false;   // the alt's owner Battle.net account resolved
-    bool owner = false;      // the petition's owner is that account (and the captured offer agrees)
+    bool owner = false;      // the petition's owner character belongs to that account
+    bool offered = false;    // the captured offer came from the owner's own session, for this charter
     bool petition = false;   // the petition still exists
     bool inGuild = false;    // the alt already belongs to a guild
     bool invited = false;    // the core holds a guild invite for the alt
@@ -70,11 +74,31 @@ inline AltGuildVerdict DecideCharter(CharterFacts const& f)
         return AltGuildVerdict::NoOwner;
     if (!f.owner)
         return AltGuildVerdict::NotOwner;
+    if (!f.offered)
+        return AltGuildVerdict::NotOffered;
     if (f.inGuild)
         return AltGuildVerdict::InGuild;
     if (f.invited)
         return AltGuildVerdict::AlreadyInvited;
     return AltGuildVerdict::Accept;
+}
+
+// The core keeps its own guild invite on the alt and refuses a new invite or any charter offer while it is set.
+// An invite with no queued offer behind it (the capture was off when it arrived, or its queue was dropped when
+// the switch went off) can no longer be authenticated, so it is cleared rather than left blocking the owner.
+inline bool StrandedInvite(bool inGuild, bool invited, bool queued)
+{
+    return !inGuild && invited && !queued;
+}
+
+// A charter offer is a moment, not a standing permission: the proof the capture keeps is the offering session's,
+// and it may only pair with the signature list the core sends for that same offer. The signature list packet
+// names no sender, so an old proof must not sign a list somebody else caused.
+inline constexpr std::uint32_t kCharterProofMaxAgeMs = 30000;
+
+inline bool CharterProofFresh(std::uint32_t nowMs, std::uint32_t offeredMs)
+{
+    return static_cast<std::uint32_t>(nowMs - offeredMs) <= kCharterProofMaxAgeMs;
 }
 
 inline bool VerdictAccepted(AltGuildVerdict verdict)
@@ -90,6 +114,7 @@ inline char const* VerdictCode(AltGuildVerdict verdict)
         case AltGuildVerdict::Accept: return "accept";
         case AltGuildVerdict::NotOwner: return "not-owner";
         case AltGuildVerdict::NoOwner: return "no-owner";
+        case AltGuildVerdict::NotOffered: return "not-offered";
         case AltGuildVerdict::InGuild: return "in-guild";
         case AltGuildVerdict::AlreadyInvited: return "already-invited";
         case AltGuildVerdict::WrongGuild: return "wrong-guild";

@@ -9,7 +9,13 @@
 // slots are therefore header code without engine dependencies; LoadConfig/Tick live in the .cpp.
 //
 // The offer packets are read on a copy, in the order the core's own Write wrote them, inside a try/catch: a
-// malformed packet drops the offer and logs once. No packet is parsed on the world thread.
+// malformed packet drops the offer and logs once.
+//
+// A guild invite names its inviter, so the tick resolves that player and checks the guild and the account. The
+// signature-list packet a petition offer becomes names no sender at all, and the core relays an offer for any
+// petition item anybody names: so the sender is taken from the offering session itself (OnPacket, the core's
+// packet hook) and kept as a short-lived proof next to the slots. Without a proof from the alt owner's own
+// session, for that same charter, the tick refuses to sign.
 
 #include "ObjectGuid.h"
 #include "host/TbHostAltGuildPure.h"
@@ -27,6 +33,7 @@
 #include <utility>
 
 class Player;
+class WorldSession;
 
 namespace tbhost
 {
@@ -37,7 +44,13 @@ void LoadConfig();
 bool Enabled();
 
 // Any thread: copy the newest guild invite / petition offer for this bot into its slot (newest wins).
+void NoteGuildInvite(ObjectGuid bot, WorldPacket const& packet);
 void NotePetitionOffer(ObjectGuid bot, WorldPacket const& packet);
+
+// ServerScript::OnPacketReceive (world thread, before the core's handler reads the packet): records which
+// session offered a charter to which owned alt, because the packet the alt receives does not say. An offer from
+// anybody but the alt owner's own session erases the proof, so a later relay of the same charter cannot sign.
+void OnPacket(WorldSession* session, WorldPacket const& packet);
 
 // World thread: consume the bot's slots, decide and act through the guild seams. Bounded to one offer of each
 // kind per tick, and only when the switch is on.
@@ -52,11 +65,23 @@ struct PetitionOffer
     ObjectGuid owner;
 };
 
+// The offering session's answer to "who sent this signature list": the charter it named, the character whose
+// session sent the offer, and when. OnPacket overwrites it for every offer to the bot; an offer from anybody but
+// the owner is stored with valid=false, so it can only refuse, never sign.
+struct OfferProof
+{
+    ObjectGuid item;
+    ObjectGuid sender;
+    std::uint32_t atMs = 0;
+    bool valid = false;
+};
+
 struct OfferSlots
 {
     std::mutex lock;
     std::unordered_map<std::uint32_t, std::string> invites;
     std::unordered_map<std::uint32_t, PetitionOffer> petitions;
+    std::unordered_map<std::uint32_t, OfferProof> proofs;
 };
 
 inline OfferSlots& Slots()
