@@ -218,6 +218,11 @@ public:
     // Empty `code` = started (the walk begins), else the refusal (nothing was started or changed).
     struct EntryStart { std::string code; std::string text; };
     EntryStart StartEntry(ObjectGuid botGuid, uint32 triggerId, ObjectGuid leader, bool direct);
+    // `.tb enter map <id>` through a server-side area trigger spawn (host/TbH4.h): there is no DB2 box to walk into, so the
+    // bot is sent straight to the spawn's `world_safe_locs` target (the destination the core's own action uses) after the
+    // trigger's own gate and the entry rule pass. `leader` as in StartEntry: the members wait for the leader to stand on the
+    // target map, and a refused leader refuses them (`leader-refused`). `safeLocId` and `targetMap` are the index's answer.
+    EntryStart StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint32 safeLocId, uint32 targetMap, ObjectGuid leader);
     // What `.tb state` shows: the way of the last map change and its refusal. `entering` is true while a walk or a teleport of an entry is running.
     struct EntryInfo
     {
@@ -267,6 +272,8 @@ private:
     struct Entry
     {
         bool active = false;
+        bool serverAt = false;         // a server-side trigger spawn, not a DB2 area trigger: no walk, a straight teleport
+        uint32 spawnId = 0;            // that spawn (areatrigger.SpawnId), when serverAt
         uint32 triggerId = 0;
         uint32 targetMap = 0;
         uint32 safeLocId = 0;          // the trigger's target safe location (world_safe_locs id)

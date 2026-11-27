@@ -26,7 +26,9 @@
 #include "host/TbHostQuestOffer.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
+#include "AreaTriggerDataStore.h"
 #include "AreaTriggerPackets.h"
+#include "AreaTriggerTemplate.h"
 #include "CellImpl.h"
 #include "CharacterPackets.h"
 #include "DatabaseEnv.h"
@@ -49,6 +51,7 @@
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)
 #endif
+#include "host/TbH4.h"            // H4: the server-side trigger gate of an `.tb enter map` entry (ServerAtGate)
 #include "host/chat/TbChatIn.h"
 #include "host/TbThrown.h"
 #include "Map.h"
@@ -1255,6 +1258,52 @@ BotMgr::EntryStart BotMgr::StartEntry(ObjectGuid botGuid, uint32 triggerId, Obje
     return {};
 }
 
+BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint32 safeLocId, uint32 targetMap, ObjectGuid leader)
+{
+    auto itr = _bots.find(botGuid);
+    if (itr == _bots.end())
+        return { "not-a-bot", "not a logged-in host bot" };
+    Bot& bot = itr->second;
+    Player* me = FindBot(botGuid);
+    if (!me)
+        return { "other", "the bot is not in the world yet" };
+    if (bot.entry.active)
+        return { "duplicate", "an entry of this bot is running already" };
+    AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+    WorldSafeLocsEntry const* safeLoc = sObjectMgr->GetWorldSafeLoc(safeLocId);
+    if (!spawn || !safeLoc || safeLoc->Loc.GetMapId() != targetMap)
+        return { "no-trigger", "no server-side area trigger leads into that map" };
+    if (me->GetMapId() != spawn->mapId)
+        return { "other-map", Trinity::StringFormat("the bot is on map {}, the trigger is on map {}", me->GetMapId(), spawn->mapId) };
+    if (!me->IsAlive())
+        return { "dead", "a dead bot does not enter" };
+    if (me->IsInCombat())
+        return { "in-combat", "the bot is in combat" };
+    if (EntryCheck const check = CheckEntry(me, targetMap); !check.code.empty())
+        return { check.code, check.text };
+    if (h4::AtGateAnswer const gate = h4::ServerAtGate(me, spawnId); !gate.code.empty())
+        return { gate.code, gate.text };
+
+    Entry entry;
+    entry.active = true;
+    entry.serverAt = true;
+    entry.spawnId = spawnId;
+    entry.targetMap = targetMap;
+    entry.safeLocId = safeLocId;
+    entry.leader = leader == botGuid ? ObjectGuid::Empty : leader;
+    entry.phase = "teleporting";
+    bot.entry = entry;
+    bot.block.clear();
+    bot.blockText.clear();
+    DropBrain(bot);
+    bot.following = false;
+    bot.chasing.Clear();
+    me->AttackStop();
+    me->GetMotionMaster()->Clear();
+    TC_LOG_INFO("tortoisebots", "BotMgr: {} enters through server-side area trigger {} (map {})", me->GetName(), spawnId, targetMap);
+    return {};
+}
+
 void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 {
     Entry& e = bot.entry;
@@ -1308,12 +1357,6 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         FailEntry(bot, "in-combat", "the bot is in combat: no entry (it walks again after the fight when it is ordered again)");
         return;
     }
-    AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);
-    if (!at)
-    {
-        FailEntry(bot, "bad-id", "the area trigger is gone");
-        return;
-    }
 
     // Followers enter after their leader (the group's recent instance, MapManager.cpp:300, is the one the leader opened).
     bool leaderIn = true;
@@ -1328,6 +1371,57 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
             FailEntry(bot, "leader-refused", "the party leader is not in the dungeon and is not entering it");
             return;
         }
+    }
+
+    if (e.serverAt)
+    {
+        if (!leaderIn)
+        {
+            e.phase = "waiting-leader";
+            return;
+        }
+        // The trigger's own gate and the entry rule again, right before the teleport: a member may have waited for its leader,
+        // and the trigger must be one the core's filters would have acted on with this bot standing inside it.
+        if (h4::AtGateAnswer const gate = h4::ServerAtGate(me, e.spawnId); !gate.code.empty())
+        {
+            FailEntry(bot, gate.code, gate.text);
+            return;
+        }
+        if (EntryCheck const check = CheckEntry(me, e.targetMap); !check.code.empty())
+        {
+            FailEntry(bot, check.code, check.text);
+            return;
+        }
+        WorldSafeLocsEntry const* destination = sObjectMgr->GetWorldSafeLoc(e.safeLocId);
+        if (!destination)
+        {
+            FailEntry(bot, "no-trigger", "the server-side area trigger's target is gone");
+            return;
+        }
+        // The core's own action sends a player to the entrance an instance already names, when the bot is not on the target map.
+        if (me->GetMapId() != destination->Loc.GetMapId())
+            if (WorldSafeLocsEntry const* entrance = me->GetInstanceEntrance(e.targetMap))
+                destination = entrance;
+        if (!engine::InFlight(bot.brain.get()))
+        {
+            me->GetMotionMaster()->Clear();
+            me->StopMoving();
+        }
+        if (!me->TeleportTo(destination->Loc, TELE_TO_NONE))
+        {
+            FailEntry(bot, "teleport-refused", "Player::TeleportTo refused the teleport");
+            return;
+        }
+        e.teleporting = true;
+        e.phase = "teleporting";
+        return;
+    }
+
+    AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);
+    if (!at)
+    {
+        FailEntry(bot, "bad-id", "the area trigger is gone");
+        return;
     }
 
     bool const inBox = !e.direct && me->IsInAreaTrigger(at);

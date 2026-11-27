@@ -913,7 +913,9 @@ TortoiseBots.Run.SelfRecover = 1
 #        Description: `.tb enter ... map <id>` for an instance whose way in is a server-side area trigger: an `areatrigger`
 #                     spawn whose action teleports the player to a `world_safe_locs` row on the instance map (Ruins of
 #                     Lordaeron, Hall of Thanes). On, the bots are sent to that row - the same destination the core's own
-#                     action uses - and the reply says via=server-at. Off, such a map keeps the old no-trigger answer.
+#                     action uses - but only where the trigger's own conditions and flags would act on them (the leader
+#                     first, its party behind it); the reply says via=server-at. Off, such a map keeps the old no-trigger
+#                     answer.
 #        Default:     0
 #
 

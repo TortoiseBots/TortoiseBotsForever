@@ -4,13 +4,12 @@
 Ruins of Lordaeron (2999) and Hall of Thanes (3065) have no areatrigger_teleport row: the way in is an `areatrigger`
 spawn whose template action teleports to a world_safe_locs row on the instance map. The pick rules are core-free in
 forever/src/host/TbEnterPure.h and proven by forever/tools/test_enter_pure.cpp, compiled and run from here; these pins
-prove the handler reads the core's own data only with TortoiseBots.Run.EnterServerAreaTriggers on, keeps the old
-`no-trigger` answer with the key off, sends the bots to the same destination the core's action uses, and says
-`via=server-at`.
+hold the handler and the entry job to the same rules:
 
-Run:
-  python3 forever/tools/test_enter_wiring.py
-  ENTER_MUTATE=1 python3 forever/tools/test_enter_wiring.py
+  * the destination index is built once at load, never scanned per request;
+  * a bot only goes through a spawn the core's own filters (template flags, death state, the trigger's conditions)
+    would let the trigger act on;
+  * the party leader is checked first and the members only follow a leader that was accepted and stands inside.
 """
 import os
 import pathlib
@@ -25,6 +24,10 @@ HOST = ROOT / "forever" / "src" / "host"
 PURE = HOST / "TbEnterPure.h"
 UNIT = ROOT / "forever" / "tools" / "test_enter_pure.cpp"
 H4 = HOST / "TbH4.cpp"
+H4H = HOST / "TbH4.h"
+MGR = ROOT / "forever" / "src" / "TbBotMgr.cpp"
+MGRH = ROOT / "forever" / "src" / "TbBotMgr.h"
+SCRIPTS = ROOT / "forever" / "src" / "TbScripts.cpp"
 CONF = ROOT / "forever" / "conf" / "tortoisebots.conf.dist"
 INDEX_DOC = ROOT / "docs" / "server" / "admin-commands.md"
 CONFIG_DOC = ROOT / "docs" / "server" / "configuration.md"
@@ -51,9 +54,13 @@ def function_body(source, signature_regex):
 
 
 HANDLE_ENTER = r"bool HandleEnter\(ChatHandler\* handler, Trinity::ChatCommands::Tail tail\)\s*\{"
+START_ENTRY_AT = r"BotMgr::EntryStart BotMgr::StartEntryAt\([^)]*\)\s*\{"
+UPDATE_ENTRY = r"void BotMgr::UpdateEntry\(Bot& bot, Player\* me, uint32 diff\)\s*\{"
+SERVER_AT_GATE = r"AtGateAnswer ServerAtGate\(Player\* bot, uint32 spawnId\)\s*\{"
+FIND_SERVER_AT = r"WorldSafeLocsEntry const\* FindServerAtEntry\(uint32 mapId, uint32& spawnId\)\s*\{"
 
 
-# ---- the pure pick, compiled against the real or a mutated header ----
+# ---- the pure pick and gate, compiled against the real or a mutated header ----
 
 def run_unit(pure_text):
     with tempfile.TemporaryDirectory() as tmp:
@@ -72,9 +79,12 @@ def run_unit(pure_text):
 
 MUTATIONS = {
     # names a reviewer tries
-    "any-action": ("candidate.actionType != kTeleportAction || ", ""),
-    "largest-id": ("candidate.spawnId < best.spawnId", "candidate.spawnId > best.spawnId"),
-    "ignore-map": (" || candidate.safeLocMap != map", ""),
+    "any-action": ("candidate.spawnId == 0 || candidate.actionType != kTeleportAction",
+                   "candidate.spawnId == 0"),
+    "largest-id": ("candidate.spawnId < inserted.first->second.spawnId",
+                   "candidate.spawnId > inserted.first->second.spawnId"),
+    "caster-only-ignored": ("if (gate.onlyTriggeredByCaster)", "if (false)"),
+    "conditions-ignored": ("if (!meetsConditions)", "if (false)"),
 }
 
 
@@ -84,7 +94,7 @@ class Wiring(unittest.TestCase):
         self.pure = read(PURE)
         self.body = function_body(self.h4, HANDLE_ENTER)
 
-    # ---- the pure pick ----
+    # ---- the pure pick and gate ----
 
     def test_pure_unit_test_passes(self):
         ok, out = run_unit(self.pure)
@@ -95,7 +105,8 @@ class Wiring(unittest.TestCase):
             stripped = line.strip()
             if stripped.startswith("#include"):
                 self.assertTrue(stripped.startswith("#include <"), f"TbEnterPure.h includes a core header: {stripped}")
-        for name in ("struct AtCandidate", "PickServerAtEntry(", "kTeleportAction = 2"):
+        for name in ("struct AtCandidate", "struct AtGate", "struct AtUnit", "BuildServerAtIndex(",
+                     "IndexedServerAtEntry(", "StaticSpawnRefusal(", "kTeleportAction = 2"):
             self.assertIn(name, self.pure)
 
     @unittest.skipUnless(os.environ.get("ENTER_MUTATE") == "1", "mutation run only (ENTER_MUTATE=1)")
@@ -106,37 +117,87 @@ class Wiring(unittest.TestCase):
             ok, out = run_unit(mutated)
             self.assertFalse(ok, f"mutation {name} was not caught: {out}")
 
-    # ---- the handler ----
+    # ---- the index: one pass at load, no per-request scan ----
 
-    def test_the_server_at_scan_reads_the_core_stores(self):
-        for token in ("sAreaTriggerDataStore->ForEachAreaTriggerSpawn(",
-                      "sAreaTriggerDataStore->GetAreaTriggerCreateProperties(",
-                      "->Template",
-                      "Template->Actions",
-                      "AREATRIGGER_ACTION_TELEPORT",
-                      "sObjectMgr->GetWorldSafeLoc(",
-                      "enterpure::PickServerAtEntry("):
-            self.assertIn(token, self.h4, f"the server-at scan is missing {token}")
+    def test_the_index_is_built_once_at_load(self):
+        self.assertIn("void BuildServerAtIndex();", read(H4H), "the load-time build is not declared")
+        self.assertIn("void BuildServerAtIndex()", self.h4)
+        self.assertIn("TortoiseBots::h4::BuildServerAtIndex();", read(SCRIPTS),
+                      "the world-init hook does not build the destination index")
+        # One pass over the spawn store in the whole file: the build. A lookup that scanned would be a second one.
+        self.assertEqual(self.h4.count("ForEachAreaTriggerSpawn("), 1,
+                         "the spawn store is walked more than once (the lookup must read the index)")
+        self.assertIn("IndexedServerAtEntry(", self.h4, "the lookup does not read the destination index")
+        self.assertNotIn("PickServerAtEntry(", function_body(self.h4, FIND_SERVER_AT),
+                         "the lookup re-picks from a freshly scanned list")
+
+    def test_the_lookup_answers_from_the_index(self):
+        body = function_body(self.h4, FIND_SERVER_AT)
+        self.assertIn("IndexedServerAtEntry(g_serverAtIndex, mapId)", body)
+        self.assertIn("GetWorldSafeLoc(", body)
+
+    # ---- the trigger gate: the core's own filters before any teleport ----
+
+    def test_the_gate_reads_the_core_filters(self):
+        body = function_body(self.h4, SERVER_AT_GATE)
+        for token in ("OnlyTriggeredByCaster", "CreatorsPartyOnly", "AllowWhileGhost", "AllowWhileDead",
+                      "CanAffectUninteractible", "getDeathState()", "IsUninteractible()",
+                      "GetConditionsForAreaTrigger(", "IsObjectMeetToConditions(", "StaticSpawnRefusal("):
+            self.assertIn(token, body, f"the gate is missing {token}")
+
+    def test_the_entry_job_asks_the_gate_before_the_teleport(self):
+        start = function_body(read(MGR), START_ENTRY_AT)
+        self.assertIn("h4::ServerAtGate(me, spawnId)", start)
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        gate = update.index("h4::ServerAtGate(me, e.spawnId)")
+        teleport = update.index("me->TeleportTo(destination->Loc")
+        self.assertLess(gate, teleport, "the bot is teleported before the trigger gate runs")
+        self.assertIn("EntryCheck const check = CheckEntry(me, e.targetMap)", update[gate:teleport],
+                      "the entry rule is not asked between the gate and the teleport")
+
+    # ---- leader first ----
+
+    def test_the_handler_checks_the_leader_first(self):
+        self.assertIn("std::stable_partition", self.body, "the leader is not put in front of the party")
+        refused = self.body.index('"leader-refused"')
+        partition = self.body.index("std::stable_partition")
+        self.assertLess(partition, refused, "members can be refused for their leader before the leader is ordered")
+        self.assertIn("StartEntryAt(", self.body, "the server-at path does not use the entry job")
+
+    def test_followers_wait_for_the_leader(self):
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        leader = update.index('FailEntry(bot, "leader-refused"')
+        server_at = update.index("if (e.serverAt)")
+        teleport = update.index("me->TeleportTo(destination->Loc")
+        self.assertLess(leader, server_at, "the server-at branch runs before the leader wait")
+        self.assertLess(server_at, teleport, "the server-at teleport is outside the entry job")
+
+    def test_the_destination_is_the_one_the_core_action_uses(self):
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        self.assertIn("GetInstanceEntrance(", update[update.index("if (e.serverAt)"):],
+                      "the core's instance-entrance substitution is missing")
+        start = function_body(read(MGR), START_ENTRY_AT)
+        for token in ("entry.serverAt = true;", "entry.spawnId = spawnId;", "entry.safeLocId = safeLocId;"):
+            self.assertIn(token, start, f"a server-at entry does not record {token}")
+
+    def test_the_reply_says_via_server_at_and_names_the_spawn(self):
+        self.assertIn('S("via", "server-at")', self.body)
+        self.assertIn('N("spawn", serverAtSpawn)', self.body)
+        self.assertIn('N("safeloc", serverAt->ID)', self.body)
+
+    # ---- the switch ----
 
     def test_the_key_defaults_to_off_and_keeps_the_old_answer(self):
         key = 'sConfigMgr->GetBoolDefault("TortoiseBots.Run.EnterServerAreaTriggers", false)'
         self.assertIn(key, self.body, "the key is not read, or not with its shipped default (0)")
-        # The key-off path answers exactly as before, before any spawn is read.
+        # The key-off path answers exactly as before, before any spawn is read or the index is asked.
         guard = self.body.index('if (!' + key + ')')
         assert_in = self.body.index("no-trigger", guard)
         scan = self.body.index("FindServerAtEntry(")
         self.assertLess(guard, assert_in, "the key-off path lost its no-trigger answer")
-        self.assertLess(assert_in, scan, "the spawn scan runs before the no-trigger answer (the key would no longer gate it)")
+        self.assertLess(assert_in, scan, "the spawn lookup runs before the no-trigger answer")
         # The key-on path with no candidate answers the same old no-trigger.
         self.assertIn("no-trigger", self.body[scan:], "a map with no server-at spawn lost its no-trigger answer")
-
-    def test_the_destination_is_the_one_the_core_action_uses(self):
-        self.assertIn("GetInstanceEntrance(", self.body, "the core's instance-entrance substitution is missing")
-        self.assertIn("TeleportTo(", self.body, "the bots are not teleported")
-        self.assertIn("NoteTeleportStarted(", self.body, "the landing is not recorded for .tb state")
-
-    def test_the_reply_says_via_server_at(self):
-        self.assertIn('S("via", "server-at")', self.body)
 
     def test_defaults_and_docs_agree(self):
         conf = read(CONF)
@@ -144,6 +205,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("TortoiseBots.Run.EnterServerAreaTriggers", read(CONFIG_DOC))
         self.assertIn("server area trigger", read(INDEX_DOC))
         self.assertIn("via=server-at", read(TB_DOC))
+        self.assertIn("conditions", read(TB_DOC), "the command doc does not say the trigger's own checks run")
 
 
 if __name__ == "__main__":

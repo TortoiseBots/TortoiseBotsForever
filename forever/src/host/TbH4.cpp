@@ -16,6 +16,7 @@
 
 #include "AreaTriggerDataStore.h"
 #include "AreaTriggerTemplate.h"
+#include "ConditionMgr.h"
 #include "Config.h"
 #include "Creature.h"
 #include "CreatureData.h"
@@ -35,6 +36,7 @@
 #include <cstdlib>
 #include <limits>
 #include <set>
+#include <string_view>
 #include <vector>
 
 namespace TortoiseBots
@@ -85,12 +87,14 @@ uint32 TriggerIdOf(AreaTriggerTeleport const* entry)
     return 0;
 }
 
-// The server-side area trigger spawn that leads into `map`: every spawn's template actions, the teleport ones whose
-// world_safe_locs row lies on the map, the smallest spawn id winning (host/TbEnterPure.h). `spawnId` is the pick;
-// null = no such entrance.
-WorldSafeLocsEntry const* FindServerAtEntry(uint32 mapId, uint32& spawnId)
+// The destination-map index of the server-side entrances: one entry per map, ids only (a reload of areatrigger_template
+// replaces the template store, so a template or spawn pointer kept here would dangle). Built once at load; the scan is
+// never repeated per request.
+std::unordered_map<uint32, enterpure::AtCandidate> g_serverAtIndex;
+bool g_serverAtIndexBuilt = false;
+
+void CollectServerAtCandidates(std::vector<enterpure::AtCandidate>& candidates)
 {
-    std::vector<enterpure::AtCandidate> candidates;
     sAreaTriggerDataStore->ForEachAreaTriggerSpawn([&](AreaTriggerSpawn const& spawn)
     {
         if (spawn.spawnId > std::numeric_limits<uint32>::max())
@@ -106,9 +110,32 @@ WorldSafeLocsEntry const* FindServerAtEntry(uint32 mapId, uint32& spawnId)
                 candidates.push_back({ uint32(spawn.spawnId), uint32(action.ActionType), action.Param, safeLoc->Loc.GetMapId() });
         }
     });
-    enterpure::AtCandidate const picked = enterpure::PickServerAtEntry(candidates, mapId);
-    spawnId = picked.spawnId;
-    return picked.spawnId ? sObjectMgr->GetWorldSafeLoc(picked.safeLocId) : nullptr;
+}
+
+// The entrance to `map` from the index. The build normally happens at world start; the fallback covers a module that
+// loads later, and a request after it never scans (the index is rebuilt only when the store itself is).
+WorldSafeLocsEntry const* FindServerAtEntry(uint32 mapId, uint32& spawnId)
+{
+    if (!g_serverAtIndexBuilt)
+        BuildServerAtIndex();
+    enterpure::AtCandidate const* const picked = enterpure::IndexedServerAtEntry(g_serverAtIndex, mapId);
+    spawnId = picked ? picked->spawnId : 0;
+    return picked ? sObjectMgr->GetWorldSafeLoc(picked->safeLocId) : nullptr;
+}
+
+char const* ServerAtGateText(std::string_view code)
+{
+    if (code == "caster-only")
+        return "the trigger acts only for its caster: a static spawn has none";
+    if (code == "party-only")
+        return "the trigger acts only for its caster's party: a static spawn has no caster";
+    if (code == "dead")
+        return "a dead bot does not enter";
+    if (code == "interactible")
+        return "the character is uninteractible and the trigger does not allow that";
+    if (code == "condition")
+        return "the trigger's own conditions refuse this bot";
+    return "the trigger does not act on this bot";
 }
 
 char const* ShapeName(AreaTriggerEntry const* at)
@@ -122,6 +149,44 @@ char const* ShapeName(AreaTriggerEntry const* at)
 }
 
 }
+
+void BuildServerAtIndex()
+{
+    std::vector<enterpure::AtCandidate> candidates;
+    CollectServerAtCandidates(candidates);
+    g_serverAtIndex = enterpure::BuildServerAtIndex(candidates);
+    g_serverAtIndexBuilt = true;
+}
+
+AtGateAnswer ServerAtGate(Player* bot, uint32 spawnId)
+{
+    if (!bot)
+        return { "other", "the character is not in the world" };
+    AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+    if (!spawn)
+        return { "no-trigger", "the server-side area trigger is gone" };
+    AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn->Id);
+    if (!properties || !properties->Template)
+        return { "no-trigger", "the server-side area trigger has no template" };
+    AreaTriggerTemplate const* tmpl = properties->Template;
+    enterpure::AtGate const gate{
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::OnlyTriggeredByCaster),
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::CreatorsPartyOnly),
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::AllowWhileGhost),
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::AllowWhileDead),
+        tmpl->ActionSetFlags.HasFlag(AreaTriggerActionSetFlag::CanAffectUninteractible),
+    };
+    DeathState const death = bot->getDeathState();
+    enterpure::AtUnit const unit{ bot->IsAlive(), death == DEAD, death == CORPSE, bot->IsUninteractible() };
+    bool meetsConditions = true;
+    if (ConditionContainer const* conditions = sConditionMgr->GetConditionsForAreaTrigger(tmpl->Id.Id, tmpl->Id.IsCustom))
+        meetsConditions = sConditionMgr->IsObjectMeetToConditions(bot, *conditions);
+    std::string_view const code = enterpure::StaticSpawnRefusal(gate, unit, meetsConditions);
+    if (code.empty())
+        return {};
+    return { std::string(code), ServerAtGateText(code) };
+}
+
 
 // ---- `.tb grammar selftest`: one example of every record kind and key of this package (fixed values, built with the same encoder calls as the real writers) ----
 void SelfTestRecords(Reply& reply)
@@ -269,59 +334,42 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (!triggerId)
             return Fail(handler, args, "enter", "no-trigger", anchor->GetName() + " stands in no area trigger that leads to another map: name one (`trigger <id>`, `map <id>`)");
     }
-    // A server-side trigger: no AreaTrigger.db2 box to walk into and no areatrigger_teleport row. The bots go straight
-    // to the world_safe_locs row, the destination the core's own action uses (AreaTrigger::DoActions), including its
-    // swap to the entrance an instance already names.
+    // A server-side trigger: no AreaTrigger.db2 box to walk into and no areatrigger_teleport row. The bots go through the
+    // entry job (BotMgr::StartEntryAt), which sends each to the world_safe_locs row the core's own action names, instance
+    // entrance substituted, only after the trigger's own gate (conditions, template flags) and the entry rule pass. The
+    // party leader is ordered first and its acceptance gates the rest: nothing is teleported before it is checked.
     if (serverAt)
     {
         uint32 const targetMap = serverAt->Loc.GetMapId();
         Reply reply(handler, args, "enter");
         reply.Begin();
         uint32 started = 0, refused = 0;
-        for (Player* bot : who.bots)
+        bool leaderRefused = false;
+        std::vector<Player*> order = who.bots;
+        if (leaderBot)
+            std::stable_partition(order.begin(), order.end(), [leaderBot](Player* p) { return p == leaderBot; });
+        for (Player* bot : order)
         {
             Rec rec("enter");
             rec.S("bot", bot->GetName()).N("spawn", serverAtSpawn).N("safeloc", serverAt->ID).N("map", targetMap).S("via", "server-at");
-            std::string code, text;
-            if (!IsHostBot(bot))
-            {
-                code = "not-a-bot";
-                text = "not a logged-in host bot";
-            }
-            else if (!bot->IsAlive())
-            {
-                code = "dead";
-                text = "a dead bot does not enter";
-            }
-            else if (bot->IsInCombat())
-            {
-                code = "in-combat";
-                text = "the bot is in combat";
-            }
-            else if (BotMgr::EntryCheck const check = BotMgr::CheckEntry(bot, targetMap); !check.code.empty())
-            {
-                code = check.code;
-                text = check.text;
-            }
-            WorldSafeLocsEntry const* destination = serverAt;
-            if (bot->GetMapId() != targetMap)
-                if (WorldSafeLocsEntry const* entrance = bot->GetInstanceEntrance(targetMap))
-                    destination = entrance;
-            if (code.empty() && !bot->TeleportTo(destination->Loc, TELE_TO_NONE))
-            {
-                code = "teleport-refused";
-                text = "Player::TeleportTo refused the teleport (see the server log)";
-            }
-            if (code.empty())
+            if (leaderBot && bot != leaderBot)
+                rec.S("leader", leaderBot->GetName());
+            BotMgr::EntryStart result;
+            if (leaderRefused && bot != leaderBot)
+                result = { "leader-refused", "the party leader was refused: nobody enters before it" };
+            else
+                result = BotMgr::Instance().StartEntryAt(bot->GetGUID(), serverAtSpawn, serverAt->ID, targetMap, leaderBot && bot != leaderBot ? leaderBot->GetGUID() : ObjectGuid::Empty);
+            if (result.code.empty())
             {
                 ++started;
-                BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "trigger", targetMap);
-                rec.S("status", "started").B("direct", direct);
+                rec.S("status", "started");
             }
             else
             {
                 ++refused;
-                rec.S("status", "refused").S("code", code).T("msg", text);
+                if (bot == leaderBot)
+                    leaderRefused = true;
+                rec.S("status", "refused").S("code", result.code).T("msg", result.text);
             }
             reply.Line(rec);
         }
@@ -1041,6 +1089,13 @@ bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { re
 bool HandleRevive(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { return NotBuilt(handler, args, "revive"); }
 bool HandleKill(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { return NotBuilt(handler, args, "kill"); }
 bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args)       { return NotBuilt(handler, args, "gm"); }
+// This build has no entry job that walks or teleports (the command above answers engine-not-built): nothing to index, and
+// the gate refuses, so the always-compiled BotMgr::StartEntryAt cannot start a teleport either.
+void BuildServerAtIndex() { }
+AtGateAnswer ServerAtGate(Player*, uint32)
+{
+    return { "no-trigger", "the engine is not built in (this build has no server-side entrances)" };
+}
 }
 }
 
