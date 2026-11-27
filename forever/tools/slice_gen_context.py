@@ -532,7 +532,7 @@ EMOTE_KEYS = {
 # asks the host for the text (host/TbBotSay.cpp) and says it through PlayerbotAI::Say; the host switch
 # TortoiseBots.Chat.Say (0 by default) gates both the strategy in the slice factory and the action. The three triggers
 # (critical health, low health, low mana) are registered since slices 1/8/10; `ranged medium aoe` since slice 1.
-# `last said` is the per-qualifier repeat stamp the action reads and writes. The hunter's two ammo rows (`low ammo`
+# `last said` is the per-bot repeat stamp the action reads and writes. The hunter's two ammo rows (`low ammo`
 # and `no ammo`) use the same action and are registered by the hunter context, so they need no key here.
 SAY_KEYS = {
     "strategy": "say",

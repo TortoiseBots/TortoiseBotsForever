@@ -513,7 +513,8 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                             MultiplyAndPush(actionNode->getContinuers(), 0, false, event, "cont");
                             lastRelevance = relevance;
                             delete actionNode;
-                            break;
+                            if (action->ConsumesTurn())
+                                break;
                         }
                         else
                         {
@@ -1118,9 +1119,12 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
     actionExecuted = actionExecutionListeners.AllowExecution(action, event) ? action->Execute(event) : true;
         if (actionExecuted)
         {
-            ai->SetActionDuration(action);
-            lastExecutedAction = action;
-            lastExecutedTrigger = event.getSource();
+            if (action->ConsumesTurn())
+            {
+                ai->SetActionDuration(action);
+                lastExecutedAction = action;
+                lastExecutedTrigger = event.getSource();
+            }
         }
     }
 

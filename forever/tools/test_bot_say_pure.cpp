@@ -57,8 +57,8 @@ static void PicksWrapInsideTheRow()
     CHECK(std::string_view(pure::PickLine(*pure::FindKind("no ammo"), 0)) == "tb_say_no_ammo_1");
 }
 
-// The value stores when the bot last said the line; a bot says it again only after the repeat window. The default
-// "never said" stamp is old enough to pass at once.
+// The value stores when the bot last said any line; a bot says another line (for the same or a different condition)
+// only after the repeat window. The default "never said" stamp is old enough to pass at once.
 static void RepeatWindowIsThirtySeconds()
 {
     CHECK(pure::MaySay(-120, 0));
@@ -68,6 +68,14 @@ static void RepeatWindowIsThirtySeconds()
     CHECK(pure::MaySay(10, 39) == false);
     CHECK(pure::MaySay(10, 40));
     CHECK(pure::kRepeatSeconds == 30);
+
+    // Two distinct conditions on the same bot share one stamp: critical health at t=100 blocks low mana until t=130.
+    std::int64_t botLastSaid = -120;
+    CHECK(pure::MaySay(botLastSaid, 100));
+    botLastSaid = 100;
+    CHECK(pure::MaySay(botLastSaid, 105) == false);
+    CHECK(pure::MaySay(botLastSaid, 129) == false);
+    CHECK(pure::MaySay(botLastSaid, 130));
 }
 
 // The four rows the strategy creates are exactly the four the pure table knows: no row can name a line the host cannot

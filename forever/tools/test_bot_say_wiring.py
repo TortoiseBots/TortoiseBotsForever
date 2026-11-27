@@ -35,6 +35,11 @@ CATALOG = HOST / "TbTextCatalog.h"
 STRATEGY = ROOT / "ai/playerbot/strategy/generic/SayStrategy.cpp"
 ACTION_H = ROOT / "ai/playerbot/strategy/actions/SayAction.h"
 ACTION_CPP = ROOT / "ai/playerbot/strategy/actions/SayAction.cpp"
+BASE_ACTION_H = ROOT / "ai/playerbot/strategy/Action.h"
+STRATEGY_H = ROOT / "ai/playerbot/strategy/Strategy.h"
+ENGINE_CPP = ROOT / "ai/playerbot/strategy/Engine.cpp"
+WARRIOR_STRATEGY = ROOT / "ai/playerbot/strategy/warrior/WarriorStrategy.cpp"
+POTIONS_STRATEGY = ROOT / "ai/playerbot/strategy/generic/UsePotionsStrategy.cpp"
 HUNTER_STRATEGY = ROOT / "ai/playerbot/strategy/hunter/HunterStrategy.cpp"
 HUNTER_TRIGGERS = ROOT / "ai/playerbot/strategy/hunter/HunterTriggers.h"
 HUNTER_CONTEXT = ROOT / "ai/playerbot/strategy/hunter/HunterAiObjectContext.cpp"
@@ -52,10 +57,10 @@ DOC_SOCIAL = ROOT / "docs/world/social.md"
 DOC_MECHANICS = ROOT / "docs/developers/bot-mechanics.md"
 
 ROWS = (
-    ("critical health", "critical health", "99.0"),
-    ("low health", "low health", "99.0"),
-    ("low mana", "low mana", "99.0"),
-    ("ranged medium aoe", "aoe", "99.0"),
+    ("critical health", "critical health", "ACTION_NORMAL"),
+    ("low health", "low health", "ACTION_NORMAL"),
+    ("low mana", "low mana", "ACTION_NORMAL"),
+    ("ranged medium aoe", "aoe", "ACTION_NORMAL"),
 )
 CATALOG_KEYS = (
     "tb_say_critical_health_1", "tb_say_critical_health_2", "tb_say_critical_health_3",
@@ -69,6 +74,21 @@ CATALOG_KEYS = (
 
 def read(path):
     return path.read_text(encoding="utf-8")
+
+
+def parse_priorities():
+    text = read(STRATEGY_H)
+    block = text[text.index("enum ActionPriority"):text.index("}", text.index("enum ActionPriority"))]
+    return {name: float(val) for name, val in re.findall(r"(ACTION_\w+)\s*=\s*(\d+)", block)}
+
+
+def resolve_priority(token, priorities):
+    token = token.strip()
+    if token.endswith("f"):
+        token = token[:-1]
+    if token in priorities:
+        return priorities[token]
+    return float(token)
 
 
 class TestBotSayWiring(unittest.TestCase):
@@ -90,7 +110,7 @@ class TestBotSayWiring(unittest.TestCase):
     def test_strategy_creates_the_four_rows(self):
         text = read(STRATEGY)
         pattern = re.compile(
-            r'"([a-z ]+)"\s*,\s*NextAction::array\(0,\s*new NextAction\("say::([a-z ]+)",\s*([0-9.]+)f\),\s*NULL\)\)')
+            r'"([a-z ]+)"\s*,\s*NextAction::array\(0,\s*new NextAction\("say::([a-z ]+)",\s*([A-Z0-9_.f]+)\),\s*NULL\)\)')
         self.assertEqual(pattern.findall(text), list(ROWS))
         # The triggers must be ones the slice already registers, or the row can never fire.
         generated = read(GENERATED)
@@ -150,8 +170,10 @@ class TestBotSayWiring(unittest.TestCase):
         action = action[:action.index("bool SpeakAction::Execute")]
         self.assertGreaterEqual(action.count("tbhost::botsay::Enabled()"), 2,
                                 "both Execute and isUseful must ask the switch")
-        self.assertIn('SET_AI_VALUE2(time_t, "last said", qualifier', action)
-        self.assertIn('AI_VALUE2(time_t, "last said", qualifier)', action)
+        self.assertIn('SET_AI_VALUE(time_t, "last said", time(nullptr))', action)
+        self.assertIn('AI_VALUE(time_t, "last said")', action)
+        self.assertNotIn('AI_VALUE2(time_t, "last said"', action)
+        self.assertNotIn('SET_AI_VALUE2(time_t, "last said"', action)
         self.assertIn("TortoiseBots::botsay::pure::MaySay(", action)
         self.assertIn("ai->Say(text)", action)
         self.assertIn("isUsefulWhenStunned", read(ACTION_H))
@@ -160,6 +182,81 @@ class TestBotSayWiring(unittest.TestCase):
             self.assertNotIn(forbidden, action, f"the say action must not deliver {forbidden}")
         # The text lives in the host, not in the engine action.
         self.assertNotIn("tb_say_", action)
+
+    def test_combat_call_yields_to_interrupt_and_does_not_consume_turn(self):
+        priorities = parse_priorities()
+        say_src = read(STRATEGY)
+        say_rows = re.findall(r'new NextAction\("say::([a-z ]+)",\s*([A-Z0-9_.f]+)\)', say_src)
+        self.assertEqual(len(say_rows), 4)
+        say_priorities = {name: resolve_priority(tok, priorities) for name, tok in say_rows}
+
+        pummel_match = re.search(r'new NextAction\("pummel",\s*([A-Z0-9_.f]+)\)', read(WARRIOR_STRATEGY))
+        self.assertIsNotNone(pummel_match)
+        pummel_prio = resolve_priority(pummel_match.group(1), priorities)
+
+        mana_match = re.search(r'new NextAction\("mana potion",\s*([A-Z0-9_.f]+)\)', read(POTIONS_STRATEGY))
+        self.assertIsNotNone(mana_match)
+        mana_prio = resolve_priority(mana_match.group(1), priorities)
+
+        for cond, prio in say_priorities.items():
+            self.assertLess(prio, pummel_prio,
+                            f"say::{cond} ({prio}) outranks interrupt pummel ({pummel_prio})")
+            self.assertLess(prio, mana_prio,
+                            f"say::{cond} ({prio}) outranks emergency mana potion ({mana_prio})")
+
+        self.assertIn("virtual bool ConsumesTurn() const { return true; }", read(BASE_ACTION_H))
+        say_h = read(ACTION_H)
+        say_class = say_h[:say_h.index("class SpeakAction")]
+        self.assertIn("virtual bool ConsumesTurn() const override { return false; }", say_class)
+
+        engine = read(ENGINE_CPP)
+        self.assertRegex(engine, r"if\s*\(\s*action->ConsumesTurn\(\)\s*\)\s*break;")
+        self.assertRegex(engine, r"if\s*\(\s*action->ConsumesTurn\(\)\s*\)\s*\{\s*ai->SetActionDuration\(action\);")
+
+        # Replay a single combat tick where both say::low mana and usable pummel are queued.
+        queue = [("say::low mana", say_priorities["low mana"], False), ("pummel", pummel_prio, True)]
+        queue.sort(key=lambda item: item[1], reverse=True)
+        ran = []
+        for name, _prio, consumes in queue:
+            ran.append(name)
+            if consumes:
+                break
+        self.assertEqual(ran[0], "pummel", f"pummel must run first on the tick, got {ran}")
+
+        # Even if a battle call runs ahead of melee/auto shot, it does not consume the turn.
+        queue2 = [("say::low mana", say_priorities["low mana"], False), ("melee", priorities["ACTION_IDLE"], True)]
+        queue2.sort(key=lambda item: item[1], reverse=True)
+        ran2 = []
+        for name, _prio, consumes in queue2:
+            ran2.append(name)
+            if consumes:
+                break
+        self.assertEqual(ran2, ["say::low mana", "melee"],
+                         f"battle call must not consume the turn before melee, got {ran2}")
+
+    def test_one_cooldown_per_bot_across_different_conditions(self):
+        action = read(ACTION_CPP)
+        action = action[:action.index("bool SpeakAction::Execute")]
+        uses_per_qualifier = ('AI_VALUE2(time_t, "last said", qualifier)' in action
+                              or 'SET_AI_VALUE2(time_t, "last said", qualifier' in action)
+        self.assertFalse(uses_per_qualifier, "SayAction must use one shared per-bot cooldown, not per-qualifier")
+
+        # Simulate two different conditions firing inside the 30s window using the code's key rule.
+        stamps = {}
+        def key_for(cond):
+            return cond if uses_per_qualifier else ""
+        def try_say(cond, now):
+            k = key_for(cond)
+            last = stamps.get(k, -120)
+            if now - last < 30:
+                return False
+            stamps[k] = now
+            return True
+
+        self.assertTrue(try_say("critical health", 100))
+        self.assertFalse(try_say("low mana", 105), "second condition within 30s must be throttled")
+        self.assertFalse(try_say("low mana", 129), "second condition at +29s must still be throttled")
+        self.assertTrue(try_say("low mana", 130), "second condition after 30s should be allowed")
 
     def test_factory_adds_the_strategy_only_when_on(self):
         factory = read(FACTORY)

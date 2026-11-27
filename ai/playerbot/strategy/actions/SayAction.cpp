@@ -14,7 +14,7 @@ bool SayAction::Execute(Event& /*event*/)
     if (text.empty() || !ai->Say(text))
         return false;
 
-    SET_AI_VALUE2(time_t, "last said", qualifier, time(nullptr));
+    SET_AI_VALUE(time_t, "last said", time(nullptr));
     return true;
 }
 
@@ -26,7 +26,7 @@ bool SayAction::isUseful()
         return false;
     if (ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
         return false;
-    return TortoiseBots::botsay::pure::MaySay(AI_VALUE2(time_t, "last said", qualifier), time(nullptr));
+    return TortoiseBots::botsay::pure::MaySay(AI_VALUE(time_t, "last said"), time(nullptr));
 }
 
 bool SpeakAction::Execute(Event& event)

@@ -28,7 +28,7 @@ enum class SayKind : std::uint8_t
 
 inline constexpr std::size_t kSayKindCount = static_cast<std::size_t>(SayKind::Count);
 
-// One bot repeats the same row only after this many seconds; the trigger still fires every turn under it.
+// One bot speaks at most once in this many seconds across all say rows; the trigger still fires every turn under it.
 inline constexpr std::int64_t kRepeatSeconds = 30;
 
 inline constexpr char const* kCriticalHealthLines[] = {
@@ -97,7 +97,7 @@ inline char const* PickLine(KindLines const& row, std::uint32_t pick)
     return row.lines[pick % row.count];
 }
 
-// `lastSaid` is when the bot last said this row, not when it may next say it. A negative stamp means never.
+// `lastSaid` is when the bot last spoke any say row, not when it may next speak. A negative stamp means never.
 inline bool MaySay(std::int64_t lastSaid, std::int64_t now, std::int64_t repeatSeconds = kRepeatSeconds)
 {
     return lastSaid < 0 || now - lastSaid >= repeatSeconds;

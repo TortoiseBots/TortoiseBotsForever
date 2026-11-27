@@ -15,6 +15,7 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool isUsefulWhenStunned() override { return true; }
+        virtual bool ConsumesTurn() const override { return false; }
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "say"; }
