@@ -47,16 +47,23 @@ enum class BindRefusal : uint8_t
     PlayerInParty,
     UnnamedBot,
     NotOwned,
+    HireEnding,
+    HireOutOfParty,
     Foreign,
 };
 
 // One bot the bind would take under command, the lead first. `verdict` is player::Decide's answer for the caller's owner
-// tier; `foreign` is h3::CheckBotAccess refusing the bot (another commander binds it, or another player leads its party),
-// with the code that check answered.
+// tier; `hireOfCaller` says the hire ledger records the caller as this bot's hirer (a hire account is not the caller's
+// Battle.net account, so Decide answers not-yours for it; the in-party shape is the only one that takes a hire);
+// `pendingDismissal` says that hire's end is already queued (it was removed from its group and has not been deleted yet);
+// `foreign` is h3::CheckBotAccess refusing the bot (another commander binds it, or another player leads its party), with
+// the code that check answered.
 struct Member
 {
     std::string name;
     Verdict verdict = Verdict::Allowed;
+    bool hireOfCaller = false;
+    bool pendingDismissal = false;
     bool foreign = false;
     std::string foreignCode;
 };
@@ -93,11 +100,45 @@ struct BindDecision
     std::string name;   // the bot a member refusal is about, else ""
 };
 
+// A member passes the owner row when Decide allows it, or when the caller hired it: the recorded hirer is the caller, so
+// the binding takes the companion as it takes an owned character. Only the not-yours row is covered; an in-run or non-bot
+// hire keeps Decide's own refusal.
+inline bool MemberOwned(Member const& member)
+{
+    if (member.verdict == Verdict::Allowed)
+        return true;
+    return member.hireOfCaller && member.verdict == Verdict::NotYours;
+}
+
 // The first member the owner rule refuses, the lead included.
 inline Member const* FirstNotOwned(BindFacts const& facts)
 {
     for (std::size_t i = 0; i < facts.members.size(); ++i)
-        if (facts.members[i].verdict != Verdict::Allowed)
+        if (!MemberOwned(facts.members[i]))
+            return &facts.members[i];
+    return nullptr;
+}
+
+// The first companion the caller hired whose end is already queued: it was removed from its group (kicked, regrouped after a
+// removal) and the dismissal drain, which re-reads the hire record rather than the group, deletes it on a later tick whatever
+// party it stands in then. A bind taken now would be followed by that deletion, so it is refused in both shapes.
+inline Member const* FirstEndingHire(BindFacts const& facts)
+{
+    for (std::size_t i = 0; i < facts.members.size(); ++i)
+        if (facts.members[i].hireOfCaller && facts.members[i].pendingDismissal)
+            return &facts.members[i];
+    return nullptr;
+}
+
+// The first companion the caller hired in a Remote bind. A Remote party is made by leaving the lead's party, and the hire
+// lifecycle reads that departure as a dismissal (the companion is logged off and its character deleted), so a hire is taken
+// only in the in-party shape, where the caller stays in the party.
+inline Member const* FirstHireOutOfParty(BindFacts const& facts)
+{
+    if (facts.inPartyWord)
+        return nullptr;
+    for (std::size_t i = 0; i < facts.members.size(); ++i)
+        if (facts.members[i].hireOfCaller)
             return &facts.members[i];
     return nullptr;
 }
@@ -193,6 +234,24 @@ inline BindDecision JudgeBind(BindFacts const& facts)
         decision.refusal = BindRefusal::NotOwned;
         decision.code = CodeOf(member->verdict);
         decision.text = MemberRefusalText(*member);
+        decision.name = member->name;
+        return decision;
+    }
+    if (Member const* member = FirstEndingHire(facts))
+    {
+        BindDecision decision;
+        decision.refusal = BindRefusal::HireEnding;
+        decision.code = "hire-ending";
+        decision.text = member->name + " is a companion you hired that is already ending: it is being dismissed and deleted, so it cannot be bound.";
+        decision.name = member->name;
+        return decision;
+    }
+    if (Member const* member = FirstHireOutOfParty(facts))
+    {
+        BindDecision decision;
+        decision.refusal = BindRefusal::HireOutOfParty;
+        decision.code = "hire-in-party";
+        decision.text = member->name + " is a companion you hired: bind it with inparty, because leaving its party ends the hire.";
         decision.name = member->name;
         return decision;
     }

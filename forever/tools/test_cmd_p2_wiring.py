@@ -249,6 +249,35 @@ class Wiring(unittest.TestCase):
         self.assertIn("store::Rows()", load)
         self.assertIn("m.restored = false", load)                             # a row is not a standing binding until its party is back
 
+    def test_a_pending_row_does_not_wait_for_a_deleted_character(self):
+        # A hire is deleted with the restart it was hired in, and a player's deleted alt is the same fact: a stored member the server no longer
+        # holds can never come online, so a pending row must not wait for it - it would answer `already-bound` to every later bind.
+        restore = function_body(self.cpp, r"void RestoreOne\(ObjectGuid commander\)\s*\{")
+        gone = function_body(self.cpp, r"bool CharacterGone\(ObjectGuid guid\)\s*\{")
+        self.assertIn("sCharacterCache->GetCharacterCacheByGuid(guid)", gone)   # the host's own answer, never a query per tick
+        self.assertIn("!entry || entry->IsDeleted", gone)
+        self.assertIn("if (!m.restored)", restore)                             # a standing binding is released by its own verdicts, with the party actions
+        self.assertIn("CharacterGone(member) || HireLifecycle::Instance().HireEnded(member)", restore)
+        self.assertIn("L::DropEnded(RowOf(commander, m), ended)", restore)
+        self.assertIn("if (kept.leadEnded)", restore)
+        self.assertIn('ExpireRow(commander, "its lead character is deleted, or was a hire whose hire has ended")', restore)
+        # The hire fact is the lifecycle's record of the end, not the character cache: a hire whose deletion was deferred or abandoned leaves
+        # its character behind, and the cache would keep the row pending forever. The lifecycle fills that record from the ledger at startup,
+        # so neither answer queries the database per tick.
+        lifecycle = text(ROOT / "forever" / "src" / "host" / "hire" / "TbHireLifecycle.cpp")
+        ended = function_body(lifecycle, r"bool HireLifecycle::HireEnded\(ObjectGuid botGuid\) const\s*\{")
+        self.assertIn("m_ended.find(low) != m_ended.end()", ended)
+        self.assertNotIn("sCharacterCache", ended)
+        queue = function_body(lifecycle, r"bool HireLifecycle::QueueDeletion\([^)]*\)\s*\{")
+        self.assertIn("m_ended.insert(guidLow)", queue)                        # every dismissal and the restart's recovery record the end
+        recover = function_body(lifecycle, r"bool HireLifecycle::RecoverStaleHires\(\)\s*\{")
+        self.assertIn("QueueDeletion(", recover)                          # the restart's recovery records the end through the same writer
+        # The prune runs before the commander's own presence is read: the row is gone even while the player is still logging in.
+        self.assertLess(restore.index("if (!m.restored)"), restore.index("Player* commanderPlayer = InWorld(commander);"))
+        expire = function_body(self.cpp, r"void ExpireRow\(ObjectGuid commander, char const\* why\)\s*\{")
+        self.assertIn("Get().metas.erase(commander)", expire)
+        self.assertIn("store::Erase(commander.GetCounter())", expire)
+
     def test_a_restore_never_takes_a_bot_from_another_commander(self):
         try_restore = function_body(self.cpp, r"void TryRestore\(\)\s*\{")
         self.assertIn("h3::CommanderGuid(member).IsEmpty()", try_restore)   # only an UNBOUND member is joined again
@@ -649,6 +678,11 @@ MUTATIONS = {
     "release-keeps-an-offline-entry": ("return commander != 0 && storedCommander == commander;", "return false;"),
     # a stay order released to a lead another commander holds now (or to one whose master moved)
     "release-holds-a-foreign-lead": ("return leadReleased && callerIsMaster;", "return true;"),
+    # a saved lead the server no longer holds treated as merely offline: the pending row waits for a character that can never log in
+    "gone-lead-still-waits": ("out.leadEnded = isGone(stored.lead);", "out.leadEnded = false;"),
+    # every stored member kept: a gone member holds the row (and `already-bound`) as well
+    "gone-member-kept": ("    auto const isGone = [&](uint64_t guid) { return guid && std::find(gone.begin(), gone.end(), guid) != gone.end(); };",
+                         "    auto const isGone = [&](uint64_t guid) { (void)guid; return false; };"),
 }
 
 # The store check compiles TbCmdBindingStore.cpp itself, so these mutation steps edit that file; each list is applied in order.

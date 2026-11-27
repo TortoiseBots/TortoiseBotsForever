@@ -255,6 +255,18 @@ ObjectGuid HireLifecycle::GetMaster(ObjectGuid botGuid) const
     return it == m_hired.end() ? ObjectGuid::Empty : it->second.masterGuid;
 }
 
+bool HireLifecycle::HireEnded(ObjectGuid botGuid) const
+{
+    uint32_t const low = static_cast<uint32_t>(botGuid.GetCounter());
+    return m_ended.find(low) != m_ended.end() && m_hired.find(low) == m_hired.end();
+}
+
+bool HireLifecycle::IsDismissalPending(ObjectGuid botGuid) const
+{
+    return std::any_of(m_pendingDismissals.begin(), m_pendingDismissals.end(),
+        [botGuid](PendingDismissal const& pending) { return pending.botGuid == botGuid; });
+}
+
 bool HireLifecycle::IsBoundByHirer(ObjectGuid botGuid) const
 {
     auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
@@ -763,6 +775,8 @@ bool HireLifecycle::QueueDeletion(uint32_t guidLow, uint32_t ledgerAccountId, ch
         [guidLow](PendingDeletion const& entry) { return entry.guidLow == guidLow; });
     if (!queued)
         m_pendingDeletions.push_back(PendingDeletion{ guidLow, reason ? reason : "released", time(nullptr), false });
+    // The hire is over from here on, deleted or not: a saved binding must not wait for a character whose hire ended.
+    m_ended.insert(guidLow);
 
     // The durable intent first: a crash between here and the deletion is resumed from this row at the next start.
     std::string const where = " WHERE `character_guid` = " + std::to_string(guidLow);

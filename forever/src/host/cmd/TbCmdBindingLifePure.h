@@ -475,6 +475,14 @@ inline bool ReleaseReachesParty(Kind kind, uint32_t flags)
     return kind == Kind::Normal && (flags & FlagInParty) != 0;
 }
 
+// May the end of a commander's binding take this bot out of the party, and clear its master? Every host bot of it, except a companion the
+// commander hired: the hire ledger records the hirer, the hire lifecycle reads a removed hire as a dismissal (the character is deleted), and
+// the master is what the hire follows. A hire of anybody else is no bot of this binding and is taken as before.
+inline bool ReleaseTakes(bool isHostBot, bool hiredByCommander)
+{
+    return isHostBot && !hiredByCommander;
+}
+
 // What the world says about one standing binding now. Timers are in milliseconds; a grace of 0 releases at once.
 struct Facts
 {
@@ -704,6 +712,27 @@ inline RestorePlan PlanRestore(Stored const& stored, bool commanderInWorld, std:
             plan.bind.push_back(member);
         }
     return plan;
+}
+
+// `gone`: the stored members whose character the server no longer holds (deleted from the characters table, or marked deleted). No login can ever
+// bring them back, so waiting for one - what PlanRestore does with every offline member - would hold the row pending forever: a stored lead that is
+// gone ends the row whole (a restore is never ready without it, and the pending row answers `already-bound` to every later bind), another member's
+// end drops only that member. A member that is merely offline is not gone and keeps the retry path.
+struct EndedRow
+{
+    bool leadEnded = false;
+    std::vector<uint64_t> members;      // stored order, the lead first; the gone members are not in it
+};
+
+inline EndedRow DropEnded(Stored const& stored, std::vector<uint64_t> const& gone)
+{
+    EndedRow out;
+    auto const isGone = [&](uint64_t guid) { return guid && std::find(gone.begin(), gone.end(), guid) != gone.end(); };
+    out.leadEnded = isGone(stored.lead);
+    for (uint64_t member : stored.members)
+        if (!isGone(member))
+            out.members.push_back(member);
+    return out;
 }
 
 // ---- which bot leads the binding ----
