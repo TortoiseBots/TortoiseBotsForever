@@ -729,6 +729,8 @@ bool StoreLootAction::Execute(Event& event)
                 true,
                 [&]()
                 {
+                    if (!ai::CanMakeRoomForWonLoot(ai, bot, itemid, itemcount))
+                        return false;
                     if (!ai::MakeRoomForWonLoot(ai, bot, itemid, itemcount))
                         return false;
                     ItemPosCountVec dest;

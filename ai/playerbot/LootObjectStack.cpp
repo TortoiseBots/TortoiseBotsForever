@@ -789,9 +789,7 @@ std::vector<LootObject> LootObjectStack::OrderByDistance(float maxDistance)
         {
             if (commanded < 0)
                 commanded = TortoiseBots::BotCommands::IsInCommandedGroup(bot) ? 1 : 0;
-            // The entry's own provenance: a player's (or the bot's own won roll) order on a chest
-            // must survive a commanded bot's "leave chests to the commander" rule.
-            if (!TortoiseBots::RemoteCommander::OwnLootTakesObject(true, commanded == 1, i->playerOrder))
+            if (!TortoiseBots::RemoteCommander::OwnLootTakesObject(true, commanded == 1, false))
                 continue;
         }
 

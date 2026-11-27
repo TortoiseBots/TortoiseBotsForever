@@ -164,6 +164,199 @@ class LootWonPickup(unittest.TestCase):
         self.assertIn("added |= ServicePendingWonLoot(ai, playerOrder);", ADD_LOOT)
         self.assertIn('#include "LootRollAction.h"', ADD_LOOT)
 
+    def test_commanded_group_game_object_gate_matches_open_loot(self):
+        order_fn = body(LOOT_STACK, "std::vector<LootObject> LootObjectStack::OrderByDistance(")
+        go_gate = order_fn[order_fn.index("if (guid.IsGameObject())"):order_fn.index("LootObject lootObject(")]
+        open_fn = body(LOOT_ACTION, "bool OpenLootAction::Execute(")
+        open_gate = open_fn[open_fn.index("if (lootGuid.IsGameObject())"):open_fn.index("stoppedForCast = false;")]
+
+        # Compile and run the extracted OrderByDistance and OpenLootAction game-object gates
+        # against the real OwnLootTakesObject rule.
+        cpp = """
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <vector>
+
+// Stub minimal types to compile RemoteCommanderTasks.h's OwnLootTakesObject and the extracted gates.
+using uint32 = uint32_t;
+struct ObjectGuid {
+    bool go = true;
+    bool IsGameObject() const { return go; }
+    uint64_t raw = 42;
+};
+struct Player { ObjectGuid guid{false}; ObjectGuid GetGUID() const { return guid; } };
+namespace TortoiseBots { namespace BotCommands { bool IsInCommandedGroup(Player*) { return true; } } }
+namespace tbhost { inline uint64_t GuidKey(ObjectGuid g) { return g.raw; } }
+struct LootOrdersStub {
+    bool watching = false;
+    bool Watching(uint64_t, uint64_t, uint32_t&) const { return watching; }
+};
+namespace TortoiseBots { namespace RemoteCommander {
+    inline bool OwnLootTakesObject(bool isGameObject, bool inCommandedGroup, bool commanderOrdered)
+    {
+        return !isGameObject || !inCommandedGroup || commanderOrdered;
+    }
+    inline LootOrdersStub& LootOrders() { static LootOrdersStub s; return s; }
+}}
+struct LootTarget { ObjectGuid guid; bool playerOrder; };
+struct LootObject { ObjectGuid guid; };
+struct Val { void Set(LootObject) {} };
+struct Ctx { Val v; template <class T> Val* GetValue(const char*) { return &v; } };
+
+static bool OrderGatePasses(Player* bot, ObjectGuid guid, bool playerOrder)
+{
+    LootTarget entry{guid, playerOrder};
+    LootTarget* i = &entry;
+    (void)i;
+    int commanded = -1;
+    (void)commanded;
+    for (int pass = 0; pass < 1; ++pass)
+    {
+""" + go_gate + """
+        return true;
+    }
+    return false;
+}
+
+static bool OpenGatePasses(Player* bot, ObjectGuid lootGuid, Ctx* context)
+{
+""" + open_gate + """
+    return true;
+}
+
+int main()
+{
+    Player bot;
+    Ctx ctx;
+    ObjectGuid chest{true, 99};
+
+    // Commanded bot, no commander LootOrders watch, chest queued with playerOrder=true (won roll or plain 'loot'):
+    // OrderByDistance must not select a game object that OpenLootAction refuses.
+    TortoiseBots::RemoteCommander::LootOrders().watching = false;
+    bool const selected = OrderGatePasses(&bot, chest, true);
+    bool const opened = OpenGatePasses(&bot, chest, &ctx);
+    if (selected && !opened)
+    {
+        std::printf("FAIL: OrderByDistance selected chest (playerOrder=true) while OpenLootAction refused it\\n");
+        return 1;
+    }
+    assert(!selected && !opened);
+
+    // When commander's LootOrders watches the chest, OpenLootAction accepts it.
+    TortoiseBots::RemoteCommander::LootOrders().watching = true;
+    assert(OpenGatePasses(&bot, chest, &ctx));
+    std::printf("OK\\n");
+    return 0;
+}
+"""
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False) as f:
+            f.write(cpp)
+            src_path = f.name
+        exe_path = src_path[:-4]
+        try:
+            with subprocess.Popen(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", src_path, "-o", exe_path],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as build:
+                out = build.communicate(timeout=60)[0]
+                self.assertEqual(build.returncode, 0, out)
+            with subprocess.Popen([exe_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+                out = run.communicate(timeout=60)[0]
+                self.assertEqual(run.returncode, 0, out)
+                self.assertIn("OK", out)
+        finally:
+            pathlib.Path(src_path).unlink(missing_ok=True)
+            pathlib.Path(exe_path).unlink(missing_ok=True)
+
+        self.assertIn("OwnLootTakesObject(true, commanded == 1, false)", go_gate)
+
+    def test_store_won_loot_checks_can_make_room_before_destroying_junk(self):
+        store = body(LOOT_ACTION, "bool StoreLootAction::Execute(")
+        call_start = store.index("ai::AttemptWonLootSlotPickup(")
+        call_end = store.index("performAutostore,", call_start)
+        make_room_block = store[call_start:call_end]
+
+        # Extract the actual makeRoom lambda from StoreLootAction::Execute and run it against a
+        # mock inventory where CanMakeRoomForWonLoot is false (e.g. 2 slots needed, 1 junk stack).
+        lambda_start = make_room_block.index("[&]()")
+        lambda_body = make_room_block[lambda_start:make_room_block.rindex("},") + 1]
+        cpp = """
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+
+struct Player {};
+struct PlayerbotAI {};
+enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_INV_FULL = 1 };
+struct ItemPosCountVec {};
+#define NULL_BAG 0
+#define NULL_SLOT 0
+struct BotStub : Player {
+    int freeSlots = 0;
+    InventoryResult CanStoreNewItem(int, int, ItemPosCountVec&, uint32_t, uint32_t) const {
+        return freeSlots >= 2 ? EQUIP_ERR_OK : EQUIP_ERR_INV_FULL;
+    }
+};
+static int g_junk = 1;
+static int g_destroyed = 0;
+namespace ai {
+    bool CanMakeRoomForWonLoot(PlayerbotAI*, Player*, uint32_t, uint32_t) {
+        return g_junk >= 2;
+    }
+    bool MakeRoomForWonLoot(PlayerbotAI*, Player*, uint32_t, uint32_t) {
+        while (g_junk > 0) {
+            --g_junk;
+            ++g_destroyed;
+        }
+        return false; // 2 slots needed, only 1 junk existed
+    }
+}
+
+int main()
+{
+    PlayerbotAI aiObj;
+    PlayerbotAI* ai = &aiObj;
+    BotStub botObj;
+    BotStub* bot = &botObj;
+    uint32_t itemid = 1234;
+    uint32_t itemcount = 2;
+
+    auto makeRoom = """ + lambda_body + """;
+    bool const ok = makeRoom();
+    assert(!ok);
+    if (g_destroyed != 0)
+    {
+        std::printf("FAIL: destroyed %d junk item(s) even though room could not be made in full\\n", g_destroyed);
+        return 1;
+    }
+    std::printf("OK\\n");
+    return 0;
+}
+"""
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False) as f:
+            f.write(cpp)
+            src_path = f.name
+        exe_path = src_path[:-4]
+        try:
+            with subprocess.Popen(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", src_path, "-o", exe_path],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as build:
+                out = build.communicate(timeout=60)[0]
+                self.assertEqual(build.returncode, 0, out)
+            with subprocess.Popen([exe_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+                out = run.communicate(timeout=60)[0]
+                self.assertEqual(run.returncode, 0, out)
+                self.assertIn("OK", out)
+        finally:
+            pathlib.Path(src_path).unlink(missing_ok=True)
+            pathlib.Path(exe_path).unlink(missing_ok=True)
+
+        self.assertIn("ai::CanMakeRoomForWonLoot(ai, bot, itemid, itemcount)", make_room_block)
+        self.assertLess(
+            make_room_block.index("ai::CanMakeRoomForWonLoot(ai, bot, itemid, itemcount)"),
+            make_room_block.index("ai::MakeRoomForWonLoot(ai, bot, itemid, itemcount)"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
