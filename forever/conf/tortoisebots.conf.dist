@@ -546,11 +546,12 @@ TortoiseBots.World.GuildForming = 0
 #        Description: A player's own alt bots accept a guild invite sent from the Battle.net account that owns the
 #                     alt's character, and sign a guild charter that account offers them itself. An invite from
 #                     anybody else is declined quietly, so it does not stand in the way of the owner's own invite;
-#                     a charter from anybody else, or one relayed on the owner's behalf, is ignored. The account
-#                     that ran `.bot add` does not count (a GameMaster's alt of another player stays refused). The
-#                     alt must be unguilded and on the guild's side (or the server allows two-side guilds), and the
-#                     guild must be below the 1000-member line. Off by default: an invite to an alt sits until it
-#                     times out, as before; one that arrived while this was off is cleared when it is turned on.
+#                     a charter from anybody else is ignored, and a refused request never cancels the owner's own
+#                     offer. The account that ran `.bot add` does not count (a GameMaster's alt of another player
+#                     stays refused). The alt must be unguilded and on the guild's side (or the server allows
+#                     two-side guilds), and the guild must be below the 1000-member line. Off by default: an invite
+#                     to an alt sits until it times out, as before; one that arrived while this was off is cleared
+#                     when it is turned on.
 #        Default:     0
 #
 

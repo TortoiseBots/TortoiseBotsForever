@@ -201,11 +201,17 @@ void OnPacket(WorldSession* session, WorldPacket const& packet)
     proof.atMs = NowMs();
     proof.valid = owner;
 
-    // Newest offer wins, exactly like the slots: an offer from anybody else replaces the owner's proof with one
-    // that cannot sign, so a stranger cannot borrow it by naming the owner's charter.
+    // A request that cannot authorize a signature must not erase the authorization the owner already gave: the
+    // core refuses an offer across factions, or to an alt that is already guilded or invited, before it sends the
+    // alt any signature list, so overwriting would leave the alt pairing the owner's earlier list with a proof that
+    // cannot sign. A new offer from the owner still replaces the stored one.
     detail::OfferSlots& slots = detail::Slots();
     std::lock_guard<std::mutex> lock(slots.lock);
-    slots.proofs[target.GetCounter()] = proof;
+    std::uint32_t const key = target.GetCounter();
+    auto const stored = slots.proofs.find(key);
+    bool const storedAuthorized = stored != slots.proofs.end() && stored->second.valid;
+    if (ReplacesProof(owner, storedAuthorized))
+        slots.proofs[key] = proof;
 }
 
 void LoadConfig()

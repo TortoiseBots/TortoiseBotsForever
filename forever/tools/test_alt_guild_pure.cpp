@@ -148,6 +148,15 @@ int main()
         assert(CharterProofFresh(16, 0xFFFFFFF0u));
     }
 
+    // A rejected request (a stranger's, or one the core refused) leaves the owner's stored authorization in place;
+    // a new offer the owner made replaces it, and a refusal with nothing stored is still recorded as a refusal.
+    {
+        assert(!ReplacesProof(false, true));
+        assert(ReplacesProof(true, true));
+        assert(ReplacesProof(true, false));
+        assert(ReplacesProof(false, false));
+    }
+
     // Every code is a distinct, non-empty log word.
     {
         assert(std::strcmp(VerdictCode(AltGuildVerdict::Accept), "accept") == 0);

@@ -101,6 +101,15 @@ inline bool CharterProofFresh(std::uint32_t nowMs, std::uint32_t offeredMs)
     return static_cast<std::uint32_t>(nowMs - offeredMs) <= kCharterProofMaxAgeMs;
 }
 
+// Whether a newly seen offer request replaces the proof (the authorization) already stored for the alt. A request
+// that cannot authorize a signature must not erase one the owner already gave: the core refuses an offer across
+// factions, or to an alt that already has a guild or an invite, without sending the alt a signature list, so
+// overwriting it would drop the owner's still-matching offer. A new offer the owner itself made replaces it.
+inline bool ReplacesProof(bool offerAuthorized, bool storedAuthorized)
+{
+    return offerAuthorized || !storedAuthorized;
+}
+
 inline bool VerdictAccepted(AltGuildVerdict verdict)
 {
     return verdict == AltGuildVerdict::Accept;

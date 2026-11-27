@@ -293,6 +293,8 @@ def check(src):
         raise AssertionError("an old offer proof must not sign a later signature list")
     if "facts.offered" not in code_host_cpp:
         raise AssertionError("the charter decision must receive the offer proof")
+    if "ReplacesProof(owner, storedAuthorized)" not in code_host_cpp:
+        raise AssertionError("a request that cannot authorise must leave the owner's stored proof alone")
     if len(re.findall(r"slots\.proofs\.erase\(key\);", code_host_cpp)) != 1:
         raise AssertionError("a logout must forget the alt's offer proof too")
 
@@ -381,6 +383,7 @@ class AltGuildWiring(unittest.TestCase):
             ("host_cpp", self.src["host_cpp"].replace("packet.GetOpcode() != CMSG_OFFER_PETITION", "false")),
             ("host_cpp", self.src["host_cpp"].replace("proof.sender == offer.owner &&", "")),
             ("host_cpp", self.src["host_cpp"].replace("CharterProofFresh(nowMs, proof.atMs)", "true")),
+            ("host_cpp", self.src["host_cpp"].replace("if (ReplacesProof(owner, storedAuthorized))", "if (true)")),
             ("host_cpp", self.src["host_cpp"].replace("\n    ClearStrandedInvite(bot, haveInvite);", "")),
             ("host_h", self.src["host_h"].replace("ReadBits(6)", "ReadBits(5)")),
             ("catalog", self.src["catalog"].replace('"tb_alt_charter_signed"', '"tb_alt_charter_signed_x"')),

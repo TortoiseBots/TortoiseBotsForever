@@ -48,8 +48,10 @@ void NoteGuildInvite(ObjectGuid bot, WorldPacket const& packet);
 void NotePetitionOffer(ObjectGuid bot, WorldPacket const& packet);
 
 // ServerScript::OnPacketReceive (world thread, before the core's handler reads the packet): records which
-// session offered a charter to which owned alt, because the packet the alt receives does not say. An offer from
-// anybody but the alt owner's own session erases the proof, so a later relay of the same charter cannot sign.
+// session offered a charter to which owned alt, because the packet the alt receives does not say. A request from
+// anybody but the alt owner's own session records a proof that can only refuse, and never replaces an owner's
+// proof already stored: the alt may still sign the owner's charter, never another player's. A new owner offer
+// replaces the stored proof.
 void OnPacket(WorldSession* session, WorldPacket const& packet);
 
 // World thread: consume the bot's slots, decide and act through the guild seams. Bounded to one offer of each
@@ -66,8 +68,8 @@ struct PetitionOffer
 };
 
 // The offering session's answer to "who sent this signature list": the charter it named, the character whose
-// session sent the offer, and when. OnPacket overwrites it for every offer to the bot; an offer from anybody but
-// the owner is stored with valid=false, so it can only refuse, never sign.
+// session sent the offer, and when. An offer from anybody but the owner is stored with valid=false, so it can
+// only refuse, never sign; it does not replace a valid proof already stored.
 struct OfferProof
 {
     ObjectGuid item;
