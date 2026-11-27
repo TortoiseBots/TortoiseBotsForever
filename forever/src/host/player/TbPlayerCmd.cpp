@@ -40,6 +40,7 @@
 #include "host/TbAddonInfo.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbText.h"
+#include "host/TbHostRaidChat.h"
 #include "host/TbTextPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbHostLfgFill.h"
@@ -257,6 +258,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot features - the server's player-facing switches");
     Say(player, "TortoiseBots: help: .bot offers on|off|status - bots on your quest target may offer you a group (off stops them, until the server restarts)");
     Say(player, "TortoiseBots: help: .bot language auto|en|status - bot whispers in your client's language or in English (until the server restarts)");
+    Say(player, "TortoiseBots: help: .bot raidchat off|on|status - stop or restore the bots' party/raid mechanic calls for you (until the server restarts)");
     Say(player, "TortoiseBots: help: .bot summon <bot> - bring it to your side (its master only; a short per-bot wait)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
     Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
@@ -788,6 +790,54 @@ bool HandleOffers(Player* player, std::string_view tail)
 #endif
 }
 
+// `.bot raidchat off|on|status`, the account's opt-out from the bots' party/raid mechanic calls. The set lives
+// in the host service's RAM until the server restarts, like `.bot language`; a group keeps hearing the calls while a
+// real player in it has not opted out.
+bool HandleRaidChat(Player* player, std::string_view tail)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    WorldSession* const session = player ? player->GetSession() : nullptr;
+    std::uint32_t const bnet = session ? session->GetBattlenetAccountId() : 0;
+    if (!bnet)
+    {
+        static constexpr char const* kNoBnetCode = "no-account";
+        static constexpr char const* kNoBnetText = "no Battle.net session";
+        Refuse(player, "raidchat", kNoBnetCode, kNoBnetText);
+        return true;
+    }
+    if (!FirstWord(AfterFirstWord(tail)).empty())
+    {
+        Refuse(player, "raidchat", "usage", ".bot raidchat off|on|status");
+        return true;
+    }
+    std::string const mode = Lower(FirstWord(tail));
+    if (mode == "off")
+    {
+        raidchat::SetOptOut(bnet, true);
+        Say(player, "TortoiseBots: raidchat: off (no bot call lines in your groups until you type .bot raidchat on)");
+        return true;
+    }
+    if (mode == "on")
+    {
+        raidchat::SetOptOut(bnet, false);
+        Say(player, "TortoiseBots: raidchat: on");
+        return true;
+    }
+    if (mode.empty() || mode == "status")
+    {
+        Say(player, "TortoiseBots: raidchat: " + std::string(raidchat::OptedOut(bnet) ? "off" : "on") +
+            " feature=" + (raidchat::Enabled() ? "on" : "off"));
+        return true;
+    }
+    Refuse(player, "raidchat", "usage", ".bot raidchat off|on|status");
+    return true;
+#else
+    (void)tail;
+    Refuse(player, "raidchat", "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)");
+    return true;
+#endif
+}
+
 bool HandleLanguage(Player* player, std::string_view tail)
 {
     WorldSession* const session = player ? player->GetSession() : nullptr;
@@ -1021,6 +1071,9 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleOffers(player, AfterFirstWord(rest));
     if (verb == "language")
         return HandleLanguage(player, AfterFirstWord(rest));
+    // The raid chat opt-out answers with player commands off too, like the quest-offer one.
+    if (verb == "raidchat")
+        return HandleRaidChat(player, AfterFirstWord(rest));
     if (!s_commands && !caller.gm)
     {
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
