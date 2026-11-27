@@ -120,10 +120,22 @@ std::string StatusDetail(Player* bot)
 Outcome TankFace(Player* bot, Unit* enemy)
 {
     Outcome out;
-    if (!bot || !bot->IsInWorld() || !tactics::IsTankBot(bot) || !bot->IsAlive() || bot->IsCharmed() ||
-        bot->HasUnitState(UNIT_STATE_ROOT) || bot->HasUnitState(UNIT_STATE_STUNNED) || bot->IsNonMeleeSpellCast(false))
+    // A feared, charmed, confused, stunned, possessed or rooted tank does not own its movement, and the step below is a
+    // charge the core adds at the top: it would replace the fear's own movement generator and steer the tank while the
+    // fear still runs. Refuse the bot instead, and say which state stopped it.
+    pure::TankFaceState gate;
+    if (bot)
+    {
+        gate.tank = tactics::IsTankBot(bot);
+        gate.alive = bot->IsAlive();
+        gate.lossOfControl = bot->HasUnitState(UNIT_STATE_CONTROLLED) || bot->IsCharmed() || bot->isPossessed();
+        gate.rooted = bot->HasUnitState(UNIT_STATE_ROOT);
+        gate.casting = bot->IsNonMeleeSpellCast(false);
+    }
+    if (!bot || !bot->IsInWorld() || !pure::TankFaceAllowed(gate))
     {
         out.code = "no-tank";
+        out.detail = pure::TankFaceBlocker(gate);
         return out;
     }
 

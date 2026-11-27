@@ -68,6 +68,40 @@ static void FloorAndPath()
     CHECK(!pure::PathOk(1.6f, 0.0f, true));
 }
 
+static void TankFaceStates()
+{
+    pure::TankFaceState ready;
+    ready.tank = true;
+    ready.alive = true;
+    CHECK(pure::TankFaceAllowed(ready));
+    CHECK(std::string(pure::TankFaceBlocker(ready)).empty());
+
+    // A feared, confused, stunned or charmed tank is not walking itself: the charge is added at the core's top motion
+    // priority and replaces the generator that holds it, so the order must not move it.
+    pure::TankFaceState feared = ready;
+    feared.lossOfControl = true;
+    CHECK(!pure::TankFaceAllowed(feared));
+    CHECK(std::string(pure::TankFaceBlocker(feared)) == "under loss of control");
+
+    pure::TankFaceState rooted = ready;
+    rooted.rooted = true;
+    CHECK(!pure::TankFaceAllowed(rooted));
+    CHECK(std::string(pure::TankFaceBlocker(rooted)) == "rooted");
+
+    pure::TankFaceState casting = ready;
+    casting.casting = true;
+    CHECK(!pure::TankFaceAllowed(casting));
+    CHECK(std::string(pure::TankFaceBlocker(casting)) == "casting");
+
+    pure::TankFaceState idle = ready;
+    idle.tank = false;
+    CHECK(!pure::TankFaceAllowed(idle));
+
+    pure::TankFaceState dead = ready;
+    dead.alive = false;
+    CHECK(!pure::TankFaceAllowed(dead));
+}
+
 static void PickDouseFileOrder()
 {
     std::vector<pure::DouseRow> rows = { { 22754, 176951, 5.0f }, { 17333, 176951, 5.0f } };
@@ -197,6 +231,7 @@ int main()
     TankFacePullCapsAtTwenty();
     TankFaceDegenerate();
     FloorAndPath();
+    TankFaceStates();
     PickDouseFileOrder();
     PickDouseReasons();
     FurthestReason();

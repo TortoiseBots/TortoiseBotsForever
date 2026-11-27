@@ -93,6 +93,40 @@ inline bool PathOk(float pathLen, float straightLen, bool navigable)
     return navigable && pathLen <= kPathDetourMax * std::max(straightLen, 1.0f);
 }
 
+// The tank before the step. The step is a HIGHEST-priority move, the same priority as the core's fear and confusion
+// generators, and the core replaces a generator at equal priority: ordering the step on a tank the boss already holds by
+// a fear, confusion or stun would take that movement away and steer the tank itself. So the tank must still own its
+// movement, stand free of a root and be between casts.
+struct TankFaceState
+{
+    bool tank = false;
+    bool alive = false;
+    bool lossOfControl = false;   // feared, charmed, confused, stunned or possessed
+    bool rooted = false;
+    bool casting = false;
+};
+
+// The state that keeps the tank from stepping, as the refusal's own words. Empty means the step is allowed.
+inline char const* TankFaceBlocker(TankFaceState const& state)
+{
+    if (!state.tank)
+        return "not a tank";
+    if (!state.alive)
+        return "dead";
+    if (state.lossOfControl)
+        return "under loss of control";
+    if (state.rooted)
+        return "rooted";
+    if (state.casting)
+        return "casting";
+    return "";
+}
+
+inline bool TankFaceAllowed(TankFaceState const& state)
+{
+    return TankFaceBlocker(state)[0] == '\0';
+}
+
 struct DouseRow
 {
     std::uint32_t item = 0;

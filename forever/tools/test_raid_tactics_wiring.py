@@ -112,6 +112,20 @@ def check_tankface_real_path(host_src):
         raise AssertionError("MovePoint re-paths at launch and after an interrupt and loses the checked route")
 
 
+def check_tankface_control(host_src):
+    body = function_body(host_src, "Outcome TankFace(")
+    # Fear, confusion and stun all set UNIT_STATE_CONTROLLED and a charm or possession means the bot is not its own; the
+    # charge would replace the core's control movement at equal top priority, so the gate must read them through the
+    # tested rule before it moves anything.
+    if "pure::TankFaceAllowed(" not in body:
+        raise AssertionError("tankface must ask the tested gate before it moves the tank")
+    if "HasUnitState(UNIT_STATE_CONTROLLED)" not in body:
+        raise AssertionError("tankface must refuse a tank under fear, confusion or stun")
+    for token in ("bot->IsCharmed()", "bot->isPossessed()", "HasUnitState(UNIT_STATE_ROOT)"):
+        if token not in body:
+            raise AssertionError("tankface must refuse a tank that is not its own to walk (%s)" % token)
+
+
 def check_douse_confirmation(host_src):
     body = function_body(host_src, "Outcome Douse(")
     # The rune is a button that re-arms: only the owning instance script's record says whether a rune is out, and only a
@@ -232,6 +246,9 @@ class RaidTacticsWiring(unittest.TestCase):
 
     def test_tankface_real_path(self):
         check_tankface_real_path(HOST.read_text())
+
+    def test_tankface_control(self):
+        check_tankface_control(HOST.read_text())
 
     def test_douse_confirmation(self):
         check_douse_confirmation(HOST.read_text())
@@ -364,6 +381,19 @@ def mutation_proof():
         return 1
     except AssertionError:
         print("MUTATION CAUGHT: gate")
+
+    # 10. The control gate stops reading the states the core owns, so a feared tank is ordered again.
+    mutated = host.replace("bot->HasUnitState(UNIT_STATE_CONTROLLED) || bot->IsCharmed() || bot->isPossessed()",
+                           "false")
+    if mutated == host:
+        print("MUTATION NOT APPLIED: tankface-control", file=sys.stderr)
+        return 1
+    try:
+        check_tankface_control(mutated)
+        print("MUTATION NOT CAUGHT: tankface-control", file=sys.stderr)
+        return 1
+    except AssertionError:
+        print("MUTATION CAUGHT: tankface-control")
     return 0
 
 
