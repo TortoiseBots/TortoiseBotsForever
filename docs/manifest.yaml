@@ -300,3 +300,7 @@ nodes:
     path: reference/hire-gear.md
     category: reference
     summary: Static level-60 hire sets per class/spec/tier from the offline generator.
+  - id: reference-forever-instances
+    path: reference/forever-instances.md
+    category: reference
+    summary: Generated table of the Forever instances the bots can enter, with their bosses, spawns, entrance kind and verdict.
