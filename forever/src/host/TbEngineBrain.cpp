@@ -43,6 +43,7 @@
 #include "playerbot/BotActionLog.h"
 #include "playerbot/BotDiagnostics.h"
 #include "playerbot/BotState.h"
+#include "playerbot/MagePortalPolicy.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
@@ -167,6 +168,57 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
     RearmAfterCastFailure(brain, result.spellId);
 }
 
+bool HandleMageTeleportWhisper(Brain* brain, Player* sender, chatin::Envelope const& line)
+{
+    if (!brain || !brain->bot || !brain->ai || !sender || line.kind != chatin::KindWhisper)
+        return false;
+
+    std::string const city = ai::ParseMageTeleportWhisper(line.text);
+    if (city.empty())
+        return false;
+
+    Player* bot = brain->bot;
+    uint32_t const spellId = ai::MatchTeleportCity(city);
+    bool const knowsSpell = spellId != 0
+        && sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) != nullptr
+        && bot->HasSpell(spellId);
+
+    ai::MageTeleportWhisperFacts facts;
+    facts.isWhisper = true;
+    facts.isOwnerOrGm = brain->ai->IsBotOwnerOrGm(*sender);
+    facts.isMage = (bot->GetClass() == CLASS_MAGE);
+    facts.alive = bot->IsAlive();
+    facts.inCombat = bot->IsInCombat();
+    facts.casting = bot->IsNonMeleeSpellCast(false);
+    facts.hasRune = bot->HasItemCount(ai::TeleportRuneItemId(), 1);
+    facts.moving = bot->isMoving();
+
+    ai::MageTeleportWhisperDecision const decision = ai::DecideMageTeleportWhisper(facts, spellId, knowsSpell);
+    if (!decision.claimed)
+        return false;
+
+    if (decision.refusal != ai::PortalRefusal::None)
+    {
+        bot->Whisper(ai::PortalRefusalText(decision.refusal), LANG_UNIVERSAL, sender);
+        return true;
+    }
+
+    if (decision.needsRune)
+        bot->StoreNewItemInBestSlots(ai::TeleportRuneItemId(), 1, ItemContext::NONE);
+    if (decision.needsStop)
+        brain->ai->StopMoving();
+    if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+
+    if (!brain->ai->CastSpell(decision.spellId, bot))
+    {
+        bot->Whisper("The teleport fizzled; try again.", LANG_UNIVERSAL, sender);
+        return true;
+    }
+    bot->Whisper(std::string("Teleporting to ") + ai::TeleportCityName(decision.spellId) + ".", LANG_UNIVERSAL, sender);
+    return true;
+}
+
 // S1-R2: the chat lines the hook (host/chat/TbChatIn.cpp) queued for this bot since its last step. Each one goes to the engine the way the
 // Turtle packet case hands a whisper to it (PlayerbotAIPackets.cpp:376-385): the sender is looked up again NOW (a pointer is never kept
 // across ticks), the sender must still be allowed to command this bot (a party removal or a lost binding since admission drops the
@@ -192,6 +244,8 @@ void DeliverChat(Brain* brain)
         // The owner's guild management words (guild invite/join/leave/promote/demote/remove/leader) are
         // answered by the guild host driver; every other line keeps going to the legacy chat commands.
         if (tbhost::guildjoin::HandleWhisper(brain->bot, sender, line.text))
+            continue;
+        if (HandleMageTeleportWhisper(brain, sender, line))
             continue;
         brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang);
     }
