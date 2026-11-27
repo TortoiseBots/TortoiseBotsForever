@@ -3506,9 +3506,9 @@ void TravelNodeMap::generateAll()
             return;
         }
 
-        sLog.outString("TortoiseBots: building the bot travel map. This happens once, on the first start only.");
-        sLog.outString("TortoiseBots: it can take several minutes, with long quiet stretches. Do not stop the server;");
-        sLog.outString("TortoiseBots: if you do, nothing is saved and the next start begins again. Later starts just load it.");
+        builtFromEmptyStore = true;
+        sLog.outString("TortoiseBots: building the bot travel map; it can take several minutes, with long quiet stretches.");
+        sLog.outString("TortoiseBots: do not stop the server; if you do, nothing is saved and the next start begins again.");
         sLog.outString("-Generating nodes");
         generateNodes();
         hasToFullGen = true;
@@ -3657,9 +3657,15 @@ void TravelNodeMap::saveNodeStore(bool force)
     if (!hasToSave && !force)
         return;
 
+    bool const fromEmptyStore = builtFromEmptyStore;
+    builtFromEmptyStore = false;
+
     if (!tbhost::travel::NodeStoreWritable())
     {
-        sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved");
+        if (ai::DecideTravelGenPersistNotice(fromEmptyStore, false, 0) == ai::TravelGenPersistNotice::NotWritable)
+            sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved and the next start will build again.");
+        else
+            sLog.outInfo("TortoiseBots: the travel-node tables are missing or incomplete; nothing saved");
         return;
     }
 
@@ -3756,6 +3762,20 @@ void TravelNodeMap::saveNodeStore(bool force)
 
         sLog.outString(">> Saved %d travelNode Paths, %d points.", paths,points);
     }
+
+    switch (ai::DecideTravelGenPersistNotice(fromEmptyStore, true, anodes.size()))
+    {
+    case ai::TravelGenPersistNotice::SavedReuseOnNextBoot:
+        sLog.outString("TortoiseBots: travel map saved (" SIZEFMTD " nodes). This happens once, on the first start only; later starts just load it.",
+            anodes.size());
+        break;
+    case ai::TravelGenPersistNotice::EmptyStoreRemains:
+        sLog.outString("TortoiseBots: travel map build produced 0 nodes; the store remains empty and the next start will build again.");
+        break;
+    case ai::TravelGenPersistNotice::None:
+    case ai::TravelGenPersistNotice::NotWritable:
+        break;
+    }
 }
 
 void TravelNodeMap::loadNodeStore()
@@ -3765,6 +3785,8 @@ void TravelNodeMap::loadNodeStore()
     // connection aborts the server on a missing table instead of answering null.
     if (sPlayerbotAIConfig.generateTravelNodes)
         tbhost::travel::EnsureNodeTables();
+
+    builtFromEmptyStore = false;
 
     bool missing = false;
 
@@ -3778,6 +3800,7 @@ void TravelNodeMap::loadNodeStore()
         m_map_nodes.clear();
         hasToGen = false;
         hasToFullGen = false;
+        builtFromEmptyStore = false;
         sLog.outInfo("TortoiseBots: %s; the travel graph stays empty and travel does nothing", why);
     };
 

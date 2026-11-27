@@ -71,6 +71,50 @@ namespace ai
         return gridX >= 0 && gridX < maxGrids && gridY >= 0 && gridY < maxGrids;
     }
 
+    // Horizontal map coordinates lie strictly inside (-halfExtent, +halfExtent), where halfExtent = (maxGrids / 2) * gridSize.
+    // Validating x/y before converting to int grid indices avoids negative-zero truncation in int(32 - c / gridSize) just
+    // past the positive edge (which mapped +32.1 grids to grid 0) and UB on non-finite or huge floats.
+    inline bool TravelGenPointInMapBounds(float x, float y, int maxGrids, float gridSize)
+    {
+        if (maxGrids <= 0 || !std::isfinite(gridSize) || gridSize <= 0.0f)
+            return false;
+        if (!std::isfinite(x) || !std::isfinite(y))
+            return false;
+        double const halfExtent = (double(maxGrids) * 0.5) * double(gridSize);
+        return std::fabs(double(x)) < halfExtent && std::fabs(double(y)) < halfExtent;
+    }
+
+    inline bool TravelGenPointToGrid(float x, float y, int maxGrids, float gridSize, int& gridX, int& gridY)
+    {
+        if (!TravelGenPointInMapBounds(x, y, maxGrids, gridSize))
+            return false;
+        double const centerGrid = double(maxGrids) * 0.5;
+        gridX = int(std::floor(centerGrid - double(x) / double(gridSize)));
+        gridY = int(std::floor(centerGrid - double(y) / double(gridSize)));
+        return TravelGenGridInBounds(gridX, gridY, maxGrids);
+    }
+
+    // First-boot persistence notice: only promise that later starts load the graph after an empty-store build has
+    // actually persisted at least one node. If everything was pruned to 0 nodes (or the store is not writable), tell
+    // the operator explicitly so they know the next boot will run generation again.
+    enum class TravelGenPersistNotice
+    {
+        None,
+        SavedReuseOnNextBoot,
+        EmptyStoreRemains,
+        NotWritable
+    };
+
+    inline TravelGenPersistNotice DecideTravelGenPersistNotice(bool fromEmptyStore, bool persisted, std::size_t savedNodes)
+    {
+        if (!fromEmptyStore)
+            return TravelGenPersistNotice::None;
+        if (!persisted)
+            return TravelGenPersistNotice::NotWritable;
+        return savedNodes > 0 ? TravelGenPersistNotice::SavedReuseOnNextBoot
+                              : TravelGenPersistNotice::EmptyStoreRemains;
+    }
+
     // First-boot progress is counted in start nodes, not in candidate attempts: a node on missing tiles or across
     // uncrossable terrain can fail any number of candidates before eight links succeed, so attempts have no bounded
     // total. One line per step of finished nodes gives about 25 lines for the whole pass.

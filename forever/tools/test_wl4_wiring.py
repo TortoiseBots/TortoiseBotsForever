@@ -332,9 +332,25 @@ class Generator(unittest.TestCase):
         # pair is (x, y): no transpose.
         self.assertIn("loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y)", func(world, "bool NavMeshLoadTile("))
 
+    def test_the_point_mmap_probe_validates_horizontal_coords_before_grid_conversion(self):
+        world_h = (ROOT / "ai/playerbot/WorldPosition.h").read_text()
+        world_cpp = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text()
+        self.assertNotIn("bool isMmapLoaded(uint32 instanceId) const { return isMmapLoaded(getMapId(), instanceId, getmGridPair().first", world_h)
+        point_probe = func(world_cpp, "bool WorldPosition::isMmapLoaded(uint32 instanceId)")
+        self.assertIn("ai::TravelGenPointToGrid(x, y, MAX_NUMBER_OF_GRIDS, SIZE_OF_GRIDS, gridX, gridY)", point_probe)
+        self.assertLess(point_probe.index("ai::TravelGenPointToGrid("), point_probe.index("isMmapLoaded(getMapId(), instanceId, gridX, gridY)"))
+
     def test_the_first_boot_walk_pass_warns_and_counts_nodes_not_failed_pairs(self):
         all_fn = func(TRAVEL, "void TravelNodeMap::generateAll()")
-        self.assertIn("building the bot travel map. This happens once, on the first start only.", all_fn)
+        self.assertIn("building the bot travel map;", all_fn)
+        self.assertNotIn("This happens once, on the first start only.", all_fn)
+        self.assertNotIn("Later starts just load it.", all_fn)
+        self.assertIn("builtFromEmptyStore = true;", all_fn)
+        save = func(TRAVEL, "void TravelNodeMap::saveNodeStore(")
+        self.assertIn("ai::DecideTravelGenPersistNotice(", save)
+        self.assertLess(save.index("tbhost::travel::DbCommit();"), save.rindex("ai::DecideTravelGenPersistNotice("))
+        self.assertIn("later starts just load it.", save)
+        self.assertIn("next start will build again.", save)
         sync = func(TRAVEL, "void TravelNodeMap::generateWalkPathMapSync(")
         self.assertIn("uint32& doneNodes, uint32 totalNodes, uint32& donePairs", sync)
         self.assertIn("ai::TravelGenProgressDue(doneNodes, totalNodes, loggedNodes)", sync)

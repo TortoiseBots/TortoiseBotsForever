@@ -199,7 +199,7 @@ Builds the bot travel network once, when the travel tables are empty.
 <details>
 <summary>How it works in detail</summary>
 
-On a fresh database the travel-node tables are empty. With this on, the module builds the network once during server startup, before bots log in: nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats, zeppelins, zone centres and portals, linked by pathfinding over the extracted navigation mesh, with unreachable clusters pruned. The build takes minutes: the server prints a notice that it happens only on the first start and that stopping the server loses it, then logs progress by finished node, with the pairs it tried and an estimate of the time left. Later starts load the saved network in seconds.
+On a fresh database the travel-node tables are empty. With this on, the module builds the network during server startup, before bots log in: nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats, zeppelins, zone centres and portals, linked by pathfinding over the extracted navigation mesh, with unreachable clusters pruned. The build takes minutes: the server prints a notice not to stop the server while building, logs progress by finished node with the pairs it tried and an estimate of the time left, and once a non-empty graph is saved confirms that later starts just load it (or reports an empty result if nothing survived pruning so the next start will build again).
 
 `0` skips the build: bots use the saved tables if they exist, or move directly when they are empty too.
 

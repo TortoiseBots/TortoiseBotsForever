@@ -570,6 +570,7 @@ namespace ai
         bool hasToSave = false;
         bool hasToGen = false;
         bool hasToFullGen = false;
+        bool builtFromEmptyStore = false;
     };
 }
 

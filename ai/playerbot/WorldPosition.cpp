@@ -1448,6 +1448,16 @@ bool WorldPosition::isMmapLoaded(uint32 mapId, uint32 instanceId, int x, int y)
         corner.getX() - SIZE_OF_GRIDS / 4.0f, corner.getY() - SIZE_OF_GRIDS / 4.0f, corner.getZ());
 }
 
+bool WorldPosition::isMmapLoaded(uint32 instanceId) const
+{
+    int gridX = 0;
+    int gridY = 0;
+    if (!ai::TravelGenPointToGrid(x, y, MAX_NUMBER_OF_GRIDS, SIZE_OF_GRIDS, gridX, gridY))
+        return false;
+
+    return isMmapLoaded(getMapId(), instanceId, gridX, gridY);
+}
+
 bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y)
 {
     std::string logName = "load_map_grid.csv";
