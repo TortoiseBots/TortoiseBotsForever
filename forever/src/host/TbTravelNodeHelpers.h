@@ -11,6 +11,7 @@
 #include <string>
 
 #include "MMapManager.h" // MMapManager: the navmesh and per-tile probe of the generator
+#include "host/travel/TbTravelNodeCore.h" // tbhost::travel::NavMeshTileLoaded: the probe (detour tile indices, 64x64 guard)
 #include "host/TbWorldQueryHelpers.h" // WorldQueryCompat: the single-table SELECT guard (backticked table and column names)
 #include "host/TbQuestLogHelpers.h" // LegacyFormatW3: printf formatting for the saver's INSERT/UPDATE statements
 #include "host/TbTravelHelpers.h" // CreatureLevelMaxWL4: the classic creature level (round A2)
@@ -414,22 +415,9 @@ private:
 };
 
 // Is the navmesh tile of this grid loaded? The mesh existing is not enough: loadMapAndVMap skips a tile whose probe answers
-// yes (WorldPosition.cpp), and a Detour query over a missing tile finds no polygon. Detour reads the world point as
-// (y, z, x) and calcTileLoc answers (tx, ty) = (gridY, gridX) (PathGenerator.cpp:1375-1383 does the same probe).
+// yes (WorldPosition.cpp), and a Detour query over a missing tile finds no polygon.
 inline bool NavMeshTileLoadedCompat(uint32 mapId, uint32 instanceId, int gridX, int gridY,
     float pointX, float pointY, float pointZ)
 {
-    MMAP::ScopedThreadNavMeshQuery threadQuery;
-    MMAP::NavMeshReadLock lock;
-    MMAP::MMapManager* mmap = MMAP::MMapManager::instance();
-    dtNavMesh* navMesh = mmap ? mmap->GetNavMesh(mapId, instanceId) : nullptr;
-    if (!navMesh)
-        return false;
-
-    float const point[3] = { pointY, pointZ, pointX };
-    int tx = 0, ty = 0;
-    navMesh->calcTileLoc(point, &tx, &ty);
-    if (!ai::TravelGenTileCoordsMatch(tx, ty, gridX, gridY))
-        return false;
-    return navMesh->getTileAt(tx, ty, 0) != nullptr;
+    return tbhost::travel::NavMeshTileLoaded(mapId, instanceId, gridX, gridY, pointX, pointY, pointZ);
 }

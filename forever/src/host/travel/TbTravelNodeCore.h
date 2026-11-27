@@ -208,10 +208,15 @@ private:
 };
 
 // Is the navmesh tile of this grid loaded? The mesh existing is not enough: a Detour query over a missing tile finds no
-// polygon. Detour reads the world point as (y, z, x) and calcTileLoc answers (tx, ty) = (gridY, gridX).
+// polygon. Detour reads the world point as (y, z, x) into its own tile space; calcTileLoc answers indices relative to the
+// map's navmesh origin (Stormwind is tile (13, 13), not world grid (48, 32)), so getTileAt on those indices is the whole
+// check. Only the world grid indices the caller passes are bounded.
 inline bool NavMeshTileLoaded(uint32 mapId, uint32 instanceId, int gridX, int gridY,
     float pointX, float pointY, float pointZ)
 {
+    if (!ai::TravelGenGridInBounds(gridX, gridY, MAX_NUMBER_OF_GRIDS))
+        return false;
+
     MMAP::ScopedThreadNavMeshQuery threadQuery;
     MMAP::NavMeshReadLock lock;
     MMAP::MMapManager* mmap = MMAP::MMapManager::instance();
@@ -222,8 +227,6 @@ inline bool NavMeshTileLoaded(uint32 mapId, uint32 instanceId, int gridX, int gr
     float const point[3] = { pointY, pointZ, pointX };
     int tx = 0, ty = 0;
     navMesh->calcTileLoc(point, &tx, &ty);
-    if (!ai::TravelGenTileCoordsMatch(tx, ty, gridX, gridY))
-        return false;
     return navMesh->getTileAt(tx, ty, 0) != nullptr;
 }
 

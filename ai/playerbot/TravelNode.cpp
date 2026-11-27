@@ -2965,7 +2965,7 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
 }
 } // namespace
 
-void TravelNodeMap::generateWalkPathMapSync(uint32 mapId, uint32& donePairs, uint32& linkedPairs, uint32 logEvery, uint32& sinceLog, uint32 totalPairs)
+void TravelNodeMap::generateWalkPathMapSync(uint32 mapId, uint32& donePairs, uint32& linkedPairs, uint32 logEvery, uint32& sinceLog, uint32 totalPairs, uint32& doneNodes, uint32 totalNodes, uint32 startMs)
 {
     for (auto& startNode : sTravelNodeMap.GetNodes(WorldPosition(mapId, 1, 1)))
     {
@@ -3010,11 +3010,15 @@ void TravelNodeMap::generateWalkPathMapSync(uint32 mapId, uint32& donePairs, uin
             if (logEvery && ++sinceLog >= logEvery)
             {
                 sinceLog = 0;
-                sLog.outString("TortoiseBots: travel walk links %u/%u pairs, %u linked.", donePairs, totalPairs, linkedPairs);
+                uint32 const elapsedSec = (WorldTimer::getMSTime() - startMs) / 1000;
+                uint32 const leftNodes = totalNodes > doneNodes ? totalNodes - doneNodes : 0;
+                sLog.outString("TortoiseBots: travel walk links %u/%u pairs, %u linked (%u min so far, about %u min left).",
+                    donePairs, totalPairs, linkedPairs, elapsedSec / 60, ai::TravelGenEtaMinutes(elapsedSec, doneNodes, leftNodes));
             }
         }
 
         startNode->setLinked(true);
+        ++doneNodes;
     }
 }
 
@@ -3443,12 +3447,13 @@ void TravelNodeMap::generatePaths(bool helpers)
     for (auto& startNode : GetNodes())
         nodeMaps[startNode->GetMapId()] = true;
 
-    uint32 totalPairs = 0;
+    uint32 totalPairs = 0, totalNodes = 0;
     for (auto& entry : nodeMaps)
         for (auto& startNode : GetNodes(WorldPosition(entry.first, 1, 1)))
         {
             if (startNode->IsLinked())
                 continue;
+            ++totalNodes;
             uint32 kept = 0;
             for (auto& endNode : GetNodes(*startNode->getPosition(), ai::kTravelGenLinkRadius))
             {
@@ -3465,7 +3470,7 @@ void TravelNodeMap::generatePaths(bool helpers)
     if (logEvery < 1)
         logEvery = 1;
 
-    uint32 donePairs = 0, linkedPairs = 0, sinceLog = 0;
+    uint32 donePairs = 0, linkedPairs = 0, sinceLog = 0, doneNodes = 0;
     uint32 startMs = WorldTimer::getMSTime();
     sLog.outString("TortoiseBots: travel walk links started for %u nodes (%u candidate pairs).", (uint32)GetNodes().size(), totalPairs);
 
@@ -3476,7 +3481,7 @@ void TravelNodeMap::generatePaths(bool helpers)
 
     // Single-threaded: navmesh tile loading is not thread-safe.
     for (uint32 mapId : mapIds)
-        generateWalkPathMapSync(mapId, donePairs, linkedPairs, logEvery, sinceLog, totalPairs);
+        generateWalkPathMapSync(mapId, donePairs, linkedPairs, logEvery, sinceLog, totalPairs, doneNodes, totalNodes, startMs);
 
     sLog.outString("TortoiseBots: travel walk links done: %u nodes, %u pairs attempted, %u linked (%us).",
         (uint32)GetNodes().size(), donePairs, linkedPairs, (WorldTimer::getMSTime() - startMs) / 1000);
@@ -3517,6 +3522,9 @@ void TravelNodeMap::generateAll()
             return;
         }
 
+        sLog.outString("TortoiseBots: building the bot travel map. This happens once, on the first start only.");
+        sLog.outString("TortoiseBots: it can take several minutes, with long quiet stretches. Do not stop the server;");
+        sLog.outString("TortoiseBots: if you do, nothing is saved and the next start begins again. Later starts just load it.");
         sLog.outString("-Generating nodes");
         generateNodes();
         hasToFullGen = true;

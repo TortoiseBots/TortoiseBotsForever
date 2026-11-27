@@ -65,10 +65,19 @@ namespace ai
         return true;
     }
 
-    // Per-tile navmesh probe: Detour's calcTileLoc swaps the world grid axes into (tx == gridY, ty == gridX).
-    inline bool TravelGenTileCoordsMatch(int detourTx, int detourTy, int gridX, int gridY)
+    // World grid indices are 0..maxGrids-1 (64 on a WoW map). A probe or a tile load outside them never has a tile.
+    inline bool TravelGenGridInBounds(int gridX, int gridY, int maxGrids)
     {
-        return detourTx == gridY && detourTy == gridX;
+        return gridX >= 0 && gridX < maxGrids && gridY >= 0 && gridY < maxGrids;
+    }
+
+    // Minutes left of the first-boot walk-link pass: the seconds spent scaled by the pairs still to try over the pairs done.
+    // 0 until a pair is done (no rate to scale) or with nothing left.
+    inline std::uint32_t TravelGenEtaMinutes(std::uint32_t elapsedSec, std::uint32_t donePairs, std::uint32_t leftPairs)
+    {
+        if (!donePairs || !leftPairs)
+            return 0;
+        return std::uint32_t(std::uint64_t(elapsedSec) * leftPairs / donePairs / 60);
     }
 
     // Directed reachability in removeLowNodes: when node A reaches a small cluster {A, C} (< 5 nodes) and node B -> C

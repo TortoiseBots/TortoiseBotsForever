@@ -188,9 +188,19 @@ int main()
     CHECK(!ai::TravelGenTaxiPathEligible(10, 500, 12, 36, 36, false, false, false));
     CHECK(!ai::TravelGenTaxiPathEligible(10, 500, 12, 0, 0, true, true, true));
 
-    // Per-tile Detour coordinate swap: tx matches gridY, ty matches gridX.
-    CHECK(ai::TravelGenTileCoordsMatch(42, 31, 31, 42));
-    CHECK(!ai::TravelGenTileCoordsMatch(31, 42, 31, 42));
+    // World grid indices are 0..63: a probe or a tile load outside them is refused.
+    CHECK(ai::TravelGenGridInBounds(0, 0, 64));
+    CHECK(ai::TravelGenGridInBounds(48, 31, 64));
+    CHECK(ai::TravelGenGridInBounds(63, 63, 64));
+    CHECK(!ai::TravelGenGridInBounds(-1, 31, 64));
+    CHECK(!ai::TravelGenGridInBounds(48, 64, 64));
+    CHECK(!ai::TravelGenGridInBounds(64, 0, 64));
+
+    // First-boot walk-link estimate: minutes are spent time scaled by the pairs left over the pairs done.
+    CHECK(ai::TravelGenEtaMinutes(0, 0, 100) == 0);
+    CHECK(ai::TravelGenEtaMinutes(600, 50, 50) == 10);
+    CHECK(ai::TravelGenEtaMinutes(120, 100, 0) == 0);
+    CHECK(ai::TravelGenEtaMinutes(599, 10, 90) == 89);
 
     // Directed low-node pruning: overlapping small components (A -> C and B -> C) must not schedule C for deletion twice,
     // and a surviving component (G1..G5) that had a one-way route entry into C must have it erased.
