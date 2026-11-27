@@ -71,7 +71,7 @@ Once a second, the scheduler keeps `TortoiseBots.Pool.TargetOnline` pool bots of
 | Key | Default | Meaning |
 | :--- | :---: | :--- |
 | `TortoiseBots.Pool.TargetOnline` | 0 | Bots to keep online. 0 runs the schedule but logs nobody in. Up to 5000. |
-| `TortoiseBots.Pool.LoginsPerMinute` | 20 | At most this many logins in any 60 seconds, and at most one per second. 0 = no logins. |
+| `TortoiseBots.Pool.LoginsPerMinute` | 1800 | At most this many logins in any 60 seconds, and at most 30 per second. 0 = no logins. |
 | `TortoiseBots.Pool.SessionMinutes.Min` / `.Max` | 30 / 90 | A session's rolled length in minutes. A living bot in combat keeps its session until the fight ends. |
 | `TortoiseBots.Pool.OfflineMinutes.Min` / `.Max` | 5 / 20 | How long a bot stays away after its session. |
 | `TortoiseBots.Pool.PopulationLow` / `.PopulationHigh` | 10 / 50 | The presets behind `.tb pool population low\|high`. |

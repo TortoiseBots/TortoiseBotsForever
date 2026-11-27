@@ -860,27 +860,18 @@ bool UpdateCharacter(Character const& character)
 
 // W0-B: the scheduler's two stamps (`last_login`, `last_logout`), one column each and read back like every other write. The
 // scheduler owns them; nothing else writes them.
+// Queued, not waited for: a pool login or logout runs on the world thread, and a synchronous write plus a read-back of the
+// whole table stalled the world for seconds whenever the database was busy saving players. The schema was checked when the
+// rows were loaded.
 bool WriteCharacterStamp(std::string const& name, char const* column, bool login, std::int64_t when)
 {
     State& s = Get();
-    if (name.empty() || !Writable(s))
+    if (name.empty() || !s.tableReady)
         return false;
-    TbPoolDb::Execute(Trinity::StringFormat("UPDATE `tb_pool_character` SET `{}` = {} WHERE `name` = {}", column, when, SqlText(name)));
-    Character row;
-    if (!FindCharacterRow(name, row))
-    {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} was not stamped (the row is not there after the write)", name);
-        return false;
-    }
-    std::int64_t const stored = login ? row.lastLogin : row.lastLogout;
-    if (stored != when)
-    {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool character row {} did not keep `{}` = {} (it reads {})", name, column, when, stored);
-        return false;
-    }
+    TbPoolDb::ExecuteAsync(Trinity::StringFormat("UPDATE `tb_pool_character` SET `{}` = {} WHERE `name` = {}", column, when, SqlText(name)));
     auto const found = std::find_if(s.characters.begin(), s.characters.end(), [&](Character const& cached) { return cached.name == name; });
     if (found != s.characters.end())
-        *found = row;
+        (login ? found->lastLogin : found->lastLogout) = when;
     return true;
 }
 
