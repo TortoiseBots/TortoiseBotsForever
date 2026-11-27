@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pins and mutations for bot text localization (#43).
+"""Wiring pins and mutations for bot text localization (#43) and the engine text table (#305 R1).
 
 Run:
   python3 -m unittest forever/tools/test_text_wiring.py
@@ -19,6 +19,8 @@ HOST = SRC / "host"
 PLAYER = HOST / "player"
 CONF = ROOT / "forever" / "conf" / "tortoisebots.conf.dist"
 SLICE_STUBS = SRC / "slice" / "SliceLinkStubs.cpp"
+SLICE_TEXTS = SRC / "slice" / "SliceBotTexts.cpp"
+HOST_TEXTS = HOST / "text" / "TbBotTexts.cpp"
 TB_DOCS = ROOT / "forever" / "docs" / "TB-COMMANDS.md"
 UNPORTED_DOCS = ROOT / "forever" / "docs" / "UNPORTED.md"
 FEATURES_DOCS = ROOT / "docs" / "play" / "features.md"
@@ -147,10 +149,36 @@ def check_commands_registered(scripts_cpp, player_cmd_cpp):
 
 
 def check_engine_untouched(stubs_cpp):
+    # #305 R1 moved every PlayerbotTextMgr member to slice/SliceBotTexts.cpp; the stub file keeps only the unported help
+    # manager. The text table's own pins live in forever/tools/test_bot_texts_sql.py.
     clean = strip_comments(stubs_cpp)
-    body = function_body(clean, r"std::string\s+PlayerbotTextMgr::GetBotText\s*\(\s*std::string\s*\)\s*\{")
-    if "return std::string();" not in body:
-        raise AssertionError("SliceLinkStubs.cpp PlayerbotTextMgr::GetBotText(std::string) must still return empty string")
+    if re.search(r"PlayerbotTextMgr::", clean):
+        raise AssertionError("SliceLinkStubs.cpp must not define PlayerbotTextMgr members (they moved to SliceBotTexts.cpp)")
+    if "PlayerbotHelpMgr::GetBotText" not in clean:
+        raise AssertionError("SliceLinkStubs.cpp must keep the unported PlayerbotHelpMgr stand-ins")
+
+
+def check_bot_texts_wiring(slice_texts, host_texts, conf_text):
+    clean = strip_comments(slice_texts)
+    body = function_body(clean, r"std::string\s+PlayerbotTextMgr::GetBotText\s*\(\s*std::string\s+name\s*\)\s*\{")
+    if "bottexts::Get(name)" not in body:
+        raise AssertionError("SliceBotTexts.cpp GetBotText(std::string) must forward to TbBotTexts")
+    if "bottexts::Load()" not in clean:
+        raise AssertionError("SliceBotTexts.cpp LoadBotTexts must forward to TbBotTexts::Load")
+    priority = function_body(clean, r"int32\s+PlayerbotTextMgr::GetLocalePriority\s*\(\s*\)\s*\{")
+    if "return -1;" not in priority:
+        raise AssertionError("SliceBotTexts.cpp GetLocalePriority must stay -1 (the texts answer English)")
+
+    host = strip_comments(host_texts)
+    if "TbSqlNames::Query" not in host:
+        raise AssertionError("TbBotTexts.cpp must read the table through the guarded TbSqlNames::Query")
+    if 'GetBoolDefault("TortoiseBots.BotTexts.Enable", false)' not in host:
+        raise AssertionError("TbBotTexts.cpp must read TortoiseBots.BotTexts.Enable defaulting to false")
+    if re.search(r"^TortoiseBots\.BotTexts\.Enable\s*=\s*0$", conf_text, re.M) is None:
+        raise AssertionError("tortoisebots.conf.dist must set TortoiseBots.BotTexts.Enable = 0")
+    block = re.search(r"#\s+TortoiseBots\.BotTexts\.Enable\n(.*?)\n\n", conf_text, re.S)
+    if not block or not re.search(r"Default:\s+0\b", block.group(1)):
+        raise AssertionError("tortoisebots.conf.dist must state Default: 0 for TortoiseBots.BotTexts.Enable")
 
 
 def check_r2_sites(src_texts):
@@ -215,6 +243,8 @@ class TextWiring(unittest.TestCase):
         self.addon_info_cpp = read(HOST / "TbAddonInfo.cpp")
         self.conf_text = read(CONF)
         self.stubs_cpp = read(SLICE_STUBS)
+        self.slice_texts = read(SLICE_TEXTS)
+        self.host_texts = read(HOST_TEXTS)
         self.src_texts = {
             str(p.relative_to(ROOT)).replace(os.sep, "/"): p.read_text(encoding="utf-8", errors="replace")
             for p in list(SRC.rglob("*.cpp")) + list(SRC.rglob("*.h"))
@@ -249,6 +279,9 @@ class TextWiring(unittest.TestCase):
 
     def test_engine_bot_text_stub_untouched(self):
         check_engine_untouched(self.stubs_cpp)
+
+    def test_bot_texts_wiring(self):
+        check_bot_texts_wiring(self.slice_texts, self.host_texts, self.conf_text)
 
     def test_r2_whispers_wired(self):
         check_r2_sites(self.src_texts)

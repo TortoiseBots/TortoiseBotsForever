@@ -1575,4 +1575,12 @@ everywhere).
 - **Adding a translation:** edit the checked-in table `forever/src/host/TbTextCatalog.h` by hand (12 cells per row in
   `LocaleConstant` order, index 9 always `""`, same `{1}`..`{9}` placeholder set as `enUS`, at most 200 UTF-8 bytes per
   cell, no tabs or newlines, and a source comment on non-`enUS` cells). Run `forever/tools/test_text_pure.cpp` and
-  `forever/tools/test_text_wiring.py`. Engine `BOT_TEXT` chatter (`PlayerbotTextMgr`) stays stubbed and unported.
+  `forever/tools/test_text_wiring.py`.
+- **Engine reply lines (#305 R1):** the lines the bot brain sends for its own actions (quest accepted, removed or
+  failed; the equip, loot and use replies; stay, grind and attack; the travel waits) come from the world table
+  `ai_playerbot_texts`. The module ships 52 English rows for the 44 names the engine uses in
+  `forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql`; a name with several rows answers one at random, and the
+  two names the Turtle seed never had (`wandering`, `wait_travel_combat`) answer nothing. Set
+  `TortoiseBots.BotTexts.Enable = 1` to load the table when the engine reads its configuration (a restart applies a
+  change); with `0` (default) nothing is read and every lookup answers empty, so no reply line is sent, as before. These lines stay English: localizing them is the separate
+  receiver-aware lookup the catalog above would need, not this switch.
