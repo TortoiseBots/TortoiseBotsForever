@@ -28,6 +28,19 @@ import sys
 from pathlib import Path
 
 PVP_RULESETS = ['US PvP', 'EU PvP', 'KR PvP', 'TW PvP']
+# Every spec the site has a PvP Build page for (scrape.js SPECS). pvp-build.csv is the whole site's build data, so a
+# refresh replaces it only when it read them all: a narrow run must not shrink the committed file.
+PVP_BUILD_SPECS = (
+    ('paladin', 'retribution'), ('paladin', 'protection'), ('paladin', 'holy'),
+    ('druid', 'feral'), ('druid', 'restoration'), ('druid', 'balance'),
+    ('warrior', 'protection'), ('warrior', 'fury'), ('warrior', 'arms'),
+    ('shaman', 'enhancement'), ('shaman', 'restoration'), ('shaman', 'elemental'),
+    ('hunter', 'beast-mastery'), ('hunter', 'marksmanship'), ('hunter', 'survival'),
+    ('priest', 'shadow'), ('priest', 'holy'), ('priest', 'discipline'),
+    ('rogue', 'combat'), ('rogue', 'subtlety'), ('rogue', 'assassination'),
+    ('mage', 'frost'), ('mage', 'arcane'), ('mage', 'fire'),
+    ('warlock', 'affliction'), ('warlock', 'demonology'), ('warlock', 'destruction'),
+)
 BRACKETS = ['10–19', '20–29', '30–39', '40–49', '50–59', '60', 'All levels']
 BR_OUT = {'10–19': '10-19', '20–29': '20-29', '30–39': '30-39', '40–49': '40-49', '50–59': '50-59', '60': '60', 'All levels': 'all'}
 
@@ -328,12 +341,24 @@ def convert(raw, out, trees_csv, pvp_threshold=15.0, pvp_levels='60'):
     write(out, 'talent-unmatched.csv', ['class', 'tree', 'talent', 'spell_id'], sorted(unmatched))
 
     # the PvP Build pages: one per spec, the top 100 characters by K/D across every ruleset (not per ruleset)
-    build_rows = []
+    build_rows, build_specs, unsplit = [], set(), []
     for p in sorted(raw.glob('pvp-build-*.json')):
         d = json.loads(p.read_text(encoding='utf-8'))
+        if not d.get('splits'):
+            unsplit.append(p.name)
+            continue
+        build_specs.add((d['cls'], d['spec']))
         build_rows += pvp_build_rows(d)
-    if build_rows:
+    unread = [f'{cls}/{spec}' for cls, spec in PVP_BUILD_SPECS if (cls, spec) not in build_specs]
+    if build_rows and not unsplit and not unread:
         write(out, 'pvp-build.csv', PVP_BUILD_HEADER, build_rows)
+    elif build_rows or unsplit:
+        why = []
+        if unsplit:
+            why.append(f'{len(unsplit)} without talent splits ({", ".join(unsplit)})')
+        if unread:
+            why.append(f'{len(unread)} specs not read ({", ".join(unread)})')
+        print('kept pvp-build.csv: ' + '; '.join(why))
 
     # gear / enchants / stat priority (when present); the site offers no ruleset control there, so all PvP dump
     # names for these kinds (from an older folder) are ignored

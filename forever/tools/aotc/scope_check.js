@@ -2,11 +2,12 @@
 // Run under node by forever/tools/test_aotc_scope.py: the scraper's scope rules, without a browser (the dropdown
 // rule is checked against a tiny fake DOM).
 // A PvP capture is a talents page loaded at the ruleset's own URL (a path suffix, no query parameter). It is only
-// posted when both the page title and the visible value of the labelled "Region and ruleset" control name exactly
-// that ruleset; a hidden copy or another control cannot stand in, and a page that names none, another ruleset, or two
-// is refused. Normal and Roleplay realms are refused before any page is opened, and only the four PvP labels produce
-// a file name or a URL suffix. A PvP Build page is accepted only when its title says it is that class and spec's PvP
-// Build page, so an ordinary spec page is refused.
+// posted when both the page title and the value of the visible control whose accessible name is exactly "Region and
+// ruleset" name exactly that ruleset; a hidden copy, a control that only shows a ruleset, or any other control
+// cannot stand in, and a page that names none, another ruleset, or two is refused. Normal and Roleplay realms are
+// refused before any page is opened, and only the four PvP labels produce a file name or a URL suffix. A PvP Build
+// page is accepted only when its title says it is that class and spec's PvP Build page and the page yields both its
+// talent point splits and its gear, so an ordinary spec page or a section a parser missed is refused.
 const assert = require("assert");
 const path = require("path");
 
@@ -175,16 +176,19 @@ function page(...kids) {
   return doc;
 }
 const value = doc => S.visibleFilterText(doc);
+const ruleset = (doc, want = "US PvP", title = "Talents on US PvP") => S.pageScope({want, title, filter: value(doc)});
 check("the visible Region and ruleset control supplies the value", () => assert.strictEqual(
-  value(page(el("button", {attrs: {"aria-label": "Region and ruleset: US PvP"}}))), "Region and ruleset: US PvP"));
+  value(page(el("button", {attrs: {"aria-label": "Region and ruleset"}, text: "US PvP"}))), "Region and ruleset US PvP"));
 check("a hidden copy of the control cannot supply the value", () => assert.strictEqual(
-  value(page(el("button", {attrs: {"aria-label": "Region and ruleset: US PvP"}, style: {display: "none"}}),
+  value(page(el("button", {attrs: {"aria-label": "Region and ruleset"}, text: "US PvP", style: {display: "none"}}),
     el("button", {attrs: {"aria-label": "US PvP"}}))), ""));
 check("a visible unrelated select cannot outvote the real dropdown", () => {
   const stray = el("select");
   stray.appendChild(el("option", {text: "US PvP", selected: true}));
-  const doc = page(stray, el("button", {attrs: {"aria-label": "Region and ruleset: EU PvP"}}));
-  assert.strictEqual(value(doc), "Region and ruleset: EU PvP");
+  const real = el("button", {attrs: {"aria-label": "Region and ruleset"}});
+  real.appendChild(el("span", {attrs: {"aria-pressed": "true", "aria-label": "EU PvP"}}));
+  const doc = page(stray, real);
+  assert.strictEqual(value(doc), "EU PvP");
   assert.strictEqual(S.pageScope({want: "US PvP", title: "Talents on US PvP", filter: value(doc)}).ok, false);
 });
 check("a hidden select with another ruleset cannot satisfy the guard", () => {
@@ -214,11 +218,27 @@ check("a pressed option inside the dropdown is its value", () => {
   trig.appendChild(el("span", {attrs: {"aria-pressed": "true", "aria-label": "US PvP"}}));
   assert.strictEqual(value(page(trig)), "US PvP");
 });
-check("two visible dropdowns naming different rulesets are refused as ambiguous", () => assert.strictEqual(
-  value(page(el("button", {attrs: {"aria-label": "Region and ruleset: US PvP"}}),
-    el("button", {attrs: {"aria-label": "Region and ruleset: EU PvP"}}))), ""));
-check("a closed control that shows only its value is read", () => assert.strictEqual(
-  value(page(el("button", {attrs: {"aria-label": "US PvP"}}))), "US PvP"));
+check("two visible dropdowns naming different rulesets are refused as ambiguous", () => {
+  const us = el("button", {attrs: {"aria-label": "Region and ruleset"}});
+  us.appendChild(el("span", {attrs: {"aria-pressed": "true", "aria-label": "US PvP"}}));
+  const eu = el("button", {attrs: {"aria-label": "Region and ruleset"}});
+  eu.appendChild(el("span", {attrs: {"aria-pressed": "true", "aria-label": "EU PvP"}}));
+  assert.strictEqual(value(page(us, eu)), "");
+});
+// A control that only shows a ruleset says nothing about which control the page has: it must not stand in for the
+// real select, even when the title agrees with it. This is the case that used to slip through.
+check("a visible control that only shows a ruleset is not read", () =>
+  assert.strictEqual(value(page(el("button", {attrs: {"aria-label": "US PvP"}}))), ""));
+check("a correct title with an unrelated visible US PvP control is refused", () =>
+  assert.strictEqual(ruleset(page(el("button", {attrs: {"aria-label": "US PvP"}}))).ok, false));
+check("a control whose name carries the value is not the Region and ruleset control", () =>
+  assert.strictEqual(value(page(el("button", {attrs: {"aria-label": "Region and ruleset: US PvP"}}))), ""));
+check("the name is matched as a whole and without case", () => assert.deepStrictEqual(
+  ["Region and ruleset", "region and ruleset", "Region and Ruleset"].map(n =>
+    value(page(el("button", {attrs: {"aria-label": n}, text: "US PvP"})))),
+  ["Region and ruleset US PvP", "region and ruleset US PvP", "Region and Ruleset US PvP"]));
+check("a name with extra words is refused", () =>
+  assert.strictEqual(value(page(el("button", {attrs: {"aria-label": "Region and ruleset menu"}, text: "US PvP"}))), ""));
 check("two closed controls showing different rulesets are refused", () => assert.strictEqual(
   value(page(el("button", {attrs: {"aria-label": "US PvP"}}), el("button", {attrs: {"aria-label": "EU PvP"}}))), ""));
 
@@ -266,7 +286,24 @@ check("a point split line parses", () => assert.deepStrictEqual(
   S.splitRow("31/20/0: 62.5%, 125 of 200 characters"), ["31/20/0", 62.5, 125, 200]));
 check("a point split without a total still parses", () => assert.deepStrictEqual(
   S.splitRow("12/8/31: 4.1%, 4 characters"), ["12/8/31", 4.1, 4, null]));
+check("a split button's trailing sentence does not hide the row", () => assert.deepStrictEqual(
+  S.splitRow("12/8/31: 67%, 67 characters. Showing its most common build"), ["12/8/31", 67, 67, null]));
+check("a split whose count names the spec and total still parses", () => assert.deepStrictEqual(
+  S.splitRow("12/8/31: 64.9%, 2,747 of 4,232 Retribution Paladin characters. Show its most common build"),
+  ["12/8/31", 64.9, 2747, 4232]));
 check("a line without a split is not a split row", () => assert.strictEqual(S.splitRow("Most common"), null));
+check("a build capture with splits and gear is accepted", () =>
+  assert.deepStrictEqual(S.buildDataOk({splits: [["31/20/0", 50, 5, null]], gear: [["Head", "Helm", 1, 1, 2]]}), {ok: true}));
+check("a build capture without any talent split is refused", () => {
+  const got = S.buildDataOk({splits: [], gear: [["Head", "Helm", 1, 1, 2]]});
+  assert.strictEqual(got.ok, false);
+  assert.ok(/no talent point splits/.test(got.why), got.why);
+});
+check("a build capture without gear is refused", () => {
+  const got = S.buildDataOk({splits: [["31/20/0", 50, 5, null]], gear: []});
+  assert.strictEqual(got.ok, false);
+  assert.ok(/no gear/.test(got.why), got.why);
+});
 
 console.log("scope_check: " + checks + " checks, " + failures.length + " failed");
 if (failures.length) process.exitCode = 1;

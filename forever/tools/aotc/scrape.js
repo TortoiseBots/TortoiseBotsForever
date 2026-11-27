@@ -8,13 +8,14 @@
 // PvP pass: set `window.__aotcPvpOnly = 1` before pasting (or call `window.__aotcPvp({...})` in the same tab) and it
 // loads each spec's talents page at the ruleset's own URL (`/<region>/pvp` path suffix), posting the page with a
 // `ruleset` field. The site has that ruleset control on talents pages only, so gear and enchants are not read per
-// ruleset. A capture is posted only when both the page title and the visible value of the "Region and ruleset"
-// dropdown name the requested ruleset; only that labelled control counts, so a hidden copy or another dropdown
-// cannot stand in for it, and anything else is logged and skipped, never filed as PvP.
+// ruleset. A capture is posted only when both the page title and the value shown by the visible control whose
+// accessible name is exactly "Region and ruleset" name the requested ruleset; only that control counts, so a hidden
+// copy, another dropdown or a control that merely shows "US PvP" cannot stand in for it, and anything else is
+// logged and skipped, never filed as PvP.
 // The pass also reads each spec's PvP Build page (`/forever/<class>/<spec>/pvp`): the top 100 characters of that
 // spec by K/D across every ruleset, with their point splits, stat priority and gear. One `pvp-build-<class>-<spec>`
 // dump per spec, accepted only when the page title says it is that class and spec's PvP Build page (an ordinary spec
-// page is refused). Steps: forever/data/aotc/README.md.
+// page is refused) and the page yields both its talent point splits and its gear. Steps: forever/data/aotc/README.md.
 (() => {
 const SPECS = {paladin:['retribution','protection','holy'], druid:['feral','restoration','balance'], warrior:['protection','fury','arms'],
   shaman:['enhancement','restoration','elemental'], hunter:['beast-mastery','marksmanship','survival'], priest:['shadow','holy','discipline'],
@@ -78,8 +79,8 @@ async function talentData(f, path, cls, spec, ruleset) {
 }
 // The "Region and ruleset" control (talents pages only). Its values are recognised by their label text
 // ("US PvP", "EU Normal", ...), not by markup, because the site draws it as a popover on one view and an inline
-// list on another. A ruleset is also a path suffix on the talent URL, so the PvP pass loads the page for a ruleset
-// and only has to read the page back.
+// list on another. Only the control itself counts, and only by the accessible name of its caption. A ruleset is
+// also a path suffix on the talent URL, so the PvP pass loads the page for a ruleset and only has to read it back.
 const MENTION_RE = /(US|EU|KR|TW)\s*[-\u2013\u00b7]?\s*(PvP|Normal|Roleplay)/gi;
 const TRIGGER_SEL = 'button,[role=combobox],[role=button],summary,[aria-haspopup],select';
 const title = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
@@ -96,8 +97,10 @@ function namedRulesets(text) {
   }
   return out;
 }
-const wholeLabel = e => (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ');
-const RULESET_ONLY_RE = /^(?:region and ruleset:?\s*)?[A-Z]{2}\s*[-\u2013\u00b7]?\s*(?:PvP|Normal|Roleplay)[\s\u25be\u25bc\u2304\u203a>▸▾]*$/i;
+// The one control the guard reads is the site's "Region and ruleset" select. Its accessible name is exactly that
+// caption; a control that only shows a ruleset (a standalone "US PvP" button) proves nothing about which control
+// the page has, so it is refused instead of being read.
+const RULESET_CONTROL = 'region and ruleset';
 // A control counts only when it is on screen: a hidden copy or another dropdown must not stand in for the real
 // "Region and ruleset" control.
 function shown(e) {
@@ -108,18 +111,22 @@ function shown(e) {
   if (typeof e.getClientRects === 'function') return e.getClientRects().length > 0;
   return e.offsetParent != null;
 }
-// The control's accessible name, including a <label> that names a native select rather than carrying an aria-label.
-function controlLabel(e) {
-  const parts = [wholeLabel(e)];
+// The control's accessible name: aria-labelledby, else aria-label, else its <label> text with the value the control
+// itself shows taken out (a wrapping label also holds the chosen option's text).
+function accessibleName(e) {
   const doc = e.ownerDocument;
-  for (const id of String(e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)) {
-    const x = doc && typeof doc.getElementById === 'function' ? doc.getElementById(id) : null;
-    if (x) parts.push((x.textContent || '').trim());
-  }
-  if (e.labels) for (const l of e.labels) parts.push((l.textContent || '').trim());
-  const wrap = typeof e.closest === 'function' ? e.closest('label') : null;
-  if (wrap) parts.push((wrap.textContent || '').trim());
-  return parts.join(' ').replace(/\s+/g, ' ').trim();
+  const byId = String(e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+    .map(id => (doc && typeof doc.getElementById === 'function' ? doc.getElementById(id) : null))
+    .filter(Boolean);
+  if (byId.length) return byId.map(x => x.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
+  const own = String(e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  if (own) return own;
+  const labels = e.labels && e.labels.length ? [...e.labels]
+    : (typeof e.closest === 'function' && e.closest('label') ? [e.closest('label')] : []);
+  const value = String(e.textContent || '').replace(/\s+/g, ' ').trim();
+  return labels.map(l => String(l.textContent || '').replace(/\s+/g, ' ').trim())
+    .map(t => (value ? t.split(value).join(' ') : t))
+    .join(' ').replace(/\s+/g, ' ').trim();
 }
 // What a control currently shows: a native <select>'s chosen option, else the option inside it marked checked,
 // pressed or selected, else the control's own label.
@@ -133,15 +140,12 @@ function filterValueOf(e) {
   if (on.length) return on.map(x => (x.getAttribute('aria-label') || '') + ' ' + (x.textContent || '')).join(' ').trim();
   return ((e.getAttribute('aria-label') || '') + ' ' + (e.textContent || '')).trim();
 }
-// The one visible "Region and ruleset" control. A labelled control wins; when it is hidden there is no second
-// chance from another control. Without a labelled one, a lone visible control that shows only its value (a closed
-// popover) is read. Several visible controls that name different rulesets prove nothing and are refused.
+// The one visible control whose accessible name is exactly "Region and ruleset". A labelled control that is hidden
+// gets no second chance from another control; several visible ones that disagree prove nothing and are refused.
 function filterControl(doc) {
-  const all = [...doc.querySelectorAll(TRIGGER_SEL)];
-  const labelled = all.filter(e => /region and ruleset/i.test(controlLabel(e)));
-  const candidates = (labelled.length ? labelled : all.filter(e => RULESET_ONLY_RE.test(wholeLabel(e)))).filter(shown);
+  const candidates = [...doc.querySelectorAll(TRIGGER_SEL)]
+    .filter(e => accessibleName(e).toLowerCase() === RULESET_CONTROL && shown(e));
   if (!candidates.length) return null;
-  candidates.sort((a, b) => controlLabel(a).length - controlLabel(b).length);
   const named = candidates.map(e => namedRulesets(filterValueOf(e))).filter(n => n.length === 1).map(n => n[0]);
   if (new Set(named).size > 1) return null;
   return candidates[0];
@@ -208,10 +212,11 @@ function gearRow(text) {
   if (!m) return null;
   return [m[1].trim(), m[2].trim(), m[3].startsWith('<') ? 0.05 : +m[3], +m[4].replace(/,/g, ''), +m[5].replace(/,/g, '')];
 }
-// One talent point split: "31/20/0: 62.5%, 125 of 200 characters" (the total is optional on the site).
+// One talent point split: "31/20/0: 62.5%, 125 of 200 characters"; the site's buttons append a sentence after it
+// ("… characters. Show its most common build"), and the total is optional.
 function splitRow(text) {
   const m = String(text || '').trim().replace(/\s+/g, ' ')
-    .match(/^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+)(?: of ([\d,]+))? characters$/);
+    .match(/^(\d+\/\d+\/\d+): ([\d.]+)%, ([\d,]+)(?: of ([\d,]+))?.*?characters\b/);
   if (!m) return null;
   return [m[1], +m[2], +m[3].replace(/,/g, ''), m[4] ? +m[4].replace(/,/g, '') : null];
 }
@@ -338,6 +343,13 @@ async function talentsPvp(cls, spec, ruleset) {
     await post('talents_pvp_' + cls + '_' + spec + '_' + slug(ruleset), await talentData(f, path, cls, spec, ruleset));
   } catch (e) { f.remove(); throw e; }
 }
+// A build capture must hold every section the page documents: a page with gear but no talent point splits is a
+// parser miss, not a page the site serves, so it is refused instead of filed with the section silently missing.
+function buildDataOk(o) {
+  if (!(o.splits || []).length) return {ok: false, why: 'the page lists no talent point splits'};
+  if (!(o.gear || []).length) return {ok: false, why: 'the page lists no gear'};
+  return {ok: true};
+}
 // One spec's PvP Build page: splits, stat priority and gear of the top 100 characters by K/D, all rulesets mixed.
 async function pvpBuild(cls, spec) {
   const path = pvpBuildPath(cls, spec);
@@ -350,9 +362,10 @@ async function pvpBuild(cls, spec) {
   }
   const out = {url: path, cls, spec, kind: 'pvp_build', splits: buildSplits(doc), stat_tokens: statTokens(doc),
     gear: buildGear(doc)};
-  if (!out.splits.length && !out.gear.length) {
+  const ready = buildDataOk(out);
+  if (!ready.ok) {
     f.remove();
-    throw new Error('PvP build page ' + path + ' shows no talent splits or gear');
+    throw new Error('PvP build page ' + path + ' refused (' + ready.why + ')');
   }
   f.remove();
   await post('pvp-build-' + cls + '-' + spec, out);
@@ -426,6 +439,6 @@ if (typeof window !== 'undefined') {
 } else if (typeof module !== 'undefined' && module.exports) {
   module.exports = {PVP_RULESETS, PVP_KINDS, PAGE_KINDS, canonRuleset, canonRulesets, rulesetSlug: slug,
     optionLabelOf, MENTION_RE, namedRulesets, pageScope, visibleFilterText, talentsPvpPath, pvpBuildPath,
-    buildTitleOk, gearRow, splitRow};
+    buildTitleOk, buildDataOk, gearRow, splitRow};
 }
 })();
