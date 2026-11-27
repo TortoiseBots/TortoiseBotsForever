@@ -115,6 +115,18 @@ class TaskModule(unittest.TestCase):
         self.assertIn("LootMasterTarget::GroupLeader", body)
         self.assertIn("group->IsMember(", body)
 
+    def test_the_loot_method_goes_through_a_session_whose_character_leads(self):
+        # The core's handler acts for the session's own character and only when it leads the group: a player-led party (an
+        # in-party binding) needs the caller's session, a bot-led one (a remote binding, a run) the lead bot's. Sending it
+        # through the lead bot alone refused every in-party order `lead-unavailable`.
+        body = func(TASKS, "OrderAnswer SetLootMethodForParty(")
+        self.assertIn("LootMethodActorFor(", body)
+        self.assertIn("actor->GetSession()->HandleSetLootMethodOpcode(packet)", body)
+        self.assertNotIn("lead->GetSession()->HandleSetLootMethodOpcode(packet)", body)
+        self.assertLess(body.index("LootMethodActorFor("), body.index("HandleSetLootMethodOpcode("))
+        # A master-looter guid the core accepts must be a member's; the group's own leader is the honest one.
+        self.assertIn("lootMaster = group->GetLeaderGUID();", body)
+
 
 class Hooks(unittest.TestCase):
     def test_the_executor_hands_the_task_verbs_to_the_task_module(self):

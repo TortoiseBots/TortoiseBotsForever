@@ -47,9 +47,11 @@ OrderAnswer BeginGossip(RunRec& rec, Player* lead, std::vector<Player*> const& b
 // `resolvedTarget` is the pre-resolved object/corpse/NPC guid (when `my`, `32-hex`, or `entry:<id>` without `@x,y,z` was resolved by the caller).
 OrderAnswer BeginCommander(ObjectGuid commander, Player* lead, std::vector<Player*> const& bots, TaskOrder const& order, ObjectGuid resolvedTarget, uint32 nowMs);
 
-// `lootmethod`: the lead bot, the group's leader, sets it through the handler a client's window uses; the answer reads the method back from the group.
+// `lootmethod`: the party's leader sets it through the handler a client's window uses; the answer reads the method back from the group.
+// `caller` is the character who gave the order (null from the console or a run): a player-led party is set through its own session,
+// a bot-led one through the lead bot's.
 OrderAnswer SetLootMethod(RunRec& rec, Player* lead, std::vector<Player*> const& bots, TaskOrder const& order);
-OrderAnswer SetLootMethodForParty(Player* lead, std::vector<Player*> const& bots, TaskOrder const& order);
+OrderAnswer SetLootMethodForParty(Player* lead, Player* caller, std::vector<Player*> const& bots, TaskOrder const& order);
 
 // Called once per world tick from run::Update: looks at every running task every kTaskTickMs (never while none runs).
 void Update(uint32 diffMs);

@@ -159,8 +159,7 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
         outcome.scope = reply.scope;
         outcome.count = reply.count;
         outcome.detail = reply.result;
-        outcome.lines.push_back("TortoiseBots: cmd " + verb + ": ok " + std::to_string(reply.count) +
-            (reply.count == 1 ? " bot" : " bots") + (reply.result.empty() ? "" : " - " + reply.result));
+        outcome.lines.push_back(CmdOkLine(verb, reply));
     }
     for (std::string const& line : reply.lines)
         outcome.lines.push_back(line);

@@ -707,7 +707,8 @@ int main()
         CHECK(place.ok);
         CHECK(place.verb == "place");
         CHECK(place.scope == "party");
-        CHECK(place.count == 4);
+        CHECK(place.count == 3);           // the end record's `placed=`: the head's `bots=4` counts the refused slot
+        CHECK(place.refused == 1);
         CHECK(place.lines.size() == 3);
         CHECK(place.lines[0].find("TortoiseBots: cmd place:") == 0);
         CHECK(place.lines[0].find("bot=Mrogue") != std::string::npos);
@@ -765,8 +766,55 @@ int main()
         lines.push_back("cmd-end count=16 records=16 verb=rebuff lead=Mtank bots=15 ok=0 refused=15 #b1");
         c::CmdOutcome const bounded = c::ReadCmdReply(lines);
         CHECK(bounded.ok);
+        CHECK(bounded.count == 0);         // the end record's `ok=0`: not one bot took the order
+        CHECK(bounded.refused == 15);
         CHECK(bounded.lines.size() == 13);
         CHECK(bounded.lines.back().find("3 more") != std::string::npos);
+    }
+
+    // The ack counts what the executor confirmed, not what the head addressed: a tactical order that one bot took and two
+    // refused answers `ok 1 bot (2 refused)`, and the wire ACK carries that same 1. The head alone (`bots=3`) said 3.
+    // case: read_cmd_reply_confirmed_count_is_what_took_the_order
+    {
+        c::CmdOutcome const aoe = c::ReadCmdReply({
+            "cmd-begin #a1",
+            "cmd verb=aoe status=accepted bots=3 result=party%203 state=on #a1",
+            "cmd bot=Mdps1 verb=aoe status=refused code=no-target msg=nothing%20to%20hit #a1",
+            "cmd bot=Mdps2 verb=aoe status=refused code=no-target msg=nothing%20to%20hit #a1",
+            "cmd-end count=3 records=3 verb=aoe lead=Mtank bots=3 ok=1 refused=2 #a1" });
+        CHECK(aoe.ok);
+        CHECK(aoe.count == 1);
+        CHECK(aoe.refused == 2);
+        CHECK(c::CmdOkLine("aoe", aoe) == "TortoiseBots: cmd aoe: ok 1 bot (2 refused) - party 3");
+    }
+
+    // A placement that put nobody in its slot is an ok with nothing placed: the ack says 0, never the 4 bots it selected.
+    // case: read_cmd_reply_place_with_nothing_placed
+    {
+        c::CmdOutcome const place = c::ReadCmdReply({
+            "cmd-begin #p3",
+            "cmd verb=place status=accepted bots=4 shape=line gap=2.0 anchor=here slots=4 #p3",
+            "cmd bot=Mrogue verb=place role=melee slot=0 status=refused code=no-room msg=no%20free%20slot #p3",
+            "cmd bot=Mheal verb=place role=healer slot=1 status=refused code=no-room msg=no%20free%20slot #p3",
+            "cmd bot=Mdps1 verb=place role=melee slot=2 status=refused code=no-room msg=no%20free%20slot #p3",
+            "cmd bot=Mdps2 verb=place role=ranged slot=3 status=refused code=no-room msg=no%20free%20slot #p3",
+            "cmd-end count=5 records=5 verb=place lead=Mtank bots=4 placed=0 refused=4 #p3" });
+        CHECK(place.ok);
+        CHECK(place.count == 0);
+        CHECK(place.refused == 4);
+        CHECK(c::CmdOkLine("place", place) == "TortoiseBots: cmd place: ok 0 bots (4 refused)");
+    }
+
+    // An end record that carries no count of its own (a read, a waiting placement) leaves the head's number alone.
+    // case: read_cmd_reply_end_without_a_count_keeps_the_head
+    {
+        c::CmdOutcome const status = c::ReadCmdReply({
+            "cmd-begin #t2",
+            "cmd verb=aoe status=read bots=4 state=off #t2",
+            "cmd-end count=1 records=1 verb=aoe #t2" });
+        CHECK(status.count == 4);
+        CHECK(status.refused == 0);
+        CHECK(c::CmdOkLine("aoe", status) == "TortoiseBots: cmd aoe: ok 4 bots");
     }
 
     // Nothing at all is no answer, never a silent ok.

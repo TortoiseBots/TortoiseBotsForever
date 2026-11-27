@@ -14,9 +14,11 @@ Branch `feat/300-r2`.
     `MemberOwned` (so a hire the caller hired passes, R1b's rule) with `CodeOf` and a player-word text (`.bot run pause`, never
     `.tb run pause`).
   - `ReadCmdReply`: the captured grammar-v2 reply read into one outcome. The accepted (or `waiting`) `cmd` head — or a task
-    start naming its bot — is the ok with its `bots=`, its decoded `result=` and the scope derived from the result's first word
-    (`party <n>`/`bot:<Name> 1`; `cc` adds `family=` after it). A read head (`status=read|shown|ok`, so `aoe status`, a bare
-    `rally`, `lootmethod`) also prints its payload (`state=`, `set=`/`pos=`, `method=`/`threshold=`). Every other record (a
+    start naming its bot — is the ok, with its decoded `result=` and the scope derived from the result's first word
+    (`party <n>`/`bot:<Name> 1`; `cc` adds `family=` after it). The count is the END record's own (`placed`, `released`,
+    `ok`): the head's `bots=` is the number addressed and counts a bot that refused, which acknowledged a partial order as a
+    full one. `refused=` is read too, so the human line says `ok 1 bot (2 refused)`. A read head (`status=read|shown|ok`, so
+    `aoe status`, a bare `rally`, `lootmethod`) also prints its payload (`state=`, `set=`/`pos=`, `method=`/`threshold=`). Every other record (a
     refused bot row, a place slot, a `task` row of `state`) is one human line with decoded values, at most 12 then a count.
     The one-line `error` is the refusal only when the reply holds no record: `cmd::HandleCmd` first answers a pending cursor
     placement's cancellation with one and then runs the order. `<kind>+` continuation lines are folded into the record before
@@ -99,3 +101,20 @@ Quote the lines.
 - The order's own reply says how many bots took it; the bot-side result is the `.tb cmd state` read and `.tb state`'s `ord=`.
 - `.bot run` (R3) is not here: a running run refuses every order (`in-run`), a paused one accepts them (R3 makes the pause
   reachable from `.bot`).
+
+## Fix round (round 2 review)
+
+- `lootmethod` works on an in-party binding. `SetLootMethodForParty` took the bound lead bot as the actor, but the core's
+  `HandleSetLootMethodOpcode` acts for the session's own character and only when it leads the group; an in-party bind requires
+  the CALLER to lead, so every one of its `lootmethod` orders was refused `lead-unavailable`. The order now resolves the actor
+  by the pure `LootMethodActorFor(callerLeads, leadLeads)` (TbRunTasksPure.h): the caller when the caller leads, else the lead
+  bot, else `lead-unavailable`; the packet goes through that character's session (`TbCmdTasks.cpp` passes the sender). A master
+  loot leader is the group's own leader guid. The run path (`tasks::SetLootMethod`) passes no caller: its lead bot leads.
+  Tests: `lootmethod_actor_follows_the_group_leader` (test_run_tasks.cpp) and
+  `test_the_loot_method_goes_through_a_session_whose_character_leads` (test_slice9_doors_wiring.py).
+- The ack counts what happened. `ReadCmdReply` took the head's `bots=` (addressed) as the count; for `aoe`-style tactical
+  orders and placements the end record's `ok`/`placed`/`released` is the executor's confirmed number. The count (chat line and
+  wire ACK) and the new `refused` are read from the end record; `CmdOkLine` builds the one human line both transports share.
+  Tests: `read_cmd_reply_confirmed_count_is_what_took_the_order`, `read_cmd_reply_place_with_nothing_placed`,
+  `read_cmd_reply_end_without_a_count_keeps_the_head`, the updated `read_cmd_reply_place_rows`/`read_cmd_reply_is_bounded`;
+  mutations `confirmed-count-ignored`, `refused-count-dropped`.

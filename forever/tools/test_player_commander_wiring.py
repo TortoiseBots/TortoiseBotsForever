@@ -394,7 +394,8 @@ class Wiring(unittest.TestCase):
             "read_cmd_reply_place_rows", "read_cmd_reply_waiting_head", "read_cmd_reply_tasks",
             "read_cmd_reply_is_bounded", "read_cmd_reply_no_reply",
             "read_cmd_reply_error_before_a_head_is_not_the_answer", "read_cmd_reply_result_words_after_the_scope",
-            "read_cmd_reply_read_head_keeps_its_payload",
+            "read_cmd_reply_read_head_keeps_its_payload", "read_cmd_reply_confirmed_count_is_what_took_the_order",
+            "read_cmd_reply_place_with_nothing_placed", "read_cmd_reply_end_without_a_count_keeps_the_head",
         ):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
         # The failing case comes first, before any other block.
@@ -490,7 +491,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("Emit(player, outcome)", handler)
         self.assertIn("Refused(", handler)
         # The human summary and the captured rows both ride the one Outcome; the wire line is Emit's.
-        self.assertIn("TortoiseBots: cmd ", handler)
+        self.assertIn("CmdOkLine(verb, reply)", handler)
         self.assertIn("outcome.lines", handler)
         self.assertNotIn("AckLine", self.orders_players)
         self.assertNotIn("ErrLine", self.orders_players)
@@ -563,6 +564,10 @@ MUTANTS = [
     ("scope-takes-last-word", "out.result.find(' ')", "out.result.rfind(' ')"),
     # R2: a read head's payload (`state=`, `set=`, `method=`) is thrown away
     ("read-head-payload-dropped", 'if (status == "read" || status == "shown" || status == "ok")', "if (false)"),
+    # R2: the ack counts the head's addressed bots, refused ones included, instead of the executor's confirmed count
+    ("confirmed-count-ignored", "    if (confirmed)\n        out.count = confirmedCount;", "    if (false)\n        out.count = confirmedCount;"),
+    # R2: the player and the addon are not told how many bots refused
+    ("refused-count-dropped", "out.refused = CmdCountValue(refused->value);", "out.refused = 0;"),
 ]
 
 

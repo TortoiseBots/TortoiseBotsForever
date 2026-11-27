@@ -521,6 +521,25 @@ inline bool HasCmdField(CmdReplyRecord const& rec, std::string_view key)
     return FindCmdField(rec, key) != nullptr;
 }
 
+inline std::uint32_t CmdCountValue(std::string_view value)
+{
+    return static_cast<std::uint32_t>(std::strtoul(std::string(value).c_str(), nullptr, 10));
+}
+
+// The end record's own count of what happened: `placed` for a placement, `released` for a released hold, `ok` for a tactical order
+// or a task. The head's `bots=` is the number ADDRESSED, which counts a bot that refused too; the end record is the executor's
+// answer to how many took the order. False when the end carries none (a read, a waiting placement): keep the head's number.
+inline bool ConfirmedCmdCount(CmdReplyRecord const& end, std::uint32_t& out)
+{
+    for (std::string_view key : { std::string_view("placed"), std::string_view("released"), std::string_view("ok") })
+        if (CmdReplyField const* field = FindCmdField(end, key))
+        {
+            out = CmdCountValue(field->value);
+            return true;
+        }
+    return false;
+}
+
 // One record as a human line: its kind, then every key with its value decoded.
 inline std::string CmdRecordText(CmdReplyRecord const& rec)
 {
@@ -545,7 +564,8 @@ struct CmdOutcome
     std::string message;              // refusal text, decoded
     std::string verb;
     std::string scope;                // `party` or `bot:<Name>`
-    std::uint32_t count = 0;
+    std::uint32_t count = 0;          // the bots that took the order (the end record's own count, else the head's)
+    std::uint32_t refused = 0;        // the bots the end record says refused, 0 when it says none
     std::string result;               // the accepted record's decoded `result`, "" when it has none
     std::vector<std::string> lines;   // the human row lines
 };
@@ -557,6 +577,8 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
     bool sawReply = false;
     bool sawError = false;
     bool head = false;
+    bool confirmed = false;              // the end record carried the executor's own count
+    std::uint32_t confirmedCount = 0;
     std::uint32_t records = 0;
     for (std::string const& line : lines)
     {
@@ -568,6 +590,11 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
             sawReply = true;
             if (out.verb.empty())
                 out.verb = EncDecode(CmdFieldValue(rec, "verb"));
+            // The end record is the executor's answer: the head's `bots=` counts a refused bot too, so the ack reads what happened.
+            if (ConfirmedCmdCount(rec, confirmedCount))
+                confirmed = true;
+            if (CmdReplyField const* refused = FindCmdField(rec, "refused"))
+                out.refused = CmdCountValue(refused->value);
             continue;
         }
         if (rec.continuation)
@@ -639,6 +666,8 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
         out.count = records;
         out.scope = "party";
     }
+    if (confirmed)
+        out.count = confirmedCount;
     std::string const prefix = "TortoiseBots: " + (out.verb.empty() ? std::string("cmd") : "cmd " + out.verb) + ": ";
     for (std::size_t i = 0; i < rows.size(); ++i)
     {
@@ -650,6 +679,19 @@ inline CmdOutcome ReadCmdReply(std::vector<std::string> const& lines)
         out.lines.push_back(prefix + rows[i]);
     }
     return out;
+}
+
+// The one line a player reads first for an accepted order: the confirmed count, the refused count when some bots did not take it,
+// then the executor's own result. Both transports say it: the human line and the wire ACK count the same number (`count`).
+inline std::string CmdOkLine(std::string const& verb, CmdOutcome const& out)
+{
+    std::string line = "TortoiseBots: cmd " + verb + ": ok " + std::to_string(out.count) +
+        (out.count == 1 ? " bot" : " bots");
+    if (out.refused)
+        line += " (" + std::to_string(out.refused) + " refused)";
+    if (!out.result.empty())
+        line += " - " + out.result;
+    return line;
 }
 
 // What the unbind's hold order really did: queued for the lead, refused by its engine (`stayCode`/`stayDetail` are h3::QueueOrder's answer), no lead
