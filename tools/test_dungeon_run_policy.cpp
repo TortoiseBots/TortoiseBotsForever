@@ -38587,7 +38587,8 @@ static void TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach()
 
 // A resume after a player pause restores the walk-back checkpoint to the nearest
 // reached route point (StartWalkBack), unless the lead bot was walked back to the
-// run's first move point or a direct step lies in the way.
+// run's first move point or a direct step lies in the way; a restore across a
+// hole the lead bot never crossed replays the hole.
 static void TestPlayerPauseResumeKeepsNearestRoutePoint()
 {
     // 1. A player pause where the lead bot moves > kRouteSpotYd while paused (so CheckRoute drops
@@ -38642,7 +38643,7 @@ static void TestPlayerPauseResumeKeepsNearestRoutePoint()
     }
 
     // 3. Even without MoveDirect, a failed ReplayWalkBack point must NOT restart at step 0 (the entrance)
-    // when step 0 is far from the lead bot.
+    // when step 0 is far from the lead bot: a pause's walk back keeps its restored floor.
     {
         DungeonPlan plan;
         plan.steps = {
@@ -38652,6 +38653,7 @@ static void TestPlayerPauseResumeKeepsNearestRoutePoint()
             Step(PlanStepKind::Pull, 210),
         };
         Run r = Start(&plan, 3);
+        r.pausedByPlayer = true; // a resume from a player pause
         r.walkBack = true;
         r.walkBackDirect = false;
         r.walkBackIdx = r.walkBackStart = 2; // nearest point (x=180)
@@ -38664,6 +38666,31 @@ static void TestPlayerPauseResumeKeepsNearestRoutePoint()
         // Must pass step 2 rather than restarting at step 0 (x=0, 175 yd away).
         CHECK(!r.walkBackRestarted);
         CHECK(r.walkBackIdx != 0);
+    }
+
+    // 3b. A wipe recovery's walk back keeps the bounded retry at its first allowed point: a near
+    // point across a wall has no path, and the point at the mouth of the corridor (far, but the
+    // way the party came) is tried once.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0),
+            Step(PlanStepKind::Move, 120),
+            Step(PlanStepKind::Move, 180),
+            Step(PlanStepKind::Pull, 210),
+        };
+        Run r = Start(&plan, 3);
+        r.walkBack = true;
+        r.walkBackDirect = false;
+        r.walkBackIdx = r.walkBackStart = 2; // the near point (x=180), across a wall from the lead bot
+        EnterPhase(r, Phase::Begin);
+        Facts f = Party(175.0f);
+        f.seen = false;
+        f.approachRead = true;
+        f.approachKnown = false; // no path to the near point
+        Tick(r, f);
+        CHECK(r.walkBackRestarted);
+        CHECK(r.walkBackIdx == 0); // the first point the route allows, 175 yd away
     }
 
     // 4. The pause moved the lead bot behind a direct-step hole the party had crossed: the restored
@@ -38689,6 +38716,43 @@ static void TestPlayerPauseResumeKeepsNearestRoutePoint()
         CHECK(CheckpointKnown(r));
         CHECK(FirstUncrossedDirect(r) == 2);
         CHECK(r.checkpoint == 1);
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 1);
+    }
+
+    // 5. A folded route: the lead bot is back on the near side of a direct step, but the restored
+    // checkpoint lies physically nearer across the hole. The walk back to it has no way, so the plan's
+    // points are replayed from before the hole instead of the party stalling on the wrong side.
+    {
+        DungeonPlan plan;
+        plan.steps = {
+            Step(PlanStepKind::Move, 0, 0, 0),
+            Step(PlanStepKind::Move, 500, 0, 0),
+            Step(PlanStepKind::MoveDirect, 600, 0, 0),
+            Step(PlanStepKind::Move, 650, 0, 0),
+            Step(PlanStepKind::Move, 150, 0, -80), // the route comes back below the near side
+            Step(PlanStepKind::Pull, 20, 0, -80),
+        };
+        Run r = Start(&plan, 5);
+        NoteCheckpoint(r, 4); // reached step 5, past the MoveDirect at step 3
+        r.leadSeen = true;
+        r.leadLastX = 150.0f;
+        r.leadLastY = 0.0f;
+        r.leadLastZ = -80.0f;
+        PausePlayer(r, "paused by .bot run pause");
+        CHECK(Resume(r));
+        Facts f = Party(150.0f); // the upper stretch, 80 yd above the reached checkpoint
+        f.leadZ = 0.0f;
+        f.seen = false;          // the checkpoint is out of sight
+        f.approachRead = true;
+        f.approachKnown = false; // and no navmesh path reaches it: the hole is the only way
+        Tick(r, f);              // the walk back goes straight to the nearer checkpoint
+        CHECK(r.walkBack);
+        CHECK(r.walkBackIdx == 4);
+        Tick(r, f);              // no way there: the plan's points from before the hole
+        CHECK(r.walkBackRestarted);
+        CHECK(r.checkpoint == 1);
+        CHECK(FirstUncrossedDirect(r) == 2);
         CHECK(r.walkBack);
         CHECK(r.walkBackIdx == 1);
     }

@@ -13083,6 +13083,44 @@ inline bool ReplayWalkBack(Run& r, const Facts& f)
     return true;
 }
 
+// A player pause restores the checkpoint by proximity (StartWalkBack), so on a folded route the lead bot
+// can stand on the near side of a direct step the restored point takes for crossed (the route comes back
+// below it): the walk back to that point finds no way across the hole. The plan's points are then replayed
+// from before the last direct step at or before the checkpoint, once. True when the walk back was
+// restarted there.
+inline bool PauseRestoreHoleReplay(Run& r, const std::string& why)
+{
+    if (!r.pausedByPlayer || r.walkBackRestarted || !CheckpointKnown(r) || !r.plan || !r.plan->steps.size())
+        return false;
+    std::size_t hole = static_cast<std::size_t>(-1);
+    std::size_t const end = std::min(r.checkpoint + 1, r.plan->steps.size());
+    for (std::size_t i = end; i > r.startStep; --i)
+        if (r.plan->steps[i - 1].kind == PlanStepKind::MoveDirect && IsRunMovePoint(r, i - 1))
+        {
+            hole = i - 1;
+            break;
+        }
+    if (hole == static_cast<std::size_t>(-1))
+        return false;
+    std::size_t before = hole;
+    for (std::size_t i = r.startStep; i < hole; ++i)
+        if (IsRunMovePoint(r, i))
+            before = i;
+    if (before >= r.walkBackIdx)
+        return false; // already replaying from before it (StartWalkBack's own hole branch)
+    r.walkBackRestarted = true;
+    if (before < hole)
+        NoteCheckpoint(r, before);
+    r.walkBack = true;
+    r.walkBackIdx = r.walkBackStart = before;
+    r.walkBackDirect = before < hole; // a navmesh point first; the direct step is replayed as such
+    r.approachHops = 0;
+    EnterPhase(r, Phase::Begin);
+    r.note = "walk back: " + why + ": the pause may have left the lead bot before the direct step of step " +
+        std::to_string(hole + 1) + ": replaying the plan's points from step " + std::to_string(before + 1);
+    return true;
+}
+
 // Whether the plan's points from `from` up to the current step hold a direct
 // step: a navmesh hole (Uldaman's scorpid pit) the navmesh hops of a straight
 // walk back cannot cross; only the plan's own points cross it.
@@ -13743,6 +13781,9 @@ inline void StartWalkBack(Run& r, const Facts& f)
     // A player pause drops routeKnown if the lead bot moves more than kRouteSpotYd while paused;
     // if it did not return to the run's first move point, keep the last reached checkpoint (or
     // the nearest point on the same stretch) so resume does not send the party back to the entrance.
+    // Proximity cannot tell the side of a navmesh hole (a folded route can come back near its near
+    // side): a walk back that finds no way to the restored point replays the hole instead
+    // (PauseRestoreHoleReplay).
     if (!CheckpointKnown(r) && r.pausedByPlayer && r.checkpoint != static_cast<std::size_t>(-1) &&
         r.checkpoint < r.step)
     {
@@ -14463,6 +14504,8 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
         {
             std::string const why = noWay ? "no walkable path toward " + what
                                                      : std::to_string(cap) + " hops did not reach " + what;
+            if (PauseRestoreHoleReplay(r, why))
+                return true;
             if (r.walkBackDirect)
             {
                 // Straight there failed: replay the plan's points instead.
@@ -14477,15 +14520,13 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
             // A replay that cannot even begin (its first point has no walkable
             // path from where the lead bot stands) goes back to the first point
             // the route allows (ReplayFloor: the checkpoint when known, else
-            // the plan's first point), once.
+            // the plan's first point), once. A pause's walk back never does: its
+            // restored checkpoint already bounds the floor (a lead bot walked
+            // back to the first point has no checkpoint: StartWalkBack), and the
+            // retry would only walk the party back across the instance.
             std::size_t const first = FirstReplayPoint(r);
-            bool const firstNearLead = first != static_cast<std::size_t>(-1) &&
-                ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.plan->steps[first].x, r.plan->steps[first].y,
-                    r.plan->steps[first].z) <=
-                    ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.plan->steps[r.walkBackIdx].x,
-                        r.plan->steps[r.walkBackIdx].y, r.plan->steps[r.walkBackIdx].z) + kSeeYd;
-            if (!r.walkBackRestarted && r.walkBackIdx == r.walkBackStart && firstNearLead &&
-                first < r.walkBackIdx)
+            if (!r.pausedByPlayer && !r.walkBackRestarted && r.walkBackIdx == r.walkBackStart &&
+                first != static_cast<std::size_t>(-1) && first < r.walkBackIdx)
             {
                 r.walkBackRestarted = true;
                 r.walkBackIdx = r.walkBackStart = first;
