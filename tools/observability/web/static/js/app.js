@@ -6164,7 +6164,7 @@
       if (!r.ok) return null;
       return r.json();
     }).then(info => {
-      if (info && !info.error) { state.serverInfo = info; renderServerPanel(); applyCommanderTabFlag(); }
+      applyServerInfo(info);
     }).catch(() => {});
   }
 
@@ -6259,6 +6259,16 @@
     renderProfileLive();
   }
 
+  function applyServerInfo(info) {
+    if (!info || info.error) return;
+    const cur = state.serverInfo;
+    if (cur && info.session && cur.session && info.session === cur.session &&
+        info.seq && cur.seq && info.seq < cur.seq) return;
+    state.serverInfo = info;
+    renderServerPanel();
+    applyCommanderTabFlag();
+  }
+
   function handleStreamMessage(msg) {
     const time = new Date().toLocaleTimeString();
 
@@ -6270,13 +6280,14 @@
 
       state.lastSnapshotAt = Date.now();
       applyServerStatus(data.server);
+      // Server info rides outside the refresh gate alongside server health, so a queued snapshot cannot later overwrite a newer server_info (such as a disabled Behaviour panel).
+      applyServerInfo(data.info);
       // The roster, the issues and what draws them follow the refresh rate (frozen while paused); the server's health above does not.
       refreshGate.submit('snapshot', () => {
         const prevCount = state.bots.length;
         state.bots = Array.isArray(data.bots) ? data.bots : [];
         goTick();
         if (data.grinding) state.grinding = data.grinding;
-        if (data.info) { state.serverInfo = data.info; renderServerPanel(); applyCommanderTabFlag(); }
         applyIssues(data.issues);
         updateOverviewMetrics();
 
@@ -6321,7 +6332,7 @@
     } else if (msg.event === 'commanders') {
       applyCommanders(msg.data);
     } else if (msg.event === 'server_info') {
-      if (msg.data) { state.serverInfo = msg.data; renderServerPanel(); }
+      applyServerInfo(msg.data);
     } else if (msg.event === 'anomaly') {
       const a = msg.data;
       if (a) {
