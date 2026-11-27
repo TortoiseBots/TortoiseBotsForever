@@ -1,5 +1,6 @@
 // Slice 4, host package H4: see TbH4.h. Core headers only (no legacy header), so this file builds with and without TORTOISEBOTS_SLICE1.
 #include "host/TbH4.h"
+#include "host/TbEnterPure.h"
 #include "host/TbH3.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
@@ -13,6 +14,9 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "AreaTriggerDataStore.h"
+#include "AreaTriggerTemplate.h"
+#include "Config.h"
 #include "Creature.h"
 #include "CreatureData.h"
 #include "DB2Stores.h"
@@ -29,6 +33,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <set>
 #include <vector>
 
@@ -78,6 +83,32 @@ uint32 TriggerIdOf(AreaTriggerTeleport const* entry)
         if (sObjectMgr->GetAreaTrigger(at->ID) == entry)
             return at->ID;
     return 0;
+}
+
+// The server-side area trigger spawn that leads into `map`: every spawn's template actions, the teleport ones whose
+// world_safe_locs row lies on the map, the smallest spawn id winning (host/TbEnterPure.h). `spawnId` is the pick;
+// null = no such entrance.
+WorldSafeLocsEntry const* FindServerAtEntry(uint32 mapId, uint32& spawnId)
+{
+    std::vector<enterpure::AtCandidate> candidates;
+    sAreaTriggerDataStore->ForEachAreaTriggerSpawn([&](AreaTriggerSpawn const& spawn)
+    {
+        if (spawn.spawnId > std::numeric_limits<uint32>::max())
+            return;
+        AreaTriggerCreateProperties const* properties = sAreaTriggerDataStore->GetAreaTriggerCreateProperties(spawn.Id);
+        if (!properties || !properties->Template)
+            return;
+        for (AreaTriggerAction const& action : properties->Template->Actions)
+        {
+            if (action.ActionType != AREATRIGGER_ACTION_TELEPORT)
+                continue;
+            if (WorldSafeLocsEntry const* safeLoc = sObjectMgr->GetWorldSafeLoc(action.Param))
+                candidates.push_back({ uint32(spawn.spawnId), uint32(action.ActionType), action.Param, safeLoc->Loc.GetMapId() });
+        }
+    });
+    enterpure::AtCandidate const picked = enterpure::PickServerAtEntry(candidates, mapId);
+    spawnId = picked.spawnId;
+    return picked.spawnId ? sObjectMgr->GetWorldSafeLoc(picked.safeLocId) : nullptr;
 }
 
 char const* ShapeName(AreaTriggerEntry const* at)
@@ -168,6 +199,8 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
     uint32 triggerId = 0, mapId = 0;
     bool direct = false, haveTrigger = false, haveMap = false;
+    WorldSafeLocsEntry const* serverAt = nullptr;
+    uint32 serverAtSpawn = 0;
     while (pos < args.w.size())
     {
         std::string const option = Lower(args.w[pos++]);
@@ -209,7 +242,15 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         AreaTriggerTeleport const* entry = sObjectMgr->GetMapEntranceTrigger(mapId);
         triggerId = TriggerIdOf(entry);
         if (!triggerId)
-            return Fail(handler, args, "enter", "no-trigger", "no area trigger leads into that map");
+        {
+            // Ruins of Lordaeron and Hall of Thanes are entered through a server-side trigger spawn, not an
+            // areatrigger_teleport row. Off by default; the old answer stands whatever the spawns say.
+            if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.EnterServerAreaTriggers", false))
+                return Fail(handler, args, "enter", "no-trigger", "no area trigger leads into that map");
+            serverAt = FindServerAtEntry(mapId, serverAtSpawn);
+            if (!serverAt)
+                return Fail(handler, args, "enter", "no-trigger", "no area trigger leads into that map");
+        }
     }
     else if (!haveTrigger)
     {
@@ -228,6 +269,68 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (!triggerId)
             return Fail(handler, args, "enter", "no-trigger", anchor->GetName() + " stands in no area trigger that leads to another map: name one (`trigger <id>`, `map <id>`)");
     }
+    // A server-side trigger: no AreaTrigger.db2 box to walk into and no areatrigger_teleport row. The bots go straight
+    // to the world_safe_locs row, the destination the core's own action uses (AreaTrigger::DoActions), including its
+    // swap to the entrance an instance already names.
+    if (serverAt)
+    {
+        uint32 const targetMap = serverAt->Loc.GetMapId();
+        Reply reply(handler, args, "enter");
+        reply.Begin();
+        uint32 started = 0, refused = 0;
+        for (Player* bot : who.bots)
+        {
+            Rec rec("enter");
+            rec.S("bot", bot->GetName()).N("spawn", serverAtSpawn).N("safeloc", serverAt->ID).N("map", targetMap).S("via", "server-at");
+            std::string code, text;
+            if (!IsHostBot(bot))
+            {
+                code = "not-a-bot";
+                text = "not a logged-in host bot";
+            }
+            else if (!bot->IsAlive())
+            {
+                code = "dead";
+                text = "a dead bot does not enter";
+            }
+            else if (bot->IsInCombat())
+            {
+                code = "in-combat";
+                text = "the bot is in combat";
+            }
+            else if (BotMgr::EntryCheck const check = BotMgr::CheckEntry(bot, targetMap); !check.code.empty())
+            {
+                code = check.code;
+                text = check.text;
+            }
+            WorldSafeLocsEntry const* destination = serverAt;
+            if (bot->GetMapId() != targetMap)
+                if (WorldSafeLocsEntry const* entrance = bot->GetInstanceEntrance(targetMap))
+                    destination = entrance;
+            if (code.empty() && !bot->TeleportTo(destination->Loc, TELE_TO_NONE))
+            {
+                code = "teleport-refused";
+                text = "Player::TeleportTo refused the teleport (see the server log)";
+            }
+            if (code.empty())
+            {
+                ++started;
+                BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "trigger", targetMap);
+                rec.S("status", "started").B("direct", direct);
+            }
+            else
+            {
+                ++refused;
+                rec.S("status", "refused").S("code", code).T("msg", text);
+            }
+            reply.Line(rec);
+        }
+        Rec end("enter");
+        end.N("spawn", serverAtSpawn).N("safeloc", serverAt->ID).N("map", targetMap).S("via", "server-at").P("target", LabelParts(who.label)).N("bots", who.bots.size()).N("started", started).N("refused", refused);
+        reply.End(end);
+        return true;
+    }
+
     AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(triggerId);
     uint32 const targetMap = target ? target->Loc.GetMapId() : 0;
 
