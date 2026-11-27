@@ -1147,7 +1147,7 @@ AiPlayerbot.HireCrossFactionNeutralInns = 0
 AiPlayerbot.HireLoot = 0
 
 # AiPlayerbot.ShamanTankEnabled  (bool, PlayerbotAIConfig.cpp:1040)
-AiPlayerbot.ShamanTankEnabled = 1
+AiPlayerbot.ShamanTankEnabled = 0
 
 # AiPlayerbot.CampEnabled  (bool, PlayerbotAIConfig.cpp:1041)
 AiPlayerbot.CampEnabled = 1

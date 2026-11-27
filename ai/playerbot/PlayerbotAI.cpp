@@ -4122,6 +4122,11 @@ bool PlayerbotAI::HasExplicitNonTankRole(Player* player)
 
 bool PlayerbotAI::IsTank(Player* player, bool inGroup)
 {
+    if (!player)
+        return false;
+    if (player->GetClass() == CLASS_SHAMAN && !sPlayerbotAIConfig.shamanTankEnabled)
+        return false;
+
     uint8 forcedRole = PlayerbotAIStorage::Instance().GetPlayerForcedRole(player->GetGUID());
     if (forcedRole != static_cast<uint8>(BOT_ROLE_NONE))
         return forcedRole == static_cast<uint8>(BOT_ROLE_TANK);

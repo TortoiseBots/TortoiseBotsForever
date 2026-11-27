@@ -1037,7 +1037,7 @@ bool PlayerbotAIConfig::Initialize()
     hireAllowPvP = config.GetBoolDefault("AiPlayerbot.HireAllowPvP", false);
     hireCrossFactionNeutralInns = config.GetBoolDefault("AiPlayerbot.HireCrossFactionNeutralInns", false);
     hireLoot = config.GetBoolDefault("AiPlayerbot.HireLoot", false);
-    shamanTankEnabled = config.GetBoolDefault("AiPlayerbot.ShamanTankEnabled", true);
+    shamanTankEnabled = config.GetBoolDefault("AiPlayerbot.ShamanTankEnabled", false);
     campEnabled = config.GetBoolDefault("AiPlayerbot.CampEnabled", true);
     campChancePct = (uint32) config.GetIntDefault("AiPlayerbot.CampChancePct", 15);
     campNightChancePct = (uint32) config.GetIntDefault("AiPlayerbot.CampNightChancePct", 30);

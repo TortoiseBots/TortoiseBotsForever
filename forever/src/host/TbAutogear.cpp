@@ -490,7 +490,8 @@ bool HandlePlayerAutogear(Player* caller, std::string_view rest)
 
     uint8 const classId = target->GetClass();
     std::string const scale = MatchAutogearSpec(classId, specToken);
-    uint32 const specId = scale.empty() ? 0 : sRandomItemMgr.GetSpecIdFor(classId, scale);
+    bool const shamanTankBlocked = (classId == CLASS_SHAMAN && scale == "shamantank" && !sPlayerbotAIConfig.shamanTankEnabled);
+    uint32 const specId = (scale.empty() || shamanTankBlocked) ? 0 : sRandomItemMgr.GetSpecIdFor(classId, scale);
     if (!specId)
     {
         std::string const valid = ListAutogearSpecs(classId);
