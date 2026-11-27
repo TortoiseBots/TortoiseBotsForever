@@ -32,6 +32,12 @@ class TestAutoProfsWiring(unittest.TestCase):
         self.assertIn("IsPoolBot", host)
         self.assertIn("LearnSpell", host)
         self.assertIn('"TortoiseBots.AutoProfessions"', host)
+        self.assertIn("PlanSkillGrowth", host)
+        self.assertIn("RankSpellsForSkill", host)
+        self.assertIn("SetSkill(", host)
+        self.assertIn("TrainerRecipesBySkill", host)
+        self.assertIn("CanAutoLearnRecipe", host)
+        self.assertIn("IsClassicSkillLineTier", host)
 
     def test_conf_dist_default_on(self):
         conf = read("forever/conf/tortoisebots.conf.dist")
