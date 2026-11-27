@@ -23,6 +23,8 @@ namespace tbhost
 namespace altguild
 {
 
+namespace tbtext = TortoiseBots::tbtext;
+
 namespace
 {
 bool g_enabled = false;
