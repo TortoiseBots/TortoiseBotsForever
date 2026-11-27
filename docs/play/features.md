@@ -184,6 +184,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Battleground fill for human WSG, AB and (opt-in) AV queues | No | `TortoiseBots.Bg.Enable = 0` | [Battlegrounds](../world/queues.md) |
 | Bot-only battleground matches | No | `TortoiseBots.Bg.Autonomous = 0` | [Battlegrounds](../world/queues.md) |
 | Alterac Valley fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `av`) | [Battlegrounds](../world/queues.md) |
+| Alterac Valley tactics: bots take and hold towers and graveyards, then the general | No | `TortoiseBots.Bg.Av.Tactics = 0` | [Queue settings](../server/settings/queues.md#tortoisebotsbgavtactics) |
 | Arenas and the random queue | No | `TortoiseBots.Bg.Maps` | [Battlegrounds](../world/queues.md) |
 
 ## Server & Monitoring
@@ -208,7 +209,7 @@ These are part of the Turtle WoW build that this page used to describe, or of ol
 - **Camp spots.**
 - **The offline auction-house buyer.** The seller stocks the houses; no separate account bids on other listings.
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
-- **`Enemy player` battleground roles and AV tactics.** WSG, AB and (opt-in) AV can be filled; only WSG and AB have objective roles.
+- **`Enemy player` battleground roles.** WSG, AB and (opt-in) AV can be filled; only AV has objective tactics ([`TortoiseBots.Bg.Av.Tactics`](../server/settings/queues.md#tortoisebotsbgavtactics)), WSG and AB have no objective roles yet.
 - **Bot suggestions and role-play chat.** Bots do not post what-to-do or trade suggestions in channels and do not hold AI conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Their short battle calls in `/say` are opt-in (`TortoiseBots.Chat.Say`).
 
 For the full technical reason and the exact list of `not ported yet` features, see [Known limitations](known-limitations.md).

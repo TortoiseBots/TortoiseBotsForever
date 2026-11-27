@@ -117,6 +117,30 @@ inline constexpr std::uint32_t kAvVanndar = 11948;    // BG_AV_CREATURE_VANNDAR 
 inline constexpr std::int32_t kAvScoreAlliance = 3127;
 inline constexpr std::int32_t kAvScoreHorde = 3128;
 
+// NodeWorldStates (battleground_alterac_valley.cpp, the classic namespace), in the core's own column order
+//   "alliance assaulted, alliance controlled, horde assaulted, horde controlled (index team * 2 + state)".
+// UpdateNodeWorldState writes 1 on the one column of the node's owner and state and 0 on the others, so a node's state is the
+// column that reads 1. The rows are the core's node order (0 Stormpike Aid Station ... 14 West Frostwolf Tower) and its node
+// indices are the ones the policy's lists use.
+inline constexpr std::int32_t kAvNodeWorldStates[kAvNodeCount][4] =
+{
+    { 1326, 1325, 1328, 1327 },                         // Stormpike Aid Station
+    { 1335, 1333, 1336, 1334 },                         // Stormpike Graveyard
+    { 1304, 1302, 1303, 1301 },                         // Stonehearth Graveyard
+    { 1343, 1341, 1344, 1342 },                         // Snowfall Graveyard
+    { 1348, 1346, 1349, 1347 },                         // Iceblood Graveyard
+    { 1339, 1337, 1340, 1338 },                         // Frostwolf Graveyard
+    { 1331, 1329, 1332, 1330 },                         // Frostwolf Relief Hut
+    { 1375, 1361, 1378, 1370 },                         // Dun Baldar South Bunker
+    { 1374, 1362, 1379, 1371 },                         // Dun Baldar North Bunker
+    { 1376, 1363, 1380, 1372 },                         // Icewing Bunker
+    { 1377, 1364, 1381, 1373 },                         // Stonehearth Bunker
+    { 1390, 1368, 1395, 1385 },                         // Iceblood Tower
+    { 1389, 1367, 1394, 1384 },                         // Tower Point
+    { 1388, 1366, 1393, 1383 },                         // East Frostwolf Tower
+    { 1387, 1365, 1392, 1382 }                          // West Frostwolf Tower
+};
+
 // The node of an AV banner's spawn group, -1 when the group is not one of the 15 nodes. The core reads the same way, so a
 // banner clicked through the core and a banner the module walks to name the same node.
 inline constexpr int AvNodeOfSpawnGroup(std::uint32_t group)

@@ -28,5 +28,12 @@ inline constexpr float kBgDefendYd = 40.0f;                // an enemy hitting o
 inline constexpr float kBgNearYd = 30.0f;                  // an enemy healer and the weakest enemy are taken only inside this range
 inline constexpr float kBgLeashYd = 40.0f;                 // a chase is dropped beyond this distance from the bot's objective (the carrier excepted)
 
+// R2 (AvObjectivePolicy.h, SPEC-tbf-303): the Alterac Valley objective step.
+inline constexpr float kAvObjectiveMoveYd = 5.0f;          // the shared layer walks only when farther than this from its point
+inline constexpr float kAvClickYd = 8.0f;                  // a node banner is used inside this (the core's own check is INTERACTION_DISTANCE, 5 yd: ObjectDefines.h:24)
+inline constexpr float kAvAssaultHoldYd = 15.0f;           // an attacker waits this close to a node it assaulted, until it flips
+inline constexpr float kAvDefendStandYd = 10.0f;           // a defender with nothing to save stands this far from its tower
+
+
 } // namespace bg
 } // namespace TortoiseBots

@@ -977,6 +977,20 @@ TortoiseBots.Bg.MinPlayersPerTeam = 5
 TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
 
 #
+#    TortoiseBots.Bg.Av.Tactics
+#        Description: Alterac Valley battle tactics for the bots inside the match: one bot in five defends (the node of its own
+#                     side an enemy has assaulted, otherwise its nearest standing tower), the rest attack in their side's order
+#                     (towers and graveyards, the banners used when the bot reaches them), an even-guid attacker takes Snowfall
+#                     first, a bot that assaulted a node waits beside it until it flips or the capture window passes, and once
+#                     the enemy towers are gone the attackers go for the enemy general. Off by default; at 0 the match is the
+#                     fill's (bots fight and leave) and this layer only clears an objective a switch turned off mid-match left
+#                     behind. Needs `av` in Bg.Maps.
+#        Default:     0
+#
+
+TortoiseBots.Bg.Av.Tactics = 0
+
+#
 #    TortoiseBots.Bg.MaxInstancesWithBots
 #        Description: At most this many battleground instances hold bots at once, counting the buckets a queued bot waits in as the
 #                     instance it may become; a bot is not queued while the cap is reached.
