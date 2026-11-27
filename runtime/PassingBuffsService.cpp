@@ -10,7 +10,7 @@
 #include "../ai/playerbot/RandomBotFacade.h"
 #include "../ai/playerbot/ServerFacade.h"
 #include "../host/ModuleLog.h"
-#include "../host/TbSpellHelpers.h"
+#include "host/TbSpellHelpers.h"
 
 #include "CellImpl.h"
 #include "GridNotifiers.h"

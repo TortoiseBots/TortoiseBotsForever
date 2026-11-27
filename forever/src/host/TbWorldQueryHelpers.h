@@ -65,7 +65,7 @@ inline QueryResult WorldQueryCompat(char const* sql, bool* schemaMissing = nullp
     std::string const text(sql ? sql : "");
     std::string table;
     std::set<std::string> columns;
-    if (!WorldQueryNamesCompat(text, table, columns))
+    if (!TbSqlNames::SelectNames(text, table, columns))
     {
         WorldGuardLogCompat("TortoiseBots: world query refused (not a single-table SELECT ... FROM `table`): " + text);
         if (schemaMissing)
