@@ -28,20 +28,22 @@ constexpr int MOTION_SLOT_DEFAULT = 0;
 struct MotionMaster {
     // d94947b: full Clear removes idle too; MoveIdle restores it.
     // UpdateMotion checks !empty() before its deferred-cleanup fallback.
-    // F core: Clear() pops the active slot, Clear(MOTION_SLOT_DEFAULT) the default one.
-    std::vector<int> generators{0, 1};
+    // F core: the default generator (_defaultGenerator) and the active stack (_generators) are
+    // separate slots: Clear() empties the active stack, Clear(MOTION_SLOT_DEFAULT) drops the
+    // default generator, MoveIdle adds the idle one back (MotionMaster::DirectClear*).
+    bool defaultGenerator = true;
+    std::vector<int> generators{1};  // the active stack: the chase generator
     void Clear() {
         generators.clear();
     }
     void Clear(int slot) {
         assert(slot == MOTION_SLOT_DEFAULT);
-        generators.clear();
+        defaultGenerator = false;
     }
     void MoveIdle() {
-        if (generators.empty() || generators.back() != 0)
-            generators.push_back(0);
+        defaultGenerator = true;
     }
-    void UpdateMotion(unsigned) { assert(!generators.empty()); }
+    void UpdateMotion(unsigned) { assert(defaultGenerator || !generators.empty()); }
 };
 struct Transport { unsigned GetGUIDLow() const { return 1; } };
 struct Unit {
@@ -100,15 +102,19 @@ int main() {
         for (bool idleOnly : {true, false}) {
             Unit bot, target;
             bot.launchSucceeds = succeeds;
-            if (idleOnly) bot.motion.generators = {0};
+            if (idleOnly) bot.motion.generators.clear();  // idle only: no active chase generator
             MovementAction action{&bot};
             assert(action.ExecuteHazardBranch(&target));
             assert(action.waited);
             assert(bot.moving == succeeds);
+            // The previous chase generator is gone: the hazard branch replaced the move with a raw spline.
+            assert(bot.motion.generators.empty());
+            // MoveIdle restored the default generator, so the next core tick is not empty.
+            assert(bot.motion.defaultGenerator);
             // This is the next core movement tick, after ChaseTo returned.
             bot.motion.UpdateMotion(50);
-            assert(bot.motion.generators.size() == 1);
-            assert(bot.motion.generators.back() == 0);
+            assert(bot.motion.generators.empty());
+            assert(bot.motion.defaultGenerator);
         }
     }
 }

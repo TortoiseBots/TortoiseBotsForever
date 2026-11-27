@@ -30,6 +30,43 @@ def body(text, start, end):
     return text[i:text.index(end, i + len(start))]
 
 
+def closing_paren(text, open_at):
+    depth = 0
+    for i in range(open_at, len(text)):
+        if text[i] == "(":
+            depth += 1
+        elif text[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    raise ValueError("unbalanced condition")
+
+
+def if_statement_containing(text, at):
+    """The statement of the innermost `if` whose condition holds the character at `at`."""
+    opens = [match.start() for match in re.finditer(r"\bif \(", text[:at])]
+    for start in reversed(opens):
+        open_at = text.index("(", start)
+        close_at = closing_paren(text, open_at)
+        if not (open_at < at < close_at):
+            continue
+        i = close_at + 1
+        while text[i].isspace():
+            i += 1
+        if text[i] == "{":
+            depth = 0
+            for j in range(i, len(text)):
+                if text[j] == "{":
+                    depth += 1
+                elif text[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return text[i:j + 1]
+            raise ValueError("unbalanced block")
+        return text[i:text.index(";", i) + 1]
+    raise AssertionError("the rule is not inside an if condition")
+
+
 class FreeGrindTargetWiringTest(unittest.TestCase):
     def test_the_gate_is_the_free_bot_without_a_real_master(self):
         self.assertTrue(GATE_IF.search(GRIND))
@@ -46,6 +83,11 @@ class FreeGrindTargetWiringTest(unittest.TestCase):
                 self.assertNotIn("}", fn[gates[-1]:at], "the gate's block closed before the rule")
                 # ...and is still the condition that gates the pick (a free bot refuses the target).
                 self.assertEqual(fn[at - 1], "!", "the rule's refusal is not gated")
+                # ...and the refusal really rejects the candidate: its `if` ends in `continue`,
+                # so a refused mob cannot fall through to the rest of the selection checks.
+                statement = if_statement_containing(fn, at)
+                self.assertTrue(statement.rstrip().rstrip("}").rstrip().endswith("continue;"),
+                                "the refusal does not skip the candidate: " + statement)
 
 
 if __name__ == "__main__":

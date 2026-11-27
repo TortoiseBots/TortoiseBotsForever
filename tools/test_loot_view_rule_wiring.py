@@ -70,6 +70,10 @@ class LootViewRuleWiringTest(unittest.TestCase):
         self.assertIn("return TortoiseBots::loot::LootContentFor(loot, player);", wrapper)
         fn = body(HOST, "inline std::vector<LootItem*> LootContentFor(", "\n}\n")
         self.assertIn("for (LootItem const& item : loot->items)", fn)
+        # The takeable test is the core's answer for this player, never a fixed slot type: a
+        # constant admits every slot, including locked, reserved and other players' copies.
+        self.assertEqual(fn.count("GetUiTypeForPlayer("), 1)
+        self.assertIn("Optional<LootSlotType> const uiType = item.GetUiTypeForPlayer(player, *loot);", fn)
         # Exactly one add, and it is the single statement of the takeable test: move it out of that
         # branch or invert the test and a reserved, locked or other player's slot enters the list.
         self.assertEqual(fn.count("content.push_back("), 1)
