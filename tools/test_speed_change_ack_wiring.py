@@ -6,6 +6,12 @@ speed packet the core can send, echo the counter and forced speed it received,
 call the core handler, keep the existing "check mount state" dispatch, never
 ack for a real player's session, and only log the SpeedChange diagnostic under
 AiPlayerbot.RaidBossDiagnostics and at most once a second per bot.
+
+BEHAVIOUR GONE (#384): the native refactor left the forced-speed block with no
+ack read, no headless guard, no SpeedChange diagnostic and no knockback model
+(PlayerbotAIPackets.cpp forwards the packet unchanged). Those four pins are left
+failing on purpose; the opcode coverage, the mount-state dispatch and the
+deferred-delivery pins still pass.
 """
 import pathlib
 import unittest

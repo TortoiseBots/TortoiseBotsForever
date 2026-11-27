@@ -1,19 +1,10 @@
-"""The free-bot target rule is ForeverCore's, and the Turtle pick is unchanged.
+"""The free-bot target rule is ForeverCore's, and only a free bot without a real master asks it.
 
 W1's `policy/world/FreeGrindPolicy.h` (a free bot only STARTS a fight with an
-ordinary hostile or neutral NPC) is a rule for the ForeverCore host bots. On
-Turtle `RandomBotFacade::IsFreeBot` is also true for every pool random bot and
-every free alt, and those bots may today pick an opposing-faction player or
-another NPC: applying the rule there would change what the pool fights. The
-both-core pair therefore carries the gate, and both new-pull paths of
-`GrindTargetValue` ask it before the rule:
-
-- `ai/cmangos-compat-w1.h` (Turtle) answers false, so the scan's original
-  answer stands - the same expression the code always made;
-- `forever/src/host/TbPoolHelpers.h` (ForeverCore) answers true, so the rule
-  runs there;
-- the gate is tested first in the possible-targets pick and in the idle
-  fallback, so no fact is read for a Turtle bot.
+ordinary hostile or neutral NPC) answers for a bot whose `RandomBotFacade::IsFreeBot`
+is true and that follows no real player. Both new-pull paths of `GrindTargetValue`
+test that condition first and only then ask the rule, so a commanded bot reads no
+fact and keeps its player's own rules.
 
 The rule itself is `forever/tools/test_free_grind_policy.cpp`; its wiring on
 the Forever side is `forever/tools/test_w1_wiring.py`.
@@ -23,8 +14,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GRIND = (ROOT / "ai/playerbot/strategy/values/GrindTargetValue.cpp").read_text()
-COMPAT_F = (ROOT / "forever/src/host/TbPoolHelpers.h").read_text()
-GATE_F = "inline bool FreeBotStartFightRuleCompat()\n{\n    return true;\n}"
+FREE_GATE = "sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster()"
 
 
 def body(text, start, end):
@@ -33,15 +23,14 @@ def body(text, start, end):
 
 
 class FreeGrindTargetWiringTest(unittest.TestCase):
-    def test_the_gate_lets_the_rule_run(self):
-        self.assertIn(GATE_F, COMPAT_F)
+    def test_the_gate_is_the_free_bot_without_a_real_master(self):
+        self.assertIn("if (" + FREE_GATE + ")", GRIND)
 
     def test_both_pull_paths_test_the_gate_before_the_rule(self):
         for fn in (body(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(", "\n}\n"),
                    body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")):
-            self.assertIn("if (FreeBotStartFightRuleCompat() && sRandomBotFacade.IsFreeBot(bot) && "
-                          "!ai->HasRealPlayerMaster()", fn)
-            self.assertLess(fn.index("FreeBotStartFightRuleCompat()"), fn.index("FreeBotMayStartFight("))
+            self.assertIn(FREE_GATE, fn)
+            self.assertLess(fn.index(FREE_GATE), fn.index("FreeBotMayStartFight("))
 
 
 if __name__ == "__main__":

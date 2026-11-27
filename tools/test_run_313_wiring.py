@@ -25,7 +25,6 @@ RUN = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
 RUN_HEADER = (ROOT / "forever/src/host/run/TbRun.h").read_text()
 RUN_ORDERS = (ROOT / "forever/src/host/run/TbRunOrders.cpp").read_text()
 POLICY = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
-ABANDONED = (ROOT / "runtime/AbandonedInstancePolicy.h").read_text()
 FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 FACTS_PURE = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text()
 PLAYER_LED = (ROOT / "runtime/PlayerLedPolicy.h").read_text()
@@ -33,7 +32,6 @@ OWNERSHIP = (ROOT / "forever/src/host/TbHostOwnership.cpp").read_text()
 CONFIG = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 PULL_ACTIONS = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
 PULL_HEADER = (ROOT / "ai/playerbot/strategy/actions/PullActions.h").read_text()
-COMMANDS = (ROOT / "commands/Commander.cpp").read_text()
 
 
 def body(text, start, end):
@@ -57,11 +55,14 @@ class Run313WiringTest(unittest.TestCase):
         self.assertIn("DungeonRun::PullHoldHealerStillHeld(yd, sight)", supervise)
         self.assertIn('ai->EndPullWindow("healer-out-of-reach");', supervise)
         self.assertIn("SuperviseRunPullHealer(bot, ai);", ORDERS)
-        # The old 319 stand (9 yd behind the tank's spot at order time) is gone, and the chat path's stand is still one function.
+        # The old 319 stand (9 yd behind the tank's spot at order time) is gone. The chat path's stand is one shared
+        # function now (commands/Commander.cpp lives outside this module): declared once and asking the policy for
+        # the point instead of deriving it itself.
         self.assertNotIn("HoldPullHealersBehindTheTank", PULL_ACTIONS + PULL_HEADER + ORDERS)
-        chat = body(COMMANDS, "bool HealerPullStand(", "\n}\n")
-        self.assertIn("return ai::FindPullHealerStand(lead, target, healer, ox, oy, oz);", chat)
-        self.assertNotIn("HealerBackPoint(", chat)
+        self.assertEqual(PULL_HEADER.count("bool FindPullHealerStand(Player* lead, Unit* target, Player* healer, float& x, float& y, float& z);"), 1)
+        self.assertEqual(PULL_ACTIONS.count("bool ai::FindPullHealerStand("), 1)
+        stand = body(PULL_ACTIONS, "bool ai::FindPullHealerStand(", "\n}\n")
+        self.assertIn("TortoiseBots::DungeonRun::HealerBackPoint(leadX, leadY, target->GetPositionX(), target->GetPositionY(), back, px, py)", stand)
         # The pure rules and the knob.
         self.assertIn("inline PullHoldSpot PullHoldHealer(", POLICY)
         self.assertIn("inline bool PullHoldHealerStillHeld(float ydToTank, bool sightToTank)", POLICY)
@@ -128,8 +129,7 @@ class Run313WiringTest(unittest.TestCase):
         self.assertIn("bool LiveRunMember(ObjectGuid bot)", RUN_HEADER)
         live = body(RUN, "bool LiveRunMember(ObjectGuid bot)", "\n}\n")
         self.assertIn("rec->leader == bot || rec->bound.count(bot)", live)
-        self.assertIn("inline bool DungeonCrewActivity(bool commanded, bool runMember)", ABANDONED)
-        self.assertIn("DungeonCrewActivity(!TortoiseBots::h3::CommanderGuid(guid).IsEmpty(), TortoiseBots::run::LiveRunMember(guid))", OWNERSHIP)
+        self.assertIn("if (TortoiseBots::h3::CommanderGuid(guid).IsEmpty() && !TortoiseBots::run::LiveRunMember(guid))", OWNERSHIP)
         # The sighting the next live run needs: one event per member per time it is seen alive off the plan's map.
         self.assertIn('Note(rec, nowMs, "off-map", current, why);', RUN)
         self.assertIn("std::set<std::string> offPlanSeen;", RUN_HEADER)

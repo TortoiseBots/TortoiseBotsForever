@@ -24,12 +24,17 @@ class HazardChaseMotionTest(unittest.TestCase):
 using uint32 = unsigned;
 namespace G3D { struct Vector3 {}; }
 constexpr int MOVE_RUN = 0;
+constexpr int MOTION_SLOT_DEFAULT = 0;
 struct MotionMaster {
     // d94947b: full Clear removes idle too; MoveIdle restores it.
     // UpdateMotion checks !empty() before its deferred-cleanup fallback.
+    // F core: Clear() pops the active slot, Clear(MOTION_SLOT_DEFAULT) the default one.
     std::vector<int> generators{0, 1};
-    void Clear(bool, bool all) {
-        assert(all);
+    void Clear() {
+        generators.clear();
+    }
+    void Clear(int slot) {
+        assert(slot == MOTION_SLOT_DEFAULT);
         generators.clear();
     }
     void MoveIdle() {
@@ -61,7 +66,7 @@ struct WorldPosition {
 namespace Movement {
 struct MoveSplineInit {
     Unit& unit;
-    MoveSplineInit(Unit& unit, const char*) : unit(unit) {}
+    MoveSplineInit(Unit* unit) : unit(*unit) {}
     void MovebyPath(const std::vector<G3D::Vector3>&) {}
     void SetTransport(unsigned) {}
     int Launch() {
@@ -72,7 +77,7 @@ struct MoveSplineInit {
 };
 }
 // The both-core helpers (ai/cmangos-compat-r4a.h): on Turtle each is the old call, so the mock forwards to the old mock call.
-inline void MotionClearCompat(MotionMaster& mm, bool reset, bool all) { mm.Clear(reset, all); }
+inline void MotionClearCompat(MotionMaster& mm, bool /*reset*/, bool all) { mm.Clear(); if (all) mm.Clear(MOTION_SLOT_DEFAULT); }
 using MoveSplineInitCompat = Movement::MoveSplineInit;
 inline const char* CStrCompat(const char* text) { return text; }
 struct Log { template<class... T> void outDetail(const char*, T...) {} } sLog;

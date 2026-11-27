@@ -60,14 +60,14 @@ def check_only_marks_left(target_value, policy):
     if "return liveEnemiesSeen > 0 && !unmarkedEnemySeen && !openingHoldSeen;" not in policy:
         raise AssertionError("CcOnlyMarksLeft does not let an opening hold veto 'only marks left'")
     body = function_body(target_value, "bool FindNonCcTargetStrategy::OnlyCcMarksLeft(Unit* except)")
-    if "CcOpeningHold(" not in body or "CombatTimeCompat(" not in body or "IsCrowdControlled(ai, unit)" not in body:
+    if "CcOpeningHold(" not in body or "CombatTime(creature)" not in body or "IsCrowdControlled(ai, unit)" not in body:
         raise AssertionError("OnlyCcMarksLeft does not look for a crowd-controlled mark in its fight-start window")
     if "return CcOnlyMarksLeft(seen, false, openingHold);" not in body:
         raise AssertionError("OnlyCcMarksLeft does not pass the opening hold to CcOnlyMarksLeft")
     if "return CcOnlyMarksLeft(seen, true);" not in body:
         raise AssertionError("an unmarked enemy must still end the scan as 'not only marks'")
     protected = function_body(target_value, "bool FindNonCcTargetStrategy::IsCcProtected(Unit* unit)")
-    if "CombatTimeCompat(creature)" not in protected:
+    if "CombatTime(creature)" not in protected:
         raise AssertionError("IsCcProtected no longer reads the creature's combat time")
 
 

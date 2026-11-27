@@ -1,5 +1,5 @@
 // Standalone test of W0's pool composition (ai/playerbot/policy/world/PoolCompositionPolicy.h):
-//   g++ -std=c++17 -O1 -Wall -Wextra -If. forever/tools/test_pool_composition_policy.cpp -o /tmp/test_pool_composition_policy && /tmp/test_pool_composition_policy
+//   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_composition_policy.cpp -o /tmp/test_pool_composition_policy && /tmp/test_pool_composition_policy
 //
 // The composition is a decision (FOREVER-W0-W4-SPEC.md, round W0-A): 100 picks are 50/50 factions (plus or minus one), every
 // vanilla race 12 or 13 times, and no pair outside the vanilla race/class table. A race the policy does not know, or a pair the

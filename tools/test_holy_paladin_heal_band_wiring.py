@@ -114,7 +114,7 @@ class HolyPaladinHealBandWiringTest(unittest.TestCase):
         else:
             self.fail("unbalanced braces in SealInMeleeTrigger::IsActive")
         self.assertIn("SealTrigger::IsActive()", body)
-        self.assertIn("CanReachWithMeleeAutoAttack", body)
+        self.assertIn("bot->IsWithinMeleeRange(target)", body)
         self.assertIn('"current target"', body)
 
     def test_seal_in_melee_trigger_registered(self):

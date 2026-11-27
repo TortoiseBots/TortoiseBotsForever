@@ -105,7 +105,7 @@ class NoDirectQueries(unittest.TestCase):
 
     def test_the_guard_validates_names_in_the_where_clause_too(self):
         text = (ROOT / GUARD_FILE).read_text()
-        self.assertIn("WorldQueryNamesCompat(", text)
+        self.assertIn("TbSqlNames::SelectNames(text, table, columns)", text)
         self.assertIn("bool* schemaMissing", text)
 
 

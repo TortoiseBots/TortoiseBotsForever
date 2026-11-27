@@ -87,7 +87,7 @@ def check_order_starts_cast(tbc, pure):
         raise AssertionError("the direct probe must run before the queued fallback")
     if "ResetTargets(ai);" not in start_fn or 'GetValue<Unit*>("cc target", spell)' not in start_fn:
         raise AssertionError("StartCcCast must drop the stale mark picks")
-    if "SetSelectionGuid" not in start_fn or "SetFacingTo" not in start_fn:
+    if "bot->SetSelection(target->GetGUID())" not in start_fn or "SetFacingTo" not in start_fn:
         raise AssertionError("StartCcCast must select and face the target")
 
 

@@ -72,12 +72,8 @@ class Registration(unittest.TestCase):
         self.assertIn('creators["manual saved string"]', full)
         generated = CTX.read_text()
         self.assertIn('creators["manual saved string"] = [](PlayerbotAI* ai) { return new StringManualSetSavedValue(ai); };', generated)
-        # The "following party" value (quest travel gates answer for a free bot's own party, merged in #256)
-        # raised the registered value count from 269 to 270; BG2's "enemy flag carrier" and "team flag carrier" (row 4) took
-        # it to 272; the pool gear top-up, the emote and mount animation rows, #48's spell school and #14's ritual fill took
-        # it to 274.
-        self.assertIn("ValueContext (274 of its keys)", generated)
-        self.assertIn("kValues = 274", generated)
+        self.assertIn("ValueContext (275 of its keys)", generated)
+        self.assertIn("kValues = 275", generated)
         counts = re.findall(r"ValueContext \((\d+) of its keys\)", generated)
         self.assertEqual(len(counts), 1, "the generated value-context comment is missing")
         k_values = re.search(r"kValues = (\d+)", generated)

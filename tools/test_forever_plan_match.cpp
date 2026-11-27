@@ -1,8 +1,8 @@
 // Standalone tests of forever/src/host/run/TbPlanMatch.h (the pure part of `.tb plan check` and of the step unit load, review fixes N5) and of
-// forever/src/host/TbSqlNames.h (the names the schema guard validates).
+// forever/src/host/TbSqlNamesPure.h (the names the schema guard validates).
 //   g++ -std=c++17 -Wall -Wextra tools/test_forever_plan_match.cpp -o /tmp/test_forever_plan_match && /tmp/test_forever_plan_match
 #include "../forever/src/host/run/TbPlanMatch.h"
-#include "../forever/src/host/TbSqlNames.h"
+#include "../forever/src/host/TbSqlNamesPure.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -178,20 +178,20 @@ static void SqlNames()
 {
     std::string table;
     std::set<std::string> cols;
-    CHECK(WorldQueryNamesCompat("SELECT `plan`, `leg` FROM `ai_dungeon_step_unit`", table, cols));
+    CHECK(TbSqlNames::SelectNames("SELECT `plan`, `leg` FROM `ai_dungeon_step_unit`", table, cols));
     CHECK(table == "ai_dungeon_step_unit" && cols == std::set<std::string>({ "plan", "leg" }));
     // the WHERE clause's columns are named too (a plan name in quotes is not)
-    CHECK(WorldQueryNamesCompat("SELECT `source` FROM `ai_dungeon_plan` WHERE `plan` = 'a`b\\'`c' AND `map` = 3", table, cols));
+    CHECK(TbSqlNames::SelectNames("SELECT `source` FROM `ai_dungeon_plan` WHERE `plan` = 'a`b\\'`c' AND `map` = 3", table, cols));
     CHECK(table == "ai_dungeon_plan" && cols == std::set<std::string>({ "source", "plan", "map" }));
-    CHECK(WorldQueryNamesCompat("SELECT COUNT(*) FROM `ai_dungeon_leg_need` WHERE `plan` = 'x'", table, cols));
+    CHECK(TbSqlNames::SelectNames("SELECT COUNT(*) FROM `ai_dungeon_leg_need` WHERE `plan` = 'x'", table, cols));
     CHECK(table == "ai_dungeon_leg_need" && cols == std::set<std::string>({ "plan" }));
     // the fingerprint form: literals inside the select list are not columns
-    CHECK(WorldQueryNamesCompat("SELECT COUNT(*), CAST(COALESCE(SUM(CRC32(CONCAT_WS('|', COALESCE(CONCAT('v', `plan`), 'n')))), 0) AS UNSIGNED) FROM `t`", table, cols));
+    CHECK(TbSqlNames::SelectNames("SELECT COUNT(*), CAST(COALESCE(SUM(CRC32(CONCAT_WS('|', COALESCE(CONCAT('v', `plan`), 'n')))), 0) AS UNSIGNED) FROM `t`", table, cols));
     CHECK(table == "t" && cols == std::set<std::string>({ "plan" }));
     // not the single-table form: refused
-    CHECK(!WorldQueryNamesCompat("DELETE FROM `t`", table, cols));
-    CHECK(!WorldQueryNamesCompat("SELECT 1", table, cols));
-    CHECK(!WorldQueryNamesCompat("SELECT `a` FROM `t", table, cols));
+    CHECK(!TbSqlNames::SelectNames("DELETE FROM `t`", table, cols));
+    CHECK(!TbSqlNames::SelectNames("SELECT 1", table, cols));
+    CHECK(!TbSqlNames::SelectNames("SELECT `a` FROM `t", table, cols));
 }
 
 int main()

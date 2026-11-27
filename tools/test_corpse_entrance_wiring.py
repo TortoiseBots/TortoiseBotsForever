@@ -15,6 +15,12 @@ file only builds against the core:
   instance's ghostEntranceMap; the policy test proves the rule);
 - the walk (timeout false) and the 300 s timeout (timeout true) both use it, the
   timeout keeping GetMapEntranceTrigger as the fallback only.
+
+BEHAVIOUR GONE (#384): the native refactor reduced ai::PickRepopEntrance to a stub
+that returns 0 and deleted FindEntranceTriggerByRules/FindInstanceEntranceTrigger,
+so the pick, its filters and both call sites no longer exist. These five pins are
+left failing on purpose; the pure rule in tools/test_corpse_entrance_policy.cpp
+still passes and is now its only coverage.
 """
 import pathlib
 import re

@@ -1,5 +1,5 @@
 // Standalone test of W0's pool scheduler decisions (ai/playerbot/policy/world/PoolSchedulePolicy.h):
-//   g++ -std=c++17 -O1 -Wall -Wextra -If. forever/tools/test_pool_schedule_policy.cpp -o /tmp/test_pool_schedule_policy && /tmp/test_pool_schedule_policy
+//   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_pool_schedule_policy.cpp -o /tmp/test_pool_schedule_policy && /tmp/test_pool_schedule_policy
 //
 // The round's five cases, in the spec's words (FOREVER-W0-W4-SPEC.md, row W0-B):
 //   1. 200 due logins with LoginsPerMinute 20 start at most 20 in any 60 s;
