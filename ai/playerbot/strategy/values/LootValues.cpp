@@ -5,6 +5,7 @@
 #include "SharedValueContext.h"
 #include "LootValues.h"
 #include "playerbot/strategy/actions/LootAction.h"
+#include "playerbot/strategy/actions/LootRollAction.h"
 #include "../../policy/loot/SkinningLootPolicy.h"
 #include "../../policy/loot/LootViewRulePolicy.h"
 
@@ -333,13 +334,12 @@ bool ShouldLootObject::Calculate()
 			continue;
 
 		// A roll this bot won: the core keeps the slot for the winner alone, and the win already
-		// decided the item is wanted (a greed win need not pass the loot filter). Only ask whether
-		// it fits now; before the room-making pass it does not, and the corpse is not queued yet.
+		// decided the item is wanted (a greed win need not pass the loot filter). Ask without
+		// modifying inventory whether it fits or disposable junk can make room once opened.
 		if (!lItem->is_looted && !lItem->is_blocked && !lItem->rollWinnerGUID.IsEmpty() &&
 			lItem->rollWinnerGUID == bot->GetGUID())
 		{
-			ItemPosCountVec dest;
-			if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, lItem->itemid, lItem->count) == EQUIP_ERR_OK)
+			if (ai::CanMakeRoomForWonLoot(ai, bot, lItem->itemid, lItem->count))
 				return true;
 			continue;
 		}

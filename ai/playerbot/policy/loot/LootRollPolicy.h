@@ -242,4 +242,53 @@ namespace ai
         }
         return best;
     }
+
+    // Read-only capacity check matching SelectWonLootReliefIndex: returns true
+    // only when enough eligible disposable slots exist to cover `slotsNeeded`.
+    inline bool HasWonLootReliefCapacity(WonLootReliefCandidate const* candidates,
+        std::size_t count, std::size_t slotsNeeded, bool isAutonomousAlt)
+    {
+        if (slotsNeeded == 0)
+            return true;
+        if (!candidates || isAutonomousAlt)
+            return false;
+
+        std::size_t eligible = 0;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (IsWonLootReliefEligible(candidates[i], isAutonomousAlt))
+            {
+                ++eligible;
+                if (eligible >= slotsNeeded)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    enum class WonLootPickupStatus
+    {
+        SlotInvalid,
+        FullBags,
+        StoreFailed,
+        Taken
+    };
+
+    // Won-loot recovery sequence inside StoreLootAction: every slot/right check
+    // (`slotValid`) must pass before `makeRoom` may destroy any inventory,
+    // `autostore` runs only if room exists, and `slotConsumed` confirms the slot
+    // actually left the source before the caller clears the pending entry.
+    template <class MakeRoomFn, class AutostoreFn, class SlotConsumedFn>
+    inline WonLootPickupStatus AttemptWonLootSlotPickup(bool slotValid,
+        MakeRoomFn&& makeRoom, AutostoreFn&& autostore, SlotConsumedFn&& slotConsumed)
+    {
+        if (!slotValid)
+            return WonLootPickupStatus::SlotInvalid;
+        if (!makeRoom())
+            return WonLootPickupStatus::FullBags;
+        autostore();
+        if (!slotConsumed())
+            return WonLootPickupStatus::StoreFailed;
+        return WonLootPickupStatus::Taken;
+    }
 }

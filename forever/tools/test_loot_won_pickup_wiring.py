@@ -96,13 +96,20 @@ class LootWonPickup(unittest.TestCase):
         # A stale slot from an earlier resolution must not duplicate the entry.
         self.assertIn("entry.slot == slot", action)
 
-    def test_the_service_makes_room_then_queues_the_source(self):
+    def test_the_service_queues_without_destroying_inventory(self):
         service = body(LOOT_ROLL, "bool ai::ServicePendingWonLoot(")
         self.assertIn("ai::WonLootPendingExpired(itr->wonAt, now)", service)
         self.assertIn("tbhost::loot::WonLootOnSource(bot, itr->lootGuid, itr->slot)", service)
-        self.assertLess(service.index("ai::MakeRoomForWonLoot("), service.index("->Add(itr->lootGuid, true)"))
-        self.assertIn("lootStack->NotePlayerOrder(itr->lootGuid);", service)
-        self.assertIn("lootStack->Add(itr->lootGuid, true);", service)
+        # ServicePendingWonLoot must never destroy inventory before the source is queued,
+        # approached, opened and validated inside StoreLootAction.
+        self.assertNotIn("ai::MakeRoomForWonLoot(", service)
+        self.assertIn("ai::CanMakeRoomForWonLoot(ai, bot, itr->itemId, itr->itemCount)", service)
+        # Do not ignore Add refusing an abandoned source or a hire barred from looting.
+        self.assertIn("HireMayLoot(", service)
+        self.assertIn("bool const added = lootStack->Add(itr->lootGuid, true);", service)
+        self.assertIn("if (!added && !lootStack->Contains(itr->lootGuid))", service)
+        self.assertLess(service.index("if (!added && !lootStack->Contains(itr->lootGuid))"),
+                        service.index("itr->queuedForLoot = true;"))
         self.assertIn('RESET_AI_VALUE(bool, "has available loot");', service)
         self.assertIn('RESET_AI_VALUE(bool, "can loot");', service)
         # Nothing is queued when no room can be made: the master is told once and the entry retries.
@@ -126,15 +133,21 @@ class LootWonPickup(unittest.TestCase):
         self.assertIn("if (commanderOrder && !isWonItem)", store)
         self.assertIn("else if (!isWonItem &&", store)
         self.assertIn("if (!commanderOrder && !isWonItem && tbhost::loot::BagFloor(", store)
-        # The won item asks the core's own capacity test, not the stack-space value, and it does so
-        # before the ordinary stack-space skip can drop it.
-        self.assertLess(store.index("if (isWonItem)\n        {\n            // The room-making pass"),
-                        store.index('else if (AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)'))
-        self.assertIn("CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, itemcount)", store)
-        # Taking it clears its pending entry.
-        self.assertLess(store.index("tbhost::loot::Autostore(bot, loot, itemindex);"),
+        # All slot/permission checks must run before MakeRoomForWonLoot can touch inventory,
+        # and MakeRoomForWonLoot must run immediately before Autostore, which must confirm the
+        # slot was consumed before clearing the pending entry.
+        self.assertIn("tbhost::loot::Autostore(bot, loot, itemindex);", store)
+        self.assertLess(store.index("ai::BotMayTakeLootSlot("),
+                        store.index("ai::AttemptWonLootSlotPickup("))
+        self.assertLess(store.index("ai::AttemptWonLootSlotPickup("),
+                        store.index("ai::MakeRoomForWonLoot(ai, bot, itemid, itemcount)"))
+        self.assertLess(store.index("ai::MakeRoomForWonLoot(ai, bot, itemid, itemcount)"),
+                        store.index("performAutostore,"))
+        self.assertLess(store.index("performAutostore,"),
+                        store.index("LootItem const* slotAfter = loot->GetItemInSlot(itemindex);"))
+        self.assertIn("if (status != ai::WonLootPickupStatus::Taken)", store)
+        self.assertLess(store.index("if (status != ai::WonLootPickupStatus::Taken)"),
                         store.index("itr->lootGuid == guid && itr->slot == itemindex"))
-        self.assertIn("if (!slotAfter || slotAfter->is_looted)", store)
 
     def test_the_corpse_opens_for_the_won_item(self):
         self.assertIn("inline bool HasWonLootFor(Loot const& loot, Player const* viewer)", CORPSE_POLICY)
@@ -145,7 +158,7 @@ class LootWonPickup(unittest.TestCase):
         self.assertIn('? AI_VALUE2(bool, "should loot object", qualifier())', possible)
         should = body(LOOT_VALUES, "bool ShouldLootObject::Calculate()")
         self.assertIn("lItem->rollWinnerGUID == bot->GetGUID()", should)
-        self.assertIn("CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, lItem->itemid, lItem->count)", should)
+        self.assertIn("ai::CanMakeRoomForWonLoot(ai, bot, lItem->itemid, lItem->count)", should)
 
     def test_the_sweep_retries_pending_wins(self):
         self.assertIn("added |= ServicePendingWonLoot(ai, playerOrder);", ADD_LOOT)

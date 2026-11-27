@@ -18,8 +18,12 @@ namespace ai
     // a guild order's, but an autonomous alt throws nothing out (issue #872).
     bool MakeRoomForWonLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
 
-    // Makes room for (and re-queues the source of) every pending won roll still
-    // waiting on its corpse or chest. False when nothing was queued.
+    // Read-only check matching MakeRoomForWonLoot: true when the won item fits
+    // now or enough disposable junk exists to make room without touching bags.
+    bool CanMakeRoomForWonLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count);
+
+    // Queues the source of every pending won roll still waiting on its corpse
+    // or chest without modifying inventory. False when nothing was queued.
     bool ServicePendingWonLoot(PlayerbotAI* ai, bool explicitPlayerOrder = false);
 
     class LootStartRollAction : public ChatCommandAction

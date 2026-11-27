@@ -495,10 +495,21 @@ bool LootObject::IsLootPossible(Player* bot)
             return false;
     }
 
+    GameObject* goForWon = guid.IsGameObject() ? ai->GetGameObject(guid) : nullptr;
+    Loot const* goLoot = goForWon ? goForWon->GetLootForPlayer(bot) : nullptr;
+    bool const holdsGoWonLoot = goLoot && ai::HasWonLootFor(*goLoot, bot);
+    if (holdsGoWonLoot)
+    {
+        auto const qualifier = [&]() { return std::to_string(guid.GetRawValue(1)) + "/" + std::to_string(guid.GetRawValue(0)); };
+        if (!AI_VALUE2(bool, "should loot object", qualifier()))
+            return false;
+    }
+
     // Skill objects and game objects are the two payloads "should loot object" cannot answer for,
     // and they are also the only ones that reached this point without any capacity test: body loot
-    // got one above. Queue them only when the bot has somewhere to put the loot.
-    if ((skillId != SKILL_NONE || guid.IsGameObject()) && !HasBagRoomForLoot(ai, bot))
+    // got one above. Queue them only when the bot has somewhere to put the loot, or a won roll
+    // already cleared its own check above.
+    if ((skillId != SKILL_NONE || (guid.IsGameObject() && !holdsGoWonLoot)) && !HasBagRoomForLoot(ai, bot))
         return false;
     // Bone Chew Toy piles never queue even if ActivateToQuest says yes:
     // Refresh (the open path) already refuses them, and this Add path would

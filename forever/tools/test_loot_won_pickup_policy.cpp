@@ -125,12 +125,98 @@ static void grey_goes_first_then_the_cheapest()
     CHECK(ai::SelectWonLootReliefIndex(nullptr, 0, false) == -1);
 }
 
+static void read_only_capacity_respects_eligibility_and_autonomous_alts()
+{
+    std::vector<ai::WonLootReliefCandidate> list = {
+        Junk(1, 0, 10, kUsageKeep),   // protected
+        Junk(2, 0, 20, kUsageVendor), // disposable
+        Junk(3, 1, 30, kUsageVendor), // disposable
+    };
+    CHECK(ai::HasWonLootReliefCapacity(nullptr, 0, 0, true));
+    CHECK(!ai::HasWonLootReliefCapacity(list.data(), list.size(), 1, true));
+    CHECK(ai::HasWonLootReliefCapacity(list.data(), list.size(), 1, false));
+    CHECK(ai::HasWonLootReliefCapacity(list.data(), list.size(), 2, false));
+    CHECK(!ai::HasWonLootReliefCapacity(list.data(), list.size(), 3, false));
+}
+
+static void pickup_checks_guard_inventory_and_two_pending_wins()
+{
+    // Unreachable / invalid slot: makeRoom and autostore are never called, bags stay intact.
+    int destroyed = 0;
+    int stored = 0;
+    CHECK(ai::AttemptWonLootSlotPickup(
+        false,
+        [&]() { ++destroyed; return true; },
+        [&]() { ++stored; },
+        [&]() { return true; }) == ai::WonLootPickupStatus::SlotInvalid);
+    CHECK(destroyed == 0);
+    CHECK(stored == 0);
+
+    // Full bags (no disposable junk): autostore is never called.
+    CHECK(ai::AttemptWonLootSlotPickup(
+        true,
+        [&]() { return false; },
+        [&]() { ++stored; },
+        [&]() { return true; }) == ai::WonLootPickupStatus::FullBags);
+    CHECK(stored == 0);
+
+    // Autostore did not consume the slot: caller must not clear the pending entry.
+    CHECK(ai::AttemptWonLootSlotPickup(
+        true,
+        [&]() { ++destroyed; return true; },
+        [&]() { ++stored; },
+        [&]() { return false; }) == ai::WonLootPickupStatus::StoreFailed);
+    CHECK(destroyed == 1);
+    CHECK(stored == 1);
+
+    // Reachable source with two pending wins and only one disposable stack:
+    // win 1 frees 1 stack and succeeds; win 2 stops at FullBags without freeing anything else.
+    int junkStacks = 1;
+    int freeSlots = 0;
+    struct Pending { unsigned slot; bool looted; };
+    std::vector<Pending> wins = { {0, false}, {1, false} };
+    for (Pending& win : wins)
+    {
+        ai::WonLootPickupStatus const st = ai::AttemptWonLootSlotPickup(
+            true,
+            [&]()
+            {
+                if (freeSlots > 0)
+                    return true;
+                if (junkStacks <= 0)
+                    return false;
+                --junkStacks;
+                ++freeSlots;
+                return true;
+            },
+            [&]()
+            {
+                if (freeSlots > 0)
+                {
+                    --freeSlots;
+                    win.looted = true;
+                }
+            },
+            [&]() { return win.looted; });
+        if (win.slot == 0)
+            CHECK(st == ai::WonLootPickupStatus::Taken);
+        else
+            CHECK(st == ai::WonLootPickupStatus::FullBags);
+    }
+    CHECK(junkStacks == 0);
+    CHECK(freeSlots == 0);
+    CHECK(wins[0].looted);
+    CHECK(!wins[1].looted);
+}
+
 int main()
 {
     pending_window_is_the_loot_stack_window();
     vendor_like_usage_is_disposable();
     eligibility_protects_what_the_bot_needs();
     grey_goes_first_then_the_cheapest();
+    read_only_capacity_respects_eligibility_and_autonomous_alts();
+    pickup_checks_guard_inventory_and_two_pending_wins();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
