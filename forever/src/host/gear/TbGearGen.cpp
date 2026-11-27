@@ -3,6 +3,7 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "DB2Stores.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
@@ -24,6 +25,7 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 #include "host/gear/TbGearPoolPure.h"
 #include "host/gear/TbGearSourceTier.h"
 #include "host/gear/TbGearVarietyPure.h"
+#include "host/TbAddonProfessions.h"
 #include "host/TbSpecEnchant.h"
 #include "playerbot/GuildOrderEnchants.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -37,6 +39,7 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 #include <chrono>
 #include <cstddef>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace TortoiseBots
 {
@@ -436,6 +439,7 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
                 alreadyPicked.push_back(cand.itemId);
                 if (slot == EQUIPMENT_SLOT_MAINHAND)
                     mainHandIsTwoHanded = twoHander;
+                ApplyBotGearEnchant(target, check, slot);
                 ++outcome.equipped;
                 break;
             }
@@ -458,9 +462,207 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
     return outcome;
 }
 
-static std::vector<TortoiseBots::GuildOrders::EnchantEntry> const& EnchantCatalogue()
+struct GearEnchantCandidate
 {
-    static std::vector<TortoiseBots::GuildOrders::EnchantEntry> const entries = ai::GuildOrderEnchants();
+    uint32 spellId = 0;
+    uint32 enchantId = 0;
+    uint32 slotMask = 0;
+    uint32 minLevel = 0;
+    int32 allowableClass = 0;
+    bool combatFallback = false;
+};
+
+static bool IsCombatFallbackEnchant(uint32 enchantId)
+{
+    SpellItemEnchantmentEntry const* pEnchant = sSpellItemEnchantmentStore.LookupEntry(enchantId);
+    if (!pEnchant)
+        return false;
+    for (int s = 0; s < 3; ++s)
+    {
+        switch (pEnchant->Effect[s])
+        {
+            case 1: // combat spell proc
+            case 2: // weapon damage / scope
+            case 4: // armor
+            case 5: // stat / resistance
+                return true;
+            case 3: // equip spell
+            {
+                SpellInfo const* spellInfo = pEnchant->EffectArg[s]
+                    ? sSpellMgr->GetSpellInfo(pEnchant->EffectArg[s], DIFFICULTY_NONE) : nullptr;
+                if (!spellInfo)
+                    continue;
+                for (SpellEffectInfo const& eff : spellInfo->GetEffects())
+                {
+                    if (eff.Effect != SPELL_EFFECT_APPLY_AURA)
+                        continue;
+                    switch (eff.ApplyAuraName)
+                    {
+                        case SPELL_AURA_MOD_STAT:
+                        case SPELL_AURA_MOD_RESISTANCE:
+                        case SPELL_AURA_MOD_DAMAGE_DONE:
+                        case SPELL_AURA_MOD_HEALING_DONE:
+                        case SPELL_AURA_MOD_INCREASE_HEALTH:
+                        case SPELL_AURA_MOD_INCREASE_ENERGY:
+                        case SPELL_AURA_MOD_INCREASE_SPEED:
+                        case SPELL_AURA_PROC_TRIGGER_SPELL:
+                        case SPELL_AURA_PROC_TRIGGER_DAMAGE:
+                        case SPELL_AURA_MOD_DODGE_PERCENT:
+                        case SPELL_AURA_MOD_BLOCK_PERCENT:
+                        case SPELL_AURA_MOD_WEAPON_CRIT_PERCENT:
+                        case SPELL_AURA_MOD_HIT_CHANCE:
+                        case SPELL_AURA_MOD_SPELL_HIT_CHANCE:
+                        case SPELL_AURA_MOD_SPELL_CRIT_CHANCE:
+                        case SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK:
+                        case SPELL_AURA_MOD_POWER_REGEN:
+                        case SPELL_AURA_MOD_ATTACK_POWER:
+                        case SPELL_AURA_MOD_RANGED_ATTACK_POWER:
+                        case SPELL_AURA_MOD_RANGED_HASTE:
+                        case SPELL_AURA_MELEE_SLOW:
+                            return true;
+                        case SPELL_AURA_MOD_SKILL:
+                            if (eff.MiscValue == SKILL_DEFENSE)
+                                return true;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+    return false;
+}
+
+static uint32 PermanentEnchantIdOfSpell(SpellInfo const* spell)
+{
+    if (!spell)
+        return 0;
+    for (SpellEffectInfo const& effect : spell->GetEffects())
+        if (effect.Effect == SPELL_EFFECT_ENCHANT_ITEM && effect.MiscValue > 0)
+            return uint32(effect.MiscValue);
+    return 0;
+}
+
+// One-time catalogue of all Classic/Forever permanent enchants: both Enchanting
+// (SKILL_ENCHANTING, including neck and off-hand frills) and non-Enchanting
+// permanent enchant items (armor kits, scopes, shield spikes, arcanums,
+// shoulder enchants).
+static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
+{
+    static std::vector<GearEnchantCandidate> const entries = []
+    {
+        std::vector<GearEnchantCandidate> out;
+        std::unordered_set<uint32> seenSpells;
+
+        auto const& trainerBySpell = TortoiseBots::professions::TrainerMinSkillBySpell();
+        auto const& recipeBySpell = TortoiseBots::professions::RecipeItemBySpell();
+
+        // 1. Classic Enchanting spells (skill 333).
+        for (SkillLineAbilityEntry const* ability : sSkillLineAbilityStore)
+        {
+            if (!ability || ability->Spell <= 0 || !ability->SkillLine)
+                continue;
+            if (Player::GetClassicProfessionSkill(ability->SkillLine) != SKILL_ENCHANTING)
+                continue;
+            uint32 const spellId = uint32(ability->Spell);
+            if (!seenSpells.insert(spellId).second)
+                continue;
+
+            SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+            if (!spell)
+                continue;
+            uint32 const enchantId = PermanentEnchantIdOfSpell(spell);
+            if (!enchantId)
+                continue;
+            bool skipSpell = false;
+            for (SpellEffectInfo const& eff : spell->GetEffects())
+                if (eff.Effect == SPELL_EFFECT_CREATE_ITEM || eff.Effect == SPELL_EFFECT_SKILL_STEP)
+                    skipSpell = true;
+            if (skipSpell)
+                continue;
+
+            uint32 const slotMask = EnchantEquipSlotMaskForMasks(
+                spell->EquippedItemClass, spell->EquippedItemSubClassMask, spell->EquippedItemInventoryTypeMask);
+            if (!slotMask)
+                continue;
+
+            auto const trainerIt = trainerBySpell.find(spellId);
+            auto const itemIt = recipeBySpell.find(spellId);
+            ItemTemplate const* recipe = itemIt != recipeBySpell.end()
+                ? sObjectMgr->GetItemTemplate(itemIt->second) : nullptr;
+            bool const fromTrainer = trainerIt != trainerBySpell.end();
+            uint32 reqSkill = TortoiseBots::GuildOrders::EnchantReqSkillCombine(
+                fromTrainer, fromTrainer ? trainerIt->second : 0,
+                recipe != nullptr, recipe ? recipe->GetRequiredSkillRank() : 0);
+            // Starter bracer enchant (7418) is auto-learned at skill 1 with no trainer or recipe row.
+            if (reqSkill == 0 && spellId == 7418)
+                reqSkill = 1;
+            if (reqSkill == 0)
+                continue;
+
+            GearEnchantCandidate cand;
+            cand.spellId = spellId;
+            cand.enchantId = enchantId;
+            cand.slotMask = slotMask;
+            cand.minLevel = EnchantMinLevelForSkill(reqSkill);
+            cand.allowableClass = 0;
+            cand.combatFallback = IsCombatFallbackEnchant(enchantId);
+            out.push_back(cand);
+        }
+
+        // 2. Non-Enchanting permanent enchant items (armor kits, scopes, spikes, arcanums, shoulders).
+        std::unordered_map<uint32, GearEnchantCandidate> itemEnchants;
+        for (auto const& [itemId, tpl] : sObjectMgr->GetItemTemplateStore())
+        {
+            if (tpl.GetRequiredExpansion() != 0)
+                continue;
+            std::string const name = tpl.GetDefaultLocaleName();
+            if (IsExcludedEnchantItemName(name))
+                continue;
+            uint32 const minLevel = NonEnchantingItemMinLevel(tpl.GetBaseRequiredLevel(), tpl.GetBaseItemLevel());
+            if (minLevel == 0)
+                continue;
+
+            for (ItemEffectEntry const* eff : tpl.Effects)
+            {
+                if (!eff || eff->SpellID <= 0 || eff->TriggerType != ITEM_SPELLTRIGGER_ON_USE)
+                    continue;
+                uint32 const spellId = uint32(eff->SpellID);
+                if (seenSpells.count(spellId))
+                    continue;
+                SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+                uint32 const enchantId = PermanentEnchantIdOfSpell(spell);
+                if (!enchantId)
+                    continue;
+                uint32 const slotMask = EnchantEquipSlotMaskForMasks(
+                    spell->EquippedItemClass, spell->EquippedItemSubClassMask, spell->EquippedItemInventoryTypeMask);
+                if (!slotMask)
+                    continue;
+
+                auto it = itemEnchants.find(spellId);
+                if (it == itemEnchants.end() || minLevel < it->second.minLevel)
+                {
+                    GearEnchantCandidate cand;
+                    cand.spellId = spellId;
+                    cand.enchantId = enchantId;
+                    cand.slotMask = slotMask;
+                    cand.minLevel = minLevel;
+                    cand.allowableClass = tpl.GetAllowableClass();
+                    cand.combatFallback = IsCombatFallbackEnchant(enchantId);
+                    itemEnchants[spellId] = cand;
+                }
+            }
+        }
+
+        for (auto const& [spellId, cand] : itemEnchants)
+            out.push_back(cand);
+
+        return out;
+    }();
     return entries;
 }
 
@@ -472,68 +674,72 @@ static uint32 PickFallbackEnchantSpell(Player* target, Item* item, uint32 specId
     uint32 const botLevel = target->GetLevel();
     uint8 const quality = uint8(proto->GetQuality());
     uint32 const minBotLevel = sPlayerbotAIConfig.minEnchantingBotLevel;
-    if (botLevel < minBotLevel || quality <= TortoiseBots::enchant::kQualityPoor)
+    if (botLevel < minBotLevel || quality < TortoiseBots::enchant::kQualityUncommon)
         return 0;
 
     uint8 const playerClass = target->GetClass();
+    uint32 const classBit = playerClass > 0 ? (uint32(1u) << (playerClass - 1)) : 0u;
     uint32 bestSpell = 0;
     uint32 bestScore = 0;
-    uint32 bestReqSkill = 0;
+    uint32 bestMinLevel = 0;
 
-    for (TortoiseBots::GuildOrders::EnchantEntry const& entry : EnchantCatalogue())
+    for (GearEnchantCandidate const& entry : GearEnchantCatalogue())
     {
-        if (!EnchantSlotMatchesEquipSlot(entry.slot, slot))
+        if ((entry.slotMask & (uint32(1u) << slot)) == 0)
             continue;
-        if (!FallbackEnchantAllowed(entry.reqSkill, botLevel, minBotLevel, quality))
+        if (entry.allowableClass != 0 && entry.allowableClass != -1 && (uint32(entry.allowableClass) & classBit) == 0)
+            continue;
+        if (!FallbackEnchantAllowedForLevel(entry.minLevel, botLevel, minBotLevel, quality))
             continue;
         SpellInfo const* spell = sSpellMgr->GetSpellInfo(entry.spellId, DIFFICULTY_NONE);
         if (!spell || !item->IsFitToSpellRequirements(spell))
             continue;
 
-        uint32 enchantId = 0;
-        for (SpellEffectInfo const& effect : spell->GetEffects())
-            if (effect.Effect == SPELL_EFFECT_ENCHANT_ITEM && effect.MiscValue > 0)
-            {
-                enchantId = uint32(effect.MiscValue);
-                break;
-            }
-        if (!enchantId)
-            continue;
-
-        uint32 const score = sRandomItemMgr.CalculateEnchantWeight(playerClass, static_cast<uint8>(specId), enchantId);
-        if (FallbackEnchantBetter(score, entry.reqSkill, entry.spellId, bestScore, bestReqSkill, bestSpell))
+        uint32 score = sRandomItemMgr.CalculateEnchantWeight(playerClass, static_cast<uint8>(specId), entry.enchantId);
+        if (!score)
+            score = sRandomItemMgr.CalculateProcEnchantWeight(playerClass, static_cast<uint8>(specId), entry.enchantId);
+        if (FallbackEnchantRankBetter(score, entry.combatFallback, entry.minLevel, entry.spellId,
+                bestScore, bestMinLevel, bestSpell))
         {
             bestScore = score;
-            bestReqSkill = entry.reqSkill;
+            bestMinLevel = entry.minLevel;
             bestSpell = entry.spellId;
         }
     }
     return bestSpell;
 }
 
-// The level-60 spawn kit wears the enchant its spec's players commonly use (TbSpecEnchant), applied directly:
-// a fresh bot knows neither the enchant nor has its reagents. Below 60 (or when the spec table has no rule),
-// bots at or above minEnchantingBotLevel pick the best level- and quality-appropriate permanent enchant from
-// the server's enchanting catalogue.
+// Applies a level- and quality-fitting permanent enchant to green-or-better
+// gear for bots at or above minEnchantingBotLevel. At level 60, prefers the
+// armory spec table choice (TbSpecEnchant) when it applies and fits the worn
+// item; otherwise falls back to the unified permanent-enchant catalogue so
+// every enchantable slot receives a fitting enchant.
 static void ApplySpecEnchant(Player* target, Item* item, uint32 specId, std::string const& spec, uint8 slot)
 {
-    ItemTemplate const* proto = item->GetTemplate();
-    TortoiseBots::enchant::SpecEnchantDecision const choice = TortoiseBots::enchant::SpecEnchantFor(
-        uint8(target->GetClass()), spec, slot, target->GetLevel(), proto ? uint8(proto->GetQuality()) : uint8(1));
-    uint32 spellId = 0;
-    if (choice.verdict == TortoiseBots::enchant::SpecEnchantVerdict::Apply)
-        spellId = choice.spellId;
-    else if (choice.verdict == TortoiseBots::enchant::SpecEnchantVerdict::LeaveEmpty)
+    ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+    if (!proto)
         return;
-    else
+    uint8 const quality = uint8(proto->GetQuality());
+    if (target->GetLevel() < sPlayerbotAIConfig.minEnchantingBotLevel ||
+        quality < TortoiseBots::enchant::kQualityUncommon)
+        return;
+
+    uint32 spellId = 0;
+    TortoiseBots::enchant::SpecEnchantDecision const choice = TortoiseBots::enchant::SpecEnchantFor(
+        uint8(target->GetClass()), spec, slot, target->GetLevel(), quality);
+    if (choice.verdict == TortoiseBots::enchant::SpecEnchantVerdict::Apply)
+    {
+        if (SpellInfo const* preferred = sSpellMgr->GetSpellInfo(choice.spellId, DIFFICULTY_NONE))
+            if (item->IsFitToSpellRequirements(preferred))
+                spellId = choice.spellId;
+    }
+    if (!spellId)
         spellId = PickFallbackEnchantSpell(target, item, specId, slot);
     if (!spellId)
         return;
     SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spell)
         return;
-    // The off-hand slot a spec row enchants can hold a shield or a 1H weapon (GearSetPolicy), so the enchant must fit what is actually worn:
-    // a shield spike never goes on a weapon, a weapon enchant never on a shield.
     if (!item->IsFitToSpellRequirements(spell))
         return;
     for (SpellEffectInfo const& effect : spell->GetEffects())
@@ -544,6 +750,18 @@ static void ApplySpecEnchant(Player* target, Item* item, uint32 specId, std::str
             target->ApplyEnchantment(item, PERM_ENCHANTMENT_SLOT, true);
             return;
         }
+}
+
+void ApplyBotGearEnchant(Player* target, Item* item, uint8 slot)
+{
+    if (!target || !item || item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) != 0)
+        return;
+    uint8 const playerClass = target->GetClass();
+    uint32 specId = sRandomItemMgr.GetPlayerSpecId(target);
+    if (!specId)
+        specId = sRandomItemMgr.GetFallbackSpecId(playerClass);
+    std::string const canonicalSpec = ai::CanonicalSpecName(playerClass, sRandomItemMgr.GetSpecName(specId));
+    ApplySpecEnchant(target, item, specId, canonicalSpec, slot);
 }
 
 GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)

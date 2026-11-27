@@ -1183,6 +1183,42 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
                 {
                     weight += CalculateSingleStatWeight(playerclass, spec, "int", effVal);
                 }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER || eff.ApplyAuraName == SPELL_AURA_MOD_RANGED_ATTACK_POWER)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "atkpwr", effVal);
+                }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "manargn", effVal);
+                }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_DODGE_PERCENT)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "dodgertng", effVal);
+                }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_BLOCK_PERCENT)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "blockrtng", effVal);
+                }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_WEAPON_CRIT_PERCENT)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", effVal);
+                }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", effVal);
+                }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_HIT_CHANCE)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "hitrtng", effVal);
+                }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_HIT_CHANCE)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "spellhitrtng", effVal);
+                }
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SKILL && eff.MiscValue == SKILL_DEFENSE)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "defrtng", effVal);
+                }
             }
             break;
         }
@@ -1193,12 +1229,74 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
             break;
         case 5: //Stat
         {
+            bool matched = false;
             for (auto& statLink : weightStatLink)
             {
                 if (statLink.second != pEnchant->EffectArg[s])
                     continue;
 
                 weight += CalculateSingleStatWeight(playerclass, spec, statLink.first, pEnchant->EffectPointsMin[s]);
+                matched = true;
+            }
+            if (!matched && pEnchant->EffectPointsMin[s] > 0)
+            {
+                int32 const pts = pEnchant->EffectPointsMin[s];
+                switch (pEnchant->EffectArg[s])
+                {
+                case ITEM_MOD_ATTACK_POWER:
+                case ITEM_MOD_RANGED_ATTACK_POWER:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "atkpwr", pts);
+                    break;
+                case ITEM_MOD_SPELL_POWER:
+                case ITEM_MOD_SPELL_DAMAGE_DONE:
+                {
+                    uint32 const sp = CalculateSingleStatWeight(playerclass, spec, "splpwr", pts);
+                    weight += sp ? sp : CalculateSingleStatWeight(playerclass, spec, "splheal", pts);
+                    break;
+                }
+                case ITEM_MOD_SPELL_HEALING_DONE:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "splheal", pts);
+                    break;
+                case ITEM_MOD_DEFENSE_SKILL_RATING:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "defrtng", pts);
+                    break;
+                case ITEM_MOD_DODGE_RATING:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "dodgertng", pts);
+                    break;
+                case ITEM_MOD_PARRY_RATING:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "parryrtng", pts);
+                    break;
+                case ITEM_MOD_BLOCK_RATING:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "blockrtng", pts);
+                    break;
+                case ITEM_MOD_BLOCK_VALUE:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "block", pts);
+                    break;
+                case ITEM_MOD_HIT_RATING:
+                case ITEM_MOD_HIT_MELEE_RATING:
+                case ITEM_MOD_HIT_RANGED_RATING:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "hitrtng", pts);
+                    break;
+                case ITEM_MOD_HIT_SPELL_RATING:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "spellhitrtng", pts);
+                    break;
+                case ITEM_MOD_CRIT_RATING:
+                case ITEM_MOD_CRIT_MELEE_RATING:
+                case ITEM_MOD_CRIT_RANGED_RATING:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", pts);
+                    break;
+                case ITEM_MOD_CRIT_SPELL_RATING:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", pts);
+                    break;
+                case ITEM_MOD_MANA_REGENERATION:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "manargn", pts);
+                    break;
+                case ITEM_MOD_EXTRA_ARMOR:
+                    weight += CalculateSingleStatWeight(playerclass, spec, "armor", pts);
+                    break;
+                default:
+                    break;
+                }
             }
             break;
         }
@@ -1206,6 +1304,72 @@ uint32 RandomItemMgr::CalculateEnchantWeight(uint8 playerclass, uint8 spec, uint
             break;
         case 7: //Use Spell
             break;
+        }
+    }
+
+    return weight;
+}
+
+uint32 RandomItemMgr::CalculateProcEnchantWeight(uint8 playerclass, uint8 spec, uint32 enchantId)
+{
+    if (!enchantId)
+        return 0;
+
+    SpellItemEnchantmentEntry const* pEnchant = sSpellItemEnchantmentStore.LookupEntry(enchantId);
+    if (!pEnchant)
+        return 0;
+
+    static constexpr float kReferenceWeaponDelayMs = 2000.0f;
+    uint32 weight = 0;
+    for (int s = 0; s < 3; ++s)
+    {
+        if (pEnchant->Effect[s] != 1) // combat spell proc
+            continue;
+        uint32 const procSpellId = pEnchant->EffectArg[s];
+        if (!procSpellId)
+            continue;
+        SpellInfo const* procInfo = sSpellMgr->GetSpellInfo(procSpellId, DIFFICULTY_NONE);
+        if (!procInfo)
+            continue;
+
+        float const chancePerSwing = pEnchant->EffectPointsMin[s] > 0
+            ? static_cast<float>(pEnchant->EffectPointsMin[s]) / 100.0f
+            : kReferenceWeaponDelayMs / 60000.0f;
+
+        for (size_t j = 0; j < std::min<size_t>(MAX_EFFECT_INDEX, procInfo->GetEffects().size()); ++j)
+        {
+            SpellEffectInfo const& eff = procInfo->GetEffects()[j];
+            int32 const effVal = TbSpellHelpers::EffectSimpleValue(procInfo, uint32(j));
+            if (effVal <= 0)
+                continue;
+            if (eff.Effect == SPELL_EFFECT_HEALTH_LEECH || eff.Effect == SPELL_EFFECT_SCHOOL_DAMAGE)
+            {
+                int32 const expected = static_cast<int32>(chancePerSwing * static_cast<float>(effVal));
+                weight += CalculateSingleStatWeight(playerclass, spec, "mledps", expected);
+                weight += CalculateSingleStatWeight(playerclass, spec, "rgddps", expected);
+            }
+            else if (eff.Effect == SPELL_EFFECT_APPLY_AURA)
+            {
+                float coverage = chancePerSwing;
+                int32 const duration = procInfo->GetDuration();
+                if (duration > 0)
+                {
+                    coverage = chancePerSwing * static_cast<float>(duration) / kReferenceWeaponDelayMs;
+                    if (coverage > 0.9f)
+                        coverage = 0.9f;
+                }
+                int32 const expected = static_cast<int32>(coverage * static_cast<float>(effVal));
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_STAT)
+                {
+                    auto const it = ItemStatLink.find(eff.MiscValue);
+                    if (it != ItemStatLink.end())
+                        weight += CalculateSingleStatWeight(playerclass, spec, it->second, expected);
+                }
+                else if (eff.ApplyAuraName == SPELL_AURA_MOD_DAMAGE_DONE && eff.MiscValue == SPELL_SCHOOL_MASK_MAGIC)
+                {
+                    weight += CalculateSingleStatWeight(playerclass, spec, "splpwr", expected);
+                }
+            }
         }
     }
 
