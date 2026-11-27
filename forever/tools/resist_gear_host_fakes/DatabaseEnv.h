@@ -6,6 +6,8 @@
 // Statements are the shapes TbResistGear.cpp builds (one table, its own literal): the information_schema probe, the
 // hold's two SELECTs (with the hold's boss entry and state columns), the CREATE, the DELETE by guid (all slots or a slot
 // list), the UPDATE that marks a hold releasing, and the VALUES-only INSERT with the boss entry and the state.
+// Field also carries a string value: the shared TbCharStore.h is compiled here, and its buyout journal reads text
+// columns (the bonus and item guid lists) with the core's GetString.
 #pragma once
 
 #include "Define.h"
@@ -13,18 +15,22 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Field
 {
 public:
     void SetUInt64(uint64 value) { _number = value; }
+    void SetString(std::string value) { _text = std::move(value); }
     uint64 GetUInt64() const { return _number; }
     uint32 GetUInt32() const { return uint32(_number); }
     uint8 GetUInt8() const { return uint8(_number); }
+    std::string GetString() const { return _text; }
 
 private:
     uint64 _number = 0;
+    std::string _text;
 };
 
 class ResultSet

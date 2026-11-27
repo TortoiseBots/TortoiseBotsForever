@@ -67,19 +67,23 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   Pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1` (TB parity; the default keeps conjured
   buyer gold from turning back into pool gold).
 - The scan (`EnqueueBuyCycle`) is a bounded step of the tick slice: a house's listing ids are read into an index
-  once per sweep, the tick budget is checked before every unit of work (an index rebuild, one listing), and a
-  step that runs out of budget resumes on the next tick from the same id. Each cycle examines at most
+  once per sweep, the tick budget is checked before every unit of work (an index chunk, one listing), and a
+  step that runs out of budget resumes on the next tick: the cursor at the same id, and a partial index build at
+  the map node it stopped on (a chunk per tick, never a walk from the beginning). Each cycle examines at most
   `kBuyerScanCap` entries per house and stops on the first listing it did not examine once its candidate queue is
   full, so a later affordable listing is reached by the next cycle instead of being skipped for a whole sweep.
   A sweep starts at a rotated position and wraps once, so every id is examined and the ids after the start are
   reached first. Owner verdicts are memoised per account for the cycle (`kOwnerLookupsPerTick` new lookups a
   tick, `kOwnerLookupRetryMs` backoff after a failed one), so a degraded login database sees a few lookups a tick
-  instead of one per listing. There is no ordered seek into the core's house map, so the rebuild is the one
-  linear walk per sweep (a copy of the ids, no database work).
+  instead of one per listing. There is no ordered seek into the core's house map, so a resumed rebuild keeps
+  the iterator of the node it stopped on and reads it only after that node is found in the house again (an
+  erased node invalidates it, so that build starts over); each tick copies one `kBuyerIndexChunk` of ids, and
+  the whole rebuild is one linear walk per sweep, no database work.
 - Price: `Pricing::BuyerFairValuePerUnit` = TB's `CalculateBuyerFairValuePerUnit` with
   `Buyer.AcceptablePriceModifier`; a commodity's whole price is unit price x items. The vendor overpay guard
   reads the pool's existing `npc_vendor` set (`ItemPool::IsVendorItem`, no second query) and never pays above
-  the item's vendor sell price; trade goods are exempt.
+  what a vendor pays for the whole stack (`VendorStackValue`: the per-item sell price times the item count);
+  trade goods are exempt.
 - **Buyouts only in this round.** `EvaluateAhBotBuyerCandidate` answering `Bid` is counted `SkippedBid=` and
   left alone: the core has no public offline `PlaceBid` and writing `CHAR_UPD_AUCTION_BID` itself would leave
   `_playerBidderAuctions` stale. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its place in the rule but changes
@@ -95,11 +99,18 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   retries the statement on a new autocommit connection, so a transaction can split into a rolled-back head and a
   committed tail. With the delete last, every committed tail contains it, so an auction row still in the
   database proves nothing of the buyout was paid, and putting the listing back cannot pay twice. The opposite
-  split - the delete committing with the refund and the sold mail rolled back - is the core limitation below.
-- The commit answer is not proof of a sale: `MySQLConnection::ExecuteTransaction` ignores the result of its
-  `COMMIT`, so a connection lost at that point still answers true. The sale is counted (`Bought=`, `Spent=`) only
-  when the auction row is read back as gone (`TbCharStore::AuctionListed`); a row still there means nothing
-  landed, and the extracted node goes back into the live house unchanged and nobody paid. A read that does not
+  split - the delete committing with the refund and the sold mail rolled back - is repaired from the journal
+  (see below); the residual core risk is the retried statement itself, listed under the known limit.
+- Neither the commit answer nor the delete is proof of a sale: `MySQLConnection::ExecuteTransaction` ignores the
+  result of its `COMMIT`, so a connection lost at that point still answers true, and a split can commit the
+  delete while the payouts roll back. Every buyout is journaled first (`tortoise_bots_ahbot_buyout`, created by
+  the module); after the transaction one read (`TbCharStore::BuyoutEvidenceFor`) says whether the auction row and
+  both payout mails are there. The sale is counted (`Bought=`, `Spent=`) only when the row is gone and both mails
+  exist; a row still there means nothing landed and the extracted node goes back with its journal row dropped; a
+  missing mail is rebuilt from the journal row (the core's own subject/body builders) and sent as a single
+  directly committed statement, then checked on the next tick. A restart calls `RecoverBuyouts` before any buy:
+  a row whose auction row is still there is dropped, a row whose row is gone gets its missing mail and its items
+  removed by the stored guids. A read that does not
   answer keeps the settlement (and its listing) held, stops new buyouts (logged on the first failure and every
   20th) and is retried every 30 s for as long as it takes: it is never given up, because that would leave the
   auction in the database but out of the live house, where its seller cannot cancel it. Every held auction is
@@ -108,17 +119,16 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   settlements are read a tick, so a burst of resolved commits cannot hold the world thread.
 - Known limit (core limitation, tracked as Karrz1/ForeverCore#424): the pinned core splits a transaction at a
   lost connection and retries the remaining statements one by one on an autocommit connection, and
-  `ExecuteTransaction` discards a failed `COMMIT`. With the delete last, no split leaves a live auction row with
-  its payout committed, so a restore cannot pay twice. A split whose tail is the delete alone does leave the
-  row gone while the refund and the sold mail rolled back: the read-back then counts the sale and deletes the
-  items, and the poster was never paid. A hard SQL error after a split can answer false with part of the tail
-  committed and the row still present, and the buyer then restores a listing whose payout may already be in a
-  mailbox. The core's own buyer and player buyouts share the path and end half-applied the same way. The fix
-  belongs in the core: fail a transaction whose connection was lost instead of retrying one statement, publish
-  mail only after a confirmed `COMMIT` (a mailbox loaded at login has no reload, so a player who logs in between
-  a mail write and the commit sees the payout only after relogging), and report the `COMMIT` result. It takes a
-  lost connection at one specific statement while the buyer is on; gold to the poster is conjured as TB and the
-  core AHBot do.
+  `ExecuteTransaction` discards a failed `COMMIT`. The journal and the mail read-back make every split outcome
+  recoverable (the missing payout is sent again and the sale is not counted before it is durable), with one
+  residual: a statement the core retries after its reply was lost can have committed, so a repaired payout mail
+  can in principle be written twice; the evidence check before each send is what keeps that to the retry window
+  itself. When the journal row cannot be read, a restore can still happen with part of the tail committed and the
+  row present, which the next start repairs the same way. The core's own buyer and player buyouts share the path
+  and end half-applied the same way. The fix belongs in the core: fail a transaction whose connection was lost
+  instead of retrying one statement, publish mail only after a confirmed `COMMIT` (a mailbox loaded at login has
+  no reload, so a player who logs in between a mail write and the commit sees the payout only after relogging),
+  and report the `COMMIT` result. Gold to the poster is conjured as TB and the core AHBot do.
 - The scan gives each house at most one pass per buy cycle (`NextBuyScanAction`): a house whose sweep
   completed is finished and the scan moves to the next house before the index is read again; the next cycle
   (the next configured interval) re-reads it from a new rotation.
@@ -144,6 +154,7 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 | `ai/playerbot/PlayerbotAIConfig.cpp` | Forever-guarded defaults: `kAhBotEnabledDefault = true`, `kAhBotHouseMin/MaxItemsDefault = 300` |
 | `forever/tools/gen_aiplayerbot_conf.py` | `FOREVER_DEFAULTS`: seller on, house targets 300; regenerated conf + config-keys.md |
 | `forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql` | `tortoise_bots_ahbot_seller` (the module also creates it) |
+| `forever/sql/characters/2026_11_27_00_tb_ahbot_buyout.sql` | `tortoise_bots_ahbot_buyout`, the buyer's settlement journal (the module also creates it) |
 | `tools/observability/internal/armory/auctions.go` | the daemon's AH-bot mail-rate query and the missing-registry note |
 | `forever/tools/test_ahbot_seller_wiring.py` | wiring/guard/default/alias test (`--mutate` must fail) |
 | `forever/tools/test_ahbot_buyer_wiring.py` | buyer write order/no-DB/budget/default test (`--mutate` must fail) |

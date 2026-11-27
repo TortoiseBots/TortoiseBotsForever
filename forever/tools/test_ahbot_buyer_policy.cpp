@@ -411,16 +411,28 @@ int main()
         CHECK(NextBuyScanAction(one.indexed, one.doneThisCycle, 1) == BuyScanAction::Examine);
     }
 
-    // Settlement verdicts: a failed read is never a verdict and never gives up (review: exhausted read-backs
-    // stranded a player's auction out of the house).
+    // A gone auction row is the delete landing, not a completed payout: the pins the core's retry can split the
+    // transaction at, so the sale is finished only when both payout mails are in the database (review: the delete
+    // alone was read as paid).
     {
-        CHECK(SettlementAfterCommit(false) == SettlementVerdict::Restore);
-        CHECK(SettlementAfterCommit(true) == SettlementVerdict::Verify);
-        CHECK(SettlementAfterReadBack(std::optional<bool>()) == SettlementVerdict::Retry);
-        CHECK(SettlementAfterReadBack(true) == SettlementVerdict::Restore);
-        CHECK(SettlementAfterReadBack(false) == SettlementVerdict::Sold);
-        for (int attempt = 0; attempt < 10000; ++attempt)
-            CHECK(SettlementAfterReadBack(std::nullopt) == SettlementVerdict::Retry);
+        // Split at the delete: the row is gone, neither payout committed. The seller is paid first, then the
+        // bidder, and only then is the sale done.
+        CHECK(NextPayoutAction(/*soldMail*/ false, /*refundDue*/ true, /*refundMail*/ false) == PayoutAction::SendSold);
+        CHECK(NextPayoutAction(false, true, true) == PayoutAction::SendSold);
+        CHECK(NextPayoutAction(true, true, false) == PayoutAction::SendRefund);
+        CHECK(NextPayoutAction(true, true, true) == PayoutAction::Done);
+        // No outbid bidder: the sold mail is all that is owed.
+        CHECK(NextPayoutAction(false, false, false) == PayoutAction::SendSold);
+        CHECK(NextPayoutAction(true, false, false) == PayoutAction::Done);
+        // A gone row never finishes a sale while a payout is missing, whatever the split point was.
+        for (bool refundDue : { false, true })
+            for (int mask = 0; mask < 4; ++mask)
+            {
+                bool const sold = (mask & 1) != 0;
+                bool const refund = (mask & 2) != 0;
+                bool const done = NextPayoutAction(sold, refundDue, refund) == PayoutAction::Done;
+                CHECK(done == (sold && (!refundDue || refund)));
+            }
     }
 
     // A held auction that cannot be read back this tick must not hold up the ones behind it (review: a failed

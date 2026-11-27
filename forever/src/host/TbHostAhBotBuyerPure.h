@@ -105,34 +105,25 @@ inline BuyScanAction NextBuyScanAction(bool indexed, bool doneThisCycle, std::si
     return BuyScanAction::Examine;
 }
 
-// What happens to a bought listing once the database has answered for it. The buyout is one transaction whose
-// LAST statement is the auction delete (the outbid refund and the sold mail come first). The pinned core's
-// connection retries a statement on a new, autocommit connection after a lost connection, so a transaction can
-// split: what ran before the loss rolls back and the rest commits one statement at a time. Because the delete is
-// last, any committed part of a split always contains it: an auction row still in the database therefore proves
-// that no payout of this buyout committed, and putting the listing back cannot pay anyone twice.
-enum class SettlementVerdict
+// What a sold buyout still owes. The buyout is one transaction whose last statement is the auction delete, so a
+// committed tail always contains it; the core, though, retries a statement on a new autocommit connection after a
+// lost connection, so the delete can land while the refund and the sold mail roll back. The sale is therefore
+// finished only when both mails are in the characters database; a missing one is sent again in its own statement
+// and checked on the next pass. The order matters only for the log: the seller's payout is repaired first.
+enum class PayoutAction
 {
-    Verify,    // the statements ran; read the auction row back (the core does not report the COMMIT itself)
-    Restore,   // nothing of the buyout is in the database: the listing goes back as it was
-    Sold,      // the auction row is gone: the sale is durable
-    Retry      // the read did not answer: keep the settlement and its listing, stop new buyouts, ask again later
+    SendSold,    // the seller's sold mail is not in the characters database
+    SendRefund,  // an outbid bidder's refund is due and its mail is not there
+    Done         // every payout is durable: the sale counts and the bought items go
 };
 
-// The transaction's answer: false means a statement failed and the transaction was rolled back.
-inline SettlementVerdict SettlementAfterCommit(bool statementsRan)
+inline PayoutAction NextPayoutAction(bool soldMail, bool refundDue, bool refundMail)
 {
-    return statementsRan ? SettlementVerdict::Verify : SettlementVerdict::Restore;
-}
-
-// The read-back of the auction row. A read that does not answer is never a verdict and never gives up: the
-// listing stays held (and recoverable) until the database answers, because giving up would leave the auction in
-// the database but gone from the live house, where its seller can neither see nor cancel it.
-inline SettlementVerdict SettlementAfterReadBack(std::optional<bool> auctionRowPresent)
-{
-    if (!auctionRowPresent)
-        return SettlementVerdict::Retry;
-    return *auctionRowPresent ? SettlementVerdict::Restore : SettlementVerdict::Sold;
+    if (!soldMail)
+        return PayoutAction::SendSold;
+    if (refundDue && !refundMail)
+        return PayoutAction::SendRefund;
+    return PayoutAction::Done;
 }
 
 // What one held settlement offers a pass: whether its transaction has answered, and whether its next read is due.

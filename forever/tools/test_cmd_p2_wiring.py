@@ -171,7 +171,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("TbCharStore::HasColumns(kTable, columns, &answered)", table)
         self.assertIn("if (create && !s.tableTried)", table)               # DDL is not retried on every write
         self.assertIn("information_schema.COLUMNS", self.char_guard)       # the probe asks before it names a table
-        self.assertEqual(len(re.findall(r"CharacterDatabase\.Query\(", self.char_guard)), 4)   # probe + guarded select + DB size + auction row read-back
+        self.assertEqual(len(re.findall(r"CharacterDatabase\.Query\(", self.char_guard)), 3)   # probe + guarded select + DB size
         self.assertIn("CharacterDatabase.DirectExecute(sql.c_str())", self.char_guard)        # the one synchronous statement shape
         # The writes are one-way statements on a synchronous connection, never queued ones (a pool may reorder them), and every one of them is
         # preceded by the same five-column check: a cached probe answer is never trusted (the review's finding).
