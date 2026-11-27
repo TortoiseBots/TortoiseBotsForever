@@ -1187,6 +1187,53 @@ static void TestResumeReleasesPlace()
     CHECK(!P::ResumeHasWork(state, 8));
 }
 
+// Review #383: a cursor request waits for the ping. A bot that got any order in the meantime keeps it: the late ping skips that bot (the
+// others still form up). The walk back of the commander's earlier hold re-queues the row's own `come`; that is not a newer order.
+static void TestLatePingYieldsToNewerOrder()
+{
+    uint32_t const parked = 40;          // the queue's newest number when `.bot place line cursor` was parked
+    CHECK(!P::OrderedSincePark(40, parked, 0));   // nothing new: the ping places the bot
+    CHECK(!P::OrderedSincePark(12, parked, 0));
+    CHECK(P::OrderedSincePark(41, parked, 0));    // `.bot guard Mtank` (or any queued order) after the park: the guard stands
+    CHECK(P::OrderedSincePark(55, parked, 0));
+    CHECK(!P::OrderedSincePark(44, parked, 44));  // the hold's own walk-back `come` (#44) is not a newer order
+    CHECK(P::OrderedSincePark(45, parked, 44));   // a real order after that walk back is
+    CHECK(!P::OrderedSincePark(0, 0, 0));         // no order was ever queued
+    CHECK(P::OrderedSincePark(1, 0, 0));
+
+    P::State state;
+    P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
+    P::HoldRow row = Row(1, 1.0f);
+    row.seq = 44;
+    P::StorePlace(state, 7, { row }, { a }, true);
+    CHECK(P::HoldRowSeq(state, 7, a) == 44);
+    CHECK(P::HoldRowSeq(state, 7, b) == 0);
+    CHECK(P::HoldRowSeq(state, 8, a) == 0);       // another commander's hold is not this one's
+}
+
+// Review #383: `resume` keeps the row until its `follow` has run. Queued: wait (no walk back). Ran ok or a newer order: drop. Failed: the
+// hold stays as it was.
+static void TestResumeWaitsForFollow()
+{
+    CHECK(P::ResumeProgress(0, 50, "queued") == P::ResumeStep::None);   // not resuming
+    CHECK(P::ResumeProgress(50, 50, "queued") == P::ResumeStep::Wait);  // the follow still waits in the queue
+    CHECK(P::ResumeProgress(50, 49, "ok") == P::ResumeStep::Wait);      // the follow is not the bot's last order yet
+    CHECK(P::ResumeProgress(50, 50, "ok") == P::ResumeStep::Done);
+    CHECK(P::ResumeProgress(50, 51, "queued") == P::ResumeStep::Done);  // a newer order owns the bot
+    CHECK(P::ResumeProgress(50, 50, "fail:busy") == P::ResumeStep::Failed);
+    CHECK(P::ReleaseOn(P::RowEnd::Resumed, true) == P::Release::ClearStay);   // never a second follow on top of the ran one
+
+    P::State state;
+    P::GuidKey const a{ 0, 1 }, b{ 0, 2 };
+    P::StorePlace(state, 7, { Row(1, 1.0f) }, { a }, true);
+    CHECK(P::MarkResuming(state, 7, a, 50));
+    CHECK(!P::MarkResuming(state, 7, b, 51));
+    CHECK(!P::MarkResuming(state, 8, a, 52));
+    CHECK(state.holds[7].rows.size() == 1);     // marking keeps the row
+    CHECK(state.holds[7].rows[0].resumeSeq == 50);
+    CHECK(P::ResumeHasWork(state, 7));          // a second `resume` may still re-queue it
+}
+
 int main()
 {
     TestCommandWords();
@@ -1222,6 +1269,8 @@ int main()
     TestBotFormRoutesToTheSameParse();
     TestGuardReplacesPlace();
     TestResumeReleasesPlace();
+    TestLatePingYieldsToNewerOrder();
+    TestResumeWaitsForFollow();
     if (g_fail)
     {
         std::printf("%d of %d checks FAILED\n", g_fail, g_checks);

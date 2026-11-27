@@ -899,6 +899,7 @@ struct HoldRow
     uint32_t walkFails = 0; // failed reachability checks since the last walk back
     bool disengage = false; // a fall back row: passive until the bot reaches the spot
     bool placed = false;    // a placement row: its `come` keeps the combat-time behaviour (no Reset, no combat `stay`)
+    uint32_t resumeSeq = 0; // `resume` queued this `follow` for the row: the row is kept (no walk back) until that order has run
 };
 
 // A `come` order's effects, decided by its kind and the bot's combat state. Every order that is not a placement behaves as it always has: the engine's
@@ -1128,6 +1129,7 @@ struct PendingRequest
     std::vector<std::string> words;   // the command as typed, for the reply's token
     std::string token;
     bool badToken = false;
+    uint32_t parkedSeq = 0;           // the order queue's newest number when the request was parked (h3::LatestOrderSeq)
 };
 
 // The commander's memory: hold rows, rally point and pending cursor request, keyed by the commander's counter.
@@ -1291,6 +1293,62 @@ inline bool TakePending(State& state, uint32_t commander, PendingRequest& out)
     return true;
 }
 
+// Review #383: a cursor request waits up to 30 s for the ping. A bot that got an order in that time (a higher number than the queue held when
+// the request was parked) answers to that newer order: the ping must not move it (latest order wins, as `guard` replacing a place). The
+// walk back of the commander's earlier hold re-queues its own `come` under a new number while the request waits; that is not a newer order
+// (`holdRowSeq` is the bot's hold row's current `come`, 0 when it has none).
+inline bool OrderedSincePark(uint32_t lastSeq, uint32_t parkedSeq, uint32_t holdRowSeq)
+{
+    return lastSeq > parkedSeq && !(holdRowSeq != 0 && lastSeq == holdRowSeq);
+}
+
+// The bot's row's current `come` in this commander's hold, 0 when it has no row.
+inline uint32_t HoldRowSeq(State const& state, uint32_t commander, GuidKey bot)
+{
+    auto const it = state.holds.find(commander);
+    if (it == state.holds.end())
+        return 0;
+    for (HoldRow const& row : it->second.rows)
+        if (row.bot == bot)
+            return row.seq;
+    return 0;
+}
+
+// Review #383: `resume` queues a `follow` per held bot. The row is kept until that order has run, so a follow that is still waiting in the
+// queue, or that fails, never leaves the bot on the placement's stay with no row to release it.
+//   Wait   - the follow is still queued (or not the last order yet): keep the row, no walk back, no stay check.
+//   Done   - the follow ran ("ok"), or a newer order owns the bot: drop the row (its own stay and passive are cleared).
+//   Failed - the follow failed: the row stays a hold (resumeSeq cleared), exactly as before the resume.
+enum class ResumeStep { None, Wait, Done, Failed };
+
+inline ResumeStep ResumeProgress(uint32_t resumeSeq, uint32_t lastSeq, std::string_view lastResult)
+{
+    if (resumeSeq == 0)
+        return ResumeStep::None;
+    if (lastSeq > resumeSeq)
+        return ResumeStep::Done;
+    if (lastSeq < resumeSeq || lastResult == "queued")
+        return ResumeStep::Wait;
+    if (lastResult.substr(0, 5) == "fail:")
+        return ResumeStep::Failed;
+    return ResumeStep::Done;
+}
+
+// Marks the bot's row in this commander's hold as resuming under the `follow` order `seq`. False when it has no row.
+inline bool MarkResuming(State& state, uint32_t commander, GuidKey bot, uint32_t seq)
+{
+    auto const it = state.holds.find(commander);
+    if (it == state.holds.end())
+        return false;
+    for (HoldRow& row : it->second.rows)
+        if (row.bot == bot)
+        {
+            row.resumeSeq = seq;
+            return true;
+        }
+    return false;
+}
+
 // `resume` ends whatever the commander's bots hold, a fall back or a placement: both go back to follow. Nothing held is the `no-fallback` refusal.
 inline bool ResumeHasWork(State const& state, uint32_t commander)
 {
@@ -1339,7 +1397,7 @@ inline bool WalkGiveUp(uint32_t fails)
 // Why a hold row ended. Every terminal reason releases the bot: still commanded by this commander, the release is the module's own `follow`; a bot that
 // changed commander is only cleared of the stay this placement wrote (never given an order by its old commander). `StayGone`: the bot's movement
 // strategy is no longer the stay this row wrote (a newer order, or a whisper shortcut that numbered nothing) - its driver is not fought.
-enum class RowEnd { None, Dead, Teleport, OtherMap, Commander, Run, StayGone, Unreachable };
+enum class RowEnd { None, Dead, Teleport, OtherMap, Commander, Run, StayGone, Unreachable, Resumed };
 enum class Release { None, Follow, ClearStay };
 
 inline Release ReleaseOn(RowEnd end, bool stillCommanded)
@@ -1350,6 +1408,7 @@ inline Release ReleaseOn(RowEnd end, bool stillCommanded)
             return Release::None;
         case RowEnd::Run:
         case RowEnd::StayGone:
+        case RowEnd::Resumed:   // the row's `follow` ran (or a newer order took over): only the row's own stay and passive are left to clear
             // Another driver owns the bot's movement now: never queue an order that would fight it.
             return Release::ClearStay;
         default:

@@ -874,7 +874,7 @@ TortoiseBots: Mwar run rate is 0.50 (runrate=0.50).
 
 **The `.bot` form.** A player types `.bot place ...`, `.bot rally ...`, `.bot fallback ...` or `.bot resume` with the same words as `.tb cmd` (`fall back` and `back` stay chat and `.tb cmd` words). The words go to the same parser and planner, the reply lines arrive as system messages, and the control check is the chat form's: the player's own commanded bots, refused `not-bound` for a player who commands none. The `cursor` anchor works here too: the request waits 30 s for the player's minimap ping, as in chat (only a script caller is refused `cursor-needs-ping`).
 
-**Later orders.** The latest player order wins. `guard` on a placed (or fallen-back) bot replaces its placement: the bot's hold row is dropped first (no walk back to the old slot; a fall back's passive goes with it), then the bot guards the spot it stands on. The other bots keep their slots. `resume` ends a placement as well as a fall back (see below).
+**Later orders.** The latest player order wins. `guard` on a placed (or fallen-back) bot replaces its placement: the bot's hold row is dropped first (no walk back to the old slot; a fall back's passive goes with it), then the bot guards the spot it stands on. The other bots keep their slots. `resume` ends a placement as well as a fall back (see below). A `cursor` request still waiting for the ping never beats a newer order: a bot that got any queued order (`guard`, `follow`, `.tb order ...`) after the request was made keeps that order, and the ping's reply refuses it on its own row (`status=refused code=newer-order`); the other bots still form up at the ping.
 
 ### `.tb cmd place <shape> [tight|normal|wide|<yd>] [here|target|cursor|tank|at:<x>,<y>[,<z>]] [face:<deg>] [who...] [#token]`
 
@@ -949,7 +949,7 @@ A fall back ends its passivity when the bot reaches its spot, when it has stoppe
 
 ### `.tb cmd resume [#token]`
 
-Ends a fall back or a placement and puts the bots that held it back on follow (`cmd verb=resume`, one row per bot, `cmd-end ... released= refused=`). Before a historical row turns into an order the bot is re-checked: if it no longer answers to this commander it is `status=refused code=not-in-group` and its row is dropped (only the placement's stay is cleared, never an order to the old commander's bot). With nothing held (no fall back and no placement): `error code=no-fallback cmd=cmd msg=the%20bots%20are%20not%20holding%20a%20fall%20back%20or%20a%20placement ...`.
+Ends a fall back or a placement and puts the bots that held it back on follow (`cmd verb=resume`, one row per bot, `cmd-end ... released= refused=`). Before a historical row turns into an order the bot is re-checked: if it no longer answers to this commander it is `status=refused code=not-in-group` and its row is dropped (only the placement's stay is cleared, never an order to the old commander's bot). A released bot's row is kept until its `follow` has run: no walk back to the old slot meanwhile, and the row (its stay and a fall back's passive) is cleared once the follow ran or a newer order took the bot. If the follow fails, the bot keeps its slot as before the `resume`. With nothing held (no fall back and no placement): `error code=no-fallback cmd=cmd msg=the%20bots%20are%20not%20holding%20a%20fall%20back%20or%20a%20placement ...`.
 
 The add-on "Positions" tab (shape, gap, who, Here/Target/At cursor buttons) is **not** part of this round; it stays an add-on round of its own.
 

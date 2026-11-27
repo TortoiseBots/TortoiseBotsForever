@@ -159,6 +159,13 @@ Builds and the Turtle build: see the "Gate lines" section at the end (copied ver
 * `resume` ends a fall back or a placement; the run's own `resume` is `.tb run resume` and is untouched.
 * `.bot place|rally|fallback|resume` (team decisions): the same words go to `place::Handle` through `place::HandleBotCommand` (`.bot` dispatch in
   `TbPlayerCmd.cpp`), with the chat form's control check, and the `cursor` anchor allowed (the player's own session sends the ping).
+* Review #383: a late ping never beats a newer order. The cursor request stores the order queue's newest number when it is parked
+  (`h3::LatestOrderSeq`); on the ping, `PickBots` refuses (`newer-order`) a bot whose last order is newer (`OrderedSincePark`; the walk
+  back of the commander's earlier hold is not a newer order). A whispered order runs in the engine's chat path and advances no order
+  number, so it is not seen here; the hold's stay check still ends such a bot's row.
+* Review #383: `resume` keeps each released row until its `follow` has run (`HoldRow::resumeSeq`, `ResumeProgress`): no walk back
+  meanwhile; `ok` or a newer order drops the row (`RowEnd::Resumed`: only its own stay and passive are cleared), a failed follow leaves
+  the hold as it was.
 * A `place` hold is memory only: a server restart forgets the slots (the bots keep their stay positions for the life of the engine session).
 
 ## Gate lines

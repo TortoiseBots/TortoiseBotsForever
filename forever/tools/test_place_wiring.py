@@ -168,7 +168,9 @@ class Wiring(unittest.TestCase):
         # F1: every exit passes the row's own order number, and there is no unconditional clear left: only the passive the fall back
         # set itself is released. #316: the passive belongs to the order that set it (the fall back's `come`), never to a walk-back's newer
         # movement number - asking with that number found no record, "succeeded" and left the bot passive.
-        self.assertEqual(host.count("ReleasePlacePassive(bot, PassiveOwner(row))"), 8)   # 8: a row `guard` replaces
+        # 7: a row `guard` replaces counts one; `resume` no longer releases on the spot (review #383: its row is kept until the follow
+        # ran, then the RowEnd::Resumed drop releases it through ReleaseRow).
+        self.assertEqual(host.count("ReleasePlacePassive(bot, PassiveOwner(row))"), 7)
         self.assertNotIn("ReleasePlacePassive(bot, row.seq)", host)
         self.assertNotIn("ReleasePlacePassive(bot);", host)
         self.assertIn("bool const passiveGone = h3::ReleasePlacePassive(bot, PassiveOwner(row));", host)
@@ -429,6 +431,17 @@ class Wiring(unittest.TestCase):
     def test_resume_releases_a_placement(self):
         self.assertTrue(resume_pin(self.place))
 
+    # ---- review #383: a late ping and a resume never beat a newer order ----
+
+    def test_late_ping_skips_a_bot_with_a_newer_order(self):
+        self.assertTrue(park_seq_pin(self.place))
+        self.assertTrue(ping_skip_pin(self.place))
+        self.assertIn("uint32 LatestOrderSeq()", read(SRC / "host" / "TbOrdersApi.h"))
+
+    def test_resume_keeps_the_row_until_follow_ran(self):
+        self.assertTrue(resume_keep_pin(self.place))
+        self.assertTrue(resume_wait_pin(self.place))
+
 
 # Each pin is the check the wiring test makes on one file. The mutation self-test runs the pin on the real source (it must hold) and on the
 # mutant (it must fail): a pin that holds on both is vacuous and fails the self-test.
@@ -586,6 +599,46 @@ def resume_pin(src):
     return body is not None and "ResumeHasWork(Memory(), key)" in body.group(1) and ".fallback" not in body.group(1)
 
 
+def park_seq_pin(src):
+    c = strip_comments(src)
+    return ("pending.parkedSeq = h3::LatestOrderSeq();" in c
+            and 'RunPlace(handler, args, commander, binding, command, facts, "cursor", ObjectGuid(), nullptr, &pending.parkedSeq);' in c)
+
+
+def ping_skip_pin(src):
+    c = strip_comments(src)
+    body = re.search(r"bool PickBots\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    if body is None:
+        return False
+    b = body.group(1)
+    check = b.find("if (parkedSeq && OrderedSincePark(h3::LastOrder(bot->GetGUID()).seq, *parkedSeq")
+    keep = b.find("candidates.emplace_back(bot, InfoOf(bot));")
+    return check >= 0 and keep >= 0 and check < keep and '"newer-order"' in b
+
+
+def resume_keep_pin(src):
+    c = strip_comments(src)
+    body = re.search(r"bool HandleResume\([^)]*\)\s*\{([\s\S]*?)\n\}", c)
+    if body is None:
+        return False
+    b = body.group(1)
+    # The released rows are marked, never dropped (only the stale ones are).
+    return ("MarkResuming(Memory(), key, freed[i], freedSeqs[i]);" in b and b.count("DropRows(") == 1
+            and "freed.begin(), freed.end()" not in b)
+
+
+def resume_wait_pin(src):
+    c = strip_comments(src)
+    body = re.search(r"void Update\(\)\s*\{([\s\S]*?)\n\}", c)
+    if body is None:
+        return False
+    b = body.group(1)
+    wait = b.find("if (step == ResumeStep::Wait)\n                    continue;")
+    stay = b.find("RowStayGone(")
+    walk = b.find("AfterWalkBack(row, seq, now);")
+    return wait >= 0 and stay > wait and walk > wait and "end = RowEnd::Resumed;" in b
+
+
 MUTANTS = [
     # (name, file, original text, mutant text, pin)
     ("place verbs fall through to the judge", CMD / "TbCmdOrders.cpp",
@@ -643,6 +696,16 @@ MUTANTS = [
      "        place::NoteBotOrdered(bot, verb);\n", "", guard_release_pin),
     ("resume refuses a placement again", CMD / "TbPlace.cpp",
      "    if (!ResumeHasWork(Memory(), key))", "    if (!ResumeHasWork(Memory(), key) || !Memory().holds[key].fallback)", resume_pin),
+    ("the cursor request parks no order number", CMD / "TbPlace.cpp",
+     "        pending.parkedSeq = h3::LatestOrderSeq();\n", "", park_seq_pin),
+    ("a late ping moves a bot that got a newer order", CMD / "TbPlace.cpp",
+     "        if (parkedSeq && OrderedSincePark(", "        if (false && OrderedSincePark(", ping_skip_pin),
+    ("resume drops the row before follow ran", CMD / "TbPlace.cpp",
+     "        MarkResuming(Memory(), key, freed[i], freedSeqs[i]);\n",
+     "        DropRows(Memory(), key, [&](HoldRow const& row) { return std::any_of(freed.begin(), freed.end(), [&](GuidKey const& g) { return g == row.bot; }); });\n",
+     resume_keep_pin),
+    ("a resuming row walks back to its slot", CMD / "TbPlace.cpp",
+     "                if (step == ResumeStep::Wait)\n                    continue;\n", "", resume_wait_pin),
 ]
 
 
