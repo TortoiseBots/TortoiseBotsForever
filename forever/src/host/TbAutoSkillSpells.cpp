@@ -11,6 +11,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace tbhost
@@ -83,10 +84,34 @@ std::vector<SkillLineAbilityEntry const*> const& RewardedRows()
     return rows;
 }
 
+// Raise Defense, Unarmed, and every weapon skill the bot's class can use to the level cap (level * 5, max 300).
+// Only raises; never lowers an already-higher value. Runs before RewardedRows() so weapon Shoot/Throw abilities
+// and Block/Parry are immediately reachable on spawn and on every level-up.
+std::uint32_t EnsureCombatSkillsToMaxForLevel(Player* bot, char const* why)
+{
+    std::vector<std::uint32_t> const& skills = CombatSkillsForClass(bot->GetClass());
+    if (skills.empty())
+        return 0;
+
+    std::uint16_t const targetMax = CombatSkillMaxForLevel(bot->GetLevel());
+    std::uint32_t raised = 0;
+    for (std::uint32_t skillId : skills)
+    {
+        std::uint16_t const curVal = bot->GetPureSkillValue(skillId);
+        std::uint16_t const curMax = bot->GetPureMaxSkillValue(skillId);
+        if (!ShouldRaiseCombatSkill(curVal, curMax, targetMax))
+            continue;
+        bot->SetSkill(skillId, 0, std::max<std::uint16_t>(curVal, targetMax), std::max<std::uint16_t>(curMax, targetMax));
+        ++raised;
+    }
+    if (raised)
+        TC_LOG_INFO("tortoisebots", "skill spells: {} raised {} weapon/defense skill(s) to {} at level {} on {}",
+            bot->GetName(), raised, targetMax, std::uint32_t(bot->GetLevel()), why ? why : "sync");
+    return raised;
+}
+
 // A hunter that knows no bow, gun or crossbow skill gets the one its ranged weapon
 // needs, or Bows for the Worn Shortbow the starter path and the spawn kit equip.
-// The core's own create pass seeds a weapon skill at 1 (Player::LearnDefaultSkill,
-// SKILL_RANGE_LEVEL); combat raises it from there.
 void EnsureHunterRangedSkill(Player* bot)
 {
     if (!HunterRangedSkillOwed(bot->GetClass(), bot->GetPureSkillValue(SKILL_BOWS),
@@ -99,8 +124,8 @@ void EnsureHunterRangedSkill(Player* bot)
             rangedWeaponSkill = proto->GetSkill();
 
     std::uint32_t const skill = HunterRangedSkill(rangedWeaponSkill);
-    std::uint16_t const maxValue = bot->GetMaxSkillValueForLevel();
-    bot->SetSkill(skill, 0, 1, maxValue);
+    std::uint16_t const maxValue = CombatSkillMaxForLevel(bot->GetLevel());
+    bot->SetSkill(skill, 0, maxValue, maxValue);
     TC_LOG_INFO("tortoisebots", "skill spells: {} learned ranged weapon skill {} at level {}", bot->GetName(), skill, bot->GetLevel());
 }
 
@@ -117,8 +142,9 @@ std::uint32_t Sync(Player* bot, char const* why)
     std::uint32_t taught = 0;
     std::uint32_t kept = 0;
 
-    // Before the ability loop: a seeded skill line is what makes the world's own
-    // skill-rewarded rows (the weapon's shots) reachable for this bot.
+    // Before the ability loop: maxed weapon/defense skills make the world's own
+    // skill-rewarded rows (the weapon's shots, Block, Parry) reachable for this bot.
+    EnsureCombatSkillsToMaxForLevel(bot, why);
     EnsureHunterRangedSkill(bot);
 
     for (SkillLineAbilityEntry const* ability : RewardedRows())
