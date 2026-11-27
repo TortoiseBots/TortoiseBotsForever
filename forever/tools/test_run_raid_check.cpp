@@ -403,19 +403,34 @@ void BudgetChecks()
         Check(budget.Take() == false && budget.cut == 2, "R1 every later candidate is counted, none is visited");
     }
 
-    // R2: an incomplete read never claims nothing is engaged; a complete one still does.
+    // R2: a cut read sets neither the engaged read nor the stale flag (the release rules need every enemy read); a complete one still does.
     {
         Facts f;
         std::vector<fx::EngagedObs> const none;
         fx::ReadFightFacts(f, nullptr, none, nullptr, nullptr, false);
-        Check(f.engagedRead && !f.staleCombat, "R2 a cut fight read does not read as a stale combat flag");
+        Check(!f.engagedRead && !f.staleCombat, "R2 a cut fight read is not an engaged read and not a stale combat flag");
         Facts whole;
         fx::ReadFightFacts(whole, nullptr, none, nullptr, nullptr, true);
         Check(whole.engagedRead && whole.staleCombat, "R2 a complete read with nothing engaged is the stale flag");
         std::vector<fx::EngagedObs> const one(1);
         Facts some;
         fx::ReadFightFacts(some, nullptr, one, nullptr, nullptr, false);
-        Check(some.engagedUnits.size() == 1 && !some.staleCombat, "R2 a cut read keeps the units it did see");
+        Check(some.engagedUnits.size() == 1 && !some.engagedRead && !some.staleCombat, "R2 a cut read keeps the units it did see and claims nothing more");
+    }
+
+    // R3: a read cut by the list cap (every candidate visited, more units than kMaxListed) is incomplete in the same way: an attackable enemy may be
+    // the one past the cap, so the rules that leave a fight to every-unit checks must not see it as read.
+    {
+        std::vector<fx::EngagedObs> many(fx::kMaxListed + 1);
+        std::size_t cut = 0;
+        Facts f;
+        fx::ReadFightFacts(f, nullptr, many, nullptr, &cut, true);
+        Check(f.engagedUnits.size() == fx::kMaxListed && cut == 1, "R3 a read past the list cap keeps kMaxListed units and counts the one it dropped");
+        Check(!f.engagedRead && !f.staleCombat, "R3 a list-capped fight read is not an engaged read and not a stale combat flag");
+        Facts exact;
+        std::vector<fx::EngagedObs> const fullList(fx::kMaxListed);
+        fx::ReadFightFacts(exact, nullptr, fullList, nullptr, nullptr, true);
+        Check(exact.engagedUnits.size() == fx::kMaxListed && exact.engagedRead, "R3 a list that fills the cap without dropping a unit is still a read");
     }
 }
 }

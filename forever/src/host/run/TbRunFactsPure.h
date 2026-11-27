@@ -902,23 +902,28 @@ inline UnitFact EngagedFact(EngagedObs const& e)
 }
 
 // The fight reads of one tick, as plain lists: the engaged units (one entry each), the fight's own units resolved by the glue and the plan's kill_first.
-// `complete` is false when the glue ran out of its visit budget (CombatBudget): the units it never visited may be engaged, so an incomplete read does
-// not claim the flag is stale (`staleCombat` is what lets the run treat a fight as kept on by nothing).
+// A read is full only when the glue visited every candidate (CombatBudget: `complete`) and listed every unit it found (kMaxListed): a cut read may have
+// missed an attackable enemy, and the rules that let a fight go (UnattackableOnlyFight, the member drops) require every engaged enemy read. A cut read
+// therefore sets neither engagedRead nor the stale flag (`staleCombat` is what lets the run treat a fight as kept on by nothing); it keeps the units it
+// did see for the notes.
 inline void ReadFightFacts(Facts& f, ai::DungeonPlan const* plan, std::vector<EngagedObs> const& engaged,
     std::vector<DungeonRun::OwnUnitFact> const* ownFight, std::size_t* cut, bool complete = true)
 {
+    bool listedAll = true;
     for (EngagedObs const& e : engaged)
     {
         if (f.engagedUnits.size() >= kMaxListed)
         {
             if (cut)
                 ++*cut;
+            listedAll = false;
             break;
         }
         f.engagedUnits.push_back(EngagedFact(e));
     }
-    f.engagedRead = true;
-    f.staleCombat = complete && f.engagedUnits.empty();
+    bool const full = complete && listedAll;
+    f.engagedRead = full;
+    f.staleCombat = full && f.engagedUnits.empty();
     if (plan && !plan->killFirst.empty())
         for (EngagedObs const& e : engaged)
             if (plan->KillFirstRank(e.entry) >= 0)

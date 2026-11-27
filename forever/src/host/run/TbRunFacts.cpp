@@ -404,14 +404,26 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         // Progress: a cast in progress or a melee swing in progress counts as "made progress now"; no cast / swing counters exist, so a bot that is
         // only in combat is "none" (0xFFFFFFFF), which makes the wedged rules wait.
         m.actedMs = (bot->IsNonMeleeSpellCast(false) || (bot->GetVictim() && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))) ? 0u : 0xFFFFFFFFu;
-        for (Unit* attacker : bot->getAttackers())
+        // The count answers one question the policy asks (`attackers == 0`, `> 0`), and kMaxListed is far past that: a dense raid pull costs a member a
+        // bounded pass over its attacker set (and its pet's), not the whole pack.
+        uint32 looked = 0;
+        auto countAttacker = [&](Unit* attacker)
+        {
+            if (looked >= fx::kMaxListed)
+                return false;
+            ++looked;
             if (attacker && attacker->IsAlive() && !sServerFacade.IsFriendlyTo(attacker, lead))
                 ++m.attackers;
+            return true;
+        };
+        for (Unit* attacker : bot->getAttackers())
+            if (!countAttacker(attacker))
+                break;
         if (Pet* pet = bot->GetPet())
             if (pet->IsAlive() && pet->IsInWorld())
                 for (Unit* attacker : pet->getAttackers())
-                    if (attacker && attacker->IsAlive() && !sServerFacade.IsFriendlyTo(attacker, lead))
-                        ++m.attackers;
+                    if (!countAttacker(attacker))
+                        break;
         c.partyGuids.insert(bot->GetGUID());
         if (Pet* pet = bot->GetPet())
             c.partyGuids.insert(pet->GetGUID());
@@ -630,8 +642,18 @@ void ReadEngaged(Ctx& c, Facts& f)
         // run twice. Read here, he is an engaged unit the group cannot attack, and UnattackableOnlyFight lets the fight go.
         if (ok)
             for (auto const& ref : bot->GetCombatManager().GetPvECombatRefs())
-                if (ref.second && !ref.second->IsSuppressedFor(bot) && !(ok = visit(ref.second->GetOther(bot))))
+            {
+                // The reference itself is the candidate: it spends the visit before the suppression filter, so a bot carrying many filtered
+                // references cannot walk them for free.
+                if (!budget.Take())
+                {
+                    ok = false;
                     break;
+                }
+                if (ref.second && ref.second->IsSuppressedFor(bot))
+                    continue;
+                AddEngaged(c, ref.second ? ref.second->GetOther(bot) : nullptr, seen, obs, victims);
+            }
         if (ok)
             if (Pet* pet = bot->GetPet())
                 if (pet->IsAlive() && pet->IsInWorld())
@@ -669,9 +691,10 @@ void ReadEngaged(Ctx& c, Facts& f)
     bool const complete = budget.Complete();
     fx::ReadFightFacts(f, plan, obs, ownFightRead ? &ownFight : nullptr, &cut, complete);
     c.R().listsCut += uint32(cut + budget.cut);
-    // The members' own engaged lists (CombatDropTick): in combat only, the units on the member's and its pet's attacker sets. Each member's list is
-    // capped like the fight's (kMaxListed) and the read stops at the cap, so a full roster in a dense pull costs a bounded set a member, not the pack;
-    // the member's bot is resolved once from the party's list rather than by scanning it.
+    // The members' own engaged lists (CombatDropTick): in combat only, the units on the member's and its pet's attacker sets. Every candidate spends
+    // the visit budget before the filter (a filtered one included), each member's list stops at kMaxListed, and a member whose list was cut stays
+    // unread: the drops that reason over a member's whole list (HeldByUnattackable, HeldByFarUnitsOnly) need every unit read. The member's bot is
+    // resolved once from the party's list rather than by scanning it.
     std::unordered_map<std::string, Player*> byName;
     byName.reserve(c.bots.size());
     for (Player* b : c.bots)
@@ -687,28 +710,54 @@ void ReadEngaged(Ctx& c, Facts& f)
         std::unordered_set<ObjectGuid> mseen;
         std::vector<fx::EngagedObs> mobs;
         std::unordered_set<ObjectGuid> const none;
+        bool read = true, budgetOut = false;
+        auto listVisit = [&](Unit* unit) -> bool
+        {
+            if (!unit)
+                return true;
+            if (!budget.Take())
+            {
+                read = budgetOut = false;
+                return false;
+            }
+            AddEngaged(c, unit, mseen, mobs, none);
+            return true;
+        };
         for (Unit* attacker : bot->getAttackers())
         {
             if (mobs.size() >= fx::kMaxListed)
-                break;
-            AddEngaged(c, attacker, mseen, mobs, none);
-        }
-        AddEngaged(c, bot->GetVictim(), mseen, mobs, none);
-        if (Pet* pet = bot->GetPet())
-            if (pet->IsAlive() && pet->IsInWorld())
             {
-                for (Unit* attacker : pet->getAttackers())
-                {
-                    if (mobs.size() >= fx::kMaxListed)
-                        break;
-                    AddEngaged(c, attacker, mseen, mobs, none);
-                }
-                AddEngaged(c, pet->GetVictim(), mseen, mobs, none);
+                read = false;
+                break;
             }
+            if (!listVisit(attacker))
+                break;
+        }
+        if (read)
+            listVisit(bot->GetVictim());
+        if (read)
+            if (Pet* pet = bot->GetPet())
+                if (pet->IsAlive() && pet->IsInWorld())
+                {
+                    for (Unit* attacker : pet->getAttackers())
+                    {
+                        if (mobs.size() >= fx::kMaxListed)
+                        {
+                            read = false;
+                            break;
+                        }
+                        if (!listVisit(attacker))
+                            break;
+                    }
+                    if (read)
+                        listVisit(pet->GetVictim());
+                }
         for (fx::EngagedObs const& e : mobs)
             if (m.engaged.size() < fx::kMaxListed)
                 m.engaged.push_back(fx::EngagedFact(e));
-        m.engagedRead = true;
+        m.engagedRead = read;
+        if (budgetOut)
+            break;
     }
 }
 
@@ -730,18 +779,33 @@ void ReadGuard(Ctx& c, Facts& f)
         if (target)
         {
             std::unordered_set<ObjectGuid> seen;
+            // The candidates across the roster are bounded like the fight read: a filtered candidate spends its visit too, and a cut read cannot say
+            // the pull met nothing, so at least one aggro counts (stopping the pull is the cheap side of that question).
+            fx::CombatBudget budget;
             for (Player* bot : c.bots)
             {
                 if (!bot->IsAlive())
                     continue;
+                bool ok = true;
                 for (Unit* attacker : bot->getAttackers())
                 {
+                    if (!budget.Take())
+                    {
+                        ok = false;
+                        break;
+                    }
                     if (!attacker || !attacker->IsAlive() || !attacker->IsCreature() || sServerFacade.IsFriendlyTo(attacker, lead))
                         continue;
                     Unit* victim = attacker->GetVictim();
                     if (victim && c.partyGuids.count(victim->GetGUID()) && attacker != target &&
                         DungeonRun::ReachAggroCounts(attacker->GetDistance(target)) && seen.insert(attacker->GetGUID()).second)
                         ++c.lo.reachAggro;
+                }
+                if (!ok)
+                {
+                    c.R().listsCut += uint32(budget.cut);
+                    c.lo.reachAggro = std::max<uint32>(c.lo.reachAggro, 1);
+                    break;
                 }
             }
             Unit* victim = target->GetVictim();

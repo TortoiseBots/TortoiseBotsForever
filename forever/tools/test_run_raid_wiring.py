@@ -19,6 +19,7 @@ RUN_CPP_PATH = ROOT / "forever/src/host/run/TbRun.cpp"
 RUN_H_PATH = ROOT / "forever/src/host/run/TbRun.h"
 FACTS_CPP_PATH = ROOT / "forever/src/host/run/TbRunFacts.cpp"
 HEADER_PATH = ROOT / "forever/src/host/run/TbRunRaidPure.h"
+FACTS_PURE_PATH = ROOT / "forever/src/host/run/TbRunFactsPure.h"
 CHECK_CPP = ROOT / "forever/tools/test_run_raid_check.cpp"
 
 REFUSALS = ["group-bg", "group-raid", "group-too-large", "raid-map", "mixed-faction"]
@@ -32,6 +33,7 @@ RUN_CPP = read(RUN_CPP_PATH)
 RUN_H = read(RUN_H_PATH)
 FACTS_CPP = read(FACTS_CPP_PATH)
 HEADER = read(HEADER_PATH)
+FACTS_PURE = read(FACTS_PURE_PATH)
 
 
 def region(text, start, end):
@@ -139,6 +141,19 @@ def check_absent_role(facts_cpp=None):
         raise AssertionError("the raid role cache is never committed: the next tick reads nothing")
 
 
+def check_start_seed_roles(run_cpp=None):
+    """W12: a raid run's role cache starts full, and a member admitted mid-run is cached when it is bound."""
+    text = run_cpp if run_cpp is not None else RUN_CPP
+    body = start_run_body(text)
+    if not re.search(r"if\s*\(rec->raid\)\s*\n\s*\{\s*\n\s*rec->raidRoles\[", body):
+        raise AssertionError("the raid role cache is not seeded from the committed start, so a healer that leaves before the first read counts as no healer")
+    if body.index("rec->raidRoles[") < body.index("rec->roleChanges = std::move(changes);"):
+        raise AssertionError("the role cache is seeded before the start commits its roles: it would hold the roles the run replaced")
+    bind = region(text, "bool BindMember(", "void ReleaseMember(")
+    if "raidRoles" not in bind:
+        raise AssertionError("a member admitted mid-run reaches the raid role cache only at its first fact read")
+
+
 def check_party_exclusive(run_cpp=None):
     """W9: a start over a bot another live run holds is refused before anything changes."""
     body = start_run_body(run_cpp)
@@ -147,8 +162,9 @@ def check_party_exclusive(run_cpp=None):
         raise AssertionError("StartRun takes the party without asking whether a live run holds one of its bots")
     if body.index("PartyConflict(") >= prepare:
         raise AssertionError("the live-run check reads only the world: it goes before the role commit")
-    for token in ("other->bound", "other->roleChanges"):
-        if token not in body:
+    holds = region(run_cpp if run_cpp is not None else RUN_CPP, "void LiveHolds(", "void OnBotLogout(")
+    for token in ("other->leader", "other->bound", "other->roleChanges"):
+        if token not in holds:
             raise AssertionError("the live-run check ignores " + token + ": a bot it holds could be taken")
     if "already-running" not in body[body.index("PartyConflict("):prepare]:
         raise AssertionError("a party a live run holds is not refused with already-running")
@@ -176,6 +192,19 @@ def check_combat_budget(facts_cpp=None):
     members = body[body.index("for (MemberFact& m : f.members)"):]
     if re.search(r"for\s*\(\s*Player\s*\*\s*\w+\s*:\s*c\.bots\s*\)", members):
         raise AssertionError("each fighting member scans the roster again: resolve its bot once")
+    # A filtered candidate spends its visit too: a suppressed PvE reference and a member's filtered attacker cannot be walked for free.
+    refs = body[body.index("GetPvECombatRefs()"):]
+    if refs.index("budget.Take()") > refs.index("IsSuppressedFor(bot)"):
+        raise AssertionError("a suppressed PvE reference is filtered before the budget charges it")
+    if "m.engagedRead = read" not in members or "budgetOut" not in members:
+        raise AssertionError("a member's list cut by the budget or the cap still reads as read: the member drops need every unit")
+    # The member attacker count and the guard's reach walk are bounded the same way.
+    party = region(facts_cpp if facts_cpp is not None else FACTS_CPP, "void ReadParty(", "// Both objects stand on the SAME Map object")
+    if "looked >= fx::kMaxListed" not in party:
+        raise AssertionError("the member's attacker count walks its whole attacker set and the pack")
+    guard = region(facts_cpp if facts_cpp is not None else FACTS_CPP, "void ReadGuard(", "// ---- ")
+    if "fx::CombatBudget" not in guard[guard.index("if (target)"):]:
+        raise AssertionError("the guard's reach walk over every member's attacker set is unbounded")
 
 
 def check_boundaries():
@@ -235,6 +264,27 @@ def check_pure(header_text=None):
     return None
 
 
+def check_pure_facts(header_text=None):
+    gxx = _compiler()
+    if not gxx:
+        return "no C++ compiler"
+    with tempfile.TemporaryDirectory() as tmp:
+        args = [gxx, "-std=c++17", "-O1", "-Wall", "-Wextra"]
+        if header_text is not None:
+            shadow = pathlib.Path(tmp) / "forever/src/host/run"
+            shadow.mkdir(parents=True)
+            (shadow / "TbRunFactsPure.h").write_text(header_text)
+            args += ["-I", tmp]
+        args += ["-I", str(ROOT), str(CHECK_CPP), "-o", str(pathlib.Path(tmp) / "test_run_raid_check_facts")]
+        build = subprocess.run(args, capture_output=True, text=True)
+        if build.returncode != 0:
+            raise AssertionError("test_run_raid_check.cpp does not compile against the facts header:\n" + build.stderr[-3000:])
+        run = subprocess.run([str(pathlib.Path(tmp) / "test_run_raid_check_facts")], capture_output=True, text=True)
+        if run.returncode != 0 or "RESULT: PASS" not in run.stdout:
+            raise AssertionError("the fight read check failed:\n" + run.stdout + run.stderr)
+    return None
+
+
 class RaidStart(unittest.TestCase):
     def test_group_kind_check_is_wired(self):
         check_group_kind_is_wired()
@@ -253,6 +303,9 @@ class RaidStart(unittest.TestCase):
 
     def test_a_member_that_left_gets_its_role_back(self):
         check_left_role_restored()
+
+    def test_raid_role_cache_starts_full(self):
+        check_start_seed_roles()
 
 
 class RaidFacts(unittest.TestCase):
@@ -307,9 +360,20 @@ if __name__ == "__main__":
             ("dead-party-roles", lambda: check_party_path_isolated(
                 re.sub(r"\n\s*if \(raidRun\)\n\s*\{\n", "\n", FACTS_CPP, count=1))),
             ("absent-role-dropped", lambda: check_absent_role(FACTS_CPP.replace("c.rec->raidRoles = std::move(roles);", ""))),
+            ("no-start-role-seed", lambda: check_start_seed_roles(RUN_CPP.replace("rec->raidRoles[leader->GetGUID()]", "", 1))),
+            ("no-bind-role-cache", lambda: check_start_seed_roles(RUN_CPP.replace(
+                "rec.raidRoles[guid] = RunRec::RaidRole{ IsTankMember(bot), PlayerbotAI::IsHeal(bot) };", ""))),
             ("no-party-conflict", lambda: check_party_exclusive(RUN_CPP.replace("PartyConflict(", "PartyConflictDisabled("))),
             ("left-keeps-role", lambda: check_left_role_restored(RUN_CPP.replace('RetireStartRole(rec, guid, "left the party");', ""))),
             ("unbounded-combat", lambda: check_combat_budget(FACTS_CPP.replace("budget.Take()", "true"))),
+            ("cut-read-claims-read", lambda: check_pure_facts(FACTS_PURE.replace("f.engagedRead = full;", "f.engagedRead = true;"))),
+            ("member-list-always-read", lambda: check_combat_budget(FACTS_CPP.replace("m.engagedRead = read;", "m.engagedRead = true;"))),
+            ("filtered-ref-free", lambda: check_combat_budget(re.sub(
+                r"if \(!budget\.Take\(\)\)\s*\{\s*ok = false;\s*break;\s*\}\s*if \(ref\.second && ref\.second->IsSuppressedFor\(bot\)\)",
+                "if (ref.second && ref.second->IsSuppressedFor(bot))", FACTS_CPP, count=1))),
+            ("unbounded-count", lambda: check_combat_budget(FACTS_CPP.replace("if (looked >= fx::kMaxListed)", "if (false)"))),
+            ("unbounded-guard", lambda: check_combat_budget(FACTS_CPP.replace(
+                "fx::CombatBudget budget;\n            for (Player* bot : c.bots)", "for (Player* bot : c.bots)"))),
         ]
         missed = 0
         for name, run in mutations:

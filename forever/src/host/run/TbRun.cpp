@@ -671,6 +671,9 @@ bool BindMember(RunRec& rec, Player* bot, Player* tank)
     h3::SetCommander(guid, tank->GetGUID());
     rec.bound[guid] = previous;
     rec.orderSeen[guid] = h3::LastOrder(guid).seq;
+    // #351: a member admitted mid-run is in the raid's role cache from the moment it is bound, so its first fact read is not the only place the role is known.
+    if (rec.raid)
+        rec.raidRoles[guid] = RunRec::RaidRole{ IsTankMember(bot), PlayerbotAI::IsHeal(bot) };
     return true;
 }
 
@@ -804,6 +807,9 @@ void SyncPlayerLedRoster(RunRec& rec, Group* group, uint32 nowMs)
     {
         Player* bot = InWorld(guid);
         std::string const name = bot ? std::string(bot->GetName()) : h3::GuidText(guid);
+        // A member the run stopped ordering is not the run's: its temporary role goes back at once, so a later run that takes the bot up records its own
+        // role as the one to restore instead of inheriting this run's pending restore.
+        RetireStartRole(rec, guid, why);
         h3::CancelRunOrders(guid);         // what the run queued for it before the change dies with the roster entry (CancelRunWork cannot reach it after)
         if (bot)
             h3::EndRunPull(bot);
@@ -1497,6 +1503,25 @@ bool Ended(RunRec const& rec)
     return rec.endedMs != 0;
 }
 
+// What the live runs hold, the way both starts read it (TbRunBindingPure.h: LiveRunHold, PartyConflict): each live run's leader, the bots it bound and the
+// bots whose temporary role its end still has to put back. A finished run holds nothing: it has already given its roles back.
+void LiveHolds(std::vector<LiveRunHold>& live, std::vector<std::string>& names)
+{
+    for (RunRec* other : All())
+    {
+        if (Ended(*other))
+            continue;
+        LiveRunHold hold;
+        hold.leader = GuidKeyCompat(other->leader);
+        for (auto const& entry : other->bound)
+            hold.bots.push_back(GuidKeyCompat(entry.first));
+        for (RunRec::RoleChange const& change : other->roleChanges)
+            hold.bots.push_back(GuidKeyCompat(change.guid));
+        live.push_back(std::move(hold));
+        names.push_back(other->leaderName);
+    }
+}
+
 void OnBotLogout(ObjectGuid leader)
 {
     // TBF-B1 review finding 7: an ended record of a bot that just left the world goes too (Remove flushes its unread events
@@ -1700,9 +1725,8 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
             return refuse("not-commanded", slot.name + " has no commander yet: bind the party first (.tb master party " + name + " <commander>)");
         others.push_back(member);
     }
-    // One live run per party (the rule the player-led start already applies): a bot another run holds keeps that run's orders and its temporary role, so
-    // a second run over it would take both, and the role the first run set would never be put back. A run holds its leader, the bots it bound and the
-    // bots whose role change its end still has to restore.
+    // One live run per party (the same rule the player-led start applies): a bot another run holds keeps that run's orders and its temporary role, so a
+    // second run over it would take both, and the role the first run set would never be put back (LiveHolds: the leader, the bound bots, the pending roles).
     {
         std::vector<std::uint64_t> party;
         party.push_back(GuidKeyCompat(leader->GetGUID()));
@@ -1710,19 +1734,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
             party.push_back(GuidKeyCompat(member->GetGUID()));
         std::vector<LiveRunHold> live;
         std::vector<std::string> liveNames;
-        for (RunRec* other : All())
-        {
-            if (Ended(*other))
-                continue;                       // a finished run's bots are its own to give back, and its roles are already restored
-            LiveRunHold hold;
-            hold.leader = GuidKeyCompat(other->leader);
-            for (auto const& entry : other->bound)
-                hold.bots.push_back(GuidKeyCompat(entry.first));
-            for (RunRec::RoleChange const& change : other->roleChanges)
-                hold.bots.push_back(GuidKeyCompat(change.guid));
-            live.push_back(std::move(hold));
-            liveNames.push_back(other->leaderName);
-        }
+        LiveHolds(live, liveNames);
         std::size_t const conflict = PartyConflict(live, party);
         if (conflict < live.size())
             return refuse("already-running", "the party is in a run already (.tb run status " + liveNames[conflict] + "): .tb run stop " +
@@ -1777,6 +1789,14 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
             return refuse("bind-failed", "the host refused to bind " + failed + " to " + name);
         }
     rec->roleChanges = std::move(changes);
+    // #351: the raid's role cache starts full. A member that leaves the world between the admission and the first fact read then keeps the role the start
+    // gave it, so the raid's tank and healer totals count it (a sole healer's logout reads as the loss of all healing, not as no healers at all).
+    if (rec->raid)
+    {
+        rec->raidRoles[leader->GetGUID()] = RunRec::RaidRole{ IsTankMember(leader), PlayerbotAI::IsHeal(leader) };
+        for (Player* member : others)
+            rec->raidRoles[member->GetGUID()] = RunRec::RaidRole{ IsTankMember(member), PlayerbotAI::IsHeal(member) };
+    }
     rec->run.liveTactics = &ai::GetBossTactics();
     rec->instanceId = leader->GetInstanceId();     // R6 (review item 4)
     h3::HoldRunLead(leader->GetGUID(), true);      // R6 (review item 5)
@@ -1845,16 +1865,23 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     if (RunRec* old = Find(tank->GetGUID()); old && !Ended(*old))
         return refuse("already-running", name + " already has a run (.tb run status " + name + ")");
     // One live run per party: a player has one player-led run, and no bot of this party is in another live run (a second tank in the same party would give two
-    // runs competing orders to the same bots).
-    for (RunRec* other : All())
+    // runs competing orders to the same bots). The holds are the ones a bot-led start reads (LiveHolds), the pending role restores included: a bot whose
+    // role the other run has still to put back keeps it.
     {
-        if (Ended(*other))
-            continue;
-        bool busy = IsPlayerLed(*other) && other->commander == commander->GetGUID();
+        for (RunRec* other : All())
+            if (!Ended(*other) && IsPlayerLed(*other) && other->commander == commander->GetGUID())
+                return refuse("already-running", "the party is in a run already (.tb run status " + other->leaderName + "): .tb run stop " + other->leaderName + " first");
+        std::vector<std::uint64_t> party;
+        party.push_back(GuidKeyCompat(commander->GetGUID()));
         for (Player* bot : bots)
-            busy = busy || other->leader == bot->GetGUID() || other->bound.count(bot->GetGUID());
-        if (busy)
-            return refuse("already-running", "the party is in a run already (.tb run status " + other->leaderName + "): .tb run stop " + other->leaderName + " first");
+            party.push_back(GuidKeyCompat(bot->GetGUID()));
+        std::vector<LiveRunHold> live;
+        std::vector<std::string> liveNames;
+        LiveHolds(live, liveNames);
+        std::size_t const conflict = PartyConflict(live, party);
+        if (conflict < live.size())
+            return refuse("already-running", "the party is in a run already (.tb run status " + liveNames[conflict] + "): .tb run stop " +
+                liveNames[conflict] + " first");
     }
     if (commander->GetMapId() != plan->map)
         return refuse("wrong-map", std::string(commander->GetName()) + " is not on map " + std::to_string(plan->map) + " (the plan's map)");
