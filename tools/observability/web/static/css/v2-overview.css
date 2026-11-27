@@ -2,18 +2,17 @@
    html[data-ui="v2"] so the v1 skin stays untouched. */
 
 /* ---------- Page hero (topbar title) ---------- */
-/* :has() keeps the hero to the two tabs this sheet owns; the inline
-   display:none the tab switch writes is the only state signal available. */
-html[data-ui="v2"] body:has(#tab-overview:not([style*="none"])) .page-head,
-html[data-ui="v2"] body:has(#tab-roster:not([style*="none"])) .page-head {
+/* The hero belongs to the two tabs this sheet owns: showTab() marks the open tab on <html data-tab>. */
+html[data-ui="v2"][data-tab="overview"] .page-head,
+html[data-ui="v2"][data-tab="roster"] .page-head {
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 3px;
 }
 
-html[data-ui="v2"] body:has(#tab-overview:not([style*="none"])) .page-head::before,
-html[data-ui="v2"] body:has(#tab-roster:not([style*="none"])) .page-head::before {
+html[data-ui="v2"][data-tab="overview"] .page-head::before,
+html[data-ui="v2"][data-tab="roster"] .page-head::before {
   font-family: var(--v2-font-ui);
   font-size: 0.58rem;
   font-weight: 600;
@@ -25,16 +24,16 @@ html[data-ui="v2"] body:has(#tab-roster:not([style*="none"])) .page-head::before
   text-overflow: ellipsis;
 }
 
-html[data-ui="v2"] body:has(#tab-overview:not([style*="none"])) .page-head::before {
+html[data-ui="v2"][data-tab="overview"] .page-head::before {
   content: "WoW Forever · Live overview";
 }
 
-html[data-ui="v2"] body:has(#tab-roster:not([style*="none"])) .page-head::before {
+html[data-ui="v2"][data-tab="roster"] .page-head::before {
   content: "WoW Forever · Fleet roster";
 }
 
-html[data-ui="v2"] body:has(#tab-overview:not([style*="none"])) #page-title,
-html[data-ui="v2"] body:has(#tab-roster:not([style*="none"])) #page-title {
+html[data-ui="v2"][data-tab="overview"] #page-title,
+html[data-ui="v2"][data-tab="roster"] #page-title {
   font-family: var(--v2-font-display);
   font-size: 1.34rem;
   font-weight: 600;
@@ -509,8 +508,8 @@ html[data-ui="v2"] #tab-roster .table-empty {
     padding: 12px 13px 11px;
   }
 
-  html[data-ui="v2"] body:has(#tab-overview:not([style*="none"])) #page-title,
-  html[data-ui="v2"] body:has(#tab-roster:not([style*="none"])) #page-title {
+  html[data-ui="v2"][data-tab="overview"] #page-title,
+  html[data-ui="v2"][data-tab="roster"] #page-title {
     font-size: 1.1rem;
   }
 }

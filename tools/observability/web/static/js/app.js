@@ -1059,6 +1059,8 @@
   function paintNavActive() {
     const tab = TABS[state.activeTab];
     el.menuItems.forEach(item => item.classList.toggle('active', item.dataset.tab === state.activeTab));
+    // The v2 skin keys the page title off this; a body:has() test re-ran over the whole page on every DOM change.
+    document.documentElement.dataset.tab = state.activeTab;
     if (el.pageTitle) el.pageTitle.textContent = tab.title;
     document.title = `${tab.title} — TortoiseBots`;
     try { localStorage.setItem(TAB_STORAGE_KEY, state.activeTab); } catch (e) {}
