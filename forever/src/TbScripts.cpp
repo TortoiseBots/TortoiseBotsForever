@@ -52,6 +52,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
 #include "host/TbHostRitualFill.h"
 #include "runtime/PassingBuffsService.h"
@@ -572,11 +573,23 @@ public:
     tortoisebots_unit() : UnitScript("tortoisebots_unit") { }
     void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo) override { TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo); }
     void OnHealOutcome(Unit* healer, Unit* /*target*/, uint32 /*spellId*/, uint32 raw, uint32 effective) override { TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective); }
+    // The bot AI's death handling reads the killer it recorded (the deaths-by-cause panel, deaths.csv, the lethal-killer
+    // rule) and falls back to the last attacker for a Spirit of Redemption death; the slice host feeds both, so a death
+    // is classified from the blow that caused it.
+    void OnDamage(Unit* attacker, Unit* victim, uint32& /*damage*/) override
+    {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        tbhost::botai::NoteDamager(victim, attacker);
+#endif
+    }
     // P2: a dead lead bot starts its grace; the binding ends only after it (TortoiseBots.Slice.DeadBackstopSeconds).
-    void OnUnitDeath(Unit* victim, Unit* /*killer*/) override
+    void OnUnitDeath(Unit* victim, Unit* killer) override
     {
         if (victim && victim->GetTypeId() == TYPEID_PLAYER)
         {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            tbhost::botai::NoteKiller(victim, killer);
+#endif
             TortoiseBots::cmd::NoteDeath(victim->ToPlayer());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             tbhost::altbots::OnDeath(victim->ToPlayer());

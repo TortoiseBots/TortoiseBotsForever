@@ -288,6 +288,21 @@ TortoiseBots.Dashboard.Runs = 1
 TortoiseBots.Dashboard.RunSummaryDir = ""
 
 #
+#    TortoiseBots.Dashboard.Behaviour
+#        Description: Count what the bots do next to the players' published shares (aotc.gg) for the dashboard's three
+#                     behaviour groups: deaths by cause (monsters, dungeons and raids, other players, environment), trips
+#                     (flight paths, hearthstones) and items used (beverages, food, potions, bandages, elixirs, healthstones).
+#                     Two engine-only placeholders stay listed and are never counted: summons and mage portals cannot happen
+#                     on this build. Engine build only: without the engine nothing feeds the tally, the key has no
+#                     effect and no block is sent. The counters live in memory for the worldserver process, need no
+#                     database and are lost on restart. 0 stops counting and removes the Server tab's behaviour panels;
+#                     1 resumes the same tally.
+#        Default:     1
+#
+
+TortoiseBots.Dashboard.Behaviour = 1
+
+#
 #    TortoiseBots.World.Professions
 #        Description: Allow free bots (`free`) to gather herb/ore nodes within 150 yd in the current zone.
 #        Default:     0

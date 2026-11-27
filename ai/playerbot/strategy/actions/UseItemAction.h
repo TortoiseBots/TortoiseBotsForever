@@ -8,6 +8,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "host/TbBehaviourStats.h"
 
 namespace ai
 {
@@ -745,6 +746,8 @@ namespace ai
 
             if (ai->HasCheat(BotCheatMask::item))
             {
+                bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+
                 if (bot->IsNonMeleeSpellCast(true))
                     return false;
 
@@ -753,6 +756,7 @@ namespace ai
                 if (bot->IsSitState() && ai->HasSeatedMeal(false))
                 {
                     ai->AddAura(bot, 24355);
+                    tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
                     SetDuration(SitFor());
                     SET_AI_VALUE(bool, "drink unfinished", true);
                     return true;
@@ -785,6 +789,7 @@ namespace ai
                 ai->Unmount();
 
                 ai->CastSpell(24355, bot);
+                tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
                 SetDuration(drinkDuration);
                 bot->GetSpellHistory()->ResetCooldown(pSpellInfo->Id);
                 SET_AI_VALUE(bool, "drink unfinished", true);
@@ -797,6 +802,7 @@ namespace ai
                     if (pSpellInfo2)
                     {
                         ai->AddAura(bot, 24005);
+                        tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
                         bot->GetSpellHistory()->ResetCooldown(pSpellInfo2->Id);
                     }
                 }
@@ -851,12 +857,15 @@ namespace ai
 
             if (ai->HasCheat(BotCheatMask::item))
             {
+                bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
+
                 if (bot->IsNonMeleeSpellCast(true))
                     return false;
 
                 if (bot->IsSitState() && ai->HasSeatedMeal(true))
                 {
                     ai->AddAura(bot, 24005);
+                    tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
                     SetDuration(SitFor());
                     return true;
                 }
@@ -888,6 +897,7 @@ namespace ai
                 ai->Unmount();
 
                 ai->CastSpell(24005, bot);
+                tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
                 SetDuration(eatDuration);
                 bot->GetSpellHistory()->ResetCooldown(pSpellInfo->Id);
 
@@ -898,6 +908,7 @@ namespace ai
                     if (pSpellInfo2)
                     {
                         ai->AddAura(bot, 24355);
+                        tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
                         bot->GetSpellHistory()->ResetCooldown(pSpellInfo2->Id);
                     }
                 }

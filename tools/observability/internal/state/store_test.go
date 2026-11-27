@@ -514,6 +514,33 @@ func TestServerInfoStoredAndSessionGated(t *testing.T) {
 	}
 }
 
+func TestServerInfoRejectsOlderSeq(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	hb := heartbeat(1, 1)
+	hb.Session = 7
+	s.ApplyHeartbeat(hb)
+
+	if !s.ApplyServerInfo(&model.ServerInfoPayload{Session: 7, Seq: 5, Behaviour: map[string]any{"enabled": 1}}) {
+		t.Fatal("the first server info must be accepted")
+	}
+	// The switch went off on the next cycle: the block is gone from this payload.
+	if !s.ApplyServerInfo(&model.ServerInfoPayload{Session: 7, Seq: 6}) {
+		t.Fatal("a newer server info must be accepted")
+	}
+	// A delayed payload from the cycle before still carries the block; it must not bring it back.
+	if s.ApplyServerInfo(&model.ServerInfoPayload{Session: 7, Seq: 5, Behaviour: map[string]any{"enabled": 1}}) {
+		t.Fatal("an older server info must be refused")
+	}
+	if got := s.ServerInfo(); got == nil || got.Seq != 6 || got.Behaviour != nil {
+		t.Fatalf("an older payload was stored: %+v", got)
+	}
+	// A sender without the seq field (0) cannot be ordered and is still taken.
+	if !s.ApplyServerInfo(&model.ServerInfoPayload{Session: 7, ModuleVersion: "unsequenced"}) {
+		t.Fatal("a payload without a seq must be accepted")
+	}
+}
+
 func TestHistorySamplesHeartbeatSeries(t *testing.T) {
 	c := newClock()
 	s := newTestStore(c)
