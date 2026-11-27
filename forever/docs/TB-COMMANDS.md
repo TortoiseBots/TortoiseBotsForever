@@ -63,7 +63,8 @@ The player `.bot` surface (rounds R1-R3 in `forever/docs/PC-R1-NOTES.md` .. `PC-
 | `.bot features` | the server's player-facing switches as chat lines, the same list the addon Info window reads (`host/TbAddonInfo.cpp` kFeatures) |
 | `.bot language auto\|en\|status` | switches module bot whispers for your Battle.net account between your client's language (`auto`) and English (`en`, until server restart), or prints `mode client=<tag> feature=<on\|off>`; works even when `TortoiseBots.Player.Commands = 0` |
 | `.bot offers on\|off\|status` | the pool bots' quest-group offers (`TortoiseBots.World.QuestGroupOffer`): `off` stops every bot offering you a group for your quest mob, for your Battle.net account, until the server restarts; `on` restores them; `status` (or no word) shows your setting and the server switch. Answers even when `TortoiseBots.Player.Commands = 0`. A declined or ignored invite already ends the offers for that login session |
-| `.bot summon <bot>` | brings the bot to the caller's side through the `.tb tele` path. Owner or GM; the caller must be the bot's master (a GM need not be). Refused `teleporting`/`in-flight` while the caller or the bot is being teleported or rides a taxi, and `on-cooldown` inside the per-bot wait |
+| `.bot summon <bot>` | brings the bot to the caller's side through the `.tb tele` path. Owner (a character on the caller's Battle.net account), the recorded hirer of a hired companion, or a GM; the bot needs no place in the caller's party or raid and no master binding (a GM needs neither). Refused `teleporting`/`in-flight` while the caller or the bot is being teleported or rides a taxi, `in-battleground` on either side, and `on-cooldown` inside the per-bot wait; a dead bot is refused `dead` with the revive hint |
+| `.bot revive <bot\|all> [here]` | raises one dead bot of the caller (or a hire the caller made), or every dead bot the caller may raise (`all`: its own and its hires, at most 40; a GM's `all` is the bots bound to it), where its body or ghost stands: `Player::ResurrectPlayer(1.0f, false)` then the body is converted on the map it lies on, in every loaded copy of that map (also when the released ghost stands elsewhere, and an instance included), and its saved row goes with it, so full health and mana, no resurrection sickness and no corpse; no party, raid or master binding is needed, and where the bot stands is no rule; `here` then brings it over through the summon path. Refused `revive-off` (`TortoiseBots.Player.Revive = 0`, GMs exempt), `not-dead`, `hardcore` (everyone), `in-battleground` (the bot stands in one, everyone), `teleporting`, `requester-dead`, `in-combat` (the last two and the per-bot wait are lifted for a non-GM by `TortoiseBots.Player.ReviveTestMode = 1`). The raise marks the bot `practice` until its next combat ends; the `all` reply is the aggregate `ok <n> raised, <m> refused` line then one `revive-row` per bot |
 | `.bot maintenance <bot>` | refresh one owned bot's kit (reagents, bandages, hunter ammo), repair it for free, save it. Owner tier only (the caller owns the bot, or a GameMaster); pool bots are refused. Off unless `AiPlayerbot.OwnedBotMaintenanceEnabled = 1` (default 0, in `forever/conf/aiplayerbot.conf.dist`); potions, food, paid consumables and thrown top-ups are not ported |
 | `.bot totem <bot\|party> <earth\|fire\|water\|air> <totem\|auto\|none>`, `set <earth>,<fire>,<water>,<air>`, `mode <auto\|prepull\|manual>`, `status` | a shaman's per-slot totem orders, read by the totem triggers (`ShamanTotemCommandPolicy.h`): `auto` keeps the subgroup pick, `none` leaves the slot empty, a totem name holds that totem (short names work: `mana spring`). `set` sets all four at once. Shamans only (`not-shaman`); a totem the bot never trained is refused `not-known`, and a `set` is validated for every slot before any slot of that bot changes. Owner tier; `status` is tactical. Values live until logout (#135 adds persistence) |
 | `.bot behavior <bot\|party> <toggle> <on\|off>`, `status` | the old TB behaviour toggles (`loot`, `aoe` = "no aoe", `autocc`, `savemana` = "conserve mana", `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps`): `ChangeStrategy` on the toggle's state, read back with `HasStrategy`. Off-spec toggles (`offheal`, `offdps`) need paladin, priest, shaman or druid (`class`); a strategy this build does not register is `not-in-build`; a change that does not hold is `failed`. Owner tier; `status` is tactical and lists the toggles the class has. Values live until logout (#135 adds persistence) |
@@ -79,18 +80,23 @@ The player `.bot` surface (rounds R1-R3 in `forever/docs/PC-R1-NOTES.md` .. `PC-
 
 Summon rules (spec D-8): every map, instance, combat and death rule is the shared `TeleportBotNextTo`'s (the function
 `.tb tele <character> to <character>` calls), and its refusal codes pass through unchanged (`in-combat`, `in-flight`, `dead`, `teleporting`,
-`already-on-map`, `not-in-group`, `teleport-refused`, entry codes, ...). Players get no revive. The wait is
+`already-on-map`, `not-in-group`, `teleport-refused`, entry codes, ...), one added battleground rule, and a dead bot is refused
+`dead` with the revive hint. Raising a dead bot is its own verb (`.bot revive`). The wait is
 `AiPlayerbot.OwnedBotSummonCooldown` (in `aiplayerbot.conf`; default 300 s, 0 = no wait, capped at 3600) and is stamped only by a summon
-whose teleport started, so a refused try costs nothing; GameMasters are not held by it. The other `AiPlayerbot.OwnedBotSummon*` keys are
-not read here. The refusal `not-a-bot`/`not-found` names no such online bot, `not-yours` a bot outside the caller's reach, `not-master` a
-bot that follows someone else, and `in-run` any verb that names a bot inside a running dungeon run (GMs included; `.tb run pause` is the
+whose teleport started, so a refused try costs nothing; GameMasters are not held by it. The same key bounds `.bot revive`, with its own
+per-bot stamp: a plain raise never blocks a summon of that bot and a summon never blocks a plain raise (`revive ... here` is a summon
+and obeys the summon wait). The other `AiPlayerbot.OwnedBotSummon*` keys are
+not read here. The refusal `not-a-bot`/`not-found` names no such online bot, `not-yours` a bot outside the caller's reach, and `in-run` any
+verb that names a bot inside a running dungeon run (GMs included; `.tb run pause` is the
 GM's way).
 
 Replies: `TortoiseBots: help: <row>`, `TortoiseBots: who: <n> bot(s)`, `TortoiseBots: who: <Name> level <n> <class> map <id> <move> <brain>`,
 `TortoiseBots: stats <Bot>: ok level <n> <class>, <hp>% hp, <mana>% mana, <g>g <s>s <c>c, zone <id> <Name>, <alive|dead>, <move>`, and
 `TortoiseBots: <verb> <Bot>: ok <text>` or `TortoiseBots: <verb>: refused <code>: <text>` with the codes `usage`, `unknown-verb`,
 `players-off`, `not-found`, `not-a-bot`, `not-yours`, `in-run`, `not-leader`, `already-online`, `too-many`, `takeback-refused`, `no-selection`,
-`not-master`, `in-flight`, `on-cooldown`, `no-account` (`.bot offers` on a session without a Battle.net account). A refusal never
+`in-flight`, `on-cooldown`, `no-account` (`.bot offers` on a session without a Battle.net account), and for `revive`
+`revive-off`, `not-dead`, `hardcore`, `in-battleground`, `teleporting`, `requester-dead`, `in-combat`, `other`,
+`no-dead-bots`/`none-raised` (an `all` with nothing to raise, or nothing it could raise). A refusal never
 names an account.
 `TortoiseBots.Player.Commands = 0` refuses players with `players-off`; GMs keep the command. `TortoiseBots.Player.MaxBots` (default 4) caps
 how many of a player's own characters may be in the world at once when `.bot add` arrives. `.bot maintenance` answers
@@ -434,7 +440,8 @@ tele-end count=1 records=1 target=Mcmd bots=1 started=0 refused=1 #tx
 ```
 
 ### `.tb revive <bot|party [leader]> [#token]`   (PRACTICE)
-The driver's shortcut: a dead bot is raised in place with full health (`ResurrectPlayer(1.0f)`, corpse bones removed). Every line carries `tag=PRACTICE`, a log line says PRACTICE, and the bot's `state` says `practice=yes` until the next combat ends. A bot that is alive is refused (`not-dead`).
+
+The driver's shortcut: a dead bot is raised in place with full health (`ResurrectPlayer(1.0f)`, corpse bones removed). Every line carries `tag=PRACTICE`, a log line says PRACTICE, and the bot's `state` says `practice=yes` until the next combat ends. A bot that is alive is refused (`not-dead`). Players use `.bot revive <bot|all> [here]` (section 1a); this row is unchanged.
 ```
 revive-begin #rv1
 revive bot=Mdpsb tag=PRACTICE status=revived practice=yes #rv1

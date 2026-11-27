@@ -31,16 +31,16 @@ inline std::string Lower(std::string_view text)
 inline bool IsPassthroughVerb(std::string_view verb)
 {
     std::string const word = Lower(verb);
-    return word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "stats" ||
-           word == "who" || word == "maintenance" || word == "autogear" || word == "hire" || word == "formation" ||
-           word == "strategy" || word == "downtime";
+    return word == "add" || word == "logout" || word == "remove" || word == "summon" || word == "revive" ||
+           word == "stats" || word == "who" || word == "maintenance" || word == "autogear" || word == "hire" ||
+           word == "formation" || word == "strategy" || word == "downtime";
 }
 
 // The advertised TBM:VERBS tokens: one per registered word, sorted. Registering the word advertises the bare verb itself.
 inline std::vector<std::string> PassthroughVerbs()
 {
-    return {"add", "autogear", "downtime", "formation", "hire", "logout", "maintenance", "remove", "stats", "strategy",
-        "summon", "who"};
+    return {"add", "autogear", "downtime", "formation", "hire", "logout", "maintenance", "remove", "revive", "stats",
+        "strategy", "summon", "who"};
 }
 
 // The word the player layer prints for a sent verb (`remove` answers with `logout` lines).
@@ -249,6 +249,20 @@ inline Outcome Summarize(std::string_view verb, std::vector<std::string> const& 
     {
         out.scope = "party";
         out.count = 1;
+        return out;
+    }
+    if (canonical == "revive" && name.empty())
+    {
+        // The `all` aggregate line names no bot: the leading integer of its detail (`3 raised, 1 refused`) is the count.
+        out.scope = "party";
+        std::uint32_t leading = 0;
+        std::size_t digits = 0;
+        while (digits < out.detail.size() && std::isdigit(static_cast<unsigned char>(out.detail[digits])))
+        {
+            leading = leading * 10 + static_cast<std::uint32_t>(out.detail[digits] - '0');
+            ++digits;
+        }
+        out.count = digits ? leading : 1;
         return out;
     }
     out.scope = name.empty() ? "party" : "bot:" + name;

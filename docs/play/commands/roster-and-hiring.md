@@ -23,7 +23,8 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot logout`](#logging-in-and-out) | owner | Logs a bot out (alias `remove`); on a hire it dismisses and deletes the companion. |
 | [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
-| [`.bot summon`](#summon) | master or GM | Brings a bot to your side. |
+| [`.bot summon`](#summon) | owner, hirer or GM | Brings a bot to your side. |
+| [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot maintenance`](#maintenance) | owner | Tops up reagents, bandages and ammo, repairs and saves. |
 | [`.bot autogear`](#gearing) | owner | Equips better gear up to a quality or item-level cap. |
 | [`.bot regear`](#gearing) | owner or GM | Re-rolls a companion's gear within the same strength. |
@@ -116,10 +117,29 @@ A free bot has no master and runs the free kit: grind, loot, corpse-run, gatheri
 .bot summon <CharacterName>
 ```
 
-- You must be the bot's master (a GameMaster may summon any bot). The bot must be alive, out of combat, not on a taxi and not already teleporting; in an instance the shared entry rules apply.
-- The wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s, `0` = no wait, capped at 3600). Only a summon whose teleport started counts against it; a GameMaster is not held by it.
-- Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `not-master`, `teleporting`, `in-flight`, `in-combat`, `dead`, `already-on-map`, `not-in-group`, `teleport-refused`, `on-cooldown`.
-- There is no revive, repair or "summon on group accept" behaviour: the other `OwnedBotSummon*` keys are not read.
+- You must own the bot (a character on your Battle.net account) or be the player who hired it (a GameMaster may summon any bot). It need not be in your party or raid, and it needs no master binding. The bot must be alive, out of combat, not on a taxi and not already teleporting; neither of you may be in a battleground, and in an instance the shared entry rules apply (the core lets a character into an instance only through the party that owns it).
+- A dead bot is refused `dead` with a hint: raise it first with [`.bot revive`](#revive).
+- The wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s, `0` = no wait, capped at 3600). Only a summon whose teleport started counts against it; a GameMaster is not held by it. The same key bounds `.bot revive`, with its own per-bot stamp.
+- Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `in-battleground`, `teleporting`, `in-flight`, `in-combat`, `dead`, `already-on-map`, `not-in-group`, `teleport-refused`, `on-cooldown`.
+- There is no repair or "summon on group accept" behaviour: the other `OwnedBotSummon*` keys are not read.
+
+## Revive
+
+```text
+.bot revive <CharacterName>
+.bot revive all
+.bot revive <CharacterName|all> here
+```
+
+- You may raise your own bot (a character on your Battle.net account), a hired companion you hired, or any bot as a GameMaster. It need not be in your party or raid, and it needs no master binding; where it stands is no rule either.
+- The bot is raised where its body lies or where its ghost stands, at once: full health, full mana, energy and focus, rage emptied, no resurrection sickness and no corpse. A body inside an instance is raised inside that instance.
+- Rules, each with its code: `revive-off` (the switch is off and you are not a GameMaster), `not-dead` (nothing to raise), `hardcore` (death is permanent on a hardcore realm, for everybody), `in-battleground` (the bot stands in a battleground, for GameMasters too; `here` refuses when either of you does), `teleporting`, `requester-dead` (you must be alive), `in-combat` (both of you must be out of combat), `on-cooldown` with the seconds left, `other` (the core left the bot dead), and `in-run` (a bot in a running dungeon run; pause the run).
+- The wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s, `0` = no wait, capped at 3600), with its own per-bot stamp: a raise does not spend that bot's summon wait and a summon does not spend its raise wait. A GameMaster is not held by it.
+- `all` raises every dead bot you may raise: your own bots and your hires (at most 40; a GameMaster's `all` is the bots bound to it). The first line is `ok <n> raised, <m> refused`, then one `TortoiseBots: revive-row <Name>: ...` line per bot; a refusal is counted, never fatal. With nothing dead it answers `no-dead-bots`; with nothing it could raise, `none-raised`.
+- `here` raises the bot and then brings it over through the [summon](#summon) path, after the summon rules (you must own it or have hired it, be alive, out of a battleground, not on a taxi or being teleported, and the summon wait must have run out). If that path refuses after the raise, the bot stays raised and the line says `raised with full health and mana; not brought: <code>: <text>`.
+- A raised bot is marked `practice` in `.tb state` until its next combat ends (the same mark `.tb revive` sets), so test scoring knows the raise.
+- Test servers may set `TortoiseBots.Player.ReviveTestMode = 1`: a non-GameMaster caller may then raise while dead, in combat and without the per-bot wait. Ownership, the run, hardcore and battleground rules still apply. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
+- This is not `.bot cmd revive` (release and run back to the corpse) and not the whisper `revive` (the spirit healer, with resurrection sickness): it is the instant raise.
 
 ## Maintenance
 

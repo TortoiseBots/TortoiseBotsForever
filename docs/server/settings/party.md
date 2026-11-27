@@ -230,7 +230,7 @@ Characters on a challenge mode stay GM-only whatever this says. Bots are never g
 </details>
 
 ### `AiPlayerbot.OwnedBotSummonCooldown`
-Seconds between two `.bot summon` uses for the same bot.
+Seconds between two `.bot summon` uses for the same bot; the same wait bounds `.bot revive` of that bot, with its own stamp.
 **Default:** `300` · **Values:** seconds (`0` to `3600`; `0` no wait) · **Restart:** not needed (`.reload config` applies it)
 
 On ForeverCore this key is read from `worldserver.conf` or `worldserver.conf.d/tortoisebots.conf`, not from `aiplayerbot.conf`.
@@ -238,7 +238,7 @@ On ForeverCore this key is read from `worldserver.conf` or `worldserver.conf.d/t
 <details>
 <summary>How it works in detail</summary>
 
-`.bot summon <bot>` brings a bot to its master. The caller must be that bot's master (a GameMaster may summon any bot), and after a use the same bot cannot be summoned again for this many seconds, so it cannot be used in a loop.
+`.bot summon <bot>` brings a bot to the caller. The caller must own that bot (a character on the same Battle.net account) or be the player who hired it; it need not be in the caller's party or raid, and a GameMaster may summon any bot. After a use the same bot cannot be summoned again for this many seconds, so it cannot be used in a loop. `.bot revive` counts the same number of seconds per bot on its own stamp.
 
 </details>
 
