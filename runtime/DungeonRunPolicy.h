@@ -3675,6 +3675,9 @@ inline void Pause(Run& r, const std::string& why)
 {
     DropFocus(r); // a pause leaves nobody's target skull-marked: a resume picks a focus again as usual
     SuspendRoute(r); // a player may move the lead bot while the run is paused
+    // A paused run holds no route walk: its stall clock would otherwise carry into the resume's regroup and pause the
+    // run again at once.
+    r.routeReturn.clear();
     r.exactProved = static_cast<std::size_t>(-1); // ... so an exact point is proved again after a resume
     r.state = State::Paused;
     r.note = why;

@@ -19808,6 +19808,40 @@ static void TestRouteReturnStallPauses()
     CHECK(r.note.find("no progress") != std::string::npos);
 }
 
+// A pause drops a member's route walk: its stall clock would otherwise carry into the resume's regroup and pause the
+// run again at once, before the walk it restarts there gets its budget.
+static void TestRouteReturnClockDoesNotSurviveAPause()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Pull, 20, {11322}) };
+    Run r = Start(&p);
+    r.step = 2;
+    r.waitFor.insert("Healer");
+    Facts f = Party(20);
+    f.reviveRouteReturn = true;
+    f.routeReturnStallMs = 30000;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = 20.0f;
+    MemberFact healer = Mem("Healer", 120.0f);
+    healer.x = -100.0f;
+    f.members = {tanky, healer};
+    f.maxMemberYd = 120.0f;
+    CHECK(Tick(r, f).rfind("walk Healer ", 0) == 0);
+    // 20 s of the 30 s budget spent on the same spot (the member does not move).
+    for (int i = 0; i < 2; ++i)
+        (void)Tick(r, f, 10000);
+    CHECK(r.state == State::Running);
+    CHECK(!r.routeReturn.empty());
+    Pause(r, "test pause");
+    CHECK(r.state == State::Paused);
+    CHECK(r.routeReturn.empty()); // a paused run holds no route walk
+    CHECK(Resume(r));
+    // The resume's own budget: 10 s is not a stalled route.
+    (void)Tick(r, f, 10000);
+    CHECK(r.state == State::Running);
+    CHECK(r.note.find("no progress") == std::string::npos);
+}
+
 // #313 route return, item 2: a member resurrected where it fell, a normal resurrection's distance from the party (28 yd), is no route return:
 // it follows as before, and the run does not hold the gather for a point-by-point walk.
 static void TestRouteReturnIgnoresARezNearTheParty()
@@ -20041,6 +20075,26 @@ static void TestRegroupRevivesWhileAMemberWalks()
         revived = revived || Tick(r, f, 1000) == "revive party";
     CHECK(!r.routeReturn.empty());   // the healer is still on its route meanwhile
     CHECK(revived);
+    // The mage dead those several ticks is one death; its third death pauses the run while the healer still walks
+    // the route back.
+    CHECK(r.stepDeaths["Mage"] == 1);
+    for (std::uint32_t deaths = 2; deaths <= 3; ++deaths)
+    {
+        f.alive = 5;
+        f.dead = 0;
+        f.deadNames.clear();
+        (void)Tick(r, f, 1000);
+        CHECK(r.state == State::Running);
+        if (deaths == 3)
+            CHECK(!r.routeReturn.empty()); // the healer still walks when the third death comes
+        f.alive = 4;
+        f.dead = 1;
+        f.deadNames = {"Mage"};
+        (void)Tick(r, f, 1000);
+        CHECK(r.stepDeaths["Mage"] == deaths);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("a death loop: Mage died 3 times at this step") == 0);
 }
 
 // O2 (owner decision 2026-10-26): the 5 min player-hold cap (kPlayerHoldCapMs)
@@ -39086,6 +39140,7 @@ int main()
     TestPullHoldReleasesOutOfReach();
     TestRevivedMemberWalksTheRoute();
     TestRouteReturnStallPauses();
+    TestRouteReturnClockDoesNotSurviveAPause();
     TestRouteReturnIgnoresARezNearTheParty();
     TestRouteReturnStartsAtTheNearestPoint();
     TestRouteReturnStallIgnoresAPartyFight();
