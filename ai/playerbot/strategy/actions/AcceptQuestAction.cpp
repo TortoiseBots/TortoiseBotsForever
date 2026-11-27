@@ -306,33 +306,22 @@ bool ConfirmQuestAction::Execute(Event& event)
         return false;
 
     quest = qInfo->GetQuestId();
-    if( !bot->CanTakeQuest( qInfo, false ) )
+    tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, qInfo);
+    if (confirm == tbhost::quest::ShareConfirm::NotPending)
+        return false;
+    if (confirm == tbhost::quest::ShareConfirm::Refused)
     {
         // can't take quest
         ai->TellError(requester, BOT_TEXT("quest_cant_take"));
         return false;
     }
 
-    if( bot->CanAddQuest( qInfo, false ) )
-    {
-        bot->AddQuest( qInfo, requester );
-        // Issue #872: remember quests the autonomous alt took itself.
-        TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, quest);
+    // Issue #872: remember quests the autonomous alt took itself.
+    TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, quest);
 
-        if( bot->CanCompleteQuest( quest ) )
-            bot->CompleteQuest( quest );
-
-        if( qInfo->GetSrcSpell() > 0 )
-        {
-            bot->CastSpell(bot, qInfo->GetSrcSpell(), true);
-        }
-
-        ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
+    ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
         TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
-        return true;
-    }
-
-    return false;
+    return true;
 }
 
 bool QuestDetailsAction::Execute(Event& event)

@@ -284,6 +284,34 @@ inline bool AcceptShareDirect(Player* bot, Player* requester, uint32 questId, Qu
     return false;
 }
 
+// What a bot's party-accept confirmation did.
+enum class ShareConfirm : uint8
+{
+    NotPending, // the popup is not for the quest this bot is deciding on; the pending share is left alone
+    Refused,    // the pending share could not be taken and its record is cleared
+    Taken
+};
+
+// A bot confirming the party-accept popup for a shared quest. The popup is matched to the pending share and that record
+// is cleared, as the core's own confirm handler does, so a stale popup cannot block the next share. The quest is then
+// taken with no quest giver so its start script does not run a second time with the sharing player as its source;
+// AddQuest applies the quest's source spell itself.
+inline ShareConfirm ConfirmPartyAccept(Player* bot, Quest const* quest)
+{
+    if (!bot || !quest)
+        return ShareConfirm::NotPending;
+    if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() != quest->GetQuestId())
+        return ShareConfirm::NotPending;
+    Player* sharer = ObjectAccessor::FindPlayer(bot->GetPlayerSharingQuest());
+    bot->ClearQuestSharingInfo();
+    if (!sharer || !bot->IsInSameRaidWith(sharer) || !sharer->IsActiveQuest(quest->GetQuestId()))
+        return ShareConfirm::Refused;
+    if (!bot->CanTakeQuest(quest, false) || !bot->CanAddQuest(quest, false))
+        return ShareConfirm::Refused;
+    bot->AddQuestAndCheckCompletion(quest, nullptr);
+    return bot->GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_NONE ? ShareConfirm::Taken : ShareConfirm::Refused;
+}
+
 // ---- relations (who gives and who takes a quest) ---------------------------------------------------------------------
 
 // Visits the quest ids a creature (positive entry) or a game object (negative entry) gives (starter) or takes (ender).
