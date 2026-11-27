@@ -13,6 +13,9 @@
 //   8. the start stagger;
 //   9. the departure choices and their step order, the arrival gate and the hide-point pick;
 //  10. off identity: the new fields change nothing when the switch is off.
+//  11. a dead or teleporting bot never starts a walk;
+//  12. a target-driven walk is cancelled when the day's target recovers (newest first);
+//  13. one 5-per-second logout budget shared by the drain, the target cut and a walk's end.
 #include "ai/playerbot/policy/world/PoolDayRhythmPolicy.h"
 
 #include <algorithm>
@@ -389,6 +392,55 @@ int main()
         walkers.bots[0].departingSinceMs = walkers.now - kSecond;
         walkers.bots[1].departingSinceMs = walkers.now - kSecond;
         CHECK(walkers.Pass().logouts.empty());
+    }
+
+    // (11) only a living, non-teleporting bot starts a walk: a corpse past its ten-minute grace would abort on the next pass
+    // and be handed a fresh walk every pass after that, so its caller logs it out where it lies.
+    {
+        CHECK(w::MayStartDeparture(true, false));
+        CHECK(!w::MayStartDeparture(false, false));
+        CHECK(!w::MayStartDeparture(true, true));
+        CHECK(!w::MayStartDeparture(false, true));
+    }
+
+    // (12) a walk begun only to lower the population stops being a departure when the target recovers: it does so only for
+    // the bots that would otherwise fall short of the target, and the newest walks are the ones cancelled.
+    {
+        std::vector<w::DayRhythmWalker> const walkers = { { 11, 1000 }, { 12, 3000 }, { 13, 2000 } };
+        // 12 bots in the world besides the walkers, target 10: every walk is still useful down to the target.
+        CHECK(w::DayRhythmCancelledDepartures(walkers, 12, 10).empty());
+        // At the target none of them is needed either: they are the bots that bring the count down.
+        CHECK(w::DayRhythmCancelledDepartures(walkers, 10, 10).empty());
+        // 9 in the world, target 10: the walkers would take the pool below the target, so exactly one (the newest) comes back.
+        std::vector<std::uint64_t> cancelled = w::DayRhythmCancelledDepartures(walkers, 9, 10);
+        CHECK(cancelled.size() == 1);
+        CHECK(!cancelled.empty() && cancelled[0] == 12);
+        // 8 in the world: two come back, the walk started first stays.
+        cancelled = w::DayRhythmCancelledDepartures(walkers, 8, 10);
+        CHECK(cancelled.size() == 2);
+        CHECK(cancelled[0] == 13);
+        CHECK(cancelled[1] == 12);
+        // Far short: every walk is cancelled, and an empty list is nothing to cancel.
+        CHECK(w::DayRhythmCancelledDepartures(walkers, 0, 10).size() == 3);
+        CHECK(w::DayRhythmCancelledDepartures({}, 0, 10).empty());
+        CHECK(w::DayRhythmCancelledDepartures({ { 7, 500 } }, 9, 10).size() == 1);
+    }
+
+    // (13) one budget for every logout the scheduler asks for: the drain, the target cut and the end of a target-driven walk.
+    {
+        std::vector<std::int64_t> recent;
+        CHECK(w::PoolLogoutAllowance(recent, 10000) == w::kPoolLogoutsPerSecond);
+        for (int i = 0; i < 3; ++i)
+            recent.push_back(10000);
+        CHECK(w::PoolLogoutAllowance(recent, 10000) == 2);
+        for (int i = 0; i < 2; ++i)
+            recent.push_back(10000);
+        CHECK(w::PoolLogoutAllowance(recent, 10000) == 0);
+        CHECK(w::PoolLogoutAllowance(recent, 10999) == 0);
+        // The window is half-open: a stamp exactly one window old frees its slot again.
+        CHECK(w::PoolLogoutAllowance(recent, 11000) == w::kPoolLogoutsPerSecond);
+        recent.assign(5, 20000);
+        CHECK(w::PoolLogoutAllowance(recent, 20000 + w::kPoolLogoutWindowMs) == w::kPoolLogoutsPerSecond);
     }
 
     if (g_fail)

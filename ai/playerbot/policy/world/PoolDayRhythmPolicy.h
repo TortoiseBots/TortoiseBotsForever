@@ -133,6 +133,40 @@ inline std::int64_t DayRhythmStaggeredLengthMs(std::int64_t fullMs, std::uint32_
 
 enum class DepartureKind : std::uint8_t { LogoutNow, WalkToInn, WalkOutOfSight };
 
+// Only a living bot that is not mid-teleport walks out: a corpse (its ten-minute grace is over) logs out where it lies, and a
+// walking corpse would abort on the next pass and be handed a fresh walk by the plan every pass after that.
+inline bool MayStartDeparture(bool alive, bool beingTeleported)
+{
+    return alive && !beingTeleported;
+}
+
+// A walk that started because the pool was above the day's target. Once the target catches up with the bots still in the
+// world it is no longer a departure: the bot goes back into the plan instead of logging out and forcing a replacement login.
+struct DayRhythmWalker
+{
+    std::uint64_t guid = 0;
+    std::int64_t startedMs = 0;
+};
+
+// The walks to cancel, newest first: a walking bot's slot is already given up, so the target only recovers for it when the
+// bots that are not walking fall short of it, and then only by that shortfall. `active` counts the bots in the world that are
+// not walking. Ties keep their input order.
+inline std::vector<std::uint64_t> DayRhythmCancelledDepartures(std::vector<DayRhythmWalker> walkers,
+                                                               std::uint32_t active, std::uint32_t target)
+{
+    std::uint32_t const shortfall = target > active ? target - active : 0;
+    std::vector<std::uint64_t> cancelled;
+    if (!shortfall || walkers.empty())
+        return cancelled;
+    std::stable_sort(walkers.begin(), walkers.end(),
+                     [](DayRhythmWalker const& a, DayRhythmWalker const& b) { return a.startedMs < b.startedMs; });
+    std::size_t const cancelCount = std::min<std::size_t>(walkers.size(), shortfall);
+    cancelled.reserve(cancelCount);
+    for (std::size_t i = walkers.size() - cancelCount; i < walkers.size(); ++i)
+        cancelled.push_back(walkers[i].guid);
+    return cancelled;
+}
+
 // Nobody watching: log out where it stands. Someone looking: into a tavern is fine as it is, else walk to an inn if one is
 // near enough, else out of sight.
 inline DepartureKind ChooseDeparture(bool watcherNear, bool inTavern, bool innFound, float innDistYd, float innYd)

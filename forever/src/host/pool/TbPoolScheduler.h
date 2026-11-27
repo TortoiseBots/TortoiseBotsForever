@@ -59,7 +59,7 @@ std::vector<std::string> Status();
 // is used as-is). The pool adds or logs out bots gradually from the next pass; `.reload config` puts the configured TargetOnline back.
 SwitchResult SetPopulation(std::string const& word);
 
-// `.tb pool rhythm` (the day rhythm when TortoiseBots.Pool.DayRhythm is on): the status fragment, or the off message and
+// `.tb pool rhythm` (the day rhythm when AiPlayerbot.WorldDayRhythm is on): the status fragment, or the off message and
 // `ok = false`. `.tb pool rhythm hour <0-23|off>` pins the curve's hour in memory (the test switch); a reload clears it.
 SwitchResult RhythmStatus();
 SwitchResult SetRhythmHour(std::string const& word);

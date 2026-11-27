@@ -50,18 +50,18 @@ Pool lineages (on by default) keep the bands below the cap stocked. Once a minut
 
 ## Day rhythm
 
-`TortoiseBots.Pool.DayRhythm = 1` makes the pool's population follow the server's local time and lets a departing bot walk out of sight instead of disappearing. Off by default; with `0` every pass plans exactly what it planned before.
+`AiPlayerbot.WorldDayRhythm = 1` makes the pool's population follow the server's local time and lets a departing bot walk out of sight instead of disappearing. Off by default; with `0` every pass plans exactly what it planned before. The keys keep the `AiPlayerbot.` names the issue asked for although they live in `tortoisebots.conf.dist` with the other pool keys.
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
-| `TortoiseBots.Pool.DayRhythm` | `0` | Master switch. `1` = the online target follows the curve; busy bots are not logged out; departures walk. |
-| `TortoiseBots.Pool.DayRhythm.Curve` | `"55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70"` | Percent of the target per server-local hour 00..23, comma separated, exactly 24 values 0..100. A refused string keeps the default curve and logs one line. |
-| `TortoiseBots.Pool.DayRhythm.MinOnline` | `5` | Floor under the curve's goal (capped at the target itself). |
-| `TortoiseBots.Pool.DayRhythm.RampPerMinute` | `3` | Bots per minute the effective target may change, both ways. |
-| `TortoiseBots.Pool.DayRhythm.WalkSeconds` | `90` | Longest walk of one departure before it logs out anyway (10-300 s). |
-| `TortoiseBots.Pool.DayRhythm.MaxWalking` | `10` | Departures walking at the same time (1-50). |
-| `TortoiseBots.Pool.DayRhythm.WatchYards` | `100` | A real player inside this distance is watching: the bot walks away, and a returning bot waits while someone is this close to its old spot (30-200). |
-| `TortoiseBots.Pool.DayRhythm.InnYards` | `200` | Farthest straight-line distance to the innkeeper it walks to; with none, it looks for cover instead (50-500). |
+| `AiPlayerbot.WorldDayRhythm` | `0` | Master switch. `1` = the online target follows the curve; busy bots are not logged out; departures walk. |
+| `AiPlayerbot.WorldDayRhythm.Curve` | `"55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70"` | Percent of the target per server-local hour 00..23, comma separated, exactly 24 values 0..100. A refused string keeps the default curve and logs one line. |
+| `AiPlayerbot.WorldDayRhythm.MinOnline` | `5` | Floor under the curve's goal (capped at the target itself). |
+| `AiPlayerbot.WorldDayRhythm.RampPerMinute` | `3` | Bots per minute the effective target may change, both ways. |
+| `AiPlayerbot.WorldDayRhythm.WalkSeconds` | `90` | Longest walk of one departure before it logs out anyway (10-300 s). |
+| `AiPlayerbot.WorldDayRhythm.MaxWalking` | `10` | Departures walking at the same time (1-50). |
+| `AiPlayerbot.WorldDayRhythm.WatchYards` | `100` | A real player inside this distance is watching: the bot walks away, and a returning bot waits while someone is this close to its old spot (30-200). |
+| `AiPlayerbot.WorldDayRhythm.InnYards` | `200` | Farthest straight-line distance to the innkeeper it walks to; with none, it looks for cover instead (50-500). |
 
 The peak is `TortoiseBots.Pool.TargetOnline` or the `.tb pool population` value; the curve is a ceiling under it. `.tb pool rhythm` prints the switch's fragment and `hour=<0-23>` pins the hour for a live check (memory only). The behaviour, the busy list and what is not done are in [The scheduler](../bot-pool.md#day-rhythm).
 

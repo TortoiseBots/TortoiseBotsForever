@@ -319,7 +319,7 @@ bool Busy(Player* bot)
 
 bool BeginDeparture(Player* bot, std::int64_t nowMs)
 {
-    if (!bot)
+    if (!bot || !world::MayStartDeparture(bot->IsAlive(), bot->IsBeingTeleported()))
         return false;
     State& s = Get();
     bool const watcherNear = AnyWatcher(bot);

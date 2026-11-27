@@ -19,7 +19,7 @@ namespace pool
 namespace dayrhythm
 {
 
-// `TortoiseBots.Pool.DayRhythm*` re-read on `.reload config`; the inn index is never rebuilt by a reload.
+// `AiPlayerbot.WorldDayRhythm*` re-read on `.reload config`; the inn index is never rebuilt by a reload.
 void Configure(world::DayRhythmSettings const& settings);
 world::DayRhythmSettings const& Settings();
 

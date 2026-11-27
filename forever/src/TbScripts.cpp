@@ -1178,7 +1178,7 @@ public:
         return result.ok;
     }
 
-    // `.tb pool rhythm` (the day rhythm when TortoiseBots.Pool.DayRhythm is on): the status fragment; `.tb pool rhythm hour
+    // `.tb pool rhythm` (the day rhythm when AiPlayerbot.WorldDayRhythm is on): the status fragment; `.tb pool rhythm hour
     // <0-23|off>` pins the curve's hour in memory, the switch a live check uses to put the server at night or at noon.
     static bool HandlePoolRhythm(ChatHandler* handler, Tail args)
     {
