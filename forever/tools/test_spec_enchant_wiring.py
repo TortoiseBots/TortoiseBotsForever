@@ -94,6 +94,12 @@ class TestSpecEnchantWiring(unittest.TestCase):
         self.assertIn("GearSetOutcome::specName", read(READER_HDR))
         self.assertIn("SpecEnchantFor", read(READER_HDR))
 
+    def test_reputation_enchants_are_left_out(self):
+        # Reputation and raid enchants (Zandalar, Argent Dawn, Naxxramas...) are earned, not given by the gear pass.
+        src = read(GEAR_SEED)
+        self.assertIn("tpl.GetRequiredReputationFaction() != 0", src)
+        self.assertIn("recipe->GetRequiredReputationFaction() != 0", src)
+
     def test_the_enchant_must_fit_the_worn_item(self):
         # The off-hand slot can hold a shield or a 1H weapon (GearSetPolicy), while the row's spell is
         # a shield spike for arms/prot and a weapon enchant for fury: the seed asks the core before stamping.

@@ -595,6 +595,9 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
             ItemTemplate const* recipe = itemIt != recipeBySpell.end()
                 ? sObjectMgr->GetItemTemplate(itemIt->second) : nullptr;
             bool const fromTrainer = trainerIt != trainerBySpell.end();
+            // Reputation and raid enchants (Argent Dawn, Thorium Brotherhood, Zandalar, Naxxramas...) are earned, not handed out.
+            if (!fromTrainer && recipe && recipe->GetRequiredReputationFaction() != 0)
+                continue;
             uint32 reqSkill = TortoiseBots::GuildOrders::EnchantReqSkillCombine(
                 fromTrainer, fromTrainer ? trainerIt->second : 0,
                 recipe != nullptr, recipe ? recipe->GetRequiredSkillRank() : 0);
@@ -618,7 +621,7 @@ static std::vector<GearEnchantCandidate> const& GearEnchantCatalogue()
         std::unordered_map<uint32, GearEnchantCandidate> itemEnchants;
         for (auto const& [itemId, tpl] : sObjectMgr->GetItemTemplateStore())
         {
-            if (tpl.GetRequiredExpansion() != 0)
+            if (tpl.GetRequiredExpansion() != 0 || tpl.GetRequiredReputationFaction() != 0)
                 continue;
             std::string const name = tpl.GetDefaultLocaleName();
             if (IsExcludedEnchantItemName(name))
