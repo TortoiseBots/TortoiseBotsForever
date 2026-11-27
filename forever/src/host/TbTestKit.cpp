@@ -465,6 +465,100 @@ bool HandleRemoveItem(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     return true;
 }
 
+// ---- `.tb unequip <character> guid <guid> [#token]` ----
+// Takes exactly one worn instance off the body into the bags, named by the GUID low part `.tb additem` answers in created= (decimal), or by
+// the 32-hex GUID text. The calls are the ones `.bot item ... unequip` makes (TbAddonInv.cpp): Player::CanUnequipItem, Player::CanStoreItem,
+// then Player::RemoveItem and Player::StoreItem, so the core's own bag rules apply (the piece may merge into an equal stack in the bags, and
+// then its GUID is gone: it is in the bags all the same). ONE record `unequip bot=.. guid=<low part> item=<id>
+// result=<unequipped|refused> why=<empty|no-such-item|not-worn|bags-full|EQUIP_ERR_...> [code=..] [bag=.. slot=..]`; errors are typed:
+// missing-bot / no-such-player / not-a-bot / no-character / engine-not-built / missing-argument / unexpected-argument / bad-guid.
+
+bool HandleUnequip(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
+{
+    Words const args = Split(tail);
+    if (!RequireBuilt(handler, args, "unequip"))
+        return false;
+    size_t start = 1;
+    Player* bot = TargetArg(handler, args, "unequip", start);
+    if (!bot)
+        return false;
+    if (args.w.size() <= start || Lower(args.w[start]) != "guid" || args.w.size() <= start + 1)
+        return Fail(handler, args, "unequip", "missing-argument", ".tb unequip <character> guid <item guid>");
+    if (args.w.size() > start + 2)
+        return Fail(handler, args, "unequip", "unexpected-argument", args.w[start + 2]);
+    std::string const& word = args.w[start + 1];
+    ObjectGuid guid;
+    uint64 counter = 0;
+    if (target::ParseGuidCounterWord(word, counter))
+        guid = ObjectGuid::Create<HighGuid::Item>(counter);
+    else if (!ParseGuidText(word, guid) || !guid.IsItem())
+        return Fail(handler, args, "unequip", "bad-guid", word);
+    counter = guid.GetCounter();
+
+    Item* const worn = bot->GetItemByGuid(guid);
+    uint32 const entry = worn ? worn->GetEntry() : 0;
+    Reply reply(handler, args, "unequip");
+    auto const say = [&](char const* result, std::string const& why, int bag = -1, int slot = -1, int code = -1)
+    {
+        Rec rec("unequip");
+        rec.S("bot", bot->GetName()).S("guid", std::to_string(counter));
+        if (entry)
+            rec.N("item", entry);
+        rec.S("result", result);
+        if (bag >= 0)
+            rec.N("bag", bag).N("slot", slot);
+        rec.S("why", why);
+        if (code >= 0)
+            rec.N("code", code);
+        reply.Begin();
+        reply.Line(rec);
+        reply.End(Rec("unequip").S("bot", bot->GetName()));
+    };
+    if (!worn)
+    {
+        say("refused", "no-such-item");
+        return true;
+    }
+    if (!Player::IsEquipmentPos(worn->GetBagSlot(), worn->GetSlot()))
+    {
+        say("refused", "not-worn");
+        return true;
+    }
+    InventoryResult result = bot->CanUnequipItem(worn->GetPos(), false);
+    if (result != EQUIP_ERR_OK)
+    {
+        say("refused", ResultName(result), -1, -1, int(result));
+        return true;
+    }
+    ItemPosCountVec dest;
+    result = bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, worn, false);
+    if (result != EQUIP_ERR_OK)
+    {
+        // The common refusal is no bag space; anything else keeps the core's own name (a bag that still holds items, a wrong bag type).
+        bool const full = result == EQUIP_ERR_INV_FULL || result == EQUIP_ERR_BAG_FULL;
+        say("refused", full ? "bags-full" : ResultName(result), -1, -1, int(result));
+        return true;
+    }
+    if (dest.empty())
+    {
+        say("refused", "bags-full");
+        return true;
+    }
+    uint16 const to = dest.front().pos;
+    uint8 const fromBag = worn->GetBagSlot();
+    uint8 const fromSlot = worn->GetSlot();
+    bot->RemoveItem(fromBag, fromSlot, true);
+    bot->StoreItem(dest, worn, true);
+    // The store may merge the piece into an equal stack (the instance's GUID is then gone) or move it into a free slot; only a piece the
+    // bags did not take, still on the body, is a refusal.
+    Item* const after = bot->GetItemByGuid(guid);
+    if (after && Player::IsEquipmentPos(after->GetBagSlot(), after->GetSlot()))
+        say("refused", "unequip-failed");
+    else
+        say("unequipped", "", int(to >> 8), int(to & 255));
+    return true;
+}
+
 // ---- `.tb itemscan <bot> <item id>... [#token]` ----
 // For each id: whether the item exists on this server (ObjectMgr::GetItemTemplate), how many the bot has on it (Player::GetItemCount: its worn
 // pieces and everything in its bags, never bank storage) and whether THIS bot could equip it now, by the core's own check with swap = true (an

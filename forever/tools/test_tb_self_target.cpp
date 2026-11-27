@@ -82,6 +82,24 @@ int main()
         }
     }
 
+    // `.tb unequip ... guid <guid>`: the decimal GUID low part `.tb additem` prints in created=. No sign, no space, no suffix, no zero,
+    // and a value that does not fit a uint64 is refused rather than wrapped.
+    {
+        std::uint64_t g = 0;
+        for (char const* word : { "1", "123", "4294967295", "18446744073709551615" })
+            CHECK(tg::ParseGuidCounterWord(word, g));
+        g = 0;
+        CHECK(tg::ParseGuidCounterWord("123", g) && g == 123);
+        CHECK(tg::ParseGuidCounterWord("18446744073709551615", g) && g == std::uint64_t(-1));
+        for (char const* word : { "0", "00", "-1", "+1", "1x", "x1", " 1", "1 ", "0x10", "1.5", "",
+                                  "18446744073709551616", "012345678901234567890" })
+        {
+            g = 7;
+            CHECK(!tg::ParseGuidCounterWord(word, g));
+            CHECK(g == 7);   // a refused word leaves the output alone
+        }
+    }
+
     // The bags-only collection rule (IsBagStack(bagSlot, slot, backpackSlots, inTrade)): 28 backpack slots, as the pinned core's default.
     {
         std::uint8_t const N = 28;
