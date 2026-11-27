@@ -654,7 +654,7 @@ relates_to:
 | `AiPlayerbot.PullBackMaxReturnTime` | `15` | int | yes | `ai/playerbot/strategy/actions/PullActions.cpp`, `ai/playerbot/strategy/triggers/PullTriggers.cpp` |
 | `AiPlayerbot.RangedPull` | `1` | bool | yes | `ai/playerbot/strategy/actions/BossTacticsActions.h`, `ai/playerbot/strategy/generic/PullStrategy.cpp` |
 | `AiPlayerbot.RangedPullMeleeApproach` | `20.0` | float | yes | `ai/playerbot/strategy/generic/PullStrategy.cpp` |
-| `AiPlayerbot.RandomBotStartLevelMin` | `1` | int | yes | `forever/src/host/pool/TbPoolSpawn.cpp` |
+| `AiPlayerbot.RandomBotStartLevelMin` | `5` | int | yes | `forever/src/host/pool/TbPoolSpawn.cpp` |
 | `AiPlayerbot.RandomBotStartLevelMax` | `60` | int | yes | `forever/src/host/pool/TbPoolSpawn.cpp` |
 | `AiPlayerbot.GearScoreCheck` | `0` | bool | yes | `ai/playerbot/PlayerbotSecurity.cpp` |
 | `AiPlayerbot.LevelCheck` | `30` | int | yes | `ai/playerbot/PlayerbotSecurity.cpp` |

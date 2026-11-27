@@ -652,9 +652,9 @@ void PlayerbotAIConfig::LoadAhBotPhaseKeys()
     ahBotRespectContentPhase = config.GetBoolDefault("AiPlayerbot.AhBot.RespectContentPhase", true);
 }
 
-// Forever's pool starts fresh bots at level 1 (owner's pool contract); the Turtle build keeps TB's level 5. The shared
-// template keeps 5; the Forever config is generated with 1 (forever/tools/gen_aiplayerbot_conf.py).
-constexpr uint32 kRandomBotStartLevelMinDefault = 1;
+// Default matches TB's 5..60 start range so fresh pool bots do not roll levels 1-4 and skip the level-5+ spawn kit
+// (forever/tools/gen_aiplayerbot_conf.py keeps the generated template in sync).
+constexpr uint32 kRandomBotStartLevelMinDefault = 5;
 
 bool PlayerbotAIConfig::Initialize()
 {

@@ -18,15 +18,33 @@ namespace TortoiseBots
 {
 inline constexpr std::uint32_t kSpawnLevelLimit = 60;
 
-inline bool PoolSpawnSubject(bool isPoolBot, bool hasMaster)
+inline bool PoolSpawnSubject(bool isPoolBot, bool hasMaster, bool isLineageAlt = false)
 {
-    return isPoolBot && !hasMaster;
+    return isPoolBot && !hasMaster && !isLineageAlt;
 }
 
 // `spawnFlag` is the persisted "this bot already spawned" row.
 inline bool NeedsPoolSpawn(std::uint32_t playedTimeSeconds, bool spawnFlag)
 {
     return playedTimeSeconds == 0 && !spawnFlag;
+}
+
+enum class PoolSpawnDecision : std::uint8_t
+{
+    Skip = 0,
+    DeferConfig = 1,
+    Spawn = 2
+};
+
+// Defers spawning when the engine config is not ready yet so uninitialized 0/0 defaults cannot strand a bot at level 1.
+inline PoolSpawnDecision DecidePoolSpawn(bool isPoolBot, bool hasMaster, bool isLineageAlt,
+                                         std::uint32_t playedTimeSeconds, bool spawnFlag, bool configReady)
+{
+    if (!PoolSpawnSubject(isPoolBot, hasMaster, isLineageAlt) || !NeedsPoolSpawn(playedTimeSeconds, spawnFlag))
+        return PoolSpawnDecision::Skip;
+    if (!configReady)
+        return PoolSpawnDecision::DeferConfig;
+    return PoolSpawnDecision::Spawn;
 }
 
 struct SpawnLevelRange

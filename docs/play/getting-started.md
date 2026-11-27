@@ -107,7 +107,7 @@ A guild invite does **not** make the bot your companion: you cannot order it wit
 | **Mounts** | Yours to buy | Learns to ride and buys its race's mount with its own gold at 40 and 60 (`AiPlayerbot.LevelUpMounts`) |
 | **Loot rolls** | Rolls with the group | Rolls with the group |
 
-A free bot's first login rolls its start level between 1 and 60 (`AiPlayerbot.RandomBotStartLevelMin` / `.Max`), so a new free bot does not always begin at level 1; from there it levels by playing.
+A free bot's first login rolls its start level between 5 and 60 (`AiPlayerbot.RandomBotStartLevelMin` / `.Max`), so a new free bot does not always begin at level 1; from there it levels by playing.
 
 The bot engine does not use Turtle-only custom spells, races or content.
 

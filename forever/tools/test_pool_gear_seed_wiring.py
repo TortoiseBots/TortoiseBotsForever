@@ -74,8 +74,12 @@ def check_spawn_host(src):
     for needle in (
         "BotMgr::Instance().IsPoolBot(guid)",
         "BotMgr::Instance().MasterOf(guid)",
+        "pool::lineage::store::IsAlt(",
         "PoolSpawnSubject(",
-        "bot->GetTotalPlayedTime() == 0 && NeedsPoolSpawn(0, StoredSpawn(key))",
+        "engine::ConfigReady()",
+        "engine::EnsureConfig()",
+        "DecidePoolSpawn(",
+        "bot->SaveToDB();",
         "MarkSpawned(key)",
         "Store().state[key] = SpawnState::No;",
         "NormalizeSpawnLevelRange(",
@@ -90,6 +94,8 @@ def check_spawn_host(src):
     ):
         if needle not in src:
             raise AssertionError("TbPoolSpawn.cpp missing: %s" % needle)
+    if src.index("bot->SaveToDB();") >= src.index("MarkSpawned(key);"):
+        raise AssertionError("TbPoolSpawn.cpp must save the spawned bot before MarkSpawned")
 
 
 class SpawnGearWiring(unittest.TestCase):
@@ -110,8 +116,9 @@ class SpawnGearWiring(unittest.TestCase):
 
     def test_pool_only_and_once(self):
         check_spawn_host(SPAWN)
-        self.assertIn("bool PoolSpawnSubject(bool isPoolBot, bool hasMaster)", SPAWN_POLICY)
+        self.assertIn("bool PoolSpawnSubject(bool isPoolBot, bool hasMaster, bool isLineageAlt = false)", SPAWN_POLICY)
         self.assertIn("return playedTimeSeconds == 0 && !spawnFlag;", SPAWN_POLICY)
+        self.assertIn("PoolSpawnDecision DecidePoolSpawn(", SPAWN_POLICY)
         # The persisted row and the in-process set both feed the answer.
         self.assertIn("char const* const kFlag = \"pool-spawn\";", SPAWN)
         self.assertIn("StoredSpawn(key)", SPAWN)
@@ -152,13 +159,13 @@ class SpawnGearWiring(unittest.TestCase):
         self.assertIn("gear::SourceGateAllowsAtLevel(c.itemId, level)", AUTOGEAR)
 
     def test_start_level_defaults(self):
-        # Forever's code fallback is the guarded constant; the generated config ships 1.
-        self.assertRegex(CONFIG, r"kRandomBotStartLevelMinDefault = 1;")
+        # Forever matches TB's 5..60 start range so fresh pool bots do not skip the level-5+ spawn kit.
+        self.assertRegex(CONFIG, r"kRandomBotStartLevelMinDefault = 5;")
         self.assertRegex(CONFIG, r'"AiPlayerbot\.RandomBotStartLevelMax",\s*60\)')
-        self.assertIn('"AiPlayerbot.RandomBotStartLevelMin": "1",',
+        self.assertIn('"AiPlayerbot.RandomBotStartLevelMin": "5",',
                       (ROOT / "forever/tools/gen_aiplayerbot_conf.py").read_text())
         self.assertRegex((ROOT / "forever/conf/aiplayerbot.conf.dist").read_text(),
-                         r"(?m)^AiPlayerbot\.RandomBotStartLevelMin = 1$")
+                         r"(?m)^AiPlayerbot\.RandomBotStartLevelMin = 5$")
 
     def test_spawn_key_is_shipped_and_read(self):
         self.assertIn("TortoiseBots.Pool.GearOnCreate = 1", CONF)

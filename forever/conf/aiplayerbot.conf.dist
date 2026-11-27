@@ -1449,7 +1449,7 @@ AiPlayerbot.RangedPull = 1
 AiPlayerbot.RangedPullMeleeApproach = 20.0
 
 # AiPlayerbot.RandomBotStartLevelMin  (int, PlayerbotAIConfig.cpp:1451)
-AiPlayerbot.RandomBotStartLevelMin = 1
+AiPlayerbot.RandomBotStartLevelMin = 5
 
 # AiPlayerbot.RandomBotStartLevelMax  (int, PlayerbotAIConfig.cpp:1452)
 AiPlayerbot.RandomBotStartLevelMax = 60
