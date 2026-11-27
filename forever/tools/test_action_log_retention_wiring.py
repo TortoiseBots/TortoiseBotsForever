@@ -58,8 +58,25 @@ class Retention(unittest.TestCase):
         body = function_body(self.scripts_code, r"void\s+OnBeforeMapsUpdate\s*\(")
         self.assertIn("BotActionLog::Maintain()", body,
                       "the world tick no longer runs the action log's maintenance: nothing prunes the files")
-        self.assertIn('#include "playerbot/BotActionLog.h"', self.scripts,
+        self.assertIn('#include "ai/playerbot/BotActionLog.h"', self.scripts,
                       "TbScripts.cpp does not include the action log it maintains")
+
+    def test_maintenance_stays_out_of_the_module_only_build(self):
+        # BotActionLog.cpp is compiled only with the engine, and only that build
+        # has ai/playerbot on its include path: the include and the call must
+        # both sit inside the slice guard, or the module-only build stops.
+        lines = self.scripts.splitlines()
+        for marker in ('#include "ai/playerbot/BotActionLog.h"', "BotActionLog::Maintain()"):
+            index = next((i for i, line in enumerate(lines) if marker in line), None)
+            self.assertIsNotNone(index, f"TbScripts.cpp no longer names {marker}")
+            stack = []
+            for line in lines[:index]:
+                stripped = line.strip()
+                if stripped.startswith(("#if", "#ifdef", "#ifndef")):
+                    stack.append("TORTOISEBOTS_SLICE1" in stripped)
+                elif stripped.startswith("#endif") and stack:
+                    stack.pop()
+            self.assertTrue(any(stack), f"{marker} is outside #ifdef TORTOISEBOTS_SLICE1")
 
     def test_maintenance_reaches_the_sweep(self):
         maintain = function_body(self.cpp_code, r"void\s+BotActionLog::Maintain\s*\(")
@@ -77,6 +94,13 @@ class Retention(unittest.TestCase):
         self.assertIn("ResolveBotLogDir()", sweep)
         self.assertIn("actionLogMaxAgeDays", sweep)
         self.assertIn("actionLogMaxTotalMB", sweep)
+
+    def test_configured_folder_is_created_with_its_parents(self):
+        # A fresh install often has no LogsDir yet; a leaf-only mkdir would fail
+        # with ENOENT and leave the documented folder missing forever.
+        ensure = function_body(self.cpp_code, r"std::string\s+BotActionLog::EnsureLogDir\s*\(")
+        self.assertIn("create_directories(configured", ensure)
+        self.assertIn("ec.message()", ensure, "a failed create does not report its OS reason")
 
 
 class BlockedDestination(unittest.TestCase):

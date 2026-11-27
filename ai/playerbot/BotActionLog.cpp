@@ -75,16 +75,19 @@ static int MakeDirIdempotent(const char* path)
 #endif
 }
 
-bool BotActionLog::EnsureLogDir()
+std::string BotActionLog::EnsureLogDir()
 {
     // LogsDir is resolved once at config load; empty means the server has no
     // logs folder configured and the working-directory layouts below apply.
     std::string const& configured = sPlayerbotAIConfig.actionLogDir;
     if (!configured.empty())
     {
-        // EEXIST may be the folder or a file wearing its name; the fopen that
-        // follows tells the two apart and reports the path either way.
-        return MakeDirIdempotent(configured.c_str()) == 0 || errno == EEXIST;
+        // LogsDir itself may be missing on a fresh install, so create both
+        // levels. A file wearing either name fails here with its reason; the
+        // caller reports it once and brakes.
+        std::error_code ec;
+        std::filesystem::create_directories(configured, ec);
+        return ec ? ec.message() : std::string();
     }
     // Without LogsDir, mangosd's CWD depends on how it was launched. The
     // typical live-server layout puts it in bin/ (so logs/ is at ../logs), but
@@ -97,7 +100,7 @@ bool BotActionLog::EnsureLogDir()
         std::string sub = std::string(roots[i]) + "/bots";
         MakeDirIdempotent(sub.c_str());
     }
-    return true;
+    return std::string();
 }
 
 std::string BotActionLog::BuildPath(Player* bot, uint32 seq)
@@ -236,13 +239,13 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     if (!ActionLogOpenRetryDue(now, sOpenRetryAtMs.load(std::memory_order_relaxed)))
         return nullptr;
 
-    if (!EnsureLogDir())
+    std::string const mkdirError = EnsureLogDir();
+    if (!mkdirError.empty())
     {
-        int const error = errno;
         sOpenRetryAtMs.store(now + kActionLogOpenRetryMs, std::memory_order_relaxed);
         if (!sOpenFailureReported.exchange(true))
             sLog.outError("BotActionLog: cannot create %s (%s); bot action logs are paused for %d s",
-                          sPlayerbotAIConfig.actionLogDir.c_str(), strerror(error),
+                          sPlayerbotAIConfig.actionLogDir.c_str(), mkdirError.c_str(),
                           int(kActionLogOpenRetryMs / 1000));
         return nullptr;
     }

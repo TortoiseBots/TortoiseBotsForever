@@ -1,7 +1,6 @@
 #include "host/TbOnyxia.h"
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
-#include "playerbot/BotActionLog.h"
 #include "TbDashboard.h"
 #include "dash/TbDashRuns.h"
 #include "host/bg/TbBgMapData.h"
@@ -38,6 +37,7 @@
 #include "host/TbHostFishing.h"
 #include "host/TbHostRaidTactics.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "ai/playerbot/BotActionLog.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
@@ -535,10 +535,10 @@ public:
         TortoiseBots::RunTraceService::Instance().Update(diff);   // run trace: the frame, the end poll, listener detach
         TortoiseBots::WhyTraceService::Instance().Update(diff);   // why trace: the timeout, a bot gone, strategy lines
         TortoiseBots::DecisionCaptureService::Instance().Update();   // decision capture: reap finished segment writers
-#endif
         // The action log's retention sweep and its close-on-disable transition:
         // two comparisons a tick, the folder walk only when a sweep is due.
         ai::botdiag::BotActionLog::Maintain();
+#endif
     }
 
     void OnShutdownInitiate(ShutdownExitCode /*code*/, ShutdownMask /*mask*/) override
