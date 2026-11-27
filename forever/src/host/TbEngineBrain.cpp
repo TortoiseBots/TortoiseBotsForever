@@ -15,6 +15,7 @@
 #include "host/chat/TbChatIn.h"
 #include "host/TbSpellDelayPure.h"
 #include "host/TbThrownPure.h"
+#include "host/TbPerfGuard.h"
 #include "host/TbHostTaxi.h"
 #include "host/TbHostGuildJoin.h"
 #include "host/TbHostWorldPvp.h"
@@ -555,6 +556,7 @@ void Tick(Brain* brain, uint32 diff)
         // A CAST_FAILED the core sends during this call is the refusal of the engine's own cast (the call returns the same
         // result): the session counts it and does not queue it (BotSession::EngineTickScope).
         BotSession::EngineTickScope tickScope(brain->session);
+        TortoiseBots::perfguard::Work("engine", "deliver", "");
         DeliverCastResults(brain);
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
@@ -563,6 +565,7 @@ void Tick(Brain* brain, uint32 diff)
         onyxia::Tick(brain->bot, brain->ai, diff);
         // #215: during a ride (waiting at the dock, stepping onto the deck, aboard) the ride alone moves the bot: the
         // engine's follow walked it off the dock and out of the deck in world space. A fight still gets the engine.
+        TortoiseBots::perfguard::Work("engine", "ai", "");
         if (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat())
             brain->ai->UpdateAI(diff);
         NoteCastStart(brain);

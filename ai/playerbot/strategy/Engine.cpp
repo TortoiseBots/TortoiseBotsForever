@@ -11,6 +11,7 @@
 #include "playerbot/policy/combat/SpellSchoolChoicePolicy.h"
 // #include "playerbot/PerformanceMonitor.h" // E2E green
 #include "playerbot/BotActionLog.h"
+#include "host/TbPerfGuard.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "../../../runtime/ObservabilityEmitter.h"
 #include "../../../runtime/WhyTrace.h"
@@ -304,13 +305,18 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     bool const wasInDoNextAction = inDoNextAction;
     inDoNextAction = true;
 
+    // A stall inside this tick is a stall in one of the engine's own phases: name the phase the action follows below belongs to.
+    TortoiseBots::perfguard::Work("engine", "tick", BotStateName(state));
+
     time_t currentTime = time(0);
+    TortoiseBots::perfguard::Work("engine", "values", "");
     aiObjectContext->Update();
     // Force-rebuff cycle roll (donor RollBuffPendingCycle): the per-tick
     // "buff proposed / buff pending" flags clear at tick start so each tick
     // re-derives them from its own trigger evaluations and casts.
     aiObjectContext->GetValue<bool>("manual bool", "force rebuff buff proposed")->Set(false);
     aiObjectContext->GetValue<bool>("manual bool", "force rebuff buff pending")->Set(false);
+    TortoiseBots::perfguard::Work("engine", "triggers", "");
     ProcessTriggers(minimal);
     PushDefaultActions();
 
@@ -487,6 +493,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                     }
 
                     // E2E green: PerformanceMonitor stub
+                    TortoiseBots::perfguard::Work("engine", "check", action->getName().c_str());
                     bool isPossible = action->isPossible();
 // E2E green: pmo stub
 
@@ -1104,6 +1111,8 @@ Action* Engine::InitializeAction(ActionNode* actionNode)
 
 bool Engine::ListenAndExecute(Action* action, Event& event)
 {
+    // The mark a BOTSLOW/BOTHANG line carries while the action runs: its name, kept until the next phase sets one.
+    TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str());
     bool actionExecuted = false;
     Action* prevExecutedAction = lastExecutedAction;
     std::string lastActionName = prevExecutedAction ? prevExecutedAction->getName() : "";

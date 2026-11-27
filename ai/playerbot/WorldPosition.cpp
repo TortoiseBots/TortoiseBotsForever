@@ -1,4 +1,5 @@
 #include "host/TbCoreGlue.h"
+#include "host/TbPerfGuard.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -1622,6 +1623,7 @@ void WorldPosition::ExcludeSteepSlopes(PathGenerator&) { }
 
 std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
+    TortoiseBots::perfguard::ScopedStep perfWork("pathfind");
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
     if (sTravelNodeMap.gethasToGen())

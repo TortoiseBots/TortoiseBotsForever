@@ -112,6 +112,37 @@ TortoiseBots.Slice.DeadBackstopSeconds = 180
 Logger.tortoisebots = 3,Console Server
 
 #
+#    --- Stall attribution ---
+#
+#    A 6-28 s world-thread window inside the module pass is a few single huge bot steps, and BOTPERF cannot name
+#    one. These two keys make the next stall name its cause. They keep the issue's `AiPlayerbot.` names although
+#    they live in this file, so they are set where the module's other keys are. `.reload config` applies both:
+#    the watchdog reads its threshold again every half second.
+#
+
+#
+#    AiPlayerbot.PerfSlowStepMs
+#        Description: One bot update step, or one piece of work inside it, longer than this writes one BOTSLOW line:
+#                     the bot, its map, the phase, the step (session/login, entry, think, errands, engine, pathfind,
+#                     travel, movement), the action or subsystem name, and that work's milliseconds. At most one line
+#                     per bot per 10 s. 0 = no BOTSLOW lines.
+#        Default:     250
+#
+
+AiPlayerbot.PerfSlowStepMs = 250
+
+#
+#    AiPlayerbot.PerfWatchdogMs
+#        Description: The module's world-tick pass running longer than this writes a BOTHANG line with the work the
+#                     world thread was in, then one more every 5 s while it lasts: the core's 60 s freeze detector
+#                     is never the first thing to say something. The watchdog is a module thread that reads only the
+#                     published mark and takes no lock the world thread holds. 0 = no watchdog.
+#        Default:     5000
+#
+
+AiPlayerbot.PerfWatchdogMs = 5000
+
+#
 #    TortoiseBots.Slice.RestHealthPct
 #        Description: The rest gate of `.tb state` (resting=no): a bot is rested when its health is at or above this percent of its maximum
 #                     (and, for a bot that uses mana, its mana is at or above TortoiseBots.Slice.RestManaPct, and it is not in combat,
