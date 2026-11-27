@@ -8,42 +8,14 @@ html[data-ui="v2"] .profile-backdrop {
 
 html[data-ui="v2"] .profile-drawer {
   width: min(1240px, 96vw);
-  background:
-    radial-gradient(120% 55% at 50% 0%, rgba(232, 196, 106, .07), rgba(7, 9, 19, 0) 60%),
-    linear-gradient(165deg, #0b0d1a 0%, #070913 48%, #05060d 100%);
+  background: var(--v2-bg);
   border-left: 1px solid var(--v2-line-strong);
-  box-shadow: -24px 0 64px rgba(0, 0, 0, .72), inset 1px 0 0 rgba(232, 196, 106, .12);
+  box-shadow: -8px 0 20px rgba(0, 0, 0, .55), inset 1px 0 0 rgba(232, 196, 106, .12);
+  will-change: transform;
 }
 
 html[data-ui="v2"] .profile-drawer.compact {
   width: min(600px, 96vw);
-}
-
-/* Thin inner frame with gold corner brackets, drawn over the padding only. */
-html[data-ui="v2"] .profile-drawer::before,
-html[data-ui="v2"] .profile-drawer::after {
-  content: "";
-  position: absolute;
-  inset: 9px;
-  pointer-events: none;
-  z-index: 5;
-}
-
-html[data-ui="v2"] .profile-drawer::before {
-  border: 1px solid var(--v2-line);
-}
-
-html[data-ui="v2"] .profile-drawer::after {
-  background:
-    linear-gradient(var(--v2-gold), var(--v2-gold)) left top / 18px 1px no-repeat,
-    linear-gradient(var(--v2-gold), var(--v2-gold)) left top / 1px 18px no-repeat,
-    linear-gradient(var(--v2-gold), var(--v2-gold)) right top / 18px 1px no-repeat,
-    linear-gradient(var(--v2-gold), var(--v2-gold)) right top / 1px 18px no-repeat,
-    linear-gradient(var(--v2-gold), var(--v2-gold)) left bottom / 18px 1px no-repeat,
-    linear-gradient(var(--v2-gold), var(--v2-gold)) left bottom / 1px 18px no-repeat,
-    linear-gradient(var(--v2-gold), var(--v2-gold)) right bottom / 18px 1px no-repeat,
-    linear-gradient(var(--v2-gold), var(--v2-gold)) right bottom / 1px 18px no-repeat;
-  opacity: .8;
 }
 
 /* ---------- Header: display name, chips, spec ---------- */
@@ -66,7 +38,7 @@ html[data-ui="v2"] .armory-name {
   letter-spacing: .07em;
   text-transform: uppercase;
   line-height: 1.15;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, .8);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .8);
 }
 
 html[data-ui="v2"] .armory-subtitle {
@@ -172,7 +144,7 @@ html[data-ui="v2"] .profile-drawer .stat-bar-text {
   font-weight: 700;
   letter-spacing: .1em;
   text-transform: uppercase;
-  text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, .8);
+  text-shadow: 0 1px 2px #000;
 }
 
 html[data-ui="v2"] .profile-drawer .stat-bar-hp {
@@ -241,9 +213,9 @@ html[data-ui="v2"] .profile-drawer .armory-subtab:hover {
 
 html[data-ui="v2"] .profile-drawer .armory-subtab.active {
   border-color: var(--v2-gold);
-  background: linear-gradient(180deg, rgba(232, 196, 106, .2), rgba(232, 196, 106, .05));
+  background: rgba(232, 196, 106, .14);
   color: var(--v2-gold-light);
-  box-shadow: inset 0 0 0 1px rgba(232, 196, 106, .15), 0 0 14px rgba(232, 196, 106, .12);
+  box-shadow: inset 0 0 0 1px rgba(232, 196, 106, .2);
 }
 
 /* ---------- Body and panels ---------- */
@@ -273,7 +245,7 @@ html[data-ui="v2"] .profile-drawer .kv-card,
 html[data-ui="v2"] .profile-drawer .armory-stat-card {
   border: 1px solid var(--v2-line);
   border-radius: 2px;
-  background: linear-gradient(180deg, rgba(232, 196, 106, .045), rgba(0, 0, 0, 0) 45%), var(--v2-panel-solid);
+  background: var(--v2-panel-solid);
 }
 
 html[data-ui="v2"] .profile-drawer .kv-row {
@@ -351,10 +323,8 @@ html[data-ui="v2"] .v2-model-stage {
   min-height: 470px;
   border: 1px solid var(--v2-line);
   border-radius: var(--v2-radius);
-  background:
-    radial-gradient(60% 46% at 50% 34%, rgba(232, 196, 106, .16), rgba(30, 36, 62, .28) 52%, rgba(5, 6, 13, .92) 82%),
-    #080a14;
-  box-shadow: inset 0 0 44px rgba(0, 0, 0, .65), 0 0 0 1px rgba(232, 196, 106, .05);
+  background: #080a14;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, .5);
 }
 
 html[data-ui="v2"] .profile-drawer .gear-slot-row {
@@ -364,14 +334,13 @@ html[data-ui="v2"] .profile-drawer .gear-slot-row {
   border: 1px solid var(--v2-line);
   border-left: 3px solid var(--v2-gold);
   border-radius: 2px;
-  background: linear-gradient(90deg, rgba(232, 196, 106, .09), rgba(232, 196, 106, .02) 42%, rgba(8, 9, 18, .6));
-  transition: border-color .15s ease, background .15s ease;
+  background: #0e101c;
 }
 
 html[data-ui="v2"] .profile-drawer .gear-slot-row:hover {
   border-color: var(--v2-line-strong);
   border-left-color: var(--v2-gold-light);
-  background: linear-gradient(90deg, rgba(232, 196, 106, .14), rgba(232, 196, 106, .03) 48%, rgba(8, 9, 18, .7));
+  background: #171828;
 }
 
 html[data-ui="v2"] .profile-drawer .gear-icon-box {
@@ -453,7 +422,7 @@ html[data-ui="v2"] .profile-drawer .gear-weapon-item {
   border: 1px solid var(--v2-line);
   border-top: 2px solid var(--v2-gold);
   border-radius: 2px;
-  background: linear-gradient(180deg, rgba(232, 196, 106, .08), rgba(0, 0, 0, 0) 55%), var(--v2-panel-solid);
+  background: var(--v2-panel-solid);
 }
 
 html[data-ui="v2"] .profile-drawer .gear-weapon-item .gear-icon-box {
