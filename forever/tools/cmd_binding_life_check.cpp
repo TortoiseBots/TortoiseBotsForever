@@ -671,6 +671,17 @@ void TestHoldAfterRelease()
     CHECK(L::MayHoldAfterRelease(true, true));
 }
 
+void TestBindReleaseTakes()
+{
+    // The end of a commander's binding takes every host bot of the party, and clears every released bot's master - except a companion the
+    // commander hired: the hire ledger records the hirer, the hire lifecycle reads a removed hire as a dismissal (the character is deleted),
+    // and the master is what the hire follows. A hire of anybody else is no bot of this binding and is taken as before.
+    CHECK(L::ReleaseTakes(true, false));
+    CHECK(!L::ReleaseTakes(true, true));
+    CHECK(!L::ReleaseTakes(false, true));
+    CHECK(!L::ReleaseTakes(false, false));       // a real player was never a bot of the party to take
+}
+
 void TestBgCommandGate()
 {
     // A bg member bound to this commander, both in the record's instance, both online, one team: commands may use it.
@@ -802,6 +813,42 @@ void TestRestore()
     }
 }
 
+void TestDropEnded()
+{
+    L::Stored const party = Party();
+    // Nobody ended: every member stays and the row is not ended.
+    {
+        auto const kept = L::DropEnded(party, {});
+        CHECK(!kept.leadEnded);
+        CHECK((kept.members == party.members));
+    }
+    // A member merely offline is not in `gone`: it stays in the row and the restore keeps waiting for its login.
+    CHECK((L::DropEnded(party, { Heal }).members == std::vector<uint64_t>{ Tank, Dps }));
+    // THE FAILING CASE: the saved lead's character is gone (a hire is deleted with the restart it was hired in), so the row can never restore and
+    // must not wait - the lead's end ends the row whole.
+    {
+        auto const kept = L::DropEnded(party, { Tank });
+        CHECK(kept.leadEnded);
+        CHECK((kept.members == std::vector<uint64_t>{ Heal, Dps }));
+    }
+    // A gone member drops only itself, the lead and the rest stay in stored order.
+    CHECK((L::DropEnded(party, { Dps }).members == std::vector<uint64_t>{ Tank, Heal }));
+    CHECK(!L::DropEnded(party, { Dps }).leadEnded);
+    // A guid the row does not name (the commander's, another's) prunes nothing.
+    CHECK((L::DropEnded(party, { Cmd, LeadOther }).members == party.members));
+    CHECK(!L::DropEnded(party, { Cmd }).leadEnded);
+    // The pruned row is still a valid row, and the members still here restore as they would have: gone is not offline, but the retry path for a
+    // member that is merely offline is untouched.
+    {
+        L::Stored pruned = party;
+        pruned.members = L::DropEnded(party, { Dps }).members;
+        CHECK(L::Valid(pruned));
+        auto const plan = L::PlanRestore(pruned, true, { Tank, Heal });
+        CHECK(plan.ready);
+        CHECK((plan.bind == std::vector<uint64_t>{ Tank, Heal }));
+    }
+}
+
 void TestClaim()
 {
     L::Stored const party = Party();
@@ -855,10 +902,12 @@ int main()
     TestReleaseSet();
     TestReleaseEntries();
     TestHoldAfterRelease();
+    TestBindReleaseTakes();
     TestBgCommandGate();
     TestPickLead();
     TestDepartedFollowers();
     TestRestore();
+    TestDropEnded();
     TestClaim();
     std::printf("cmd_binding_life_check: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
