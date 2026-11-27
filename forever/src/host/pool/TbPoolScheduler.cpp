@@ -360,29 +360,77 @@ void EndAllDepartures(State& s)
     }
 }
 
-// A walk begun only to lower the population stops being a departure once the ramped target catches up with the bots still in
-// the world: the bot goes back into this pass's plan instead of logging out and forcing a replacement login later.
-void CancelSurplusDepartures(State& s, std::int64_t now)
+// The bots in the world that are not walking and not bound: the count the cancellation compares with the target. A walker's
+// own slot is already given up, so it is not part of it.
+std::uint32_t ActiveOnline(State const& s)
 {
-    std::uint32_t const target = PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::PoolSlotCount());
     std::uint32_t active = 0;
-    std::vector<world::DayRhythmWalker> walkers;
+    for (auto const& [guid, track] : s.bots)
+    {
+        world::PoolBotState const& bot = track.state;
+        if (!bot.bound && !bot.departingSinceMs
+            && (bot.phase == world::PoolPhase::Online || bot.phase == world::PoolPhase::Loading))
+            ++active;
+    }
+    return active;
+}
+
+// The walkers this pass, as the planner wants them: the step of each walk (which also moves it) and the facts the
+// cancellation and the allowance read. A bot that left the world is an abort: its walk is over without a logout.
+std::vector<world::DayRhythmWalk> WalksOf(State const& s, std::int64_t now)
+{
+    std::vector<world::DayRhythmWalk> walks;
+    walks.reserve(dayrhythm::Walking());
     for (auto const& [guid, track] : s.bots)
     {
         world::PoolBotState const& bot = track.state;
         if (!bot.departingSinceMs)
-        {
-            if (!bot.bound && (bot.phase == world::PoolPhase::Online || bot.phase == world::PoolPhase::Loading))
-                ++active;
             continue;
-        }
-        if (!track.departureFromTarget || bot.phase != world::PoolPhase::Online)
-            continue;
-        if (bot.sessionEndsMs && now >= bot.sessionEndsMs)
-            continue;                     // its session ended during the walk: it leaves either way
-        walkers.push_back(world::DayRhythmWalker{ guid, bot.departingSinceMs, bot.bound });
+        Player* const player = BotMgr::Instance().FindBot(PlayerGuidOf(guid));
+        bool const sessionEnded = bot.sessionEndsMs && now >= bot.sessionEndsMs;
+        world::DayRhythmWalk walk;
+        walk.guid = guid;
+        walk.startedMs = bot.departingSinceMs;
+        walk.fromTarget = track.departureFromTarget;
+        // Its session ended during the walk: it leaves either way, so the target must not spend a cancellation slot on it.
+        walk.cancellable = track.departureFromTarget && !bot.bound && bot.phase == world::PoolPhase::Online && !sessionEnded;
+        // A bound walker never fills the target, and one whose bot left the world is already offline: their abort returns
+        // neither a slot nor a counted bot.
+        walk.returns = player != nullptr && !bot.bound;
+        walk.step = player ? dayrhythm::TickDeparture(player, now) : world::DepartureStep::Abort;
+        walks.push_back(walk);
     }
-    for (std::uint64_t const guid : world::DayRhythmCancelledDepartures(walkers, active, target))
+    return walks;
+}
+
+// How a walk that is over ended, for the log line. A walk a shutdown ended where it stood never reached its step.
+char const* StepWord(world::DepartureStep step)
+{
+    switch (step)
+    {
+        case world::DepartureStep::Arrived: return "arrived";
+        case world::DepartureStep::Timeout: return "timeout";
+        case world::DepartureStep::Stuck: return "stuck";
+        case world::DepartureStep::Continue:
+        case world::DepartureStep::Abort: break;
+    }
+    return "shutdown";
+}
+
+// One pass over the walks. An abort returns the bot to the pass's plan, a cancelled walk gives it back to the world, and a walk
+// that is over leaves inside the shared allowance. The order is the policy's (PlanDayRhythmWalks): an interrupted bot holds its
+// slot before the cancellation counts the target's room, and a shutdown ends every walk where it stands but keeps the reason it
+// began with, so a target cut still waits for the five per second instead of its session clock freeing it.
+void WalkDepartures(State& s, std::int64_t now, bool shuttingDown)
+{
+    std::vector<world::DayRhythmWalk> const walks = WalksOf(s, now);
+    if (walks.empty())
+        return;
+    world::DayRhythmWalkPlan const plan = world::PlanDayRhythmWalks(walks, ActiveOnline(s),
+        PoolTargetWithAlts(s.settings.targetOnline, tbhost::altbots::PoolSlotCount()),
+        world::PoolLogoutAllowance(s.logouts, now), shuttingDown);
+
+    for (std::uint64_t const guid : plan.aborted)
     {
         auto const itr = s.bots.find(guid);
         if (itr == s.bots.end())
@@ -390,68 +438,60 @@ void CancelSurplusDepartures(State& s, std::int64_t now)
         dayrhythm::EndDeparture(PlayerGuidOf(guid));
         itr->second.state.departingSinceMs = 0;
         itr->second.departureFromTarget = false;
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG, "TortoiseBots: pool departure {} aborted: it is busy, bound or interrupted", itr->second.name);
+    }
+    for (std::uint64_t const guid : plan.cancelled)
+    {
+        auto const itr = s.bots.find(guid);
+        if (itr == s.bots.end())
+            continue;
+        // A walk begun only to lower the population stops being a departure once the ramped target catches up with the bots
+        // still in the world: the bot goes back into this pass's plan instead of logging out and forcing a replacement login.
+        dayrhythm::EndDeparture(PlayerGuidOf(guid));
+        itr->second.state.departingSinceMs = 0;
+        itr->second.departureFromTarget = false;
         Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: pool departure {} cancelled: the day's target recovered", itr->second.name);
     }
-}
-
-// One pass over the walkers: an arrival (or a walk that ran out of time or got stuck) is the logout, an abort returns the bot
-// to the pass's plan, and a bot that left the world is just forgotten.
-void TickDepartures(State& s, std::int64_t now)
-{
-    for (auto& [guid, track] : s.bots)
+    for (std::uint64_t const guid : plan.logouts)
     {
-        world::PoolBotState& bot = track.state;
-        if (!bot.departingSinceMs)
+        auto const itr = s.bots.find(guid);
+        if (itr == s.bots.end())
             continue;
+        Tracked& track = itr->second;
+        world::PoolBotState& bot = track.state;
         ObjectGuid const id = PlayerGuidOf(guid);
         Player* const player = BotMgr::Instance().FindBot(id);
-        if (!player)
-        {
-            dayrhythm::EndDeparture(id);
-            bot.departingSinceMs = 0;
-            track.departureFromTarget = false;
-            continue;
-        }
         std::int64_t const walkedSeconds = (now - bot.departingSinceMs) / 1000;
-        world::DepartureStep const step = dayrhythm::TickDeparture(player, now);
-        switch (step)
+        bool const sessionEnded = bot.sessionEndsMs && now >= bot.sessionEndsMs;
+        char const* word = "shutdown";        // only a shutdown logs out a walk that had not reached its step
+        for (world::DayRhythmWalk const& walk : walks)
         {
-            case world::DepartureStep::Continue:
-                break;
-            case world::DepartureStep::Arrived:
-            case world::DepartureStep::Timeout:
-            case world::DepartureStep::Stuck:
-            {
-                bool const sessionEnded = bot.sessionEndsMs && now >= bot.sessionEndsMs;
-                // A walk that only left to lower the population ends inside the same 5 per second as the plan's own logouts.
-                // Out of budget, the walk stays ready: the next pass retries it, or cancels it if the target recovered.
-                if (world::DayRhythmWalkWaitsForBudget(track.departureFromTarget, world::PoolLogoutAllowance(s.logouts, now)))
-                {
-                    Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG, "TortoiseBots: pool departure {} is ready but the logout budget is spent: retrying next pass", track.name);
-                    break;
-                }
-                dayrhythm::EndDeparture(id);
-                dayrhythm::NoteLogoutPoint(player);
-                bot.departingSinceMs = 0;
-                track.departureFromTarget = false;
-                if (!BotMgr::Instance().Logout(id, "pool rhythm"))
-                    break;
-                bot.phase = world::PoolPhase::Leaving;
-                s.logouts.push_back(now);
-                char const* const reason = sessionEnded ? "session" : "target";
-                char const* const word = step == world::DepartureStep::Arrived ? "arrived"
-                    : (step == world::DepartureStep::Timeout ? "timeout" : "stuck");
-                Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: pool departure {} ended: {} after {} s, reason={}",
-                    track.name, word, walkedSeconds, reason);
-                break;
-            }
-            case world::DepartureStep::Abort:
-                dayrhythm::EndDeparture(id);
-                bot.departingSinceMs = 0;
-                track.departureFromTarget = false;
-                Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG, "TortoiseBots: pool departure {} aborted: it is busy, bound or interrupted", track.name);
-                break;
+            if (walk.guid != guid)
+                continue;
+            word = StepWord(walk.step);
+            break;
         }
+        dayrhythm::EndDeparture(id);
+        dayrhythm::NoteLogoutPoint(player);
+        bot.departingSinceMs = 0;
+        track.departureFromTarget = false;
+        if (!BotMgr::Instance().Logout(id, "pool rhythm"))
+            continue;
+        bot.phase = world::PoolPhase::Leaving;
+        s.logouts.push_back(now);
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: pool departure {} ended: {} after {} s, reason={}",
+            track.name, word, walkedSeconds, sessionEnded ? "session" : "target");
+    }
+    for (world::DayRhythmWalk const& walk : walks)
+    {
+        bool const left = std::find(plan.logouts.begin(), plan.logouts.end(), walk.guid) != plan.logouts.end();
+        bool const cancelled = std::find(plan.cancelled.begin(), plan.cancelled.end(), walk.guid) != plan.cancelled.end();
+        if (left || cancelled || !walk.fromTarget || walk.step == world::DepartureStep::Abort
+            || (walk.step == world::DepartureStep::Continue && !shuttingDown))
+            continue;
+        auto const itr = s.bots.find(walk.guid);
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG, "TortoiseBots: pool departure {} is ready but the logout budget is spent: retrying next pass",
+            itr != s.bots.end() ? itr->second.name : std::string("?"));
     }
 }
 
@@ -465,8 +505,9 @@ bool Pass(State& s)
     for (auto& [guid, bot] : s.bots)
         Sync(s, bot, now);
 
-    // The day rhythm: this pass's watchers, the walkers, then the effective target the plan reads. A stop, a turned-off switch
-    // or a disabled pool ends every walk at once; the drain then logs those bots out at its own rate.
+    // The day rhythm: this pass's watchers, the walkers, then the effective target the plan reads. A stop or a disabled pool
+    // ends every walk at once and the drain logs those bots out at its own rate. A shutdown ends the walks where they stand
+    // and keeps each walk's reason, so a target cut still leaves inside the same five per second.
     bool const rhythm = s.settings.dayRhythm;
     if (rhythm)
     {
@@ -478,13 +519,11 @@ bool Pass(State& s)
         s.settings.targetOnline = world::DayRhythmRamp(s.settings.targetOnline, goal, elapsed,
             dayrhythm::Settings().rampPerMinute, s.rhythmCarryMs);
         s.rhythmLastPassMs = now;
-        if (s.stopping || !Enabled() || sWorld->IsShuttingDown())
+        bool const shuttingDown = sWorld->IsShuttingDown();
+        if (s.stopping || !Enabled())
             EndAllDepartures(s);
         else
-        {
-            CancelSurplusDepartures(s, now);
-            TickDepartures(s, now);
-        }
+            WalkDepartures(s, now, shuttingDown);
     }
     else if (dayrhythm::Walking())
         EndAllDepartures(s);

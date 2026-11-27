@@ -15,7 +15,10 @@
 //  10. off identity: the new fields change nothing when the switch is off.
 //  11. a dead or teleporting bot never starts a walk;
 //  12. a target-driven walk is cancelled when the day's target recovers (newest first);
-//  13. one 5-per-second logout budget shared by the drain, the target cut and a walk's end.
+//  13. one 5-per-second logout budget shared by the drain, the target cut and a walk's end;
+//  14. a target-driven walk whose session clock ran out still needs a slot of that budget;
+//  15. a shutdown ends every walk where it stands, and a target-driven walk still leaves inside the allowance;
+//  16. a recovered target counts an interrupted walker's slot before it gives walks back.
 #include "ai/playerbot/policy/world/PoolDayRhythmPolicy.h"
 
 #include <algorithm>
@@ -472,6 +475,81 @@ int main()
         // A walk that started because its session ended is not the target's: it never waits for the target's budget.
         CHECK(!w::DayRhythmWalkWaitsForBudget(false, 0));
         CHECK(!w::DayRhythmWalkWaitsForBudget(true, 3));
+    }
+
+    // (15) a shutdown ends every walk where it stands, and a walk that began for a target cut keeps that reason: six such
+    // walkers leave inside the one shared allowance, five this pass and the sixth on the next, never all six at once.
+    {
+        std::vector<w::DayRhythmWalk> walks;
+        for (std::uint64_t guid = 21; guid <= 26; ++guid)
+        {
+            w::DayRhythmWalk walk;
+            walk.guid = guid;
+            walk.startedMs = std::int64_t(guid) * 1000;
+            walk.fromTarget = true;
+            walk.cancellable = true;
+            walk.step = w::DepartureStep::Continue;   // still walking when the shutdown begins
+            walks.push_back(walk);
+        }
+        w::DayRhythmWalkPlan const plan = w::PlanDayRhythmWalks(walks, 0, 0, w::kPoolLogoutsPerSecond, true);
+        CHECK(plan.aborted.empty());
+        CHECK(plan.cancelled.empty());               // a shutdown gives no walk back to the plan
+        CHECK(plan.logouts.size() == w::kPoolLogoutsPerSecond);
+        CHECK(!plan.logouts.empty() && plan.logouts.front() == 21);   // the oldest walk leaves first
+        CHECK(std::find(plan.logouts.begin(), plan.logouts.end(), 26) == plan.logouts.end());
+        // A spent budget puts none of the six out: the shutdown's own end does not free a target walk's slot.
+        CHECK(w::PlanDayRhythmWalks(walks, 0, 0, 0, true).logouts.empty());
+        // A walk that began because its session ended is not the target's: no budget is needed for it.
+        std::vector<w::DayRhythmWalk> sessionWalk(1);
+        sessionWalk[0].guid = 31;
+        sessionWalk[0].fromTarget = false;
+        sessionWalk[0].step = w::DepartureStep::Continue;
+        w::DayRhythmWalkPlan const sessionPlan = w::PlanDayRhythmWalks(sessionWalk, 0, 0, 0, true);
+        CHECK(sessionPlan.logouts.size() == 1 && sessionPlan.logouts[0] == 31);
+        // Outside a shutdown a walk that is still walking stays a walk: nothing ends it early.
+        CHECK(w::PlanDayRhythmWalks(walks, 0, 0, w::kPoolLogoutsPerSecond, false).logouts.empty());
+    }
+
+    // (16) the cancellation counts its slots only after an interrupted walker is back in the pool: eight in the world, a
+    // target recovered to ten, three walks with the oldest one interrupted and two ready. Its return is the ninth slot, so
+    // the newest walk is the only one given back and one healthy walker still leaves; counting before the return would give
+    // two walks back and then log out a bot the target had room for.
+    {
+        std::vector<w::DayRhythmWalk> walks(3);
+        walks[0].guid = 41;
+        walks[0].startedMs = 1000;
+        walks[0].fromTarget = true;
+        walks[0].cancellable = true;
+        walks[0].step = w::DepartureStep::Abort;      // a mob attacked it: back in the pool
+        walks[1].guid = 42;
+        walks[1].startedMs = 2000;
+        walks[1].fromTarget = true;
+        walks[1].cancellable = true;
+        walks[1].step = w::DepartureStep::Arrived;
+        walks[2].guid = 43;
+        walks[2].startedMs = 3000;
+        walks[2].fromTarget = true;
+        walks[2].cancellable = true;
+        walks[2].step = w::DepartureStep::Arrived;
+        w::DayRhythmWalkPlan const plan = w::PlanDayRhythmWalks(walks, 8, 10, w::kPoolLogoutsPerSecond, false);
+        CHECK(plan.aborted.size() == 1 && plan.aborted[0] == 41);
+        CHECK(plan.cancelled.size() == 1 && plan.cancelled[0] == 43);
+        CHECK(plan.logouts.size() == 1 && plan.logouts[0] == 42);
+        // The counterfactual: with nothing returning, eight in the world against a target of ten is a shortfall of two, so
+        // both newest walks come back and the oldest still leaves — the count the interrupted walker's return corrects.
+        std::vector<w::DayRhythmWalk> nothingReturns = walks;
+        nothingReturns[0].step = w::DepartureStep::Arrived;
+        w::DayRhythmWalkPlan const noReturn = w::PlanDayRhythmWalks(nothingReturns, 8, 10, w::kPoolLogoutsPerSecond, false);
+        CHECK(noReturn.cancelled.size() == 2);
+        CHECK(noReturn.logouts.size() == 1 && noReturn.logouts[0] == 41);
+        // A bound walker's abort returns no slot (it never fills the target): the shortfall stays two, so both ready walks
+        // come back instead of a walk the pool could keep leaving because a master's bot was counted.
+        std::vector<w::DayRhythmWalk> boundAbort = walks;
+        boundAbort[0].returns = false;
+        w::DayRhythmWalkPlan const boundPlan = w::PlanDayRhythmWalks(boundAbort, 8, 10, w::kPoolLogoutsPerSecond, false);
+        CHECK(boundPlan.aborted.size() == 1 && boundPlan.aborted[0] == 41);
+        CHECK(boundPlan.cancelled.size() == 2);
+        CHECK(boundPlan.logouts.empty());
     }
 
     if (g_fail)

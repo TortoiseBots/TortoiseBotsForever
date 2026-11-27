@@ -209,6 +209,78 @@ inline DepartureStep StepDeparture(bool interrupted, float distToDestYd, bool de
     return DepartureStep::Continue;
 }
 
+// One walk this pass, as the scheduler resolved it: the step the walk took and the facts the pass's planning needs.
+// `cancellable` is set when a recovered target may keep the bot: it is unbound, in the world, and its session clock has not
+// run out (a walk past its session's end leaves either way, so it must not use a slot the target has room for). `returns`
+// says an aborted walk's bot is back in the plan and holds its slot again; a walker that took a master or left the world
+// does not fill the target, so its abort must not spend a cancellation slot.
+struct DayRhythmWalk
+{
+    std::uint64_t guid = 0;
+    std::int64_t startedMs = 0;
+    bool fromTarget = false;           // the walk began to lower the population
+    bool cancellable = false;
+    bool returns = true;
+    DepartureStep step = DepartureStep::Continue;
+};
+
+struct DayRhythmWalkPlan
+{
+    std::vector<std::uint64_t> aborted;    // interrupted walks: the bot is back in the plan (it holds its slot unless `returns` is false)
+    std::vector<std::uint64_t> cancelled;  // walks the recovered target keeps in the world
+    std::vector<std::uint64_t> logouts;    // walks that are over and leave now, inside the shared allowance
+};
+
+// A pass's walks, resolved in the order the effects need. An interrupted walk returns its bot to the pool before the
+// cancellation counts the slots a recovered target has: counting `active` alone would cancel one walk too many, because the
+// walker that came back anyway takes its slot from a healthy walk the target had room for. A shutdown ends every walk where
+// it stands but keeps the reason it began with, so a walk begun for the target cut still leaves inside the shared allowance
+// instead of its session clock freeing it. The walks that are over leave oldest start first; a target-driven walk with no
+// allowance left stays ready and the next pass retries it (or cancels it). `active` is the in-world count without the
+// walkers, whose slots are already given up.
+inline DayRhythmWalkPlan PlanDayRhythmWalks(std::vector<DayRhythmWalk> const& walks, std::uint32_t active,
+                                            std::uint32_t target, std::uint32_t allowance, bool shuttingDown)
+{
+    DayRhythmWalkPlan plan;
+    std::uint32_t inWorld = active;
+    std::vector<DayRhythmWalker> cancellable;
+    std::vector<DayRhythmWalk const*> live;
+    for (DayRhythmWalk const& walk : walks)
+    {
+        if (walk.step == DepartureStep::Abort)
+        {
+            plan.aborted.push_back(walk.guid);
+            if (walk.returns)
+                ++inWorld;
+            continue;
+        }
+        live.push_back(&walk);
+        if (walk.cancellable)
+            cancellable.push_back(DayRhythmWalker{ walk.guid, walk.startedMs, false });
+    }
+    if (!shuttingDown)
+        plan.cancelled = DayRhythmCancelledDepartures(std::move(cancellable), inWorld, target);
+    std::vector<DayRhythmWalk const*> ready;
+    for (DayRhythmWalk const* walk : live)
+    {
+        bool const cancelled = std::find(plan.cancelled.begin(), plan.cancelled.end(), walk->guid) != plan.cancelled.end();
+        if (cancelled || (walk->step == DepartureStep::Continue && !shuttingDown))
+            continue;
+        ready.push_back(walk);
+    }
+    std::stable_sort(ready.begin(), ready.end(),
+                     [](DayRhythmWalk const* a, DayRhythmWalk const* b) { return a->startedMs < b->startedMs; });
+    for (DayRhythmWalk const* walk : ready)
+    {
+        if (DayRhythmWalkWaitsForBudget(walk->fromTarget, allowance))
+            continue;
+        plan.logouts.push_back(walk->guid);
+        if (allowance)
+            --allowance;
+    }
+    return plan;
+}
+
 // The gate on a login: a bot whose stored logout point is a tavern, or one nobody is near, may come back there. The nearest
 // real player's distance is -1 when there is none.
 inline bool ArrivalAllowed(bool hasStoredPoint, bool storedInTavern, float nearestRealPlayerYd, float watchYd)

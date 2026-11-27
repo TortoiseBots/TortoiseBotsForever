@@ -157,6 +157,38 @@ class DayRhythmMutations(unittest.TestCase):
         self.assertIn("FAIL", out.stdout)
 
 
+    def test_the_shutdown_walk_end_is_what_case_fifteen_checks(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            baseline = build_and_run(POLICY, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+        self.assertIn("RESULT: PASS", baseline.stdout)
+        mutated = POLICY.replace("(walk->step == DepartureStep::Continue && !shuttingDown)",
+                                 "(walk->step == DepartureStep::Continue)")
+        self.assertNotEqual(mutated, POLICY, "the shutdown walk end is gone from the policy")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            out = build_and_run(mutated, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertNotEqual(out.returncode, 0, "the mutant was NOT caught:\n" + out.stdout)
+        self.assertIn("FAIL", out.stdout)
+
+    def test_the_returning_slot_is_what_case_sixteen_checks(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            baseline = build_and_run(POLICY, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+        self.assertIn("RESULT: PASS", baseline.stdout)
+        mutated = POLICY.replace("if (walk.returns)", "if (true)")
+        self.assertNotEqual(mutated, POLICY, "the returning walker's slot rule is gone from the policy")
+        with tempfile.TemporaryDirectory(prefix="day-rhythm-mutate-") as tmp:
+            out = build_and_run(mutated, SCHEDULE_POLICY, ROOT, pathlib.Path(tmp))
+        self.assertNotEqual(out.returncode, 0, "the mutant was NOT caught:\n" + out.stdout)
+        self.assertIn("FAIL", out.stdout)
+
+
 class DayRhythmWiring(unittest.TestCase):
     def test_the_pause_gate_holds_a_walking_bot(self):
         gate = func(MGR_CPP, "bool const pauseEngineForErrand")
@@ -227,9 +259,8 @@ class DayRhythmWiring(unittest.TestCase):
         self.assertIn("dayrhythm::ArrivalAllowed(guid)", pass_body)
         self.assertIn("world::DayRhythmStaggeredLengthMs(", pass_body)
         self.assertIn("dayrhythm::BeginDeparture(", pass_body)
-        self.assertIn("TickDepartures(s, now)", pass_body)
         self.assertIn("dayrhythm::TickDeparture(", SCHED)
-        self.assertIn("dayrhythm::NoteLogoutPoint(", pass_body)
+        self.assertIn("dayrhythm::NoteLogoutPoint(", SCHED)
         self.assertIn("dayrhythm::Walking()", pass_body)
         self.assertIn("departingSinceMs", pass_body)
         self.assertIn('"pool rhythm"', SCHED)
@@ -237,22 +268,35 @@ class DayRhythmWiring(unittest.TestCase):
         # A corpse or a teleporting bot never begins a walk; the plan's own logout takes it instead.
         begin = func(DAY, "bool BeginDeparture(")
         self.assertIn("world::MayStartDeparture(bot->IsAlive(), bot->IsBeingTeleported())", begin)
-        # A walk that only lowered the population is cancelled once the ramped target catches up, before it can log out.
-        self.assertIn("CancelSurplusDepartures(s, now);", pass_body)
-        self.assertLess(pass_body.index("CancelSurplusDepartures(s, now);"),
-                        pass_body.index("TickDepartures(s, now)"))
-        self.assertIn("world::DayRhythmCancelledDepartures(", SCHED)
+        # A walk that only lowered the population is cancelled once the ramped target catches up, before it can log out:
+        # one planned pass does the aborts, the cancellations and the ends in the policy's order.
+        self.assertIn("WalkDepartures(s, now, shuttingDown)", pass_body)
+        self.assertIn("bool const shuttingDown = sWorld->IsShuttingDown();", pass_body)
+        self.assertNotIn("s.stopping || !Enabled() || sWorld->IsShuttingDown()", pass_body)
+        self.assertIn("DayRhythmCancelledDepartures(", POLICY)
+        self.assertIn("world::PlanDayRhythmWalks(", SCHED)
+        self.assertIn("world::DayRhythmWalk", SCHED)
         self.assertIn("departureFromTarget", pass_body)
-        # A target-driven walk keeps its cancellation no-slot rule when a master takes it.
-        cancel = func(SCHED, "void CancelSurplusDepartures(")
-        self.assertIn("world::DayRhythmWalker{ guid, bot.departingSinceMs, bot.bound }", cancel)
+        planned = func(SCHED, "void WalkDepartures(")
+        self.assertIn("world::PlanDayRhythmWalks(", planned)
+        self.assertIn("world::PoolLogoutAllowance(s.logouts, now)", planned)
+        self.assertIn("dayrhythm::TickDeparture(", func(SCHED, "std::vector<world::DayRhythmWalk> WalksOf("))
+        # A target-driven walk keeps its cancellation no-slot rule when a master takes it or its session clock runs out.
+        walks = func(SCHED, "std::vector<world::DayRhythmWalk> WalksOf(")
+        self.assertIn("walk.cancellable = track.departureFromTarget && !bot.bound && bot.phase == world::PoolPhase::Online && !sessionEnded;",
+                      walks)
+        self.assertIn("walk.returns = player != nullptr && !bot.bound;", walks)
         # A target-driven walk's end shares the pass's 5-per-second logout budget, even when its session clock ran out while it
         # walked, and stays ready when it is spent.
-        tick = func(SCHED, "void TickDepartures(")
-        self.assertIn("world::DayRhythmWalkWaitsForBudget(track.departureFromTarget, world::PoolLogoutAllowance(s.logouts, now))",
-                      tick)
-        self.assertNotIn("!sessionEnded", tick)
-        self.assertIn("retrying next pass", tick)
+        planner = func(POLICY, "inline DayRhythmWalkPlan PlanDayRhythmWalks(")
+        self.assertIn("DayRhythmWalkWaitsForBudget(walk->fromTarget, allowance)", planner)
+        # The interrupted walker is back in the pool before the cancellation counts the target's room.
+        self.assertLess(planner.index("++inWorld;"), planner.index("DayRhythmCancelledDepartures("))
+        # A shutdown ends every walk where it stands, with the reason it began with: no cancellation, and the walks that are
+        # still walking become ready instead of being dropped.
+        self.assertIn("if (!shuttingDown)\n        plan.cancelled", planner)
+        self.assertIn("(walk->step == DepartureStep::Continue && !shuttingDown)", planner)
+        self.assertIn("retrying next pass", planned)
         refresh = func(SCHED, "void Refresh(")
         self.assertIn("dayrhythm::Forget(", refresh)
         status = func(SCHED, "std::vector<std::string> Status(")
@@ -286,7 +330,8 @@ class DayRhythmWiring(unittest.TestCase):
         for name in ("ParseDayRhythmCurve", "DayRhythmPercent", "DayRhythmGoal", "DayRhythmRamp",
                      "DayRhythmStaggeredLengthMs", "ChooseDeparture", "StepDeparture", "ArrivalAllowed",
                      "PickHidePoint", "kDayRhythmDefaultCurve", "kDayRhythmStaggerWindowMs",
-                     "MayStartDeparture", "DayRhythmCancelledDepartures", "DayRhythmWalkWaitsForBudget"):
+                     "MayStartDeparture", "DayRhythmCancelledDepartures", "DayRhythmWalkWaitsForBudget",
+                     "DayRhythmWalk", "DayRhythmWalkPlan", "PlanDayRhythmWalks"):
             self.assertIn(name, POLICY, name)
         self.assertIn('#include "PoolSchedulePolicy.h"', POLICY)
         self.assertIn("PoolLogoutAllowance(recentLogouts, in.nowMs)", plan)
