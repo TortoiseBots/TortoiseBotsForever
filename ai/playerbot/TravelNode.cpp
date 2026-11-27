@@ -4,10 +4,12 @@
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
 #include "playerbot/policy/travel/TravelGraphPolicy.h"
+#include "playerbot/policy/travel/TravelWalkLegCachePolicy.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
 
 #include <iomanip>
+#include <mutex>
 #include <optional>
 #include <unordered_map>
 #include <regex>
@@ -1516,10 +1518,42 @@ TravelNode* TravelNodeMap::addNode(WorldPosition pos, std::string preferedName, 
     return newNode;
 }
 
+// Shared navmesh walk-leg cache for TravelNodeMap::getRoute (startPos -> node
+// and node -> endPos, including water-surface retries and negative results).
+// Node pointers are keyed directly, so removeNode() and loadNodeStore() clear
+// the cache whenever nodes are deleted.
+namespace
+{
+    std::mutex g_sharedWalkLegCacheMutex;
+    ai::TravelWalkLegCache<std::vector<WorldPosition>> g_sharedWalkLegCache;
+
+    bool LookupSharedWalkLeg(ai::TravelWalkLegKey const& key, std::int64_t nowSec,
+        bool& reachableOut, std::vector<WorldPosition>& pathOut)
+    {
+        std::lock_guard<std::mutex> lock(g_sharedWalkLegCacheMutex);
+        return g_sharedWalkLegCache.Lookup(key, nowSec, reachableOut, pathOut);
+    }
+
+    void StoreSharedWalkLeg(ai::TravelWalkLegKey const& key, bool reachable,
+        std::vector<WorldPosition> path, std::int64_t nowSec)
+    {
+        std::lock_guard<std::mutex> lock(g_sharedWalkLegCacheMutex);
+        g_sharedWalkLegCache.Store(key, reachable, std::move(path), nowSec);
+    }
+
+    void ClearSharedWalkLegCache()
+    {
+        std::lock_guard<std::mutex> lock(g_sharedWalkLegCacheMutex);
+        g_sharedWalkLegCache.Clear();
+    }
+}
+
 void TravelNodeMap::removeNode(TravelNode* node)
 {
     if (!node || std::find(m_nodes.begin(), m_nodes.end(), node) == m_nodes.end())
         return;
+
+    ClearSharedWalkLegCache();
 
     node->removeLinkTo(NULL, true);
 
@@ -1870,6 +1904,18 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
     std::vector<TravelNode*> badStartNodes, badEndNodes;
     uint32 noRouteCombos = 0;
 
+    // Grounded bot players share the same PathGenerator filter and 512-poly
+    // budget, so walk legs only depend on node, quantized point, and map/instance.
+    Player const* const cachePlayer = unit ? unit->ToPlayer() : nullptr;
+    WorldSession const* const cacheSession = cachePlayer ? cachePlayer->GetSession() : nullptr;
+    bool const botCanCacheWalkLeg = !gethasToGen()
+        && !transportEntry
+        && cacheSession && cacheSession->IsBot()
+        && !cachePlayer->IsFlying() && !cachePlayer->IsInFlight()
+        && !cachePlayer->HasUnitState(UNIT_STATE_IGNORE_PATHFINDING);
+    uint32 const cacheInstanceId = botCanCacheWalkLeg ? cachePlayer->GetInstanceId() : 0;
+    std::int64_t const cacheNowSec = botCanCacheWalkLeg ? static_cast<std::int64_t>(time(nullptr)) : 0;
+
     //Cycle over the combinations of these 5 nodes.
     for (auto& endNode : endNodes)
     {
@@ -1899,33 +1945,53 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
             {
                 if (endPos.mapId == startPos.mapId)
                 {
-                    endPath = endNodePosition.GetPathTo(endPos, unit);
+                    bool const cacheEnd = botCanCacheWalkLeg && cachePlayer->GetMapId() == endPos.mapId;
+                    ai::TravelWalkLegKey const endKey = cacheEnd
+                        ? ai::MakeTravelWalkLegKey(
+                            reinterpret_cast<std::uintptr_t>(endNode),
+                            endPos.mapId, cacheInstanceId,
+                            endPos.getX(), endPos.getY(), endPos.getZ(),
+                            ai::TravelWalkLegDirection::NodeToEnd)
+                        : ai::TravelWalkLegKey{};
 
-                    // 5 yd, not 1: a target a step off the mesh (npc in a doorway,
-                    // on a bridge) refused the whole route. 395 of 453 nopath
-                    // failures were these walk legs (live 2026-10-09); arrival is
-                    // judged by interaction range anyway.
-                    bool hasPath = endPos.isPathTo(endPath, TRAVEL_WALK_LEG_REACH_YD);
+                    bool hasPath = false;
+                    bool cacheHit = false;
+                    if (cacheEnd)
+                        cacheHit = LookupSharedWalkLeg(endKey, cacheNowSec, hasPath, endPath);
 
-                    if (!hasPath)
+                    if (!cacheHit)
                     {
-                        WaterSurface const& endNodeSurface = nodeSurface(endNode);
-                        WorldPosition surfaceNode = endNodeSurface.position;
-                        WorldPosition surfaceEnd = endPos;
-                        bool moved = endNodeSurface.moved;
-                        if (!moved)
+                        endPath = endNodePosition.GetPathTo(endPos, unit);
+
+                        // 5 yd, not 1: a target a step off the mesh (npc in a doorway,
+                        // on a bridge) refused the whole route. 395 of 453 nopath
+                        // failures were these walk legs (live 2026-10-09); arrival is
+                        // judged by interaction range anyway.
+                        hasPath = endPos.isPathTo(endPath, TRAVEL_WALK_LEG_REACH_YD);
+
+                        if (!hasPath)
                         {
-                            if (!endPosSurface)
-                                endPosSurface = toWaterSurface(endPos);
-                            surfaceEnd = endPosSurface->position;
-                            moved = endPosSurface->moved;
+                            WaterSurface const& endNodeSurface = nodeSurface(endNode);
+                            WorldPosition surfaceNode = endNodeSurface.position;
+                            WorldPosition surfaceEnd = endPos;
+                            bool moved = endNodeSurface.moved;
+                            if (!moved)
+                            {
+                                if (!endPosSurface)
+                                    endPosSurface = toWaterSurface(endPos);
+                                surfaceEnd = endPosSurface->position;
+                                moved = endPosSurface->moved;
+                            }
+
+                            if (moved)
+                            {
+                                endPath = surfaceNode.GetPathTo(surfaceEnd, unit);
+                                hasPath = surfaceEnd.isPathTo(endPath, TRAVEL_WALK_LEG_REACH_YD);
+                            }
                         }
 
-                        if (moved)
-                        {
-                            endPath = surfaceNode.GetPathTo(surfaceEnd, unit);
-                            hasPath = surfaceEnd.isPathTo(endPath, TRAVEL_WALK_LEG_REACH_YD);
-                        }
+                        if (cacheEnd)
+                            StoreSharedWalkLeg(endKey, hasPath, hasPath ? endPath : std::vector<WorldPosition>{}, cacheNowSec);
                     }
 
                     if (!hasPath)
@@ -1946,28 +2012,47 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
             if (!hasPath)
             {
-                newStartPath = startPos.GetPathTo(startNodePosition, unit);
-                hasPath = startNodePosition.isPathTo(newStartPath, maxStartDistance);
-            }
+                bool const cacheStart = botCanCacheWalkLeg && cachePlayer->GetMapId() == startPos.mapId;
+                ai::TravelWalkLegKey const startKey = cacheStart
+                    ? ai::MakeTravelWalkLegKey(
+                        reinterpret_cast<std::uintptr_t>(startNode),
+                        startPos.mapId, cacheInstanceId,
+                        startPos.getX(), startPos.getY(), startPos.getZ(),
+                        ai::TravelWalkLegDirection::StartToNode)
+                    : ai::TravelWalkLegKey{};
 
-            if (!hasPath)
-            {
-                if (!startPosSurface)
-                    startPosSurface = toWaterSurface(startPos);
-                WorldPosition surfaceStart = startPosSurface->position;
-                WorldPosition surfaceNode = startNodePosition;
-                bool moved = startPosSurface->moved;
-                if (!moved)
-                {
-                    WaterSurface const& startNodeSurface = nodeSurface(startNode);
-                    surfaceNode = startNodeSurface.position;
-                    moved = startNodeSurface.moved;
-                }
+                bool cacheHit = false;
+                if (cacheStart)
+                    cacheHit = LookupSharedWalkLeg(startKey, cacheNowSec, hasPath, newStartPath);
 
-                if (moved)
+                if (!cacheHit)
                 {
-                    newStartPath = surfaceStart.GetPathTo(surfaceNode, unit);
-                    hasPath = surfaceNode.isPathTo(newStartPath, maxStartDistance);
+                    newStartPath = startPos.GetPathTo(startNodePosition, unit);
+                    hasPath = startNodePosition.isPathTo(newStartPath, maxStartDistance);
+
+                    if (!hasPath)
+                    {
+                        if (!startPosSurface)
+                            startPosSurface = toWaterSurface(startPos);
+                        WorldPosition surfaceStart = startPosSurface->position;
+                        WorldPosition surfaceNode = startNodePosition;
+                        bool moved = startPosSurface->moved;
+                        if (!moved)
+                        {
+                            WaterSurface const& startNodeSurface = nodeSurface(startNode);
+                            surfaceNode = startNodeSurface.position;
+                            moved = startNodeSurface.moved;
+                        }
+
+                        if (moved)
+                        {
+                            newStartPath = surfaceStart.GetPathTo(surfaceNode, unit);
+                            hasPath = surfaceNode.isPathTo(newStartPath, maxStartDistance);
+                        }
+                    }
+
+                    if (cacheStart)
+                        StoreSharedWalkLeg(startKey, hasPath, hasPath ? newStartPath : std::vector<WorldPosition>{}, cacheNowSec);
                 }
             }
 
@@ -3693,6 +3778,7 @@ void TravelNodeMap::loadNodeStore()
 
     auto const emptyGraph = [this](char const* why)
     {
+        ClearSharedWalkLegCache();
         for (TravelNode* node : m_nodes)
             delete node;
 
