@@ -29,5 +29,16 @@ inline bool OffersHammer(HammerRowInput const& in)
     return in.resolvable && in.inMelee && in.manaPct >= in.manaFloor;
 }
 
+// Holy Strike is the same slot's fallback and starts the same client cooldown
+// category, so it covers the slot only until the class line teaches the
+// hammer. Once the hammer is known the fallback must refuse outright: at a
+// moment the hammer row is dark (mana under the floor, target out of reach)
+// a ready Holy Strike would otherwise take the category cooldown, and the
+// hammer would still be waiting when that moment passes.
+inline bool OffersHolyStrikeFallback(bool knowsHammer, bool resolvable)
+{
+    return !knowsHammer && resolvable;
+}
+
 } // namespace protstrike
 } // namespace TortoiseBots

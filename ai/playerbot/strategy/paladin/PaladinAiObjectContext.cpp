@@ -315,6 +315,7 @@ namespace ai
                 creators["holy melee weave reach"] = [](PlayerbotAI* ai) { return new HolyMeleeWeaveReachTrigger(ai); };
                 creators["holy melee weave attack"] = [](PlayerbotAI* ai) { return new HolyMeleeWeaveAttackTrigger(ai); };
                 creators["hammer of the righteous"] = [](PlayerbotAI* ai) { return new HammerOfTheRighteousTrigger(ai); };
+                creators["holy strike fallback"] = [](PlayerbotAI* ai) { return new HolyStrikeFallbackTrigger(ai); };
                 creators["swift judgement"] = [](PlayerbotAI* ai) { return new SwiftJudgementTrigger(ai); };
                 creators["light's vigil on tank"] = [](PlayerbotAI* ai) { return new LightsVigilTrigger(ai); };
                 creators["oath of light on tank"] = [](PlayerbotAI* ai) { return new OathOfLightTrigger(ai); };

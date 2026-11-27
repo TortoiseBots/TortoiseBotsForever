@@ -156,6 +156,17 @@ namespace ai
         bool IsActive() override;
     };
 
+    // The strike slot holds one of the two rows: they share client cooldown
+    // category 2404, so the fallback refuses for the whole time the hammer is
+    // known and only covers a bot whose class line has not taught it yet.
+    class HolyStrikeFallbackTrigger : public SpellNoCooldownTrigger
+    {
+    public:
+        HolyStrikeFallbackTrigger(PlayerbotAI* ai) : SpellNoCooldownTrigger(ai, "holy strike") {}
+        std::string getName() override { return "holy strike fallback"; }
+        bool IsActive() override;
+    };
+
     // Swift Judgement unleashes the active Seal's judgement, so it leaves no
     // aura of its own: the cast gate (known, cooldown, mana) is what keeps the
     // row from re-queueing during its cooldown.

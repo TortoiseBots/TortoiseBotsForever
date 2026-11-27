@@ -57,10 +57,11 @@ FOREVER_TRIGGER_ROWS = {
         ('tank needs renew', 'renew on tank'),
     ],
     # The Protection strike slot: the hammer outranks the Holy Strike fallback,
-    # and Templar's Bulwark replaces the Turtle Bulwark on low health.
+    # and Templar's Bulwark replaces the Turtle Bulwark on low health. The
+    # fallback row keys its own trigger, which refuses while the hammer is known.
     'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': [
         ('hammer of the righteous', 'hammer of the righteous'),
-        ('holy strike', 'holy strike'),
+        ('holy strike fallback', 'holy strike'),
         ('swift judgement', 'swift judgement'),
         ('low health', "templar's bulwark"),
     ],
@@ -201,6 +202,32 @@ class ProtStrikeSlotTest(unittest.TestCase):
         self.assertIn('IsWithinMeleeRange(target)', fn)
         self.assertIn('OffersHammer(row)', fn)
 
+    def test_strike_slot_fallback_stands_down_once_the_hammer_is_learned(self):
+        # Holy Strike and Hammer of the Righteous share the client's cooldown
+        # category, so a fallback cast at a moment the hammer row is dark (mana
+        # under the floor, target out of reach) starts the cooldown the hammer
+        # reads. Protection therefore keys the fallback on its own trigger and
+        # the trigger refuses for the whole time the hammer is known.
+        strategy = read('ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp')
+        self.assertTrue(has_row(strategy, 'holy strike fallback', 'holy strike'))
+        self.assertFalse(has_row(strategy, 'holy strike', 'holy strike'),
+                         'a plain "holy strike" row would fire beside the hammer')
+
+        header = read('ai/playerbot/strategy/paladin/PaladinTriggers.h')
+        body = header[header.index('class HolyStrikeFallbackTrigger'):]
+        self.assertIn('public SpellNoCooldownTrigger', body[:body.index('};')])
+        self.assertIn('getName() override { return "holy strike fallback"; }',
+                      body[:body.index('};')])
+
+        fn = function(read('ai/playerbot/strategy/paladin/PaladinTriggers.cpp'),
+                      'bool HolyStrikeFallbackTrigger::IsActive()')
+        self.assertIn('ai->HasSpell("hammer of the righteous")', fn)
+        self.assertIn('SpellNoCooldownTrigger::IsActive()', fn)
+        self.assertIn('OffersHolyStrikeFallback(', fn)
+
+        self.assertIn('creators["holy strike fallback"]',
+                      read('ai/playerbot/strategy/paladin/PaladinAiObjectContext.cpp'))
+
     def test_prot_strike_policy_covers_the_live_case(self):
         # The pure rule the trigger asks: a tank in melee with mana above the floor gets the hammer,
         # and each missing part alone keeps the row dark.
@@ -208,6 +235,12 @@ class ProtStrikeSlotTest(unittest.TestCase):
         for part in ('bool resolvable', 'bool inMelee', 'uint8_t manaPct', 'uint32_t manaFloor'):
             self.assertIn(part, policy)
         self.assertIn('return in.resolvable && in.inMelee && in.manaPct >= in.manaFloor;', policy)
+
+    def test_prot_strike_policy_refuses_the_fallback_while_the_hammer_is_known(self):
+        policy = read('runtime/policy/class/ProtStrikePolicy.h')
+        fn = function(policy, 'inline bool OffersHolyStrikeFallback(')
+        self.assertIn('!knowsHammer', fn)
+        self.assertIn('resolvable', fn)
 
 
 if __name__ == '__main__':

@@ -79,12 +79,13 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "prot seal of righteousness",
         NextAction::array(0, new NextAction("seal of righteousness", ACTION_NORMAL + 2), NULL)));
 
-    // Holy Strike is the strike for a bot that does not know the hammer yet
-    // (below level 40, or before the class line teaches it). The two share the
-    // client's cooldown category, and the hammer's higher band wins whenever
-    // both are ready, so one cast per cooldown reaches the target.
+    // The strike slot holds one of the two: they share client cooldown
+    // category 2404, so a Holy Strike cast starts the cooldown the hammer's
+    // readiness reads. The fallback therefore refuses for the whole time the
+    // hammer is known and covers only a bot whose class line has not taught it
+    // (below level 40, or before it is learned).
     triggers.push_back(new TriggerNode(
-        "holy strike",
+        "holy strike fallback",
         NextAction::array(0, new NextAction("holy strike", ACTION_NORMAL + 1), NULL)));
 
     // Same band as Judgement, listed first so it wins the tie: its own

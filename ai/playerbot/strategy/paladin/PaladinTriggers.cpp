@@ -630,6 +630,12 @@ bool HammerOfTheRighteousTrigger::IsActive()
     return TortoiseBots::protstrike::OffersHammer(row);
 }
 
+bool HolyStrikeFallbackTrigger::IsActive()
+{
+    return TortoiseBots::protstrike::OffersHolyStrikeFallback(
+        ai->HasSpell("hammer of the righteous"), SpellNoCooldownTrigger::IsActive());
+}
+
 bool SwiftJudgementTrigger::IsActive()
 {
     if (!SpellCanBeCastedTrigger::IsActive())
