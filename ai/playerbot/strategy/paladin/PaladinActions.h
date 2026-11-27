@@ -93,16 +93,11 @@ namespace ai
 	// buffs
 	BUFF_ACTION(CastDivineFavorAction, "divine favor");
 
-	// Forever has Blessing of Freedom (1044) and no Hand of Freedom; the
-	// action key and its rows keep the classic name, and the cast follows the
-	// build's spell so the Turtle rotation is unchanged.
+	// ForeverCore has Blessing of Freedom (1044) and no Hand of Freedom; the
+	// action key and its rows keep the classic name.
 	inline std::string PaladinFreedomSpell()
 	{
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
 		return "blessing of freedom";
-#else
-		return "hand of freedom";
-#endif
 	}
 
 	// blessings
@@ -176,15 +171,6 @@ namespace ai
 				return false;
 			return bot->Attack(target, true);
 		}
-	};
-
-	class CastBulwarkAction : public CastMeleeSpellAction
-	{
-	public:
-		// Tortoise Bulwark of the Righteous R1-2 (51346/51565): shield bash
-		// plus damage-reduction buff. Core enforces the shield equip
-		// requirement; CanCastSpell keeps it out of reach otherwise.
-		CastBulwarkAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "bulwark of the righteous") {}
 	};
 
 	// Forever's Bulwark: a self absorb worth a share of max health that also

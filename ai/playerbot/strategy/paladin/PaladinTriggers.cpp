@@ -7,6 +7,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
+#include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
 
 using namespace ai;
@@ -619,22 +620,14 @@ bool HolyMeleeWeaveAttackTrigger::IsActive()
 
 bool HammerOfTheRighteousTrigger::IsActive()
 {
-    if (!SpellCanBeCastedTrigger::IsActive())
-        return false;
-
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !bot->CanReachWithMeleeAutoAttack(target))
-        return false;
 
-    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
-}
-
-bool HolyStrikeFallbackTrigger::IsActive()
-{
-    if (ai->HasSpell("hammer of the righteous"))
-        return false;
-
-    return SpellNoCooldownTrigger::IsActive();
+    TortoiseBots::protstrike::HammerRowInput row;
+    row.resolvable = SpellNoCooldownTrigger::IsActive();
+    row.inMelee = target && bot->IsWithinMeleeRange(target);
+    row.manaPct = AI_VALUE2(uint8, "mana", "self target");
+    row.manaFloor = sPlayerbotAIConfig.lowMana;
+    return TortoiseBots::protstrike::OffersHammer(row);
 }
 
 bool SwiftJudgementTrigger::IsActive()

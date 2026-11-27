@@ -112,7 +112,6 @@ void HolyPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
                              new NextAction("flash of light on party", ACTION_HIGH + 4),
                              new NextAction("holy shock on party", ACTION_HIGH + 3), NULL)));
 
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     // Holy setup casts on the group's tank: Light's Vigil (the next Holy Shock
     // on that ally costs no cooldown) sits below every real heal, Oath of Light
     // (stronger Holy Light / Flash of Light on the sworn ally) in the buff band.
@@ -123,7 +122,6 @@ void HolyPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "oath of light on tank",
         NextAction::array(0, new NextAction("oath of light on tank", ACTION_HIGH + 1), NULL)));
-#endif
 }
 
 void HolyPaladinStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -158,11 +156,9 @@ void HolyPaladinStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigger
         "party member almost full health",
         NextAction::array(0, new NextAction("flash of light on party", ACTION_NORMAL), NULL)));
 
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "oath of light on tank",
         NextAction::array(0, new NextAction("oath of light on tank", ACTION_NORMAL), NULL)));
-#endif
 }
 
 void HolyPaladinStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)

@@ -51,24 +51,16 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "holy shield",
         NextAction::array(0, new NextAction("holy shield", ACTION_HIGH + 3), NULL)));
 
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "bulwark of the righteous",
-        NextAction::array(0, new NextAction("bulwark of the righteous", ACTION_HIGH + 2), NULL)));
-#else
-    // Forever's Bulwark is Templar's Bulwark: an absorb worth a share of max
+    // The tank's Bulwark is Templar's Bulwark: an absorb worth a share of max
     // health, applied when the tank is already hurt. It applies Forbearance,
     // so the action stands down while that aura is up.
     triggers.push_back(new TriggerNode(
         "low health",
         NextAction::array(0, new NextAction("templar's bulwark", ACTION_EMERGENCY - 1), NULL)));
-#endif
 
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     triggers.push_back(new TriggerNode(
         "hammer of the righteous",
         NextAction::array(0, new NextAction("hammer of the righteous", ACTION_HIGH + 1), NULL)));
-#endif
 
     // AiPlayerbot.ProtPaladinDungeonWisdom: one wanted-Seal decision
     // (runtime/policy/class/JudgementUpkeepPolicy.h ProtPaladinWantedSeal)
@@ -87,28 +79,19 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "prot seal of righteousness",
         NextAction::array(0, new NextAction("seal of righteousness", ACTION_NORMAL + 2), NULL)));
 
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
-    // The strike slot holds one of the two: they share client cooldown
-    // category 2404, so a Holy Strike cast makes the hammer unready for its
-    // 10 s category cooldown and the hammer row could never fire. Fall back to
-    // Holy Strike for a bot that does not know the hammer (below 40, or before
-    // the class line teaches it).
-    triggers.push_back(new TriggerNode(
-        "holy strike fallback",
-        NextAction::array(0, new NextAction("holy strike", ACTION_NORMAL + 1), NULL)));
-#else
+    // Holy Strike is the strike for a bot that does not know the hammer yet
+    // (below level 40, or before the class line teaches it). The two share the
+    // client's cooldown category, and the hammer's higher band wins whenever
+    // both are ready, so one cast per cooldown reaches the target.
     triggers.push_back(new TriggerNode(
         "holy strike",
         NextAction::array(0, new NextAction("holy strike", ACTION_NORMAL + 1), NULL)));
-#endif
 
-#if defined(TORTOISEBOTS_CORE_FOREVER) && TORTOISEBOTS_CORE_FOREVER
     // Same band as Judgement, listed first so it wins the tie: its own
     // cooldown, and it does not spend the Seal.
     triggers.push_back(new TriggerNode(
         "swift judgement",
         NextAction::array(0, new NextAction("swift judgement", ACTION_NORMAL + 1), NULL)));
-#endif
 
     triggers.push_back(new TriggerNode(
         "judgement",

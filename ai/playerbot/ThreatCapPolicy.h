@@ -335,7 +335,7 @@ namespace ai
 
     // The core's aggro pull line (ThreatManager::getHostileTarget, src/game/Threat/ThreatManager.cpp): a mob leaves its
     // victim for another attacker whose threat is above 110 % of the victim's when the mob can reach that attacker in
-    // melee (Unit::CanReachWithMeleeAutoAttack), and above 130 % otherwise.
+    // melee (Unit::IsWithinMeleeRange), and above 130 % otherwise.
     constexpr float kAggroPullMeleeFactor = 1.1f;
     constexpr float kAggroPullRangedFactor = 1.3f;
 

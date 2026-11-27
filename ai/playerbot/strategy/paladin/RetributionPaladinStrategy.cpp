@@ -12,9 +12,6 @@ public:
         creators["sanctity aura"] = &sanctity_aura;
         creators["retribution aura"] = &retribution_aura;
         creators["seal of command"] = &seal_of_command;
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-        creators["crusader strike"] = &crusader_strike;
-#endif
         creators["repentance"] = &repentance;
         creators["repentance on enemy healer"] = &repentance_on_enemy_healer;
         creators["repentance on snare target"] = &repentance_on_snare_target;
@@ -25,10 +22,6 @@ public:
 private:
 
     ACTION_NODE_A(seal_of_command, "seal of command", "seal of righteousness");
-
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    ACTION_NODE_A(crusader_strike, "crusader strike", "melee");
-#endif
 
     ACTION_NODE_A(repentance, "repentance", "hammer of justice");
 
@@ -98,15 +91,6 @@ void RetributionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
         "holy strike",
         NextAction::array(0, new NextAction("holy strike", ACTION_NORMAL + 1), NULL)));
 
-    // Main builder first: crusader strike (Turtle 1.18.1 paladin strike,
-    // already wired via CrusaderStrikeTrigger + action node) outranks holy
-    // strike within the NORMAL band, mirroring the donor's second-builder
-    // default. Seal/judge upkeep above is untouched.
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "crusader strike",
-        NextAction::array(0, new NextAction("crusader strike", ACTION_NORMAL + 2), NULL)));
-#endif
 }
 
 void RetributionPaladinStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

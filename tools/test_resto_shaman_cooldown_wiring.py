@@ -1,8 +1,8 @@
 """Resto shaman cooldown rows (combat-t5, spec section 5 T5).
 
 S1: Spirit Link fires only when the tank is low (low-health save, not a pull
-buff); S2: Ancestral Swiftness is held for the critical row, never popped on
-the bare buff trigger.
+buff); S2: Ancestral Swiftness has no row on ForeverCore (no shaman ability
+carries the name), so the Restoration kit never offers it.
 
 Run: python3 -m unittest tools/test_resto_shaman_cooldown_wiring.py
 """
@@ -30,16 +30,10 @@ class RestoShamanCooldownWiringTest(unittest.TestCase):
         triggers = (SHAMAN / "ShamanTriggers.h").read_text()
         self.assertIn("ShouldSpiritLink", triggers)
 
-    def test_ancestral_swiftness_held_for_critical(self):
+    def test_ancestral_swiftness_has_no_forever_row(self):
         combat = rows("RestorationShamanStrategy.cpp")
-        self.assertIn(
-            ("party member critical health", "ancestral swiftness", "ACTION_CRITICAL_HEAL + 3"),
-            combat)
         self.assertEqual(
-            [r for r in combat if r[0] == "ancestral swiftness"], [])
-        self.assertIn(
-            ("ancestral swiftness heal", "healing wave on party", "ACTION_HIGH + 1"),
-            combat)
+            [r for r in combat if "ancestral swiftness" in r[0] or "ancestral swiftness" in r[1]], [])
 
     def test_no_earth_shield_on_others(self):
         combat = rows("RestorationShamanStrategy.cpp")

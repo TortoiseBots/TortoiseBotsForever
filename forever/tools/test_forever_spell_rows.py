@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Strategy rows for Turtle-only spells stay out of the Forever build (no Forever class can learn them on 70959),
-and the Forever rows stay in it (a row hidden behind the Turtle-only guard is dead on Forever).
+"""Strategy rows for spells ForeverCore does not have stay out of the Forever kit (no Forever class can learn them
+on 70959), and the Forever rows stay in it (a row compiled out of the one build is dead on Forever).
 
     python3 forever/tools/test_forever_spell_rows.py
 """
@@ -17,11 +17,17 @@ ROWS = {
     'ai/playerbot/strategy/rogue/AssassinationRogueStrategy.cpp': ['envenom'],
     'ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp': ['shadow of death', 'mark for death', 'smoke bomb'],
     'ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp': ['savage bite'],
-    'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': ['hand of reckoning', 'hand of reckoning on attacker'],
+    'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': ['hand of reckoning', 'hand of reckoning on attacker',
+                                                                   'bulwark of the righteous'],
+    'ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp': ['crusader strike'],
     'ai/playerbot/strategy/paladin/TankPaladinStrategy.cpp': ['hand of reckoning'],
+    'ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp': ['earthquake', 'elemental mastery'],
+    'ai/playerbot/strategy/shaman/EnhancementShamanStrategy.cpp': ['lightning strike'],
+    'ai/playerbot/strategy/shaman/TankShamanStrategy.cpp': ['lightning strike', 'totemic slam'],
+    'ai/playerbot/strategy/shaman/RestorationShamanStrategy.cpp': ['ancestral swiftness'],
 }
 
-# Forever-only rows (a Turtle bot simply does not know the spell): actions whose rows must exist and stay unguarded.
+# Forever-only rows: actions whose row must exist in the Forever kit.
 FOREVER_ROWS = {
     'ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp': ['arcane blast', 'arcane wrath'],
     'ai/playerbot/strategy/mage/FrostMageStrategy.cpp': ['ice lance'],
@@ -30,6 +36,9 @@ FOREVER_ROWS = {
     'ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp': ['primal bite', 'lacerate'],
     'ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp': ['wild growth'],
     'ai/playerbot/strategy/shaman/RestorationShamanStrategy.cpp': ['riptide on party'],
+    'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': ["templar's bulwark", 'hammer of the righteous',
+                                                                   'swift judgement'],
+    'ai/playerbot/strategy/paladin/HolyPaladinStrategy.cpp': ["light's vigil on tank", 'oath of light on tank'],
 }
 
 # Forever actives the class line teaches (no talent needed): trigger -> action.
@@ -47,12 +56,27 @@ FOREVER_TRIGGER_ROWS = {
         ('prayer of mending', 'prayer of mending on tank'),
         ('tank needs renew', 'renew on tank'),
     ],
+    # The Protection strike slot: the hammer outranks the Holy Strike fallback,
+    # and Templar's Bulwark replaces the Turtle Bulwark on low health.
+    'ai/playerbot/strategy/paladin/ProtectionPaladinStrategy.cpp': [
+        ('hammer of the righteous', 'hammer of the righteous'),
+        ('holy strike', 'holy strike'),
+        ('swift judgement', 'swift judgement'),
+        ('low health', "templar's bulwark"),
+    ],
+    'ai/playerbot/strategy/paladin/HolyPaladinStrategy.cpp': [
+        ("light's vigil on tank", "light's vigil on tank"),
+        ('oath of light on tank', 'oath of light on tank'),
+    ],
 }
 
 # The action contexts that must register the Forever-only actions, so a row can fire.
 FOREVER_ACTIONS = {
     'ai/playerbot/strategy/druid/DruidAiObjectContext.cpp': ['primal bite', 'lacerate', 'wild growth'],
     'ai/playerbot/strategy/shaman/ShamanAiObjectContext.cpp': ['riptide', 'riptide on party'],
+    'ai/playerbot/strategy/paladin/PaladinAiObjectContext.cpp': ["templar's bulwark", 'hammer of the righteous',
+                                                                 'swift judgement', "light's vigil on tank",
+                                                                 'oath of light on tank'],
 }
 
 
@@ -129,6 +153,61 @@ class ForeverTriggerGatesTest(unittest.TestCase):
         self.assertIn('ai->GetAura(spellId, target, true)', fn)
         self.assertIn('int32 const duration', fn)
         self.assertIn('duration > 0 ? uint32(duration) : 0u', fn)
+
+
+class ProtStrikeSlotTest(unittest.TestCase):
+    """The Protection strike slot must reach the bot: the row has to be compiled in, and its
+    trigger must be able to answer "offer the hammer" for a tank that stands in melee."""
+
+    def test_no_source_uses_the_dead_core_guard(self):
+        # TORTOISEBOTS_CORE_FOREVER is defined by no build any more (ForeverCore-only module):
+        # a row behind `#if defined(...FOREVER)` is compiled out of every binary, and a row behind
+        # `#if !defined(...)` puts a Turtle-only spell into the Forever rotation.
+        offenders = []
+        for base in ('ai', 'runtime', 'forever/src'):
+            for root, _dirs, files in os.walk(os.path.join(ROOT, base)):
+                for name in files:
+                    if not name.endswith(('.cpp', '.h')):
+                        continue
+                    path = os.path.join(root, name)
+                    with open(path, encoding='utf-8', errors='replace') as f:
+                        if 'TORTOISEBOTS_CORE_FOREVER' in f.read():
+                            offenders.append(os.path.relpath(path, ROOT))
+        self.assertEqual([], offenders, 'TORTOISEBOTS_CORE_FOREVER is not defined by any build')
+
+    def test_no_source_calls_the_turtle_reach_helper(self):
+        # Unit::CanReachWithMeleeAutoAttack is the Turtle core's name; ForeverCore has
+        # IsWithinMeleeRange, and the call sites were renamed. A leftover call does not compile.
+        offenders = []
+        for root, _dirs, files in os.walk(os.path.join(ROOT, 'ai')):
+            for name in files:
+                if not name.endswith(('.cpp', '.h')):
+                    continue
+                path = os.path.join(root, name)
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    for number, line in enumerate(f, 1):
+                        if 'CanReachWithMeleeAutoAttack' in line and not line.lstrip().startswith(('//', '*')):
+                            offenders.append('%s:%d' % (os.path.relpath(path, ROOT), number))
+        self.assertEqual([], offenders, 'use IsWithinMeleeRange on ForeverCore')
+
+    def test_hammer_row_takes_the_readiness_gate(self):
+        header = read('ai/playerbot/strategy/paladin/PaladinTriggers.h')
+        body = header[header.index('class HammerOfTheRighteousTrigger'):]
+        self.assertIn('public SpellNoCooldownTrigger', body[:body.index('};')],
+                      'the hammer row must be offered on readiness, not on the full cast probe')
+        fn = function(read('ai/playerbot/strategy/paladin/PaladinTriggers.cpp'),
+                      'bool HammerOfTheRighteousTrigger::IsActive()')
+        self.assertNotIn('SpellCanBeCastedTrigger::IsActive()', fn)
+        self.assertIn('IsWithinMeleeRange(target)', fn)
+        self.assertIn('OffersHammer(row)', fn)
+
+    def test_prot_strike_policy_covers_the_live_case(self):
+        # The pure rule the trigger asks: a tank in melee with mana above the floor gets the hammer,
+        # and each missing part alone keeps the row dark.
+        policy = read('runtime/policy/class/ProtStrikePolicy.h')
+        for part in ('bool resolvable', 'bool inMelee', 'uint8_t manaPct', 'uint32_t manaFloor'):
+            self.assertIn(part, policy)
+        self.assertIn('return in.resolvable && in.inMelee && in.manaPct >= in.manaFloor;', policy)
 
 
 if __name__ == '__main__':

@@ -16,9 +16,6 @@ public:
         creators["magma totem"] = &magma_totem;
         creators["windfury totem"] = &windfury_totem;
         creators["earthshaker slam"] = &earthshaker_slam;
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-        creators["totemic slam"] = &totemic_slam;
-#endif
     }
 
 private:
@@ -58,10 +55,6 @@ private:
             /*C*/ NULL);
     }
 
-    // Tauren racial: damage plus slow, melee range. Same melee fallback.
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    ACTION_NODE_A(totemic_slam, "totemic slam", "melee");
-#endif
 };
 
 TankShamanStrategy::TankShamanStrategy(PlayerbotAI* ai) : ShamanStrategy(ai)
@@ -121,16 +114,6 @@ void TankShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "stormstrike",
         NextAction::array(0, new NextAction("stormstrike", ACTION_NORMAL + 2), NULL)));
-
-#if !defined(TORTOISEBOTS_CORE_FOREVER) || !TORTOISEBOTS_CORE_FOREVER
-    triggers.push_back(new TriggerNode(
-        "lightning strike",
-        NextAction::array(0, new NextAction("lightning strike", ACTION_NORMAL + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "totemic slam",
-        NextAction::array(0, new NextAction("totemic slam", ACTION_NORMAL + 1), NULL)));
-#endif
 
     // Chain Lightning only into a 2+ pack (the trigger gates the count) so
     // it never burns mana single-target. Sits with the builders: above the
