@@ -844,11 +844,11 @@ void ClearCorpse(Player* bot)
             }
         });
     }
-    bot->SpawnCorpseBones();
-    // The save SpawnCorpseBones makes itself only when the body lay on this map; the raise is saved here instead, so a relog
-    // cannot come back as the ghost of a body that is gone.
-    if (convertedElsewhere)
-        bot->SaveToDB();
+    bot->SpawnCorpseBones(false);
+    // The raise is saved here, once, whatever the body's state: SpawnCorpseBones's own save runs only when it converted the body
+    // on the standing map, and a raise with no body at the stored location (killed but not yet released, or the body's map copy
+    // gone) would otherwise wait for the next autosave and could come back dead after a restart.
+    bot->SaveToDB();
 }
 
 // The per-bot revive wait, in the shape and lifetime of the summon stamps: per bot guid, in this process only (world thread only),
@@ -883,26 +883,30 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
 
-    std::vector<Player*> bots;
+    struct ReviveTarget
+    {
+        Player* bot;
+        BotFacts facts;   // read once, in the sweep; the loop judges the same bot with the same facts
+    };
+    std::vector<ReviveTarget> bots;
     if (args.all)
     {
         // Every online dead bot this caller may raise (`ReviveAllCandidate`): its own bots, its hires, and for a GM the bots bound
         // to it. The master binding alone would miss an owned bot whose binding was cleared (BotMgr::Ungroup). The living are
         // dropped before their facts are read: `FactsOf` asks the login database once per game account (the session's own copy)
-        // and the alive majority never needs an answer.
+        // and the alive majority never needs an answer. A GM reads no account at all: an empty scope answers the facts the
+        // sweep and the raise actually use (the bot, its run, its binding).
         for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
         {
             Player* bot = BotMgr::Instance().FindBot(guid);   // null for a bot still loading or off the world
             if (!bot || bot->IsAlive())
                 continue;
             bool const boundToCaller = BotMgr::Instance().MasterOf(guid) == player->GetGUID();
-            BotFacts facts;   // a GM's sweep answers from the binding alone, so it reads no account
-            if (!caller.gm)
-                facts = FactsOf(player, bot, scope);
+            BotFacts const facts = caller.gm ? FactsOf(player, bot, OwnerScope{}) : FactsOf(player, bot, scope);
             if (ReviveAllCandidate(caller, facts, boundToCaller))
-                bots.push_back(bot);
+                bots.push_back({bot, facts});
         }
-        std::sort(bots.begin(), bots.end(), [](Player* left, Player* right) { return left->GetName() < right->GetName(); });
+        std::sort(bots.begin(), bots.end(), [](ReviveTarget const& left, ReviveTarget const& right) { return left.bot->GetName() < right.bot->GetName(); });
         if (bots.size() > 40)
             bots.resize(40);
         if (bots.empty())
@@ -920,7 +924,7 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
             Refuse(player, "revive", code.c_str(), code == "not-found" ? "no such online bot" : "that character is not a bot");
             return true;
         }
-        bots.push_back(bot);
+        bots.push_back({bot, FactsOf(player, bot, scope)});
     }
 
     ReviveSettings const settings{s_revive, s_reviveTestMode};
@@ -929,10 +933,11 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
     std::uint32_t raised = 0, refused = 0;
     std::vector<std::string> rows;
     std::string singleCode, singleText, singleNote;
-    for (Player* bot : bots)
+    for (ReviveTarget const& target : bots)
     {
+        Player* bot = target.bot;
+        BotFacts const& facts = target.facts;
         std::string code, text, note;
-        BotFacts const facts = FactsOf(player, bot, scope);
         ReviveFacts const live = ReviveFactsOf(player, bot);
         Verdict const verdict = DecideOwnerOrHirer(caller, facts);
         ReviveRefusal const refusal = DecideRevive(caller.gm, live, settings);
@@ -1022,7 +1027,7 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
             Say(player, row);
     }
     else if (singleCode.empty())
-        Say(player, "TortoiseBots: revive " + bots.front()->GetName() + ": ok raised with full health and mana" + singleNote);
+        Say(player, "TortoiseBots: revive " + bots.front().bot->GetName() + ": ok raised with full health and mana" + singleNote);
     else
         Refuse(player, "revive", singleCode.c_str(), singleText);
     return true;

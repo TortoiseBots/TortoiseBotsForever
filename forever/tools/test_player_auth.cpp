@@ -230,6 +230,21 @@ int main()
         CHECK(p::DecideOwnerOrHirer(realCaller, hire) == p::Verdict::NotYours);
     }
 
+    // Account 0 is "unknown", never a match: a caller whose session names no Battle.net account owns nothing through the account
+    // branch, even when every bot's account is also 0 (FactsOf leaves it 0 when the scope does not own the character).
+    // case: zero_accounts_never_own
+    {
+        p::Caller noAccount{false, 0, 100};
+        p::BotFacts noOwner;
+        noOwner.isBot = true;
+        CHECK(!p::OwnsBot(noAccount, noOwner));
+        CHECK(p::DecideOwnerOrHirer(noAccount, noOwner) == p::Verdict::NotYours);
+        p::BotFacts hireNoAccount;
+        hireNoAccount.isBot = true;
+        hireNoAccount.hirer = 100;        // the recorded hire is still a way in, without any account
+        CHECK(p::DecideOwnerOrHirer(noAccount, hireNoAccount) == p::Verdict::Allowed);
+    }
+
     // `revive` is an owner-tier word: it moves a bot's life, so a master or commander may not use it.
     // case: revive_is_owner_tier
     {

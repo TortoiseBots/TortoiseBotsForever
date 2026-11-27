@@ -101,7 +101,13 @@ class Wiring(unittest.TestCase):
         body = function_body(self.cpp, r"bool HandleRevive\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
         self.assertIn("BotMgr::Instance().BotGuids()", body)
         self.assertIn("ReviveAllCandidate(caller, facts, boundToCaller)", body)
-        self.assertIn("if (!caller.gm)\n                facts = FactsOf(player, bot, scope);", body)   # a GM reads no account
+        # A GM reads no account (an empty scope), and every candidate's facts are read once in the sweep and carried into the
+        # raise loop, so a GM's `all` does not ask the login database per bound dead bot.
+        self.assertIn("caller.gm ? FactsOf(player, bot, OwnerScope{}) : FactsOf(player, bot, scope)", body)
+        self.assertEqual(body.count("FactsOf(player, bot, scope)"), 2)   # the player sweep and the named form
+        self.assertIn("bots.push_back({bot, facts})", body)
+        self.assertIn("for (ReviveTarget const& target : bots)", body)
+        self.assertIn("BotFacts const& facts = target.facts;", body)
         self.assertIn("MasterOf(guid) == player->GetGUID()", body)      # a GM's sweep stays its own bound bots
         self.assertNotIn("BotsOfMaster", body)
         self.assertLess(body.index("ReviveAllCandidate("), body.index("bots.resize(40)"))
@@ -113,9 +119,13 @@ class Wiring(unittest.TestCase):
         # A released ghost can stand on another map than its corpse; SpawnCorpseBones alone would leave that body and its row.
         body = function_body(self.cpp, r"void ClearCorpse\(Player\* bot\)\s*\{")
         for needle in ("HasCorpse()", "GetCorpseLocation()", "DoForAllMapsWithMapId(", "GetCorpseByPlayer(",
-                       "ConvertCorpseToBones(", "SpawnCorpseBones()", "SaveToDB()"):
+                       "ConvertCorpseToBones(", "SpawnCorpseBones(false)", "SaveToDB()"):
             self.assertIn(needle, body)
-        self.assertLess(body.index("ConvertCorpseToBones("), body.index("SpawnCorpseBones()"))
+        self.assertLess(body.index("ConvertCorpseToBones("), body.index("SpawnCorpseBones(false)"))
+        # SpawnCorpseBones saves only when it converted on the standing map; a raise with no body there (not yet released, or
+        # its map copy gone) must still be saved, so the one save is unconditional and owns the trigger itself.
+        self.assertLess(body.index("SpawnCorpseBones(false)"), body.index("SaveToDB()"))
+        self.assertNotIn("if (convertedElsewhere)", body)
         # One map id can hold several loaded copies (a split-by-faction pair, every instance of a dungeon) and the stored
         # location has no instance id: the corpse is looked for in all of them, never in one chosen copy. A corpse on the
         # standing map stays SpawnCorpseBones's own, so the ordinary case takes one lookup.
