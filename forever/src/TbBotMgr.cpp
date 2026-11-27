@@ -7,6 +7,7 @@
 #include "host/TbRaidGroupsPure.h"
 #include "host/TbRaidLayout.h"
 #include "host/TbHostCapitalErrands.h"
+#include "host/TbHostDowntime.h"
 #include "host/TbHostAhMarket.h"
 #include "host/TbHostGuildMail.h"
 #include "host/TbHostGuildJoin.h"
@@ -270,6 +271,7 @@ void BotMgr::LoadConfig()
     _fishingEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Fishing", true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     tbhost::thievery::LoadConfig(); // the host thievery services are slice-only, like their tick
+    tbhost::downtime::LoadConfig(); // TortoiseBots.World.Downtime.* (off by default)
 #endif
     _disenchantUpkeepEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.Disenchant", true);
     _enchantGearEnabled = sConfigMgr->GetBoolDefault("TortoiseBots.World.EnchantGear", true);
@@ -836,6 +838,11 @@ void BotMgr::OnPlayerLogout(Player* player)
     // starts by itself as well as ours.
     ObjectGuid const leaving = player->GetGUID();
     kb::Forget(leaving);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // The owning player is leaving: no window it opened outlives it.
+    if (WorldSession* session = player->GetSession())
+        tbhost::downtime::OnOwnerLogout(session->GetBattlenetAccountId());
+#endif
 
     // The bots whose MASTER is the player logging out (R9, findings R1'): their engines hold a pointer to it (the engine re-checks it by guid
     // every tick, so it is safe today; this is the defence). R10 (S2): the original keeps hired bots through the master's disconnect and reunites them
@@ -887,6 +894,7 @@ void BotMgr::OnPlayerLogout(Player* player)
     h3::ForgetBotRecords(player);
     tbhost::prof::ClearBotErrands(leaving);
     tbhost::errands::ClearBotCapitalErrands(leaving);
+    tbhost::downtime::OnBotLogout(leaving);
     tbhost::ah_market::ClearBotAhMarket(leaving);
     tbhost::guild_mail::ClearBotGuildMail(leaving);
     tbhost::guildjoin::ForgetBot(leaving);
@@ -1880,14 +1888,16 @@ void BotMgr::Update(uint32 diff)
         tbhost::fishing::TickIdle(me, diff, bot.free && _fishingEnabled);
         if (bot.free)
             tbhost::thievery::TickThievery(me, diff);
-        bool const pauseEngineForErrand = bot.free && !me->IsInCombat() &&
-            (tbhost::errands::HasActiveErrand(me) || tbhost::ah_market::HasActiveErrand(me) ||
-             tbhost::guild_mail::HasActiveErrand(me) ||
-             tbhost::guild_orders::HasActiveDisenchantErrand(me) ||
-             tbhost::guild_orders::HasActiveEnchantErrand(me) ||
-             tbhost::fishing::HasActiveIdleErrand(me) ||
-             tbhost::thievery::HasActiveErrand(me) ||
-             tbhost::upkeep::HasActiveUpkeepCast(me));
+        bool const pauseEngineForErrand =
+            (bot.free && !me->IsInCombat() &&
+             (tbhost::errands::HasActiveErrand(me) || tbhost::ah_market::HasActiveErrand(me) ||
+              tbhost::guild_mail::HasActiveErrand(me) ||
+              tbhost::guild_orders::HasActiveDisenchantErrand(me) ||
+              tbhost::guild_orders::HasActiveEnchantErrand(me) ||
+              tbhost::fishing::HasActiveIdleErrand(me) ||
+              tbhost::thievery::HasActiveErrand(me) ||
+              tbhost::upkeep::HasActiveUpkeepCast(me))) ||
+            (bot.owned && !me->IsInCombat() && tbhost::downtime::IsActive(guid));
 #else
         bool const pauseEngineForErrand = false;
 #endif
@@ -1913,6 +1923,8 @@ void BotMgr::Update(uint32 diff)
         }
         if (freePool && _capitalErrandsEnabled)
             tbhost::errands::TickCapitalErrands(me, diff);
+        if (bot.owned)
+            tbhost::downtime::Tick(me, diff);
         if (freePool)
             tbhost::ah_market::Tick(me, diff);
         if (freePool && _guildMailEnabled)
@@ -1990,6 +2002,7 @@ void BotMgr::Update(uint32 diff)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::prof::ClearBotErrands(guid);
         tbhost::errands::ClearBotCapitalErrands(guid);
+        tbhost::downtime::OnBotLogout(guid);
         tbhost::ah_market::ClearBotAhMarket(guid);
         tbhost::guild_mail::ClearBotGuildMail(guid);
         tbhost::guildjoin::ForgetBot(guid);
@@ -2235,6 +2248,12 @@ void BotMgr::Think(Bot& bot, Player* me)
         TC_LOG_INFO("tortoisebots", "BotMgr: {} joined the party of {} ({} member(s))", me->GetName(), master->GetName(),
             me->GetGroup() ? me->GetGroup()->GetMembersCount() : 0u);
     }
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // The downtime window walks the bot itself; the catch-up teleport below would yank it off the errand.
+    if (tbhost::downtime::IsActive(me->GetGUID()))
+        return;
+#endif
 
     // N2 (package N): the catch-up teleport has brakes. A bound bot is put next to its master only in the open world: never while the bot or the
     // master is in combat, dead, being teleported or changing maps; never into or inside an instance map and never between instances (a bot gets into

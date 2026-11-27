@@ -54,7 +54,7 @@ The addon sends short verbs over the addon channel, not chat text. The Forever s
 | `free` | A bare `free` from an older panel: the same order as `action free`. |
 | `formation [botName] <formation>` | The party formation, or that bot's. |
 | `strategy <+/-/~>name[,name...] [@role|botName]` / `strategy reset` | The scoped bots' strategies. |
-| `downtime` | Refused with the reason (the town errand is not in the Forever build), so the panel can report it. |
+| `downtime` | The same town errand as `.bot downtime`: the panel gets the ok line or the refusal code. |
 | `roster` / `list` | The roster snapshot, the handshake trailer and the party's movement states. |
 | `who`, `stats`, `add`, `logout`, `remove`, `summon`, `revive`, `maintenance`, `autogear`, `hire` | The same words as the `.bot` commands of those names (`hire` is the fast path and needs `AiPlayerbot.HireAnywhere`). `revive` answers the same `TBM:ACTION_ACK\|revive\|<scope>\|<count>\|<detail>` line: `bot:<Name>` with count 1 for one bot, and `party` with the number raised for `revive all` (its `revive-row` lines are sent as data before it). |
 | `alts` | One line per owned bot playing on its own (free mode). |

@@ -287,9 +287,9 @@ std::vector<TrainerSpellView> GetTrainerSpells(Creature const* creature)
     return out;
 }
 
-bool CanTeachTrainerSpell(Player* bot, Creature* creature, TrainerSpellView const& spell, float discountMod, std::string* refusalReason)
+bool CanTeachTrainerSpellFor(Player* bot, TrainerSpellView const& spell, float discountMod, std::string* refusalReason)
 {
-    if (!bot || !creature)
+    if (!bot)
         return false;
     SpellInfo const* si = sSpellMgr->GetSpellInfo(spell.spellId, DIFFICULTY_NONE);
     if (!si)
@@ -323,6 +323,13 @@ bool CanTeachTrainerSpell(Player* bot, Creature* creature, TrainerSpellView cons
         discountMod,
         static_cast<uint32_t>(bot->GetMoney()),
         refusalReason);
+}
+
+bool CanTeachTrainerSpell(Player* bot, Creature* creature, TrainerSpellView const& spell, float discountMod, std::string* refusalReason)
+{
+    if (!creature)
+        return false;
+    return CanTeachTrainerSpellFor(bot, spell, discountMod, refusalReason);
 }
 
 bool TeachTrainerSpell(Player* bot, Creature* creature, uint32_t spellId, std::string* refusalReason)

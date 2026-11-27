@@ -13,6 +13,7 @@
 #include "host/TbHostTown.h"
 #include "host/TbHostTransport.h"
 #include "host/TbIgnore.h"   // I13: explicit orders take a listed mob off the commander's ignore list
+#include "host/TbHostDowntime.h"     // an accepted order ends a downtime errand window
 #include "host/TbHostRitualFill.h"   // #14: an explicit movement order ends a named-use hold
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "host/TbOnyxiaGround.h"
@@ -1628,6 +1629,15 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     // order would otherwise never run. Released after the order is queued, so a refused order never frees the bot.
     if (queued && (spec.verb == "follow" || spec.verb == "stay" || spec.verb == "attack"))
         tbhost::ritualfill::ReleaseForOrder(bot);
+    // The same goes for a downtime errand window: its engine is paused, so no accepted order (an attack
+    // included) would run until the errand ends. Any owner order ends the window and runs at once. The order
+    // takes the bot: a hand-back still waiting is dropped first, so the end below never announces a retry
+    // this order would delete, and no new retry is kept.
+    if (queued)
+    {
+        tbhost::downtime::CancelHandoff(bot->GetGUID());
+        tbhost::downtime::End(bot, tbhost::downtime::kNoteBrokeOff, false, tbhost::downtime::HandBack::ToOrder);
+    }
     return queued;
 }
 

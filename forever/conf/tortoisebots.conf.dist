@@ -473,6 +473,36 @@ TortoiseBots.World.PoolShareMobs.GiveUpSeconds = 600
 TortoiseBots.World.CapitalErrands = 1
 
 #
+#    TortoiseBots.World.Downtime
+#        Description: Allow a player to send one of their own alts on a town errand (`.bot downtime`): the bot walks
+#                     to its class trainer, learns every rank it can pay for, sells its grey junk, repairs its gear,
+#                     then comes back. Only an owned alt that follows its player may go, and only where the two of
+#                     them stand together (never a pool bot, a hire or an alt playing on its own). Any order on the
+#                     bot ends the errand at once, the owner leaving its map or entering a dungeon ends it, and a bot
+#                     that gave up is put back on the spot where it started or with its owner.
+#        Default:     0
+#
+
+TortoiseBots.World.Downtime = 0
+
+#
+#    TortoiseBots.World.Downtime.MaxDistance
+#        Description: How far (yards, straight line) the bot looks for a class trainer, vendor or repair NPC for a
+#                     downtime errand. 50-1000.
+#        Default:     300
+#
+
+TortoiseBots.World.Downtime.MaxDistance = 300
+
+#
+#    TortoiseBots.World.Downtime.MaxMinutes
+#        Description: How long (minutes) a downtime errand may run before the bot gives up and comes back. 1-60.
+#        Default:     15
+#
+
+TortoiseBots.World.Downtime.MaxMinutes = 15
+
+#
 #    TortoiseBots.World.GuildMail
 #        Description: Allow free bots in a bot guild to mail surplus gold to the poorest online bot member and unused
 #                     crafting materials to online bot crafters who use them. Never mails real players' items or gold.

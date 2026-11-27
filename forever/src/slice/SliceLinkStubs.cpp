@@ -15,6 +15,7 @@
 // edit about two hundred sites of shared files, so the symbol is answered here once instead.
 
 #include "playerbot/playerbot.h"
+#include "host/TbHostDowntime.h"   // the downtime gate forwards to the host window
 #include "../../../behavior/PlayerConvenience.h"
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossTacticsMgr.h"
@@ -503,11 +504,14 @@ TortoiseBots::GuildOrders::SourcePlan PlanGuildOrderSources(Player*, uint32_t, T
 void AdvanceGuildOrderAfterAuction(PlayerbotAI*, Player*, TortoiseBots::GuildOrders::OrderRecord const&, TortoiseBots::GuildOrders::OrderReason) { NotePool(); }
 }
 
-// DowntimeService (runtime/DowntimeService.cpp) is not in the slice: no errand window is ever open, so the rpg quest
-// verbs stay on (the same answer a server without `.tb downtime` gives).
+// DowntimeService (runtime/DowntimeService.cpp) is not in the slice: the window is the host's (host/TbHostDowntime.cpp),
+// so the rpg quest verbs ask it through the same one-line gate.
 namespace TortoiseBots
 {
-bool DowntimeService::IsDowntimeActive(PlayerbotAI*) { NoteMisc(); return false; }
+bool DowntimeService::IsDowntimeActive(PlayerbotAI* ai)
+{
+    return ai && ai->GetBot() && tbhost::downtime::IsActive(ai->GetBot()->GetGUID());
+}
 }
 
 // RandomBotFacade (runtime/PlayerbotRuntimeFacade.cpp): no per-bot value store and no pinned-bot set.

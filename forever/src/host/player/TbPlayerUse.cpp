@@ -24,6 +24,7 @@
 
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/TbHostDowntime.h"   // an accepted object order ends a downtime errand window
 #include "host/run/TbRunTasks.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "PlayerbotAIStorage.h"
@@ -215,6 +216,9 @@ bool Start(Player* requester, std::string_view botArg, std::string& code, std::s
             pair.go->GetGUID(), GameTime::GetGameTimeMS());
         if (answer.accepted)
         {
+            // An accepted object order takes the bot: its errand's window pauses the engine, so the use
+            // would otherwise wait for the errand to end. A refused use leaves the errand running.
+            tbhost::downtime::End(pair.bot, tbhost::downtime::kNoteBrokeOff, false, tbhost::downtime::HandBack::ToOrder);
             usedBy = pair.bot->GetName();
             objectName = NameOf(pair.go);
             return true;
