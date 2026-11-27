@@ -69,8 +69,8 @@ bool LootAction::Execute(Event& event)
         released = true;
     }
 
-    sLog.outDebug("[BOT LOOT] %s: select target=%lu (prev=%lu released=%d)",
-        (bot->GetName()).c_str(), tbhost::GuidKey(lootObject.guid), tbhost::GuidKey(prevLoot.guid), released ? 1 : 0);
+    sLog.outDebug("[BOT LOOT] %s: select target=%llu (prev=%llu released=%d)",
+        (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(lootObject.guid), (unsigned long long)tbhost::GuidKey(prevLoot.guid), released ? 1 : 0);
 
     context->GetValue<LootObject>("loot target")->Set(lootObject);
     return true;
@@ -158,8 +158,8 @@ bool OpenLootAction::Execute(Event& event)
 
     if (!lootGuid.IsEmpty() && lootStack && lootStack->IsAbandoned(lootGuid))
     {
-        sLog.outDebug("[BOT LOOT] %s: giving up on guid=%lu after repeated failed opens",
-            (bot->GetName()).c_str(), tbhost::GuidKey(lootGuid));
+        sLog.outDebug("[BOT LOOT] %s: giving up on guid=%llu after repeated failed opens",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(lootGuid));
         lootStack->Remove(lootGuid);
         context->GetValue<LootObject>("loot target")->Set(LootObject());
     }
@@ -171,7 +171,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     if (lootObject.IsEmpty())
         return false;
 
-    sLog.outDebug("[BOT LOOT] %s: DoLoot target=%lu", (bot->GetName()).c_str(), tbhost::GuidKey(lootObject.guid));
+    sLog.outDebug("[BOT LOOT] %s: DoLoot target=%llu", (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(lootObject.guid));
 
     Creature* creature = ai->GetCreature(lootObject.guid);
 
@@ -182,8 +182,8 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     // bot kneel/abort on a non-corpse. Same predicate LootObjectStack::Refresh uses.
     if (creature && sServerFacade.getDeathState(creature) != CORPSE)
     {
-        sLog.outDebug("[BOT LOOT] %s: not a fresh CORPSE (deathstate=%d), dropping guid=%lu",
-            (bot->GetName()).c_str(), (int)sServerFacade.getDeathState(creature), tbhost::GuidKey(lootObject.guid));
+        sLog.outDebug("[BOT LOOT] %s: not a fresh CORPSE (deathstate=%d), dropping guid=%llu",
+            (bot->GetName()).c_str(), (int)sServerFacade.getDeathState(creature), (unsigned long long)tbhost::GuidKey(lootObject.guid));
         AI_VALUE(LootObjectStack*, "available loot")->Remove(lootObject.guid);
         RESET_AI_VALUE(LootObject, "loot target");
         return false;
@@ -198,11 +198,11 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     if (!lootObject.IsInLootRange(bot))
     {
         if (creature)
-            sLog.outDebug("[BOT LOOT] %s: not in loot range (dist2d=%.1f maxLoot=%.1f), keep approaching guid=%lu",
-                (bot->GetName()).c_str(), sServerFacade.GetDistance2d(bot, creature), 30.0f, tbhost::GuidKey(lootObject.guid));
+            sLog.outDebug("[BOT LOOT] %s: not in loot range (dist2d=%.1f maxLoot=%.1f), keep approaching guid=%llu",
+                (bot->GetName()).c_str(), sServerFacade.GetDistance2d(bot, creature), 30.0f, (unsigned long long)tbhost::GuidKey(lootObject.guid));
         else
-            sLog.outDebug("[BOT LOOT] %s: not in loot range, keep approaching guid=%lu",
-                (bot->GetName()).c_str(), tbhost::GuidKey(lootObject.guid));
+            sLog.outDebug("[BOT LOOT] %s: not in loot range, keep approaching guid=%llu",
+                (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(lootObject.guid));
         return false;
     }
 
@@ -227,13 +227,13 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
             return true;
         }
 
-        sLog.outDebug("[BOT LOOT] %s: loot ctx guid=%lu alive=%d tapped=%d dist2d=%.1f maxLoot=%.1f",
-            (bot->GetName()).c_str(), tbhost::GuidKey(lootObject.guid),
+        sLog.outDebug("[BOT LOOT] %s: loot ctx guid=%llu alive=%d tapped=%d dist2d=%.1f maxLoot=%.1f",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(lootObject.guid),
             creature->IsAlive() ? 1 : 0, (creature)->isTappedBy(bot) ? 1 : 0,
             sServerFacade.GetDistance2d(bot, creature), 30.0f);
 
-        sLog.outDebug("[BOT LOOT] %s: sending CMSG_LOOT (crouch emote) guid=%lu lootDelay=%u",
-            (bot->GetName()).c_str(), tbhost::GuidKey(lootObject.guid), sPlayerbotAIConfig.lootDelay);
+        sLog.outDebug("[BOT LOOT] %s: sending CMSG_LOOT (crouch emote) guid=%llu lootDelay=%u",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(lootObject.guid), sPlayerbotAIConfig.lootDelay);
 
         // Open the window (T: the packet; F: the core's own handler and the "loot response" event, TbCompat_I2.h). A corpse the core
         // refuses to open (F sends nothing back) is a failed open: false, counted by OpenLootAction's attempt memory.
@@ -298,7 +298,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     if (ai->StopForObjectCast())
     {
         stoppedForCast = true;
-        sLog.outDebug("[BOT LOOT] %s: still moving, stopped before the cast on guid=%lu", (bot->GetName()).c_str(), tbhost::GuidKey(lootObject.guid));
+        sLog.outDebug("[BOT LOOT] %s: still moving, stopped before the cast on guid=%llu", (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(lootObject.guid));
         return false;
     }
 
@@ -337,7 +337,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         return true;
     }
 
-    sLog.outDebug("[BOT LOOT] %s: GO opening with spell=%u guid=%lu", (bot->GetName()).c_str(), spellId, tbhost::GuidKey(lootObject.guid));
+    sLog.outDebug("[BOT LOOT] %s: GO opening with spell=%u guid=%llu", (bot->GetName()).c_str(), spellId, (unsigned long long)tbhost::GuidKey(lootObject.guid));
 
     //Keys need to use the key
     if (spellId == sPlayerbotAIConfig.openGoSpell && go && lootObject.reqItem && bot->HasItemCount(lootObject.reqItem,1,false))
@@ -532,8 +532,8 @@ bool StoreLootAction::Execute(Event& event)
         const char* errName =
             lootError == 0 ? "DIDNT_KILL/no-permission" :
             lootError == 4 ? "TOO_FAR" : "other";
-        sLog.outDebug("[BOT LOOT] %s: loot REJECTED guid=%lu error=%u (%s)",
-            (bot->GetName()).c_str(), tbhost::GuidKey(guid), lootError, errName);
+        sLog.outDebug("[BOT LOOT] %s: loot REJECTED guid=%llu error=%u (%s)",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid), lootError, errName);
 
         // Drop the corpse so the bot stops retrying a loot the server won't grant. Abandon it
         // rather than just unqueue it: the core still shows it lootable, so "add all loot"
@@ -552,8 +552,8 @@ bool StoreLootAction::Execute(Event& event)
         return false;
     }
 
-    sLog.outDebug("[BOT LOOT] %s: StoreLoot guid=%lu type=%u gold=%u items=%u",
-        (bot->GetName()).c_str(), tbhost::GuidKey(guid), loot_type, gold, items);
+    sLog.outDebug("[BOT LOOT] %s: StoreLoot guid=%llu type=%u gold=%u items=%u",
+        (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid), loot_type, gold, items);
 
     // Profession loot is worth its own event: a StoreLootAction row cannot be told apart from
     // ordinary corpse loot afterwards, and skinning/gathering had no telemetry at all - the
@@ -752,8 +752,8 @@ bool StoreLootAction::Execute(Event& event)
         lootStack->ForgetFailures(guid);
         break;
     case LootWindowVerdict::Abandon:
-        sLog.outDebug("[BOT LOOT] %s: abandoning guid=%lu (window gave nothing)",
-            (bot->GetName()).c_str(), tbhost::GuidKey(guid));
+        sLog.outDebug("[BOT LOOT] %s: abandoning guid=%llu (window gave nothing)",
+            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
         lootStack->Abandon(guid);
         break;
     case LootWindowVerdict::KeepCount:
@@ -764,8 +764,8 @@ bool StoreLootAction::Execute(Event& event)
     RESET_AI_VALUE(LootObject, "loot target");
     RESET_AI_VALUE2(bool, "should loot object", GuidQualifierCompat(guid));
 
-    sLog.outDebug("[BOT LOOT] %s: StoreLoot done guid=%lu items_taken=%u gold=%u, release sent",
-        (bot->GetName()).c_str(), tbhost::GuidKey(guid), itemsTaken, gold);
+    sLog.outDebug("[BOT LOOT] %s: StoreLoot done guid=%llu items_taken=%u gold=%u, release sent",
+        (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid), itemsTaken, gold);
 
     // release loot (every window of the loot view: an area-loot core opened the neighbours' windows with this one)
     tbhost::loot::ReleaseAllWindows(bot, guid);
@@ -781,7 +781,7 @@ bool StoreLootAction::Execute(Event& event)
         {
             if (tbhost::loot::SkinnableBy(bot, creature))
             {
-                sLog.outDebug("[BOT LOOT] %s: keep guid=%lu queued for its skin", (bot->GetName()).c_str(), tbhost::GuidKey(guid));
+                sLog.outDebug("[BOT LOOT] %s: keep guid=%llu queued for its skin", (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
                 lootStack->Add(guid);
             }
         }

@@ -531,8 +531,8 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         if (!matches || !RelistSettleIndex(entries, view, uint64_t(curTime), matched))
         {
             if (matches > 1)
-                TB_LOG_BASIC("TortoiseBots: relist mail ambiguous for bot %u (item %u): %zu ledger "
-                    "rows match across guilds; leaving it to normal mail handling.", bot->GetGUID().GetCounter(),
+                TB_LOG_BASIC("TortoiseBots: relist mail ambiguous for bot %llu (item %u): %zu ledger "
+                    "rows match across guilds; leaving it to normal mail handling.", (unsigned long long)bot->GetGUID().GetCounter(),
                     view.subjectItemId, matches);
             continue;
         }

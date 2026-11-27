@@ -73,8 +73,8 @@ GuidPosition GraveyardValue::Calculate()
     if (!ClosestGrave)
     {
         sLog.outDetail(
-            "ERROR: Unable to find closest graveyard in GraveyardValue, will return GuidPosition() which is 0,0,0 - bot #%d %s:%d <%s>",
-            bot->GetGUID().GetCounter(),
+            "ERROR: Unable to find closest graveyard in GraveyardValue, will return GuidPosition() which is 0,0,0 - bot #%llu %s:%d <%s>",
+            (unsigned long long)bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             bot->GetName().c_str()
@@ -99,8 +99,8 @@ GuidPosition BestGraveyardValue::Calculate()
     if (!corpse)
     {
         sLog.outDetail(
-            "ERROR: Unable to find closest graveyard in BestGraveyardValue, will return GuidPosition() which is 0,0,0 - bot #%d %s:%d <%s>",
-            bot->GetGUID().GetCounter(),
+            "ERROR: Unable to find closest graveyard in BestGraveyardValue, will return GuidPosition() which is 0,0,0 - bot #%llu %s:%d <%s>",
+            (unsigned long long)bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             bot->GetName().c_str()
@@ -119,8 +119,8 @@ GuidPosition BestGraveyardValue::Calculate()
             return anotherGraveyard;
         }
         sLog.outDetail(
-            "ERROR: Unable to find another closest appropriate graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUID().GetCounter(),
+            "ERROR: Unable to find another closest appropriate graveyard in BestGraveyardValue, resorting to self graveyard - bot #%llu %s:%d <%s>",
+            (unsigned long long)bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             bot->GetName().c_str()
@@ -138,8 +138,8 @@ GuidPosition BestGraveyardValue::Calculate()
             return masterGraveyard;
         }
         sLog.outDetail(
-            "ERROR: Unable to find master graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUID().GetCounter(),
+            "ERROR: Unable to find master graveyard in BestGraveyardValue, resorting to self graveyard - bot #%llu %s:%d <%s>",
+            (unsigned long long)bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             bot->GetName().c_str()
@@ -155,8 +155,8 @@ GuidPosition BestGraveyardValue::Calculate()
             return travelGraveyard;
         }
         sLog.outDetail(
-            "ERROR: Unable to find travel graveyard in BestGraveyardValue, resorting to self graveyard - bot #%d %s:%d <%s>",
-            bot->GetGUID().GetCounter(),
+            "ERROR: Unable to find travel graveyard in BestGraveyardValue, resorting to self graveyard - bot #%llu %s:%d <%s>",
+            (unsigned long long)bot->GetGUID().GetCounter(),
             bot->GetTeam() == ALLIANCE ? "A" : "H",
             bot->GetLevel(),
             bot->GetName().c_str()
