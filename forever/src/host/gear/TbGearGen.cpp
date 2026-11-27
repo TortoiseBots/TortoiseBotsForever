@@ -19,11 +19,13 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 }
 } // namespace
 
+#include "host/gear/TbGearEnchantPure.h"
 #include "host/gear/TbGearOrigin.h"
 #include "host/gear/TbGearPoolPure.h"
 #include "host/gear/TbGearSourceTier.h"
 #include "host/gear/TbGearVarietyPure.h"
 #include "host/TbSpecEnchant.h"
+#include "playerbot/GuildOrderEnchants.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
@@ -456,16 +458,78 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
     return outcome;
 }
 
+static std::vector<TortoiseBots::GuildOrders::EnchantEntry> const& EnchantCatalogue()
+{
+    static std::vector<TortoiseBots::GuildOrders::EnchantEntry> const entries = ai::GuildOrderEnchants();
+    return entries;
+}
+
+static uint32 PickFallbackEnchantSpell(Player* target, Item* item, uint32 specId, uint8 slot)
+{
+    ItemTemplate const* proto = item->GetTemplate();
+    if (!proto)
+        return 0;
+    uint32 const botLevel = target->GetLevel();
+    uint8 const quality = uint8(proto->GetQuality());
+    uint32 const minBotLevel = sPlayerbotAIConfig.minEnchantingBotLevel;
+    if (botLevel < minBotLevel || quality <= TortoiseBots::enchant::kQualityPoor)
+        return 0;
+
+    uint8 const playerClass = target->GetClass();
+    uint32 bestSpell = 0;
+    uint32 bestScore = 0;
+    uint32 bestReqSkill = 0;
+
+    for (TortoiseBots::GuildOrders::EnchantEntry const& entry : EnchantCatalogue())
+    {
+        if (!EnchantSlotMatchesEquipSlot(entry.slot, slot))
+            continue;
+        if (!FallbackEnchantAllowed(entry.reqSkill, botLevel, minBotLevel, quality))
+            continue;
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(entry.spellId, DIFFICULTY_NONE);
+        if (!spell || !item->IsFitToSpellRequirements(spell))
+            continue;
+
+        uint32 enchantId = 0;
+        for (SpellEffectInfo const& effect : spell->GetEffects())
+            if (effect.Effect == SPELL_EFFECT_ENCHANT_ITEM && effect.MiscValue > 0)
+            {
+                enchantId = uint32(effect.MiscValue);
+                break;
+            }
+        if (!enchantId)
+            continue;
+
+        uint32 const score = sRandomItemMgr.CalculateEnchantWeight(playerClass, static_cast<uint8>(specId), enchantId);
+        if (FallbackEnchantBetter(score, entry.reqSkill, entry.spellId, bestScore, bestReqSkill, bestSpell))
+        {
+            bestScore = score;
+            bestReqSkill = entry.reqSkill;
+            bestSpell = entry.spellId;
+        }
+    }
+    return bestSpell;
+}
+
 // The level-60 spawn kit wears the enchant its spec's players commonly use (TbSpecEnchant), applied directly:
-// a fresh bot knows neither the enchant nor has its reagents. Below 60 the table has no rule.
-static void ApplySpecEnchant(Player* target, Item* item, std::string const& spec, uint8 slot)
+// a fresh bot knows neither the enchant nor has its reagents. Below 60 (or when the spec table has no rule),
+// bots at or above minEnchantingBotLevel pick the best level- and quality-appropriate permanent enchant from
+// the server's enchanting catalogue.
+static void ApplySpecEnchant(Player* target, Item* item, uint32 specId, std::string const& spec, uint8 slot)
 {
     ItemTemplate const* proto = item->GetTemplate();
     TortoiseBots::enchant::SpecEnchantDecision const choice = TortoiseBots::enchant::SpecEnchantFor(
         uint8(target->GetClass()), spec, slot, target->GetLevel(), proto ? uint8(proto->GetQuality()) : uint8(1));
-    if (choice.verdict != TortoiseBots::enchant::SpecEnchantVerdict::Apply)
+    uint32 spellId = 0;
+    if (choice.verdict == TortoiseBots::enchant::SpecEnchantVerdict::Apply)
+        spellId = choice.spellId;
+    else if (choice.verdict == TortoiseBots::enchant::SpecEnchantVerdict::LeaveEmpty)
         return;
-    SpellInfo const* spell = sSpellMgr->GetSpellInfo(choice.spellId, DIFFICULTY_NONE);
+    else
+        spellId = PickFallbackEnchantSpell(target, item, specId, slot);
+    if (!spellId)
+        return;
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spell)
         return;
     // The off-hand slot a spec row enchants can hold a shield or a 1H weapon (GearSetPolicy), so the enchant must fit what is actually worn:
@@ -677,7 +741,7 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
                 alreadyPicked.push_back(cand.itemId);
                 if (slot == EQUIPMENT_SLOT_MAINHAND)
                     mainHandIsTwoHanded = twoHander;
-                ApplySpecEnchant(target, check, canonicalSpec, slot);
+                ApplySpecEnchant(target, check, specId, canonicalSpec, slot);
                 ++outcome.equipped;
                 break;
             }
@@ -893,6 +957,8 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                 // Follow the main hand both ways: a redraw from a two-hander to a one-hander frees the off hand.
                 if (slot == EQUIPMENT_SLOT_MAINHAND)
                     mainHandIsTwoHanded = cand.inventoryType == INVTYPE_2HWEAPON;
+                if (Item* check = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                    ApplySpecEnchant(target, check, specId, canonicalSpec, slot);
                 ++outcome.equipped;
                 if (variety.on && !varietyItems.empty())
                 {
