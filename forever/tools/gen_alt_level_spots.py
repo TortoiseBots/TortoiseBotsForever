@@ -140,7 +140,8 @@ def float_literal(text, where):
 
 def render_csv(spots):
     header = [
-        "# Alt level-zone start spots: one graveyard per row, the zone it lies in and that zone's shipped average level.",
+        "# Alt level-zone start spots: one graveyard per row, the zone the world database names for it and that zone's",
+        "# shipped average level.",
         "# The level column is the shipped seed: the module rates a destination by the world's own zone level at startup,",
         "# and drops a row whose point the server's terrain data places in another zone.",
         "# Inputs: forever/data/waterys/service-points/graveyards-spirit-healers.csv (rows with kind == graveyard and",
