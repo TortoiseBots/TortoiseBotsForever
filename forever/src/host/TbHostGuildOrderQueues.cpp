@@ -1,17 +1,13 @@
 // The world-thread banker pass of the guild gold refund queue (TBF #155):
 // repay unspent guild gold (any row holding it, including the cancelled stub a
-// reassign leaves) through the deposit-only host guild seam, and only when a
-// guild banker is in reach or can be walked to, exactly like the order
-// delivery.
+// reassign leaves) through the host guild seam, and only when a guild banker
+// is in reach or can be walked to, exactly like the order delivery.
 #include "host/TbHostGuildOrderQueues.h"
 
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildOrders.h"
 
-#include "CellImpl.h"
 #include "GameObject.h"
-#include "GridNotifiers.h"
-#include "GridNotifiersImpl.h"
 #include "Log.h"
 #include "MotionMaster.h"
 #include "ObjectGuid.h"
@@ -21,7 +17,6 @@
 #include "runtime/GuildOrderRefundPolicy.h"
 
 #include <ctime>
-#include <list>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -43,32 +38,6 @@ std::unordered_map<uint32_t, uint64_t>& NextBankerScan()
 {
     static std::unordered_map<uint32_t, uint64_t> next;
     return next;
-}
-
-GameObject* FindGuildBanker(Player* bot, float maxDistYd)
-{
-    std::list<GameObject*> objects;
-    Trinity::GameObjectInRangeCheck check(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), maxDistYd, 0);
-    Trinity::GameObjectListSearcher<Trinity::GameObjectInRangeCheck> searcher(bot, objects, check);
-    Cell::VisitGridObjects(bot, searcher, maxDistYd);
-
-    GameObject* best = nullptr;
-    float bestDist = maxDistYd + 1.0f;
-    uint32 const botZone = bot->GetZoneId();
-    for (GameObject* go : objects)
-    {
-        if (!go || !go->isSpawned() || go->GetGoType() != GAMEOBJECT_TYPE_GUILD_BANK)
-            continue;
-        if (go->GetZoneId() != botZone)
-            continue;
-        float const distance = bot->GetDistance(go);
-        if (distance <= maxDistYd && distance < bestDist)
-        {
-            bestDist = distance;
-            best = go;
-        }
-    }
-    return best;
 }
 
 void WalkTo(Player* bot, GameObject* go)
@@ -126,7 +95,7 @@ void TickGuildOrderQueues(Player* bot)
     if (nowSec < nextScan)
         return;
     nextScan = nowSec + kBankerScanIntervalSec;
-    GameObject* banker = FindGuildBanker(bot, kMaxVisitDistYd);
+    GameObject* banker = tbhost::guild::FindGuildBanker(bot, kMaxVisitDistYd);
     if (!banker)
         return;
     if (!bot->GetGameObjectIfCanInteractWith(banker->GetGUID(), GAMEOBJECT_TYPE_GUILD_BANK))

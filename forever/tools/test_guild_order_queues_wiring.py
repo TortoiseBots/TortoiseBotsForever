@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Wiring test for the guild gold refund queue (TBF #155): a bot holding
-unspent guild gold repays it at a guild banker through the deposit-only seam.
+unspent guild gold repays it at a guild banker through the deposit-only money
+seam (items never leave the bank).
 
 Run:
   python3 forever/tools/test_guild_order_queues_wiring.py
   python3 forever/tools/test_guild_order_queues_wiring.py --mutate   # must FAIL
 
 Pinned here: the banker pass is ticked beside the order tick, it pays only
-through the deposit-only guild seam and only when the row still holds gold,
+through the deposit-only money seam and only when the row still holds gold,
 and a finished or cancelled row holding gold parks instead of disappearing.
 """
 import os
@@ -51,7 +52,9 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         self.assertNotIn("WithdrawMoney", service)
         self.assertNotIn("WithdrawItem", service)
         guild = read("forever/src/host/TbHostGuild.h")
-        self.assertIn("Guild bank DEPOSIT only", guild)
+        # Items stay deposit-only through the bank seam; gold moves both ways.
+        self.assertNotIn("WithdrawItem", guild)
+        self.assertIn("WithdrawMoney", guild)
 
     def test_only_a_row_that_still_holds_gold_is_paid(self):
         service = read(SERVICE)

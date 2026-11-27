@@ -28,7 +28,9 @@ int main()
         ++passed;
     }
 
-    // 2. Source priority for Craft order: craft > gather > AH buy.
+    // 2. Source priority for Craft order: craft > AH buy > gather. A craft
+    //    order's own farm is the last resort, and a farm order never crafts
+    //    or buys however able the bot is.
     {
         OrderStepInput in;
         in.type = OrderType::Craft;
@@ -39,10 +41,26 @@ int main()
         assert(DecideOrderStep(in).action == OrderStepAction::Craft);
 
         in.canCraft = false;
+        assert(DecideOrderStep(in).action == OrderStepAction::BuyAh);
+
+        in.canBuyAh = false;
+        assert(DecideOrderStep(in).action == OrderStepAction::Gather);
+        ++passed;
+    }
+
+    // 2b. A farm order only farms: no craft and no AH buy, even when both are
+    //     in reach, and gathering is the one source it uses.
+    {
+        OrderStepInput in;
+        in.type = OrderType::Farm;
+        in.want = 5;
+        in.canCraft = true;
+        in.canBuyAh = true;
+        in.canGather = true;
         assert(DecideOrderStep(in).action == OrderStepAction::Gather);
 
         in.canGather = false;
-        assert(DecideOrderStep(in).action == OrderStepAction::BuyAh);
+        assert(DecideOrderStep(in).action == OrderStepAction::CannotTravel);
         ++passed;
     }
 

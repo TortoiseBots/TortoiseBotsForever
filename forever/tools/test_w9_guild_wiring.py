@@ -34,7 +34,7 @@ class TestW9GuildWiring(unittest.TestCase):
         for col in cols:
             self.assertIn(f"`{col}`", sql, f"missing column `{col}` in SQL")
 
-    def test_host_guild_uses_core_handlers_deposit_only_no_mail_draft(self):
+    def test_host_guild_uses_core_handlers_items_deposit_only_no_mail_draft(self):
         guild_cpp = read("forever/src/host/TbHostGuild.cpp")
         for sym in (
             "HandlePetitionBuy",
@@ -46,12 +46,14 @@ class TestW9GuildWiring(unittest.TestCase):
             "HandleGuildAssignRank",
             "HandleGuildBankDepositMoney",
             "HandleAutoGuildBankItem",
+            "HandleGuildBankWithdrawMoney",
             "HandleSendMail",
             "MailSendConfirmed",
         ):
             self.assertIn(sym, guild_cpp, f"missing {sym} in TbHostGuild.cpp")
         self.assertNotIn("MailDraft", guild_cpp)
-        self.assertNotIn("HandleGuildBankWithdrawMoney", guild_cpp)
+        # Items stay deposit-only (bank contents are private in ForeverCore);
+        # gold moves both ways through the core's handlers.
         self.assertNotIn("HandleStoreGuildBankItem", guild_cpp)
 
     def test_order_store_guarded_and_rank_checked(self):

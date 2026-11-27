@@ -5,9 +5,12 @@
 #include "host/pool/TbPoolRegistry.h"
 
 #include "AccountMgr.h"
+#include "CellImpl.h"
 #include "CharacterCache.h"
 #include "Creature.h"
 #include "GameObject.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "GuildPackets.h"
@@ -27,6 +30,10 @@
 #include "WorldSession.h"
 #include "playerbot/policy/town/TownErrandPolicy.h"
 #include "playerbot/policy/world/PoolRegistryPolicy.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <list>
 
 namespace tbhost
 {
@@ -443,6 +450,78 @@ bool DepositMoney(Player* bot, ObjectGuid const& bankerGuid, uint64_t copper, st
 
     TC_LOG_INFO("tortoisebots", "[W9] bank-deposit-money bot={} guild={} copper={}", bot->GetName(), bot->GetGuildId(), before - bot->GetMoney());
     return true;
+}
+
+uint32_t WithdrawMoney(Player* bot, ObjectGuid const& bankerGuid, uint64_t copper, std::string* failReason)
+{
+    if (!bot || !bot->GetSession() || !bot->IsInWorld())
+    {
+        SetFail(failReason, "not-in-world");
+        return 0;
+    }
+    if (bot->GetGuildId() == 0)
+    {
+        SetFail(failReason, "not-in-guild");
+        return 0;
+    }
+    if (!copper)
+    {
+        SetFail(failReason, "zero-amount");
+        return 0;
+    }
+    if (!bot->GetGameObjectIfCanInteractWith(bankerGuid, GAMEOBJECT_TYPE_GUILD_BANK))
+    {
+        SetFail(failReason, "cannot-interact-bank");
+        return 0;
+    }
+
+    // The core owns the rank right and the daily limit; the bot's purse is the
+    // truth of what moved, the same reading the deposit uses.
+    uint64_t const before = bot->GetMoney();
+    WorldPackets::Guild::GuildBankWithdrawMoney packet{ WorldPacket(CMSG_GUILD_BANK_WITHDRAW_MONEY) };
+    packet.Banker = bankerGuid;
+    packet.Money = copper;
+    bot->GetSession()->HandleGuildBankWithdrawMoney(packet);
+
+    uint64_t const after = bot->GetMoney();
+    if (after <= before)
+    {
+        SetFail(failReason, "core-refused");
+        return 0;
+    }
+    uint32_t const moved = uint32_t(std::min<uint64_t>(after - before, UINT32_MAX));
+    TC_LOG_INFO("tortoisebots", "[W9] bank-withdraw-money bot={} guild={} copper={}",
+        bot->GetName(), bot->GetGuildId(), moved);
+    return moved;
+}
+
+GameObject* FindGuildBanker(Player* bot, float maxDistYd)
+{
+    if (!bot || !bot->IsInWorld() || !bot->FindMap())
+        return nullptr;
+    std::list<GameObject*> objects;
+    Trinity::GameObjectInRangeCheck check(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+        maxDistYd, 0);
+    Trinity::GameObjectListSearcher<Trinity::GameObjectInRangeCheck> searcher(bot, objects, check);
+    Cell::VisitGridObjects(bot, searcher, maxDistYd);
+
+    GameObject* best = nullptr;
+    float bestDist = maxDistYd + 1.0f;
+    uint32_t const zoneId = bot->GetZoneId();
+    for (GameObject* go : objects)
+    {
+        if (!go || !go->isSpawned() || go->GetGoType() != GAMEOBJECT_TYPE_GUILD_BANK)
+            continue;
+        if (go->GetZoneId() != zoneId)
+            continue;
+        float const distance = bot->GetDistance(go);
+        if (distance <= maxDistYd && distance < bestDist)
+        {
+            bestDist = distance;
+            best = go;
+        }
+    }
+    return best;
 }
 
 bool DepositItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, Item* item, std::string* failReason)

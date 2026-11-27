@@ -26,8 +26,10 @@ The Forever build runs guild orders in the host, not in the legacy order actions
 
 1. Count `delivered + in bags` against the ordered amount.
 2. When the amount is reached, deliver to the guild bank, else by mail.
-3. Otherwise acquire: a craft order tries craft, then gather, then the auction house; a farm order gathers (or fishes); a buy order only uses the auction house.
+3. Otherwise acquire: a craft order tries craft, then the auction house, then gather (its own farm is the last resort); a buy order only uses the auction house.
 4. With nothing to try, the order ends `cant` with reason `no source` (or a fishing-specific verdict).
+
+A farm order never reaches step 3's craft or auction legs: `IGatherCraftProvider::StepFarm` is its whole supply path — a mailed stack, a fishing spot or a node in sight — and `TickBotOrder` does not even ask the auction or recipe seams whether they could help. The `.tb guildorder create` command and the addon's preview refuse a farm order for an item a regular shop sells without a stock limit (`IsUnlimitedShopItem`, one pass over the core's loaded vendor store, no database read) with `nosource`, because such an item has nothing to farm and a farm order never buys.
 
 A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbot/strategy/actions/LootRollAction.cpp`): it destroys grey items first, cheapest stack first, and never touches green or better, quest items, tools, ammo, reagents, keys, the hearthstone or bags. With nothing to destroy the order ends `cant` with reason `bagsfull`.
 
@@ -36,13 +38,16 @@ A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbo
 `TbHostGuildOrders.h` defines three seams; the host installs its implementations and tests can replace them:
 
 - **Gather/craft:** `HostGatherCraftProvider` uses the host profession errands (`host/TbHostProfession.cpp`), fishing (`host/TbHostGuildOrderFish.cpp`) and the bot's own recipe spells. A node must already be within 150 yards; the bot does not plan a trip to a remote farm zone. Skinning is gated by `host/TbHostGuildOrderSkin.cpp`, which indexes `skinning_loot_template` at boot and lets the loot stack take a Working farm order's skin loot.
-- **Auction:** `HostAuctionBuyProvider::StepBuyOnAuction` finds the nearest faction auctioneer within 300 yards, walks to it, queries the item's listings once, and buys the first affordable listing through `ai::DecideAhBuy` (`ai/playerbot/policy/ah/AhBuyPolicy.h`). It never re-lists a surplus and has no reach-deadline/camping logic. The gold budget is the bot's own purse, reduced by the order's `gold=` cap and what it already spent.
+- **Auction:** `HostAuctionBuyProvider::StepBuyOnAuction` finds the nearest faction auctioneer within 300 yards, walks to it, queries the item's listings once, and buys the first affordable listing through `ai::DecideAhBuy` (`ai/playerbot/policy/ah/AhBuyPolicy.h`). It never re-lists a surplus and has no reach-deadline/camping logic. Before the purchase it funds the visit from the guild bank (see below), and the buy may cost the purse plus what the bank visit could still add, never past the order's `gold=` cap.
 - **Delivery:** `HostDeliveryProvider::Deliver` tries a guild-bank vault within 300 yards first, deposits whole stacks through the core's guild-bank handler, and otherwise mails the items. Mail recipients follow `DecideMailRecipient` (`host/TbHostGuildPure.h`): the giver when a player gave the order, else the guild leader only when that leader is a bot; a real player is never mailed by default.
 
 ## Guild bank and gold
 
-- Orders deposit items; they never withdraw them. There is no guild-gold withdrawal, so `AiPlayerbot.GuildOrderBankWithdraw` and `GuildOrderBankGold` are not read here.
-- `host/TbHostGuildOrderQueues.cpp` is the refund queue: a row holding `guildGoldHeld` is walked to a guild banker and the money repaid; a repaid stub is deleted. Nothing on this build creates a new debt, but the queue keeps old rows honest.
+- Orders deposit items; they never withdraw them (the bank's contents are private in ForeverCore), so `AiPlayerbot.GuildOrderBankWithdraw` is not read.
+- Gold moves both ways through the core's own handlers (`tbhost::guild::DepositMoney` / `WithdrawMoney`, which build the guild-bank packets and call the session handlers: the rank right and the daily limit stay the core's). With `AiPlayerbot.GuildOrderBankGold` on, `HostAuctionBuyProvider` walks to a guild banker within 80 yards of the auctioneer and withdraws what the planned purchase needs that the bot does not already hold, within the order's cap; the rule is `tbhost::guild_order_supply` in `host/TbHostGuildOrderSupplyPure.h`. One top-up per listing: a visit that moves nothing is not repeated for the same auction, and the buy uses the bot's own gold. 80 yards keeps the auctioneer in reach on the way back, so the bot is never stranded at the bank.
+- A purchase pays guild gold first and the bot's own gold for the rest; the whole price counts against the `gold=` cap, which is the order's total auction spending. `RecordOrderPurchase` splits the purse delta and `NoteGuildGoldWithdrawn` records the draw.
+- `host/TbHostGuildOrderQueues.cpp` is the refund queue: a row holding `guildGoldHeld` is walked to a guild banker and the money repaid; a repaid stub is deleted. A purchase that leaves part of a withdrawal unspent creates such a debt, and the pass pays it back at the next banker visit.
+- The cap is `goldCap - (own gold spent + guild gold spent)` (`guild_order_supply::OrderCapRemaining`): guild gold still held is not spent yet. An order without `gold=` is uncapped, and `gold=0` lets it spend nothing.
 
 ## Permissions and the bot rank
 
@@ -66,4 +71,4 @@ A full-bags farm order first tries `ai::MakeRoomForGuildOrderLoot` (`ai/playerbo
 
 ## Not in this build
 
-Sub-orders, the need list, keep/restock rounds, the order time limit, guild-gold spending, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths.
+Sub-orders, the need list, keep/restock rounds, the order time limit, guild bank item withdrawals, the relist ledger and the farm-zone planner described in the Turtle order engine are not compiled here; their host files are replaced by the single store, the providers above and the addon refusal paths.

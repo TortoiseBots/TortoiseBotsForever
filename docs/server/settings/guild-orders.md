@@ -19,6 +19,7 @@ Guild orders use the guild bank and one shared bot rank. The rank switch lives i
 | :--- | :---: | :--- |
 | [`TortoiseBots.World.GuildOrderBotRank`](#tortoisebotsworldguildorderbotrank) | `1` | Gives every bot in a guild with a real player one shared rank. |
 | [`AiPlayerbot.CraftToolsAlways`](#aiplayerbotcrafttoolsalways) | `0` | Keeps the tools crafting recipes need in the bot's bags. |
+| [`AiPlayerbot.GuildOrderBankGold`](#aiplayerbotguildorderbankgold) | `1` | Lets an order spend guild gold on auction purchases before its own gold. |
 
 ## Settings
 
@@ -41,9 +42,18 @@ See [bot rank and bank access](../../play/guild-orders.md#guild-bank-access).
 ### `AiPlayerbot.GuildOrderPlayerBuy`
 **Not on ForeverCore yet.** Players cannot give Buy orders from the addon: it refuses one with `buy-disabled`, whatever this key says. Only the GM command `.tb guildorder create <bot> <item> <amount> buy` accepts a Buy order. Farm and craft orders still buy missing materials on the auction house themselves.
 
-### Bank withdrawals and guild gold
+### `AiPlayerbot.GuildOrderBankGold`
+Whether an order may draw guild gold from the guild bank to pay for auction purchases.
 
-**Not on ForeverCore yet.** Orders never take items or gold from the guild bank; a bot spends only its own gold. `AiPlayerbot.GuildOrderBankWithdraw` and `AiPlayerbot.GuildOrderBankGold` therefore have no effect. The `gold=<copper>` cap on an order does still cap the bot's own auction spending.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** no
+
+On, an auction purchase spends guild gold first, up to the order's `gold=<copper>` cap, and the bot's own gold only for the rest (still within that cap). The bot draws the gold at a guild banker within 80 yards of the auctioneer, one visit per purchase, and pays back whatever it did not spend on its next banker visit. The core's own rules apply: the bot rank must have the withdraw-gold right and stay inside its daily withdrawal limit; when the bank has nothing, the rank may not withdraw or the visit cannot be made, the purchase uses the bot's own gold. Off, orders spend only the bot's own gold.
+
+Without `gold=<copper>` an order has no spending cap; `gold=0` lets an order spend nothing at all. See [guild orders](../../play/guild-orders.md#where-the-bot-gets-items).
+
+### `AiPlayerbot.GuildOrderBankWithdraw`
+
+**Not on ForeverCore yet.** Orders deposit items into the guild bank but never take them out: the bank's contents are private in ForeverCore, so this key does nothing.
 
 ### Sub-orders
 

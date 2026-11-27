@@ -8,6 +8,7 @@
 #include "host/TbHostGuildOrderReassign.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostGuildOrderQueues.h"
+#include "host/TbHostGuildOrderSupplyPure.h"
 
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -26,15 +27,19 @@
 
 #include "Bag.h"
 #include "CellImpl.h"
+#include "CreatureData.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
 #include "GameObject.h"
 #include "GameTime.h"
+#include "Guild.h"
+#include "GuildMgr.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Item.h"
+#include "ItemDefines.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -43,6 +48,7 @@
 #include "StringFormat.h"
 
 #include "playerbot/policy/ah/AhBuyPolicy.h"
+#include "playerbot/PlayerbotAIConfig.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/GuildOrderBringPolicy.h"
 #include "runtime/GuildOrderContract.h"
@@ -57,6 +63,7 @@
 #include <ctime>
 #include <list>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -148,6 +155,10 @@ std::string EscapeSql(std::string value)
 }
 
 constexpr float kW2MaxVisitDistYd = 300.0f;
+// An auction-funded guild-gold top-up walks to a banker this close only: the
+// auctioneer the buy came from must stay in reach afterwards, and a guild
+// bank across the city would strand the bot between the two.
+constexpr float kGuildGoldBankerDistYd = 80.0f;
 
 Player* FindOnlineBot(uint32_t botGuidLow)
 {
@@ -284,12 +295,19 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
         return false;
     }
 
-    bool TryCollectPendingAhMail(Player* bot, uint32_t botGuidLow, uint32_t mailItemId, std::string& outReason, bool& outCollected)
+    // Walk to a mailbox and take every attachment of `mailItemId`. Returns
+    // true when the call did something (walking or taking); `outCollected`
+    // says an attachment reached the bags. `trackPending` keeps the pending
+    // map of an auction delivery in step: the farm leg reads mail it never
+    // ordered, so it passes false.
+    bool TryCollectMailItem(Player* bot, uint32_t botGuidLow, uint32_t mailItemId, std::string& outReason,
+        bool& outCollected, bool trackPending)
     {
         outCollected = false;
         if (!bot || !mailItemId)
         {
-            _pendingAhMail.erase(botGuidLow);
+            if (trackPending)
+                _pendingAhMail.erase(botGuidLow);
             return false;
         }
         time_t const now = std::time(nullptr);
@@ -311,7 +329,8 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
         }
         if (!anyMatchingMail)
         {
-            _pendingAhMail.erase(botGuidLow);
+            if (trackPending)
+                _pendingAhMail.erase(botGuidLow);
             return false;
         }
         if (!anyDeliverable)
@@ -325,7 +344,8 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
             mailbox = tbhost::town::FindNearestMailbox(bot, kW2MaxVisitDistYd);
         if (!mailbox)
         {
-            _pendingAhMail.erase(botGuidLow);
+            if (trackPending)
+                _pendingAhMail.erase(botGuidLow);
             outReason = "cannot: travel";
             return true;
         }
@@ -350,7 +370,8 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
                 }
             }
         }
-        _pendingAhMail.erase(botGuidLow);
+        if (trackPending)
+            _pendingAhMail.erase(botGuidLow);
         if (tookAny)
         {
             outCollected = true;
@@ -359,6 +380,33 @@ class HostGatherCraftProvider final : public IGatherCraftProvider
         }
         outReason = "mail-collect-failed";
         return true;
+    }
+
+    bool TryCollectPendingAhMail(Player* bot, uint32_t botGuidLow, uint32_t mailItemId, std::string& outReason,
+        bool& outCollected)
+    {
+        return TryCollectMailItem(bot, botGuidLow, mailItemId, outReason, outCollected, true);
+    }
+
+    // Reads the outcome of the gather/craft/fish step started on an earlier
+    // tick. nullopt: no step is open. Otherwise the step's own result.
+    std::optional<bool> ResolvePendingStep(Player* bot, uint32_t botGuidLow, std::string& outReason)
+    {
+        auto it = _pending.find(botGuidLow);
+        if (it == _pending.end())
+            return std::nullopt;
+        PendingStep const pending = it->second;
+        _pending.erase(it);
+        uint32_t const afterCount = BagItemCount(bot, pending.itemId);
+        if (pending.isFish && tbhost::fishing::TakeCaught(bot))
+        {
+            outReason = "fishing";
+            return true;
+        }
+        tbhost::craft_order::PendingStepOutcome const outcome =
+            tbhost::craft_order::EvaluatePendingStep(pending.beforeCount, afterCount, pending.isCraft);
+        outReason = outcome.reason;
+        return outcome.ok;
     }
 
 public:
@@ -398,21 +446,8 @@ public:
             return false;
         }
 
-        if (auto it = _pending.find(botGuidLow); it != _pending.end())
-        {
-            PendingStep const pending = it->second;
-            _pending.erase(it);
-            uint32_t const afterCount = BagItemCount(bot, pending.itemId);
-            if (pending.isFish && tbhost::fishing::TakeCaught(bot))
-            {
-                outReason = "fishing";
-                return true;
-            }
-            tbhost::craft_order::PendingStepOutcome const outcome =
-                tbhost::craft_order::EvaluatePendingStep(pending.beforeCount, afterCount, pending.isCraft);
-            outReason = outcome.reason;
-            return outcome.ok;
-        }
+        if (std::optional<bool> const done = ResolvePendingStep(bot, botGuidLow, outReason))
+            return *done;
 
         if (auto mit = _pendingAhMail.find(botGuidLow); mit != _pendingAhMail.end())
         {
@@ -527,6 +562,67 @@ public:
             return false;
         }
 
+        return StepFarmItem(bot, botGuidLow, itemId, outReason);
+    }
+
+    bool CanFarm(uint32_t botGuidLow, uint32_t itemId) const override
+    {
+        Player* bot = FindOnlineBot(botGuidLow);
+        if (!bot)
+            return false;
+        // Mail counts only when a mailbox can be reached; otherwise the order
+        // would wait on a fetch it cannot make instead of ending its verdict.
+        if (HasMailWithItem(bot, itemId) &&
+            (tbhost::town::FindNearestMailbox(bot) || tbhost::town::FindNearestMailbox(bot, kW2MaxVisitDistYd)))
+            return true;
+        return tbhost::prof::HasGatherableNodeInSight(bot, 150.0f, itemId) ||
+            tbhost::fishing::CanFishOrder(bot, itemId);
+    }
+
+    bool StepFarm(uint32_t botGuidLow, uint32_t itemId, std::string& outReason) override
+    {
+        Player* bot = FindOnlineBot(botGuidLow);
+        if (!bot)
+        {
+            ClearPending(botGuidLow);
+            outReason = "not-in-world";
+            return false;
+        }
+        if (tbhost::prof::HasActiveErrand(bot))
+        {
+            outReason = tbhost::prof::ActiveErrandPhase(bot);
+            return false;
+        }
+        if (std::optional<bool> const done = ResolvePendingStep(bot, botGuidLow, outReason))
+            return *done;
+        return StepFarmItem(bot, botGuidLow, itemId, outReason);
+    }
+
+private:
+    // The farm leg's whole supply: the mailbox, a fishing spot or a node in
+    // sight. A farm order never crafts, never buys and never delegates.
+    bool StepFarmItem(Player* bot, uint32_t botGuidLow, uint32_t itemId, std::string& outReason)
+    {
+        uint32_t const beforeCount = BagItemCount(bot, itemId);
+        if (HasMailWithItem(bot, itemId))
+        {
+            bool collected = false;
+            std::string mailReason;
+            bool const touched = TryCollectMailItem(bot, botGuidLow, itemId, mailReason, collected, false);
+            if (touched && collected)
+            {
+                outReason = mailReason;
+                return true;
+            }
+            if (touched && mailReason == "walking")
+            {
+                outReason = mailReason;
+                return false;
+            }
+            // No mailbox in reach right now: the farm leg gathers instead of
+            // parking the order on mail it cannot fetch.
+        }
+
         if (tbhost::fishing::CanFishOrder(bot, itemId))
         {
             std::string fishReason;
@@ -557,6 +653,60 @@ public:
 
 class HostAuctionBuyProvider final : public IAuctionBuyProvider
 {
+    struct GoldTopUpFailure
+    {
+        uint32_t auctionId = 0;
+        uint64_t atMs = 0;
+    };
+
+    // The listing a banker leg last failed for, and whether its cooldown still
+    // runs: the rank right, the daily limit and the bank's balance do not
+    // change tick to tick, so neither leg is worth repeating.
+    uint32_t FailedAuctionId(uint32_t botGuidLow) const
+    {
+        auto const it = _goldTopUpFailed.find(botGuidLow);
+        return it != _goldTopUpFailed.end() ? it->second.auctionId : 0;
+    }
+
+    bool GoldTopUpCooling(uint32_t botGuidLow) const
+    {
+        auto const it = _goldTopUpFailed.find(botGuidLow);
+        return it != _goldTopUpFailed.end() &&
+            guild_order_supply::BankTopUpCoolingDown(GameTime::GetGameTimeMS(), it->second.atMs);
+    }
+
+    // Guild gold the next banker visit could still add for this order: the cap
+    // less what the bot already holds. The bank's balance, the rank right and
+    // the daily limit are the core's answer when the withdrawal runs.
+    uint64_t GuildGoldDrawable(uint32_t botGuidLow, Player* bot) const
+    {
+        if (!sPlayerbotAIConfig.guildOrderBankGold)
+            return 0;
+        std::optional<OrderRecord> const row = FindOrder(botGuidLow);
+        if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId())
+            return 0;
+        uint32_t const capLeft = guild_order_supply::OrderCapRemaining(row->hasGoldCap, row->goldCap,
+            row->ahGoldSpent, row->guildGoldWithdrawn, row->guildGoldHeld);
+        uint64_t drawable = capLeft > row->guildGoldHeld ? capLeft - row->guildGoldHeld : 0;
+        Guild* guild = sGuildMgr->GetGuildById(row->guildId);
+        uint64_t const bankMoney = guild ? guild->GetBankMoney() : 0;
+        return std::min<uint64_t>(drawable, bankMoney);
+    }
+
+    // What a listing may cost: the purse plus what a banker trip could add for
+    // it, never past the order's cap (0 maxCopper = no cap). A listing whose
+    // banker leg already moved nothing gets the purse alone.
+    uint64_t SpendableFor(uint32_t botGuidLow, Player* bot, uint32_t maxCopper, uint32_t auctionId,
+        uint64_t drawable) const
+    {
+        bool const legSpent = auctionId != 0 && FailedAuctionId(botGuidLow) == auctionId;
+        uint64_t const guildAdd = (drawable && !legSpent && !GoldTopUpCooling(botGuidLow)) ? drawable : 0;
+        uint64_t spendable = bot->GetMoney() + guildAdd;
+        if (maxCopper > 0)
+            spendable = std::min<uint64_t>(spendable, maxCopper);
+        return spendable;
+    }
+
 public:
     bool CanBuyOnAuction(uint32_t botGuidLow, uint32_t itemId, uint32_t maxCopper) const override
     {
@@ -566,13 +716,14 @@ public:
         Creature* auctioneer = tbhost::ah::FindNearestFactionAuctioneer(bot, kW2MaxVisitDistYd);
         if (!auctioneer)
             return false;
-        uint64_t const budget = (maxCopper > 0 && maxCopper < bot->GetMoney()) ? uint64_t(maxCopper) : bot->GetMoney();
-        if (budget == 0)
-            return false;
         auto const listings = tbhost::ah::QueryMarketByItemId(bot, auctioneer, itemId);
+        uint64_t const drawable = GuildGoldDrawable(botGuidLow, bot);
         for (auto const& l : listings)
         {
             if (l.isOwn || l.unitPrice == 0)
+                continue;
+            uint64_t const budget = SpendableFor(botGuidLow, bot, maxCopper, l.auctionId, drawable);
+            if (budget == 0)
                 continue;
             ai::AhBuyInput in;
             in.auctionId = l.auctionId;
@@ -621,11 +772,28 @@ public:
             return a.unitPrice < b.unitPrice;
         });
 
-        uint64_t const budget = (maxCopper > 0 && maxCopper < bot->GetMoney()) ? uint64_t(maxCopper) : bot->GetMoney();
+        // Guild gold pays first: the banker leg funds the visit before the
+        // purse is judged, so a bot short of its own copper still buys with
+        // the guild's money, within the order's cap.
         for (auto const& l : listings)
         {
             if (l.isOwn || l.unitPrice == 0)
                 continue;
+            uint64_t const planned = PlannedListingCost(l, wantCount);
+            if (planned == 0)
+                continue;
+            if (StepGuildGoldTopUp(botGuidLow, bot, l.auctionId,
+                    uint32_t(std::min<uint64_t>(planned, UINT32_MAX)), outReason))
+                return false;
+            break; // only the first listing the bot would take funds the visit
+        }
+
+        uint64_t const drawable = GuildGoldDrawable(botGuidLow, bot);
+        for (auto const& l : listings)
+        {
+            if (l.isOwn || l.unitPrice == 0)
+                continue;
+            uint64_t const budget = SpendableFor(botGuidLow, bot, maxCopper, l.auctionId, drawable);
             ai::AhBuyInput in;
             in.auctionId = l.auctionId;
             in.itemId = l.itemId;
@@ -642,12 +810,19 @@ public:
             if (!decision.shouldBuy)
                 continue;
 
+            uint64_t const moneyBefore = bot->GetMoney();
             std::string failReason;
             bool const ok = decision.isCommodity
                 ? tbhost::ah::BuyCommodity(bot, auctioneer, l.itemId, decision.buyQuantity, &failReason)
                 : tbhost::ah::BuyItem(bot, auctioneer, l.auctionId, decision.totalPrice, &failReason);
             if (ok)
             {
+                // The order paid: guild gold in hand first, the rest own gold.
+                uint64_t const after = bot->GetMoney();
+                if (moneyBefore > after)
+                    RecordOrderPurchase(botGuidLow,
+                        uint32_t(std::min<uint64_t>(moneyBefore - after, UINT32_MAX)));
+                _goldTopUpFailed.erase(botGuidLow);
                 outReason = "bought";
                 return true;
             }
@@ -656,6 +831,68 @@ public:
         outReason = "no-affordable-listing";
         return false;
     }
+
+private:
+    // What the listing costs when the bot takes it: one stack's buyout, or a
+    // commodity quantity clamped to what the order still needs.
+    static uint64_t PlannedListingCost(tbhost::ah::AhListingView const& l, uint32_t wantCount)
+    {
+        if (!l.isCommodity)
+            return l.buyoutPrice;
+        uint32_t const units = std::min<uint32_t>(l.count ? l.count : 1, wantCount ? wantCount : 1);
+        return uint64_t(l.unitPrice) * units;
+    }
+
+    // One banker trip funds the visit from the guild bank: the guild pays
+    // first, within the order's cap. True while the buy waits for the leg.
+    bool StepGuildGoldTopUp(uint32_t botGuidLow, Player* bot, uint32_t auctionId, uint32_t plannedCost,
+        std::string& outReason)
+    {
+        if (!sPlayerbotAIConfig.guildOrderBankGold || !plannedCost)
+            return false;
+        std::optional<OrderRecord> const row = FindOrder(botGuidLow);
+        if (!row || row->cancelled || !row->guildId || row->guildId != bot->GetGuildId())
+            return false;
+        uint32_t const capLeft = guild_order_supply::OrderCapRemaining(row->hasGoldCap, row->goldCap,
+            row->ahGoldSpent, row->guildGoldWithdrawn, row->guildGoldHeld);
+        uint32_t const wanted = guild_order_supply::GuildGoldWithdrawPlan(plannedCost, row->guildGoldHeld, capLeft);
+        if (!guild_order_supply::GuildGoldTopUpAllowed(auctionId, FailedAuctionId(botGuidLow), wanted,
+                sPlayerbotAIConfig.guildOrderBankGold) || GoldTopUpCooling(botGuidLow))
+            return false;
+
+        GameObject* banker = tbhost::guild::FindGuildBanker(bot, kGuildGoldBankerDistYd);
+        if (!banker)
+        {
+            NoteGoldTopUpFailed(botGuidLow, auctionId);
+            return false;
+        }
+        if (!bot->GetGameObjectIfCanInteractWith(banker->GetGUID(), GAMEOBJECT_TYPE_GUILD_BANK))
+        {
+            bot->GetMotionMaster()->MovePoint(0, banker->GetPositionX(), banker->GetPositionY(),
+                banker->GetPositionZ());
+            outReason = "walking";
+            return true;
+        }
+        std::string failReason;
+        uint32_t const moved = tbhost::guild::WithdrawMoney(bot, banker->GetGUID(), wanted, &failReason);
+        if (!moved)
+        {
+            // The rank right, the daily limit or an empty bank refused it:
+            // the buy goes ahead with the bot's own gold.
+            NoteGoldTopUpFailed(botGuidLow, auctionId);
+            return false;
+        }
+        NoteGuildGoldWithdrawn(botGuidLow, moved);
+        outReason = "bank-gold";
+        return true;
+    }
+
+    void NoteGoldTopUpFailed(uint32_t botGuidLow, uint32_t auctionId)
+    {
+        _goldTopUpFailed[botGuidLow] = GoldTopUpFailure{ auctionId, GameTime::GetGameTimeMS() };
+    }
+
+    std::unordered_map<uint32_t, GoldTopUpFailure> _goldTopUpFailed;
 };
 
 class HostDeliveryProvider final : public IDeliveryProvider
@@ -848,6 +1085,53 @@ IDeliveryProvider* g_delivery = &g_hostDelivery;
 uint32_t BotBagItemCount(Player* bot, uint32_t itemId)
 {
     return BagItemCount(bot, itemId);
+}
+
+namespace
+{
+// Every item a regular shop sells for gold, and the ones some vendor sells in
+// limited stock. Built once from the core's loaded vendor store: a farm order
+// has nothing to gather for an item only shops supply.
+struct ShopStock
+{
+    std::unordered_set<uint32_t> sold;
+    std::unordered_set<uint32_t> limited;
+};
+
+ShopStock const& ShopStockIndex()
+{
+    static ShopStock const stock = []()
+    {
+        ShopStock built;
+        if (!sObjectMgr)
+            return built;
+        for (auto const& [entry, tpl] : sObjectMgr->GetCreatureTemplates())
+        {
+            (void)tpl;
+            VendorItemData const* items = sObjectMgr->GetNpcVendorItemList(entry);
+            if (!items)
+                continue;
+            for (VendorItem const& vendorItem : items->m_items)
+            {
+                if (vendorItem.Type != ITEM_VENDOR_TYPE_ITEM || !vendorItem.item)
+                    continue;
+                built.sold.insert(vendorItem.item);
+                if (vendorItem.maxcount > 0)
+                    built.limited.insert(vendorItem.item);
+            }
+        }
+        return built;
+    }();
+    return stock;
+}
+} // namespace
+
+bool IsUnlimitedShopItem(uint32_t itemId)
+{
+    if (!itemId)
+        return false;
+    ShopStock const& stock = ShopStockIndex();
+    return stock.sold.count(itemId) != 0 && stock.limited.count(itemId) == 0;
 }
 
 void LoadOrders()
@@ -1082,6 +1366,37 @@ bool CancelOrder(uint32_t botGuidLow)
     return true;
 }
 
+void NoteGuildGoldWithdrawn(uint32_t botGuidLow, uint32_t copper)
+{
+    if (!botGuidLow || !copper)
+        return;
+    std::optional<OrderRecord> row = FindOrder(botGuidLow);
+    if (!row)
+        return;
+    row->guildGoldWithdrawn = (copper > UINT32_MAX - row->guildGoldWithdrawn)
+        ? UINT32_MAX : row->guildGoldWithdrawn + copper;
+    row->guildGoldHeld = (copper > UINT32_MAX - row->guildGoldHeld)
+        ? UINT32_MAX : row->guildGoldHeld + copper;
+    GiveOrder(*row);
+    TC_LOG_INFO("tortoisebots", "[W9] order guild gold bot={} copper={} drawn={} held={}",
+        botGuidLow, copper, row->guildGoldWithdrawn, row->guildGoldHeld);
+}
+
+void RecordOrderPurchase(uint32_t botGuidLow, uint32_t copper)
+{
+    if (!botGuidLow || !copper)
+        return;
+    std::optional<OrderRecord> row = FindOrder(botGuidLow);
+    if (!row)
+        return;
+    uint32_t const fromGuild = guild_order_supply::GuildGoldShare(copper, row->guildGoldHeld);
+    row->guildGoldHeld -= fromGuild;
+    uint32_t const fromOwn = copper - fromGuild;
+    row->ahGoldSpent = (fromOwn > UINT32_MAX - row->ahGoldSpent)
+        ? UINT32_MAX : row->ahGoldSpent + fromOwn;
+    GiveOrder(*row);
+}
+
 IGatherCraftProvider& GatherCraft() { return *g_gatherCraft; }
 IAuctionBuyProvider& AuctionBuy() { return *g_auctionBuy; }
 IDeliveryProvider& Delivery() { return *g_delivery; }
@@ -1180,17 +1495,24 @@ void TickBotOrder(Player* bot)
     if (rec.type == OrderType::Farm)
         tbhost::fishing::EnsureOrderFishing(bot, rec.itemId);
     uint32_t const inBagsBefore = BagItemCount(bot, rec.itemId);
-    tbhost::guild::OrderGoldBudget const budget =
-        tbhost::guild::RemainingOrderGoldCap(rec.hasGoldCap, rec.goldCap, rec.ahGoldSpent);
+    // The cap covers the whole order: own gold spent plus guild gold spent
+    // (drawn and no longer held). Guild gold still in the purse is not spent.
+    uint32_t const capLeft = guild_order_supply::OrderCapRemaining(rec.hasGoldCap, rec.goldCap,
+        rec.ahGoldSpent, rec.guildGoldWithdrawn, rec.guildGoldHeld);
+    tbhost::guild::OrderGoldBudget const budget{ rec.hasGoldCap, capLeft };
 
     OrderStepInput in;
     in.type = rec.type;
     in.delivered = rec.delivered;
     in.want = rec.amount;
     in.inBags = inBagsBefore;
-    in.canCraft = GatherCraft().CanCraft(botGuidLow, rec.itemId);
-    in.canGather = GatherCraft().CanGather(botGuidLow, rec.itemId);
-    in.canBuyAh = (budget.capped && budget.remainingCopper == 0)
+    // A farm order only farms: it never crafts, buys or delegates, so the
+    // sources it could not use are not even looked up.
+    bool const farmOrder = rec.type == OrderType::Farm;
+    in.canCraft = !farmOrder && GatherCraft().CanCraft(botGuidLow, rec.itemId);
+    in.canGather = farmOrder ? GatherCraft().CanFarm(botGuidLow, rec.itemId)
+                             : GatherCraft().CanGather(botGuidLow, rec.itemId);
+    in.canBuyAh = (farmOrder || (budget.capped && budget.remainingCopper == 0))
         ? false
         : AuctionBuy().CanBuyOnAuction(botGuidLow, rec.itemId, budget.capped ? budget.remainingCopper : 0);
     in.canDeliverBank = Delivery().CanDeliverToBank(botGuidLow, rec.guildId);
@@ -1302,16 +1624,15 @@ void TickBotOrder(Player* bot)
                     rec.itemId, bot->GetName(), rec.itemId, inBagsBefore, rec.amount);
                 return;
             }
-            uint64_t const moneyBefore = bot->GetMoney();
-            bool const ok = GatherCraft().StepGatherOrCraft(botGuidLow, rec.itemId, dec.remaining, reason,
-                budget.capped, budget.remainingCopper);
-            uint64_t const moneyAfter = bot->GetMoney();
-            if (moneyBefore > moneyAfter)
-            {
-                uint32_t const spent = static_cast<uint32_t>(std::min<uint64_t>(moneyBefore - moneyAfter, UINT32_MAX));
-                rec.ahGoldSpent = (spent > UINT32_MAX - rec.ahGoldSpent) ? UINT32_MAX : (rec.ahGoldSpent + spent);
-                GiveOrder(rec);
-            }
+            bool const ok = farmOrder
+                ? GatherCraft().StepFarm(botGuidLow, rec.itemId, reason)
+                : GatherCraft().StepGatherOrCraft(botGuidLow, rec.itemId, dec.remaining, reason,
+                    budget.capped, budget.remainingCopper);
+            // An auction buy inside the leg records its own spend (guild gold
+            // first) in the store; take the row back so this tick's write does
+            // not undo it.
+            if (auto const fresh = FindOrder(botGuidLow))
+                rec = *fresh;
             uint32_t const inBagsAfter = BagItemCount(bot, rec.itemId);
             uint32_t const haveAfter = rec.delivered + inBagsAfter;
             if (ok)
@@ -1320,7 +1641,8 @@ void TickBotOrder(Player* bot)
                 GiveOrder(rec);
             }
             std::string const res = ok ? reason : (reason.empty() ? "fail" : reason);
-            bool const inProgress = !ok && (res == "casting" || res == "walking" || res == "gathering" || res == "fishing");
+            bool const inProgress = !ok && (res == "casting" || res == "walking" || res == "gathering" ||
+                res == "fishing" || res == "bank-gold");
             bool const logInfo = ok || recordTick(false, inProgress, res);
             if (ok)
                 recordTick(true, false, "");
@@ -1341,25 +1663,16 @@ void TickBotOrder(Player* bot)
 
         case OrderStepAction::BuyAh:
         {
-            uint64_t const moneyBefore = bot->GetMoney();
             bool const ok = AuctionBuy().StepBuyOnAuction(
                 botGuidLow, rec.itemId, dec.remaining, budget.capped ? budget.remainingCopper : 0, reason);
-            uint64_t const moneyAfter = bot->GetMoney();
-            if (ok)
-            {
-                uint32_t const spent = (moneyBefore > moneyAfter)
-                    ? static_cast<uint32_t>(std::min<uint64_t>(moneyBefore - moneyAfter, UINT32_MAX))
-                    : 0u;
-                if (spent > 0)
-                {
-                    rec.ahGoldSpent = (spent > UINT32_MAX - rec.ahGoldSpent) ? UINT32_MAX : (rec.ahGoldSpent + spent);
-                    GiveOrder(rec);
-                }
-            }
+            // The provider records the purchase (guild gold first) and any
+            // banker top-up itself; re-read the row before writing it back.
+            if (auto const fresh = FindOrder(botGuidLow))
+                rec = *fresh;
             uint32_t const inBagsAfter = BagItemCount(bot, rec.itemId);
             uint32_t const haveAfter = rec.delivered + inBagsAfter;
             std::string const res = ok ? reason : (reason.empty() ? "fail" : reason);
-            bool const inProgress = !ok && (res == "walking");
+            bool const inProgress = !ok && (res == "walking" || res == "bank-gold");
             bool const logInfo = ok || recordTick(false, inProgress, res);
             if (ok)
                 recordTick(true, false, "");
@@ -1473,6 +1786,12 @@ bool HandleGuildOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args)
             else if (t != "farm")
                 return Fail(handler, words, "guildorder", "bad-type", words.w[4]);
         }
+
+        // A farm order never buys, and an item every shop sells without a
+        // stock limit has nothing in the wild to farm.
+        if (orderType == GuildOrders::OrderType::Farm && tbhost::guild_orders::IsUnlimitedShopItem(itemId))
+            return Fail(handler, words, "guildorder", "nosource",
+                "Every shop sells that item: a farm order only farms.");
 
         if (!tbhost::guild_orders::IsOrderStoreAvailable())
             return Fail(handler, words, "guildorder", "store-unavailable", "tortoise_bots_guild_order missing");

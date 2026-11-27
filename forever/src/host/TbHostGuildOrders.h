@@ -26,6 +26,17 @@ std::vector<TortoiseBots::GuildOrders::OrderRecord> ListOrdersForGuild(uint32_t 
 bool GiveOrder(TortoiseBots::GuildOrders::OrderRecord record);
 bool CancelOrder(uint32_t botGuidLow);
 
+// Guild gold the order drew from the bank for an auction visit, still in the
+// bot's purse: the refund pass returns whatever a purchase did not consume.
+void NoteGuildGoldWithdrawn(uint32_t botGuidLow, uint32_t copper);
+// One purchase the order paid for, read from the bot's purse: guild gold in
+// hand pays first, the rest is the bot's own gold, and the whole price counts
+// against the order's cap.
+void RecordOrderPurchase(uint32_t botGuidLow, uint32_t copper);
+// A shop sells the item without a stock limit and no vendor sells it in
+// limited stock: a farm order has nothing to farm and is refused up front.
+bool IsUnlimitedShopItem(uint32_t itemId);
+
 // Fulfilment seams (Step 5): default implementations answer "cannot" (false)
 // until W7 (gather/craft), W8 (auction buy), and W4 (travel/delivery) are wired.
 class IGatherCraftProvider
@@ -36,6 +47,10 @@ public:
     virtual bool CanCraft(uint32_t botGuidLow, uint32_t itemId) const = 0;
     virtual bool StepGatherOrCraft(uint32_t botGuidLow, uint32_t itemId, uint32_t wantCount, std::string& outReason,
         bool hasGoldCap = false, uint32_t remainingCopper = 0) = 0;
+    // A farm order's own supply leg: bags, mailbox, fishing spot or a node in
+    // sight. Never a craft, a vendor, the auction house or another bot.
+    virtual bool CanFarm(uint32_t botGuidLow, uint32_t itemId) const = 0;
+    virtual bool StepFarm(uint32_t botGuidLow, uint32_t itemId, std::string& outReason) = 0;
 };
 
 class IAuctionBuyProvider
