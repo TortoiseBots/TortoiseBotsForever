@@ -287,29 +287,33 @@ inline bool AcceptShareDirect(Player* bot, Player* requester, uint32 questId, Qu
 // What a bot's party-accept confirmation did.
 enum class ShareConfirm : uint8
 {
-    NotPending, // the popup is not for the quest this bot is deciding on; the pending share is left alone
-    Refused,    // the pending share could not be taken and its record is cleared
+    NotPending,    // the popup is not for the quest this bot is deciding on; the pending share is left alone
+    PolicyRefused, // the pending share matched and was cleared, but bot policy refused taking it
+    Refused,       // the pending share could not be taken and its record is cleared
     Taken
 };
 
 // A bot confirming the party-accept popup for a shared quest. The popup is matched to the pending share and that record
-// is cleared, as the core's own confirm handler does, so a stale popup cannot block the next share. The quest is then
-// taken with no quest giver so its start script does not run a second time with the sharing player as its source;
-// AddQuest applies the quest's source spell itself.
-inline ShareConfirm ConfirmPartyAccept(Player* bot, Quest const* quest)
+// is cleared before policy or eligibility checks, as the core's own confirm handler does, so a refused popup cannot
+// leave the bot busy for the next share. The quest is then taken with no quest giver so its start script does not run a
+// second time with the sharing player as its source; AddQuest applies the quest's source spell itself.
+inline ShareConfirm ConfirmPartyAccept(Player* bot, uint32 questId, Quest const* quest, bool allowAccept = true)
 {
-    if (!bot || !quest)
+    if (!bot || !questId)
         return ShareConfirm::NotPending;
-    if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() != quest->GetQuestId())
+    if (bot->GetPlayerSharingQuest().IsEmpty() || bot->GetSharedQuestID() != questId)
         return ShareConfirm::NotPending;
-    Player* sharer = ObjectAccessor::FindPlayer(bot->GetPlayerSharingQuest());
+    ObjectGuid const sharerGuid = bot->GetPlayerSharingQuest();
     bot->ClearQuestSharingInfo();
-    if (!sharer || !bot->IsInSameRaidWith(sharer) || !sharer->IsActiveQuest(quest->GetQuestId()))
+    if (!allowAccept || !quest || quest->GetQuestId() != questId)
+        return ShareConfirm::PolicyRefused;
+    Player* sharer = ObjectAccessor::FindPlayer(sharerGuid);
+    if (!sharer || !bot->IsInSameRaidWith(sharer) || !sharer->IsActiveQuest(questId))
         return ShareConfirm::Refused;
     if (!bot->CanTakeQuest(quest, false) || !bot->CanAddQuest(quest, false))
         return ShareConfirm::Refused;
     bot->AddQuestAndCheckCompletion(quest, nullptr);
-    return bot->GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_NONE ? ShareConfirm::Taken : ShareConfirm::Refused;
+    return bot->GetQuestStatus(questId) != QUEST_STATUS_NONE ? ShareConfirm::Taken : ShareConfirm::Refused;
 }
 
 // ---- relations (who gives and who takes a quest) ---------------------------------------------------------------------

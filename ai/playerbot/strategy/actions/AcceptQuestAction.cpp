@@ -287,27 +287,28 @@ bool AcceptQuestShareAction::Execute(Event& event)
 
 bool ConfirmQuestAction::Execute(Event& event)
 {
-    Player *bot = ai->GetBot();
-    if (!TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
-        return false;
+    Player* bot = ai->GetBot();
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
     WorldPacket& p = event.GetPacket();
+    if (p.size() < sizeof(uint32))
+        return false;
     p.rpos(0);
     uint32 quest;
     p >> quest;
     Quest const* qInfo = sObjectMgr->GetQuestTemplate(quest);
-    if (!qInfo)
-        return false;
 
-    // Party-confirm popup for PARTY_ACCEPT quests: banned quests are never
-    // taken even when the popup fires.
-    if (ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr)))
-        return false;
+    // Party-confirm popup for PARTY_ACCEPT quests: check hire and banned-quest
+    // policy, but let ConfirmPartyAccept match and consume a pending share
+    // first so a refused popup does not leave the bot busy for future shares.
+    bool const policyAllows =
+        TortoiseBots::HireMayDoQuests(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())) &&
+        qInfo &&
+        !ai::IsBannedQuest(qInfo->GetQuestId(), !(qInfo != nullptr));
 
-    quest = qInfo->GetQuestId();
-    tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, qInfo);
-    if (confirm == tbhost::quest::ShareConfirm::NotPending)
+    tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, quest, qInfo, policyAllows);
+    if (confirm == tbhost::quest::ShareConfirm::NotPending ||
+        confirm == tbhost::quest::ShareConfirm::PolicyRefused)
         return false;
     if (confirm == tbhost::quest::ShareConfirm::Refused)
     {
@@ -317,7 +318,7 @@ bool ConfirmQuestAction::Execute(Event& event)
     }
 
     // Issue #872: remember quests the autonomous alt took itself.
-    TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, quest);
+    TortoiseBots::AltBotService::Instance().AddTakenQuest(bot, qInfo->GetQuestId());
 
     ai->TellPlayer(requester, BOT_TEXT("quest_accept"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL,
         TortoiseBots::bottexts::QuestAcceptIsPrivate(true, TortoiseBots::bottexts::Enabled()));
