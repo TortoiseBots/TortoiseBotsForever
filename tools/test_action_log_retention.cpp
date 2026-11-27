@@ -1,0 +1,379 @@
+// Regression tests for symlink-safe, directory-anchored, asynchronous
+// BotActionLog retention and open/delete coordination.
+//
+// Build and run:
+//   g++ -std=c++17 -O1 -Wall -Wextra -pthread tools/test_action_log_retention.cpp -o /tmp/test_action_log_retention
+//   /tmp/test_action_log_retention
+
+#include "../ai/playerbot/ActionLogRetention.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <unistd.h>
+#include <utime.h>
+
+using namespace ai::botdiag;
+namespace fs = std::filesystem;
+
+static int g_failed = 0;
+#define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++g_failed; } } while (0)
+
+namespace
+{
+
+struct TempDir
+{
+    fs::path path;
+    explicit TempDir(char const* prefix)
+    {
+        std::string tmpl = "/tmp/" + std::string(prefix) + "-XXXXXX";
+        std::vector<char> buf(tmpl.begin(), tmpl.end());
+        buf.push_back('\0');
+        char* made = ::mkdtemp(buf.data());
+        if (!made)
+        {
+            std::perror("mkdtemp");
+            std::exit(2);
+        }
+        path = made;
+    }
+    ~TempDir()
+    {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+};
+
+void WriteOldLogFile(fs::path const& file, size_t bytes, time_t mtime)
+{
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    std::string payload(bytes, 'x');
+    out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+    out.close();
+    struct utimbuf tb{};
+    tb.actime = mtime;
+    tb.modtime = mtime;
+    ::utime(file.c_str(), &tb);
+}
+
+}  // namespace
+
+int main()
+{
+    time_t const now = std::time(nullptr);
+    time_t const oldTime = now - 10 * 86400;
+
+    // 1. Symlink at LogsDir/bots itself must be rejected; files in the target
+    //    directory must never be touched even when their names match.
+    {
+        TempDir tmp("action-log-symdir");
+        fs::path logsDir = tmp.path / "logs";
+        fs::path victimDir = tmp.path / "victim";
+        fs::create_directories(logsDir);
+        fs::create_directories(victimDir);
+
+        fs::path victimFile = victimDir / "Thrall_acc1_20261017-031500.log";
+        WriteOldLogFile(victimFile, 4096, oldTime);
+
+        fs::create_directory_symlink(victimDir, logsDir / "bots");
+
+        ActionLogActiveRegistry registry;
+        ActionLogSweepConfig cfg;
+        cfg.configuredDir = (logsDir / "bots").string();
+        cfg.maxAgeDays = 3;
+        cfg.maxTotalMB = 1;
+        cfg.nowSec = now;
+
+        std::atomic<bool> cancel{false};
+        ActionLogSweepResult res = SweepBotLogDir(cfg, registry, cancel);
+        CHECK(!res.opened);
+        CHECK(res.rejectedSymlink);
+        CHECK(res.removed == 0);
+        CHECK(fs::exists(victimFile));
+    }
+
+    // 2. Symlink entry inside a real bots directory must not be deleted or
+    //    cause its target outside the folder to be deleted.
+    {
+        TempDir tmp("action-log-symentry");
+        fs::path botsDir = tmp.path / "logs" / "bots";
+        fs::path victimDir = tmp.path / "victim";
+        fs::create_directories(botsDir);
+        fs::create_directories(victimDir);
+
+        fs::path targetFile = victimDir / "Target_acc2_20261017-031500.log";
+        fs::path linkEntry = botsDir / "Link_acc2_20261017-031500.log";
+        fs::path realOld = botsDir / "Real_acc2_20261017-031500.log";
+        WriteOldLogFile(targetFile, 2048, oldTime);
+        WriteOldLogFile(realOld, 2048, oldTime);
+        fs::create_symlink(targetFile, linkEntry);
+
+        ActionLogActiveRegistry registry;
+        ActionLogSweepConfig cfg;
+        cfg.configuredDir = botsDir.string();
+        cfg.maxAgeDays = 3;
+        cfg.maxTotalMB = 2048;
+        cfg.nowSec = now;
+
+        std::atomic<bool> cancel{false};
+        ActionLogSweepResult res = SweepBotLogDir(cfg, registry, cancel);
+        CHECK(res.opened);
+        CHECK(res.removed == 1);
+        CHECK(!fs::exists(realOld));
+        CHECK(fs::exists(linkEntry));
+        CHECK(fs::exists(targetFile));
+    }
+
+    // 3. Replacing LogsDir/bots with a symlink mid-sweep (after enumeration,
+    //    before deletion) must not redirect unlinkat into the symlink target.
+    {
+        TempDir tmp("action-log-toctou");
+        fs::path logsDir = tmp.path / "logs";
+        fs::path botsDir = logsDir / "bots";
+        fs::path movedBotsDir = logsDir / "bots_moved";
+        fs::path victimDir = tmp.path / "victim";
+        fs::create_directories(botsDir);
+        fs::create_directories(victimDir);
+
+        std::string const sameName = "Jaina_acc3_20261017-031500.log";
+        fs::path realFile = botsDir / sameName;
+        fs::path victimFile = victimDir / sameName;
+        WriteOldLogFile(realFile, 2048, oldTime);
+        WriteOldLogFile(victimFile, 2048, oldTime);
+
+        ActionLogActiveRegistry registry;
+        ActionLogSweepConfig cfg;
+        cfg.configuredDir = botsDir.string();
+        cfg.maxAgeDays = 3;
+        cfg.maxTotalMB = 2048;
+        cfg.nowSec = now;
+
+        bool swapped = false;
+        ActionLogSweepHooks hooks;
+        hooks.beforeUnlink = [&](std::string const&) {
+            if (swapped)
+                return;
+            swapped = true;
+            fs::rename(botsDir, movedBotsDir);
+            fs::create_directory_symlink(victimDir, botsDir);
+        };
+
+        std::atomic<bool> cancel{false};
+        ActionLogSweepResult res = SweepBotLogDir(cfg, registry, cancel, &hooks);
+        CHECK(swapped);
+        CHECK(res.opened);
+        CHECK(res.removed == 1);
+        CHECK(!fs::exists(movedBotsDir / sameName));
+        CHECK(fs::exists(victimFile));
+    }
+
+    // 4. Legacy fallback roots (when configuredDir is empty) must also reject
+    //    a symlinked bots directory.
+    {
+        TempDir tmp("action-log-legacy");
+        fs::path logsDir = tmp.path / "logs";
+        fs::path victimDir = tmp.path / "victim";
+        fs::create_directories(logsDir);
+        fs::create_directories(victimDir);
+
+        fs::path victimFile = victimDir / "Uther_acc4_20261017-031500.log";
+        WriteOldLogFile(victimFile, 2048, oldTime);
+        fs::create_directory_symlink(victimDir, logsDir / "bots");
+
+        ActionLogActiveRegistry registry;
+        ActionLogSweepConfig cfg;
+        cfg.configuredDir = "";
+        cfg.legacyCandidates = { (tmp.path / "missing" / "bots").string(), (logsDir / "bots").string() };
+        cfg.maxAgeDays = 3;
+        cfg.maxTotalMB = 1;
+        cfg.nowSec = now;
+
+        std::atomic<bool> cancel{false};
+        ActionLogSweepResult res = SweepBotLogDir(cfg, registry, cancel);
+        CHECK(!res.opened);
+        CHECK(res.rejectedSymlink);
+        CHECK(res.removed == 0);
+        CHECK(fs::exists(victimFile));
+    }
+
+    // 5. Background worker runs off the caller thread, never blocks the caller,
+    //    allows at most one sweep in flight, and shuts down cleanly.
+    {
+        ActionLogRetentionWorker worker;
+        std::thread::id const callerId = std::this_thread::get_id();
+        std::thread::id workerId;
+
+        std::mutex m;
+        std::condition_variable cv;
+        bool entered = false;
+        bool release = false;
+        std::atomic<int> active{0};
+        std::atomic<int> maxActive{0};
+        std::atomic<int> runs{0};
+
+        auto start = std::chrono::steady_clock::now();
+        bool scheduled1 = worker.TrySchedule([&](std::atomic<bool> const&) {
+            int cur = ++active;
+            int prev = maxActive.load();
+            while (cur > prev && !maxActive.compare_exchange_weak(prev, cur)) {}
+            workerId = std::this_thread::get_id();
+            {
+                std::lock_guard<std::mutex> g(m);
+                entered = true;
+            }
+            cv.notify_all();
+            {
+                std::unique_lock<std::mutex> g(m);
+                cv.wait(g, [&]() { return release; });
+            }
+            ++runs;
+            --active;
+        });
+        auto dispatchMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start).count();
+
+        CHECK(scheduled1);
+        CHECK(dispatchMs < 50);
+
+        {
+            std::unique_lock<std::mutex> g(m);
+            CHECK(cv.wait_for(g, std::chrono::seconds(2), [&]() { return entered; }));
+        }
+
+        CHECK(worker.IsInFlight());
+        bool scheduledWhileBusy = worker.TrySchedule([&](std::atomic<bool> const&) {
+            ++runs;
+        });
+        CHECK(!scheduledWhileBusy);
+
+        {
+            std::lock_guard<std::mutex> g(m);
+            release = true;
+        }
+        cv.notify_all();
+        CHECK(worker.WaitIdleForTests(std::chrono::seconds(2)));
+        CHECK(!worker.IsInFlight());
+        CHECK(runs.load() == 1);
+        CHECK(maxActive.load() == 1);
+        CHECK(workerId != callerId);
+
+        // Once idle, a second sweep can be scheduled.
+        bool scheduled2 = worker.TrySchedule([&](std::atomic<bool> const&) {
+            ++runs;
+        });
+        CHECK(scheduled2);
+        CHECK(worker.WaitIdleForTests(std::chrono::seconds(2)));
+        CHECK(runs.load() == 2);
+
+        worker.Shutdown();
+        CHECK(!worker.TrySchedule([&](std::atomic<bool> const&) { ++runs; }));
+        CHECK(runs.load() == 2);
+    }
+
+    // 6. Coordination with log opens: a file that becomes active during the
+    //    scan (after enumeration, before unlink) must NOT be unlinked.
+    {
+        TempDir tmp("action-log-open-coord");
+        fs::path botsDir = tmp.path / "logs" / "bots";
+        fs::create_directories(botsDir);
+
+        fs::path becameActive = botsDir / "Arthas_acc5_20261017-031500.log";
+        fs::path stayedDead = botsDir / "Kelthuzad_acc6_20261017-031500.log";
+        WriteOldLogFile(becameActive, 2048, oldTime);
+        WriteOldLogFile(stayedDead, 2048, oldTime);
+
+        ActionLogActiveRegistry registry;
+        ActionLogSweepConfig cfg;
+        cfg.configuredDir = botsDir.string();
+        cfg.maxAgeDays = 3;
+        cfg.maxTotalMB = 2048;
+        cfg.nowSec = now;
+
+        bool acquiredMidSweep = false;
+        ActionLogSweepHooks hooks;
+        hooks.beforeUnlink = [&](std::string const& name) {
+            if (!acquiredMidSweep && name == becameActive.filename().string())
+            {
+                acquiredMidSweep = true;
+                registry.Acquire(becameActive.string());
+            }
+        };
+
+        std::atomic<bool> cancel{false};
+        ActionLogSweepResult res = SweepBotLogDir(cfg, registry, cancel, &hooks);
+        CHECK(acquiredMidSweep);
+        CHECK(res.opened);
+        CHECK(res.removed == 1);
+        CHECK(fs::exists(becameActive));
+        CHECK(!fs::exists(stayedDead));
+
+        // After the bot closes the file, the next sweep removes it.
+        registry.Release(becameActive.string());
+        ActionLogSweepResult res2 = SweepBotLogDir(cfg, registry, cancel);
+        CHECK(res2.removed == 1);
+        CHECK(!fs::exists(becameActive));
+    }
+
+    // 7. Concurrent open/close/sweep stress: an acquired file is never unlinked
+    //    while held active.
+    {
+        TempDir tmp("action-log-race");
+        fs::path botsDir = tmp.path / "logs" / "bots";
+        fs::create_directories(botsDir);
+
+        ActionLogActiveRegistry registry;
+        std::atomic<bool> stop{false};
+        std::atomic<int> disappearedWhileActive{0};
+
+        std::thread opener([&]() {
+            for (int i = 0; i < 60 && !stop.load(); ++i)
+            {
+                std::string fname = "Bot" + std::to_string(i % 8) + "_acc1_20261017-031500.log";
+                fs::path p = botsDir / fname;
+                registry.Acquire(p.string());
+                WriteOldLogFile(p, 512, oldTime);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                if (!fs::exists(p))
+                    ++disappearedWhileActive;
+                registry.Release(p.string());
+            }
+        });
+
+        std::thread sweeper([&]() {
+            std::atomic<bool> cancel{false};
+            for (int i = 0; i < 30 && !stop.load(); ++i)
+            {
+                ActionLogSweepConfig cfg;
+                cfg.configuredDir = botsDir.string();
+                cfg.maxAgeDays = 3;
+                cfg.maxTotalMB = 2048;
+                cfg.nowSec = now;
+                SweepBotLogDir(cfg, registry, cancel);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+
+        opener.join();
+        stop.store(true);
+        sweeper.join();
+        CHECK(disappearedWhileActive.load() == 0);
+    }
+
+    if (g_failed)
+    {
+        std::fprintf(stderr, "%d check(s) failed\n", g_failed);
+        return 1;
+    }
+    std::printf("test_action_log_retention: all checks passed\n");
+    return 0;
+}

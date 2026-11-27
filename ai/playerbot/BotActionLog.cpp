@@ -4,6 +4,7 @@
 
 #include "playerbot/playerbot.h"
 #include "BotActionLog.h"
+#include "ActionLogRetention.h"
 #include "PlayerbotAI.h"
 #include "BotDiagnostics.h"  // for SC_LOG + IsActionLogEnabled
 #include "PlayerbotAIConfig.h"
@@ -52,6 +53,11 @@ static std::mutex sFilesMutex;
 // Bytes the bots wrote since the last cleanup; Maintain() sweeps early when
 // the bots wrote a quarter of the size limit.
 static std::atomic<uint64> sWrittenSinceSweep{0};
+
+// Active/opening log filenames and background retention worker, kept out of
+// sFilesMutex so file writes never wait on directory scans or unlinks.
+static ActionLogActiveRegistry sActiveLogs;
+static ActionLogRetentionWorker sRetentionWorker;
 
 // A destination that failed to open is left alone until this brake runs out,
 // and the first failure of an outage is the only one reported. GetHandle()
@@ -185,6 +191,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
     bool const allowed = ActionLogScopeAllows(ActionLogScope::Commanded, commanded, hired, traced);
 
     std::FILE* toClose = nullptr;
+    std::string toClosePath;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         ScopeState& st = sScope[guid];
@@ -198,6 +205,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
             if (f != sFiles.end())
             {
                 toClose = f->second.file;
+                toClosePath = std::move(f->second.path);
                 sFiles.erase(f);
             }
         }
@@ -207,6 +215,7 @@ void BotActionLog::RefreshScope(PlayerbotAI* ai)
         fprintf(toClose, "# end-of-log (bot left the action log scope)\n");
         fflush(toClose);
         fclose(toClose);
+        sActiveLogs.Release(toClosePath);
     }
 }
 
@@ -256,10 +265,12 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     FILE* f = nullptr;
     std::string path;
     bool const legacyLayout = sPlayerbotAIConfig.actionLogDir.empty();
+    ActionLogActiveGuard activeGuard(sActiveLogs);
     for (uint32 seq = 0; seq < 100 && !f; ++seq)
     {
         path = BuildPath(bot, seq);
         if (path.empty()) return nullptr;
+        activeGuard.Reset(path);
         FILE* candidate = fopen(path.c_str(), "a");
         if (!candidate)
         {
@@ -289,6 +300,7 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     }
     if (!f)
     {
+        activeGuard.Release();
         int const error = errno;
         sOpenRetryAtMs.store(now + kActionLogOpenRetryMs, std::memory_order_relaxed);
         if (!sOpenFailureReported.exchange(true))
@@ -302,6 +314,8 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
     sOpenRetryAtMs.store(0, std::memory_order_relaxed);
     sOpenFailureReported.store(false, std::memory_order_relaxed);
 
+    bool adopted = false;
+    std::FILE* existing = nullptr;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         // Another thread may have raced us through the open()+fopen window
@@ -309,14 +323,22 @@ std::FILE* BotActionLog::Open(PlayerbotAI* ai)
         // Either way, close our handle instead of registering a live fd.
         auto race = sFiles.find(guid);
         if ((race != sFiles.end() && race->second.file) || sRetired.count(guid))
+            existing = (race != sFiles.end()) ? race->second.file : nullptr;
+        else
         {
-            fclose(f);
-            return (race != sFiles.end()) ? race->second.file : nullptr;
+            OpenFile& entry = sFiles[guid];
+            entry.file = f;
+            entry.path = path;
+            entry.bytes = 0;
+            adopted = true;
+            activeGuard.Disarm();
         }
-        OpenFile& entry = sFiles[guid];
-        entry.file = f;
-        entry.path = path;
-        entry.bytes = 0;
+    }
+    if (!adopted)
+    {
+        fclose(f);
+        activeGuard.Release();
+        return existing;
     }
     SC_LOG("BotActionLog opened bot=%s path=%s", bot->GetName().c_str(), path.c_str());
 
@@ -362,6 +384,7 @@ void BotActionLog::NoteLogin(uint32 botGuidLow)
 void BotActionLog::Close(uint32 guid)
 {
     std::FILE* handle = nullptr;
+    std::string handlePath;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         sScope.erase(guid);
@@ -370,6 +393,7 @@ void BotActionLog::Close(uint32 guid)
         auto it = sFiles.find(guid);
         if (it == sFiles.end()) return;
         handle = it->second.file;
+        handlePath = std::move(it->second.path);
         sFiles.erase(it);
     }
     if (handle)
@@ -377,12 +401,13 @@ void BotActionLog::Close(uint32 guid)
         fprintf(handle, "# end-of-log (Close called)\n");
         fflush(handle);
         fclose(handle);
+        sActiveLogs.Release(handlePath);
     }
 }
 
 void BotActionLog::CloseAll()
 {
-    std::vector<std::FILE*> handles;
+    std::vector<std::pair<std::FILE*, std::string>> handles;
     {
         std::lock_guard<std::mutex> g(sFilesMutex);
         sScope.clear();
@@ -390,14 +415,15 @@ void BotActionLog::CloseAll()
         sRetired.clear();
         for (auto& kv : sFiles)
             if (kv.second.file)
-                handles.push_back(kv.second.file);
+                handles.emplace_back(kv.second.file, std::move(kv.second.path));
         sFiles.clear();
     }
-    for (std::FILE* handle : handles)
+    for (auto const& entry : handles)
     {
-        fprintf(handle, "# end-of-log (CloseAll called)\n");
-        fflush(handle);
-        fclose(handle);
+        fprintf(entry.first, "# end-of-log (CloseAll called)\n");
+        fflush(entry.first);
+        fclose(entry.first);
+        sActiveLogs.Release(entry.second);
     }
 }
 
@@ -472,6 +498,7 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
     for (int attempt = 0; attempt < 2; ++attempt)
     {
         std::FILE* full = nullptr;
+        std::string fullPath;
         {
             std::lock_guard<std::mutex> g(sFilesMutex);
             auto it = sFiles.find(guid);
@@ -481,6 +508,7 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
             if (attempt == 0 && ActionLogFileFull(entry.bytes, len + 1, sPlayerbotAIConfig.actionLogMaxFileMB))
             {
                 full = entry.file;
+                fullPath = std::move(entry.path);
                 fprintf(full, "# file cap of %u MB reached; the log continues in a new file\n",
                         sPlayerbotAIConfig.actionLogMaxFileMB);
                 sFiles.erase(it);
@@ -497,6 +525,7 @@ void BotActionLog::AppendLine(PlayerbotAI* ai, const char* line, size_t len)
         }
         fflush(full);
         fclose(full);
+        sActiveLogs.Release(fullPath);
         if (!Open(ai))
             return;
     }
@@ -614,108 +643,27 @@ void BotActionLog::LogAuraRemove(PlayerbotAI* ai, uint32 spellId, ObjectGuid cas
 
 // ---------------------------------------------------------------------------
 // Retention. The action log folder holds one file per summoned bot; left on, a
-// busy realm wrote ~8 GB a day. Sweep() deletes the oldest files until both
-// ActionLogMaxAgeDays and ActionLogMaxTotalMB hold (ActionLogPolicy.h picks
-// them), and never a file a bot has open. It lists one folder and deletes, so
-// it runs at startup and then hourly from Maintain(), never per tick.
+// busy realm wrote ~8 GB a day. Maintain() schedules SweepBotLogDir() on a
+// background worker at startup and then hourly so large/slow volumes cannot
+// stall the world thread. The sweep opens the bots directory without following
+// symlinks and anchors enumeration and deletion to that directory handle.
 // ---------------------------------------------------------------------------
-namespace fs = std::filesystem;
-
-static fs::path ResolveBotLogDir()
+static void RunSweep(ActionLogSweepConfig const& cfg, std::atomic<bool> const& cancel)
 {
-    std::string const& configured = sPlayerbotAIConfig.actionLogDir;
-    if (!configured.empty())
+    ActionLogSweepResult const res = SweepBotLogDir(cfg, sActiveLogs, cancel);
+    if (res.rejectedSymlink)
     {
-        // The configured folder is the only one this run writes to, so it is
-        // also the only one the cleanup may look at.
-        std::error_code ec;
-        return fs::is_directory(configured, ec) ? fs::path(configured) : fs::path();
+        sLog.outError("BotActionLog: refusing retention cleanup on symlinked log folder %s",
+            cfg.configuredDir.empty() ? "logs/bots" : cfg.configuredDir.c_str());
+        return;
     }
-    // Same two layouts as EnsureLogDir/Open: bin/ as the working directory
-    // ("../logs") or the layout root ("logs").
-    const char* roots[] = { "../logs/bots", "logs/bots", nullptr };
-    for (int i = 0; roots[i]; ++i)
-    {
-        std::error_code ec;
-        if (fs::is_directory(roots[i], ec))
-            return roots[i];
-    }
-    return fs::path();
-}
-
-void BotActionLog::Sweep()
-{
-    sWrittenSinceSweep = 0;
-
-    fs::path const dir = ResolveBotLogDir();
-    if (dir.empty())
-        return;   // nothing was ever written here
-
-    std::unordered_set<std::string> liveNames;
-    {
-        std::lock_guard<std::mutex> g(sFilesMutex);
-        for (auto const& kv : sFiles)
-            liveNames.insert(fs::path(kv.second.path).filename().string());
-    }
-
-    int64 const nowSec = static_cast<int64>(std::time(nullptr));
-    auto const fsNow = fs::file_time_type::clock::now();
-
-    std::vector<ActionLogFile> files;
-    std::vector<fs::path> paths;
-    std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-    {
-        std::error_code fileEc;
-        // symlink_status does not follow links: a symlink is never a regular file here.
-        fs::file_status const status = it->symlink_status(fileEc);
-        if (fileEc || !ActionLogEntryDeletable(it->path().filename().string(),
-                                               fs::is_regular_file(status), fs::is_symlink(status)))
-            continue;   // not a file this log wrote: never listed, never deleted
-        uintmax_t const size = it->file_size(fileEc);
-        if (fileEc) continue;
-        auto const written = it->last_write_time(fileEc);
-        if (fileEc) continue;
-
-        ActionLogFile f;
-        f.name = it->path().filename().string();
-        f.bytes = size;
-        f.mtime = nowSec - std::chrono::duration_cast<std::chrono::seconds>(fsNow - written).count();
-        f.live = liveNames.count(f.name) != 0;
-        files.push_back(f);
-        paths.push_back(it->path());
-    }
-    if (ec)
+    if (!res.opened || res.cancelled)
         return;
 
-    std::vector<size_t> const picked = PickActionLogDeletions(files, nowSec,
-        sPlayerbotAIConfig.actionLogMaxAgeDays, sPlayerbotAIConfig.actionLogMaxTotalMB);
-
-    uint64 freed = 0;
-    uint32 removed = 0;
-    for (size_t i : picked)
-    {
-        std::error_code rmEc;
-        if (fs::remove(paths[i], rmEc) && !rmEc)
-        {
-            freed += files[i].bytes;
-            ++removed;
-        }
-    }
-
-    uint64 kept = 0;
-    uint32 live = 0;
-    for (ActionLogFile const& f : files)
-    {
-        kept += f.bytes;
-        if (f.live) ++live;
-    }
-    kept -= std::min(kept, freed);
-
     sLog.outString("[BotActionLog] cleanup: %u of %zu files removed (%.1f MB), %zu files / %.1f MB kept (%u open), limits %u days / %u MB",
-        removed, files.size(), double(freed) / double(kActionLogMB),
-        files.size() - removed, double(kept) / double(kActionLogMB), live,
-        sPlayerbotAIConfig.actionLogMaxAgeDays, sPlayerbotAIConfig.actionLogMaxTotalMB);
+        res.removed, res.totalFiles, double(res.freedBytes) / double(kActionLogMB),
+        res.totalFiles - res.removed, double(res.keptBytes) / double(kActionLogMB), res.liveFiles,
+        cfg.maxAgeDays, cfg.maxTotalMB);
 }
 
 void BotActionLog::Maintain()
@@ -734,13 +682,33 @@ void BotActionLog::Maintain()
     lastScope = scope;
     haveLastScope = true;
 
+    if (sRetentionWorker.IsInFlight())
+        return;
+
     int64 const nowSec = static_cast<int64>(std::time(nullptr));
-    if (!ActionLogSweepDue(everSwept, nowSec - lastSweepSec, sWrittenSinceSweep.load(),
+    if (!ActionLogSweepDue(everSwept, nowSec - lastSweepSec, sWrittenSinceSweep.load(std::memory_order_relaxed),
                            sPlayerbotAIConfig.actionLogMaxTotalMB))
         return;
-    everSwept = true;
-    lastSweepSec = nowSec;
-    Sweep();
+
+    ActionLogSweepConfig cfg;
+    cfg.configuredDir = sPlayerbotAIConfig.actionLogDir;
+    cfg.maxAgeDays = sPlayerbotAIConfig.actionLogMaxAgeDays;
+    cfg.maxTotalMB = sPlayerbotAIConfig.actionLogMaxTotalMB;
+    cfg.nowSec = nowSec;
+
+    if (sRetentionWorker.TrySchedule([cfg](std::atomic<bool> const& cancel) {
+            RunSweep(cfg, cancel);
+        }))
+    {
+        everSwept = true;
+        lastSweepSec = nowSec;
+        sWrittenSinceSweep.store(0, std::memory_order_relaxed);
+    }
+}
+
+void BotActionLog::Shutdown()
+{
+    sRetentionWorker.Shutdown();
 }
 
 }}  // namespace ai::botdiag

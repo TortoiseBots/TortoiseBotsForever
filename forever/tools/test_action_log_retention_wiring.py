@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Wiring pins for the per-bot action log's retention and its blocked-destination brake.
+"""Wiring and runtime pins for the per-bot action log's retention and blocked-destination brake.
 
-The world tick and the file open cannot run here (no server), so these tests pin
-the two calls that make the documented behaviour real: the per-tick maintenance
-that reaches the sweep, and the retry brake that keeps a broken folder off the
-bot event path. On the pre-fix source every one of them fails: nothing called
-BotActionLog::Maintain(), so the age and size limits ran on no folder, and Open()
-retried a failing mkdir+fopen (with a line per event) on every eligible event.
+The world tick cannot run here (no server), so these tests pin:
+1. The world tick schedules retention off-thread (never running a synchronous
+   folder walk on the world thread) and shuts the worker down on OnShutdown.
+2. Retention opens the bots directory without following symlinks and anchors
+   enumeration and deletion to that directory handle, coordinated with log opens.
+3. Both pure policy checks (tools/test_action_log_policy.cpp) and real
+   filesystem + concurrency checks (tools/test_action_log_retention.cpp) build
+   and pass.
 """
 import os
 import re
@@ -20,6 +22,7 @@ AI = ROOT / "ai" / "playerbot"
 SRC = ROOT / "forever" / "src"
 TOOLS = ROOT / "tools"
 POLICY_TEST = TOOLS / "test_action_log_policy.cpp"
+RETENTION_TEST = TOOLS / "test_action_log_retention.cpp"
 
 
 def text(path):
@@ -53,20 +56,26 @@ class Retention(unittest.TestCase):
         self.cpp = text(AI / "BotActionLog.cpp")
         self.cpp_code = code(self.cpp)
 
-    def test_world_tick_runs_the_maintenance(self):
-        # The sweep only runs from Maintain, and Maintain only runs if a world tick calls it.
+    def test_world_tick_schedules_maintenance_and_shutdown_stops_worker(self):
+        # Maintain must run from the world tick, and Shutdown must join the
+        # background retention worker when the server stops.
         body = function_body(self.scripts_code, r"void\s+OnBeforeMapsUpdate\s*\(")
         self.assertIn("BotActionLog::Maintain()", body,
                       "the world tick no longer runs the action log's maintenance: nothing prunes the files")
+        shutdown = function_body(self.scripts_code, r"void\s+OnShutdown\s*\(")
+        self.assertIn("BotActionLog::Shutdown()", shutdown,
+                      "OnShutdown does not stop the background action log retention worker")
         self.assertIn('#include "ai/playerbot/BotActionLog.h"', self.scripts,
                       "TbScripts.cpp does not include the action log it maintains")
 
-    def test_maintenance_stays_out_of_the_module_only_build(self):
+    def test_maintenance_and_shutdown_stay_out_of_the_module_only_build(self):
         # BotActionLog.cpp is compiled only with the engine, and only that build
-        # has ai/playerbot on its include path: the include and the call must
-        # both sit inside the slice guard, or the module-only build stops.
+        # has ai/playerbot on its include path: the include and both calls must
+        # sit inside the slice guard, or the module-only build stops.
         lines = self.scripts.splitlines()
-        for marker in ('#include "ai/playerbot/BotActionLog.h"', "BotActionLog::Maintain()"):
+        for marker in ('#include "ai/playerbot/BotActionLog.h"',
+                       "BotActionLog::Maintain()",
+                       "BotActionLog::Shutdown()"):
             index = next((i for i, line in enumerate(lines) if marker in line), None)
             self.assertIsNotNone(index, f"TbScripts.cpp no longer names {marker}")
             stack = []
@@ -78,22 +87,31 @@ class Retention(unittest.TestCase):
                     stack.pop()
             self.assertTrue(any(stack), f"{marker} is outside #ifdef TORTOISEBOTS_SLICE1")
 
-    def test_maintenance_reaches_the_sweep(self):
+    def test_maintain_dispatches_to_background_worker_not_inline_sweep(self):
         maintain = function_body(self.cpp_code, r"void\s+BotActionLog::Maintain\s*\(")
-        self.assertIn("Sweep()", maintain)
-        sweep = function_body(self.cpp_code, r"void\s+BotActionLog::Sweep\s*\(")
-        self.assertIn("PickActionLogDeletions", sweep)
+        self.assertNotRegex(maintain, r"\bSweep\s*\(",
+                            "Maintain() still runs Sweep() synchronously on the world thread")
+        self.assertIn("TrySchedule", maintain,
+                      "Maintain() does not schedule retention onto the background worker")
+        self.assertIn("IsInFlight", maintain,
+                      "Maintain() does not enforce at most one sweep in flight")
+        run_sweep = function_body(self.cpp_code, r"static\s+void\s+RunSweep\s*\(")
+        self.assertIn("SweepBotLogDir", run_sweep)
 
-    def test_configured_folder_is_the_swept_one(self):
-        resolve = function_body(self.cpp_code, r"static\s+fs::path\s+ResolveBotLogDir\s*\(")
-        self.assertIn("sPlayerbotAIConfig.actionLogDir", resolve)
-        self.assertIn("configured.empty()", resolve)
-        self.assertIn("fs::is_directory(configured", resolve)
-        # One folder, the same rule for both layouts.
-        sweep = function_body(self.cpp_code, r"void\s+BotActionLog::Sweep\s*\(")
-        self.assertIn("ResolveBotLogDir()", sweep)
-        self.assertIn("actionLogMaxAgeDays", sweep)
-        self.assertIn("actionLogMaxTotalMB", sweep)
+    def test_retention_does_not_follow_symlinked_bots_dir_and_coordinates_opens(self):
+        # Retention must not use symlink-following fs::is_directory on the bots folder.
+        self.assertNotIn("ResolveBotLogDir", self.cpp_code,
+                         "symlink-following ResolveBotLogDir is still present")
+        open_body = function_body(self.cpp_code, r"std::FILE\*\s+BotActionLog::Open\s*\(")
+        self.assertIn("sActiveLogs", open_body,
+                      "Open() does not register active filenames with retention")
+        for fn_sig in (r"void\s+BotActionLog::Close\s*\(\s*uint32",
+                       r"void\s+BotActionLog::CloseAll\s*\(",
+                       r"void\s+BotActionLog::RefreshScope\s*\(",
+                       r"void\s+BotActionLog::AppendLine\s*\("):
+            body = function_body(self.cpp_code, fn_sig)
+            self.assertIn("sActiveLogs.Release", body,
+                          f"{fn_sig} does not release closed log filenames from retention guard")
 
     def test_configured_folder_is_created_with_its_parents(self):
         # A fresh install often has no LogsDir yet; a leaf-only mkdir would fail
@@ -145,6 +163,20 @@ class PolicyTest(unittest.TestCase):
         run = subprocess.run([binary], capture_output=True, text=True, timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("test_action_log_policy: all checks passed", run.stdout)
+
+
+class RetentionRuntimeTest(unittest.TestCase):
+    def test_retention_runtime_test_builds_and_passes(self):
+        build = tempfile.mkdtemp(prefix="action-log-retention-")
+        binary = os.path.join(build, "test_action_log_retention")
+        subprocess.run(
+            ["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-pthread",
+             "-I", str(ROOT), str(RETENTION_TEST), "-o", binary],
+            check=True, cwd=str(ROOT),
+        )
+        run = subprocess.run([binary], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("test_action_log_retention: all checks passed", run.stdout)
 
 
 if __name__ == "__main__":

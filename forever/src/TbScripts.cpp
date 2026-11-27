@@ -536,7 +536,8 @@ public:
         TortoiseBots::WhyTraceService::Instance().Update(diff);   // why trace: the timeout, a bot gone, strategy lines
         TortoiseBots::DecisionCaptureService::Instance().Update();   // decision capture: reap finished segment writers
         // The action log's retention sweep and its close-on-disable transition:
-        // two comparisons a tick, the folder walk only when a sweep is due.
+        // two comparisons a tick, scheduling the folder walk off the world thread
+        // when a sweep is due.
         ai::botdiag::BotActionLog::Maintain();
 #endif
     }
@@ -558,6 +559,7 @@ public:
         TortoiseBots::RunTraceService::Instance().Shutdown();
         TortoiseBots::WhyTraceService::Instance().Shutdown();
         TortoiseBots::DecisionCaptureService::Instance().Shutdown();
+        ai::botdiag::BotActionLog::Shutdown();
 #endif
         TortoiseBots::pool::Reset::Shutdown();
         // Save and remove every bot while the world is still up.

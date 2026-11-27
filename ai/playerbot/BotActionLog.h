@@ -63,11 +63,14 @@ public:
     // ends. World thread.
     static void SetTraced(uint32 botGuidLow, bool traced);
 
-    // World thread, once per world update: runs the retention cleanup at
-    // startup, then hourly (or sooner after heavy writing). One summary line per
-    // cleanup. Works even while EnableActionLog is off, so files left by an
-    // earlier run are still trimmed.
+    // World thread, once per world update: schedules the retention cleanup off
+    // the world thread at startup, then hourly (or sooner after heavy writing),
+    // with at most one sweep in flight. Works even while EnableActionLog is off,
+    // so files left by an earlier run are still trimmed.
     static void Maintain();
+
+    // Stops and joins the background retention worker on server shutdown.
+    static void Shutdown();
 
     // Lower-level write: timestamped, tag-prefixed, fflush'd. Format
     // follows printf semantics. Safe to call when log isn't open
@@ -120,7 +123,6 @@ private:
 
     static bool ScopeAllowedLocked(uint32 guid);
     static void AppendLine(PlayerbotAI* ai, const char* line, size_t len);
-    static void Sweep();
 
     // Helper: build the per-bot log path. `<botname>_<sessionId>_<date>.log`.
     static std::string BuildPath(Player* bot, uint32 seq = 0);
