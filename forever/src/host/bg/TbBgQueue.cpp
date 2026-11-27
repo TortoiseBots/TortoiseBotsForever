@@ -22,6 +22,7 @@
 
 #include "host/bg/TbBgAv.h"
 #include "host/bg/TbBgMapData.h"
+#include "host/bg/TbBgObjective.h"
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/bg/BgIds.h"
@@ -1421,6 +1422,8 @@ struct InstanceView
 void LoadConfig()
 {
     State& s = S();
+    bool const wasEnabled = s.enabled;
+    bool const wasAvTactics = s.avTactics;
     bool const wasOn[3] = { s.mapOn[0], s.mapOn[1], s.mapOn[2] };
     s.configured = true;
     s.enabled = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Enable", 0) != 0;
@@ -1467,6 +1470,17 @@ void LoadConfig()
     for (int slot = 0; slot < 3; ++slot)
         if (wasOn[slot] && !s.mapOn[slot])
             DrainMap(listIds[slot]);
+    if ((wasAvTactics && !s.avTactics) || (wasEnabled && !s.enabled))
+    {
+        for (auto const& [guid, track] : s.bots)
+        {
+            if (!track.inside)
+                continue;
+            if (Player* player = BotMgr::Instance().FindBot(PlayerGuidOf(guid)))
+                if (player->GetMapId() == kAvMapId)
+                    ClearBgObjective(player);
+        }
+    }
 }
 
 bool Enabled()

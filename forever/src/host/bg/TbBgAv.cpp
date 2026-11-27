@@ -18,6 +18,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "Player.h"
+#include "WorldStateDefines.h"
 #include "WorldStateMgr.h"
 
 namespace TortoiseBots
@@ -85,12 +86,37 @@ char const* KindWord(AvKind kind)
 
 struct Lane
 {
+    std::uint32_t instanceId = 0;
     std::uint32_t lastTickMs = 0;
     std::int32_t node = -1;
     bool logged = false;
     AvKind kind = AvKind::None;
     AvWhy why = AvWhy::None;
+    AvClickState click;
 };
+
+// WorldStateMgr reads and writes realm-wide values whenever a world_state row is missing or has empty MapIDs.
+// Validate once that all 60 AV node world states are scoped to map 30 before trusting instance-local readings.
+bool AvNodeWorldStatesScoped()
+{
+    static bool checked = false;
+    static bool scoped = false;
+    if (!checked)
+    {
+        checked = true;
+        std::int32_t const badId = AvFirstUnscopedNodeWorldState([](std::int32_t id)
+        {
+            WorldStateTemplate const* templ = WorldStateMgr::GetWorldStateTemplate(id);
+            return templ && !templ->MapIds.empty() && templ->MapIds.contains(kAvMapId);
+        });
+        scoped = badId == 0;
+        if (!scoped)
+            TC_LOG_ERROR("tortoisebots",
+                "TortoiseBots bg: AV tactics disabled: world_state {} is missing or not scoped to map {}",
+                badId, kAvMapId);
+    }
+    return scoped;
+}
 
 std::map<std::uint32_t, InstanceNodes>& InstanceCache()
 {
@@ -152,9 +178,8 @@ void Prune(std::uint32_t now)
 }
 
 // `.tb bg events` once per change of step: two bots on the same node each say so once, and a bot that keeps its step is silent.
-void LogStep(Player* player, AvObjective const& objective, bool attacker, std::uint32_t now)
+void LogStep(Lane& lane, Player* player, AvObjective const& objective, bool attacker, std::uint32_t now)
 {
-    Lane& lane = Lanes()[player->GetGUID().GetCounter()];
     lane.lastTickMs = now;
 
     AvKind kind = AvKind::None;
@@ -197,8 +222,15 @@ void TickAvTactics(Player* player, std::uint32_t now)
         return;
     if (!AvTactics())
     {
-        // A switch turned off mid-match must not leave BG2 a leash point from the last objective.
+        // A switch turned off mid-match must not leave BG2 a leash point or an active AV point walk from the last objective.
         ClearBgObjective(player);
+        Lanes().erase(player->GetGUID().GetCounter());
+        return;
+    }
+    if (!AvNodeWorldStatesScoped())
+    {
+        ClearBgObjective(player);
+        Lanes().erase(player->GetGUID().GetCounter());
         return;
     }
 
@@ -213,6 +245,14 @@ void TickAvTactics(Player* player, std::uint32_t now)
     Prune(now);
 
     std::uint32_t const guid = player->GetGUID().GetCounter();
+    Lane& lane = Lanes()[guid];
+    if (lane.instanceId != battleground->GetInstanceID())
+    {
+        lane = Lane{};
+        lane.instanceId = battleground->GetInstanceID();
+    }
+    lane.lastTickMs = now;
+
     AvObjectiveFacts facts;
     facts.side = player->GetBGTeam() == ALLIANCE ? BgSide::Alliance : BgSide::Horde;
     facts.inProgress = battleground->GetStatus() == STATUS_IN_PROGRESS;
@@ -235,16 +275,23 @@ void TickAvTactics(Player* player, std::uint32_t now)
     for (std::size_t general = 0; general < facts.generals.size(); ++general)
         facts.generals[general] = PointOf(map->generals[general]);
 
+    AvPrepareClickFacts(lane.click, instance.nodes, now, facts);
+
     AvObjective const objective = AvChooseObjective(facts);
     if (objective.action == AvAction::None)
         return;
 
-    LogStep(player, objective, facts.attacker, now);
+    LogStep(lane, player, objective, facts.attacker, now);
 
+    BgObjectiveResult stepResult;
     BgObjectiveStep step;
     step.point = { objective.point.x, objective.point.y, objective.point.z };
     step.clickNode = objective.action == AvAction::Click ? objective.node : -1;
+    step.result = &stepResult;
     ApplyBgObjective(player, step);
+
+    bool const attemptedAtNode = stepResult.atNode && (stepResult.clickSent || !player->IsInCombat());
+    AvRecordClickAttempt(lane.click, step.clickNode, instance.nodes, attemptedAtNode, stepResult.clickSent, now);
 }
 
 } // namespace bg

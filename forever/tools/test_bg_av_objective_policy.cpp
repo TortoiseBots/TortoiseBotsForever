@@ -379,6 +379,101 @@ int main()
         CHECK(objective.node == 7);
     }
 
+    // ---- finding 1: world-state template scoping & concurrent instance isolation ----
+    {
+        // All 60 AV node world states scoped to map 30 pass validation (returns 0).
+        CHECK(bg::AvFirstUnscopedNodeWorldState([](std::int32_t) { return true; }) == 0);
+        // Any missing or unscoped node world state fails validation and names the offending id.
+        CHECK(bg::AvFirstUnscopedNodeWorldState([](std::int32_t id) { return id != 1385; }) == 1385);
+        CHECK(bg::AvFirstUnscopedNodeWorldState([](std::int32_t id) { return id != 1326; }) == 1326);
+
+        // Concurrent AV matches: capturing node 11 in match A changes match A's attacker objective without
+        // altering match B's attacker objective.
+        bg::AvObjectiveFacts matchA = Facts(bg::BgSide::Alliance);
+        bg::AvObjectiveFacts matchB = Facts(bg::BgSide::Alliance);
+        matchA.nodes[11] = bg::AvNodeState::AllianceAssaulted;
+        bg::AvObjective objA = bg::AvChooseObjective(matchA);
+        bg::AvObjective objB = bg::AvChooseObjective(matchB);
+        CHECK(objA.action == bg::AvAction::Hold);
+        CHECK(objA.node == 11);
+        CHECK(objB.action == bg::AvAction::Click);
+        CHECK(objB.node == 11);
+    }
+
+    // ---- finding 2: node-state confirmation and bounded click retries ----
+    {
+        bg::AvClickState click;
+        bg::AvObjectiveFacts f = Facts(bg::BgSide::Alliance);
+
+        // Walking far from the node (atNode=false, clickSent=false) must not burn attempts.
+        for (int tick = 0; tick < 20; ++tick)
+        {
+            bg::AvPrepareClickFacts(click, f.nodes, std::uint32_t(tick * 1000), f);
+            bg::AvObjective obj = bg::AvChooseObjective(f);
+            CHECK(obj.action == bg::AvAction::Click);
+            CHECK(obj.node == 11);
+            bg::AvRecordClickAttempt(click, obj.node, f.nodes, /*atNode*/ false, /*clickSent*/ false,
+                std::uint32_t(tick * 1000));
+        }
+        CHECK(!click.blocked[11]);
+
+        // Even when clickSent=true, success is NOT confirmed while nodes[11] stays HordeControlled;
+        // after kAvMaxClickAttempts ticks at the node without state change, node 11 is blocked and
+        // the attacker advances to node 4 (Iceblood Graveyard).
+        for (std::uint8_t attempt = 0; attempt < bg::kAvMaxClickAttempts; ++attempt)
+        {
+            std::uint32_t const now = 30000 + std::uint32_t(attempt) * 1000;
+            bg::AvPrepareClickFacts(click, f.nodes, now, f);
+            bg::AvObjective obj = bg::AvChooseObjective(f);
+            CHECK(obj.action == bg::AvAction::Click);
+            CHECK(obj.node == 11);
+            bg::AvRecordClickAttempt(click, obj.node, f.nodes, /*atNode*/ true, /*clickSent*/ true, now);
+        }
+        CHECK(click.blocked[11]);
+        bg::AvPrepareClickFacts(click, f.nodes, 40000, f);
+        bg::AvObjective advanced = bg::AvChooseObjective(f);
+        CHECK(advanced.action == bg::AvAction::Click);
+        CHECK(advanced.node == 4);
+
+        // If node 4 is also unreachable at the node (atNode=true, clickSent=false), bounded retries advance again.
+        for (std::uint8_t attempt = 0; attempt < bg::kAvMaxClickAttempts; ++attempt)
+        {
+            std::uint32_t const now = 41000 + std::uint32_t(attempt) * 1000;
+            bg::AvPrepareClickFacts(click, f.nodes, now, f);
+            bg::AvObjective obj = bg::AvChooseObjective(f);
+            CHECK(obj.node == 4);
+            bg::AvRecordClickAttempt(click, obj.node, f.nodes, /*atNode*/ true, /*clickSent*/ false, now);
+        }
+        bg::AvPrepareClickFacts(click, f.nodes, 50000, f);
+        CHECK(bg::AvChooseObjective(f).node == 12);
+
+        // A real state change on node 11 clears its block (e.g. another player assaulted/flipped it).
+        f.nodes[11] = bg::AvNodeState::AllianceAssaulted;
+        bg::AvPrepareClickFacts(click, f.nodes, 51000, f);
+        CHECK(!click.blocked[11]);
+        CHECK(bg::AvChooseObjective(f).action == bg::AvAction::Hold);
+        CHECK(bg::AvChooseObjective(f).node == 11);
+
+        // Cooldown expiry also clears a block after kAvClickRetryCooldownMs.
+        bg::AvPrepareClickFacts(click, f.nodes, 50000 + bg::kAvClickRetryCooldownMs, f);
+        CHECK(!click.blocked[4]);
+
+        // Snowfall attacker skips Snowfall once node 3 is clickBlocked.
+        bg::AvObjectiveFacts snow = Facts(bg::BgSide::Alliance);
+        snow.snowfallFirst = true;
+        snow.clickBlocked[3] = true;
+        CHECK(bg::AvChooseObjective(snow).node == 11);
+
+        // Defender skips a clickBlocked assaulted node and falls back to holding nearest own tower.
+        bg::AvObjectiveFacts def = Facts(bg::BgSide::Alliance);
+        def.attacker = false;
+        def.nodes[2] = bg::AvNodeState::HordeAssaulted;
+        def.clickBlocked[2] = true;
+        bg::AvObjective defObj = bg::AvChooseObjective(def);
+        CHECK(defObj.action == bg::AvAction::Hold);
+        CHECK(defObj.node == 7);
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

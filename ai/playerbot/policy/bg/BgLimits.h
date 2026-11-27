@@ -31,6 +31,7 @@ inline constexpr float kBgLeashYd = 40.0f;                 // a chase is dropped
 // R2 (AvObjectivePolicy.h, SPEC-tbf-303): the Alterac Valley objective step.
 inline constexpr float kAvObjectiveMoveYd = 5.0f;          // the shared layer walks only when farther than this from its point
 inline constexpr float kAvClickYd = 8.0f;                  // a node banner is used inside this (the core's own check is INTERACTION_DISTANCE, 5 yd: ObjectDefines.h:24)
+inline constexpr float kAvBannerSearchYd = 12.0f;          // search radius around the bot for a node banner near the objective point
 inline constexpr float kAvAssaultHoldYd = 15.0f;           // an attacker waits this close to a node it assaulted, until it flips
 inline constexpr float kAvDefendStandYd = 10.0f;           // a defender with nothing to save stands this far from its tower
 

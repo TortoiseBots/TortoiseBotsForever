@@ -71,6 +71,25 @@ inline constexpr bool AvEnemyHeld(AvNodeState state, BgSide side)
 // classic namespace). Past it the node is not worth standing beside any longer and the walk continues down the list.
 inline constexpr std::uint32_t kAvAssaultHoldMs = 300000;
 
+// Bounded retries when a node click does not change the node's world state (refused interaction, unreachable banner, missing spawn).
+inline constexpr std::uint8_t kAvMaxClickAttempts = 6;
+inline constexpr std::uint32_t kAvClickRetryCooldownMs = 120000;
+
+// Validates that every AV node world state id in kAvNodeWorldStates satisfies the scoping predicate (mapped to map 30).
+// Returns the first failing world state id, or 0 when all 60 pass.
+template <typename IsScopedFn>
+inline std::int32_t AvFirstUnscopedNodeWorldState(IsScopedFn&& isScoped)
+{
+    for (std::int32_t node = 0; node < std::int32_t(kAvNodeCount); ++node)
+        for (std::int32_t column = 0; column < 4; ++column)
+        {
+            std::int32_t const id = kAvNodeWorldStates[node][column];
+            if (!isScoped(id))
+                return id;
+        }
+    return 0;
+}
+
 // The side of the map a node stands on (the initial owners, InitNode): 0-2 and the four Dun Baldar / Icewing / Stonehearth
 // bunkers are the Alliance's, 4-6 and the four Iceblood / Tower Point / Frostwolf towers the Horde's, 3 (Snowfall) neither.
 inline constexpr bool AvOwnNode(std::int32_t node, BgSide side)
@@ -170,7 +189,75 @@ struct AvObjectiveFacts
     std::array<AvPoint, kAvNodeCount> nodePoints{};
     std::array<AvPoint, 2> generals{};   // [0] Vanndar (the Alliance general), [1] Drek'Thar (the Horde's)
     std::array<bool, kAvNodeCount> holdExpired{};  // the node has read as assaulted for kAvAssaultHoldMs: no longer worth holding
+    std::array<bool, kAvNodeCount> clickBlocked{}; // bounded click retries exhausted without a node-state change
 };
+
+struct AvClickState
+{
+    std::int32_t pendingNode = -1;
+    AvNodeState pendingState = AvNodeState::Neutral;
+    std::uint8_t attempts = 0;
+    std::array<bool, kAvNodeCount> blocked{};
+    std::array<AvNodeState, kAvNodeCount> blockedState{};
+    std::array<std::uint32_t, kAvNodeCount> blockedAtMs{};
+};
+
+// Refreshes per-bot click-block state against the latest node states and populates facts.clickBlocked.
+// Any node whose state changed since it was blocked (or whose retry cooldown expired) becomes clickable again.
+inline void AvPrepareClickFacts(AvClickState& click, std::array<AvNodeState, kAvNodeCount> const& nodes,
+    std::uint32_t now, AvObjectiveFacts& facts)
+{
+    for (std::int32_t node = 0; node < std::int32_t(kAvNodeCount); ++node)
+    {
+        std::size_t const index = std::size_t(node);
+        if (click.blocked[index] &&
+            (nodes[index] != click.blockedState[index] || now - click.blockedAtMs[index] >= kAvClickRetryCooldownMs))
+        {
+            click.blocked[index] = false;
+        }
+        facts.clickBlocked[index] = click.blocked[index];
+    }
+    if (click.pendingNode >= 0 && click.pendingNode < std::int32_t(kAvNodeCount))
+    {
+        if (nodes[std::size_t(click.pendingNode)] != click.pendingState)
+        {
+            click.pendingNode = -1;
+            click.attempts = 0;
+        }
+    }
+}
+
+// Records one click step and requires a node-state change on a later tick to confirm success.
+// Once kAvMaxClickAttempts ticks at the node pass without a state change, the node is marked blocked.
+inline void AvRecordClickAttempt(AvClickState& click, std::int32_t node,
+    std::array<AvNodeState, kAvNodeCount> const& nodes, bool atNode, bool clickSent, std::uint32_t now)
+{
+    if (node < 0 || node >= std::int32_t(kAvNodeCount))
+    {
+        click.pendingNode = -1;
+        click.attempts = 0;
+        return;
+    }
+    std::size_t const index = std::size_t(node);
+    if (click.pendingNode != node)
+    {
+        click.pendingNode = node;
+        click.pendingState = nodes[index];
+        click.attempts = 0;
+    }
+    if (!atNode && !clickSent)
+        return;
+    if (click.attempts < kAvMaxClickAttempts)
+        ++click.attempts;
+    if (click.attempts >= kAvMaxClickAttempts)
+    {
+        click.blocked[index] = true;
+        click.blockedState[index] = click.pendingState;
+        click.blockedAtMs[index] = now;
+        click.pendingNode = -1;
+        click.attempts = 0;
+    }
+}
 
 struct AvObjective
 {
@@ -248,7 +335,8 @@ inline AvObjective AvChooseObjective(AvObjectiveFacts const& facts)
         float bestDistance = 0;
         for (std::int32_t node = 0; node < std::int32_t(kAvNodeCount); ++node)
         {
-            if (!AvOwnNode(node, facts.side) || !AvEnemyAssaulted(facts.nodes[std::size_t(node)], facts.side))
+            if (facts.clickBlocked[std::size_t(node)] ||
+                !AvOwnNode(node, facts.side) || !AvEnemyAssaulted(facts.nodes[std::size_t(node)], facts.side))
                 continue;
             float const distance = detail::AvDistance(facts.position, facts.nodePoints[std::size_t(node)]);
             if (best < 0 || distance < bestDistance)
@@ -288,7 +376,7 @@ inline AvObjective AvChooseObjective(AvObjectiveFacts const& facts)
         return detail::AvGeneral(facts.generals[std::size_t(AvEnemyGeneralIndex(facts.side))]);
 
     // Rule 4: Snowfall while it is neutral or the enemy holds it.
-    if (facts.snowfallFirst &&
+    if (facts.snowfallFirst && !facts.clickBlocked[3] &&
         (facts.nodes[3] == AvNodeState::Neutral || AvEnemyHeld(facts.nodes[3], facts.side)))
         return detail::AvClick(3, facts.nodePoints[3]);
 
@@ -306,6 +394,8 @@ inline AvObjective AvChooseObjective(AvObjectiveFacts const& facts)
             return detail::AvHold(
                 detail::AvHoldPoint(facts.nodePoints[std::size_t(node)], facts.position, kAvAssaultHoldYd), node);
         }
+        if (facts.clickBlocked[std::size_t(node)])
+            continue;
         return detail::AvClick(node, facts.nodePoints[std::size_t(node)]);
     }
 

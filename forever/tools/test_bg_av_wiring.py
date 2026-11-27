@@ -220,6 +220,56 @@ def check_leash_key(src):
     assert "positions[kObjectiveKey]" in obj, "the objective is written under the leash key"
 
 
+def check_world_state_scoping(src):
+    av = src[AV]
+    tick = av[av.index("void TickAvTactics("):]
+    assert "WorldStateMgr::GetWorldStateTemplate(" in av, \
+        "AV tactics must validate world-state templates before calling WorldStateMgr::GetValue"
+    assert "AvFirstUnscopedNodeWorldState(" in av, "all 60 AV node world states must be checked through the policy helper"
+    assert "MapIds.contains(kAvMapId)" in av, "each AV node world state template must be scoped to map 30"
+    assert "AvNodeWorldStatesScoped()" in av and "TC_LOG_ERROR(" in av, \
+        "unscoped or missing world-state templates must log a diagnostic and disable tactics"
+    assert "if (!AvNodeWorldStatesScoped())" in tick, "TickAvTactics must gate on template scoping"
+    assert tick.index("if (!AvNodeWorldStatesScoped())") < tick.index("NodesOf("), \
+        "template validation must run before reading world states"
+    assert "lane.instanceId != battleground->GetInstanceID()" in av, \
+        "per-bot Lane state must reset when entering a different AV instance"
+
+
+def check_banner_approach_and_retries(src):
+    obj = src[OBJECTIVE]
+    assert "NearestNodeBanner(" in obj and "approachBanner = true;" in obj, \
+        "ApplyBgObjective must approach the live banner when UseGameObject rejects"
+    assert "(approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd)" in obj, \
+        "banner approach must continue past the static node cutoff until UseGameObject accepts"
+    assert "banner->GetPositionX()" in obj and "banner->GetPositionY()" in obj and "banner->GetPositionZ()" in obj, \
+        "banner approach must target the live banner coordinates, not the static node point"
+    assert "kBgObjectiveMovePointId" in src[IDS], "AV objective movement needs a dedicated MovePoint id in BgIds.h"
+    assert "MovePoint(kBgObjectiveMovePointId," in obj and "MovePoint(0," not in obj, \
+        "ApplyBgObjective must tag its point movement with kBgObjectiveMovePointId instead of 0"
+    av = src[AV]
+    assert "AvPrepareClickFacts(" in av and "AvRecordClickAttempt(" in av, \
+        "TbBgAv must track click attempts and require a node-state change to confirm"
+    assert av.index("AvPrepareClickFacts(") < av.index("AvChooseObjective(") < av.index("AvRecordClickAttempt("), \
+        "click facts must be prepared before choosing and updated after applying"
+
+
+def check_av_move_cancel_on_disable(src):
+    obj = src[OBJECTIVE]
+    clear_move = obj[obj.index("bool IsAvObjectivePointMove("):obj.index("bool ShouldStartObjectiveMove(")]
+    clear = obj[obj.index("void ClearBgObjective("):obj.index("bool ApplyBgObjective(")]
+    assert "kBgObjectiveMovePointId" in clear_move and "ClearObjectiveMove(bot);" in clear, \
+        "ClearBgObjective must identify and cancel AV-owned MovePoint movement"
+    assert "PointMovementGenerator" in obj and "GetId() == kBgObjectiveMovePointId" in obj, \
+        "ClearBgObjective must match only AV-owned PointMovementGenerator so unrelated movement is preserved"
+    assert "mm->Remove(" in clear_move and "bot->StopMoving()" in clear_move, \
+        "ClearObjectiveMove must remove the AV point generator and stop active movement"
+    queue = src[QUEUE]
+    load = queue[queue.index("void LoadConfig()"):queue.index("bool Enabled()")]
+    assert "wasAvTactics && !s.avTactics" in load and "ClearBgObjective(" in load, \
+        "disabling TortoiseBots.Bg.Av.Tactics on reload must cancel active AV objective movement"
+
+
 class BgAvWiring(unittest.TestCase):
     def test_off_touches_nothing(self):
         check_off_touches_nothing(sources(), CONF.read_text())
@@ -267,6 +317,15 @@ class BgAvWiring(unittest.TestCase):
 
     def test_exported_functions_have_external_linkage(self):
         check_public_linkage(sources())
+
+    def test_world_state_scoping(self):
+        check_world_state_scoping(sources())
+
+    def test_banner_approach_and_retries(self):
+        check_banner_approach_and_retries(sources())
+
+    def test_av_move_cancel_on_disable(self):
+        check_av_move_cancel_on_disable(sources())
 
     def test_no_core_file_touched(self):
         check_core_untouched()
@@ -371,6 +430,21 @@ class BgAvMutations(unittest.TestCase):
         mutated[AV] = mutated[AV].replace("step.point = { objective.point.x, objective.point.y, objective.point.z };",
                                           "step.point = { 1327, objective.point.y, objective.point.z };")
         self.assertFails(check_facts_from_the_world, mutated)
+
+    def test_world_state_scoping_mutation(self):
+        mutated = sources()
+        mutated[AV] = mutated[AV].replace("if (!AvNodeWorldStatesScoped())", "if (false)")
+        self.assertFails(check_world_state_scoping, mutated)
+
+    def test_banner_approach_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace("approachBanner = true;", "approachBanner = false;")
+        self.assertFails(check_banner_approach_and_retries, mutated)
+
+    def test_av_move_cancel_mutation(self):
+        mutated = sources()
+        mutated[OBJECTIVE] = mutated[OBJECTIVE].replace("ClearObjectiveMove(bot);", "")
+        self.assertFails(check_av_move_cancel_on_disable, mutated)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,9 @@
 #include "GameObject.h"
 #include "GameObjectData.h"
 #include "MotionMaster.h"
+#include "MovementGenerator.h"
 #include "Player.h"
+#include "PointMovementGenerator.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "PlayerbotAIStorage.h"
@@ -62,6 +64,52 @@ float Distance3d(Player* bot, BgPoint const& point)
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+bool IsAvObjectivePointMove(MovementGenerator const* mg)
+{
+    if (!mg || mg->GetMovementGeneratorType() != POINT_MOTION_TYPE)
+        return false;
+    auto const* point = dynamic_cast<PointMovementGenerator const*>(mg);
+    return point && point->GetId() == kBgObjectiveMovePointId;
+}
+
+void ClearObjectiveMove(Player* bot)
+{
+    MotionMaster* mm = bot ? bot->GetMotionMaster() : nullptr;
+    if (!mm)
+        return;
+    MovementGenerator* active = mm->GetMovementGenerator([](MovementGenerator const* mg)
+    {
+        return IsAvObjectivePointMove(mg);
+    });
+    if (!active)
+        return;
+    bool const wasTop = mm->GetCurrentMovementGenerator() == active;
+    mm->Remove(active, MOTION_SLOT_ACTIVE);
+    if (wasTop)
+        bot->StopMoving();
+}
+
+bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool approachBanner)
+{
+    MotionMaster* mm = bot->GetMotionMaster();
+    if (!mm)
+        return false;
+    if (mm->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+        return true;
+    if (!mm->HasMovementGenerator([](MovementGenerator const* mg) { return IsAvObjectivePointMove(mg); }))
+        return false;
+    float dx = 0;
+    float dy = 0;
+    float dz = 0;
+    if (!mm->GetDestination(dx, dy, dz))
+        return true;
+    float const ddx = dx - target.x;
+    float const ddy = dy - target.y;
+    float const ddz = dz - target.z;
+    float const tol = approachBanner ? kMoveSampleYd : kAvObjectiveMoveYd;
+    return ddx * ddx + ddy * ddy + ddz * ddz > tol * tol;
+}
+
 } // namespace
 
 GameObject* NearestNodeBanner(Player* bot, std::int32_t node)
@@ -75,7 +123,7 @@ GameObject* NearestNodeBanner(Player* bot, std::int32_t node)
     for (std::uint32_t entry : kAvBanners)
     {
         reachable.clear();
-        bot->GetGameObjectListWithEntryInGrid(reachable, entry, kAvClickYd);
+        bot->GetGameObjectListWithEntryInGrid(reachable, entry, kAvBannerSearchYd);
         for (GameObject* banner : reachable)
         {
             if (!banner || !banner->GetGameObjectData() || !banner->GetGameObjectData()->spawnGroupData)
@@ -98,6 +146,7 @@ GameObject* NearestNodeBanner(Player* bot, std::int32_t node)
 
 void ClearBgObjective(Player* bot)
 {
+    ClearObjectiveMove(bot);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (!bot)
         return;
@@ -118,25 +167,58 @@ void ClearBgObjective(Player* bot)
 
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
 {
+    if (step.result)
+        *step.result = BgObjectiveResult{};
     if (!bot || !bot->IsInWorld() || !bot->IsAlive())
         return false;
 
     WriteObjective(bot, step.point);
 
     bool acted = false;
-    if (step.clickNode >= 0 && Distance2d(bot, step.point) <= kAvClickYd)
+    BgPoint moveTarget = step.point;
+    bool approachBanner = false;
+
+    if (step.clickNode >= 0)
     {
+        bool const nearPoint = Distance2d(bot, step.point) <= kAvClickYd;
         if (GameObject* banner = NearestNodeBanner(bot, step.clickNode))
-            acted = tbhost::UseGameObject(bot, banner);
+        {
+            if (tbhost::UseGameObject(bot, banner))
+            {
+                ClearObjectiveMove(bot);
+                if (step.result)
+                {
+                    step.result->acted = true;
+                    step.result->atNode = true;
+                    step.result->clickSent = true;
+                }
+                return true;
+            }
+            // The core checks interaction against the live object, which can sit slightly offset from the static node point.
+            moveTarget = { banner->GetPositionX(), banner->GetPositionY(), banner->GetPositionZ() };
+            approachBanner = true;
+            if (step.result)
+            {
+                step.result->atNode = nearPoint ||
+                    bot->GetExactDist(banner->GetPositionX(), banner->GetPositionY(), banner->GetPositionZ()) <= kAvClickYd;
+            }
+        }
+        else if (step.result)
+        {
+            step.result->atNode = nearPoint;
+        }
     }
 
-    // One path at a time: a bot already walking to the objective keeps the path it has, and the engine's fight movement stands.
-    if (!bot->IsInCombat() && Distance3d(bot, step.point) > kAvObjectiveMoveYd &&
-        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+    // One path at a time: a bot already walking to the same objective keeps its path, unrelated POINT_MOTION_TYPE stays, and
+    // a rejected banner interaction approaches the live banner until the core accepts it.
+    if (!bot->IsInCombat() && (approachBanner || Distance3d(bot, moveTarget) > kAvObjectiveMoveYd) &&
+        ShouldStartObjectiveMove(bot, moveTarget, approachBanner))
     {
-        bot->GetMotionMaster()->MovePoint(0, step.point.x, step.point.y, step.point.z, true);
+        bot->GetMotionMaster()->MovePoint(kBgObjectiveMovePointId, moveTarget.x, moveTarget.y, moveTarget.z, true);
         acted = true;
     }
+    if (step.result)
+        step.result->acted = acted;
     return acted;
 }
 

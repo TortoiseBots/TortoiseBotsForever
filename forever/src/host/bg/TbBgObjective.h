@@ -20,20 +20,28 @@ namespace TortoiseBots
 namespace bg
 {
 
+struct BgObjectiveResult
+{
+    bool acted = false;
+    bool atNode = false;              // bot is within click reach of the objective point or live banner
+    bool clickSent = false;           // tbhost::UseGameObject succeeded (core accepted interaction)
+};
+
 struct BgObjectiveStep
 {
     BgPoint point;
     std::int32_t clickNode = -1;      // the node whose banner is used; -1 for a plain point
+    BgObjectiveResult* result = nullptr;
 };
 
 // Writes the objective, walks and clicks as the step asks. True when it moved the bot or used a banner.
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step);
 
-// The nearest spawned banner of `node` within kAvClickYd of the bot, or nullptr: the node comes from the banner's own spawn
-// group, decoded the core's way (AvNodeOfSpawnGroup), so a banner of another node in reach is never used.
+// The nearest spawned banner of `node` within kAvBannerSearchYd of the bot, or nullptr: the node comes from the banner's own
+// spawn group, decoded the core's way (AvNodeOfSpawnGroup), so a banner of another node in reach is never used.
 GameObject* NearestNodeBanner(Player* bot, std::int32_t node);
 
-// Forgets the leash position, so a switch turned off mid-match leaves BG2's target order as it was before this layer ever ran.
+// Forgets the leash position and cancels any active AV-owned objective MovePoint, leaving unrelated movement untouched.
 void ClearBgObjective(Player* bot);
 
 } // namespace bg
