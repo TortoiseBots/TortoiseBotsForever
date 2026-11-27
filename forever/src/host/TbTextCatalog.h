@@ -46,6 +46,10 @@ inline constexpr TextRow kTextRows[] = {
     { "tb_guild_owner_only", { "Only my owner can manage my guild.", "", "", "", "", "", "", "", "", "", "", "" } },
     { "tb_guild_cannot_do", { "I cannot do that: {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
 
+    // R2: host/TbHostAltGuild.cpp
+    { "tb_alt_guild_joined", { "Joined {1}.", "", "", "", "", "", "", "", "", "", "", "" } },
+    { "tb_alt_charter_signed", { "Signed your charter.", "", "", "", "", "", "", "", "", "", "", "" } },
+
     // R2: host/TbHostRitualFill.cpp
     { "tb_ritual_using", { "using {1}", "", "", "", "", "", "", "", "", "", "", "" } },
 

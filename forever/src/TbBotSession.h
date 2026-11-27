@@ -90,6 +90,11 @@ public:
     static constexpr std::size_t CastResultCapacity = 32;
     void SetCastResultSink(bool on) { _castResultSink.store(on, std::memory_order_relaxed); }
     bool CastResultSink() const { return _castResultSink.load(std::memory_order_relaxed); }
+
+    // Guild invites and petition offers are copied into the host's slot while this is on (an owned alt with
+    // TortoiseBots.World.AltGuildAccept on). Any thread; no game action is taken on the sending thread.
+    void SetGuildOfferSink(bool on) { _guildOfferSink.store(on, std::memory_order_relaxed); }
+    bool GuildOfferSink() const { return _guildOfferSink.load(std::memory_order_relaxed); }
     void PushCastResult(CastResult const& result);                  // any thread
     std::size_t DrainCastResults(std::vector<CastResult>& out);     // appends the queued results in arrival order; counts them delivered
     std::size_t PeekCastResults(std::vector<CastResult>& out) const;  // appends a COPY of the queued results; the queue and the counts are untouched (`.tb castlog`)
@@ -130,6 +135,9 @@ private:
     bool _logoutRequested = false;
     bool _sawPlayer = false;
 
+    // The guild-offer sink: while on, SendPacket copies a guild invite / petition offer into the host's slot for this
+    // bot. Any thread reads it; it is set on the world thread when the bot logs in or the config loads.
+    std::atomic<bool> _guildOfferSink{ false };
     std::atomic<bool> _castResultSink{ false };
     mutable std::mutex _castResultLock;                 // guards _castResults and the counters below
     std::deque<CastResult> _castResults;

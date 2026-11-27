@@ -10,7 +10,7 @@ its enum entry and its helpers.
 `.tb unported` on a running server prints which features the bots actually reached and how often. The player-facing view
 of what is missing is [Known limitations](../../docs/play/known-limitations.md).
 
-## Still answered "not ported yet" (49)
+## Still answered "not ported yet" (48)
 
 | Feature | What it is |
 |---|---|
@@ -24,7 +24,6 @@ of what is missing is [Known limitations](../../docs/play/known-limitations.md).
 | incoming: group and party | group invite, uninvite, set leader, party command, ready check, summon request and duel request packets |
 | incoming: trade and item errors | trade status, buy errors, item push, inventory change failure, master use item packets |
 | incoming: battleground status | the battleground status packet |
-| incoming: guild and petition | guild invite and petition signature packets |
 | incoming: experience and honor | level up, xp gain and honor gain packets |
 | incoming: emotes | text emote and emote packets |
 | incoming: gossip, game object and area trigger | gossip hello, game object use and area trigger packets |

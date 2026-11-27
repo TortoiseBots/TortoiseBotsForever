@@ -89,7 +89,6 @@ void UnportedPacketHandler(std::string const& name)
         { Feature::IncomingTradeAndItems, { "trade status", "trade status extended", "not enough money", "not enough reputation",
             "cannot equip", "inventory change failure", "item push result", "master use item" } },
         { Feature::IncomingBattleground, { "bg status" } },
-        { Feature::IncomingGuildPetition, { "petition offer", "guild accept" } },
         { Feature::IncomingExperience, { "levelup", "xpgain", "honorgain" } },
         { Feature::IncomingEmotes, { "receive text emote", "receive emote" } },
         { Feature::IncomingObjectUse, { "use game object", "area trigger", "gossip hello" } },

@@ -1,4 +1,5 @@
 #include "TbBotSession.h"
+#include "host/TbHostAltGuild.h"
 #include "BattlenetAccountMgr.h"
 #include "ByteBuffer.h"
 #include "ClientBuildInfo.h"
@@ -77,6 +78,18 @@ bool BotSession::BeginLogin(ObjectGuid characterGuid)
 
 void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 {
+    // The guild offers are copied before the engine test, in both builds: an owned alt may have no brain yet (the
+    // login is still loading) or run without the engine, and its invite must not be lost. Only the copy happens
+    // here; the world tick decides and acts.
+    if (packet && _guildOfferSink.load(std::memory_order_relaxed))
+    {
+        uint32 const opcode = packet->GetOpcode();
+        if (opcode == SMSG_GUILD_INVITE)
+            tbhost::altguild::NoteGuildInvite(_characterGuid, *packet);
+        else if (opcode == SMSG_PETITION_SHOW_SIGNATURES)
+            tbhost::altguild::NotePetitionOffer(_characterGuid, *packet);
+    }
+
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // Everything is dropped except the packets that tell the bot about its own cast bar. The opcode test comes first and costs
     // a few compares for every other packet; only a matching packet is copied and read.

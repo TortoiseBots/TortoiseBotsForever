@@ -542,6 +542,19 @@ TortoiseBots.World.Guilds = 1
 TortoiseBots.World.GuildForming = 0
 
 #
+#    TortoiseBots.World.AltGuildAccept
+#        Description: A player's own alt bots accept a guild invite from the owner's Battle.net account, and sign a
+#                     guild charter that account offers them. An invite from anybody else is declined quietly, so it
+#                     does not stand in the way of the owner's own invite; a charter from anybody else is ignored.
+#                     The alt must be unguilded and on the guild's side (or the server allows two-side guilds), and
+#                     the guild must be below the 1000-member line. A GameMaster gets no exception. Off by default:
+#                     an invite to an alt sits until it times out, as before.
+#        Default:     0
+#
+
+TortoiseBots.World.AltGuildAccept = 0
+
+#
 #    TortoiseBots.World.GuildAcceptPlayers
 #        Description: Answer a guildless player's whisper asking a bot-run guild (a guild whose leader is a pool bot)
 #                     for an invite: "ginv", "ginvite", "guild inv", "can i join", "can i join your guild",
