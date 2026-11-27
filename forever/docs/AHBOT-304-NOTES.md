@@ -95,7 +95,9 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   when the auction row is read back as gone (`TbCharStore::AuctionListed`); a row still there means the commit
   did not land, and the extracted node goes back into the live house with its items' state restored and nobody
   paid. A read that does not answer keeps the settlement unresolved, stops new buyouts (logged) and is retried
-  every 30 s, up to ten attempts. The core request behind this read-back: report the COMMIT result from
+  every 30 s, up to ten attempts; at most four settlements are checked a tick, so a burst of resolved commits
+  cannot hold the world thread. A settlement that is never restored frees its Item objects (nothing else owns
+  them) and leaves their rows as they are. The core request behind this read-back: report the COMMIT result from
   `ExecuteTransaction` (and make a transaction's mail publishable after the commit). Gold to the poster is
   conjured as TB and the core AHBot do.
 

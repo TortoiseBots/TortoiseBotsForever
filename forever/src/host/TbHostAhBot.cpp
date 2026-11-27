@@ -73,6 +73,9 @@ constexpr std::uint64_t kOwnerLookupRetryMs = 60000;
 // A settlement whose read-back did not answer is retried this often, and given up after this many attempts.
 constexpr std::uint64_t kSettlementRetryMs = 30000;
 constexpr std::uint32_t kSettlementReadAttempts = 10;
+// Read-backs are synchronous round trips on the world thread: a burst of resolved commits is checked a few a
+// tick, and the rest wait for the next one.
+constexpr std::uint32_t kSettlementChecksPerTick = 4;
 
 struct ItemState
 {
@@ -573,6 +576,16 @@ bool StepBuyOne(State& state)
     return true;
 }
 
+// A settlement that will never be restored gives up its Item objects. RemoveAuction already untracked them and
+// nothing else owns them, while their rows stay as the database has them (the settlement may or may not have
+// landed): deleting the rows could leave a live auction row with no items, so only the objects go.
+void DropSettlementObjects(PendingSettlement& settlement)
+{
+    for (Item* item : settlement.node.mapped().Items)
+        delete item;
+    settlement.node.mapped().Items.clear();
+}
+
 // A settlement the database rejected puts its listing back untouched: its auction row never went, its items were
 // never deleted (they are deleted only after a confirmed sale), and the extracted node returns to the house with a
 // null transaction. Nobody was paid: both parties were offline, so the mails only existed inside the transaction
@@ -585,6 +598,7 @@ void RestoreSettlement(PendingSettlement& settlement, char const* reason)
         TC_LOG_ERROR("tortoisebots",
             "TortoiseBots: AhBot buyout of auction {} was not committed ({}); its house {} is gone, so it stays out of the world",
             settlement.auctionId, reason, settlement.houseId);
+        DropSettlementObjects(settlement);
         return;
     }
     house->AddAuction(CharacterDatabaseTransaction(), std::move(settlement.node.mapped()));
@@ -611,10 +625,12 @@ void DisposeBoughtItems(PendingSettlement& settlement)
     CharacterDatabase.CommitTransaction(cleanup);
 }
 
+// A settlement whose read-back failed. One still waiting for its first check does not stop the buyer: the next
+// tick checks it.
 bool AnyUnconfirmedSettlement(State const& state)
 {
     for (PendingSettlement const& settlement : state.settlements)
-        if (settlement.phase == PendingSettlement::Phase::Verifying)
+        if (settlement.phase == PendingSettlement::Phase::Verifying && settlement.readFailures > 0)
             return true;
     return false;
 }
@@ -627,6 +643,7 @@ bool AnyUnconfirmedSettlement(State const& state)
 void ProcessSettlements(State& state)
 {
     std::uint64_t const nowMs = NowMs();
+    std::uint32_t checks = 0;
     while (!state.settlements.empty())
     {
         PendingSettlement& settlement = state.settlements.front();
@@ -645,6 +662,9 @@ void ProcessSettlements(State& state)
 
         if (nowMs < settlement.retryAtMs)
             break;
+        if (checks >= kSettlementChecksPerTick)
+            break;  // the rest of the burst is checked on the next tick
+        ++checks;
 
         std::optional<bool> const listed = TbCharStore::AuctionListed(settlement.auctionId);
         if (!listed)
@@ -656,6 +676,7 @@ void ProcessSettlements(State& state)
                 TC_LOG_ERROR("tortoisebots",
                     "TortoiseBots: AhBot buyout of auction {} in house {} could not be checked in the characters database after {} attempts; it is given up (not counted, not restored)",
                     settlement.auctionId, settlement.houseId, settlement.readFailures);
+                DropSettlementObjects(settlement);
                 state.settlements.pop_front();
                 continue;
             }

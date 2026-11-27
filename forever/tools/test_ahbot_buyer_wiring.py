@@ -52,11 +52,12 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     settle = function_body(service, "void ProcessSettlements(")
     restore = function_body(service, "void RestoreSettlement(")
     dispose = function_body(service, "void DisposeBoughtItems(")
+    drop = function_body(service, "void DropSettlementObjects(")
     facts = function_body(service, "BuyCandidateFacts CandidateFactsFor(")
     owner = function_body(service, "tbhost::ahbot::OwnerKind OwnerKindFor(")
     kind = function_body(service, "tbhost::ahbot::OwnerKind CandidateKind(")
     read_back = function_body(store, "inline std::optional<bool> AuctionListed(")
-    if not enqueue or not step or not settle or not restore or not dispose or not facts or not owner or not kind or not read_back:
+    if not enqueue or not step or not settle or not restore or not dispose or not drop or not facts or not owner or not kind or not read_back:
         raise AssertionError("TbHostAhBot.cpp must have EnqueueBuyCycle, StepBuyOne, ProcessSettlements, "
                              "RestoreSettlement, DisposeBoughtItems, CandidateFactsFor and OwnerKindFor, and "
                              "TbCharStore.h AuctionListed")
@@ -114,6 +115,15 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     if "FSetState(" in restore or "SaveToDB(" in restore:
         raise AssertionError("the restore must not touch the listing's items: they are deleted only after a "
                              "confirmed sale, and SaveToDB would have destroyed them")
+
+    # A settlement that is never restored frees the Item objects (RemoveAuction untracked them) but leaves their
+    # rows alone, because the database may still hold the auction row; read-backs are capped per world tick.
+    require(drop, "DropSettlementObjects", "delete item;", "Items.clear()")
+    for name, body in (("the give-up path", settle), ("the missing-house restore", restore)):
+        if "DropSettlementObjects(settlement)" not in body:
+            raise AssertionError(f"{name} must free the settlement's Item objects")
+    require(settle, "ProcessSettlements", "kSettlementChecksPerTick", "checks >= kSettlementChecksPerTick")
+    require(service, "AnyUnconfirmedSettlement", "settlement.readFailures > 0")
     require(read_back, "TbCharStore::AuctionListed", "`auctionhouse`", "COUNT(*)", "std::uint32_t auctionId")
     if "std::optional" not in read_back:
         raise AssertionError("the read-back must tell a failed read from a present row")
