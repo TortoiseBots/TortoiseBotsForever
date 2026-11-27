@@ -36,6 +36,8 @@ Some files are too big to read whole. Search them first and read only the part y
 
 ## Architecture invariants
 
+Decisions that look odd without their reason are recorded in [`docs/adr/`](docs/adr/README.md): read it before undoing one, and add a record when you make a hard-to-reverse choice.
+
 Full rules and rationale: [`docs/developers/architecture.md`](docs/developers/architecture.md). The ones you will hit:
 
 - The core builds and runs with the module off (`BUILD_TORTOISEBOTS=0`).
