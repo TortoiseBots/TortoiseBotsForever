@@ -75,6 +75,8 @@ def check_action_uses_the_helper(text):
         raise AssertionError("the party-confirm action must take the quest through the host helper")
     if re.search(r"bot->CanTakeQuest\s*\(\s*qInfo", action):
         raise AssertionError("take checks in the action run before the helper, so a failure leaves the share pending")
+    if "GetSrcSpell" in action or "CastSpell" in action:
+        raise AssertionError("the party-confirm action must not cast the quest source spell; AddQuest applies it once")
 
 
 class PartyQuestGiverWiring(unittest.TestCase):
@@ -113,6 +115,16 @@ class PartyQuestGiverWiring(unittest.TestCase):
                     "tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, qInfo);",
                     "if (!bot->CanTakeQuest(qInfo, false))\n        return false;\n"
                     "    tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, qInfo);",
+                )
+            )
+
+        with self.assertRaises(AssertionError):
+            check_action_uses_the_helper(
+                ACCEPT.replace(
+                    "tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, qInfo);",
+                    "tbhost::quest::ShareConfirm const confirm = tbhost::quest::ConfirmPartyAccept(bot, qInfo);\n"
+                    "    if (qInfo->GetSrcSpell() > 0)\n"
+                    "        bot->CastSpell(bot, qInfo->GetSrcSpell(), true);",
                 )
             )
 
