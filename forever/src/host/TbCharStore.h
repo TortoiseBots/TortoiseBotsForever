@@ -63,6 +63,11 @@ inline void Execute(std::string const& sql)
     CharacterDatabase.DirectExecute(sql.c_str());
 }
 
+inline void ExecuteAsync(std::string const& sql)
+{
+    CharacterDatabase.Execute(sql.c_str());
+}
+
 // The characters database's size in bytes (data plus indexes), for the pool health panel: one information_schema read over
 // every table, no module table named. False = the database did not answer; the caller keeps its last value.
 inline bool DatabaseBytes(uint64& bytes)

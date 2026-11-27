@@ -205,4 +205,16 @@ inline void Execute(std::string const& sql)
     }
     TbCharStore::Execute(sql);
 }
+
+// The same guard, but the write is queued on the database worker instead of waited for.
+inline void ExecuteAsync(std::string const& sql)
+{
+    std::string table;
+    if (!WriteTable(sql, table) || !IsPoolTable(table))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool statement refused (not a write to a pool table): {}", sql);
+        return;
+    }
+    TbCharStore::ExecuteAsync(sql);
+}
 } // namespace TbPoolDb
