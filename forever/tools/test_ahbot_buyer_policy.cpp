@@ -26,6 +26,7 @@ using namespace tbhost::ahbot;
 BuyCandidateFacts APlayerListing()
 {
     BuyCandidateFacts facts;
+    facts.ownerKind = OwnerKind::Player;
     facts.ageSeconds = 3600;
     facts.buyoutOrUnitPrice = 1000;
     return facts;
@@ -68,9 +69,25 @@ int main()
     // Pool bots' listings are skipped by default (conjured-gold loop); IncludeBotListings restores TB parity.
     {
         BuyCandidateFacts facts = APlayerListing();
-        facts.ownerIsPoolCharacter = true;
+        facts.ownerKind = OwnerKind::Pool;
         CHECK(!Accepted(facts));
         CHECK(Accepted(facts, true));
+    }
+
+    // An owner whose account could not be verified is not a player: paying it could turn conjured buyer gold
+    // back into pool gold, so it is skipped even with IncludeBotListings on.
+    {
+        BuyCandidateFacts facts = APlayerListing();
+        facts.ownerKind = OwnerKind::Unknown;
+        CHECK(!Accepted(facts));
+        CHECK(!Accepted(facts, true));
+        CHECK(!IsBidOnlyListing(facts, true, 300));
+
+        // The default construction is Unknown, not Player: a caller that forgets to classify cannot buy.
+        BuyCandidateFacts unclassified;
+        unclassified.ageSeconds = 3600;
+        unclassified.buyoutOrUnitPrice = 1000;
+        CHECK(!Accepted(unclassified));
     }
 
     // A listing posted 10 s ago is too fresh to judge; the threshold itself is old enough.
@@ -110,7 +127,7 @@ int main()
 
         facts = APlayerListing();
         facts.buyoutOrUnitPrice = 0;
-        facts.ownerIsPoolCharacter = true;
+        facts.ownerKind = OwnerKind::Pool;
         CHECK(!IsBidOnlyListing(facts, false, 300));
         CHECK(IsBidOnlyListing(facts, true, 300));
 
@@ -140,6 +157,12 @@ int main()
         CHECK(!BuyerAmountFits(kBuyerMaxCopper + 1));
         CHECK(BuyerAmountFits(kBuyerMaxCopper));
         CHECK(BuyerAmountFits(1));
+
+        // A core value wider than the rule's uint32 is clamped to the cap, never wrapped to a lower price.
+        CHECK(ClampBuyerCopper(500) == 500);
+        CHECK(ClampBuyerCopper(kBuyerMaxCopper) == kBuyerMaxCopper);
+        CHECK(ClampBuyerCopper(kBuyerMaxCopper + 1) == kBuyerMaxCopper);
+        CHECK(ClampBuyerCopper(std::numeric_limits<std::uint64_t>::max()) == kBuyerMaxCopper);
     }
 
     // The TB rule answers Bid when there is no buyout (or when the bid stays under a buyout): round 1 must not

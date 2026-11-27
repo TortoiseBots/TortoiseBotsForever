@@ -25,6 +25,16 @@ inline constexpr std::uint32_t kBuyerScanCap = 2000;
 // The TB buyer rule is uint32 copper; a posting worth more is not bought.
 inline constexpr std::uint64_t kBuyerMaxCopper = 0x7fffffffULL;
 
+// Who owns a listing's character, as far as the account lookup can tell. Unknown is a real state (the character
+// cache has no account or the login lookup failed): the buyer must not pay it, because a pool account that the
+// lookup missed would otherwise turn conjured buyer gold back into pool gold.
+enum class OwnerKind : std::uint8_t
+{
+    Unknown = 0,
+    Player,
+    Pool
+};
+
 // What the scan and the re-check in StepBuyOne know about one listing.
 struct BuyCandidateFacts
 {
@@ -32,25 +42,27 @@ struct BuyCandidateFacts
     bool ownerIsSeller = false;
     bool ownerIsSellerAccount = false;
     bool bidderIsSeller = false;
-    bool ownerIsPoolCharacter = false;
+    OwnerKind ownerKind = OwnerKind::Unknown;
     bool expired = false;
     std::int64_t ageSeconds = 0;
     std::uint64_t buyoutOrUnitPrice = 0;
 };
 
 // TB's ownership, age and lifetime rules, shared by a buyable listing and one that only takes a bid: the seller
-// must not own or have bid on it, and a pool character's listing is a conjured-gold loop unless the owner asks
-// for it.
+// must not own or have bid on it, ownership must be verified (a player, or a pool account it may include), and a
+// pool character's listing is a conjured-gold loop unless the owner asks for it.
 inline bool IsMarketListing(BuyCandidateFacts const& facts, bool includeBotListings,
     std::uint32_t minListingAgeSeconds)
 {
     if (facts.ownerEmpty || facts.ownerIsSeller || facts.ownerIsSellerAccount || facts.bidderIsSeller)
         return false;
-    if (facts.ownerIsPoolCharacter && !includeBotListings)
-        return false;
     if (facts.expired)
         return false;
     if (facts.ageSeconds < static_cast<std::int64_t>(minListingAgeSeconds))
+        return false;
+    if (facts.ownerKind == OwnerKind::Unknown)
+        return false;
+    if (facts.ownerKind == OwnerKind::Pool && !includeBotListings)
         return false;
     return true;
 }
@@ -88,6 +100,13 @@ inline std::uint64_t BuyoutTotal(bool commodity, std::uint64_t unitOrBuyout, std
 inline bool BuyerAmountFits(std::uint64_t total)
 {
     return total > 0 && total <= kBuyerMaxCopper;
+}
+
+// The rule's copper parameters are uint32; a core value above that is clamped to the cap, never wrapped into a
+// different (possibly cheaper) price.
+inline std::uint32_t ClampBuyerCopper(std::uint64_t value)
+{
+    return value > kBuyerMaxCopper ? static_cast<std::uint32_t>(kBuyerMaxCopper) : static_cast<std::uint32_t>(value);
 }
 
 // Round 1 acts on a buyout only; a Bid verdict (and a Skip) changes nothing.

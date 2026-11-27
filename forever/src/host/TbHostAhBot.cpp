@@ -32,7 +32,9 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstddef>
 #include <deque>
+#include <future>
 #include <map>
 #include <sstream>
 #include <string>
@@ -55,6 +57,9 @@ namespace
 constexpr std::uint32_t kExpireSweepIntervalMs = 15000;
 constexpr std::int64_t kEarlyExpireBufferSec = 60;
 constexpr std::uint32_t kMailPurgeBatchSize = 50;
+// A buyout waits for its commit answer before the next one is queued, so its extracted node stays valid and
+// memory cannot pile up while the database worker is slow.
+constexpr std::size_t kMaxPendingSettlements = 64;
 
 struct ItemState
 {
@@ -82,6 +87,26 @@ struct PendingBuy
     std::vector<std::uint32_t> candidateIds;
 };
 
+// One bought house listing between its removal and its commit answer. The extracted node is kept so a failed
+// commit can put the listing (and its bid state) back exactly as it was; nothing about the sale is published
+// until the future answers true.
+struct PendingSettlement
+{
+    std::future<bool> commit;
+    std::uint32_t houseId = 0;
+    std::uint32_t auctionId = 0;
+    std::uint64_t total = 0;
+    std::map<std::uint32_t, AuctionPosting>::node_type node;
+};
+
+// A house's listing ids, read once and walked kBuyerScanCap at a time. The core exposes no ordered seek into its
+// house map, so the index is the cheapest way to bound a cycle without walking from the map's beginning.
+struct BuyScan
+{
+    std::vector<std::uint32_t> ids;
+    std::size_t next = 0;
+};
+
 struct State
 {
     bool coreAhBotWarned = false;
@@ -95,8 +120,10 @@ struct State
     std::deque<std::uint32_t> expireIds;
     std::deque<PendingSell> pendingSell;
     std::deque<PendingBuy> pendingBuy;
-    std::unordered_map<std::uint32_t, std::uint32_t> buyScanCursor;
+    std::deque<PendingSettlement> settlements;
+    std::unordered_map<std::uint32_t, BuyScan> buyScan;
     std::unordered_map<std::uint32_t, HouseState> houses;
+    bool buyCyclePending = false;
 
     std::uint64_t lastSliceUs = 0;
     std::uint64_t maxSliceUs = 0;
@@ -201,6 +228,19 @@ ObjectGuid SellerAccountGuid()
     return ObjectGuid::Create<HighGuid::WowAccount>(Seller::Instance().AccountId());
 }
 
+tbhost::ahbot::OwnerKind CandidateKind(ObjectGuid const& owner)
+{
+    switch (tbhost::guild::ClassifyPoolOwnership(owner))
+    {
+        case tbhost::guild::PoolOwnership::Player:
+            return tbhost::ahbot::OwnerKind::Player;
+        case tbhost::guild::PoolOwnership::Pool:
+            return tbhost::ahbot::OwnerKind::Pool;
+        default:
+            return tbhost::ahbot::OwnerKind::Unknown;
+    }
+}
+
 BuyCandidateFacts CandidateFactsFor(AuctionPosting const& posting, SystemTimePoint now)
 {
     BuyCandidateFacts facts;
@@ -208,10 +248,14 @@ BuyCandidateFacts CandidateFactsFor(AuctionPosting const& posting, SystemTimePoi
     facts.ownerIsSeller = Seller::Instance().IsSeller(posting.Owner);
     facts.ownerIsSellerAccount = !posting.OwnerAccount.IsEmpty() && posting.OwnerAccount == SellerAccountGuid();
     facts.bidderIsSeller = !posting.Bidder.IsEmpty() && Seller::Instance().IsSeller(posting.Bidder);
-    facts.ownerIsPoolCharacter = tbhost::guild::IsPoolCharacter(posting.Owner);
     facts.expired = posting.EndTime <= now;
     facts.ageSeconds = std::chrono::duration_cast<std::chrono::seconds>(now - posting.StartTime).count();
     facts.buyoutOrUnitPrice = posting.BuyoutOrUnitPrice;
+    // The account test can make one login-database lookup, so only a listing the cheap rules would admit pays it;
+    // a failed lookup stays Unknown and the listing is not bought.
+    if (!facts.ownerEmpty && !facts.ownerIsSeller && !facts.ownerIsSellerAccount && !facts.bidderIsSeller &&
+        !facts.expired)
+        facts.ownerKind = CandidateKind(posting.Owner);
     return facts;
 }
 
@@ -336,14 +380,18 @@ bool StepSellOne(State& state, CharacterDatabaseTransaction trans)
 }
 
 // One candidate from the current house's queue: re-check it on the live posting, price it with the TB rule and,
-// when that says buy out, run the core's own BuyEntry sequence (mails from the node RemoveAuction returns).
-bool StepBuyOne(State& state, CharacterDatabaseTransaction trans)
+// when that says buy out, remove the listing and queue one transaction for it. The mails, the item disposal and
+// the auction delete are that transaction; the sale is counted only when it commits (ProcessSettlements), so a
+// failed commit restores the listing and pays nobody.
+bool StepBuyOne(State& state)
 {
     while (!state.pendingBuy.empty() &&
            (state.pendingBuy.front().remaining == 0 || state.pendingBuy.front().candidateIds.empty()))
         state.pendingBuy.pop_front();
     if (state.pendingBuy.empty())
         return false;
+    if (state.settlements.size() >= kMaxPendingSettlements)
+        return false;  // let the database worker answer before queueing more removals
 
     PendingBuy& job = state.pendingBuy.front();
     std::uint32_t const houseId = job.houseId;
@@ -388,8 +436,9 @@ bool StepBuyOne(State& state, CharacterDatabaseTransaction trans)
         vendorSellPrice = proto->GetSellPrice();
 
     ai::AhBotBuyEval const eval = ai::EvaluateAhBotBuyerCandidate(
-        static_cast<std::uint32_t>(total), posting->BidAmount, posting->MinBid, posting->CalculateMinIncrement(),
-        fairPerUnit, count, vendorSellPrice, sPlayerbotAIConfig.ahBotBuyerAlwaysBidMaxCalculatedPrice,
+        ClampBuyerCopper(total), ClampBuyerCopper(posting->BidAmount), ClampBuyerCopper(posting->MinBid),
+        ClampBuyerCopper(posting->CalculateMinIncrement()), fairPerUnit, count, vendorSellPrice,
+        sPlayerbotAIConfig.ahBotBuyerAlwaysBidMaxCalculatedPrice,
         sPlayerbotAIConfig.ahBotBuyerPreventOverpayingForVendorItems);
 
     if (eval.action == ai::AhBotBuyDecision::Bid)
@@ -407,21 +456,74 @@ bool StepBuyOne(State& state, CharacterDatabaseTransaction trans)
     if (buyer.IsEmpty() || buyer == posting->Owner)
         return true;
 
-    if (!posting->Bidder.IsEmpty() && !Seller::Instance().IsSeller(posting->Bidder))
-        house->SendAuctionOutbid(posting, buyer, total, trans);
-
-    posting->Bidder = buyer;
-    posting->BidAmount = total;
-
-    // SendAuctionWon unloads the items of an offline bidder, so both mails are built on the removed node.
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     std::map<std::uint32_t, AuctionPosting>::node_type removedNode = house->RemoveAuction(trans, posting);
-    AuctionPosting& removed = removedNode.mapped();
-    house->SendAuctionSold(&removed, nullptr, trans);
-    house->SendAuctionWon(&removed, nullptr, trans);
 
-    ++state.bought;
-    state.copperSpent += total;
+    // The removed node keeps the bidder, the bid and the item objects the listing had, so a failed commit can put
+    // it back untouched. The items are deleted only once the commit succeeded (Core's SaveToDB deletes the object).
+    AuctionPosting settled = removedNode.mapped();
+    if (!settled.Bidder.IsEmpty() && !Seller::Instance().IsSeller(settled.Bidder))
+        house->SendAuctionOutbid(&settled, buyer, total, trans);
+    settled.Bidder = buyer;
+    settled.BidAmount = total;
+
+    house->SendAuctionSold(&settled, nullptr, trans);
+
+    PendingSettlement settlement;
+    settlement.houseId = houseId;
+    settlement.auctionId = auctionId;
+    settlement.total = total;
+    settlement.node = std::move(removedNode);
+    settlement.commit = CharacterDatabase.AsyncCommitTransaction(trans).m_future;
+    state.settlements.push_back(std::move(settlement));
     return true;
+}
+
+// The bought items leave the world through the core's item lifecycle. The posting is already out of the house and
+// its auction row is gone, so a failed cleanup only leaves unreferenced item rows behind; it cannot pay twice.
+void DisposeBoughtItems(PendingSettlement& settlement)
+{
+    if (settlement.node.mapped().Items.empty())
+        return;
+    CharacterDatabaseTransaction cleanup = CharacterDatabase.BeginTransaction();
+    for (Item* item : settlement.node.mapped().Items)
+    {
+        item->FSetState(ITEM_REMOVED);
+        item->SaveToDB(cleanup);  // ITEM_REMOVED: SaveToDB deletes the item itself
+    }
+    CharacterDatabase.CommitTransaction(cleanup);
+}
+
+// The commit answers that arrived since the last tick: a sale is counted only when its transaction committed; a
+// failed one put its listing back (the rows rolled back, so the live house was the only thing out of step).
+void ProcessSettlements(State& state)
+{
+    while (!state.settlements.empty())
+    {
+        PendingSettlement& settlement = state.settlements.front();
+        if (settlement.commit.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            break;
+
+        bool const committed = settlement.commit.get();
+        if (committed)
+        {
+            DisposeBoughtItems(settlement);
+            ++state.bought;
+            state.copperSpent += settlement.total;
+        }
+        else
+        {
+            AuctionHouseObject* house = HouseById(settlement.houseId);
+            if (house)
+                // Null transaction: the auction row is still there after the rollback, so only the live house
+                // needs the extracted node back (and its items with the auction manager).
+                house->AddAuction(CharacterDatabaseTransaction(), std::move(settlement.node.mapped()));
+            TC_LOG_ERROR("tortoisebots",
+                "TortoiseBots: AhBot buyout of auction {} in house {} did not commit; the listing was restored and nothing was paid",
+                settlement.auctionId, settlement.houseId);
+        }
+        state.settlements.pop_front();
+    }
 }
 
 bool StepExpireRemoval(State& state, CharacterDatabaseTransaction trans)
@@ -507,8 +609,11 @@ void EnqueueSellCycle(State& state)
     }
 }
 
-// Candidate ids only, at most kBuyerScanCap listings per house, resuming after the last id the previous cycle
-// saw. The step re-checks each one on the live posting before any money moves.
+// Candidate ids only, at most kBuyerScanCap entries of one house's listing index per cycle, resuming where the
+// previous cycle stopped and rebuilding the index when the sweep ends. The step re-checks each one on the live
+// posting before any money moves. The whole cycle runs inside RunBudgetedSlice, so its cost counts against the tick
+// budget; the account lookup that classifies an owner is made only for a listing the cheap rules admit, once per
+// account (a failed lookup is not cached).
 void EnqueueBuyCycle(State& state)
 {
     if (!sPlayerbotAIConfig.ahBotBuyerEnabled || !state.pendingBuy.empty())
@@ -538,33 +643,37 @@ void EnqueueBuyCycle(State& state)
         if (!house)
             continue;
 
+        BuyScan& scan = state.buyScan[houseId];
+        if (scan.next >= scan.ids.size())
+        {
+            scan.ids.clear();
+            scan.next = 0;
+            for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd(); ++it)
+                scan.ids.push_back(it->first);
+        }
+
         PendingBuy job;
         job.houseId = houseId;
         job.remaining = target;
 
-        std::uint32_t& cursor = state.buyScanCursor[houseId];
-        std::uint32_t scanned = 0;
-        std::uint32_t lastId = 0;
-        auto consider = [&](std::uint32_t auctionId, AuctionPosting const& posting)
+        std::size_t const windowEnd = std::min(scan.ids.size(), scan.next + kBuyerScanCap);
+        for (; scan.next < windowEnd; ++scan.next)
         {
-            ++scanned;
-            lastId = auctionId;
-            BuyCandidateFacts const facts = CandidateFactsFor(posting, now);
+            // The rest of the window is still crossed so the sweep keeps its coverage, but nothing is evaluated
+            // once this cycle already has the candidates it may act on.
+            if (job.candidateIds.size() >= target)
+                continue;
+
+            AuctionPosting* posting = house->GetAuction(scan.ids[scan.next]);
+            if (!posting)
+                continue;  // removed since the index was read
+            BuyCandidateFacts const facts = CandidateFactsFor(*posting, now);
             if (IsBuyCandidate(facts, includeBotListings, minAge))
-                job.candidateIds.push_back(auctionId);
+                job.candidateIds.push_back(scan.ids[scan.next]);
             else if (IsBidOnlyListing(facts, includeBotListings, minAge))
                 ++state.skippedBid;
-        };
+        }
 
-        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd() && scanned < kBuyerScanCap; ++it)
-            if (it->first > cursor)
-                consider(it->first, it->second);
-        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd() && scanned < kBuyerScanCap; ++it)
-            if (it->first <= cursor)
-                consider(it->first, it->second);
-
-        if (lastId != 0)
-            cursor = lastId;
         if (!job.candidateIds.empty())
             state.pendingBuy.push_back(std::move(job));
     }
@@ -618,6 +727,14 @@ void RunBudgetedSlice(State& state)
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     bool dirty = RemoveRetiredListings(state, trans);
 
+    // The buy scan is charged to this slice: a full house index rebuild or a slow seller lookup shows up in
+    // last-slice-us and spends the budget before any further op runs.
+    if (state.buyCyclePending)
+    {
+        state.buyCyclePending = false;
+        EnqueueBuyCycle(state);
+    }
+
     while (ops < maxOps)
     {
         bool didWork = false;
@@ -626,7 +743,7 @@ void RunBudgetedSlice(State& state)
         else if (!state.pendingSell.empty())
             didWork = StepSellOne(state, trans);
         else if (!state.pendingBuy.empty())
-            didWork = StepBuyOne(state, trans);
+            didWork = StepBuyOne(state);
 
         if (!didWork)
             break;
@@ -639,7 +756,8 @@ void RunBudgetedSlice(State& state)
             break;
     }
 
-    if (dirty)
+    // A slice that only bought leaves the shared transaction empty (each buyout has its own).
+    if (dirty && trans->GetSize() > 0)
         CharacterDatabase.CommitTransaction(trans);
 
     auto const total = std::chrono::duration_cast<std::chrono::microseconds>(
@@ -678,10 +796,14 @@ bool CoreAhBotConfigured()
 
 void Update(std::uint32_t diff)
 {
+    State& state = Get();
+    // In-flight buyouts resolve even while the service is switched off: a failed commit must still put its
+    // listing back, or the live house and the database would disagree until a restart.
+    ProcessSettlements(state);
+
     if (!Enabled())
         return;
 
-    State& state = Get();
     if (CoreAhBotConfigured())
     {
         if (!state.coreAhBotWarned)
@@ -726,11 +848,11 @@ void Update(std::uint32_t diff)
     {
         state.buyElapsedMs = 0;
         state.buyIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenBuyCycle);
-        EnqueueBuyCycle(state);
+        state.buyCyclePending = true;  // scanned inside the slice, where its cost is measured
     }
 
     if (!state.expireIds.empty() || !state.pendingSell.empty() || !state.pendingBuy.empty() ||
-        Seller::Instance().HasRetired())
+        state.buyCyclePending || Seller::Instance().HasRetired())
         RunBudgetedSlice(state);
 }
 
@@ -751,7 +873,8 @@ std::string Reload()
     State& state = Get();
     state.pendingSell.clear();
     state.pendingBuy.clear();
-    state.buyScanCursor.clear();
+    state.buyScan.clear();
+    state.buyCyclePending = false;
     state.expireIds.clear();
     state.sellElapsedMs = 0;
     state.buyElapsedMs = 0;
@@ -820,12 +943,13 @@ void ForceUpdate()
         return;
 
     State& state = Get();
+    ProcessSettlements(state);
     state.sellElapsedMs = 0;
     state.buyElapsedMs = 0;
     state.expireElapsedMs = 0;
     EnqueueExpiringListings(state);
     EnqueueSellCycle(state);
-    EnqueueBuyCycle(state);
+    state.buyCyclePending = true;
     state.mailsPurged += Seller::Instance().PurgeMail(kMailPurgeBatchSize);
     RunBudgetedSlice(state);
 }

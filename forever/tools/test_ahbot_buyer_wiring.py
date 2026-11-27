@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Wiring test for the offline auction-house buyer (TBF #358): the buyout step's write order around the core's
-RemoveAuction, no database work of its own, the shared tick budget, the shipped defaults and the docs.
+"""Wiring test for the offline auction-house buyer (TBF #358): the buyout settlement (remove, mail, commit answer,
+restore), item disposal through the core item lifecycle, the bounded scan, the shared tick budget, the shipped
+defaults and the docs.
 
 Run:
   python3 -m unittest forever/tools/test_ahbot_buyer_wiring.py
@@ -32,68 +33,110 @@ def function_body(text, signature):
     return text[start:end + 3]
 
 
-def check_buyer_wiring(service, pure, pricing_h, pricing_cpp, pool_h, pool_cpp, config_cpp, conf):
+def require(body, what, *needles):
+    for needle in needles:
+        if needle not in body:
+            raise AssertionError(f"{what} must use {needle}")
+
+
+def check_buyer_wiring(service, guild, pure, pricing_h, pricing_cpp, pool_h, pool_cpp, config_cpp, conf):
     if MUTATE:
-        # The mails go out before RemoveAuction (the offline item unload the core's own buyer warns about).
-        service = service.replace("house->RemoveAuction(trans, posting)",
-                                  "house->SendAuctionSold(posting, nullptr, trans);\n"
-                                  "    auto removedNode = house->RemoveAuction(trans, posting)")
+        # A sale counted without waiting for the database would publish a payout that may have rolled back.
+        service = service.replace("if (committed)", "if (true)")
 
     enqueue = function_body(service, "void EnqueueBuyCycle(")
     step = function_body(service, "bool StepBuyOne(")
-    if not enqueue or not step:
-        raise AssertionError("TbHostAhBot.cpp must have EnqueueBuyCycle and StepBuyOne")
+    settle = function_body(service, "void ProcessSettlements(")
+    dispose = function_body(service, "void DisposeBoughtItems(")
+    facts = function_body(service, "BuyCandidateFacts CandidateFactsFor(")
+    kind = function_body(service, "tbhost::ahbot::OwnerKind CandidateKind(")
+    if not enqueue or not step or not settle or not dispose or not facts or not kind:
+        raise AssertionError("TbHostAhBot.cpp must have EnqueueBuyCycle, StepBuyOne, ProcessSettlements, "
+                             "DisposeBoughtItems and CandidateFactsFor")
 
-    # The buyout sequence is the core's own BuyEntry: the mails are built on the node RemoveAuction returns
-    # (SendAuctionWon unloads items of an offline bidder). Mails before the removal lose the item.
-    removed = step.find("house->RemoveAuction(trans, posting)")
-    if removed < 0:
-        raise AssertionError("StepBuyOne must call house->RemoveAuction(trans, posting)")
-    for required in ("house->SendAuctionSold(", "house->SendAuctionWon("):
-        at = step.find(required)
-        if at < 0:
-            raise AssertionError(f"StepBuyOne must call {required}")
-        if at < removed:
-            raise AssertionError(f"{required} must come after RemoveAuction")
-    if "removedNode.mapped()" not in step:
-        raise AssertionError("StepBuyOne must mail from the node RemoveAuction returns")
+    # --- Finding 1: a failed commit must change nothing. ---
+    # The buyout is one transaction whose future is kept; the listing is removed first and its node kept, and the
+    # sale is published only when the commit answered true.
+    require(step, "StepBuyOne", "house->RemoveAuction(trans, posting)",
+            "CharacterDatabase.AsyncCommitTransaction(trans)",
+            "settlement.node = std::move(removedNode)", "state.settlements.push_back(", "house->SendAuctionSold(")
+    if "++state.bought" in step or "state.copperSpent" in step:
+        raise AssertionError("StepBuyOne must not count a sale before its transaction committed")
+    if "SendAuctionWon(" in step:
+        raise AssertionError("the buyer must not mail the bought items to the seller character")
+
+    require(settle, "ProcessSettlements", "wait_for(", "if (committed)", "++state.bought",
+            "state.copperSpent += settlement.total", "house->AddAuction(CharacterDatabaseTransaction()")
+    if_at = settle.find("if (committed)")
+    else_at = settle.find("else", if_at)
+    if else_at < 0:
+        raise AssertionError("ProcessSettlements must split the commit answer into success and failure")
+    success_branch = settle[if_at:else_at]
+    failure_branch = settle[else_at:]
+    if "++state.bought" not in success_branch or "state.copperSpent" not in success_branch:
+        raise AssertionError("only a committed buyout may be counted")
+    if "++state.bought" in failure_branch or "state.copperSpent" in failure_branch:
+        raise AssertionError("a failed buyout must not be counted")
+    if "house->AddAuction(" not in failure_branch:
+        raise AssertionError("a failed buyout must restore the listing into the live house")
+
+    update_body = function_body(service, "void Update(")
+    if "ProcessSettlements(" not in update_body:
+        raise AssertionError("Update must resolve pending buyout commits")
+    process_at = update_body.find("ProcessSettlements(")
+    enabled_at = update_body.find("if (!Enabled())")
+    if enabled_at >= 0 and process_at > enabled_at:
+        raise AssertionError("pending buyouts must resolve even while the service is switched off")
+
+    # --- Finding 4: no raw database deletes; items go through the core item lifecycle. ---
+    require(dispose, "DisposeBoughtItems", "FSetState(ITEM_REMOVED)", "item->SaveToDB(")
+    for forbidden in ("DELETE FROM", "PExecute", "Query(", "Execute("):
+        if forbidden in step or forbidden in settle or forbidden in dispose or forbidden in enqueue:
+            raise AssertionError(f"the buyer must not use {forbidden}")
+    if "SendAuctionWon(" in settle or "SendAuctionWon(" in dispose:
+        raise AssertionError("bought items must be disposed of, not mailed to the offline buyer")
+
+    # --- Finding 2: unknown ownership is not a player. ---
+    require(facts, "CandidateFactsFor", "CandidateKind(")
+    require(kind, "CandidateKind", "ClassifyPoolOwnership(", "OwnerKind::Unknown")
+    require(guild, "ClassifyPoolOwnership",
+            "PoolOwnership ClassifyPoolOwnership(ObjectGuid const& guid)",
+            "return PoolOwnership::Unknown;  // a failed lookup is not a verdict")
+    if "Store(accountId, verdict)" in guild.replace("PoolVerdicts().Store(accountId, pool)", ""):
+        raise AssertionError("a failed account lookup must not be cached as a verdict")
+
+    # --- Finding 3: the scan is bounded and its cost is in the measured slice. ---
+    require(enqueue, "EnqueueBuyCycle", "kBuyerScanCap", "state.buyScan", "BuyScan& scan",
+            "windowEnd", "IsBuyCandidate(", "IsBidOnlyListing(", "ahBotBuyerIncludeBotListings",
+            "ahBotBuyerMinListingAgeSeconds", "PickCount(", "GetAuction(")
+    if enqueue.count("GetAuctionsBegin()") != 1:
+        raise AssertionError("EnqueueBuyCycle must walk the house once (the index rebuild), never wrap-scan it")
+    if "buyScanCursor" in service:
+        raise AssertionError("the wrap cursor is gone: the scan uses the bounded index sweep")
+    if "buyCyclePending = true" not in update_body:
+        raise AssertionError("Update must schedule the buy scan for the budgeted slice")
+    slice_body = function_body(service, "void RunBudgetedSlice(")
+    require(slice_body, "RunBudgetedSlice", "buyCyclePending", "EnqueueBuyCycle(",
+            "StepBuyOne(state)", "maxOps", "budgetUs")
+    pending_at = slice_body.find("state.buyCyclePending")
+    op_at = slice_body.find("while (ops < maxOps)")
+    if pending_at < 0 or op_at < 0 or pending_at > op_at:
+        raise AssertionError("the scan must run inside the measured slice, before the per-op loop")
 
     # Every candidate rule is checked again on the live posting before money moves, and the TB rule decides.
-    for required in ("GetAuction(", "IsBuyCandidate(", "EvaluateAhBotBuyerCandidate(",
-                     "BuyoutTotal(", "BuyerAmountFits(", "ActOn("):
-        if required not in step:
-            raise AssertionError(f"StepBuyOne must call {required}")
-    if "skippedBid" not in step:
-        raise AssertionError("StepBuyOne must count a Bid verdict in skippedBid")
-
-    # The buyer writes through the world's transaction and the core's house object only: no DB access of its own.
-    buy = enqueue + step
-    for forbidden in ("CharacterDatabase.", "PExecute", "Query("):
-        if forbidden in buy:
-            raise AssertionError(f"the buyer's own code must not use {forbidden}")
-
-    # The scan is bounded per house per cycle and resumes from a cursor.
-    for required in ("kBuyerScanCap", "buyScanCursor", "IsBuyCandidate(", "IsBidOnlyListing(",
-                     "ahBotBuyerIncludeBotListings", "ahBotBuyerMinListingAgeSeconds", "PickCount("):
-        if required not in enqueue:
-            raise AssertionError(f"EnqueueBuyCycle must use {required}")
+    require(step, "StepBuyOne", "GetAuction(", "IsBuyCandidate(", "EvaluateAhBotBuyerCandidate(",
+            "BuyoutTotal(", "BuyerAmountFits(", "ClampBuyerCopper(", "ActOn(", "++state.skippedBid")
 
     # Buy steps run after sell steps under the same per-tick cap and budget.
-    slice_body = function_body(service, "void RunBudgetedSlice(")
-    if "StepBuyOne(" not in slice_body:
-        raise AssertionError("RunBudgetedSlice must run buy steps")
     sell_at = slice_body.find("StepSellOne(")
     buy_at = slice_body.find("StepBuyOne(")
-    if sell_at < 0 or buy_at < sell_at:
+    if sell_at < 0 or buy_at < 0 or buy_at < sell_at:
         raise AssertionError("buy steps must run after sell steps")
     if "!state.pendingBuy.empty()" not in slice_body:
         raise AssertionError("RunBudgetedSlice must wake on pending buy work")
-    if "maxOps" not in slice_body or "budgetUs" not in slice_body:
-        raise AssertionError("RunBudgetedSlice must keep the shared MaxListingsPerTick/TickBudgetUs")
 
     # The cycle interval and reload/empty clear the buy queue; status reports the buyer.
-    update_body = function_body(service, "void Update(")
-    if "ahBotMinutesBetweenBuyCycle" not in update_body or "EnqueueBuyCycle(" not in update_body:
+    if "ahBotMinutesBetweenBuyCycle" not in update_body:
         raise AssertionError("Update must roll the buy interval from AiPlayerbot.AhBot.MinutesBetweenBuyCycle")
     for name in ("std::string Reload()", "std::uint32_t Empty()"):
         body = function_body(service, name)
@@ -109,7 +152,8 @@ def check_buyer_wiring(service, pure, pricing_h, pricing_cpp, pool_h, pool_cpp, 
         raise AssertionError("TbHostAhBotBuyerPure.h may only include the core-free TB policy")
     if "PlayerbotAIConfig.h" in pure or '"Item.h"' in pure or '"AuctionHouseMgr.h"' in pure:
         raise AssertionError("TbHostAhBotBuyerPure.h must stay core-free")
-    for required in ("IsBuyCandidate", "BuyoutTotal", "BuyerAmountFits", "ActOn", "PickCount", "kBuyerScanCap"):
+    for required in ("IsBuyCandidate", "BuyoutTotal", "BuyerAmountFits", "ActOn", "PickCount", "kBuyerScanCap",
+                     "OwnerKind", "OwnerKind::Unknown", "ClampBuyerCopper"):
         if required not in pure:
             raise AssertionError(f"TbHostAhBotBuyerPure.h is missing {required}")
 
@@ -140,6 +184,20 @@ def check_buyer_wiring(service, pure, pricing_h, pricing_cpp, pool_h, pool_cpp, 
         raise AssertionError("gen_aiplayerbot_conf.py --check failed:\n" + generated.stdout + generated.stderr)
 
 
+def run_check():
+    check_buyer_wiring(
+        read("forever/src/host/TbHostAhBot.cpp"),
+        read("forever/src/host/TbHostGuild.cpp"),
+        read("forever/src/host/TbHostAhBotBuyerPure.h"),
+        read("forever/src/host/TbHostAhBotPricing.h"),
+        read("forever/src/host/TbHostAhBotPricing.cpp"),
+        read("forever/src/host/TbHostAhBotPool.h"),
+        read("forever/src/host/TbHostAhBotPool.cpp"),
+        read("ai/playerbot/PlayerbotAIConfig.cpp"),
+        read("forever/conf/aiplayerbot.conf.dist"),
+    )
+
+
 class TestAhBotBuyerWiring(unittest.TestCase):
     def test_files_exist(self):
         for rel in (
@@ -149,32 +207,14 @@ class TestAhBotBuyerWiring(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(ROOT, rel)), rel)
 
     def test_wiring(self):
-        check_buyer_wiring(
-            read("forever/src/host/TbHostAhBot.cpp"),
-            read("forever/src/host/TbHostAhBotBuyerPure.h"),
-            read("forever/src/host/TbHostAhBotPricing.h"),
-            read("forever/src/host/TbHostAhBotPricing.cpp"),
-            read("forever/src/host/TbHostAhBotPool.h"),
-            read("forever/src/host/TbHostAhBotPool.cpp"),
-            read("ai/playerbot/PlayerbotAIConfig.cpp"),
-            read("forever/conf/aiplayerbot.conf.dist"),
-        )
+        run_check()
 
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
         MUTATE = True
         try:
-            check_buyer_wiring(
-                read("forever/src/host/TbHostAhBot.cpp"),
-                read("forever/src/host/TbHostAhBotBuyerPure.h"),
-                read("forever/src/host/TbHostAhBotPricing.h"),
-                read("forever/src/host/TbHostAhBotPricing.cpp"),
-                read("forever/src/host/TbHostAhBotPool.h"),
-                read("forever/src/host/TbHostAhBotPool.cpp"),
-                read("ai/playerbot/PlayerbotAIConfig.cpp"),
-                read("forever/conf/aiplayerbot.conf.dist"),
-            )
+            run_check()
         except AssertionError as error:
             print(f"MUTATION CAUGHT: {error}")
             raise SystemExit(1)

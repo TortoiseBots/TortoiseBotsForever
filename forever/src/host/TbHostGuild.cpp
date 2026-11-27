@@ -180,22 +180,29 @@ bool IsMemberOnline(uint64_t guildId, ObjectGuid const& memberGuid)
 
 // The account test of host/TbHostThievery.cpp without its manager shortcut: the leader's ACCOUNT is the pool's, so an
 // owned alt leading a player's guild is not a pool character and its guild is not bot-run (TBF #30).
-bool IsPoolCharacter(ObjectGuid const& guid)
+PoolOwnership ClassifyPoolOwnership(ObjectGuid const& guid)
 {
     if (guid.IsEmpty())
-        return false;
+        return PoolOwnership::Unknown;
     uint32_t const accountId = sCharacterCache->GetCharacterAccountIdByGuid(guid);
     if (!accountId)
-        return false;
+        return PoolOwnership::Unknown;
     if (TortoiseBots::pool::AccountRegistered(accountId))
-        return true;
+        return PoolOwnership::Pool;
     bool cached = false;
     if (PoolVerdicts().Find(accountId, cached))
-        return cached;
+        return cached ? PoolOwnership::Pool : PoolOwnership::Player;
     std::string accountName;
-    bool const verdict = AccountMgr::GetName(accountId, accountName) && TortoiseBots::world::IsPoolAccountName(accountName);
-    PoolVerdicts().Store(accountId, verdict);
-    return verdict;
+    if (!AccountMgr::GetName(accountId, accountName))
+        return PoolOwnership::Unknown;  // a failed lookup is not a verdict; the next caller retries it
+    bool const pool = TortoiseBots::world::IsPoolAccountName(accountName);
+    PoolVerdicts().Store(accountId, pool);
+    return pool ? PoolOwnership::Pool : PoolOwnership::Player;
+}
+
+bool IsPoolCharacter(ObjectGuid const& guid)
+{
+    return ClassifyPoolOwnership(guid) == PoolOwnership::Pool;
 }
 
 InviteOutcome InviteByName(Player* inviter, std::string const& targetName, std::string* failReason)

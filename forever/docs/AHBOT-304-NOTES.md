@@ -59,9 +59,13 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 
 - Candidates (`TbHostAhBotBuyerPure.h`): a player's listing with a buyout, older than
   `Buyer.MinListingAgeSeconds`, still running, not owned by a seller character or the seller account, and not
-  bid on by one. Pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1` (TB parity; the default
-  keeps conjured buyer gold from turning back into pool gold). A scan reads at most `kBuyerScanCap` listings
-  per house per cycle and resumes after the last id it saw.
+  bid on by one. Ownership is a tri-state (`OwnerKind`): `guild::ClassifyPoolOwnership` says Player only when the
+  character cache and the login account lookup both name the account; a failed lookup stays Unknown (and is not
+  cached), and Unknown is never bought. Pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1`
+  (TB parity; the default keeps conjured buyer gold from turning back into pool gold). A house's listing ids are
+  read once into an index; each cycle evaluates at most `kBuyerScanCap` entries of it, at most `target` owners,
+  and the index is rebuilt when the sweep ends. There is no ordered seek into the core's house map, so the
+  rebuild is the one linear walk per sweep.
 - Price: `Pricing::BuyerFairValuePerUnit` = TB's `CalculateBuyerFairValuePerUnit` with
   `Buyer.AcceptablePriceModifier`; a commodity's whole price is unit price x items. The vendor overpay guard
   reads the pool's existing `npc_vendor` set (`ItemPool::IsVendorItem`, no second query) and never pays above
@@ -70,10 +74,12 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
   left alone: the core has no public offline `PlaceBid` and writing `CHAR_UPD_AUCTION_BID` itself would leave
   `_playerBidderAuctions` stale. `Buyer.AlwaysBidMaxCalculatedPrice` keeps its place in the rule but changes
   nothing; `Buyer.BidAgainstPlayers` is not read yet.
-- The buyout is the core AHBot's `BuyEntry` sequence: previous non-seller bidder refunded
-  (`SendAuctionOutbid`), `Bidder`/`BidAmount` set, `RemoveAuction`, then `SendAuctionSold` and `SendAuctionWon`
-  on the removed node, all in the slice's transaction. Gold to the poster is conjured as TB and the core AHBot
-  do; the item goes to the seller character's mailbox and the next seller cycle's `PurgeMail` deletes it.
+- The buyout is one transaction per listing: previous non-seller bidder refunded (`SendAuctionOutbid`), the
+  removed node copied with `Bidder`/`BidAmount` set, `SendAuctionSold` for the poster, then `RemoveAuction`. The
+  commit is asynchronous and its answer is polled on the world thread. Only `true` publishes the sale (`Bought=`,
+  `Spent=` and the item cleanup through `FSetState(ITEM_REMOVED)`/`SaveToDB`); `false` puts the extracted node
+  back into the live house with a null transaction (the rows rolled back) and pays nobody. Gold to the poster
+  is conjured as TB and the core AHBot do.
 
 ## Not ported
 
@@ -103,7 +109,7 @@ TB's fair price (`PlayerbotAIConfig` keys and `AiPlayerbot.AhBot.MinutesBetweenB
 ## Verification
 
 - `g++ -std=c++17 -Wall -Wextra -I. tools/test_ahbot_seller_policy.cpp` → PASS, 43 checks.
-- `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp` → PASS, 44 checks.
+- `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp` → PASS, 52 checks.
 - `python3 -m unittest forever/tools/test_ahbot_seller_wiring.py` → OK; `--mutate` exits 1.
 - `python3 -m unittest forever/tools/test_ahbot_buyer_wiring.py` → OK; `--mutate` exits 1.
 - `python3 forever/tools/gen_aiplayerbot_conf.py --check` → matches (707 keys, 528 wired; house targets 300).
