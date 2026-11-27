@@ -108,7 +108,8 @@ class ReadyCheckWiring(unittest.TestCase):
     # 3. The bot session keeps the packet the core sent it; the fields are read in the core writer's order.
     def test_session_captures_the_start(self):
         self.assertIn("struct ReadyCheckStart", self.session_h)
-        self.assertIn("TakeReadyCheckStart", self.session_h)
+        self.assertIn("PeekReadyCheckStart", self.session_h)
+        self.assertIn("ConsumeReadyCheckStart", self.session_h)
         self.assertIn("HasReadyCheckStart", self.session_h)
         self.assertIn("PendingStarts<ReadyCheckStart>", self.session_h)
         self.assertIn("SMSG_READY_CHECK_STARTED", self.session_cpp)
@@ -116,16 +117,21 @@ class ReadyCheckWiring(unittest.TestCase):
         # PartyIndex, PartyGUID, InitiatorGUID, Duration (int64): the writer's order, cited.
         self.assertIn("start.partyIndex >> start.party >> start.initiator >> start.durationMs", self.session_cpp)
         self.assertIn("PartyPackets.cpp:423-431", self.session_cpp)
-        # The packet may arrive on any sending thread; the keep and the take are locked.
+        # The packet may arrive on any sending thread; the keep, the peek and the consume are locked.
         self.assertIn("std::lock_guard<std::mutex> lock(_readyCheckLock)", self.session_cpp)
         self.assertIn("_readyCheckLock", self.session_h)
+        # A start stays held until its answer runs: the peek does not remove it.
+        self.assertIn("_readyCheckStarts.Peek(out, serial)", self.session_cpp)
+        self.assertIn("_readyCheckStarts.Drop(serial)", self.session_cpp)
 
-    # 4. The trigger's poll hands the start over, once, and drops a check that already ended.
+    # 4. The trigger's poll raises one check per turn; the start stays held until its answer runs, so a check the
+    #    engine queues behind another action cannot be lost when a second check is pushed.
     def test_poll_raises_the_engine_trigger(self):
         for token in (
             "namespace tbhost",
             "Poll(Player* bot, TriggerType& trigger)",
-            "TakeReadyCheckStart",
+            "PeekReadyCheckStart(start, serial)",
+            "ConsumeReadyCheckStart(serial)",
             "IsReadyCheckStarted()",
             "ExternalEvent(event, initiator)",
             "SMSG_READY_CHECK_STARTED",
@@ -133,6 +139,9 @@ class ReadyCheckWiring(unittest.TestCase):
             "GroupOf(bot, start.partyIndex)",
         ):
             self.assertIn(token, self.hdr, f"TbReadyCheck.h missing {token}")
+        # The poll never removes the start it raises; only the answer consumes it, by serial.
+        self.assertNotIn("TakeReadyCheckStart", self.hdr)
+        self.assertIn("event << serial", self.hdr)
         # The check's own group category reaches the answer, so an instance party's check is answered too.
         self.assertIn("GetGroup(Optional<uint8>(uint8(partyIndex)))", self.hdr)
         # A start is answered only in the group it was sent for, and a finished or replaced check is dropped, not
@@ -142,11 +151,18 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn("HasReadyCheckStart()", self.hdr)
         # The poll does not stop at a missing current group before it clears the session's start.
         self.assertNotIn("!bot->GetGroup()", self.hdr)
+        # The action names the check from the core's own fields plus the session serial, and resolves the starter at
+        # execution time (the event can wait in the queue while the bot changes party or the player logs out).
         self.assertIn("SMSG_READY_CHECK_STARTED", self.action)
-        self.assertIn("packet >> partyIndex", self.action)
-        # An incoming check whose initiator left reports to nobody: only a manual order falls back to the master.
-        self.assertIn("bool const fromCore = !packet.empty()", self.action)
-        self.assertIn("if (!requester && !fromCore)", self.action)
+        self.assertIn("packet >> check.partyIndex >> check.party >> check.initiator", self.action)
+        self.assertIn("check.serial", self.action)
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(check.initiator)", self.action)
+        self.assertNotIn("event.GetOwner()", self.action)
+        # The answer refuses a stale event: the exact start must still be held, the party must be the one the check
+        # was sent for and the check must still be running, or nothing is reported and nothing is answered.
+        self.assertIn("ConsumeReadyCheckStart(check.serial)", self.impl)
+        self.assertIn("group->GetGUID() != check.party", self.impl)
+        self.assertIn("IsMember(requester->GetGUID())", self.impl)
         self.assertIn('if (name == "ready check")', self.compat)
         self.assertIn("tbhost::readycheck::Poll(bot, trigger)", self.compat)
 
@@ -212,6 +228,8 @@ class ReadyCheckWiring(unittest.TestCase):
             "index present (bit 7) + ready (bit 6)",
             "a requester on another map is not ready",
             "one per group category",
+            "a second peek still sees the home check",
+            "the replaced check's serial is stale",
         ):
             self.assertIn(case, unit, f"missing case {case}")
 

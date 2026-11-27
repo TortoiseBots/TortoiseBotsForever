@@ -170,40 +170,71 @@ inline std::array<uint8_t, 2> AnswerPayload(bool ready, uint8_t partyIndex)
 // The ready checks a bot's session holds for the engine's poll: at most one per group category (a newer check in the
 // same category replaces the one not answered yet) and kMax in all. The engine's trigger raises one event per bot
 // turn, so an instance check that arrives in the same turn as a home check waits instead of being overwritten.
+//
+// A start stays held until its answer runs: the poll only Peeks, and the engine's queue may hold the event behind
+// another action for a tick or more. If the poll removed the start, a second poll in that time could push the later
+// check into the same queue entry, whose merge keeps the older event, and the later check would be lost. Every Add
+// hands out a serial, so the answer drops the exact start its event came from and an event whose check a newer one
+// replaced (or that was already answered) is refused instead of answering late.
 template <typename Start>
 class PendingStarts
 {
 public:
+    using Serial = uint64_t;
     static constexpr size_t kMax = 2;
 
-    void Add(Start const& next)
+    // The serial of the start now held for its category; replacing a start gives the replacement a new serial.
+    Serial Add(Start const& next)
     {
-        for (Start& held : _starts)
+        Serial serial = ++_serial;
+        for (Held& held : _starts)
         {
-            if (held.partyIndex == next.partyIndex)
+            if (held.start.partyIndex == next.partyIndex)
             {
-                held = next;
-                return;
+                held.start = next;
+                held.serial = serial;
+                return serial;
             }
         }
         if (_starts.size() >= kMax)
             _starts.erase(_starts.begin());
-        _starts.push_back(next);
+        _starts.push_back(Held{ next, serial });
+        return serial;
     }
 
-    bool Take(Start& out)
+    // The oldest held start, left in place. False when there is none.
+    bool Peek(Start& out, Serial& serial) const
     {
         if (_starts.empty())
             return false;
-        out = _starts.front();
-        _starts.erase(_starts.begin());
+        out = _starts.front().start;
+        serial = _starts.front().serial;
         return true;
+    }
+
+    // Removes the start with this serial; false when it is no longer held (answered, or replaced).
+    bool Drop(Serial serial)
+    {
+        for (typename std::vector<Held>::iterator it = _starts.begin(); it != _starts.end(); ++it)
+        {
+            if (it->serial != serial)
+                continue;
+            _starts.erase(it);
+            return true;
+        }
+        return false;
     }
 
     bool Empty() const { return _starts.empty(); }
 
 private:
-    std::vector<Start> _starts;
+    struct Held
+    {
+        Start start;
+        Serial serial = 0;
+    };
+    std::vector<Held> _starts;
+    Serial _serial = 0;
 };
 
 } // namespace readycheck

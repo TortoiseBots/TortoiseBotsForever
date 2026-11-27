@@ -16,11 +16,13 @@
 #include "WorldSession.h"
 #include "PartyPackets.h"
 
+#include "TbBotSession.h"
+
 namespace TortoiseBots
 {
 namespace readycheck
 {
-Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const& limits, int8 partyIndex)
+Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const& limits, Check const& check)
 {
     Outcome out;
     Verdict const verdict = Judge(facts, limits);
@@ -30,6 +32,24 @@ Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const&
 
     if (!bot || !bot->IsInWorld())
         return out;
+
+    WorldSession* session = bot->GetSession();
+    auto* botSession = dynamic_cast<TortoiseBots::BotSession*>(session);
+    Group* group = GroupOf(bot, check.partyIndex);
+
+    // An incoming check's event can wait in the engine's queue behind another action, and the bot can leave the party
+    // or the check end in that time. The answer is for the exact check the event was raised from: the session must
+    // still hold that start (it is consumed here, so one check gets one answer) and the bot must still be in that
+    // party with a check running. Anything else is a stale event: nothing is reported and nothing is answered.
+    if (check.serial)
+    {
+        bool const held = botSession && botSession->ConsumeReadyCheckStart(check.serial);
+        if (!held || !group || group->GetGUID() != check.party || !group->IsReadyCheckStarted())
+            return out;
+        // The report goes to the player who started the check, and only while that player is still in the party.
+        if (!requester || !group->IsMember(requester->GetGUID()))
+            requester = nullptr;
+    }
 
     // TB whispers the report to the requester (ReportReadiness -> TellPlayer). A bot's own session has no socket, so the
     // whisper goes to the requester's session; a bot requester (a commander bot, say) is not told.
@@ -42,8 +62,6 @@ Outcome Answer(Player* bot, Player* requester, Facts const& facts, Limits const&
     // The answer, in the shape the core's reader expects (ReadyCheckResponseClient::Read) and through the handler a
     // client's CMSG_READY_CHECK_RESPONSE lands in (WorldSession::HandleReadyCheckResponseOpcode). No running check means
     // the core drops it on its own (Group::SetMemberReadyCheck), so `answered` names only the real case.
-    Group* group = GroupOf(bot, partyIndex);
-    WorldSession* session = bot->GetSession();
     if (group && session && group->IsReadyCheckStarted())
     {
         std::array<uint8_t, 2> const payload = AnswerPayload(verdict.ready, uint8_t(group->GetGroupCategory()));

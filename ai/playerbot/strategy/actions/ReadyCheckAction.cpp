@@ -2,6 +2,8 @@
 #include "ReadyCheckAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
 
+#include "ObjectAccessor.h"
+
 #include "host/TbReadyCheck.h"
 
 using namespace ai;
@@ -11,14 +13,25 @@ bool ReadyCheckAction::Execute(Event& event)
     if (!bot || !bot->IsInWorld())
         return false;
 
-    // The initiator of the check (the event's owner) or, for a manual order, the master. An incoming check whose
-    // initiator has left the party carries no owner, so its report goes to nobody rather than to the bot's master; a bot
-    // asking itself is no requester.
+    // The initiator of the check (named by the core's packet) or, for a manual order, the master. An incoming check whose
+    // initiator has left carries no requester, so its report goes to nobody rather than to the bot's master; a bot asking
+    // itself is no requester.
     WorldPacket& packet = event.GetPacket();
     bool const fromCore = !packet.empty() && packet.GetOpcode() == SMSG_READY_CHECK_STARTED;
-    Player* requester = event.GetOwner();
-    if (!requester && !fromCore)
-        requester = GetMaster();
+
+    // The event can wait behind another action before it runs, so the check is named by what the core sent, not by the
+    // state the poll saw: its group, its initiator and the session start it came from. The starter is resolved again
+    // here, and the party and start are checked again in Answer.
+    TortoiseBots::readycheck::Check check;
+    if (fromCore)
+    {
+        int64_t durationMs = 0;
+        packet.rpos(0);
+        packet >> check.partyIndex >> check.party >> check.initiator >> durationMs >> check.serial;
+    }
+    Player* requester = fromCore
+        ? (check.initiator.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(check.initiator))
+        : GetMaster();
     if (requester == bot)
         requester = nullptr;
 
@@ -44,21 +57,12 @@ bool ReadyCheckAction::Execute(Event& event)
     facts.healingPotions = AI_VALUE2(uint32, "item count", "healing potion");
     facts.manaPotions = AI_VALUE2(uint32, "item count", "mana potion");
 
-    // A packet event is the core's own SMSG_READY_CHECK_STARTED, whose first field is the group category the check runs
-    // in (PartyPackets.cpp:423-431); a manual order carries no packet and answers the bot's own party.
-    int8 partyIndex = -1;
-    if (fromCore)
-    {
-        packet.rpos(0);
-        packet >> partyIndex;
-    }
-
     // The operator's own thresholds (the engine config's AlmostFullHealth, MediumHealth and SightDistance).
     TortoiseBots::readycheck::Limits limits;
     limits.almostFullHealthPct = sPlayerbotAIConfig.almostFullHealth;
     limits.mediumHealthPct = sPlayerbotAIConfig.mediumHealth;
     limits.sightYards = sPlayerbotAIConfig.sightDistance;
 
-    TortoiseBots::readycheck::Outcome const outcome = TortoiseBots::readycheck::Answer(bot, requester, facts, limits, partyIndex);
+    TortoiseBots::readycheck::Outcome const outcome = TortoiseBots::readycheck::Answer(bot, requester, facts, limits, check);
     return outcome.answered || outcome.reported;
 }

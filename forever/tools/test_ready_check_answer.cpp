@@ -243,23 +243,40 @@ int main()
             int8_t partyIndex;
             uint64_t party;
         };
+        using Serial = PendingStarts<StubStart>::Serial;
         PendingStarts<StubStart> pending;
         CHECK(pending.Empty(), "nothing pending at first");
-        pending.Add({ 0, 10 });
-        pending.Add({ 1, 20 });
+        Serial const home = pending.Add({ 0, 10 });
+        Serial const instance = pending.Add({ 1, 20 });
+        CHECK(home != instance, "each check has its own serial");
         StubStart out{};
-        CHECK(pending.Take(out) && out.partyIndex == 0 && out.party == 10, "the home check is taken first");
-        CHECK(pending.Take(out) && out.partyIndex == 1 && out.party == 20, "the instance check is still there");
-        CHECK(!pending.Take(out), "the queue is empty after both");
-        pending.Add({ 0, 11 });
-        pending.Add({ 0, 12 });
-        CHECK(pending.Take(out) && out.party == 12, "a second check in one category replaces the unanswered first");
-        CHECK(pending.Empty(), "the replaced check is gone");
+        Serial serial = 0;
+        CHECK(pending.Peek(out, serial) && out.partyIndex == 0 && out.party == 10 && serial == home,
+            "the home check is peeked first");
+        // The engine may queue the event behind another action for a tick; peeking must not lose the check.
+        CHECK(pending.Peek(out, serial) && out.party == 10 && serial == home, "a second peek still sees the home check");
+        CHECK(pending.Drop(home), "the answered check is dropped by its serial");
+        CHECK(pending.Peek(out, serial) && out.partyIndex == 1 && out.party == 20 && serial == instance,
+            "the instance check is still there");
+        CHECK(!pending.Drop(home), "a dropped serial cannot be dropped twice");
+        CHECK(pending.Drop(instance), "the instance check is dropped");
+        CHECK(!pending.Peek(out, serial), "the queue is empty after both");
+        // A second check in one category replaces the unanswered first, and the stale serial is refused: an event
+        // queued for the replaced check cannot answer the replacement.
+        Serial const first = pending.Add({ 0, 11 });
+        Serial const second = pending.Add({ 0, 12 });
+        CHECK(first != second, "the replacement has a new serial");
+        CHECK(!pending.Drop(first), "the replaced check's serial is stale");
+        CHECK(pending.Peek(out, serial) && out.party == 12 && serial == second, "the replacement is the one waiting");
+        CHECK(pending.Drop(second), "the replacement is dropped by its own serial");
+        CHECK(pending.Empty(), "the replaced check is gone, nothing left");
+        // The queue is capped at two categories; the oldest is dropped to make room.
         pending.Add({ 0, 30 });
         pending.Add({ 1, 31 });
         pending.Add({ 2, 32 });
-        CHECK(pending.Take(out) && out.party == 31, "the queue is capped, the oldest is dropped");
-        CHECK(pending.Take(out) && out.party == 32, "the two newest stay");
+        CHECK(pending.Peek(out, serial) && out.party == 31, "the queue is capped, the oldest is dropped");
+        CHECK(pending.Drop(serial), "the first of the two newest is dropped");
+        CHECK(pending.Peek(out, serial) && out.party == 32, "the two newest stay");
     }
 
     if (g_failures == 0)

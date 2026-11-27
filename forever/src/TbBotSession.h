@@ -133,10 +133,14 @@ public:
         BotSession const* _previous;
     };
 
-    // One ready check the core sent to this session, oldest first; one per group category is kept, so a home and an
-    // instance check both waiting for the bot's turn are both answered. False when there is none. The packet arrives on
-    // whatever thread the core broadcast it from; the take runs on the world thread.
-    bool TakeReadyCheckStart(ReadyCheckStart& out);
+    // The oldest ready check the core sent to this session, left in place; one per group category is kept, so a home
+    // and an instance check both waiting for the bot's turn are both answered. `serial` names this particular check.
+    // False when there is none. The packet arrives on whatever thread the core broadcast it from; the peek runs on the
+    // world thread.
+    bool PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const;
+    // Removes the start with this serial once its answer has run; false when it is no longer held (answered, or a newer
+    // check in the same category replaced it).
+    bool ConsumeReadyCheckStart(uint64_t serial);
     // The cheap tick exit: true while a start is waiting, without taking the lock.
     bool HasReadyCheckStart() const;
 

@@ -120,16 +120,19 @@ void BotSession::CaptureReadyCheckStart(WorldPacket const& packet)
     _hasReadyCheckStart.store(true, std::memory_order_relaxed);
 }
 
-bool BotSession::TakeReadyCheckStart(ReadyCheckStart& out)
+bool BotSession::PeekReadyCheckStart(ReadyCheckStart& out, uint64_t& serial) const
 {
     std::lock_guard<std::mutex> lock(_readyCheckLock);
-    if (!_readyCheckStarts.Take(out))
-    {
-        _hasReadyCheckStart.store(false, std::memory_order_relaxed);
-        return false;
-    }
-    _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
-    return true;
+    return _readyCheckStarts.Peek(out, serial);
+}
+
+bool BotSession::ConsumeReadyCheckStart(uint64_t serial)
+{
+    std::lock_guard<std::mutex> lock(_readyCheckLock);
+    bool const dropped = _readyCheckStarts.Drop(serial);
+    if (dropped)
+        _hasReadyCheckStart.store(!_readyCheckStarts.Empty(), std::memory_order_relaxed);
+    return dropped;
 }
 
 bool BotSession::HasReadyCheckStart() const
