@@ -159,6 +159,8 @@ Builds and the Turtle build: see the "Gate lines" section at the end (copied ver
 * `resume` ends a fall back or a placement; the run's own `resume` is `.tb run resume` and is untouched.
 * `.bot place|rally|fallback|resume` (team decisions): the same words go to `place::Handle` through `place::HandleBotCommand` (`.bot` dispatch in
   `TbPlayerCmd.cpp`), with the chat form's control check, and the `cursor` anchor allowed (the player's own session sends the ping).
+  Who may use it (decided on #383): only the bots bound to the player (`.tb master`), the same as chat; a group member who commands
+  no bots is refused `not-bound` (wiring `test_bot_form_refuses_an_unbound_player`).
 * Review #383: a late ping never beats a newer order. The cursor request stores the order queue's newest number when it is parked
   (`h3::LatestOrderSeq`); on the ping, `PickBots` refuses (`newer-order`) a bot whose last order is newer (`OrderedSincePark`; the walk
   back of the commander's earlier hold is not a newer order). A whispered order runs in the engine's chat path and advances no order

@@ -422,6 +422,12 @@ class Wiring(unittest.TestCase):
         plan = strip_comments(self.plan)
         self.assertIn("inline bool IsBotFormVerb(", plan)
 
+    def test_bot_form_refuses_an_unbound_player(self):
+        # Decision 3 (hypeer, #383): only the bots bound to the player (`.tb master`), the same as chat. A group member who commands no
+        # bots gets `not-bound`; the `.bot` form has no group-member path of its own.
+        self.assertTrue(not_bound_pin(self.place))
+        self.assertTrue(bot_handle_pin(self.place))
+
     def test_guard_replaces_the_placement(self):
         self.assertTrue(guard_release_pin(read(SRC / "host" / "TbTactics.cpp")))
         host = strip_comments(self.place)
@@ -586,6 +592,23 @@ def bot_handle_pin(src):
     return body is not None and "Handle(&handler, args);" in body.group(1) and "IsBotFormVerb(args.w[0])" in body.group(1)
 
 
+def not_bound_pin(src):
+    c = strip_comments(src)
+    bot = re.search(r"bool HandleBotCommand\(Player\* player, std::string const& rest\)\s*\{([\s\S]*?)\n\}", c)
+    handle = re.search(r"bool Handle\(ChatHandler\* handler, h3::Words const& args, Refusal\* refusal\)\s*\{([\s\S]*?)\n\}", c)
+    if bot is None or handle is None:
+        return False
+    b, h = bot.group(1), handle.group(1)
+    # The `.bot` form reads no binding or group itself: it goes through Handle, whose binding check is the chat form's.
+    if any(word in b for word in ("ResolveBinding", "ReadBinding", "GetGroup", "Group*")):
+        return False
+    read = h.find("if (!ReadBinding(commander->GetGUID(), binding))\n        return FailRefusal(handler, args, refusal, \"not-bound\"")
+    switch = h.find("switch (command.kind)")
+    binding = re.search(r"bool ReadBinding\(ObjectGuid commander, Binding& binding\)\s*\{([\s\S]*?)\n\}", c)
+    return (read >= 0 and switch > read and binding is not None
+            and "cmd::ResolveBinding(commander, binding.lead, members)" in binding.group(1))
+
+
 def guard_release_pin(src):
     c = strip_comments(src)
     release = c.find("place::NoteBotOrdered(bot, verb);")
@@ -696,6 +719,12 @@ MUTANTS = [
      "        place::NoteBotOrdered(bot, verb);\n", "", guard_release_pin),
     ("resume refuses a placement again", CMD / "TbPlace.cpp",
      "    if (!ResumeHasWork(Memory(), key))", "    if (!ResumeHasWork(Memory(), key) || !Memory().holds[key].fallback)", resume_pin),
+    ("an unbound player's `.bot place` reaches the planner", CMD / "TbPlace.cpp",
+     "    if (!ReadBinding(commander->GetGUID(), binding))\n        return FailRefusal(handler, args, refusal, \"not-bound\"",
+     "    if (!ReadBinding(commander->GetGUID(), binding) && false)\n        return FailRefusal(handler, args, refusal, \"not-bound\"", not_bound_pin),
+    ("the `.bot` form lets any group member command the group", CMD / "TbPlace.cpp",
+     "    ChatHandler handler(player->GetSession());\n    Handle(&handler, args);",
+     "    ChatHandler handler(player->GetSession());\n    if (player->GetGroup()) { }\n    Handle(&handler, args);", not_bound_pin),
     ("the cursor request parks no order number", CMD / "TbPlace.cpp",
      "        pending.parkedSeq = h3::LatestOrderSeq();\n", "", park_seq_pin),
     ("a late ping moves a bot that got a newer order", CMD / "TbPlace.cpp",
