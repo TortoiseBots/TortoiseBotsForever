@@ -154,7 +154,16 @@ int main()
     CHECK(ClassifyEnchantSpell(15389) == EnchantClass::Base, "Lesser Arcanum of Constitution is Base");
 
     CHECK(ClassifyEnchantSpell(20034) == EnchantClass::Premium, "Crusader is Premium");
-    CHECK(ClassifyEnchantSpell(1231128) == EnchantClass::Premium, "Grand Crusader is Premium");
+    CHECK(ClassifyEnchantSpell(1231128) == EnchantClass::HireTier, "Grand Crusader is HireTier (and Premium)");
+    CHECK(IsPremiumEnchantSpell(1231128), "Grand Crusader is also Premium");
+    CHECK(ClassifyEnchantSpell(1249019) == EnchantClass::Premium, "Forever Necklace Strength is Premium");
+    CHECK(ClassifyEnchantSpell(1219579) == EnchantClass::Premium, "Forever Off-Hand Wisdom is Premium");
+    CHECK(ClassifyEnchantSpell(1254767) == EnchantClass::Base, "Mystic Thick Armor Kit is Base");
+    CHECK(ClassifyEnchantSpell(1254770) == EnchantClass::Premium, "Mystic Rugged Armor Kit is Premium");
+    CHECK(ClassifyEnchantSpell(1306907) == EnchantClass::HireTier, "Wild Leather Armor Kit is HireTier");
+    CHECK(ClassifyEnchantSpell(1307050) == EnchantClass::HireTier, "SAF-T Ultra Precision Scope is HireTier");
+    CHECK(ClassifyEnchantSpell(1219580) == EnchantClass::HireTier, "2H Spellblasting (+65 SP) is HireTier");
+    CHECK(ClassifyEnchantSpell(1248640) == EnchantClass::HireTier, "Gloves Superior Strength (+15 Str) is HireTier");
     CHECK(ClassifyEnchantSpell(20032) == EnchantClass::Premium, "Lifestealing is Premium");
     CHECK(ClassifyEnchantSpell(20033) == EnchantClass::Premium, "Unholy Weapon is Premium");
     CHECK(ClassifyEnchantSpell(20031) == EnchantClass::Premium, "Superior Striking is Premium");
@@ -223,6 +232,14 @@ int main()
     CHECK(!EnchantSpellPolicyAllowed(24149, 0, 4, false, 0), "pool bot refused ZG head/leg arcanum");
     CHECK(!EnchantSpellPolicyAllowed(24422, 0, 4, false, 0), "pool bot refused Zandalar shoulder signet");
     CHECK(!EnchantSpellPolicyAllowed(22749, 0, 4, false, 0), "pool bot refused MC Spell Power");
+    CHECK(!EnchantSpellPolicyAllowed(1219580, 0, 4, false, 0), "pool bot refused Forever 2H Spellblasting (+65 SP)");
+    CHECK(!EnchantSpellPolicyAllowed(1306907, 0, 4, false, 0), "pool bot refused Forever Wild Leather Armor Kit");
+    CHECK(!EnchantSpellPolicyAllowed(1307050, 0, 4, false, 0), "pool bot refused Forever SAF-T Ultra Precision Scope");
+    CHECK(!EnchantSpellPolicyAllowed(1231128, 0, 4, false, 0), "pool bot refused Forever Grand Crusader");
+    CHECK(!EnchantSpellPolicyAllowed(1249019, 0, 2, false, 0), "green neck refused Forever Necklace Strength");
+    CHECK(EnchantSpellPolicyAllowed(1249019, 0, 3, false, 0), "blue neck allowed Forever Necklace Strength");
+    CHECK(!EnchantSpellPolicyAllowed(1219579, 0, 2, false, 0), "green offhand refused Forever Off-Hand Wisdom");
+    CHECK(EnchantSpellPolicyAllowed(1219579, 0, 3, false, 0), "blue offhand allowed Forever Off-Hand Wisdom");
     CHECK(!EnchantSpellPolicyAllowed(23800, 576, 4, false, 0), "pool bot refused Timbermaw Weapon Agility");
     CHECK(!EnchantSpellPolicyAllowed(25072, 0, 4, false, 0), "pool bot refused AQ40 Gloves Threat");
     CHECK(!EnchantSpellPolicyAllowed(29467, 0, 4, false, 0), "pool bot refused Naxx Power of the Scourge");

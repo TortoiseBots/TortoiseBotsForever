@@ -45,28 +45,40 @@ enum class EnchantClass : std::uint8_t
 };
 
 // Premium enchants (blue/epic items only), mirrored from TB's curated premium
-// set and mapped to ForeverCore spell ids (including Forever's top-tier
-// custom equivalents). Green weapons stay on base enchants such as Fiery
-// Weapon, Striking/Impact, or spec-fitting stat enchants.
+// set and mapped to ForeverCore spell ids, plus Forever-only enchants that are
+// stronger than the Classic 1.12 enchant for the same slot and level. Green
+// gear stays on realistic base enchants (Fiery Weapon, Striking/Impact, common
+// armor kits, etc.).
 inline bool IsPremiumEnchantSpell(std::uint32_t spellId)
 {
     switch (spellId)
     {
+        // Armor kits (Forever top-tier)
+        case 1254770: // Mystic Rugged Armor Kit (+40 Armor, +6 SP)
+        case 1254772: // Forceful Rugged Armor Kit (+40 Armor, +10 AP)
+        case 1306907: // Wild Leather Armor Kit (+4 Def, +10 Sta)
+        // Boots
+        case 1328948: // Enchant Boots - Speed
         // Bracer
         case 20010:   // Enchant Bracer - Superior Strength
         case 20011:   // Enchant Bracer - Superior Stamina
         case 23801:   // Enchant Bracer - Mana Regeneration
         case 23802:   // Enchant Bracer - Healing Power
         case 1217189: // Enchant Bracer - Spell Power
+        case 1217203: // Enchant Bracer - Agility (+9 Agi)
         case 1220624: // Enchant Bracer - Greater Spellpower
-        case 1248599: // Enchant Bracer - Superior Agility
-        case 1248661: // Enchant Bracer - Superior Intellect
+        case 1248498: // Enchant Bracer - Lesser Healing Power (+16 Heal/+6 SP)
+        case 1248500: // Enchant Bracer - Greater Agility (+7 Agi)
+        case 1248599: // Enchant Bracer - Superior Agility (+9 Agi)
+        case 1248661: // Enchant Bracer - Superior Intellect (+9 Int)
+        case 1248665: // Enchant Bracer - Superior Deflection (+9 Def)
         // Chest
         case 20025:   // Enchant Chest - Greater Stats
+        case 435903:  // Enchant Chest - Retricutioner
         case 1213616: // Enchant Chest - Living Stats
         // Cloak
         case 25084:   // Enchant Cloak - Subtlety
-        case 1219587: // Enchant Cloak - Agility
+        case 1219587: // Enchant Cloak - Agility (+5 Agi)
         // Gloves
         case 25072:   // Enchant Gloves - Threat
         case 25073:   // Enchant Gloves - Shadow Power
@@ -78,6 +90,23 @@ inline bool IsPremiumEnchantSpell(std::uint32_t spellId)
         case 1213626: // Enchant Gloves - Arcane Power
         case 1248640: // Enchant Gloves - Superior Strength
         case 1248645: // Enchant Gloves - Natural Power
+        case 1294054: // Enchant Gloves - Lotus Claw
+        // Head
+        case 432190:  // Wolfshead Trophy
+        // Necklace (Forever-only; Classic 1.12 had no neck enchants)
+        case 1249019: // Enchant Necklace - Strength
+        case 1249057: // Enchant Necklace - Spell Power
+        case 1249058: // Enchant Necklace - Healing Power
+        case 1249059: // Enchant Necklace - Agility
+        case 1249060: // Enchant Necklace - Deflection
+        // Off-Hand frill & Shield (Forever-only above Classic)
+        case 1219577: // Enchant Off-Hand - Superior Intellect
+        case 1219578: // Enchant Off-Hand - Excellent Spirit
+        case 1219579: // Enchant Off-Hand - Wisdom
+        case 1219581: // Enchant Shield - Excellent Stamina (+12 Sta)
+        case 1220623: // Enchant Shield - Critical Strike
+        // Ranged
+        case 1307050: // SAF-T Ultra Precision Scope (+2% Crit)
         // Weapon / 2H Weapon
         case 20029:   // Enchant Weapon - Icy Chill
         case 20030:   // Enchant 2H Weapon - Superior Impact
@@ -92,14 +121,17 @@ inline bool IsPremiumEnchantSpell(std::uint32_t spellId)
         case 23803:   // Enchant Weapon - Mighty Spirit
         case 23804:   // Enchant Weapon - Mighty Intellect
         case 27837:   // Enchant 2H Weapon - Agility
+        case 435481:  // Enchant Weapon - Dismantle
         case 1219580: // Enchant 2H Weapon - Spellblasting
         case 1231128: // Enchant Weapon - Grand Crusader
         case 1231139: // Enchant 2H Weapon - Grand Arcanist
         case 1231164: // Enchant Weapon - Grand Sorcerer
         case 1232172: // Enchant 2H Weapon - Grand Inquisitor
+        case 1248510: // Enchant 2H Weapon - Lesser Agility (+15 Agi)
+        case 1248511: // Enchant 2H Weapon - Lesser Strength (+15 Str)
         case 1248607: // Enchant 2H Weapon - Mighty Spell Power
         case 1248636: // Enchant 2H Weapon - Mighty Healing Power
-        case 1248668: // Enchant 2H Weapon - Strength
+        case 1248668: // Enchant 2H Weapon - Strength (+25 Str)
             return true;
         default:
             return false;
@@ -147,58 +179,73 @@ inline std::uint8_t EnchantRequiredHireTier(std::uint32_t spellId, std::uint32_t
             break;
 
         // Tier 2 (Zul'Gurub)
-        case 24149: // Presence of Might
-        case 24160: // Syncretist's Sigil
-        case 24161: // Death's Embrace
-        case 24162: // Falcon's Call
-        case 24163: // Vodouisant's Vigilant Embrace
-        case 24164: // Presence of Sight
-        case 24165: // Hoodoo Hex
-        case 24167: // Prophetic Aura
-        case 24168: // Animist's Caress
-        case 24420: // Zandalar Signet of Serenity
-        case 24421: // Zandalar Signet of Mojo
-        case 24422: // Zandalar Signet of Might
-        case 28161: // Savage Guard
+        case 24149:  // Presence of Might
+        case 24160:  // Syncretist's Sigil
+        case 24161:  // Death's Embrace
+        case 24162:  // Falcon's Call
+        case 24163:  // Vodouisant's Vigilant Embrace
+        case 24164:  // Presence of Sight
+        case 24165:  // Hoodoo Hex
+        case 24167:  // Prophetic Aura
+        case 24168:  // Animist's Caress
+        case 24420:  // Zandalar Signet of Serenity
+        case 24421:  // Zandalar Signet of Mojo
+        case 24422:  // Zandalar Signet of Might
+        case 28161:  // Savage Guard
+        case 432190: // Wolfshead Trophy
             spellTier = 2;
             break;
 
-        // Tier 3 (Molten Core / Timbermaw Hold / Thorium Brotherhood)
-        case 22725:  // Core Armor Kit
-        case 22749:  // Enchant Weapon - Spell Power
-        case 22750:  // Enchant Weapon - Healing Power
-        case 22779:  // Biznicks 247x128 Accurascope
-        case 23799:  // Enchant Weapon - Strength
-        case 23800:  // Enchant Weapon - Agility
-        case 23803:  // Enchant Weapon - Mighty Spirit
-        case 23804:  // Enchant Weapon - Mighty Intellect
-        case 27837:  // Enchant 2H Weapon - Agility
-        case 463871: // Enchant Shield - Law of Nature
+        // Tier 3 (Molten Core / Timbermaw Hold / Thorium Brotherhood / Forever raid-level equivalents)
+        case 22725:   // Core Armor Kit
+        case 22749:   // Enchant Weapon - Spell Power
+        case 22750:   // Enchant Weapon - Healing Power
+        case 22779:   // Biznicks 247x128 Accurascope
+        case 23799:   // Enchant Weapon - Strength
+        case 23800:   // Enchant Weapon - Agility
+        case 23803:   // Enchant Weapon - Mighty Spirit
+        case 23804:   // Enchant Weapon - Mighty Intellect
+        case 27837:   // Enchant 2H Weapon - Agility
+        case 463871:  // Enchant Shield - Law of Nature
+        case 1219580: // Enchant 2H Weapon - Spellblasting (+65 SP)
+        case 1248607: // Enchant 2H Weapon - Mighty Spell Power (+55 SP)
+        case 1248636: // Enchant 2H Weapon - Mighty Healing Power (+100 Heal/+34 SP)
+        case 1248668: // Enchant 2H Weapon - Strength (+25 Str)
+        case 1306907: // Wild Leather Armor Kit (+4 Def, +10 Sta)
+        case 1307050: // SAF-T Ultra Precision Scope (+2% Crit)
             spellTier = 3;
             break;
 
-        // Tier 5 (Ahn'Qiraj / Cenarion Circle)
-        case 25072: // Enchant Gloves - Threat
-        case 25073: // Enchant Gloves - Shadow Power
-        case 25074: // Enchant Gloves - Frost Power
-        case 25078: // Enchant Gloves - Fire Power
-        case 25079: // Enchant Gloves - Healing Power
-        case 25080: // Enchant Gloves - Superior Agility
-        case 25081: // Enchant Cloak - Greater Fire Resistance
-        case 25082: // Enchant Cloak - Greater Nature Resistance
-        case 25083: // Enchant Cloak - Stealth
-        case 25084: // Enchant Cloak - Subtlety
-        case 25086: // Enchant Cloak - Dodge
+        // Tier 5 (Ahn'Qiraj / Cenarion Circle / Forever AQ40-equivalent glove enchants)
+        case 25072:   // Enchant Gloves - Threat
+        case 25073:   // Enchant Gloves - Shadow Power
+        case 25074:   // Enchant Gloves - Frost Power
+        case 25078:   // Enchant Gloves - Fire Power
+        case 25079:   // Enchant Gloves - Healing Power
+        case 25080:   // Enchant Gloves - Superior Agility
+        case 25081:   // Enchant Cloak - Greater Fire Resistance
+        case 25082:   // Enchant Cloak - Greater Nature Resistance
+        case 25083:   // Enchant Cloak - Stealth
+        case 25084:   // Enchant Cloak - Subtlety
+        case 25086:   // Enchant Cloak - Dodge
+        case 1213622: // Enchant Gloves - Holy Power (+20 Holy)
+        case 1213626: // Enchant Gloves - Arcane Power (+20 Arcane)
+        case 1248640: // Enchant Gloves - Superior Strength (+15 Str)
+        case 1248645: // Enchant Gloves - Natural Power (+20 Nature)
             spellTier = 5;
             break;
 
-        // Tier 6 (Naxxramas)
-        case 28163: // Ice Guard
-        case 28165: // Shadow Guard
-        case 29467: // Power of the Scourge
-        case 29475: // Resilience of the Scourge
-        case 29480: // Fortitude of the Scourge
-        case 29483: // Might of the Scourge
+        // Tier 6 (Naxxramas / Forever endgame Grand weapon procs)
+        case 28163:   // Ice Guard
+        case 28165:   // Shadow Guard
+        case 29467:   // Power of the Scourge
+        case 29475:   // Resilience of the Scourge
+        case 29480:   // Fortitude of the Scourge
+        case 29483:   // Might of the Scourge
+        case 1231128: // Enchant Weapon - Grand Crusader
+        case 1231139: // Enchant 2H Weapon - Grand Arcanist
+        case 1231164: // Enchant Weapon - Grand Sorcerer
+        case 1232172: // Enchant 2H Weapon - Grand Inquisitor
             spellTier = 6;
             break;
 
