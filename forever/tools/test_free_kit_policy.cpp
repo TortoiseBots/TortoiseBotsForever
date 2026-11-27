@@ -1,5 +1,5 @@
 // Standalone test of W1's free-bot kit (ai/playerbot/policy/world/FreeKitPolicy.h):
-//   g++ -std=c++17 -O1 -Wall -Wextra -If. forever/tools/test_free_kit_policy.cpp -o /tmp/test_free_kit_policy && /tmp/test_free_kit_policy
+//   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_free_kit_policy.cpp -o /tmp/test_free_kit_policy && /tmp/test_free_kit_policy
 //
 // The kit is a decision (spec D4, extended with the travel strategy): the class spec strategy plus grind, travel, food, loot,
 // roll, default, buff and emote,

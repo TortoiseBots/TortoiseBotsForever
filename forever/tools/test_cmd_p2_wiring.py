@@ -710,7 +710,7 @@ class Mutations(unittest.TestCase):
     def build_store(self, store_text):
         tmp = Path(tempfile.mkdtemp(prefix="cmdp2-store-"))
         for rel in ("forever/src/host/cmd/TbCmdBindingStore.h", "forever/src/host/cmd/TbCmdBindingLifePure.h",
-                    "forever/src/host/TbSqlNames.h", "forever/src/host/TbCharStore.h", "runtime/RemoteCommanderPolicy.h",
+                    "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h", "forever/src/host/TbCharStore.h", "runtime/RemoteCommanderPolicy.h",
                     "forever/tools/cmd_binding_store_check.cpp"):
             (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             (tmp / rel).write_text((ROOT / rel).read_text())

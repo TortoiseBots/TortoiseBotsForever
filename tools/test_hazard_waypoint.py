@@ -44,13 +44,15 @@ using HazardPosition = std::pair<WorldPosition,float>;
 std::list<HazardPosition> activeHazards;
 #define AI_VALUE(type, name) activeHazards
 namespace BotState { enum { BOT_STATE_COMBAT }; }
-enum { TEMPSPAWN_TIMED_DESPAWN };
+enum { TEMPSUMMON_TIMED_DESPAWN };
+// F core: the despawn time is a Milliseconds.
+struct Milliseconds { Milliseconds(uint32) {} };
 struct Bot {
     unsigned GetMapId() const { return 0; }
-    void SummonCreature(int,float,float,float,float,int,float) {}
+    void SummonCreature(int,float,float,float,float,int,Milliseconds) {}
 } botObject;
 // The both-core summon helper (ai/cmangos-compat-r4a.h): on Turtle it is the old call.
-inline void SummonCreatureCompat(Bot* owner, int entry, float x, float y, float z, float o, int type, float despawn) { owner->SummonCreature(entry, x, y, z, o, type, despawn); }
+inline void SummonCreatureCompat(Bot* owner, int entry, float x, float y, float z, float o, int type, uint32 despawn) { owner->SummonCreature(entry, x, y, z, o, type, Milliseconds(despawn)); }
 struct AI { bool HasStrategy(const char*, int) const { return false; } } aiObject;
 struct MovementAction {
     Bot* bot = &botObject; AI* ai = &aiObject;

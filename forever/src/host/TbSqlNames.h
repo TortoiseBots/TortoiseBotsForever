@@ -2,8 +2,10 @@
 // away from the core. ForeverCore aborts the world on such a statement on any pool (MySQLConnection.cpp:
 // ER_NO_SUCH_TABLE / ER_BAD_FIELD_ERROR), so a plan table an older database lacks must answer "no rows" instead.
 //
-// Tools/test_forever_sql_guard.cpp compiles the parser on its own, so it uses std only.
+// The parser is std only (host/TbSqlNamesPure.h), so a standalone test can compile it without a core header.
 #pragma once
+
+#include "TbSqlNamesPure.h"
 
 #include "DatabaseEnv.h"
 #include "Log.h"
@@ -14,57 +16,6 @@
 
 namespace TbSqlNames
 {
-// The table and the backticked names a single-table `SELECT ... FROM `table` ...` query names, in its select list AND after
-// the table (WHERE, ORDER BY): every one of them must exist or the core aborts. Quoted string literals ('...', backslash and
-// doubled-quote escapes) are skipped, so a plan name containing a backtick cannot fake a column. False for any other form.
-inline bool SelectNames(std::string const& text, std::string& table, std::set<std::string>& columns)
-{
-    std::size_t const from = text.find(" FROM `");
-    if (from == std::string::npos || text.compare(0, 7, "SELECT ") != 0)
-        return false;
-    std::size_t const tableEnd = text.find('`', from + 7);
-    if (tableEnd == std::string::npos)
-        return false;
-    table = text.substr(from + 7, tableEnd - (from + 7));
-    columns.clear();
-    for (std::size_t at = 7; at < text.size();)
-    {
-        if (at >= from && at < tableEnd + 1)
-        {
-            at = tableEnd + 1;
-            continue;
-        }
-        char const c = text[at];
-        if (c == '\'')
-        {
-            for (++at; at < text.size(); ++at)
-            {
-                if (text[at] == '\\')
-                    ++at;
-                else if (text[at] == '\'')
-                {
-                    if (at + 1 < text.size() && text[at + 1] == '\'')
-                        ++at;
-                    else
-                        break;
-                }
-            }
-            ++at;
-        }
-        else if (c == '`')
-        {
-            std::size_t const close = text.find('`', at + 1);
-            if (close == std::string::npos)
-                return false;
-            columns.insert(text.substr(at + 1, close - at - 1));
-            at = close + 1;
-        }
-        else
-            ++at;
-    }
-    return !table.empty();
-}
-
 // Whether the world table really has every named column (0 rows: no such table here).
 inline bool SchemaHas(std::string const& table, std::set<std::string> const& columns)
 {

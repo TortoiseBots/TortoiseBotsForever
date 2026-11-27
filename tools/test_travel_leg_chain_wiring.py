@@ -36,14 +36,14 @@ class LegChainTravelWiringTest(unittest.TestCase):
 
     def test_chains_only_while_moving(self):
         fn = TRAVEL[TRAVEL.index("bool MoveToTravelTargetAction::isUseful()"):]
-        self.assertIn("IsMovingCompat(bot) && TravelLegChainDue(ai, bot)", fn)
+        self.assertIn("bot->isMoving() && TravelLegChainDue(ai, bot)", fn)
 
     def test_pure_walk_only(self):
         helper = TRAVEL[TRAVEL.index("bool MoveToTravelTargetAction::TravelLegChainDue("):]
         helper = helper[:helper.index("bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()")]
-        for guard in ("IsInCombat()", "IsTaxiFlying()", "IsFlying()", "IsMounted()",
-                      "IsBeingTeleported()", "GetTransport()", "InBattleGround()",
-                      "IsInWater()", "IsUnderwaterCompat(bot)", "MOVEFLAG_SWIMMING",
+        for guard in ("IsInCombat()", "IsInFlight()", "IsFlying()", "IsMounted()",
+                      "IsBeingTeleported()", "GetTransport()", "InBattleground()",
+                      "IsInWater()", "IsUnderWater()", "MOVEMENTFLAG_SWIMMING",
                       "IsDungeon()", "BOT_STATE_COMBAT"):
             self.assertIn(guard, helper)
 
@@ -54,6 +54,10 @@ class LegChainTravelWiringTest(unittest.TestCase):
         self.assertIn("GetPath().size() < 2", helper)
         self.assertIn("IsWalkable()", helper)
 
+    # BEHAVIOUR GONE, PR #364 (commit b60b3321d): the core keeps no spline name, so MoveToTravelTargetAction no
+    # longer marks a leg as its own (it passes false to TravelLegChainDecide and a leg can no longer chain).
+    @unittest.skip("PR #364 (commit b60b3321d): the core keeps no spline name, so no leg is recognised as the "
+                   "action's own and TravelLegChainDue never chains")
     def test_own_spline_only(self):
         helper = TRAVEL[TRAVEL.index("bool MoveToTravelTargetAction::TravelLegChainDue("):]
         helper = helper[:helper.index("bool MoveToTravelTargetAction::TravelMoveMadeNoProgress()")]

@@ -50,9 +50,9 @@ class ShadowformOffhealWiringTest(unittest.TestCase):
     def test_gate_probes_the_form_aside(self):
         self.assertIn("bool ai::PriestShadowformHealGateOpen(", ACTIONS_CPP)
         gate = body(ACTIONS_CPP, "bool ai::PriestShadowformHealGateOpen(")
-        self.assertIn("GetErrorAtShapeshiftedCast", gate)
+        self.assertIn("CheckShapeshift", gate)
         self.assertIn("SpellGlobalCooldownRemainingMs", gate)
-        self.assertIn("GetAttackTimer(RANGED_ATTACK)", gate)
+        self.assertIn("getAttackTimer(RANGED_ATTACK)", gate)
 
     def test_renew_yields_to_covering_healer(self):
         renew = body(ACTIONS_CPP, "bool CastRenewOnPartyAction::isUseful()")

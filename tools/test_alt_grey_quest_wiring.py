@@ -17,8 +17,8 @@ class AltGreyQuestWiringTest(unittest.TestCase):
         gate_end = ACCEPT.index('AI_VALUE2(bool, "need quest reward"', start)
         gate = ACCEPT[ACCEPT.rindex("if (sPlayerbotAIConfig.botQuestLogUpkeep", start, gate_end):gate_end]
         self.assertIn("sRandomBotFacade.IsRandomBot(bot)", gate)
-        self.assertIn("AltBotService::Instance().IsAutonomous(bot->GetObjectGuid())", gate)
-        self.assertIn("CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF", gate)
+        self.assertIn("AltBotService::Instance().IsAutonomous(bot->GetGUID())", gate)
+        self.assertIn("CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF", gate)
 
 
 if __name__ == "__main__":

@@ -146,7 +146,7 @@ class RestoDruidCooldownWiringTest(unittest.TestCase):
         decl = DRUID_TRIGGERS_H.read_text()
         self.assertIn("FaerieFireRaidTrigger", decl)
         impl = (ROOT / "ai/playerbot/strategy/druid/DruidTriggers.cpp").read_text()
-        self.assertIn("IsWorldBoss", impl)
+        self.assertIn("isWorldBoss()", impl)
         self.assertIn(">= 80", impl)
 
 

@@ -195,7 +195,7 @@ class Behaviour(unittest.TestCase):
                         "forever/src/host/pool/TbPoolRegistry.h", "forever/src/host/pool/TbPoolRegistry.cpp",
                         "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolCreate.cpp",
                         "forever/src/host/pool/TbPoolDb.h", "forever/src/host/TbCharStore.h",
-                        "forever/src/host/TbSqlNames.h",
+                        "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
                         "ai/playerbot/policy/world/PoolRegistryPolicy.h",
                         "ai/playerbot/policy/world/PoolCompositionPolicy.h",
