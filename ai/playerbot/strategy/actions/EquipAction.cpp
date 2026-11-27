@@ -786,7 +786,7 @@ bool EquipUpgradesAction::Execute(Event& event)
         filledSlots.insert(slot);
         didEquip = true;
 
-        sLog.outDetail("Bot #%d <%s> auto equips item %d (%s)", bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), item->GetEntry(), usage == ItemUsage::ITEM_USAGE_EQUIP ? "better than current" : "wrong item but empty slot");
+        sLog.outDetail("Bot #%llu <%s> auto equips item %d (%s)", (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), item->GetEntry(), usage == ItemUsage::ITEM_USAGE_EQUIP ? "better than current" : "wrong item but empty slot");
         ai->TellDebug(ai->GetMaster(), "Equipping: " + chat->formatItem(item) + " - " + ItemUsageValue::ReasonForNeed(usage, item, 1, bot), "debug equip");
 
         Item* displacedPrimary = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
@@ -874,7 +874,7 @@ bool EquipUpgradesAction::Execute(Event& event)
                 {
                     EquipItemToSlot(GetMaster(), displacedMH, EQUIPMENT_SLOT_OFFHAND);
                     filledSlots.insert(EQUIPMENT_SLOT_OFFHAND);
-                    sLog.outDetail("Bot #%d <%s> cascades old main hand %d to offhand", bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), displacedProto->GetId());
+                    sLog.outDetail("Bot #%llu <%s> cascades old main hand %d to offhand", (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), displacedProto->GetId());
                     if (TortoiseBots::ShouldKeepDisplacedClaimedGear(isClaimed) && curOH &&
                         bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) == displacedMH &&
                         SetForceItemUsageIfChanged(ai, curOH, ForceItemUsage::FORCE_USAGE_KEEP, true))
@@ -940,8 +940,8 @@ bool EquipUpgradesAction::Execute(Event& event)
                             RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(oh).GetQualifier());
                             RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(mh).GetQualifier());
 
-                            sLog.outDetail("Bot #%d <%s> swapped MH/OH weapons to put higher top-end damage (%.1f) in main hand",
-                                bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), ohMaxDmg);
+                            sLog.outDetail("Bot #%llu <%s> swapped MH/OH weapons to put higher top-end damage (%.1f) in main hand",
+                                (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), ohMaxDmg);
                         }
                     }
                 }

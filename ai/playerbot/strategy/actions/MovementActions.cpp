@@ -22,6 +22,7 @@
 #include "MoveSpline.h"
 #include "playerbot/TravelMgr.h"
 #include "host/travel/TbTravelNodeCore.h"
+#include "host/TbGuidKey.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/TravelRouteCachePolicy.h"
@@ -4822,7 +4823,7 @@ bool MoveToLootAction::Execute(Event& event)
     if (!loot.IsLootPossible(bot))
     {
         sLog.outDebug("[BOT LOOT] %s: MoveToLoot abort guid=%llu (IsLootPossible=false)",
-            (bot->GetName().c_str()), (unsigned long long)loot.guid.GetCounter());
+            (bot->GetName().c_str()), (unsigned long long)tbhost::GuidKey(loot.guid));
         if (ai->HasStrategy("debug loot", BotState::BOT_STATE_NON_COMBAT))
         {
             WorldObject* wo = loot.GetWorldObject(bot);
@@ -4869,7 +4870,7 @@ bool MoveToLootAction::Execute(Event& event)
             if (lootStack->IsAbandoned(loot.guid))
             {
                 sLog.outDebug("[BOT LOOT] %s: giving up on unreachable guid=%llu after repeated failed approaches",
-                    (bot->GetName().c_str()), (unsigned long long)loot.guid.GetCounter());
+                    (bot->GetName().c_str()), (unsigned long long)tbhost::GuidKey(loot.guid));
                 lootStack->Remove(loot.guid);
                 context->GetValue<LootObject>("loot target")->Set(LootObject());
             }
@@ -4877,7 +4878,7 @@ bool MoveToLootAction::Execute(Event& event)
     }
 
     sLog.outDebug("[BOT LOOT] %s: MoveToLoot guid=%llu dist=%.1f los=%d via=%s result=%d",
-        (bot->GetName().c_str()), (unsigned long long)loot.guid.GetCounter(), dist, los ? 1 : 0, los ? "MoveNear" : "MoveTo", moved ? 1 : 0);
+        (bot->GetName().c_str()), (unsigned long long)tbhost::GuidKey(loot.guid), dist, los ? 1 : 0, los ? "MoveNear" : "MoveTo", moved ? 1 : 0);
     return moved;
 }
 

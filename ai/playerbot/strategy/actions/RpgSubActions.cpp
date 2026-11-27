@@ -245,7 +245,7 @@ bool RpgTaxiAction::Execute(Event& event)
     }
     ai::BotInstantFlightFinish(bot, { entry->FromTaxiNode, entry->ToTaxiNode });
 
-    sLog.outDetail("Bot #%d <%s> is flying from %s to %s (%zu location available)", bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), nodeFrom->Name[LOCALE_enUS], nodeTo->Name[LOCALE_enUS], nodes.size());
+    sLog.outDetail("Bot #%llu <%s> is flying from %s to %s (%zu location available)", (unsigned long long)bot->GetGUID().GetCounter(), (bot->GetName()).c_str(), nodeFrom->Name[LOCALE_enUS], nodeTo->Name[LOCALE_enUS], nodes.size());
     bot->SetMoney(money);
 
     rpg->AfterExecute();
