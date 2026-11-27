@@ -1,11 +1,10 @@
 #pragma once
 
 #include "playerbot/playerbot.h"
-#include "playerbot/ServerFacade.h"
+#include "host/TbSpellHelpers.h"
 #include "runtime/policy/provision/CraftOrderPolicy.h"
 
 class Player;
-struct SpellEntry;
 
 namespace ai
 {
@@ -16,16 +15,16 @@ inline uint32 FindCraftSpellFor(Player* bot, uint32 itemId)
 {
     for (auto& [spellId, spellState] : bot->GetSpellMap())
     {
-        if (spellState.state == PLAYERSPELL_REMOVED || spellState.disabled || IsPassiveSpell(spellId))
+        if (spellState.state == PLAYERSPELL_REMOVED || spellState.disabled)
             continue;
 
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-        if (!pSpellInfo)
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!pSpellInfo || pSpellInfo->IsPassive())
             continue;
 
-        for (int i = 0; i < 3; ++i)
+        for (SpellEffectInfo const& eff : pSpellInfo->GetEffects())
         {
-            if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM && pSpellInfo->EffectItemType[i] == itemId)
+            if (eff.Effect == SPELL_EFFECT_CREATE_ITEM && eff.ItemType == itemId)
                 return spellId;
         }
     }
@@ -35,14 +34,15 @@ inline uint32 FindCraftSpellFor(Player* bot, uint32 itemId)
 
 inline uint32 FindCraftEffectFor(uint32 spellId, uint32 itemId)
 {
-    const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!pSpellInfo)
         return 0;
 
-    for (int i = 0; i < 3; ++i)
+    for (size_t i = 0; i < pSpellInfo->GetEffects().size(); ++i)
     {
-        if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM && pSpellInfo->EffectItemType[i] == itemId)
-            return i;
+        SpellEffectInfo const& eff = pSpellInfo->GetEffects()[i];
+        if (eff.Effect == SPELL_EFFECT_CREATE_ITEM && eff.ItemType == itemId)
+            return uint32(i);
     }
 
     return 0;
@@ -51,30 +51,30 @@ inline uint32 FindCraftEffectFor(uint32 spellId, uint32 itemId)
 // Casts needed for `remaining` more items at the spell's guaranteed yield.
 inline uint32 CraftCastsForRemaining(uint32 spellId, uint32 itemId, uint32 remaining)
 {
-    const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!pSpellInfo)
         return remaining;
 
     uint32 effect = FindCraftEffectFor(spellId, itemId);
     uint32 yield = TortoiseBots::CraftOrderPolicy::MinYieldPerCast(
-        pSpellInfo->EffectBasePoints[effect], pSpellInfo->EffectBaseDice[effect],
-        pSpellInfo->EffectDieSides[effect]);
+        TbSpellHelpers::EffectBasePoints(pSpellInfo, effect), 1,
+        TbSpellHelpers::EffectDieSides(pSpellInfo, effect));
     return TortoiseBots::CraftOrderPolicy::CastsForRemaining(remaining, yield);
 }
 
 // Casts affordable with what the bags hold: the minimum over reagents.
 template <typename HasItem>
-inline uint32 CraftAffordableCasts(SpellEntry const* pSpellInfo, uint32 casts, HasItem hasItem)
+inline uint32 CraftAffordableCasts(SpellInfo const* pSpellInfo, uint32 casts, HasItem hasItem)
 {
     if (!pSpellInfo)
         return 0;
     uint32 affordable = casts;
     for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
     {
-        if (!pSpellInfo->ReagentCount[i] || pSpellInfo->Reagent[i] <= 0)
+        if (pSpellInfo->ReagentCount[i] <= 0 || pSpellInfo->Reagent[i] <= 0)
             continue;
         affordable = std::min(affordable, TortoiseBots::CraftOrderPolicy::CastsAffordable(
-            hasItem(pSpellInfo->Reagent[i]), pSpellInfo->ReagentCount[i]));
+            hasItem(pSpellInfo->Reagent[i]), uint32(pSpellInfo->ReagentCount[i])));
     }
     return affordable;
 }
@@ -85,12 +85,12 @@ inline uint32 CraftAffordableCasts(SpellEntry const* pSpellInfo, uint32 casts, H
 inline std::vector<uint32> EnchantReagentsFor(uint32 spellId)
 {
     std::vector<uint32> reagents;
-    const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-    if (!pSpellInfo || pSpellInfo->Effect[0] != SPELL_EFFECT_ENCHANT_ITEM)
+    SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!pSpellInfo || pSpellInfo->GetEffects().empty() || pSpellInfo->GetEffects()[0].Effect != SPELL_EFFECT_ENCHANT_ITEM)
         return reagents;
     for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
     {
-        if (!pSpellInfo->ReagentCount[i] || pSpellInfo->Reagent[i] <= 0)
+        if (pSpellInfo->ReagentCount[i] <= 0 || pSpellInfo->Reagent[i] <= 0)
             continue;
         reagents.push_back(uint32(pSpellInfo->Reagent[i]));
     }
@@ -109,20 +109,20 @@ inline std::vector<uint32> KnownReagentsFor(Player* bot, uint32 itemId)
         return reagents;
     for (auto& [spellId, spellState] : bot->GetSpellMap())
     {
-        if (spellState.state == PLAYERSPELL_REMOVED || spellState.disabled || IsPassiveSpell(spellId))
+        if (spellState.state == PLAYERSPELL_REMOVED || spellState.disabled)
             continue;
-        const SpellEntry* pSpellInfo = sServerFacade.LookupSpellInfo(spellId);
-        if (!pSpellInfo)
+        SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!pSpellInfo || pSpellInfo->IsPassive())
             continue;
         bool makesItem = false;
-        for (int i = 0; i < 3; ++i)
-            if (pSpellInfo->Effect[i] == SPELL_EFFECT_CREATE_ITEM && pSpellInfo->EffectItemType[i] == itemId)
+        for (SpellEffectInfo const& eff : pSpellInfo->GetEffects())
+            if (eff.Effect == SPELL_EFFECT_CREATE_ITEM && eff.ItemType == itemId)
                 makesItem = true;
         if (!makesItem)
             continue;
         for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
         {
-            if (!pSpellInfo->ReagentCount[i] || pSpellInfo->Reagent[i] <= 0)
+            if (pSpellInfo->ReagentCount[i] <= 0 || pSpellInfo->Reagent[i] <= 0)
                 continue;
             reagents.push_back(uint32(pSpellInfo->Reagent[i]));
         }
@@ -140,22 +140,22 @@ inline std::vector<uint32> KnownReagentsFor(Player* bot, uint32 itemId)
 // Callbacks are injected so values, actions and order mode share the pick
 // without duplicating the loop or dragging AI headers in here.
 template <typename HasItem, typename StackSpace, typename VendorUnlimited, typename Sourcable>
-inline uint32 FirstFarmableReagentFor(SpellEntry const* pSpellInfo, uint32 casts, uint32 affordable,
+inline uint32 FirstFarmableReagentFor(SpellInfo const* pSpellInfo, uint32 casts, uint32 affordable,
     HasItem hasItem, StackSpace stackSpace, VendorUnlimited vendorUnlimited, Sourcable sourcable)
 {
     if (!pSpellInfo)
         return 0;
     for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
     {
-        if (!pSpellInfo->ReagentCount[i] || pSpellInfo->Reagent[i] <= 0)
+        if (pSpellInfo->ReagentCount[i] <= 0 || pSpellInfo->Reagent[i] <= 0)
             continue;
 
-        uint32 reagentId = pSpellInfo->Reagent[i];
+        uint32 reagentId = uint32(pSpellInfo->Reagent[i]);
         if (vendorUnlimited(reagentId))
             continue;
 
         uint32 have = hasItem(reagentId);
-        if (!TortoiseBots::CraftOrderPolicy::ReagentShortfall(pSpellInfo->ReagentCount[i], casts, have))
+        if (!TortoiseBots::CraftOrderPolicy::ReagentShortfall(uint32(pSpellInfo->ReagentCount[i]), casts, have))
             continue;
 
         if (affordable >= 1 && stackSpace(reagentId) == 0)

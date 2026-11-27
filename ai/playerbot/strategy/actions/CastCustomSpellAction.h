@@ -5,6 +5,7 @@
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "GenericActions.h"
 #include "playerbot/RandomItemMgr.h"
+#include "host/TbSpellHelpers.h"
 
 namespace ai
 {
@@ -37,17 +38,19 @@ namespace ai
     public:
         CastRandomSpellAction(PlayerbotAI* ai, std::string name = "cast random spell") : ListSpellsAction(ai, name) {}
 
-        virtual bool AcceptSpell(const SpellEntry* pSpellInfo)
+        virtual bool AcceptSpell(SpellInfo const* pSpellInfo)
         {
-            bool isTradeSkill = pSpellInfo->Effect[0] == SPELL_EFFECT_CREATE_ITEM && pSpellInfo->ReagentCount[0] > 0 &&
-                pSpellInfo->School == 0;
+            bool isTradeSkill = !pSpellInfo->GetEffects().empty() &&
+                pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_CREATE_ITEM &&
+                pSpellInfo->ReagentCount[0] > 0 &&
+                TbSpellHelpers::SchoolId(pSpellInfo->SchoolMask) == 0;
 
-            bool hasCost = pSpellInfo->manaCost > 0;
+            bool hasCost = TbSpellHelpers::ManaCost(pSpellInfo) > 0;
 
-            return hasCost && !isTradeSkill && (GetSpellRecoveryTime(pSpellInfo) < MINUTE * IN_MILLISECONDS || !ai->HasActivePlayerMaster());
+            return hasCost && !isTradeSkill && (pSpellInfo->GetRecoveryTime() < MINUTE * IN_MILLISECONDS || !ai->HasActivePlayerMaster());
         }
 
-        virtual uint32 GetSpellPriority(const SpellEntry* pSpellInfo) { return 1; }
+        virtual uint32 GetSpellPriority(SpellInfo const* pSpellInfo) { return 1; }
         virtual bool Execute(Event& event) override;
 
         virtual bool castSpell(uint32 spellId, WorldObject* wo, Player* requester);
@@ -86,17 +89,19 @@ namespace ai
         EnchantRandomItemAction(PlayerbotAI* ai) : CastRandomSpellAction(ai, "enchant random item") {}
         virtual bool isUseful() override { return ai->HasSkill(SKILL_ENCHANTING); }
 
-        virtual bool AcceptSpell(const SpellEntry* pSpellInfo) override
+        virtual bool AcceptSpell(SpellInfo const* pSpellInfo) override
         {
-            return pSpellInfo->Effect[0] == SPELL_EFFECT_ENCHANT_ITEM && pSpellInfo->ReagentCount[0] > 0;
+            return !pSpellInfo->GetEffects().empty() &&
+                pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_ENCHANT_ITEM &&
+                pSpellInfo->ReagentCount[0] > 0;
         }
 
-        virtual uint32 GetSpellPriority(const SpellEntry* pSpellInfo) override
+        virtual uint32 GetSpellPriority(SpellInfo const* pSpellInfo) override
         {
-            if (pSpellInfo->Effect[0] != SPELL_EFFECT_ENCHANT_ITEM)
+            if (pSpellInfo->GetEffects().empty() || pSpellInfo->GetEffects()[0].Effect != SPELL_EFFECT_ENCHANT_ITEM)
                 return 0;
 
-            uint32 enchant_id = pSpellInfo->EffectMiscValue[0];
+            uint32 enchant_id = pSpellInfo->GetEffects()[0].MiscValue;
 
             Item* item = AI_VALUE2(Item*, "item for spell", pSpellInfo->Id);
 
@@ -108,12 +113,12 @@ namespace ai
             if (!castCount)
                 return 0;
 
-            ItemPrototype const* proto = GetItemProtoCompat(item);
+            ItemTemplate const* proto = item->GetTemplate();
 
             //Upgrade current equiped item enchantment.
             if (item->GetBagSlot() == INVENTORY_SLOT_BAG_0)
             {
-                if (HAS_AI_VALUE2("force item usage", proto->ItemId))
+                if (HAS_AI_VALUE2("force item usage", proto->GetId()))
                     return 0;
 
                 uint32 currentEnchnatWeight = 0;
@@ -129,7 +134,7 @@ namespace ai
                     return 100;
             }
 
-            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", proto->ItemId);
+            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", proto->GetId());
 
             if (usage != ItemUsage::ITEM_USAGE_AH && usage != ItemUsage::ITEM_USAGE_BROKEN_AH && usage != ItemUsage::ITEM_USAGE_VENDOR && usage != ItemUsage::ITEM_USAGE_DISENCHANT && usage != ItemUsage::ITEM_USAGE_NONE)
                 return 0;

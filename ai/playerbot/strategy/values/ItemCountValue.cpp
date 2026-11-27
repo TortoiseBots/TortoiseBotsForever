@@ -1,7 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "ItemCountValue.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "Objects/Item.h"
-#include "Objects/ItemPrototype.h"
 #include "Objects/Player.h"
 #include <unordered_map>
 #include <ctime>
@@ -50,13 +50,14 @@ std::list<Item*> EquipedUsableTrinketValue::Calculate()
 
 	for (Item * item : trinkets)
 	{
-		ItemPrototype const* proto = GetItemProtoCompat(item);
+		ItemTemplate const* proto = item->GetTemplate();
 
-		for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+		for (ItemEffectEntry const* effect : proto->Effects)
 		{
-			if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE &&
-				proto->Spells[i].SpellId > 0 &&
-                sServerFacade.IsSpellReady(bot, proto->Spells[i].SpellId))
+			uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+			if (effect && effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE &&
+				spellId > 0 &&
+                sServerFacade.IsSpellReady(bot, spellId))
 			{
 				result.push_back(item);
 			}

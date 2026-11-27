@@ -48,13 +48,13 @@ namespace ai
 
         std::vector<ConsumableCandidate> CollectCandidates();
 
-        bool ClassifyConsumable(const ItemPrototype* proto, ConsumableType& outType, uint32& outSpellId) const;
+        bool ClassifyConsumable(ItemTemplate const* proto, ConsumableType& outType, uint32& outSpellId) const;
 
-        bool IsProtectionConsumable(const ItemPrototype* proto) const;
+        bool IsProtectionConsumable(ItemTemplate const* proto) const;
 
-        bool IsPotionLike(const ItemPrototype* proto) const;
+        bool IsPotionLike(ItemTemplate const* proto) const;
 
-        bool IsFoodOrDrink(const ItemPrototype* proto) const;
+        bool IsFoodOrDrink(ItemTemplate const* proto) const;
 
         bool IsStatBuffSpell(uint32 spellId) const;
 

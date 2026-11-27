@@ -64,7 +64,7 @@ def check_brain_gate(ai_h, spells):
     check_fn = check_fn[:check_fn.index("\n}\n")]
     if "GetCcDeniedMask() != 0" not in check_fn:
         raise AssertionError("CheckCanCastSpell misses the mask early-out")
-    if "LookupSpellInfo(spellid)" not in check_fn or "CcKindDenied" not in check_fn:
+    if "sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE)" not in check_fn or "CcKindDenied" not in check_fn:
         raise AssertionError("CheckCanCastSpell misses the spell-name gate")
     # the gate runs before the pet bypass (a succubus casts Seduction from its own spellbook)
     if check_fn.index("GetCcDeniedMask()") > check_fn.index("pet->HasSpell(spellid)"):

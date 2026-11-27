@@ -21,10 +21,13 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbItemPrototype.h"
-#include "compat/TbSpellEntry.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "host/TbItemTemplateHelpers.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/AiFactory.h"
@@ -77,7 +80,6 @@ std::vector<Row> rows;
 std::vector<ai::raidcons::RowView> indexViews;   // `rows` as the pure rules ask for them, rebuilt when the index is
 std::vector<std::uint32_t> weaponEnchants;       // the weapon rows' enchant ids: what counts as the slot being held
 bool indexBuilt = false;
-bool unbuiltLogged = false;   // the "store is not ready" line once per process (`.tb state` asks six times a bot)
 
 // A classic item id. A Turtle custom consumable (250000+) must be named here before the table may use it, so a typo in
 // a large id is dropped at boot instead of naming an unrelated custom item.
@@ -90,14 +92,14 @@ bool ListedCustomItem(std::uint32_t /*itemId*/)
 // Whether the spell leaves `aura` on its caster: the aura is the spell itself (a flask, an elixir, a food spell that
 // applies its own buff) or a spell one of its effects triggers (the pin's food rows: "Nutritious Food" triggers the
 // 15-minute "Well Fed"). A spell with no aura effect of its own and no such trigger does not qualify.
-bool AuraOfSpell(SpellEntry const& spell, std::uint32_t aura)
+bool AuraOfSpell(SpellInfo const& spell, std::uint32_t aura)
 {
     if (aura == spell.Id)
-        for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
-            if (spell.EffectApplyAuraName[effect] != 0)
+        for (SpellEffectInfo const& effect : spell.GetEffects())
+            if (effect.ApplyAuraName != 0)
                 return true;
-    for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
-        if (spell.EffectTriggerSpell[effect] == aura)
+    for (SpellEffectInfo const& effect : spell.GetEffects())
+        if (effect.TriggerSpell == aura)
             return true;
     return false;
 }
@@ -105,12 +107,12 @@ bool AuraOfSpell(SpellEntry const& spell, std::uint32_t aura)
 // A weapon row's effect: the temporary enchantment of the main-hand item (sharpen stones and the oils), and the enchant id
 // it leaves there (the spell effect's misc value). The core names two spell effects for it (SharedDefines.h: the classic
 // 1.60 one and the older one); 0 means the spell is not such an effect.
-std::uint32_t TemporaryEnchantId(SpellEntry const& spell)
+std::uint32_t TemporaryEnchantId(SpellInfo const& spell)
 {
-    for (std::uint32_t effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
-        if (spell.Effect[effect] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY ||
-            spell.Effect[effect] == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY_2)
-            return static_cast<std::uint32_t>(spell.EffectMiscValue[effect]);
+    for (SpellEffectInfo const& effect : spell.GetEffects())
+        if (effect.Effect == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY ||
+            effect.Effect == SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY_2)
+            return static_cast<std::uint32_t>(effect.MiscValue);
     return 0;
 }
 
@@ -185,18 +187,6 @@ void BuildIndex()
     indexViews.clear();
     weaponEnchants.clear();
     indexBuilt = false;
-    // The rows are checked against the item and spell mirrors, which answer nothing until their stores are ready. Leave the
-    // index unbuilt then and let the first answer try again (a world that starts with the module off must not cache an
-    // empty table for good).
-    if (tbcompat::MaxSpellId() == 0)
-    {
-        if (!unbuiltLogged)
-        {
-            unbuiltLogged = true;
-            LogAt("server.loading", LOG_LEVEL_INFO, "TortoiseBots: raid consumables index left unbuilt (the spell store is not ready); the first lookup builds it");
-        }
-        return;
-    }
 
     for (std::size_t i = 0; i < tbdata::raidcons::kConsumableCount; ++i)
     {
@@ -213,15 +203,15 @@ void BuildIndex()
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: a custom item id is not listed", uint32(source.item), source.note);
             continue;
         }
-        ItemPrototype const* item = tbcompat::ItemProto(source.item);
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(source.item);
         if (!item)
         {
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: the item is not in the item store", uint32(source.item), source.note);
             continue;
         }
         bool listsSpell = false;
-        for (std::uint32_t slot = 0; slot < MAX_ITEM_PROTO_SPELLS; ++slot)
-            if (item->Spells[slot].SpellId == source.spell)
+        for (ItemEffectEntry const* effect : item->Effects)
+            if (tbhost::GetItemEffectSpellId(effect) == source.spell)
             {
                 listsSpell = true;
                 break;
@@ -231,7 +221,7 @@ void BuildIndex()
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: the item's spells do not include {}", uint32(source.item), source.note, uint32(source.spell));
             continue;
         }
-        SpellEntry const* spell = tbcompat::SpellProto(source.spell);
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(source.spell, DIFFICULTY_NONE);
         if (!spell)
         {
             LogAt("server.loading", LOG_LEVEL_WARN, "TortoiseBots: raid consumable row {} ({}) dropped: spell {} is not in the spell store", uint32(source.item), source.note, uint32(source.spell));
@@ -483,9 +473,9 @@ bool Held(Player* bot, ai::raidcons::Category category, std::uint32_t& auraId)
         return false;
     if (category == Category::Weapon)
         return TableWeaponEnchant(bot) != 0;
-    // The compiled table, not the checked index: a bot's auras are a fact even while the feature is off (the index needs
-    // the spell mirror, which a module that starts off leaves down, and `.tb state` still says what the bot carries). The
-    // weapon slot is the exception: which enchantments count is the table's own answer, so it needs the checked index.
+    // The compiled table, not the checked index: a bot's auras are a fact even while the feature is off, and `.tb state`
+    // still says what the bot carries. The weapon slot is the exception: which enchantments count is the table's own
+    // answer, so it needs the checked index.
     for (std::size_t i = 0; i < tbdata::raidcons::kConsumableCount; ++i)
     {
         tbdata::raidcons::ConsumableRow const& source = tbdata::raidcons::kConsumables[i];

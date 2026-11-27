@@ -9,6 +9,7 @@
 #include "../ai/playerbot/RandomBotFacade.h"
 #include "../ai/playerbot/ServerFacade.h"
 #include "../host/ModuleLog.h"
+#include "../host/TbSpellHelpers.h"
 
 #include "Maps/CellImpl.h"
 #include "Maps/GridNotifiers.h"
@@ -204,11 +205,11 @@ bool PassingBuffsService::TryHeal(Player* bot, Player* player, time_t now)
     uint32_t healId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", healName)->Get();
     if (!healId || !ai->HasSpell(healId))
         return false;
-    SpellEntry const* healInfo = sServerFacade.LookupSpellInfo(healId);
+    SpellInfo const* healInfo = sSpellMgr->GetSpellInfo(healId, DIFFICULTY_NONE);
     if (!healInfo)
         return false;
     // Only instant HoTs (Renew, Rejuvenation): the bot casts on the move.
-    if (GetSpellCastTime(healInfo, bot) > 0 || (IsChanneledSpell(healInfo) && GetSpellDuration(healInfo) > 0))
+    if (healInfo->CalcCastTime() > 0 || (healInfo->IsChanneled() && healInfo->GetDuration() > 0))
         return false;
     if (!ai->CanCastSpell(healId, player))
         return false;
@@ -217,7 +218,7 @@ bool PassingBuffsService::TryHeal(Player* bot, Player* player, time_t now)
     if (bot->CastSpell(player, healId, false) != SPELL_CAST_OK)
         return false;
     m_healCooldowns[key] = now;
-    TB_LOG_BASIC("TortoiseBots: passing heal %s -> %s (%s)", bot->GetName(), player->GetName(), heal);
+    TB_LOG_BASIC("TortoiseBots: passing heal %s -> %s (%s)", bot->GetName().c_str(), player->GetName().c_str(), heal);
     return true;
 }
 
@@ -253,7 +254,7 @@ bool PassingBuffsService::TryBuff(Player* bot, Player* player, time_t now)
     uint32_t playerLevel = player->GetLevel();
     for (;;)
     {
-        SpellEntry const* rankInfo = sServerFacade.LookupSpellInfo(spellId);
+        SpellInfo const* rankInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!rankInfo)
             return false;
         if (rankInfo->MaxTargetLevel == 0 || playerLevel <= rankInfo->MaxTargetLevel)
@@ -263,16 +264,16 @@ bool PassingBuffsService::TryBuff(Player* bot, Player* player, time_t now)
             return false;
         spellId = prev;
     }
-    SpellEntry const* info = sServerFacade.LookupSpellInfo(spellId);
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!info)
         return false;
     // Only instant spells: the bot casts on the move and never stops.
-    if (GetSpellCastTime(info, bot) > 0 || (IsChanneledSpell(info) && GetSpellDuration(info) > 0))
+    if (info->CalcCastTime() > 0 || (info->IsChanneled() && info->GetDuration() > 0))
         return false;
     // Keep half the mana bar after the cast, same floor the upkeep uses.
-    uint32_t cost = info->manaCost
-        ? info->manaCost
-        : uint32_t(info->ManaCostPercentage) * bot->GetCreateMana() / 100;
+    uint32_t cost = TbSpellHelpers::ManaCost(info);
+    if (!cost)
+        cost = uint32_t(TbSpellHelpers::ManaCostPct(info)) * bot->GetCreateMana() / 100;
     if (!ai::ManaStaysAboveFloor(bot->GetPower(POWER_MANA), bot->GetMaxPower(POWER_MANA), cost, 50))
         return false;
     // Missing buff and nothing stronger: the group variant covers too.
@@ -286,7 +287,7 @@ bool PassingBuffsService::TryBuff(Player* bot, Player* player, time_t now)
     if (bot->CastSpell(player, spellId, false) != SPELL_CAST_OK)
         return false;
     m_buffCooldowns[key] = now;
-    TB_LOG_BASIC("TortoiseBots: passing buff %s -> %s (%s)", bot->GetName(), player->GetName(), buff);
+    TB_LOG_BASIC("TortoiseBots: passing buff %s -> %s (%s)", bot->GetName().c_str(), player->GetName().c_str(), buff);
     return true;
 }
 

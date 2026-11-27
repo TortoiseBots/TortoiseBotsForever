@@ -80,21 +80,7 @@ inline uint32 RepairAllCompat(Player* bot, Creature* unit, float discountMod)
     return tbhost::town::RepairAll(bot, unit, discountMod);
 }
 
-inline uint32 DurabilityCostMultiplierCompat(DurabilityCostsEntry const* dcost, uint32 itemClass, uint32 itemSubClass)
-{
-    uint32 const idx = ItemSubClassToDurabilityMultiplierId(itemClass, itemSubClass);
-    if (idx < 21)
-        return dcost->WeaponSubClassCost[idx];
-    uint32 const armorIdx = idx - 21;
-    if (armorIdx < 8)
-        return dcost->ArmorSubClassCost[armorIdx];
-    return 0;
-}
 
-inline float DurabilityQualityModCompat(DurabilityQualityEntry const* dQualitymodEntry)
-{
-    return dQualitymodEntry->Data;
-}
 
 inline bool IsTrainerCompat(Creature const* creature)
 {

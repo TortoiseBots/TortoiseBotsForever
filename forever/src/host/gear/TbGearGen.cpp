@@ -374,10 +374,10 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
         }
 
         for (ai::GearItemCandidate& c : ranked)
-            if (ItemPrototype const* proto = tbcompat::ItemProto(c.itemId))
+            if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(c.itemId))
             {
                 ItemSpecType itSpec;
-                c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
             }
         ai::SortCandidatesForSlot(ranked);
 
@@ -619,10 +619,10 @@ GearSetOutcome SeedGearForTarget(Player* target, uint32 levelArg)
         }
 
         for (ai::GearItemCandidate& c : ranked)
-            if (ItemPrototype const* proto = tbcompat::ItemProto(c.itemId))
+            if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(c.itemId))
             {
                 ItemSpecType itSpec;
-                c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
             }
         ai::SortCandidatesForSlot(ranked);
 
@@ -789,10 +789,10 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
             [level](ai::GearItemCandidate const& c) { return !SourceGateAllowsAtLevel(c.itemId, level); }), ranked.end());
         for (ai::GearItemCandidate& c : ranked)
         {
-            if (ItemPrototype const* proto = tbcompat::ItemProto(c.itemId))
+            if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(c.itemId))
             {
                 ItemSpecType itSpec;
-                c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                c.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
             }
         }
         ai::SortCandidatesForSlot(ranked);
@@ -814,10 +814,10 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
                     continue;
                 if (std::find(alreadyPicked.begin(), alreadyPicked.end(), cand.itemId) != alreadyPicked.end())
                     continue;
-                if (ItemPrototype const* proto = tbcompat::ItemProto(cand.itemId))
+                if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(cand.itemId))
                 {
                     ItemSpecType itSpec;
-                    cand.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                    cand.score = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
                 }
                 prefCandidates.push_back(cand);
             }
@@ -857,10 +857,10 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
             if (worn)
             {
                 uint32 wornScore = 0;
-                if (ItemPrototype const* proto = tbcompat::ItemProto(worn->GetEntry()))
+                if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(worn->GetEntry()))
                 {
                     ItemSpecType itSpec;
-                    wornScore = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), proto, itSpec);
+                    wornScore = sRandomItemMgr.CalculateStatWeight(playerClass, static_cast<uint8>(specId), tpl, itSpec);
                 }
                 if (!RegearReplaces(true, worn->GetEntry(), wornScore, varietyBestScore,
                         varietyItems[varietyPick].itemId))

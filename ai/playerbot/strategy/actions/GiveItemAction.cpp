@@ -38,10 +38,10 @@ bool GiveItemAction::Execute(Event& event)
             continue;
 
         // Never hand over order stock to another bot.
-        if (bot->GetGuildId() && GuildOrderConsumesItem(bot, GetItemProtoCompat(item)->ItemId))
+        if (bot->GetGuildId() && GuildOrderConsumesItem(bot, item->GetEntry()))
             continue;
 
-        if (receiver->CanUseItem(GetItemTemplateCompat(item)) != EQUIP_ERR_OK)
+        if (receiver->CanUseItem(item->GetTemplate()) != EQUIP_ERR_OK)
             continue;
 
         ItemPosCountVec dest;

@@ -77,11 +77,13 @@ bool VendorHasUsefulItemValue::Calculate()
 
     for (auto vendorItem : vendorItems)
     {
-        ItemPrototype const* proto = GetItemProtoByIdCompat(vendorItem->item);
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(vendorItem->item);
+        if (!proto)
+            continue;
 
         ItemUsage usage = AI_VALUE2_LAZY(ItemUsage, "item usage", vendorItem->item);
 
-        if (freeMoney.find(usage) == freeMoney.end() || proto->BuyPrice > freeMoney[usage])
+        if (freeMoney.find(usage) == freeMoney.end() || proto->GetBuyPrice() > freeMoney[usage])
         {
             // Vendor stock the bot does not own yet never scores EQUIP (the
             // classifier only evaluates items it has seen), so a real weapon or
@@ -95,14 +97,14 @@ bool VendorHasUsefulItemValue::Calculate()
                 !sRandomBotFacade.IsRandomBot(bot) ||
                 TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()))
                 continue;
-            if (!IsVendorWeaponUpgradeCandidate(proto->Class, proto->SubClass))
+            if (!IsVendorWeaponUpgradeCandidate(proto->GetClass(), proto->GetSubClass()))
                 continue;
             // A shield spec never buys an off-hand weapon (same veto as the
             // BuyAction pass: it would only ping-pong the shield).
             uint32 vendorSpecId = sRandomItemMgr.GetPlayerSpecId(bot);
             if (!vendorSpecId)
                 vendorSpecId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
-            if (proto->Class == ITEM_CLASS_WEAPON &&
+            if (proto->GetClass() == ITEM_CLASS_WEAPON &&
                 ai::SpecUsesShieldOffHand(bot->GetClass(), sRandomItemMgr.GetSpecName(vendorSpecId)))
                 continue;
             ItemQualifier weaponQualifier(vendorItem->item);
@@ -110,7 +112,7 @@ bool VendorHasUsefulItemValue::Calculate()
                 continue;
             RESET_AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
             uint32 spellReserve = AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
-            if (!VendorWeaponUpgradeAffordable(proto->BuyPrice, bot->GetMoney(), spellReserve))
+            if (!VendorWeaponUpgradeAffordable(proto->GetBuyPrice(), bot->GetMoney(), spellReserve))
                 continue;
         }
 

@@ -30,7 +30,9 @@
 #include "TraitMgr.h"
 #include "TraitPacketsCommon.h"
 
-#include "compat/TbSpellEntry.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
+#include "host/TbSpellHelpers.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "PlayerbotAIStorage.h"
@@ -439,8 +441,8 @@ std::vector<SpentTalent> ReadSpentTalents(Player* bot)
         }
 
         if (row.spellId)
-            if (SpellEntry const* spell = tbcompat::SpellProto(row.spellId))
-                row.name = spell->SpellName[LOCALE_enUS];
+            if (SpellInfo const* spell = sSpellMgr->GetSpellInfo(row.spellId, DIFFICULTY_NONE))
+                row.name = TbSpellHelpers::SpellName(spell);
         rows.push_back(std::move(row));
     }
 

@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "host/TbGuidKey.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "host/TbLootInspect.h"
 #include "SharedValueContext.h"
 #include "LootValues.h"
@@ -70,14 +71,9 @@ DropMap* ItemDropMapValue::Calculate()
 {
 	DropMap* dropMap = new DropMap;
 
-	for (uint32 itemId = 0; itemId < sItemStorage.GetMaxEntry(); itemId++)
+	for (auto const& [itemId, tpl] : sObjectMgr->GetItemTemplateStore())
 	{
-		ItemPrototype const* proto = sItemStorage.LookupEntry<ItemPrototype>(itemId);
-
-		if (!proto)
-			continue;
-
-		if (!(proto->Flags & ITEM_FLAG_HAS_LOOT))
+		if (!tpl.HasFlag(ITEM_FLAG_HAS_LOOT))
 			continue;
 
 		LootTemplateAccess const* lTemplateA = DropMapValue::GetLootTemplate(TortoiseBots::guid::FromNumbers(HighGuid::Item, itemId, uint32(1)), LOOT_CORPSE);
@@ -238,13 +234,13 @@ uint32 StackSpaceForItem::Calculate()
 
 	uint32 itemId = stoi(getQualifier());
 
-	ItemPrototype const* proto = sItemStorage.LookupEntry<ItemPrototype>(itemId);
+	ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
 
 	if (!proto)
 		return maxValue;
 
-	if (proto->MaxCount > 0)
-		return proto->MaxCount - AI_VALUE2(uint32, "item count", proto->Name1);
+	if (proto->GetMaxCount() > 0)
+		return proto->GetMaxCount() - AI_VALUE2(uint32, "item count", proto->GetDefaultLocaleName());
 
 	if (ai->HasActivePlayerMaster())
 		return maxValue;
@@ -252,7 +248,7 @@ uint32 StackSpaceForItem::Calculate()
 	if (AI_VALUE(uint8, "bag space") <= 80)
 		return maxValue;
 
-	uint32 maxStack = proto->GetMaxStackSize();
+	uint32 maxStack = tbhost::GetItemStackable(proto);
 	if (maxStack == 1)
 		return 0;
 
@@ -301,12 +297,12 @@ bool ShouldLootObject::Calculate()
 		if (!spellId)
             return true;
 
-		SpellEntry const* lootSpell = GetSpellStore()->LookupEntry<SpellEntry>(spellId);
+		SpellInfo const* lootSpell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
 
-		if (!lootSpell || lootSpell->Effect[0] != SPELL_EFFECT_CREATE_ITEM)
+		if (!lootSpell || lootSpell->GetEffects().empty() || lootSpell->GetEffects()[0].Effect != SPELL_EFFECT_CREATE_ITEM)
             return true;
 
-		uint32 itemId = lootSpell->EffectItemType[0];
+		uint32 itemId = lootSpell->GetEffects()[0].ItemType;
 
 		if (!AI_VALUE2(uint32, "stack space for item", itemId))
             return false;
@@ -407,7 +403,7 @@ std::string ActiveRolls::Format()
 
 			if (item)
 			{
-				const ItemPrototype* proto = sItemStorage.LookupEntry<ItemPrototype>(item->itemid);
+				ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item->itemid);
 
 				if (proto)
 				{

@@ -1,6 +1,8 @@
 
 #include "playerbot/playerbot.h"
 #include "HealthTriggers.h"
+
+#include <algorithm>
 #include "ObjectAccessor.h"
 #include "playerbot/policy/heal/HealingCastPolicy.h"
 #include "playerbot/policy/heal/GroupHealPolicy.h"
@@ -140,19 +142,20 @@ bool HealTargetFullHealthTrigger::IsActive()
     if (!currentSpell || currentSpell->getState() != SPELL_STATE_PREPARING || !currentSpell->GetTimer())
         return false;
 
-    SpellEntry const* info = GetSpellEntryCompat(currentSpell->m_spellInfo);
-    if (!info || info->IsChanneledSpell() || info->IsAreaOfEffectSpell())
+    SpellInfo const* info = currentSpell->m_spellInfo;
+    if (!info || info->IsChanneled() || info->IsAffectingArea())
         return false;
 
     bool directHeal = false;
-    for (uint32 effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+    for (size_t effect = 0, n = std::min<size_t>(3, info->GetEffects().size()); effect < n; ++effect)
     {
-        if (!info->Effect[effect])
+        SpellEffectInfo const& eff = info->GetEffects()[effect];
+        if (!eff.Effect)
             continue;
-        if (info->EffectChainTarget[effect] > 1 ||
-            (info->Effect[effect] != SPELL_EFFECT_HEAL &&
-             info->Effect[effect] != SPELL_EFFECT_HEAL_MAX_HEALTH &&
-             info->Effect[effect] != SPELL_EFFECT_HEAL_MECHANICAL))
+        if (eff.ChainTargets > 1 ||
+            (eff.Effect != SPELL_EFFECT_HEAL &&
+             eff.Effect != SPELL_EFFECT_HEAL_MAX_HEALTH &&
+             eff.Effect != SPELL_EFFECT_HEAL_MECHANICAL))
             return false;
         directHeal = true;
     }
@@ -183,9 +186,9 @@ bool HealTargetFullHealthTrigger::IsActive()
     uint64 healValue = 0;
     if (target->GetHealth() < target->GetMaxHealth() || incomingDamage)
     {
-        for (uint32 effect = 0; effect < MAX_EFFECT_INDEX; ++effect)
+        for (size_t effect = 0, n = std::min<size_t>(3, info->GetEffects().size()); effect < n; ++effect)
         {
-            if (!info->Effect[effect])
+            if (!info->GetEffects()[effect].Effect)
                 continue;
             int32 const amount = SpellEffectDamage(currentSpell, effect, target);
             if (amount > 0)

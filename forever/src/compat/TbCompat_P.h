@@ -44,10 +44,6 @@ inline TbMovementPos MovementPosCompat(MovementInfo const& info)
 // targets have SetUnitTarget / SetGOTarget / SetItemTarget / SetDst (Spell.cpp:199-352). `triggered` is the full triggered mask:
 // the cast ignores cost, cooldown, cast time and the other checks (the old core's "triggered" flag did the same).
 // ---------------------------------------------------------------------------------------------------------------
-inline Spell* NewSpellCompat(Unit* caster, SpellEntry const* info, bool triggered)
-{
-    return new Spell(caster, GetSpellInfoCompat(info), triggered ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
-}
 
 // T Spell::SetCastItem (Spell.h:492) stores the pointer; F has the public member the cast reads in prepare (Spell.cpp:3494-3497).
 inline void SpellSetCastItemCompat(Spell* spell, Item* item) { spell->m_CastItem = item; }
@@ -91,45 +87,6 @@ inline Aura const* AuraHolderCompat(Aura const* aura) { return aura; }
 inline Aura* AuraHolderCompat(Aura* aura) { return aura; }
 // T Aura::IsAreaAura (SpellAuras.h:514); F: the spell carries an area aura effect (SpellInfo.h:465).
 inline bool AuraIsAreaCompat(Aura const* aura) { return aura->GetSpellInfo()->HasAreaAuraEffect(); }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Immunity. T Unit::IsImmuneToSpell(spell, castOnSelf), IsImmuneToSpellEffect(spell, index, castOnSelf),
-// IsImmuneToDamage(school, spell); F Unit.h:1739-1747 asks for the caster. castOnSelf says the caster is the target itself.
-// Different answers: F also answers from the caster (its own immunity-ignoring auras, dispel-type rules); the effect mask is
-// every effect of the spell (MAX_EFFECT_MASK, as Spell.cpp:3220 asks).
-// ---------------------------------------------------------------------------------------------------------------
-inline bool IsImmuneToSpellCompat(Unit const* target, SpellEntry const* spell, bool castOnSelf, WorldObject const* caster)
-{
-    SpellInfo const* info = GetSpellInfoCompat(spell);
-    return target->IsImmunedToSpell(info, MAX_EFFECT_MASK, castOnSelf ? target : caster);
-}
-inline bool IsImmuneToSpellEffectCompat(Unit const* target, SpellEntry const* spell, uint32 effectIndex, bool castOnSelf, WorldObject const* caster)
-{
-    SpellInfo const* info = GetSpellInfoCompat(spell);
-    // SpellInfo::GetEffect ASSERTs index < effect count (SpellInfo.h:602) and the core's ASSERT aborts a release build; the bot asks
-    // for effects 0..2 of every spell, so a spell with fewer effects answers "not immune" (it has no such effect to be immune to).
-    if (!info || effectIndex >= info->GetEffects().size())
-        return false;
-    SpellEffectInfo const& effect = info->GetEffect(SpellEffIndex(effectIndex));
-    // Slice 8 (K8 notes section 4, H8): the core refuses an interrupt on a unit whose mechanic immunity holds MECHANIC_INTERRUPT (SpellInfo::CanBeInterrupted,
-    // SpellInfo.cpp:1814); the engine's own read of effect immunity does not know it, so a Kick at such a mob was cast and wasted. Immune = the bot does less.
-    if (effect.Effect == SPELL_EFFECT_INTERRUPT_CAST && (target->GetMechanicImmunityMask() & (uint64(1) << MECHANIC_INTERRUPT)))
-        return true;
-    return target->IsImmunedToSpellEffect(info, effect, castOnSelf ? target : caster);
-}
-inline bool IsImmuneToDamageCompat(Unit const* target, SpellEntry const* spell, WorldObject const* caster)
-{
-    return target->IsImmunedToDamage(caster, GetSpellInfoCompat(spell));
-}
-
-// The diminishing-returns group of a spell. T SpellEntry::GetDiminishingReturnsGroup(triggered) separates the "triggered stun" groups
-// by the flag; F SpellInfo::GetDiminishingReturnsGroupForSpell() (SpellInfo.h:605) keeps the vanilla groups (SharedDefines.h:6654-6679)
-// and takes no flag. Different answer: the triggered flag is not passed. The group names the bot tests are F's DIMINISHING_STUN
-// and DIMINISHING_KIDNEY_SHOT.
-inline DiminishingGroup DiminishingGroupOfSpellCompat(SpellEntry const* spell, bool /*triggered*/)
-{
-    return GetSpellInfoCompat(spell)->GetDiminishingReturnsGroupForSpell();
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Teleports and logout the bot acknowledges for itself, through the core's own handlers (the way forever/src/TbBotSession.cpp does

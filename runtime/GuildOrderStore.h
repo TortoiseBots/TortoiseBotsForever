@@ -13,7 +13,7 @@
 #include <vector>
 
 class Player;
-struct ItemPrototype;
+struct ItemTemplate;
 
 namespace TortoiseBots
 {
@@ -30,7 +30,7 @@ std::optional<OrderRecord> Find(uint32_t botGuidLow);
 // that are still only in the table.
 bool IsAvailable();
 // True when the item can go to the guild bank (search and give share it).
-bool IsOrderableItem(ItemPrototype const* proto);
+bool IsOrderableItem(ItemTemplate const* tpl);
 
 // All orders of one guild (the `.bot order list` reply), best-effort order.
 std::vector<OrderRecord> ListForGuild(uint32_t guildId);

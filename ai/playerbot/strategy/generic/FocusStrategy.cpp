@@ -34,7 +34,7 @@ float FocusMultiplier::GetValue(Action* action)
     if (dynamic_cast<CastSpellAction*>(action) != nullptr)
     {
         uint32 spellId = AI_VALUE2(uint32, "spell id", action->GetName());
-        if (IsEnemyAreaSpell(sServerFacade.LookupSpellInfo(spellId)))
+        if (IsEnemyAreaSpell(sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE)))
             return 0.0f;
     }
 

@@ -11,7 +11,9 @@
 
 #include "compat/botpch_forever.h"
 
-#include "compat/TbItemPrototype.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "World.h"
 
 #include <list>
 #include <string>
@@ -111,8 +113,8 @@ bool HasBagItemNamed(Player* bot, std::string const& word)
     {
         if (!item)
             return ItemSearchCallbackResult::Continue;
-        ItemPrototype const* proto = tbcompat::ItemProto(item->GetEntry());
-        if (proto && ou::NameMatches(proto->Name1, proto->ItemId, word))
+        ItemTemplate const* tpl = item->GetTemplate();
+        if (tpl && ou::NameMatches(tpl->GetName(sWorld->GetDefaultDbcLocale()), tpl->GetId(), word))
         {
             found = true;
             return ItemSearchCallbackResult::Stop;

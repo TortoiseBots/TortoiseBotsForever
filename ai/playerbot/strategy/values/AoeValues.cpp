@@ -3,6 +3,8 @@
 #include "playerbot/AvoidAoePolicy.h"
 #include "AoeValues.h"
 
+#include <algorithm>
+
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
@@ -122,11 +124,13 @@ bool HasAreaDebuffValue::Calculate()
             if (IsSoughtCloudFor(ai, bot, go))
                 continue;
 
-            SpellEntry const* spellProto = GetSpellEntryCompat(go->GetSpellId());
+            SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(go->GetSpellId(), DIFFICULTY_NONE);
             if (!spellProto)
                 continue;
 
-            if (IsPositiveEffect(spellProto, TortoiseBots::hazards::DynamicObjectEffectIndex(go)))
+            uint8 effIdx = TortoiseBots::hazards::DynamicObjectEffectIndex(go);
+            // The legacy 3-slot view: an effect past the third is not a positive effect to it.
+            if (effIdx < 3 && effIdx < spellProto->GetEffects().size() && spellProto->IsPositiveEffect(effIdx))
                 continue;
 
             if (checkTarget->HasAura(go->GetSpellId(), go->GetCasterGUID()))
@@ -144,14 +148,15 @@ bool HasAreaDebuffValue::Calculate()
         TortoiseBots::hazards::LiveAreaTrigger info;
         if (!TortoiseBots::hazards::AreaTriggerInfo(bot, *i, info))
             continue;
-        SpellEntry const* spellProto = GetSpellEntryCompat(info.spellId);
+        SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(info.spellId, DIFFICULTY_NONE);
         if (!spellProto)
             continue;
         bool hurting = false;
-        for (int e = 0; e < MAX_EFFECT_INDEX; ++e)
+        for (size_t e = 0, n = std::min<size_t>(3, spellProto->GetEffects().size()); e < n; ++e)
         {
-            if (DamagingAreaTriggerEffect((int)spellProto->Effect[e], (int)spellProto->EffectApplyAuraName[e],
-                    IsPositiveEffect(spellProto, SpellEffectIndex(e))))
+            SpellEffectInfo const& eff = spellProto->GetEffects()[e];
+            if (DamagingAreaTriggerEffect(int(eff.Effect), int(eff.ApplyAuraName),
+                    spellProto->IsPositiveEffect(uint8(e))))
             {
                 hurting = true;
                 break;

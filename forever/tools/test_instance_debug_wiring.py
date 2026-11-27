@@ -56,7 +56,7 @@ def check_instance(text):
 
 
 def check_aura(f_unported, ai):
-    for needle in ("tbcompat::SpellCore(spellInfo)", "effect.IsAreaAuraEffect()", "SPELL_EFFECT_PERSISTENT_AREA_AURA",
+    for needle in ("sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE)", "effect.IsAreaAuraEffect()", "SPELL_EFFECT_PERSISTENT_AREA_AURA",
                    "effMask |= 1u << effect.EffectIndex;", "unit->AddAura(core, effMask, unit)"):
         if needle not in ai:
             raise AssertionError("PlayerbotAI::AddAura misses " + needle)

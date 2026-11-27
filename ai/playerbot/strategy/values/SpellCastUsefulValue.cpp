@@ -3,9 +3,8 @@
 #include "SpellCastUsefulValue.h"
 #include "LastSpellCastValue.h"
 #include "playerbot/ServerFacade.h"
-#ifdef MANGOS
+#include "host/TbSpellHelpers.h"
 #include "Spell.h"
-#endif
 
 using namespace ai;
 
@@ -15,7 +14,7 @@ bool SpellCastUsefulValue::Calculate()
 	if (!spellid)
 		return true; // there can be known alternatives
 
-	SpellEntry const *spellInfo = sServerFacade.LookupSpellInfo(spellid);
+	SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
 	if (!spellInfo)
 		return true; // there can be known alternatives
 
@@ -23,12 +22,7 @@ bool SpellCastUsefulValue::Calculate()
 		spellInfo->Attributes & SPELL_ATTR0_ON_NEXT_SWING)
 	{
 		Spell* spell = bot->GetCurrentSpell(CURRENT_MELEE_SPELL);
-#ifdef CMANGOS
-		if (spell && GetSpellEntryCompat(spell->m_spellInfo)->Id == spellid && IsNextMeleeSwingSpell(GetSpellEntryCompat(spell->m_spellInfo)) && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
-#endif
-#ifdef MANGOS
-		if (spell && GetSpellEntryCompat(spell->m_spellInfo)->Id == spellid && spell->IsNextMeleeSwingSpell() && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
-#endif
+		if (spell && spell->m_spellInfo && spell->m_spellInfo->Id == spellid && spell->m_spellInfo->IsNextMeleeSwingSpell() && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
 			return false;
 	}
 	else
@@ -42,8 +36,9 @@ bool SpellCastUsefulValue::Calculate()
         }
 	}
 
-    if (IsAutoRepeatRangedSpell(spellInfo) && bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) &&
-            GetSpellEntryCompat(bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo)->Id == spellid)
+    if (spellInfo->IsAutoRepeatRangedSpell() && bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) &&
+            bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo &&
+            bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo->Id == spellid)
     {
         return false;
     }
@@ -61,15 +56,15 @@ bool SpellCastUsefulValue::Calculate()
     if (skipSpells.find(spellid) != skipSpells.end())
         return false;
 
-    const std::string spellName = spellInfo->SpellName[0];
+    const std::string spellName = TbSpellHelpers::SpellName(spellInfo);
     for (std::set<uint32>::iterator i = skipSpells.begin(); i != skipSpells.end(); ++i)
     {
-        SpellEntry const *spell = sServerFacade.LookupSpellInfo(*i);
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(*i, DIFFICULTY_NONE);
         if (!spell)
             continue;
 
         std::wstring wnamepart;
-        if (!Utf8toWStr(spell->SpellName[0], wnamepart))
+        if (!Utf8toWStr(TbSpellHelpers::SpellName(spell), wnamepart))
             continue;
 
         wstrToLower(wnamepart);

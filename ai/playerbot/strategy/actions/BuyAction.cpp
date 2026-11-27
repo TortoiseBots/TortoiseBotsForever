@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/PerformanceMonitor.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "BuyAction.h"
 #include "SellAction.h"
 #include "host/TbTownHelpers.h"
@@ -70,7 +71,7 @@ bool BuyAction::Execute(Event& event)
             if (m_items_sorted.empty())
                 continue;
 
-            m_items_sorted.erase(std::remove_if(m_items_sorted.begin(), m_items_sorted.end(), [](VendorItem const* i) {ItemPrototype const* proto = GetItemProtoByIdCompat(i->item); return !proto; }), m_items_sorted.end());
+            m_items_sorted.erase(std::remove_if(m_items_sorted.begin(), m_items_sorted.end(), [](VendorItem const* i) {ItemTemplate const* proto = sObjectMgr->GetItemTemplate(i->item); return !proto; }), m_items_sorted.end());
 
             if (m_items_sorted.empty())
                 continue;
@@ -91,27 +92,27 @@ bool BuyAction::Execute(Event& event)
                 vendorScores[scored->item] = sRandomItemMgr.GetLiveStatWeight(bot, scored->item);
             std::sort(m_items_sorted.begin(), m_items_sorted.end(), [&vendorScores, buyShieldNeed](VendorItem const* i, VendorItem const* j)
             {
-                ItemPrototype const* pi = GetItemProtoByIdCompat(i->item);
-                ItemPrototype const* pj = GetItemProtoByIdCompat(j->item);
+                ItemTemplate const* pi = sObjectMgr->GetItemTemplate(i->item);
+                ItemTemplate const* pj = sObjectMgr->GetItemTemplate(j->item);
                 if (!pi || !pj)
                     return false;
-                uint32 const ri = ai::VendorShieldRank(buyShieldNeed, pi->Class, pi->SubClass);
-                uint32 const rj = ai::VendorShieldRank(buyShieldNeed, pj->Class, pj->SubClass);
+                uint32 const ri = ai::VendorShieldRank(buyShieldNeed, pi->GetClass(), pi->GetSubClass());
+                uint32 const rj = ai::VendorShieldRank(buyShieldNeed, pj->GetClass(), pj->GetSubClass());
                 if (ri != rj)
                     return ri < rj;
-                return VendorBuyRanksFirst(vendorScores[i->item], pi->ItemLevel, vendorScores[j->item], pj->ItemLevel);
+                return VendorBuyRanksFirst(vendorScores[i->item], pi->GetBaseItemLevel(), vendorScores[j->item], pj->GetBaseItemLevel());
             });
 
             for (auto& tItem : m_items_sorted)
             {
                 if (!(tItem && tbhost::town::CheckVendorItemAllowed(bot, pCreature, *tItem)))
                     continue;
-                ItemPrototype const* proto = GetItemProtoByIdCompat(tItem->item);
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(tItem->item);
                 if (!proto)
                     continue;
 
                 // reputation discount
-                uint32 price = uint32(floor(proto->BuyPrice * bot->GetReputationPriceDiscount(pCreature)));
+                uint32 price = uint32(floor(proto->GetBuyPrice() * bot->GetReputationPriceDiscount(pCreature)));
 
                 // Owned and hired bots keep the earned vendor->AH flip of
                 // limited-supply stock. A bot on the item cheat gets its stock
@@ -130,15 +131,15 @@ bool BuyAction::Execute(Event& event)
                 // spec never buys an off-hand weapon: the slot-aware audit
                 // answers NONE for it (it would only ping-pong the shield), so
                 // the gold stays for the shield (sorted first above).
-                bool const vendorOffHandWeapon = proto->Class == ITEM_CLASS_WEAPON &&
+                bool const vendorOffHandWeapon = proto->GetClass() == ITEM_CLASS_WEAPON &&
                     ai::SpecUsesShieldOffHand(bot->GetClass(), sRandomItemMgr.GetSpecName(buySpecId));
-                if (!result && !boughtWeapon && !vendorOffHandWeapon && !isAltBot && IsVendorWeaponUpgradeCandidate(proto->Class, proto->SubClass) &&
+                if (!result && !boughtWeapon && !vendorOffHandWeapon && !isAltBot && IsVendorWeaponUpgradeCandidate(proto->GetClass(), proto->GetSubClass()) &&
                     !ai->HasActivePlayerMaster() && !ai->HasRealPlayerMaster() &&
                     sRandomBotFacade.IsRandomBot(bot) &&
                     !TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
-                    !ai->HasItemInInventory(proto->ItemId))
+                    !ai->HasItemInInventory(proto->GetId()))
                 {
-                    ItemQualifier weaponQualifier(proto->ItemId);
+                    ItemQualifier weaponQualifier(proto->GetId());
                     if (ItemUsageValue::QueryItemUsageForEquip(weaponQualifier, bot) == ItemUsage::ITEM_USAGE_EQUIP)
                     {
                         RESET_AI_VALUE2(uint32, "total money needed for", (uint32)NeedMoneyFor::spells);
@@ -161,9 +162,9 @@ bool BuyAction::Execute(Event& event)
                 // per visit, up to 10 only for stackable stock (consumables,
                 // ammo, reagents); the usage re-check below stops earlier
                 // once the bot holds what it needs.
-                uint32 const maxPurchases = ai::VendorBuyMaxPurchases(proto->GetMaxStackSize());
-                bool const isAmmo = proto->Class == ITEM_CLASS_PROJECTILE ||
-                    (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN);
+                uint32 const maxPurchases = ai::VendorBuyMaxPurchases(tbhost::GetItemStackable(proto));
+                bool const isAmmo = proto->GetClass() == ITEM_CLASS_PROJECTILE ||
+                    (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN);
 
                 for (uint32 n = 0; n < maxPurchases; ++n) //Buy until no longer usefull/possible
                 {
@@ -266,7 +267,7 @@ bool BuyAction::Execute(Event& event)
             for (ItemIds::iterator i = itemIds.begin(); i != itemIds.end(); i++)
             {
                 uint32 itemId = *i;
-                const ItemPrototype* proto = GetItemProtoByIdCompat(itemId);
+                const ItemTemplate* proto = sObjectMgr->GetItemTemplate(itemId);
                 if (!proto)
                     continue;
 
@@ -308,14 +309,14 @@ bool BuyAction::Execute(Event& event)
     return result;
 }
 
-bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData const* tItems, ObjectGuid vendorguid, const ItemPrototype* proto, UsageBoughtList& bought, ItemUsage usage)
+bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData const* tItems, ObjectGuid vendorguid, const ItemTemplate* proto, UsageBoughtList& bought, ItemUsage usage)
 {
-    uint32 oldCount = AI_VALUE2(uint32, "item count", proto->Name1);
+    uint32 oldCount = AI_VALUE2(uint32, "item count", proto->GetDefaultLocaleName());
 
     if (!tItems)
         return false;
 
-    uint32 itemId = proto->ItemId;
+    uint32 itemId = proto->GetId();
     for (uint32 slot = 0; slot < tItems->GetItemCount(); slot++)
     {
         if (tItems->GetItem(slot)->item == itemId)
@@ -335,9 +336,9 @@ bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData cons
                 bot->SetMoney(botMoney);
             }
 
-            if (oldCount < AI_VALUE2(uint32, "item count", proto->Name1)) //BuyItem Always returns false (unless unique) so we have to check the item counts.
+            if (oldCount < AI_VALUE2(uint32, "item count", proto->GetDefaultLocaleName())) //BuyItem Always returns false (unless unique) so we have to check the item counts.
             {
-                sPlayerbotAIConfig.logEvent(ai, "BuyAction", proto->Name1, std::to_string(proto->ItemId));
+                sPlayerbotAIConfig.logEvent(ai, "BuyAction", proto->GetDefaultLocaleName(), std::to_string(proto->GetId()));
 
                 if (usage == ItemUsage::ITEM_USAGE_NONE)
                 {
@@ -347,7 +348,7 @@ bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData cons
                 }
                 else if (usage == ItemUsage::ITEM_USAGE_EQUIP) //We need to put these here since we are only buying 1 (hopefully) and need to report ReasonForNeed with old item still equiped.
                 {
-                    ItemQualifier qualifier(proto->ItemId);
+                    ItemQualifier qualifier(proto->GetId());
 
                     std::ostringstream out;
 
@@ -357,7 +358,7 @@ bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData cons
                 }
                 else
                 {
-                    bought[usage][proto->ItemId]++;
+                    bought[usage][proto->GetId()]++;
                 }
                 return true;
             }
@@ -377,7 +378,7 @@ bool BuyBackAction::Execute(Event& event)
     std::list<Item*> found = ai->InventoryParseItems(text, IterateItemsMask::ITERATE_ITEMS_IN_BUYBACK);
 
     //Sort items on itemLevel descending.
-    found.sort([](Item* i, Item* j) {return GetItemProtoCompat(i)->ItemLevel > GetItemProtoCompat(j)->ItemLevel; });
+    found.sort([](Item* i, Item* j) {return i->GetTemplate()->GetBaseItemLevel() > j->GetTemplate()->GetBaseItemLevel(); });
 
     if (found.empty())
     {

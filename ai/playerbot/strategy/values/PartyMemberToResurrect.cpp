@@ -2,19 +2,22 @@
 #include "playerbot/playerbot.h"
 #include "PartyMemberToResurrect.h"
 
+#include <algorithm>
+
 #include "playerbot/ServerFacade.h"
 using namespace ai;
 
 class IsTargetOfResurrectSpell : public SpellEntryPredicate
 {
 public:
-    virtual bool Check(SpellEntry const* spell) override
+    virtual bool Check(SpellInfo const* spell) override
     {
-        for (int i=0; i<3; i++)
+        for (size_t i = 0, n = std::min<size_t>(3, spell->GetEffects().size()); i < n; ++i)
         {
-            if (spell->Effect[i] == SPELL_EFFECT_RESURRECT ||
-                spell->Effect[i] == SPELL_EFFECT_RESURRECT_NEW ||
-                spell->Effect[i] == SPELL_EFFECT_SELF_RESURRECT)
+            uint32 eff = spell->GetEffects()[i].Effect;
+            if (eff == SPELL_EFFECT_RESURRECT ||
+                eff == SPELL_EFFECT_RESURRECT_NEW ||
+                eff == SPELL_EFFECT_SELF_RESURRECT)
                 return true;
         }
         return false;

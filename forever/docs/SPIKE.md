@@ -33,7 +33,7 @@ Console commands in the module (`forever/src/TbScripts.cpp`; GM only; console as
 - `unported`: calls to features that are not ported yet, since the boot.
 - `item <entry>`: the item mirror's filled fields.
 - `spell <spell id>`: one spell's filled fields.
-- `spellscan`: build the spell mirror for every spell and print the counts and the time.
+- `spellscan`: walk every base-difficulty spell and print the counts and the time.
 
 ## What the spike is
 

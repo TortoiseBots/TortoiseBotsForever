@@ -86,6 +86,7 @@ The module registers no core patch. `AddSC_tortoisebots` creates the scripts bel
 | Addon script | `PlayerScript::OnAddonMessageSent` | TBM addon channel; queues requester key + text for a separate world `OnUpdate` drain, and records that the character's client has the add-on (which stops the one-time add-on hint). |
 | Chat-in script | `PlayerScript::OnChat` | Copies whispers/party lines into bot inboxes. |
 | Other host scripts | `PlayerScript::OnCommand` for `.autogear`, `ServerScript`/`PlayerScript` fight-monitor and battleground/LFG hooks | Registered by their host services in the slice build. |
+| Raid chat | `WorldScript::OnUpdate` (1 s tick), `PlayerScript::OnSpellCast`, `UnitScript::OnUnitDeath` | The party/raid mechanic calls (`host/TbHostRaidChat.cpp`, rules in `host/TbRaidChatPure.h`). The cast and death hooks run on a map thread; they read only the unit in hand and the actor's own group reference, queue guids, entries, the map instance and that group id, and never a member list. The world tick resolves the queued group by its id, checks the audience and the wipe count, runs the rate limits and sends; a boss line goes to every group on the creature's tap list, and a priest in Spirit of Redemption counts as lost for the wipe test. Off by default (`TortoiseBots.RaidChat.Enable = 0`): every hook returns at its switch check and the tick does nothing. The config is read on `OnConfigLoad` and again at world start, when the spell store can resolve the bomb ids. |
 
 ## 5. World tick
 
@@ -153,14 +154,13 @@ Order rules a script can see:
 
 The provider reads no database and keeps no `Player` pointer across ticks; `snapshot`, `submit`, `outcomes` and `takeRunEvents` run on the world thread.
 
-## 8. Data and compat mirrors
+## 8. Data helpers
 
-The legacy engine reads item and spell data through public fields (`proto->Class`, `spellInfo->Effect[i]`). ForeverCore's `ItemTemplate` and `SpellInfo` expose them differently, so the module keeps two mirrors:
+The module reads item and spell data through ForeverCore's own `ItemTemplate` and `SpellInfo`. Two small headers keep the classic values that the core does not expose directly:
 
-- `compat/TbItemPrototype.h` — the legacy `ItemPrototype` field names, filled from the core's `ItemTemplate` once per item.
-- `compat/TbSpellEntry.h` — the legacy `SpellEntry` field names and units, filled from the core's `SpellInfo`; vanilla effect dice come from the core's `classic_spell_value` row when it is matched.
-
-A field without a true ForeverCore counterpart is left out rather than guessed; its readers become census errors.
+- `host/TbItemTemplateHelpers.h` — item facts the core keeps behind accessors or in another table (damage rows, required level, stack size, effect category/spell id, resistances).
+- `host/TbSpellHelpers.h` — classic spell values from the core's `classic_spell_value`/`classic_spell_cost` rows (effect base points, dice, mana), the school index of a school mask, the Classic name for a core-renamed spell, and the immunity/power questions.
+- `host/TbSpellChains.h` — the rank chains (the core's own chain, the SkillLineAbility links and the trainer prerequisite links), so no rank question is answered by name or level.
 
 Features that do not work yet are listed in `forever/docs/UNPORTED.md`, counted through `compat/TbCompat_Unported.h`, logged once (`TortoiseBots: not ported yet: <name>`) and printed by `.tb unported`. A helper returns "the action did not happen", never an invented value.
 

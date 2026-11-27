@@ -52,9 +52,9 @@ class PriestLesserHealWiringTest(unittest.TestCase):
         # also fails on a cast in progress or a cooldown (walk 55: Durgrim cast Lesser Heal with Heal known).
         self.assertNotIn("->CanCastSpell(", source)
         self.assertIn('GetValue<uint32>("spell id", "heal")', fn)
-        self.assertIn("LookupSpellInfo(probedId)", fn)
-        # The price goes through the both-core helper (R3: ForeverCore has no Spell::CalculatePowerCost).
-        self.assertIn("SpellPowerCostCompat(spellInfo, bot)", fn)
+        self.assertIn("sSpellMgr->GetSpellInfo(probedId, DIFFICULTY_NONE)", fn)
+        # The price goes through the core's own power-cost calculation without a cast in flight.
+        self.assertIn("TbSpellHelpers::PowerCost(spellInfo, bot)", fn)
         self.assertIn("PriestSuppressLesserHeal(true, PriestProbedHealAffordable(cost, bot->GetPower(POWER_MANA)))", fn)
         # The priced spell is the probed one: no per-rank loop prices a cheaper rank (review H1).
         self.assertNotIn("PriestAnyHealRankAffordable", source)

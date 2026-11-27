@@ -305,6 +305,44 @@ With `0`, an alt keeps playing after your logout until you `.bot remove` it or t
 
 </details>
 
+## Raid and party chat calls
+
+These keys live in `tortoisebots.conf` (`worldserver.conf.d/tortoisebots.conf`), not in `aiplayerbot.conf`, and `.reload config` applies them.
+
+### `TortoiseBots.RaidChat.Enable`
+Lets bots call out six group-useful mechanics in party and raid chat.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+<details>
+<summary>What is said, when, and the limits</summary>
+
+The bots are silent by default (the module's chatter removal still rules): this is a narrow, opt-in exception. With the switch on, a bot in your party or raid sends exactly one line for each of these events:
+
+| Event | Line (English) |
+| :--- | :--- |
+| A bomb debuff appears on the bot (Living Bomb, Burning Adrenaline, Mutating Injection, Emerald Rot, Detonate Mana) | `<spell> on me! Keep away from me.` |
+| A creature charms the bot | `I'm mind controlled! Crowd-control me, don't kill me.` |
+| The bot applied a polymorph, banish, shackle undead, sap or sleep | `<spell> on [icon]<target>. Don't break it.` |
+| That crowd control ended sooner than the aura was due to expire (after diminishing returns), with the target alive and in combat | `<spell> on [icon]<target> broke!` |
+| A dungeon or world boss died with the bot's group credited | `<boss> down.` |
+| Every group member on an instance map is dead; a priest in Spirit of Redemption counts as lost | `Wipe. Release and run back.` |
+
+Fear, stun, root, freezing trap and charm are not called out: they break by design or are placed before the pull. The bot never changes what it does because of a line; the feature only talks.
+
+**Who hears it.** Only a party or raid that has at least one real player in the world. A bots-only group gets nothing, and a battleground or arena map gets nothing. A line goes only to the group members who are real players in the world and have not opted out; a player held in a battleground raid is not one of them, even though the server keeps their party reference. The line is sent as raid chat in a raid group and as party chat in a party, always in the common language. A player can stop the lines for themselves with `.bot raidchat off` (kept in RAM until the server restarts); a group where every real player opted out hears nothing.
+
+**Limits.** Per bot one line per 8 seconds; the same bot, event and subject once per 30 seconds; per group a 3-second gap and at most 6 lines per minute; the same event and subject from any bot in the group once per 10 seconds, with a bomb counted per carrier so two bots carrying the same bomb both call it out; a wipe once per 120 seconds per group. Bomb and charmed calls skip only the 3-second group gap. A line the limits drop is never queued, so nothing arrives late.
+
+</details>
+
+### `TortoiseBots.RaidChat.Bombs`, `.Charm`, `.CrowdControl`, `.Boss`
+Turn single triggers on or off.
+**Default:** `1` each · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+### `TortoiseBots.RaidChat.BotCooldownSeconds`, `.GroupGapSeconds`, `.GroupPerMinute`
+The two gaps and the group cap: per-bot seconds (2-120), the shortest gap in a group in seconds (1-30), and the most lines in a group in any minute (1-30).
+**Default:** `8` / `3` / `6` · **Restart:** not needed (`.reload config`)
+
 ## Not in this build
 
 These settings from the Turtle WoW version have no effect in the ForeverCore build:

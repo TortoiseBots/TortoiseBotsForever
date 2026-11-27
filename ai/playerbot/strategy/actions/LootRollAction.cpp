@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
 #include "../../policy/loot/LootHistoryPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
@@ -17,6 +18,7 @@
 #include "playerbot/GroupMembers.h"
 #include "Group/Group.h"
 #include "Maps/Map.h"
+#include "host/TbItemTemplateHelpers.h"
 #include "playerbot/TbCompatW2.h"
 using namespace ai;
 
@@ -39,14 +41,14 @@ namespace
 
     void LogLootRoll(PlayerbotAI* ai, ItemQualifier& itemQualifier, BotRollVote vote, std::string const& reason)
     {
-        ItemPrototype const* proto = itemQualifier.GetProto();
-        std::string itemName = proto ? proto->Name1 : "unknown item";
+        ItemTemplate const* proto = itemQualifier.GetTemplate();
+        std::string itemName = proto ? proto->GetDefaultLocaleName() : "unknown item";
         std::string info2 = RollVoteName(vote) + ":" + std::to_string(itemQualifier.GetId()) + ":" + reason;
         if (sPlayerbotAIConfig.hasLog("bot_events.csv"))
             sPlayerbotAIConfig.logEvent(ai, "LootRoll", itemName, info2);
     }
 
-    ai::ItemStatSummary SummarizeItemStats(ItemPrototype const* proto)
+    ai::ItemStatSummary SummarizeItemStats(ItemTemplate const* proto)
     {
         ai::ItemStatSummary summary;
         if (!proto)
@@ -54,8 +56,8 @@ namespace
 
         for (uint32 j = 0; j < MAX_ITEM_PROTO_STATS; ++j)
         {
-            uint32 statType = proto->ItemStat[j].ItemStatType;
-            int32 val = proto->ItemStat[j].ItemStatValue;
+            uint32 statType = uint32(proto->GetStatModifierBonusStat(j));
+            int32 val = tbhost::GetBaseStatValue(proto, j);
             if (val <= 0)
                 continue;
 
@@ -79,29 +81,34 @@ namespace
             }
         }
 
-        if (proto->Block > 0)
-            summary.tank += proto->Block;
+        uint32 const block = sObjectMgr->GetItemClassicBlock(proto->GetId());
+        if (block > 0)
+            summary.tank += block;
 
-        for (const auto& spellData : proto->Spells)
+        for (ItemEffectEntry const* effect : proto->Effects)
         {
-            if (!spellData.SpellId)
+            uint32 const spellId = tbhost::GetItemEffectSpellId(effect);
+            if (!spellId)
                 continue;
-            if (!(spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_EQUIP ||
-                  (!proto->IsWeapon() && proto->InventoryType != INVTYPE_HOLDABLE &&
-                   (spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE || spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_PROC))))
+            if (!(effect->TriggerType == ITEM_SPELLTRIGGER_ON_EQUIP ||
+                  (!proto->IsWeapon() && proto->GetInventoryType() != INVTYPE_HOLDABLE &&
+                   (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE || effect->TriggerType == ITEM_SPELLTRIGGER_ON_PROC))))
                 continue;
 
-            SpellEntry const* spellproto = GetSpellEntryCompat(spellData.SpellId);
+            SpellInfo const* spellproto = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
             if (!spellproto)
                 continue;
 
-            for (uint8 j = 0; j < MAX_EFFECT_INDEX; ++j)
+            auto const& effects = spellproto->GetEffects();
+            size_t const effectCount = std::min<size_t>(MAX_EFFECT_INDEX, effects.size());
+            for (size_t j = 0; j < effectCount; ++j)
             {
-                if (spellproto->Effect[j] != SPELL_EFFECT_APPLY_AURA || spellproto->EffectBasePoints[j] < 0)
+                int32 const basePoints = TbSpellHelpers::EffectBasePoints(spellproto, j);
+                if (effects[j].Effect != SPELL_EFFECT_APPLY_AURA || basePoints < 0)
                     continue;
 
-                uint32 points = spellproto->EffectBasePoints[j] + 1;
-                uint32 auraName = spellproto->EffectApplyAuraName[j];
+                uint32 points = uint32(basePoints + 1);
+                uint32 auraName = effects[j].ApplyAuraName;
 
                 if (auraName == SPELL_AURA_MOD_DAMAGE_DONE ||
                     auraName == SPELL_AURA_MOD_HEALING_DONE ||
@@ -423,7 +430,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
     }
     Group* group = bot->GetGroup();
     Map* map = bot->GetMap();
-    const ItemPrototype* itemProto = itemQualifier.GetProto();
+    const ItemTemplate* itemProto = itemQualifier.GetTemplate();
     bool sharedLoot = group && (group->GetLootMethod() == GROUP_LOOT || group->GetLootMethod() == NEED_BEFORE_GREED);
     bool groupLootContext = sharedLoot || (map && (map->IsDungeon() || map->IsRaid()));
     uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot);
@@ -431,7 +438,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
         specId = sRandomItemMgr.GetFallbackSpecId(bot->GetClass());
 
     if (usage != ItemUsage::ITEM_USAGE_FORCE_NEED &&
-        itemProto && itemProto->Class == ITEM_CLASS_ARMOR &&
+        itemProto && itemProto->GetClass() == ITEM_CLASS_ARMOR &&
         groupLootContext &&
         !sRandomItemMgr.ShouldEquipArmorForSpec(bot->GetClass(), specId, itemProto))
     {
@@ -439,7 +446,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
     }
     // Issue #189 Phase 2: roll weapons the same way the bot would wear them.
     if (usage != ItemUsage::ITEM_USAGE_FORCE_NEED &&
-        itemProto && itemProto->Class == ITEM_CLASS_WEAPON &&
+        itemProto && itemProto->GetClass() == ITEM_CLASS_WEAPON &&
         groupLootContext &&
         !sRandomItemMgr.ShouldEquipWeaponForSpec(bot, bot->GetClass(), specId, itemProto, bot->CanDualWield()))
     {
@@ -474,14 +481,14 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
         // verdict (ItemUsageValue: known recipes fall to KEEP/NONE, unknown
         // + usable ones read SKILL) - NEED it when learnable, PASS a
         // soulbound one it cannot use, GREED a tradeable one for the AH.
-        if (poolRoll && itemProto->Class == ITEM_CLASS_RECIPE)
+        if (poolRoll && itemProto->GetClass() == ITEM_CLASS_RECIPE)
         {
             bool canLearn = usage == ItemUsage::ITEM_USAGE_SKILL;
             if (usage == ItemUsage::ITEM_USAGE_SKILL || usage == ItemUsage::ITEM_USAGE_KEEP ||
                 usage == ItemUsage::ITEM_USAGE_NONE)
             {
                 ai::LootRollVote recipeVote = ai::RecipeRollVote(canLearn,
-                    itemProto->Bonding == BIND_ON_ACQUIRE);
+                    itemProto->GetBonding() == BIND_ON_ACQUIRE);
                 needVote = recipeVote == ai::LootRollVote::Need ? ROLL_NEED :
                     recipeVote == ai::LootRollVote::Greed ? ROLL_GREED : ROLL_PASS;
             }
@@ -489,25 +496,25 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
         // Class-token gate: epic junk-class tokens are NEEDed only by a
         // class in their AllowableClass mask (donor CanBotUseToken; empty
         // mask is unrestricted).
-        else if (poolRoll && itemProto->Class == ITEM_CLASS_MISCELLANEOUS &&
-            itemProto->Quality == ITEM_QUALITY_EPIC)
+        else if (poolRoll && itemProto->GetClass() == ITEM_CLASS_MISCELLANEOUS &&
+            itemProto->GetQuality() == ITEM_QUALITY_EPIC)
         {
-            needVote = ai::TokenUsableByClass(itemProto->AllowableClass, bot->GetClassMask()) ?
+            needVote = ai::TokenUsableByClass(uint32(itemProto->GetAllowableClass()), bot->GetClassMask()) ?
                 ROLL_NEED : ROLL_GREED;
         }
 
         // Duplicate-unique gate (donor RollUniqueCheck at the default
         // NEED-becomes-GREED level): a UNIQUE_EQUIPPED item already worn,
         // or a stack already at MaxCount, cannot be looted again.
-        if (needVote == ROLL_NEED && itemProto->MaxCount > 0 &&
-            bot->GetItemCount(itemProto->ItemId, false) >= itemProto->MaxCount)
+        if (needVote == ROLL_NEED && itemProto->GetMaxCount() > 0 &&
+            bot->GetItemCount(itemProto->GetId(), false) >= itemProto->GetMaxCount())
             needVote = ROLL_GREED;
-        if (needVote == ROLL_NEED && (itemProto->Flags & ITEM_FLAG_UNIQUE_EQUIPPED))
+        if (needVote == ROLL_NEED && itemProto->HasFlag(ITEM_FLAG_UNIQUE_EQUIPPABLE))
         {
             bool equipped = false;
             for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
                 if (Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-                    if (GetItemProtoCompat(worn)->ItemId == itemProto->ItemId)
+                    if (worn->GetEntry() == itemProto->GetId())
                     {
                         equipped = true;
                         break;
@@ -522,8 +529,8 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
 
     std::string reason = "because it can not be looted.";
     if (canLoot)
-        reason = futureUpgrade && itemQualifier.GetProto() ?
-            "as a future upgrade (requires level " + std::to_string(itemQualifier.GetProto()->RequiredLevel) + ")." :
+        reason = futureUpgrade && itemQualifier.GetTemplate() ?
+            "as a future upgrade (requires level " + std::to_string(tbhost::GetItemRequiredLevel(itemQualifier.GetTemplate())) + ")." :
             ItemUsageValue::ReasonForNeed(usage, itemQualifier, 1, bot);
 
     if (AI_VALUE2(bool, "manual bool", "roll feedback"))
@@ -599,7 +606,7 @@ bool RollAction::RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 
 // (#967): alts wait like pool bots instead.
 bool RollAction::RealPlayerMayNeed(ObjectGuid lootGuid, ItemQualifier& itemQualifier, ObjectGuid seenVoter, uint8 seenVote)
 {
-    const ItemPrototype* proto = itemQualifier.GetProto();
+    const ItemTemplate* proto = itemQualifier.GetTemplate();
     if (!proto || !bot->GetGroup() || !bot->GetMap())
         return false;
 
@@ -617,7 +624,7 @@ bool RollAction::RealPlayerMayNeed(ObjectGuid lootGuid, ItemQualifier& itemQuali
 
         bool voteSeen = !seenVoter.IsEmpty() && member->GetGUID() == seenVoter && seenVote < MAX_ROLL_FROM_CLIENT;
         ai::LootRollVote vote = voteSeen ? ai::LootRollVote(seenVote) : ai::LootRollVote::Pass;
-        bool canUse = member->CanUseItem(GetItemTemplateCompat(proto)) == EQUIP_ERR_OK;
+        bool canUse = member->CanUseItem(proto) == EQUIP_ERR_OK;
 
         if (ai::RealPlayerCompetes(voteSeen, vote, canUse, yieldUnseenUsable))
             return true;
@@ -690,7 +697,7 @@ bool RollAction::ShouldWaitForPlayers(ObjectGuid lootGuid, uint32 slot)
 bool RollAction::AllRealRollersVoted(ObjectGuid lootGuid, uint32 slot)
 {
     ItemQualifier itemQualifier = GetRollItem(lootGuid, slot);
-    const ItemPrototype* proto = itemQualifier.GetProto();
+    const ItemTemplate* proto = itemQualifier.GetTemplate();
     if (!proto)
         return false;
 
@@ -708,7 +715,7 @@ bool RollAction::AllRealRollersVoted(ObjectGuid lootGuid, uint32 slot)
         if (lootTarget && !tbhost::loot::MemberInLootRange(member, lootTarget))
             continue;
 
-        if (member->CanUseItem(GetItemTemplateCompat(proto)) != EQUIP_ERR_OK)
+        if (member->CanUseItem(proto) != EQUIP_ERR_OK)
             continue;
 
         if (item && !tbhost::loot::ItemAllowedFor(item, member, loot))
@@ -726,7 +733,7 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
 {
     Group* group = bot->GetGroup();
     Map* map = bot->GetMap();
-    const ItemPrototype* itemProto = itemQualifier.GetProto();
+    const ItemTemplate* itemProto = itemQualifier.GetTemplate();
     if (!group || !map || !itemProto)
         return nullptr;
 
@@ -749,7 +756,7 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
         botFamily = ai::GetFallbackClassStatFamily(bot->GetClass());
 
     Creature* lootTarget = map->GetCreature(lootGuid);
-    bool isWeapon = itemProto->Class == ITEM_CLASS_WEAPON;
+    bool isWeapon = itemProto->GetClass() == ITEM_CLASS_WEAPON;
     bool isRangedWeapon = isWeapon && itemProto->IsRangedWeapon();
 
     Loot* loot = LootOfGuidCompat(bot, lootGuid);
@@ -771,7 +778,7 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
         bool isMemberBot = memberAi && !memberAi->IsRealPlayer();
 
         // A bot that only lacks the level still counts: it wants it as a future upgrade.
-        if (member->CanUseItem(GetItemTemplateCompat(itemProto)) != EQUIP_ERR_OK &&
+        if (member->CanUseItem(itemProto) != EQUIP_ERR_OK &&
             !(isMemberBot && ItemUsageValue::IsFutureUpgrade(itemQualifier, member)))
             continue;
 
@@ -782,11 +789,11 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
                 memberSpecId = sRandomItemMgr.GetFallbackSpecId(member->GetClass());
             std::string memberSpecName = sRandomItemMgr.GetSpecName(memberSpecId);
 
-            if (itemProto->Class == ITEM_CLASS_ARMOR &&
+            if (itemProto->GetClass() == ITEM_CLASS_ARMOR &&
                 !sRandomItemMgr.ShouldEquipArmorForSpec(member->GetClass(), memberSpecId, itemProto))
                 continue;
 
-            if (itemProto->Class == ITEM_CLASS_WEAPON &&
+            if (itemProto->GetClass() == ITEM_CLASS_WEAPON &&
                 !sRandomItemMgr.ShouldEquipWeaponForSpec(member, member->GetClass(), memberSpecId, itemProto, member->CanDualWield()))
                 continue;
 
@@ -991,31 +998,27 @@ bool RollWonLogAction::Execute(Event& event)
     if (winner != bot->GetGUID())
         return false;
 
-    ItemPrototype const* proto = sItemStorage.LookupEntry<ItemPrototype>(itemId);
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (!proto)
         return false;
 
     ItemQualifier itemQualifier(itemId, (int32)randomPropertyId);
-    sPlayerbotAIConfig.logEvent(ai, "RollWon", proto->Name1, std::to_string(itemId));
+    sPlayerbotAIConfig.logEvent(ai, "RollWon", proto->GetDefaultLocaleName(), std::to_string(itemId));
     return true;
 }
 
 namespace
 {
-    // Keyring family number of the old core's ItemPrototype::BagFamily (the
-    // ForeverCore mask is converted to that number in compat/TbItemPrototype.cpp).
-    constexpr uint32 kBagFamilyKeys = 9;
-
-    bool IsProfessionToolForRelief(PlayerbotAI* ai, ItemPrototype const* proto)
+    bool IsProfessionToolForRelief(PlayerbotAI* ai, ItemTemplate const* proto)
     {
         if (!proto)
             return false;
 
-        uint32 const itemId = proto->ItemId;
+        uint32 const itemId = proto->GetId();
         if (ItemUsageValue::IsCraftingTool(itemId))
             return true;
 
-        if (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
+        if (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
             return ai->HasSkill(SKILL_FISHING);
 
         if (TortoiseBots::HasAnyTool([itemId](uint32 id) { return id == itemId; }, TortoiseBots::kMiningPickIds) ||
@@ -1047,41 +1050,41 @@ namespace
     WonLootReliefCandidate BuildReliefCandidate(PlayerbotAI* ai, Player* bot, Item* item, bool bagFitsWonItem)
     {
         WonLootReliefCandidate c;
-        ItemPrototype const* proto = GetItemProtoCompat(item);
+        ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
         if (!proto)
             return c;
 
         AiObjectContext* context = ai->GetAiObjectContext();
         ItemQualifier qualifier(item);
         ItemUsage const usage = AI_VALUE2(ItemUsage, "item usage", qualifier.GetQualifier());
-        ForceItemUsage const forceUsage = AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", proto->ItemId, ForceItemUsage::FORCE_USAGE_NONE);
+        ForceItemUsage const forceUsage = AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", proto->GetId(), ForceItemUsage::FORCE_USAGE_NONE);
 
         c.bag = item->GetBagSlot();
         c.slot = item->GetSlot();
-        c.itemId = proto->ItemId;
-        c.quality = proto->Quality;
-        c.stackSellValue = proto->SellPrice * item->GetCount();
+        c.itemId = proto->GetId();
+        c.quality = proto->GetQuality();
+        c.stackSellValue = proto->GetSellPrice() * item->GetCount();
         c.usage = static_cast<uint8>(usage);
         c.bagFitsWonItem = bagFitsWonItem;
-        c.hasForceUsage = HAS_AI_VALUE2("force item usage", proto->ItemId) && forceUsage != ForceItemUsage::FORCE_USAGE_NONE;
-        c.isGuildOrderStock = bot->GetGuildId() != 0 && GuildOrderConsumesItem(bot, proto->ItemId);
-        c.isQuestItem = proto->ItemId != kBoneChewToyItemId &&
-            (proto->Class == ITEM_CLASS_QUEST || proto->StartQuest != 0 ||
-             proto->Bonding == BIND_QUEST ||
-             ItemUsageValue::IsNeededForQuest(bot, proto->ItemId, true) ||
+        c.hasForceUsage = HAS_AI_VALUE2("force item usage", proto->GetId()) && forceUsage != ForceItemUsage::FORCE_USAGE_NONE;
+        c.isGuildOrderStock = bot->GetGuildId() != 0 && GuildOrderConsumesItem(bot, proto->GetId());
+        c.isQuestItem = proto->GetId() != kBoneChewToyItemId &&
+            (proto->GetClass() == ITEM_CLASS_QUEST || proto->GetStartQuest() != 0 ||
+             proto->GetBonding() == BIND_QUEST ||
+             ItemUsageValue::IsNeededForQuest(bot, proto->GetId(), true) ||
              (ai->GetMaster() && sPlayerbotAIConfig.syncQuestWithPlayer &&
-              ItemUsageValue::IsNeededForQuest(ai->GetMaster(), proto->ItemId, true)));
-        c.isBag = proto->Class == ITEM_CLASS_CONTAINER || proto->Class == ITEM_CLASS_QUIVER;
-        c.isAmmo = proto->Class == ITEM_CLASS_PROJECTILE ||
-            (proto->Class == ITEM_CLASS_WEAPON && proto->SubClass == ITEM_SUBCLASS_WEAPON_THROWN);
-        c.isKey = proto->Class == ITEM_CLASS_KEY || proto->BagFamily == kBagFamilyKeys;
-        c.isHearthstone = proto->ItemId == 6948;
+              ItemUsageValue::IsNeededForQuest(ai->GetMaster(), proto->GetId(), true)));
+        c.isBag = proto->GetClass() == ITEM_CLASS_CONTAINER || proto->GetClass() == ITEM_CLASS_QUIVER;
+        c.isAmmo = proto->GetClass() == ITEM_CLASS_PROJECTILE ||
+            (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN);
+        c.isKey = proto->GetClass() == ITEM_CLASS_KEY || (proto->GetBagFamily() & BAG_FAMILY_MASK_KEYS) != 0;
+        c.isHearthstone = proto->GetId() == 6948;
         c.isProfessionTool = IsProfessionToolForRelief(ai, proto);
         c.isReagentOrConsumableUsed =
             usage == ItemUsage::ITEM_USAGE_USE ||
             usage == ItemUsage::ITEM_USAGE_KEEP ||
             usage == ItemUsage::ITEM_USAGE_SKILL ||
-            (proto->Class == ITEM_CLASS_REAGENT && !ItemUsageValue::SpellsUsingItem(proto->ItemId, bot).empty());
+            (proto->GetClass() == ITEM_CLASS_REAGENT && !ItemUsageValue::SpellsUsingItem(proto->GetId(), bot).empty());
         return c;
     }
 }
@@ -1112,8 +1115,8 @@ bool ai::MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, 
         for (int slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
         {
             Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-            ItemPrototype const* itemProto = GetItemProtoCompat(item);
-            if (!itemProto || itemProto->ItemId == itemId || itemProto->Quality > ITEM_QUALITY_NORMAL)
+            ItemTemplate const* itemProto = item ? item->GetTemplate() : nullptr;
+            if (!itemProto || itemProto->GetId() == itemId || itemProto->GetQuality() > ITEM_QUALITY_NORMAL)
                 continue;
             candidates.push_back(BuildReliefCandidate(ai, bot, item, true));
         }
@@ -1121,17 +1124,17 @@ bool ai::MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, 
         for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
         {
             Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
-            ItemPrototype const* bagProto = GetItemProtoCompat(bag);
+            ItemTemplate const* bagProto = bag ? bag->GetTemplate() : nullptr;
             if (!bag || !bagProto)
                 continue;
             // Only a generic bag's free slot helps: a specialty bag holds its
             // own kind, and those are reagents or ammo the picks keep anyway.
-            bool const bagFits = bagProto->BagFamily == 0;
+            bool const bagFits = bagProto->GetBagFamily() == 0;
             for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
             {
                 Item* item = bag->GetItemByPos(slot);
-                ItemPrototype const* itemProto = GetItemProtoCompat(item);
-                if (!itemProto || itemProto->ItemId == itemId || itemProto->Quality > ITEM_QUALITY_NORMAL)
+                ItemTemplate const* itemProto = item ? item->GetTemplate() : nullptr;
+                if (!itemProto || itemProto->GetId() == itemId || itemProto->GetQuality() > ITEM_QUALITY_NORMAL)
                     continue;
                 candidates.push_back(BuildReliefCandidate(ai, bot, item, bagFits));
             }

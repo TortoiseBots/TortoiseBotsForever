@@ -9,12 +9,12 @@ namespace ai
     {
     public:
         MountValue(uint32 spellId) : spellId(spellId) {};
-        MountValue(const ItemPrototype* proto) : proto(proto) { spellId = GetMountSpell(proto->ItemId); };
-        MountValue(Item* item) { spellId = GetMountSpell(GetItemProtoCompat(item)->ItemId); proto = GetItemProtoCompat(item); };
+        MountValue(ItemTemplate const* proto) : proto(proto) { spellId = GetMountSpell(proto->GetId()); };
+        MountValue(Item* item) { proto = item->GetTemplate(); spellId = GetMountSpell(proto->GetId()); };
         MountValue(const MountValue& mount) : spellId(mount.spellId), proto(mount.proto) {};
 
-        bool IsItem() const { return proto; }
-        const ItemPrototype* GetItemProto() const { return proto; }
+        bool IsItem() const { return proto != nullptr; }
+        ItemTemplate const* GetItemTemplate() const { return proto; }
         uint32 GetSpellId() const { return spellId; }
         uint32 GetSpeed() const { return GetSpeed(spellId); }
         // Dynamic speed mirrors the core rider rule
@@ -37,8 +37,8 @@ namespace ai
         // Rider speed once per call: one SKILL_RIDING lookup. 0/75/150 map to
         // level/2, 60, 100; anything else is 0 (core unmounts).
         static uint32 GetRiderMountSpeed(Player* bot);
-        // Core mount definition (SpellAuras.cpp ~3895:
-        // EffectApplyAuraName[0] == SPELL_AURA_MOUNTED). Static speed is never
+        // Core mount definition (SpellAuras.cpp ~3895: effect 0 carries
+        // SPELL_AURA_MOUNTED). Static speed is never
         // consulted, so 0-speed mounts (30174) still count.
         static bool IsMountSpell(uint32 spellId);
         static uint32 GetSpeed(uint32 spellId);
@@ -49,7 +49,7 @@ namespace ai
         bool IsAllowedFor(Player* bot) const;
 
     private:
-        const ItemPrototype* proto = nullptr;
+        ItemTemplate const* proto = nullptr;
         uint32 spellId = 0;
     };
 

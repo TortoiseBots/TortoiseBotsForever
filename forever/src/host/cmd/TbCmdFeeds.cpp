@@ -134,7 +134,7 @@ CT::AuraRead AuraReadOf(AuraApplication const* app)
     read.aura.dispelType = DispelLetter(proto->Dispel);
     read.passive = aura->IsPassive();
     read.negative = !app->IsPositive();
-    read.aura.spreading = read.negative && read.aura.dispelType != 0 && PlayerbotAI::IsSpreadingAura(GetSpellEntryCompat(proto));
+    read.aura.spreading = read.negative && read.aura.dispelType != 0 && PlayerbotAI::IsSpreadingAura(proto);
     return read;
 }
 
