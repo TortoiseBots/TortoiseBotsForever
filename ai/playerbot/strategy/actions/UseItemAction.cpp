@@ -539,7 +539,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
                 uint32 count = (bot)->GetItemCount(itemId);
                 if (count > 1)
                 {
-                    replyArgs["%amount"] = count;
+                    replyArgs["%amount"] = std::to_string(count);
                     replyStr << " " << BOT_TEXT("use_command_remaining");
                 }
                 else

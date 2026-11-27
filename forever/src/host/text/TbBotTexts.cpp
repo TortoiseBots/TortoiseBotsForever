@@ -51,6 +51,7 @@ void Load()
     QueryResult result = TbSqlNames::Query(kQuery, &schemaMissing);
     if (schemaMissing)
     {
+        s_enabled = false;
         TC_LOG_WARN("tortoisebots", "TortoiseBots: `ai_playerbot_texts` is missing from the world database; bot texts answer empty");
         return;
     }
