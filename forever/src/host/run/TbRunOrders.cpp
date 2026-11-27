@@ -2,12 +2,12 @@
 //
 // ONE path for every order the run leader emits: parse (TbRunOrdersPure.h) -> read the party -> judge with the facts of the core -> pre-flight every bot's
 // queue (h3::PreflightOrder, TbOrders.cpp) -> queue (h3::QueueOrder) -> answer. Nothing is queued unless the whole order passed, so a refusal changes no bot.
+#include "host/TbCoreGlue.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunLiquid.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "host/TbH3.h"
 #include "host/TbCc.h"
@@ -37,7 +37,7 @@
 #include "Unit.h"
 
 #include "TbBotMgr.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbUnitHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"

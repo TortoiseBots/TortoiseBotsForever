@@ -4,7 +4,7 @@
 #include "host/TbHostGuildOrderFishPure.h"
 
 #include "DatabaseEnv.h"
-#include "compat/TbCompat_Fishing.h"
+#include "host/TbFishingStore.h"
 #include "host/TbSqlNames.h"
 #include "DB2Stores.h"
 #include "Log.h"

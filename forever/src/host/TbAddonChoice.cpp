@@ -1,11 +1,11 @@
 // The `choice` addon verb (TBF #133 piece c-choice): mirrors TB's `.bot choice`
 // (TortoiseBots/commands/Choice.cpp) over the TBM addon channel.
+#include "host/TbCoreGlue.h"
 #include "host/TbAddonChoice.h"
 #include "host/TbAddonChoicePure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonPure.h"

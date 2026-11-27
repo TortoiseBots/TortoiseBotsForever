@@ -2,6 +2,7 @@
 // bots with sellable loot either post at the auctioneer they stand next to or walk to one within 500 yd of their
 // own zone, then post through the priced seller action (`ah vendor`, AhSellPolicy). No item is created and no
 // auction is written directly: the existing host seam and the core handlers do the work.
+#include "host/TbCoreGlue.h"
 #include "host/TbHostAhMarket.h"
 #include "host/TbHostAhMarketBuy.h"
 
@@ -16,7 +17,6 @@
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostProfession.h"
 
-#include "compat/botpch_forever.h"
 #include "slice/SliceLog.h"
 
 #include "Bag.h"

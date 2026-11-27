@@ -1,8 +1,8 @@
 // Standalone tests of forever/src/host/run/TbPlanMatch.h (the pure part of `.tb plan check` and of the step unit load, review fixes N5) and of
-// forever/src/compat/TbSqlNames.h (the names the schema guard validates).
+// forever/src/host/TbSqlNames.h (the names the schema guard validates).
 //   g++ -std=c++17 -Wall -Wextra tools/test_forever_plan_match.cpp -o /tmp/test_forever_plan_match && /tmp/test_forever_plan_match
 #include "../forever/src/host/run/TbPlanMatch.h"
-#include "../forever/src/compat/TbSqlNames.h"
+#include "../forever/src/host/TbSqlNames.h"
 
 #include <cstdlib>
 #include <iostream>

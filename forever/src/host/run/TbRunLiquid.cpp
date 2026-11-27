@@ -3,13 +3,13 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include "Map.h"
-#include "compat/TbCompat_Unit.h"
+#include "host/TbCoreGlue.h"
+#include "host/TbUnitHelpers.h"
 
 namespace TortoiseBots
 {

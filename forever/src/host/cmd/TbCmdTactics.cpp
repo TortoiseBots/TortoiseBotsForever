@@ -6,7 +6,6 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <string>

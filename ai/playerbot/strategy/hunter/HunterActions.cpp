@@ -1,7 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "Pet.h"
-#include "Threat/ThreatManager.h"
+#include "ThreatManager.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/HunterRangedTelemetry.h"
 #include "playerbot/ServerFacade.h"

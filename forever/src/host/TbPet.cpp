@@ -1,5 +1,6 @@
 // Slice 11, package P11: see TbPet.h. The command parsing and the replies use the core and TbH3.h only; the engine-facing part is behind TORTOISEBOTS_SLICE1 exactly as
 // TbOrders.cpp and TbCc.cpp keep it, and the default build answers `error code=engine-not-built` (the second half of this file).
+#include "host/TbCoreGlue.h"
 #include "host/TbPet.h"
 #include "host/TbH3.h"
 #include "TbBotMgr.h"
@@ -13,7 +14,6 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include <algorithm>
 #include <string_view>
@@ -24,12 +24,12 @@
 #include "SpellMgr.h"
 #include "Unit.h"
 
-#include "compat/TbCompat_Unit.h"
-#include "compat/TbCompat_V.h"
+#include "host/TbUnitHelpers.h"
+#include "host/TbValueHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotFactory.h"
-#include "playerbot/TbCompatP11.h"
-#include "compat/TbCompat_Unported.h"
+#include "host/TbPetActionHelpers.h"
+#include "host/TbUnported.h"
 #include "host/TbPetFactory.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/policy/pet/WarlockPetPolicy.h"

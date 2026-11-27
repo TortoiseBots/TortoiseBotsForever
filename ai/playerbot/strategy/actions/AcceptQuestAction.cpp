@@ -7,7 +7,7 @@
 #include "../../../runtime/policy/hire/HireQuestPolicy.h"
 #include "../../../../runtime/AltBotService.h"
 #include "../../../../runtime/AltBotPolicy.h"
-#include "playerbot/TbCompatW2.h"
+#include "host/TbAltBotHelpers.h"
 #include "host/TbQuestHelpers.h"
 using namespace ai;
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Wide pass 2, family 1: the name map (Turtle name -> ForeverCore name) that TbCompat_W2.h carries, and the list of files
-(outside forever/tools/wide2-exclude.txt) that use one of the names and so get `#include "playerbot/TbCompatW2.h"`.
+"""Wide pass 2, family 1: the name map (Turtle name -> ForeverCore name) that TbAltBotHelpers.h carries, and the list of files
+(outside forever/tools/wide2-exclude.txt) that use one of the names and so get `#include "host/TbAltBotHelpers.h"`.
 
     python3 forever/tools/w2_names.py --check      print the table and the files, write nothing
-    python3 forever/tools/w2_names.py --gen        rewrite the name block of TbCompat_W2.h between its markers
+    python3 forever/tools/w2_names.py --gen        rewrite the name block of TbAltBotHelpers.h between its markers
     python3 forever/tools/w2_names.py --include    add the wrapper include to every file that uses a name
 
 TEXTEMOTE_* is generated from the two core enums (Turtle SharedDefines.h:394 against ForeverCore SharedDefines.h:3299): a name
@@ -14,7 +14,7 @@ import json, os, re, subprocess, sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 T_ENUM = os.path.expanduser("~/playerbots-references/penqle-tortoise-wow-modsys/src/game/SharedDefines.h")
 F_ENUM = os.path.expanduser("~/ForeverCore/src/server/game/Miscellaneous/SharedDefines.h")
-ALREADY = {"TEXTEMOTE_CHEER", "TEXTEMOTE_NOD", "TEXTEMOTE_NO", "TEXTEMOTE_OPENFIRE"}   # TbCompat_I2.h / TbCompat_Names.h
+ALREADY = {"TEXTEMOTE_CHEER", "TEXTEMOTE_NOD", "TEXTEMOTE_NO", "TEXTEMOTE_OPENFIRE"}   # TbLootActionHelpers.h / TbCoreNames.h
 
 # Other names, each verified by hand: same meaning, same number in both cores (the table with file:line is in
 # forever/docs/WIDE-PASS-R2-NOTES.md). Turtle name -> ForeverCore name.
@@ -134,8 +134,8 @@ def users(names):
     return found
 
 
-INCLUDE = '#include "playerbot/TbCompatW2.h"'
-INCLUDE_UP = '#include "../ai/playerbot/TbCompatW2.h"'   # runtime/ files reach ai/ the way their neighbours do
+INCLUDE = '#include "host/TbAltBotHelpers.h"'
+INCLUDE_UP = '#include "../forever/src/host/TbAltBotHelpers.h"'   # runtime/ files reach ai/ the way their neighbours do
 
 
 def add_include(rel):
@@ -161,7 +161,7 @@ BEGIN, END = "// BEGIN GENERATED NAMES (forever/tools/w2_names.py --gen)", "// E
 
 
 def gen(mapped):
-    path = os.path.join(ROOT, "forever/src/compat/TbCompat_W2.h")
+    path = os.path.join(ROOT, "forever/src/host/TbAltBotHelpers.h")
     text = open(path).read()
     a, b = text.index(BEGIN), text.index(END)
     out = [BEGIN,

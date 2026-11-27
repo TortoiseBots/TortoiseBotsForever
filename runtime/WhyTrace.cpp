@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <string_view>
 
+#include "host/TbCoreGlue.h"
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"
 #include "../ai/playerbot/PlayerbotAIConfig.h"

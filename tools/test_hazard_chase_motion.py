@@ -48,7 +48,7 @@ struct Unit {
     float GetSpeed(int) const { return 7; }
 };
 using GenericTransport = Transport;
-// The both-core helpers of ai/cmangos-compat-unported.h and TbCompat_C.h (T bodies, same text).
+// The both-core helpers of ai/cmangos-compat-unported.h and TbEngineGlue.h (T bodies, same text).
 inline GenericTransport* TransportOfCompat(Unit* unit) { return unit->GetTransport(); }
 template <class Init>
 inline void SplineSetTransportCompat(Init& init, GenericTransport* transport) { init.SetTransport(transport->GetGUIDLow()); }

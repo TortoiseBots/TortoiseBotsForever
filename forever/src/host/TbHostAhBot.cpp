@@ -4,9 +4,9 @@
 // exactly as the core's own AuctionHouseBot does it, and the TB item pool and prices
 // (runtime/policy/ah/AhBotItemPoolPolicy.h, AhBotPricingPolicy.h) choose what it lists and for how much. See
 // TbHostAhBot.h for the rules and TbHostAhBotPure.h for the coexistence caps.
+#include "host/TbCoreGlue.h"
 #include "host/TbHostAhBot.h"
 
-#include "compat/botpch_forever.h"
 
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"

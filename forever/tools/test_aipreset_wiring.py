@@ -14,7 +14,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GEN = ROOT / "forever/tools/slice_gen_context.py"
 CTX = ROOT / "forever/src/slice/SliceAiObjectContext.cpp"
-COMPAT = ROOT / "forever/src/compat/TbCompat_Unported.h"
+COMPAT = ROOT / "forever/src/host/TbUnported.h"
 CS_CPP = ROOT / "forever/src/slice/SliceCustomStrategy.cpp"
 CS_H = ROOT / "forever/src/slice/SliceCustomStrategyPure.h"
 AI_CPP = ROOT / "forever/src/host/TbAddonAi.cpp"

@@ -2,7 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "ChatHelper.h"
 #include "playerbot/AiFactory.h"
-#include "TbChatLinkPure.h"
+#include "host/TbChatLinkPure.h"
 #include "playerbot/ChatLinkScan.h"
 #include "host/TbSpellHelpers.h"
 #include "strategy/values/ItemUsageValue.h"

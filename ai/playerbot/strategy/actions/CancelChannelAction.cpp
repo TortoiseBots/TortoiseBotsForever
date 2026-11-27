@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "host/TbCoreGlue.h"
 #include "CancelChannelAction.h"
 #include "playerbot/CastCancelLog.h"
 #include "Player.h"

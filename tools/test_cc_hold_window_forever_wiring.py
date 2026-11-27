@@ -5,7 +5,7 @@ casts on the marked unit, and none held. The party fought the mark: the tank's
 Taunt and Thunder Clap, the priest's Shadow Word: Pain 0.9 s after the order's own
 sheep. Two gaps on the port:
 
-  * CombatTimeCompat (forever/src/compat/TbCompat_Unit.h) answered a constant -1,
+  * CombatTimeCompat (forever/src/host/TbUnitHelpers.h) answered a constant -1,
     so CcMarkHeld's fight-start window (a ready cc bot's mark is left alone for
     CcMarkHoldSeconds) never opened on this core. The module now measures the
     engage time itself (TbCombatClockPure.h CombatClock).
@@ -23,10 +23,10 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-COMPAT_UNIT = (ROOT / "forever/src/compat/TbCompat_Unit.h").read_text()
+COMPAT_UNIT = (ROOT / "forever/src/host/TbUnitHelpers.h").read_text()
 TARGET_VALUE = (ROOT / "ai/playerbot/strategy/values/TargetValue.cpp").read_text()
 HOLD_POLICY = (ROOT / "ai/playerbot/strategy/values/CcMarkHoldPolicy.h").read_text()
-CLOCK = ROOT / "forever/src/compat/TbCombatClockPure.h"
+CLOCK = ROOT / "forever/src/host/TbCombatClockPure.h"
 
 
 def function_body(text, signature):
@@ -47,7 +47,7 @@ def check_combat_time(compat, clock_exists):
     if re.search(r"CombatTimeCompat\(Creature const\*\s*/\*creature\*/\)\s*\{\s*return time_t\(-1\);\s*\}", compat):
         raise AssertionError("CombatTimeCompat still answers a constant -1: the cc mark hold window never opens on ForeverCore")
     if not clock_exists:
-        raise AssertionError("forever/src/compat/TbCombatClockPure.h is missing")
+        raise AssertionError("forever/src/host/TbCombatClockPure.h is missing")
     body = function_body(compat, "inline time_t CombatTimeCompat(Creature const* creature)")
     for needle in ("CombatClock", "IsInCombat()", "GuidKeyCompat(", "std::lock_guard<std::mutex>", ".Observe("):
         if needle not in body:

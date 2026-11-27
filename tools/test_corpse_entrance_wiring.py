@@ -22,7 +22,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACTION = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/TbPoolHelpers.h").read_text()
 
 
 def body(text, start, end):

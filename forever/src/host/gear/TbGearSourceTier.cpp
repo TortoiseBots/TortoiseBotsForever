@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "host/gear/TbGearSourceTier.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -13,7 +14,6 @@
 
 // The core keeps a LootTemplate's rows private (the core's LootMgr.h), so the module reads the drop maps through its
 // guarded copy (compat/TbCompat_V2.h: tbs9::LootTableOf, one whole-table read per table through WorldQueryCompat).
-#include "compat/botpch_forever.h"
 
 #include "host/gear/TbGearPoolPure.h"
 #include "playerbot/PlayerbotAIConfig.h"

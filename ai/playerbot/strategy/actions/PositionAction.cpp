@@ -9,7 +9,7 @@
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/ServerFacade.h"
 #include "DB2Stores.h"
-#include "Movement/spline/MoveSpline.h"
+#include "MoveSpline.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
 
 using namespace ai;

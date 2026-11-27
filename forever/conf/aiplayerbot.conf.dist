@@ -3,8 +3,8 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 538 keys, 529 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
-# 175 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
+# 537 keys, 528 with a literal default, 9 computed; 18 reads with a non-literal key are not listed.
+# 176 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
 
@@ -947,9 +947,6 @@ AiPlayerbot.VendorOverAHItemIds =
 
 # AiPlayerbot.AhSellBlacklist  (string, PlayerbotAIConfig.cpp:901)
 AiPlayerbot.AhSellBlacklist = 18256
-
-# AiPlayerbot.BotCheckAllAuctionListings  (bool, PlayerbotAIConfig.cpp:902)
-AiPlayerbot.BotCheckAllAuctionListings = 0
 
 # AiPlayerbot.BotsSaveEpics  (bool, PlayerbotAIConfig.cpp:903)
 AiPlayerbot.BotsSaveEpics = 1

@@ -6,7 +6,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/policy/pull/PullReachPolicy.h"
-#include "PullStrategy.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 
 using namespace ai;
 

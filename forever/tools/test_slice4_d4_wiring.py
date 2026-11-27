@@ -1,6 +1,6 @@
 """Wiring pins for slice 4, package P4 (death and resurrection helpers).
 
-The both-core helpers of forever/src/compat/TbCompat_D4.h have a Turtle twin, ai/cmangos-compat-d4.h, whose bodies are the calls the
+The both-core helpers of forever/src/host/TbDeathHelpers.h have a Turtle twin, ai/cmangos-compat-d4.h, whose bodies are the calls the
 bot always made. These pins prove, by reading the sources, that (1) the two headers define the same helper names, (2) each Turtle body
 still holds the original expression, (3) the three ported files no longer name a core-specific spelling, and (4) the accept polarity is
 the one the two cores read (Turtle 1 = accept, ForeverCore Response 0 = accept).
@@ -12,7 +12,7 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-F_HEADER = (ROOT / "forever/src/compat/TbCompat_D4.h").read_text()
+F_HEADER = (ROOT / "forever/src/host/TbDeathHelpers.h").read_text()
 RELEASE = (ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h").read_text()
 ACCEPT = (ROOT / "ai/playerbot/strategy/actions/AcceptResurrectAction.h").read_text()
 TO_RES = (ROOT / "ai/playerbot/strategy/values/PartyMemberToResurrect.cpp").read_text()
@@ -44,7 +44,7 @@ class D4Wiring(unittest.TestCase):
         self.assertGreaterEqual(len(names(F_HEADER)), 13)
 
     def test_the_shim_includes_the_header(self):
-        self.assertIn('#include "TbCompat_D4.h"', (ROOT / "forever/src/compat/forever-compat-shim.h").read_text())
+        self.assertIn('#include "host/TbDeathHelpers.h"', (ROOT / "forever/src/host/TbCoreGlue.h").read_text())
 
     def test_forever_polarity_is_the_typed_packets(self):
         acc = body(F_HEADER, "AcceptResurrectCompat")

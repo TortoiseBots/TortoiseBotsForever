@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "PassingBuffsService.h"
 
 #include "BotManager.h"
@@ -9,17 +10,17 @@
 #include "../ai/playerbot/RandomBotFacade.h"
 #include "../ai/playerbot/ServerFacade.h"
 #include "../host/ModuleLog.h"
-#include "../host/TbSpellHelpers.h"
+#include "host/TbSpellHelpers.h"
 
-#include "Maps/CellImpl.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
+#include "CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "World.h"
 #include "WorldSession.h"
 #include "SharedDefines.h"
-#include "Spells/SpellMgr.h"
+#include "SpellMgr.h"
 
 #include <algorithm>
 #include <list>

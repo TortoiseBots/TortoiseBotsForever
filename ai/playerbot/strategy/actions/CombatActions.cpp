@@ -5,7 +5,7 @@
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "CombatActions.h"
 #include "HunterRangedTelemetry.h"
-#include "playerbot/TbCompatK11h.h"
+#include "host/TbHunterHelpers.h"
 #include "playerbot/strategy/hunter/HunterValues.h"
 
 using namespace ai;

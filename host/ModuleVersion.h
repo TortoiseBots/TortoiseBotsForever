@@ -15,7 +15,7 @@
 // Core revision the module is compiled into. The core's own compiled values
 // from <revision.h> are always the source; ForeverCore's revision.h is
 // GitRevision.h, a class rather than macros.
-#include <revision.h>
+#include "GitRevision.h"
 #ifndef REVISION_HASH
 #include "GitRevision.h"
 #define REVISION_HASH GitRevision::GetHash()

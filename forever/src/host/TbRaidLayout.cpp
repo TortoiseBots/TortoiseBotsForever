@@ -1,10 +1,10 @@
+#include "host/TbCoreGlue.h"
 #include "host/TbRaidLayout.h"
 #include "host/TbH3.h"
 #include "host/TbRaidGroupsPure.h"
 #include "host/run/TbRun.h"
 #include "TbBotMgr.h"
 
-#include "compat/botpch_forever.h"
 
 #include "Group.h"
 #include "GroupMgr.h"

@@ -27,7 +27,7 @@
 #ifdef TORTOISEBOTS_SLICE1      // the engine's unported-feature counters exist only in the build that has the engine (R9)
 #include "host/TbPetFactory.h"
 #define TB_UNPORTED_TABLE_ONLY 1   // the table of unported features without the helpers that need the core's types (R6A, R6B)
-#include "compat/TbCompat_Unported.h"
+#include "host/TbUnported.h"
 #include "host/TbHostGuildOrders.h"
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"

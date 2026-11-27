@@ -23,7 +23,7 @@ DEFAULT_PATHS = ["ai", "runtime", "commands", "forever/src"]
 # The shims define these helpers themselves, so their bodies spell the core call directly.
 SKIP_FILES = {
     "ai/cmangos-compat-shim.h",
-    "forever/src/compat/forever-compat-shim.h",
+    "forever/src/host/TbCoreGlue.h",
 }
 B1_CALL = "GetItemProtoByIdCompat"
 B2_CALL = "IsMovingCompat"

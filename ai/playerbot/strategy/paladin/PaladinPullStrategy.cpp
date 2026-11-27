@@ -6,6 +6,7 @@
  * or (at your option) any later version.
  */
 
+#include "host/TbCoreGlue.h"
 #include "PaladinPullStrategy.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"

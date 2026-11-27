@@ -4,6 +4,7 @@
 // and from the character cache otherwise (the scheduler's own two sources), so the bands below the cap are the pool's whole
 // stock, not only the bots online. Nothing here reads a character table: the registry rows are in memory and the cache is a
 // hash lookup.
+#include "host/TbCoreGlue.h"
 #include "host/pool/TbPoolLineage.h"
 
 #include <algorithm>
@@ -24,7 +25,6 @@
 #include "runtime/LineagePolicy.h"
 
 // The engine config's names (and the `sLog` proxy) come from the legacy prelude; the core headers are read before the shim.
-#include "compat/botpch_forever.h"
 
 #include "host/TbCharStore.h"
 #include "host/TbHostGuild.h"

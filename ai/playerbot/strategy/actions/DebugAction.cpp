@@ -10,18 +10,18 @@
 #include "GameEventMgr.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/PlayerbotHelpMgr.h"
-#include "Transports/Transport.h"
-#include "Maps/PathFinder.h"
+#include "Transport.h"
+#include "PathGenerator.h"
 
-#include "vmap/VMapFactory.h"
+#include "VMapFactory.h"
 
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 
 #include <iomanip>
 #include <typeindex>
-#include "Maps/MoveMap.h"
+#include "MMapManager.h"
 
 using namespace ai;
 using namespace MaNGOS;

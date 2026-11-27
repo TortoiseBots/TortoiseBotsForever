@@ -23,7 +23,7 @@ STATE = (ROOT / "forever/src/host/TbPartyState.cpp").read_text()
 REVIVE = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").read_text()
 DEAD = (ROOT / "ai/playerbot/strategy/values/DeadValues.cpp").read_text()
 GRIND = (ROOT / "ai/playerbot/strategy/values/GrindTargetValue.cpp").read_text()
-COMPAT_F = (ROOT / "forever/src/compat/TbCompat_W1.h").read_text()
+COMPAT_F = (ROOT / "forever/src/host/TbPoolHelpers.h").read_text()
 HOSTBOTS = (ROOT / "forever/src/host/TbHostBotManager.cpp").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 CTX = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
@@ -140,7 +140,7 @@ class OneTeleport(unittest.TestCase):
 
 class GrindAndState(unittest.TestCase):
     def test_grind_reads_are_behind_the_compat_pair(self):
-        self.assertIn('#include "playerbot/TbCompatW1.h"', GRIND)
+        self.assertIn('#include "host/TbPoolHelpers.h"', GRIND)
         self.assertNotIn("->rank", GRIND)
         self.assertNotIn("GetReputationOnKillEntry", GRIND)
         self.assertNotIn("IsHonorOrXPTarget(unit)", GRIND)

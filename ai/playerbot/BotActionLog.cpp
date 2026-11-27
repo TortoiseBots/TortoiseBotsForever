@@ -7,12 +7,12 @@
 #include "PlayerbotAI.h"
 #include "BotDiagnostics.h"  // for SC_LOG + IsActionLogEnabled
 #include "PlayerbotAIConfig.h"
-#include "Objects/Player.h"
-#include "Objects/Unit.h"
+#include "Player.h"
+#include "Unit.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
-#include "Spells/SpellAuraDefines.h"  // MAX_AURAS
-#include "Spells/SpellMgr.h"
+#include "SpellAuraDefines.h"  // MAX_AURAS
+#include "SpellMgr.h"
 #include "host/TbSpellHelpers.h"
 #include "Log.h"
 #include "runtime/HireLifecycle.h"

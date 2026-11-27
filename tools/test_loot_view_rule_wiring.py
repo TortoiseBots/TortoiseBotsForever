@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 STACK = (ROOT / "ai/playerbot/LootObjectStack.cpp").read_text()
 VALUES = (ROOT / "ai/playerbot/strategy/values/LootValues.cpp").read_text()
 HELPER = (ROOT / "ai/playerbot/policy/loot/CorpseLootPolicy.h").read_text()
-# Slice 2 (V2): the walk over the loot's item lists and the refusal facts are compat helpers (forever/src/compat/TbCompat_V2.h).
+# Slice 2 (V2): the walk over the loot's item lists and the refusal facts are compat helpers (forever/src/host/TbLootValueHelpers.h).
 
 
 def body(text, start, end):

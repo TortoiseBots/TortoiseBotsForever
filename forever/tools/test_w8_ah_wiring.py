@@ -47,9 +47,9 @@ class TestW8AhWiring(unittest.TestCase):
             self.assertIn(key, ctx, f"missing {key} in SliceAiObjectContext.cpp")
 
     def test_compat_and_auction_item_count(self):
-        f_hdr = read("forever/src/compat/TbCompat_WL8.h")
+        f_hdr = read("forever/src/host/TbAhActionHelpers.h")
         self.assertIn("AuctioneerIfCanInteractCompat", f_hdr)
-        s9 = read("forever/src/compat/TbCompat_S9.h")
+        s9 = read("forever/src/host/TbLootRollHelpers.h")
         self.assertIn("GetAItem", s9)
         self.assertNotIn("return 0; }", s9.split("AuctionItemCountCompat")[1].split("\n")[0])
 

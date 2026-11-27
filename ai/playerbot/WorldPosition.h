@@ -1,12 +1,15 @@
 #pragma once
 #define DT_POLYREF64 1
 
+#include "host/TbCoreGlue.h"
+
 #include "ObjectMgr.h"
 #include "DB2Stores.h"
 #include "TerrainMgr.h"
-#include "Spells/SpellMgr.h"
+#include "SpellMgr.h"
 #include "World.h"
-#include "Maps/PathFinder.h"
+#include "ByteBuffer.h"
+#include "PathGenerator.h"
 #include <cstddef>
 #include <atomic>
 #include <mutex>

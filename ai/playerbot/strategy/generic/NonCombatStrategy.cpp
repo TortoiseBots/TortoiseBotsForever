@@ -1,6 +1,6 @@
 
 #include "playerbot/playerbot.h"
-#include "NonCombatStrategy.h"
+#include "playerbot/strategy/generic/NonCombatStrategy.h"
 #include "playerbot/strategy/Value.h"
 
 using namespace ai;

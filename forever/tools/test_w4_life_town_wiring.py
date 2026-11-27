@@ -23,7 +23,7 @@ import slice_registry_check as chk  # noqa: E402
 
 ROOT = chk.ROOT
 LIST = "forever/SLICE-W4.txt"
-W2_F = "forever/src/compat/TbCompat_W2Town.h"
+W2_F = "forever/src/host/TbTownActionHelpers.h"
 W2_T = "ai/cmangos-compat-w2town.h"
 VENDOR_VALUES = "ai/playerbot/strategy/values/VendorValues.cpp"
 DESTROY = "ai/playerbot/strategy/actions/DestroyItemAction.cpp"

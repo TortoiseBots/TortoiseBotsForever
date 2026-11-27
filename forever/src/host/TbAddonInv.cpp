@@ -9,12 +9,12 @@
 // (Inventory.cpp:560-600, "pending" reply, addon retries on TRADE_SHOW),
 // which headless bots cannot see; the direct move is Forever's acceptance
 // path and i-trade owns the real trade window (`item <bot> trade`).
+#include "host/TbCoreGlue.h"
 #include "host/TbAddonInv.h"
 #include "host/TbAddonInvPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonTrade.h"
 #include "host/cmd/TbCmdBinding.h"

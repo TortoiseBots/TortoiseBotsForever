@@ -27,7 +27,7 @@ import slice_gen_context as gen  # noqa: E402
 ROOT = chk.ROOT
 LIST = "forever/SLICE-W4.txt"
 ACTION = "ai/playerbot/strategy/actions/EmoteAction.cpp"
-FOREVER_COMPAT = "forever/src/compat/TbCompat_Unported.h"
+FOREVER_COMPAT = "forever/src/host/TbUnported.h"
 TURTLE_COMPAT = "ai/cmangos-compat-unported.h"
 
 # (row, kind, key): the row that fires the key and the kind the full build registers it as.

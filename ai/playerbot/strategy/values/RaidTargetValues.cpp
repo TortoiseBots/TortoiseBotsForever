@@ -1,9 +1,9 @@
 #include "playerbot/playerbot.h"
 #include "RaidTargetValues.h"
 #include "playerbot/policy/raid/RaidFrameworkPolicy.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 #include "host/TbCreatureRank.h"
 #include "host/TbGridHelpers.h"
 

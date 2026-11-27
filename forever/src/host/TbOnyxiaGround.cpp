@@ -1,7 +1,7 @@
+#include "host/TbCoreGlue.h"
 #include "host/TbOnyxiaGround.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-#include "compat/botpch_forever.h"
 #include "host/TbH3.h"
 #include "host/TbOnyxiaGroundPolicy.h"
 #include "Creature.h"

@@ -12,7 +12,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/BotActionLog.h"
 #include "host/TbGuidKey.h"
-#include "Spells/SpellMgr.h"
+#include "SpellMgr.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/RemoteCommanderPolicy.h"
 

@@ -25,7 +25,7 @@ ROOT = chk.ROOT
 LIST = "forever/SLICE-W4.txt"
 SOURCE = "ai/playerbot/strategy/values/QuestValues.cpp"
 HEADER = "ai/playerbot/strategy/values/QuestValues.h"
-QUEST_F = "forever/src/compat/TbCompat_Quest.h"
+QUEST_F = "forever/src/host/TbQuestActionHelpers.h"
 QUEST_T = "ai/cmangos-compat-quest.h"
 
 HELPERS = (

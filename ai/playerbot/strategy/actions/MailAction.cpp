@@ -1,8 +1,8 @@
 
-#include "Mail/Mail.h"
+#include "Mail.h"
 #include "playerbot/playerbot.h"
 #include "MailAction.h"
-#include "MapNodes/MasterPlayer.h"
+#include "Player.h"
 #include "host/TbTownHelpers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/Helpers.h"
@@ -20,7 +20,7 @@ using namespace ai;
 
 namespace
 {
-MasterPlayer* GetMailOwner(Player* bot)
+Player* GetMailOwner(Player* bot)
 {
     return bot;
 }
@@ -69,7 +69,7 @@ void ParseAuctionSaleBody(std::string const& text, TortoiseBots::GuildOrders::Re
     view.bodyDeposit = values[2];
 }
 
-TortoiseBots::GuildOrders::RelistMail MakeRelistMailView(Mail* mail, MasterPlayer* owner)
+TortoiseBots::GuildOrders::RelistMail MakeRelistMailView(Mail* mail, Player* owner)
 {
     TortoiseBots::GuildOrders::RelistMail view;
     view.auction = (mail && mail->messageType == MAIL_AUCTION);
@@ -107,7 +107,7 @@ public:
     bool Process(Player* requester, int index, Mail* mail, PlayerbotAI* ai, Event& event) override
     {
         Player* bot = ai->GetBot();
-        MasterPlayer* mailOwner = GetMailOwner(bot);
+        Player* mailOwner = GetMailOwner(bot);
         if (!mailOwner)
             return false;
 
@@ -253,7 +253,7 @@ public:
         }
 
         // Only delete the mail if both money and items have been taken (or if it was an empty notification mail)
-        MasterPlayer* mailOwner = GetMailOwner(bot);
+        Player* mailOwner = GetMailOwner(bot);
         Mail* currentMail = mailOwner ? mailOwner->GetMail(mail->messageID) : nullptr;
         if (currentMail && currentMail->money == 0 && currentMail->items.empty() && !ai->HasActivePlayerMaster())
         {
@@ -339,7 +339,7 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
     if (!ai || !itemId)
         return 0;
     Player* bot = ai->GetBot();
-    MasterPlayer* owner = GetMailOwner(bot);
+    Player* owner = GetMailOwner(bot);
     if (!bot || !owner)
         return 0;
     ObjectGuid mailbox = MailProcessor::FindMailbox(ai);
@@ -435,7 +435,7 @@ bool TakeRelistValue(PlayerbotAI* ai, Player* bot, ObjectGuid mailbox, Mail* mai
     return true;
 }
 
-void DeleteEmptyRelistMail(PlayerbotAI* ai, MasterPlayer* owner, ObjectGuid mailbox,
+void DeleteEmptyRelistMail(PlayerbotAI* ai, Player* owner, ObjectGuid mailbox,
     uint32_t messageId)
 {
     Mail* current = owner->GetMail( messageId);
@@ -456,7 +456,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
     if (!ai)
         return 0;
     Player* bot = ai->GetBot();
-    MasterPlayer* owner = GetMailOwner(bot);
+    Player* owner = GetMailOwner(bot);
     if (!bot || !owner || !bot->GetGuildId())
         return 0;
     std::vector<TortoiseBots::GuildOrders::RelistLedgerEntry> entries =
@@ -647,7 +647,7 @@ bool MailAction::Execute(Event& event)
     if (!processor->Before(requester, ai))
         return false;
 
-    MasterPlayer* mailOwner = GetMailOwner(bot);
+    Player* mailOwner = GetMailOwner(bot);
     if (!mailOwner)
         return false;
 

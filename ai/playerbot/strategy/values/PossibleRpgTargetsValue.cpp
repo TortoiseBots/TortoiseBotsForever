@@ -3,9 +3,9 @@
 #include "PossibleRpgTargetsValue.h"
 
 #include "playerbot/ServerFacade.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
 #include "NearestUnitsValue.h"
 #include "playerbot/TravelMgr.h"
 #include "host/TbGridHelpers.h"

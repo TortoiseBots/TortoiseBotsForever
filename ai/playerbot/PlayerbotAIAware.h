@@ -1,4 +1,5 @@
 #pragma once
+#include "host/TbCoreGlue.h"
 #include <string>
 
 #ifndef GenerateBotHelp

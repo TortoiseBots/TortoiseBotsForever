@@ -11,7 +11,6 @@
 // transaction (a crash between them must not leave half a choice set). When the table is missing the module attempts
 // its own CREATE TABLE IF NOT EXISTS once (same belt-and-braces as the commander binding store); a database whose user
 // may not create tables keeps working with no persistence and one warning.
-#include "compat/botpch_forever.h"
 
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAI.h"

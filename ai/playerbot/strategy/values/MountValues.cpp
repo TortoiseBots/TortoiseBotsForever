@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "MountValues.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/ChatHelper.h"
@@ -6,7 +7,7 @@
 #include "SharedValueContext.h"
 #include "playerbot/policy/travel/MountShopPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
-#include "Database/SQLStorages.h"
+#include "ObjectMgr.h"
 #include "SharedDefines.h"
 #include "host/TbSpellHelpers.h"
 #include "playerbot/RandomBotFacade.h"

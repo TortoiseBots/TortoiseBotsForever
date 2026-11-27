@@ -30,7 +30,7 @@ POLICY_TEST = "forever/tools/test_raid_consumable_policy.cpp"
 HOST = "forever/src/host/TbRaidConsumables.cpp"
 HOST_H = "forever/src/host/TbRaidConsumables.h"
 STATE = "forever/src/host/TbPartyState.cpp"
-COMPAT_F = "forever/src/compat/TbCompat_RaidCons.h"
+COMPAT_F = "forever/src/host/TbRaidConsBridge.h"
 CSV = "forever/data/raid/consumables.csv"
 CONF = "forever/conf/tortoisebots.conf.dist"
 

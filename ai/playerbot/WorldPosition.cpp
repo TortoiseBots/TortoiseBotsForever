@@ -1,3 +1,4 @@
+#include "host/TbCoreGlue.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -7,14 +8,14 @@
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
 
-#include "Maps/Map.h"
+#include "Map.h"
 
 #include "World.h"
-#include "Maps/CellImpl.h"
+#include "CellImpl.h"
 #include "ObjectAccessor.h"
-#include "Transports/Transport.h"
+#include "Transport.h"
 
-#include "Maps/MoveMap.h"
+#include "MMapManager.h"
 #include "MMapManager.h"
 #include "MapDefines.h"
 #include "EnumFlag.h"

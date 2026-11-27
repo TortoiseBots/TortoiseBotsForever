@@ -2,8 +2,8 @@
 #include "BudgetValues.h"
 #include "ItemUsageValue.h"
 #include "MountValues.h"
-#include "playerbot/TbCompatW2.h"
-#include "playerbot/TbCompatW2Town.h"
+#include "host/TbAltBotHelpers.h"
+#include "host/TbTownActionHelpers.h"
 
 using namespace ai;
 

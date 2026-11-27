@@ -1,6 +1,7 @@
 #include "ModuleLog.h"
 
-#include "Config/Config.h"
+#include "Config.h"
+#include "host/TbLegacyConfig.h"
 
 namespace TortoiseBots {
 

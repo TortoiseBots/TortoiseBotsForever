@@ -2,7 +2,7 @@
 #include "BossStandMgr.h"
 
 #include <memory>
-#include "playerbot/TbCompatW3.h"
+#include "host/TbQuestLogHelpers.h"
 
 using namespace ai;
 

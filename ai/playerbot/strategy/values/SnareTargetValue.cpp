@@ -6,7 +6,8 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/ServerFacade.h"
-#include "Movement/TargetedMovementGenerator.h"
+#include "ChaseMovementGenerator.h"
+#include "FollowMovementGenerator.h"
 #include "ObjectAccessor.h"
 
 using namespace ai;

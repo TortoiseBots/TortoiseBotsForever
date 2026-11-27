@@ -67,27 +67,24 @@ def helpers(rel):
 
 
 PAIRS = [
-    ("K11h", "forever/src/compat/TbCompat_K11h.h", "ai/playerbot/TbCompatK11h.h", {"IsImmobilizedStateCompat"}),
-    ("K11w", "forever/src/compat/TbCompat_K11w.h", "ai/playerbot/TbCompatK11w.h", set()),
-    ("P11", "forever/src/compat/TbCompat_P11.h", "ai/playerbot/TbCompatP11.h", set()),
+    ("K11h", "forever/src/host/TbHunterHelpers.h", "forever/src/host/TbHunterHelpers.h", {"IsImmobilizedStateCompat"}),
+    ("K11w", "forever/src/host/TbWarlockHelpers.h", "forever/src/host/TbWarlockHelpers.h", set()),
+    ("P11", "forever/src/host/TbPetActionHelpers.h", "forever/src/host/TbPetActionHelpers.h", set()),
 ]
 for name, f_rel, w_rel, only_f in PAIRS:
     f = helpers(f_rel)
     check(len(f) >= 2, "%s: the ForeverCore header defines too few helpers (%s)" % (name, sorted(f)))
     check(only_f <= f, "%s: %s should be defined on the ForeverCore side" % (name, sorted(only_f)))
-    w = read(w_rel)
-    base_f = os.path.basename(f_rel)
-    check(base_f in w, "%s: wrapper %s must include %s" % (name, w_rel, base_f))
     check("#pragma once" in read(f_rel), "%s: header needs #pragma once" % name)
 
 # ---- the moved helpers ----
 MOVED = ("PetLearnSpellCompat", "PetToggleAutocastCompat", "PetDismissCommandCompat", "ForAllGuardiansCompat")
-for rel in ("forever/src/compat/TbCompat_Unported.h",):
+for rel in ("forever/src/host/TbUnported.h",):
     text = code_only(rel)
     for h in MOVED:
         check(not re.search(r"\b%s\s*\(" % h, text), "%s still defines %s (moved to the P11 pair)" % (rel, h))
 for h in MOVED + ("PetDeadCompat", "HasStoredPetCompat"):
-    for rel in ("forever/src/compat/TbCompat_P11.h",):
+    for rel in ("forever/src/host/TbPetActionHelpers.h",):
         check(re.search(r"\b%s\s*\(" % h, read(rel)) is not None, "%s lacks %s" % (rel, h))
 
 # ---- the factory stand-ins ----
@@ -99,12 +96,12 @@ for member in ("InitAmmo()", "InitPet(bool", "InitPetSpells()", "PetAutoTrainAll
 
 # ---- call sites ----
 SITES = {
-    "ai/playerbot/PlayerbotAI.cpp": "TbCompatP11.h",
-    "ai/playerbot/strategy/actions/HunterRangedTelemetry.h": "TbCompatK11h.h",
-    "ai/playerbot/strategy/actions/CombatActions.cpp": "TbCompatK11h.h",
+    "ai/playerbot/PlayerbotAI.cpp": "host/TbPetActionHelpers.h",
+    "ai/playerbot/strategy/actions/HunterRangedTelemetry.h": "host/TbHunterHelpers.h",
+    "ai/playerbot/strategy/actions/CombatActions.cpp": "host/TbHunterHelpers.h",
 }
 for rel, inc in SITES.items():
-    check(('"playerbot/%s"' % inc) in read(rel), "%s does not include %s" % (rel, inc))
+    check(('"%s"' % inc) in read(rel), "%s does not include %s" % (rel, inc))
 # a call site that still names the original core call would not compile on ForeverCore
 FORBIDDEN = {
     "ai/playerbot/strategy/hunter/HunterActions.cpp": ("PLAYER_AMMO_ID", "getThreatList", "!= HAPPY"),

@@ -6,9 +6,9 @@
 // phases, so every item is phase 0 and `AiPlayerbot.AhBot.RespectContentPhase` cannot hide one. Everything
 // else keeps TB's shape: obtainable = loot, a vendor or a profession recipe, no grey, no bind-on-pickup or
 // quest or account binding, no conjured/limited-duration/money-loot item, no vendor-unlimited staple.
+#include "host/TbCoreGlue.h"
 #include "host/TbHostAhBotPool.h"
 
-#include "compat/botpch_forever.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/policy/ah/AhBotItemPoolPolicy.h"

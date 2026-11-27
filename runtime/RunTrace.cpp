@@ -9,6 +9,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "host/TbCoreGlue.h"
 #include "BotManager.h"
 #include "PlayerbotAIStorage.h"
 #include "../ai/playerbot/PlayerbotAI.h"
@@ -26,7 +27,7 @@
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
-#include "Threat/ThreatManager.h"
+#include "ThreatManager.h"
 
 namespace TortoiseBots {
 

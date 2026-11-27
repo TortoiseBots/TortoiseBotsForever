@@ -11,10 +11,10 @@
 #include "AreaTrigger.h"
 #include "DynamicObject.h"
 #include "Map.h"
-#include "Maps/GridNotifiers.h"
-#include "Maps/GridNotifiersImpl.h"
-#include "Maps/CellImpl.h"
-#include "Database/DBCStores.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
+#include "DB2Stores.h"
 
 using namespace ai;
 using namespace MaNGOS;

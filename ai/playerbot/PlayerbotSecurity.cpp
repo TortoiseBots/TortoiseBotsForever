@@ -5,7 +5,7 @@
 #include "PlayerbotAI.h"
 #include "ChatHelper.h"
 #include "playerbot/ServerFacade.h"
-#include "LFG/LFGMgr.h"
+#include "LFGMgr.h"
 #include "../runtime/ClaimLifecycle.h"
 
 PlayerbotSecurity::PlayerbotSecurity(Player* const bot) : bot(bot), account(0)

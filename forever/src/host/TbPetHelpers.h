@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "Creature.h"
-#include "DBCStores.h"
+#include "DB2Stores.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "PetDefines.h"

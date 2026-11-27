@@ -2,6 +2,7 @@
 // round 2). The pure rules are host/player/TbChoiceCmdPure.h and the class policies it reads (tested standalone by
 // forever/tools/test_choice_cmd.cpp); the bot lookup, the pure ownership decision and the reply channel are TbPlayerCmd.cpp's,
 // shared through TbPlayerCmd.h. Values live until logout: persistence is #135.
+#include "host/TbCoreGlue.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbChoiceCmdPure.h"
 #include "host/player/TbPlayerCmd.h"
@@ -16,8 +17,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 // The bot brain's headers are written against cmangos names: the ForeverCore preinclude goes in front of them, as in TbCc.cpp.
-#include "compat/botpch_forever.h"
-#include "compat/TbCompat_K11w.h"   // AddItemCompat: the portal rune, the old Player::StoreNewItemInInventorySlot
+#include "host/TbWarlockHelpers.h"   // AddItemCompat: the portal rune, the old Player::StoreNewItemInInventorySlot
 
 #include "TbBotMgr.h"
 #include "PlayerbotAIStorage.h"

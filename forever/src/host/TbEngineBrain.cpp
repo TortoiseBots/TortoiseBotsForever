@@ -7,6 +7,7 @@
 //   Tick    = PlayerbotAIAdapter::Update           (runtime/PlayerbotAIAdapter.cpp:64-77), called as BotManager.cpp:2431
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
+#include "host/TbCoreGlue.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
 #include "host/TbH3.h"
@@ -27,7 +28,6 @@
 // The ForeverCore counterpart of ai/botpch.h, first, as for every legacy source (idempotent: #pragma once, and the
 // build may already have pre-included it). It also defines the legacy `sLog`, which replaces the core's: TC_LOG_* does
 // not compile after it, so this file logs with sLog.outString/outError, as the legacy code does.
-#include "compat/botpch_forever.h"
 
 #include <chrono>
 #include <exception>

@@ -7,7 +7,7 @@
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/policy/combat/CombatStuckPolicy.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/TbCompatW1.h"
+#include "host/TbPoolHelpers.h"
 
 using namespace ai;
 

@@ -6,11 +6,11 @@
 
 #include "DatabaseEnv.h"
 
-#include "Maps/MoveMap.h"   // MMAP::MMapManager: the navmesh and per-tile probe of the generator
+#include "MMapManager.h"   // MMAP::MMapManager: the navmesh and per-tile probe of the generator
 #include "Maps/TerrainMgr.h"
 #include "DB2Stores.h"
-#include "compat/TbCompat_S5.h"   // WorldQueryCompat: the single-table SELECT guard (backticked table and column names)
-#include "compat/TbCompat_W3.h"   // LegacyFormatW3: printf formatting for the node store's INSERT/UPDATE statements
+#include "host/TbWorldQueryHelpers.h"   // WorldQueryCompat: the single-table SELECT guard (backticked table and column names)
+#include "host/TbQuestLogHelpers.h"   // LegacyFormatW3: printf formatting for the node store's INSERT/UPDATE statements
 
 #include "host/TbHostTaxi.h"
 #include "host/TbHostTransport.h"

@@ -5,7 +5,7 @@
 #include "playerbot/ServerFacade.h"
 #include "runtime/BotActivityLease.h"
 #include "playerbot/policy/guild/GuildFoundingPolicy.h"
-#include "playerbot/TbCompatW2.h"
+#include "host/TbAltBotHelpers.h"
 
 namespace ai
 {

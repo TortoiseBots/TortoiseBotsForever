@@ -1,4 +1,5 @@
 #include "BotLog.h"
+#include "host/TbCoreGlue.h"
 
 #include <chrono>
 #include <cstdarg>

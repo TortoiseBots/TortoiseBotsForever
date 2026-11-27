@@ -2,7 +2,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/LootObjectStack.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "ChooseTravelTargetAction.h"
 #include "FishAction.h"
@@ -43,7 +43,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomBotFacade.h"
 #include "runtime/HireLifecycle.h"
-#include "Guild/GuildMgr.h"
+#include "GuildMgr.h"
 #include <iomanip>
 #include <mutex>
 #include "Globals/ObjectMgr.h"

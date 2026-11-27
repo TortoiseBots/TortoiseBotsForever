@@ -8,7 +8,7 @@
 #include "host/TbPetHelpers.h"
 
 #include "Creature.h"
-#include "DBCStructure.h"
+#include "DB2Structure.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"

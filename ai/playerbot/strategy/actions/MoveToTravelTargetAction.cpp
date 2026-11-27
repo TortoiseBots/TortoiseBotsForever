@@ -10,7 +10,7 @@
 #include "playerbot/TakerReachabilityCache.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/LootObjectStack.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 #include "playerbot/TravelMgr.h"
 #include "host/travel/TbTravelNodeCore.h"
 #include "playerbot/TravelRepickPolicy.h"

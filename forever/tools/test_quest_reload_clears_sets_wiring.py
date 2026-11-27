@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = (ROOT / "src" / "TbScripts.cpp").read_text()
 H3_H = (ROOT / "src" / "host" / "TbH3.h").read_text()
 HOST_QUEST = (ROOT / "src" / "host" / "TbHostQuest.cpp").read_text()
-COMPAT = (ROOT / "src" / "compat" / "TbCompat_Quest.h").read_text()
+COMPAT = (ROOT / "src" / "host" / "TbQuestActionHelpers.h").read_text()
 
 
 def hook_body():

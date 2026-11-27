@@ -1,6 +1,6 @@
 // Standalone test of combat-item pure policies:
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_combat_items.cpp -o /tmp/test_combat_items && /tmp/test_combat_items
-#include "forever/src/compat/ItemUseCastPolicy.h"
+#include "forever/src/host/ItemUseCastPolicy.h"
 #include "ai/playerbot/policy/gear/TrinketUsePolicy.h"
 #include "runtime/policy/class/WarlockSoulstonePolicy.h"
 

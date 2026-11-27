@@ -2,10 +2,10 @@
 #include "playerbot.h"
 #include "../../runtime/PlayerbotAIStorage.h" // Headless storage, not Player::GetPlayerbotAI
 #include "FleeManager.h"
-#include "playerbot/TbCompatW1.h"
+#include "host/TbPoolHelpers.h"
 #include "CombatSpreadPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
-#include "Group/Group.h"
+#include "Group.h"
 #include "strategy/values/MoveStyleValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PoolFleePolicy.h"

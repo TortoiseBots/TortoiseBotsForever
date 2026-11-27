@@ -17,7 +17,7 @@
 #include "../../../../runtime/policy/provision/ClassConsumablePolicy.h"
 #include "../../../../runtime/policy/ah/AhReadModelPolicy.h"
 #include "../../../../runtime/policy/ah/AhSellPolicy.h"
-#include "playerbot/TbCompatW2.h"
+#include "host/TbAltBotHelpers.h"
 #include "playerbot/ChatLinkScan.h"
 #include "runtime/GearEffectiveLevelPolicy.h"
 #include "runtime/HireLifecycle.h"

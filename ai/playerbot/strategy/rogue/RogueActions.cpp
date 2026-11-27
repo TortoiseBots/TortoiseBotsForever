@@ -5,7 +5,7 @@
 #include "PhasingHandler.h"
 #include "RogueActions.h"
 #include "RogueTriggers.h"
-#include "Maps/PathFinder.h"
+#include "PathGenerator.h"
 
 using namespace ai;
 

@@ -2,13 +2,13 @@
 // dynamic scope, `.bot action`, and formation, strategy, use, trade and downtime. The reply shape is
 // host/player/TbPlayerOpsPure.h; the world work is host/player/TbPlayerUse.cpp (object order) and the addon
 // executor (host/TbAddonActions.cpp) for the intents.
+#include "host/TbCoreGlue.h"
 #include "host/player/TbPlayerOps.h"
 #include "host/player/TbPlayerOpsPure.h"
 #include "host/player/TbPlayerUse.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "compat/botpch_forever.h"
 
 #include "Group.h"
 #include "ObjectAccessor.h"

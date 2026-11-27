@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Wide pass 3 (branch port/wide-pass-3): the call-site rewrites of five families, with the helpers of forever/src/compat/TbCompat_W3.h
-(ForeverCore) and ai/cmangos-compat-w3.h (Turtle), found through ai/playerbot/TbCompatW3.h. Files in forever/tools/wide3-exclude.txt
+"""Wide pass 3 (branch port/wide-pass-3): the call-site rewrites of five families, with the helpers of forever/src/host/TbQuestLogHelpers.h
+(ForeverCore) and ai/cmangos-compat-w3.h (Turtle), found through forever/src/host/TbQuestLogHelpers.h. Files in forever/tools/wide3-exclude.txt
 (every slice list of the four branches, their .h/.cpp pairs and everything named *Commander*), the compat headers and everything under
 forever/ are never touched. Every rewrite keeps one call, the same arguments, evaluated once, and never lands inside a comment or a string.
 
@@ -9,8 +9,8 @@ forever/ are never touched. Every rewrite keeps one call, the same arguments, ev
 import os, re, sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-INCLUDE = '#include "playerbot/TbCompatW3.h"'
-INCLUDE_UP = '#include "../ai/playerbot/TbCompatW3.h"'   # runtime/, host/, commands/, behavior/ reach ai/ the way their neighbours do
+INCLUDE = '#include "host/TbQuestLogHelpers.h"'
+INCLUDE_UP = '#include "../forever/src/host/TbQuestLogHelpers.h"'   # runtime/, host/, commands/, behavior/ reach ai/ the way their neighbours do
 
 
 def excluded():
@@ -334,7 +334,7 @@ def add_include(rel):
     path = os.path.join(ROOT, rel)
     text = open(path, encoding="utf-8", errors="surrogateescape").read()
     inc = INCLUDE if rel.startswith("ai/") else INCLUDE_UP
-    if "TbCompatW3.h" in text:
+    if "host/TbQuestLogHelpers.h" in text:
         return False
     lines = text.split("\n")
     last = -1
