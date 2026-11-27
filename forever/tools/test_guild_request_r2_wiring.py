@@ -51,11 +51,11 @@ def invite_by_name_body(text):
     return body[1].split("\nbool AcceptInvite(", 1)[0]
 
 
-def is_pool_character_body(text):
-    body = code_only(text).split("bool IsPoolCharacter(", 1)
+def classify_pool_ownership_body(text):
+    body = code_only(text).split("PoolOwnership ClassifyPoolOwnership(", 1)
     if len(body) != 2:
-        raise AssertionError("TbHostGuild.cpp lost IsPoolCharacter")
-    return body[1].split("\nInviteOutcome InviteByName(", 1)[0]
+        raise AssertionError("TbHostGuild.cpp lost ClassifyPoolOwnership")
+    return body[1].split("\nbool IsPoolCharacter(", 1)[0]
 
 
 def check(botmgr, botmgr_h, join, host_guild, request_pure_h, invite_pure_h, conf, tb_docs, whispers_docs, world_pop_docs, catalog):
@@ -97,9 +97,9 @@ def check(botmgr, botmgr_h, join, host_guild, request_pure_h, invite_pure_h, con
     # ---- InviteByName precheck & IsPoolCharacter cache ----
     if "ClassifyInvitePrecheck(" not in invite_by_name_body(host_guild):
         raise AssertionError("InviteByName must call ClassifyInvitePrecheck(")
-    pool_body = is_pool_character_body(host_guild)
+    pool_body = classify_pool_ownership_body(host_guild)
     if "PoolVerdicts().Find(" not in pool_body or "PoolVerdicts().Store(" not in pool_body:
-        raise AssertionError("IsPoolCharacter must check and populate PoolVerdicts()")
+        raise AssertionError("ClassifyPoolOwnership must check and populate PoolVerdicts()")
 
     # ---- MinLevel config, accessor, template and docs ----
     code_botmgr = code_only(botmgr)
